@@ -193,8 +193,10 @@ public sealed class PageButtonFeedbackTests
 
     private static FlightsView<RgbaImage> FlightsOf(RgbaImageRenderer renderer, FlightsViewMode mode, LateNode node)
     {
-        var flights = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath }.Flights;
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        var flights = chrome.Flights;
         flights.CanCommand = true;
+        chrome.Play.ShowEverything();
         flights.Mode = mode;
         flights.OnAction = action => node.Ask($"{action.Verb} {action.Target}");
         return flights;

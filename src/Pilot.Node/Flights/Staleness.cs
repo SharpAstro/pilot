@@ -488,7 +488,7 @@ public static class Staleness
         }
         if (legs.FirstOrDefault(l => l.State == LegState.Planned) is { } planned)
         {
-            return ($"leg {planned.Name} {(planned.Queued is { } queued ? $"queued: {queued}" : "to start")}", "start the next leg (mcp__pilot__leg_start), or see why it is queued");
+            return ($"leg {planned.Name} {(planned.Queued is { } queued ? $"is next, {AdmissionReasons.Short(queued)}" : "to start")}", "start the next leg (mcp__pilot__leg_start), or see what it waits for");
         }
         if (flight.PullRequest is { } pr)
         {

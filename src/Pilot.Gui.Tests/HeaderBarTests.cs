@@ -61,7 +61,7 @@ public sealed class HeaderBarTests
         var arranged = Header(renderer, nodes, play);
 
         var title = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "Flights" } }).Bounds;
-        foreach (var actions in new[] { new[] { "nodes:all", "nodes:a", "nodes:b", "nodes:c" }, new[] { "play:in-play", "play:everything" } })
+        foreach (var actions in new[] { new[] { "nodes:all", "nodes:a", "nodes:b", "nodes:c" }, new[] { "play:in-play", "play:planned", "play:everything" } })
         {
             var segments = actions.Select(a => Segment(arranged, a)).ToList();
             segments.Select(s => (s.Y, s.Height)).Distinct().Count().ShouldBe(1, "the segments of one bar share one line and height");
@@ -89,6 +89,7 @@ public sealed class HeaderBarTests
         var deBefore = Segment(before, "nodes:b").Width;
         var inPlayBefore = Segment(before, "play:in-play").Width;
         var everythingBefore = Segment(before, "play:everything").Width;
+        var plannedBefore = Segment(before, "play:planned").Width;
 
         nodes.Pick("b", InputModifier.None);
         play.ShowEverything();
@@ -97,6 +98,7 @@ public sealed class HeaderBarTests
         Segment(after, "nodes:b").Width.ShouldBe(deBefore, 0.6f);
         Segment(after, "play:in-play").Width.ShouldBe(inPlayBefore, 0.6f);
         Segment(after, "play:everything").Width.ShouldBe(everythingBefore, 0.6f);
+        Segment(after, "play:planned").Width.ShouldBe(plannedBefore, 0.6f);
     }
 
     [Theory]
@@ -221,7 +223,7 @@ public sealed class HeaderBarTests
         nodes.Down = new Dictionary<string, DateTimeOffset?> { ["b"] = WentQuiet };
         using var renderer = new RgbaImageRenderer((int)Width, 200);
         var arranged = Header(renderer, nodes, new PlayFilter());
-        foreach (var action in new[] { "nodes:all", "nodes:a", "nodes:b", "play:in-play", "play:everything" })
+        foreach (var action in new[] { "nodes:all", "nodes:a", "nodes:b", "play:in-play", "play:planned", "play:everything" })
         {
             Segment(arranged, action);
         }

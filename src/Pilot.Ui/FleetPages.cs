@@ -170,8 +170,56 @@ internal sealed class NodeFilter
 }
 
 /// <summary>
-/// What the pages show of what is done: <b>In play</b> (the default) keeps what still moves and lets the rest get out of the
-/// way, <b>Everything</b> shows all. One per window, shared by the Sessions, Flights and Jobs pages and the cards panel, so it
+/// The window's one choice of what the pages list (#1894): what has <see cref="InPlay"/> (left the gate), what is <see cref="Planned"/> (at the
+/// gate with no session working on it), or <see cref="Everything"/>. Kept in the GUI's file as <see cref="PlayChoices.Key"/> words.
+/// </summary>
+internal enum PlayChoice
+{
+    /// <summary>What has left the gate and still moves: the default.</summary>
+    InPlay,
+
+    /// <summary>What waits at the gate, in the order admission takes it.</summary>
+    Planned,
+
+    /// <summary>All of it.</summary>
+    Everything,
+}
+
+/// <summary>The words of a <see cref="PlayChoice"/>: its label on the bar, its key in the saved file and its hit id.</summary>
+internal static class PlayChoices
+{
+    /// <summary>The label on the bar.</summary>
+    public static string Label(PlayChoice choice) => choice switch { PlayChoice.Planned => "Planned", PlayChoice.Everything => "Everything", _ => "In play" };
+
+    /// <summary>The word the saved file keeps.</summary>
+    public static string Key(PlayChoice choice) => choice switch { PlayChoice.Planned => "planned", PlayChoice.Everything => "everything", _ => "in-play" };
+
+    /// <summary>The choice a saved word names; an unknown word is <see cref="PlayChoice.InPlay"/>.</summary>
+    public static PlayChoice Parse(string? key) => key switch { "planned" => PlayChoice.Planned, "everything" => PlayChoice.Everything, _ => PlayChoice.InPlay };
+
+    /// <summary>The bar's hit id of a choice: <c>play:in-play</c>, <c>play:planned</c>, <c>play:everything</c>.</summary>
+    public static string Hit(PlayChoice choice) => $"play:{Key(choice)}";
+}
+
+/// <summary>What a page says of the Planned segment: its count (<c>Planned 48</c>) or, for a page with nothing that can be planned, why it shows In play's content.</summary>
+/// <param name="Count">How many are planned; null shows the word alone.</param>
+/// <param name="Reason">Set on a page that has nothing to plan: the segment is dimmed and this is its tooltip.</param>
+internal readonly record struct PlannedSegment(int? Count = null, string? Reason = null)
+{
+    /// <summary>The segment's words: <c>Planned</c>, with the count when there is one.</summary>
+    public string Label => Count is { } n && Reason is null ? $"Planned {n}" : "Planned";
+}
+
+/// <summary>The Planned segment of a page that has nothing to plan.</summary>
+internal static class PlannedSegments
+{
+    /// <summary>Dimmed, with the reason as its tooltip: the page shows what In play does, so switching pages never empties one.</summary>
+    public static PlannedSegment NothingPlanned(string things) => new(null, $"No {things} are planned here: this page shows what In play does.");
+}
+
+/// <summary>
+/// What the pages show of what is done and what waits: <b>In play</b> (the default) keeps what has left the gate and lets the rest get out of the
+/// way, <b>Planned</b> lists what waits at the gate, <b>Everything</b> shows all. One per window, shared by the Home, Sessions, Flights and Jobs pages and the cards panel, so it
 /// holds across a page switch. Each view filters its own tree with it, so the screens stay whole for Home and the jumps
 /// between pages, which need the rows that are done. The choice is kept in memory, as the node selection is, and also in a
 /// small per-user file when one is given (<see cref="DefaultFile"/>): read when the window starts, written when it flips.
@@ -195,50 +243,71 @@ internal sealed class PlayFilter
     public PlayFilter(string? file = null)
     {
         _file = file;
-        InPlay = Load(file);
+        Choice = Load(file);
     }
 
-    /// <summary>Whether only what is in play is shown; true until a click on Everything or on a page's hidden clause.</summary>
-    public bool InPlay { get; private set; }
+    /// <summary>The choice: In play until a click on another pill or on a page's hidden clause.</summary>
+    public PlayChoice Choice { get; private set; }
+
+    /// <summary>Whether only what is in play is shown.</summary>
+    public bool InPlay => Choice == PlayChoice.InPlay;
+
+    /// <summary>Whether only what is planned is shown (a page with nothing planned shows what In play does).</summary>
+    public bool Planned => Choice == PlayChoice.Planned;
 
     /// <summary>Shows everything, as the pill and the hidden clause do.</summary>
-    public void ShowEverything() => Set(false);
+    public void ShowEverything() => Set(PlayChoice.Everything);
 
     /// <summary>Shows only what is in play again.</summary>
-    public void ShowInPlay() => Set(true);
+    public void ShowInPlay() => Set(PlayChoice.InPlay);
 
-    private void Set(bool inPlay)
+    /// <summary>Shows what is planned: what waits at the gate.</summary>
+    public void ShowPlanned() => Set(PlayChoice.Planned);
+
+    /// <summary>Takes <paramref name="choice"/> and keeps it in the file.</summary>
+    public void Show(PlayChoice choice) => Set(choice);
+
+    private void Set(PlayChoice choice)
     {
-        if (InPlay == inPlay)
+        if (Choice == choice)
         {
             return;
         }
-        InPlay = inPlay;
-        Save(_file, inPlay);
+        Choice = choice;
+        Save(_file, choice);
     }
 
-    private static bool Load(string? file)
+    /// <summary>
+    /// Reads the saved choice: <c>"play"</c> names it; an older file's <c>"inPlay"</c> true is In play and false is Everything;
+    /// a missing file or key, a malformed file and an unknown value are In play.
+    /// </summary>
+    private static PlayChoice Load(string? file)
     {
         if (file is null)
         {
-            return true;
+            return PlayChoice.InPlay;
         }
         try
         {
             using var stream = File.OpenRead(file);
             using var document = System.Text.Json.JsonDocument.Parse(stream);
-            return document.RootElement is { ValueKind: System.Text.Json.JsonValueKind.Object } root
-                && root.TryGetProperty("inPlay", out var value) && value.ValueKind is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False
-                ? value.GetBoolean()
-                : true;
+            if (document.RootElement is not { ValueKind: System.Text.Json.JsonValueKind.Object } root)
+            {
+                return PlayChoice.InPlay;
+            }
+            if (root.TryGetProperty("play", out var word))
+            {
+                return word.ValueKind == System.Text.Json.JsonValueKind.String ? PlayChoices.Parse(word.GetString()) : PlayChoice.InPlay;
+            }
+            return root.TryGetProperty("inPlay", out var old) && old.ValueKind == System.Text.Json.JsonValueKind.False ? PlayChoice.Everything : PlayChoice.InPlay;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
         {
-            return true;
+            return PlayChoice.InPlay;
         }
     }
 
-    private static void Save(string? file, bool inPlay)
+    private static void Save(string? file, PlayChoice choice)
     {
         if (file is null)
         {
@@ -250,7 +319,7 @@ internal sealed class PlayFilter
             {
                 Directory.CreateDirectory(folder);
             }
-            File.WriteAllText(file, $"{{ \"inPlay\": {(inPlay ? "true" : "false")} }}\n");
+            File.WriteAllText(file, $"{{ \"play\": \"{PlayChoices.Key(choice)}\" }}\n");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -264,19 +333,28 @@ internal sealed class PlayFilter
     // The cursor the library's Segmented takes; no row is its item, since each segment has its own hit.
     private readonly ListCursor _cursor = new();
 
-    /// <summary>The header's In play | Everything bar (PIL1713): one joined accent bar beside the node bar, the shown one chosen. It wraps as the node bar does, so on a page too narrow for both words the second goes to a row of its own, never past the page.</summary>
-    public IEnumerable<Layout.Node> Pills(Palette? night = null)
+    /// <summary>The header's In play | Planned | Everything bar (PIL1713, #1894): one joined accent bar beside the node bar, the shown one chosen. It wraps as the node bar does, so on a page too narrow for the words the rest go to a row of their own, never past the page.</summary>
+    /// <param name="night">The palette of a night bar.</param>
+    /// <param name="planned">What the page has to say of Planned: its count on the segment, or, for a page with nothing that can be planned, the reason it shows In play's content.</param>
+    public IEnumerable<Layout.Node> Pills(Palette? night = null, PlannedSegment? planned = null)
     {
-        Layout.ButtonGroupOption<bool>[] options =
+        var segment = planned ?? new PlannedSegment();
+        Layout.ButtonGroupOption<PlayChoice>[] options =
         [
-            new(true, "In play") { Hit = new HitResult.ButtonHit("play:in-play") },
-            new(false, "Everything") { Hit = new HitResult.ButtonHit("play:everything") },
+            new(PlayChoice.InPlay, "In play") { Hit = new HitResult.ButtonHit(PlayChoices.Hit(PlayChoice.InPlay)), Tooltip = "What has left the gate: flying, in review, on layover, circling or on hold, and a flight whose planner works." },
+            new(PlayChoice.Planned, segment.Label) { Hit = new HitResult.ButtonHit(PlayChoices.Hit(PlayChoice.Planned)), Dim = segment.Reason is not null, Tooltip = segment.Reason ?? "What waits at the gate with no session working on it, in the order admission takes it." },
+            new(PlayChoice.Everything, "Everything") { Hit = new HitResult.ButtonHit(PlayChoices.Hit(PlayChoice.Everything)), Tooltip = "All of it, what is done too." },
         ];
-        yield return Layout.Builder.Segmented<bool>(options, InPlay, inPlay => Set(inPlay), UiThemes.For(night ?? Palette.Current), _cursor, BarListId, SegmentedLook.Accent, wrap: true, fontSize: 12f);
+        yield return Layout.Builder.Segmented<PlayChoice>(options, Choice, choice => Set(choice), UiThemes.For(night ?? Palette.Current), _cursor, BarListId, SegmentedLook.Accent, wrap: true, fontSize: 12f);
     }
 
-    /// <summary>The pills in a line, for a dump or a test: <c>[In play] Everything</c>, the shown one bracketed.</summary>
-    public string Line() => InPlay ? "[In play] Everything" : "In play [Everything]";
+    /// <summary>The pills in a line, for a dump or a test: <c>[In play] Planned 48 Everything</c>, the shown one bracketed.</summary>
+    public string Line(PlannedSegment? planned = null)
+    {
+        var label = (planned ?? new PlannedSegment()).Label;
+        string Name(PlayChoice c) => c == PlayChoice.Planned ? label : PlayChoices.Label(c);
+        return string.Join(" ", new[] { PlayChoice.InPlay, PlayChoice.Planned, PlayChoice.Everything }.Select(c => c == Choice ? $"[{Name(c)}]" : Name(c)));
+    }
 
     /// <summary>The counts' text size in the bar, design units: what <see cref="TopBar"/> puts on the bar's baseline.</summary>
     public const float TextSize = 15f;

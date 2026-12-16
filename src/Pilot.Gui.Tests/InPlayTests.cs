@@ -23,12 +23,15 @@ public sealed partial class InPlayTests
         CreatedAt = Live.At.AddMinutes(-minutes),
     };
 
-    // Two flying, one held on a landed flight, three landed.
+    private static LegRow Leg(string flight, string name, int order, LegState state) => new() { Flight = flight, Name = name, Order = order, Goal = "g", DoneWhen = "d", State = state };
+
+    // Two flying (a leg each in the air), one held on a landed flight after its first leg flew (a layover), three landed.
     private static FlightsScreen Flights() => new(FlightLine.Build(
     [
         Flight("FLY1", FlightState.Flying, 1), Flight("FLY2", FlightState.Flying, 2), Flight("HELD1", FlightState.Held, 3, "LAND1"),
         Flight("LAND1", FlightState.Landed, 4), Flight("LAND2", FlightState.Landed, 5), Flight("LAND3", FlightState.Landed, 6),
-    ], [], Live.At), "test", Live.At);
+    ], [], Live.At,
+    [Leg("FLY1", "a", 1, LegState.Flying), Leg("FLY2", "a", 1, LegState.Flying), Leg("HELD1", "a", 1, LegState.Done), Leg("HELD1", "b", 2, LegState.Planned)]), "test", Live.At);
 
     // Working, waiting, idle, ended, failed, and an archived ended one.
     private static SessionsScreen Sessions() => new(SessionLine.Build(
@@ -78,7 +81,7 @@ public sealed partial class InPlayTests
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer));
 
         chrome.Play.InPlay.ShouldBeTrue();
-        chrome.Play.Line().ShouldBe("[In play] Everything");
+        chrome.Play.Line().ShouldBe("[In play] Planned Everything");
         chrome.Sessions.Play.ShouldBeSameAs(chrome.Play);
         chrome.Flights.Play.ShouldBeSameAs(chrome.Play);
         chrome.Jobs.Play.ShouldBeSameAs(chrome.Play);
@@ -86,7 +89,7 @@ public sealed partial class InPlayTests
         chrome.Repos.ShouldNotBeNull();
 
         chrome.Play.ShowEverything();
-        chrome.Play.Line().ShouldBe("In play [Everything]");
+        chrome.Play.Line().ShouldBe("In play Planned [Everything]");
     }
 
     [Fact]
@@ -96,15 +99,15 @@ public sealed partial class InPlayTests
 
         screen.Lines.Select(l => l.Code).ShouldBe(["FLY1", "FLY2", "HELD1"]);
         screen.Hidden.ShouldBe("3 landed hidden");
-        screen.Summary.ShouldBe("3 flights · 2 flying · 1 held · 3 landed hidden");
-        Flights().Summary.ShouldBe("6 flights · 2 flying · 1 held");
+        screen.Summary.ShouldBe("3 flights · 2 flying · 1 on layover · 3 landed hidden");
+        Flights().Summary.ShouldBe("6 flights · 2 flying · 1 on layover");
         Flights().Hidden.ShouldBeNull();
     }
 
     [Fact]
     public void AFlightsPageHoldingNothingLandedHidesNothing()
     {
-        var screen = new FlightsScreen(FlightLine.Build([Flight("FLY1", FlightState.Flying)], [], Live.At), "test", Live.At).InPlay();
+        var screen = new FlightsScreen(FlightLine.Build([Flight("FLY1", FlightState.Flying)], [], Live.At, [Leg("FLY1", "a", 1, LegState.Flying)]), "test", Live.At).InPlay();
 
         screen.Hidden.ShouldBeNull();
         screen.Summary.ShouldBe("1 flight · 1 flying");
@@ -233,13 +236,14 @@ public sealed partial class InPlayTests
     }
 
     [Fact]
-    public void InPlayJobsKeepRunningQueuedAndWhatFinishedInTheLastTenMinutes()
+    public void InPlayJobsKeepRunningAndWhatFinishedInTheLastTenMinutesAndTheQueuedOnesArePlanned()
     {
         var screen = Jobs().InPlay();
 
-        screen.Lines.Select(l => l.Id).ShouldBe(["jrun", "jque", "jnew", "jedge"]);
+        screen.Lines.Select(l => l.Id).ShouldBe(["jrun", "jnew", "jedge"]);
         screen.Hidden.ShouldBe("2 finished hidden");
-        screen.Summary.ShouldBe("4 jobs · 1 running · 1 queued · 2 finished hidden");
+        screen.Summary.ShouldBe("3 jobs · 1 running · 2 finished hidden");
+        Jobs().Planned().Lines.Select(l => l.Id).ShouldBe(["jque"]);
         Jobs().Summary.ShouldBe("6 jobs · 1 running · 1 queued");
     }
 
@@ -358,11 +362,14 @@ public sealed partial class InPlayTests
         jobs.Lines.Count.ShouldBe(6);
         (home.Flying, flights.Lines.Count, sessions.Lines.Count, jobs.Lines.Count).ShouldBe(before);
 
+        // Home's flights follow the window's choice (#1894): Everything lists the ones In play left out, and nothing is lost from the screens.
         using var other = NewRenderer();
         var everything = new PilotChrome<RgbaImage>(other, new SessionsView<RgbaImage>(other)) { FontPath = SessionsCapture.FontPath };
         everything.Play.ShowEverything();
         everything.Render(sessions, flights, null, jobs, new RectF32(0, 0, 1280, 800));
-        other.Surface.Pixels.ToArray().ShouldBe(inPlay);
+        flights.Lines.Count.ShouldBe(6);
+        (home with { Choice = PlayChoice.Everything }).FlightChips.Count.ShouldBe(3);
+        inPlay.Length.ShouldBe(other.Surface.Pixels.Length);
     }
 
     [Fact]

@@ -53,7 +53,7 @@ public sealed class LegAdmissionTests : LegCommanderTestsBase
         var queued = Leg1("TIA1", "one");
         queued.State.ShouldBe(LegState.Planned);
         queued.Queued.ShouldNotBeNull().ShouldStartWith("waiting for an Opus slot: 1 of 1 flying: du1-other-worker");
-        FlightWaiting.LegState(queued).ShouldStartWith("queued: waiting for an Opus slot");
+        FlightWaiting.LegState(queued).ShouldStartWith("waiting for an Opus slot");
         NoRings();
 
         // Still full: the sweep asks again and changes nothing.

@@ -1057,8 +1057,8 @@ public sealed class FlightMoveTests3 : FlightMoveTestsBase
         _workers.Started.Count.ShouldBe(started);
 
         // Not another node's hand-over, nor one of a head this plane lacks.
-        (await Receive(move with { From = "XX1" })).Error.ShouldNotBeNull().ShouldStartWith("TIA900 is already here (flying on DE1)");
-        (await Receive(move with { Head = new string('a', 40) })).Error.ShouldNotBeNull().ShouldStartWith("TIA900 is already here (flying on DE1)");
+        (await Receive(move with { From = "XX1" })).Error.ShouldNotBeNull().ShouldStartWith("TIA900 is already here (layover on DE1)");
+        (await Receive(move with { Head = new string('a', 40) })).Error.ShouldNotBeNull().ShouldStartWith("TIA900 is already here (layover on DE1)");
     }
 
     [Fact]

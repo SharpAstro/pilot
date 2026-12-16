@@ -203,7 +203,8 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         {
             return $"card:{first}";
         }
-        return rest.StartsWith("held, waiting for", StringComparison.Ordinal) ? $"held:{first}" : $"hold:{first}";
+        // A held flight says its place and what it waits for ("At the gate, waiting for PIL7 to land"); a flight on the owner's hold says "on hold by ...".
+        return !rest.StartsWith("on hold", StringComparison.Ordinal) && rest.Contains("waiting for", StringComparison.Ordinal) ? $"held:{first}" : $"hold:{first}";
     }
 
     /// <summary>The digest's title and lines for (<paramref name="since"/>, <paramref name="now"/>].</summary>
@@ -224,10 +225,10 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         var inPlay = flights.Where(f => f.State != FlightState.Landed).Select(f => f.Code).ToHashSet(StringComparer.Ordinal);
         bool Settled(LegRow leg) => cards.Where(c => c.Subject == Verbs.LegTarget(leg.Flight, leg.Name)).ToList() is { Count: > 0 } about && about.All(c => c.State != CardState.Open);
         var failed = state.Legs().Where(l => l.State == LegState.Failed && inPlay.Contains(l.Flight) && !Settled(l)).ToList();
-        var flying = FlightCounts.Of(flights, state.Legs()).Flying;
+        var places = FlightPlaceCounts.Of(flights, state.Legs()).Text();
 
         var stale = StaleSection.Read(state, now, Bounds(), time.LocalTimeZone);
-        var title = $"Digest: {Count(landed.Count, "landed", "landed")}, {flying} flying, {Count(open.Count, "card open", "cards open")}{(stale.Count > 0 ? $", {stale.Count} gone stale" : "")}";
+        var title = $"Digest: {Count(landed.Count, "landed", "landed")}, {(places.Length == 0 ? "nothing in the air" : places)}, {Count(open.Count, "card open", "cards open")}{(stale.Count > 0 ? $", {stale.Count} gone stale" : "")}";
         var text = new StringBuilder();
         foreach (var line in StaleSection.Lines(stale, flights))
         {
@@ -263,7 +264,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
             }
             foreach (var flight in held)
             {
-                text.AppendLine($"- {flight.Code} held, waiting for {FlightWaiting.For(flight)}");
+                text.AppendLine($"- {flight.Code} {FlightPlaces.StateWords(flight, state.Legs(), [], cards, TimeZoneInfo.Local, DateTimeOffset.UtcNow)}");
             }
             foreach (var leg in failed)
             {

@@ -719,7 +719,8 @@ public sealed class DesignsViewTests
 
         var texts = TextsOf(rig);
         texts.ShouldContain("PIL1153");
-        texts.ShouldContain(state.ToString().ToLowerInvariant());
+        // The page holds no legs, so it never says "flying" or "held" for a flight that is neither landed nor on hold (#1891).
+        texts.ShouldNotContain(state.ToString().ToLowerInvariant());
         texts.ShouldContain("PR #1170");
         texts.ShouldNotContain("PIL9", "a flight built from another version is not this version's");
         ActionsOf(rig).ShouldNotContain("designs:build");

@@ -55,6 +55,7 @@ public sealed class FlightTokensTests
         var (chrome, vessel) = Chrome(1600);
         using var _ = vessel;
         chrome.Flights.Mode = FlightsViewMode.List;
+        chrome.Play.ShowEverything();
         var screen = FlightsPage();
         chrome.Flights.Render(screen, new RectF32(0, 0, 1600, 900));
 

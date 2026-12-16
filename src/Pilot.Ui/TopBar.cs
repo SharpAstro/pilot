@@ -31,6 +31,9 @@ internal sealed record PageHeader(string Title)
     /// <summary>The action id of the <see cref="Hidden"/> clause.</summary>
     public string HiddenAction { get; init; } = "";
 
+    /// <summary>What the page says of the bar's Planned segment (#1894): its count, or on a page with nothing that can be planned the reason it shows In play's content (the segment is then dimmed).</summary>
+    public PlannedSegment Planned { get; init; }
+
     /// <summary>The page's own buttons, in the middle of the bar after its counts: Sync, Archive ended, the view switch, New flight.</summary>
     public IReadOnlyList<Layout.Node> Buttons { get; init; } = [];
 
@@ -53,7 +56,7 @@ internal sealed record PageHeader(string Title)
 
 /// <summary>What a page's bar shares with every other page: the window's own pieces, as the chrome holds them.</summary>
 /// <param name="Nodes">The window's node selection, whose pills the bar shows while there is more than one node.</param>
-/// <param name="Play">The In play / Everything choice, on the pages that use it; null shows no pills.</param>
+/// <param name="Play">The In play / Planned / Everything choice, on the pages that use it; null shows no pills.</param>
 /// <param name="Autopilot">The Autopilot switch.</param>
 /// <param name="About">The ? card, and the update light before it.</param>
 /// <param name="Night">The Night switch, whose state paints the bar on every page.</param>
@@ -141,7 +144,7 @@ internal static class TopBar
         var items = new List<Layout.Node>();
         items.Add(Words(Title(page.Title, palette.Bright), TitleDrop));
         items.AddRange((parts.NodePills ?? parts.Nodes?.Pills(night) ?? []).Select(Control));
-        items.AddRange((parts.Play?.Pills(night) ?? []).Select(Control));
+        items.AddRange((parts.Play?.Pills(night, page.Planned) ?? []).Select(Control));
         if (page.CountMarks is { Count: > 0 } marks)
         {
             items.AddRange(PlayFilter.Marks(parts.Play, marks, page.HiddenMark, page.HiddenAction, palette.Body, palette.RowHoverBg, night).Select(n => Words(n, CountsDrop)));

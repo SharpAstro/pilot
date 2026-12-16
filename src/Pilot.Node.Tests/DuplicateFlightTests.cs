@@ -26,7 +26,7 @@ public sealed class DuplicateFlightTests : LegCommanderTestsBase
         var second = await Create(1);
 
         second.Ok.ShouldBeFalse();
-        second.Error.ShouldNotBeNull().ShouldContain("issue #1 already has TIA1, flying: steer that one");
+        second.Error.ShouldNotBeNull().ShouldContain("issue #1 already has TIA1, at the gate: steer that one");
         _state.Flights().Length.ShouldBe(1);
     }
 

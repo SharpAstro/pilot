@@ -96,6 +96,7 @@ public sealed class IdeaLinksTests
         using var renderer = new RgbaImageRenderer(1280, 800);
         var chrome = NewChrome(renderer);
         var screen = new FlightsScreen(FlightLine.Build([Flight("PIL370", "pilot", 370, "I370")], [], At, []), "test", At);
+        chrome.Play.ShowEverything();
         chrome.Show(PilotPage.Flights);
         chrome.Render(new SessionsScreen([], "test", At), screen, new RectF32(0, 0, 1280, 800));
         chrome.Flights.HandleInput(new InputEvent.KeyDown(InputKey.Enter, InputModifier.None)).ShouldBeTrue();

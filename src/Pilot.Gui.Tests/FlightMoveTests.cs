@@ -122,7 +122,7 @@ public sealed class FlightMoveTests
         rows.Count.ShouldBe(1);
         var words = Runs(arranged, rows[0].Bounds);
         // Said, not only coloured: the row's State column says it under "flying", and the code is the row's.
-        words.Select(r => r.Text).ShouldContain("move failed");
+        words.Select(r => r.Text).ShouldContain(t => t.StartsWith("move failed", StringComparison.Ordinal));
         words.Select(r => r.Text).ShouldContain("TIA1611");
         screen.Lines.Single(l => l.Code == "TIA1611").ToDumpLine().ShouldContain("move failed");
         screen.Lines.Where(l => l.Code != "TIA1611").ShouldAllBe(l => l.MoveMark == null && !l.ToDumpLine().Contains("move failed", StringComparison.Ordinal));
@@ -133,7 +133,8 @@ public sealed class FlightMoveTests
     [InlineData(true)]
     public void FlightMoveEveryWordOnTheRedRowIsAtFourPointFiveToOneOnTheRedItIsDrawnOn(bool selected)
     {
-        var screen = selected ? Screen(Rows) : NewestFirst();
+        // The selected row is the first one shown, and the default order is by place (a flight at the gate comes after the ones flying): the red flight alone is first.
+        var screen = selected ? Screen(Rows[0]) : NewestFirst();
         var p = Palette.Standard;
         var ground = selected ? p.FailedFocusBg : p.FailedBg;
         using var renderer = new RgbaImageRenderer(1600, 900);

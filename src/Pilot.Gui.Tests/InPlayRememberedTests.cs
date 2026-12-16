@@ -44,13 +44,13 @@ public sealed partial class InPlayTests
             File.Exists(file).ShouldBeFalse();
 
             chrome.Play.ShowEverything();
-            File.ReadAllText(file).ShouldContain("\"inPlay\": false");
+            File.ReadAllText(file).ShouldContain("\"play\": \"everything\"");
 
             // A restart: a new chrome on the same file opens on Everything, and its pill says so.
             using var second = NewRenderer();
             var restarted = Chrome(second, file);
             restarted.Play.InPlay.ShouldBeFalse();
-            restarted.Play.Line().ShouldBe("In play [Everything]");
+            restarted.Play.Line().ShouldBe("In play Planned [Everything]");
             Describe(restarted.Flights.Tree(Flights())).ShouldContain("LAND3");
 
             restarted.Play.ShowInPlay();
@@ -74,7 +74,7 @@ public sealed partial class InPlayTests
         Directory.CreateDirectory(PathFolder.Of(file));
         try
         {
-            foreach (var content in new[] { "", "not json", "{", "[]", "{}", "{ \"inPlay\": \"no\" }", "{ \"inPlay\": null }", "\0\0\0" })
+            foreach (var content in new[] { "", "not json", "{", "[]", "{}", "{ \"inPlay\": \"no\" }", "{ \"inPlay\": null }", "{ \"play\": \"nonsense\" }", "{ \"play\": 3 }", "{ \"play\": null }", "\0\0\0" })
             {
                 File.WriteAllText(file, content);
                 new PlayFilter(file).InPlay.ShouldBeTrue(content);

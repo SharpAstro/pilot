@@ -88,8 +88,8 @@ public sealed class FlightMapLayersTests
         var state = new FlightMapLayerState { Nodes = [("de1", "DE1"), ("se1", "SE1")] };
         var items = FlightMapLayerPalette.ItemsFor(state);
 
-        items.Select(i => i.Label).ShouldBe(["Landed", "Held", "Arcs only", "One node", "  DE1", "  SE1", "PR states"]);
-        items.First(i => i.Label == "Held").IsOn.ShouldBeTrue();
+        items.Select(i => i.Label).ShouldBe(["Landed", "Waiting on a flight", "Arcs only", "One node", "  DE1", "  SE1", "PR states"]);
+        items.First(i => i.Label == "Waiting on a flight").IsOn.ShouldBeTrue();
         items.First(i => i.Label == "Landed").IsOn.ShouldBeTrue();
         items.First(i => i.Label == "  DE1").IsAvailable.ShouldBeFalse();
 
@@ -169,7 +169,7 @@ public sealed class FlightMapLayersTests
 
     [Theory]
     [InlineData("landed", "Landed is off")]
-    [InlineData("held", "Held is off")]
+    [InlineData("held", "Waiting on a flight is off")]
     [InlineData("node", "One node shows a node not on the page")]
     [InlineData("arcs", "Arcs only finds no arc between nodes")]
     public void AMapTheLayersLeaveEmptySaysWhichLayerHidesItsFlightsAndKeepsTheMenu(string layer, string why)
@@ -220,7 +220,7 @@ public sealed class FlightMapLayersTests
         FlightLine[] lines = [Line(Flight("B", FlightState.Held), De1), Line(Flight("S"), Se1, Leg("S", "one", 1, LegState.Flying))];
         var held = new[] { lines[0] };
 
-        FlightMapLayers.Hiding(held, state, FlightMap.Build(held, state)).ShouldBe("No flight on the map: Held is off; One node shows SE1, which has none. The LAYERS menu changes what it shows.");
+        FlightMapLayers.Hiding(held, state, FlightMap.Build(held, state)).ShouldBe("No flight on the map: Waiting on a flight is off; One node shows SE1, which has none. The LAYERS menu changes what it shows.");
         FlightMapLayers.Hiding(lines, state, FlightMap.Build(lines, state)).ShouldBeNull();
         FlightMapLayers.Hiding([], state, FlightMap.Build([], state)).ShouldBeNull();
     }

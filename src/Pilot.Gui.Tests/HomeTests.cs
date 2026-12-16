@@ -111,9 +111,9 @@ public sealed class HomeTests
         var cards = CardsScreen.From([Card("c1", CardBin.Ring), Card("c2", CardBin.ForYou, passing), Card("c3", CardBin.ForYou, pending)]);
         var home = new HomeScreen(Flights(Flight("ORB206", FlightState.Held, "ORB204")), NoSessions, NoJobs, cards);
 
-        home.Waiting.ShouldBe("1 ringing · 2 for you · 1 flight held · 1 PR cleared to land");
-        // A held flight is not flying: only its leg-less row is a chip.
-        home.Flying.ShouldBe("Nothing is flying");
+        home.Waiting.ShouldBe("1 ringing · 2 for you · 1 PR cleared to land");
+        // A held flight waits on another flight, not on the person: it is said as a place beside what flies, never under what waits on them.
+        home.Flying.ShouldBe("1 at the gate");
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public sealed class HomeTests
         var jobs = Jobs(sessions);
         var home = new HomeScreen(Flights(Flight("ORB204", FlightState.Flying), Flight("ORB205", FlightState.Landed)), sessions, jobs, CardsScreen.Empty);
 
-        home.FlightChips.Select(c => c.Label).ShouldBe(["ORB204 · flying"]);
+        home.FlightChips.Select(c => c.Label).ShouldBe(["ORB204 · Flying"]);
         home.FlightChips.Single().Flight.ShouldNotBeNull().Code.ShouldBe("ORB204");
         home.SessionChips.Select(c => c.Session.ShouldNotBeNull()).ShouldAllBe(s => s.IsLive);
         home.SessionChips.Select(c => c.Label).ShouldContain("xy1-orb204-parser");
@@ -191,7 +191,7 @@ public sealed class HomeTests
         described.ShouldContain("Home");
         described.ShouldContain("1 flight flying");
         described.ShouldContain("Nothing waits on you");
-        described.ShouldContain("ORB204 · flying");
+        described.ShouldContain("ORB204 · Flying");
         described.ShouldContain("j14 · running");
     }
 
@@ -215,6 +215,6 @@ public sealed class HomeTests
         var sessions = Sessions();
         var dump = new HomeScreen(Flights(Flight("ORB204", FlightState.Flying)), sessions, Jobs(sessions), CardsScreen.Empty).ToDump();
 
-        dump.ShouldStartWith("flying: 1 flight flying · 1 leg flying · 1 live worker · 1 job running\nwaiting: Nothing waits on you\nflights: ORB204 · flying");
+        dump.ShouldStartWith("flying: 1 flight flying · 1 leg flying · 1 live worker · 1 job running\nwaiting: Nothing waits on you\nflights: ORB204 · Flying");
     }
 }

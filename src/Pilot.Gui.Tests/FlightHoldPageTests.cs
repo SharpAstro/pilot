@@ -43,7 +43,7 @@ public sealed class FlightHoldPageTests
         var line = FlightLine.Build([Flight(true)], [], Live.At, [Leg(LegState.Done, 1), Leg(LegState.Planned, 2)]).Single();
 
         // The state says on hold (not flying), and the detail who and why, without saying it twice.
-        (line.State, line.StateDetail).ShouldBe(("on hold", $"by seb: {Why}"));
+        (line.State, line.StateDetail).ShouldBe(("On hold", $"by seb: {Why}"));
         var actions = FlightAction.For(line);
         actions.Select(a => a.Label).ShouldContain("Release");
         actions.Single(a => a.Label == "Release").Verb.ShouldBe(Verbs.Unground);
@@ -57,9 +57,9 @@ public sealed class FlightHoldPageTests
     [Fact]
     public void AHeldFlightIsNotShownAsFlyingAndALandedOneNeverAsHeld()
     {
-        FlightLine.From(Flight(true), [], Live.At).State.ShouldBe("on hold");
-        FlightLine.From(Flight(false), [], Live.At).State.ShouldBe("flying");
-        FlightLine.From(Flight(true) with { State = FlightState.Landed }, [], Live.At).State.ShouldBe("landed");
+        FlightLine.From(Flight(true), [], Live.At).State.ShouldBe("On hold");
+        FlightLine.From(Flight(false), [], Live.At).State.ShouldBe("At the gate");
+        FlightLine.From(Flight(true) with { State = FlightState.Landed }, [], Live.At).State.ShouldBe("Landed");
     }
 
     [Theory]
@@ -70,6 +70,7 @@ public sealed class FlightHoldPageTests
         var line = FlightLine.Build([Flight(true, LongWhy)], [], Live.At, [Leg(LegState.Planned, 1)]).Single();
         using var vessel = new RgbaImageRenderer((uint)width, 900);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
         var flights = chrome.Flights;
         flights.Mode = FlightsViewMode.List;
         flights.CanCommand = true;
@@ -80,8 +81,8 @@ public sealed class FlightHoldPageTests
 
         var detail = $"by seb: {LongWhy}";
         arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value)
-            .ShouldContain(t => t.Contains("on hold", StringComparison.Ordinal));
-        arranged.Select(a => a.Node).ShouldContain(n => n.Tooltip == detail);
+            .ShouldContain(t => t.Contains("on hold", StringComparison.OrdinalIgnoreCase));
+        arranged.Select(a => a.Node).ShouldContain(n => n.Tooltip != null && n.Tooltip.StartsWith(FlightPlaces.Tooltip(FlightPlace.OnHold), StringComparison.Ordinal) && n.Tooltip.Contains(detail, StringComparison.Ordinal));
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
     }
 
@@ -100,6 +101,7 @@ public sealed class FlightHoldPageTests
             var lines = FlightLine.Build([Flight(false, code: "PIL770"), Flight(true), Flight(true, LongWhy, "PIL772")], [], Live.At, [Leg(LegState.Planned, 1)]);
             using var vessel = new RgbaImageRenderer((uint)width, 420);
             var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+            chrome.Play.ShowEverything();
             chrome.Flights.Mode = FlightsViewMode.List;
             chrome.Flights.CanCommand = true;
             chrome.Flights.OnAction = _ => Task.FromResult<string?>(null);
@@ -111,6 +113,7 @@ public sealed class FlightHoldPageTests
             var detailScreen = new FlightsScreen([.. detailLines], "test", Live.At);
             using var page = new RgbaImageRenderer((uint)width, 520);
             var detailChrome = new PilotChrome<RgbaImage>(page, new SessionsView<RgbaImage>(page)) { FontPath = SessionsCapture.FontPath };
+            detailChrome.Play.ShowEverything();
             detailChrome.Flights.Mode = FlightsViewMode.List;
             detailChrome.Flights.CanCommand = true;
             detailChrome.Flights.OnAction = _ => Task.FromResult<string?>(null);
@@ -128,19 +131,18 @@ public sealed class FlightHoldPageTests
         var screen = new FlightsScreen([.. lines], "test", Live.At);
 
         // The two rows that say "on hold" are not in the flying count above them.
-        screen.Counts.ShouldBe("3 flights · 1 flying · 2 on hold");
-        screen.Summary.ShouldBe("3 flights · 1 flying · 2 on hold");
+        screen.Counts.ShouldBe("3 flights · 1 at the gate · 2 on hold");
+        screen.Summary.ShouldBe("3 flights · 1 at the gate · 2 on hold");
         // A landed flight on hold is landed, not on hold; a flight on hold and Held (waiting on a connection) is counted once, as on hold.
         var rows = new[] { Flight(true) with { State = FlightState.Landed }, Flight(true, code: "PIL773") with { State = FlightState.Held }, Flight(false, code: "PIL774") with { State = FlightState.Held }, Flight(false, code: "PIL775") };
-        FlightCounts.Of(rows).ShouldBe(new FlightCounts(Flying: 1, Held: 1, OnHold: 1));
+        FlightPlaceCounts.Of(rows, []).ShouldBe(new FlightPlaceCounts(Flying: 0, InReview: 0, AtTheGate: 2, Layover: 0, Circling: 0, OnHold: 1));
         // The count Home says for flights flying is the same one.
         var home = new HomeScreen(screen, new SessionsScreen([], "test", Live.At), new JobsScreen([], "test", Live.At), CardsScreen.Empty);
-        home.Flying.ShouldBe("1 flight flying");
-        // Home's chip of a flight on hold is amber like its row, not the green of a flying one.
+        home.Flying.ShouldBe("1 at the gate · 2 on hold");
+        // Home's chip of a flight on hold says so in its label and its tone, not the tone of a flying one.
         var chip = home.FlightChips.Single(c => c.Flight.ShouldNotBeNull().Code == "PIL771");
         chip.Tone.ShouldBe("on hold");
-        HomeView<RgbaImage>.TintOf(chip.Tone).ShouldBe(HomeView<RgbaImage>.TintOf("held"));
-        HomeView<RgbaImage>.TintOf(chip.Tone).ShouldNotBe(HomeView<RgbaImage>.TintOf("flying"));
+        chip.Label.ShouldContain("On hold");
         // What waits on you counts a flight on hold and also Held (waiting on a connection) once, with the header: not as a held flight.
         var both = new FlightsScreen([.. FlightLine.Build([Flight(true, code: "PIL776") with { State = FlightState.Held }], [], Live.At)], "test", Live.At);
         new HomeScreen(both, new SessionsScreen([], "test", Live.At), new JobsScreen([], "test", Live.At), CardsScreen.Empty).Waiting.ShouldNotContain("held");
@@ -152,6 +154,7 @@ public sealed class FlightHoldPageTests
         var line = FlightLine.Build([Flight(true)], [], Live.At).Single();
         using var vessel = new RgbaImageRenderer(1000, 900);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
         var flights = chrome.Flights;
         flights.Mode = FlightsViewMode.List;
         flights.CanCommand = true;
@@ -164,7 +167,7 @@ public sealed class FlightHoldPageTests
         var text = arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value).ToList();
 
         var said = string.Join(" / ", text);
-        string.Join(" ", text).Replace("  ", " ").ShouldContain($"on hold by seb: {Why}");
+        string.Join(" ", text).Replace("  ", " ").ShouldContain($"On hold · by seb: {Why}");
         text.ShouldContain(t => t.Contains("Release", StringComparison.Ordinal), said);
         // The node refuses a plan while the hold stands (PlanFlight is not let through), and the page said "not planned yet: no planner is running".
         text.ShouldNotContain(t => t.Contains("Plan it", StringComparison.Ordinal) || t.Contains("Plan a leg", StringComparison.Ordinal) || t.Contains("not planned yet", StringComparison.Ordinal), said);
@@ -192,6 +195,7 @@ public sealed class FlightHoldPageTests
         var line = FlightLine.Build([Flight(held)], [], Live.At, [Leg(LegState.Planned, 1)]).Single();
         using var vessel = new RgbaImageRenderer((uint)width, 900);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
         var flights = chrome.Flights;
         flights.Mode = FlightsViewMode.List;
         flights.CanCommand = true;
@@ -212,17 +216,17 @@ public sealed class FlightHoldPageTests
         {
             // A flight not held offers Hold, on the row's panel and in the detail alike, and no Release.
             text.ShouldContain(t => t.Trim() == "Hold", said);
-            text.ShouldNotContain(t => t.Contains("Release", StringComparison.Ordinal) || t.Contains("on hold", StringComparison.Ordinal), said);
+            text.ShouldNotContain(t => t.Contains("Release", StringComparison.Ordinal) || t.Contains("on hold", StringComparison.OrdinalIgnoreCase), said);
         }
         else
         {
             if (detail)
             {
-                string.Join(" ", text).Replace("  ", " ").ShouldContain($"on hold (by seb: {Why})");
+                string.Join(" ", text).Replace("  ", " ").ShouldContain($"On hold · by seb: {Why}");
             }
             else
             {
-                text.ShouldContain(t => t.Contains("on hold", StringComparison.Ordinal), said);
+                text.ShouldContain(t => t.Contains("on hold", StringComparison.OrdinalIgnoreCase), said);
             }
             // The row's panel and the detail offer Release, and no step the node would refuse.
             text.ShouldContain(t => t.Contains("Release", StringComparison.Ordinal), said);

@@ -1231,7 +1231,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         {
             { State: LegState.Flying } => $"its {holder.Name} leg is flying",
             { State: LegState.Planned } when pause is { } until && now < until => $"its {holder.Name} leg waits for GitHub's pause to end",
-            { State: LegState.Planned, Queued: { } queued } => $"its {holder.Name} leg is queued: {queued}",
+            { State: LegState.Planned, Queued: { } queued } => $"its {holder.Name} leg is next, {AdmissionReasons.Short(queued)}",
             _ when flight.Review is { State: ReviewState.Reviewing } => "its review is running",
             _ when legs?.Starting(flight.Code) == true => "a start is out",
             _ when flight.Queued is { } waits => $"the flight waits in admission: {waits}",

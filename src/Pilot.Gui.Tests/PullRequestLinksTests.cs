@@ -498,6 +498,7 @@ public sealed class PullRequestLinksTests
         var screen = Prs();
         // The second flight's PR is not on the node's list (merged, say): it has no chip, and nothing else changes.
         var flights = Flights(Flight("PIL252", "pilot", 252, 252), Flight("TIA1799", "tianwen", 1799, 1799), Flight("DIR9", "DIR.Lib", 9, 9));
+        chrome.Play.ShowEverything();
         chrome.Show(PilotPage.Flights);
         chrome.Flights.Mode = view == "Night" ? FlightsViewMode.Canvas : Enum.Parse<FlightsViewMode>(view);
         chrome.Night.On = view == "Night";
@@ -535,6 +536,7 @@ public sealed class PullRequestLinksTests
         var chrome = Window(renderer);
         var screen = Prs();
         var flights = Flights(Flight("PIL252", "pilot", 252, 252), Flight("DIR9", "DIR.Lib", 9, 9));
+        chrome.Play.ShowEverything();
         chrome.Show(PilotPage.Flights);
         Draw(chrome, flights, null, screen);
 

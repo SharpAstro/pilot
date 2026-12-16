@@ -190,7 +190,7 @@ public static class Admission
     private static AdmissionDecision? FirstHolderGate(AdmissionInput input, AdmissionRequest request, FleetFlight? flight) =>
         input.OneFlightPerRepo && flight is not null && flight.HoldsRepo && flight.Phase != AdmissionPhase.Landed
         && FirstHolder(input, flight) is { } first && first.Key != flight.Key
-            ? new AdmissionDecision.Wait($"waiting for the repo {flight.Repo}: {Name(first, flight)} goes first ({HoldsBecause(first)}); one flight per repo", Name(first, flight))
+            ? new AdmissionDecision.Wait(AdmissionReasons.BuildRepoFirst(flight.Repo, Name(first, flight), HoldsBecause(first)), Name(first, flight))
             : null;
 
     // A flight that does not hold its repo yet waits for the one that does, or is let by to break a cycle of waits.
@@ -204,7 +204,7 @@ public static class Admission
     // free any, and a browser eating the memory would park every flight for good (review of #934).
     private static AdmissionDecision? MemoryGate(AdmissionInput input, AdmissionRequest request, FleetFlight? flight) =>
         input.FreeMemory is { } free && free < input.MemoryFloor && input.Sessions.Any(s => !s.Meta)
-            ? new AdmissionDecision.Wait($"waiting for memory: {free / (1024.0 * 1024 * 1024):0.0} GB available, {input.MemoryFloor / (1024.0 * 1024 * 1024):0.0} GB needed to start a session")
+            ? new AdmissionDecision.Wait(AdmissionReasons.BuildMemory(free / (1024.0 * 1024 * 1024), input.MemoryFloor / (1024.0 * 1024 * 1024)))
             : null;
 
     // Reviews and fixers wait in a queue: at most ReviewLimit at once, whatever their model, since each builds and tests in its own worktree (#912).
@@ -212,13 +212,13 @@ public static class Admission
         request.Role is AdmissionRole.Reviewer or AdmissionRole.Fixer && input.ReviewLimit > 0
         && input.Sessions.Where(s => !s.Meta && s.Role is AdmissionRole.Reviewer or AdmissionRole.Fixer).DistinctBy(s => s.Key).ToArray() is { } reviewing
         && reviewing.Length >= input.ReviewLimit
-            ? new AdmissionDecision.Wait($"waiting for a review slot: {reviewing.Length} of {input.ReviewLimit} reviews and fixers running: {string.Join(", ", reviewing.Select(s => s.Label))}")
+            ? new AdmissionDecision.Wait(AdmissionReasons.BuildReviewSlot(reviewing.Length, input.ReviewLimit, string.Join(", ", reviewing.Select(s => s.Label))))
             : null;
 
     private static AdmissionDecision? OpusGate(AdmissionInput input, AdmissionRequest request, FleetFlight? flight) =>
         IsOpus(request.Model) && input.OpusCap > 0
         && input.Sessions.Where(s => !s.Meta && IsOpus(s.Model)).DistinctBy(s => s.Key).ToArray() is { } opus && opus.Length >= input.OpusCap
-            ? new AdmissionDecision.Wait($"waiting for an Opus slot: {opus.Length} of {input.OpusCap} flying: {string.Join(", ", opus.Select(s => (s.Node.Equals(request.Node, StringComparison.OrdinalIgnoreCase) || request.Node is null ? s.Label : $"{s.Label} on {s.Node}") + (s.Note is null ? "" : $" ({s.Note})")))}",
+            ? new AdmissionDecision.Wait(AdmissionReasons.BuildOpus(opus.Length, input.OpusCap, string.Join(", ", opus.Select(s => (s.Node.Equals(request.Node, StringComparison.OrdinalIgnoreCase) || request.Node is null ? s.Label : $"{s.Label} on {s.Node}") + (s.Note is null ? "" : $" ({s.Note})")))),
                 string.Join(", ", opus.Select(s => OpusBehind(s, request)).Distinct()))
             : null;
 
@@ -255,16 +255,16 @@ public static class Admission
                 var breaker = wanting.OrderBy(f => f, Ranking(dependents)).FirstOrDefault();
                 if (breaker is null)
                 {
-                    return new AdmissionDecision.Wait($"waiting for the repo {flight.Repo}: {Name(holders[0], flight)} holds it", Name(holders[0], flight));
+                    return new AdmissionDecision.Wait(AdmissionReasons.BuildRepoHolds(flight.Repo, Name(holders[0], flight)), Name(holders[0], flight));
                 }
                 if (breaker.Key == flight.Key)
                 {
                     return new AdmissionDecision.AdmitToBreakCycle(CardText(cycle, byKey, flight));
                 }
-                return new AdmissionDecision.Wait($"waiting for the repo {flight.Repo}: {Name(holders[0], flight)} holds it, and {Name(breaker, flight)} goes first to break a cycle", Name(breaker, flight));
+                return new AdmissionDecision.Wait(AdmissionReasons.BuildRepoCycle(flight.Repo, Name(holders[0], flight), Name(breaker, flight)), Name(breaker, flight));
             }
             var holder = holders[0];
-            return new AdmissionDecision.Wait($"waiting for the repo {flight.Repo}: {Name(holder, flight)} holds it ({HoldsBecause(holder)})", Name(holder, flight));
+            return new AdmissionDecision.Wait(AdmissionReasons.BuildRepoHolds(flight.Repo, Name(holder, flight), HoldsBecause(holder)), Name(holder, flight));
         }
         // Nobody holds it: the ones others depend on go first, so a flight a held flight waits for is never behind it.
         var first = live.Where(f => SameRepo(f, flight) && WantsRepo(f) && !f.Priority && !f.HoldsRepo)
@@ -274,9 +274,7 @@ public static class Admission
         if (first is not null && first.Key != flight.Key && Ranking(dependents).Compare(first, flight) < 0)
         {
             var count = dependents.GetValueOrDefault(first.Key);
-            return new AdmissionDecision.Wait($"waiting for its turn on {flight.Repo}: {Name(first, flight)} goes first"
-                + (count > 0 ? $" ({count} {(count == 1 ? "flight waits" : "flights wait")} for it)" : "")
-                + (first.ReviewNext ? " (only its review is left)" : ""), Name(first, flight));
+            return new AdmissionDecision.Wait(AdmissionReasons.BuildTurn(flight.Repo, Name(first, flight), count, first.ReviewNext), Name(first, flight));
         }
         return null;
     }

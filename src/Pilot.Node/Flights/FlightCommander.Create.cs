@@ -179,8 +179,8 @@ public sealed partial class FlightCommander
         var duplicateWhy = command.Why?.Trim() ?? "";
         if (live is not null)
         {
-            var liveState = live.OnHold is { } liveHold && FlightWaiting.OnHoldText(live) is not null ? $"on hold by {liveHold.By}"
-                : live.State == FlightState.Held ? "held" : "flying";
+            var liveState = FlightWaiting.OnHoldText(live) is not null && live.OnHold is { } liveHold ? $"on hold by {liveHold.By}"
+                : FlightPlaces.Lower(FlightPlaces.Of(live, state.Legs()));
             var said = $"{item.Noun} already has {live.Code}, {liveState}: steer that one";
             if (!anyway)
             {

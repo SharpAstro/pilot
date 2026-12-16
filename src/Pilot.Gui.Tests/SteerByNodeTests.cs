@@ -143,6 +143,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         using var vessel = new RgbaImageRenderer(1280, 800);
         var asked = new List<string>();
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
         chrome.Flights.CanCommand = true;
         chrome.Flights.CanSteer = clients.CanSteer;
         chrome.Flights.OnConnect = node => { asked.Add(node.Where); return Task.FromResult<string?>(null); };
@@ -203,6 +204,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         using var clients = new FleetClients(here, where => where == _le1.Endpoint, e => NodeClient.Remote(e));
         using var vessel = new RgbaImageRenderer(1280, 800);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
         chrome.Flights.CanCommand = true;
         chrome.Flights.CanSteer = clients.CanSteer;
         var acted = new List<FlightAction>();
@@ -372,7 +374,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
 
     private static NodeSummary Summary() => new()
     {
-        Connected = true, Status = "live", Stream = "s", Account = null, LiveSessions = 1, WaitingOnYou = 0, Flying = 0, Rings = 0,
+        Connected = true, Status = "live", Stream = "s", Account = null, LiveSessions = 1, WaitingOnYou = 0, Rings = 0,
         Node = new NodeInfo { WireVersion = 1, Version = "2.0.9", MachineName = "DESKTOP-7", MachinePrefix = "SE1", ProcessId = 1, StartedAt = Live.At, DataFolder = "/d", SocketPath = "/s", Stream = "s" },
     };
 

@@ -757,8 +757,9 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
         var closed = _state.Cards(openOnly: false).Single(c => c.Id == card.Id);
         closed.ClosedBy.ShouldBe("node");
-        closed.Outcome.ShouldNotBeNull().ShouldContain("is queued");
-        closed.Outcome.ShouldContain(InLine);
+        closed.Outcome.ShouldNotBeNull().ShouldContain("leg is next");
+        // The outcome names the queue in the place line's words (#1891): what is next and what it waits for.
+        closed.Outcome.ShouldContain("waiting for PIL9");
     }
 
     [Fact]

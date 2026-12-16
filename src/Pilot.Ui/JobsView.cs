@@ -159,19 +159,56 @@ internal sealed record JobsScreen(IReadOnlyList<JobLine> Lines, string Source, D
     // While the history is coming the finished rows held are only those the in-play snapshot carried: the hidden count is a count so far (PIL1723 R1.12).
     private string SoFar => HistoryComing ? " so far" : "";
 
+    /// <summary>How many jobs are planned: the queued ones, which the bar's Planned segment counts.</summary>
+    public int PlannedCount => PlannedTotal ?? Lines.Count(l => l.Row.State == JobState.Queued);
+
+    /// <summary>The queued count of the whole page a filter took this one from; null on a page nothing filtered.</summary>
+    public int? PlannedTotal { get; init; }
+
+    /// <summary>The count of jobs in play on the whole page a filter took this one from; null on a page nothing filtered.</summary>
+    public int? InPlayTotal { get; init; }
+
+    /// <summary>The page for <paramref name="choice"/>: In play, Planned (the queued jobs) or all of it (#1894).</summary>
+    public JobsScreen For(PlayChoice choice, string? keep = null) => choice switch
+    {
+        PlayChoice.InPlay => InPlay(keep),
+        PlayChoice.Planned => Planned(keep),
+        _ => this,
+    };
+
+    private bool Recent(JobLine l) => (l.Row.EndedAt ?? l.Row.StartedAt) >= AsOf - PlayFilter.JobsFinished;
+
+    private static bool Queued(JobLine l) => l.Row.State == JobState.Queued;
+
     /// <summary>
-    /// The jobs in play: running and queued, and what finished in the last <see cref="PlayFilter.JobsFinished"/> before
-    /// <see cref="AsOf"/>, so a result just in is still seen.
+    /// The jobs in play: the running ones, and what finished in the last <see cref="PlayFilter.JobsFinished"/> before
+    /// <see cref="AsOf"/>, so a result just in is still seen. A queued job is planned (#1894), not in play.
     /// </summary>
     /// <param name="keep">The key of a row to show whatever its state (a jump to it), which the page says is outside In play.</param>
     public JobsScreen InPlay(string? keep = null)
     {
-        var since = AsOf - PlayFilter.JobsFinished;
-        bool Moves(JobLine l) => l.Live || (l.Row.EndedAt ?? l.Row.StartedAt) >= since;
+        bool Moves(JobLine l) => !Queued(l) && (l.Live || Recent(l));
         var kept = Lines.Where(l => Moves(l) || l.Key == keep).ToList();
-        var hidden = Lines.Count - kept.Count;
+        var hidden = Lines.Count(l => !Queued(l) && !Moves(l) && l.Key != keep);
         var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Key == keep && !Moves(l));
-        return this with { Lines = kept, Hidden = hidden > 0 ? $"{hidden} finished hidden{SoFar}" : null, Outside = outside is null ? null : $"{outside.Id} is outside In play" };
+        return this with
+        {
+            Lines = kept, Hidden = hidden > 0 ? $"{hidden} finished hidden{SoFar}" : null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(Moves),
+            Outside = outside is null ? null : $"{outside.Id} is outside In play",
+        };
+    }
+
+    /// <summary>The planned jobs: the queued ones, in the queue's order.</summary>
+    /// <param name="keep">The key of a row to show whatever its state (a jump to it), which the page says is outside Planned.</param>
+    public JobsScreen Planned(string? keep = null)
+    {
+        var kept = Lines.Where(l => Queued(l) || l.Key == keep).ToList();
+        var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Key == keep && !Queued(l));
+        return this with
+        {
+            Lines = kept, Hidden = null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(l => !Queued(l) && (l.Live || Recent(l))),
+            Outside = outside is null ? null : $"{outside.Id} is outside Planned",
+        };
     }
 }
 
@@ -384,9 +421,9 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         // A job that is done is shown too, whatever In play says, until the selection moves off it.
         _pinned = job.Key;
         // The index is into the rows the page shows, so into the jobs in play while it shows only those.
-        if (Play is { InPlay: true })
+        if (Play is { Choice: not PlayChoice.Everything } play)
         {
-            screen = screen.InPlay(_pinned);
+            screen = screen.For(play.Choice, _pinned);
         }
         screen = screen with { Lines = Table.Order(screen.Lines, l => l.Node?.Name ?? "", SortKeys) };
         _shown = [.. screen.Lines.Select(l => l.Key)];
@@ -430,9 +467,9 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             _pinned = null;
         }
-        if (Play is { InPlay: true })
+        if (Play is { Choice: not PlayChoice.Everything } play)
         {
-            screen = screen.InPlay(_pinned);
+            screen = screen.For(play.Choice, _pinned);
         }
         // The job selected before a sort, found again by its key in the sorted rows: it keeps the selection wherever the sort puts it.
         var kept = Table.Sort is not null && Selected >= 0 && Selected < _shown.Count ? _shown[Selected] : null;
@@ -633,6 +670,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             Counts = screen.Counts + (screen.HistoryComing ? " · finished jobs are coming" : ""),
             Hidden = screen.Hidden,
             HiddenAction = "jobs:play-all",
+            Planned = new PlannedSegment(screen.PlannedCount),
             Source = PageHeader.SourceLine(screen.Source, screen.AsOf, screen.Outside),
         }, new TopBarParts(Nodes, Play, Autopilot, About, Night));
 
@@ -640,6 +678,17 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     {
         if (screen.Lines.Count == 0)
         {
+            if (screen.Read && !screen.HistoryComing && Play is { } play && play.Choice == PlayChoice.InPlay && screen.PlannedCount > 0)
+            {
+                var queued = screen.PlannedCount;
+                return EmptyState.Choice($"Nothing is in play; {queued} {(queued == 1 ? "job is" : "jobs are")} planned", "Show Planned", "jobs:show-planned", play.ShowPlanned, Palette.Current);
+            }
+            if (screen.Read && Play is { } planning && planning.Choice == PlayChoice.Planned)
+            {
+                return screen.InPlayTotal is > 0 and var running
+                    ? EmptyState.Choice($"Nothing is planned; {running} {(running == 1 ? "job is" : "jobs are")} in play", "Show In play", "jobs:show-in-play", planning.ShowInPlay, Palette.Current)
+                    : Layout.Builder.Text("Nothing is planned: no job waits in the queue. Everything, above, shows all", 16f, Dim, TextAlign.Center).Selectable().Stretch();
+            }
             return Layout.Builder.Text(EmptyState.Line(screen.Read, screen.Source, screen.HistoryComing ? "No job in play yet: the finished ones are coming from the node" : screen.Hidden is null ? "No jobs yet: a worker hands one over with pilot run -- <command>" : "No job in play: Everything, above, shows the finished"), 16f, Dim, TextAlign.Center).Selectable().Stretch();
         }
 

@@ -85,11 +85,11 @@ internal static class StatusMarkdown
             if (group.Members.Length == 1)
             {
                 var queued = group.Members[0];
-                facts.Add($"**queued** {queued.Code}{(queued.MarkName() is { } mark ? $" ({mark})" : "")} {Text(queued.Title ?? "")}: {why}");
+                facts.Add($"**waiting** {queued.Code}{(queued.MarkName() is { } mark ? $" ({mark})" : "")} {Text(queued.Title ?? "")} ({PilotCommand.PlaceWord(snapshot, queued.Code)}): {why}");
                 continue;
             }
-            facts.Add($"**queued ({group.Members.Length})** {why}" + string.Concat(group.Members.Select(q =>
-                $"\n  - {q.Code}{(q.MarkName() is { } mark ? $" ({mark})" : "")} {Text(q.Title ?? "")}")));
+            facts.Add($"**waiting ({group.Members.Length})** {why}" + string.Concat(group.Members.Select(q =>
+                $"\n  - {q.Code}{(q.MarkName() is { } mark ? $" ({mark})" : "")} {Text(q.Title ?? "")} ({PilotCommand.PlaceWord(snapshot, q.Code)})")));
         }
         if (facts.Count > 0)
         {
@@ -121,12 +121,7 @@ internal static class StatusMarkdown
         }
         foreach (var flight in flights)
         {
-            var state = FlightWaiting.OnHoldText(flight) is { } onHold && flight.State != FlightState.Landed ? onHold : flight.State switch
-            {
-                FlightState.Held => $"held, waiting for {FlightWaiting.For(flight)}",
-                FlightState.Landed => flight.MovedTo?.Text ?? "landed",
-                _ => FlightPhases.Of(flight, snapshot.Legs) == FlightPhase.Queued && FlightPhases.QueuedText(flight, snapshot.Legs, zone ?? TimeZoneInfo.Local, now ?? DateTimeOffset.UtcNow) is { } queuedText ? queuedText : FlightWaiting.HoldingText(flight, FlightWaiting.CapCardOf(flight, snapshot.Cards)) is { } holding ? $"flying, {holding}" : "flying",
-            };
+            var state = FlightPlaces.StateWords(flight, snapshot.Legs, snapshot.Sessions, snapshot.Cards, zone ?? TimeZoneInfo.Local, now ?? DateTimeOffset.UtcNow);
             text.AppendLine($"### {flight.Code} · {Text(flight.Title ?? flight.Item.Noun)}").AppendLine();
             var issue = $"{flight.Repo} {flight.Item.Display}";
             var line = new List<string>

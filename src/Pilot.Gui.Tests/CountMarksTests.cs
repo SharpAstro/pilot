@@ -16,13 +16,13 @@ public sealed class CountMarksTests
 {
     private static readonly CountMark[] All =
     [
-        new(46, "flights"), new(1, "flying", CountIcon.Flying), new(42, "queued", CountIcon.Queued), new(1, "held", CountIcon.Held),
+        new(46, "flights"), new(1, "flying", CountIcon.Flying), new(42, "at the gate", CountIcon.AtTheGate), new(1, "on layover", CountIcon.Layover),
         new(2, "on hold", CountIcon.OnHold), new(3, "fix rounds", CountIcon.FixRounds),
     ];
 
     private static readonly CountMark Landed = new(149, "landed hidden", CountIcon.Landed);
 
-    private const string Words = "46 flights · 1 flying · 42 queued · 1 held · 2 on hold · 3 fix rounds";
+    private const string Words = "46 flights · 1 flying · 42 at the gate · 1 on layover · 2 on hold · 3 fix rounds";
 
     private static Layout.Node Bar(NightSwitch night, PlayFilter play)
     {
@@ -87,10 +87,10 @@ public sealed class CountMarksTests
     {
         var screen = new FlightsScreen(FlightLine.Build([], [], Live.At), "test", Live.At);
 
-        screen.CountMarks.Select(m => m.Text).ShouldBe(["0 flights", "0 flying"]);
-        screen.Counts.ShouldBe("0 flights · 0 flying");
-        AboutCard.CountMarks.What.ShouldBe("flying, queued, held, on hold, fix rounds, landed");
-        AboutCard.CountMarks.What.Length.ShouldBeLessThanOrEqualTo(AboutCard.TerminalLineChars);
+        screen.CountMarks.Select(m => m.Text).ShouldBe(["0 flights"]);
+        screen.Counts.ShouldBe("0 flights");
+        string.Join(", ", AboutCard.CountMarks.Select(r => r.What)).ShouldBe("flying, in review, at the gate, on layover, circling, on hold, fix rounds, landed");
+        AboutCard.CountMarks.ShouldAllBe(r => r.What.Length <= AboutCard.TerminalLineChars);
     }
 
     [Fact]
@@ -109,13 +109,13 @@ public sealed class CountMarksTests
             State = PrReviewState.Reviewed, Fixer = "de1-fix-pilot-1000", FixRound = 1, StartedAt = Live.At,
         };
         var sessions = new[] { Live.Row("s1", "de1-fix-pilot-1000", SessionState.Working) };
-        // One of each count the screen draws: flying, queued, held, on hold and a fix round.
+        // A flight with no leg flown is at the gate, the owner's hold is on hold, and a fix round has its own count.
         var screen = new FlightsScreen(FlightLine.Build(
-            [Flight("FLY"), Flight("QUE", queued: "waiting for an Opus slot"), Flight("HLT", FlightState.Held), Flight("HLD", hold: new FlightOnHold { Reason = "wait", Since = Live.At, By = "seb" })],
+            [Flight("GAT"), Flight("QUE", queued: "waiting for an Opus slot"), Flight("HLD", hold: new FlightOnHold { Reason = "wait", Since = Live.At, By = "seb" })],
             sessions, Live.At), "test", Live.At) { Rounds = PrRoundLine.Build([round], sessions) };
 
         var marks = screen.CountMarks.Where(m => m.Icon is not null).ToList();
-        marks.Select(m => m.Icon).ShouldBe([CountIcon.Flying, CountIcon.Queued, CountIcon.Held, CountIcon.OnHold, CountIcon.FixRounds]);
+        marks.Select(m => m.Icon).ShouldBe([CountIcon.AtTheGate, CountIcon.OnHold, CountIcon.FixRounds]);
         foreach (var mark in marks)
         {
             mark.Words.ShouldBe(CountMark.WordsOf(mark.Icon.ShouldNotBeNull(), mark.Count), mark.Text);
@@ -123,7 +123,7 @@ public sealed class CountMarksTests
         marks.Where(m => m.Icon != CountIcon.FixRounds).ShouldAllBe(m => m.Words == m.Icon.ShouldNotBeNull().Word);
         new CountMark(1, CountMark.WordsOf(CountIcon.FixRounds, 1), CountIcon.FixRounds).Words.ShouldBe("fix round");
         CountMark.WordsOf(CountIcon.Landed, 1).ShouldBe("landed hidden");
-        CountMark.WordsOf(CountIcon.Queued, 5).ShouldBe(CountIcon.Queued.Word);
+        CountMark.WordsOf(CountIcon.AtTheGate, 5).ShouldBe(CountIcon.AtTheGate.Word);
     }
 
     /// <summary>⏸, then ⏳, drew nothing in the first captures of this header. The emoji are looked for only where the machine has an emoji font.</summary>

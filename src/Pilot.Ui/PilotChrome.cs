@@ -330,11 +330,12 @@ internal sealed class PilotChrome<TSurface>
         PullRequests.Nodes = Nodes;
         Jobs.Nodes = Nodes;
         Fleet.Nodes = Nodes;
-        // And one In play / Everything choice, on the pages that list what is done and on the cards panel; Home and Repos show it all.
+        // And one In play / Planned / Everything choice, on the pages that list what is done and on the cards panel; Home follows it for its flights, and Repos shows it all.
         sessions.Play = Play;
         Flights.Play = Play;
         Jobs.Play = Play;
         Cards.Play = Play;
+        Home.Play = Play;
         Settings.About = About;
         Home.About = About;
         Settings.Nodes = Nodes;
@@ -520,7 +521,7 @@ internal sealed class PilotChrome<TSurface>
     /// Flights page (Everything there lists the landed flights, whose rows count their ended sessions), an unfolded Handled list, or a landed
     /// flight's page (its sessions and artifacts). The host says it to its feed every frame (<c>NodeFeed.WantHistory</c>); it asks the node once.
     /// </summary>
-    public bool WantsHistory => Page is PilotPage.Sessions or PilotPage.Jobs or PilotPage.Notifications or PilotPage.Flights && Play is { InPlay: false }
+    public bool WantsHistory => Page is PilotPage.Sessions or PilotPage.Jobs or PilotPage.Notifications or PilotPage.Flights && Play is { Choice: PlayChoice.Everything }
         || (Page == PilotPage.Notifications || Notifications.Open) && Cards.HandledOpen
         || Page == PilotPage.Flights && Flights.OpenIsLanded;
 

@@ -182,8 +182,9 @@ internal sealed partial class DesignsView<TSurface>
     private Layout.Node BuiltLine(FlightRow flight)
     {
         var code = flight.Code;
-        var state = flight.State == FlightState.Landed ? "landed" : flight.OnHold is not null ? "on hold" : flight.State.ToString().ToLowerInvariant();
-        var text = flight.PullRequest is { } pr ? $"{state}, PR #{pr}" : state;
+        // This page holds no legs, and a place needs them (#1891): it says only what the row alone settles, landed or on hold, never "flying".
+        var state = flight.State == FlightState.Landed ? FlightPlaces.Lower(FlightPlace.Landed) : flight.OnHold is not null ? FlightPlaces.Lower(FlightPlace.OnHold) : null;
+        var text = flight.PullRequest is { } pr ? (state is null ? $"PR #{pr}" : $"{state}, PR #{pr}") : state ?? "";
         Layout.Node Link(string label, string hit, string tip, Action? go) =>
             go is null
                 ? Layout.Builder.Text(label, 12f, Bright, TextAlign.Center, TextAlign.Center).Pad(8f, 0f).WAuto().HFixed(26f)
@@ -191,7 +192,7 @@ internal sealed partial class DesignsView<TSurface>
         List<Layout.Node> parts =
         [
             Link(code, $"designs:flight:{code}", $"Open the flight {code}", OnFlight is null ? null : () => OnFlight(code)),
-            WrappedProse.OneLine(state, 12f, Dim, selectable: false, vAlign: TextAlign.Center).WStar().HFixed(26f).Whole(text),
+            WrappedProse.OneLine(state ?? "", 12f, Dim, selectable: false, vAlign: TextAlign.Center).WStar().HFixed(26f).Whole(text),
         ];
         if (flight.PullRequestUrl is { Length: > 0 } url && flight.PullRequest is { } number)
         {

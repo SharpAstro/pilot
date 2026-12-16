@@ -224,13 +224,13 @@ public sealed class TopBarTests
             }
 
             // Whatever the page puts in the bar's row is on its one row: the segments' middle is the ?'s middle. The pages with bars
-            // carry All nodes, a and b (3 segments), and Sessions, Flights and Background tasks also In play and Everything (2 more),
+            // carry All nodes, a and b (3 segments), and Home, Sessions, Flights and Background tasks also In play, Planned and Everything (3 more),
             // so the loop cannot go empty again unnoticed (it once matched a hit no segment carries).
             var segments = arranged.Where(a => HeaderBar.IsSegment(a.Node)).ToList();
             segments.Count.ShouldBe(page switch
             {
                 "settings" or "chat" => 0,
-                "sessions" or "flights" or "background tasks" => 5,
+                "home" or "sessions" or "flights" or "background tasks" => 6,
                 _ => 3,
             }, page);
             foreach (var pill in segments)
@@ -265,7 +265,7 @@ public sealed class TopBarTests
         sync.X.ShouldBeLessThan(all.X);
     }
 
-    /// <summary>The In play pills sit beside the node pills on the pages that use them, and on no other.</summary>
+    /// <summary>The In play / Planned / Everything pills sit beside the node pills on the pages that use them (Home follows the choice for its flights), and on no other.</summary>
     [Fact]
     public void InPlayPillsAreOnlyOnThePagesThatUseThem()
     {
@@ -275,7 +275,7 @@ public sealed class TopBarTests
         foreach (var (page, tree) in Pages(chrome))
         {
             var has = Arrange(renderer, tree).Any(a => HeaderBar.Is(a.Node, "play:in-play"));
-            has.ShouldBe(page is "sessions" or "flights" or "background tasks", page);
+            has.ShouldBe(page is "home" or "sessions" or "flights" or "background tasks", page);
         }
     }
 
@@ -285,6 +285,8 @@ public sealed class TopBarTests
     {
         using var renderer = new RgbaImageRenderer((int)Width, 800);
         var chrome = NewChrome(renderer);
+        // The flights are at the gate: In play would list none of them, and this test is about the nodes.
+        chrome.Play.ShowEverything();
         var now = Live.At;
         var flights = new FlightsScreen([.. Flights(now).Lines.Select(l => l with { Node = Here }), .. Flights(now).Lines.Select(l => l with { Code = "ORB9", Node = Other })], "test", now);
         var sessions = new SessionsScreen(SessionLine.Order([

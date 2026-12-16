@@ -20,7 +20,7 @@ hand PR, and a command only the person may give takes its `why` (say whose brief
 
 ## A sweep, cheapest first
 
-1. `pilot status` (mcp `status`): each flight's state and queued reason, the 5-hour and 7-day lines, the hold, and the live
+1. `pilot status` (mcp `status`): each flight's place (flying, in review, at the gate, layover, circling, on hold) with what it waits for, a `waiting (n): <reason>` list of the flights admission holds, the 5-hour and 7-day lines, the hold, and the live
    sessions. `pilot sessions` adds those ended in the last 24 hours; its `--all` is every session the node ever had
    (thousands of rows), so read that only through a grep.
 2. `pilot cards`: every open card.
@@ -38,7 +38,7 @@ minute: those are GraphQL, and every node and session spends the account's one G
 
 Decide each one from the facts, not from the card's wording.
 
-- **By design, leave it:** queued for its repo under `one-flight-per-repo`, a hold on the 5-hour or 7-day window, a job
+- **By design, leave it:** waiting for its repo under `one-flight-per-repo`, a hold on the 5-hour or 7-day window, a job
   waiting for a slot, a review behind the reviewer cap. Say so once; never press around a gate.
 - **Stale, clear it:** a card whose PR merged or closed, whose worktree or session is gone, or whose flight landed. Check
   the fact first (`gh api repos/<owner>/<repo>/pulls/<n> --jq '{state,merged,merged_at}'`, the folder), then `pilot dismiss <card>` with the fact as its

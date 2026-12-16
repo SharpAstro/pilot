@@ -31,12 +31,14 @@ internal sealed record CountIcon(string Emoji, string Plain, string Word)
     public string Glyph => Palette.Glyph(Emoji, Plain);
 
     public static readonly CountIcon Flying = new("✈", "✈", "flying");
-    public static readonly CountIcon Queued = new("🕒", "◷", "queued");
-    public static readonly CountIcon Held = new("🚦", "‖", "held");
+    public static readonly CountIcon InReview = new("🔎", "◎", "in review");
+    public static readonly CountIcon AtTheGate = new("🕒", "◷", "at the gate");
+    public static readonly CountIcon Layover = new("🚦", "‖", "on layover");
+    public static readonly CountIcon Circling = new("🔄", "↻", "circling");
     public static readonly CountIcon OnHold = new("🛑", "⚑", "on hold");
     public static readonly CountIcon FixRounds = new("🔧", "⚒", "fix rounds");
     public static readonly CountIcon Landed = new("🛬", "↧", "landed");
 
     /// <summary>The Flights header's icons in its order.</summary>
-    public static readonly IReadOnlyList<CountIcon> Flights = [Flying, Queued, Held, OnHold, FixRounds, Landed];
+    public static readonly IReadOnlyList<CountIcon> Flights = [Flying, InReview, AtTheGate, Layover, Circling, OnHold, FixRounds, Landed];
 }

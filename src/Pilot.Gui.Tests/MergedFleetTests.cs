@@ -250,6 +250,8 @@ public sealed class MergedFleetTests : IAsyncDisposable
         using var vessel = new RgbaImageRenderer(1, 1);
         var sessions = new SessionsView<RgbaImage>(vessel);
         var chrome = new PilotChrome<RgbaImage>(vessel, sessions);
+        // The flights are at the gate, which In play leaves to Planned; this test is about the node selection.
+        chrome.Play.ShowEverything();
         var pages = await TwoNodes(chrome.Nodes);
 
         // The terminal arranges the page's own tree in cells: the Node column and every node's rows.
