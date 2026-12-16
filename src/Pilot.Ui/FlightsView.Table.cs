@@ -59,7 +59,9 @@ internal sealed partial class FlightsView<TSurface>
         return TopBar.Build(new PageHeader("flights")
         {
             Counts = screen.Counts,
+            CountMarks = screen.CountMarks,
             Hidden = screen.Hidden,
+            HiddenMark = screen.HiddenMark,
             HiddenAction = "flights:play-all",
             Buttons = buttons,
             Source = PageHeader.SourceLine(screen.Source, screen.AsOf, screen.Outside),

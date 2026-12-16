@@ -296,6 +296,47 @@ internal sealed class PlayFilter
                 .Follows(new HitResult.ButtonHit(action), _ => play?.ShowEverything());
         }
     }
+
+    /// <summary>
+    /// <see cref="Summary"/> with an icon for each count's words: <c>44 flights  ✈ 1  ⏳ 42  🛬 149</c>. The whole line in words is the tooltip of
+    /// every count; the hidden one's says what its click does.
+    /// </summary>
+    public static IEnumerable<Layout.Node> Marks(PlayFilter? play, IReadOnlyList<CountMark> marks, CountMark? hidden, string action, RGBAColor32 body, RGBAColor32 hover, Palette? night = null)
+    {
+        var words = string.Join(" · ", marks.Select(m => m.Text));
+        yield return Layout.Builder.WrapH([.. marks.Select(m => Mark(m, body, selectable: true).WithTooltip(words).WAuto())]).WithGap(MarkGap).WAuto().HAuto();
+        if (hidden is not null)
+        {
+            yield return Mark(hidden, night?.Bright ?? ClauseColor, selectable: false)
+                .WAuto()
+                .BgHover(hover)
+                .Follows(new HitResult.ButtonHit(action), _ => play?.ShowEverything())
+                .WithTooltip($"{hidden.Text}: click to show everything");
+        }
+    }
+
+    // The icon and its number are two leaves, the icon in a slot of its own width: an emoji is measured with the UI face, which has none, as no width at
+    // all, and the next count was drawn over it. Where no font has the icon (a Linux desktop with no emoji font) the number still stands.
+    private static Layout.Node Mark(CountMark mark, RGBAColor32 ink, bool selectable)
+    {
+        Layout.Node Said(string text, TextAlign align)
+        {
+            var leaf = Layout.Builder.Text(text, 15f, ink, align, TextAlign.Far);
+            return selectable ? leaf.Selectable() : leaf;
+        }
+        return mark.Icon is { } icon
+            ? Layout.Builder.HStack(Said(icon.Glyph, TextAlign.Center).WFixed(IconWidth), Said(mark.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), TextAlign.Far).WAuto()).WithGap(IconGap)
+            : Said(mark.Text, TextAlign.Far).WAuto();
+    }
+
+    /// <summary>The slot an icon stands in: an emoji at the counts' size, and two cells of a terminal.</summary>
+    private const float IconWidth = 20f;
+
+    /// <summary>The room between an icon and its number.</summary>
+    private const float IconGap = 3f;
+
+    /// <summary>The room between two counts of <see cref="Marks"/>.</summary>
+    private const float MarkGap = 14f;
 }
 
 /// <summary>

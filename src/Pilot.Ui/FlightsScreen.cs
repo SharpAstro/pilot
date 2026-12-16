@@ -22,8 +22,11 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
     /// <summary>Whether the node's snapshot has come (#518): before it, an empty list is not yet read, and the page says it is loading, not "No …".</summary>
     public bool Read { get; init; } = true;
 
+    /// <summary>The landed flights In play left out, as the header counts them; null while nothing is hidden.</summary>
+    public CountMark? HiddenMark { get; init; }
+
     /// <summary>What In play left out, named (<c>29 landed hidden</c>); null while nothing is hidden.</summary>
-    public string? Hidden { get; init; }
+    public string? Hidden => HiddenMark?.Text;
 
     /// <summary>The archived flights of each node shown (archived ones are not in <see cref="Lines"/>); empty when none.</summary>
     public IReadOnlyList<ArchivedNode> Archived { get; init => field = value ?? []; } = [];
@@ -51,30 +54,26 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
     };
 
     /// <summary>
-    /// The count without what is hidden: <c>10 flights · 6 flying · 3 held · 1 on hold</c>. A flight on the owner's hold counts as on
-    /// hold and not as flying (<see cref="FlightCounts"/>), so the header agrees with the rows that say <c>on hold</c>.
+    /// The page's counts without what is hidden, each with its icon: the total, then flying, and the others where there are any. A flight on the
+    /// owner's hold counts as on hold and not as flying (<see cref="FlightCounts"/>), so the header agrees with the rows that say <c>on hold</c>.
     /// </summary>
-    public string Counts
+    public IReadOnlyList<CountMark> CountMarks
     {
         get
         {
             var (flying, held, onHold, queued) = FlightCounts.Of(Lines.Select(l => l.Row), Lines.SelectMany(l => l.LegRows));
-            var summary = $"{Lines.Count} {(Lines.Count == 1 ? "flight" : "flights")} · {flying} flying";
-            if (queued > 0)
+            List<CountMark> marks = [new(Lines.Count, Lines.Count == 1 ? "flight" : "flights"), new(flying, "flying", CountIcon.Flying)];
+            marks.AddRange(new CountMark[]
             {
-                summary += $" · {queued} queued";
-            }
-            if (held > 0)
-            {
-                summary += $" · {held} held";
-            }
-            if (onHold > 0)
-            {
-                summary += $" · {onHold} on hold";
-            }
-            return Rounds.Count > 0 ? $"{summary} · {Rounds.Count} fix {(Rounds.Count == 1 ? "round" : "rounds")}" : summary;
+                new(queued, "queued", CountIcon.Queued), new(held, "held", CountIcon.Held), new(onHold, "on hold", CountIcon.OnHold),
+                new(Rounds.Count, Rounds.Count == 1 ? "fix round" : "fix rounds", CountIcon.FixRounds),
+            }.Where(m => m.Count > 0));
+            return marks;
         }
     }
+
+    /// <summary>The counts in words, without what is hidden: <c>10 flights · 6 flying · 3 held · 1 on hold</c>.</summary>
+    public string Counts => string.Join(" · ", CountMarks.Select(m => m.Text));
 
     /// <summary>The header's count, naming what is hidden: <c>10 flights · 6 flying · 4 held · 29 landed hidden</c>.</summary>
     public string Summary => (Hidden is null ? Counts : $"{Counts} · {Hidden}") + (HistoryComing && Lines.Any(l => l.Row.State == FlightState.Landed) ? " · landed flights' sessions are coming" : "");
@@ -90,6 +89,6 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
         var kept = Lines.Where(l => Moves(l) || l.Code == keep).ToList();
         var hidden = Lines.Count - kept.Count;
         var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Code == keep && !Moves(l));
-        return this with { Lines = kept, Hidden = hidden > 0 ? $"{hidden} landed hidden" : null, Outside = outside is null ? null : $"{outside.Code} is outside In play" };
+        return this with { Lines = kept, HiddenMark = hidden > 0 ? new CountMark(hidden, "landed hidden", CountIcon.Landed) : null, Outside = outside is null ? null : $"{outside.Code} is outside In play" };
     }
 }

@@ -13,6 +13,12 @@ internal sealed record PageHeader(string Title)
     /// <summary>The page's counts line (<c>12 flights · 8 flying</c>); null or empty says none.</summary>
     public string? Counts { get; init; }
 
+    /// <summary>The counts one by one, each an icon and its number in the bar with <see cref="Counts"/> whole as the tooltip; null shows the line in words.</summary>
+    public IReadOnlyList<CountMark>? CountMarks { get; init; }
+
+    /// <summary><see cref="Hidden"/> as an icon and its number, on a page that shows <see cref="CountMarks"/>.</summary>
+    public CountMark? HiddenMark { get; init; }
+
     /// <summary>Whether the counts may be longer than the bar has room for: they then stand on a line of their own under the bar, ending in an ellipsis where the page is narrower and carrying the whole line on hover, rather than push the buttons out of the window.</summary>
     public bool CountsFit { get; init; }
 
@@ -110,7 +116,11 @@ internal static class TopBar
         items.Add(Title(page.Title, palette.Dim));
         items.AddRange(parts.NodePills ?? parts.Nodes?.Pills(night) ?? []);
         items.AddRange(parts.Play?.Pills(night) ?? []);
-        if (!page.CountsFit && !string.IsNullOrEmpty(page.Counts))
+        if (page.CountMarks is { Count: > 0 } marks)
+        {
+            items.AddRange(PlayFilter.Marks(parts.Play, marks, page.HiddenMark, page.HiddenAction, palette.Body, palette.RowHoverBg, night));
+        }
+        else if (!page.CountsFit && !string.IsNullOrEmpty(page.Counts))
         {
             items.AddRange(PlayFilter.Summary(parts.Play, page.Counts, page.Hidden, page.HiddenAction, palette.Body, palette.RowHoverBg, night));
         }
