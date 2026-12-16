@@ -37,7 +37,7 @@ public sealed class SetupRowsTests
     private static readonly (string Name, SetupCheck Check)[] States =
     [
         ("missing", Missing),
-        ("waiting", Missing with { Fix = null, Waiting = true, Line = "waiting for Windows: answer its administrator prompt (it stays up for about two minutes); the setting is read again when it ends" }),
+        ("waiting", Missing with { Fix = null, Waiting = true, Line = "waiting for Windows: answer its administrator prompt; the setting is read again when it ends" }),
         ("refused", Missing with { Said = "Windows was not given permission; nothing was changed" }),
         ("failed", Missing with { Said = "Windows ran the script and it failed: Requested registry access is not allowed." }),
         ("installed", new SetupCheck

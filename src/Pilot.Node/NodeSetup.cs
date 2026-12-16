@@ -595,7 +595,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         var canPrompt = CanPrompt();
         if (waiting)
         {
-            return new SetupCheck { Key = CrashDumpsKey, Title = Title, Ok = false, Optional = true, Waiting = true, Prompts = true, Line = "waiting for Windows: answer its administrator prompt (it stays up for about two minutes); the setting is read again when it ends" };
+            return new SetupCheck { Key = CrashDumpsKey, Title = Title, Ok = false, Optional = true, Waiting = true, Prompts = true, Line = "waiting for Windows: answer its administrator prompt; the setting is read again when it ends" };
         }
         if (type is not null && !string.IsNullOrEmpty(folder))
         {
@@ -779,7 +779,13 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             }
             if (HttpPort > 0 && HookCommands.UrlNotAllowed(text, HookCommands.HooksUrl(HttpPort, NodeWire.HooksRoute)))
             {
-                return new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = $"allowedHttpHookUrls in {SettingsFile} does not include {HookCommands.HooksUrl(HttpPort, NodeWire.HooksRoute)}, so Claude Code skips pilot's HTTP hooks", Fix = "Allow the URL", ByHand = [$"add {HookCommands.HooksUrl(HttpPort, NodeWire.HooksRoute)} to allowedHttpHookUrls in {SettingsFile}"] };
+                // The fix allows the URL and then installs the hooks, which changes nothing when they are in: the button names the second only when it happens.
+                var url = HookCommands.HooksUrl(HttpPort, NodeWire.HooksRoute);
+                var add = $"add {url} to allowedHttpHookUrls in {SettingsFile}";
+                var skips = $"allowedHttpHookUrls in {SettingsFile} does not include {url}, so Claude Code skips pilot's HTTP hooks";
+                return HooksInstalled()
+                    ? new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = skips, Fix = "Allow the URL", ByHand = [add] }
+                    : new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = $"{skips}; they are not installed for {nodePath} either", Fix = "Allow and install hooks", ByHand = [add, "pilot settings setup hooks"] };
             }
             return HooksInstalled()
                 ? new SetupCheck { Key = HooksKey, Title = Title, Ok = true, Line = $"in {SettingsFile}" }
@@ -827,7 +833,12 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             }
             if (HttpPort > 0 && HookCommands.UrlNotAllowed(text, HookCommands.HooksUrl(HttpPort, NodeWire.HooksGuardRoute)))
             {
-                return new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"allowedHttpHookUrls in {SettingsFile} does not include {HookCommands.HooksUrl(HttpPort, NodeWire.HooksGuardRoute)}, so Claude Code skips the merge guard", Fix = "Allow the URL", ByHand = [$"add {HookCommands.HooksUrl(HttpPort, NodeWire.HooksGuardRoute)} to allowedHttpHookUrls in {SettingsFile}"] };
+                var url = HookCommands.HooksUrl(HttpPort, NodeWire.HooksGuardRoute);
+                var add = $"add {url} to allowedHttpHookUrls in {SettingsFile}";
+                var skips = $"allowedHttpHookUrls in {SettingsFile} does not include {url}, so Claude Code skips the merge guard";
+                return MergeGuard.Installed(text, nodePath, HttpPort, HttpToken)
+                    ? new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = skips, Fix = "Allow the URL", ByHand = [add] }
+                    : new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"{skips}; it is not installed for {nodePath} either", Fix = "Allow and install guard", ByHand = [add, "pilot settings setup merge-guard"] };
             }
             return MergeGuard.Installed(text, nodePath, HttpPort, HttpToken)
                 ? new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = true, Line = $"in {SettingsFile}: gh pr merge, a merge by gh api and a push to a default branch are refused, pointing at pilot flight merge; a node session's direct dotnet test is refused, pointing at pilot run" }

@@ -36,6 +36,7 @@ public sealed class SettingsGroupsCaptureTests
         { "folded", "on", false, false, "", 900 },
         { "open", "on", false, true, "", 3400 },
         { "searched-hidden", "off", false, false, "subscription", 700 },
+        { "keyboard", "on", false, false, "", 900 },
         { "cloud-off", "off", false, null, "", 1100 },
         { "cloud-on-missing", "on", false, null, "", 1100 },
         { "cloud-on-complete", "on", true, null, "", 1100 },
@@ -73,6 +74,13 @@ public sealed class SettingsGroupsCaptureTests
                     // The cloud cases show only the Cloud benches group, open, so the switch and what follows it fill the capture.
                     chrome.Settings.RestoreOpenGroups(["cloud"]);
                 }
+                if (name == "keyboard")
+                {
+                    // Two arrows down: the second group's heading is lit.
+                    chrome.Render(screen, new RectF32(0, 0, width, height));
+                    chrome.Settings.HandleInput(new InputEvent.KeyDown(InputKey.Down)).ShouldBeTrue();
+                    chrome.Settings.HandleInput(new InputEvent.KeyDown(InputKey.Down)).ShouldBeTrue();
+                }
                 chrome.Settings.Search.Text = search;
                 chrome.Settings.Search.CursorPos = search.Length;
                 chrome.Render(screen, new RectF32(0, 0, width, height));
@@ -89,10 +97,13 @@ public sealed class SettingsGroupsCaptureTests
     public async Task TheFrameTimeWithEveryGroupOpenAndWithAllFoldedIsRecorded()
     {
         using var renderer = new RgbaImageRenderer(1600, 900);
-        // The node's 80 real settings, dealt into five groups, so the numbers sit beside the ungrouped page's (docs/measurements/pil1896-settings.md).
-        var groups = PageData.SettingsFor("many").ShouldNotBeNull().Groups;
+        // The node's real settings in their real groups, with the conditions taken off so every row is drawn: the most the page can ever draw, and the
+        // same rows the ungrouped page's numbers have (docs/measurements/pil1896-settings.md).
         var real = SettingsPageCaptureTests.RealPage();
-        var page = real with { Groups = groups, Settings = [.. real.Settings.Select((s, i) => s with { Group = groups[i % groups.Length].Key })] };
+        var groups = real.Settings.Select(s => s.Group).OfType<string>().Distinct()
+            .Select(key => new SettingGroup(key, $"Group {key}", "What the settings of this group decide, in a line as long as the node's own")).ToArray();
+        groups.Length.ShouldBeGreaterThan(5);
+        var page = real with { Groups = groups, Settings = [.. real.Settings.Select(s => s with { Condition = null })] };
         var chrome = await SettingsPageCaptureTests.Loaded(renderer, page, night: false, 1600, 900);
         var screen = new SessionsScreen([], "test", Live.At);
         var lines = new List<string>();

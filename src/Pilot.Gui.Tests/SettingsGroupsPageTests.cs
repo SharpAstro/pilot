@@ -122,16 +122,86 @@ public sealed class SettingsGroupsPageTests
         chrome.Settings.OpenGroupsChosen.ShouldBeTrue();
     }
 
+    // The window's own order for a key and a press (Program.cs): the chrome, then the router, whose leftovers go to the page.
+    private static Func<InputEvent, bool> Window(PilotChrome<RgbaImage> chrome, int height = 900)
+    {
+        var router = new InputRouter(chrome.Settings.Ui, new BackgroundTaskTracker(), static () => { }) { Widgets = () => chrome.Widgets, Unhandled = evt => chrome.PageWidget.HandleInput(evt) };
+        void Paint() => chrome.Render(new SessionsScreen([], "test", Live.At), new RectF32(0, 0, 1280, height));
+        Paint();
+        return evt =>
+        {
+            var taken = chrome.HandleInput(evt) || router.Handle(evt);
+            Paint();
+            return taken;
+        };
+    }
+
     [Fact]
-    public async Task TheWholeHeadingWorksFromTheKeyboard()
+    public async Task TheArrowsWalkTheHeadingsAndEnterAndSpaceFoldTheOneTheyStandOn()
     {
         using var renderer = new RgbaImageRenderer(1280, 900);
-        var chrome = await LoadedAsync(renderer, PageWith());
-        var heading = Region(chrome, "settings:group:jobs");
-        heading.OnClick.ShouldNotBeNull();
-        chrome.Settings.IsGroupOpen("jobs").ShouldBeFalse();
-        chrome.Settings.ToggleGroup("jobs");
+        var chrome = await LoadedAsync(renderer, PageWith("off", Row("update-policy", "Updates", "machine", "ask", choices: ["auto", "ask", "off"])));
+        var sent = 0;
+        chrome.Settings.Send = (_, _, _) =>
+        {
+            Interlocked.Increment(ref sent);
+            return Task.FromResult(new SettingsReply("ok", ReplyKind.Done));
+        };
+        var send = Window(chrome);
+
+        // Nothing is lit, so Enter folds nothing.
+        send(new InputEvent.KeyDown(InputKey.Enter));
+        chrome.Settings.OpenGroupsChosen.ShouldBeFalse();
+
+        send(new InputEvent.KeyDown(InputKey.Down)).ShouldBeTrue();
+        chrome.Settings.GroupAtKeyboard.ShouldBe("machine");
+        send(new InputEvent.KeyDown(InputKey.Down)).ShouldBeTrue();
+        chrome.Settings.GroupAtKeyboard.ShouldBe("jobs");
+        send(new InputEvent.KeyDown(InputKey.Enter)).ShouldBeTrue();
         chrome.Settings.IsGroupOpen("jobs").ShouldBeTrue();
+        send(new InputEvent.KeyDown(InputKey.Space)).ShouldBeTrue();
+        chrome.Settings.IsGroupOpen("jobs").ShouldBeFalse();
+        send(new InputEvent.KeyDown(InputKey.Up)).ShouldBeTrue();
+        chrome.Settings.GroupAtKeyboard.ShouldBe("machine");
+
+        // A press elsewhere takes the light away, and Enter is then no heading's; the next arrow lights the heading last stood on.
+        var bar = Region(chrome, "settings:update-policy:ask");
+        send(new InputEvent.MouseDown(bar.X + bar.Width / 2f, bar.Y + bar.Height / 2f, MouseButton.Left, InputModifier.None, 1));
+        send(new InputEvent.MouseUp(bar.X + bar.Width / 2f, bar.Y + bar.Height / 2f, MouseButton.Left));
+        chrome.Settings.GroupAtKeyboard.ShouldBeNull();
+        send(new InputEvent.KeyDown(InputKey.Down)).ShouldBeTrue();
+        chrome.Settings.GroupAtKeyboard.ShouldBe("machine");
+        // The bar was pressed last, so the router holds it for the active list: Enter is still the lit heading's, and nothing is sent.
+        var before = Volatile.Read(ref sent);
+        send(new InputEvent.KeyDown(InputKey.Enter)).ShouldBeTrue();
+        chrome.Settings.IsGroupOpen("machine").ShouldBeFalse();
+        Volatile.Read(ref sent).ShouldBe(before);
+
+        // A field with the keyboard keeps its keys.
+        chrome.Settings.Ui.Focus.Focus(chrome.Settings.Search);
+        send(new InputEvent.KeyDown(InputKey.Space));
+        send(new InputEvent.KeyDown(InputKey.Enter));
+        chrome.Settings.IsGroupOpen("machine").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AHeadingTheArrowsReachIsBroughtIntoViewAndLit()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 260);
+        var chrome = await LoadedAsync(renderer, PageWith("on"), 1280, 260);
+        chrome.Settings.RestoreOpenGroups(["machine", "jobs", "cloud"]);
+        var send = Window(chrome, 260);
+        for (var i = 0; i < 3; i++)
+        {
+            send(new InputEvent.KeyDown(InputKey.Down)).ShouldBeTrue();
+        }
+        chrome.Settings.GroupAtKeyboard.ShouldBe("cloud");
+        var heading = Region(chrome, "settings:group:cloud", 1280, 260);
+        (heading.Y + heading.Height).ShouldBeLessThanOrEqualTo(260.5f);
+        // The heading's own ground, just inside its corner where no word is drawn.
+        var at = ((int)(heading.Y + 3) * 1280 + (int)(heading.X + 3)) * 4;
+        var px = renderer.Surface.Pixels;
+        new RGBAColor32(px[at], px[at + 1], px[at + 2], 255).ShouldBe(Palette.Current.RowFocusBg);
     }
 
     [Fact]

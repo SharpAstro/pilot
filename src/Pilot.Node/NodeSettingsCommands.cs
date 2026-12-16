@@ -330,6 +330,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
             Condition = ConditionOf(key),
             Needed = NeededOf(key) ? true : null,
             Differs = DiffersFrom(key, running, saved),
+            Secret = NodeSettings.IsSecret(key) ? true : null,
         };
     }
 

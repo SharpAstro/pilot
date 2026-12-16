@@ -96,6 +96,8 @@ public sealed class SettingGroupsTests
         rows["bench-sp-secret"].Condition.ShouldBe(SettingCondition.On("bench-auth", "service-principal"), SettingConditionComparer.Instance);
         rows["bench-subscription"].Needed.ShouldBe(true);
         rows["lan"].Needed.ShouldBeNull();
+        // The secrets are the node's to name: no client keeps a list of them.
+        page.Settings.Where(r => r.Secret == true).Select(r => r.Key).ShouldBe(NodeSettings.Keys.Where(NodeSettings.IsSecret), ignoreOrder: true);
         // Every row says whether it differs, and the ones nothing touched in the harness do not.
         page.Settings.ShouldAllBe(r => r.Differs != null);
         (rows["lan"].Differs, rows["max-jobs"].Differs, rows["bench-cloud"].Differs, rows["bench-sp-secret"].Differs).ShouldBe((false, false, false, false));
@@ -170,6 +172,20 @@ public sealed class SettingGroupsTests
 
         SettingApplies.Why(spOffSwitch, "bench-sp-tenant").ShouldBe("Cloud benches is off");
         SettingApplies.Why(With(spOffSwitch, "bench-cloud", "on"), "bench-sp-tenant").ShouldBeNull();
+    }
+
+    [Fact]
+    public void ASettingThatWaitsForARestartCountsAsWhatWasSavedForTheOnesThatDependOnIt()
+    {
+        static SettingRow Lan(string runs, string? saved, bool pending) =>
+            new() { Key = "lan", Label = "On the LAN", Detail = "", Value = runs, Chosen = runs, Saved = saved, Pending = pending, Source = SettingSources.Default, Choices = ["on", "off"] };
+        var port = new SettingRow { Key = "lan-port", Label = "LAN port", Detail = "", Value = "47731", Source = SettingSources.Default, Condition = SettingCondition.On("lan", "on") };
+
+        SettingApplies.Why([Lan("off", "on", pending: true), port], "lan-port").ShouldBeNull();
+        SettingApplies.Why([Lan("on", "off", pending: true), port], "lan-port").ShouldBe("On the LAN is off");
+        // The saved value taken out while on still runs: the default is the other side of the pair.
+        SettingApplies.Why([Lan("on", null, pending: true), port], "lan-port").ShouldBe("On the LAN is off");
+        SettingApplies.Why([Lan("on", "on", pending: false), port], "lan-port").ShouldBeNull();
     }
 
     [Fact]

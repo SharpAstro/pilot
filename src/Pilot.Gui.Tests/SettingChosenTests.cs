@@ -74,6 +74,25 @@ public sealed class SettingChosenTests
         (row with { Chosen = null }).Choices[SettingsView<RgbaImage>.ChosenIndex(row with { Chosen = null })].ShouldBe("8");
     }
 
+    [Theory]
+    // Saved on, off still running: the switch is on and a press turns it off again.
+    [InlineData("off", "on", true, "settings:lan:off")]
+    // The saved value taken out while on still runs: the default is the other side of the pair.
+    [InlineData("on", null, true, "settings:lan:on")]
+    // Nothing waits: what runs.
+    [InlineData("on", "on", false, "settings:lan:off")]
+    [InlineData("off", null, false, "settings:lan:on")]
+    public async Task ASwitchShowsWhatIsSetAlsoWhileItWaitsForARestart(string runs, string? saved, bool pending, string press)
+    {
+        using var renderer = new RgbaImageRenderer(1280, 600);
+        var row = Real("lan") with { Value = runs, Chosen = runs, Saved = saved, Pending = pending, Source = SettingSources.File };
+        var chrome = await SettingsPageCaptureTests.Loaded(renderer, SettingsPageCaptureTests.RealPage([row]), night: false, 1280, 600);
+        var regions = new List<ClickableRegion>();
+        chrome.Settings.CollectPaintedRegions(regions);
+        var actions = regions.Select(r => r.Result).OfType<HitResult.ButtonHit>().Select(b => b.Action).Where(a => a is "settings:lan:on" or "settings:lan:off").Distinct();
+        actions.ShouldBe([press]);
+    }
+
     [Fact]
     public void TheOwnValueSegmentIsInTheWidthTheRowNeedsAndDoesNothingWhenPressed()
     {

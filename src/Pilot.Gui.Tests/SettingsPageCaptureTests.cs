@@ -18,7 +18,10 @@ public sealed class SettingsPageCaptureTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>One row per line of the node's table, each at its default with nothing saved.</summary>
+    /// <summary>
+    /// One row per line of the node's table, each at its default with nothing saved. The columns are the key, live, default, many, label, detail, choices,
+    /// group, when and needed (SettingKeysTests writes them); the named ones are asserted, so a column added there fails here instead of shifting the rest.
+    /// </summary>
     internal static SettingRow[] RealRows()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "setting-keys.txt");
@@ -26,22 +29,59 @@ public sealed class SettingsPageCaptureTests
         foreach (var line in File.ReadAllLines(path).Where(l => l.Length > 0))
         {
             var parts = line.Split(" | ");
-            parts.Length.ShouldBeGreaterThanOrEqualTo(7, line);
+            parts.Length.ShouldBe(10, line);
+            parts[7].ShouldStartWith("group=", Case.Sensitive, line);
+            parts[8].ShouldStartWith("when=", Case.Sensitive, line);
+            parts[9].ShouldStartWith("needed=", Case.Sensitive, line);
             var key = parts[0];
             var made = parts[2]["default=".Length..];
-            var choices = parts[^1].Length == 0 ? [] : parts[^1].Split('/');
+            var choices = parts[6].Length == 0 ? [] : parts[6].Split('/');
             rows.Add(new SettingRow
             {
                 Key = key,
                 Label = parts[4],
-                Detail = string.Join(" | ", parts[5..^1]),
+                Detail = parts[5],
                 Value = made,
                 Source = SettingSources.Default,
                 Choices = choices,
                 Many = parts[3] == "many=True",
+                Group = parts[7]["group=".Length..],
+                Condition = ConditionOf(parts[8]["when=".Length..]),
+                Needed = parts[9] == "needed=True" ? true : null,
             });
         }
         return [.. rows];
+    }
+
+    // The table's short text of a condition, read back: - for none, key=* for any value, key=a|b and key!=a|b.
+    private static SettingCondition? ConditionOf(string when)
+    {
+        if (when == "-")
+        {
+            return null;
+        }
+        var not = when.Split("!=");
+        if (not.Length == 2)
+        {
+            return SettingCondition.Not(not[0], not[1].Split('|'));
+        }
+        var on = when.Split('=');
+        on.Length.ShouldBe(2, when);
+        return on[1] == "*" ? SettingCondition.Any(on[0]) : SettingCondition.On(on[0], on[1].Split('|'));
+    }
+
+    [Fact]
+    public void TheRealRowsReadEveryColumnOfTheNodesTable()
+    {
+        var rows = RealRows().ToDictionary(r => r.Key);
+        rows["update-channel"].Choices.ShouldBe(["stable", "beta"]);
+        rows["update-channel"].Detail.ShouldEndWith("needs the .NET runtime)");
+        (rows["update-channel"].Group, rows["update-channel"].Condition).ShouldBe(("machine", null));
+        rows["machine"].Choices.ShouldBeEmpty();
+        rows["jobs-per-repo"].Condition.ShouldNotBeNull().IsNot.ShouldBe(["1"]);
+        rows["priority-start-limit"].Condition.ShouldNotBeNull().HasValue.ShouldBe(true);
+        rows["bench-subscription"].Condition.ShouldNotBeNull().Is.ShouldBe(["on"]);
+        rows["bench-subscription"].Needed.ShouldBe(true);
     }
 
     internal static SettingsPage RealPage(SettingRow[]? rows = null) => new() { File = @"C:\Users\ada\AppData\Local\pilot2\settings.json", Settings = rows ?? RealRows() };

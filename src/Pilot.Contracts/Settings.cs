@@ -84,6 +84,9 @@ public sealed record SettingRow
 
     /// <summary>Whether the running value differs from the default, told by what the values mean (22:00-06:00 is 22-06, 0.3 is 0.30) and not by their spelling; null from an older node, unknown.</summary>
     public bool? Differs { get; init; }
+
+    /// <summary>Whether the value is a secret: the row then says only <c>set</c>, which is never put in a field to edit; null from an older node, unknown, or for a setting that is none.</summary>
+    public bool? Secret { get; init; }
 }
 
 /// <summary>A group of settings: its key (what <see cref="SettingRow.Group"/> names), its title and a short hint of what it holds.</summary>
@@ -98,7 +101,7 @@ public sealed record SettingCondition
     /// <summary>The key of the setting this one depends on.</summary>
     public required string Key { get; init; }
 
-    /// <summary>The values the other setting must have for this one to apply; compared on what the other row shows as its choice, else its value.</summary>
+    /// <summary>The values the other setting must have for this one to apply; compared on what the other row is set to (<see cref="SettingApplies.Meant"/>).</summary>
     public string[]? Is { get; init; }
 
     /// <summary>The values the other setting must not have.</summary>
@@ -125,6 +128,27 @@ public static class SettingApplies
     /// <summary>Why <paramref name="key"/> does not apply, in words (<c>Bench Azure sign-in is az-login</c>); null when it applies.</summary>
     public static string? Why(IReadOnlyList<SettingRow> rows, string key) => Why(rows, key, []);
 
+    /// <summary>
+    /// What a row is set to: the choice in force (<see cref="SettingRow.Chosen"/>), else its value; for one that waits for a restart
+    /// (<see cref="SettingRow.Pending"/>), what was saved. A saved reset names no value, and of an on/off pair it is then the side that does not run.
+    /// A switch shows this and a condition is read against it, so the two never disagree.
+    /// </summary>
+    public static string Meant(SettingRow row)
+    {
+        var running = (row.Chosen ?? row.Value).Trim();
+        if (!row.Pending)
+        {
+            return running;
+        }
+        if (row.Saved is { } saved)
+        {
+            return saved.Trim();
+        }
+        return row.Choices.Length == 2 && row.Choices.Contains("on", StringComparer.OrdinalIgnoreCase) && row.Choices.Contains("off", StringComparer.OrdinalIgnoreCase)
+            ? row.Choices.First(c => !c.Equals(running, StringComparison.OrdinalIgnoreCase))
+            : running;
+    }
+
     /// <summary>Whether <paramref name="key"/> applies.</summary>
     public static bool Applies(IReadOnlyList<SettingRow> rows, string key) => Why(rows, key) is null;
 
@@ -149,7 +173,7 @@ public static class SettingApplies
         {
             return above;
         }
-        var meant = (other.Chosen ?? other.Value).Trim();
+        var meant = Meant(other);
         var holds = condition switch
         {
             { Is: { } values } => values.Any(v => v.Equals(meant, StringComparison.OrdinalIgnoreCase)),

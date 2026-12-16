@@ -91,6 +91,59 @@ internal sealed partial class SettingsView<TSurface>
 
     private static bool NoValue(SettingRow row) => row.Value.Trim() is "" or "none";
 
+    // --- the headings' keyboard --------------------------------------------------------------------------------------------------------
+
+    // The heading the keyboard stands at, by its group's key, and whether the arrows put it there since the last press of the pointer: only then is it
+    // lit and only then do Enter and Space act on it, so a bar pressed last keeps its own Enter.
+    private string? _groupAt;
+    private bool _groupLit;
+
+    /// <summary>The group whose heading the keyboard stands on and lights; null while it stands on none.</summary>
+    internal string? GroupAtKeyboard => _groupLit ? _groupAt : null;
+
+    // Up and Down walk the headings the page has, from the one last stood on or pressed; with none, from the first or the last. A field keeps its keys.
+    private bool MoveGroup(InputEvent.KeyDown key)
+    {
+        if (key is not { Key: InputKey.Up or InputKey.Down, Modifiers: InputModifier.None } || Ui.Focus.Current is not null)
+        {
+            return false;
+        }
+        var groups = _jumps.Where(j => j.Key.StartsWith(GroupJump, StringComparison.Ordinal)).Select(j => j.Key[GroupJump.Length..]).ToList();
+        if (groups.Count == 0)
+        {
+            return false;
+        }
+        var down = key.Key == InputKey.Down;
+        var at = _groupAt is { } stood ? groups.IndexOf(stood) : -1;
+        // The first arrow after a press lights the heading last stood on; the next ones step.
+        var to = at < 0 ? (down ? 0 : groups.Count - 1) : _groupLit ? Math.Clamp(at + (down ? 1 : -1), 0, groups.Count - 1) : at;
+        _groupAt = groups[to];
+        _groupLit = true;
+        _jumpTo = GroupJump + _groupAt;
+        _jumpToTop = false;
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>
+    /// Enter and Space fold or open the heading the arrows lit, ahead of the router (which would give Enter to the bar pressed last); a press of the pointer
+    /// takes the light away. True for a key taken. <paramref name="overlayOpen"/>: a menu stands over the page and has the keys.
+    /// </summary>
+    internal bool HandleGroupKey(InputEvent evt, bool overlayOpen = false)
+    {
+        switch (evt)
+        {
+            case InputEvent.MouseDown:
+                _groupLit = false;
+                return false;
+            case InputEvent.KeyDown { Key: InputKey.Enter or InputKey.Space, Modifiers: InputModifier.None } when !overlayOpen && Ui.Focus.Current is null && GroupAtKeyboard is { } group:
+                ToggleGroup(group);
+                return true;
+            default:
+                return false;
+        }
+    }
+
     // --- the page's jump list -------------------------------------------------------------------------------------------------------
 
     private readonly ListScrollController _jumpScroll = new() { Mode = ScrollBarMode.Interactive };
@@ -99,6 +152,8 @@ internal sealed partial class SettingsView<TSurface>
     private Dictionary<string, Layout.Node> _anchors = [];
     private List<(string Key, string Title)> _jumps = [];
     private string? _jumpTo;
+    // Whether the section gone to comes to the top of the view (a jump), or the list moves only as far as it takes to see it (an arrow).
+    private bool _jumpToTop = true;
     private string? _here;
     private bool _jumpShown;
 
@@ -108,7 +163,8 @@ internal sealed partial class SettingsView<TSurface>
     /// <summary>The keys of the jump list in order: <c>group:&lt;key&gt;</c> for a group, <c>section:&lt;name&gt;</c> for the page's other sections.</summary>
     internal IReadOnlyList<string> JumpKeys => [.. DisplayJumps().Select(j => j.Key)];
 
-    // The groups first, then the page's other sections (Setup, Desktop cat, Notifications, Grants) in the page's order.
+    // The groups first, then the page's other sections (Setup, Desktop cat, Notifications, Grants) in the page's order. Setup stands above the groups on the
+    // page, so what is not set up is seen first, yet the list is there for the groups, so they lead it: at the top of the page the mark is on Setup, below them.
     private IEnumerable<(string Key, string Title)> DisplayJumps() =>
         _jumps.Where(j => !IsOtherSection(j.Key)).Concat(_jumps.Where(j => IsOtherSection(j.Key)));
 
@@ -120,6 +176,8 @@ internal sealed partial class SettingsView<TSurface>
     /// <summary>The room the rows have, in design units: the page's width less the list of groups when it stands beside them.</summary>
     private float RowRoom => (PageWidth ?? WideRoom) - (_jumpShown ? JumpListWidth : 0f);
 
+    private const string GroupJump = "group:";
+
     private Layout.Node Anchor(string key, string title, Layout.Node node)
     {
         _anchors[key] = node;
@@ -130,11 +188,12 @@ internal sealed partial class SettingsView<TSurface>
     /// <summary>Opens the group (or goes to the section) <paramref name="key"/> and scrolls to it on the next frame.</summary>
     internal void JumpTo(string key)
     {
-        if (key.StartsWith("group:", StringComparison.Ordinal) && !IsGroupOpen(key["group:".Length..]))
+        if (key.StartsWith(GroupJump, StringComparison.Ordinal) && !IsGroupOpen(key[GroupJump.Length..]))
         {
-            ToggleGroup(key["group:".Length..]);
+            ToggleGroup(key[GroupJump.Length..]);
         }
         _jumpTo = key;
+        _jumpToTop = true;
         Changed?.Invoke();
     }
 
@@ -160,7 +219,7 @@ internal sealed partial class SettingsView<TSurface>
                 var before = _scroll.AtomOffset;
                 var (start, _) = _scroll.ContentExtentOf(new RectF32(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height));
                 // A span as tall as the view aligns by its start: the heading at the top.
-                _scroll.RevealExtent(start, start + MathF.Max(a.Bounds.Height, _scroll.Viewport.Height + 1f));
+                _scroll.RevealExtent(start, start + (_jumpToTop ? MathF.Max(a.Bounds.Height, _scroll.Viewport.Height + 1f) : a.Bounds.Height));
                 return _scroll.AtomOffset != before;
             }
         }
@@ -251,7 +310,9 @@ internal sealed partial class SettingsView<TSurface>
         {
             parts.Add(Layout.Builder.Text(count, 12f, Body).WAuto());
         }
-        var hint = WrappedProse.Of(group.Hint, 12f, Dim, selectable: false).WStar().HAuto();
+        // On the lit ground the Dim ink is 3.7:1, so the hint takes the Body ink there.
+        var lit = GroupAtKeyboard == group.Key;
+        var hint = WrappedProse.Of(group.Hint, 12f, lit ? Body : Dim, selectable: false).WStar().HAuto();
         // Beside the title when the page is wide; on a narrow one it goes under, with the row's whole width, so the title and count never leave it
         // a sliver where a long word would hang past the page's edge (a wrap puts one word on a line whatever the room).
         var body = RowRoom < HintBesideMin
@@ -259,11 +320,16 @@ internal sealed partial class SettingsView<TSurface>
             : Layout.Builder.HStack([.. parts, hint]).WithGap(10f).CrossCenter().WStar().HAuto();
         var heading = body
             .Pad(8f, 10f).WStar().HAuto()
+            .Bg(lit ? Palette.Current.RowFocusBg : Palette.Current.Ground)
             .BgHover(Palette.Current.RowHoverBg)
-            .Follows(new HitResult.ButtonHit($"settings:group:{group.Key}"), _ => ToggleGroup(group.Key))
+            .Follows(new HitResult.ButtonHit($"settings:group:{group.Key}"), _ =>
+            {
+                _groupAt = group.Key;
+                ToggleGroup(group.Key);
+            })
             .Activatable(_ => ToggleGroup(group.Key))
             .WithTooltip(tip);
-        return Anchor($"group:{group.Key}", group.Title, heading);
+        return Anchor(GroupJump + group.Key, group.Title, heading);
     }
 
     // A setting that does not apply but is drawn (a search found it, or the person asked to see it): why it is hidden is its first line.

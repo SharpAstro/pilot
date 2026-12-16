@@ -213,12 +213,15 @@ public sealed class SettingsRowFixesTests : IDisposable
         box.Placeholder.ShouldContain("…");
     }
 
-    [Fact]
-    public async Task ASecretIsNeverPutInItsBox()
+    [Theory]
+    // The node says it is a secret, whatever its key; an older one says nothing and the word set is taken for one.
+    [InlineData("a-third-secret", true)]
+    [InlineData("bench-sp-secret", null)]
+    public async Task ASecretIsNeverPutInItsBox(string key, bool? secret)
     {
         using var renderer = new RgbaImageRenderer(760, 900);
-        var chrome = await Loaded(renderer, Page(Bench("bench-sp-secret", "set")), null, 760, 900);
-        var box = chrome.Settings.FieldOf("bench-sp-secret").ShouldNotBeNull();
+        var chrome = await Loaded(renderer, Page(Bench(key, "set") with { Secret = secret }), null, 760, 900);
+        var box = chrome.Settings.FieldOf(key).ShouldNotBeNull();
         chrome.Settings.Ui.Focus.Focus(box);
         chrome.Render(new SessionsScreen([], "test", Live.At), new RectF32(0, 0, 760, 900));
         box.Text.ShouldBe("");

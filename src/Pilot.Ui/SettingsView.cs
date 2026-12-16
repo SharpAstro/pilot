@@ -192,7 +192,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         return About?.Over(tree) ?? tree;
     }
 
-    public override bool HandleInput(InputEvent evt) => false;
+    /// <summary>Up and Down, left by everything painted, walk the groups' headings (<see cref="HandleGroupKey"/> folds the one they stand on).</summary>
+    public override bool HandleInput(InputEvent evt) => evt is InputEvent.KeyDown key && MoveGroup(key);
 
     /// <summary>Reads the settings now, and again every few seconds while it is drawn; the checks are read beside them, on their own task.</summary>
     private void Read()
@@ -1418,10 +1419,9 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         var parts = new List<Layout.Node>();
         if (IsOnOff(setting))
         {
-            // An on | off pair is a switch: the node's press parks the knob, its refusal rings the track.
-            var on = setting.Chosen is { } chosenSide
-                ? string.Equals(chosenSide, "on", StringComparison.OrdinalIgnoreCase)
-                : string.Equals(setting.Saved ?? setting.Value, "on", StringComparison.OrdinalIgnoreCase);
+            // An on | off pair is a switch: the node's press parks the knob, its refusal rings the track. It shows what is set, also while that waits for a
+            // restart (the line under the title says so): a knob left at what runs would look unpressed and send the same side again.
+            var on = string.Equals(SettingApplies.Meant(setting), "on", StringComparison.OrdinalIgnoreCase);
             var action = $"settings:{setting.Key}:{(on ? "off" : "on")}";
             parts.Add(NodeSwitch(on, action, () => Act(Verbs.Set, [setting.Key, on ? "off" : "on"], $"setting {setting.Label} to {(on ? "off" : "on")}…", action)));
         }
@@ -1656,8 +1656,9 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         return Elide(text, low);
     }
 
-    // Settings whose value is a secret: the field shows the word set, which must never be edited in place nor saved as the secret.
-    private static bool IsSecret(string key) => key is "shortcut-token" or "bench-sp-secret";
+    // A setting whose value is a secret (the node says which): the field shows the word set, which must never be edited in place nor saved as the secret.
+    // An older node says nothing, and a value that reads set is then taken for one.
+    private static bool IsSecret(SettingRow setting) => setting.Secret ?? setting.Value == "set";
 
     // The fields that had the keyboard on the last frame, by setting: a field that gains it takes the current value to edit, one that loses it lets the value go.
     private readonly HashSet<string> _fieldHadKeyboard = new(StringComparer.Ordinal);
@@ -1682,7 +1683,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         {
             shown = ElideToFit(placeholder, width - FieldInset, measure);
         }
-        var editable = current is not null && !IsSecret(setting.Key);
+        var editable = current is not null && !IsSecret(setting);
         if (current is { } value && editable)
         {
             if (input.IsActive && _fieldHadKeyboard.Add(setting.Key))

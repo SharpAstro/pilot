@@ -81,13 +81,14 @@ public sealed class SetupByHandTests : IDisposable
 
         checks[NodeSetup.GhKey].Fix.ShouldNotBeNull();
         checks[NodeSetup.GhKey].ByHand.ShouldBe(["gh auth login"]);
-        checks[NodeSetup.HooksKey].Fix.ShouldBe("Allow the URL");
+        // The file holds neither the URL nor the hooks, so the button says both of the things it does.
+        checks[NodeSetup.HooksKey].Fix.ShouldBe("Allow and install hooks");
         checks[NodeSetup.HooksKey].ByHand.ShouldNotBeNull()[0].ShouldContain("allowedHttpHookUrls");
-        checks[NodeSetup.MergeGuardKey].Fix.ShouldBe("Allow the URL");
+        checks[NodeSetup.MergeGuardKey].Fix.ShouldBe("Allow and install guard");
     }
 
     [Fact]
-    public async Task TheAllowTheUrlFixAddsOnlyThisNodesUrlToThePersonsList()
+    public async Task TheFixAllowsThisNodesUrlInstallsWhatIsMissingAndItsButtonSaysWhich()
     {
         Directory.CreateDirectory(_root);
         var windows = new List<string>();
@@ -95,6 +96,8 @@ public sealed class SetupByHandTests : IDisposable
         {
             SettingsFile = Path.Combine(_root, "settings.json"),
             OpenShell = (title, command) => { windows.Add(command); return true; },
+            // The checks read below ask netsh and gh: answered here, so no program starts.
+            Run = (_, _, _) => (1, ""),
             CanPrompt = () => true,
         };
         File.WriteAllText(setup.SettingsFile, """{ "allowedHttpHookUrls": ["http://example.test/*"] }""");
@@ -104,6 +107,18 @@ public sealed class SetupByHandTests : IDisposable
         var text = File.ReadAllText(setup.SettingsFile);
         text.ShouldContain("http://example.test/*");
         text.ShouldContain("127.0.0.1");
+        SetupCheck Guard() => setup.Checks().Single(c => c.Key == NodeSetup.MergeGuardKey);
+        Guard().Ok.ShouldBeTrue("the guard was missing too, and the same press installed it");
+
+        // Installed, and only the URL taken out of the list: the button names the one thing it then does, and the hooks stay as they were.
+        var settings = HookCommands.Parse(text);
+        settings["allowedHttpHookUrls"] = new System.Text.Json.Nodes.JsonArray("http://example.test/*");
+        File.WriteAllText(setup.SettingsFile, settings.ToJsonString());
+        Guard().Fix.ShouldBe("Allow the URL");
+        var hooks = settings["hooks"].ShouldNotBeNull().ToJsonString();
+        (await setup.FixAsync(NodeSetup.MergeGuardKey, TestContext.Current.CancellationToken)).ShouldBeNull();
+        Guard().Ok.ShouldBeTrue();
+        HookCommands.Parse(File.ReadAllText(setup.SettingsFile))["hooks"].ShouldNotBeNull().ToJsonString().ShouldBe(hooks);
 
         (await setup.FixAsync(NodeSetup.GhKey, TestContext.Current.CancellationToken)).ShouldBeNull();
         windows.ShouldBe(["gh auth login"]);

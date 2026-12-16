@@ -2303,7 +2303,8 @@ value columns are as they were. `pilot settings set <key>` takes a hidden key as
 
 **The Settings page's groups (PIL1896, `SettingsView.Groups.cs`).** The page draws a heading per group: a fold mark, the title, how many
 of its settings differ (`Jobs, 2 changed` is drawn `Jobs  2 changed`) and the group's hint, under the title on a narrow window. The whole
-heading is the button (a press or Enter/Space folds it) and `Piece`/`Filter` stay the one way the list is built, so search, counts and
+heading is the button. From the keyboard Up and Down walk the headings (with no field holding the keyboard), the one reached is lit and
+brought into view, and Enter or Space folds or opens it; a press of the pointer takes the light away again. `Piece`/`Filter` stay the one way the list is built, so search, counts and
 the jump list read the same pieces. With nothing remembered **This machine** is open and the rest are folded; the open groups are kept
 in `gui-settings.json` as `settingsOpenGroups` (a nullable member: a file from an older build, or a missing one, reads as the default;
 an empty list means all folded). pilot-tui keeps them for the run only. Rows without a group (a node older than the groups) stand under
@@ -2312,13 +2313,15 @@ one open **Settings** heading, and a row whose group the node did not name under
 A setting that does not apply (`SettingApplies`, the one rule, never copied) is not drawn. At the end of an open group a line says
 `1 hidden setting has a saved value, show`; pressed, those settings are drawn in place with `Hidden: <why>`, still editable and undoable,
 and the line becomes `1 hidden setting shown, hide again`. A folded group's count includes them. A press that changes what applies (the Cloud benches switch, `lan`,
-`autopilot`) shows or hides its dependants from the answered row at once. **Cloud benches** is one switch, `bench-cloud`, the first row of
+`autopilot`) shows or hides its dependants from the answered row at once; a setting that waits for a restart counts as what was saved, and
+its switch shows that too (`SettingApplies.Meant`). **Cloud benches** is one switch, `bench-cloud`, the first row of
 its group: off, nothing else of the group is drawn but the saved-value line; on, the rest follow and `Still needed: Bench subscription,
 Bench resource group` stays under the rows while a needed setting has no value.
 
 Search ignores the folds and the conditions: a match in a folded group is drawn under its heading, a hidden one with why it is hidden,
 and clearing the query puts the folds back as they were. On a window at least 1100 wide a **jump list** stands beside the settings
-(`JumpListWidth`, 200): the groups, then Setup, Desktop cat, Notifications and Grants. Pressing one opens it (a folded group) and scrolls
+(`JumpListWidth`, 200): the groups, then Setup, Desktop cat, Notifications and Grants (the groups lead, as the list is there for them, though
+Setup stands above them on the page so that what is not set up is seen first). Pressing one opens it (a folded group) and scrolls
 it into view (`ListScrollController.RevealExtent`); a mark shows where you are, the list does not scroll with the page, and it is left out
 on a narrower window where it would squeeze the rows. In the terminal the same tree is drawn in cells (`TerminalFrameTests`), the
 headings as buttons (`settings:group:<key>`).
@@ -2486,7 +2489,7 @@ Above the settings, the page has the setup checklist: started at logon, Claude C
 LAN, the firewall's two port rules (UDP discovery port, TCP LAN port; Windows; any binary at any path is let in), the watchtower's folder trusted (read from Claude Code's own record,
 a folder above it counting), gh signed in, and usage figures. Each says how it stands; those the node can fix have a
 button (`setup node <check>`): the logon entry, the hooks, the LAN, the firewall rules (one elevation prompt, which
-replaces an earlier install's per-program rule with the two port rules), the Windows Defender exclusions (below), the trust prompt (opened in a window titled for what it is), the crash-dump setting (Install and Remove, one elevation prompt each), gh's sign-in (a window that runs `gh auth login`) and the hooks' URL in `allowedHttpHookUrls`. A row that asks for something the node cannot do for the person (a runaway-agent clone, the Shortcut token, a status line that writes the usage figures) says so and has "Show the commands" or its own setting. `pilot settings`
+replaces an earlier install's per-program rule with the two port rules), the Windows Defender exclusions (below), the trust prompt (opened in a window titled for what it is), the crash-dump setting (Install and Remove, one elevation prompt each), gh's sign-in (a window that runs `gh auth login`) and the hooks' and the merge guard's URL in `allowedHttpHookUrls` (**Allow the URL**; where the hooks or the guard are missing too, the same press installs them and the button says so, **Allow and install hooks**). A row that asks for something the node cannot do for the person (a runaway-agent clone, the Shortcut token, a status line that writes the usage figures) says so and has "Show the commands" or its own setting. `pilot settings`
 prints both. The route and both verbs are this machine's only: a grant from the LAN never reaches them, and nor does
 the watchtower.
 
