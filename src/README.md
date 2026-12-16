@@ -182,9 +182,16 @@ curl --unix-socket <path> http://localhost/api/v1/node
   its own successors do not inherit it): its run record says "restarted by the watchdog after N s", the "node was down N
   min" card names the gap, and `fast=3` or more rings "The node keeps dying and the watchdog keeps restarting it". A Run
   entry that starts the node with no watchdog is out of date: the setup check says so and Rewrite keeps its options.
-  `pilot-node setup` also lists, under what is left, the `reg add` commands that make WER write a dump of `pilot-node.exe`
-  to `<data>\crash-dumps` (`HKLM\...\LocalDumps\pilot-node.exe`, `DumpType` 1); HKLM needs an administrator, so setup never
-  writes it. `NodeWatchdogTests` prove it on fakes; its one Integration test kills a sleeping stand-in and sees a new one
+  The setup row **Crash dumps** (optional, Windows) says in words what it does, and its **Install** button asks Windows once for
+  administrator rights, for one elevated script that sets both values: `HKLM\...\LocalDumps\pilot-node.exe`, `DumpFolder`
+  `<data>\crash-dumps` and `DumpType` 1. The row is done when the registry reads so afterwards, never because the button was
+  pressed. A refused prompt says "Windows was not given permission; nothing was changed"; a script that ran and failed says why (it leaves
+  its message in `<data>\crash-dumps-setup.error`). Installed, the row names the folder and offers **Remove**
+  (`setup node no-crash-dumps`), which deletes only that key, through the same prompt. While the prompt is up the check itself says
+  it is waiting for Windows, so every window and the terminal say the same. "Show the commands" lists the `reg` commands for someone who
+  runs them by hand. Only the person's press elevates: the node refuses both keys from the watchtower, an investigator, a flight's
+  session, an assistant and a LAN grant, and a node with no interactive desktop offers no button and says why. The install and a
+  repo's setup never run it. `NodeWatchdogTests` and `CrashDumpsSetupTests` prove it on fakes; the watchdog's one Integration test kills a sleeping stand-in and sees a new one
   within a minute. The live run (kill pilot-node by hand, see it back and the card) is the controller's.
 
 ### Stored records
@@ -2426,7 +2433,7 @@ Above the settings, the page has the setup checklist: started at logon, Claude C
 LAN, the firewall's two port rules (UDP discovery port, TCP LAN port; Windows; any binary at any path is let in), the watchtower's folder trusted (read from Claude Code's own record,
 a folder above it counting), gh signed in, and usage figures. Each says how it stands; those the node can fix have a
 button (`setup node <check>`): the logon entry, the hooks, the LAN, the firewall rules (one elevation prompt, which
-replaces an earlier install's per-program rule with the two port rules), the Windows Defender exclusions (below), the trust prompt (opened in a window titled for what it is). `pilot settings`
+replaces an earlier install's per-program rule with the two port rules), the Windows Defender exclusions (below), the trust prompt (opened in a window titled for what it is), the crash-dump setting (Install and Remove, one elevation prompt each), gh's sign-in (a window that runs `gh auth login`) and the hooks' URL in `allowedHttpHookUrls`. A row that asks for something the node cannot do for the person (a runaway-agent clone, the Shortcut token, a status line that writes the usage figures) says so and has "Show the commands" or its own setting. `pilot settings`
 prints both. The route and both verbs are this machine's only: a grant from the LAN never reaches them, and nor does
 the watchtower.
 

@@ -1038,7 +1038,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         {
             if (waiting)
             {
-                buttons.Add(Dead("Waiting for Windows", "Windows is asking for administrator rights: answer its prompt"));
+                buttons.Add(Dead("Waiting", "Windows is asking for administrator rights: answer its prompt"));
             }
             else
             {
@@ -1053,7 +1053,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                 }
             }
         }
-        var fix = buttons.Count == 0 ? Layout.Builder.Spacer().WStar() : Layout.Builder.VStack([.. buttons]).WithGap(4f).WStar().HAuto();
+        var fix = buttons.Count == 0 ? Layout.Builder.Spacer().WStar() : Layout.Builder.HStack([.. buttons]).WithGap(6f).WStar();
         var status = checking ? "checking…" : waiting ? "waiting for Windows" : $"{(check.Ok ? "done" : check.Optional ? "optional" : "to do")} · checked {SessionLine.Ago(age)}{(stale ? " (stale)" : "")}";
         var statusColor = checking ? Dim : waiting ? Todo : stale ? Todo : check.Ok ? Ok : check.Optional ? Dim : Todo;
         var row = Layout.Builder.HStack(
@@ -1064,7 +1064,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                     .WFixed(TitleWidth),
                 tooLong ? Layout.Builder.Spacer().WStar() : Layout.Builder.Text(line, 12f, Body).WithTooltip(line).WStar(),
                 Layout.Builder.HStack(fix, Layout.Builder.Spacer().WStar()).WFixed(FixWidth))
-            .WithGap(14f).Pad(8f, 6f).RowH(buttons.Count > 1 ? RowHeight + 40f : RowHeight);
+            .WithGap(14f).Pad(8f, 6f).RowH(RowHeight);
         // Under the row, full width: a line too long for its column, what the last press came to (a refusal or a failure, in words, in the
         // warning colour so the colour is never alone: the words say it), and the commands to run by hand, selectable to copy.
         var below = new List<Layout.Node>();

@@ -605,11 +605,11 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 Title = Title,
                 Ok = true,
                 Optional = true,
-                Line = $"Windows keeps a crash dump of pilot-node in {folder} (dump type {type})",
+                Line = $"Windows keeps a crash dump of pilot-node in {folder} (dump type {type}). Remove asks Windows for administrator rights again",
                 Said = said,
                 Prompts = canPrompt ? true : null,
                 ByHand = CrashDumpRemoveCommands(),
-                Also = canPrompt ? new SetupAction { Label = "Remove (asks for elevation)", Key = NoCrashDumpsKey } : null,
+                Also = canPrompt ? new SetupAction { Label = "Remove", Key = NoCrashDumpsKey } : null,
             };
         }
         return new SetupCheck
@@ -623,7 +623,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 : $"Keep a crash dump when pilot-node crashes: Windows Error Reporting would write one to {CrashDumpFolder()}. This node runs where nobody can answer Windows' administrator prompt, so there is no button: show the commands and run them as an administrator",
             Said = said,
             ByHand = CrashDumpCommands(),
-            Fix = canPrompt ? "Install (asks for elevation)" : null,
+            Fix = canPrompt ? "Install" : null,
             Prompts = canPrompt ? true : null,
         };
     }

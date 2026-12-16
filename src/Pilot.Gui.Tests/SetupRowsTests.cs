@@ -31,7 +31,7 @@ public sealed class SetupRowsTests
     {
         Key = "crash-dumps", Title = "Crash dumps", Ok = false, Optional = true, Prompts = true, ByHand = Add,
         Line = $"Keep a crash dump when pilot-node crashes: Windows Error Reporting then writes one to {Folder}. Install asks Windows once for administrator rights to set that",
-        Fix = "Install (asks for elevation)",
+        Fix = "Install",
     };
 
     private static readonly (string Name, SetupCheck Check)[] States =
@@ -45,7 +45,7 @@ public sealed class SetupRowsTests
             Key = "crash-dumps", Title = "Crash dumps", Ok = true, Optional = true, Prompts = true,
             Line = $"Windows keeps a crash dump of pilot-node in {Folder} (dump type 1)",
             ByHand = ["reg delete \"HKLM\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\LocalDumps\\pilot-node.exe\" /f"],
-            Also = new SetupAction { Label = "Remove (asks for elevation)", Key = "no-crash-dumps" },
+            Also = new SetupAction { Label = "Remove", Key = "no-crash-dumps" },
         }),
     ];
 
