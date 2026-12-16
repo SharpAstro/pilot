@@ -79,6 +79,8 @@ public sealed class PrHeadsFile(string file)
                             json.WriteNumber("number", pr.Number);
                             json.WriteString("url", pr.Url);
                             json.WriteString("state", "open");
+                            // A draft is still "open"; the flag lets the status line draw it apart from a ready PR (additive, so the version stays 2).
+                            json.WriteBoolean("draft", pr.Draft);
                             json.WriteString("checks", ChecksOf(pr));
                             json.WriteString("label", pr.Label);
                         }
