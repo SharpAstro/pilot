@@ -2301,6 +2301,28 @@ the hidden ones with a saved value a line such as `1 hidden setting has a saved 
 az-login)`, so nothing saved is lost silently. `pilot settings --all` prints every row, a hidden one with `hidden: <why>`. The key and
 value columns are as they were. `pilot settings set <key>` takes a hidden key as ever.
 
+**The Settings page's groups (PIL1896, `SettingsView.Groups.cs`).** The page draws a heading per group: a fold mark, the title, how many
+of its settings differ (`Jobs, 2 changed` is drawn `Jobs  2 changed`) and the group's hint, under the title on a narrow window. The whole
+heading is the button (a press or Enter/Space folds it) and `Piece`/`Filter` stay the one way the list is built, so search, counts and
+the jump list read the same pieces. With nothing remembered **This machine** is open and the rest are folded; the open groups are kept
+in `gui-settings.json` as `settingsOpenGroups` (a nullable member: a file from an older build, or a missing one, reads as the default;
+an empty list means all folded). pilot-tui keeps them for the run only. Rows without a group (a node older than the groups) stand under
+one open **Settings** heading, and a row whose group the node did not name under **Other settings**.
+
+A setting that does not apply (`SettingApplies`, the one rule, never copied) is not drawn. At the end of an open group a line says
+`1 hidden setting has a saved value, show`; pressed, those settings are drawn in place with `Hidden: <why>`, still editable and undoable,
+and the line becomes `hide`. A folded group's count includes them. A press that changes what applies (the Cloud benches switch, `lan`,
+`autopilot`) shows or hides its dependants from the answered row at once. **Cloud benches** is one switch, `bench-cloud`, the first row of
+its group: off, nothing else of the group is drawn but the saved-value line; on, the rest follow and `Still needed: Bench subscription,
+Bench resource group` stays under the rows while a needed setting has no value.
+
+Search ignores the folds and the conditions: a match in a folded group is drawn under its heading, a hidden one with why it is hidden,
+and clearing the query puts the folds back as they were. On a window at least 1100 wide a **jump list** stands beside the settings
+(`JumpListWidth`, 200): the groups, then Setup, Desktop cat, Notifications and Grants. Pressing one opens it (a folded group) and scrolls
+it into view (`ListScrollController.RevealExtent`); a mark shows where you are, the list does not scroll with the page, and it is left out
+on a narrower window where it would squeeze the rows. In the terminal the same tree is drawn in cells (`TerminalFrameTests`), the
+headings as buttons (`settings:group:<key>`).
+
 A role's range, and the job limits, are in force at once (the next session of that kind starts with
 them; a waiting job starts as soon as the new limit allows). So are `maintenance` and `accept-fleet-flights` (#177),
 two switches, `on` or `off`. While `maintenance` is on the node takes no new flight: a `create-flight` is refused with

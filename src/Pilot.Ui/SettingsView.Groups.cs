@@ -249,7 +249,7 @@ internal sealed partial class SettingsView<TSurface>
         {
             parts.Add(Layout.Builder.Text(count, 12f, Body).WAuto());
         }
-        var hint = WrappedProse.Of(group.Hint, 12f, Faint, selectable: false).WStar().HAuto();
+        var hint = WrappedProse.Of(group.Hint, 12f, Dim, selectable: false).WStar().HAuto();
         // Beside the title when the page is wide; on a narrow one it goes under, with the row's whole width, so the title and count never leave it
         // a sliver where a long word would hang past the page's edge (a wrap puts one word on a line whatever the room).
         var body = RowRoom < HintBesideMin
