@@ -61,6 +61,7 @@ internal sealed partial class FlightsView<TSurface>
             Counts = screen.Counts,
             Hidden = screen.Hidden,
             HiddenAction = "flights:play-all",
+            Planned = new PlannedSegment(screen.PlannedCount),
             Buttons = buttons,
             Source = PageHeader.SourceLine(screen.Source, screen.AsOf, screen.Outside),
             Lines = lines,
@@ -79,11 +80,29 @@ internal sealed partial class FlightsView<TSurface>
             : Layout.Builder.VStack(FlightsBody(screen).HStar(1f, BodyMinHeight), rounds).Stretch();
     }
 
+    // What an empty list says is true of the window's choice (#1894): under In play with flights planned, that nothing is in play and how many wait, with a link to
+    // Planned; under Planned with flights in play, the reverse. Otherwise as before.
+    private Layout.Node EmptyFlights(FlightsScreen screen)
+    {
+        var planned = screen.PlannedCount;
+        if (screen.Read && Play is { } play && play.Choice == PlayChoice.InPlay && planned > 0)
+        {
+            return EmptyState.Choice($"Nothing is in play; {planned} {(planned == 1 ? "flight is" : "flights are")} planned", "Show Planned", "flights:show-planned", play.ShowPlanned, P);
+        }
+        if (screen.Read && Play is { } planning && planning.Choice == PlayChoice.Planned)
+        {
+            return screen.InPlayTotal is > 0 and var inPlay
+                ? EmptyState.Choice($"Nothing is planned; {inPlay} {(inPlay == 1 ? "flight is" : "flights are")} in play", "Show In play", "flights:show-in-play", planning.ShowInPlay, P)
+                : Layout.Builder.Text("Nothing is planned: every flight is in play or done. Everything, above, shows all", 16f, Dim, TextAlign.Center).Stretch();
+        }
+        return Layout.Builder.Text(EmptyState.Line(screen.Read, screen.Source, screen.Hidden is null ? "No flights yet: New flight, above, makes one" : "No flight in play: Everything, above, shows the landed"), 16f, Dim, TextAlign.Center).Stretch();
+    }
+
     private Layout.Node FlightsBody(FlightsScreen screen)
     {
         if (screen.Lines.Count == 0)
         {
-            return Layout.Builder.Text(EmptyState.Line(screen.Read, screen.Source, screen.Hidden is null ? "No flights yet: New flight, above, makes one" : "No flight in play: Everything, above, shows the landed"), 16f, Dim, TextAlign.Center).Stretch();
+            return EmptyFlights(screen);
         }
         if (CanvasShown && MapFits(screen))
         {

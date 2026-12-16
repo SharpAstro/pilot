@@ -134,9 +134,25 @@ internal sealed record HomeScreen(FlightsScreen Flights, SessionsScreen Sessions
 
     private static string Mark(NodeMark? node, string label) => node is null ? label : $"{node.Name} · {label}";
 
-    /// <summary>Flying and held flights: a landed one has nothing to open for here.</summary>
+    /// <summary>
+    /// What the window's choice lists of the flights (#1894): In play what has left the gate, Planned what waits there, in the order admission takes it, Everything
+    /// all of them that are not done. The default is Everything, as a page built without the window's choice shows it.
+    /// </summary>
+    public PlayChoice Choice { get; init; } = PlayChoice.Everything;
+
+    /// <summary>How many flights are planned on this page (the number on the bar's Planned segment): the one count by place.</summary>
+    public int PlannedCount => Flights.PlannedCount;
+
+    private IEnumerable<FlightLine> ChosenFlights => Choice switch
+    {
+        PlayChoice.InPlay => Flights.Lines.Where(PlayRule.IsInPlay),
+        PlayChoice.Planned => PlayRule.AdmissionOrder(Flights.Lines.Where(PlayRule.IsPlanned)),
+        _ => Flights.Lines.Where(l => !PlayRule.IsDone(l)),
+    };
+
+    /// <summary>The flights the choice lists, as chips: a landed one has nothing to open for here.</summary>
     public IReadOnlyList<HomeChip> FlightChips =>
-        [.. Flights.Lines.Where(l => l.Row.State != FlightState.Landed)
+        [.. ChosenFlights.Where(l => l.Row.State != FlightState.Landed)
             .Select(l => l.StaleMark is { } stale
                 // Its node is in the mark, so the node's name is not said twice; the chip is the last known row, dimmed.
                 ? new HomeChip(HomeChipKind.Flight, $"{l.Code} · {stale}", "stale") { Flight = l, Brief = ChipBrief.Text(ChipBrief.Flight(l)) }
@@ -337,6 +353,11 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     {
         Palette.Use(Night);
         ResetTextWidth();
+        // The flights follow the window's In play / Planned / Everything choice, which the bar above sets.
+        if (Play is { } window && screen.Choice != window.Choice)
+        {
+            screen = screen with { Choice = window.Choice };
+        }
         // The node selection holds here as on every page; the pills above bring the others back.
         if (Nodes is { All: false } nodes)
         {
@@ -365,7 +386,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         blocks.Add(Layout.Builder.Text(screen.Flying, 16f, screen.Flying == "Nothing is flying" ? Dim : Live).Selectable().Whole(screen.Flying).RowH(28f));
         blocks.Add(Layout.Builder.Text(screen.Waiting, 16f, screen.Waiting == "Nothing waits on you" ? Dim : Ring).Selectable().RowH(28f));
         Queue(blocks, screen);
-        Section(blocks, "Flights", screen.FlightChips, "no flight is in play");
+        Flights(blocks, screen);
         MoveFailures(blocks, screen);
         Section(blocks, "Sessions", screen.SessionChips, "no live session");
         Section(blocks, "Background tasks", screen.JobChips, "no job running or queued");
@@ -376,12 +397,45 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         return About?.Over(page) ?? page;
     }
 
+    /// <summary>The window's In play / Planned / Everything choice, which Home's flights follow; null shows all of them.</summary>
+    public PlayFilter? Play { get; set; }
+
+    // The flights' section: what the choice lists; empty, it says what is true of it (#1894) with a link to the other choice.
+    private void Flights(List<Layout.Node> blocks, HomeScreen screen)
+    {
+        var chips = screen.FlightChips;
+        if (chips.Count > 0 || Play is not { } play)
+        {
+            Section(blocks, "Flights", chips, screen.Choice == PlayChoice.Planned ? "no flight is planned" : "no flight is in play");
+            return;
+        }
+        var planned = screen.PlannedCount;
+        var inPlay = screen.Flights.Lines.Count(PlayRule.IsInPlay);
+        (string Text, string Link, string Action, Action Go)? other = play.Choice switch
+        {
+            PlayChoice.InPlay when planned > 0 => ($"Nothing is in play; {planned} {(planned == 1 ? "flight is" : "flights are")} planned", "Show Planned", "home:show-planned", play.ShowPlanned),
+            PlayChoice.Planned when inPlay > 0 => ($"Nothing is planned; {inPlay} {(inPlay == 1 ? "flight is" : "flights are")} in play", "Show In play", "home:show-in-play", play.ShowInPlay),
+            _ => null,
+        };
+        if (other is not { } say)
+        {
+            Section(blocks, "Flights", chips, play.Choice == PlayChoice.Planned ? "no flight is planned" : "no flight is in play");
+            return;
+        }
+        blocks.Add(Layout.Builder.Spacer().RowH(14f));
+        blocks.Add(Layout.Builder.Text("Flights", 13f, Dim).Selectable().RowH(22f));
+        blocks.Add(WrappedProse.OneLine(say.Text, 12f, Dim).RowH(22f));
+        blocks.Add(Layout.Builder.Text(say.Link, 12f, Palette.Current.Bright).WAuto().RowH(22f).BgHover(Palette.Current.RowHoverBg).WithCursor(CursorKind.Pointer)
+            .Follows(new HitResult.ButtonHit(say.Action), _ => say.Go()));
+    }
+
     private Layout.Node Header(HomeScreen screen) =>
         TopBar.Build(new PageHeader("home")
         {
+            Planned = new PlannedSegment(screen.PlannedCount),
             Source = PageHeader.SourceLine(screen.Flights.Source, screen.Flights.AsOf),
             Lines = Maintenance ? [Layout.Builder.Text(MaintenanceNotice.LineFor(Palette.Current), 12f, Ring).Selectable().RowH(20f)] : [],
-        }, new TopBarParts(Nodes, null, Autopilot, About, Night));
+        }, new TopBarParts(Nodes, Play, Autopilot, About, Night));
 
     private void Section(List<Layout.Node> blocks, string title, IReadOnlyList<HomeChip> chips, string none)
     {

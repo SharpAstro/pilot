@@ -84,7 +84,7 @@ internal sealed partial class FlightsView<TSurface>
         // nothing for it until it appears, and only an explicit pick changes it.
         _map = FlightMap.Build(screen.Lines, MapLayers);
         // What is shown: not the snapshot, so a new leg or a changed state keeps the view the person set.
-        var shown = (Mode, Play?.InPlay, MapLayers.ShowLanded, MapLayers.ShowHeld, MapLayers.ArcsOnly, MapLayers.OnlyNode, MapLayers.ShowPrStates);
+        var shown = (Mode, Play?.Choice, MapLayers.ShowLanded, MapLayers.ShowHeld, MapLayers.ArcsOnly, MapLayers.OnlyNode, MapLayers.ShowPrStates);
         _vp.Update(_map.Width, _map.Height, shown);
         return _mapFits = true;
     }

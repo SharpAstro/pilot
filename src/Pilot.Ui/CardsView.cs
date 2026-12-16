@@ -1167,7 +1167,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             blocks.Add(Layout.Builder.Spacer().RowH(16f));
             // In play, what is handled is out of the way: one line with its count, a click opens the list (and shuts it again).
-            var folds = Play is { InPlay: true };
+            var folds = Play is { Choice: not PlayChoice.Everything };
             if (folds)
             {
                 blocks.Add(Layout.Builder.Text($"{(HandledOpen ? "▾" : "▸")} Handled · {screen.Handled.Count}", 13f, Dim)

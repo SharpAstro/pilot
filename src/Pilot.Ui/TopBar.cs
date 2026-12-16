@@ -25,6 +25,9 @@ internal sealed record PageHeader(string Title)
     /// <summary>The action id of the <see cref="Hidden"/> clause.</summary>
     public string HiddenAction { get; init; } = "";
 
+    /// <summary>What the page says of the bar's Planned segment (#1894): its count, or on a page with nothing that can be planned the reason it shows In play's content (the segment is then dimmed).</summary>
+    public PlannedSegment Planned { get; init; }
+
     /// <summary>The page's own buttons, in the middle of the bar after its counts: Sync, Archive ended, the view switch, New flight.</summary>
     public IReadOnlyList<Layout.Node> Buttons { get; init; } = [];
 
@@ -47,7 +50,7 @@ internal sealed record PageHeader(string Title)
 
 /// <summary>What a page's bar shares with every other page: the window's own pieces, as the chrome holds them.</summary>
 /// <param name="Nodes">The window's node selection, whose pills the bar shows while there is more than one node.</param>
-/// <param name="Play">The In play / Everything choice, on the pages that use it; null shows no pills.</param>
+/// <param name="Play">The In play / Planned / Everything choice, on the pages that use it; null shows no pills.</param>
 /// <param name="Autopilot">The Autopilot switch.</param>
 /// <param name="About">The ? card, and the update light before it.</param>
 /// <param name="Night">The Night switch, whose state paints the bar on every page.</param>
@@ -109,7 +112,7 @@ internal static class TopBar
         items.Add(Layout.Builder.Text("pilot v2", 20f, palette.Bright, TextAlign.Near, TextAlign.Far).WAuto());
         items.Add(Title(page.Title, palette.Dim));
         items.AddRange(parts.NodePills ?? parts.Nodes?.Pills(night) ?? []);
-        items.AddRange(parts.Play?.Pills(night) ?? []);
+        items.AddRange(parts.Play?.Pills(night, page.Planned) ?? []);
         if (!page.CountsFit && !string.IsNullOrEmpty(page.Counts))
         {
             items.AddRange(PlayFilter.Summary(parts.Play, page.Counts, page.Hidden, page.HiddenAction, palette.Body, palette.RowHoverBg, night));
