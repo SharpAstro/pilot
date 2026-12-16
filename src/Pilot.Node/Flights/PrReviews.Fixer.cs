@@ -720,9 +720,10 @@ public sealed partial class PrReviews
         }
         var started = fixing with { FixerJob = job, FixCarriedPatch = null, FixCarriedPatchBase = null };
         state.PutPrReview(started);
-        if (review.Verdict != "changes" && await LabelOfAsync(review, cancellationToken) != PilotMarks.Fixing)
+        if (review.Verdict != "changes")
         {
-            // Passed until a person chose Fix it on it (another author's PR): it changes again before it merges.
+            // Written whatever the pre-start row reads: a failed login read it passed, and nothing else rewrites the label while the fixer works
+            // (tianwen#2788). Passed until a person chose Fix it on it (another author's PR): it changes again before it merges.
             await SetLabelAsync(started, cancellationToken);
         }
         var answered = chose ?? StoredChoice(review);
