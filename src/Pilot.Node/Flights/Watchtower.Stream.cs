@@ -357,6 +357,9 @@ public sealed partial class Watchtower : IStreamRoute
             case StreamChangeKind.Refused when change.Command is { } command:
                 Refused(command, change.Outcome ?? "a permission check");
                 break;
+            case StreamChangeKind.ToolFinished when change.Tool == PushTool:
+                PushFinished(change.Outcome ?? "", change.Command);
+                break;
             case StreamChangeKind.TurnEnded:
                 lock (_streamsLock)
                 {

@@ -2023,6 +2023,10 @@ is tried again in 10 min. This replaced the watchtower's keep-warm round every 5
   - *Never pushed:* Handled lines, For-you cards (the digest included) and whatever the node or the watchtower settles itself.
   - A watchtower that asks you a question itself (AskUserQuestion) pushes one short line first, since it cannot push while it
     waits for the answer.
+  - *A push Claude Code did not send* is not lost: the node reads each PushNotification result on the watchtower's stream, and
+    when Claude Code says it was not sent ("Mobile push not sent (Remote Control inactive).", "Not sent: this terminal is
+    active ...") it raises one For-you card (`push-unsent`) per reason, naming Claude Code's words and the push's message; a
+    repeat updates it, and a push that goes through closes it.
 - **The digest**, at 08:00 and 18:00 local time (`pilot digest` for one now): a For-you card of what landed, what the
   node and the watchtower handled, line by line, and what is parked (held flights, failed legs, open cards). A newer
   digest closes the last. It needs nothing of you, so it is not pushed.

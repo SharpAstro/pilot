@@ -71,6 +71,12 @@ public enum StreamChangeKind
     Refused,
     /// <summary>A stop of the running turn was written (<see cref="StreamSession.StopTurnAsync"/>): <see cref="StreamSession.TurnStop"/> says by whom, and the turn runs until its result.</summary>
     Stopping,
+    /// <summary>
+    /// One of the session's own tool calls finished: <see cref="StreamSessionChange.Tool"/> is the tool's name, <see cref="StreamSessionChange.Outcome"/>
+    /// the text of its result and <see cref="StreamSessionChange.Command"/> the call's <c>message</c> input when it had one (PushNotification's words).
+    /// Paired by tool_use id in the reader, which never waits on the handler's work.
+    /// </summary>
+    ToolFinished,
 }
 
 /// <param name="Kind">What changed.</param>
@@ -80,8 +86,9 @@ public enum StreamChangeKind
 /// <param name="Error">The last of its standard error on an exit.</param>
 /// <param name="Ask">The ask that arrived or left (<see cref="StreamChangeKind.Asked"/> and <see cref="StreamChangeKind.Answered"/>).</param>
 /// <param name="Outcome">How an ask left (<see cref="StreamChangeKind.Answered"/>): <c>allowed</c>, <c>denied</c>, <c>answered</c> or <c>cancelled</c>, with the person's words where there are any; what refused a call (<see cref="StreamChangeKind.Refused"/>).</param>
-/// <param name="Command">The shell command that was refused (<see cref="StreamChangeKind.Refused"/> only).</param>
-public sealed record StreamSessionChange(StreamChangeKind Kind, TurnTiming? Turn = null, int? ExitCode = null, bool Requested = false, string? Error = null, PendingAsk? Ask = null, string? Outcome = null, string? Command = null);
+/// <param name="Command">The shell command that was refused (<see cref="StreamChangeKind.Refused"/>), or the finished call's message input (<see cref="StreamChangeKind.ToolFinished"/>).</param>
+/// <param name="Tool">The name of the tool that finished (<see cref="StreamChangeKind.ToolFinished"/> only).</param>
+public sealed record StreamSessionChange(StreamChangeKind Kind, TurnTiming? Turn = null, int? ExitCode = null, bool Requested = false, string? Error = null, PendingAsk? Ask = null, string? Outcome = null, string? Command = null, string? Tool = null);
 
 /// <summary>One option of a question claude asks (<c>AskUserQuestion</c>).</summary>
 public sealed record AskOption(string Label, string? Description);
@@ -251,6 +258,8 @@ public sealed class StreamSession : IAsyncDisposable
     private readonly Dictionary<string, string> _shellCalls = new(StringComparer.Ordinal);
     // The watchtower's own tool calls started and not yet answered, by tool_use id, oldest first (PIL1856).
     private readonly List<string> _running = [];
+    // The same calls by tool_use id with their tool's name and message input, kept until the result names them (ToolFinished).
+    private readonly Dictionary<string, (string Tool, string? Message)> _calls = new(StringComparer.Ordinal);
     private int? _exitCode;
     private long _contextTokens;
     private DateTimeOffset _turnStarted;
@@ -809,6 +818,10 @@ public sealed class StreamSession : IAsyncDisposable
                             _doing = doing;
                             doingChanged = true;
                         }
+                        foreach (var (callId2, tool, message) in ToolCalls(root))
+                        {
+                            _calls[callId2] = (tool, message);
+                        }
                         foreach (var startedId in ToolUseIds(root))
                         {
                             if (!_running.Contains(startedId))
@@ -841,6 +854,10 @@ public sealed class StreamSession : IAsyncDisposable
                         }
                         foreach (var (resultId, text) in ToolResults(root))
                         {
+                            if (_calls.Remove(resultId, out var call))
+                            {
+                                changes.Add(new StreamSessionChange(StreamChangeKind.ToolFinished, Outcome: text, Command: call.Message, Tool: call.Tool));
+                            }
                             if (_shellCalls.Remove(resultId, out var command) && TranscriptBook.DenialOf(text) is { } refused)
                             {
                                 changes.Add(new StreamSessionChange(StreamChangeKind.Refused, Outcome: refused, Command: command));
@@ -852,6 +869,7 @@ public sealed class StreamSession : IAsyncDisposable
                         // turn answers a call of this one.
                         CallOffAll(changes);
                         _shellCalls.Clear();
+                        _calls.Clear();
                         if (_running.Count > 0)
                         {
                             _running.Clear();
@@ -1131,6 +1149,23 @@ public sealed class StreamSession : IAsyncDisposable
             if (Str(block, "type") == "tool_use" && Str(block, "id") is { Length: > 0 } id)
             {
                 yield return id;
+            }
+        }
+    }
+
+    /// <summary>The tool calls of an assistant message of the session itself: id, tool name and the call's <c>message</c> input when it has one.</summary>
+    private static IEnumerable<(string Id, string Tool, string? Message)> ToolCalls(JsonElement assistant)
+    {
+        if (assistant.TryGetProperty("parent_tool_use_id", out var parent) && parent.ValueKind == JsonValueKind.String
+            || !assistant.TryGetProperty("message", out var message) || !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
+        {
+            yield break;
+        }
+        foreach (var block in content.EnumerateArray())
+        {
+            if (Str(block, "type") == "tool_use" && Str(block, "id") is { Length: > 0 } id && Str(block, "name") is { Length: > 0 } name)
+            {
+                yield return (id, name, block.TryGetProperty("input", out var input) ? Str(input, "message") : null);
             }
         }
     }
