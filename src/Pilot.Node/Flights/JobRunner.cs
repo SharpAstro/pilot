@@ -907,7 +907,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         foreach (var card in state.Cards().Where(c => c.Kind == LongJobKind && c.Subject.StartsWith(Verbs.JobTargetPrefix, StringComparison.Ordinal)))
         {
             var id = card.Subject[Verbs.JobTargetPrefix.Length..];
-            if (card.ClosedAt is null || _running.ContainsKey(id))
+            if (card.State == CardState.Open || _running.ContainsKey(id))
             {
                 _longJobTold.TryAdd(id, 0);
             }
@@ -1876,6 +1876,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         // reason to close a card that would then never ring again.
         if (_queue.Count == 0)
         {
+            if (_longJobTold.IsEmpty)
+            {
+                return;
+            }
             if (state.LocalJobs().Any(j => j.State == JobState.Queued))
             {
                 return;
