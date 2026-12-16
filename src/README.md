@@ -1851,6 +1851,21 @@ legs; the node refuses a merge or a landing from it, a card's included. The CLI 
 session by `CLAUDE_CODE_SESSION_ID` and sends it under that session's name. A session the node resumes keeps Remote
 Control on if it had it.
 
+It runs outside every repo, so it lacks what a dev session gets from its checkout; four gaps are closed (PIL1862):
+
+- **A repo by name.** `--repo` of `issue create` and `flight create` takes a repo's name or `owner/name` as `pilot repos`
+  lists it, on this node and over the LAN. A value that is not rooted and names no folder from the caller's is sent as given, and
+  the node finds the checkout among its own repos (`RepoByName`); an unknown name is refused naming the known ones. A path works as before.
+- **House rules.** The rules' `## Acting in a repo` section tells it to read the repo's CLAUDE.md files (checkout up to the
+  drive root, with their `@` imports) and PILOT.md before it acts there. The text names no repo, so the brief's fingerprint
+  does not move with the repos the node has read.
+- **Memory.** The same section points it at the dev memory of that checkout, `<config dir>/projects/<checkout path with every
+  character that is not an ASCII letter or digit turned into '-'>/memory/MEMORY.md` (`ClaudeProjectFolders`, with the config dir
+  `CLAUDE_CONFIG_DIR` or `~/.claude`), and has it write an owner's standing rule said in the chat there, in that memory's
+  format. The stream watchtower's file tools on such a memory folder are allowed without a prompt, as are those inside its own folder.
+- **Builds and tests.** `pilot run` runs where it is called, the watchtower's folder, so the rules send builds and tests through
+  `mcp__pilot__run` with `--cwd <the plane>`.
+
 ```bash
 pilot tell <text…>                             # to the watchtower, whichever session it is now
 pilot tell --card <id> <text…>                 # the same, about a card: its whole context goes ahead of your words
@@ -1865,6 +1880,19 @@ pilot handled <subject> <line>                 # a Handled line
 ```
 
 `pilot-node --no-watchtower` keeps none.
+
+**The tools it really has** (PIL1862). Claude Code drops a tool that a `permissions.deny` rule of the user's settings names from
+every session, the watchtower's too: SE1's deny list held `mcp__pilot__answer` and `mcp__pilot__flight_merge`, so its presses
+failed with "No such tool available" while its rules told it to press every card with them, and nothing told the person. The
+node now reads each `system/init` line of the watchtower's stream (its `tools` and each MCP server's name and status; nothing
+is stored) and compares the `mcp__pilot__` tools its rules text names with them. With pilot's server `connected` and tools
+listed, one For-you card (`watchtower-tools-missing`, one per node, updated in place, never a new one per restart) names each
+missing tool, says that a deny rule in your Claude Code settings removes it (naming the rule when the node can read the file),
+and offers the choice: remove the deny so the watchtower can press, or keep it and press those cards yourself. A server that
+reads `failed` says it did not connect instead; a `pending` server or an init with no tools says nothing. The card closes when
+a later init lists every tool. The node never removes a deny, and the watchtower is told to leave a press it lacks the tool
+for to you rather than make it another way. `pilot-node setup`'s Claude Code permissions line also names the deny rules that
+shadow a tool the watchtower uses, and its fix never touches them.
 
 **Standing orders** (#782) are what the controller tells the watchtower that must outlast it: a hold on a flight or repo, a
 scope rule. The node keeps each as a note with an id (`order node <text>`, kept like any note, so it survives a node restart),
@@ -1886,6 +1914,27 @@ title, a short quote and the words, for a client to show in the chat.
 **A tell's picture** (`pilot tell --attachment <file> <words…>`, PIL1366, wire 32) sends the watchtower one image. The file is checked (an image, not empty, at most 10 MB) before anything is uploaded; a node on an older wire is refused in words, since it would drop the picture without a word. The upload goes to the node's attachments, and the tell carries its `<id>.<ext>` as `CommandRequest.Attachment`, plain or with `--card`. The node refuses an image it does not hold before anything is told, then tells the words (after the card's context for a card) followed by the picture's absolute path on the node and a line to open it with Read (`TellPictures.Line`; `TellPictures.Split` reads the id and extension back, with either path separator). `TellPicture` (Pilot.Commands) is the one client helper the CLI, the MCP tell tool and the GUI share.
 
 **The node's own MCP endpoint** (#1385). The node serves the same server on loopback HTTP, `http://127.0.0.1:47732/mcp` (`NodeWire.DefaultMcpPort`, `McpRoute`), so a session it starts needs no `pilot mcp` process and no hand-over relay after an update. `McpHttp` answers one JSON-RPC message per POST through `McpEndpointSession` (Pilot.Commands), which wraps the same `McpServer`; there is no GET stream (405), so no notices, and no `Mcp-Session-Id`, so a node that restarted between two calls answers the second as the first. The listener binds 127.0.0.1 only and is skipped, with a warning in the node log, when the port is taken; a `--local-only` node (`PILOT_LOCAL_ONLY=1`) binds no MCP port at all. The gate (`NodeApp.Classify`) lets `/mcp` through on that port from loopback and treats every other path there as this machine's only, so the node's LAN-facing routes are not served unauthenticated on it; the route refuses a non-loopback caller or one with an `Origin` (403) and a call without a valid token (401). A token is the session's name and an HMAC of it under `mcp-secret` in the data folder, so it holds across restarts; the name gives the session's folder and id from the node's state, so calls are that session's as over stdio. A token proves a name, not a session: after a `/rename`, or while two sessions share a name, the newest row of the name answers, and a name with no row runs from the data folder with no session id, so a renamed session loses its plane. The per-session servers are dropped when their session row goes. `mcp-secret` and the `mcp-sessions/` configs are written owner-only (0600) on Linux and macOS. `initialize` over HTTP advertises no list-changed or subscribe (there is no stream back), so a designer session that wants design notices stays on stdio; the commands run in the node process, so they take the session's id and folder from the row, never from the node's own environment or working folder. The setting `mcp-transport` (`stdio` by default, or `http`) is read when a session starts: with `http`, and the endpoint up, `SessionMcpConfig` writes the session its own config under `mcp-sessions/` with `type: http`, the URL and its bearer token. The person's interactive sessions and the watchtower's `pilot-buddy mcp` stay on stdio for now.
+
+### Reach (#1862)
+
+The watchtower's reach against a dev session's, as three lists, each item a line naming its test in `WatchtowerReachTests` (Pilot.Node.Tests). The same list is posted on #1862.
+
+**As a dev session**
+1. File tools in auto permission mode: the stream start has `--permission-mode auto`, no `--disallowedTools`, and a prompt reaches the person over the stream. Test: `Item01_ItReadsAndEditsFilesInAnyPlaneAsADevSessionDoes`.
+2. git and gh: no shell tool is disallowed. Correction to the plan's wording: the merge guard (`MergeGuard`) refuses a merge or a push to a default branch only to a session the node started (a plane's, the watchtower's). The person's own checkout is not guarded, so a dev session there merges as the person says. Test: `Item02_GitAndGhRunAndTheMergeGuardRefusesAMergeToANodeStartedSession`.
+3. dotnet through `mcp__pilot__run`: `TestGuard` refuses a direct `dotnet test` or build and names `pilot run`, and the rules name the tool. Test: `Item03_DotnetGoesThroughThePilotRunTool`.
+4. Issues, flights and a merge at the person's word (the assistant standing) against the lookout on its own, which is refused them. Test: `Item04_AtThePersonsWordItIsTheirAssistantAndOnItsOwnTheLookout`.
+5. Any node by the `node` argument, and a grant's standing may answer, dismiss and tell. Test: `Item05_AnyNodeByTheNodeArgumentAndAGrantMayAnswerAndDismiss`.
+
+**Closed by this flight**
+6. A tool a user-settings deny removed is named with its deny, and never lifted by the node (leg missing-tools). Test: `Item06_AToolAUserDenyRemovedIsNamedWithItsDenyAndNeverLiftedByTheNode`.
+7. A repo by name or owner/name (leg outside-repos). Test: `Item07_ARepoIsNamedByItsNameOrOwnerSlashName`.
+8. A repo's house rules and dev memory are named in the rules, and its memory folder is writable. Test: `Item08_ARepoHouseRulesAndDevMemoryAreNamedAndItsMemoryFolderIsWritable`.
+9. `pilot run` takes the folder the rules name (`--cwd <the plane>`), not the watchtower's. Test: `Item09_PilotRunTakesTheFolderTheRulesNameAndNotTheWatchtowers`.
+
+**The person's, by design**
+10. The your-only verbs on the watchtower's own say-so (settings, setup, grants, update, restart), an override (PIL1229), an ask's answer, the autopilot switch and a ring card's dismissal. Test: `Item10_ThePersonOnlyThingsStayRefusedToTheWatchtowerOnItsOwn`.
+11. Another node's plane is changed only by that node's watchtower. Held by the watchtower's rules only (no code refuses it). Test: `Item11_AnotherNodesPlaneIsChangedOnlyByThatNodesWatchtower`.
 
 ### Standing jobs (#1858)
 

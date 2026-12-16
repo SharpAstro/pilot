@@ -99,6 +99,16 @@ public sealed class PermissionGate(NodeState state)
     }
 
     /// <summary>
+    /// Whether a call of <paramref name="tool"/> with <paramref name="input"/>, made by a session in <paramref name="cwd"/>, is a file tool on a
+    /// path inside a repo's dev-memory folder (<see cref="ClaudeProjectFolders"/>): the watchtower reads those rules and keeps an owner's new
+    /// one there (PIL1862), where it runs outside every repo. A <c>..</c> that climbs out of that folder is outside.
+    /// </summary>
+    public static bool SafeInMemory(string cwd, string tool, JsonElement input, string? configDir = null) =>
+        input.ValueKind == JsonValueKind.Object && FileTools.Contains(tool)
+        && (ClaudeAgentsJson.Text(input, "file_path") ?? ClaudeAgentsJson.Text(input, "notebook_path") ?? ClaudeAgentsJson.Text(input, "path")) is { Length: > 0 } path
+        && ClaudeProjectFolders.IsInAMemoryFolder(path, cwd, configDir);
+
+    /// <summary>
     /// The same question for a call known only by the line the session kept of it (<see cref="SessionRow.Asking"/>: the path of an
     /// <c>EnterWorktree</c> or of a file tool; a <c>Glob</c> or <c>Grep</c> keeps its pattern, which says nothing of its folder, so it is no
     /// match). The session is taken to be in the plane itself.

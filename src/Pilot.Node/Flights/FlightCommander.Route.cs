@@ -84,7 +84,7 @@ public sealed partial class FlightCommander
         }
 
         // The repo is found on another node by its GitHub remote: the paths are each machine's own.
-        var path = command.Target[Verbs.RepoTargetPrefix.Length..];
+        var path = RepoByName.PathOf(command.Target[Verbs.RepoTargetPrefix.Length..], Repos);
         var repoPath = await planes.MainCheckoutAsync(path, cancellationToken);
         var gitHub = repoPath is null ? null : RepoCatalog.GitHubOf(Path.Combine(repoPath, ".git"));
         var now = time.GetUtcNow();

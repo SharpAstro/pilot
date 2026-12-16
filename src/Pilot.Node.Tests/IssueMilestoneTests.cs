@@ -86,6 +86,19 @@ public sealed class IssueMilestoneTests : IDisposable
         watch.OpenIssuesOf(Repo).ShouldNotBeNull("the first pass read the repo before it was done");
     }
 
+    // PIL1862: every verb that names a repo resolves it through RepoByName, so owner/name works for an idea, an issue and a milestone alike.
+    [Fact]
+    public async Task AnIdeaIsNotedInARepoNamedByOwnerSlashNameAndAnUnknownNameIsRefusedNamingTheKnownRepos()
+    {
+        var made = await _commander.RunAsync(new CommandRequest { Verb = Verbs.NoteIdea, Target = Verbs.RepoTarget("SharpAstro/pilot"), Args = ["An idea"], Who = "tests" }, Ct);
+        made.Ok.ShouldBeTrue(made.Error);
+
+        var refused = await _commander.RunAsync(new CommandRequest { Verb = Verbs.NoteIdea, Target = Verbs.RepoTarget("SharpAstro/nope"), Args = ["An idea"], Who = "tests" }, Ct);
+        refused.Ok.ShouldBeFalse();
+        refused.Error.ShouldNotBeNull().ShouldContain("SharpAstro/nope is no repo this node knows");
+        refused.Error.ShouldContain("pilot");
+    }
+
     private sealed class MirrorSink(NodeMirror mirror) : INodeEventSink
     {
         public int Capacity => 1024;

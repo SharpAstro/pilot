@@ -286,6 +286,7 @@ internal static class CardKindCatalog
         new("watchtower-duplicate", "Handled", [Tower], "OneWatchtowerTests.StartingOneStopsAnotherLiveWatchtowerRowAndSaysSo"),
         new("watchtower-parked", "Handled", [Tower], SourcePinned),
         new("watchtower-churning", "ForYou", [Tower], "WatchtowerTests.ManyShortLivedWatchtowersMarkItChurningAndRaiseOneCardThatIsUpdatedAndClosed"),
+        new("watchtower-tools-missing", "ForYou", ["Flights/Watchtower.Tools.cs"], "WatchtowerToolsTests.AMissingToolRaisesOneForYouCardNamingItAndTheDenyThatRemovedIt"),
         new("watchtower", "", ["NodeCommands.cs"], "WatchtowerTests.ARaiseIsACardFromWhoeverRaisedItAndATellNeedsAWatchtower"),
         new("persons-word", "Handled", ["NodeCommands.cs"], "PersonsWordTests.AFailedLegIsMarkedDoneAnywayAtThePersonsWord"),
         new("assistant-ask", "ForYou", ["Autopilot.cs"], "AutopilotTests.ANoAutoMergeReposAssistantsMergeRaisesAForYouConfirmCardAndDoesNotMerge"),
@@ -346,6 +347,7 @@ internal static class CardKindCatalog
     /// </summary>
     public static readonly Dictionary<string, string> TitlesFrom = new()
     {
+        ["Flights/Watchtower.Tools.cs|title"] = "the parameter of Watchtower.RaiseToolsCard: 'The watchtower lacks its <tool> tool' or 'lacks N of its tools', or that the pilot server did not connect; WatchtowerToolsTests pins each",
         ["Flights/LegCommander.StartCause.cs|title"] = "LegCommander.CauseTitle: the cause and how many starts wait on it; StartCauseCardTests pins both",
         ["Flights/PeerPresence.cs|title"] = "PeerPresence.Line names the peer and since when it is away, or says that it answers again; PeerPresenceTests pins both",
         ["Flights/IdleMaintenance.cs|run.Line()"] = "MaintenanceRun.Line, whose text IdleMaintenanceTests.TheHandledLineIsPinnedExactly pins",
