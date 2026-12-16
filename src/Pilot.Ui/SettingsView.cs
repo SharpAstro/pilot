@@ -14,7 +14,7 @@ namespace Pilot.Ui;
 /// does not show its settings to another machine, so the title names this node's owner, the top bar offers no node pills, and
 /// a line under the bar says another node's settings are changed on that machine. Generic over the surface, as the other pages are.
 /// </summary>
-internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : PilotWidgetBase<TSurface>(renderer)
+internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer) : PilotWidgetBase<TSurface>(renderer)
 {
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(5);
 
@@ -56,7 +56,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
 
     /// <summary>The lists this page scrolls, whose scroll bars <see cref="PilotWidgetBase{TSurface}.WithoutScrollBars"/> takes away.</summary>
 
-    protected override IEnumerable<ListScrollController> PageScrolls => [_scroll];
+    protected override IEnumerable<ListScrollController> PageScrolls => [_scroll, _jumpScroll];
     private readonly Dictionary<string, TextInputState> _fields = new(StringComparer.Ordinal);
 
     /// <summary>The text box of the setting <paramref name="key"/> once drawn, for a test.</summary>
@@ -153,7 +153,13 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         Palette.Use(Night);
         BeginFrame();
         PageWidth = Scale.ToDesignX(bounds.Width);
-        RenderLayout(Tree(now), bounds);
+        var arranged = RenderLayout(Tree(now), bounds);
+        if (RevealJump(arranged))
+        {
+            Render(now, bounds);
+            return;
+        }
+        NoteHere(arranged);
     }
 
     /// <summary>The room's width in design units as the last <see cref="Render"/> or <c>Tree(now, width)</c> had it; null before the first. A range row lays its captions out against it (#770).</summary>
@@ -784,7 +790,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     {
         var source = Buddy!;
         var cat = source.Current;
-        add(Part.Section, CatSection(), []);
+        add(Part.Section, Anchor("section:cat", "Desktop cat", CatSection()), []);
         if (CatDesk is not null)
         {
             add(Part.Row, CatRunningRow(), ["Running", CatRunningHint, "buddy-running", "Start", "Not running"]);
@@ -841,11 +847,15 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private Layout.Node Main(SettingsPage page, Seen read, DateTimeOffset now)
     {
         var lead = new List<Layout.Node>(OtherNodesRow());
+        _anchors = [];
+        _jumps = [];
+        // Known before any row is built: the rows' room is the page's less the list of groups.
+        _jumpShown = (PageWidth ?? WideRoom) >= JumpListMinPage;
         var pieces = new List<Piece<Layout.Node>>();
         void Add(Part part, Layout.Node node, params string?[] texts) => pieces.Add(new Piece<Layout.Node>(part, [.. texts.Where(t => t is not null).Select(t => t!)], node));
         if (LoadChecks is not null)
         {
-            Add(Part.Section, SetupSection(read));
+            Add(Part.Section, Anchor("section:setup", "Setup", SetupSection(read)));
             if (read.Checks is not { } measured)
             {
                 // Before the node's first answer the page does not know the rows: one stands for them.
@@ -865,19 +875,14 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                 }
             }
         }
-        Add(Part.Section, Section("Settings", "the node restarts to run with a change at once; its sessions, flights and jobs carry on"));
-        for (var i = 0; i < page.Settings.Length; i++)
-        {
-            var setting = page.Settings[i];
-            Add(Part.Row, SettingRowNode(setting, i), setting.Label, setting.Detail, setting.Key);
-        }
+        GroupedSettings(page, Search.Text.Trim(), Add);
         if (Buddy is not null)
         {
             CatPieces((part, node, texts) => Add(part, node, texts), now, read.Checks?.Checks.FirstOrDefault(c => c.Key == BuddyAutostartKey), page);
         }
         if (Notifications is { } bar)
         {
-            Add(Part.Section, Section("Notifications", "how long the Notifications page keeps what happened; what needs you stays until it is answered"));
+            Add(Part.Section, Anchor("section:notifications", "Notifications", Section("Notifications", "how long the Notifications page keeps what happened; what needs you stays until it is answered")));
             Add(Part.Row, Layout.Builder.HStack([
                     Layout.Builder.Text("Keep history for", 13f, Body).Selectable().WAuto(),
                     Bar("settings:keep", [.. NotificationsHost.KeepChoices.Select(c => (c.Label, $"settings:keep:{c.Label}"))],
@@ -888,7 +893,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         var held = read.Held;
         if (LoadGrants is not null || LoadHeld is not null)
         {
-            Add(Part.Section, Section("Grants", "who may command this node, and which nodes you may command"));
+            Add(Part.Section, Anchor("section:grants", "Grants", Section("Grants", "who may command this node, and which nodes you may command")));
             Add(Part.Subhead, Subhead("Given by this node"));
             if (given.Length == 0)
             {
@@ -925,7 +930,8 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                     Layout.Builder.Text($"No setting matches '{query}'", 13f, Body).Whole($"No setting matches '{query}'").WStar(),
                     Pill("Clear", "settings:search:clear", ClearSearch)).WithGap(12f).CrossCenter().Pad(8f, 10f).RowH(38f))
             : Layout.Builder.VStack([.. lead, .. kept]);
-        return Layout.Builder.VStack(SearchRow(), shown.WithScroll(_scroll).Pad(Gutter, 8f).Stretch()).Stretch();
+        var list = shown.WithScroll(_scroll).Pad(Gutter, 8f).Stretch();
+        return Layout.Builder.VStack(SearchRow(), _jumpShown ? Layout.Builder.HStack(JumpList(), list).Stretch() : list).Stretch();
     }
 
     // The Desktop cat heading with the line of a refused save under it: its height is reserved (two lines) whether or not there is something to say, so no control moves.
@@ -1119,7 +1125,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         // what still does not fit flows onto lines of its own (#770), so no pill or chip is cut by the page's edge.
         var measure = TextWidth();
         var need = EditorNeed(setting, measure);
-        var room = PageWidth ?? WideRoom;
+        var room = RowRoom;
         var stacked = room - SlackAround - 14f - TitleWidth < need;
         var width = Math.Max(0f, room - SlackAround - (stacked ? 0f : 14f + TitleWidth));
         var stripe = Layout.Builder.Spacer().Bg(setting.Pending ? Todo : Faint).WFixed(StripeWidth).HStar();
@@ -1275,7 +1281,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         var n = setting.Choices.Length;
         var measure = TextWidth();
         // Beside its title when the line has room for a cell a pair can read in; else under the title, with the row's whole width.
-        var room = PageWidth ?? WideRoom;
+        var room = RowRoom;
         var beside = room - SlackAround - 14f - TitleWidth;
         var stacked = beside < n * 30f;
         var lineWidth = Math.Max(n * 12f, stacked ? room - SlackAround : beside);

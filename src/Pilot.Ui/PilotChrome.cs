@@ -1679,6 +1679,7 @@ internal sealed class PilotChrome<TSurface>
             table.Changed += redraw;
         }
         file.Attach(PullRequests);
+        file.Attach(Settings);
         file.Attach(Designs);
         Designs.TargetChanged += redraw;
         file.Attach(Night);
