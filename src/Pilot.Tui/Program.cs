@@ -406,6 +406,19 @@ chat.OnRestart = async () =>
 };
 chat.Changed = Redraw;
 chat.OpenLink = url => DashboardCommands.Open(url);
+// A file the watchtower names opens in an editor at its line, never by the shell; off the render thread, and what did not open is said in a toast (PIL1860).
+chat.OpenFileLink = file =>
+{
+    var request = chrome.FileRequest(file);
+    tracker.Run(async () =>
+    {
+        if (await Task.Run(() => FileOpening.Open(request)) is { } said)
+        {
+            chrome.SayFile(said);
+            Redraw();
+        }
+    }, $"open {file.Path}");
+};
 cards.OnChat = () =>
 {
     chrome.Show(PilotPage.Chat);

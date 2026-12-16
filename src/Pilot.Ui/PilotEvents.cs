@@ -11,6 +11,8 @@ internal enum PilotEventKind
     DesignPublished,
     /// <summary>A desktop toast's link named a card this window cannot open (closed, or unknown).</summary>
     CardLinkMissed,
+    /// <summary>A file link in the watchtower's words did not open: the file is missing, on another node, in more than one checkout, or no editor started.</summary>
+    FileLinkMissed,
 }
 
 /// <summary>One thing that happened on a node: a fading toast's words and what a click on it opens.</summary>

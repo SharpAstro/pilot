@@ -610,6 +610,26 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         set => _entries.OpenLink = value;
     }
 
+    /// <summary>
+    /// Opens a <c>pilot:</c> link in a reply (a card in the For you panel): with it the reply's cards, PRs and web addresses are links (PIL1860,
+    /// <see cref="ChatLinks"/>). Null leaves them as the watchtower wrote them.
+    /// </summary>
+    public Action<PilotLink>? OpenPilotLink
+    {
+        get => _entries.OpenPilotLink;
+        set => _entries.OpenPilotLink = value;
+    }
+
+    /// <summary>
+    /// Opens a file a reply names, at its line, in an editor (PIL1860): the host finds it and starts the editor off the render thread. Null leaves a
+    /// file link doing nothing. Never the shell's open.
+    /// </summary>
+    internal Action<FileRef>? OpenFileLink
+    {
+        get => _entries.OpenFile;
+        set => _entries.OpenFile = value;
+    }
+
     /// <summary>Puts text on the clipboard: a refused command's Copy. Null where the host has no clipboard.</summary>
     public Action<string>? CopyText
     {
