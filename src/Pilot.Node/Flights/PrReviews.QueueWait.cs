@@ -59,7 +59,8 @@ public sealed partial class PrReviews
             var hours = (int)(time.GetUtcNow() - since).TotalHours;
             RaiseOnce(pr, after, CardBin.ForYou, WaitKind, subject, $"{review.Repo}#{review.Number} has waited {hours} h: {waitingFor}",
                 $"Passed review at {CommitRefs.Short(review.Head)}, but it has waited since {since.UtcDateTime:yyyy-MM-dd HH:mm}Z: {note}.\n"
-                + (waitingFor.StartsWith("a push that takes", StringComparison.Ordinal) ? "Merge the base into the branch and push; the node queues it once it is clean and green." : "Look at the PR on GitHub; the node queues it once GitHub takes it."));
+                + (waitingFor.StartsWith("a push that takes", StringComparison.Ordinal) ? "Merge the base into the branch and push; the node queues it once it is clean and green." : "Look at the PR on GitHub; the node queues it once GitHub takes it."),
+                [new CardChoice { Label = $"Try queueing {review.Repo}#{review.Number} now", Note = $"at {CommitRefs.Short(review.Head)}", Verb = Verbs.Merge, Target = subject, Args = [review.Head] }]);
         }
         return held;
     }

@@ -459,6 +459,8 @@
       "postedUrl": null,
       "queuedAt": null,
       "queueNote": null,
+      "waitingFor": null,
+      "waitingSince": null,
       "fixer": null,
       "fixerJob": null,
       "fixerResumedJob": null,

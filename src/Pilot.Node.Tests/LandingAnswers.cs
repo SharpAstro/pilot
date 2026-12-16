@@ -59,6 +59,9 @@ public static class LandingAnswers
     /// </summary>
     public static bool HeadMoved(string answer) => answer.Contains("Head branch was modified", StringComparison.Ordinal);
 
+    /// <summary>An answer a hand PR's queueing waits out (a conflict, behind, a moved head) with a note and no card (pilot #1776).</summary>
+    public static bool WaitsOut(string answer) => UpdatesTheBranch(answer) || HeadMoved(answer);
+
     /// <summary>The open cards that ask for something (not Handled lines) and show GitHub's text.</summary>
     public static CardRow[] Asking(NodeState state) =>
         [.. state.Cards(openOnly: true).Where(c => c.Bin != CardBin.Handled && $"{c.Title}\n{c.Detail}".Contains(Marker, StringComparison.Ordinal))];

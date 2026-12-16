@@ -71,7 +71,13 @@ public sealed class LandingReviewPathTests : PrReviewTestsBase
             case LandingAnswers.Shape.Refused:
                 row.QueuedAt.ShouldBeNull();
                 _github.Merged.ShouldBeEmpty();
-                if (path == Path.Queue)
+                if (path == Path.Queue && LandingAnswers.WaitsOut(answer))
+                {
+                    // A conflict, a base that moved or a head that moved is waited out, not refused (pilot #1776): a note, no card.
+                    row.WaitingFor.ShouldNotBeNull();
+                    LandingAnswers.Asking(_state).ShouldBeEmpty();
+                }
+                else if (path == Path.Queue)
                 {
                     var card = LandingAnswers.OneCardHoldsTheWholeText(_state, answer);
                     card.Kind.ShouldBe(PrReviews.QueueRefusedKind);
