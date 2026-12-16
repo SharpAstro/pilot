@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -92,12 +93,13 @@ public sealed class PushUnsentTests : IDisposable
         await UntilAsync(() => Unsent().Length == 2, "the push-unsent card for the active terminal");
 
         var cards = Unsent();
+        cards.ShouldAllBe(c => c.Kind == "push-unsent");
         cards.ShouldAllBe(c => c.Bin == CardBin.ForYou);
         var remote = cards.Single(c => c.Detail!.Contains(RemoteInactive));
-        remote.Detail.ShouldContain("tianwen#2483: press Allow one more fix round");
+        remote.Detail.ShouldNotBeNull().ShouldContain("tianwen#2483: press Allow one more fix round");
         remote.Title.ShouldBe("A push the watchtower asked for was not sent");
         var terminal = cards.Single(c => c.Detail!.Contains(TerminalActive));
-        terminal.Detail.ShouldContain("pilot#1861: review passed");
+        terminal.Detail.ShouldNotBeNull().ShouldContain("pilot#1861: review passed");
     }
 
     [Fact]
@@ -113,7 +115,7 @@ public sealed class PushUnsentTests : IDisposable
         process.Emit(Result("p2", RemoteInactive));
         await UntilAsync(() => Unsent().Single().Detail!.Contains("second words"), "the repeat to update the card");
         Unsent().Single().Id.ShouldBe(id, "one card per reason");
-        Unsent().Single().Detail.ShouldContain("2 times");
+        Unsent().Single().Detail.ShouldNotBeNull().ShouldContain("2 times");
 
         process.Emit(Call("p3", "PushNotification", "third words"));
         process.Emit(Result("p3", Sent));
