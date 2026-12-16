@@ -526,7 +526,7 @@ public sealed class SettingsTests : IDisposable
         Set("off").Error.ShouldBeNull();
         Directory.Exists(Path.Combine(skills, "demo")).ShouldBeFalse();
         var off = Check();
-        (off.Ok, off.Optional, off.Fix).ShouldBe((false, true, null));
+        (off.Ok, off.Optional, off.Fix).ShouldBe((false, true, "Turn on"));
         off.Line.ShouldContain("off");
 
         Set("on").Error.ShouldBeNull();

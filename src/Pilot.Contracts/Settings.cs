@@ -121,4 +121,30 @@ public sealed record SetupCheck
 
     /// <summary>What reading it runs or asks (<c>runs netsh</c>, <c>asks GitHub</c>), for a page's "checking…" line; null when it only reads files.</summary>
     public string? Runs { get; init; }
+
+    // The members below were added with #1895. A node from before sends none of them (null), and a page reads null as "nothing more
+    // to show", so an old node's row looks as it always did.
+
+    /// <summary>The commands that do the fix by hand, one per entry, for a row's "show the commands"; null when there are none to show.</summary>
+    public string[]? ByHand { get; init; }
+
+    /// <summary>A second button beside <see cref="Fix"/>, such as Remove for something installed; null when there is none.</summary>
+    public SetupAction? Also { get; init; }
+
+    /// <summary>Whether pressing the fix puts a Windows prompt on this machine's screen (an administrator prompt, a console window); null reads as no.</summary>
+    public bool? Prompts { get; init; }
+
+    /// <summary>Whether a fix of this check is running and waiting for Windows (its prompt is up): the check says so itself until the fix has ended, so every window and the terminal say the same.</summary>
+    public bool? Waiting { get; init; }
+
+    /// <summary>What the last press of the fix came to when it did not work: Windows was refused, or the script failed and why. Null once the check is measured as done or there was no press.</summary>
+    public string? Said { get; init; }
+}
+
+/// <summary>A button of a setup row: what it says and the setup key it runs (<c>setup node &lt;key&gt;</c>).</summary>
+public sealed record SetupAction
+{
+    public required string Label { get; init; }
+
+    public required string Key { get; init; }
 }

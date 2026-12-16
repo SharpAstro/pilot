@@ -1029,12 +1029,33 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         var tooLong = line.Length > CheckLineFits;
         var age = now - checkedAt;
         var stale = age > ChecksStale;
+        var waiting = !checking && check.Waiting == true;
         var action = $"settings:fix:{check.Key}";
-        var fix = !checking && check.Fix is { } label && Send is not null
-            ? NodePill(label, action, () => Act(Verbs.Setup, [check.Key], $"{check.Title}: {label}…", action))
-            : Layout.Builder.Spacer().WStar();
-        var status = checking ? "checking…" : $"{(check.Ok ? "done" : check.Optional ? "optional" : "to do")} · checked {SessionLine.Ago(age)}{(stale ? " (stale)" : "")}";
-        var statusColor = checking ? Dim : stale ? Todo : check.Ok ? Ok : check.Optional ? Dim : Todo;
+        // While the node says the check waits for Windows (its prompt is up) the buttons are held, in this window and every other, since the
+        // node's check says it and not this window's press: a refreshed or second page shows the same.
+        var buttons = new List<Layout.Node>();
+        if (!checking && Send is not null)
+        {
+            if (waiting)
+            {
+                buttons.Add(Dead("Waiting for Windows", "Windows is asking for administrator rights: answer its prompt"));
+            }
+            else
+            {
+                if (check.Fix is { } label)
+                {
+                    buttons.Add(NodePill(label, action, () => Act(Verbs.Setup, [check.Key], $"{check.Title}: {label}…", action)));
+                }
+                if (check.Also is { } also)
+                {
+                    var alsoAction = $"settings:fix:{also.Key}";
+                    buttons.Add(NodePill(also.Label, alsoAction, () => Act(Verbs.Setup, [also.Key], $"{check.Title}: {also.Label}…", alsoAction)));
+                }
+            }
+        }
+        var fix = buttons.Count == 0 ? Layout.Builder.Spacer().WStar() : Layout.Builder.VStack([.. buttons]).WithGap(4f).WStar().HAuto();
+        var status = checking ? "checking…" : waiting ? "waiting for Windows" : $"{(check.Ok ? "done" : check.Optional ? "optional" : "to do")} · checked {SessionLine.Ago(age)}{(stale ? " (stale)" : "")}";
+        var statusColor = checking ? Dim : waiting ? Todo : stale ? Todo : check.Ok ? Ok : check.Optional ? Dim : Todo;
         var row = Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(checking ? Faint : check.Ok ? Ok : check.Optional ? Optional : Todo).WFixed(StripeWidth).HStar(),
                 Layout.Builder.VStack(
@@ -1043,14 +1064,46 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                     .WFixed(TitleWidth),
                 tooLong ? Layout.Builder.Spacer().WStar() : Layout.Builder.Text(line, 12f, Body).WithTooltip(line).WStar(),
                 Layout.Builder.HStack(fix, Layout.Builder.Spacer().WStar()).WFixed(FixWidth))
-            .WithGap(14f).Pad(8f, 6f).RowH(RowHeight);
+            .WithGap(14f).Pad(8f, 6f).RowH(buttons.Count > 1 ? RowHeight + 40f : RowHeight);
+        // Under the row, full width: a line too long for its column, what the last press came to (a refusal or a failure, in words, in the
+        // warning colour so the colour is never alone: the words say it), and the commands to run by hand, selectable to copy.
+        var below = new List<Layout.Node>();
         if (tooLong)
         {
-            var whole = Layout.Builder.VStack(row, WrappedProse.Paragraphs(line, 12f, Body, 40).Pad(CheckLineIndent, 2f))
-                .WStar().HAuto();
-            return (index & 1) == 1 ? whole.Bg(RowAltBg) : whole;
+            below.Add(WrappedProse.Paragraphs(line, 12f, Body, 40).Pad(CheckLineIndent, 2f));
         }
-        return (index & 1) == 1 ? row.Bg(RowAltBg) : row;
+        if (!checking && check.Said is { Length: > 0 } said)
+        {
+            below.Add(WrappedProse.Of(said, 12f, Todo).Pad(CheckLineIndent, 2f).HAuto());
+        }
+        if (!checking && check.ByHand is { Length: > 0 } commands)
+        {
+            var open = _commandsShown.Contains(check.Key);
+            var toggle = $"settings:commands:{check.Key}";
+            below.Add(Layout.Builder.HStack(Pill(open ? "Hide the commands" : "Show the commands", toggle, () => ToggleCommands(check.Key))).Pad(CheckLineIndent, 2f).HAuto());
+            if (open)
+            {
+                foreach (var command in commands)
+                {
+                    below.Add(WrappedProse.Of(command, 12f, Bright).Pad(CheckLineIndent, 2f).HAuto());
+                }
+            }
+        }
+        if (below.Count == 0)
+        {
+            return (index & 1) == 1 ? row.Bg(RowAltBg) : row;
+        }
+        var whole = Layout.Builder.VStack([row, .. below]).WStar().HAuto();
+        return (index & 1) == 1 ? whole.Bg(RowAltBg) : whole;
+    }
+
+    // The checks whose commands are shown: a person's own opening, kept by key across the page's redraws and the checks' re-reads.
+    private System.Collections.Immutable.ImmutableHashSet<string> _commandsShown = System.Collections.Immutable.ImmutableHashSet<string>.Empty;
+
+    private void ToggleCommands(string key)
+    {
+        System.Collections.Immutable.ImmutableInterlocked.Update(ref _commandsShown, shown => shown.Contains(key) ? shown.Remove(key) : shown.Add(key));
+        Changed?.Invoke();
     }
 
     private Layout.Node SettingRowNode(SettingRow setting, int index)

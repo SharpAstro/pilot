@@ -12,6 +12,8 @@ namespace Pilot.Node;
 /// </summary>
 public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, NodeRestarter restarter, NodeSetup setup, TimeProvider time, Flights.JobRunner jobs, RoleModels roles, Flights.AdmissionGate? slots = null)
 {
+    private int _checksGeneration;
+
     // The checks run netsh and gh: a page looked at every few seconds runs them at most this often.
     private static readonly TimeSpan ChecksFor = TimeSpan.FromSeconds(10);
 
@@ -260,6 +262,11 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         {
             return Set(command with { Args = [NodeSettings.LanKey, "on"] });
         }
+        // The user-skills check's Turn on is the setting itself, as the LAN's is.
+        if (key == NodeSetup.UserSkillsKey && !(NodeSettings.Read(options.SettingsFile).UserSkills ?? true))
+        {
+            return Set(command with { Args = [NodeSettings.UserSkillsKey, "on"] });
+        }
         var rest = (command.Args ?? []).Skip(1).Select(a => a.Trim()).ToList();
         var folder = rest.FirstOrDefault(a => a.Length > 0 && !a.StartsWith("--", StringComparison.Ordinal));
         var error = await setup.FixAsync(key, cancellationToken, processes: rest.Any(a => a.Equals("--processes", StringComparison.OrdinalIgnoreCase)), folder: folder);
@@ -273,12 +280,15 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         try
         {
             var now = time.GetUtcNow();
-            if (!fresh && _checks is { } cached && now - cached.At < ChecksFor)
+            // An elevated fix that starts or ends waiting for Windows moves the generation: the checks are measured again, so the row says so at once.
+            var generation = setup.FixGeneration;
+            if (!fresh && _checks is { } cached && now - cached.At < ChecksFor && generation == _checksGeneration)
             {
                 return cached;
             }
             var checks = await Task.Run(() => setup.Checks().Select(check => check with { Runs = NodeSetup.RunsOf(check.Key) }).ToArray(), cancellationToken);
             _checks = (now, checks);
+            _checksGeneration = generation;
             return _checks.Value;
         }
         finally
