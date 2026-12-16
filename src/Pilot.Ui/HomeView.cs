@@ -425,8 +425,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         blocks.Add(Layout.Builder.Spacer().RowH(14f));
         blocks.Add(Layout.Builder.Text("Flights", 13f, Dim).Selectable().RowH(22f));
         blocks.Add(WrappedProse.OneLine(say.Text, 12f, Dim).RowH(22f));
-        blocks.Add(Layout.Builder.Text(say.Link, 12f, Palette.Current.Bright).WAuto().RowH(22f).BgHover(Palette.Current.RowHoverBg).WithCursor(CursorKind.Pointer)
-            .Follows(new HitResult.ButtonHit(say.Action), _ => say.Go()));
+        blocks.Add(Layout.Builder.Button(say.Link, Layout.ButtonKind.Standard, say.Go, UiThemes.Current, hit: new HitResult.ButtonHit(say.Action)).WAuto().WithCursor(CursorKind.Pointer));
     }
 
     private Layout.Node Header(HomeScreen screen) =>

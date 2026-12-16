@@ -20,7 +20,6 @@ internal static class EmptyState
         Layout.Builder.VStack(
             Layout.Builder.Spacer().HStar(1f),
             WrappedProse.OneLine(text, 16f, palette.Dim, TextAlign.Center, TextAlign.Center).RowH(28f),
-            Layout.Builder.Text(link, 16f, palette.Bright, TextAlign.Center, TextAlign.Center).WAuto().RowH(32f).BgHover(palette.RowHoverBg).WithCursor(CursorKind.Pointer)
-                .Follows(new HitResult.ButtonHit(action), _ => onClick()),
+            Layout.Builder.Button(link, Layout.ButtonKind.Standard, onClick, UiThemes.For(palette), hit: new HitResult.ButtonHit(action)).WAuto().WithCursor(CursorKind.Pointer),
             Layout.Builder.Spacer().HStar(1f)).Stretch();
 }
