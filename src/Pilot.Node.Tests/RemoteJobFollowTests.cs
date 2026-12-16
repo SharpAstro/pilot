@@ -146,11 +146,13 @@ public sealed class RemoteJobFollowTests : IDisposable
             lock (_gate)
             {
                 Opened++;
-                Release();
                 if (Down)
                 {
+                    Release();
                     throw new HttpRequestException("connection refused");
                 }
+                // The waiters are looked at once the stream is whole: between the two counts a test waiting for "opened twice, one open" would go on while the stream
+                // before this one is still open, and push to that one or before it has let go.
                 channel = _current = Channel.CreateUnbounded<PeerJobRows>();
                 Open++;
                 Release();
@@ -468,6 +470,40 @@ public sealed class RemoteJobFollowTests : IDisposable
         TextOf(_said.ShouldHaveSingleItem()).ShouldContain("the short one");
         // The first job is followed on the fresh stream as before.
         (Row().State, Row().EndedAt).ShouldBe((JobState.Running, null as DateTimeOffset?));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEndThatMeetsOneUnderWayIsLeftToItAndTakenOverWhenThatOneIsCut(bool cut)
+    {
+        // The stream a hand-over lets go is reading the last lines of an ended row while the fresh stream's snapshot ends that row again.
+        _state.PutJob(Mirror());
+        using var stopped = new CancellationTokenSource();
+        var reading = new TaskCompletionSource<string[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        static JobRow End(JobRow row) => RemoteJobs.Merge(row, There(JobState.Succeeded, exit: 0), Noon.AddMinutes(3));
+        var first = _jobs.EndMirrorAsync("j7", End, _ => reading.Task, stopped.Token);
+        var second = _jobs.EndMirrorAsync("j7", End, _ => Task.FromResult<string[]>(["read by the second"]), Ct);
+        Row().EndedAt.ShouldBeNull();
+
+        if (cut)
+        {
+            await stopped.CancelAsync();
+        }
+        reading.SetResult(["read by the first"]);
+        if (cut)
+        {
+            await Should.ThrowAsync<OperationCanceledException>(() => first);
+        }
+        else
+        {
+            await first;
+        }
+        await second.WaitAsync(Ceiling, Ct);
+
+        // Told once either way: an end that was cut is not the row's last chance.
+        (Row().State, Row().Told).ShouldBe((JobState.Succeeded, true));
+        TextOf(_said.ShouldHaveSingleItem()).ShouldContain(cut ? "read by the second" : "read by the first");
     }
 
     [Fact]

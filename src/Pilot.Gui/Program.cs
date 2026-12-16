@@ -798,6 +798,22 @@ if (feed is not null && client is not null && clients is not null)
         Note($"pilot-gui: answer now {sendId} on {node.Name}: {refused ?? "cancelled the turn"}");
         return refused;
     };
+    chrome.Chat.OnSwitchModel = async pair =>
+    {
+        var refused = await ChatCommands.SwitchModelAsync(client, pair, GuiSay.Who, cts.Token);
+        Note($"pilot-gui: watchtower model {pair}: {refused ?? "taken"}");
+        return refused;
+    };
+    chrome.Chat.OnSwitchModelOn = async (node, pair) =>
+    {
+        if (clients.For(node) is not { } to)
+        {
+            return FleetClients.WatchOnly(node);
+        }
+        var refused = await ChatCommands.SwitchModelAsync(to, pair, GuiSay.Who, cts.Token);
+        Note($"pilot-gui: watchtower model {pair} on {node.Name}: {refused ?? "taken"}");
+        return refused;
+    };
     chrome.Chat.OnAnswerAsk = async (requestId, decision, words) =>
     {
         var refused = await ChatCommands.AnswerAskAsync(client, requestId, decision, words, GuiSay.Who, cts.Token);

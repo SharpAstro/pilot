@@ -1966,6 +1966,21 @@ with no history of its own, so the feed is the transcript of every watchtower th
   counted and folded under it (a click on the line shows them): a quiet run shows nothing else, a run that reported shows the line and
   then the report as an ordinary reply, and a run still working says it is running, whatever it has said so far.
 
+- **The model switch and the meter (PIL1859).** Under the box the chat page shows two accent Segmented bars, the watchtower's
+  model (Sonnet, Opus) and its effort (low, medium, high, xhigh), and one meter line. All of it reads the node's page:
+  `WatchtowerSetting` is the chosen pair (never the click) and `WatchtowerChoices` the pairs offered, so the bars show only
+  from a node that has the `watchtower-model` verb. A press sends `watchtower-model <pair>` (`pilot chat model <pair>`),
+  the pressed segment shows working and neither bar takes a press until that node answers, and a refusal is said under the bars; both are kept per node,
+  so another node's watchtower shows neither; the chosen segment changes
+  only from the node's next page. When the page's `SwitchWaits` says the running model is not the pair yet, one dim line
+  (a row kept for it, so nothing moves) says `Switches to Opus at high · its turn ends first`, or the start gate's words.
+  The meter is a thin bar of context used over the window and, beside it, `context 118k of 200k (59%) · compacts at 60% when
+  idle · spend 4.2M over 2 d`, in the Sessions page's figures. At or past the compact share the bar takes the warning colour
+  and the words say `near full`, so colour never says it alone. It wraps to a second row where narrow, and in pilot-tui it is
+  text that wraps to at most three rows. On hover it also says the other rule: the watchtower is compacted after `watchtower-compact-idle`
+  minutes idle with more than `watchtower-compact-above` of context. With no session on the page (an older node, a snapshot file) neither shows; with no switch command only the
+  meter does; a design's chat (`Embedded`) shows neither.
+
 Which watchtowers there have been is kept in `watchtower-sessions` in the node's data folder: a line each (the row it ran as,
 its latest Claude session id, when it began, why), written when the node starts one and kept current as the row's session id
 moves (a say resumes a session under a new id, whose transcript holds the earlier history). Rows of the watchtower's name the

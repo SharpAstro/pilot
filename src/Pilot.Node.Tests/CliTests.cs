@@ -969,6 +969,20 @@ public sealed class CliTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ChatModelReachesTheNodeAsWatchtowerModelAndABadPairIsRefusedWithTheReason()
+    {
+        var bad = await Pilot(_root, "chat", "model", "opus-max");
+        (bad.Exit, bad.Output.Trim()).ShouldBe((1, "refused: watchtower-model watchtower: watchtower-model never takes effort max: low, medium, high, xhigh or the bare model"));
+
+        var switched = await Pilot(_root, "chat", "model", "opus-high");
+        switched.Exit.ShouldBe(0, switched.Output);
+        switched.Output.ShouldContain("watchtower-range saved as opus-high..");
+
+        var none = await Pilot(_root, "chat", "model");
+        none.Exit.ShouldNotBe(0);
+    }
+
+    [Fact]
     public void ACommandFromAClaudeSessionIsFromThatSessionByName()
     {
         var snapshot = new SnapshotEvent

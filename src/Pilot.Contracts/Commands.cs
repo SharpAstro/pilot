@@ -247,6 +247,14 @@ public static class Verbs
     public const string ChatNow = "chat-now";
 
     /// <summary>
+    /// <c>watchtower-model watchtower &lt;pair&gt;</c> (PIL1859): switches the watchtower's model and effort, as <c>opus-high</c>, <c>sonnet-medium</c> or a
+    /// bare model. The node saves this node's own watchtower-range as the pair up to the higher of the pair and the current max, so every start and
+    /// resume reads it; the idle stream watchtower is relaunched on <c>--resume</c> of the same session at its next idle, never mid-turn.
+    /// The answer says what it runs on now and when it switches. Refused, with the reason, for a bad pair, effort max, or a call from a session.
+    /// </summary>
+    public const string WatchtowerModel = "watchtower-model";
+
+    /// <summary>
     /// <c>session-interrupt watchtower</c> or <c>session-interrupt session/&lt;id&gt;</c> (#1848): stops the turn a stream session is on, as the
     /// CLI's Esc does; messages queued behind it stay queued and are read next. Refused, with the reason, when nothing runs, a stop was
     /// written for this turn already, the session has ended or is unknown, or it is not a stream session (a <c>claude --bg</c> session takes no
