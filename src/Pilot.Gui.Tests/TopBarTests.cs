@@ -164,9 +164,7 @@ public sealed class TopBarTests
         {
             var arranged = Arrange(renderer, tree);
             var header = arranged.First(a => a.Node.Background == Palette.Standard.HeaderBg && a.Bounds.Width > Width / 2);
-            // The Flights bar is the longest (its counts, its view switch and New flight beside the node and choice bars): with the Planned segment it wraps to a
-            // second row at 1280, which the bar does by design rather than clip.
-            header.Bounds.Height.ShouldBe(page == "flights" ? TopBar.Height + TopBar.RowHeight : TopBar.Height, 0.01f, page);
+            header.Bounds.Height.ShouldBe(TopBar.Height, 0.01f, page);
         }
     }
 

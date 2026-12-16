@@ -308,6 +308,7 @@ public sealed class NavigationTests
     {
         using var window = new Window();
         var chrome = window.Chrome;
+        chrome.Play.ShowEverything();
         chrome.Show(PilotPage.Flights);
         window.Draw();
         chrome.Flights.HandleInput(new InputEvent.KeyDown(InputKey.Enter)).ShouldBeTrue();

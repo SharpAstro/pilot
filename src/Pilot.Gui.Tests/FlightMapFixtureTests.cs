@@ -150,8 +150,9 @@ public sealed class FlightMapFixtureTests
         var regions = new List<ClickableRegion>();
         view.CollectPaintedRegions(regions);
         var planes = regions.Where(r => r.Result is HitResult.ButtonHit { Action: var a } && a.StartsWith("map:") && a.EndsWith(":plane")).ToList();
-        // Zoomed in far, the planes panned out of the body have no region; the ones in view are checked.
-        if (zoom > 1.5f)
+        // Zoomed in far, the planes panned out of the body have no region; the ones in view are checked. The notes are the place's whole line now (#1891),
+        // so the map is wider and at 1.5 on a 900 wide page the planes of the far rows are out of the body too.
+        if (zoom >= 1.5f)
         {
             planes.Count.ShouldBeLessThanOrEqualTo(view.Map.Routes.Count(r => r.Plane is not null));
         }

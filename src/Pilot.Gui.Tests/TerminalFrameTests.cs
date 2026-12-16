@@ -432,6 +432,7 @@ public sealed class TerminalFrameTests
         var viewport = new StickyCaretViewport(columns, rows);
         using var vessel = new RgbaImageRenderer(1, 1);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel));
+        chrome.Play.ShowEverything();
         var flights = chrome.Flights;
         flights.CanvasAvailable = false;
         flights.CanCommand = true;

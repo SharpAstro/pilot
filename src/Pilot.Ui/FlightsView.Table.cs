@@ -183,10 +183,7 @@ internal sealed partial class FlightsView<TSurface>
         ["Flight"] = l => l.Code,
         ["What"] = l => l.Title,
         ["Repo"] = l => l.Row.Repo,
-        ["State"] = l => (l.Place switch
-        {
-            FlightPlace.Flying => 0, FlightPlace.InReview => 1, FlightPlace.AtTheGate => 2, FlightPlace.Layover => 3, FlightPlace.Circling => 4, FlightPlace.OnHold => 5, _ => 6,
-        }, l.State),
+        ["State"] = l => (l.StateRank, l.State),
         ["Legs"] = l => (l.LegRows.Count(r => r.State == LegState.Done), l.LegRows.Count),
         ["Branch"] = l => l.Branch ?? "",
         ["Sessions"] = l => l.Sessions.Length > 0 && char.IsDigit(l.Sessions[0]) ? int.Parse(l.Sessions.Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture) : 0,

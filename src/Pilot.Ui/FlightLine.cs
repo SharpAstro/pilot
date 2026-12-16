@@ -206,17 +206,13 @@ internal sealed record FlightLine
     }
 
     /// <summary>
-    /// Where the flight stands in the state order, the one the default drawing order and the State column's sort share: 0 flying, 1 flying
-    /// but waiting (queued, or held back by a hold: the amber "flying" rows, not the green), 2 held, 3 landed. Colour is not the only thing
-    /// telling a flight that runs from one that does not yet, so the order says it too.
+    /// Where the flight stands in the state order, the one the default drawing order and the State column's sort share: its place (#1891), flying first,
+    /// then in review, at the gate, on layover, circling, on hold, and landed or moved last. The word says it and so does the order.
     /// </summary>
-    public int StateRank => Row.State switch
+    public int StateRank => Place switch
     {
-        FlightState.Flying => Queued is not null || Row.OnHold is not null ? 1 : 0,
-        FlightState.Held => 2,
-        _ => 3,
+        FlightPlace.Flying => 0, FlightPlace.InReview => 1, FlightPlace.AtTheGate => 2, FlightPlace.Layover => 3, FlightPlace.Circling => 4, FlightPlace.OnHold => 5, _ => 6,
     };
-
     /// <summary>The flights in drawing order: flying, then flying but waiting, then held, then landed, newest first within each.</summary>
     public static IReadOnlyList<FlightLine> Build(IEnumerable<FlightRow> flights, IEnumerable<SessionRow> sessions, DateTimeOffset now, IEnumerable<LegRow>? legs = null, AdmissionRow? admission = null)
     {

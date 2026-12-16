@@ -133,7 +133,8 @@ public sealed class FlightMoveTests
     [InlineData(true)]
     public void FlightMoveEveryWordOnTheRedRowIsAtFourPointFiveToOneOnTheRedItIsDrawnOn(bool selected)
     {
-        var screen = selected ? Screen(Rows) : NewestFirst();
+        // The selected row is the first one shown, and the default order is by place (a flight at the gate comes after the ones flying): the red flight alone is first.
+        var screen = selected ? Screen(Rows[0]) : NewestFirst();
         var p = Palette.Standard;
         var ground = selected ? p.FailedFocusBg : p.FailedBg;
         using var renderer = new RgbaImageRenderer(1600, 900);

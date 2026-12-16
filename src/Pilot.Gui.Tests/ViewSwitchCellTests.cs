@@ -31,6 +31,7 @@ public sealed class ViewSwitchCellTests
         using var vessel = new RgbaImageRenderer(1, 1);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
         chrome.WithoutScrollBars();
+        chrome.Play.ShowEverything();
         chrome.Show(PilotPage.Flights);
         var screen = new FlightsScreen([FlightLine.Build([Flight()], [], Now, []).Single()], "test", Now);
 
