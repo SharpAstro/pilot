@@ -194,7 +194,8 @@ public static partial class PilotCommand
             grants.Subcommands.Add(revoke);
 
             // The Settings page's, for a terminal and an agent: this machine's node only.
-            var settings = Action(new Command("settings", "This node's setup checklist and settings, and where each setting's value comes from"), async (_, client, ct) =>
+            var settingsAll = new Option<bool>("--all") { Description = "Print every setting, the ones that do not apply too, each with why; without it a setting that does not apply is left out, and a saved value among them is counted" };
+            var settings = Action(new Command("settings", "This node's setup checklist and settings by group, and where each setting's value comes from; settings that do not apply are left out (--all for every one)") { Options = { settingsAll } }, async (p, client, ct) =>
             {
                 // The settings and the checklist are two routes: the checks run programs, so the page does not wait on them.
                 var page = await client.GetSettingsWithChecksAsync(ct);
@@ -208,21 +209,9 @@ public static partial class PilotCommand
                     await output.WriteLineAsync($"{(check.Ok ? "ok  " : check.Optional ? "--  " : "TODO")} {check.Title}: {check.Line}{(check.Fix is null ? "" : $"  (pilot settings setup {check.Key})")}");
                 }
                 await output.WriteLineAsync();
-                foreach (var setting in shown.Settings)
+                foreach (var line in SettingsListing.Lines(shown, p.GetValue(settingsAll)))
                 {
-                    var value = setting.Value.Replace('\n', ';');
-                    var note = setting.Source == SettingSources.CommandLine ? "command line"
-                        : setting.Pending ? $"saved as {(setting.Saved ?? "default").Replace('\n', ';')}, at the next start"
-                        : setting.Source;
-                    await output.WriteLineAsync($"{setting.Key,-16} {(value.Length == 0 ? "-" : value)}  ({note})");
-                    if (setting.FleetValue is { Length: > 0 } fleetValue)
-                    {
-                        await output.WriteLineAsync($"{"",-16} fleet: {fleetValue.Replace('\n', ';')}");
-                    }
-                    if (setting.Deviations.Length > 0)
-                    {
-                        await output.WriteLineAsync($"{"",-16} differs: {string.Join("; ", setting.Deviations.Select(d => $"{d.Node} runs {d.Value}"))}");
-                    }
+                    await output.WriteLineAsync(line);
                 }
                 if (shown.Restart is { } restart)
                 {
@@ -231,7 +220,7 @@ public static partial class PilotCommand
                 }
                 return 0;
             });
-            var settingKey = Arg("setting", "lan, machine, repo-roots, update-channel, update-policy, max-jobs, job-memory, heavy-memory or lan-port");
+            var settingKey = Arg("setting", "any key pilot settings lists (bench-cloud, lan, machine, max-jobs ...); a key that does not apply now is taken as ever");
             var settingValue = Words("value", "Its value (every folder, for repo-roots); none, or default, takes it out", required: false);
             var setFleet = new Option<bool>("--fleet") { Description = "For a role range (worker-range, planner-range, reviewer-range, designer-range, investigator-range, watchtower-range): set the fleet's range, pushed to every node, not only this node's own; written after the value" };
             var set = Action(new Command("set", "Save a setting; the node restarts to run with it at once, jobs carry on. A role range (worker-range, planner-range, reviewer-range, designer-range, investigator-range, watchtower-range) takes --fleet after the value to set the fleet's layer") { Arguments = { settingKey, settingValue }, Options = { actingOn, setFleet } },

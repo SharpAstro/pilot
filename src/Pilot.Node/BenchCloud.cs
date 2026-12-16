@@ -5,7 +5,8 @@ namespace Pilot.Node;
 /// <summary>
 /// Where a bench may run in Azure, read from the node's settings with the defaults filled in (#823): what the legs that make, price and
 /// delete the VM consume, so none of them re-reads a key. It exists only when a subscription and a resource group are saved; without
-/// them <see cref="From"/> says why not, and every bench runs on the node's own machine as before.
+/// them <see cref="From"/> says why not, and every bench runs on the node's own machine as before. The <see cref="NodeSettings.BenchCloudKey"/> switch
+/// turns it off whatever is saved (PIL1896); unset it is on exactly when a subscription and a resource group are saved.
 /// </summary>
 public sealed record BenchCloud
 {
@@ -48,10 +49,16 @@ public sealed record BenchCloud
 
     /// <summary>
     /// The cloud a bench may use as <paramref name="settings"/> say it, or why it may not: a missing subscription or resource group
-    /// (cloud benches are off), or a service principal short of its app id, tenant or secret.
+    /// (cloud benches are off), or a service principal short of its app id, tenant or secret. With <paramref name="respectSwitch"/> false the
+    /// bench-cloud switch is not asked: what ends and cleans up a VM that is already up (a bench that began before the switch was turned off) reads the
+    /// saved values this way, as the VM must be found and deleted whatever the switch says now.
     /// </summary>
-    public static (BenchCloud? Cloud, string? Why) From(NodeSettings settings)
+    public static (BenchCloud? Cloud, string? Why) From(NodeSettings settings, bool respectSwitch = true)
     {
+        if (respectSwitch && settings.BenchCloudOn == false)
+        {
+            return (null, $"cloud benches are off: {NodeSettings.BenchCloudKey} is off");
+        }
         var missing = new List<string>();
         if (settings.BenchSubscription is not { Length: > 0 })
         {
