@@ -272,11 +272,15 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
     /// </summary>
     private async Task ClosedUnmergedAsync(FlightRow flight, int number, CancellationToken cancellationToken)
     {
+        if (flights is null)
+        {
+            return;
+        }
         var subject = Verbs.FlightTarget(flight.Code);
         IReadOnlyList<string>? own;
         try
         {
-            own = await flights!.LandIfNothingOfItsOwnAsync(flight.Code, cancellationToken);
+            own = await flights.LandIfNothingOfItsOwnAsync(flight.Code, cancellationToken);
         }
         catch (FlightException ex)
         {
@@ -385,7 +389,10 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             {
                 continue;
             }
-            var number = flight.PullRequest!.Value;
+            if (flight.PullRequest is not { } number)
+            {
+                continue;
+            }
             var queue = await github.MergeQueueAsync(flight.RepoPath, number, cancellationToken);
             var baseBranch = flight.Base.StartsWith("origin/", StringComparison.Ordinal) ? flight.Base["origin/".Length..] : flight.Base;
             // An armed flight on a base with a merge queue says the queue builds it on the latest base, so GitHub's out-of-date banner
@@ -559,7 +566,11 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
 
     private async Task<string?> ChecksFailedOnceAsync(string code, string head, CancellationToken cancellationToken)
     {
-        var why = await legs!.ChecksFailedAsync(code, head, cancellationToken);
+        if (legs is null)
+        {
+            return null;
+        }
+        var why = await legs.ChecksFailedAsync(code, head, cancellationToken);
         if (LegCommander.IsNotSent(why))
         {
             // Nothing was sent: the head is not kept as tried, so the next look asks again; no card either.
@@ -788,18 +799,20 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         var armedFlights = state.Flights().Where(f => f is { State: FlightState.Flying, MergeWhenGreen: [_, _, ..], PullRequest: not null, OnHold: null }).ToList();
         // The tries of an armed head are kept only while that head is still armed: one that moved, landed or was dropped has no later
         // look to remove its key, so it is pruned here rather than kept for the life of the node.
-        var live = armedFlights.Select(f => $"armed {f.Code} {f.MergeWhenGreen![0]}").ToHashSet(StringComparer.Ordinal);
+        var live = armedFlights.Select(f => f.MergeWhenGreen is [var armedHead, ..] ? $"armed {f.Code} {armedHead}" : null).OfType<string>().ToHashSet(StringComparer.Ordinal);
         foreach (var stale in _mergeTries.Keys.Where(k => k.StartsWith("armed ", StringComparison.Ordinal) && !live.Contains(k)).ToList())
         {
             _mergeTries.Remove(stale);
         }
         foreach (var flight in armedFlights)
         {
-            var (head, method) = (flight.MergeWhenGreen![0], flight.MergeWhenGreen[1]);
+            if (flight is not { MergeWhenGreen: [var head, var method, ..], PullRequest: { } number })
+            {
+                continue;
+            }
             var how = flight.MergeWhenGreen.ElementAtOrDefault(2) is { Length: > 0 } who ? who : null;
             var byRules = flight.MergeWhenGreen[^1] == LegCommander.ArmedByRules;
             var native = how == LegCommander.ArmedByGitHub;
-            var number = flight.PullRequest!.Value;
             var subject = Verbs.FlightTarget(flight.Code);
             var pr = await github.PullRequestAsync(flight.RepoPath, flight.Branch, cancellationToken);
             if (pr is { State: "MERGED" } && pr.Number == number)
@@ -918,7 +931,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 if (_failed.Add($"{flight.Code} {head}") && await ChecksFailedOnceAsync(flight.Code, head, cancellationToken) is { } why)
                 {
                     var failChoices = legs.ChecksFailedChoices(flight.Code, head, number);
-                    state.RaiseCard(CardBin.Ring, "pr-checks-failed", subject, LegCommander.ChecksFailedTitle(flight.Code, number, checks?.FailedName, why), why + autoMergeNote, failChoices, link: pr!.Url,
+                    state.RaiseCard(CardBin.Ring, "pr-checks-failed", subject, LegCommander.ChecksFailedTitle(flight.Code, number, checks?.FailedName, why), why + autoMergeNote, failChoices, link: pr?.Url,
                         summary: legs.ChecksFailedSummary(flight.Code, number, why, failChoices));
                 }
                 continue;
@@ -1039,7 +1052,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         {
             try
             {
-                await github.DisarmAutoMergeAsync(flight.RepoPath, flight.PullRequest!.Value, cancellationToken);
+                await github.DisarmAutoMergeAsync(flight.RepoPath, pr.Number, cancellationToken);
             }
             catch (FlightException ex)
             {
@@ -1132,7 +1145,10 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         cards.RemoveAll(c => closedHere.Contains(c.Id));
         foreach (var flight in flights.Where(f => f is { State: not FlightState.Landed and not FlightState.Held, Holding: not null, PullRequest: not null, OnHold: null }))
         {
-            var holding = flight.Holding!;
+            if (flight.Holding is not { } holding)
+            {
+                continue;
+            }
             var key = $"{flight.Code} {holding.Since.UtcTicks}";
             var subject = Verbs.FlightTarget(flight.Code);
             // What moves this hold now, and since when nothing has (#1437): a leg flying it or in line for admission, a review running, a
@@ -1275,10 +1291,10 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             try
             {
                 var pr = await github.PullRequestAsync(flight.RepoPath, flight.Branch, cancellationToken);
-                if (pr is { State: "OPEN" } && pr.Number == flight.PullRequest && string.Equals(pr.Head, flight.Review!.ReviewedHead, StringComparison.OrdinalIgnoreCase))
+                if (pr is { State: "OPEN" } && flight.PullRequest is { } flightPr && pr.Number == flightPr && string.Equals(pr.Head, flight.Review?.ReviewedHead, StringComparison.OrdinalIgnoreCase))
                 {
                     // A PR the merge queue holds, or let go unmerged, is LookAtQueuesAsync's (queued, or its drop handled): no new merge card.
-                    var queue = await github.MergeQueueAsync(flight.RepoPath, flight.PullRequest!.Value, cancellationToken);
+                    var queue = await github.MergeQueueAsync(flight.RepoPath, flightPr, cancellationToken);
                     if (queue is { State: "OPEN" } && (queue.Queued
                         || (queue.RemovedAt is { } removed && !string.Equals(queue.RemovedReason, "merged", StringComparison.OrdinalIgnoreCase)
                             && !legs.RemovalPredatesHead(flight.Code, pr.Head, removed))))
@@ -1339,7 +1355,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         {
             state.RemoveMerge(flight.Code);
         }
-        var said = $"{flight.Code}'s PR #{flight.PullRequest} was answered as merged ({answered.Outcome}) at {answered.ClosedAt?.ToLocalTime():HH:mm}, but GitHub still shows it open at head {CommitRefs.Short(flight.Review!.ReviewedHead!)}";
+        var said = $"{flight.Code}'s PR #{flight.PullRequest} was answered as merged ({answered.Outcome}) at {answered.ClosedAt?.ToLocalTime():HH:mm}, but GitHub still shows it open at head {(flight.Review?.ReviewedHead is { } reviewedHead ? CommitRefs.Short(reviewedHead) : "an unknown head")}";
         await Error.WriteLineAsync($"pr checks: {said}: its PR-ready card is raised again and the node asks for the merge again");
         state.RaiseCard(CardBin.Handled, CardKinds.NodeRan, Verbs.FlightTarget(flight.Code), $"{flight.Code}'s merge was answered but the PR is still open",
             $"{said}. No merge is under way, armed or queued, so the node raised the PR-ready card again and asks for the merge again.");
@@ -1370,9 +1386,9 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         // The person can land the PR at the head the passed review read without waiting for the card (as the holding timeout's card does).
         // A holding flight's merge is refused (the hold is the owner's to clear), so the button is not offered for it: only what can be used now.
         var keep = new CardChoice { Label = "Keep trying", Verb = Verbs.Dismiss, Target = Verbs.CardTarget(card.Id), Args = ["the node keeps trying to restore the card"] };
-        state.UpdateChoices(card.Id, flight.Holding is not null
+        state.UpdateChoices(card.Id, flight.Holding is not null || flight.Review?.ReviewedHead is not { } reviewedHead
             ? [keep]
-            : [new CardChoice { Label = "Land at the reviewed head", Verb = Verbs.Merge, Target = subject, Args = [flight.Review!.ReviewedHead!, legs?.Models.MergeMethod ?? "squash"] }, keep]);
+            : [new CardChoice { Label = "Land at the reviewed head", Verb = Verbs.Merge, Target = subject, Args = [reviewedHead, legs?.Models.MergeMethod ?? "squash"] }, keep]);
     }
 
     /// <summary>
@@ -1408,7 +1424,8 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             {
                 // Green now: its earlier failed runs may be no-model reviews the memory lost in a restart. The newest and the oldest are read
                 // (once per run and attempt); either one that never reached a model has every failed run of the workflow read.
-                review = await NoModelAsync(failed.MaxBy(r => r.Id)!) || (failed.Count > 1 && await NoModelAsync(failed.MinBy(r => r.Id)!));
+                review = (failed.MaxBy(r => r.Id) is { } newestFailed && await NoModelAsync(newestFailed))
+                    || (failed.Count > 1 && failed.MinBy(r => r.Id) is { } oldestFailed && await NoModelAsync(oldestFailed));
             }
             if (!review)
             {
@@ -1814,15 +1831,15 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         {
             asked.Add(time.GetUtcNow());
         }
-        var retry = refusal is { Class: MergeRefusalClass.Passing } && asked.Count < PassingTriesBeforeRing;
+        var retrying = refusal is { Class: MergeRefusalClass.Passing } && asked.Count < PassingTriesBeforeRing ? refusal : null;
         // Worked out once: the words of the decision and the stored time of the next try cannot differ by the clock between two calls.
-        var nextTry = retry ? NextTry(refusal!, result, asked.Count) : default;
+        var nextTry = retrying is { } toRetry ? NextTry(toRetry, result, asked.Count) : default;
         // One row per attempt, its choice saying what happened; a merge already running is no new attempt.
         if (!result.Ok || result.Way != MergeWays.InProgress)
         {
             var (choice, reason) = !result.Ok
                 ? ("Wait", $"{rule}; the merge was refused: {LegCommander.OneLine(result.Error ?? "no reason given")}"
-                    + (retry ? $"; {RetryWords(refusal!, result, asked.Count, nextTry)} (try {asked.Count} of {PassingTriesBeforeRing})" : ""))
+                    + (retrying is { } retried ? $"; {RetryWords(retried, result, asked.Count, nextTry)} (try {asked.Count} of {PassingTriesBeforeRing})" : ""))
                 : result.Way switch
                 {
                     MergeWays.Armed => ("Arm the merge", $"{rule}: armed to merge when they pass"),
@@ -1833,10 +1850,10 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             state.RecordDecision(Verbs.FlightTarget(flight.Code), DecisionKinds.Merge, $"Merge {flight.Code}'s PR #{flight.PullRequest} now, or wait?",
                 ["Merge", "Arm the merge", "Join the merge queue", "Bring the branch up to date", "Wait"], choice, "node", DecisionByKinds.NodeRules, reason);
         }
-        if (retry)
+        if (retrying is { } passing)
         {
             // Passes by itself: the node asks again on its backoff, no card until the third try fails.
-            _mergeTries[key] = new MergeTries(asked, nextTry, refusal!.Action == MergeAction.WaitForRateLimit);
+            _mergeTries[key] = new MergeTries(asked, nextTry, passing.Action == MergeAction.WaitForRateLimit);
             _autoMerged.Remove(key);
             return;
         }
@@ -1866,7 +1883,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             return;
         }
         _mergeTries[key] = new MergeTries(asked, time.GetUtcNow());
-        RaiseMergeRefused(flight, merge, result, refusal!, asked, key, "by the node");
+        RaiseMergeRefused(flight, merge, result, refusal ?? MergeRefusals.Unclassified, asked, key, "by the node");
     }
 
     /// <summary>
