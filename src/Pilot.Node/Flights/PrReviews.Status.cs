@@ -47,8 +47,8 @@ public sealed partial class PrReviews
     }
 
     /// <summary>
-    /// Sets the <c>pilot:</c> label a verdict calls for on the PR: changes is <see cref="PilotMarks.Changes"/>, approve and comment
-    /// <see cref="PilotMarks.Passed"/>. Refused, it is a For-you card as the status is, never a failed review.
+    /// Sets the <c>pilot:</c> label the review calls for on the PR (<see cref="LabelOfAsync"/>). Refused, it is a For-you card as the status is,
+    /// never a failed review.
     /// </summary>
     private async Task SetLabelAsync(PrReviewRow review, CancellationToken cancellationToken)
     {
@@ -59,9 +59,10 @@ public sealed partial class PrReviews
             return;
         }
         var subject = Verbs.PrTarget(review.Repo, review.Number);
-        var label = review.Verdict == "changes" ? PilotMarks.Changes : PilotMarks.Passed;
+        var label = PilotMarks.Passed;
         try
         {
+            label = await LabelOfAsync(review, cancellationToken);
             await github.SetPilotLabelAsync(review.ClonePath, review.Number, label, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -70,6 +71,39 @@ public sealed partial class PrReviews
                 $"{ex.Message}. The review itself stands.", link: review.Url);
         }
     }
+
+    /// <summary>
+    /// The one rule for the <c>pilot:</c> label of a PR no flight owns: reviewing while it is read; changes; and for a pass,
+    /// <see cref="PilotMarks.Fixing"/> while a fixer is on it or the node is going to start one on the points the review left, as a flight's pass with
+    /// notes reads (#1436), else passed. tianwen#2788 read passed for the ten minutes its CI ran after a pass that left N2.1, so a session queued it by
+    /// hand as the node started the fixer, and it merged without the fix.
+    /// </summary>
+    internal async Task<string> LabelOfAsync(PrReviewRow review, CancellationToken cancellationToken)
+    {
+        if (review.State == PrReviewState.Reviewing)
+        {
+            return PilotMarks.Reviewing;
+        }
+        if (review.Verdict == "changes")
+        {
+            return PilotMarks.Changes;
+        }
+        if (review.Fixer is not null)
+        {
+            return PilotMarks.Fixing;
+        }
+        // A repo the node never merges by itself gets its Merge card with the points still open: no fixer comes until the person presses it.
+        return !NeverMergedByNode(review) && ReviewFollowUp.ToMake(review).Count > 0 && await MakesPointsAsync(review, cancellationToken)
+            ? PilotMarks.Fixing : PilotMarks.Passed;
+    }
+
+    /// <summary>Whether a fixer makes the points a passing review left: the PR has fix rounds left, and is the owner's or was fixed before.</summary>
+    private async Task<bool> MakesPointsAsync(PrReviewRow review, CancellationToken cancellationToken) =>
+        (review.FixRound ?? 0) is var rounds && rounds < FixCap(review) && (rounds > 0 || Own(review, await github.LoginAsync(cancellationToken)));
+
+    /// <summary>Whether the reviewed PR's repo is set to no-auto-merge, by its clone's folder or its name.</summary>
+    private bool NeverMergedByNode(PrReviewRow review) =>
+        Models.NoAutoMerge(Path.GetFileName(review.ClonePath.TrimEnd('\\', '/'))) || Models.NoAutoMerge(review.Repo[(review.Repo.IndexOf('/') + 1)..]);
 
     /// <summary>Whether the reviewed PR is a flight's: its PR, on the same repo.</summary>
     private bool FlightOwns(PrReviewRow review) => PrRef.Parse($"{review.Repo}#{review.Number}") is { } pr && FlightOwner(pr) is not null;

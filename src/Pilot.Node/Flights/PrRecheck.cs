@@ -528,7 +528,7 @@ public sealed class PrRecheck : IHostedService
         }
 
         var head = CommitRefs.Short(pr.Head);
-        var stands = review.State == PrReviewState.Reviewing ? PilotMarks.Reviewing : review.Verdict == "changes" ? PilotMarks.Changes : PilotMarks.Passed;
+        var stands = await reviews.LabelOfAsync(review, cancellationToken);
         if (pr.Head.Length > 0 && !string.Equals(review.Head, pr.Head, StringComparison.OrdinalIgnoreCase))
         {
             if (review.Fixer is null)

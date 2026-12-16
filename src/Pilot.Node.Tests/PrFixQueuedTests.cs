@@ -80,6 +80,36 @@ public sealed class PrFixQueuedTests : PrFixTestsBase
     }
 
     [Fact]
+    public async Task APrQueuedWhileItsFixersWorktreeIsMadeGetsNoFixerAndTheWorktreeGoes()
+    {
+        // tianwen#2788: the node read the PR as not queued, a session queued it by hand during the checkout, and it merged while its fixer worked.
+        NotQueued();
+        var made = 0;
+        _testGit.Intercept = (args, _) =>
+        {
+            if (args is ["worktree", "add", ..] && args.Any(a => a.Contains("fix-widget-7")))
+            {
+                made++;
+                Queued();
+            }
+            return null;
+        };
+
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+
+        made.ShouldBe(1, "the PR was queued after the first read of the queue");
+        Fixers.ShouldBeEmpty();
+        (Row.Fixer, Row.FixerJob).ShouldBe((null, null));
+        Directory.Exists(FixWorktree).ShouldBeFalse();
+        Cards(PrReviews.FixFailedKind).ShouldBeEmpty();
+        _testGit.Intercept = null;
+
+        NotQueued();
+        (await Run(Verbs.FixPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
+        Fixers.ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task AnEndedFixerOfAQueuedPrIsNotResumedAndLeavesOneHandledLineNamingItsCommit()
     {
         var sha = await EndedFixerWithACommitAsync();

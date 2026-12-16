@@ -66,7 +66,7 @@ public sealed partial class PrReviews
                 return null;
             }
             var rounds = review.FixRound ?? 0;
-            if (rounds < FixCap(review) && (rounds > 0 || Own(review, await github.LoginAsync(cancellationToken))))
+            if (await MakesPointsAsync(review, cancellationToken))
             {
                 try
                 {
@@ -93,6 +93,11 @@ public sealed partial class PrReviews
             await github.CommentIssueAsync(review.ClonePath, review.Number, $"The review left these points, not made before the merge because {why}:\n\n{ReviewFollowUp.Points(fresh)}", cancellationToken);
             var madeKeys = keys;
             review = state.UpdatePrReview(review, row => row with { FollowUpPoints = [.. (row.FollowUpPoints ?? []), .. madeKeys], PointsOnPr = [.. (row.PointsOnPr ?? []), .. madeKeys] }) ?? review;
+            if (rounds > 0)
+            {
+                // It read fixing while a fixer could still make them; nothing more is made on it now.
+                await SetLabelAsync(review, cancellationToken);
+            }
             return review;
         }
         catch (Exception ex) when (ex is FlightException or IOException or InvalidOperationException)

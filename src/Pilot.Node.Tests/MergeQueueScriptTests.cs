@@ -1,0 +1,155 @@
+using System.Diagnostics;
+using System.Text;
+using Pilot.Node.Flights;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>
+/// The merge-queue skill's mq.sh, run in bash over a fake gh: it does not queue a PR whose label says pilot still reviews or fixes it
+/// (tianwen#2788 was queued by hand as its fixer started and merged without the fix), unless the person's --as-is says so.
+/// </summary>
+public sealed class MergeQueueScriptTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "p2mq-" + Guid.NewGuid().ToString("N")[..8]);
+
+    // gh as the script calls it, its answers in files: what the jq filter would leave of the label and the review status, and the status line. A file of several lines is one
+    // answer a call, the last one staying. An enqueue is noted, and the PR reads merged after it.
+    private const string FakeGh = """
+        #!/usr/bin/env bash
+        here=$(cd "$(dirname "$0")" && pwd)
+        next() {
+          head -n 1 "$here/$1"
+          if [ "$(wc -l < "$here/$1")" -gt 1 ]; then tail -n +2 "$here/$1" > "$here/$1.rest"; mv "$here/$1.rest" "$here/$1"; fi
+        }
+        case "$*" in
+          *"labels(first"*)
+            if [ -f "$here/labels-fail" ]; then echo "gh: offline" >&2; exit 1; fi
+            next busy ;;
+          *enqueuePullRequest*) echo queued >> "$here/enqueued"; echo "MERGED at now" > "$here/status"; echo "queued at position 1" ;;
+          *mergeStateStatus*) next status ;;
+          *) echo "PR_id" ;;
+        esac
+        """;
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+        {
+            TestDirs.DeleteTree(_root);
+        }
+    }
+
+    private void Put(string name, string text) => File.WriteAllText(Path.Combine(_root, name), text.Replace("\r\n", "\n") + "\n", new UTF8Encoding(false));
+
+    private bool Enqueued => File.Exists(Path.Combine(_root, "enqueued"));
+
+    private (int Code, string Output, string Error) Script(params string[] args)
+    {
+        Directory.CreateDirectory(_root);
+        Put("gh", FakeGh);
+        File.WriteAllBytes(Path.Combine(_root, "mq.sh"), UserSkills.Carried().Single(s => s.Name == "merge-queue").Files["mq.sh"]);
+        var bash = OperatingSystem.IsWindows() ? GitBash.Resolve() : "bash";
+        bash.ShouldNotBeNull("no bash was found on this machine, so the script cannot run");
+        var start = new ProcessStartInfo(bash) { WorkingDirectory = _root, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, UseShellExecute = false };
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add("chmod +x ./gh && export PATH=\"$PWD:$PATH\" MQ_READY_WAIT=0 && exec bash ./mq.sh \"$@\"");
+        start.ArgumentList.Add("mq");
+        foreach (var arg in args)
+        {
+            start.ArgumentList.Add(arg);
+        }
+        using var process = TestEnvironment.Start(start)!;
+        var error = process.StandardError.ReadToEndAsync();
+        var output = process.StandardOutput.ReadToEndAsync();
+        process.WaitForExit((int)HelperGit.WaitBudget.TotalMilliseconds).ShouldBeTrue("the script did not finish in time");
+        return (process.ExitCode, output.Result.Trim(), error.Result.Trim());
+    }
+
+    private void Pr(string busy, string status = "OPEN not queued; mergeState CLEAN checks SUCCESS")
+    {
+        Directory.CreateDirectory(_root);
+        Put("busy", busy);
+        Put("status", status);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // bash
+    public void APrPilotStillFixesIsNotQueuedAndWhatSaysSoIsNamed()
+    {
+        Pr("pilot: fixing");
+
+        var (code, _, error) = Script("enqueue", "7", "acme/widget");
+
+        code.ShouldBe(5);
+        error.ShouldContain("'pilot: fixing'");
+        error.ShouldContain("--as-is");
+        Enqueued.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // bash
+    public void AsIsQueuesItWhereverTheWordStands()
+    {
+        Pr("pilot: fixing");
+
+        Script("enqueue", "--as-is", "7", "acme/widget").Code.ShouldBe(0);
+
+        Enqueued.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // bash
+    public void APrPilotIsDoneWithIsQueued()
+    {
+        Pr("");
+
+        var (code, output, error) = Script("enqueue", "7", "acme/widget");
+
+        code.ShouldBe(0, error);
+        output.ShouldContain("queued at position 1");
+        Enqueued.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // bash
+    public void LabelsThatCannotBeReadQueueNothing()
+    {
+        Pr("");
+        Put("labels-fail", "");
+
+        var (code, _, error) = Script("enqueue", "7", "acme/widget");
+
+        code.ShouldBe(3);
+        error.ShouldContain("could not be read");
+        Enqueued.ShouldBeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // bash
+    public void ReadyWaitsWhilePilotsReviewHoldsTheChecksRedAndQueuesOnceItIsDone()
+    {
+        // The red is pilot's own changes status, with a fixer on it: read twice (the red, then the enqueue). Its push is then reviewed and green.
+        Pr("pilot: changes\npilot: changes\n", "OPEN not queued; mergeState BLOCKED checks FAILURE\nOPEN not queued; mergeState CLEAN checks SUCCESS");
+
+        var (code, output, error) = Script("ready", "7", "acme/widget");
+
+        code.ShouldBe(0, output + error);
+        output.ShouldContain("queued at position 1");
+        output.ShouldContain("MERGED");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // bash
+    public void ReadyStillGivesUpOnAFailedCheckOfAPrPilotIsDoneWith()
+    {
+        Pr("", "OPEN not queued; mergeState BLOCKED checks FAILURE");
+
+        var (code, output, _) = Script("ready", "7", "acme/widget");
+
+        code.ShouldBe(1);
+        output.ShouldContain("a check failed");
+        Enqueued.ShouldBeFalse();
+    }
+}

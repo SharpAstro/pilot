@@ -96,9 +96,7 @@ public sealed partial class PrReviews
             return null;
         }
         // A repo set to no-auto-merge is never merged by the node by itself: the person's card, as a flight's merge is.
-        var folder = Path.GetFileName(review.ClonePath.TrimEnd('\\', '/'));
-        var repoName = review.Repo[(review.Repo.IndexOf('/') + 1)..];
-        if (Models.NoAutoMerge(folder) || Models.NoAutoMerge(repoName))
+        if (NeverMergedByNode(review))
         {
             var why = $"{review.Repo} is set to no-auto-merge";
             state.UpdatePrReview(review, row => row with { QueueNote = why });

@@ -675,6 +675,22 @@ public sealed partial class PrReviews
             await planes.EnsureAsync(clone, worktree, branch, cancellationToken);
         }
 
+        // A borrowed worktree is someone else's and a resumed one holds an earlier fixer's work: both stay when no fixer starts in them.
+        async Task RemoveMadeAsync()
+        {
+            if (!borrowed && resumedWork is null)
+            {
+                await planes.RemoveAsync(clone, worktree, cancellationToken, force: true);
+            }
+        }
+        // Read again now the worktree is there: the fetch and the checkout take tens of seconds on a big repo, and a PR queued by hand meanwhile
+        // merged while its fixer worked (tianwen#2788: queued 11:01:50Z, its fixer up at 11:02:15Z, merged 11:09:18Z without the fix).
+        if (await IsQueuedAsync(review, cancellationToken))
+        {
+            await RemoveMadeAsync();
+            throw new AnnouncedFlightException($"no fixer started: {QueuedWhy(pr)}");
+        }
+
         var fixer = $"{options.Machine.ToLowerInvariant()}-fix-{name}-{pr.Number}";
         var fixing = review with
         {
@@ -695,18 +711,20 @@ public sealed partial class PrReviews
         }
         catch (FlightException)
         {
-            // A borrowed worktree is someone else's and a resumed one holds an earlier fixer's work: both stay.
-            if (!borrowed && resumedWork is null)
-            {
-                await planes.RemoveAsync(clone, worktree, cancellationToken, force: true);
-            }
+            await RemoveMadeAsync();
             throw;
         }
         finally
         {
             Slots.End("fix-pr:" + fixer, counting);
         }
-        state.PutPrReview(fixing with { FixerJob = job, FixCarriedPatch = null, FixCarriedPatchBase = null });
+        var started = fixing with { FixerJob = job, FixCarriedPatch = null, FixCarriedPatchBase = null };
+        state.PutPrReview(started);
+        if (review.Verdict != "changes" && await LabelOfAsync(review, cancellationToken) != PilotMarks.Fixing)
+        {
+            // Passed until a person chose Fix it on it (another author's PR): it changes again before it merges.
+            await SetLabelAsync(started, cancellationToken);
+        }
         var answered = chose ?? StoredChoice(review);
         SettleDesign(pr.Repo, pr.Number, AnsweredCause(answered, "the fixer started on it"), review.Url, $"{fixer} is making the changes the answer calls for", answered);
         state.CloseCardsAbout(Verbs.PrTarget(pr.Repo, pr.Number), "a fixer started", FixOfferKind, NoFixerKind, DesignKind, FixCappedKind, FixFailedKind, FixEndedKind);
