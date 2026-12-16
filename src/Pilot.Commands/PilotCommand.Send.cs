@@ -7,7 +7,7 @@ namespace Pilot.Commands;
 
 public static partial class PilotCommand
 {
-    /// <summary>The --repo description of every command that reads <see cref="RepoPath"/>; it is the MCP schema's text too.</summary>
+    /// <summary>The --repo description of every command that reads <see cref="RepoPath(NodeClient, string?, string)"/>; it is the MCP schema's text too.</summary>
     internal const string RepoOptionDescription = "The repo, by its name or owner/name as pilot repos lists it (the node finds the checkout), or by the path of its checkout (any of its worktrees); else this folder. On another node (a node argument or --node) it is required: a name, or that machine's checkout path";
 
     /// <summary>
