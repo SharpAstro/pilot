@@ -51,6 +51,9 @@ public sealed class NodeSessionStrayTests
         public ProcessDetail? DetailsOf(int pid) => Details.TryGetValue(pid, out var detail) ? detail : null;
     }
 
+    // The node's own process in the made-up table: above any pid an OS gives out (Linux's ceiling is 4194304), so the test host's real pid never meets it.
+    private const int NodePid = 5_000_000;
+
     private readonly FakeTable _table = new();
     private readonly ManualTime _time = new(Began.AddHours(33));
     private readonly NodeState _state;
@@ -63,7 +66,7 @@ public sealed class NodeSessionStrayTests
         _table.Add(1, 0, "System", Began.AddDays(-1));
         // Claude Code's own launcher: alive, and nothing of the node's.
         _table.Add(29784, 1, "claude.exe", Began.AddDays(-1));
-        _sweep = new StraySweep(_state, _table, _time) { Windows = true, LivePids = () => [.. _live] };
+        _sweep = new StraySweep(_state, _table, _time) { Windows = true, SelfPid = NodePid, LivePids = () => [.. _live] };
     }
 
     // How the node launches a PR fixer's compaction: the new session id, the one it forks, and the session's name.
@@ -380,13 +383,13 @@ public sealed class NodeSessionStrayTests
     [Fact]
     public void A_busy_process_of_the_node_itself_or_the_desktop_has_no_end_press()
     {
-        _table.Add(Environment.ProcessId, 29784, "pilot-node.exe", Began, "pilot-node.exe", TimeSpan.Zero);
+        _table.Add(NodePid, 29784, "pilot-node.exe", Began, "pilot-node.exe", TimeSpan.Zero);
         _table.Add(5001, 29784, "explorer.exe", Began, "explorer.exe", TimeSpan.Zero);
         _sweep.SweepOnce();
         for (var i = 0; i < 6; i++)
         {
             _time.Advance(TimeSpan.FromMinutes(5));
-            _table.Cpu[Environment.ProcessId] += TimeSpan.FromMinutes(5);
+            _table.Cpu[NodePid] += TimeSpan.FromMinutes(5);
             _table.Cpu[5001] += TimeSpan.FromMinutes(5);
             _sweep.SweepOnce();
         }
@@ -399,9 +402,9 @@ public sealed class NodeSessionStrayTests
     [Fact]
     public void End_on_the_nodes_own_busy_card_is_refused()
     {
-        _table.Add(Environment.ProcessId, 29784, "pilot-node.exe", Began, "pilot-node.exe", TimeSpan.Zero);
+        _table.Add(NodePid, 29784, "pilot-node.exe", Began, "pilot-node.exe", TimeSpan.Zero);
         _sweep.SweepOnce();
-        SweepFor(TimeSpan.FromMinutes(30), Environment.ProcessId, 1.0);
+        SweepFor(TimeSpan.FromMinutes(30), NodePid, 1.0);
         var card = _state.Cards(openOnly: true).ShouldHaveSingleItem();
 
         var result = _sweep.EndOnWord(new CommandRequest { Verb = Verbs.EndStray, Target = card.Subject, Who = "owner" });
@@ -411,10 +414,47 @@ public sealed class NodeSessionStrayTests
     }
 
     [Fact]
+    public void A_sweep_built_as_production_builds_it_takes_this_process_for_the_node_itself()
+    {
+        // NodeApp builds the sweep without SelfPid, so the default must be the real process id; every other test sets a made-up one.
+        var production = new StraySweep(_state, _table, _time) { Windows = true, LivePids = () => [.. _live] };
+        var pid = Environment.ProcessId;
+        _table.Add(pid, 29784, "pilot-node.exe", Began, "pilot-node.exe", TimeSpan.Zero);
+        production.SweepOnce();
+        for (var at = TimeSpan.Zero; at < TimeSpan.FromMinutes(30); at += TimeSpan.FromMinutes(5))
+        {
+            _time.Advance(TimeSpan.FromMinutes(5));
+            _table.Cpu[pid] += TimeSpan.FromMinutes(5);
+            production.SweepOnce();
+        }
+
+        var card = _state.Cards(openOnly: true).ShouldHaveSingleItem();
+        card.Choices.ShouldBeEmpty();
+        card.Title.ShouldStartWith("The node itself");
+        (production.EndOnWord(new CommandRequest { Verb = Verbs.EndStray, Target = card.Subject, Who = "owner" }).Error ?? "").ShouldContain("is the node itself");
+        _table.Killed.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_process_whose_pid_is_the_test_hosts_is_not_taken_for_the_node()
+    {
+        // The made-up process 5100 was refused as "the node itself" when the test host on a CI runner was process 5100 (run 49911410886).
+        var pid = Environment.ProcessId;
+        _table.Add(pid, 29784, "spinner.exe", Began, "spinner.exe --wait", TimeSpan.Zero);
+        _sweep.SweepOnce();
+        SweepFor(TimeSpan.FromMinutes(30), pid, 1.0);
+        var card = _state.Cards(openOnly: true).ShouldHaveSingleItem();
+
+        _sweep.EndOnWord(new CommandRequest { Verb = Verbs.EndStray, Target = card.Subject, Who = "owner" }).Error.ShouldBeNull();
+
+        _table.Killed.ShouldBe([pid]);
+    }
+
+    [Fact]
     public void The_nodes_own_busy_card_names_the_node_and_asks_for_a_trace_not_a_kill()
     {
         // DE1, 2026-11-26: the node spun a core for 4 h and its card read as a stranger's ("of no job or session of the node's"), with a kill command.
-        var pid = Environment.ProcessId;
+        var pid = NodePid;
         _table.Add(pid, 29784, "pilot-node.exe", Began, "pilot-node.exe --after 68668", TimeSpan.Zero);
         _sweep.SweepOnce();
         SweepFor(TimeSpan.FromMinutes(30), pid, 1.0);
