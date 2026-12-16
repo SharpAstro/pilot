@@ -84,9 +84,13 @@ public sealed partial class Watchtower
         var shown = string.Join(", ", missing.Select(m => $"`{m}`"));
         var denies = DenyRulesNaming(missing);
         var it = missing.Count == 1 ? "it" : "them";
+        // A deny may explain only some of the missing tools; the card then says which it removed and that none was found for the rest.
+        var unexplained = missing.Where(m => denies?.Any(d => ClaudePermissions.RemovesTool(d, m)) != true).ToList();
+        var removed = unexplained.Count == 0 ? it : string.Join(", ", missing.Except(unexplained).Select(m => $"`{m}`"));
         var cause = denies switch
         {
-            { Count: > 0 } => $"Claude Code removed {it} because a deny rule in your Claude Code settings names {(denies.Count == 1 ? "it" : "them")}: permissions.deny holds {string.Join(", ", denies.Select(d => $"`{d}`"))}.",
+            { Count: > 0 } => $"Claude Code removed {removed} because of a deny rule in your Claude Code settings: permissions.deny holds {string.Join(", ", denies.Select(d => $"`{d}`"))}."
+                + (unexplained.Count == 0 ? "" : $" No deny rule there covers {string.Join(", ", unexplained.Select(m => $"`{m}`"))}."),
             null => $"The node could not read your Claude Code settings file, so it cannot say why {it} {(missing.Count == 1 ? "is" : "are")} missing. A permissions.deny rule there is the usual cause.",
             _ => $"No deny rule naming {it} was found in your user settings file (~/.claude/settings.json). Look for one in the project's .claude/settings.json or settings.local.json or in managed settings, or the installed pilot may not have {it}.",
         };
@@ -100,7 +104,7 @@ public sealed partial class Watchtower
 
     private static string ShortName(string tool) => tool.StartsWith(ToolPrefix, StringComparison.Ordinal) ? tool[ToolPrefix.Length..].Replace('_', ' ') : tool;
 
-    // The deny rules of the user's settings that name one of the missing tools (or the whole server); empty when the file was read and holds none;
+    // The deny rules of the user's settings that remove one of the missing tools (by name, by glob or with the whole server); empty when the file was read and holds none;
     // null when it could not be read, so the card says that in general words.
     private IReadOnlyList<string>? DenyRulesNaming(IReadOnlyList<string> missing)
     {
@@ -112,7 +116,7 @@ public sealed partial class Watchtower
         {
             var file = Path.Combine(profile.Root, "settings.json");
             var text = File.Exists(file) ? File.ReadAllText(file) : "";
-            return [.. ClaudePermissions.Shadowed(text).Where(r => r is ClaudePermissions.McpServerRule or ClaudePermissions.McpServerRule + "__*" || missing.Contains(r, StringComparer.Ordinal))];
+            return [.. ClaudePermissions.Shadowed(text).Where(r => missing.Any(m => ClaudePermissions.RemovesTool(r, m)))];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {

@@ -117,7 +117,7 @@ public static class ClaudePermissions
 
     /// <summary>
     /// The <c>permissions.deny</c> rules of <paramref name="settings"/> that remove a tool the watchtower uses (PIL1862): an exact
-    /// <c>mcp__pilot__&lt;tool&gt;</c> its rules name, the whole server (<c>mcp__pilot</c>, <c>mcp__pilot__*</c>), or a Bash or PowerShell rule of a
+    /// <c>mcp__pilot__&lt;tool&gt;</c> its rules name, the whole server (<c>mcp__pilot</c>), a glob over either (<see cref="RemovesTool"/>), or a Bash or PowerShell rule of a
     /// <see cref="SessionVerbs"/> pilot verb (or of every pilot verb). Claude Code drops a denied tool from every session, the watchtower's too.
     /// In the order the file has them; empty for no deny. Throws <see cref="JsonException"/> when the text is not a settings object.
     /// Read-only: the person's deny is theirs, and nothing here removes one.
@@ -146,6 +146,16 @@ public static class ClaudePermissions
 
     private static IReadOnlyList<string> WatchtowerTools => WatchtowerToolsLazy.Value;
 
+    /// <summary>
+    /// Whether the deny rule <paramref name="rule"/> removes pilot's MCP tool <paramref name="tool"/> (<c>mcp__pilot__answer</c>): the tool itself, the
+    /// whole server (<c>mcp__pilot</c>), or a glob over tool names (<c>mcp__pilot__*</c>, <c>mcp__pilot__flight_*</c>, <c>mcp__*</c>). Another server's
+    /// name that starts the same (<c>mcp__pilot2</c>) is not it. The one answer for the setup check and the watchtower's missing-tools card.
+    /// </summary>
+    internal static bool RemovesTool(string rule, string tool) =>
+        rule == tool
+        || (rule == McpServerRule && tool.StartsWith(McpServerRule + "__", StringComparison.Ordinal))
+        || (rule.Contains('*') && System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(rule, tool, ignoreCase: false));
+
     /// <summary>Whether one deny rule removes a tool the watchtower uses.</summary>
     private static bool IsShadowing(string rule)
     {
@@ -153,16 +163,9 @@ public static class ClaudePermissions
         {
             return false;
         }
-        if (rule.StartsWith(McpServerRule, StringComparison.Ordinal))
+        if (WatchtowerTools.Any(t => RemovesTool(rule, t)))
         {
-            // The whole server, or one of its tools: mcp__pilot, mcp__pilot__*, mcp__pilot__answer. Another server's name that starts the same (mcp__pilot2) is not it.
-            var rest = rule[McpServerRule.Length..];
-            if (rest.Length == 0 || rest is "__*" || WatchtowerTools.Contains(rule, StringComparer.Ordinal))
-            {
-                return true;
-            }
-            // A glob over some tools (mcp__pilot__flight_*): it removes every tool the watchtower uses that starts the same.
-            return rule.EndsWith('*') && WatchtowerTools.Any(t => t.StartsWith(rule[..^1], StringComparison.Ordinal));
+            return true;
         }
         var (tool, command) = Split(rule);
         if (!Tools.Contains(tool, StringComparer.Ordinal))

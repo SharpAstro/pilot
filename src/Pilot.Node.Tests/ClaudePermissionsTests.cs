@@ -333,8 +333,9 @@ public sealed class ClaudePermissionsTests : IDisposable
         ClaudePermissions.Shadowed(Deny("Bash")).ShouldBe(["Bash"]);
         ClaudePermissions.Shadowed(Deny("PowerShell")).ShouldBe(["PowerShell"]);
         ClaudePermissions.Shadowed(Deny("mcp__pilot__flight_*")).ShouldBe(["mcp__pilot__flight_*"]);
+        ClaudePermissions.Shadowed(Deny("mcp__*")).ShouldBe(["mcp__*"]);
         // A word that only starts a verb's word is no match, nor a glob over no tool of the watchtower's.
-        ClaudePermissions.Shadowed(Deny("Bash(pilot fl:*)", "mcp__pilot__zzz_*", "Read")).ShouldBeEmpty();
+        ClaudePermissions.Shadowed(Deny("Bash(pilot fl:*)", "mcp__pilot__zzz_*", "mcp__pilot2__*", "Read")).ShouldBeEmpty();
     }
 
     [Fact]

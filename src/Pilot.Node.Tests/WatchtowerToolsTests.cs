@@ -174,6 +174,37 @@ public sealed class WatchtowerToolsTests : IDisposable
         card.Detail.ShouldNotContain("—");
     }
 
+    [Theory]
+    [InlineData("mcp__pilot__flight_*")]
+    [InlineData("mcp__pilot__*")]
+    [InlineData("mcp__pilot")]
+    [InlineData("mcp__*")]
+    public async Task ADenyBroaderThanTheMissingToolIsNamedAsTheCause(string deny)
+    {
+        Deny(deny);
+        await StartedAsync();
+
+        await EmitInitAsync(Without("mcp__pilot__flight_merge"), "connected");
+
+        var card = ToolCards(openOnly: true).ShouldHaveSingleItem();
+        card.Detail.ShouldNotBeNull().ShouldContain($"permissions.deny holds `{deny}`");
+        card.Detail.ShouldNotContain("No deny rule");
+        card.Detail.ShouldContain("remove that deny");
+    }
+
+    [Fact]
+    public async Task ADenyThatExplainsOnlySomeOfTheMissingToolsIsNotBlamedForTheRest()
+    {
+        Deny("mcp__pilot__flight_*");
+        await StartedAsync();
+
+        await EmitInitAsync(Without("mcp__pilot__answer", "mcp__pilot__flight_merge"), "connected");
+
+        var card = ToolCards(openOnly: true).ShouldHaveSingleItem();
+        card.Detail.ShouldNotBeNull().ShouldContain("Claude Code removed `mcp__pilot__flight_merge` because");
+        card.Detail.ShouldContain("No deny rule there covers `mcp__pilot__answer`.");
+    }
+
     [Fact]
     public async Task WhenTheUserSettingsHoldNoMatchingDenyTheCardSaysNoneWasFoundAndNamesTheOtherPlaces()
     {
