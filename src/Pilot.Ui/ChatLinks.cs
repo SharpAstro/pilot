@@ -20,8 +20,24 @@ internal static partial class ChatLinks
     [GeneratedRegex(@"\G([A-Za-z0-9][A-Za-z0-9._-]*)/([A-Za-z0-9][A-Za-z0-9._-]*)#([1-9][0-9]{0,8})(?![A-Za-z0-9_])")]
     private static partial Regex OwnerRepoNumber();
 
-    [GeneratedRegex(@"^ {0,3}(`{3,}|~{3,})")]
+    // A fence at any indentation and after quote marks and list markers (DIR.Lib takes a list item's indentation off before it looks for a fence, so a
+    // fence under a bullet is code too): `> `, `- `, `* `, `+ `, `1. ` and `1) `, then the three marks or more.
+    [GeneratedRegex(@"^[ \t]*(?:>[ \t]*|(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)*(`{3,}|~{3,})(?<info>.*)$")]
     private static partial Regex FenceOpen();
+
+    // The closing line of a fence: its indentation and quote marks, then the same mark, as long or longer, and nothing else.
+    [GeneratedRegex(@"^[ \t>]*(`{3,}|~{3,})[ \t]*$")]
+    private static partial Regex FenceClose();
+
+    // A Windows drive path with spaces in it (C:\Program Files\x\y.cs:3): left whole as words, never cut at its first space into a wrong relative link.
+    [GeneratedRegex(@"\G[A-Za-z]:[\\/][^\r\n:*?""<>|]*?\.[A-Za-z][A-Za-z0-9]*(?::[0-9]{1,7}(?::[0-9]{1,5})?)?(?![A-Za-z0-9_/\\])")]
+    private static partial Regex DrivePathWithSpaces();
+
+    // Extensions of a source or document file: a name with one before the # of owner/repo#n is a file and a line, not a repository.
+    private static readonly HashSet<string> FileExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "cs", "csproj", "slnx", "sln", "md", "txt", "json", "yml", "yaml", "toml", "xml", "html", "css", "js", "ts", "tsx", "py", "ps1", "sh", "c", "h", "cpp", "hpp", "swift", "rs", "go", "java", "kt",
+    };
 
     /// <summary><paramref name="markdown"/> with its references as links; the same text where it holds none.</summary>
     public static string Rewrite(string markdown)
@@ -38,13 +54,14 @@ internal static partial class ChatLinks
             if (fence.Length > 0)
             {
                 // Closes on the same mark, at least as long, and nothing else on the line.
-                if (line.TrimStart(' ').StartsWith(fence, StringComparison.Ordinal) && line.Trim().All(c => c == fence[0]))
+                if (FenceClose().Match(line) is { Success: true } close && close.Groups[1].Value[0] == fence[0] && close.Groups[1].Length >= fence.Length)
                 {
                     fence = "";
                 }
                 continue;
             }
-            if (FenceOpen().Match(line) is { Success: true } open)
+            // A backtick fence's info string holds no backtick: ```code``` on one line is a code span.
+            if (FenceOpen().Match(line) is { Success: true } open && !(open.Groups[1].Value[0] == '`' && open.Groups["info"].Value.Contains('`')))
             {
                 fence = open.Groups[1].Value;
                 continue;
@@ -83,6 +100,11 @@ internal static partial class ChatLinks
                 sb.Append(link.Markdown);
                 i = end;
             }
+            else if (Boundary(s, i) && DrivePathWithSpaces().Match(s, i) is { Success: true } spaced)
+            {
+                sb.Append(spaced.Value);
+                i += spaced.Length;
+            }
             else
             {
                 sb.Append(c);
@@ -112,10 +134,25 @@ internal static partial class ChatLinks
         {
             var length = TokenLength(s, i);
             var token = s.Substring(i, length);
-            // A parenthesis in the address would end the link's target early: left as words.
-            if (token.AsSpan().ContainsAny('(', ')') || length <= token.IndexOf("//", StringComparison.Ordinal) + 2)
+            if (length <= token.IndexOf("//", StringComparison.Ordinal) + 2)
             {
                 return false;
+            }
+            // A parenthesis in a web address would end the link's target early: written as %28 and %29 there. Any other address with one is left as words.
+            var hasParen = token.AsSpan().ContainsAny('(', ')');
+            if (hasParen && !(token.StartsWith("http", StringComparison.OrdinalIgnoreCase) && PrRef.Parse(token) is null))
+            {
+                return false;
+            }
+            if (hasParen)
+            {
+                if (!Uri.TryCreate(token, UriKind.Absolute, out var wiki) || wiki.Host.Length == 0)
+                {
+                    return false;
+                }
+                found = new Found(token.Replace("(", "%28").Replace(")", "%29"), Escape(token), true);
+                end = i + length;
+                return true;
             }
             if (token.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
             {
@@ -135,7 +172,8 @@ internal static partial class ChatLinks
             }
             else if (PrRef.Parse(token) is { } pr)
             {
-                found = new Found(PullRequestLinks.Url(pr), Escape(pr.ToString()), true);
+                // The address's own fragment (a comment on the PR) stays the target, so the click lands where the address points.
+                found = new Found(token.Contains('#') ? token : PullRequestLinks.Url(pr), Escape(pr.ToString()), true);
             }
             else if (Uri.TryCreate(token, UriKind.Absolute, out var uri) && uri.Host.Length > 0)
             {
@@ -148,7 +186,7 @@ internal static partial class ChatLinks
             end = i + length;
             return true;
         }
-        if (OwnerRepoNumber().Match(s, i) is { Success: true } m && PrRef.Parse(m.Value) is { } named)
+        if (OwnerRepoNumber().Match(s, i) is { Success: true } m && PrRef.Parse(m.Value) is { } named && !NamesAFile(m.Groups[2].Value))
         {
             found = new Found(PullRequestLinks.Url(named), Escape(named.ToString()), true);
             end = i + m.Length;
@@ -163,6 +201,9 @@ internal static partial class ChatLinks
         }
         return false;
     }
+
+    // src/Foo.cs#12 is a file and a line, not PR 12 of a repository called Foo.cs.
+    private static bool NamesAFile(string repo) => repo.LastIndexOf('.') is var dot and > 0 && FileExtensions.Contains(repo[(dot + 1)..]);
 
     // What a pilot: link reads as: its card's id, its flight's code (and leg), its session's id.
     private static string PilotWords(PilotLink link) => link.Kind switch
@@ -314,6 +355,12 @@ internal static partial class ChatLinks
         {
             var words = s.Substring(i + 1, close - i - 1);
             var destination = s.Substring(close + 2, paren - close - 2);
+            // A target that is a plain path ([Foo.cs](src/Foo.cs:12)) is a file link: its target becomes the file: URL the click reads.
+            if (!image && Target(destination) is { Length: > 0 } plain && !IsWeb(plain) && !IsFile(plain) && !plain.Contains("://")
+                && FileRef.TryRead(plain, 0, out var plainFile, out var plainLength) && plainLength == plain.Length)
+            {
+                destination = plainFile.Url;
+            }
             if (!image && (IsWeb(Target(destination)) || IsFile(Target(destination))) && !words.TrimEnd().EndsWith(Followable.Away.Trim(), StringComparison.Ordinal))
             {
                 sb.Append('[').Append(words).Append(Followable.Away).Append("](").Append(destination).Append(')');

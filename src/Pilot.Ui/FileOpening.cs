@@ -45,7 +45,11 @@ internal static class FileOpening
             }
             var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             var tried = request.Checkouts.Select(c => c.TrimEnd('/', '\\')).Where(c => c.Length > 0).Distinct(comparer).ToList();
-            var held = tried.Select(c => Join(c, file.Path)).Where(exists).ToList();
+            var held = tried.Select(c => Join(c, file.Path)).OfType<string>().Where(exists).ToList();
+            if (held.Count == 0 && tried.Any(c => Join(c, file.Path) is null))
+            {
+                return $"{file.Path} reaches outside a repo's checkout, so it is not opened.";
+            }
             if (held.Count == 0)
             {
                 return tried.Count == 0
@@ -61,6 +65,12 @@ internal static class FileOpening
         return start(choose(path, file.Line));
     }
 
-    // A checkout's folder and a repo path as this machine writes a path.
-    private static string Join(string checkout, string relative) => Path.GetFullPath(Path.Combine(checkout, relative.Replace('/', Path.DirectorySeparatorChar)));
+    // A checkout's folder and a repo path as this machine writes a path; null when the full path is not under the checkout (a drive's own folder, a rooted part).
+    private static string? Join(string checkout, string relative)
+    {
+        var root = Path.GetFullPath(checkout).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(Path.Combine(checkout, relative.Replace('/', Path.DirectorySeparatorChar)));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return full.StartsWith(root, comparison) ? full : null;
+    }
 }

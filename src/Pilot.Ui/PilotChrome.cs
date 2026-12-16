@@ -345,7 +345,7 @@ internal sealed class PilotChrome<TSurface>
         Chat.Nodes = Nodes;
         // A card (or flight, or session) link in the watchtower's words opens as every other pilot: link does; a node this window does not know is
         // said in a toast by OpenLink itself. Set here, not by the host, so the window and the terminal both have it (PIL1860).
-        Chat.OpenPilotLink = link => OpenLink(link);
+        Chat.OpenPilotLink = link => OpenChatLink(link);
         Ideas.About = About;
         Ideas.Nodes = Nodes;
         Spend.About = About;
@@ -694,6 +694,7 @@ internal sealed class PilotChrome<TSurface>
     public void ObserveEvents(JobsScreen? jobs, FlightsScreen? flights, DesignsScreen? designs, DateTimeOffset now)
     {
         PostFileSays(now);
+        _flightsNow = flights ?? _flightsNow;
         // Kept by the screens it reads: an unchanged build is three reference compares, not a walk over every line (#193).
         if (ReferenceEquals(jobs, _observedJobs) && ReferenceEquals(flights, _observedFlights) && ReferenceEquals(designs, _observedDesigns))
         {
@@ -1066,7 +1067,17 @@ internal sealed class PilotChrome<TSurface>
     /// shows with no other node's mark), which a relative path is looked for in.
     /// </summary>
     internal FileRequest FileRequest(FileRef file) => new(file, Chat.Node is { Here: false } other ? other.Name : null,
-        [.. Flights.Shown.Where(l => l.Node is null || l.Node.Here).Select(l => l.Row.RepoPath).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)]);
+        [.. (_flightsNow?.Lines ?? []).Where(l => l.Node is null || l.Node.Here).Select(l => l.Row.RepoPath).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)]);
+
+    // The flights as the last frame (or the events' look) was given them, whatever page is shown: a click in the chat does not wait for a visit to Flights.
+    private FlightsScreen? _flightsNow;
+
+    /// <summary>
+    /// Opens a card link read in the chat: a link naming no node is the chat's own node's card, so in another node's chat it is opened with that node's
+    /// name (card ids are counted per node). Any other link is as <see cref="OpenLink"/>.
+    /// </summary>
+    internal string? OpenChatLink(PilotLink link) =>
+        link is { Node: null, Kind: PilotLinkKind.Card, CardId: not null } && Chat.Node is { Here: false } other ? OpenLink(link with { Node = other.Name }) : OpenLink(link);
 
     // What a file link's off-thread work said, to be posted as a toast on the render thread at the next frame's look (the toasts are not thread-safe).
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _fileSays = new();
@@ -1828,6 +1839,7 @@ internal sealed class PilotChrome<TSurface>
         Palette.Use(Night);
         ApplyEmojiFont();
         _window = bounds;
+        _flightsNow = flights ?? _flightsNow;
         TextCheck.Window = ((int)MathF.Round(bounds.Width), (int)MathF.Round(bounds.Height));
         _items.Clear();
         // The feed's clock: the window's own when one is set (the pages are built only when something changed, so their AsOf can stand still

@@ -81,10 +81,60 @@ public sealed class ChatLinksTests
     public void AReferenceIsNotReadOutOfAUrlAPathOrAWord(string text)
     {
         var rewritten = ChatLinks.Rewrite(text);
-        rewritten.ShouldNotContain($"{Pull}1]", Case.Sensitive, "no PR of a fragment");
+        rewritten.ShouldNotContain($"{Pull}1)", Case.Sensitive, "no PR of a fragment");
         rewritten.ShouldNotContain("](https://github.com/SharpAstro/pilot/pull/9)");
         rewritten.ShouldNotContain("](https://github.com/src/Foo.cs/pull/");
         rewritten.ShouldNotContain("(pilot://card/)");
+    }
+
+    [Theory]
+    [InlineData("see https://github.com/SharpAstro/pilot/issues/5#9 here", "see [https://github.com/SharpAstro/pilot/issues/5#9{A}](https://github.com/SharpAstro/pilot/issues/5#9) here")]
+    [InlineData("a path src/Foo.cs#L12 and docs/plan#x", "a path [src/Foo.cs{A}](file:src/Foo.cs)#L12 and docs/plan#x")]
+    [InlineData("a word xSharpAstro/pilot#1y and SharpAstro/pilot#12ab", "a word xSharpAstro/pilot#1y and SharpAstro/pilot#12ab")]
+    [InlineData("src/Foo.cs#12", "[src/Foo.cs{A}](file:src/Foo.cs)#12")]
+    public void AReferenceIsNotReadOutOfAUrlAPathOrAWordExactly(string text, string expected) =>
+        ChatLinks.Rewrite(text).ShouldBe(expected.Replace("{A}", Followable.Away));
+
+    [Fact]
+    public void ALinkToOnePrCommentKeepsTheShortWordsAndTheAddressOwnFragment()
+    {
+        ChatLinks.Rewrite($"{Pull}1901#issuecomment-5").ShouldBe($"[SharpAstro/pilot#1901{Followable.Away}]({Pull}1901#issuecomment-5)");
+    }
+
+    [Fact]
+    public void AWebAddressWithParenthesesIsALinkWithTheParenthesesEscapedInItsTarget()
+    {
+        ChatLinks.Rewrite("see https://en.wikipedia.org/wiki/A_(b) now").ShouldBe(
+            $"see [https://en.wikipedia.org/wiki/A\\_(b){Followable.Away}](https://en.wikipedia.org/wiki/A_%28b%29) now");
+    }
+
+    [Theory]
+    [InlineData("1. run this:\n\n    ```\n    src/Foo.cs:3\n    ```\n")]
+    [InlineData("- one\n  - nested:\n\n    ```\n    src/Foo.cs:3\n    ```\n")]
+    [InlineData("- ```\n  src/Foo.cs:3\n  ```\n")]
+    [InlineData("> ```\n> src/Foo.cs:3\n> ```\n")]
+    [InlineData("1. ~~~\n   SharpAstro/pilot#1\n   ~~~\n")]
+    public void AFencedBlockInsideAListOrAQuoteIsLeftAlone(string markdown) => ChatLinks.Rewrite(markdown).ShouldBe(markdown);
+
+    [Fact]
+    public void ALinkAfterAFenceInAListIsMadeAgain()
+    {
+        ChatLinks.Rewrite("- ```\n  src/Foo.cs:3\n  ```\nthen src/Foo.cs:4").ShouldBe(
+            $"- ```\n  src/Foo.cs:3\n  ```\nthen [src/Foo.cs:4{Followable.Away}](file:src/Foo.cs#L4)");
+    }
+
+    [Theory]
+    [InlineData("[Foo.cs](src/Foo.cs:12)", "[Foo.cs{A}](file:src/Foo.cs#L12)")]
+    [InlineData(@"[x](C:\repo\Foo.cs:3)", "[x{A}](file:///C:/repo/Foo.cs#L3)")]
+    [InlineData("[the repo](SharpAstro/DIR.Lib)", "[the repo](SharpAstro/DIR.Lib)")]
+    public void AMarkdownLinkWhoseTargetIsAPlainPathIsAFileLink(string text, string expected) =>
+        ChatLinks.Rewrite(text).ShouldBe(expected.Replace("{A}", Followable.Away));
+
+    [Fact]
+    public void AWindowsPathWithASpaceIsLeftAsWordsNotCutIntoAWrongRelativeLink()
+    {
+        const string text = @"open C:\Program Files\foo\bar.cs:3 now";
+        ChatLinks.Rewrite(text).ShouldBe(text);
     }
 
     [Fact]
@@ -114,6 +164,7 @@ public sealed class ChatLinksTests
     [InlineData("or example.org/x.html, or e.g./i.e in words")]
     [InlineData("version v1.2.3 and README.md and Makefile and a/b.1x and a/b")]
     [InlineData("a network address file://host/a.cs and //host/share/a.cs")]
+    [InlineData("the repos SharpAstro/DIR.Lib, SharpAstro/SdlVulkan.Renderer and SharpAstro/LALR.CC")]
     public void WhatIsNotAFileByItsShapeIsNotTakenForOne(string text)
     {
         ChatLinks.Rewrite(text).ShouldNotContain("](file:");
@@ -148,6 +199,10 @@ public sealed class ChatLinksTests
     [InlineData("file://host/a.cs")]
     [InlineData("file:///a.cs?x=1")]
     [InlineData("file:///a.cs#frag")]
+    [InlineData("file:%2F%2Fhost/share/a.cs")]
+    [InlineData("file:%5C%5Chost%5Cshare%5Ca.cs")]
+    [InlineData("file:///%2F%2Fhost/share/a.cs")]
+    [InlineData("file:C:x.cs")]
     [InlineData("file:///a%0Ab.cs")]
     [InlineData("file:")]
     public void AUrlThatIsNotALocalFileIsRefused(string url) => FileRef.TryFromUrl(url, out _).ShouldBeFalse();
@@ -174,8 +229,11 @@ public sealed class ChatLinksTests
         public readonly List<string> Web = [];
         public readonly CardsScreen Cards = CardsScreen.From([Card("c1"), Card("c2"), Card("c3"), Card("c8")]);
 
-        public Window(string answer, bool night = false)
+        private readonly FlightsScreen? _flights;
+
+        public Window(string answer, bool night = false, FlightsScreen? flights = null)
         {
+            _flights = flights;
             var sessions = new SessionsView<RgbaImage>(_renderer);
             Chrome = new PilotChrome<RgbaImage>(_renderer, sessions) { FontPath = SessionsCapture.FontPath, Clock = () => At };
             Chrome.Night.On = night;
@@ -196,7 +254,7 @@ public sealed class ChatLinksTests
             Frame();
         }
 
-        public void Frame() => Chrome.Render(_data.Sessions, _data.Flights, Cards, _data.Jobs, _data.Fleet, _data.Repos, new RectF32(0, 0, W, H), _data.Machines);
+        public void Frame() => Chrome.Render(_data.Sessions, _flights ?? _data.Flights, Cards, _data.Jobs, _data.Fleet, _data.Repos, new RectF32(0, 0, W, H), _data.Machines);
 
         public List<ClickableRegion> Links()
         {

@@ -29,6 +29,11 @@ internal static class EditorOpen
     // What a Windows batch file's command line reads as more than a name: VS Code's <c>code.cmd</c> is one, and cmd.exe would run what follows these.
     private static readonly char[] CmdMeta = ['&', '|', '<', '>', '^', '%', '"', '!', '(', ')', '\r', '\n'];
 
+    private static readonly HashSet<string> TerminalEditors = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "vim", "vi", "nvim", "view", "nano", "pico", "emacs", "micro", "ed", "ex", "joe", "ne", "hx", "helix", "kak", "less", "more", "mcedit", "jed", "mg",
+    };
+
     /// <summary>The platform this process runs on.</summary>
     public static EditorPlatform Current => OperatingSystem.IsWindows() ? EditorPlatform.Windows : OperatingSystem.IsMacOS() ? EditorPlatform.MacOs : EditorPlatform.Linux;
 
@@ -66,9 +71,16 @@ internal static class EditorOpen
             default:
                 var named = env("VISUAL") is { Length: > 0 } visual ? visual : env("EDITOR");
                 var words = named?.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
-                return words.Length == 0
-                    ? EditorChoice.Refuse("No editor is set: put VS Code's code on the PATH, or set VISUAL or EDITOR.")
-                    : EditorChoice.Run(words[0], [.. words[1..], path]);
+                if (words.Length == 0)
+                {
+                    return EditorChoice.Refuse("No editor is set: put VS Code's code on the PATH, or set VISUAL or EDITOR.");
+                }
+                // A terminal editor started from here has no terminal of its own (or fights the TUI for the one it has).
+                if (TerminalEditors.Contains(System.IO.Path.GetFileNameWithoutExtension(words[0])))
+                {
+                    return EditorChoice.Refuse($"{words[0]} needs a terminal of its own. Put VS Code's code on the PATH, or set VISUAL to an editor with a window.");
+                }
+                return EditorChoice.Run(words[0], [.. words[1..], path]);
         }
     }
 

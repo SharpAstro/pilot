@@ -168,12 +168,83 @@ public sealed class ChatFileLinksTests
     }
 
     [Fact]
-    public void TheChromeHandsTheOffThreadPartDistinctCheckoutsOfItsOwnNodesFlightsOnly()
+    public void ADrivesOwnFolderPathIsNotUnderTheCheckoutAndIsNeverOpened()
     {
-        using var w = new ChatLinksTests.Window(Answer);
+        // "C:x.cs" is a name in a checkout on Linux, and the current folder of drive C on Windows, which Path.Combine would let replace the checkout.
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var checkout = Path.Combine(Path.GetTempPath(), "pilot-fake-under");
+        var (said, started) = Run(Request(new FileRef("C:x.cs"), checkout), _ => true);
+        said.ShouldNotBeNull().ShouldContain("outside");
+        started.ShouldBeEmpty();
+    }
+
+    private static readonly DateTimeOffset At = new(2026, 12, 16, 9, 0, 0, TimeSpan.Zero);
+
+    private static FlightLine Flight(string code, string repoPath, NodeMark? node) =>
+        FlightLine.Build(
+            [new FlightRow { Code = code, Repo = "r", RepoPath = repoPath, Issue = 1, Title = code, Branch = $"flight/{code}", Worktree = repoPath + "/w", Base = "origin/main", State = FlightState.Flying, CreatedAt = At }],
+            [], At).Single() with { Node = node };
+
+    [Fact]
+    public void TheChromeHandsTheOffThreadPartTheDistinctCheckoutsOfItsOwnNodesFlightsWhateverPageIsShown()
+    {
+        var se1 = new NodeMark("se1", "se1", "SE1", Here: true);
+        var de1 = new NodeMark("de1:47731", "de1:47731", "DE1", Here: false);
+        var one = Path.Combine(Path.GetTempPath(), "pilot-fake-one");
+        var two = Path.Combine(Path.GetTempPath(), "pilot-fake-two");
+        var elsewhere = Path.Combine(Path.GetTempPath(), "pilot-fake-de1");
+        var flights = new FlightsScreen(
+            [Flight("AAA1", one, se1), Flight("AAA2", one, se1), Flight("BBB1", two, null), Flight("CCC1", elsewhere, de1)], "test", At);
+        using var w = new ChatLinksTests.Window("Open src/Foo.cs:3 now.", flights: flights);
         w.Frame();
-        var request = w.Chrome.FileRequest(Foo);
+        w.Chrome.Page.ShouldBe(PilotPage.Chat, "the window stays on the Chat page, never visiting Flights");
+
+        var request = w.Chrome.FileRequest(new FileRef("src/Foo.cs", 3));
         request.ForeignNode.ShouldBeNull();
-        request.Checkouts.Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(request.Checkouts.Count);
+        request.Checkouts.ShouldBe([one, two], ignoreOrder: true);
+
+        // A click on the relative link in this window reaches the editor's choice, in the one checkout that holds the file.
+        var chosen = new List<string>();
+        w.Chrome.Chat.OpenFileLink = file =>
+        {
+            FileOpening.Open(w.Chrome.FileRequest(file), p => p == Where(two, "src/Foo.cs"), (p, l) => { chosen.Add($"{p}:{l}"); return EditorChoice.Run("editor", p); }, _ => null)
+                .ShouldBeNull();
+        };
+        w.Frame();
+        w.Click(new FileRef("src/Foo.cs", 3).Url);
+        chosen.ShouldBe([$"{Where(two, "src/Foo.cs")}:3"]);
+    }
+
+    [Fact]
+    public void AnotherNodesChatHandsNoCheckoutsAndItsRelativeLinkIsSaidToBeOnThatNode()
+    {
+        var de1 = new NodeMark("de1:47731", "de1:47731", "DE1", Here: false);
+        var flights = new FlightsScreen([Flight("AAA1", Path.Combine(Path.GetTempPath(), "pilot-fake-one"), null)], "test", At);
+        using var w = new ChatLinksTests.Window("Open src/Foo.cs:3 now.", flights: flights);
+        w.Chrome.Chat.SwitchTo(de1);
+        w.Chrome.FileRequest(new FileRef("src/Foo.cs", 3)).ForeignNode.ShouldBe("DE1");
+    }
+
+    [Fact]
+    public void ACardLinkInAnotherNodesChatOpensThatNodesCardAndInThisNodesChatNoNodeIsNamed()
+    {
+        using var w = new ChatLinksTests.Window("see pilot://card/c1 now");
+        var open = w.Chrome.Chat.OpenPilotLink.ShouldNotBeNull();
+
+        var before = w.Chrome.Nodes.Picked.ToArray();
+        open(new PilotLink("c1"));
+        w.Chrome.Nodes.Picked.ToArray().ShouldBe(before, "in this node's own chat a link with no node leaves the window's pick as it is");
+
+        w.Chrome.Chat.SwitchTo(w.Chrome.Nodes.Choices.Single(c => !c.Here));
+        w.Frame();
+        open(new PilotLink("c1"));
+        w.Chrome.Nodes.Picked.ToArray().ShouldBe(["de1:47731"], "the same card id on the other node is that node's card, not this one's");
+
+        // A link that names its own node keeps it.
+        open(new PilotLink("c1") { Node = "SE1" });
+        w.Chrome.Nodes.Picked.ToArray().ShouldBe(["se1"]);
     }
 }

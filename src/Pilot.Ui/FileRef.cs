@@ -29,6 +29,9 @@ internal readonly partial record struct FileRef(string Path, int? Line = null, i
     [GeneratedRegex(@"^[A-Za-z]:/")]
     private static partial Regex Drive();
 
+    [GeneratedRegex(@"^[A-Za-z]:(?!/)")]
+    private static partial Regex DriveWithoutSlash();
+
     /// <summary>Whether the path names a place on its own (a drive or a root) rather than one in a repo's checkout.</summary>
     public bool IsAbsolute => Path.StartsWith('/') || Drive().IsMatch(Path);
 
@@ -49,7 +52,7 @@ internal readonly partial record struct FileRef(string Path, int? Line = null, i
         if (!m.Success)
         {
             m = Relative().Match(s, start);
-            if (!m.Success || HostLike(m.Groups["path"].Value))
+            if (!m.Success || HostLike(m.Groups["path"].Value) || NamesAnOrgRepo(m))
             {
                 return false;
             }
@@ -61,6 +64,13 @@ internal readonly partial record struct FileRef(string Path, int? Line = null, i
     }
 
     private static int? Number(Group g) => g.Success && int.TryParse(g.Value, out var n) && n > 0 ? n : null;
+
+    // SharpAstro/DIR.Lib has the shape of dir/name.ext: two parts, no line, and an extension that starts with a capital (a repository's name, not a file's).
+    private static bool NamesAnOrgRepo(Match m)
+    {
+        var path = m.Groups["path"].Value;
+        return !m.Groups["line"].Success && path.Count(c => c is '/' or '\\') == 1 && path.LastIndexOf('.') is var dot and >= 0 && dot + 1 < path.Length && char.IsAsciiLetterUpper(path[dot + 1]);
+    }
 
     private static bool HostLike(string path)
     {
@@ -135,7 +145,8 @@ internal readonly partial record struct FileRef(string Path, int? Line = null, i
         {
             return false;
         }
-        if (path.Length == 0 || path.Any(char.IsControl))
+        // After unescaping: %2F%2Fhost and %5C%5Chost are a network share, which a check on the disk would contact; C:x.cs is a drive's own current folder.
+        if (path.Length == 0 || path.Any(char.IsControl) || path.StartsWith("//", StringComparison.Ordinal) || DriveWithoutSlash().IsMatch(path))
         {
             return false;
         }
