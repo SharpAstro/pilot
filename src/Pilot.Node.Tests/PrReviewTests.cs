@@ -994,6 +994,14 @@ public sealed class PrReviewTests3 : PrReviewTestsBase
 /// <summary>How a PR is named, and what its reviewer's session is: no git needed.</summary>
 public sealed class PrRefTests
 {
+    [Fact]
+    public void ARefIsMadeFromAStoredRowsRepoAndNumberWithNothingToParse() =>
+        PrRef.Of("acme/widget", 7).ShouldBe(new PrRef("acme", "widget", 7));
+
+    [Fact]
+    public void ARepoThatIsNotOwnerSlashNameIsRefusedByName() =>
+        Should.Throw<ArgumentException>(() => PrRef.Of("widget", 7)).Message.ShouldContain("widget");
+
     [Theory]
     [InlineData("acme/widget#7", "acme", "widget", 7)]
     [InlineData("pr/acme/widget#7", "acme", "widget", 7)]
