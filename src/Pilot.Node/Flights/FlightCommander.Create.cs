@@ -137,7 +137,8 @@ public sealed partial class FlightCommander
             throw new FlightException("create-flight needs the work item first (an issue number, sc-N or a Shortcut story URL), as in create-flight repo/<path> 1611 [title]");
         }
         // A bare number means the repo's tracker default (repo-trackers), keyed by the checkout's folder name.
-        var givenPath = command.Target[Verbs.RepoTargetPrefix.Length..];
+        // A repo's name or owner/name (as pilot repos lists it) is resolved here; a rooted path stays a path.
+        var givenPath = RepoByName.PathOf(command.Target[Verbs.RepoTargetPrefix.Length..], Repos);
         var named = Path.GetFileName((await planes.MainCheckoutAsync(givenPath, cancellationToken) ?? givenPath).TrimEnd('/', '\\'));
         var (parsed, parseError) = WorkItem.Parse(args[0], Models.TrackerOf(named));
         if (parsed is not { } item)
@@ -156,7 +157,7 @@ public sealed partial class FlightCommander
             return await RouteAsync(command, item, cancellationToken);
         }
 
-        var path = command.Target[Verbs.RepoTargetPrefix.Length..];
+        var path = givenPath;
         var repoPath = await planes.MainCheckoutAsync(path, cancellationToken)
             ?? throw new FlightException($"{path} is no git checkout");
         var repo = Path.GetFileName(repoPath);

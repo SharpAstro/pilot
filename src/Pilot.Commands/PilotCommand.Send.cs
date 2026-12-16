@@ -7,17 +7,26 @@ namespace Pilot.Commands;
 
 public static partial class PilotCommand
 {
-    /// <summary>The --repo description of every command that reads <see cref="RepoPath"/>; it is the MCP schema's text too.</summary>
-    internal const string RepoOptionDescription = "The repo's checkout (any of its worktrees); else this folder. On another node (a node argument or --node) it is required and is that machine's checkout path, as its repos list shows";
+    /// <summary>The --repo description of every command that reads <see cref="RepoPath(NodeClient, string?, string)"/>; it is the MCP schema's text too.</summary>
+    internal const string RepoOptionDescription = "The repo, by its name or owner/name as pilot repos lists it (the node finds the checkout), or by the path of its checkout (any of its worktrees); else this folder. On another node (a node argument or --node) it is required: a name, or that machine's checkout path";
 
     /// <summary>
-    /// The repo a flight is created on, as the node will read it. On this machine's node, the folder resolved here (this
-    /// folder when none is named). On a node on the LAN it is that machine's path, sent as given and never resolved
-    /// against this one (a Windows client turned a Linux node's /home/… into C:\home\…), and it must be named.
+    /// The repo a flight is created on, as the node will read it. A value that is not rooted and names no folder from
+    /// <paramref name="cwd"/> is a repo's name or owner/name, sent as given for the node to find among its own repos
+    /// (a session outside every repo, the watchtower, has no checkout to resolve against). Otherwise, on this machine's node,
+    /// the folder resolved here (this folder when none is named). On a node on the LAN a path is that machine's, sent as given
+    /// and never resolved against this one (a Windows client turned a Linux node's /home/… into C:\home\…), and it must be named.
     /// </summary>
-    internal static string RepoPath(NodeClient client, string? named, string cwd) => client.IsRemote
-        ? named ?? throw new UsageException($"--repo is needed on a node on the LAN ({client.SocketPath}): it is that machine's checkout path, not one of this machine's. Find it with `pilot repos --node {client.SocketPath}` (from MCP, the repos tool with node set to {client.SocketPath})")
-        : Path.GetFullPath(named ?? cwd, cwd);
+    internal static string RepoPath(NodeClient client, string? named, string cwd) => RepoPath(client, named, cwd, Directory.Exists);
+
+    /// <summary><see cref="RepoPath(NodeClient, string?, string)"/> with the folder test given, so a test needs no disk.</summary>
+    internal static string RepoPath(NodeClient client, string? named, string cwd, Func<string, bool> folderExists) => client.IsRemote
+        ? named ?? throw new UsageException($"--repo is needed on a node on the LAN ({client.SocketPath}): a repo's name, or that machine's checkout path, not one of this machine's. Find them with `pilot repos --node {client.SocketPath}` (from MCP, the repos tool with node set to {client.SocketPath})")
+        : named?.Trim() is { Length: > 0 } given && IsRepoName(given, folderExists, cwd) ? given : Path.GetFullPath(named ?? cwd, cwd);
+
+    /// <summary>True for a value that is not rooted and names no existing folder (by <paramref name="folderExists"/>) from <paramref name="cwd"/>: a repo's name for the node to resolve.</summary>
+    internal static bool IsRepoName(string given, Func<string, bool> folderExists, string cwd) =>
+        !Path.IsPathRooted(given) && !folderExists(Path.GetFullPath(given, cwd));
 
     /// <summary>
     /// Who a command is from when nothing nearer says: the Claude session running this CLI, by its name on the node

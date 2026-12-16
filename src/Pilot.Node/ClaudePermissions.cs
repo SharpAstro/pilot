@@ -116,6 +116,90 @@ public static class ClaudePermissions
     }
 
     /// <summary>
+    /// The <c>permissions.deny</c> rules of <paramref name="settings"/> that remove a tool the watchtower uses (PIL1862): an exact
+    /// <c>mcp__pilot__&lt;tool&gt;</c> its rules name, the whole server (<c>mcp__pilot</c>), a glob over either (<see cref="RemovesTool"/>), or a Bash or PowerShell rule of a
+    /// <see cref="SessionVerbs"/> pilot verb (or of every pilot verb). Claude Code drops a denied tool from every session, the watchtower's too.
+    /// In the order the file has them; empty for no deny. Throws <see cref="JsonException"/> when the text is not a settings object.
+    /// Read-only: the person's deny is theirs, and nothing here removes one.
+    /// </summary>
+    public static IReadOnlyList<string> Shadowed(string settings)
+    {
+        var root = HookCommands.Parse(settings);
+        if (root["permissions"] is { } permissions && permissions is not JsonObject)
+        {
+            throw new JsonException("permissions is not a JSON object");
+        }
+        var deny = (root["permissions"] as JsonObject)?["deny"];
+        if (deny is null)
+        {
+            return [];
+        }
+        if (deny is not JsonArray list)
+        {
+            throw new JsonException("permissions.deny is not a list");
+        }
+        return [.. list.Where(e => e?.GetValueKind() == JsonValueKind.String).Select(e => e?.GetValue<string>().Trim() ?? "").Where(IsShadowing).Distinct(StringComparer.Ordinal)];
+    }
+
+    // The pilot MCP tools the watchtower's rules name (with the autopilot goal, the widest), read from the rules text so a new rule line is covered.
+    private static readonly Lazy<IReadOnlyList<string>> WatchtowerToolsLazy = new(() => Flights.Watchtower.ToolsNamedBy(Flights.Briefs.WatchtowerRules("wt", "pilot", stream: true, autopilot: true)));
+
+    private static IReadOnlyList<string> WatchtowerTools => WatchtowerToolsLazy.Value;
+
+    /// <summary>
+    /// Whether the deny rule <paramref name="rule"/> removes pilot's MCP tool <paramref name="tool"/> (<c>mcp__pilot__answer</c>): the tool itself, the
+    /// whole server (<c>mcp__pilot</c>), or a glob over tool names (<c>mcp__pilot__*</c>, <c>mcp__pilot__flight_*</c>, <c>mcp__*</c>). Another server's
+    /// name that starts the same (<c>mcp__pilot2</c>) is not it. The one answer for the setup check and the watchtower's missing-tools card.
+    /// </summary>
+    internal static bool RemovesTool(string rule, string tool) =>
+        rule == tool
+        || (rule == McpServerRule && tool.StartsWith(McpServerRule + "__", StringComparison.Ordinal))
+        || (rule.Contains('*') && System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(rule, tool, ignoreCase: false));
+
+    /// <summary>Whether one deny rule removes a tool the watchtower uses.</summary>
+    private static bool IsShadowing(string rule)
+    {
+        if (rule.Length == 0)
+        {
+            return false;
+        }
+        if (WatchtowerTools.Any(t => RemovesTool(rule, t)))
+        {
+            return true;
+        }
+        var (tool, command) = Split(rule);
+        if (!Tools.Contains(tool, StringComparer.Ordinal))
+        {
+            return false;
+        }
+        command = command.Trim();
+        // A bare Bash or PowerShell denies every command, pilot's included.
+        if (command.Length == 0)
+        {
+            return true;
+        }
+        if (command.EndsWith(" *", StringComparison.Ordinal))
+        {
+            command = command[..^2].TrimEnd();
+        }
+        if (command.StartsWith('&'))
+        {
+            command = command[1..].TrimStart();
+        }
+        // The command's first word is the CLI (pilot, pilot.exe or a path to it, in quotes or not); what follows is its verb.
+        var space = command.Length > 0 && command[0] is '"' or '\'' ? command.IndexOf(command[0], 1) + 1 : command.IndexOf(' ');
+        var exe = space <= 0 ? command : command[..space];
+        var after = space <= 0 ? "" : command[space..].Trim();
+        var name = Path.GetFileNameWithoutExtension(exe.Trim('"', '\'').Replace('\\', '/').Split('/')[^1]);
+        if (!name.Equals("pilot", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        // Every pilot verb (Bash(pilot:*)), or one the watchtower runs, or a rule narrower than it (pilot flight merge PIL1): the verb starts the rule; or a broader one (pilot flight) that starts a verb.
+        return after.Length == 0 || SessionVerbs.Any(v => after.Equals(v, StringComparison.Ordinal) || after.StartsWith(v + " ", StringComparison.Ordinal) || v.StartsWith(after + " ", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// <paramref name="settings"/> with the missing <paramref name="rules"/> appended to <c>permissions.allow</c> (created when
     /// absent), everything else as it was and in its order. The same text back when none is missing, so a second install
     /// changes nothing. Throws <see cref="JsonException"/> on text that is not a settings object, or an <c>allow</c> that

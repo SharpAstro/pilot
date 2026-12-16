@@ -12,6 +12,16 @@ public class WatchtowerBriefTests
     private static string Brief() => string.Join(' ', Briefs.WatchtowerRules("wt", "pilot").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
 
     [Fact]
+    public void ARulesToolItLacksIsLeftToThePersonAndNeverPressedAnotherWay()
+    {
+        var brief = Brief();
+
+        brief.ShouldContain("No such tool available");
+        brief.ShouldContain("is missing on this machine, and the node has a card for it: say so in one line and leave that press to the person");
+        brief.ShouldContain("Never make it another way (a shell pilot command, gh)");
+    }
+
+    [Fact]
     public void ThePressesAreMcpToolsAndShellPilotIsForReading()
     {
         var brief = Brief();
@@ -46,6 +56,39 @@ public class WatchtowerBriefTests
         ShellPressesIn("run `pilot leg go-around --leg A/b x` now").ShouldNotBeEmpty();
         var text = Briefs.WatchtowerRules("wt", "pilot", autopilot: true) + Briefs.Watchtower("wt", [], [], [], "pilot", machine: "DU1");
         ShellPressesIn(text).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void TheRulesSayHowToActInARepoFromOutsideEveryRepo()
+    {
+        var rules = Briefs.WatchtowerRules("wt", "pilot");
+        var section = rules[rules.IndexOf(Briefs.ActingInARepoHeading, StringComparison.Ordinal)..];
+        section = section[..section.IndexOf("## What you may do", StringComparison.Ordinal)];
+        var flat = string.Join(' ', section.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
+
+        flat.ShouldContain("CLAUDE.md files, from its checkout up to the drive root");
+        flat.ShouldContain("what they import with @");
+        flat.ShouldContain("PILOT.md");
+        // The dev memory of that checkout: this machine's projects folder written out, with one example, and the format a new rule is written in.
+        flat.ShouldContain(Path.Combine(Pilot.Node.Flights.ClaudeProjectFolders.ConfigDir(), "projects"));
+        flat.ShouldContain("MEMORY.md");
+        flat.ShouldContain("one fact per file");
+        // Builds and tests run in the plane; a repo is named by its name.
+        flat.ShouldContain("`mcp__pilot__run` with `--cwd <the plane>`");
+        flat.ShouldContain("by its name, as `mcp__pilot__repos` lists it");
+        rules.ShouldNotContain("through `pilot run`");
+        rules.ShouldContain("--repo <the repo's name>");
+        rules.ShouldNotContain("--repo <the checkout>");
+        rules.ShouldNotContain("—");
+    }
+
+    [Fact]
+    public void TheRepoSectionNamesNoRepoSoTheFingerprintDoesNotMoveWithWhatTheNodeHasRead()
+    {
+        var before = Briefs.WatchtowerFingerprint("wt", "pilot", machine: "SE1");
+
+        Briefs.WatchtowerRules("wt", "pilot", machine: "SE1").ShouldBe(Briefs.WatchtowerRules("wt", "pilot", machine: "SE1"));
+        Briefs.WatchtowerFingerprint("wt", "pilot", machine: "SE1").ShouldBe(before);
     }
 
     [Fact]

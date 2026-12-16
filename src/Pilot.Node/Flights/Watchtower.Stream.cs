@@ -268,7 +268,8 @@ public sealed partial class Watchtower : IStreamRoute
         LogAllowedProblem();
         session.AutoAnswer = ask =>
         {
-            if (PermissionGate.SafeInPlane(options.WatchtowerFolder, options.WatchtowerFolder, ask.Tool, ask.Input))
+            if (PermissionGate.SafeInPlane(options.WatchtowerFolder, options.WatchtowerFolder, ask.Tool, ask.Input)
+                || PermissionGate.SafeInMemory(options.WatchtowerFolder, ask.Tool, ask.Input))
             {
                 return AskAnswer.Allowed;
             }
@@ -348,6 +349,10 @@ public sealed partial class Watchtower : IStreamRoute
         {
             case StreamChangeKind.Init or StreamChangeKind.TurnStarted or StreamChangeKind.RemoteControl:
                 Publish(e);
+                if (change.Kind == StreamChangeKind.Init)
+                {
+                    CheckTools(e);
+                }
                 break;
             case StreamChangeKind.Asked when change.Ask is { } asked:
                 RaiseAskCard(asked);

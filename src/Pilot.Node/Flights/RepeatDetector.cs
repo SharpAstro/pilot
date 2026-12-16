@@ -80,6 +80,8 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         "person-session", "idea-conflict", "idea-repo", "ready-to-lay", "maintenance-first-run", "reboot-ready",
         // A machine restart by Windows Update comes back by design (#1765).
         "machine-restart",
+        // The person may keep the deny that removed a tool on purpose; the card then comes back after a day, a choice and not a fault.
+        CardKinds.WatchtowerToolsMissing,
         // A budget or cap a person raises, or a condition outside the node: the disk, nuget.org, a machine busy with other work, a bench's tables.
         "over-budget", "ci-cap", "disk-low", "package-late", "job-bench-busy", "bench-result",
         // A failure's own alarm and investigation (the failure ledger pairs its signature itself), and the investigator's own rings.

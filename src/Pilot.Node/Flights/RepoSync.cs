@@ -196,7 +196,7 @@ public sealed class RepoSync(IGit git, Planes planes, RepoWatch watch)
 }
 
 /// <summary>The repo verbs: <c>sync-repos</c> and <c>create-issue</c>. Both change something outside the node, so both are the controller's.</summary>
-public sealed class RepoCommander(NodeState state, RepoSync sync, Planes planes, IGitHub github)
+public sealed class RepoCommander(NodeState state, RepoSync sync, Planes planes, IGitHub github, RepoCatalog? catalog = null)
 {
     public static bool Handles(string verb) => verb is Verbs.SyncRepos or Verbs.CreateIssue;
 
@@ -228,7 +228,8 @@ public sealed class RepoCommander(NodeState state, RepoSync sync, Planes planes,
             return state.Complete(command, "create-issue needs a title: create-issue repo/<path> <title> [body]");
         }
         var body = args.Length > 1 ? string.Join(' ', args.Skip(1)).Trim() : "";
-        var path = command.Target[Verbs.RepoTargetPrefix.Length..];
+        // A repo's name or owner/name (as pilot repos lists it) is resolved here; a rooted path stays a path.
+        var path = RepoByName.PathOf(command.Target[Verbs.RepoTargetPrefix.Length..], catalog);
         if (await planes.MainCheckoutAsync(path, cancellationToken) is not { } repoPath)
         {
             return state.Complete(command, $"{path} is no git checkout");

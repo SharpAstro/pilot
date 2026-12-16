@@ -435,13 +435,14 @@ internal sealed class NodeHarness : IAsyncDisposable
     /// A node whose git is the in-memory model (#952), for a test of what the node decides about repos it has on disk: the model owns the node's
     /// folder, so a repo a test makes under it (<see cref="Repos"/>) is the node's repo, and both are answered by the model. The node's dispose lets go of it.
     /// </summary>
-    public static async Task<NodeHarness> StartOnModelAsync(CancellationToken cancellationToken, bool watchtower = false, string? machine = null)
+    public static async Task<NodeHarness> StartOnModelAsync(CancellationToken cancellationToken, bool watchtower = false, string? machine = null, bool foldersRepoRoot = false)
     {
         var folder = Path.Combine(Path.GetTempPath(), "p2t", Guid.NewGuid().ToString("N")[..8]);
         var repos = new SeededRepos(folder);
         try
         {
-            var node = await StartAsync(cancellationToken, folder: folder, git: repos.Git, watchtower: watchtower, machine: machine);
+            // foldersRepoRoot: the node's own folder is a repo root, so the repos a test seeds under it are the ones the node lists (a repo by name, PIL1862).
+            var node = await StartAsync(cancellationToken, folder: folder, git: repos.Git, watchtower: watchtower, machine: machine, repoRoots: foldersRepoRoot ? [folder] : null);
             node.Repos = repos;
             return node;
         }
