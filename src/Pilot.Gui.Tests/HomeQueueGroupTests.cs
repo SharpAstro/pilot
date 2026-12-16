@@ -116,7 +116,7 @@ public sealed class HomeQueueGroupTests
         }
         // PIL1701 is the one at high: its chip's tooltip leads with the mark and the others' do not.
         chips.Single(c => Code(c) == "PIL1701").Node.Tooltip.ShouldNotBeNull().ShouldStartWith("high · PIL1701");
-        chips.Where(c => Code(c) != "PIL1701").ShouldAllBe(c => !c.Node.Tooltip!.StartsWith("high", StringComparison.Ordinal));
+        chips.Where(c => Code(c) != "PIL1701").Select(c => c.Node.Tooltip.ShouldNotBeNull()).ShouldAllBe(t => !t.StartsWith("high", StringComparison.Ordinal));
     }
 
     [Theory]

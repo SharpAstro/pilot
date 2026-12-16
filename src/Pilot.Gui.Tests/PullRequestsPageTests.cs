@@ -320,8 +320,8 @@ public sealed class PullRequestsPageTests
         var (_, page) = Chrome(renderer);
         var arranged = Arrange(renderer, page, Screen(row), width);
 
-        var tips = arranged.Select(a => a.Node.Tooltip).Where(t => t is not null).ToList();
-        tips.ShouldContain(t => t!.StartsWith(PullRequestStates.RebaseOnlyLabel) && t.Contains("cannot be replayed by rebase") && t.Contains("Nothing to fix"));
+        var tips = arranged.Select(a => a.Node.Tooltip).OfType<string>().ToList();
+        tips.ShouldContain(t => t.StartsWith(PullRequestStates.RebaseOnlyLabel) && t.Contains("cannot be replayed by rebase") && t.Contains("Nothing to fix"));
         tips.ShouldContain("Conflicts: it conflicts with the base and needs a fix (go around).");
 
         var day = Palette.Standard;
@@ -435,7 +435,7 @@ public sealed class PullRequestsPageTests
         Column(pr => n => n.Tooltip == pr.Label).Length.ShouldBe(1, "state chips");
         Column(pr => n => n.Hit is HitResult.ButtonHit b && b.Action == $"pr:{pr.Url}").Length.ShouldBe(1, "titles");
         Column(pr => n => n.Hit is HitResult.ButtonHit b && b.Action == $"pr:{pr.Url}:flight").Length.ShouldBe(1, "flight chips");
-        Column(pr => n => n.Tooltip?.StartsWith($"Updated {pr.UpdatedAt.ShouldNotBeNull().Value.UtcDateTime:yyyy-MM-dd HH:mm}", StringComparison.Ordinal) == true).Length.ShouldBe(1, "ages");
+        Column(pr => n => n.Tooltip?.StartsWith($"Updated {pr.UpdatedAt.ShouldNotBeNull().UtcDateTime:yyyy-MM-dd HH:mm}", StringComparison.Ordinal) == true).Length.ShouldBe(1, "ages");
 
         // The chip fills its column, so a column of them is one width however short a label is.
         var chips = prs.Select(pr => arranged.First(a => a.Node.Tooltip is { } t && t.StartsWith(pr.Label, StringComparison.Ordinal)).Bounds).ToList();
@@ -1181,14 +1181,14 @@ public sealed class PullRequestsPageTests
         var header = day.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "prs:org:SharpAstro" }).Node;
         header.Background.ShouldNotBeNull();
         // Day: body text on the org's blue at 4.5:1 or more, on its hover too.
-        Contrast(Palette.Standard.Body, header.Background.ShouldNotBeNull().Value).ShouldBeGreaterThanOrEqualTo(4.5);
+        Contrast(Palette.Standard.Body, header.Background.ShouldNotBeNull()).ShouldBeGreaterThanOrEqualTo(4.5);
         Contrast(Palette.Standard.Body, UiThemes.Neutral(Palette.Standard).Hover).ShouldBeGreaterThanOrEqualTo(4.5);
 
         // Night: no darker than the red the rows' ink is read on, never the button red that takes it under 3:1.
         chrome.Night.On = true;
         page.Night = chrome.Night;
         var night = Arrange(renderer, page, Screen());
-        var dark = night.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "prs:org:SharpAstro" }).Node.Background.ShouldNotBeNull().Value;
+        var dark = night.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "prs:org:SharpAstro" }).Node.Background.ShouldNotBeNull();
         dark.ShouldBe(Palette.Night.HeaderBg);
         Contrast(Palette.Night.Bright, dark).ShouldBeGreaterThanOrEqualTo(3.0);
     }

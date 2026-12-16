@@ -90,7 +90,7 @@ public sealed class ArmedMergeTests
         var armed = CardsView<RgbaImage>.StatusTint(ChoiceStatus.Armed).ShouldNotBeNull();
         foreach (var other in new[] { ChoiceStatus.Passing, ChoiceStatus.Pending, ChoiceStatus.Failing })
         {
-            armed.Bg.ShouldNotBe(CardsView<RgbaImage>.StatusTint(other).ShouldNotBeNull().Value.Bg);
+            armed.Bg.ShouldNotBe(CardsView<RgbaImage>.StatusTint(other).ShouldNotBeNull().Bg);
         }
         CardsView<RgbaImage>.StatusTint(null).ShouldBeNull();
     }
@@ -100,7 +100,7 @@ public sealed class ArmedMergeTests
     {
         // The words on the tint; the card's own colours are what the chip sits on, and the chip's fill is told from them by its words, not by colour alone.
         Contrast(CardsView<RgbaImage>.ArmedText, CardsView<RgbaImage>.ArmedBg).ShouldBeGreaterThanOrEqualTo(4.5);
-        var tint = CardsView<RgbaImage>.StatusTint(ChoiceStatus.Armed).ShouldNotBeNull().Value;
+        var tint = CardsView<RgbaImage>.StatusTint(ChoiceStatus.Armed).ShouldNotBeNull();
         Contrast(CardsView<RgbaImage>.ArmedText, tint.Hover).ShouldBeGreaterThanOrEqualTo(4.5);
     }
 

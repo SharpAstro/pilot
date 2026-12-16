@@ -75,7 +75,7 @@ public sealed class TerminalRailTests
     [InlineData("initials", 77)]
     public void ANarrowTerminalKeepsAllThirteenEntriesOnScreenAndClickable(string modeName, int columns)
     {
-        var mode = TerminalRail.Parse(modeName).ShouldNotBeNull().Value;
+        var mode = TerminalRail.Parse(modeName).ShouldNotBeNull();
         var shown = new List<PilotPage>();
         var tree = TerminalRail.Tree(PilotPage.Home, mode, null, IdeasOf(120), Now, shown.Add, null, columns);
         var arranged = Layout.Engine.Arrange(tree, new Rect<int>(0, 0, columns, 1), CellMeasureContext.PixelAuthored);
@@ -97,7 +97,7 @@ public sealed class TerminalRailTests
     [InlineData("initials")]
     public void EveryPagesEntryShowsInCellsWithItsKeyAtAFixedWidth(string modeName)
     {
-        var mode = TerminalRail.Parse(modeName).ShouldNotBeNull().Value;
+        var mode = TerminalRail.Parse(modeName).ShouldNotBeNull();
         var arranged = Arrange(TerminalRail.Tree(PilotPage.Home, mode, null, null, Now, _ => { }));
 
         foreach (var (page, key) in Expected)

@@ -296,14 +296,14 @@ public sealed class FlightMapTests
         var map = Map(Line(Flight("A"), De1, null, Leg("A", "one", 1, LegState.Done), Leg("A", "two", 2, LegState.Flying), Leg("A", "three", 3, LegState.Planned)));
         var route = map.Route("A").ShouldNotBeNull();
 
-        var plane = map.At(route.Plane.ShouldNotBeNull().X, route.Plane.Y).ShouldNotBeNull().Value;
+        var plane = map.At(route.Plane.ShouldNotBeNull().X, route.Plane.Y).ShouldNotBeNull();
         plane.Kind.ShouldBe(MapHitKind.Plane);
         plane.Flight.ShouldBe("A");
 
-        var airport = map.At(route.Airports[0].X, route.Airports[0].Y).ShouldNotBeNull().Value;
+        var airport = map.At(route.Airports[0].X, route.Airports[0].Y).ShouldNotBeNull();
         (airport.Kind, airport.Flight, airport.Leg).ShouldBe((MapHitKind.Airport, "A", "one"));
 
-        var destination = map.At(route.Destination.X, route.Destination.Y).ShouldNotBeNull().Value;
+        var destination = map.At(route.Destination.X, route.Destination.Y).ShouldNotBeNull();
         destination.Kind.ShouldBe(MapHitKind.Destination);
         destination.Flight.ShouldBe("A");
 
@@ -316,7 +316,7 @@ public sealed class FlightMapTests
         var map = Map(Line(WithPr(Flight("A", FlightState.Landed)) with { LandedAt = Live.At }, De1));
         var d = map.Route("A").ShouldNotBeNull().Destination;
 
-        map.At(d.X, d.Y).ShouldNotBeNull().Value.PullRequest.ShouldBe(7);
+        map.At(d.X, d.Y).ShouldNotBeNull().PullRequest.ShouldBe(7);
     }
 
     [Fact]

@@ -165,7 +165,7 @@ public sealed class ToastSurfaceTests
         var toast = rig.ToastRegions();
         var surfaces = toast.Where(r => r.IsSurface).ToList();
         surfaces.ShouldNotBeEmpty("the toast is a surface");
-        var page = rig.Chrome.PageBounds.ShouldNotBeNull().Value;
+        var page = rig.Chrome.PageBounds.ShouldNotBeNull();
         foreach (var surface in surfaces)
         {
             surface.X.ShouldBeGreaterThan(page.X + page.Width / 2f, "the toast is at the right");
@@ -181,7 +181,7 @@ public sealed class ToastSurfaceTests
                 {
                     continue;
                 }
-                if (rows.Cast<ClickableRegion?>().FirstOrDefault(r => Inside(r.ShouldNotBeNull().Value, x, y)) is { } row)
+                if (rows.Cast<ClickableRegion?>().FirstOrDefault(r => Inside(r.ShouldNotBeNull(), x, y)) is { } row)
                 {
                     var open = (X: row.X + 40f, Y: y);
                     if (!surfaces.Any(s => Inside(s, open.X, open.Y)))

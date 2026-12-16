@@ -231,8 +231,8 @@ public sealed class FlightMapLayersTests
         var gate = all.Route("B").ShouldNotBeNull().Gate.ShouldNotBeNull();
         var landedAirport = all.Route("L").ShouldNotBeNull().Airports[0];
         // The held plane sits at its gate, over it.
-        all.At(gate.X, gate.Y).ShouldNotBeNull().Value.Flight.ShouldBe("B");
-        all.At(landedAirport.X, landedAirport.Y).ShouldNotBeNull().Value.Flight.ShouldBe("L");
+        all.At(gate.X, gate.Y).ShouldNotBeNull().Flight.ShouldBe("B");
+        all.At(landedAirport.X, landedAirport.Y).ShouldNotBeNull().Flight.ShouldBe("L");
 
         var noHeld = FlightMap.Build(Lines(), new FlightMapLayerState { ShowHeld = false });
         noHeld.Route("B").ShouldBeNull();

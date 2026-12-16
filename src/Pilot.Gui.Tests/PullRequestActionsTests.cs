@@ -121,7 +121,7 @@ public sealed class PullRequestActionsTests
     {
         var flying = Pr("SharpAstro/pilot", 536, PullRequestKind.ChecksRunning, "Checks running", flight: "PIL525") with { Draft = true };
         Kinds(flying).ShouldNotContain(PullRequestActionKind.Review);
-        PullRequestActions.FlightReviewSaid(flying).ShouldNotBeNull().Value.Label.ShouldBe("In flight");
+        PullRequestActions.FlightReviewSaid(flying).ShouldNotBeNull().Label.ShouldBe("In flight");
         PullRequestActions.FlightReviewSaid(flying with { Review = PullRequestReview.Passed }).ShouldBeNull();
         PullRequestActions.FlightReviewSaid(flying with { Flight = null }).ShouldBeNull();
 

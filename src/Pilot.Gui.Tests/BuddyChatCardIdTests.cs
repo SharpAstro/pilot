@@ -370,7 +370,7 @@ public sealed class BuddyChatCardIdTests
         card.Hits.Where(h => h.Id == "card:" + OpenId && h.Nth == 0).ShouldAllBe(h => h.Y < second.Y);
 
         // A click on the first copy (scrolled back to it) moves the reveal under it.
-        rig.Desk.Wheel(20, rig.Desk.Geometry.ShouldNotBeNull().Layout.CardX + 20, rig.Desk.Geometry.Layout.CardY + card.AnswerArea.ShouldNotBeNull().Value.Y + 5);
+        rig.Desk.Wheel(20, rig.Desk.Geometry.ShouldNotBeNull().Layout.CardX + 20, rig.Desk.Geometry.Layout.CardY + card.AnswerArea.ShouldNotBeNull().Y + 5);
         rig.Draw();
         var first = rig.Card.Hits.SingleOrDefault(h => h.Id == "card:" + OpenId && h.Nth == 0);
         first.ShouldNotBeNull();

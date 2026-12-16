@@ -31,7 +31,6 @@ public sealed partial class NoNullForgivingTests
     private static readonly (string Prefix, int Count)[] NotYetClean =
     [
         ("Pilot.Node.Tests/", 2198),
-        ("Pilot.Gui.Tests/", 733),
     ];
 
     private static string Src()

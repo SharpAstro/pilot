@@ -207,7 +207,7 @@ public sealed class FlightsCanvasTests
     // What a click at a map point lands on: the last painted region holding it that takes a click, as the router would pick it.
     private static ClickableRegion? TopAtDesign(FlightsView<RgbaImage> view, float designX, float designY)
     {
-        var body = view.MapBody.ShouldNotBeNull().Value;
+        var body = view.MapBody.ShouldNotBeNull();
         var (x, y) = (body.X + view.Viewport.ViewX(designX), body.Y + view.Viewport.ViewY(designY));
         var regions = new List<ClickableRegion>();
         view.CollectPaintedRegions(regions);
@@ -301,7 +301,7 @@ public sealed class FlightsCanvasTests
         CodeOf(view).ShouldBe("A");
 
         // Up from the first row of the second node box lands on the last row of the box above it.
-        TopAtDesign(view, view.Map.Route("C", "se1").ShouldNotBeNull().Destination.X, view.Map.Route("C", "se1").ShouldNotBeNull().Destination.Y).ShouldNotBeNull().Value.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
+        TopAtDesign(view, view.Map.Route("C", "se1").ShouldNotBeNull().Destination.X, view.Map.Route("C", "se1").ShouldNotBeNull().Destination.Y).ShouldNotBeNull().OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         CodeOf(view).ShouldBe("C");
         Press(view, InputKey.Up);
         CodeOf(view).ShouldBe("B");

@@ -277,7 +277,7 @@ public sealed class UnreachableNodeTests : IAsyncDisposable
 
         summary.Connected.ShouldBeFalse();
         summary.DownSince.ShouldBe(WentDown);
-        Pages(filter).Cards.Held.Single().Since.ShouldBe(summary.DownSince.ShouldNotBeNull().Value);
+        Pages(filter).Cards.Held.Single().Since.ShouldBe(summary.DownSince.ShouldNotBeNull());
     }
 
     [Fact]

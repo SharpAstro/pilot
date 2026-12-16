@@ -125,7 +125,7 @@ public sealed class HomeTests
 
         home.FlightChips.Select(c => c.Label).ShouldBe(["ORB204 · flying"]);
         home.FlightChips.Single().Flight.ShouldNotBeNull().Code.ShouldBe("ORB204");
-        home.SessionChips.ShouldAllBe(c => c.Session!.IsLive);
+        home.SessionChips.Select(c => c.Session.ShouldNotBeNull()).ShouldAllBe(s => s.IsLive);
         home.SessionChips.Select(c => c.Label).ShouldContain("xy1-orb204-parser");
         home.JobChips.Select(c => c.Label).ShouldBe(["j14 · running", "j15 · queued"]);
 

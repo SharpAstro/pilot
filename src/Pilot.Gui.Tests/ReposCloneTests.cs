@@ -260,7 +260,7 @@ public sealed class ReposCloneTests
             CellLayout.HitTest(arranged, node.Bounds.X, node.Bounds.Y);
         }
         opened.Count.ShouldBe(2);
-        opened.ShouldAllBe(l => l.Node!.Here && l.Status.Path == here.Status.Path);
+        opened.Select(l => (Line: l, Here: l.Node.ShouldNotBeNull().Here)).ShouldAllBe(x => x.Here && x.Line.Status.Path == here.Status.Path);
     }
 
     [Fact]
@@ -360,7 +360,7 @@ public sealed class ReposCloneTests
             joined.Count.ShouldBeGreaterThan(1);
             foreach (var node in new[] { "DE1", "SE1" })
             {
-                joined.ShouldAllBe(l => text.Contains("↳ " + l.Clones.Single(c => c.Node!.Name == node).Status.Path, StringComparison.Ordinal));
+                joined.Select(l => l.Clones.Single(c => c.Node.ShouldNotBeNull().Name == node).Status.Path).ShouldAllBe(path => text.Contains("↳ " + path, StringComparison.Ordinal));
             }
         }
     }

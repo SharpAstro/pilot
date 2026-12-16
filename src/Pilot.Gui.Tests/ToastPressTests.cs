@@ -32,7 +32,7 @@ public sealed class ToastPressTests
     {
         using var measure = new RgbaImageRenderer(1, 1);
         var ctx = new PixelMeasureContext<RgbaImage>(measure, SessionsCapture.FontPath, 1f);
-        return Layout.Engine.Arrange(Layout.Builder.HStack([NotificationsLayout.PlainButton("Dismiss", NotificationsHost.Colors(), NotificationsHost.Style, null!, () => { })]), new Rect<float>(0, 0, RowWidth, 100f), ctx)
+        return Layout.Engine.Arrange(Layout.Builder.HStack([NotificationsLayout.PlainButton("Dismiss", NotificationsHost.Colors(), NotificationsHost.Style, new HitResult.ButtonHit("dismiss"), () => { })]), new Rect<float>(0, 0, RowWidth, 100f), ctx)
             .Skip(1).Max(a => a.Bounds.X + a.Bounds.Width);
     }
     private const string LongLabel = "Start it and then wait for the review of the whole flight before going on to land it";

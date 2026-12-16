@@ -96,8 +96,8 @@ public sealed class NotificationsBarTests
         open.PageBounds.ShouldNotBeNull();
         shut.PageBounds.ShouldBe(open.PageBounds, "the page is laid out into the same rect, open or collapsed");
 
-        var page = open.PageBounds.ShouldNotBeNull().Value;
-        var panel = open.CardsBounds.ShouldNotBeNull().Value;
+        var page = open.PageBounds.ShouldNotBeNull();
+        var panel = open.CardsBounds.ShouldNotBeNull();
         (panel.X + panel.Width).ShouldBe(page.X + page.Width + Pilot.Ui.NotificationsHost.StripWidth * dpi, 0.5f, "the bar ends where the page and the strip beside it do, the window's edge");
         panel.X.ShouldBeGreaterThan(page.X, "the bar covers the page's right side only");
         (page.X + page.Width).ShouldBe(width - Pilot.Ui.NotificationsHost.StripWidth * dpi, 1f, "the strip's column is reserved: the page ends at it, open or collapsed");

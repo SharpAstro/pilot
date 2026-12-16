@@ -110,7 +110,7 @@ public sealed class MergedFleetTests : IAsyncDisposable
         pages.Sessions.Lines.Count.ShouldBe(7);
         pages.Sessions.Lines.Count(l => l.Node?.Name == "SE1").ShouldBe(2);
         pages.Sessions.Lines.Count(l => l.Node?.Name == "LE1").ShouldBe(5);
-        pages.Sessions.Lines.ShouldAllBe(l => l.ToDumpLine().StartsWith(l.Node!.Name + " | ", StringComparison.Ordinal));
+        pages.Sessions.Lines.Select(l => (Line: l, Name: l.Node.ShouldNotBeNull().Name)).ShouldAllBe(x => x.Line.ToDumpLine().StartsWith(x.Name + " | ", StringComparison.Ordinal));
         filter.Line().ShouldBe("[All nodes] SE1 LE1");
         // Both nodes have a session aaaa0001; the rows stay apart.
         pages.Sessions.Lines.Select(l => l.Key).Distinct().Count().ShouldBe(7);
@@ -119,7 +119,7 @@ public sealed class MergedFleetTests : IAsyncDisposable
         pages = _watch.Pages("node.sock", _here, filter, Live.At);
 
         pages.Sessions.Lines.Count.ShouldBe(5);
-        pages.Sessions.Lines.ShouldAllBe(l => l.Node!.Name == "LE1");
+        pages.Sessions.Lines.Select(l => l.Node.ShouldNotBeNull().Name).ShouldAllBe(n => n == "LE1");
         filter.Line().ShouldBe("All nodes SE1 [LE1]");
     }
 

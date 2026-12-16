@@ -65,7 +65,7 @@ public sealed class ButtonLabelCentredTests
         else
         {
             leaf = leaves[0];
-            button = arranged.Where(a => a.Node is not Layout.Node.Leaf && Inside(a.Bounds, leaf.Bounds) && Math.Abs(Convert.ToDouble(a.Bounds.Width) - Convert.ToDouble(context.ToSurfaceX(target.DisabledWidth.ShouldNotBeNull().Value))) < 1.5)
+            button = arranged.Where(a => a.Node is not Layout.Node.Leaf && Inside(a.Bounds, leaf.Bounds) && Math.Abs(Convert.ToDouble(a.Bounds.Width) - Convert.ToDouble(context.ToSurfaceX(target.DisabledWidth.ShouldNotBeNull()))) < 1.5)
                 .OrderBy(a => Convert.ToDouble(a.Bounds.Width)).First();
         }
         var text = (Layout.Content.Text)((Layout.Node.Leaf)leaf.Node).Content;

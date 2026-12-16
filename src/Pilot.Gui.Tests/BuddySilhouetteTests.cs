@@ -123,7 +123,7 @@ public sealed class BuddySilhouetteTests
 
         (layout.CatX < Width / 2f).ShouldBe(corner == 1);
         (layout.CatY < Height / 2f).ShouldBe(corner == 2);
-        var open = new BuddyGeometry(layout).Card.ShouldNotBeNull().Value;
+        var open = new BuddyGeometry(layout).Card.ShouldNotBeNull();
         if (corner == 2)
         {
             open.Y.ShouldBeGreaterThan(layout.CatY + GrumpCat.CushionY, "below the cat in the top corner");

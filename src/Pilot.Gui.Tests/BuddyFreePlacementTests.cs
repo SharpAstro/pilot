@@ -32,7 +32,7 @@ public sealed class BuddyFreePlacementTests
     private static (BuddySettings Settings, int X, int Y, int Corner) DropCatAt(BuddySettings settings, IReadOnlyList<DisplayArea> displays, DisplayArea on, int catX, int catY, int fromCorner = 0)
     {
         var (wx, wy) = BuddyPlacement.WindowFor(catX, catY, WindowW, WindowH, Cat, fromCorner);
-        var (dropped, area) = BuddyPlacement.Drop(settings, displays, wx, wy, WindowW, WindowH, Cat, fromCorner).ShouldNotBeNull().Value;
+        var (dropped, area) = BuddyPlacement.Drop(settings, displays, wx, wy, WindowW, WindowH, Cat, fromCorner).ShouldNotBeNull();
         area.ShouldBe(on);
         var (x, y, corner) = BuddyPlacement.Resolve(dropped, area, WindowW, WindowH, Cat);
         return (dropped, x, y, corner);
@@ -149,7 +149,7 @@ public sealed class BuddyFreePlacementTests
     [Fact]
     public void ADropInCornerModeSnapsToTheCornerAndStoresNoPosition()
     {
-        var (dropped, area) = BuddyPlacement.Drop(new BuddySettings { Corner = 1 }, [Laptop, Side], 2300, 300, WindowW, WindowH, Cat, 1).ShouldNotBeNull().Value;
+        var (dropped, area) = BuddyPlacement.Drop(new BuddySettings { Corner = 1 }, [Laptop, Side], 2300, 300, WindowW, WindowH, Cat, 1).ShouldNotBeNull();
         area.ShouldBe(Side);
         dropped.Monitor.ShouldBe("side");
         dropped.FreePositions.ShouldBeNull();

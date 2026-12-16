@@ -390,7 +390,7 @@ public sealed class ReposPageTests
         await Until(() => (pages = watch.Pages("node.sock", here, filter, now)).Repos.ShouldNotBeNull().Lines.Count == 2);
 
         pages.Repos.ShouldNotBeNull().Lines.Select(l => (l.Node.ShouldNotBeNull().Name, l.Name)).ShouldBe([("SE1", "orbit"), ("LE1", "orbit-laptop")]);
-        pages.Repos.Lines[1].Worktrees.ShouldAllBe(w => w.Node!.Name == "LE1");
+        pages.Repos.Lines[1].Worktrees.Select(w => w.Node.ShouldNotBeNull().Name).ShouldAllBe(n => n == "LE1");
 
         // The terminal shows the Node column, and the header's pill picks one node's repos.
         var arranged = Layout.Engine.Arrange(repos.Tree(pages.Repos), new Rect<int>(0, 0, 200, 40), CellMeasureContext.PixelAuthored);

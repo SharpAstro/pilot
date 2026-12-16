@@ -293,14 +293,15 @@ public sealed class DesignTypingViewTests
     {
         // R3 blocking 1 of the review: the offer hung on the notes' if, so the usual design (an objective, no design notes) showed a false 'Add objective' and two editors once its objective was opened.
         var sample = PageData.DesignsFor("sample", Now);
-        sample.Open.ShouldNotBeNull().Doc.ShouldNotBeNull().Notes.ShouldBe("", "the sample design has no notes of its own");
+        var sampleDoc = sample.Open.ShouldNotBeNull().Doc.ShouldNotBeNull();
+        sampleDoc.Notes.ShouldBe("", "the sample design has no notes of its own");
         using var rig = new Rig(sample);
         var all = rig.Arranged();
         AddObjectives(all).ShouldBe(0);
         all.Count(a => a.Node.Hit is HitResult.ButtonHit { Action: "designs:edit:-1:objective" }).ShouldBe(1, "the objective's own prose only");
 
         rig.View.BeginEdit(-1, "objective").ShouldBeTrue();
-        rig.View.Editor.Text.ShouldBe(sample.Open.Doc.Objective);
+        rig.View.Editor.Text.ShouldBe(sampleDoc.Objective);
         all = rig.Arranged();
         all.Select(a => a.Node).OfType<Layout.Node.Leaf>().Count(l => l.Content is Layout.Content.TextEditor).ShouldBe(1);
         SentenceRuns.Texts(all.Select(a => a.Node)).ShouldContain("Objective of the design");

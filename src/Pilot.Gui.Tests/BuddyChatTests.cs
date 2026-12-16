@@ -317,7 +317,7 @@ public sealed class BuddyChatTests
         public void Wheel(float dy, bool overAnswer = true)
         {
             var layout = Desk.Geometry.ShouldNotBeNull().Layout;
-            var area = Card.AnswerArea.ShouldNotBeNull().Value;
+            var area = Card.AnswerArea.ShouldNotBeNull();
             var (x, y) = overAnswer ? (layout.CardX + (area.X + 10) * layout.Scale, layout.CardY + (area.Y + 10) * layout.Scale) : (layout.CatX + 5, layout.CatY + 5);
             Desk.Wheel(dy, x, y);
             Draw();
@@ -327,7 +327,7 @@ public sealed class BuddyChatTests
         public void WheelBatch(int count, float dy)
         {
             var layout = Desk.Geometry.ShouldNotBeNull().Layout;
-            var area = Card.AnswerArea.ShouldNotBeNull().Value;
+            var area = Card.AnswerArea.ShouldNotBeNull();
             for (var i = 0; i < count; i++)
             {
                 Desk.Wheel(dy, layout.CardX + (area.X + 10) * layout.Scale, layout.CardY + (area.Y + 10) * layout.Scale);
@@ -341,7 +341,7 @@ public sealed class BuddyChatTests
         public void PointerOffAndBack()
         {
             var layout = Desk.Geometry.ShouldNotBeNull().Layout;
-            var area = Card.AnswerArea.ShouldNotBeNull().Value;
+            var area = Card.AnswerArea.ShouldNotBeNull();
             Desk.PointerMoved(layout.CatX + 5, layout.CatY + 5);
             Desk.PointerMoved(layout.CardX + (area.X + 10) * layout.Scale, layout.CardY + (area.Y + 10) * layout.Scale);
         }
@@ -355,7 +355,7 @@ public sealed class BuddyChatTests
         shown.ShouldContain("line 40");
         shown.ShouldNotContain("line 1");
         shown.Length.ShouldBeLessThan(40);
-        rig.Card.AnswerArea.ShouldNotBeNull().Value.H.ShouldBe(ChatCard.AnswerMaxHeight);
+        rig.Card.AnswerArea.ShouldNotBeNull().H.ShouldBe(ChatCard.AnswerMaxHeight);
         rig.Card.TopRow.ShouldBe(rig.Card.FollowTop);
         rig.Card.Items.ShouldContain(i => i.Kind == CardItemKind.ScrollTrack);
         rig.Card.Items.ShouldContain(i => i.Kind == CardItemKind.ScrollThumb);
@@ -477,7 +477,7 @@ public sealed class BuddyChatTests
         var rig = new ScrollRig(3);
         rig.Card.Items.Any(i => i.Kind is CardItemKind.ScrollTrack or CardItemKind.ScrollThumb).ShouldBeFalse();
         rig.Card.FollowTop.ShouldBe(0);
-        rig.Card.AnswerArea.ShouldNotBeNull().Value.H.ShouldBeLessThan(ChatCard.AnswerMaxHeight, "only as tall as its content");
+        rig.Card.AnswerArea.ShouldNotBeNull().H.ShouldBeLessThan(ChatCard.AnswerMaxHeight, "only as tall as its content");
         var version = rig.Desk.Version;
         rig.Wheel(1);
         rig.Desk.Version.ShouldBe(version);

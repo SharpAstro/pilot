@@ -259,7 +259,7 @@ public sealed class ToastTests
         w.Frame(T0.AddSeconds(1), job: JobState.Succeeded);
 
         // A point in the toast at the bottom right, scanned upward from the page's bottom (the card's height is not assumed).
-        var page = w.Chrome.PageBounds.ShouldNotBeNull().Value;
+        var page = w.Chrome.PageBounds.ShouldNotBeNull();
         var x = page.Right - NotificationsHost.Style.Margin * dpi - NotificationsHost.Style.ToastWidth * dpi / 2;
         (float X, float Y)? over = null;
         for (var y = page.Bottom - 2f; y > page.Bottom - 400f && over is null; y -= 4f)
@@ -290,7 +290,7 @@ public sealed class ToastTests
         using var w = new Window(width, height, dpi);
         w.Frame(T0, job: JobState.Running);
         w.Frame(T0.AddSeconds(1), job: JobState.Succeeded);
-        var page = w.Chrome.PageBounds.ShouldNotBeNull().Value;
+        var page = w.Chrome.PageBounds.ShouldNotBeNull();
         var column = page.Right - NotificationsHost.Style.Margin * dpi - NotificationsHost.Style.ToastWidth * dpi / 2f;
         var top = page.Y + (NotificationsHost.Style.Margin + 10f) * dpi; // scaled as the column is (the review of #1227)
 
@@ -305,11 +305,11 @@ public sealed class ToastTests
                 toastY = y;
             }
         }
-        toastY.ShouldNotBeNull("it is at the bottom right");
+        var toastAtY = toastY.ShouldNotBeNull("it is at the bottom right");
 
         // And with the pointer on it, it does not move away: a surface takes the pointer instead of dodging.
-        w.Frame(T0.AddSeconds(1.2), job: JobState.Succeeded, pointer: (column, toastY.Value));
-        NotificationsLayout.ToastIdOf(w.Chrome.NotificationsLayer.HitTest(column, toastY.Value)).ShouldNotBeNull("the toast stays under the pointer");
+        w.Frame(T0.AddSeconds(1.2), job: JobState.Succeeded, pointer: (column, toastAtY));
+        NotificationsLayout.ToastIdOf(w.Chrome.NotificationsLayer.HitTest(column, toastAtY)).ShouldNotBeNull("the toast stays under the pointer");
         w.Save($"toasts-bottom-right-{width}");
 
         // Five at once: three show.

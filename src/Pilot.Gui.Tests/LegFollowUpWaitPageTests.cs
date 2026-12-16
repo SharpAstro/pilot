@@ -227,10 +227,10 @@ public sealed class LegFollowUpWaitPageTests
         chrome.Flights.OpenDetail(waiting.Code);
         chrome.Render(new SessionsScreen([], "test", Live.At), screen, new RectF32(0, 0, 600, 900));
         var tips = Layout.Engine.Arrange(chrome.Flights.Tree(screen), new Rect<float>(0, 0, 600, 900), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f))
-            .Select(a => a.Node.Tooltip).Where(t => t is { Length: > 0 }).ToList();
+            .Select(a => a.Node.Tooltip).OfType<string>().Where(t => t.Length > 0).ToList();
 
         tips.ShouldContain("PIL1715: flying on DE1");
-        tips.ShouldNotContain(t => t!.Contains("on DE1: flying", StringComparison.Ordinal));
+        tips.ShouldNotContain(t => t.Contains("on DE1: flying", StringComparison.Ordinal));
     }
 
     [Theory]

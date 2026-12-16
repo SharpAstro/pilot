@@ -92,7 +92,7 @@ public sealed class MapDepthTests
         /// <summary>Guards a test against passing for nothing: the point is on the map's bare canvas, where a left press would pan were nothing painted over it.</summary>
         public (float X, float Y) OnBareMap((float X, float Y) at)
         {
-            var body = Chrome.Flights.MapBody.ShouldNotBeNull().Value;
+            var body = Chrome.Flights.MapBody.ShouldNotBeNull();
             body.Contains(at.X, at.Y).ShouldBeTrue($"{at} lies in the map body {body}");
             Chrome.Flights.IsEmptyCanvas(body, at.X, at.Y).ShouldBeTrue($"{at} is bare canvas");
             return at;
@@ -106,7 +106,7 @@ public sealed class MapDepthTests
             var regions = Regions(Chrome.NotificationsLayer);
             var button = regions.Last(r => r.Result is HitResult.ButtonHit b && b.Action.StartsWith($"toast:{cardId}:", StringComparison.Ordinal));
             var (cx, cy) = (button.X + button.Width / 2f, button.Y + button.Height / 2f);
-            var toast = regions.Where(r => cx >= r.X && cx < r.X + r.Width && cy >= r.Y && cy < r.Y + r.Height).MaxBy(r => r.Width * r.Height).ShouldNotBeNull();
+            var toast = regions.Where(r => cx >= r.X && cx < r.X + r.Width && cy >= r.Y && cy < r.Y + r.Height).MaxBy(r => r.Width * r.Height);
             return new RectF32(toast.X, toast.Y, toast.Width, toast.Height);
         }
 
@@ -156,7 +156,7 @@ public sealed class MapDepthTests
     {
         using var rig = new Rig(BarStates.Over, Ringing);
         var before = rig.View;
-        var body = rig.Chrome.Flights.MapBody.ShouldNotBeNull().Value;
+        var body = rig.Chrome.Flights.MapBody.ShouldNotBeNull();
         var outside = (X: body.X + 40f, Y: body.Y + 40f);
         rig.Send(new InputEvent.MouseDown(outside.X, outside.Y));
         rig.Send(new InputEvent.MouseMove(outside.X + 120f, outside.Y + 80f, MouseButton.Left));
@@ -181,7 +181,7 @@ public sealed class MapDepthTests
     {
         using var rig = new Rig(BarStates.Over, Ringing);
         var before = rig.View;
-        var panel = rig.Chrome.CardsBounds.ShouldNotBeNull().Value;
+        var panel = rig.Chrome.CardsBounds.ShouldNotBeNull();
         var at = rig.OnBareMap((X: panel.X + panel.Width / 2f, Y: panel.Y + panel.Height / 2f));
         rig.Send(new InputEvent.Scroll(-3f, at.X, at.Y, InputModifier.None));
         rig.Send(new InputEvent.Scroll(-3f, at.X, at.Y, InputModifier.Ctrl));
@@ -197,7 +197,7 @@ public sealed class MapDepthTests
     {
         using var rig = new Rig(BarStates.Over, CardsScreen.From([.. Enumerable.Range(1, 30).Select(i => Card($"c{i}", CardBin.Ring))]));
         var before = rig.View;
-        var panel = rig.Chrome.CardsBounds.ShouldNotBeNull().Value;
+        var panel = rig.Chrome.CardsBounds.ShouldNotBeNull();
         var at = (X: panel.X + panel.Width / 2f, Y: panel.Y + panel.Height / 2f);
         rig.Chrome.Cards.ScrollOffset.ShouldBe(0f);
 
@@ -225,7 +225,7 @@ public sealed class MapDepthTests
 
     private static (float X, float Y) BareMap(Rig rig, bool outsideOverlays = false)
     {
-        var body = rig.Chrome.Flights.MapBody.ShouldNotBeNull().Value;
+        var body = rig.Chrome.Flights.MapBody.ShouldNotBeNull();
         for (var y = body.Y + 20f; y < body.Y + body.Height - 20f; y += 12f)
         {
             for (var x = body.X + 20f; x < body.X + body.Width - 20f; x += 12f)
@@ -322,7 +322,7 @@ public sealed class MapDepthTests
     {
         using var rig = new Rig(BarStates.Over, Ringing);
         var before = rig.View;
-        var panel = rig.Chrome.CardsBounds.ShouldNotBeNull().Value;
+        var panel = rig.Chrome.CardsBounds.ShouldNotBeNull();
         var at = rig.OnBareMap((X: panel.X + panel.Width / 2f, Y: panel.Y + panel.Height / 2f));
         PinchInAndOut(rig, at);
         ViewShouldNotMove(rig, before);
@@ -347,7 +347,7 @@ public sealed class MapDepthTests
         rig.Chrome.Notifications.Open.ShouldBeFalse("the bar is collapsed: the toast is what is over the map");
         var before = rig.View;
         var toast = rig.Toast("c1");
-        var body = rig.Chrome.Flights.MapBody.ShouldNotBeNull().Value;
+        var body = rig.Chrome.Flights.MapBody.ShouldNotBeNull();
         var (x0, y0) = (MathF.Max(toast.X, body.X), MathF.Max(toast.Y, body.Y));
         var (x1, y1) = (MathF.Min(toast.X + toast.Width, body.X + body.Width), MathF.Min(toast.Y + toast.Height, body.Y + body.Height));
         (x1 > x0 + 2f && y1 > y0 + 2f).ShouldBeTrue($"the toast {toast} lies over the map body {body}");
