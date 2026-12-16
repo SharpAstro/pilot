@@ -1,0 +1,4 @@
+{"type":"control_request","request_id":"rc1","request":{"subtype":"remote_control","enabled":true,"name":"du1-watchtower"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"rc1","response":{"session_url":"https://claude.ai/code/session_01PLACEHOLDER0000000000","connect_url":"https://claude.ai/code?environment=","environment_id":"","bridge_epoch":1,"bridge_session_id":"cse_01PLACEHOLDER0000000000","keeps_session_on_exit":false}}}
+{"type":"control_request","request_id":"rc2","request":{"subtype":"set_remote_control","enabled":true}}
+{"type":"control_response","response":{"subtype":"error","request_id":"rc2","error":"Unsupported control request subtype: set_remote_control","error_code":"unsupported_request"}}

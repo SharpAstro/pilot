@@ -1230,9 +1230,8 @@ public sealed partial class Watchtower(
             var brief = Briefs.Watchtower(Name, state.Flights(), state.Legs(), state.Cards(openOnly: true), Pilot, Models.Model(RoleModels.Watchtower), options.Machine, alreadyTold, StaleSection.Read(state, time.GetUtcNow(), Models.Stale), state.StandingOrders(), Path.GetFullPath(RulesFile), Schedules?.Standing(), time.LocalTimeZone);
             fingerprint = BriefFingerprint();
             var start = new WorkerStart(Name, folder, null, brief, Model: Models.Model(RoleModels.Watchtower), Effort: Models.Effort(RoleModels.Watchtower),
-                // claude --help: --remote-control "starts an interactive session", so the stream session, a print-mode process, starts without it
-                // (Remote Control is its own item under pilot #857).
-                RemoteControl: Streams is null,
+                // The bg session takes --remote-control; the stream session, a print-mode process, asks for Remote Control by a control request (PIL1861).
+                RemoteControl: true,
                 // A background session's AskUserQuestion blocks until someone answers it in claude agents, and a say to the chat is read only between tool calls: it asks in an ask block instead.
                 // The stream watchtower keeps the tool: with --permission-prompt-tool stdio the question reaches the person's chat (PIL855).
                 DisallowedTools: Streams is null ? ["AskUserQuestion"] : null,

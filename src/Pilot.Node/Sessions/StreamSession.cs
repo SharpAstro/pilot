@@ -77,6 +77,11 @@ public enum StreamChangeKind
     /// Paired by tool_use id in the reader, which never waits on the handler's work.
     /// </summary>
     ToolFinished,
+    /// <summary>
+    /// Claude Code answered the Remote Control request (<see cref="StreamSession.RemoteControlUrl"/> is the phone's link to this session), or
+    /// refused it (<see cref="StreamSession.RemoteControlRefused"/> says why).
+    /// </summary>
+    RemoteControl,
 }
 
 /// <param name="Kind">What changed.</param>
@@ -178,7 +183,7 @@ public sealed record AskAnswer(bool Allow, string? Message = null, IReadOnlyDict
 /// and nothing for the person): not a reply to them, so the chat's figures of how fast it answers them leave it out.</param>
 /// <param name="StoppedBy">Who stopped the turn (<see cref="StreamSession.StopTurnAsync"/>) before its result came; null for a turn nobody stopped. Set only by the result.</param>
 /// <param name="Quiet">The turn's words are only <see cref="StandingJobs.QuietMarker"/>, with nothing beside it: a standing run that found nothing for the person (#1858).</param>
-public sealed record TurnTiming(DateTimeOffset StartedAt, TimeSpan? FirstWord, TimeSpan Length, TimeSpan Waited, TimeSpan? ClaudeDuration, bool IsError, bool ForNode = false, string? StoppedBy = null, bool Quiet = false);
+public sealed record TurnTiming(DateTimeOffset StartedAt, TimeSpan? FirstWord, TimeSpan Length, TimeSpan Waited, TimeSpan? ClaudeDuration, bool IsError, bool ForNode = false, string? StoppedBy = null, bool Quiet = false, bool NotTheNodes = false);
 
 /// <summary>A stop of a turn: who asked for it and when it was written.</summary>
 public sealed record TurnStopped(string By, DateTimeOffset At);
@@ -260,14 +265,22 @@ public sealed class StreamSession : IAsyncDisposable
     private readonly List<string> _running = [];
     // The same calls by tool_use id with their tool's name and message input, kept until the result names them (ToolFinished).
     private readonly Dictionary<string, (string Tool, string? Message)> _calls = new(StringComparer.Ordinal);
+    // Remote Control (PIL1861): the name the session is asked to share under (null: none asked), the id of that control request, and what came back.
+    private readonly string? _remoteName;
+    private string? _remoteRequestId;
+    private string? _remoteUrl;
+    private string? _remoteRefused;
+    // The running turn was begun by nobody the node wrote for: a message typed on the phone reaches the session past the node's stdin.
+    private bool _notTheNodes;
     private int? _exitCode;
     private long _contextTokens;
     private DateTimeOffset _turnStarted;
     private TimeSpan _turnWaited;
     private TimeSpan? _firstWord;
 
-    private StreamSession(IStreamProcess process, string sessionId, TimeProvider time, Action<string>? log, bool starting)
+    private StreamSession(IStreamProcess process, string sessionId, TimeProvider time, Action<string>? log, bool starting, string? remoteName)
     {
+        _remoteName = remoteName;
         _process = process;
         _sessionId = sessionId;
         _time = time;
@@ -285,7 +298,9 @@ public sealed class StreamSession : IAsyncDisposable
     [
         "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
         resume ? "--resume" : "--session-id", sessionId,
-        .. ClaudeWorkerLauncher.SessionArguments(start),
+        // Never --remote-control: print mode takes the flag and does nothing with it (probed on Claude Code 2.1.348: no bridge id on the init
+        // line or in the session's record). Remote Control is a control request on stdin, written once the process is up (RequestRemoteControlAsync).
+        .. ClaudeWorkerLauncher.SessionArguments(start with { RemoteControl = false }),
         // Every permission prompt and every question arrives on stdout as a can_use_tool control request, answered by AnswerAsync.
         "--permission-prompt-tool", PermissionPromptTool,
     ];
@@ -303,7 +318,68 @@ public sealed class StreamSession : IAsyncDisposable
     {
         var id = resumeId ?? Guid.NewGuid().ToString();
         var process = launcher.Start(Arguments(start, id, resumeId is not null), start.RepoPath);
-        return new StreamSession(process, id, time ?? TimeProvider.System, log, starting);
+        var session = new StreamSession(process, id, time ?? TimeProvider.System, log, starting, start.RemoteControl ? start.Name : null);
+        if (!starting && session._remoteName is not null)
+        {
+            // Nothing holds this one's writes back: the request goes out now. Failing to write it is the reader's exit to report.
+            _ = session.RequestRemoteControlAsync(CancellationToken.None);
+        }
+        return session;
+    }
+
+    /// <summary>
+    /// The link to this session on the phone (<c>https://claude.ai/code/session_...</c>), as Claude Code answered the Remote Control request; null
+    /// until it has, when none was asked for, and when it was refused (<see cref="RemoteControlRefused"/>).
+    /// </summary>
+    public string? RemoteControlUrl => Read(() => _remoteUrl);
+
+    /// <summary>Why Claude Code refused the Remote Control request (its own words), null when it did not.</summary>
+    public string? RemoteControlRefused => Read(() => _remoteRefused);
+
+    /// <summary>
+    /// The Remote Control control request line: <c>{"type":"control_request","request_id":"&lt;id&gt;","request":{"subtype":"remote_control","enabled":true,"name":"&lt;name&gt;"}}</c>;
+    /// Claude Code answers <c>{"type":"control_response","response":{"subtype":"success","request_id":"&lt;id&gt;","response":{"session_url":"https://claude.ai/code/session_...","bridge_session_id":"cse_...",...}}}</c>
+    /// (the recorded wire is Fixtures/RemoteControl/remote-control-probe.jsonl).
+    /// </summary>
+    public static string RemoteControlLine(string requestId, string name) =>
+        new JsonObject
+        {
+            ["type"] = "control_request", ["request_id"] = requestId,
+            ["request"] = new JsonObject { ["subtype"] = "remote_control", ["enabled"] = true, ["name"] = name },
+        }.ToJsonString();
+
+    // Written once per process, ahead of anything held back: a control request is no message and begins no turn.
+    private async Task RequestRemoteControlAsync(CancellationToken cancellationToken)
+    {
+        if (_remoteName is not { } name)
+        {
+            return;
+        }
+        string id;
+        lock (_lock)
+        {
+            if (_remoteRequestId is not null)
+            {
+                return;
+            }
+            id = _remoteRequestId = $"rc-{++_requests}";
+        }
+        try
+        {
+            await _writes.WaitAsync(cancellationToken);
+            try
+            {
+                await _process.WriteLineAsync(RemoteControlLine(id, name), cancellationToken);
+            }
+            finally
+            {
+                _writes.Release();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
+        {
+            _log?.Invoke($"stream session: the Remote Control request could not be written: {ex.Message}");
+        }
     }
 
     /// <summary>Raised, on the thread that saw it and never under a lock, for each change; a handler that throws is logged, not fatal.</summary>
@@ -398,6 +474,11 @@ public sealed class StreamSession : IAsyncDisposable
     /// </summary>
     public async Task ReadyAsync(CancellationToken cancellationToken = default)
     {
+        if (Starting)
+        {
+            // Remote Control first, so the phone has the session while the brief is still being read.
+            await RequestRemoteControlAsync(cancellationToken);
+        }
         await _writes.WaitAsync(cancellationToken);
         try
         {
@@ -668,6 +749,7 @@ public sealed class StreamSession : IAsyncDisposable
         _turnStarted = now;
         _turnWaited = waited;
         _firstWord = null;
+        _notTheNodes = false;
         changes.Add(new StreamSessionChange(StreamChangeKind.TurnStarted));
     }
 
@@ -791,6 +873,7 @@ public sealed class StreamSession : IAsyncDisposable
                             {
                                 // Words nobody asked for in this session's view (a turn claude began itself): adopted as a turn.
                                 BeginTurn(now, TimeSpan.Zero, changes);
+                                _notTheNodes = true;
                             }
                             _firstWord ??= now - _turnStarted;
                             _partial.Append(words);
@@ -804,6 +887,13 @@ public sealed class StreamSession : IAsyncDisposable
                         }
                         break;
                     case "assistant":
+                        if (!_working && !(root.TryGetProperty("parent_tool_use_id", out var subagent) && subagent.ValueKind == JsonValueKind.String))
+                        {
+                            // A reply with no turn of the node's before it (partial words off, or none came first): a message typed on the phone,
+                            // which reaches the session past the node's stdin. It is a turn all the same, so its result closes it.
+                            BeginTurn(now, TimeSpan.Zero, changes);
+                            _notTheNodes = true;
+                        }
                         if (ContextOf(root) is { } context)
                         {
                             _contextTokens = context;
@@ -887,6 +977,19 @@ public sealed class StreamSession : IAsyncDisposable
                             changes.Add(new StreamSessionChange(StreamChangeKind.Answered, Ask: _pending[at], Outcome: "cancelled"));
                             _pending.RemoveAt(at);
                         }
+                        break;
+                    case "control_response" when _remoteRequestId is { } rcId && root.TryGetProperty("response", out var rcAnswer) && Str(rcAnswer, "request_id") == rcId:
+                        if (Str(rcAnswer, "subtype") == "success" && rcAnswer.TryGetProperty("response", out var rcBody) && Str(rcBody, "session_url") is { Length: > 0 } url)
+                        {
+                            _remoteUrl = url;
+                            _remoteRefused = null;
+                        }
+                        else
+                        {
+                            _remoteRefused = Str(rcAnswer, "error") ?? "no session_url in its answer";
+                            _log?.Invoke($"stream session: Remote Control was not given: {_remoteRefused}");
+                        }
+                        changes.Add(new StreamSessionChange(StreamChangeKind.RemoteControl));
                         break;
                     case "control_response" or "control_request" or "rate_limit_event":
                         break;
@@ -1006,7 +1109,7 @@ public sealed class StreamSession : IAsyncDisposable
         var isError = result.TryGetProperty("is_error", out var err) && err.ValueKind == JsonValueKind.True;
         var timing = new TurnTiming(_turnStarted, _firstWord, now - _turnStarted, _turnWaited, reported, isError, BrainClient.IsAnswer(PartialTextNow) && BrainClient.ForPerson(PartialTextNow).Length == 0, _turnStop?.By,
             // A standing run's reply that is only the quiet marker (#1858): nothing needed the person.
-            Quiet: !isError && StandingJobs.IsQuiet(PartialTextNow));
+            Quiet: !isError && StandingJobs.IsQuiet(PartialTextNow), NotTheNodes: _notTheNodes);
         // A stopped turn's mark is kept past the next turn's start; an unstopped turn ending clears it.
         _lastStop = _turnStop;
         _turnStop = null;
