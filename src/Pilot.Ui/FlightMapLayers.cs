@@ -112,7 +112,7 @@ internal static class FlightMapLayers
     public static readonly ImmutableArray<FlightMapLayer> All =
     [
         new("Landed", "landed", static s => s.ShowLanded, static (s, v) => s.ShowLanded = v),
-        new("Held", "held", static s => s.ShowHeld, static (s, v) => s.ShowHeld = v),
+        new("Waiting on a flight", "held", static s => s.ShowHeld, static (s, v) => s.ShowHeld = v),
         new("Arcs only", "arcs", static s => s.ArcsOnly, static (s, v) => s.ArcsOnly = v),
         // On picks the first node on the page (the one the window runs on); the rows under it pick another.
         new("One node", "node", static s => s.OnlyNode is not null, static (s, v) => s.OnlyNode = v ? s.Nodes.FirstOrDefault().Key : null,
@@ -137,7 +137,7 @@ internal static class FlightMapLayers
         }
         if (!state.ShowHeld && lines.Any(l => l.Row.State == FlightState.Held))
         {
-            why.Add("Held is off");
+            why.Add("Waiting on a flight is off");
         }
         if (state.OnlyNode is { } node && lines.Any(l => (l.Node?.Key ?? "") != node))
         {

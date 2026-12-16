@@ -162,7 +162,10 @@ internal sealed partial class FlightsView<TSurface>
         ["Flight"] = l => l.Code,
         ["What"] = l => l.Title,
         ["Repo"] = l => l.Row.Repo,
-        ["State"] = l => (l.Row.State switch { FlightState.Flying => 0, FlightState.Held => 1, _ => 2 }, l.State),
+        ["State"] = l => (l.Place switch
+        {
+            FlightPlace.Flying => 0, FlightPlace.InReview => 1, FlightPlace.AtTheGate => 2, FlightPlace.Layover => 3, FlightPlace.Circling => 4, FlightPlace.OnHold => 5, _ => 6,
+        }, l.State),
         ["Legs"] = l => (l.LegRows.Count(r => r.State == LegState.Done), l.LegRows.Count),
         ["Branch"] = l => l.Branch ?? "",
         ["Sessions"] = l => l.Sessions.Length > 0 && char.IsDigit(l.Sessions[0]) ? int.Parse(l.Sessions.Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture) : 0,
@@ -183,7 +186,13 @@ internal sealed partial class FlightsView<TSurface>
 
     /// <summary>The colour of a flight's state: dim for a stale row, which no longer says what the flight is doing.</summary>
     private RGBAColor32 StateColor(FlightLine line) =>
-        line.Stale is not null ? Dim : line.MoveMark is not null ? P.FailedText : line.Queued is not null || line.Row is { OnHold: not null, State: not FlightState.Landed } ? Held : line.Row.State switch { FlightState.Flying => Flying, FlightState.Held => Held, _ => Landed };
+        line.Stale is not null ? Dim : line.MoveMark is not null ? P.FailedText : line.Place switch
+        {
+            FlightPlace.Flying => Flying,
+            FlightPlace.InReview => P.Link,
+            FlightPlace.AtTheGate or FlightPlace.Layover or FlightPlace.Circling or FlightPlace.OnHold => Held,
+            _ => Landed,
+        };
 
     /// <summary>The stripe at a row's or card's left edge: <see cref="StateColor"/>, except that a failed move's stripe is the red of a failed leg, its words being the lighter red that holds 4.5:1 on the failed ground.</summary>
     private RGBAColor32 StripeColor(FlightLine line) => line.MoveMark is not null ? Failed : StateColor(line);
@@ -231,8 +240,10 @@ internal sealed partial class FlightsView<TSurface>
                 : ListTable.Top(Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body), line.Title, TitleFits)),
             ListTable.Top(Layout.Builder.Text(line.Where, 13f, dim)),
             Layout.Builder.VStack(
-                Layout.Builder.Text(line.State, 14f, color).RowH(22f),
-                Whole(Layout.Builder.Text(line.RowDetail ?? "", 11f, failed ? P.FailedText : (line.Row.State == FlightState.Held || line.Queued is not null || line.Row.OnHold is not null) && line.Stale is null ? Body : Dim).RowH(18f), line.RowDetail ?? "", StateDetailFits)),
+                // The word with its since on the first line, so a cut never hides the time (PIL1749 R1.3); next and the wait on the second, cut by an ellipsis
+                // with the whole text on hover. Both hovers say the word's meaning first, then the node's whole reason with its as-of.
+                Layout.Builder.Text(line.StateHead, 14f, color).RowH(22f).WithTooltip(line.StateHover),
+                Layout.Builder.Text(line.RowDetail ?? "", 11f, failed ? P.FailedText : line.Place is not (FlightPlace.Flying or FlightPlace.Landed or FlightPlace.Moved) && line.Stale is null ? Body : Dim).RowH(18f).WithTooltip(line.StateHover)),
             LegsCell(line, landed),
             ListTable.Top(Layout.Builder.Text(line.Branch, 12f, dim)),
             line.TokensText is { } spent

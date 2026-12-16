@@ -37,10 +37,15 @@ internal static class ChipBrief
         {
             Title(line.Title),
             // A stale flight is its last known row, and its brief says so, as its chip's hover did before it had a brief.
-            line.Stale is { } stale ? $"{line.Code} was {line.State} when {stale} last answered"
-                : line.StateDetail is { Length: > 0 } detail ? $"{line.Code} · {line.State}: {detail}" : $"{line.Code} · {line.State}",
+            line.Stale is { } stale ? $"{line.Code} was {line.StateInSentence} when {stale} last answered"
+                : $"{line.Code} · {line.StateLine}",
             LegLine(line),
         };
+        // Each place word says what it means, then the node's whole reason with its as-of (#1891).
+        if (line.Stale is null)
+        {
+            lines.Insert(2, line.StateHover);
+        }
         // A failed move's reason and where a moved flight came from: what the chip's hover said before it had a brief.
         if (line.MoveFailure is { Length: > 0 } moveFailure)
         {

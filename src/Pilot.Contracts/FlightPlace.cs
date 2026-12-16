@@ -61,18 +61,20 @@ public sealed record FlightPlaceLine
     /// <summary>The place's tooltip: one sentence on what it means.</summary>
     public string Tooltip => FlightPlaces.Tooltip(Place);
 
-    private string? Body =>
-        string.Join(", ", new[] { Next is { } n ? $"{n} is next" : null, WaitsFor }.OfType<string>());
+    /// <summary>What is next and what it waits for, <c>repos-page is next, waiting for PIL1856 on SE1</c>; null when it has neither.</summary>
+    public string? Body =>
+        string.Join(", ", new[] { Next is { } n ? $"{n} is next" : null, WaitsFor }.OfType<string>()) is { Length: > 0 } body ? body : null;
 
-    private string? SinceText => Since is null ? null : $"since {Since}{(LastAsked is null ? "" : $", {LastAsked}")}";
+    /// <summary><c>since 19:55</c>, with <c>, last asked 05:46</c> when the node has not asked admission lately; null when the since is not known.</summary>
+    public string? SinceText => Since is null ? null : $"since {Since}{(LastAsked is null ? "" : $", {LastAsked}")}";
+
+    /// <summary>Everything after the word in <see cref="Header"/>, <c>repos-page is next, waiting for PIL1856 on SE1 (since 19:55)</c>; null when there is nothing.</summary>
+    public string? Detail() => Body is { } body ? $"{body}{(SinceText is { } since ? $" ({since})" : "")}" : SinceText;
 
     /// <summary><c>Layover · repos-page is next, waiting for PIL1856 on SE1 (since 19:55)</c>: the form of a header.</summary>
     public string Header()
     {
-        var body = Body;
-        return body is null
-            ? SinceText is { } s ? $"{Word} · {s}" : Word
-            : $"{Word} · {body}{(SinceText is { } since ? $" ({since})" : "")}";
+        return Detail() is { } detail ? $"{Word} · {detail}" : Word;
     }
 
     /// <summary><c>Layover · repos-page is next, waiting for PIL1856 on SE1, since 19:55</c>: the form for use inside brackets, which never nests one.</summary>

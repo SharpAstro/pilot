@@ -92,15 +92,17 @@ internal sealed partial class FlightsView<TSurface>
             // Body, not Dim, on a failed move's red card: Dim is 4.1:1 on it.
             Layout.Builder.Text(line.Where, 12f, line.MoveMark is not null ? Body : Dim).RowH(18f),
         };
-        if (grid && line.Row.State == FlightState.Held)
+        // The word with its since leads, so a cut never hides the time; the grid's taller card puts next and the wait on a line of its own.
+        // Every line carries the word's meaning, then the node's whole reason with its as-of, as its hover.
+        if (grid && line.ShownDetail is not null)
         {
-            rows.Add(Layout.Builder.Text(line.State, 12f, color).RowH(18f));
-            rows.Add(Whole(Layout.Builder.Text(line.ShownDetail ?? "", 12f, line.Stale is null ? Held : Dim).RowH(18f), line.ShownDetail ?? "", CardLineFits));
+            rows.Add(Layout.Builder.Text(line.StateHead, 12f, color).RowH(18f).WithTooltip(line.StateHover));
+            rows.Add(Layout.Builder.Text(line.ShownDetail, 12f, line.Stale is null ? Held : Dim).RowH(18f).WithTooltip(line.StateHover));
         }
         else
         {
-            var state = line.ShownDetail is null ? line.State : $"{line.State} · {line.ShownDetail}";
-            rows.Add(Whole(Layout.Builder.Text(state, 12f, color).RowH(18f), state, CardLineFits));
+            var state = line.ShownDetail is null ? line.StateHead : $"{line.StateHead} · {line.ShownDetail}";
+            rows.Add(Layout.Builder.Text(state, 12f, color).RowH(18f).WithTooltip(line.StateHover));
         }
         rows.Add(Whole(Layout.Builder.Text(line.Legs, 12f, landed ? Dim : Body).RowH(18f), line.Legs, CardLineFits));
         var body = Layout.Builder.VStack([.. rows])

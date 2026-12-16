@@ -20,6 +20,16 @@ internal sealed record HomeChip(HomeChipKind Kind, string Label, string Tone)
 
     public JobLine? Job { get; init; }
 
+    /// <summary>A flight chip's tone from its place, never from the text of its word: flying alone is green, review is its progress, the waiting places and the hold are amber.</summary>
+    internal static string ToneOf(FlightPlace place) => place switch
+    {
+        FlightPlace.Flying => "flying",
+        FlightPlace.InReview => "in review",
+        FlightPlace.AtTheGate or FlightPlace.Layover or FlightPlace.Circling => "held",
+        FlightPlace.OnHold => "on hold",
+        _ => "landed",
+    };
+
     /// <summary>The chip's short brief for its hover (#258): at most <see cref="ChipBrief.MaxLines"/> lines, one per line of text.</summary>
     public string Brief { get; init; } = "";
 }
@@ -129,7 +139,7 @@ internal sealed record HomeScreen(FlightsScreen Flights, SessionsScreen Sessions
                 // A failed move's chip says so in its words, and is red; its reason and Retry move are in the band under the chips.
                 : l.MoveMark is { } failed
                     ? new HomeChip(HomeChipKind.Flight, Mark(l.Node, $"{l.Code} · {failed}"), "failed") { Flight = l, Brief = ChipBrief.Text(ChipBrief.Flight(l)) }
-                    : new HomeChip(HomeChipKind.Flight, Mark(l.Node, $"{l.Code} · {l.State}"), l.State) { Flight = l, Brief = ChipBrief.Text(ChipBrief.Flight(l)) })];
+                    : new HomeChip(HomeChipKind.Flight, Mark(l.Node, $"{l.Code} · {l.State}"), HomeChip.ToneOf(l.Place)) { Flight = l, Brief = ChipBrief.Text(ChipBrief.Flight(l)) })];
 
     /// <summary>The live sessions.</summary>
     public IReadOnlyList<HomeChip> SessionChips =>
@@ -424,7 +434,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             {
                 // A group of one is the single row it always was.
                 var line = members[0];
-                var text = $"{(line.ShownPriority is null ? "" : line.ShownPriority + " · ")}{line.Code} · {line.Queued}";
+                var text = $"{(line.ShownPriority is null ? "" : line.ShownPriority + " · ")}{line.Code} · {line.State} · {line.Queued}";
                 blocks.Add(WrappedProse.OneLine(text, 13f, Palette.Current.Body, selectable: false)
                     .WithTooltip($"{text}\n{line.Title}")
                     .Follows(new HitResult.ButtonHit($"home:queued:{line.Code}"), _ => OnFlight?.Invoke(line))

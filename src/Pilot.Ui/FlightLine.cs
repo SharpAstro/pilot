@@ -17,11 +17,36 @@ internal sealed record FlightLine
     /// <summary><c>tianwen #1611</c>.</summary>
     public required string Where { get; init; }
 
-    /// <summary>flying, held, landed.</summary>
+    /// <summary>The place's word in sentence case (#1891): Flying, In review, At the gate, Layover, Circling, On hold, Landed, Moved.</summary>
     public required string State { get; init; }
 
-    /// <summary>What holds it (<c>waiting for PIL5</c>), or when it landed; null otherwise.</summary>
+    /// <summary>The place, from <see cref="FlightPlaces.Of"/>; every colour and sort reads this, never the <see cref="State"/> text.</summary>
+    public FlightPlace Place { get; init; } = FlightPlace.AtTheGate;
+
+    /// <summary>The place's line: what is next, what it waits for, since when, and the whole reason; null on a line built by hand.</summary>
+    public FlightPlaceLine? PlaceLine { get; init; }
+
+    /// <summary>The place's word as a sentence has it, lower case (<c>was at the gate when DE1 last answered</c>).</summary>
+    public string StateInSentence => FlightPlaces.Lower(Place);
+
+    /// <summary>The place's one-sentence meaning, the first words of its hover.</summary>
+    public string StateTip => FlightPlaces.Tooltip(Place);
+
+    /// <summary><c>since 19:55</c> (with <c>, last asked 05:46</c>); null when not known. The word and this are the first line, so a cut never hides the time.</summary>
+    public string? StateSince => PlaceLine?.SinceText;
+
+    /// <summary>The word with its since, <c>Layover · since 19:55</c>: a state cell's first line.</summary>
+    public string StateHead => StateSince is { } since ? $"{State} · {since}" : State;
+
+    /// <summary>What is next and what it waits for, <c>repos-page is next, waiting for PIL1856 on SE1</c> (an owner's hold, a landing and a move say theirs); null otherwise. The whole line of the header is <see cref="StateLine"/>.</summary>
     public string? StateDetail { get; init; }
+
+    /// <summary>The place whole, as the flight page's header says it: <c>Layover · repos-page is next, waiting for PIL1856 on SE1 (since 19:55)</c>.</summary>
+    public string StateLine => PlaceLine is { } place && Place is not FlightPlace.Landed ? place.Header()
+        : StateDetail is null ? State : $"{State} · {StateDetail}";
+
+    /// <summary>The hover of a place: its meaning first, then the node's whole reason with its as-of when admission holds it, else the whole line.</summary>
+    public string StateHover => $"{StateTip}\n{Queued ?? StateLine}";
 
     /// <summary>Why it waits for admission (<c>waiting for an Opus slot: 3 of 3 flying</c>); null while it waits for nothing. Also the head of <see cref="StateDetail"/>, as <c>queued: ...</c>.</summary>
     public string? Queued { get; init; }
@@ -184,23 +209,20 @@ internal sealed record FlightLine
         var legRows = legs as IReadOnlyCollection<LegRow> ?? [.. legs ?? []];
         var queuedFlights = QueuedFlight.Of(flightRows, legRows, admission);
         var queued = queuedFlights.ToDictionary(q => q.Code, q => FlightPhases.WithAsOf(q.Why, q.AskedAt, TimeZoneInfo.Local, now), StringComparer.Ordinal);
-        // R1.3: the table's detail cell cuts a long reason, so its time goes before the reason, where the cut never reaches (the whole is the tooltip).
-        var detail = queuedFlights.ToDictionary(q => q.Code, q => FlightPhases.AsOfNote(q.AskedAt, TimeZoneInfo.Local, now) is { } note ? $"queued ({note}): {q.Why}" : $"queued: {q.Why}", StringComparer.Ordinal);
         var entries = queuedFlights.Select((q, i) => (q, i)).ToDictionary(x => x.q.Code, x => x, StringComparer.Ordinal);
         legs = legRows;
         flights = flightRows;
         var byFlight = sessions.Where(s => s.Flight is not null).ToLookup(s => s.Flight!, StringComparer.Ordinal);
         var legsOf = (legs ?? []).ToLookup(l => l.Flight, StringComparer.Ordinal);
-        return Order(flights.Select(f => (From(f, byFlight[f.Code].ToList(), now) with { Legs = LegsText([.. legsOf[f.Code].OrderBy(l => l.Order)]), LegRows = [.. legsOf[f.Code].OrderBy(l => l.Order)] }).Admitted(queued.GetValueOrDefault(f.Code), detail.GetValueOrDefault(f.Code), admission, entries.GetValueOrDefault(f.Code))));
+        return Order(flights.Select(f => (From(f, byFlight[f.Code].ToList(), now).Placed(legsOf[f.Code], now) with { Legs = LegsText([.. legsOf[f.Code].OrderBy(l => l.Order)]), LegRows = [.. legsOf[f.Code].OrderBy(l => l.Order)] }).Admitted(queued.GetValueOrDefault(f.Code), admission, entries.GetValueOrDefault(f.Code))));
     }
 
     // What admission says of the flight: why it queues (a flight that is flying and says nothing else), and the priority mark.
-    private FlightLine Admitted(string? queued, string? queuedDetail, AdmissionRow? admission, (QueuedFlight Entry, int Index) entry = default) => this with
+    private FlightLine Admitted(string? queued, AdmissionRow? admission, (QueuedFlight Entry, int Index) entry = default) => this with
     {
         Queued = queued,
         QueuedEntry = entry.Entry,
         QueuedIndex = entry.Entry is null ? -1 : entry.Index,
-        StateDetail = StateDetail ?? (queued is null || Row.State != FlightState.Flying ? null : queuedDetail),
         PriorityMark = FlightMarks.IsPriority(Row, admission) ? FlightMarks.PriorityMark : null,
         LevelMark = FlightMarks.LevelMark(Row),
     };
@@ -225,7 +247,35 @@ internal sealed record FlightLine
             : text;
     }
 
-    public static FlightLine From(FlightRow flight, IReadOnlyList<SessionRow> sessions, DateTimeOffset now)
+    public static FlightLine From(FlightRow flight, IReadOnlyList<SessionRow> sessions, DateTimeOffset now) => Make(flight, sessions, now).Placed([], now);
+
+    /// <summary>
+    /// Says the place (#1891): <see cref="State"/>, <see cref="Place"/>, <see cref="PlaceLine"/> and <see cref="StateDetail"/> from
+    /// <see cref="FlightPlaces"/>, read off <paramref name="legs"/> (the flight's own; others' are ignored). A landing says when, a move where to, the
+    /// owner's hold who and why (the place line has them too, but the detail of these three is what a row says under the word).
+    /// </summary>
+    internal FlightLine Placed(IEnumerable<LegRow> legs, DateTimeOffset now)
+    {
+        var rows = legs as IReadOnlyCollection<LegRow> ?? [.. legs];
+        var planning = AllSessions.Any(s => s.Role == SessionRole.Planner && s.State is not (SessionState.Ended or SessionState.Failed));
+        var place = FlightPlaces.Describe(Row, rows, TimeZoneInfo.Local, now, planning: planning);
+        return this with
+        {
+            Place = place.Place,
+            PlaceLine = place,
+            State = place.Word,
+            StateDetail = place.Place switch
+            {
+                // The state says "On hold"; the detail says who and why, without saying it twice.
+                FlightPlace.OnHold => place.WaitsFor,
+                FlightPlace.Moved => Row.MovedTo?.Text,
+                FlightPlace.Landed => Row.LandedAt is { } at ? SessionLine.Ago(now - at) : null,
+                _ => place.Body,
+            },
+        };
+    }
+
+    private static FlightLine Make(FlightRow flight, IReadOnlyList<SessionRow> sessions, DateTimeOffset now)
     {
         var live = sessions.Count(s => s.State is SessionState.Working or SessionState.Waiting or SessionState.Idle);
         return new FlightLine
@@ -235,22 +285,7 @@ internal sealed record FlightLine
             Code = flight.Code,
             Title = flight.Title ?? flight.Item.Noun,
             Where = $"{flight.Repo} {flight.Item.Display}",
-            // The owner's hold is the state a person sees (#771): the flight still flies as far as the row goes, but nothing is done for it.
-            State = flight is { OnHold: not null, State: not FlightState.Landed } ? "on hold"
-                : flight.State switch { FlightState.Flying => "flying", FlightState.Held => "held", _ => flight.MovedTo is null ? "landed" : "moved" },
-            StateDetail = flight.State switch
-            {
-                // The owner's hold comes ahead of every other stage (#771).
-                // The state says "on hold"; the detail says who and why, without saying it twice.
-                not FlightState.Landed when flight.OnHold is { } onHold => $"by {onHold.By}: {onHold.Reason}",
-                FlightState.Held => $"waiting for {FlightWaiting.For(flight)}",
-                FlightState.Landed when flight.MovedTo is { } to => to.Text,
-                FlightState.Landed when flight.LandedAt is { } at => SessionLine.Ago(now - at),
-                // Merged through a queue is not landed yet: it waits for the queue's checks.
-                FlightState.Flying when FlightWaiting.HoldingText(flight) is { } holding => holding,
-                FlightState.Flying when flight.MergeQueue is { } queue => queue,
-                _ => null,
-            },
+            State = "",
             Branch = flight.Branch,
             Sessions = sessions.Count == 0 ? "no session" : $"{sessions.Count} {(sessions.Count == 1 ? "session" : "sessions")} · {live} live",
             AllSessions = [.. sessions],
