@@ -67,11 +67,11 @@ public sealed class RepoByNameTests
     [InlineData("SharpAstro/pilot")]
     [InlineData("sharpastro/PILOT")]
     public void TheNodeFindsARepoByNameOrOwnerSlashName(string given) =>
-        RepoByName.Find(Repos, given)?.Path.ShouldBe("/org/pilot");
+        RepoByName.Find(Repos, given).ShouldNotBeNull().Path.ShouldBe("/org/pilot");
 
     [Fact]
     public void TheNodeFindsARepoWithNoRemoteByItsFolderName() =>
-        RepoByName.Find(Repos, "scratch")?.Path.ShouldBe("/org/scratch");
+        RepoByName.Find(Repos, "scratch").ShouldNotBeNull().Path.ShouldBe("/org/scratch");
 
     [Fact]
     public void AnUnknownNameIsRefusedNamingTheKnownRepos()
@@ -98,7 +98,7 @@ public sealed class RepoByNameTests
 
         said.ShouldContain("SharpAstro/pilot");
         said.ShouldContain("sebgod/pilot");
-        RepoByName.Find(twins, "sebgod/pilot")?.Path.ShouldBe("/b/pilot");
+        RepoByName.Find(twins, "sebgod/pilot").ShouldNotBeNull().Path.ShouldBe("/b/pilot");
     }
 
     [Fact]

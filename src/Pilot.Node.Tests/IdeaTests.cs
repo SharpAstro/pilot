@@ -275,7 +275,8 @@ public sealed class IdeaTests : IDisposable
 
         byPath.Ok.ShouldBeTrue(byPath.Error);
         _state.Ideas().Single().Repo.ShouldBe("pilot");
-        nowhere.Error.ShouldNotBeNull().ShouldContain("no repo this node lists and no git checkout");
+        // The one refusal every repo-taking verb shares (RepoByName.Unknown): it names the repos the node knows.
+        nowhere.Error.ShouldNotBeNull().ShouldContain("nope is no repo this node knows and no path to a checkout; the repos it knows are pilot");
     }
 
     [Fact]

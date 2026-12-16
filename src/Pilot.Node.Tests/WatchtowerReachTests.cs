@@ -186,8 +186,8 @@ public sealed class WatchtowerReachTests : IDisposable
         using var local = new NodeClient(Path.Combine(Path.GetTempPath(), "x.sock"));
 
         PilotCommand.RepoPath(local, "SharpAstro/pilot", Path.GetTempPath(), _ => false).ShouldBe("SharpAstro/pilot");
-        RepoByName.Find(repos, "SharpAstro/pilot")?.Path.ShouldBe("/org/pilot");
-        RepoByName.Find(repos, "pilot")?.Path.ShouldBe("/org/pilot");
+        RepoByName.Find(repos, "SharpAstro/pilot").ShouldNotBeNull().Path.ShouldBe("/org/pilot");
+        RepoByName.Find(repos, "pilot").ShouldNotBeNull().Path.ShouldBe("/org/pilot");
         RepoByName.Unknown("nope", repos).ShouldContain("pilot");
         Flat(Rules()).ShouldContain("by its name, as `mcp__pilot__repos` lists it");
     }
