@@ -1075,8 +1075,8 @@ public sealed class CliTests : IAsyncLifetime
         };
         var snapshot = SnapshotWith(null) with { Flights = [flight] };
 
-        PilotCommand.Status(snapshot).ShouldContain("flying, holding: the watchtower is making the review's small fixes");
-        StatusMarkdown.Build(snapshot).ShouldContain("flying, holding: the watchtower is making the review's small fixes");
+        PilotCommand.Status(snapshot).ShouldContain("At the gate · its plan is next, holding: the watchtower is making the review's small fixes");
+        StatusMarkdown.Build(snapshot).ShouldContain("At the gate · its plan is next, holding: the watchtower is making the review's small fixes");
     }
 
     [Fact]
@@ -1097,9 +1097,12 @@ public sealed class CliTests : IAsyncLifetime
         };
         var snapshot = SnapshotWith(null) with { Flights = [flight], Cards = [card] };
 
-        const string Said = "flying, stopped: CI budget (24.4 runner-hours of 8), card TIA2576c7: pushes wait for your answer";
-        PilotCommand.Status(snapshot).ShouldContain(Said);
-        StatusMarkdown.Build(snapshot).ShouldContain(Said);
+        // #1891: the flight's line says its place, and a bracket never holds another, so the budget's figures follow a comma.
+        foreach (var text in new[] { PilotCommand.Status(snapshot), StatusMarkdown.Build(snapshot) })
+        {
+            text.ShouldContain("stopped: CI budget, 24.4 runner-hours of 8");
+            text.ShouldContain("card TIA2576c7: pushes wait for your answer");
+        }
         PilotCommand.Status(snapshot).ShouldNotContain("is making the review's fixes");
         // Without the card (a client that has none to hand), the stop is still said.
         FlightWaiting.HoldingText(flight).ShouldBe("stopped: CI budget (24.4 runner-hours of 8): pushes wait for your answer");

@@ -1,3 +1,5 @@
+using Pilot.Commands;
+using Pilot.Node.Flights;
 using Pilot.Contracts;
 using Shouldly;
 using Xunit;
@@ -312,5 +314,59 @@ public class FlightPlaceTests
         header.Count(c => c == ')').ShouldBeLessThanOrEqualTo(1);
         line.Bracketed().ShouldNotContain("(");
         line.Bracketed().ShouldNotContain(")");
+    }
+
+    [Fact]
+    public void StatusMarkdownAndFlightStatusSayThePlaceAndFlyingOnlyForALegFlying()
+    {
+        var hold = new FlightOnHold { Reason = "wait", Since = At(9, 0), By = "seb" };
+        var flights = new[]
+        {
+            Flight(code: "FLY"),
+            Flight(f => f with { Review = Review(ReviewState.Reviewing) }, "REV"),
+            Flight(code: "GAT"),
+            Flight(code: "LAY"),
+            Flight(f => f with { Queued = "waiting for an Opus slot: 3 of 3 flying", QueuedSince = At(19, 0) }, "WAI"),
+            Flight(code: "CIR"),
+            Flight(f => f with { OnHold = hold }, "HLD"),
+        };
+        var legs = new[]
+        {
+            Leg("a", 1, LegState.Flying, flight: "FLY"),
+            Leg("a", 1, LegState.Done, flight: "REV"),
+            Leg("a", 1, LegState.Planned, flight: "GAT"),
+            Leg("a", 1, LegState.Done, flight: "LAY"), Leg("b", 2, LegState.Planned, flight: "LAY"),
+            Leg("a", 1, LegState.Done, flight: "CIR"),
+            Leg("a", 1, LegState.Flying, flight: "HLD"),
+        };
+        var snapshot = new SnapshotEvent { Seq = 1, At = Now, Stream = "s", Sessions = [], Notes = [], Flights = flights, Legs = legs };
+
+        var status = PilotCommand.Status(snapshot, now: Now, zone: Zone).Split('\n');
+        var markdown = StatusMarkdown.Build(snapshot, now: Now, zone: Zone);
+        string Line(string code) => status.Single(l => l.StartsWith(code + " ", StringComparison.Ordinal));
+
+        Line("FLY").ShouldContain(", Flying");
+        Line("REV").ShouldContain(", In review");
+        Line("GAT").ShouldContain(", At the gate");
+        Line("LAY").ShouldContain(", Layover");
+        Line("WAI").ShouldContain(", At the gate");
+        Line("CIR").ShouldContain(", Circling");
+        Line("HLD").ShouldContain("on hold by seb");
+        foreach (var code in new[] { "REV", "GAT", "LAY", "WAI", "CIR", "HLD" })
+        {
+            Line(code).ShouldNotContain(", Flying");
+        }
+        status.ShouldAllBe(l => !l.Contains("queued"));
+        markdown.ShouldNotContain("queued");
+        markdown.ShouldContain("**Layover");
+        markdown.ShouldContain("**Circling");
+        markdown.ShouldContain("**waiting** WAI");
+
+        foreach (var flight in flights)
+        {
+            var words = Briefs.FlightStatus(flight, legs);
+            words.ShouldNotContain("queued");
+            words.Contains(", Flying").ShouldBe(flight.Code == "FLY");
+        }
     }
 }

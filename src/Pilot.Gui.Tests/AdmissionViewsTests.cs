@@ -67,9 +67,9 @@ public sealed class AdmissionViewsTests
         var text = PilotCommand.Status(Snapshot(flights, legs, admission)).Replace("\r\n", "\n");
 
         text.ShouldContain("Opus 3/3, peers not counted: pil437 worker, pil461 worker, pil501 reviewer on LE1; one flight per repo");
-        text.ShouldContain($"queued (2): {LongWhy}");
-        text.ShouldContain($"\n  PIL902 [priority]  {flights[2].Title}\n");
-        text.ShouldContain($"\n  PIL903  {flights[3].Title}\n");
+        text.ShouldContain($"waiting (2): {LongWhy}");
+        text.ShouldContain($"\n  PIL902 [priority]  {flights[2].Title}  (");
+        text.ShouldContain($"\n  PIL903  {flights[3].Title}  (");
         PilotCommand.AdmissionLines(Snapshot(flights, legs, admission)).Count(l => l.Contains(LongWhy)).ShouldBe(1, "the reason is said once");
         text.IndexOf("[priority]", StringComparison.Ordinal).ShouldBeLessThan(text.IndexOf("PIL903  ", StringComparison.Ordinal), "the priority flight is first in the queue");
     }
@@ -89,13 +89,13 @@ public sealed class AdmissionViewsTests
         }
         var lines = PilotCommand.AdmissionLines(Snapshot([.. flights], [.. legs], null)).ToArray();
 
-        lines.Count(l => l.StartsWith("queued (")).ShouldBe(2);
-        lines.ShouldContain($"queued (5): {A}");
-        lines.ShouldContain($"queued (4): {B}");
+        lines.Count(l => l.StartsWith("waiting (")).ShouldBe(2);
+        lines.ShouldContain($"waiting (5): {A}");
+        lines.ShouldContain($"waiting (4): {B}");
         lines.Count(l => l.Contains("(the limit is 100 %)")).ShouldBe(2);
         lines.Select(l => l.Trim().Split(' ')[0]).Where(c => c.StartsWith("PIL9")).ShouldBe(["PIL900", "PIL901", "PIL902", "PIL903", "PIL904", "PIL905", "PIL906", "PIL907", "PIL908"]);
         var markdown = StatusMarkdown.Build(Snapshot([.. flights], [.. legs], null));
-        markdown.ShouldContain($"**queued (5)** ");
+        markdown.ShouldContain($"**waiting (5)** ");
         markdown.ShouldContain("\n  - PIL900 ");
     }
 
@@ -105,7 +105,7 @@ public sealed class AdmissionViewsTests
         var text = PilotCommand.Status(Snapshot([Flight(0)], [], null));
 
         text.ShouldNotContain("Opus");
-        text.ShouldNotContain("queued  ");
+        text.ShouldNotContain("waiting  ");
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class AdmissionViewsTests
         var text = StatusMarkdown.Build(Snapshot(flights, legs, admission));
 
         text.ShouldContain("**Opus 3/3, peers not counted**");
-        text.ShouldContain("**queued** PIL902 (priority)");
+        text.ShouldContain("**waiting** PIL902 (priority)");
         text.ShouldContain("waiting for an Opus slot");
     }
 

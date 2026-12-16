@@ -203,7 +203,8 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         {
             return $"card:{first}";
         }
-        return rest.StartsWith("held, waiting for", StringComparison.Ordinal) ? $"held:{first}" : $"hold:{first}";
+        // A held flight says its place and what it waits for ("At the gate, waiting for PIL7 to land"); a flight on the owner's hold says "on hold by ...".
+        return !rest.StartsWith("on hold", StringComparison.Ordinal) && rest.Contains("waiting for", StringComparison.Ordinal) ? $"held:{first}" : $"hold:{first}";
     }
 
     /// <summary>The digest's title and lines for (<paramref name="since"/>, <paramref name="now"/>].</summary>
