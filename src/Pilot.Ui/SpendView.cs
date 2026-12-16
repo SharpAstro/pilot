@@ -165,7 +165,7 @@ internal sealed class SpendView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     internal Layout.Node Tree(SpendScreen screen)
     {
         Palette.Use(Night);
-        var header = TopBar.Build(new PageHeader("spend")
+        var header = TopBar.Build(new PageHeader("Spend")
         {
             Counts = screen.Counts,
             CountsFit = true,

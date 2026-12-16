@@ -100,7 +100,7 @@ internal sealed record GuiState(string? Page, string[] Pages, string? Window, bo
 internal static class GuiOverlaps
 {
     /// <summary>The <c>app</c> the pilot GUI registers as.</summary>
-    public const string AppName = "pilot v2";
+    public const string AppName = "pilot";
 
     /// <summary>The sizes visited: 500, 700 and 1400 wide at a normal height, and the same widths at the short height the sweep checks (a small laptop screen).</summary>
     public static readonly (int Width, int Height)[] Sizes = [(500, 900), (700, 900), (1400, 900), (500, 500), (700, 500), (1400, 500)];

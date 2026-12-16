@@ -187,7 +187,7 @@ public sealed class GuiOverlapsTests : IAsyncDisposable
         var (exit, output, error) = await OverlapsAsync(node, _registry);
 
         exit.ShouldBe(1, output + error);
-        error.ShouldContain("no running 'pilot v2' GUI");
+        error.ShouldContain("no running 'pilot' GUI");
         node.State.Cards().ShouldBeEmpty();
     }
 
@@ -285,7 +285,7 @@ public sealed class GuiOverlapsTests : IAsyncDisposable
             _listener.Start();
             // Registered as the contract says: <pid>-<tcpPort>.json, one line, the app, the port, the pid; no processStart, so the pid alone decides.
             _descriptor = Path.Combine(_registry, $"{Environment.ProcessId}-{Port}.json");
-            File.WriteAllText(_descriptor, $"{{\"app\":\"pilot v2\",\"kind\":\"sdl\",\"tcpPort\":{Port},\"pid\":{Environment.ProcessId},\"proto\":1,\"title\":\"Pilot\"}}", new UTF8Encoding(false));
+            File.WriteAllText(_descriptor, $"{{\"app\":\"pilot\",\"kind\":\"sdl\",\"tcpPort\":{Port},\"pid\":{Environment.ProcessId},\"proto\":1,\"title\":\"Pilot\"}}", new UTF8Encoding(false));
             _accepting = Task.Run(AcceptAsync);
         }
 

@@ -911,7 +911,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             EnsurePlayers(open);
             ApplyTargets();
         }
-        var header = TopBar.Build(new PageHeader("designs")
+        var header = TopBar.Build(new PageHeader("Designs")
         {
             // An open design's name and buttons are on the back row of its own page (PIL1183), not in the bar.
             Counts = OpenId is { } ? "" : $"{screen.Rows.Length} {(screen.Rows.Length == 1 ? "design" : "designs")}",

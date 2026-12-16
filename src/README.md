@@ -1,8 +1,8 @@
-# pilot v2
+# pilot
 
-pilot v2 runs every flight on a **node**, one per machine: the node owns all state and the long work, and the GUI,
+pilot runs every flight on a **node**, one per machine: the node owns all state and the long work, and the GUI,
 TUI, CLI and home dashboard are clients of it over a per-user local socket. v1 (`pilot.py`, `web/`, `plugins/`,
-`tests/` at the repo root) keeps flying until v2 replaces it phase by phase; nothing here touches it. The design is
+`tests/` at the repo root) is retired: its Python is still in the tree, and nothing here touches it. The design is
 the [Pilot v2 design](https://claude.ai/code/artifact/0ebd8a10-0b5c-475b-a909-2e57815df554) doc, the issue #41.
 
 | Project | What it is |

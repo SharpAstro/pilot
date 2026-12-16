@@ -3,7 +3,7 @@
 Claude Code as it is, with more control. Each piece of work is a flight, Claude Code sessions fly it, and you are
 the controller.
 
-pilot v2 runs every flight on a **node**, one per machine. The node owns all state and the long work; the GUI, the
+pilot runs every flight on a **node**, one per machine. The node owns all state and the long work; the GUI, the
 TUI, the CLI and an MCP server are its clients over a per-user local socket, and nodes on the same network form a
 fleet. Everything else is Claude Code's own: background sessions, worktrees, Remote Control, hooks. This page is the
 overview; [`src/README.md`](src/README.md) is the full reference.

@@ -56,7 +56,7 @@ internal sealed partial class FlightsView<TSurface>
         {
             lines.Add(Layout.Builder.Text(lan.Line(screen.AsOf), 12f, Held).RowH(LanRowHeight));
         }
-        return TopBar.Build(new PageHeader("flights")
+        return TopBar.Build(new PageHeader("Flights")
         {
             Counts = screen.Counts,
             Hidden = screen.Hidden,
