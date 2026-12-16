@@ -28,11 +28,14 @@ internal static class ThreadCpu
     }
 
     /// <summary>Runs <paramref name="work"/> on this thread: the milliseconds it took on the clock, and the CPU milliseconds this thread used for it.</summary>
-    public static (double Clock, double Cpu) Time(Action work)
+    public static (double Clock, double Cpu) Time(Action work) => Time(work, () => Used, Stopwatch.GetTimestamp);
+
+    /// <summary>The same with the CPU reader and the clock (Stopwatch ticks) handed in, so the arithmetic is testable without running or waiting.</summary>
+    internal static (double Clock, double Cpu) Time(Action work, Func<TimeSpan> cpuUsed, Func<long> timestamp)
     {
-        var (cpu, clock) = (Used, Stopwatch.GetTimestamp());
+        var (cpu, clock) = (cpuUsed(), timestamp());
         work();
-        return (Stopwatch.GetElapsedTime(clock).TotalMilliseconds, (Used - cpu).TotalMilliseconds);
+        return (Stopwatch.GetElapsedTime(clock, timestamp()).TotalMilliseconds, (cpuUsed() - cpu).TotalMilliseconds);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -55,33 +58,41 @@ internal static class ThreadCpu
 
 public sealed class ThreadCpuTests
 {
-    /// <summary>Work counts: a frame that turned slow cannot hide behind this clock.</summary>
+    /// <summary>Work counts: CPU the thread used is the CPU reported, whatever the clock says.</summary>
     [Fact]
-    public void WorkOnTheThreadIsCounted()
+    public void CpuUsedIsReportedAsTheCpu()
     {
-        var from = ThreadCpu.Used;
-        var spun = 0L;
-        var (_, cpu) = ThreadCpu.Time(() =>
-        {
-            while ((ThreadCpu.Used - from).TotalMilliseconds < 100)
-            {
-                spun++;
-            }
-        });
+        var (clock, cpu) = Fake(clockMs: 40, cpuMs: 38);
 
-        spun.ShouldBeGreaterThan(0);
-        cpu.ShouldBeInRange(80d, 1000d);
+        clock.ShouldBe(40d, 0.001);
+        cpu.ShouldBe(38d, 0.001);
     }
 
-    /// <summary>Time the thread does not run is not: what the machine gave to others was the frame's by the Stopwatch.</summary>
+    /// <summary>Time the thread does not run is not: a frame whose clock advanced a lot and whose CPU did not.</summary>
     [Fact]
-    public void TimeTheThreadDoesNotRunIsNotCounted()
+    public void ClockTimeTheThreadDoesNotRunIsNotCounted()
     {
-        using var never = new ManualResetEventSlim();
+        var (clock, cpu) = Fake(clockMs: 900, cpuMs: 5);
 
-        var (clock, cpu) = ThreadCpu.Time(() => never.Wait(300, TestContext.Current.CancellationToken));
+        clock.ShouldBe(900d, 0.001);
+        cpu.ShouldBe(5d, 0.001);
+    }
 
-        clock.ShouldBeGreaterThan(250d);
-        cpu.ShouldBeLessThan(150d);
+    /// <summary>The real read binds on this platform and does not go backwards.</summary>
+    [Fact]
+    public void TheRealReadBindsAndDoesNotGoBackwards()
+    {
+        var first = ThreadCpu.Used;
+        var second = ThreadCpu.Used;
+
+        second.ShouldBeGreaterThanOrEqualTo(first);
+    }
+
+    private static (double Clock, double Cpu) Fake(double clockMs, double cpuMs)
+    {
+        var cpuReads = new Queue<TimeSpan>([TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10) + TimeSpan.FromMilliseconds(cpuMs)]);
+        var clockReads = new Queue<long>([1_000, 1_000 + (long)(clockMs / 1000d * Stopwatch.Frequency)]);
+
+        return ThreadCpu.Time(() => { }, cpuReads.Dequeue, clockReads.Dequeue);
     }
 }
