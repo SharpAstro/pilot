@@ -96,4 +96,49 @@ public sealed class RepoByNameTests
     [Fact]
     public void ANameWithNoCatalogIsRefused() =>
         Should.Throw<FlightException>(() => RepoByName.PathOf("SharpAstro/pilot", null)).Message.ShouldContain("none");
+
+    // A checkout's Claude Code project folder (PIL1862): every character that is not an ASCII letter or digit becomes '-'.
+    [Theory]
+    [InlineData(@"C:\Users\SebastianGodelet\source\repos\sharpastro\pilot", "C--Users-SebastianGodelet-source-repos-sharpastro-pilot")]
+    [InlineData(@"C:\Users\SebastianGodelet\source\repos\sharpastro\pilot\.claude\worktrees\pil1862", "C--Users-SebastianGodelet-source-repos-sharpastro-pilot--claude-worktrees-pil1862")]
+    [InlineData("/home/sebgod/src/pilot", "-home-sebgod-src-pilot")]
+    [InlineData("/home/u/my repo_v2", "-home-u-my-repo-v2")]
+    public void ACheckoutsProjectFolderIsItsPathWithEveryOtherCharacterADash(string checkout, string folder) =>
+        ClaudeProjectFolders.NameOf(checkout).ShouldBe(folder);
+
+    [Fact]
+    public void TheMemoryFolderAndItsIndexSitUnderTheConfigDirsProjects()
+    {
+        var config = Path.Combine(Here, "cfg");
+        const string Checkout = "/org/pilot";
+
+        ClaudeProjectFolders.ProjectOf(Checkout, config).ShouldBe(Path.Combine(config, "projects", "-org-pilot"));
+        ClaudeProjectFolders.MemoryOf(Checkout, config).ShouldBe(Path.Combine(config, "projects", "-org-pilot", "memory"));
+        ClaudeProjectFolders.MemoryIndexOf(Checkout, config).ShouldBe(Path.Combine(config, "projects", "-org-pilot", "memory", "MEMORY.md"));
+    }
+
+    [Fact]
+    public void AFileToolOnARepoMemoryFolderIsSafeAndOneOutsideOrClimbingOutIsNot()
+    {
+        var config = Path.Combine(Here, "cfg");
+        var watchtower = Path.Combine(Here, "watchtower");
+        var memory = ClaudeProjectFolders.MemoryOf("/org/pilot", config);
+
+        Safe("Read", Path.Combine(memory, "MEMORY.md")).ShouldBeTrue();
+        Safe("Write", Path.Combine(memory, "owner-rule.md")).ShouldBeTrue();
+        Safe("Edit", Path.Combine(memory, "sub", "x.md")).ShouldBeTrue();
+        // Outside: another folder of the project, another project's settings, a path climbing out with .., and a tool that is no file tool.
+        Safe("Read", Path.Combine(config, "projects", "-org-pilot", "session.jsonl")).ShouldBeFalse();
+        Safe("Write", Path.Combine(config, "settings.json")).ShouldBeFalse();
+        Safe("Write", Path.Combine(memory, "..", "..", "..", "settings.json")).ShouldBeFalse();
+        Safe("Write", Path.Combine(memory, "..", "other.md")).ShouldBeFalse();
+        Safe("Write", memory).ShouldBeFalse();
+        Safe("Bash", Path.Combine(memory, "MEMORY.md")).ShouldBeFalse();
+
+        bool Safe(string tool, string path)
+        {
+            using var input = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new { file_path = path }));
+            return PermissionGate.SafeInMemory(watchtower, tool, input.RootElement, config);
+        }
+    }
 }

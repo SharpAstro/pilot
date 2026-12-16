@@ -267,7 +267,8 @@ public sealed partial class Watchtower : IStreamRoute
         LogAllowedProblem();
         session.AutoAnswer = ask =>
         {
-            if (PermissionGate.SafeInPlane(options.WatchtowerFolder, options.WatchtowerFolder, ask.Tool, ask.Input))
+            if (PermissionGate.SafeInPlane(options.WatchtowerFolder, options.WatchtowerFolder, ask.Tool, ask.Input)
+                || PermissionGate.SafeInMemory(options.WatchtowerFolder, ask.Tool, ask.Input))
             {
                 return AskAnswer.Allowed;
             }
