@@ -52,7 +52,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         "pr-checks-failed", "merge-dropped", "queue-dropped", "drop-unexplained", "lay-failed", "autopilot-merge-refused",
         "not-landed", "closed-with-work", "pr-ready-restore-failed",
         // A PR review or its fixer that failed.
-        "pr-fix-pushed-unreviewed", "pr-fixer-work-held", "pr-review-lost", "pr-review-queue-refused", "pr-review-queue-dropped",
+        "pr-fix-pushed-unreviewed", "pr-fixer-work-held", "pr-review-lost", "pr-review-queue-refused", "pr-review-wait", "pr-review-queue-dropped",
         "pr-fix-failed", "pr-fix-capped", "pr-fix-ended", "pr-fix-follow-up-failed", "pr-fix-follow-up-conflict", "pr-recheck-failed", "open-pr-review-failed",
         // The node, its watchtower, designer or jobs, or the machine it runs on.
         "watchtower-down", "watchtower-refused", "push-unsent", "watchtower-churning", "watchtower-still-full", "store", "designer-say-failed",

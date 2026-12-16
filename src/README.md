@@ -713,6 +713,14 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   card with the same choice. A repo in `no-auto-merge-repos` is never queued by the node by itself: its green review
   raises the same `pr-review-merge` card instead. A hand PR's merge or read that waits for GitHub's rate limit (REST out too) is said with its reset on the review's
   note and in one Handled line (*merges after the reset at HH:MMZ*), not as a refusal; the first sweep after the reset asks again.
+  **Waits (#1776).** A passed hand PR that GitHub reads CONFLICTING (checked before its checks, since GitHub often runs no CI on one), or whose enqueue or
+  merge GitHub refuses as conflicts, behind, head moved or a required check still expected (sorted by `MergeAnswerKind`, never by text), is not
+  a refusal: the review keeps a note (*it conflicts with main: waits for a push that takes main in*) and `WaitingFor`/`WaitingSince`, no
+  card is raised, and it stays in the sweep. The first look after a wait begins is the next sweep, then at most one per `QueueLookEvery`
+  (in memory; after a restart it looks at once). A PR read MERGEABLE again drops a conflict wait; queueing, a replaced note or a fresh review ends any wait.
+  A wait `WaitEscalateAfter` (6 h) old at the same head raises one For-you `pr-review-wait` card (through `RaiseOnce`, so a dismissal sticks) naming the PR,
+  what it waits for, since when, GitHub's words and what to do; it closes on a moved head, a fresh review, queueing or a merged or closed PR, and while
+  it is the PR's only card GitHub is read at `MergeReadEvery`. Every other refusal keeps its `pr-review-queue-refused` card.
 - **While GitHub refuses GraphQL (#1464).** GraphQL and REST are separate buckets, and the node holds every gh call that spends GraphQL points
   once GitHub's limit (or the node's own hold, #1403) says "rate limit". The merge path's PR and checks reads (`PullRequestAsync`,
   `PullRequestOfAsync`, `ChecksSummaryAsync`, `FailedChecksAsync` and the two reads of a rerun or a failed run) then answer over REST

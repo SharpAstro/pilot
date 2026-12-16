@@ -280,6 +280,7 @@ public sealed partial class PrReviews
                 {
                     again = state.UpdatePrReview(review, row => row with { QueueNote = null }) ?? review with { QueueNote = null };
                 }
+                StampWaitLook(again);
                 await QueueWhenGreenAsync(again, cancellationToken);
             }
             // And one the node queued that GitHub's merge queue let go unmerged (#1565).

@@ -52,6 +52,10 @@ public sealed partial class PrReviews
                 SayPaused(review, outcome.ResetAt, merging: true);
                 return true;
             default:
+                if (WaitOnRefusal(review, read.Base, outcome))
+                {
+                    return true;
+                }
                 var said = outcome.Said ?? "GitHub refused";
                 state.UpdatePrReview(review, row => row with { QueueNote = $"GitHub refused to merge it: {said}" });
                 state.RaiseCard(CardBin.ForYou, QueueRefusedKind, subject, $"GitHub refused to merge {review.Repo}#{review.Number} by the node: {LegCommander.OneLine(said)}", said,
@@ -70,7 +74,8 @@ public sealed partial class PrReviews
     private bool PausedReady(PrReviewRow review) =>
         review.QueueNote is null
         || review.QueueNote.StartsWith(PausedNotePrefix, StringComparison.Ordinal)
-        && (!_pausedUntil.TryGetValue(Verbs.PrTarget(review.Repo, review.Number), out var until) || until <= time.GetUtcNow());
+        && (!_pausedUntil.TryGetValue(Verbs.PrTarget(review.Repo, review.Number), out var until) || until <= time.GetUtcNow())
+        || WaitLookDue(review);
 
     /// <summary>
     /// Says a wait for GitHub's limit. <paramref name="merging"/> is true only from the merge path, where the checks were read and passed, and the line

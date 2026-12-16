@@ -84,10 +84,17 @@ public sealed record PrReviewRow
     public DateTimeOffset? QueuedAt { get; init; }
 
     /// <summary>
-    /// Why the node did not queue it, and never will for this review: a changes-free PR that moved, failed, closed, or has no queue,
-    /// or whose design answer's fixer ended without a push. An open design question holds the queue with no note (it is looked at again).
+    /// Why the node did not queue it: a changes-free PR that moved, failed, closed, or has no queue, or whose design answer's fixer ended without
+    /// a push, is final for this review. A note that goes with <see cref="WaitingFor"/> (a conflict, a refusal GitHub will drop by itself) is not:
+    /// the node looks again. An open design question holds the queue with no note (it is looked at again).
     /// </summary>
     public string? QueueNote { get; init; }
+
+    /// <summary>What a passed PR waits for before it can be queued (a push that takes its base in, a required check to report); null while it waits for nothing. Optional on the wire.</summary>
+    public string? WaitingFor { get; init; }
+
+    /// <summary>When the wait began; kept while it goes on at the same head, so the node rings once after a long one. Null with <see cref="WaitingFor"/>. Optional on the wire.</summary>
+    public DateTimeOffset? WaitingSince { get; init; }
 
     /// <summary>The session fixing what a changes verdict found (#290), <c>&lt;machine&gt;-fix-&lt;repo&gt;-&lt;n&gt;</c>; null while none was started.</summary>
     public string? Fixer { get; init; }
