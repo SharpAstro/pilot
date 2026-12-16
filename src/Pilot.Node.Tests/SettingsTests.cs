@@ -408,7 +408,7 @@ public sealed class SettingsTests : IDisposable
         var channel = page.Settings.Single(s => s.Key == NodeSettings.UpdateChannelKey);
         (channel.Value, channel.Saved, channel.Pending, channel.Source).ShouldBe(("stable", "beta", true, SettingSources.Default));
         channel.Choices.ShouldBe(["stable", "beta"]);
-        page.Settings.Select(s => s.Key).ShouldBe(NodeSettings.Keys);
+        page.Settings.Select(s => s.Key).ShouldBe(NodeSettings.Keys.OrderBy(k => SettingGroups.Order(NodeSettingsCommands.GroupOf(k))), ignoreOrder: false); // by group, then by the order of the keys (PIL1896)
         // The page carries no checklist: it has its own route.
         page.Checks.ShouldBeEmpty();
         (await node.Client.GetSetupChecksAsync(Ct)).Response.ShouldNotBeNull().Checks.Select(c => c.Key).ShouldContain(NodeSetup.AutostartKey);
@@ -541,7 +541,7 @@ public sealed class SettingsTests : IDisposable
 
         var page = await commands.PageAsync(Ct);
 
-        page.Settings.Select(s => s.Key).ShouldBe(NodeSettings.Keys);
+        page.Settings.Select(s => s.Key).ShouldBe(NodeSettings.Keys.OrderBy(k => SettingGroups.Order(NodeSettingsCommands.GroupOf(k))), ignoreOrder: false); // by group, then by the order of the keys (PIL1896)
         page.Checks.ShouldBeEmpty();
         runs().ShouldBe(0);
     }
@@ -593,7 +593,7 @@ public sealed class SettingsTests : IDisposable
         // The CLI and the pages that show both read the page with the checks filled in from their route.
         var both = (await node.Client.GetSettingsWithChecksAsync(Ct)).Response.ShouldNotBeNull();
         both.Checks.Select(c => c.Key).ShouldBe(checks.Checks.Select(c => c.Key));
-        both.Settings.Select(s => s.Key).ShouldBe(NodeSettings.Keys);
+        both.Settings.Select(s => s.Key).ShouldBe(NodeSettings.Keys.OrderBy(k => SettingGroups.Order(NodeSettingsCommands.GroupOf(k))), ignoreOrder: false); // by group, then by the order of the keys (PIL1896)
     }
 
     [Fact]
