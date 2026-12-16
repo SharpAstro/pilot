@@ -103,6 +103,10 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
 
         /// <summary>The share of the window, in percent, at which the idle watchtower is compacted.</summary>
         public double? CompactShare { get; init; }
+
+        /// <summary>The minutes idle and the context, in tokens, past which it is compacted under that share too.</summary>
+        public int? CompactIdleMinutes { get; init; }
+        public long? CompactAbove { get; init; }
     }
 
     /// <summary>A picture pasted into the box, sent with the next message (PIL1151): its file name and bytes.</summary>
@@ -844,7 +848,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         // A reread may have moved every index: a new epoch tells the render to forget its index-keyed caches.
         return new Held(entries.ToImmutable(), ids.ToImmutable(), page.Total, null, page.Working, page.PendingQuestion, page.Choices ?? [], page.Queued ?? [], page.QueuedIds ?? [],
             page.Partial, page.Doing, page.QueuedBehind ?? [], page.Timings ?? [], page.Asks ?? [], whole ? new object() : held.Epoch) { Read = true, Status = page.Status, Stopping = page.Stopping == true, Stopped = page.Stopped, Allowed = page.Allowed ?? [], AllowedKeptIn = page.AllowedKeptIn, Answered = page.Answered ?? [], Running = page.Running, Schedules = page.Schedules ?? [],
-            Row = page.WatchtowerRow, Setting = page.WatchtowerSetting, Pairs = page.WatchtowerChoices, SwitchWaits = page.SwitchWaits, CompactShare = page.CompactShare };
+            Row = page.WatchtowerRow, Setting = page.WatchtowerSetting, Pairs = page.WatchtowerChoices, SwitchWaits = page.SwitchWaits, CompactShare = page.CompactShare, CompactIdleMinutes = page.CompactIdleMinutes, CompactAbove = page.CompactAbove };
     }
 
     private async Task FollowAsync(Func<int, CancellationToken, Task<ChatPage>> load, CancellationToken cancellationToken)
@@ -2073,11 +2077,17 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         }
         // The model and effort switch and the meter (PIL1859), from the held page only: none with no session on it, and none in a design's chat.
         var heldNow = Volatile.Read(ref _held);
-        rows.AddRange(SwitchRows(heldNow));
+        var under = SwitchRows(heldNow).ToList();
         if (MeterRow(heldNow) is { } meter)
         {
-            rows.Add(meter);
+            under.Add(meter);
         }
+        if (under.Count > 0 && !Cells)
+        {
+            // In a terminal the box has a rule under it, and a gap would cost a whole row.
+            rows.Add(Layout.Builder.Spacer().RowH(UnderBoxGap));
+        }
+        rows.AddRange(under);
         if (PendingPicture is { } picture)
         {
             // The picture waits for the next message; one row, the name cut with an ellipsis (whole on hover), Drop beside it.

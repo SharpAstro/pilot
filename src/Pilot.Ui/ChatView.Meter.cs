@@ -21,7 +21,10 @@ internal sealed partial class ChatView<TSurface>
         ? (OnSwitchModelOn is { } on ? pair => on(node, pair) : null)
         : OnSwitchModel;
 
-    private const string SwitchKeyPrefix = "chat:switch:";
+    private const string SwitchHitPrefix = "chat:switch:";
+
+    /// <summary>What the press keys of the switch start with for the node this chat is on now; the bar ends the node, so one node's name never starts another's keys.</summary>
+    private string SwitchKeys => $"switch@{Node?.Where}|";
 
     private readonly ListCursor _switchBars = new();
 
@@ -33,6 +36,17 @@ internal sealed partial class ChatView<TSurface>
     /// <summary>The space over the bar that centres it in the row: (<see cref="MeterRowHeight"/> - <see cref="MeterBarHeight"/>) / 2, declared so no view computes a size.</summary>
     internal const float MeterBarTop = 6f;
     internal const float SwitchNoteHeight = 16f;
+
+    /// <summary>The space between the message box and the switch (or the meter) under it, and the one between the meter's bar and its words.</summary>
+    internal const float UnderBoxGap = 6f;
+    internal const float MeterWordsGap = 8f;
+
+    /// <summary>The space between the switch's bars and the line under them.</summary>
+    internal const float SwitchNoteGap = 4f;
+
+    /// <summary>The most lines the meter takes before its last one ends in an ellipsis: two in a window, three in a terminal, where 60 columns need the third for the spend.</summary>
+    private const int MeterLines = 2;
+    private const int MeterCellLines = 3;
 
     private static string ModelOf(string pair) => pair.Contains('-') ? pair[..pair.IndexOf('-')] : pair;
 
@@ -55,16 +69,22 @@ internal sealed partial class ChatView<TSurface>
         var model = ModelOf(setting);
         var effort = EffortOf(setting);
 
-        var modelItems = models.Select(m => (Capital(m), $"{SwitchKeyPrefix}model:{m}")).ToArray();
-        var effortItems = efforts.Select(e => (e, $"{SwitchKeyPrefix}effort:{e}")).ToArray();
+        // The press key names the node, the hit does not: what one node holds or refused is never shown under another's watchtower.
+        var keys = SwitchKeys;
+        var waiting = Presses.AnyPendingWith(keys);
+        var modelItems = models.Select(m => (Capital(m), $"{SwitchHitPrefix}model:{m}")).ToArray();
+        var effortItems = efforts.Select(e => (e, $"{SwitchHitPrefix}effort:{e}")).ToArray();
         var modelBar = PressBar.Build(Presses, _switchBars, "chat:switch:model", modelItems, Array.IndexOf(models, model), i =>
-            Switch(PairFor(choices, models[i], effort), modelItems[i].Item2, send)).WAuto().WithTooltip("The watchtower's model", Layout.DockSide.Top);
+            Switch(PairFor(choices, models[i], effort), keys, modelItems[i].Item2, send), keys, waiting, "The watchtower's model").WAuto();
         var effortBar = PressBar.Build(Presses, _switchBars, "chat:switch:effort", effortItems, effort is null ? -1 : Array.IndexOf(efforts, effort), i =>
-            Switch($"{model}-{efforts[i]}", effortItems[i].Item2, send)).WAuto().WithTooltip("The watchtower's effort", Layout.DockSide.Top);
+            Switch($"{model}-{efforts[i]}", keys, effortItems[i].Item2, send), keys, waiting, "The watchtower's effort").WAuto();
         yield return Layout.Builder.HStack(modelBar, effortBar).WithGap(12f).WStar().HAuto();
 
-        var refusal = models.Select(m => $"{SwitchKeyPrefix}model:{m}").Concat(efforts.Select(e => $"{SwitchKeyPrefix}effort:{e}"))
-            .Select(Presses.RefusedOf).FirstOrDefault(why => why is not null);
+        if (!Cells)
+        {
+            yield return Layout.Builder.Spacer().RowH(SwitchNoteGap);
+        }
+        var refusal = Presses.RefusedWith(keys);
         var waits = held.SwitchWaits is { Length: > 0 } why2 ? $"Switches to {Capital(model)}{(effort is null ? "" : $" at {effort}")} · {why2}" : null;
         // One row is kept for it, so the bars and the box never move as a note comes and goes.
         var note = refusal ?? waits;
@@ -85,32 +105,25 @@ internal sealed partial class ChatView<TSurface>
         return choices.Contains(pair) ? pair : choices.FirstOrDefault(c => ModelOf(c) == model) ?? model;
     }
 
-    private void Switch(string pair, string key, Func<string, Task<string?>> send)
+    private void Switch(string pair, string keys, string hit, Func<string, Task<string?>> send)
     {
-        if (Presses.AnyPendingWith(SwitchKeyPrefix))
+        if (Presses.AnyPendingWith(keys))
         {
             return;
         }
-        var run = SwitchAsync(pair, key, send);
+        var run = SwitchAsync(pair, keys, hit, send);
         Track?.Invoke(() => run, "chat model");
     }
 
-    private async Task SwitchAsync(string pair, string key, Func<string, Task<string?>> send)
+    private async Task SwitchAsync(string pair, string keys, string hit, Func<string, Task<string?>> send)
     {
-        foreach (var held in Volatile.Read(ref _held).Pairs ?? [])
-        {
-            Presses.NoteRefused($"{SwitchKeyPrefix}model:{ModelOf(held)}", null);
-            if (EffortOf(held) is { } e)
-            {
-                Presses.NoteRefused($"{SwitchKeyPrefix}effort:{e}", null);
-            }
-        }
-        await Presses.PressAsync(key, key, _ => send(pair));
+        Presses.ClearRefusedWith(keys);
+        await Presses.PressAsync(keys + hit, hit, _ => send(pair));
         Refresh();
         Changed?.Invoke();
     }
 
-    /// <summary>The meter: a thin bar and the words beside it, wrapping to a second row where narrow; null with no session on the page.</summary>
+    /// <summary>The meter: a thin bar and the words beside it, wrapping to a second row where narrow (a third in a terminal); null with no session on the page.</summary>
     private Layout.Node? MeterRow(Held held)
     {
         if (Embedded || held.Row is not { } row)
@@ -118,22 +131,24 @@ internal sealed partial class ChatView<TSurface>
             return null;
         }
         var words = ChatMeter.Words(row, held.CompactShare, Time.GetUtcNow());
+        var whole = ChatMeter.Whole(words, held.CompactIdleMinutes, held.CompactAbove);
         var near = ChatMeter.Near(row, held.CompactShare);
         var ink = near ? StrongInk : WordsInk;
         if (Cells)
         {
-            return WrappedProse.OneLine($"{ChatMeter.CellBar(row)} {words}", 12f, ink, cut: true).RowH(MeterRowHeight).Whole(words);
+            return Layout.Builder.WrapH([.. ChatMeter.Pieces($"{ChatMeter.CellBar(row)} {words}").Select(w => (Layout.Node)Layout.Builder.Text(w + " ", 12f, ink).WAuto().Selectable())])
+                .WithMaxLines(MeterCellLines, ellipsis: true).WStar().Whole(whole);
         }
         var fraction = ChatMeter.Fraction(row);
         var fill = MeterFill(Palette.Current, near);
         var bar = Layout.Builder.VStack(
                 Layout.Builder.Spacer().RowH(MeterBarTop),
                 MeterBar(fraction, fill).RowH(MeterBarHeight))
-            .WFixed(MeterBarWidth).RowH(MeterRowHeight);
-        var parts = new List<Layout.Node> { bar.WFixed(MeterBarWidth) };
-        parts.AddRange(words.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .RowH(MeterRowHeight).WFixed(MeterBarWidth);
+        var parts = new List<Layout.Node> { Layout.Builder.HStack(bar, Layout.Builder.Spacer().WFixed(MeterWordsGap)).RowH(MeterRowHeight).WAuto() };
+        parts.AddRange(ChatMeter.Pieces(words)
             .Select(w => (Layout.Node)Layout.Builder.Text(w + " ", StatusSize, ink).WAuto().Selectable().RowH(MeterRowHeight)));
-        return Layout.Builder.WrapH([.. parts]).WithMaxLines(2, ellipsis: true).WStar().WithTooltip(words, Layout.DockSide.Top);
+        return Layout.Builder.WrapH([.. parts]).WithMaxLines(MeterLines, ellipsis: true).WStar().WithTooltip(whole, Layout.DockSide.Top);
     }
 
     /// <summary>

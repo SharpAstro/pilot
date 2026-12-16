@@ -144,6 +144,15 @@ public sealed record ChatPage
 
     /// <summary>The share of its window, in percent, past which the idle watchtower is compacted. Null where <see cref="WatchtowerSetting"/> is null, and from an older node.</summary>
     public double? CompactShare { get; init; }
+
+    /// <summary>
+    /// How many minutes the watchtower sits idle before it is compacted under <see cref="CompactShare"/> too, when its context is over
+    /// <see cref="CompactAbove"/>. Null where <see cref="CompactShare"/> is, and from an older node.
+    /// </summary>
+    public int? CompactIdleMinutes { get; init; }
+
+    /// <summary>The context, in tokens, past which an idle watchtower is compacted after <see cref="CompactIdleMinutes"/>. Null where that is.</summary>
+    public long? CompactAbove { get; init; }
 }
 
 /// <summary>One standing job as the chat shows it: what the watchtower is asked to do every so often, and when it next runs.</summary>

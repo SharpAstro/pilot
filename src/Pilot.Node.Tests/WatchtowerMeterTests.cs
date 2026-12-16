@@ -189,6 +189,30 @@ public sealed class WatchtowerMeterTests : IDisposable
     }
 
     [Fact]
+    public async Task AnEarlierTranscriptDeletedBeforeARelaunchStaysInTheSpend()
+    {
+        await _tower.LookAsync(Ct);
+        var first = _launcher.SessionOf(0);
+        _profile.Append(_profile.TranscriptPath(first), Lines.Assistant("m1", input: 10, cacheRead: 40_000, output: 400));
+        _launcher.Process(0).Emit(Init(first));
+        _launcher.Process(0).Emit(Result);
+        await Until(() => _tower.Current() is { State: SessionState.Idle, SpendWeighted: > 0 }, "the first turn's spend");
+        const string second = "d4e5f6a7-0000-4000-8000-000000000005";
+        _profile.Append(_profile.TranscriptPath(second), Lines.Assistant("n1", input: 7, cacheRead: 9_000, output: 100));
+        var both = Counted(first) + Counted(second);
+        _launcher.Process(0).Emit(Init(second));
+        _launcher.Process(0).Emit(Result);
+        await Until(() => Row() is { State: SessionState.Idle } row && row.SpendWeighted == both, "the spend of both sessions");
+
+        File.Delete(_profile.TranscriptPath(first));
+        _tower.Models = Roles("opus-high..opus-high");
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(2);
+        Row().SpendWeighted.ShouldBe(both);
+    }
+
+    [Fact]
     public async Task ATranscriptNotThereYetCountsNothingAndIsCountedOnceItIs()
     {
         await _tower.LookAsync(Ct);
@@ -243,6 +267,8 @@ public sealed class WatchtowerMeterTests : IDisposable
         page.WatchtowerSetting.ShouldBe("sonnet-medium");
         page.WatchtowerChoices.ShouldBe(RoleRange.Line);
         page.CompactShare.ShouldBe(60);
+        page.CompactIdleMinutes.ShouldBe(50);
+        page.CompactAbove.ShouldBe(100_000);
         page.SwitchWaits.ShouldBeNull();
     }
 
@@ -268,6 +294,26 @@ public sealed class WatchtowerMeterTests : IDisposable
     }
 
     [Fact]
+    public async Task ASwitchHeldByATurnOutageSaysSoAndReadingThePageTakesNoProbe()
+    {
+        await UpAndIdleAsync();
+        var outage = new TurnOutage(_state);
+        _tower.Gate.Outage = outage;
+        outage.AccountChanged(_time.GetUtcNow());
+        _time.Advance(TurnOutage.ProbeEvery + TimeSpan.FromMinutes(1));
+        _tower.Models = Roles("opus-high..opus-high");
+        var chat = new WatchtowerChat(_tower, new TranscriptBook(_profile.Profile));
+
+        for (var i = 0; i < 3; i++)
+        {
+            chat.Page(-1).SwitchWaits.ShouldNotBeNull().ShouldContain("held by the start gate: sessions are not taking turns since");
+        }
+
+        // The probe is still there for the first start that asks.
+        outage.Probe("the first start", _time.GetUtcNow()).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task ABackgroundWatchtowersPageCarriesNoneOfThem()
     {
         var background = NewTower(null, Roles("sonnet-medium..opus-medium"));
@@ -279,6 +325,8 @@ public sealed class WatchtowerMeterTests : IDisposable
         page.WatchtowerChoices.ShouldBeNull();
         page.SwitchWaits.ShouldBeNull();
         page.CompactShare.ShouldBeNull();
+        page.CompactIdleMinutes.ShouldBeNull();
+        page.CompactAbove.ShouldBeNull();
         await Task.CompletedTask;
     }
 

@@ -32,6 +32,23 @@ internal static class ChatMeter
         return string.Join(" · ", parts);
     }
 
+    /// <summary>The words as the leaves that wrap: one each, but the span the spend is over ("over 2 d") whole, so its unit is never left on a line of its own.</summary>
+    public static string[] Pieces(string words)
+    {
+        var over = words.LastIndexOf(" over ", StringComparison.Ordinal);
+        var before = (over < 0 ? words : words[..over]).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return over < 0 ? before : [.. before, words[(over + 1)..]];
+    }
+
+    /// <summary>
+    /// The words on hover: <paramref name="words"/> and the node's other rule, that a watchtower left idle is compacted under its share too once it holds
+    /// more than a given context. Just the words where the page does not say that rule (an older node).
+    /// </summary>
+    public static string Whole(string words, int? idleMinutes, long? above) =>
+        idleMinutes is { } minutes && above is { } tokens
+            ? $"{words}. Also compacted once idle for {minutes} min with more than {SessionLine.Tokens(tokens)} of context."
+            : words;
+
     /// <summary>The bar of a terminal's meter line: ten cells, filled in proportion.</summary>
     public static string CellBar(SessionRow row)
     {

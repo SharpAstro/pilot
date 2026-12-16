@@ -119,6 +119,8 @@ public sealed class WatchtowerChat
             WatchtowerChoices = tower.Streams is not null && tower.Models.Model(RoleModels.Watchtower) is not null ? [.. RoleRange.Line] : null,
             SwitchWaits = tower.Streams is null ? null : tower.SwitchWait(),
             CompactShare = tower.Streams is not null && tower.Models.Model(RoleModels.Watchtower) is not null ? tower.Models.WatchtowerCompactShare : null,
+            CompactIdleMinutes = tower.Streams is not null && tower.Models.Model(RoleModels.Watchtower) is not null ? (int)tower.Models.WatchtowerCompactIdle.TotalMinutes : null,
+            CompactAbove = tower.Streams is not null && tower.Models.Model(RoleModels.Watchtower) is not null ? tower.Models.WatchtowerCompactAbove : null,
             Schedules = tower.Schedules?.Standing() is { Count: > 0 } jobs ? [.. jobs.Select(ScheduleOf)] : null,
         };
     }

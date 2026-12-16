@@ -32,6 +32,23 @@ public sealed partial class Watchtower : IStreamRoute
     /// <summary>What a compaction generation's job is named after its row: <c>&lt;row&gt;.c1</c>, <c>&lt;row&gt;.c2</c>.</summary>
     private const string CompactionMark = ".c";
 
+    // What a row's sessions have spent, and where that is read. One object per row, handed from the entry of one process to the next, so a relaunch
+    // reads only what was added since, and a transcript deleted in between keeps what it had counted.
+    private sealed class SpendBooks
+    {
+        /// <summary>Guards the three books: <see cref="Publish"/> runs on the reader thread and on the look.</summary>
+        public Lock Gate { get; } = new();
+
+        /// <summary>The transcript of each session id of the row, located once and kept, so a refresh reads only what was added.</summary>
+        public Dictionary<string, SessionTranscripts> Transcripts { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>What each session id's transcript last counted: kept when the file is gone, so the spend never falls back to 0.</summary>
+        public Dictionary<string, long> Spent { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>When an earlier session's transcript was looked for and not found (a past one is looked for again only after <see cref="WatchtowerChat.MissingLookAgain"/>).</summary>
+        public Dictionary<string, DateTimeOffset> Missing { get; } = new(StringComparer.Ordinal);
+    }
+
     // One entry per stream session the node has run this start (a replaced one still mid-turn lives beside the current), by row id.
     private sealed class StreamEntry(string rowId, WorkerStart start, DateTimeOffset startedAt)
     {
@@ -77,17 +94,8 @@ public sealed partial class Watchtower : IStreamRoute
         public int Compactions { get; set; }
         public bool Counted { get; set; }
 
-        /// <summary>Guards the three spend books below: <see cref="Publish"/> runs on the reader thread and on the look.</summary>
-        public Lock SpendLock { get; } = new();
-
-        /// <summary>The transcript of each session id of the row, located once and kept, so a refresh reads only what was added.</summary>
-        public Dictionary<string, SessionTranscripts> Transcripts { get; } = new(StringComparer.Ordinal);
-
-        /// <summary>What each session id's transcript last counted: kept when the file is gone, so the spend never falls back to 0.</summary>
-        public Dictionary<string, long> Spent { get; } = new(StringComparer.Ordinal);
-
-        /// <summary>When an earlier session's transcript was looked for and not found (a past one is looked for again only after <see cref="WatchtowerChat.MissingLookAgain"/>).</summary>
-        public Dictionary<string, DateTimeOffset> Missing { get; } = new(StringComparer.Ordinal);
+        /// <summary>What the row has spent, kept with the row: the entry of a resume takes over the one of the process before it.</summary>
+        public SpendBooks Books { get; init; } = new();
     }
 
     /// <summary>
@@ -102,33 +110,34 @@ public sealed partial class Watchtower : IStreamRoute
     /// </summary>
     private long SpendOf(StreamEntry e, string current, IReadOnlyList<string> earlier)
     {
-        lock (e.SpendLock)
+        var books = e.Books;
+        lock (books.Gate)
         {
             if (Profile is { } profile)
             {
                 var now = time.GetUtcNow();
                 foreach (var id in earlier.Append(current).Distinct())
                 {
-                    if (!e.Transcripts.TryGetValue(id, out var transcripts))
+                    if (!books.Transcripts.TryGetValue(id, out var transcripts))
                     {
                         var past = !string.Equals(id, current, StringComparison.Ordinal);
-                        if (past && e.Missing.TryGetValue(id, out var lookedAt) && now - lookedAt < WatchtowerChat.MissingLookAgain)
+                        if (past && books.Missing.TryGetValue(id, out var lookedAt) && now - lookedAt < WatchtowerChat.MissingLookAgain)
                         {
                             continue;
                         }
                         var fresh = new SessionTranscripts(profile, id);
                         if (!fresh.Locate())
                         {
-                            e.Missing[id] = now;
+                            books.Missing[id] = now;
                             continue;
                         }
-                        e.Missing.Remove(id);
-                        e.Transcripts[id] = transcripts = fresh;
+                        books.Missing.Remove(id);
+                        books.Transcripts[id] = transcripts = fresh;
                     }
-                    e.Spent[id] = transcripts.Refresh().SpendWeighted;
+                    books.Spent[id] = transcripts.Refresh().SpendWeighted;
                 }
             }
-            return e.Spent.Values.Sum();
+            return books.Spent.Values.Sum();
         }
     }
 
@@ -234,7 +243,7 @@ public sealed partial class Watchtower : IStreamRoute
         }
     }
 
-    private StreamEntry Launch(WorkerStart start, string? resumeId, string? rowId, DateTimeOffset startedAt, IEnumerable<string> earlier)
+    private StreamEntry Launch(WorkerStart start, string? resumeId, string? rowId, DateTimeOffset startedAt, IEnumerable<string> earlier, SpendBooks? books = null)
     {
         // Starting: what is sent to it before the caller has finished its bookkeeping (the row, the ledger) is held, and written by ReadyAsync.
         var session = StreamSession.Start(start, resumeId, Streams ?? throw new InvalidOperationException("no stream launcher"), time, LogStream, starting: true);
@@ -245,6 +254,7 @@ public sealed partial class Watchtower : IStreamRoute
             Earlier = [.. earlier],
             KnownSessionId = session.SessionId,
             CompactingRows = _compactingRows,
+            Books = books ?? new SpendBooks(),
         };
         lock (_streamsLock)
         {
@@ -561,7 +571,7 @@ public sealed partial class Watchtower : IStreamRoute
         // The model and effort are the setting's as of now, not those the process ran on: a restart after a changed setting runs on the new ones.
         var wanted = plan.Entry?.Start ?? StreamStartOf("", SessionStartReasons.WatchtowerStart);
         var start = Prepare(Models.Model(RoleModels.Watchtower) is { } model ? wanted with { Model = model, Effort = Models.Effort(RoleModels.Watchtower) } : wanted);
-        var fresh = Launch(start, plan.SessionId, plan.RowId, plan.StartedAt, plan.Earlier);
+        var fresh = Launch(start, plan.SessionId, plan.RowId, plan.StartedAt, plan.Earlier, plan.Entry?.Books);
         if (plan.Entry?.Session is { } old)
         {
             _ = old.DisposeAsync().AsTask();
@@ -617,11 +627,14 @@ public sealed partial class Watchtower : IStreamRoute
         }
         _switchedBy = who;
         var ran = $"{row.Model ?? "its model"}{(row.Effort is null ? "" : "-" + row.Effort)}";
-        var held = Gate.CheckLimit(drift.Model) ?? Gate.Check(Models.StartLimit);
+        var held = SwitchHeld(drift.Model);
         return held is not null
             ? $"it runs on {ran} now; the switch to {wanted} is held by the start gate: {held.Say}"
             : $"it runs on {ran} now and switches to {wanted} at its next idle, on --resume of the same session; never mid-turn";
     }
+
+    // Why the start gate would hold the relaunch on model, by the rules its Hold asks, read without taking the probe of a turn outage: a page is read every few seconds.
+    private StartHeld? SwitchHeld(string? model) => Gate.CheckLimit(model) ?? Gate.Check(Models.StartLimit) ?? Gate.OutageHold();
 
     /// <summary>
     /// Why the running stream watchtower is not on the pair of the settings yet, in plain words: its turn ends first (a switch is never
@@ -634,7 +647,7 @@ public sealed partial class Watchtower : IStreamRoute
         {
             return null;
         }
-        if ((Gate.CheckLimit(drift.Model) ?? Gate.Check(Models.StartLimit)) is { } held)
+        if (SwitchHeld(drift.Model) is { } held)
         {
             return $"held by the start gate: {held.Say}";
         }
