@@ -47,6 +47,9 @@ public sealed class SettledProcessCardTests
         public ProcessDetail? DetailsOf(int pid) => Details.TryGetValue(pid, out var detail) ? detail : null;
     }
 
+    // The node's own process in the made-up table, so the test host's real pid, which can be any number, plays no part.
+    private const int NodePid = 7777;
+
     private readonly FakeTable _table = new();
     private readonly ManualTime _time = new(Began.AddHours(33));
     private readonly NodeState _state;
@@ -70,7 +73,7 @@ public sealed class SettledProcessCardTests
         _state.Investigations = _investigator;
         _table.Add(1, 0, "System", Began.AddDays(-1));
         _table.Add(29784, 1, "claude.exe", Began.AddDays(-1));
-        _sweep = new StraySweep(_state, _table, _time) { Windows = true, LivePids = () => [] };
+        _sweep = new StraySweep(_state, _table, _time) { Windows = true, SelfPid = NodePid, LivePids = () => [] };
     }
 
     private void SweepFor(TimeSpan span, int pid, double cores = 1.0)
@@ -306,12 +309,12 @@ public sealed class SettledProcessCardTests
     [Fact]
     public void AProcessThatSharesOnlyTheNodeRings()
     {
-        _table.Add(Environment.ProcessId, 1, "dotnet.exe", Began.AddDays(-1), "dotnet node.dll");
-        BusyArm(5000, 5001, ArmOneStart, under: Environment.ProcessId);
+        _table.Add(NodePid, 1, "dotnet.exe", Began.AddDays(-1), "dotnet node.dll");
+        BusyArm(5000, 5001, ArmOneStart, under: NodePid);
         _state.CloseCard(BusyCards().Single().Id, "dismissed", "gui").ShouldBeTrue();
         EndArm(5000, 5001);
 
-        BusyArm(5100, 5101, ArmTwoStart, under: Environment.ProcessId);
+        BusyArm(5100, 5101, ArmTwoStart, under: NodePid);
 
         BusyCards().Count.ShouldBe(2);
     }

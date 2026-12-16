@@ -73,6 +73,9 @@ public sealed class LandedFlightStrayTests : IDisposable
         public ProcessDetail? DetailsOf(int pid) => Details.TryGetValue(pid, out var found) ? found : null;
     }
 
+    // The node's own process in the made-up table, so the test host's real pid, which can be any number, plays no part.
+    private const int NodePid = 7777;
+
     private readonly FakeTable _table = new();
     private readonly ManualTime _time = new(Began.AddHours(1));
     private readonly NodeState _state;
@@ -84,7 +87,7 @@ public sealed class LandedFlightStrayTests : IDisposable
     {
         _state = new NodeState(new InMemoryJournal(), _time);
         _table.Add(1, 0, "systemd", Began.AddDays(-1));
-        _sweep = new StraySweep(_state, _table, _time) { Windows = true, LivePids = () => [.. _live] };
+        _sweep = new StraySweep(_state, _table, _time) { Windows = true, SelfPid = NodePid, LivePids = () => [.. _live] };
     }
 
     public void Dispose()
