@@ -96,7 +96,7 @@ public static class HookCommands
                 return 0;
             }
 
-            Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
+            Directory.CreateDirectory(PathFolder.Of(settings));
             var temp = settings + ".pilot.tmp";
             File.WriteAllText(temp, updated, new UTF8Encoding(false));
             AtomicFile.Replace(temp, settings);
@@ -132,7 +132,7 @@ public static class HookCommands
             var desired = Entry(name, nodePath, socket, port, token);
             // Already there and alone: left where it is, so another installer's entry on the same event (the merge guard on
             // PreToolUse) does not trade places with it on every install.
-            if (entries.OfType<JsonObject>().Where(e => e["hooks"] is JsonArray).SelectMany(e => e["hooks"]!.AsArray()).Count(IsOurs) == 1
+            if (entries.OfType<JsonObject>().Select(e => e["hooks"]).OfType<JsonArray>().SelectMany(a => a).Count(IsOurs) == 1
                 && entries.Any(e => JsonNode.DeepEquals(e, desired)))
             {
                 continue;
@@ -333,18 +333,18 @@ public static class HookCommands
     /// <summary>A <c>pilot-node hook</c> command handler.</summary>
     internal static bool IsCommand(JsonNode? handler) =>
         handler is JsonObject h
-        && h["command"]?.GetValueKind() == JsonValueKind.String
-        && BinaryName(h["command"]!.GetValue<string>()).Equals("pilot-node", StringComparison.OrdinalIgnoreCase)
+        && h["command"] is JsonValue { } commandValue && commandValue.TryGetValue<string>(out var command)
+        && BinaryName(command).Equals("pilot-node", StringComparison.OrdinalIgnoreCase)
         && h["args"] is JsonArray { Count: > 0 } args
-        && args[0]?.GetValueKind() == JsonValueKind.String
-        && args[0]!.GetValue<string>() == HookArgument;
+        && args[0] is JsonValue { } first && first.TryGetValue<string>(out var firstArg)
+        && firstArg == HookArgument;
 
     /// <summary>An HTTP handler whose url is loopback (127.0.0.1 or localhost) with exactly <paramref name="route"/> as its path.</summary>
     internal static bool IsLoopbackHttp(JsonNode? handler, string route) =>
         handler is JsonObject h
-        && h["type"]?.GetValueKind() == JsonValueKind.String && h["type"]!.GetValue<string>() == "http"
-        && h["url"]?.GetValueKind() == JsonValueKind.String
-        && Uri.TryCreate(h["url"]!.GetValue<string>(), UriKind.Absolute, out var url)
+        && h["type"] is JsonValue { } typeValue && typeValue.TryGetValue<string>(out var type) && type == "http"
+        && h["url"] is JsonValue { } urlValue && urlValue.TryGetValue<string>(out var address)
+        && Uri.TryCreate(address, UriKind.Absolute, out var url)
         && url.Scheme == Uri.UriSchemeHttp
         && (url.Host == "127.0.0.1" || url.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
         && url.AbsolutePath == route;
@@ -371,7 +371,7 @@ public static class HookCommands
             return false;
         }
         return hooks.Any(p => p.Key != CommandOnly && p.Value is JsonArray entries
-            && entries.OfType<JsonObject>().Where(e => e["hooks"] is JsonArray).SelectMany(e => e["hooks"]!.AsArray()).Any(IsCommand));
+            && entries.OfType<JsonObject>().Select(e => e["hooks"]).OfType<JsonArray>().SelectMany(a => a).Any(IsCommand));
     }
 
     /// <summary>

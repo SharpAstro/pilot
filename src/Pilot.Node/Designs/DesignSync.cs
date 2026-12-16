@@ -402,7 +402,7 @@ public sealed partial class DesignSync(DesignStore store, RepoCatalog repos, IGi
                 issue = made.Number;
                 row = store.Update(row.Id, r => r with { IssueRepo = info.GitHub, IssueNumber = issue });
             }
-            var repoFull = info.GitHub!;
+            var repoFull = info.GitHub ?? throw new InvalidOperationException($"the repo {info.Name} has no GitHub name, so its design issue cannot be reached");
             // The files, as one commit whose message is the why, in docs/designs/<n>/ on the design's PR branch. An open PR's branch goes on; else the branch starts again
             // from the default branch and a PR is opened, so a version reaches the default branch the way any change does.
             var branch = DesignSyncText.PrBranch(issue);
@@ -473,9 +473,13 @@ public sealed partial class DesignSync(DesignStore store, RepoCatalog repos, IGi
         await _one.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            foreach (var info in repos.Tracked().Where(r => r.GitHub is not null))
+            foreach (var info in repos.Tracked())
             {
-                if (IssuesOff.IsOff(info.GitHub!))
+                if (info.GitHub is not { } repoName)
+                {
+                    continue;
+                }
+                if (IssuesOff.IsOff(repoName))
                 {
                     continue;
                 }
@@ -493,7 +497,7 @@ public sealed partial class DesignSync(DesignStore store, RepoCatalog repos, IGi
                 }
                 catch (Exception ex) when (ex is FlightException or DesignException or IOException or UnauthorizedAccessException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
                 {
-                    if (ex is FlightException && IssuesOff.Noted(info.GitHub!, ex.Message))
+                    if (ex is FlightException && IssuesOff.Noted(repoName, ex.Message))
                     {
                         await Error.WriteLineAsync($"design: {info.GitHub} has issues disabled, so its designs are not read again for {IssuesOff.For.TotalHours:0} h").ConfigureAwait(false);
                         continue;
@@ -519,7 +523,7 @@ public sealed partial class DesignSync(DesignStore store, RepoCatalog repos, IGi
         {
             return;
         }
-        var gitHub = info.GitHub!;
+        var gitHub = info.GitHub ?? throw new InvalidOperationException($"the repo {info.Name} has no GitHub name, so its design issue cannot be read");
         if (store.List().Any(d => d.MadeOn is null && string.Equals(d.IssueRepo, gitHub, StringComparison.OrdinalIgnoreCase) && d.IssueNumber == issue.Number))
         {
             return;

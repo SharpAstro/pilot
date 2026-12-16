@@ -181,7 +181,7 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
                    && root.TryGetProperty("tag_name", out var tag) && tag.GetString() == BetaTag
                    && root.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String
                    && root.TryGetProperty("html_url", out var url) && url.ValueKind == JsonValueKind.String
-                   && ReleaseVersions.Plain(name.GetString()!) is { Length: > 0 } version && ReleaseVersions.IsVersion(version)
+                   && name.GetString() is { } nameText && ReleaseVersions.Plain(nameText) is { Length: > 0 } version && ReleaseVersions.IsVersion(version)
                    && url.GetString() is { } page && page.StartsWith(releasesPage, StringComparison.Ordinal)
                 ? new Release(version, BetaTag, page) { Assets = AssetsOf(root, releasesPage + "download/", ApiPrefix(releasesPage)) }
                 : null;
@@ -333,9 +333,9 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
             return root.ValueKind == JsonValueKind.Object
                    && root.TryGetProperty("tag_name", out var tag) && tag.ValueKind == JsonValueKind.String
                    && root.TryGetProperty("html_url", out var url) && url.ValueKind == JsonValueKind.String
-                   && ReleaseVersions.Plain(tag.GetString()!) is { Length: > 0 } version && ReleaseVersions.IsVersion(version)
+                   && tag.GetString() is { } tagText && ReleaseVersions.Plain(tagText) is { Length: > 0 } version && ReleaseVersions.IsVersion(version)
                    && url.GetString() is { } page && page.StartsWith(releasesPage, StringComparison.Ordinal)
-                ? new Release(version, tag.GetString()!, page) { Assets = AssetsOf(root, releasesPage + "download/", ApiPrefix(releasesPage)) }
+                ? new Release(version, tagText, page) { Assets = AssetsOf(root, releasesPage + "download/", ApiPrefix(releasesPage)) }
                 : null;
         }
         catch (JsonException)
@@ -356,6 +356,7 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
         {
             if (a.ValueKind == JsonValueKind.Object
                 && a.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String
+                && name.GetString() is { } assetName
                 && a.TryGetProperty("browser_download_url", out var url) && url.ValueKind == JsonValueKind.String
                 && url.GetString() is { } address && address.StartsWith(downloads, StringComparison.Ordinal))
             {
@@ -365,7 +366,7 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
                           && u.GetString() is { } apiAddress && apiAddress.StartsWith(apiAssets, StringComparison.Ordinal)
                     ? apiAddress
                     : null;
-                list.Add(new ReleaseAsset(name.GetString()!, address,
+                list.Add(new ReleaseAsset(assetName, address,
                     digest is not null && digest.StartsWith(sha256, StringComparison.OrdinalIgnoreCase)
                         ? digest[sha256.Length..].ToLowerInvariant()
                         : null)

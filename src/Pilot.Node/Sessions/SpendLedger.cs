@@ -210,7 +210,7 @@ public sealed partial class SpendLedger
         lock (_lock)
         {
             return _byFlight ??= _entries.Values.Where(e => e.Flight is not null)
-                .GroupBy(e => e.Flight!, StringComparer.OrdinalIgnoreCase)
+                .GroupBy(e => e.Flight ?? "", StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.Sum(e => e.Tokens), StringComparer.OrdinalIgnoreCase);
         }
     }
@@ -233,7 +233,7 @@ public sealed partial class SpendLedger
         SpendRoundRow Round(int round, SpendEntry[] entries) => new() { Round = round, Messages = entries.Length, Tokens = entries.Sum(e => e.Tokens), Weighted = entries.Sum(e => e.Usage.WeightedTwentieths) / 20 };
         return new SpendFlightReport
         {
-            Flight = mine[0].Flight!,
+            Flight = mine[0].Flight ?? flight,
             From = mine[0].At,
             To = now,
             Messages = mine.Length,
@@ -334,7 +334,7 @@ public sealed partial class SpendLedger
         }
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_file))!);
+            Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(_file)));
             File.AppendAllText(_file, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

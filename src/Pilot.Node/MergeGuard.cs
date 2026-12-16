@@ -1011,7 +1011,7 @@ public static partial class MergeGuard
             {
                 start.ArgumentList.Add(arg);
             }
-            using var process = Process.Start(start)!;
+            using var process = Process.Start(start) ?? throw new InvalidOperationException($"{start.FileName} did not start");
             var output = process.StandardOutput.ReadToEndAsync();
             _ = process.StandardError.ReadToEndAsync();
             if (!process.WaitForExit(TimeSpan.FromSeconds(2)))
@@ -1060,16 +1060,16 @@ public static partial class MergeGuard
     /// <summary>A <c>pilot-node merge-guard</c> command handler.</summary>
     internal static bool IsCommand(JsonNode? handler) =>
         handler is JsonObject h
-        && h["command"]?.GetValueKind() == JsonValueKind.String
-        && HookCommands.BinaryName(h["command"]!.GetValue<string>()).Equals("pilot-node", StringComparison.OrdinalIgnoreCase)
+        && h["command"] is JsonValue { } commandValue && commandValue.TryGetValue<string>(out var command)
+        && HookCommands.BinaryName(command).Equals("pilot-node", StringComparison.OrdinalIgnoreCase)
         && h["args"] is JsonArray { Count: > 0 } args
-        && args[0]?.GetValueKind() == JsonValueKind.String
-        && args[0]!.GetValue<string>() == Argument;
+        && args[0] is JsonValue { } first && first.TryGetValue<string>(out var firstArg)
+        && firstArg == Argument;
 
     /// <summary>Whether <paramref name="settings"/> holds the guard as a command, which starts pilot-node on every Bash call.</summary>
     internal static bool HasCommand(string settings) =>
         settings.Trim().Length > 0 && HookCommands.Parse(settings)["hooks"] is JsonObject { } hooks && hooks["PreToolUse"] is JsonArray entries
-        && entries.OfType<JsonObject>().Where(e => e["hooks"] is JsonArray).SelectMany(e => e["hooks"]!.AsArray()).Any(IsCommand);
+        && entries.OfType<JsonObject>().Select(e => e["hooks"]).OfType<JsonArray>().SelectMany(a => a).Any(IsCommand);
 
     /// <summary>
     /// <paramref name="settings"/> with the guard on <c>PreToolUse</c> for <c>Bash</c> and <c>PowerShell</c>, running
@@ -1087,7 +1087,7 @@ public static partial class MergeGuard
         hooks["PreToolUse"] = entries;
 
         var desired = Entry(nodePath, port, token);
-        var ours = entries.OfType<JsonObject>().Where(e => e["hooks"] is JsonArray).SelectMany(e => e["hooks"]!.AsArray()).Count(IsOurs);
+        var ours = entries.OfType<JsonObject>().Select(e => e["hooks"]).OfType<JsonArray>().SelectMany(a => a).Count(IsOurs);
         if (ours == 1 && entries.Any(e => JsonNode.DeepEquals(e, desired)))
         {
             return settings;

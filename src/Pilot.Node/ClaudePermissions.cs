@@ -257,7 +257,7 @@ public static class ClaudePermissions
             return [];
         }
         return allow is JsonArray list
-            ? list.Where(e => e?.GetValueKind() == JsonValueKind.String).Select(e => e!.GetValue<string>().Trim()).ToHashSet(StringComparer.Ordinal)
+            ? list.Select(e => e is JsonValue v && v.TryGetValue<string>(out var entry) ? entry.Trim() : null).OfType<string>().ToHashSet(StringComparer.Ordinal)
             : throw new JsonException("permissions.allow is not a list");
     }
 

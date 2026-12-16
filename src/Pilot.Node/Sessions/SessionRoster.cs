@@ -45,7 +45,7 @@ public static class SessionRoster
                 {
                     ids.RemoveRange(0, ids.Count - Capacity);
                 }
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
+                Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(file)));
                 var temp = file + ".tmp";
                 using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
                 using (var json = new Utf8JsonWriter(stream))
@@ -92,7 +92,7 @@ public static class SessionRoster
         }
         using var doc = JsonDocument.Parse(File.ReadAllBytes(file));
         return doc.RootElement.ValueKind == JsonValueKind.Array
-            ? [.. doc.RootElement.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!)]
+            ? [.. doc.RootElement.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()).OfType<string>()]
             : [];
     }
 }

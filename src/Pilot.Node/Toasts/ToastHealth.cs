@@ -39,14 +39,14 @@ public sealed class ToastHealth
     {
         var shown = LastShown;
         var failed = LastFailure;
-        if (shown is null && failed is null)
+        if (failed is null)
         {
-            return "no toast has been tried yet; send a test toast to see whether they work";
+            return shown is { } only ? $"last shown at {only:u}" : "no toast has been tried yet; send a test toast to see whether they work";
         }
-        if (shown is { } at && (failed is null || at >= failed.At))
+        if (shown is { } at && at >= failed.At)
         {
             return $"last shown at {at:u}";
         }
-        return $"failed at {failed!.At:u}: {failed.Error}";
+        return $"failed at {failed.At:u}: {failed.Error}";
     }
 }

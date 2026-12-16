@@ -69,7 +69,7 @@ public static class DesignRepoFiles
         foreach (var (path, bytes) in files)
         {
             var target = Path.Combine(full, path.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            Directory.CreateDirectory(PathFolder.Of(target));
             await File.WriteAllBytesAsync(target, bytes, cancellationToken);
         }
         var add = await git.RunAsync(["add", "-A", "--", folderPath], plane, cancellationToken);

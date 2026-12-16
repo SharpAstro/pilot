@@ -95,11 +95,11 @@ public sealed partial class RoleModels
     {
         if (Raw(RangeKey(role)) is { } own && RoleRange.TryParse([own], out var mine, out _))
         {
-            return (mine!, SettingSources.ThisNode);
+            return (mine, SettingSources.ThisNode);
         }
         if (FleetRaw(RangeKey(role)) is { } fleet && RoleRange.TryParse([fleet], out var shared, out _))
         {
-            return (shared!, SettingSources.Fleet);
+            return (shared, SettingSources.Fleet);
         }
         return (BuiltIn(role), SettingSources.BuiltIn);
     }

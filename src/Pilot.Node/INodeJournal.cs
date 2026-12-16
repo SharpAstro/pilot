@@ -122,7 +122,7 @@ public sealed class InMemoryJournal(int maxDeltas = InMemoryJournal.DefaultMaxDe
                 {
                     Seq = _mirror.Seq,
                     At = nodeEvent.At,
-                    Stream = _mirror.Stream!,
+                    Stream = _mirror.Stream ?? throw new InvalidOperationException("the journal has no stream id yet: its mirror has seen no snapshot"),
                     Sessions = [.. _mirror.Sessions.Values],
                     Notes = [.. _mirror.Notes],
                     Flights = [.. _mirror.Flights.Values],
