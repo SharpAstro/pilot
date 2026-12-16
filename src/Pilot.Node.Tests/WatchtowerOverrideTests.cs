@@ -107,7 +107,7 @@ public sealed class WatchtowerOverrideTests
         var open = node.State.Cards().Single(c => c.Id == card.Id);
         open.State.ShouldBe(CardState.Open);
         open.Bin.ShouldBe(CardBin.Ring);
-        node.State.Flights().Single().Review!.State.ShouldBe(ReviewState.Changes);
+        node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
         node.State.Decisions().ShouldBeEmpty();
     }
 
@@ -123,7 +123,7 @@ public sealed class WatchtowerOverrideTests
         });
 
         result.Error.ShouldNotBeNull().ShouldContain("Pass with notes over flight/TIA1 is the person's call");
-        node.State.Flights().Single().Review!.State.ShouldBe(ReviewState.Changes);
+        node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public sealed class WatchtowerOverrideTests
 
         var loop = LoopCard(node);
         (await Answer(node, loop, "Pass with notes", "sebastian", agent: false)).Error.ShouldBeNull();
-        node.State.Flights().Single().Review!.State.ShouldBe(ReviewState.Passed);
+        node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
     }
 
     [Fact]

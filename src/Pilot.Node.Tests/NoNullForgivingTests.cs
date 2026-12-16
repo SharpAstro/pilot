@@ -12,7 +12,7 @@ namespace Pilot.Node.Tests;
 /// #1878: no null-forgiving <c>x!</c> under src, in product code or tests, and no <c>#nullable disable</c> or nullable-warning
 /// pragma to get round one. Every site is a null the compiler could not prove away: replace it by a pattern (<c>is { } x</c>),
 /// by <c>?? throw new InvalidOperationException("what was missing")</c>, by a non-nullable type or required member, or by a
-/// constructor that sets the field. <see cref="NotYetClean"/> lists the projects that still hold some, and can only shrink.
+/// constructor that sets the field.
 /// </summary>
 [Trait("Category", InvariantTraitTests.Invariant)]
 public sealed partial class NoNullForgivingTests
@@ -22,16 +22,6 @@ public sealed partial class NoNullForgivingTests
     {
         public override string ToString() => $"{File}:{Line}  {Code}";
     }
-
-    /// <summary>
-    /// The projects not yet clean: a path prefix under src and the sites left in it. A site belongs to the longest prefix that
-    /// matches. The test fails when a prefix holds more than its count, when it holds fewer (lower the number, delete the entry at
-    /// zero), and on any site outside the list. Never raise a number.
-    /// </summary>
-    private static readonly (string Prefix, int Count)[] NotYetClean =
-    [
-        ("Pilot.Node.Tests/", 1077),
-    ];
 
     private static string Src()
     {
@@ -123,47 +113,10 @@ public sealed partial class NoNullForgivingTests
     }
 
     [Fact]
-    public void NoNewNullForgivingOperatorAppearsAndTheListOfUncleanProjectsOnlyShrinks()
+    public void NoNullForgivingOperatorNullableDisableOrNullablePragmaIsUnderSrc()
     {
         var sites = FindAll();
-        var problems = new List<string>();
-        var byPrefix = NotYetClean.ToDictionary(e => e.Prefix, _ => new List<Site>());
-        var outside = new List<Site>();
-        foreach (var s in sites)
-        {
-            var owner = NotYetClean.Where(e => s.File.StartsWith(e.Prefix, StringComparison.Ordinal))
-                .OrderByDescending(e => e.Prefix.Length).Select(e => e.Prefix).FirstOrDefault();
-            if (owner is null)
-            {
-                outside.Add(s);
-            }
-            else
-            {
-                byPrefix[owner].Add(s);
-            }
-        }
-        foreach (var s in outside.Take(50))
-        {
-            problems.Add("new: " + s);
-        }
-        if (outside.Count > 50)
-        {
-            problems.Add($"... and {outside.Count - 50} more outside the list");
-        }
-        foreach (var (prefix, count) in NotYetClean)
-        {
-            var have = byPrefix[prefix].Count;
-            if (have > count)
-            {
-                problems.Add($"{prefix} holds {have}, more than the {count} listed; the new ones are:"
-                    + Environment.NewLine + string.Join(Environment.NewLine, byPrefix[prefix].Take(20).Select(s => "  " + s)));
-            }
-            else if (have < count)
-            {
-                problems.Add($"{prefix} holds {have}, fewer than the {count} listed: lower its number in NotYetClean" + (have == 0 ? " (delete the entry)" : ""));
-            }
-        }
-        problems.ShouldBeEmpty("null-forgiving x!, #nullable disable and nullable pragmas are not allowed (#1878; see PILOT.md):"
+        sites.Take(50).Select(s => s.ToString()).ShouldBeEmpty("null-forgiving x!, #nullable disable and nullable pragmas are not allowed (#1878; see PILOT.md):"
             + Environment.NewLine + "counts now: " + string.Join(", ", sites.GroupBy(s => s.File.Split('/')[0]).Select(g => g.Key + " " + g.Count())));
     }
 

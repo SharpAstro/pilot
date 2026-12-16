@@ -74,7 +74,7 @@ public sealed class SessionModelCheckTests : IDisposable
         role.ShouldNotBeEmpty();
         Started(start, AgentRows.SessionB);
 
-        await LiveAsync(AgentRows.SessionB, start.Name, "claude-opus-5-5[1m]", start.Effort!);
+        await LiveAsync(AgentRows.SessionB, start.Name, "claude-opus-5-5[1m]", start.Effort.ShouldNotBeNull());
         await _tracker.PollAsync(Ct);
         await _tracker.PollAsync(Ct);
 
@@ -106,7 +106,7 @@ public sealed class SessionModelCheckTests : IDisposable
         role.ShouldNotBeEmpty();
         Started(start, AgentRows.SessionB);
 
-        await LiveAsync(AgentRows.SessionB, start.Name, start.Model == "opus" ? "claude-opus-5-5" : "claude-sonnet-5-5", start.Effort!);
+        await LiveAsync(AgentRows.SessionB, start.Name, start.Model == "opus" ? "claude-opus-5-5" : "claude-sonnet-5-5", start.Effort.ShouldNotBeNull());
 
         _log.ToString().ShouldBeEmpty();
     }

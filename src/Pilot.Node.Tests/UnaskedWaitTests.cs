@@ -19,7 +19,7 @@ public sealed class UnaskedWaitTests : ReviewTestsBase
 
     public UnaskedWaitTests()
     {
-        var settings = NodeSettings.With(NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!, "week-pace", ["5"]).Settings!;
+        var settings = NodeSettings.With(NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings.ShouldNotBeNull(), "week-pace", ["5"]).Settings.ShouldNotBeNull();
         var models = _models = new RoleModels(settings);
         _legs.Models = models;
         _legs.Slots = new AdmissionGate(_state, () => models, "DE1", _clock) { FreeMemory = () => _free };
@@ -53,7 +53,7 @@ public sealed class UnaskedWaitTests : ReviewTestsBase
         var held = F("TIA1");
         held.Queued.ShouldNotBeNull().ShouldStartWith("held until ");
         held.Queued.ShouldNotContain(Memory);
-        held.QueuedAt.ShouldNotBeNull().ShouldBeGreaterThan(asked.QueuedAt!.Value);
+        held.QueuedAt.ShouldNotBeNull().ShouldBeGreaterThan(asked.QueuedAt.ShouldNotBeNull());
         held.QueuedSince.ShouldBe(asked.QueuedSince);
         held.QueuedBehind.ShouldBeNull();
         held.AdmittedAt.ShouldBeNull();
@@ -139,7 +139,7 @@ public sealed class UnaskedWaitTests : ReviewTestsBase
 
         var held = F(flight.Code);
         held.Queued.ShouldNotBeNull().ShouldStartWith("held until ");
-        held.QueuedAt.ShouldNotBeNull().ShouldBeGreaterThan(asked.QueuedAt!.Value);
+        held.QueuedAt.ShouldNotBeNull().ShouldBeGreaterThan(asked.QueuedAt.ShouldNotBeNull());
         held.QueuedSince.ShouldBe(asked.QueuedSince);
         held.AdmittedAt.ShouldBeNull();
     }
@@ -225,7 +225,7 @@ public sealed class UnaskedWaitTests : ReviewTestsBase
     public async Task AReviewHeldByTheStartGateStillGoesBeforeAnotherFlightsQueuedLegWhenTheHoldLiftsOnOneFlightPerRepo()
     {
         // SE1, 2026-12-15: the hold lifted and another flight's queued leg took the repo before the held review (#1521 puts a review first).
-        _models.Apply(NodeSettings.With(NodeSettings.With(NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!, "week-pace", ["5"]).Settings!, "one-flight-per-repo", ["on"]).Settings!);
+        _models.Apply(NodeSettings.With(NodeSettings.With(NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings.ShouldNotBeNull(), "week-pace", ["5"]).Settings.ShouldNotBeNull(), "one-flight-per-repo", ["on"]).Settings.ShouldNotBeNull());
         // The leg's flight is created first, so it is the older: age alone would put its leg ahead, and only ReviewNext can put the review first.
         var other = await NewFlight("1", "other");
         var reviewing = await FlightWithItsReviewDue("2");
@@ -268,7 +268,7 @@ public sealed class UnaskedWaitTests : ReviewTestsBase
         var held = F("TIA1");
         held.Queued.ShouldNotBeNull().ShouldContain("7-day window");
         held.Queued.ShouldNotContain(Memory);
-        held.QueuedAt.ShouldNotBeNull().ShouldBeGreaterThan(asked.QueuedAt!.Value);
+        held.QueuedAt.ShouldNotBeNull().ShouldBeGreaterThan(asked.QueuedAt.ShouldNotBeNull());
         held.AdmittedAt.ShouldBeNull();
 
         _clock.Advance(TimeSpan.FromMinutes(1));
@@ -295,7 +295,7 @@ public sealed class UnaskedWaitTests : ReviewTestsBase
 
         var waiting = F("TIA1");
         waiting.Queued.ShouldNotBeNull().ShouldNotContain(Memory);
-        waiting.QueuedAt.ShouldNotBeNull().ShouldBeGreaterThan(asked.QueuedAt!.Value.AddMinutes(9));
+        waiting.QueuedAt.ShouldNotBeNull().ShouldBeGreaterThan(asked.QueuedAt.ShouldNotBeNull().AddMinutes(9));
         waiting.QueuedBehind.ShouldBeNull();
     }
 }

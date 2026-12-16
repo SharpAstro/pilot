@@ -16,7 +16,7 @@ public sealed class QueuedAsOfTests : LegCommanderTestsBase
 
     public QueuedAsOfTests()
     {
-        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!;
+        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings.ShouldNotBeNull();
         var models = new RoleModels(settings);
         _legs.Models = models;
         _legs.Slots = new AdmissionGate(_state, () => models, "DE1", _clock) { FreeMemory = () => _free };

@@ -54,7 +54,7 @@ public sealed class SpendAlertTests : LegHoldTestsBase
 
         // The next round rings again, with its own number.
         await GoAround();
-        Alerts().Select(c => c.Detail).ShouldContain(d => d!.StartsWith("The leg's rounds so far spent 1,000 tokens before round 3,", StringComparison.Ordinal));
+        Alerts().Select(c => c.Detail).ShouldContain(d => d != null && d.StartsWith("The leg's rounds so far spent 1,000 tokens before round 3,", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class SpendAlertTests : LegHoldTestsBase
         Alerts().ShouldHaveSingleItem().Title.ShouldBe("TIA1/parser has used 2 % of the week's budget");
 
         new RoleModels(null).SpendAlert.ShouldBe(3);
-        NodeSettings.With(new NodeSettings(), "spend-alert", ["5"]).Settings!.SpendAlert.ShouldBe(5);
+        NodeSettings.With(new NodeSettings(), "spend-alert", ["5"]).Settings.ShouldNotBeNull().SpendAlert.ShouldBe(5);
         NodeSettings.With(new NodeSettings(), "spend-alert", ["0"]).Error.ShouldNotBeNull();
     }
 }

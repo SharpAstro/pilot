@@ -218,7 +218,7 @@ public sealed class OverrideReasonTests
         result.Ok.ShouldBeFalse();
         result.Error.ShouldNotBeNull().ShouldContain("--why");
         node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Open);
-        node.State.Flights().Single().Review!.State.ShouldBe(ReviewState.Changes);
+        node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
         node.State.Decisions().ShouldBeEmpty();
     }
 
@@ -231,7 +231,7 @@ public sealed class OverrideReasonTests
         var result = await Send(node, new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = ["Ready anyway"], Who = "sebastian" });
 
         result.Error.ShouldBeNull();
-        node.State.Flights().Single().Review!.State.ShouldBe(ReviewState.Passed);
+        node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
         node.State.Decisions().Single().Reason.ShouldBe($"pressed by sebastian on card {card.Id}");
     }
 

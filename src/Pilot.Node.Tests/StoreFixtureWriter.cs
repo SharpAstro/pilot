@@ -1,3 +1,4 @@
+using Shouldly;
 using System.Text.Json;
 using Pilot.Contracts;
 using Xunit;
@@ -270,6 +271,6 @@ public sealed class StoreFixtureWriterTests
         var folder = Environment.GetEnvironmentVariable(StoreFixtureWriter.FolderVariable);
         Assert.SkipUnless(!string.IsNullOrEmpty(folder), $"set {StoreFixtureWriter.FolderVariable} to a folder to write a store fixture into it");
 
-        StoreFixtureWriter.Write(folder!, Environment.GetEnvironmentVariable(StoreFixtureWriter.VersionVariable) is { Length: > 0 } version ? version : null);
+        StoreFixtureWriter.Write(folder.ShouldNotBeNull(), Environment.GetEnvironmentVariable(StoreFixtureWriter.VersionVariable) is { Length: > 0 } version ? version : null);
     }
 }

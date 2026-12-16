@@ -152,7 +152,7 @@ public sealed class SiblingReachTests : IDisposable
                 .Where(f => Path.GetRelativePath(realSrc, f).Split(Path.DirectorySeparatorChar).Length == 2))
             {
                 var to = Path.Combine(at, "src", Path.GetRelativePath(realSrc, csproj));
-                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                Directory.CreateDirectory(Path.GetDirectoryName(to).ShouldNotBeNull());
                 File.Copy(csproj, to);
             }
         }

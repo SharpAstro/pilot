@@ -142,7 +142,7 @@ public sealed class PlannedLegCapTests : LegCommanderTestsBase
         await PastTheReviewNotesCap();
         var asked = Raise(LegCommander.ReviewNotesCapKind);
         _state.CloseCard(asked.Id, "Leave it for now", "owner");
-        var closedAt = _state.Cards(openOnly: false).Single(c => c.Id == asked.Id).ClosedAt!.Value;
+        var closedAt = _state.Cards(openOnly: false).Single(c => c.Id == asked.Id).ClosedAt.ShouldNotBeNull();
         _state.UpdateFlight("TIA1", f => f with { Holding = new FlightHolding { Reason = "notes", Since = closedAt.AddHours(holdStartsHoursAfterClose), By = "node" } });
 
         await PlanAs(Investigator, "review-notes-4");

@@ -129,7 +129,7 @@ public sealed class PushedHeadTests() : ReviewTestsBase(realGit: true)
             // Linux git runs only an executable hook; without this the push goes through and no GH006 dequeue happens.
             File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
-        var queued = GhAnswers.MergeQueue("queued", _github.Pr!.Head, 1);
+        var queued = GhAnswers.MergeQueue("queued", _github.Pr.ShouldNotBeNull().Head, 1);
         _github.Queue = null;
         var looks = 0;
         _github.OnCall = call =>
@@ -158,7 +158,7 @@ public sealed class PushedHeadTests() : ReviewTestsBase(realGit: true)
         _github.Queues = true;
         var (flight, old) = await KeepOursFlight();
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr.ShouldNotBeNull().Head);
 
         merge.Error.ShouldBeNull();
         var laid = Git(flight.Worktree, "rev-parse", "HEAD");

@@ -65,7 +65,7 @@ public sealed class PrReviewPostRecoveryTests : PrReviewTestsBase
     public async Task APostThatReachedGitHubAndWasCutByTheStopIsFoundRecordedAndTheReviewEndsWithItsReviewerStopped()
     {
         await CutPost("approve");
-        var reviewer = Current(_selfPosting!).ReviewerJob.ShouldNotBeNull();
+        var reviewer = Current(_selfPosting.ShouldNotBeNull()).ReviewerJob.ShouldNotBeNull();
         var (state, reviews) = Restarted();
 
         await reviews.SweepAsync(Ct);
@@ -89,7 +89,7 @@ public sealed class PrReviewPostRecoveryTests : PrReviewTestsBase
         while (_github.ReviewsOnPrs.TryDequeue(out _))
         {
         }
-        var at = Current(_selfPosting!).PostingAt!.Value;
+        var at = Current(_selfPosting.ShouldNotBeNull()).PostingAt.ShouldNotBeNull();
         _github.ReviewsOnPrs.Enqueue((mine.Repo, mine.Number, mine.Review with { Id = 1, Login = "bob" }));
         _github.ReviewsOnPrs.Enqueue((mine.Repo, mine.Number, mine.Review with { Id = 2, CommitId = "0000000000000000000000000000000000000000" }));
         _github.ReviewsOnPrs.Enqueue((mine.Repo, mine.Number, mine.Review with { Id = 3, SubmittedAt = at - TimeSpan.FromMinutes(5) }));

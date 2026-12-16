@@ -202,7 +202,7 @@ public sealed partial class WatchtowerTests : IDisposable
 
         _workers.Stopped.ShouldBeEmpty();
         _workers.Started.Count.ShouldBe(1);
-        _tower.Current()!.Id.ShouldBe("job00001");
+        _tower.Current().ShouldNotBeNull().Id.ShouldBe("job00001");
         _tower.TellTarget().Target.ShouldBe(Verbs.SessionTarget("job00001"));
     }
 
@@ -1012,7 +1012,7 @@ public sealed partial class WatchtowerTests : IDisposable
         _time.Advance(TimeSpan.FromHours(2));
         Row("job00007", SessionState.Idle);
         await _tower.LookAsync(Ct);
-        _tower.Health()!.Churning.ShouldBeFalse();
+        _tower.Health().ShouldNotBeNull().Churning.ShouldBeFalse();
         Open().ShouldNotContain(c => c.Kind == CardKinds.WatchtowerChurning);
     }
 
@@ -1023,7 +1023,7 @@ public sealed partial class WatchtowerTests : IDisposable
         Row("job00001", SessionState.Idle);
         await _tower.LookAsync(Ct);
 
-        _tower.Health()!.Churning.ShouldBeFalse();
+        _tower.Health().ShouldNotBeNull().Churning.ShouldBeFalse();
         Open().ShouldNotContain(c => c.Kind == CardKinds.WatchtowerChurning);
     }
 
@@ -1064,7 +1064,7 @@ public sealed partial class WatchtowerTests : IDisposable
 
         _said.Count(s => s.Verb == Verbs.Say).ShouldBe(1);
         var down = Open().Where(c => c.Kind == Watchtower.Down).ShouldHaveSingleItem();
-        down.Detail!.ShouldContain("2 cards");
+        down.Detail.ShouldNotBeNull().ShouldContain("2 cards");
 
         // Past the retry time it is tried once more.
         _time.Advance(TimeSpan.FromMinutes(11));

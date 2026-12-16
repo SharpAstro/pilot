@@ -58,7 +58,7 @@ public class StallIoReadingsTests
         message.ShouldNotContain("disk by this process");
         message.ShouldNotContain("page faults");
         message.ShouldNotContain("the machine's disks");
-        ProcessStall.Summarise([], Sample(0), Sample(10), []).Io!.Value.IsEmpty.ShouldBeTrue();
+        ProcessStall.Summarise([], Sample(0), Sample(10), []).Io.ShouldNotBeNull().IsEmpty.ShouldBeTrue();
     }
 
     [Fact]
@@ -67,26 +67,26 @@ public class StallIoReadingsTests
         // The start has the page faults, the end does not: no difference can be given.
         var readings = ProcessStall.Summarise([], Sample(0, new ProcessIo(PageFaults: 5)), Sample(10, new ProcessIo(ReadOps: 3)), []);
 
-        readings.Io!.Value.PageFaults.ShouldBeNull();
-        readings.Io!.Value.ReadOps.ShouldBeNull();
+        readings.Io.ShouldNotBeNull().PageFaults.ShouldBeNull();
+        readings.Io.ShouldNotBeNull().ReadOps.ShouldBeNull();
     }
 
     [Fact]
     public void ADiskBusyAllWindowSaysSo()
     {
-        var io = ProcessStall.Summarise([], Sample(0, disk: Disk(0, 0, 0, 0)), Sample(10, disk: Disk(10, 10, 500, 100)), []).Io!.Value;
+        var io = ProcessStall.Summarise([], Sample(0, disk: Disk(0, 0, 0, 0)), Sample(10, disk: Disk(10, 10, 500, 100)), []).Io.ShouldNotBeNull();
 
-        io.DiskBusy!.Value.ShouldBe(1.0, 0.0001);
-        io.PerTransfer!.Value.TotalMilliseconds.ShouldBe(200, 0.5);
+        io.DiskBusy.ShouldNotBeNull().ShouldBe(1.0, 0.0001);
+        io.PerTransfer.ShouldNotBeNull().TotalMilliseconds.ShouldBe(200, 0.5);
         TestTimeLimitAttribute.IoText(io).ShouldBe("the machine's disks busy 100% of the window, 200 ms a transfer");
     }
 
     [Fact]
     public void AQuietDiskIsNearZeroAndWithNoTransfersGivesNoTimePerTransfer()
     {
-        var io = ProcessStall.Summarise([], Sample(0, disk: Disk(0, 5, 100, 1)), Sample(10, disk: Disk(10, 5, 100, 1)), []).Io!.Value;
+        var io = ProcessStall.Summarise([], Sample(0, disk: Disk(0, 5, 100, 1)), Sample(10, disk: Disk(10, 5, 100, 1)), []).Io.ShouldNotBeNull();
 
-        io.DiskBusy!.Value.ShouldBe(0.0);
+        io.DiskBusy.ShouldNotBeNull().ShouldBe(0.0);
         io.PerTransfer.ShouldBeNull();
         TestTimeLimitAttribute.IoText(io).ShouldBe("the machine's disks busy 0% of the window");
     }
@@ -94,18 +94,18 @@ public class StallIoReadingsTests
     [Fact]
     public void SeveralDisksAreAveragedSoTheShareStaysWithinAWhole()
     {
-        var io = ProcessStall.Summarise([], Sample(0, disk: Disk(0, 0, 0, 0, devices: 2)), Sample(10, disk: Disk(10, 10, 0, 0, devices: 2)), []).Io!.Value;
+        var io = ProcessStall.Summarise([], Sample(0, disk: Disk(0, 0, 0, 0, devices: 2)), Sample(10, disk: Disk(10, 10, 0, 0, devices: 2)), []).Io.ShouldNotBeNull();
 
-        io.DiskBusy!.Value.ShouldBe(0.5, 0.0001);
+        io.DiskBusy.ShouldNotBeNull().ShouldBe(0.5, 0.0001);
     }
 
     [Fact]
     public void TheShareIsOfTheDiskReadingsOwnSpanNotTheMarksSoACachedReadingStillGivesTheRightShare()
     {
         // The disks were read at 0 and at 9 (cached for the end mark at 10): busy 4.5 s of 9 s is half, not 45%.
-        var io = ProcessStall.Summarise([], Sample(0, disk: Disk(0, 0, 0, 0)), Sample(10, disk: Disk(9, 4.5, 0, 0)), []).Io!.Value;
+        var io = ProcessStall.Summarise([], Sample(0, disk: Disk(0, 0, 0, 0)), Sample(10, disk: Disk(9, 4.5, 0, 0)), []).Io.ShouldNotBeNull();
 
-        io.DiskBusy!.Value.ShouldBe(0.5, 0.0001);
+        io.DiskBusy.ShouldNotBeNull().ShouldBe(0.5, 0.0001);
     }
 
     [Fact]
@@ -121,11 +121,11 @@ public class StallIoReadingsTests
         var readings = ProcessStall.Summarise(samples, Sample(0, new ProcessIo(0, 0, 0, 0, 0, 0), Disk(0, 0, 0, 0)),
             Sample(10, new ProcessIo(40, 0, 3000, 0, 40, 1), Disk(10, 3, 30, 3)), []);
 
-        readings.Io!.Value.DiskBusy!.Value.ShouldBe(0.3, 0.0001);
+        readings.Io.ShouldNotBeNull().DiskBusy.ShouldNotBeNull().ShouldBe(0.3, 0.0001);
         readings.StallIo.ShouldNotBeNull();
-        readings.StallIo!.Value.ReadOps.ShouldBe(30);
-        readings.StallIo!.Value.DiskBusy!.Value.ShouldBe(1.0, 0.0001);
-        readings.StallIo!.Value.PerTransfer!.Value.TotalMilliseconds.ShouldBe(100, 0.5);
+        readings.StallIo.ShouldNotBeNull().ReadOps.ShouldBe(30);
+        readings.StallIo.ShouldNotBeNull().DiskBusy.ShouldNotBeNull().ShouldBe(1.0, 0.0001);
+        readings.StallIo.ShouldNotBeNull().PerTransfer.ShouldNotBeNull().TotalMilliseconds.ShouldBe(100, 0.5);
 
         var text = Message(readings);
         text.ShouldContain("while the pool lagged: process CPU");
@@ -193,7 +193,7 @@ public class StallIoReadingsTests
         var disk = StallIo.ParseDiskStats(DiskStats, wholeDisks.Contains, S(3));
 
         disk.ShouldNotBeNull();
-        disk!.Value.At.ShouldBe(S(3));
+        disk.ShouldNotBeNull().At.ShouldBe(S(3));
         disk.Value.Devices.ShouldBe(2);
         disk.Value.Busy.ShouldBe(TimeSpan.FromMilliseconds(3030));
         disk.Value.Transfers.ShouldBe(1000 + 500 + 10 + 5);

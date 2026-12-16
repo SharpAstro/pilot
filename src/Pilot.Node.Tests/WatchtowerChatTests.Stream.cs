@@ -194,14 +194,14 @@ public sealed partial class WatchtowerChatTests
         var chat = StreamChat();
         await UntilAsync(() => chat.Page(-1).Partial == "Hi", "the words");
 
-        var json = JsonNode.Parse(JsonSerializer.Serialize(ResponseEnvelope<ChatPage>.Ok(chat.Page(-1)), PilotJsonContext.Default.ResponseEnvelopeChatPage))!.AsObject();
-        var page = json["response"]!.AsObject();
+        var json = JsonNode.Parse(JsonSerializer.Serialize(ResponseEnvelope<ChatPage>.Ok(chat.Page(-1)), PilotJsonContext.Default.ResponseEnvelopeChatPage)).ShouldNotBeNull().AsObject();
+        var page = json["response"].ShouldNotBeNull().AsObject();
         foreach (var added in new[] { "partial", "doing", "queuedBehind", "timings" })
         {
             page.Remove(added).ShouldBeTrue(added + " is a field of the page");
         }
 
-        var older = JsonSerializer.Deserialize(json.ToJsonString(), PilotJsonContext.Default.ResponseEnvelopeChatPage)!.Response.ShouldNotBeNull();
+        var older = JsonSerializer.Deserialize(json.ToJsonString(), PilotJsonContext.Default.ResponseEnvelopeChatPage).ShouldNotBeNull().Response.ShouldNotBeNull();
         older.Working.ShouldBeTrue();
         (older.Partial, older.Doing, older.QueuedBehind, older.Timings).ShouldBe((null, null, null, null));
 
@@ -212,8 +212,8 @@ public sealed partial class WatchtowerChatTests
         var mirror = new NodeMirror();
         // A mirror takes deltas only after a snapshot, so the stream starts from one at seq 6.
         mirror.Apply(new SnapshotEvent { Seq = 6, At = Start, Stream = "s", Notes = [], Sessions = [] });
-        mirror.Apply(JsonSerializer.Deserialize(wire, PilotJsonContext.Default.NodeEvent)!);
-        mirror.Apply(JsonSerializer.Deserialize(wire, PilotJsonContext.Default.NodeEvent)!);
+        mirror.Apply(JsonSerializer.Deserialize(wire, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull());
+        mirror.Apply(JsonSerializer.Deserialize(wire, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull());
         mirror.Seq.ShouldBe(6);
         mirror.Apply(new NodeChangedEvent { Seq = 7, At = Start, Row = new NodeRow() });
         mirror.Seq.ShouldBe(7);
@@ -303,22 +303,22 @@ public sealed partial class WatchtowerChatTests
 
         // A turn that is only the answer: nothing of it in the chat. Escaped as on the wire: the words are a JSON string in the stream line.
         process.Emit(Delta("NODE-ANSWER n1 {\\\"ring\\\": tr"));
-        await UntilAsync(() => _tower.CurrentStream()!.PartialText.Contains("NODE-ANSWER", StringComparison.Ordinal), "the answer's words");
+        await UntilAsync(() => _tower.CurrentStream().ShouldNotBeNull().PartialText.Contains("NODE-ANSWER", StringComparison.Ordinal), "the answer's words");
         chat.Page(-1).Partial.ShouldBeNull();
 
         // The turn that answered the node is not one of the person's in the chat's figures.
         process.Emit(ResultLine);
-        await UntilAsync(() => _tower.CurrentStream()!.Timings.Count == 1, "the brain turn's timing");
-        _tower.CurrentStream()!.Timings.Single().ForNode.ShouldBeTrue();
+        await UntilAsync(() => _tower.CurrentStream().ShouldNotBeNull().Timings.Count == 1, "the brain turn's timing");
+        _tower.CurrentStream().ShouldNotBeNull().Timings.Single().ForNode.ShouldBeTrue();
         chat.Page(-1).Timings.ShouldBeNull();
 
         // A turn answering the person that also holds the answer: their words stay, the node's line goes.
         process.Emit(Delta("The docs are in README.md. NODE-ANSWER n1 {}"));
-        await UntilAsync(() => _tower.CurrentStream()!.PartialText.Contains("README", StringComparison.Ordinal), "the reply's words");
+        await UntilAsync(() => _tower.CurrentStream().ShouldNotBeNull().PartialText.Contains("README", StringComparison.Ordinal), "the reply's words");
         chat.Page(-1).Partial.ShouldBe("The docs are in README.md.");
         process.Emit(ResultLine);
-        await UntilAsync(() => _tower.CurrentStream()!.Timings.Count == 2, "the reply's timing");
-        _tower.CurrentStream()!.Timings[1].ForNode.ShouldBeFalse();
+        await UntilAsync(() => _tower.CurrentStream().ShouldNotBeNull().Timings.Count == 2, "the reply's timing");
+        _tower.CurrentStream().ShouldNotBeNull().Timings[1].ForNode.ShouldBeFalse();
     }
 
     /// <summary>The panel is sent the whole of a long command: Allow runs all of it (PIL855's review).</summary>

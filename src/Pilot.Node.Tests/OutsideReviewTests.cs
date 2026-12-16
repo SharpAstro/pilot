@@ -29,10 +29,10 @@ public sealed class OutsideReviewTests
     [Fact]
     public void TheResetIsTheNextTenPmUtcSameDayBeforeItAndNextDayAfter()
     {
-        OutsideReview.ResetAfter("resets 10pm (UTC)", Noon)!.Value.ShouldBe(Noon.AddHours(10));
+        OutsideReview.ResetAfter("resets 10pm (UTC)", Noon).ShouldNotBeNull().ShouldBe(Noon.AddHours(10));
         var after = Noon.AddHours(11);
-        OutsideReview.ResetAfter("resets 10pm (UTC)", after)!.Value.ShouldBe(DateTimeOffset.Parse("2026-11-23T22:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
-        OutsideReview.ResetAfter("resets 10pm (UTC)", Noon.AddHours(10))!.Value.ShouldBe(DateTimeOffset.Parse("2026-11-23T22:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
+        OutsideReview.ResetAfter("resets 10pm (UTC)", after).ShouldNotBeNull().ShouldBe(DateTimeOffset.Parse("2026-11-23T22:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
+        OutsideReview.ResetAfter("resets 10pm (UTC)", Noon.AddHours(10)).ShouldNotBeNull().ShouldBe(DateTimeOffset.Parse("2026-11-23T22:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [Fact]
@@ -40,8 +40,8 @@ public sealed class OutsideReviewTests
     {
         // The recorded line is of 2026-11-22 14:06 UTC: read at noon or three days later, the reset is the same 22:00 that day.
         var at = DateTimeOffset.Parse("2026-11-22T22:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
-        OutsideReview.Read(RealLog(), Noon)!.ResetsAt.ShouldBe(at);
-        OutsideReview.Read(RealLog(), Noon.AddDays(3))!.ResetsAt.ShouldBe(at);
+        OutsideReview.Read(RealLog(), Noon).ShouldNotBeNull().ResetsAt.ShouldBe(at);
+        OutsideReview.Read(RealLog(), Noon.AddDays(3)).ShouldNotBeNull().ResetsAt.ShouldBe(at);
     }
 
     [Theory]

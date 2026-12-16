@@ -105,7 +105,7 @@ public sealed class UpdateRollbackTests : IDisposable
         var trial = Rollback("2.0.2").Begin().ShouldNotBeNull();
 
         trial.Record.FailedStarts.ShouldBe(1);
-        Rollback("2.0.2").Read()!.FailedStarts.ShouldBe(1);
+        Rollback("2.0.2").Read().ShouldNotBeNull().FailedStarts.ShouldBe(1);
         trial.Clear();
         Rollback("2.0.2").Read().ShouldBeNull();
         File.Exists(Path.Combine(_data, UpdateRollback.RecordFile)).ShouldBeFalse();
@@ -137,7 +137,7 @@ public sealed class UpdateRollbackTests : IDisposable
         _started.ShouldBe([Path.Combine(_install, Node)]);
         Read(Node).ShouldBe("new " + Node);
         failing.Read().ShouldNotBeNull().FailedStarts.ShouldBe(1);
-        failing.Read()!.LastError.ShouldNotBeNull().ShouldContain("the stored state is not one 2.0.2 reads");
+        failing.Read().ShouldNotBeNull().LastError.ShouldNotBeNull().ShouldContain("the stored state is not one 2.0.2 reads");
         _said.ShouldContain(line => line.Contains("starting it once more", StringComparison.Ordinal));
 
         // The second, in a row, puts the old release back and starts that node instead.
@@ -157,7 +157,7 @@ public sealed class UpdateRollbackTests : IDisposable
 
         // The record, as the restored node reads it: one Ring card, once, and the next start of that node adds nothing.
         var restored = Rollback("2.0.1");
-        restored.Read().ShouldBe(new UpdateRecord("2.0.1", "2.0.2", 2, restored.Read()!.LastError, RolledBack: true));
+        restored.Read().ShouldBe(new UpdateRecord("2.0.1", "2.0.2", 2, restored.Read().ShouldNotBeNull().LastError, RolledBack: true));
         var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
 
         restored.Tell(state).ShouldNotBeNull();
@@ -468,7 +468,7 @@ public sealed class UpdateRollbackTests : IDisposable
         foreach (var name in asides.Concat(kept))
         {
             var path = Path.Combine(_install, name);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
             File.WriteAllText(path, name);
         }
 
@@ -502,7 +502,7 @@ public sealed class UpdateRollbackTests : IDisposable
     private NodeLock Held()
     {
         NodeLock.TryAcquire(Options.SocketPath, out var held, out _).ShouldBeTrue("the lock beside the test's own socket");
-        return held!;
+        return held.ShouldNotBeNull();
     }
 
     // A host build that dies of the message: what a start of a version that cannot read its store does.
@@ -567,7 +567,7 @@ public sealed class UpdateRollbackTests : IDisposable
         foreach (var (name, text) in files)
         {
             var path = Path.Combine(_install, name);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
             File.WriteAllText(path, text);
         }
         File.WriteAllText(Path.Combine(_install, ReleaseInstall.MarkerName), Marker(version, Rid, files.Keys));

@@ -59,7 +59,7 @@ internal sealed class SeededRepos : IDisposable
         foreach (var (path, content) in files ?? new Dictionary<string, string>())
         {
             var file = Path.Combine(repo, path);
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(file).ShouldNotBeNull());
             File.WriteAllText(file, content);
         }
         if (remoteUrl is not null)

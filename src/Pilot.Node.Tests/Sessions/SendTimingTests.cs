@@ -123,6 +123,6 @@ public sealed class SendTimingTests : IDisposable
         };
 
         var json = System.Text.Json.JsonSerializer.Serialize(info, PilotJsonContext.Default.NodeInfo);
-        System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.NodeInfo)!.SendTimings.ShouldBe(info.SendTimings);
+        System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.NodeInfo).ShouldNotBeNull().SendTimings.ShouldBe(info.SendTimings);
     }
 }

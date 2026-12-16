@@ -346,7 +346,7 @@ public sealed class RepoStatusTests : IDisposable
         var envelope = await node.Client.GetRepoStatusAsync(Ct, refresh: true);
 
         envelope.Success.ShouldBeTrue(envelope.Error);
-        var status = envelope.Response!.Single();
+        var status = envelope.Response.ShouldNotBeNull().Single();
         (status.Name, status.Tracked, status.DefaultBranch, status.Branch, status.Dirty, status.Ahead, status.Behind)
             .ShouldBe(("tianwen", true, "main", "main", false, 0, 0));
         var plane = status.Worktrees.Single();
@@ -441,12 +441,12 @@ public sealed class RepoStatusTests : IDisposable
         var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
         Watch(new ScriptedGit(), new FakeGitHub(), state).Seed();
 
-        var seeded = state.Repos()!.Repos;
+        var seeded = state.Repos().ShouldNotBeNull().Repos;
         seeded.Single(r => r.Name == "marked").HasPilotMd.ShouldBe(true);
         seeded.Single(r => r.Name == "plain").HasPilotMd.ShouldBeNull();
 
         // A status an older node wrote has no such member: it reads as null, so a client offers nothing on it.
-        System.Text.Json.JsonSerializer.Deserialize("""[{"name":"x","path":"/x"}]""", PilotJsonContext.Default.RepoStatusArray)![0].HasPilotMd.ShouldBeNull();
+        System.Text.Json.JsonSerializer.Deserialize("""[{"name":"x","path":"/x"}]""", PilotJsonContext.Default.RepoStatusArray).ShouldNotBeNull()[0].HasPilotMd.ShouldBeNull();
     }
 
     [Fact]
@@ -465,7 +465,7 @@ public sealed class RepoStatusTests : IDisposable
 
         // The seed (put by StartAsync before its loop) and the read agree.
         watch.Seed();
-        var seeded = state.Repos()!.Repos;
+        var seeded = state.Repos().ShouldNotBeNull().Repos;
         seeded.ShouldAllBe(r => r.Tracked);
         seeded.Single(r => r.Name == "tianwen").Flights.ShouldBe(3);
         var rows = (await watch.RefreshAsync(Ct)).ToArray();

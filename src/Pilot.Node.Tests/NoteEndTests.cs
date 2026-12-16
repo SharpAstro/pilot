@@ -82,7 +82,7 @@ public sealed class NoteEndTests : ReviewTestsBase
         (await End(flight, Investigator, "R1.1", "not work", "the name is a taste, nothing to change")).Error.ShouldBeNull();
 
         F(flight.Code).Holding.ShouldBeNull();
-        var answer = F(flight.Code).ReviewRounds!.Last().Answers!.Single();
+        var answer = F(flight.Code).ReviewRounds.ShouldNotBeNull().Last().Answers.ShouldNotBeNull().Single();
         answer.Id.ShouldBe("R1.1");
         answer.Answer.ShouldBe("not work");
         answer.Detail.ShouldContain("the name is a taste");
@@ -99,7 +99,7 @@ public sealed class NoteEndTests : ReviewTestsBase
         (await End(flight, Tower, "R1.1", "addressed", "renamed in commit abcdef1")).Error.ShouldBeNull();
 
         F(flight.Code).Holding.ShouldBeNull();
-        F(flight.Code).ReviewRounds!.Last().Answers!.Single().Answer.ShouldBe("addressed");
+        F(flight.Code).ReviewRounds.ShouldNotBeNull().Last().Answers.ShouldNotBeNull().Single().Answer.ShouldBe("addressed");
     }
 
     [Fact]
@@ -107,11 +107,11 @@ public sealed class NoteEndTests : ReviewTestsBase
     {
         var flight = await Reviewed("9", OneNote);
         // The plane's HEAD is past the head the review read: the fresh review answers the notes and ends the hold.
-        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review! with { ReviewedHead = "0000000000000000000000000000000000000000" } });
+        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review.ShouldNotBeNull() with { ReviewedHead = "0000000000000000000000000000000000000000" } });
 
         (await End(flight, Investigator, "R1.1", "not work", "the name is a taste")).Error.ShouldBeNull();
 
-        F(flight.Code).ReviewRounds!.Last().Answers!.Single().Id.ShouldBe("R1.1");
+        F(flight.Code).ReviewRounds.ShouldNotBeNull().Last().Answers.ShouldNotBeNull().Single().Id.ShouldBe("R1.1");
         F(flight.Code).Holding.ShouldNotBeNull();
     }
 
@@ -123,7 +123,7 @@ public sealed class NoteEndTests : ReviewTestsBase
         (await End(flight, Investigator, "R1.1", "not work", "the name is a taste")).Error.ShouldBeNull();
 
         F(flight.Code).Holding.ShouldNotBeNull();
-        F(flight.Code).ReviewRounds!.Last().Answers!.Single().Id.ShouldBe("R1.1");
+        F(flight.Code).ReviewRounds.ShouldNotBeNull().Last().Answers.ShouldNotBeNull().Single().Id.ShouldBe("R1.1");
 
         (await End(flight, Investigator, "R1.2", "not work", "a comment adds nothing")).Error.ShouldBeNull();
         F(flight.Code).Holding.ShouldBeNull();

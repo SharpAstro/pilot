@@ -83,7 +83,7 @@ public sealed class WindDownTests : IDisposable
         {
             start.ArgumentList.Add(arg);
         }
-        using var process = TestEnvironment.Start(start)!;
+        using var process = TestEnvironment.Start(start).ShouldNotBeNull();
         var output = process.StandardOutput.ReadToEnd();
         var error = process.StandardError.ReadToEnd();
         process.WaitForExit();
@@ -184,7 +184,7 @@ public sealed class WindDownTests : IDisposable
 
         _told.ShouldHaveSingleItem().Id.ShouldBe("rev11111");
         _workers.Stopped.ShouldBe(["rev11111"]);
-        _ledger.Find(["rev11111"])!.EndReason.ShouldBe(SessionEndReasons.Merged);
+        _ledger.Find(["rev11111"]).ShouldNotBeNull().EndReason.ShouldBe(SessionEndReasons.Merged);
         _cancelled.ShouldHaveSingleItem().Flight.ShouldBe(flight.Code);
         F(flight.Code).Review.ShouldBeNull();
     }
@@ -221,7 +221,7 @@ public sealed class WindDownTests : IDisposable
 
         _told.ShouldBeEmpty();
         _workers.Stopped.ShouldBe(["rev11111"]);
-        _ledger.Find(["rev11111"])!.EndReason.ShouldBe(SessionEndReasons.Merged);
+        _ledger.Find(["rev11111"]).ShouldNotBeNull().EndReason.ShouldBe(SessionEndReasons.Merged);
         var watch = new LegWatch(_state, Run, _time) { Ledger = _ledger };
         _time.Advance(TimeSpan.FromMinutes(20));
         await watch.LookAsync(Ct);

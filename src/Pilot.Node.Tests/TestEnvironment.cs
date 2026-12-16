@@ -1,3 +1,4 @@
+using Shouldly;
 using System.Runtime.CompilerServices;
 
 namespace Pilot.Node.Tests;
@@ -123,7 +124,7 @@ internal static class TestEnvironment
 
     private static string Where() => string.Join(" < ", new System.Diagnostics.StackTrace(1, false).GetFrames()
         .Select(f => f.GetMethod()).Where(m => m?.DeclaringType?.FullName?.StartsWith("Pilot.", StringComparison.Ordinal) == true)
-        .Select(m => $"{m!.DeclaringType!.Name}.{m.Name}").Take(8));
+        .Select(m => $"{m.ShouldNotBeNull().DeclaringType.ShouldNotBeNull().Name}.{m.Name}").Take(8));
 
     /// <summary>The report: one line per test that started a process, with how many of each kind; empty when none did.</summary>
     internal static string ProcessStartReport() =>

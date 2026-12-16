@@ -41,12 +41,12 @@ public sealed class HookBookTests
     public void AStartThatArrivesLateDoesNotUndoTheTurnAfterIt()
     {
         // As a background session's async hooks reached a live node: the prompt first, then the start.
-        After(Hook("UserPromptSubmit"), Hook("SessionStart"))!.State.ShouldBe(SessionState.Working);
+        After(Hook("UserPromptSubmit"), Hook("SessionStart")).ShouldNotBeNull().State.ShouldBe(SessionState.Working);
     }
 
     [Fact]
     public void ASessionResumedInPlaceStartsAgainAfterItsEnd() =>
-        After(Hook("SessionEnd"), Hook("SessionStart"))!.State.ShouldBe(SessionState.Idle);
+        After(Hook("SessionEnd"), Hook("SessionStart")).ShouldNotBeNull().State.ShouldBe(SessionState.Idle);
 
     [Fact]
     public void APermissionPromptIsWaitingWithItsWords()
@@ -80,16 +80,16 @@ public sealed class HookBookTests
         After(Hook("StopFailure", ",\"error\":\"rate_limit\"")).ShouldNotBeNull().ApiError.ShouldBe("rate_limit");
         After(Hook("Notification", ",\"notification_type\":\"quota_auto_resume_fired\"")).ShouldNotBeNull().ApiError.ShouldBe("usage_limit_reached");
         // The idle prompt after a stop keeps it; a new turn clears it.
-        After(Hook("StopFailure", ",\"error\":\"overloaded\""), Hook("Notification", ",\"notification_type\":\"idle_prompt\""))!.ApiError.ShouldBe("overloaded");
-        After(Hook("StopFailure", ",\"error\":\"overloaded\""), Hook("UserPromptSubmit"))!.ApiError.ShouldBeNull();
+        After(Hook("StopFailure", ",\"error\":\"overloaded\""), Hook("Notification", ",\"notification_type\":\"idle_prompt\"")).ShouldNotBeNull().ApiError.ShouldBe("overloaded");
+        After(Hook("StopFailure", ",\"error\":\"overloaded\""), Hook("UserPromptSubmit")).ShouldNotBeNull().ApiError.ShouldBeNull();
     }
 
     [Fact]
     public void ASubagentsHooksAndUnknownEventsChangeNothing()
     {
-        After(Hook("UserPromptSubmit"), Hook("PreToolUse", ",\"agent_id\":\"a1\",\"agent_type\":\"Explore\""), Hook("Stop", ",\"agent_id\":\"a1\""))!
+        After(Hook("UserPromptSubmit"), Hook("PreToolUse", ",\"agent_id\":\"a1\",\"agent_type\":\"Explore\""), Hook("Stop", ",\"agent_id\":\"a1\"")).ShouldNotBeNull()
             .State.ShouldBe(SessionState.Working);
-        After(Hook("Stop"), Hook("CwdChanged"), Hook("Notification", ",\"notification_type\":\"auth_success\""))!.State.ShouldBe(SessionState.Idle);
+        After(Hook("Stop"), Hook("CwdChanged"), Hook("Notification", ",\"notification_type\":\"auth_success\"")).ShouldNotBeNull().State.ShouldBe(SessionState.Idle);
         new HookBook().Apply(JsonDocument.Parse("""{"hook_event_name":"Stop"}""").RootElement, At).ShouldBeNull();
     }
 }
@@ -102,7 +102,7 @@ public sealed class HookRowTests : IDisposable
     public void Dispose() => _profile.Dispose();
 
     private static ClaudeAgentRow Agent(int? pid, string? status = "idle") =>
-        ClaudeAgentsJson.Parse(AgentRows.List(AgentRows.Background(AgentRows.SessionB, "x", "done", pid: pid, status: status)))!.Single();
+        ClaudeAgentsJson.Parse(AgentRows.List(AgentRows.Background(AgentRows.SessionB, "x", "done", pid: pid, status: status))).ShouldNotBeNull().Single();
 
     [Fact]
     public void ARunningSessionsHookHasTheLastWordOnItsState()
@@ -189,20 +189,20 @@ public sealed class HookInstallerTests
         }
         """;
 
-    private static JsonObject Parsed(string text) => JsonNode.Parse(text)!.AsObject();
+    private static JsonObject Parsed(string text) => JsonNode.Parse(text).ShouldNotBeNull().AsObject();
 
     [Fact]
     public void InstallAddsAnExecFormHookPerEventAsyncButStopAndPermissionRequestAndKeepsEverythingElse()
     {
         var installed = Parsed(HookCommands.Install(Theirs, Node, socket: null));
 
-        installed["model"]!.GetValue<string>().ShouldBe("opus");
-        var hooks = installed["hooks"]!.AsObject();
+        installed["model"].ShouldNotBeNull().GetValue<string>().ShouldBe("opus");
+        var hooks = installed["hooks"].ShouldNotBeNull().AsObject();
         hooks.Select(h => h.Key).ShouldBe(HookCommands.Events, ignoreOrder: true);
         foreach (var name in HookCommands.Events)
         {
-            var ours = hooks[name]!.AsArray().Select(e => e!["hooks"]![0]!).Single(h => h["command"]!.GetValue<string>() == Node);
-            ours["args"]!.AsArray().Select(a => a!.GetValue<string>()).ShouldBe(["hook"]);
+            var ours = hooks[name].ShouldNotBeNull().AsArray().Select(e => e.ShouldNotBeNull()["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull()).Single(h => h["command"].ShouldNotBeNull().GetValue<string>() == Node);
+            ours["args"].ShouldNotBeNull().AsArray().Select(a => a.ShouldNotBeNull().GetValue<string>()).ShouldBe(["hook"]);
             // Stop and PermissionRequest wait for the node's answer, as an async hook's is never read; every other event runs async.
             if (name is "Stop" or "PermissionRequest")
             {
@@ -210,14 +210,14 @@ public sealed class HookInstallerTests
             }
             else
             {
-                ours["async"]!.GetValue<bool>().ShouldBeTrue();
+                ours["async"].ShouldNotBeNull().GetValue<bool>().ShouldBeTrue();
             }
         }
         // Theirs stay, in their place.
-        hooks["Stop"]![0]!["hooks"]![0]!["command"]!.GetValue<string>().ShouldBe("notify-send done");
-        hooks["PreToolUse"]![0]!["matcher"]!.GetValue<string>().ShouldBe("Bash");
-        hooks["Stop"]!.AsArray().Last()!.AsObject().ContainsKey("matcher").ShouldBeFalse();
-        hooks["PreToolUse"]!.AsArray().Last()!["matcher"]!.GetValue<string>().ShouldBe("*");
+        hooks["Stop"].ShouldNotBeNull()[0].ShouldNotBeNull()["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull()["command"].ShouldNotBeNull().GetValue<string>().ShouldBe("notify-send done");
+        hooks["PreToolUse"].ShouldNotBeNull()[0].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bash");
+        hooks["Stop"].ShouldNotBeNull().AsArray().Last().ShouldNotBeNull().AsObject().ContainsKey("matcher").ShouldBeFalse();
+        hooks["PreToolUse"].ShouldNotBeNull().AsArray().Last().ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("*");
     }
 
     [Fact]
@@ -228,10 +228,10 @@ public sealed class HookInstallerTests
         HookCommands.Install(once, Node, socket: null).ShouldBe(once);
 
         var moved = Parsed(HookCommands.Install(once, @"D:\pilot\pilot-node.exe", socket: @"D:\s\node.sock"));
-        var stop = moved["hooks"]!["Stop"]!.AsArray().Select(e => e!["hooks"]![0]!).ToList();
+        var stop = moved["hooks"].ShouldNotBeNull()["Stop"].ShouldNotBeNull().AsArray().Select(e => e.ShouldNotBeNull()["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull()).ToList();
         stop.Count.ShouldBe(2);
-        stop[1]["command"]!.GetValue<string>().ShouldBe(@"D:\pilot\pilot-node.exe");
-        stop[1]["args"]!.AsArray().Select(a => a!.GetValue<string>()).ShouldBe(["hook", "--node-socket", @"D:\s\node.sock"]);
+        stop[1]["command"].ShouldNotBeNull().GetValue<string>().ShouldBe(@"D:\pilot\pilot-node.exe");
+        stop[1]["args"].ShouldNotBeNull().AsArray().Select(a => a.ShouldNotBeNull().GetValue<string>()).ShouldBe(["hook", "--node-socket", @"D:\s\node.sock"]);
     }
 
     [Fact]
@@ -244,10 +244,10 @@ public sealed class HookInstallerTests
 
         var updated = Parsed(HookCommands.Install(older, Node, socket: null));
 
-        var entries = updated["hooks"]!["PermissionRequest"]!.AsArray();
-        var handler = entries.Single()!["hooks"]![0]!.AsObject();
+        var entries = updated["hooks"].ShouldNotBeNull()["PermissionRequest"].ShouldNotBeNull().AsArray();
+        var handler = entries.Single().ShouldNotBeNull()["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull().AsObject();
         handler.ContainsKey("async").ShouldBeFalse();
-        handler["command"]!.GetValue<string>().ShouldBe(Node);
+        handler["command"].ShouldNotBeNull().GetValue<string>().ShouldBe(Node);
         HookCommands.Install(HookCommands.Install(older, Node, socket: null), Node, socket: null).ShouldBe(HookCommands.Install(older, Node, socket: null));
         Parsed(HookCommands.Remove(HookCommands.Install(older, Node, socket: null))).ContainsKey("hooks").ShouldBeFalse();
         // The old entry alone is removed as well.
@@ -283,7 +283,7 @@ public sealed class HookInstallerTests
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);
+            Directory.Delete(Path.GetDirectoryName(file).ShouldNotBeNull(), recursive: true);
         }
     }
 }

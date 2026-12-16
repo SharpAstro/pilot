@@ -102,13 +102,13 @@ public sealed class SubTaskSyncTests : LegCommanderTestsBase
     {
         OptIn("tianwen");
         await FlightWithTwoLegs();
-        var parser = L("parser").SubTask!;
+        var parser = L("parser").SubTask.ShouldNotBeNull();
 
         await FinishDone("parser");
 
         _github.ClosedIssues.Select(c => c.Number).ShouldBe([int.Parse(parser.Id)]);
         _github.SubIssues[1].Values.Single(i => i.Id == parser.Id).Done.ShouldBeTrue();
-        _github.SubIssues[1].Values.Single(i => i.Id == L("render").SubTask!.Id).Done.ShouldBeFalse();
+        _github.SubIssues[1].Values.Single(i => i.Id == L("render").SubTask.ShouldNotBeNull().Id).Done.ShouldBeFalse();
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class SubTaskSyncTests : LegCommanderTestsBase
         var accepted = await _legs.RunAsync(new CommandRequest { Verb = Verbs.FinishLeg, Target = "flight/TIA1/parser", Args = ["accepted", "the ephemeris is the issue"], Who = "controller" }, Ct);
 
         accepted.Ok.ShouldBeTrue();
-        _github.ClosedIssues.Select(c => c.Number).ShouldBe([int.Parse(L("parser").SubTask!.Id)]);
+        _github.ClosedIssues.Select(c => c.Number).ShouldBe([int.Parse(L("parser").SubTask.ShouldNotBeNull().Id)]);
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class SubTaskSyncTests : LegCommanderTestsBase
     {
         OptIn("tianwen");
         await FlightWithTwoLegs();
-        var render = L("render").SubTask!;
+        var render = L("render").SubTask.ShouldNotBeNull();
 
         (await Leg(Verbs.RemoveLeg, "flight/TIA1/render", "not needed")).Ok.ShouldBeTrue();
 
@@ -206,14 +206,14 @@ public sealed class SubTaskSyncTests : LegCommanderTestsBase
             Code = "TIA1", Repo = "tianwen", RepoPath = "/r", Issue = 1, Branch = "flight/tia1", Worktree = "/w", Base = "origin/main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UnixEpoch,
         }, PilotJsonContext.Default.FlightRow);
         json.ShouldNotContain("OtherSubTasks");
-        JsonSerializer.Deserialize(json, PilotJsonContext.Default.FlightRow)!.OtherSubTasks.ShouldBeNull();
+        JsonSerializer.Deserialize(json, PilotJsonContext.Default.FlightRow).ShouldNotBeNull().OtherSubTasks.ShouldBeNull();
 
         var with = new FlightRow
         {
             Code = "TIA1", Repo = "tianwen", RepoPath = "/r", Issue = 1, Branch = "flight/tia1", Worktree = "/w", Base = "origin/main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UnixEpoch,
             OtherSubTasks = [new SubTaskItem("90", "Check the almanac too", false, "u")],
         };
-        JsonSerializer.Deserialize(JsonSerializer.Serialize(with, PilotJsonContext.Default.FlightRow), PilotJsonContext.Default.FlightRow)!.OtherSubTasks.ShouldBe(with.OtherSubTasks);
+        JsonSerializer.Deserialize(JsonSerializer.Serialize(with, PilotJsonContext.Default.FlightRow), PilotJsonContext.Default.FlightRow).ShouldNotBeNull().OtherSubTasks.ShouldBe(with.OtherSubTasks);
     }
 
     /// <summary>A Shortcut that keeps one story's tasks: a POST adds one, a PUT sets it complete, a DELETE takes it off, a GET reads the story.</summary>
@@ -231,7 +231,7 @@ public sealed class SubTaskSyncTests : LegCommanderTestsBase
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var url = request.RequestUri!.ToString();
+            var url = request.RequestUri.ShouldNotBeNull().ToString();
             Asked.Add((request.Method, url));
             JsonElement? body = request.Content is null ? null : JsonDocument.Parse(await request.Content.ReadAsStringAsync(cancellationToken)).RootElement;
             if (Refuse && request.Method != HttpMethod.Get)
@@ -241,7 +241,7 @@ public sealed class SubTaskSyncTests : LegCommanderTestsBase
             if (request.Method == HttpMethod.Post && url == Story + "/tasks")
             {
                 var id = _tasks.Max(t => t.Id) + 1;
-                _tasks.Add((id, body!.Value.GetProperty("description").GetString()!, false));
+                _tasks.Add((id, body.ShouldNotBeNull().GetProperty("description").GetString().ShouldNotBeNull(), false));
                 return Json(HttpStatusCode.Created, $$"""{"id":{{id}}}""");
             }
             if (url.StartsWith(Story + "/tasks/", StringComparison.Ordinal) && long.TryParse(url[(Story.Length + "/tasks/".Length)..], out var task))
@@ -254,7 +254,7 @@ public sealed class SubTaskSyncTests : LegCommanderTestsBase
                 }
                 if (request.Method == HttpMethod.Put)
                 {
-                    _tasks[at] = _tasks[at] with { Complete = body!.Value.GetProperty("complete").GetBoolean() };
+                    _tasks[at] = _tasks[at] with { Complete = body.ShouldNotBeNull().GetProperty("complete").GetBoolean() };
                     return Json(HttpStatusCode.OK, "{}");
                 }
             }

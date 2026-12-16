@@ -25,7 +25,7 @@ public sealed class UnreadHeadTests : ReviewTestsBase
         _state.Legs(code).Single().State.ShouldBe(LegState.Done);
         _legs.Models = new RoleModels(new NodeSettings());
         var read = Git(flight.Worktree, "rev-parse", "HEAD");
-        _state.PutFlight(F(code) with { Review = F(code).Review! with { ReviewedHead = read } });
+        _state.PutFlight(F(code) with { Review = F(code).Review.ShouldNotBeNull() with { ReviewedHead = read } });
         return (F(code), read);
     }
 
@@ -61,7 +61,7 @@ public sealed class UnreadHeadTests : ReviewTestsBase
 
         _workers.Started.Count.ShouldBe(started + 1);
         F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(head);
-        F(flight.Code).Review!.State.ShouldBe(ReviewState.Reviewing);
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
         Git(flight.Worktree, "ls-remote", "origin", $"flight/{flight.Code.ToLowerInvariant()}").ShouldStartWith(head);
     }
 
@@ -214,7 +214,7 @@ public sealed class UnreadHeadTests : ReviewTestsBase
 
         Git(flight.Worktree, "ls-remote", "origin", $"flight/{flight.Code.ToLowerInvariant()}").ShouldStartWith(head);
         F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(head);
-        F(flight.Code).Review!.State.ShouldBe(ReviewState.Reviewing);
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
     }
 
     [Fact]

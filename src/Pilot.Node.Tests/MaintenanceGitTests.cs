@@ -371,7 +371,7 @@ public sealed class MaintenanceGitTests : IDisposable
                 {
                     while (!stop.IsCancellationRequested)
                     {
-                        using var child = Process.Start(new ProcessStartInfo("git", "--version") { RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, UseShellExecute = false })!;
+                        using var child = Process.Start(new ProcessStartInfo("git", "--version") { RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, UseShellExecute = false }).ShouldNotBeNull();
                         var output = child.StandardOutput.ReadToEndAsync(deadline.Token);
                         var error = child.StandardError.ReadToEndAsync(deadline.Token);
                         await ExitWait.ForAsync(child, "git --version", deadline.Token);

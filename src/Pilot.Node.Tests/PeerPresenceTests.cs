@@ -92,7 +92,7 @@ public sealed class PeerPresenceTests
 
         // The answer goes through the wire's JSON, as the LAN carries it.
         public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken) => Answers is { } answers
-            ? Task.FromResult(JsonSerializer.Deserialize(JsonSerializer.Serialize(answers(command), PilotJsonContext.Default.CommandResult), PilotJsonContext.Default.CommandResult)!)
+            ? Task.FromResult(JsonSerializer.Deserialize(JsonSerializer.Serialize(answers(command), PilotJsonContext.Default.CommandResult), PilotJsonContext.Default.CommandResult).ShouldNotBeNull())
             : throw new NotSupportedException();
 
         public async IAsyncEnumerable<PullRequestsRow> PullRequestsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
@@ -178,7 +178,7 @@ public sealed class PeerPresenceTests
         var peer = new FakePeer("LE1");
         var presence = new PeerPresence(_clock, () => Bound, (kind, title, _) => _said.Add((kind, title)));
         var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
-        var models = new RoleModels(NodeSettings.With(new NodeSettings(), "opus-cap", ["5"]).Settings!);
+        var models = new RoleModels(NodeSettings.With(new NodeSettings(), "opus-cap", ["5"]).Settings.ShouldNotBeNull());
         var gate = new AdmissionGate(state, () => models, "AA1", _clock);
         gate.Fleet.Fleet = new PresenceFleet(new OneFleet(peer), presence);
         await gate.Fleet.RefreshAsync(Ct);
@@ -343,7 +343,7 @@ public sealed class PeerPresenceTests
 
     // PIL1190: who a refused claim waits behind rides from the keeper of the Opus count to the asking node, after a marker in the refusal's error.
 
-    private static RoleModels OpusCap(int cap) => new(NodeSettings.With(new NodeSettings(), "opus-cap", [cap.ToString()]).Settings!);
+    private static RoleModels OpusCap(int cap) => new(NodeSettings.With(new NodeSettings(), "opus-cap", [cap.ToString()]).Settings.ShouldNotBeNull());
 
     private const string Refused = "waiting for an Opus slot: 1 of 1 flying: TIA1 planner on SE1";
 

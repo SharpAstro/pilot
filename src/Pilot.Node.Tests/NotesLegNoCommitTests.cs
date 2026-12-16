@@ -23,7 +23,7 @@ public sealed class NotesLegNoCommitTests : ReviewTestsBase
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
         F(flight.Code).Holding.ShouldNotBeNull();
-        _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         // The node's own review-notes leg is taken out (by the person's word) for the leg of another name, as DIR316's retake-captures.
         foreach (var l in _state.Legs(flight.Code).Where(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg, StringComparison.Ordinal)))
         {
@@ -31,7 +31,7 @@ public sealed class NotesLegNoCommitTests : ReviewTestsBase
         }
         (await Run(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), "controller", $"name={leg}", "goal=make the notes", "done-when=Notes made", "item=The step")).Error.ShouldBeNull();
         (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, leg), "controller", "anyway")).Error.ShouldBeNull();
-        var worker = _state.Legs(flight.Code).Single(l => l.Name == leg).Worker!;
+        var worker = _state.Legs(flight.Code).Single(l => l.Name == leg).Worker.ShouldNotBeNull();
         F(flight.Code).Holding.ShouldNotBeNull().By.ShouldBe(leg);
         (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, leg), worker, "1")).Ok.ShouldBeTrue();
         return (flight, worker);
@@ -43,13 +43,13 @@ public sealed class NotesLegNoCommitTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var (flight, worker) = await HoldingWithLeg("1", "retake-captures");
-        var reviewed = F(flight.Code).Review!.ReviewedHead!;
+        var reviewed = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
 
         // No commit is made, so the PR's head is still the reviewed one. The plane's own head stands for both, so the merge's head check agrees.
         var head = Git(flight.Worktree, "rev-parse", "HEAD").Trim();
-        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review! with { ReviewedHead = head } });
+        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review.ShouldNotBeNull() with { ReviewedHead = head } });
         reviewed = head;
-        _github.Pr = _github.Pr! with { Head = head };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = head };
         // A holding flight has no PR-ready card to patch (#1400): the release raises the one, at the reviewed head the plane and the PR agree on.
         _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.PrReady);
         var stale = _state.RaiseCard(CardBin.Ring, LegCommander.HoldingTimeoutKind, Verbs.FlightTarget(flight.Code), "still on hold", "asks");
@@ -102,7 +102,7 @@ public sealed class NotesLegNoCommitTests : ReviewTestsBase
     public async Task ALegThatEndsWithANewCommitEndsTheHoldThroughThePushAndReviewsTheNewHead()
     {
         var (flight, worker) = await HoldingWithLeg("3", "retake-captures");
-        var reviewed = F(flight.Code).Review!.ReviewedHead!;
+        var reviewed = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
         File.WriteAllText(Path.Combine(flight.Worktree, "fix.txt"), "fixed\n");
         Git(flight.Worktree, "add", ".");
         Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "make the notes");
@@ -125,7 +125,7 @@ public sealed class NotesLegNoCommitTests : ReviewTestsBase
         await Fly(flight, "parser");
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
-        _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         // The notes leg is taken out by the node (the owner's remove is not planned again, #1408) and every card closed: no leg on the way,
         // the cap not reached, no card open.
         foreach (var l in _state.Legs(flight.Code).Where(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg, StringComparison.Ordinal)))
@@ -158,7 +158,7 @@ public sealed class NotesLegNoCommitTests : ReviewTestsBase
             _state.PutLeg(new LegRow { Flight = flight.Code, Name = name, Goal = "make the notes", DoneWhen = "made", Order = 10 + i, State = LegState.Done });
         }
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
-        _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         foreach (var card in Open().Where(c => c.Kind is LegCommander.ReviewNotesCapKind or LegCommander.PrReady or LegCommander.ReviewNotesKind).ToList())
         {
             _state.CloseCard(card.Id, "answered", "me");

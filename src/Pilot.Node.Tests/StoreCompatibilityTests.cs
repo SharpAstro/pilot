@@ -44,7 +44,7 @@ public sealed class StoreCompatibilityTests : IDisposable
         foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
         {
             var to = Path.Combine(target, Path.GetRelativePath(from, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(to).ShouldNotBeNull());
             File.Copy(file, to);
         }
         return target;
@@ -203,7 +203,8 @@ public sealed class StoreCompatibilityTests : IDisposable
     [Fact]
     public void ANullEntryInAnArrayOfNonNullableEntriesIsNamed()
     {
-        var row = new AdmissionRow { OpusCount = 1, OpusCap = 3, Counted = [null!] };
+        // A null in the list comes from JSON text, read without the nullable annotations the store's own reader respects.
+        var row = JsonSerializer.Deserialize<AdmissionRow>("""{"OpusCount":1,"OpusCap":3,"Counted":[null]}""").ShouldNotBeNull();
 
         NullMembers.Find(row).ShouldBe(["AdmissionRow.Counted[]"]);
     }

@@ -157,7 +157,7 @@ public sealed class RecheckStopTests : LegCommanderTestsBase
     {
         await FinishWhoseCheckThrowsPastTheDeadlineAsync(new InvalidOperationException("no shell"), nodeStopping: true);
 
-        L("parser").Recheck.ShouldNotBeNull().Outcome.ShouldBe(LegRecheck.ThrewOutcome(L("parser").Recheck!.Check, "no shell"));
+        L("parser").Recheck.ShouldNotBeNull().Outcome.ShouldBe(LegRecheck.ThrewOutcome(L("parser").Recheck.ShouldNotBeNull().Check, "no shell"));
     }
 
     [Fact(Timeout = 60_000)]

@@ -23,7 +23,7 @@ public sealed class ReviewPointsGateTests : ReviewTestsBase
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "changes", FirstReport)).Error.ShouldBeNull();
         // The node sends the fix round itself; the worker's finish starts the second review.
         await FixRound(flight.Code, "fix.txt", "Parser.cs");
-        F(flight.Code).Review!.State.ShouldBe(ReviewState.Reviewing);
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
         return flight.Code;
     }
 
@@ -38,8 +38,8 @@ public sealed class ReviewPointsGateTests : ReviewTestsBase
         var result = await Verdict(code, "pass", Table + "| R1.2 | still open | |\n");
 
         result.Error.ShouldNotBeNull().ShouldContain("R1.2");
-        F(code).Review!.State.ShouldBe(ReviewState.Reviewing);
-        F(code).ReviewRounds!.Length.ShouldBe(1);
+        F(code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        F(code).ReviewRounds.ShouldNotBeNull().Length.ShouldBe(1);
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == LegCommander.PrReady);
     }
 
@@ -51,7 +51,7 @@ public sealed class ReviewPointsGateTests : ReviewTestsBase
         var result = await Verdict(code, "pass", Table);
 
         result.Error.ShouldNotBeNull().ShouldContain("R1.2 is not mentioned");
-        F(code).Review!.State.ShouldBe(ReviewState.Reviewing);
+        F(code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class ReviewPointsGateTests : ReviewTestsBase
         var result = await Verdict(code, "pass", Table + "| R1.2 | not addressed | |\n");
 
         result.Error.ShouldNotBeNull().ShouldContain("not addressed");
-        F(code).Review!.State.ShouldBe(ReviewState.Reviewing);
+        F(code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
     }
 
     [Fact]
@@ -72,8 +72,8 @@ public sealed class ReviewPointsGateTests : ReviewTestsBase
 
         (await Verdict(code, "changes", Table + "| R1.2 | not addressed | |\n")).Error.ShouldBeNull();
 
-        F(code).Review!.State.ShouldBe(ReviewState.Changes);
-        var round = F(code).ReviewRounds!.Last();
+        F(code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
+        var round = F(code).ReviewRounds.ShouldNotBeNull().Last();
         round.Answers.ShouldNotBeNull().Select(a => (a.Id, a.Answer)).ShouldBe([("R1.1", "addressed"), ("R1.2", "not addressed")]);
     }
 
@@ -86,8 +86,8 @@ public sealed class ReviewPointsGateTests : ReviewTestsBase
 
         (await Verdict(code, "changes", Settled + "\n## Blocking\n- E: the Other.cs:5 loop is slow\n")).Error.ShouldBeNull();
 
-        F(code).Review!.State.ShouldBe(ReviewState.Passed);
-        var round = F(code).ReviewRounds!.Last();
+        F(code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
+        var round = F(code).ReviewRounds.ShouldNotBeNull().Last();
         round.Verdict.ShouldBe(ReviewState.Passed);
         round.LeftPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("Other.cs:5");
         ReviewFindings.Read(round.Findings).HasBlocking.ShouldBeFalse();
@@ -98,7 +98,7 @@ public sealed class ReviewPointsGateTests : ReviewTestsBase
     {
         var code = await SecondRound();
         (await Verdict(code, "changes", Settled + "\n## Blocking\n- E: the Other.cs:5 loop is slow\n")).Error.ShouldBeNull();
-        F(code).ReviewRounds!.Last().LeftPoints.ShouldNotBeNull();
+        F(code).ReviewRounds.ShouldNotBeNull().Last().LeftPoints.ShouldNotBeNull();
         return code;
     }
 
@@ -106,10 +106,10 @@ public sealed class ReviewPointsGateTests : ReviewTestsBase
     public async Task ALeftPointIsAnEarlierPointOfTheNextRoundAndAnUnmentionedOneIsRefusedNamingIt()
     {
         var code = await ThirdRound();
-        var earlier = ReviewPoints.WithLeft(F(code).ReviewRounds!);
+        var earlier = ReviewPoints.WithLeft(F(code).ReviewRounds.ShouldNotBeNull());
 
         earlier.Select(p => p.Id).ShouldContain("L2.1");
-        ReviewPoints.Number(F(code).ReviewRounds!).ShouldNotContain(p => p.Id == "L2.1");
+        ReviewPoints.Number(F(code).ReviewRounds.ShouldNotBeNull()).ShouldNotContain(p => p.Id == "L2.1");
         ReviewPoints.Refusal(earlier, "## Earlier points\n| R1.1 | addressed | fix.txt:1 |\n| R1.2 | not work | a question, nothing to do |\n| R2.1 | addressed | fix.txt:1 |\n")
             .ShouldNotBeNull().ShouldContain("L2.1 is not mentioned");
     }
@@ -118,7 +118,7 @@ public sealed class ReviewPointsGateTests : ReviewTestsBase
     public async Task ALeftPointAnsweredNotAddressedBlocksNothingAndStaysInTheFollowUp()
     {
         var code = await ThirdRound();
-        var rounds = F(code).ReviewRounds!;
+        var rounds = F(code).ReviewRounds.ShouldNotBeNull();
         var table = "## Earlier points\n| R1.1 | addressed | fix.txt:1 |\n| R1.2 | not work | a question, nothing to do |\n| R2.1 | addressed | fix.txt:1 |\n| L2.1 | not addressed | |\n";
 
         ReviewPoints.Refusal(ReviewPoints.WithLeft(rounds), table).ShouldBeNull();
@@ -131,7 +131,7 @@ public sealed class ReviewPointsGateTests : ReviewTestsBase
     public async Task ALeftPointAnsweredAddressedWithAWhereIsDropped()
     {
         var code = await ThirdRound();
-        var rounds = F(code).ReviewRounds!;
+        var rounds = F(code).ReviewRounds.ShouldNotBeNull();
         var table = "## Earlier points\n| L2.1 | addressed | Other.cs:5 |\n";
         var next = rounds.Append(new ReviewRound { Round = 3, Verdict = ReviewState.Passed, Findings = table, Answers = [.. ReviewPoints.ParseAnswers(table).Select(ReviewPoints.ToStored)] }).ToArray();
 
@@ -161,8 +161,8 @@ public sealed class ReviewPointsGateTests : ReviewTestsBase
 
         (await Verdict(code, "changes", Settled + "\n## Blocking\n- E: fix.txt:1 breaks the build\n")).Error.ShouldBeNull();
 
-        F(code).Review!.State.ShouldBe(ReviewState.Changes);
-        F(code).ReviewRounds!.Last().LeftPoints.ShouldBeNull();
+        F(code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
+        F(code).ReviewRounds.ShouldNotBeNull().Last().LeftPoints.ShouldBeNull();
     }
 
     [Fact]
@@ -172,8 +172,8 @@ public sealed class ReviewPointsGateTests : ReviewTestsBase
 
         (await Verdict(code, "changes", Settled + "\n## Blocking\n- must-block: build or test break in Other.cs:5\n")).Error.ShouldBeNull();
 
-        F(code).Review!.State.ShouldBe(ReviewState.Changes);
-        F(code).ReviewRounds!.Last().LeftPoints.ShouldBeNull();
+        F(code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
+        F(code).ReviewRounds.ShouldNotBeNull().Last().LeftPoints.ShouldBeNull();
     }
 
     [Fact]

@@ -25,7 +25,7 @@ public sealed class SiblingLockTests : JobTestsBase
             Role = SessionRole.Worker, Flight = "TIA1", Leg = session, ContextTokens = 0, ContextWindow = 200_000, State = SessionState.Idle,
             SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow,
         });
-        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = $"session/{session}", Args = [_root, "0", command], Who = "se1-tia1-parser" }).Made!;
+        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = $"session/{session}", Args = [_root, "0", command], Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
         jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
         return id;
     }
@@ -76,13 +76,13 @@ public sealed class SiblingLockTests : JobTestsBase
         var second = Hand(jobs, "echo 'two'; sleep 20");
 
         // Still building: the second stays queued, naming the build.
-        _clock!.Advance(TimeSpan.FromSeconds(1));
+        _clock.ShouldNotBeNull().Advance(TimeSpan.FromSeconds(1));
         Row(second).State.ShouldBe(JobState.Queued);
         Row(second).Step.ShouldNotBeNull().ShouldContain($"waiting for job {first}'s build");
 
         // Past its build: the clones are let go at once, the first still runs, the second starts.
         Volatile.Write(ref past, true);
-        _clock!.Advance(TimeSpan.FromSeconds(5));
+        _clock.ShouldNotBeNull().Advance(TimeSpan.FromSeconds(5));
         // The runner is not started here, so the test is the dispatcher: it sees the release (which Pumps a started one) and looks again.
         await Until(first, j => j.Step is { } s && s.Contains("clones released"));
         jobs.Dispatch(JobRunner.LookAgain.Instance);
@@ -258,7 +258,7 @@ public sealed class SiblingLockTests : JobTestsBase
         var clock = new Clock();
         var jobs = new JobRunner(_state, new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data")), clock)
         {
-            Launcher = Fake!,
+            Launcher = Fake.ShouldNotBeNull(),
             FreeMemory = () => free,
         };
         jobs.MaxRunning = 3;

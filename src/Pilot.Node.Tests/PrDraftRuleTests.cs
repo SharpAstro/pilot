@@ -37,11 +37,11 @@ public sealed class PrDraftRuleTests : ReviewTestsBase
         Agree(draft: true, "pilot: changes", "failure");
 
         // The node sends the fix round itself; the label reads fixing once its worker is up, and the worker's finish starts the second review.
-        await FixRounds.StartedAsync(_legs, _github, _github.Pr!.Number, flight.Code, up, Ct);
+        await FixRounds.StartedAsync(_legs, _github, _github.Pr.ShouldNotBeNull().Number, flight.Code, up, Ct);
         Agree(draft: true, "pilot: fixing", "failure");
         await FixRound(flight.Code, "fix.txt");
         // The marks follow the recorded reviewer, outside the lock: a moment on a loaded machine.
-        for (var i = 0; i < 2000 && _github.Pr!.Draft; i++)
+        for (var i = 0; i < 2000 && _github.Pr.ShouldNotBeNull().Draft; i++)
         {
             await Task.Delay(10, Ct);
         }
@@ -52,9 +52,9 @@ public sealed class PrDraftRuleTests : ReviewTestsBase
 
         var again = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _workers.Hold = again.Task;
-        (await _legs.ChecksFailedAsync(flight.Code, _github.Pr!.Head, Ct)).ShouldBeNull();
+        (await _legs.ChecksFailedAsync(flight.Code, _github.Pr.ShouldNotBeNull().Head, Ct)).ShouldBeNull();
         Agree(draft: true, "pilot: changes", "failure");
-        await FixRounds.StartedAsync(_legs, _github, _github.Pr!.Number, flight.Code, again, Ct);
+        await FixRounds.StartedAsync(_legs, _github, _github.Pr.ShouldNotBeNull().Number, flight.Code, again, Ct);
         Agree(draft: true, "pilot: fixing", "failure");
     }
 }

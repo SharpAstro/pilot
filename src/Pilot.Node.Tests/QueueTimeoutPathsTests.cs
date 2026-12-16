@@ -26,7 +26,7 @@ public sealed class QueueTimeoutPathsTests : ReviewTestsBase
         var (flight, _) = await Passed("47");
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights, _legs);
         await checks.LookAsync(Ct);
-        var head = _github.Pr!.Head;
+        var head = _github.Pr.ShouldNotBeNull().Head;
         _github.Queue = GhAnswers.MergeQueue("queued", head, 1);
         await checks.LookAsync(Ct);
         var queued = _github.Merged.Count;

@@ -52,8 +52,8 @@ public sealed class PrFlightReviewTests : ReviewTestsBase
     private PrReviewRow Reviewing(FlightRow flight, string head) => new()
     {
         Repo = "x/tianwen",
-        Number = flight.PullRequest!.Value,
-        Url = flight.PullRequestUrl!,
+        Number = flight.PullRequest.ShouldNotBeNull(),
+        Url = flight.PullRequestUrl.ShouldNotBeNull(),
         Base = "main",
         Head = head,
         ClonePath = Repo,

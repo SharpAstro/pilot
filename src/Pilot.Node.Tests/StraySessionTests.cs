@@ -219,8 +219,8 @@ public sealed class StraySessionTests
         var end = ended.Where(c => c.Verb == Verbs.EndSession).ShouldHaveSingleItem();
         end.Target.ShouldBe("session/old22222");
         end.Who.ShouldBe(LegWatch.Who);
-        end.Args!.Single().ShouldStartWith(SessionEndReasons.DuplicateWorker);
-        end.Args!.Single().ShouldContain("work1111");
+        end.Args.ShouldNotBeNull().Single().ShouldStartWith(SessionEndReasons.DuplicateWorker);
+        end.Args.ShouldNotBeNull().Single().ShouldContain("work1111");
         _state.Cards().Where(c => c.Kind == LegWatch.StraySession || c.Bin == CardBin.Ring).ShouldBeEmpty();
         var told = _state.Cards().Where(c => c.Kind == LegWatch.DuplicateWorkerEnded).ShouldHaveSingleItem();
         told.Bin.ShouldBe(CardBin.Handled);
@@ -293,7 +293,7 @@ public sealed class StraySessionTests
         var end = ended.ShouldHaveSingleItem();
         end.Verb.ShouldBe(Verbs.EndSession);
         end.Target.ShouldBe("session/work1111");
-        end.Args!.Single().ShouldStartWith(SessionEndReasons.LegDone);
+        end.Args.ShouldNotBeNull().Single().ShouldStartWith(SessionEndReasons.LegDone);
         _state.Cards().Where(c => c.Kind == LegWatch.StraySession || c.Bin == CardBin.Ring).ShouldBeEmpty();
         _state.Cards().Where(c => c.Kind == LegWatch.DoneWorkerEnded).ShouldHaveSingleItem().Bin.ShouldBe(CardBin.Handled);
     }
@@ -323,7 +323,7 @@ public sealed class StraySessionTests
             var end = ended.ShouldHaveSingleItem();
             end.Verb.ShouldBe(Verbs.EndSession);
             end.Target.ShouldBe("session/new11111");
-            end.Args!.Single().ShouldStartWith(SessionEndReasons.LegDone);
+            end.Args.ShouldNotBeNull().Single().ShouldStartWith(SessionEndReasons.LegDone);
         }
     }
 

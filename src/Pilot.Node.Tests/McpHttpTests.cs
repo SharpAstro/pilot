@@ -119,7 +119,7 @@ public sealed class McpHttpTests : IDisposable
     {
         NodeSettings.Keys.ShouldContain(NodeSettings.McpTransportKey);
         NodeSettings.McpTransports.ShouldBe(["stdio", "http"]);
-        NodeSettings.With(new NodeSettings(), NodeSettings.McpTransportKey, ["http"]).Settings!.McpTransport.ShouldBe("http");
+        NodeSettings.With(new NodeSettings(), NodeSettings.McpTransportKey, ["http"]).Settings.ShouldNotBeNull().McpTransport.ShouldBe("http");
         var (settings, error) = NodeSettings.With(new NodeSettings(), NodeSettings.McpTransportKey, ["carrier-pigeon"]);
         settings.ShouldBeNull();
         error.ShouldNotBeNull().ShouldContain("mcp-transport takes");

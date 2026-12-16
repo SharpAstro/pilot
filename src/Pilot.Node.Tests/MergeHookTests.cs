@@ -575,10 +575,10 @@ public sealed class MergeHookTests : IDisposable
 
         (await MergeGuard.RunAsync(stdin, stdout, Git("flight/x"))).ShouldBe(0);
 
-        var answer = JsonNode.Parse(stdout.ToString())!["hookSpecificOutput"]!;
-        answer["hookEventName"]!.GetValue<string>().ShouldBe("PreToolUse");
-        answer["permissionDecision"]!.GetValue<string>().ShouldBe("deny");
-        answer["permissionDecisionReason"]!.GetValue<string>().ShouldContain("pilot flight merge");
+        var answer = JsonNode.Parse(stdout.ToString()).ShouldNotBeNull()["hookSpecificOutput"].ShouldNotBeNull();
+        answer["hookEventName"].ShouldNotBeNull().GetValue<string>().ShouldBe("PreToolUse");
+        answer["permissionDecision"].ShouldNotBeNull().GetValue<string>().ShouldBe("deny");
+        answer["permissionDecisionReason"].ShouldNotBeNull().GetValue<string>().ShouldContain("pilot flight merge");
     }
 
     [Fact]
@@ -619,22 +619,22 @@ public sealed class MergeHookTests : IDisposable
         """;
 
     private static IEnumerable<JsonNode> Handlers(string settings, string name) =>
-        JsonNode.Parse(settings)!["hooks"]![name]!.AsArray().SelectMany(e => e!["hooks"]!.AsArray()).Select(h => h!);
+        JsonNode.Parse(settings).ShouldNotBeNull()["hooks"].ShouldNotBeNull()[name].ShouldNotBeNull().AsArray().SelectMany(e => e.ShouldNotBeNull()["hooks"].ShouldNotBeNull().AsArray()).Select(h => h.ShouldNotBeNull());
 
     [Fact]
     public void InstallAddsOneBashAndPowerShellHandlerBesideTheOthersAndASecondInstallChangesNothing()
     {
         var once = MergeGuard.Install(Other, "/opt/pilot/pilot-node");
 
-        var root = JsonNode.Parse(once)!;
-        root["model"]!.GetValue<string>().ShouldBe("opus");
-        Handlers(once, "Stop").Select(h => h["command"]!.GetValue<string>()).ShouldBe(["/x/stop.sh"]);
-        var pre = root["hooks"]!["PreToolUse"]!.AsArray();
+        var root = JsonNode.Parse(once).ShouldNotBeNull();
+        root["model"].ShouldNotBeNull().GetValue<string>().ShouldBe("opus");
+        Handlers(once, "Stop").Select(h => h["command"].ShouldNotBeNull().GetValue<string>()).ShouldBe(["/x/stop.sh"]);
+        var pre = root["hooks"].ShouldNotBeNull()["PreToolUse"].ShouldNotBeNull().AsArray();
         pre.Count.ShouldBe(2);
-        pre[0]!["matcher"]!.GetValue<string>().ShouldBe("Edit");
-        pre[1]!["matcher"]!.GetValue<string>().ShouldBe("Bash|PowerShell");
-        var handler = pre[1]!["hooks"]![0]!;
-        (handler["command"]!.GetValue<string>(), handler["args"]![0]!.GetValue<string>(), handler["async"]).ShouldBe(("/opt/pilot/pilot-node", "merge-guard", null));
+        pre[0].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Edit");
+        pre[1].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bash|PowerShell");
+        var handler = pre[1].ShouldNotBeNull()["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull();
+        (handler["command"].ShouldNotBeNull().GetValue<string>(), handler["args"].ShouldNotBeNull()[0].ShouldNotBeNull().GetValue<string>(), handler["async"]).ShouldBe(("/opt/pilot/pilot-node", "merge-guard", null));
         MergeGuard.Installed(once, "/opt/pilot/pilot-node").ShouldBeTrue();
         MergeGuard.Install(once, "/opt/pilot/pilot-node").ShouldBeSameAs(once);
     }
@@ -649,7 +649,7 @@ public sealed class MergeHookTests : IDisposable
 
         var guards = Handlers(updated, "PreToolUse").ToList();
         guards.Count.ShouldBe(1);
-        guards[0]["command"]!.GetValue<string>().ShouldBe(@"C:\new\pilot-node.exe");
+        guards[0]["command"].ShouldNotBeNull().GetValue<string>().ShouldBe(@"C:\new\pilot-node.exe");
         MergeGuard.Installed(updated, @"C:\new\pilot-node.exe").ShouldBeTrue();
     }
 
@@ -670,16 +670,16 @@ public sealed class MergeHookTests : IDisposable
 
         var guardGone = MergeGuard.Remove(both);
 
-        Handlers(guardGone, "PreToolUse").Select(h => h["command"]!.GetValue<string>()).ShouldBe(["/x/mine.sh", "/n/pilot-node"]);
+        Handlers(guardGone, "PreToolUse").Select(h => h["command"].ShouldNotBeNull().GetValue<string>()).ShouldBe(["/x/mine.sh", "/n/pilot-node"]);
         MergeGuard.Remove(guardGone).ShouldBeSameAs(guardGone);
         MergeGuard.Remove(HookCommands.Install("", "/n/pilot-node", null)).ShouldNotContain("merge-guard");
-        JsonNode.Parse(MergeGuard.Remove(MergeGuard.Install("", "/n/pilot-node")))!.AsObject().Count.ShouldBe(0);
+        JsonNode.Parse(MergeGuard.Remove(MergeGuard.Install("", "/n/pilot-node"))).ShouldNotBeNull().AsObject().Count.ShouldBe(0);
     }
 
     private (NodeSetup Setup, string Settings) Setup(string settingsText)
     {
         var settings = Path.Combine(_root, ".claude", "settings.json");
-        Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(settings).ShouldNotBeNull());
         File.WriteAllText(settings, settingsText);
         var setup = new NodeSetup(new NodeOptions("/tmp/n.sock", _root), "pilot-node", Path.Combine(_root, ".claude"))
         {
@@ -706,7 +706,7 @@ public sealed class MergeHookTests : IDisposable
         var after = GuardCheck(setup);
         (after.Ok, after.Fix).ShouldBe((true, null));
         var installed = File.ReadAllText(settings);
-        JsonNode.Parse(installed)!["model"]!.GetValue<string>().ShouldBe("opus");
+        JsonNode.Parse(installed).ShouldNotBeNull()["model"].ShouldNotBeNull().GetValue<string>().ShouldBe("opus");
         Handlers(installed, "PreToolUse").Count(h => h["args"]?[0]?.GetValue<string>() == "merge-guard").ShouldBe(1);
         var stamp = File.GetLastWriteTimeUtc(settings);
 
@@ -757,9 +757,9 @@ public sealed class MergeHookTests : IDisposable
         (await setup.FixAsync(NodeSetup.MergeGuardKey, Ct)).ShouldBeNull();
 
         GuardCheck(setup).Ok.ShouldBeTrue();
-        var pre = JsonNode.Parse(File.ReadAllText(settings))!["hooks"]!["PreToolUse"]!.AsArray();
+        var pre = JsonNode.Parse(File.ReadAllText(settings)).ShouldNotBeNull()["hooks"].ShouldNotBeNull()["PreToolUse"].ShouldNotBeNull().AsArray();
         pre.Count.ShouldBe(1);
-        pre[0]!["matcher"]!.GetValue<string>().ShouldBe("Bash|PowerShell");
+        pre[0].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bash|PowerShell");
     }
 
     [Fact]

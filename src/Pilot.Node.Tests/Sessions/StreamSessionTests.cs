@@ -146,7 +146,7 @@ public sealed class StreamSessionTests
     public async Task AFreshSessionStartsUnderANewIdWithTheSharedOptionsAndAResumeKeepsItsId()
     {
         await using var fresh = new Rig();
-        var args = fresh.Launcher.Arguments!;
+        var args = fresh.Launcher.Arguments.ShouldNotBeNull();
 
         args.Take(7).ShouldBe(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
         args.ShouldNotContain("--resume");
@@ -158,7 +158,7 @@ public sealed class StreamSessionTests
         fresh.Launcher.Folder.ShouldBe("/repo");
 
         await using var resumed = new Rig("0f0f0f0f-aaaa-bbbb-cccc-111122223333");
-        var resumeArgs = resumed.Launcher.Arguments!;
+        var resumeArgs = resumed.Launcher.Arguments.ShouldNotBeNull();
         resumeArgs.ShouldNotContain("--session-id");
         resumeArgs[resumeArgs.ToList().IndexOf("--resume") + 1].ShouldBe("0f0f0f0f-aaaa-bbbb-cccc-111122223333");
         resumed.Session.SessionId.ShouldBe("0f0f0f0f-aaaa-bbbb-cccc-111122223333");
@@ -600,7 +600,7 @@ public sealed class StreamSessionTests
         response.GetProperty("response").GetProperty("updatedInput").GetProperty("command").GetString().ShouldBe("git push origin main");
         rig.Session.Pending.ShouldBeEmpty();
         var answered = rig.Changes.Last(c => c.Kind == StreamChangeKind.Answered);
-        (answered.Ask!.Id, answered.Outcome).ShouldBe(("req-1", "allowed"));
+        (answered.Ask.ShouldNotBeNull().Id, answered.Outcome).ShouldBe(("req-1", "allowed"));
 
         // A second answer to the same request, whichever it is, is refused and writes nothing.
         (await rig.Session.AnswerAsync("req-1", AskAnswer.Denied("no"), TestContext.Current.CancellationToken)).ShouldNotBeNull().ShouldContain("not waiting");
@@ -667,7 +667,7 @@ public sealed class StreamSessionTests
 
         rig.Process.Emit(Result(10, isError: true));
         await Until(() => rig.Session.Pending.Count == 0, "the turn's end to leave none");
-        rig.Changes.Where(c => c.Kind == StreamChangeKind.Answered).Select(c => (c.Ask!.Id, c.Outcome)).ShouldBe([("b", "cancelled"), ("a", "cancelled"), ("c", "cancelled")]);
+        rig.Changes.Where(c => c.Kind == StreamChangeKind.Answered).Select(c => (c.Ask.ShouldNotBeNull().Id, c.Outcome)).ShouldBe([("b", "cancelled"), ("a", "cancelled"), ("c", "cancelled")]);
         (await rig.Session.AnswerAsync("a", AskAnswer.Allowed, TestContext.Current.CancellationToken)).ShouldNotBeNull();
 
         rig.Process.Emit(CanUseTool("d", "Bash", new { command = "four" }));

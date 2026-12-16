@@ -58,7 +58,7 @@ public sealed class WatchtowerStreamTests : IDisposable
             }
         }
 
-        private static string Text(string line) => JsonDocument.Parse(line).RootElement.GetProperty("message").GetProperty("content").GetString()!;
+        private static string Text(string line) => JsonDocument.Parse(line).RootElement.GetProperty("message").GetProperty("content").GetString().ShouldNotBeNull();
 
         /// <summary>When set, the next write throws it and writes nothing: a wait for the write cancelled, or a pipe that broke.</summary>
         public Exception? FailNextWrite { get; set; }
@@ -310,7 +310,7 @@ public sealed class WatchtowerStreamTests : IDisposable
     public async Task AWatchtowerWhoseRangeDefaultNamesNoEffortStartsAtAnEffortInsideTheRangeAndItsRowShowsItBeforeAnyResponse()
     {
         // sonnet..sonnet-high: the default names no effort, so Claude Code's own effortLevel would have decided it (xhigh on DE1, #1654).
-        _tower.Models = new RoleModels(NodeSettings.With(new NodeSettings(), RoleModels.RangeKey(RoleModels.Watchtower), ["sonnet..sonnet-high"]).Settings!);
+        _tower.Models = new RoleModels(NodeSettings.With(new NodeSettings(), RoleModels.RangeKey(RoleModels.Watchtower), ["sonnet..sonnet-high"]).Settings.ShouldNotBeNull());
 
         await _tower.LookAsync(Ct);
 
@@ -328,14 +328,14 @@ public sealed class WatchtowerStreamTests : IDisposable
     [InlineData("sonnet..opus-xhigh", "medium")]
     public void TheWatchtowersResolvedEffortIsMediumClampedToTheRangesMax(string range, string effort)
     {
-        var models = new RoleModels(NodeSettings.With(new NodeSettings(), RoleModels.RangeKey(RoleModels.Watchtower), [range]).Settings!);
+        var models = new RoleModels(NodeSettings.With(new NodeSettings(), RoleModels.RangeKey(RoleModels.Watchtower), [range]).Settings.ShouldNotBeNull());
         models.Effort(RoleModels.Watchtower).ShouldBe(effort);
     }
 
     [Fact]
     public async Task AStreamRowAfterItsInitLineReadsTheModelClaudeCodeNamedAndTheEffortItWasStartedWith()
     {
-        _tower.Models = new RoleModels(NodeSettings.With(new NodeSettings(), RoleModels.RangeKey(RoleModels.Watchtower), ["sonnet..sonnet-high"]).Settings!);
+        _tower.Models = new RoleModels(NodeSettings.With(new NodeSettings(), RoleModels.RangeKey(RoleModels.Watchtower), ["sonnet..sonnet-high"]).Settings.ShouldNotBeNull());
         await _tower.LookAsync(Ct);
         _launcher.Process(0).Emit($$"""{"type":"system","subtype":"init","session_id":"{{_launcher.SessionOf(0)}}","model":"claude-sonnet-5-5"}""");
         await Until(() => _tower.Current() is { Model: "claude-sonnet-5-5" }, "the init's full model id");
@@ -528,8 +528,8 @@ public sealed class WatchtowerStreamTests : IDisposable
         Row().EarlierSessionIds.ShouldBe([before]);
         // A compaction is no fresh start: nothing churns, and no process was started.
         _launcher.Started.ShouldHaveSingleItem();
-        _tower.Health()!.StartsLastHour.ShouldBe(1);
-        _tower.Health()!.Churning.ShouldBeFalse();
+        _tower.Health().ShouldNotBeNull().StartsLastHour.ShouldBe(1);
+        _tower.Health().ShouldNotBeNull().Churning.ShouldBeFalse();
     }
 
     [Fact]

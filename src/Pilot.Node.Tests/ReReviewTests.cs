@@ -27,7 +27,7 @@ public sealed class ReReviewTests : ReviewTestsBase
     {
         var flight = await Opened(issue);
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), verdict, report)).Error.ShouldBeNull();
-        return (flight.Code, F(flight.Code).Review!.ReviewedHead.ShouldNotBeNull());
+        return (flight.Code, F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull());
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed class ReReviewTests : ReviewTestsBase
 
         Commit(flight.Worktree, "fix.txt", "restore the null check");
         // The node sent the fix round itself; the worker's finish pushes and starts the re-review.
-        (await Run(Verbs.FinishLeg, Verbs.LegTarget(code, "parser"), _state.Legs(code).Single().Worker!, "done", "fixed")).Error.ShouldBeNull();
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(code, "parser"), _state.Legs(code).Single().Worker.ShouldNotBeNull(), "done", "fixed")).Error.ShouldBeNull();
         await Started(_legs, code);
 
         var brief = _workers.Started.Last().Brief;
@@ -163,6 +163,6 @@ public sealed class ReReviewTests : ReviewTestsBase
         await Started(_legs, code);
 
         _workers.Started.Count.ShouldBe(workers + 1);
-        F(code).Review!.State.ShouldBe(ReviewState.Reviewing);
+        F(code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
     }
 }

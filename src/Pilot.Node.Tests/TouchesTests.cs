@@ -51,7 +51,7 @@ public sealed class TouchesTests : IDisposable
         foreach (var file in files)
         {
             var path = Path.Combine(Repo, file.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
             File.WriteAllText(path, name + "\n");
             Git(Repo, "add", file);
         }

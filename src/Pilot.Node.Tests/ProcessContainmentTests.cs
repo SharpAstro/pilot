@@ -74,7 +74,7 @@ public sealed class ProcessContainmentTests
             : new ProcessStartInfo("sleep") { ArgumentList = { "60" } };
         start.UseShellExecute = false;
         start.CreateNoWindow = true;
-        return Process.Start(start)!;
+        return Process.Start(start).ShouldNotBeNull();
     }
 
     [Fact(Timeout = 240_000)]
@@ -87,7 +87,7 @@ public sealed class ProcessContainmentTests
         {
             // Contain disposes the Process it is given: it gets its own.
             var contained = ContainedProcess.Contain(Process.GetProcessById(process.Id), ProcessContainment.LimitsFor(JobPriority.BelowNormal));
-            contained.Report.Of(ContainedLimit.DiesWithParent)!.Status.ShouldBe(LimitStatus.Applied);
+            contained.Report.Of(ContainedLimit.DiesWithParent).ShouldNotBeNull().Status.ShouldBe(LimitStatus.Applied);
             contained.Dispose();
             await ExitWait.ForAsync(process, "a pwsh sleeper", Ct, TimeSpan.FromSeconds(60)); // budget: a real pwsh sleeper ended by the job's kill on a loaded machine
         }
@@ -121,8 +121,8 @@ public sealed class ProcessContainmentTests
         var process = contained.Process;
         try
         {
-            var output = new StreamReader(contained.StandardOutput!).ReadToEndAsync(Ct);
-            var error = new StreamReader(contained.StandardError!).ReadToEndAsync(Ct);
+            var output = new StreamReader(contained.StandardOutput.ShouldNotBeNull()).ReadToEndAsync(Ct);
+            var error = new StreamReader(contained.StandardError.ShouldNotBeNull()).ReadToEndAsync(Ct);
             var waits = Enumerable.Range(0, waiters).Select(_ => Task.Run(() => ProcessContainment.WaitForExitAsync(process, Ct), Ct)).ToArray();
             using (var giveUp = new CancellationTokenSource())
             {
@@ -135,7 +135,7 @@ public sealed class ProcessContainmentTests
             process.HasExited.ShouldBeFalse();
             waits.ShouldAllBe(w => !w.IsCompleted);
 
-            contained.StandardInput!.Dispose();
+            contained.StandardInput.ShouldNotBeNull().Dispose();
             await Task.WhenAll(waits).WaitAsync(TimeSpan.FromSeconds(20), Ct);
             process.ExitCode.ShouldBe(0, await error);
             (await output).ShouldNotBeNullOrWhiteSpace();

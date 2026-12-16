@@ -63,7 +63,7 @@ public sealed class SessionStartLogTests : IDisposable
         var failures = _log.ToString().Split('\n').Where(l => l.StartsWith("start failed:", StringComparison.Ordinal)).ToList();
         failures.Count.ShouldBe(1);
         failures[0].ShouldContain($"role=watchtower name=de1-watchtower job={job} state=failed detail=ENAMETOOLONG: name too long, uv_spawn");
-        launcher.FailureOf(job)!.Detail.ShouldBe("ENAMETOOLONG: name too long, uv_spawn");
+        launcher.FailureOf(job).ShouldNotBeNull().Detail.ShouldBe("ENAMETOOLONG: name too long, uv_spawn");
     }
 
     [Theory]

@@ -48,13 +48,13 @@ public sealed class MergeEntryWordsTests : ReviewTestsBase
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Pending, 1, 3);
         var (flight, _) = await Passed("1873");
         var head = Git(flight.Worktree, "rev-parse", "HEAD").Trim();
-        _github.Queue = GhAnswers.MergeQueue("idle", _github.Pr!.Head);
+        _github.Queue = GhAnswers.MergeQueue("idle", _github.Pr.ShouldNotBeNull().Head);
         _github.Queues = true;
         MainMoves();
         var (recording, subscription) = Record();
         using var _ = subscription;
 
-        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8]);
+        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr.ShouldNotBeNull().Head[..8]);
 
         result.Error.ShouldBeNull();
         F(flight.Code).MergeWhenGreen.ShouldNotBeNull();
@@ -72,13 +72,13 @@ public sealed class MergeEntryWordsTests : ReviewTestsBase
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 3, 3);
         var (flight, _) = await Passed("1874");
         var head = Git(flight.Worktree, "rev-parse", "HEAD").Trim();
-        _github.Queue = GhAnswers.MergeQueue("idle", _github.Pr!.Head);
+        _github.Queue = GhAnswers.MergeQueue("idle", _github.Pr.ShouldNotBeNull().Head);
         _github.Queues = true;
         MainMoves();
         var (recording, subscription) = Record();
         using var _ = subscription;
 
-        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8]);
+        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr.ShouldNotBeNull().Head[..8]);
 
         result.Error.ShouldBeNull();
         // The merge only joined GitHub's queue (FakeGitHub records a direct merge in Merged too, so the way is what proves it).
@@ -99,7 +99,7 @@ public sealed class MergeEntryWordsTests : ReviewTestsBase
         var (recording, subscription) = Record();
         using var _ = subscription;
 
-        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8]);
+        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr.ShouldNotBeNull().Head[..8]);
 
         result.Error.ShouldNotBeNull().ShouldContain("is behind its base");
         // The words are on the entry while it is Updating (one event holds both), not merely somewhere in the record.
@@ -117,9 +117,9 @@ public sealed class MergeEntryWordsTests : ReviewTestsBase
     {
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Pending, 1, 3);
         var (flight, _) = await Passed("1876");
-        _github.Queue = GhAnswers.MergeQueue("idle", _github.Pr!.Head);
+        _github.Queue = GhAnswers.MergeQueue("idle", _github.Pr.ShouldNotBeNull().Head);
         _github.Queues = true;
-        (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8])).Error.ShouldBeNull();
+        (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr.ShouldNotBeNull().Head[..8])).Error.ShouldBeNull();
         F(flight.Code).MergeWhenGreen.ShouldNotBeNull();
 
         await new PrChecks(_state, _github, TimeProvider.System, _flights, _legs).LookAsync(Ct);
@@ -133,7 +133,7 @@ public sealed class MergeEntryWordsTests : ReviewTestsBase
     {
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Pending, 1, 3);
         var (flight, _) = await Passed("1877");
-        (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8])).Error.ShouldBeNull();
+        (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr.ShouldNotBeNull().Head[..8])).Error.ShouldBeNull();
         F(flight.Code).MergeWhenGreen.ShouldNotBeNull();
 
         await new PrChecks(_state, _github, TimeProvider.System, _flights, _legs).LookAsync(Ct);
