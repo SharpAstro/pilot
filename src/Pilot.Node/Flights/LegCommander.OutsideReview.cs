@@ -56,7 +56,7 @@ public sealed partial class LegCommander
         }
         // One REST read of each run's state gives its attempt (for the log's key), whether it is completed and when it ended.
         var states = new Dictionary<long, RunState?>();
-        foreach (var runId in failed.Select(c => c.RunId!.Value).Distinct())
+        foreach (var runId in failed.Select(c => c.RunId).OfType<long>().Distinct())
         {
             try
             {
@@ -70,12 +70,16 @@ public sealed partial class LegCommander
         var found = new List<(FailedCheck Check, NoModelReview Review)>();
         foreach (var check in failed)
         {
-            // The attempt is the job's remembered one, else the run state's; with neither the log cannot be keyed and today's path is taken.
-            if (_outsideReviews.Attempt(check.JobId, states[check.RunId!.Value]) is not { } attempt)
+            if (check.RunId is not { } checkRun)
             {
                 return false;
             }
-            var answer = await _outsideReviews.AskJobAsync(flight.RepoPath, check.RunId!.Value, attempt, check.Name, cancellationToken);
+            // The attempt is the job's remembered one, else the run state's; with neither the log cannot be keyed and today's path is taken.
+            if (_outsideReviews.Attempt(check.JobId, states[checkRun]) is not { } attempt)
+            {
+                return false;
+            }
+            var answer = await _outsideReviews.AskJobAsync(flight.RepoPath, checkRun, attempt, check.Name, cancellationToken);
             if (!answer.Known || answer.NoModel is not { } review)
             {
                 return false;
@@ -87,7 +91,10 @@ public sealed partial class LegCommander
         // A run is run again (gh run rerun --failed) once for all its no-model jobs.
         foreach (var (check, review) in found.DistinctBy(f => f.Check.RunId))
         {
-            var runId = check.RunId!.Value;
+            if (check.RunId is not { } runId)
+            {
+                continue;
+            }
             var run = states[runId];
             // The log already says no model, so a run state gh could not read is no reason to send the flight back: the rerun waits for a look
             // that can read it, and the card is raised without a time.

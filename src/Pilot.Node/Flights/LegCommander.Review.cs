@@ -791,7 +791,7 @@ public sealed partial class LegCommander
         var allowedBefore = flight.ReviewRoundsAllowed;
         // Recorded first, as the go-around reads the loop as no longer held; taken back if the go-around refuses (below).
         Record(flight.Code, f => f with { ReviewRoundsAllowed = rounds + 1 });
-        var findings = flight.Review!.Report ?? "";
+        var findings = flight.Review?.Report ?? "";
         if (person && state.Legs(flight.Code).OrderBy(l => l.Order).LastOrDefault() is { } last)
         {
             var why = string.Join(' ', command.Args ?? []).Trim();

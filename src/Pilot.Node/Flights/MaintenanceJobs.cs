@@ -76,7 +76,7 @@ public sealed class MaintenanceJobs(NodeState state, string projectsFolder, Time
             return found;
         }
         var live = state.Sessions().Where(s => s.State is not (SessionState.Ended or SessionState.Failed))
-            .Select(s => s.Cwd).Where(c => !string.IsNullOrEmpty(c)).Select(c => ProjectFolderOf(c!)).ToList();
+            .Select(s => s.Cwd).OfType<string>().Where(c => c.Length > 0).Select(c => ProjectFolderOf(c)).ToList();
         var cutoff = time.GetUtcNow().UtcDateTime - TimeSpan.FromDays(Math.Max(1, ScratchDays()));
         string[] folders;
         try

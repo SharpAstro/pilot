@@ -192,10 +192,10 @@ public sealed partial class JobRunner
         try
         {
             var (plan, why) = await PlanOfAsync(job, limit.Token);
-            if (plan is null)
+            if (plan is not { RepoPath: { } planRepoPath, Refs: { } planRefs })
             {
                 // Nothing of the VM exists yet, and the log is untouched: the job goes back to be run on this machine, saying why.
-                BackToThisMachine(job, run, why!);
+                BackToThisMachine(job, run, why ?? "the plan for the VM names no repo or refs");
                 return;
             }
             var writer = log = new CloudLogWriter(job.LogPath);
@@ -230,15 +230,15 @@ public sealed partial class JobRunner
             {
                 JobId = job.Id,
                 Cloud = cloud,
-                RepoPath = plan.RepoPath!,
-                Refs = plan.Refs!,
+                RepoPath = planRepoPath,
+                Refs = planRefs,
                 Fetch = plan.Fetch,
                 Command = plan.Command,
                 TmpFolder = CloudTmpOf(options.DataFolder, job.Id),
                 Log = OnLine,
             };
             asked = true;
-            result = await CloudBench!.RunWithRetryAsync(request, CloudAttempts, limit.Token);
+            result = await (CloudBench ?? throw new InvalidOperationException("a cloud job started with no cloud bench attached")).RunWithRetryAsync(request, CloudAttempts, limit.Token);
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested)
         {
@@ -488,7 +488,7 @@ public sealed partial class JobRunner
 
         public CloudLogWriter(string path)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(PathFolder.Of(path));
             _writer = new StreamWriter(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
         }
 

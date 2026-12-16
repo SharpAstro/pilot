@@ -54,9 +54,9 @@ public static class IdeaRows
 
         // Plan moves the issue out of the Ideas milestone, so it is no longer listed there: an idea whose flight has not landed
         // stays as a Planned row, made from the flight, until the flight lands.
-        foreach (var flight in flights.Where(f => f.FromIdea is { Length: > 0 } && FliesIdea(f, repo, f.FromIdea!)))
+        foreach (var flight in flights.Where(f => f.FromIdea is { Length: > 0 } fromIdea && FliesIdea(f, repo, fromIdea)))
         {
-            if (!IdeaIds.TryNumber(flight.FromIdea!, out var number) || listed.Any(i => i.Number == number))
+            if (flight.FromIdea is not { } flightIdea || !IdeaIds.TryNumber(flightIdea, out var number) || listed.Any(i => i.Number == number))
             {
                 continue;
             }
@@ -527,8 +527,9 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
         var saved = await SaveAsync(name, path, number, mine, startedFrom,
             async (now, text) =>
             {
-                var body = await FileImagesAsync(path, text!.Body, filed, cancellationToken);
-                return await github.EditIssueAsync(path, number, text.Title, body, now.UpdatedAt, cancellationToken);
+                var toSave = text ?? mine;
+                var body = await FileImagesAsync(path, toSave.Body, filed, cancellationToken);
+                return await github.EditIssueAsync(path, number, toSave.Title, body, now.UpdatedAt, cancellationToken);
             }, cancellationToken);
         await RefreshAsync(name, path, cancellationToken);
         return saved.Card is { } card
@@ -642,7 +643,7 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
 
         // An idea marked as needing a design waits for one (PIL1152): its design must have a published version, or the person plans anyway.
         var linked = Designs?.ForIdea(NodeState.IdeaKey(name, id), state.IdeaMoves()) ?? [];
-        var published = linked.Where(d => d.Current is not null).ToArray();
+        var published = linked.SelectMany(d => d.Current is { } version ? new[] { (Design: d, Version: version) } : []).ToArray();
         if (!anyway && linked.FirstOrDefault(d => d.Current is null) is { } unpublished)
         {
             throw new FlightException($"{unpublished.Id} has no published version: publish one (pilot design publish {unpublished.Id} --why ...), or plan anyway ({Verbs.AnywayFlag})");
@@ -673,9 +674,9 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
             var recorded = published.Select(d =>
             {
                 var prototype = Designs is { } designStore
-                    ? Path.Combine(designStore.FolderOf(d.Id), DesignStore.VersionsFolderName, "v" + d.Current!.Value.ToString(CultureInfo.InvariantCulture), DesignStore.PrototypeFile)
+                    ? Path.Combine(designStore.FolderOf(d.Design.Id), DesignStore.VersionsFolderName, "v" + d.Version.ToString(CultureInfo.InvariantCulture), DesignStore.PrototypeFile)
                     : null;
-                return new FlightDesignRow { Id = d.Id, Version = d.Current!.Value, Sha256 = prototype is not null && File.Exists(prototype) ? DesignStore.Sha256Of(prototype) : null };
+                return new FlightDesignRow { Id = d.Design.Id, Version = d.Version, Sha256 = prototype is not null && File.Exists(prototype) ? DesignStore.Sha256Of(prototype) : null };
             }).ToArray();
             state.PutFlight(flight with { FromIdea = id, Designs = recorded });
         }
@@ -697,7 +698,7 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
         if (published.Length > 0 && saysDesigns)
         {
             // One comment lists every design and its version (PIL1185); a design build comments its own whole text instead.
-            var lines = string.Join('\n', published.Select(d => $"- {d.Id} v{d.Current!.Value.ToString(CultureInfo.InvariantCulture)} ({d.Title}): pilot design show {d.Id}"));
+            var lines = string.Join('\n', published.Select(d => $"- {d.Design.Id} v{d.Version.ToString(CultureInfo.InvariantCulture)} ({d.Design.Title}): pilot design show {d.Design.Id}"));
             try
             {
                 await github.CommentIssueAsync(path, issue.Number, $"Designs: the flight's legs build to {(published.Length == 1 ? "this design" : "these designs")}.\n{lines}", cancellationToken);

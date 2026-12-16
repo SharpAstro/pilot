@@ -325,8 +325,12 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
                 .Where(i => i.Open && ((i.Labels ?? []).Contains(DeferredRoutes.FollowUpLabel, StringComparer.OrdinalIgnoreCase) || i.Title.StartsWith(TitlePrefix, StringComparison.Ordinal)))
                 .Select(i => (i.Number, i.Title, (DateTimeOffset?)i.CreatedAt))];
         }
+        if (github is null)
+        {
+            return [];
+        }
         var found = new Dictionary<int, (int, string, DateTimeOffset?)>();
-        foreach (var issue in await github!.LabelledIssuesAsync(path, DeferredRoutes.FollowUpLabel, cancellationToken))
+        foreach (var issue in await github.LabelledIssuesAsync(path, DeferredRoutes.FollowUpLabel, cancellationToken))
         {
             found[issue.Number] = (issue.Number, issue.Title, issue.CreatedAt);
         }

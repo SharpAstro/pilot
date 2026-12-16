@@ -162,8 +162,9 @@ public sealed partial class GhCli
         {
             var jq = alsoCore ? "[.resources.graphql.reset, .resources.core.reset] | @tsv" : ".resources.graphql.reset";
             var (exit, output, _) = await GhAsync(["api", "rate_limit", "--jq", jq], AppContext.BaseDirectory, cancellationToken);
-            var resets = output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(t => long.TryParse(t, out var e) ? (long?)e : null).ToList();
-            return exit == 0 && resets.Count > 0 && resets.All(e => e is not null) ? DateTimeOffset.FromUnixTimeSeconds(resets.Min()!.Value) : null;
+            var read = output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(t => long.TryParse(t, out var e) ? e : null as long?).ToList();
+            var resets = read.OfType<long>().ToList();
+            return exit == 0 && resets.Count > 0 && resets.Count == read.Count ? DateTimeOffset.FromUnixTimeSeconds(resets.Min()) : null;
         }
         catch (Exception ex) when (ex is FlightException or IOException or System.ComponentModel.Win32Exception)
         {

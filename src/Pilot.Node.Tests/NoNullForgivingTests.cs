@@ -32,7 +32,6 @@ public sealed partial class NoNullForgivingTests
     [
         ("Pilot.Node.Tests/", 2198),
         ("Pilot.Gui.Tests/", 733),
-        ("Pilot.Node/Flights/", 268),
     ];
 
     private static string Src()

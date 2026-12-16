@@ -118,7 +118,10 @@ public sealed record DesignQuestion(PrFinding Finding, string Question, IReadOnl
         var reasons = new List<string>();
         foreach (var question in questions)
         {
-            var one = question.OnlyReaching!;
+            if (question.OnlyReaching is not { } one)
+            {
+                return null;
+            }
             var others = question.Options.Where(o => !ReferenceEquals(o, one)).ToList();
             var why = others.Count == 0
                 ? $"{PrReviews.Clean(one.Text, 120)} is the only option that reaches the criteria ({Criteria}), and no other was offered."

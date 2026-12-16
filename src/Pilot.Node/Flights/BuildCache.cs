@@ -152,7 +152,7 @@ public static class BuildCache
         // Seed and plane build on the same references: the packages (a plane's probe is shut, PIL802), unless the flight builds on sibling source.
         // Without it a main clone's 3-level probe finds the sibling beside it and the keys of the two would never match.
         var siblings = setsSiblings ? null : $"-p:{PlaneOutput.UseLocalSiblings}={(siblingSource ? "true" : "false")}";
-        var shared = string.Join(' ', new[] { config, cacheOn, siblings }.Where(s => s is not null).Concat(extra)!);
+        var shared = string.Join(' ', new[] { config, cacheOn, siblings }.OfType<string>().Concat(extra));
         var build = string.Join(' ', new[]
         {
             "&", Quote(msBuild), project, "-graph -reportfileaccesses -m -nologo -v:m -clp:Summary", shared,

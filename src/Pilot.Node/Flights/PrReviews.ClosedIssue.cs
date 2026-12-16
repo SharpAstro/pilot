@@ -139,7 +139,7 @@ public sealed partial class PrReviews
             {
                 continue;
             }
-            var current = Of(PrRef.Parse(subject)!) ?? review;
+            var current = Of(PrRef.Of(review.Repo, review.Number)) ?? review;
             var key = $"{ClosedIssueKind}:{IssueList(issues)}";
             if (AllKept(current, issues) || current.Raised.Contains(key))
             {

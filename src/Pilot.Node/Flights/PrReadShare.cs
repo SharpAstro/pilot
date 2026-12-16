@@ -52,13 +52,12 @@ public static class PrReadShare
     private static PrReadPlan PlanRepo(string self, string repo, IReadOnlyCollection<string> flying, TimeSpan pace, DateTimeOffset now, IReadOnlyCollection<PrReadPeer> peers, bool holds)
     {
         // A peer's fresh read: the newest, ties to the lower name.
-        var fresh = peers.Select(p => (Peer: p, Stamp: StampOf(p, repo)))
-            .Where(x => x.Stamp is { } s && now - s.ReadAt < pace)
-            .OrderByDescending(x => x.Stamp!.ReadAt).ThenBy(x => x.Peer.Name, StringComparer.OrdinalIgnoreCase)
+        var fresh = peers.SelectMany(p => StampOf(p, repo) is { } stamp && now - stamp.ReadAt < pace ? new[] { (Peer: p, Stamp: stamp) } : [])
+            .OrderByDescending(x => x.Stamp.ReadAt).ThenBy(x => x.Peer.Name, StringComparer.OrdinalIgnoreCase)
             .FirstOrDefault();
-        if (fresh.Peer is { } taken)
+        if (fresh.Peer is { Row: { } takenRow } taken)
         {
-            return new PrReadPlan.Taken(repo, taken.Name, fresh.Stamp!.ReadAt, [.. taken.Row!.PullRequests.Where(p => Same(p.Repo, repo))], fresh.Stamp.By) { Closed = [.. taken.Row.Closed.Where(c => Same(c.Repo, repo))] };
+            return new PrReadPlan.Taken(repo, taken.Name, fresh.Stamp.ReadAt, [.. takenRow.PullRequests.Where(p => Same(p.Repo, repo))], fresh.Stamp.By) { Closed = [.. takenRow.Closed.Where(c => Same(c.Repo, repo))] };
         }
 
         // Peers that track it: they stamped it, hold PRs of it, or fly in it.

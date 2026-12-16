@@ -91,7 +91,7 @@ public sealed partial class LegCommander
         var row = new MergeRow
         {
             Flight = flight.Code, Repo = flight.Repo, Pr = flight.PullRequest, Head = head, Method = method, State = MergeEntryState.Waiting,
-            By = standing ? existing!.By : by, AddedAt = standing ? existing!.AddedAt : at, ChangedAt = at,
+            By = existing is { Open: true } standingRow ? standingRow.By : by, AddedAt = existing is { Open: true } standingAdded ? standingAdded.AddedAt : at, ChangedAt = at,
         };
         lock (_turns)
         {
@@ -413,7 +413,7 @@ public sealed partial class LegCommander
         BatchResult result;
         try
         {
-            var members = ready.Select(r => new BatchEntry(r.Entry.Flight, r.Entry.Pr!.Value, r.Head)).ToList();
+            var members = ready.SelectMany(r => r.Entry.Pr is { } readyPr ? new[] { new BatchEntry(r.Entry.Flight, readyPr, r.Head) } : []).ToList();
             foreach (var member in members)
             {
                 SetEntry(member.Flight, MergeEntryState.Batched, $"in a batch of {members.Count} PRs: its CI runs once for them");
@@ -509,6 +509,10 @@ public sealed partial class LegCommander
     /// </summary>
     private async Task<string?> ReadyForBatchAsync(MergeRow entry, FlightRow flight, CancellationToken cancellationToken)
     {
+        if (entry.Pr is not { } prNumber)
+        {
+            return null;
+        }
         PullRequest pr;
         try
         {
@@ -518,7 +522,7 @@ public sealed partial class LegCommander
         {
             return null;
         }
-        if ((await github.ChecksSummaryAsync(flight.RepoPath, entry.Pr!.Value, cancellationToken))?.Status != ChoiceStatus.Passing)
+        if ((await github.ChecksSummaryAsync(flight.RepoPath, prNumber, cancellationToken))?.Status != ChoiceStatus.Passing)
         {
             return null;
         }

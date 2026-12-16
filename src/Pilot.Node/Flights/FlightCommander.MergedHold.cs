@@ -136,7 +136,7 @@ public sealed partial class FlightCommander
     {
         state.CloseCardsAbout(Verbs.FlightTarget(held), "the card was remade", MergedHoldKind);
         // The waited-for flight is read from the disconnect command the line ends with, not from its wording (the review of #975).
-        var ons = lines.Select(l => OnOf(l)!).ToList();
+        var ons = lines.Select(l => OnOf(l)).OfType<string>().ToList();
         var title = lines.Count == 1
             ? lines[0][..lines[0].IndexOf(". ", StringComparison.Ordinal)]
             : $"{held} is held on {lines.Count} flights that are done";

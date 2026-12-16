@@ -177,9 +177,10 @@ public sealed partial class FlightCommander
         {
             if (title.Length == 0)
             {
-                var path = RepoCatalog.Locate(github!, Repos, flight.RepoPath, repo)
+                var titleGithub = github ?? throw new FlightException($"this node reads no GitHub, so issue #{numberText}'s title cannot be read: give --title");
+                var path = RepoCatalog.Locate(titleGithub, Repos, flight.RepoPath, repo)
                     ?? throw new FlightException($"{repo} is not cloned on this machine (looked {RepoCatalog.LookedIn(flight.RepoPath, Repos)}), so issue #{numberText}'s title cannot be read: give --title");
-                title = (await github!.IssueTitleAsync(path, number, cancellationToken))?.Trim() ?? "";
+                title = (await titleGithub.IssueTitleAsync(path, number, cancellationToken))?.Trim() ?? "";
                 if (title.Length == 0)
                 {
                     throw new FlightException($"{repo}#{numberText} has no title to read: give --title");

@@ -199,8 +199,7 @@ public static class PullRequestSearch
             return [.. nodes.EnumerateArray()
                 .Where(n => Text(n, "state") == "OPEN" && Text(n, "mergeable") == "MERGEABLE" && n.TryGetProperty("canBeRebased", out var can) && can.ValueKind == JsonValueKind.False)
                 .Select(n => (Repo: n.TryGetProperty("repository", out var r) ? Text(r, "nameWithOwner") : null, Base: Text(n, "baseRefName")))
-                .Where(n => n.Repo is not null && n.Base is not null)
-                .Select(n => (n.Repo!, n.Base!))
+                .SelectMany(n => n.Repo is { } repo && n.Base is { } baseRef ? new[] { (repo, baseRef) } : [])
                 .Distinct()];
         }
         catch (JsonException)

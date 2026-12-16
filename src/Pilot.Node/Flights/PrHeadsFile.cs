@@ -50,7 +50,7 @@ public sealed class PrHeadsFile(string file)
                 .GroupBy(c => c.Repo, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
             var repos = stamps.Keys.Concat(row.PullRequests.Select(p => p.Repo)).Concat(closedBy.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
 
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
+            Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(file)));
             var temp = file + ".tmp";
             using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
             using (var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
@@ -67,8 +67,8 @@ public sealed class PrHeadsFile(string file)
                     json.WriteString("readAt", stamp?.ReadAt ?? row.ReadAt);
                     json.WriteString("readBy", stamp?.By ?? Machine);
                     json.WriteStartObject("heads");
-                    var open = byRepo.TryGetValue(repo, out var prs) ? prs.GroupBy(p => p.Head!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal) : [];
-                    var closed = closedBy.TryGetValue(repo, out var cs) ? cs.GroupBy(c => c.Head!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal) : [];
+                    var open = byRepo.TryGetValue(repo, out var prs) ? prs.GroupBy(p => p.Head ?? "", StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal) : [];
+                    var closed = closedBy.TryGetValue(repo, out var cs) ? cs.GroupBy(c => c.Head ?? "", StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal) : [];
                     foreach (var head in open.Keys.Concat(closed.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
                     {
                         json.WriteStartObject(head);
@@ -88,7 +88,10 @@ public sealed class PrHeadsFile(string file)
                             json.WriteNumber("number", pr.Number);
                             json.WriteString("url", pr.Url);
                             json.WriteString("state", pr.State);
-                            json.WriteString("closedAt", pr.ClosedAt!.Value);
+                            if (pr.ClosedAt is { } closedAt)
+                            {
+                                json.WriteString("closedAt", closedAt);
+                            }
                         }
                         json.WriteEndObject();
                     }

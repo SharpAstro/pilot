@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Pilot.Contracts;
 
 namespace Pilot.Node.Flights;
 
@@ -35,7 +36,7 @@ public static class PlaneSettings
                 disabled.Add((JsonNode)JsonValue.Create(name));
             }
             root["disabledMcpjsonServers"] = disabled;
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            Directory.CreateDirectory(PathFolder.Of(file));
             using (var stream = File.Create(file))
             using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
             {

@@ -153,7 +153,7 @@ public sealed class Compactor(NodeState state, Watchtower watchtower, Func<Comma
     /// <summary>The background sessions the node will wake again, idle now, with what their summary keeps.</summary>
     public IEnumerable<(SessionRow Row, string Focus)> Kept()
     {
-        var waiting = state.Jobs().Where(j => j.State is JobState.Running or JobState.Queued && j.Owner is not null).Select(j => j.Owner!).ToHashSet(StringComparer.Ordinal);
+        var waiting = state.Jobs().Where(j => j.State is JobState.Running or JobState.Queued).Select(j => j.Owner).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var watching = watchtower.Keeping() is not null;
         var current = watchtower.Current()?.Id;
         // A stream watchtower is never stopped for being quiet, so an idle one with nothing to watch is kept small too: it never fills up
@@ -314,13 +314,14 @@ public sealed class Compactor(NodeState state, Watchtower watchtower, Func<Comma
                     }
                 }
             }
-            if (!full && !cooling && chatty is null)
+            var compactWhy = full
+                ? string.Create(CultureInfo.InvariantCulture, $"its context reached {100.0 * row.ContextTokens / row.ContextWindow:0}% of its window")
+                : cooling ? $"idle {Minutes(now - last)} with {Tokens(row.ContextTokens)} of context, before its prompt cache went cold" : chatty;
+            if (compactWhy is null)
             {
                 continue;
             }
-            var didCompact = await CompactAsync(row, focus, full
-                ? string.Create(CultureInfo.InvariantCulture, $"its context reached {100.0 * row.ContextTokens / row.ContextWindow:0}% of its window")
-                : cooling ? $"idle {Minutes(now - last)} with {Tokens(row.ContextTokens)} of context, before its prompt cache went cold" : chatty!, cancellationToken);
+            var didCompact = await CompactAsync(row, focus, compactWhy, cancellationToken);
             if (didCompact && full && !isTower)
             {
                 _compactedFull[key] = new FullBound(row.ContextTokens);

@@ -18,7 +18,7 @@ public sealed partial class LegCommander
         lock (_causeGate)
         {
             Adopt();
-            return [.. _causes.Values.Where(l => l is { Kind: StartCauseKind.UntrustedFolder, WindowOpen: true, Folder: not null }).Select(l => l.Folder!)];
+            return [.. _causes.Values.Select(l => l is { Kind: StartCauseKind.UntrustedFolder, WindowOpen: true, Folder: { } openFolder } ? openFolder : null).OfType<string>()];
         }
     }
 
@@ -33,7 +33,7 @@ public sealed partial class LegCommander
                 return;
             }
             lines.WindowOpen = open;
-            var card = Verbs.RepoTarget(lines.Folder!);
+            var card = Verbs.RepoTarget(folder);
             if (state.CardsOf(CardKinds.StartCause, card).FirstOrDefault(c => c.State == CardState.Open) is { } shown)
             {
                 state.UpdateCard(shown.Id, CauseTitle(lines), CauseDetail(lines), CauseChoices(lines), null, summary: CauseSummary(lines));

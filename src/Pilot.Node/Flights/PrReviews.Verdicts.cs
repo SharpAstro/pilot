@@ -239,7 +239,7 @@ public sealed partial class PrReviews
             {
                 continue;
             }
-            var pr = PrRef.Parse($"{review.Repo}#{review.Number}")!;
+            var pr = PrRef.Of(review.Repo, review.Number);
             var subject = Verbs.PrTarget(pr.Repo, pr.Number);
             var (posted, notPosted, retryAt) = await PostIfOpenAsync(pr, subject, cancellationToken);
             if (retryAt is { } again)
@@ -366,7 +366,7 @@ public sealed partial class PrReviews
     private async Task WriteDraftAsync(PrReviewRow review, string? login, CancellationToken cancellationToken)
     {
         var path = review.Draft ?? throw new FlightException($"{review.Repo}#{review.Number}'s review has no draft path");
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(PathFolder.Of(path));
         await File.WriteAllBytesAsync(path, Payload(review, login), cancellationToken);
     }
 

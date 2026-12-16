@@ -95,7 +95,7 @@ public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action
         {
             names = [.. _peers.Keys];
         }
-        return [.. names.Where(IsAway).Select(n => (n, Since(n)!.Value)).OrderBy(a => a.n, StringComparer.OrdinalIgnoreCase)];
+        return [.. names.Where(IsAway).SelectMany(n => Since(n) is { } since ? new[] { (n, since) } : []).OrderBy(a => a.n, StringComparer.OrdinalIgnoreCase)];
     }
 
     /// <summary>The line that says a peer is away: <c>LE1 away since 2026-11-24 14:03 UTC: skipped until it answers</c>.</summary>

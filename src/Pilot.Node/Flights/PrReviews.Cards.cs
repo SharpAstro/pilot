@@ -328,7 +328,7 @@ public sealed partial class PrReviews
     {
         var subject = Verbs.PrTarget(review.Repo, review.Number);
         ClosePrActingCardsOfGonePr(review, subject, said);
-        if (Of(PrRef.Parse(subject)!) is { State: PrReviewState.Reviewed } current && !_graced.ContainsKey(subject))
+        if (Of(PrRef.Of(review.Repo, review.Number)) is { State: PrReviewState.Reviewed } current && !_graced.ContainsKey(subject))
         {
             await EndAsync(current, $"the PR is {said}", cancellationToken);
         }

@@ -269,7 +269,7 @@ public sealed class GhCallLog(GhCallCounter counter, Action<string> write, TimeP
 
     private (string Text, long Spent) Describe(bool read)
     {
-        if (!read || budget!.Current is not { Remaining: { } left } now)
+        if (!read || budget?.Current is not { Remaining: { } left } now)
         {
             // The last edge is kept: the next read can still tell what the span spent, unless a reset came between.
             return ("GitHub: could not be read", 0);

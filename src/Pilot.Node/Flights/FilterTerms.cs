@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Pilot.Contracts;
 
 namespace Pilot.Node.Flights;
 
@@ -200,7 +201,7 @@ public static partial class FilterTerms
             if (File.Exists(full))
             {
                 var ext = Path.GetExtension(full);
-                return ext.Equals(".csproj", StringComparison.OrdinalIgnoreCase) ? [Path.GetDirectoryName(full)!] : SolutionTests(full);
+                return ext.Equals(".csproj", StringComparison.OrdinalIgnoreCase) ? [PathFolder.Of(full)] : SolutionTests(full);
             }
             if (Directory.Exists(full))
             {
@@ -223,14 +224,14 @@ public static partial class FilterTerms
     {
         var found = new List<string>();
         var text = File.ReadAllText(solution);
-        var dir = Path.GetDirectoryName(solution)!;
+        var dir = PathFolder.Of(solution);
         var regex = Path.GetExtension(solution).Equals(".slnx", StringComparison.OrdinalIgnoreCase) ? SlnxProject() : SlnProject();
         foreach (Match m in regex.Matches(text))
         {
             var csproj = Path.GetFullPath(m.Groups[1].Value.Replace('\\', Path.DirectorySeparatorChar), dir);
             if (File.Exists(csproj) && IsTestProject(csproj))
             {
-                found.Add(Path.GetDirectoryName(csproj)!);
+                found.Add(PathFolder.Of(csproj));
             }
         }
         return found;
@@ -578,9 +579,9 @@ public static partial class FilterTerms
                 i = ReadAttributes(t, i, attrs);
                 if (i + 1 < t.Count && !t[i + 1].Is("["))
                 {
-                    if (attrs.Any(IsTestAttribute) && MethodName(t, i + 1) is { } method)
+                    if (attrs.Any(IsTestAttribute) && MethodName(t, i + 1) is { } method && scopes[^1].Info is { } typeInfo)
                     {
-                        scopes[^1].Info!.Methods.Add(method);
+                        typeInfo.Methods.Add(method);
                     }
                     attrs.Clear();
                 }
