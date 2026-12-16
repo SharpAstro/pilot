@@ -118,9 +118,9 @@ public sealed class CountMarksTests
         marks.Select(m => m.Icon).ShouldBe([CountIcon.Flying, CountIcon.Queued, CountIcon.Held, CountIcon.OnHold, CountIcon.FixRounds]);
         foreach (var mark in marks)
         {
-            mark.Words.ShouldBe(CountMark.WordsOf(mark.Icon!, mark.Count), mark.Text);
+            mark.Words.ShouldBe(CountMark.WordsOf(mark.Icon.ShouldNotBeNull(), mark.Count), mark.Text);
         }
-        marks.Where(m => m.Icon != CountIcon.FixRounds).ShouldAllBe(m => m.Words == m.Icon!.Word);
+        marks.Where(m => m.Icon != CountIcon.FixRounds).ShouldAllBe(m => m.Words == m.Icon.ShouldNotBeNull().Word);
         new CountMark(1, CountMark.WordsOf(CountIcon.FixRounds, 1), CountIcon.FixRounds).Words.ShouldBe("fix round");
         CountMark.WordsOf(CountIcon.Landed, 1).ShouldBe("landed hidden");
         CountMark.WordsOf(CountIcon.Queued, 5).ShouldBe(CountIcon.Queued.Word);
