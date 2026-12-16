@@ -230,6 +230,17 @@ public sealed class PrHeadsFileTests : IDisposable
     }
 
     [Fact]
+    public void ADraftPrIsWrittenOpenWithDraftTrueAndAReadyOneWithDraftFalse()
+    {
+        var ready = Recorded("ready") with { Repo = "SharpAstro/pilot", Number = 80, Head = "ready-one", Draft = false };
+        var heads = Written([ready, ready with { Number = 81, Head = "draft-one", Draft = true }], []);
+
+        var draft = heads.GetProperty("draft-one");
+        (draft.GetProperty("state").GetString(), draft.GetProperty("draft").GetBoolean()).ShouldBe(("open", true));
+        heads.GetProperty("ready-one").GetProperty("draft").GetBoolean().ShouldBeFalse();
+    }
+
+    [Fact]
     public void TheVersionIsTwo() => PrHeadsFile.Version.ShouldBe(2);
 
     [Fact]

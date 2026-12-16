@@ -1157,7 +1157,7 @@ write is logged (`pull request watch: could not write pr-heads.json: ...`) and n
       "readAt": "2026-12-13T08:16:58+00:00",
       "readBy": "DE1",
       "heads": {
-        "flight/pil1809": { "number": 1810, "url": "https://github.com/SharpAstro/pilot/pull/1810", "state": "open", "checks": "pending", "label": "Checks running 4/7" },
+        "flight/pil1809": { "number": 1810, "url": "https://github.com/SharpAstro/pilot/pull/1810", "state": "open", "draft": false, "checks": "pending", "label": "Checks running 4/7" },
         "flight/pil1811": { "number": 1815, "url": "https://github.com/SharpAstro/pilot/pull/1815", "state": "merged", "closedAt": "2026-12-12T21:40:11+00:00" }
       }
     },
@@ -1168,13 +1168,15 @@ write is logged (`pull request watch: could not write pr-heads.json: ...`) and n
 
 - `checks` is one of `failing` (a check failed), `pending` (checks running, or a required check still to report),
   `none` (the PR has no checks) and `passing`. `label` is the Pull requests page's chip words.
-- `state` is `open`, `merged` or `closed`. An open entry has `checks` and `label`; a merged or closed one has `closedAt`
+- `state` is `open`, `merged` or `closed`. An open entry has `draft`, `checks` and `label`; a merged or closed one has `closedAt`
   instead, so the status line finds a branch's merged or closed PR without calling `gh`.
 - A head lists its open PR, else its most recently closed one of **the last 7 days** (counted from the write, so an entry ages
   out between reads too). An open PR wins over a closed one, as `gh pr view <branch>` prefers it; between closed PRs from
   one head the most recently closed wins. A PR the node saw merge is written as `merged` by the next write (never as open), and kept so for 10 minutes
   if a lagging search still lists it as open. A repo that was read and has no PR to list is present with an empty `heads`
   object, so a reader tells "no PR" from "not read" (a repo absent).
+- `draft` is true while the open PR is a draft (GitHub will not merge it); a draft's `state` is still `open`. It was added
+  to version 2 without a bump, since a reader that ignores it reads the entry as it always did.
 - Two open PRs from one head name (forks) keep the most recently updated.
 - A reader judges freshness by each repo's `readAt` (a peer may have read the repo: `readBy`), never by the file's
   `writtenAt` or its modified time. `version` rises when a reader of the old shape would misread the new one (2 added `state` and the closed entries: a version-1 reader would take a merged entry for an open one).
