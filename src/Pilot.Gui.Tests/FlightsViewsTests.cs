@@ -112,11 +112,11 @@ public sealed class FlightsViewsTests
         using var _ = renderer;
 
         var line = FlightLine.Build(Six(), [], Live.At).Single(l => l.Code == "F");
-        line.StateDetail.ShouldBe("waiting for A");
+        line.StateDetail.ShouldBe("its plan is next, waiting for A to land");
         var arranged = Layout.Engine.Arrange(view.Tree(new FlightsScreen([line], "test", Live.At)), new Rect<float>(0, 0, 1400, 800),
             new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
         arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>()
-            .Select(t => t.Value).ShouldContain("waiting for A");
+            .Select(t => t.Value).ShouldContain("its plan is next, waiting for A to land");
         FlightCanvas.GridCardHeight.ShouldBeGreaterThan(FlightCanvas.CardHeight);
     }
 
@@ -155,7 +155,7 @@ public sealed class FlightsViewsTests
 
         var line = FlightLine.Build([queued], [], Live.At).Single();
 
-        (line.State, line.StateDetail).ShouldBe(("flying", "in the merge queue, position 2"));
+        (line.State, line.StateDetail).ShouldBe(("At the gate", "its plan is next, in the merge queue, position 2"));
         // Landed, it says when, whatever the queue said last.
         FlightLine.Build([queued with { State = FlightState.Landed, LandedAt = Live.At.AddMinutes(-3) }], [], Live.At).Single()
             .StateDetail.ShouldNotBe("in the merge queue, position 2");

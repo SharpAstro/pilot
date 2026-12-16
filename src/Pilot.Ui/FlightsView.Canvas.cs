@@ -101,7 +101,7 @@ internal sealed partial class FlightsView<TSurface>
         }
         else
         {
-            var state = line.ShownDetail is null ? line.StateHead : $"{line.StateHead} · {line.ShownDetail}";
+            var state = line.StateOneLine;
             rows.Add(Layout.Builder.Text(state, 12f, color).RowH(18f).WithTooltip(line.StateHover));
         }
         rows.Add(Whole(Layout.Builder.Text(line.Legs, 12f, landed ? Dim : Body).RowH(18f), line.Legs, CardLineFits));

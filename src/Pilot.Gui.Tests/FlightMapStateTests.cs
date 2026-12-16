@@ -215,7 +215,11 @@ public sealed class FlightMapStateTests
         route.Phase.ShouldBe(FlightPhase.Queued);
         route.QueuedWhy.ShouldBe(why);
         route.Plane.ShouldBeNull();
-        view.MapWords.Select(w => w.Text).ShouldContain($"queued: {why}");
+        // The note says the place line (#1891), not "queued": the word, what is next, the wait and since when.
+        route.Note.ShouldNotBeNull().Text.ShouldStartWith(code == "QDN" ? "Circling · " : "At the gate · ");
+        var head = route.Note.Text.Substring(0, 30);
+        // Cut at its width with an ellipsis where long: the word and its since come first, the whole is the hover below.
+        view.MapWords.Select(w => w.Text).ShouldContain(t => t.StartsWith(head, StringComparison.Ordinal));
         Hit(view, $"map:{code}:note").Tooltip.ShouldNotBeNull().ShouldContain(why);
         // A flight whose leg flies has no queue reason and no note.
         view.Map.Route("FLY")!.QueuedWhy.ShouldBeNull();
@@ -233,21 +237,23 @@ public sealed class FlightMapStateTests
             view.Render(new FlightsScreen(FlightMapWorld.Lines(flights, legs), "test", Live.At), new RectF32(0, 0, 1800, 1000));
 
             Hit(view, "map:QRW:note").Tooltip.ShouldNotBeNull().ShouldContain(FlightMapWorld.Why);
-            view.MapWords.Select(w => w.Text).ShouldContain(t => t.StartsWith("queued", StringComparison.Ordinal));
+            view.MapWords.Select(w => w.Text).ShouldContain(t => t.StartsWith("At the gate", StringComparison.Ordinal));
         }
     }
 
     [Theory]
-    [InlineData("BTW", "between legs")]
+    [InlineData("BTW", "Layover · since {since} · node-merge-queue-leg2 is next")]
     [InlineData("FAL", "leg failed: node-merge-queue-leg2")]
     [InlineData("CHG", "fixing")]
-    [InlineData("HLD", "on hold by seb: wait")]
+    [InlineData("HLD", "On hold · since {since} · by seb: wait")]
     public void AFlightWithNoPlaneToSayWhereItIsSaysSoInWords(string code, string words)
     {
         var (flights, legs) = FlightMapWorld.World();
         var (renderer, view) = Show(FlightMapWorld.Lines(flights, legs), 1800, 1000, night: false);
         using var _ = renderer;
 
+        // The since is the flight's own time in this machine's zone (the flights are made at Live.At, shown today).
+        words = words.Replace("{since}", Live.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture), StringComparison.Ordinal);
         var route = view.Map.Route(code)!;
         route.Note.ShouldNotBeNull().Text.ShouldStartWith(words);
         view.MapWords.Select(w => w.Text).ShouldContain(t => t.StartsWith(words, StringComparison.Ordinal) && !t.EndsWith('…'));

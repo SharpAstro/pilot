@@ -54,20 +54,22 @@ public sealed class QueuedAsOfViewTests
         group.Why.ShouldBe(Why);
         group.WhyAsOf(TimeZoneInfo.Local, Now).ShouldBe(FlightPhases.WithAsOf(Why, flights.Max(f => f.QueuedAt), TimeZoneInfo.Local, Now));
         var note = FlightMap.Build([line]).Route(code)!.Note.ShouldNotBeNull();
-        note.Text.ShouldBe($"queued: {expected}");
-        note.Whole.ShouldBe($"Queued, not flying: {expected}");
+        note.Text.ShouldStartWith("At the gate · ");
+        note.Whole.ShouldContain(expected);
     }
 
     [Fact]
     public void TheTablesDetailCellOpensWithTheTimeSoTheCutAtItsWidthNeverHidesIt()
     {
         var line = Screen(Flights()).Lines.Single(l => l.Code == "PIL1");
-        var detail = line.RowDetail.ShouldNotBeNull();
-        detail.ShouldStartWith("queued (as of ");
-        detail.ShouldEndWith($": {Why}");
-        detail.Substring(0, 24).ShouldContain("as of ");
-        Screen(Flights()).Lines.Single(l => l.Code == "PIL3").RowDetail.ShouldBe($"queued: {Why}");
-        Screen(Flights()).Lines.Single(l => l.Code == "PIL2").RowDetail.ShouldNotBeNull().ShouldContain("not asked since");
+        // The word with its since is the cell's first line, so a cut of the second never hides the time; the whole reason with its as-of is the hover (#1891).
+        line.StateHead.ShouldStartWith("At the gate · since ");
+        line.RowDetail.ShouldNotBeNull().ShouldContain(Why);
+        line.StateHover.ShouldContain("(as of ");
+        line.StateHover.ShouldEndWith(")");
+        Screen(Flights()).Lines.Single(l => l.Code == "PIL3").StateHover.ShouldContain(Why);
+        Screen(Flights()).Lines.Single(l => l.Code == "PIL3").StateHover.ShouldNotContain("as of");
+        Screen(Flights()).Lines.Single(l => l.Code == "PIL2").StateHover.ShouldContain("not asked since");
     }
 
     [Fact]

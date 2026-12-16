@@ -147,9 +147,11 @@ public sealed class AdmissionViewsTests
 
         var waiting = lines.Single(l => l.Code == "PIL903");
         waiting.Queued.ShouldBe(LongWhy);
-        waiting.StateDetail.ShouldBe("queued: " + LongWhy);
+        // The place says what is next and the short wait; the whole reason is the hover (#1891).
+        waiting.StateDetail.ShouldNotBeNull().ShouldContain("waiting for an Opus slot");
+        waiting.StateHover.ShouldContain(LongWhy);
         waiting.PriorityMark.ShouldBeNull();
-        waiting.ToDumpLine().ShouldContain("queued: waiting for an Opus slot");
+        waiting.ToDumpLine().ShouldContain("waiting for an Opus slot");
 
         var priority = lines.Single(l => l.Code == "PIL902");
         priority.PriorityMark.ShouldBe(FlightMarks.PriorityMark);

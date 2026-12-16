@@ -122,7 +122,7 @@ public sealed class FlightMoveTests
         rows.Count.ShouldBe(1);
         var words = Runs(arranged, rows[0].Bounds);
         // Said, not only coloured: the row's State column says it under "flying", and the code is the row's.
-        words.Select(r => r.Text).ShouldContain("move failed");
+        words.Select(r => r.Text).ShouldContain(t => t.StartsWith("move failed", StringComparison.Ordinal));
         words.Select(r => r.Text).ShouldContain("TIA1611");
         screen.Lines.Single(l => l.Code == "TIA1611").ToDumpLine().ShouldContain("move failed");
         screen.Lines.Where(l => l.Code != "TIA1611").ShouldAllBe(l => l.MoveMark == null && !l.ToDumpLine().Contains("move failed", StringComparison.Ordinal));

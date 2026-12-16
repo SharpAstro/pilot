@@ -123,7 +123,7 @@ public sealed class HomeTests
         var jobs = Jobs(sessions);
         var home = new HomeScreen(Flights(Flight("ORB204", FlightState.Flying), Flight("ORB205", FlightState.Landed)), sessions, jobs, CardsScreen.Empty);
 
-        home.FlightChips.Select(c => c.Label).ShouldBe(["ORB204 · flying"]);
+        home.FlightChips.Select(c => c.Label).ShouldBe(["ORB204 · Flying"]);
         home.FlightChips.Single().Flight!.Code.ShouldBe("ORB204");
         home.SessionChips.ShouldAllBe(c => c.Session!.IsLive);
         home.SessionChips.Select(c => c.Label).ShouldContain("xy1-orb204-parser");
@@ -191,7 +191,7 @@ public sealed class HomeTests
         described.ShouldContain("Home");
         described.ShouldContain("1 flight flying");
         described.ShouldContain("Nothing waits on you");
-        described.ShouldContain("ORB204 · flying");
+        described.ShouldContain("ORB204 · Flying");
         described.ShouldContain("j14 · running");
     }
 
@@ -215,6 +215,6 @@ public sealed class HomeTests
         var sessions = Sessions();
         var dump = new HomeScreen(Flights(Flight("ORB204", FlightState.Flying)), sessions, Jobs(sessions), CardsScreen.Empty).ToDump();
 
-        dump.ShouldStartWith("flying: 1 flight flying · 1 leg flying · 1 live worker · 1 job running\nwaiting: Nothing waits on you\nflights: ORB204 · flying");
+        dump.ShouldStartWith("flying: 1 flight flying · 1 leg flying · 1 live worker · 1 job running\nwaiting: Nothing waits on you\nflights: ORB204 · Flying");
     }
 }

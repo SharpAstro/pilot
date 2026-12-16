@@ -172,7 +172,7 @@ public sealed class StaleFlightTests : IAsyncDisposable
         labels.ShouldContain($"ORB2 · {Mark}");
         labels.ShouldContain($"ORB3 · {Mark}");
         // The reachable node's chip is as it was; the down node keeps its pill, so two nodes are offered and the chip names SE1.
-        labels.ShouldContain("SE1 · TIA1 · flying");
+        labels.ShouldContain("SE1 · TIA1 · Flying");
         home.FlightChips.Where(c => c.Tone == "stale").Select(c => c.Flight!.Code).ShouldBe(["ORB2", "ORB3"]);
         // A last known row is not what is flying or held now.
         home.Flying.ShouldStartWith("1 flight flying");
@@ -339,7 +339,7 @@ public sealed class StaleFlightTests : IAsyncDisposable
 
         pages.Flights.Lines.ShouldAllBe(l => l.StaleMark == null && !l.ToDumpLine().Contains("stale", StringComparison.Ordinal));
         var home = new HomeScreen(pages.Flights, pages.Sessions, pages.Jobs, pages.Cards);
-        home.FlightChips.Select(c => c.Label).ShouldContain("DE1 · ORB2 · flying");
+        home.FlightChips.Select(c => c.Label).ShouldContain("DE1 · ORB2 · Flying");
         home.FlightChips.ShouldAllBe(c => c.Tone != "stale");
         using var renderer = new RgbaImageRenderer(1600, 900);
         var chrome = Chrome(renderer);

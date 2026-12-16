@@ -43,7 +43,7 @@ public sealed class FlightHoldPageTests
         var line = FlightLine.Build([Flight(true)], [], Live.At, [Leg(LegState.Done, 1), Leg(LegState.Planned, 2)]).Single();
 
         // The state says on hold (not flying), and the detail who and why, without saying it twice.
-        (line.State, line.StateDetail).ShouldBe(("on hold", $"by seb: {Why}"));
+        (line.State, line.StateDetail).ShouldBe(("On hold", $"by seb: {Why}"));
         var actions = FlightAction.For(line);
         actions.Select(a => a.Label).ShouldContain("Release");
         actions.Single(a => a.Label == "Release").Verb.ShouldBe(Verbs.Unground);
@@ -57,9 +57,9 @@ public sealed class FlightHoldPageTests
     [Fact]
     public void AHeldFlightIsNotShownAsFlyingAndALandedOneNeverAsHeld()
     {
-        FlightLine.From(Flight(true), [], Live.At).State.ShouldBe("on hold");
-        FlightLine.From(Flight(false), [], Live.At).State.ShouldBe("flying");
-        FlightLine.From(Flight(true) with { State = FlightState.Landed }, [], Live.At).State.ShouldBe("landed");
+        FlightLine.From(Flight(true), [], Live.At).State.ShouldBe("On hold");
+        FlightLine.From(Flight(false), [], Live.At).State.ShouldBe("At the gate");
+        FlightLine.From(Flight(true) with { State = FlightState.Landed }, [], Live.At).State.ShouldBe("Landed");
     }
 
     [Theory]
@@ -80,8 +80,8 @@ public sealed class FlightHoldPageTests
 
         var detail = $"by seb: {LongWhy}";
         arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value)
-            .ShouldContain(t => t.Contains("on hold", StringComparison.Ordinal));
-        arranged.Select(a => a.Node).ShouldContain(n => n.Tooltip == detail);
+            .ShouldContain(t => t.Contains("on hold", StringComparison.OrdinalIgnoreCase));
+        arranged.Select(a => a.Node).ShouldContain(n => n.Tooltip != null && n.Tooltip.StartsWith(FlightPlaces.Tooltip(FlightPlace.OnHold), StringComparison.Ordinal) && n.Tooltip.Contains(detail, StringComparison.Ordinal));
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
     }
 
@@ -164,7 +164,7 @@ public sealed class FlightHoldPageTests
         var text = arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value).ToList();
 
         var said = string.Join(" / ", text);
-        string.Join(" ", text).Replace("  ", " ").ShouldContain($"on hold by seb: {Why}");
+        string.Join(" ", text).Replace("  ", " ").ShouldContain($"On hold · by seb: {Why}");
         text.ShouldContain(t => t.Contains("Release", StringComparison.Ordinal), said);
         // The node refuses a plan while the hold stands (PlanFlight is not let through), and the page said "not planned yet: no planner is running".
         text.ShouldNotContain(t => t.Contains("Plan it", StringComparison.Ordinal) || t.Contains("Plan a leg", StringComparison.Ordinal) || t.Contains("not planned yet", StringComparison.Ordinal), said);
@@ -212,17 +212,17 @@ public sealed class FlightHoldPageTests
         {
             // A flight not held offers Hold, on the row's panel and in the detail alike, and no Release.
             text.ShouldContain(t => t.Trim() == "Hold", said);
-            text.ShouldNotContain(t => t.Contains("Release", StringComparison.Ordinal) || t.Contains("on hold", StringComparison.Ordinal), said);
+            text.ShouldNotContain(t => t.Contains("Release", StringComparison.Ordinal) || t.Contains("on hold", StringComparison.OrdinalIgnoreCase), said);
         }
         else
         {
             if (detail)
             {
-                string.Join(" ", text).Replace("  ", " ").ShouldContain($"on hold (by seb: {Why})");
+                string.Join(" ", text).Replace("  ", " ").ShouldContain($"On hold · by seb: {Why}");
             }
             else
             {
-                text.ShouldContain(t => t.Contains("on hold", StringComparison.Ordinal), said);
+                text.ShouldContain(t => t.Contains("on hold", StringComparison.OrdinalIgnoreCase), said);
             }
             // The row's panel and the detail offer Release, and no step the node would refuse.
             text.ShouldContain(t => t.Contains("Release", StringComparison.Ordinal), said);

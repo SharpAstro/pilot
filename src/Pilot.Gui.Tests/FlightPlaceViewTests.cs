@@ -1,4 +1,6 @@
+using Console.Lib;
 using DIR.Lib;
+using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
 using Pilot.Ui;
 using SharpAstro.Png;
@@ -100,6 +102,154 @@ public sealed class FlightPlaceViewTests
                     File.WriteAllBytes(png, PngWriter.Encode(renderer.Surface.Pixels, width, height));
                 }
             }
+        }
+    }
+
+    public static TheoryData<string, FlightPlace, string> Places => new()
+    {
+        { "FLYING", FlightPlace.Flying, "Flying" },
+        { "INREVIEW", FlightPlace.InReview, "In review" },
+        { "ATTHEGATE", FlightPlace.AtTheGate, "At the gate" },
+        { "LAYOVER", FlightPlace.Layover, "Layover" },
+        { "CIRCLING", FlightPlace.Circling, "Circling" },
+        { "ONHOLD", FlightPlace.OnHold, "On hold" },
+        { "LANDED", FlightPlace.Landed, "Landed" },
+    };
+
+    private static FlightLine LineOf(string code) => Screen().Lines.Single(l => l.Code == code);
+
+    private static List<string> Arranged(FlightsViewMode mode, string? open, int width, out List<string?> tooltips)
+    {
+        using var vessel = new RgbaImageRenderer((uint)width, 1000);
+        var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
+        var flights = chrome.Flights;
+        flights.Mode = mode;
+        var screen = Screen();
+        flights.Render(screen, new RectF32(0, 0, width, 1000));
+        if (open is not null)
+        {
+            flights.OpenDetail(open);
+        }
+        flights.Render(screen, new RectF32(0, 0, width, 1000));
+        var arranged = Layout.Engine.Arrange(flights.Tree(screen), new Rect<float>(0, 0, width, 1000), new PixelMeasureContext<RgbaImage>(vessel, SessionsCapture.FontPath, 1f));
+        tooltips = [.. arranged.Select(a => a.Node.Tooltip)];
+        return [.. arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value)];
+    }
+
+    [Theory]
+    [MemberData(nameof(Places))]
+    public void EachPlaceSaysItsWordAndItsMeaningOnTheLineTheBriefAndTheHomeChip(string code, FlightPlace place, string word)
+    {
+        var line = LineOf(code);
+
+        line.Place.ShouldBe(place);
+        line.State.ShouldBe(word);
+        line.StateTip.ShouldBe(FlightPlaces.Tooltip(place));
+        line.StateHover.ShouldStartWith(FlightPlaces.Tooltip(place));
+        line.StateLine.ShouldStartWith(word);
+        // "flying" is said only for a flight with a leg flying, in any case.
+        line.StateLine.Contains("flying", StringComparison.OrdinalIgnoreCase).ShouldBe(place == FlightPlace.Flying);
+        ChipBrief.Flight(line)[1].ShouldStartWith($"{code} · {word}");
+        var chip = new HomeScreen(Screen(), new SessionsScreen([], "t", Now), new JobsScreen([], "t", Now), CardsScreen.Empty).FlightChips.SingleOrDefault(c => c.Flight!.Code == code);
+        if (place != FlightPlace.Landed)
+        {
+            chip.ShouldNotBeNull().Label.ShouldBe($"{code} · {word}");
+            chip.Tone.ShouldBe(HomeChip.ToneOf(place));
+            // The brief is at most four lines: a flight with a PR and a leg line has no room for the meaning, which its page and rows carry.
+            if (chip.Brief.Split('\n').Length < ChipBrief.MaxLines)
+            {
+                chip.Brief.ShouldContain(FlightPlaces.Tooltip(place));
+            }
+            else
+            {
+                chip.Brief.ShouldContain(word);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("ATTHEGATE")]
+    [InlineData("LAYOVER")]
+    [InlineData("ONHOLD")]
+    public void TheMapNoteOfAWaitingFlightIsItsPlaceLineAndTheWordsBetweenLegsAndQueuedAreGone(string code)
+    {
+        var line = LineOf(code);
+        var note = FlightMap.Build([line]).Route(code)!.Note.ShouldNotBeNull();
+
+        note.Text.ShouldBe(line.StateOneLine);
+        note.Text.ShouldStartWith(line.State);
+        note.Text.ShouldNotContain("between legs");
+        note.Text.ShouldNotContain("queued");
+        note.Whole.ShouldStartWith(FlightPlaces.Tooltip(line.Place));
+        FlightMap.Build([LineOf("FLYING")]).Route("FLYING")!.Note.ShouldBeNull();
+    }
+
+    [Fact]
+    public void TheListRowsAndTheCardsCarryTheWordWithItsSinceAndItsMeaningOnHover()
+    {
+        foreach (var mode in new[] { FlightsViewMode.List, FlightsViewMode.Grid })
+        {
+            var texts = Arranged(mode, null, 1600, out var tooltips);
+            foreach (var code in new[] { "FLYING", "INREVIEW", "ATTHEGATE", "LAYOVER", "CIRCLING", "ONHOLD", "LANDED" })
+            {
+                var line = LineOf(code);
+                texts.ShouldContain(t => t.StartsWith(line.State, StringComparison.Ordinal), $"{mode}: {code} says {line.State}");
+                tooltips.ShouldContain(t => t != null && t.StartsWith(line.StateTip, StringComparison.Ordinal), $"{mode}: {code}'s hover says what {line.State} means");
+            }
+            // No row says "flying" except the one whose leg flies, and none says "queued" for a wait.
+            texts.Count(t => t.StartsWith("Flying", StringComparison.Ordinal)).ShouldBe(1, mode.ToString());
+            texts.ShouldNotContain(t => t.StartsWith("queued:", StringComparison.Ordinal), mode.ToString());
+        }
+    }
+
+    [Fact]
+    public void ACaseReadsLayoverRepoPageIsNextWaitingForPil1856OnSe1SinceTheTimeWithNoOuterBracketsInTheHeader()
+    {
+        var local = TimeZoneInfo.ConvertTime(Now, TimeZoneInfo.Local);
+        var since = new DateTimeOffset(local.Date.AddHours(19).AddMinutes(55), local.Offset);
+        var flight = Flight("PIL543", queued: "waiting for PIL1856 on SE1") with { QueuedSince = since };
+        var legs = new[] { Leg("PIL543", LegState.Done, 1, "place-words"), Leg("PIL543", LegState.Planned, 2, "repos-page") };
+        var line = FlightLine.Build([flight], [], Now, legs).Single();
+
+        line.StateLine.ShouldBe("Layover · repos-page is next, waiting for PIL1856 on SE1 (since 19:55)");
+        // The page's header says it whole, in the GUI's cells and in the terminal's.
+        using var vessel = new RgbaImageRenderer(1, 1);
+        var flights = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)).Flights;
+        var screen = new FlightsScreen([line], "live", Now);
+        flights.Tree(screen);
+        flights.OpenDetail("PIL543");
+        var described = TestText.Flat(CellLayout.Describe(Layout.Engine.Arrange(flights.Tree(screen), new Rect<int>(0, 0, 200, 60), CellMeasureContext.PixelAuthored)));
+        described.ShouldContain("Layover · repos-page is next, waiting for PIL1856 on SE1 (since 19:55)");
+        described.ShouldNotContain("(Layover");
+    }
+
+    [Fact]
+    public void EveryPlaceLandsInTerminalCellsWithItsWord()
+    {
+        using var vessel = new RgbaImageRenderer(1, 1);
+        var flights = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)).Flights;
+        flights.Mode = FlightsViewMode.List;
+        var screen = Screen();
+        flights.Tree(screen);
+
+        var described = TestText.Flat(CellLayout.Describe(Layout.Engine.Arrange(flights.Tree(screen), new Rect<int>(0, 0, 220, 60), CellMeasureContext.PixelAuthored)));
+
+        foreach (var word in new[] { "Flying", "In review", "At the gate", "Layover", "Circling", "On hold", "Landed" })
+        {
+            described.ShouldContain(word);
+        }
+    }
+
+    [Fact]
+    public void TheDetailPageOfEachWaitingFlightSaysItsPlaceInTheHeader()
+    {
+        foreach (var code in new[] { "ATTHEGATE", "LAYOVER", "CIRCLING", "ONHOLD" })
+        {
+            var line = LineOf(code);
+            var texts = Arranged(FlightsViewMode.List, code, 1600, out var tooltips);
+            string.Join("", texts).Replace("  ", " ").ShouldContain(line.State, Case.Sensitive);
+            tooltips.ShouldContain(t => t != null && t.StartsWith(line.StateTip, StringComparison.Ordinal), code);
         }
     }
 }

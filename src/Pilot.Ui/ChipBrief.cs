@@ -41,11 +41,7 @@ internal static class ChipBrief
                 : $"{line.Code} · {line.StateLine}",
             LegLine(line),
         };
-        // Each place word says what it means, then the node's whole reason with its as-of (#1891).
-        if (line.Stale is null)
-        {
-            lines.Insert(2, line.StateHover);
-        }
+
         // A failed move's reason and where a moved flight came from: what the chip's hover said before it had a brief.
         if (line.MoveFailure is { Length: > 0 } moveFailure)
         {
@@ -59,6 +55,11 @@ internal static class ChipBrief
         {
             var review = FlightMarks.From(flight).Line ?? (flight.Review is { } r ? $"review {PullRequestReview.Word(r.State)}" : "no review yet");
             lines.Add($"PR #{pr} · {review}");
+        }
+        // Each place word says what it means (#1891), when the brief has the room: the node's whole reason is on the row's own hover.
+        if (line.Stale is null && lines.Count < MaxLines)
+        {
+            lines.Add(line.StateTip);
         }
         return Cap(lines);
     }

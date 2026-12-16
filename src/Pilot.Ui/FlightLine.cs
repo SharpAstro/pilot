@@ -41,6 +41,9 @@ internal sealed record FlightLine
     /// <summary>What is next and what it waits for, <c>repos-page is next, waiting for PIL1856 on SE1</c> (an owner's hold, a landing and a move say theirs); null otherwise. The whole line of the header is <see cref="StateLine"/>.</summary>
     public string? StateDetail { get; init; }
 
+    /// <summary>The word with its since, then next and the wait, on one line, <c>Layover · since 19:55 · repos-page is next, waiting for PIL1856 on SE1</c>: the since is before the words a cut takes, so a cut never hides it (a card, a map note).</summary>
+    public string StateOneLine => ShownDetail is { } detail ? $"{StateHead} · {detail}" : StateHead;
+
     /// <summary>The place whole, as the flight page's header says it: <c>Layover · repos-page is next, waiting for PIL1856 on SE1 (since 19:55)</c>.</summary>
     public string StateLine => PlaceLine is { } place && Place is not FlightPlace.Landed ? place.Header()
         : StateDetail is null ? State : $"{State} · {StateDetail}";

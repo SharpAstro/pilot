@@ -355,7 +355,7 @@ internal sealed class FlightMap
     internal static MapRowNote? NoteOf(FlightLine line, FlightPhase phase) => phase switch
     {
         FlightPhase.Queued or FlightPhase.BetweenLegs or FlightPhase.OnHold when line.Place is not (FlightPlace.Flying or FlightPlace.Landed or FlightPlace.Moved)
-            => new(line.StateLine, $"{line.StateTip}\n{line.Queued ?? line.StateLine}"),
+            => new(line.StateOneLine, $"{line.StateTip}\n{line.Queued ?? line.StateLine}"),
         FlightPhase.Failed when line.LegRows.Where(l => l.State == LegState.Failed).OrderBy(l => l.Order).FirstOrDefault() is { } leg
             => new($"leg failed: {leg.Name}", $"Leg {leg.Name} failed; no leg flies. Go around or ground it."),
         FlightPhase.Failed => new("a leg failed", "A leg failed; no leg flies."),
