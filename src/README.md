@@ -317,7 +317,7 @@ A flight is one issue's work on one repo, coded by the node from the repo's pref
 `TIA1611a` to `e` for further flights on it; a code is never given twice on the machine, landed ones included). Its
 **plane** is one worktree and one branch, `<repo>/.claude/worktrees/<code>` on `flight/<code>`, made from the repo's
 default branch: every leg flies on it in order and it lands as one PR. A session working in a plane's worktree belongs
-to its flight, however it was started; a v2 worker's name says it too (`du1-tia1611-parser`, with the machine's
+to its flight, however it was started; a worker's name says it too (`du1-tia1611-parser`, with the machine's
 prefix, `--machine` or `PILOT_MACHINE`, else from its name).
 
 | Command | What it does |

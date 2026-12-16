@@ -96,11 +96,31 @@ public sealed class CountMarksTests
     [Fact]
     public void EachCountsWordsAreItsIconsWord()
     {
-        var screen = new FlightsScreen(FlightLine.Build([], [], Live.At), "test", Live.At);
-        foreach (var mark in screen.CountMarks.Where(m => m.Icon is not null))
+        static FlightRow Flight(string code, FlightState state = FlightState.Flying, string? queued = null, FlightOnHold? hold = null) => new()
         {
-            mark.Words.ShouldBe(mark.Icon!.Word);
+            Code = code, Repo = "pilot", RepoPath = "/r/pilot", Issue = 1, Title = $"Flight {code}", Branch = $"flight/{code}",
+            Worktree = $"/w/{code}", Base = "origin/main", State = state, CreatedAt = Live.At, Queued = queued, OnHold = hold,
+            Connections = state == FlightState.Held ? ["PIL0"] : [],
+        };
+        var round = new PrReviewRow
+        {
+            Repo = "SharpAstro/pilot", Number = 1000, Title = "A PR", Url = "https://github.com/SharpAstro/pilot/pull/1000", Base = "main", Head = "abc123",
+            ClonePath = "/r/pilot", Worktree = "/r/pilot/.claude/worktrees/review-pilot-1000", Reviewer = "de1-review-pilot-1000",
+            State = PrReviewState.Reviewed, Fixer = "de1-fix-pilot-1000", FixRound = 1, StartedAt = Live.At,
+        };
+        var sessions = new[] { Live.Row("s1", "de1-fix-pilot-1000", SessionState.Working) };
+        // One of each count the screen draws: flying, queued, held, on hold and a fix round.
+        var screen = new FlightsScreen(FlightLine.Build(
+            [Flight("FLY"), Flight("QUE", queued: "waiting for an Opus slot"), Flight("HLT", FlightState.Held), Flight("HLD", hold: new FlightOnHold { Reason = "wait", Since = Live.At, By = "seb" })],
+            sessions, Live.At), "test", Live.At) { Rounds = PrRoundLine.Build([round], sessions) };
+
+        var marks = screen.CountMarks.Where(m => m.Icon is not null).ToList();
+        marks.Select(m => m.Icon).ShouldBe([CountIcon.Flying, CountIcon.Queued, CountIcon.Held, CountIcon.OnHold, CountIcon.FixRounds]);
+        foreach (var mark in marks)
+        {
+            mark.Words.ShouldBe(CountMark.WordsOf(mark.Icon!, mark.Count), mark.Text);
         }
+        marks.Where(m => m.Icon != CountIcon.FixRounds).ShouldAllBe(m => m.Words == m.Icon!.Word);
         new CountMark(1, CountMark.WordsOf(CountIcon.FixRounds, 1), CountIcon.FixRounds).Words.ShouldBe("fix round");
         CountMark.WordsOf(CountIcon.Landed, 1).ShouldBe("landed hidden");
         CountMark.WordsOf(CountIcon.Queued, 5).ShouldBe(CountIcon.Queued.Word);
