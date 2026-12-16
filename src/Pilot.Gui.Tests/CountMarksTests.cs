@@ -89,8 +89,8 @@ public sealed class CountMarksTests
 
         screen.CountMarks.Select(m => m.Text).ShouldBe(["0 flights"]);
         screen.Counts.ShouldBe("0 flights");
-        AboutCard.CountMarks.What.ShouldBe("flying, in review, at the gate, on layover, circling, on hold, fix rounds, landed");
-        AboutCard.CountMarks.What.Length.ShouldBeLessThanOrEqualTo(AboutCard.TerminalLineChars);
+        string.Join(", ", AboutCard.CountMarks.Select(r => r.What)).ShouldBe("flying, in review, at the gate, on layover, circling, on hold, fix rounds, landed");
+        AboutCard.CountMarks.ShouldAllBe(r => r.What.Length <= AboutCard.TerminalLineChars);
     }
 
     [Fact]

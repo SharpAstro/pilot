@@ -133,9 +133,7 @@ public sealed class TerminalHeaderTests
             var rail = TerminalRail.Tree(id, GlyphMode.Emoji, null, null, Live.At, _ => { }, null, columns);
             var arranged = Layout.Engine.Arrange(TerminalFrame.Tree(rail, page, null), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored);
             var header = arranged.First(a => a.Bounds.Y == 1 && a.Node.Background == Palette.Standard.HeaderBg && a.Bounds.Width > columns / 2);
-            // Sessions at 160: with the Planned segment the node bar, the choice bar and the counts no longer fit beside the corner, so the bar takes a second line (it wraps, as designed).
-            // Repos at 160: the All repos switch, a track and its label, no longer fits beside the sync button and the corner, so it takes a second line of the bar.
-            var expected = name == "flights" ? flightsRows : name == "chat" ? chatRows : name is "repos" or "sessions" && columns < 250 ? 3 : 2;
+            var expected = name == "flights" ? flightsRows : name == "chat" ? chatRows : 2;
             if (header.Bounds.Height != expected)
             {
                 bad.Add($"{name} {columns}x{rows}: the header is {header.Bounds.Height} rows, not {expected}");

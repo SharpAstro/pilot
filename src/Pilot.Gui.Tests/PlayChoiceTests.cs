@@ -221,14 +221,14 @@ public sealed class PlayChoiceTests
         inPlay.ShouldContain("FLYING");
         inPlay.ShouldContain("PLANNING");
         inPlay.ShouldNotContain("ATTHEGATE");
-        inPlay.ShouldContain("2 landed hidden");
+        Layout.Engine.Arrange(view.Tree(Screen()), new Rect<int>(0, 0, 160, 50), CellMeasureContext.PixelAuthored).Any(a => HeaderBar.Is(a.Node, "flights:play-all")).ShouldBeTrue();
 
         play.ShowPlanned();
         var planned = Describe(view.Tree(Screen()));
         planned.ShouldContain("ATTHEGATE");
         planned.ShouldContain("GATE3");
         planned.ShouldNotContain("FLYING");
-        planned.ShouldNotContain("landed hidden");
+        Layout.Engine.Arrange(view.Tree(Screen()), new Rect<int>(0, 0, 160, 50), CellMeasureContext.PixelAuthored).Any(a => HeaderBar.Is(a.Node, "flights:play-all")).ShouldBeFalse();
 
         play.ShowEverything();
         var everything = Describe(view.Tree(Screen()));
