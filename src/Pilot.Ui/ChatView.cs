@@ -601,6 +601,16 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         set => _entries.OpenPilotLink = value;
     }
 
+    /// <summary>
+    /// Opens a file a reply names, at its line, in an editor (PIL1860): the host finds it and starts the editor off the render thread. Null leaves a
+    /// file link doing nothing. Never the shell's open.
+    /// </summary>
+    internal Action<FileRef>? OpenFileLink
+    {
+        get => _entries.OpenFile;
+        set => _entries.OpenFile = value;
+    }
+
     /// <summary>Puts text on the clipboard: a refused command's Copy. Null where the host has no clipboard.</summary>
     public Action<string>? CopyText
     {

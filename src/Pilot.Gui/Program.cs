@@ -878,6 +878,20 @@ if (feed is not null && client is not null && clients is not null)
     };
     chrome.Chat.Changed = Redraw;
     chrome.Chat.OpenLink = url => OpenAway(url);
+    // A file the watchtower names opens in an editor at its line, never by the shell: the disk and the editor's start are off the render thread, and a
+    // file that is missing, foreign or in several checkouts is said in a toast (PIL1860).
+    chrome.Chat.OpenFileLink = file =>
+    {
+        var request = chrome.FileRequest(file);
+        tracker.Run(async () =>
+        {
+            if (await Task.Run(() => FileOpening.Open(request)) is { } said)
+            {
+                chrome.SayFile(said);
+                Redraw();
+            }
+        }, $"open {file.Path}");
+    };
     chrome.Chat.CopyText = text => SetClipboardText(text);
 
     // The Flights page flies a flight from here alone: its buttons are verbs on the node, and Plan a leg is said in the chat.

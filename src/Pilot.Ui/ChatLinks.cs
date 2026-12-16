@@ -9,7 +9,7 @@ namespace Pilot.Ui;
 /// id or flight code, a PR (its GitHub URL, or <c>owner/repo#n</c>) a link worded <c>owner/repo#n</c> that opens the PR's page, any other bare web
 /// address a link of itself, and a Markdown link to a web page gets the away mark after its words. What leaves the app reads with
 /// <see cref="Followable.Away"/>; a card link does not. Fenced code blocks, existing link targets, images, reference definitions and
-/// <c>&lt;autolinks&gt;</c> are left as they are; an inline code span holding exactly one reference becomes a link around that span. One pure
+/// <c>&lt;autolinks&gt;</c> are left as they are; a file (a path by its shape, or a <c>file:</c> link) is a link carrying <see cref="FileRef.Url"/>, with the away mark; an inline code span holding exactly one reference becomes a link around that span. One pure
 /// rewrite of text, run inside the parse that is cached once per entry, so nothing runs per frame.
 /// </summary>
 internal static partial class ChatLinks
@@ -108,7 +108,7 @@ internal static partial class ChatLinks
         found = default;
         var rest = s.AsSpan(i);
         if (rest.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || rest.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-            || rest.StartsWith(PilotLink.Scheme + "://", StringComparison.OrdinalIgnoreCase))
+            || rest.StartsWith(PilotLink.Scheme + "://", StringComparison.OrdinalIgnoreCase) || rest.StartsWith("file:///", StringComparison.OrdinalIgnoreCase))
         {
             var length = TokenLength(s, i);
             var token = s.Substring(i, length);
@@ -117,7 +117,15 @@ internal static partial class ChatLinks
             {
                 return false;
             }
-            if (token.StartsWith(PilotLink.Scheme, StringComparison.OrdinalIgnoreCase))
+            if (token.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!FileRef.TryFromUrl(token, out var fileNamed))
+                {
+                    return false;
+                }
+                found = new Found(token, Escape(fileNamed.Words), true);
+            }
+            else if (token.StartsWith(PilotLink.Scheme, StringComparison.OrdinalIgnoreCase))
             {
                 if (!PilotLink.TryParse(token, out var pilot))
                 {
@@ -144,6 +152,13 @@ internal static partial class ChatLinks
         {
             found = new Found(PullRequestLinks.Url(named), Escape(named.ToString()), true);
             end = i + m.Length;
+            return true;
+        }
+        // A file by its shape alone: no disk read here, the click finds out whether it is there (PIL1860).
+        if (FileRef.TryRead(s, i, out var file, out var taken))
+        {
+            found = new Found(file.Url, Escape(s.Substring(i, taken)), true);
+            end = i + taken;
             return true;
         }
         return false;
@@ -299,7 +314,7 @@ internal static partial class ChatLinks
         {
             var words = s.Substring(i + 1, close - i - 1);
             var destination = s.Substring(close + 2, paren - close - 2);
-            if (!image && IsWeb(Target(destination)) && !words.TrimEnd().EndsWith(Followable.Away.Trim(), StringComparison.Ordinal))
+            if (!image && (IsWeb(Target(destination)) || IsFile(Target(destination))) && !words.TrimEnd().EndsWith(Followable.Away.Trim(), StringComparison.Ordinal))
             {
                 sb.Append('[').Append(words).Append(Followable.Away).Append("](").Append(destination).Append(')');
             }
@@ -323,6 +338,9 @@ internal static partial class ChatLinks
         var space = d.IndexOfAny([' ', '\t']);
         return space < 0 ? d : d[..space];
     }
+
+    // A file: link the chat can open (no host, no query); any other is left as written and opens nothing.
+    private static bool IsFile(string target) => FileRef.TryFromUrl(target, out _);
 
     private static bool IsWeb(string target) =>
         Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";

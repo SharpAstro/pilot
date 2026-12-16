@@ -30,6 +30,7 @@ public sealed class ChatLinksCaptureTests
         + "The PRs: https://github.com/SharpAstro/pilot/pull/1901, SharpAstro/DIR.Lib#412 and [Watchtower chat: a permission prompt appears inline, naming the tool and what it would do, with allow once and always allow](https://github.com/SharpAstro/pilot/pull/1902). "
         + "A link at the wrap edge: lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor SharpAstro/pilot#1860 incididunt ut labore.\n\n"
         + "Docs: https://example.org/a/very/long/path/that/has/no/spaces/in/it/at/all/and/keeps/going/until/it/is/broken/at/a/slash and `pilot://card/c8` and `SharpAstro/pilot#7`.\n\n"
+        + "Files: C:\\Users\\someone\\source\\repos\\sharpastro\\pilot\\.claude\\worktrees\\pil1860\\src\\Pilot.Ui\\TranscriptEntryView.cs:925, `src/Pilot.Gui.Tests/ChatFileLinksTests.cs:40` and /home/someone/repos/sharpastro/pilot/src/Pilot.Ui/EditorOpen.cs.\n\n"
         + "```\npilot://card/c9 stays words in a fenced block\n```\n";
 
     [Theory]
@@ -75,6 +76,11 @@ public sealed class ChatLinksCaptureTests
             var all = ChatPictureFeedTests.Flat(string.Join('\n', words.Select(t => t.Value)));
             all.ShouldContain("SharpAstro/pilot#1901" + Followable.Away);
             all.ShouldNotContain("c2" + Followable.Away);
+            // A long path is broken after its separators into several words, so it is compared with its white space gone; the away mark follows its last word.
+            var squeezed = string.Concat(all.Where(c => !char.IsWhiteSpace(c)));
+            var away = string.Concat(Followable.Away.Where(c => !char.IsWhiteSpace(c)));
+            squeezed.ShouldContain("TranscriptEntryView.cs:925" + away, Case.Sensitive);
+            squeezed.ShouldContain("ChatFileLinksTests.cs:40" + away, Case.Sensitive);
             all.ShouldContain("pilot://card/c9", Case.Sensitive, "a fenced block is words");
 
             var regions = new List<ClickableRegion>();

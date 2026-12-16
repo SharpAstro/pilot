@@ -95,6 +95,63 @@ public sealed class ChatLinksTests
         ChatLinks.Rewrite("").ShouldBe("");
     }
 
+    // ----- file references (PIL1860): by shape alone, no disk read -----
+
+    [Fact]
+    public void AnAbsoluteOrRelativePathWithALineIsALinkCarryingAFileUrlWithTheAwayMark()
+    {
+        ChatLinks.Rewrite(@"see C:\repo\src\Foo.cs:12:3.").ShouldBe($@"see [C:\\repo\\src\\Foo.cs:12:3{Followable.Away}](file:///C:/repo/src/Foo.cs#L12C3).");
+        ChatLinks.Rewrite("in /home/me/a.py:7, then").ShouldBe($"in [/home/me/a.py:7{Followable.Away}](file:///home/me/a.py#L7), then");
+        ChatLinks.Rewrite("edit src/Pilot.Ui/ChatLinks.cs:20.").ShouldBe($"edit [src/Pilot.Ui/ChatLinks.cs:20{Followable.Away}](file:src/Pilot.Ui/ChatLinks.cs#L20).");
+        ChatLinks.Rewrite("the .github/docs/ui-changes.md page").ShouldBe($"the [.github/docs/ui-changes.md{Followable.Away}](file:.github/docs/ui-changes.md) page");
+        ChatLinks.Rewrite("a path with a space: `/tmp/a b/c.txt`").ShouldBe("a path with a space: `/tmp/a b/c.txt`", "a code span of more than one word is left");
+    }
+
+    [Theory]
+    [InlineData("choose and/or decide")]
+    [InlineData("SharpAstro/pilot#12 and SharpAstro/pilot")]
+    [InlineData("read https://example.org/a/b.html now")]
+    [InlineData("or example.org/x.html, or e.g./i.e in words")]
+    [InlineData("version v1.2.3 and README.md and Makefile and a/b.1x and a/b")]
+    [InlineData("a network address file://host/a.cs and //host/share/a.cs")]
+    public void WhatIsNotAFileByItsShapeIsNotTakenForOne(string text)
+    {
+        ChatLinks.Rewrite(text).ShouldNotContain("](file:");
+    }
+
+    [Fact]
+    public void AMarkdownLinkToAFileUrlGetsTheAwayMarkOnceAndOneToAHostGetsNone()
+    {
+        var once = ChatLinks.Rewrite("[the file](file:///C:/a%20b.cs#L3) and [other](file://host/a.cs)");
+        once.ShouldBe($"[the file{Followable.Away}](file:///C:/a%20b.cs#L3) and [other](file://host/a.cs)");
+        ChatLinks.Rewrite(once).ShouldBe(once);
+        ChatLinks.Rewrite("`src/Foo.cs:3`").ShouldBe($"[`src/Foo.cs:3`{Followable.Away}](file:src/Foo.cs#L3)");
+        ChatLinks.Rewrite("`rm src/Foo.cs`").ShouldBe("`rm src/Foo.cs`");
+        ChatLinks.Rewrite("```\nsrc/Foo.cs:3\n```").ShouldBe("```\nsrc/Foo.cs:3\n```");
+    }
+
+    [Theory]
+    [InlineData("C:/repo/a b/Foo.cs", 12, 3)]
+    [InlineData("/home/me/a(1).py", 7, null)]
+    [InlineData("src/Pilot.Ui/ChatLinks.cs", null, null)]
+    public void AFileReferenceSurvivesItsUrl(string path, int? line, int? column)
+    {
+        var file = new FileRef(path, line, column);
+        FileRef.TryFromUrl(file.Url, out var back).ShouldBeTrue();
+        back.ShouldBe(file);
+        file.Url.ShouldNotContain(" ");
+        file.Url.ShouldNotContain("(");
+    }
+
+    [Theory]
+    [InlineData("https://example.org/a.cs")]
+    [InlineData("file://host/a.cs")]
+    [InlineData("file:///a.cs?x=1")]
+    [InlineData("file:///a.cs#frag")]
+    [InlineData("file:///a%0Ab.cs")]
+    [InlineData("file:")]
+    public void AUrlThatIsNotALocalFileIsRefused(string url) => FileRef.TryFromUrl(url, out _).ShouldBeFalse();
+
     // ----- the Chat page of a chrome, every painted link clicked -----
 
     private static CardRow Card(string id) => new()
@@ -109,7 +166,7 @@ public sealed class ChatLinksTests
         + "Docs: https://example.org/docs and `pilot://card/c8` and `SharpAstro/pilot#7`.\n\n"
         + "```\npilot://card/c9\nSharpAstro/pilot#1\n```\n";
 
-    private sealed class Window : IDisposable
+    internal sealed class Window : IDisposable
     {
         private readonly RgbaImageRenderer _renderer = new((uint)W, (uint)H);
         private readonly PageData _data = PageData.For("sample");

@@ -693,6 +693,7 @@ internal sealed class PilotChrome<TSurface>
     /// <summary>Posts the events the pages' changes since the last call make (a null page is skipped); the terminal's frame calls it as the window's does.</summary>
     public void ObserveEvents(JobsScreen? jobs, FlightsScreen? flights, DesignsScreen? designs, DateTimeOffset now)
     {
+        PostFileSays(now);
         // Kept by the screens it reads: an unchanged build is three reference compares, not a walk over every line (#193).
         if (ReferenceEquals(jobs, _observedJobs) && ReferenceEquals(flights, _observedFlights) && ReferenceEquals(designs, _observedDesigns))
         {
@@ -1056,6 +1057,29 @@ internal sealed class PilotChrome<TSurface>
         {
             Nodes.ShowAll();
             Nodes.Toggle(node.Key);
+        }
+    }
+
+    /// <summary>
+    /// What the render thread hands the off-thread part of a file link's click (PIL1860, <see cref="FileOpening"/>): the file, the node whose chat it was
+    /// read in when that is not this window's own, and the distinct repo checkouts of this window's own node's flights (the nodes' flights this window
+    /// shows with no other node's mark), which a relative path is looked for in.
+    /// </summary>
+    internal FileRequest FileRequest(FileRef file) => new(file, Chat.Node is { Here: false } other ? other.Name : null,
+        [.. Flights.Shown.Where(l => l.Node is null || l.Node.Here).Select(l => l.Row.RepoPath).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)]);
+
+    // What a file link's off-thread work said, to be posted as a toast on the render thread at the next frame's look (the toasts are not thread-safe).
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _fileSays = new();
+
+    /// <summary>Says <paramref name="said"/> in a toast, as a missed link is said; callable from any thread, posted at the next <see cref="ObserveEvents"/>.</summary>
+    internal void SayFile(string said) => _fileSays.Enqueue(said);
+
+    private void PostFileSays(DateTimeOffset now)
+    {
+        while (_fileSays.TryDequeue(out var said))
+        {
+            Notifications.Open = false;
+            Notifications.PostEvent(new PilotEvent(PilotEventKind.FileLinkMissed, "file", FileOpening.Title, said, NotificationSeverity.Warn, null), null, now);
         }
     }
 

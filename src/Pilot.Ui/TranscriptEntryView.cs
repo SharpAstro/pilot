@@ -119,10 +119,17 @@ internal sealed class TranscriptEntryView
     /// </summary>
     public Action<PilotLink>? OpenPilotLink { get; set; }
 
+    /// <summary>
+    /// Opens a file the assistant named (a <c>file:</c> link made by <see cref="ChatLinks"/>) at its line, in an editor: set by the chat's host, which finds the
+    /// file and starts the editor off the render thread. Never the shell's open: a session's words are no reason to run a file on this machine. Null leaves
+    /// a file link doing nothing (the Sessions page's transcript has none).
+    /// </summary>
+    public Action<FileRef>? OpenFile { get; set; }
+
     // An assistant's Markdown as parsed: with its references made links where the owner opens pilot: links, else as written.
     private string LinkedWords(string markdown, bool assistant) => assistant && OpenPilotLink is not null ? ChatLinks.Rewrite(markdown) : markdown;
 
-    private Action<string>? OnLink => OpenLink is null && OpenPilotLink is null ? null : Follow;
+    private Action<string>? OnLink => OpenLink is null && OpenPilotLink is null && OpenFile is null ? null : Follow;
 
     /// <summary>The subagents of the session the entries are from, as its row lists them now; none for a chat.</summary>
     public IReadOnlyList<SubagentRow> Subagents { get; set; } = [];
@@ -472,7 +479,7 @@ internal sealed class TranscriptEntryView
 
     // What a row's build reads that is not in its entry: the labels, the links' openers and the palette. A change of any of them
     // builds every row again.
-    private (string Prompt, string Assistant, int Lines, Action<string>? OpenLink, Action<PilotLink>? OpenPilotLink, Action<SubagentRow>? OpenAgent, Action<string>? Copy, Palette Palette, NodeMark? Node, bool Cells)? _rowsBuiltWith;
+    private (string Prompt, string Assistant, int Lines, Action<string>? OpenLink, Action<PilotLink>? OpenPilotLink, Action<SubagentRow>? OpenAgent, Action<string>? Copy, Palette Palette, NodeMark? Node, bool Cells, Action<FileRef>? OpenFile)? _rowsBuiltWith;
 
     /// <summary>The entry's index of each row the last <see cref="Rows"/> gave, in the rows' order (a result shown under its call has no row of its own).</summary>
     internal List<int> RowIndices { get; } = [];
@@ -492,7 +499,7 @@ internal sealed class TranscriptEntryView
     /// </summary>
     internal List<Layout.Node> Rows(List<TranscriptEntry> entries, bool live, IReadOnlyCollection<string>? running = null)
     {
-        var built = (Prompt: PromptLabel, Assistant: AssistantLabel, Lines: AssistantLines, OpenLink, OpenPilotLink, OpenAgent, Copy: CopyText, Palette: Palette.Current, Node: PictureNode, Cells: Cells);
+        var built = (Prompt: PromptLabel, Assistant: AssistantLabel, Lines: AssistantLines, OpenLink, OpenPilotLink, OpenAgent, Copy: CopyText, Palette: Palette.Current, Node: PictureNode, Cells: Cells, OpenFile: OpenFile);
         if (_rowsBuiltWith != built)
         {
             _rows.Clear();
@@ -913,6 +920,15 @@ internal sealed class TranscriptEntryView
             if (OpenPilotLink is { } open && PilotLink.TryParse(url, out var link))
             {
                 open(link);
+            }
+            return;
+        }
+        // A file: link goes to the file opener and only there, for the same reason: it is looked at in an editor, never handed to the shell.
+        if (url.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+        {
+            if (OpenFile is { } openFile && FileRef.TryFromUrl(url, out var file))
+            {
+                openFile(file);
             }
             return;
         }
