@@ -309,11 +309,45 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
                 : key == NodeSettings.SummaryModelKey ? roles.SummaryModelWithSource().Source
                 : (Live(key) ? file : started) is not null ? SettingSources.File : SettingSources.Default,
             Choices = choices,
+            Chosen = ChosenOf(key, running, choices),
             Many = Many(key),
             Pending = !pinned && !Live(key) && (file ?? Default(key)) != running,
             Deviations = deviations,
             FleetValue = fleetValue,
         };
+    }
+
+    /// <summary>
+    /// The choice that <paramref name="running"/> is, or null when it is none. The value and each choice go through the parser a press goes
+    /// through (<see cref="NodeSettings.With"/> on empty settings, then <see cref="NodeSettings.Get"/>, null meaning the key's default), so
+    /// the comparison is on what they mean: 22:00-06:00 is the choice 22-06, an empty window is off, 0.3 is 0.30. One place for every key.
+    /// </summary>
+    internal static string? ChosenOf(string key, string running, string[] choices)
+    {
+        if (choices.Length == 0 || Many(key) || NodeSettings.IsSecret(key))
+        {
+            return null;
+        }
+        var meant = Meant(key, running);
+        return meant is null ? null : choices.FirstOrDefault(choice => Meant(key, choice) is { } other && other.SequenceEqual(meant));
+    }
+
+    // What a value means for a key: what the settings hold after it is set, the key's default when that is nothing, null when the key will not take it.
+    private static string[]? Meant(string key, string text)
+    {
+        var (set, error) = NodeSettings.With(new NodeSettings(), key, [text]);
+        if (error is not null || set is null)
+        {
+            return null;
+        }
+        var held = set.Get(key);
+        if (held is not null)
+        {
+            return [.. held];
+        }
+        // Nothing held: the default stands. A default that is itself a value to hold (0.3) is read the same way, so it meets its choice (0.30).
+        var (made, madeError) = NodeSettings.With(new NodeSettings(), key, [Default(key)]);
+        return madeError is null && made?.Get(key) is { } inForce ? [.. inForce] : [];
     }
 
     // The value the node runs with, as set node spells it.
@@ -370,6 +404,8 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         _ when NodeSettings.StaleKeys.Contains(key) => roles.Stale.Value(key).ToString(CultureInfo.InvariantCulture),
         NodeSettings.StartLimitKey => roles.StartLimit.ToString(CultureInfo.InvariantCulture),
         NodeSettings.PriorityStartLimitKey => (NodeSettings.Read(options.SettingsFile).PriorityStartLimit ?? 98).ToString(CultureInfo.InvariantCulture),
+        // The row showed no value at all for this key (it fell to ""), so no choice was ever the lit one.
+        NodeSettings.WeekLimitKey => roles.WeekLimit.ToString(CultureInfo.InvariantCulture),
         NodeSettings.WeekPaceKey => NodeSettings.Read(options.SettingsFile).WeekPace is { } pace ? pace.ToString(CultureInfo.InvariantCulture) : "off",
         NodeSettings.SpendAlertKey => (NodeSettings.Read(options.SettingsFile).SpendAlert ?? 3).ToString(CultureInfo.InvariantCulture),
         NodeSettings.WatchtowerCompactShareKey => roles.WatchtowerCompactShare.ToString(CultureInfo.InvariantCulture),
@@ -539,7 +575,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
                 () => NodeSettings.StaleDefault(NodeSettings.StaleUnreachableHoursKey).ToString(CultureInfo.InvariantCulture)),
             Row(NodeSettings.StaleHoldsKey, () => ("Stale holds", "How many times a flight's hold may pass its timeout (a holding-timeout card raised) before it is called stale; 2 means a repeat", ["2", "3", "4"]),
                 () => NodeSettings.StaleDefault(NodeSettings.StaleHoldsKey).ToString(CultureInfo.InvariantCulture)),
-            Row(NodeSettings.WeekPaceKey, () => ("Week pace", "While set, a start the node makes by itself waits while the 7-day window is spent faster than an even pace: used % above elapsed % plus this margin, in points (on means 10). Priority repos and the watchtower go ahead; the 5-hour rules stay as they are. Off by default", ["off", "on", "5", "10", "20"]),
+            Row(NodeSettings.WeekPaceKey, () => ("Week pace", "While set, a start the node makes by itself waits while the 7-day window is spent faster than an even pace: used % above elapsed % plus this margin, in points (on means 10). Priority repos and the watchtower go ahead; the 5-hour rules stay as they are. Off by default", ["off", "5", "10", "20"]),
                 () => "off", live: true),
             Row(NodeSettings.SpendAlertKey, () => ("Spend alert", "A leg whose rounds have spent more than this share of the 7-day window, in percent, rings with its spend before another round starts. The share is of what this node's ledger holds for the window, so early in a window or on a quiet node one leg is a large share", ["1", "3", "5", "10"]),
                 () => "3", live: true),

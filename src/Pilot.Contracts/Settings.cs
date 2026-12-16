@@ -45,6 +45,13 @@ public sealed record SettingRow
     /// <summary>The values it takes, for a setting that takes one of a few; empty for a free one (a prefix, folders).</summary>
     public string[] Choices { get; init => field = value ?? []; } = [];
 
+    /// <summary>
+    /// The one of <see cref="Choices"/> the running value is, matched on what the value means and not on how it is spelt (22:00-06:00 is 22-06,
+    /// 0.3 is 0.30); null when it is none of them, and the page then shows the value itself. Optional: an older node sends none, and the page
+    /// then compares the spelling as it did.
+    /// </summary>
+    public string? Chosen { get; init; }
+
     /// <summary>Whether it is a list (repo roots): <c>set node &lt;key&gt;</c> takes every value at once.</summary>
     public bool Many { get; init; }
 

@@ -1042,10 +1042,29 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         var width = IsOnOff(setting)
             ? SwitchNeed
             : setting.Choices.Length > 0
-                ? setting.Choices.Sum(c => PillOf(c == "none" ? "default" : c))
+                ? setting.Choices.Sum(c => PillOf(c == "none" ? "default" : c)) + (OwnValue(setting) is { } own ? PillOf(own) : 0f)
                 : FieldWidth;
         return setting.Saved is not null && setting.Source != SettingSources.CommandLine ? width + EditorGap + PillOf("reset") : width;
     }
+
+    /// <summary>
+    /// The index of the choice in force: the node's own answer (<see cref="SettingRow.Chosen"/>, matched on what the value means), or from an
+    /// older node that sends none the spelling compared as it always was. -1 when the value is none of the choices.
+    /// </summary>
+    internal static int ChosenIndex(SettingRow setting)
+    {
+        if (setting.Chosen is { } chosen)
+        {
+            return Array.FindIndex(setting.Choices, c => string.Equals(c, chosen, StringComparison.OrdinalIgnoreCase));
+        }
+        // A saved value the node does not run yet (Pending) is said by the line under the row; the lit segment is what runs now, so the saved one can be pressed again.
+        var current = setting.Pending ? setting.Value : setting.Saved ?? setting.Value;
+        return Array.FindIndex(setting.Choices, c => string.Equals(c, current, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The running value as a segment of its own (32, 22:30-06:00) when it is none of the choices, so the row never looks unset; null when a choice is lit.</summary>
+    internal static string? OwnValue(SettingRow setting) =>
+        !setting.Many && !IsOnOff(setting) && setting.Choices.Length > 0 && setting.Value.Length > 0 && ChosenIndex(setting) < 0 ? setting.Value : null;
 
     // A role's range (#599): its key ends in -range and its choices are the line of pairs, in order.
     internal static bool IsRange(SettingRow setting) => setting.Key.EndsWith("-range", StringComparison.Ordinal) && setting.Choices.Length > 1;
@@ -1268,19 +1287,31 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         if (IsOnOff(setting))
         {
             // An on | off pair is a switch: the node's press parks the knob, its refusal rings the track.
-            var on = string.Equals(setting.Saved ?? setting.Value, "on", StringComparison.OrdinalIgnoreCase);
+            var on = setting.Chosen is { } chosenSide
+                ? string.Equals(chosenSide, "on", StringComparison.OrdinalIgnoreCase)
+                : string.Equals(setting.Saved ?? setting.Value, "on", StringComparison.OrdinalIgnoreCase);
             var action = $"settings:{setting.Key}:{(on ? "off" : "on")}";
             parts.Add(NodeSwitch(on, action, () => Act(Verbs.Set, [setting.Key, on ? "off" : "on"], $"setting {setting.Label} to {(on ? "off" : "on")}…", action)));
         }
         else if (setting.Choices.Length > 0)
         {
-            // A saved value the node does not run yet (Pending) is said by the line under the row; the lit segment is what runs now, so the saved one can be pressed again.
-            var current = setting.Pending ? setting.Value : setting.Saved ?? setting.Value;
             // The wire value for "leave it to Claude Code" is none; the button says default, as the help line does.
             string LabelOf(string choice) => choice == "none" ? "default" : choice;
-            parts.Add(Bar($"settings:{setting.Key}", [.. setting.Choices.Select(c => (LabelOf(c), $"settings:{setting.Key}:{c}"))],
-                Array.FindIndex(setting.Choices, c => string.Equals(c, current, StringComparison.OrdinalIgnoreCase)),
-                i => Act(Verbs.Set, [setting.Key, setting.Choices[i]], $"setting {setting.Label} to {LabelOf(setting.Choices[i])}…", $"settings:{setting.Key}:{setting.Choices[i]}")));
+            // The lit segment stays what runs now; a value that is none of the choices is one more, lit, that reads the value itself and does nothing when pressed.
+            var items = setting.Choices.Select(c => (LabelOf(c), $"settings:{setting.Key}:{c}")).ToList();
+            var own = OwnValue(setting);
+            if (own is not null)
+            {
+                items.Add((own, $"settings:{setting.Key}:own"));
+            }
+            parts.Add(Bar($"settings:{setting.Key}", items, own is not null ? setting.Choices.Length : ChosenIndex(setting),
+                i =>
+                {
+                    if (i < setting.Choices.Length)
+                    {
+                        Act(Verbs.Set, [setting.Key, setting.Choices[i]], $"setting {setting.Label} to {LabelOf(setting.Choices[i])}…", $"settings:{setting.Key}:{setting.Choices[i]}");
+                    }
+                }));
         }
         else
         {
