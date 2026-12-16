@@ -51,8 +51,10 @@ public sealed class ChipToneCaptureTests
                     chrome.Show(PilotPage.Home);
                     chrome.Render(new SessionsScreen([], "test", Now), null, CardsScreen.From(cards, now: Now), new RectF32(0, 0, width, height));
 
-                    // A page that drew something is not one flat colour.
-                    ((byte[])[.. renderer.Surface.Pixels]).Distinct().Count().ShouldBeGreaterThan(1, $"{mode} {width}");
+                    // A page that drew something is not one flat colour: some pixel (RGBA, read as one uint, no copy) differs from the first.
+                    var pixels = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(renderer.Surface.Pixels.AsSpan());
+                    var first = pixels[0];
+                    pixels.IndexOfAnyExcept(first).ShouldBeGreaterThanOrEqualTo(0, $"{mode} {width} is one flat colour");
                     if (folder is null)
                     {
                         continue;
