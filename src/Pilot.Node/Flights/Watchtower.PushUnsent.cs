@@ -50,7 +50,8 @@ public sealed partial class Watchtower
             state.UpdateCard(card.Id, card.Title, detail, card.Choices, card.Link);
             return;
         }
-        state.RaiseCard(CardBin.ForYou, PushUnsentKind, subject, "A push the watchtower asked for was not sent", detail);
+        state.RaiseCard(CardBin.ForYou, PushUnsentKind, subject, "A push the watchtower asked for was not sent", detail,
+            [new CardChoice { Label = "Dismiss it", Verb = Verbs.Dismiss, Target = "" }]);
         LogStream($"a push the watchtower asked for was not sent by Claude Code: {words}");
     }
 }
