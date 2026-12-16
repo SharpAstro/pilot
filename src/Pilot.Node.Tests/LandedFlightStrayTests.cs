@@ -74,7 +74,7 @@ public sealed class LandedFlightStrayTests : IDisposable
     }
 
     // The node's own process in the made-up table, so the test host's real pid, which can be any number, plays no part.
-    private const int NodePid = 7777;
+    private const int NodePid = 5_000_000;
 
     private readonly FakeTable _table = new();
     private readonly ManualTime _time = new(Began.AddHours(1));

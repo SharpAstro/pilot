@@ -51,8 +51,8 @@ public sealed class NodeSessionStrayTests
         public ProcessDetail? DetailsOf(int pid) => Details.TryGetValue(pid, out var detail) ? detail : null;
     }
 
-    // The node's own process in the made-up table, so the test host's real pid, which can be any number, plays no part.
-    private const int NodePid = 7777;
+    // The node's own process in the made-up table: above any pid an OS gives out (Linux's ceiling is 4194304), so the test host's real pid never meets it.
+    private const int NodePid = 5_000_000;
 
     private readonly FakeTable _table = new();
     private readonly ManualTime _time = new(Began.AddHours(33));
@@ -410,6 +410,28 @@ public sealed class NodeSessionStrayTests
         var result = _sweep.EndOnWord(new CommandRequest { Verb = Verbs.EndStray, Target = card.Subject, Who = "owner" });
 
         (result.Error ?? "").ShouldContain("is the node itself");
+        _table.Killed.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_sweep_built_as_production_builds_it_takes_this_process_for_the_node_itself()
+    {
+        // NodeApp builds the sweep without SelfPid, so the default must be the real process id; every other test sets a made-up one.
+        var production = new StraySweep(_state, _table, _time) { Windows = true, LivePids = () => [.. _live] };
+        var pid = Environment.ProcessId;
+        _table.Add(pid, 29784, "pilot-node.exe", Began, "pilot-node.exe", TimeSpan.Zero);
+        production.SweepOnce();
+        for (var at = TimeSpan.Zero; at < TimeSpan.FromMinutes(30); at += TimeSpan.FromMinutes(5))
+        {
+            _time.Advance(TimeSpan.FromMinutes(5));
+            _table.Cpu[pid] += TimeSpan.FromMinutes(5);
+            production.SweepOnce();
+        }
+
+        var card = _state.Cards(openOnly: true).ShouldHaveSingleItem();
+        card.Choices.ShouldBeEmpty();
+        card.Title.ShouldStartWith("The node itself");
+        (production.EndOnWord(new CommandRequest { Verb = Verbs.EndStray, Target = card.Subject, Who = "owner" }).Error ?? "").ShouldContain("is the node itself");
         _table.Killed.ShouldBeEmpty();
     }
 
