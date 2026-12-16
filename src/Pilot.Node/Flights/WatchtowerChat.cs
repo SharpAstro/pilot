@@ -98,7 +98,8 @@ public sealed class WatchtowerChat
             Queued = queuedLines.Length > 0 ? queuedLines : null,
             QueuedIds = stamps.Queued is { } ids && ids.Any(id => id is not null) ? ids : null,
             // The person's part of the turn as it comes: the brain's answer to the node, and anything after it, is not written in their chat.
-            Partial = stream is { Working: true } && BrainClient.ForPerson(stream.PartialText) is { Length: > 0 } words ? words : null,
+            // The quiet marker of a standing run (#1858) is never shown as words, nor is the start of it while it comes in pieces: a quiet reply has no Partial.
+            Partial = stream is { Working: true } && StandingJobs.PartialWithoutMarker(BrainClient.ForPerson(stream.PartialText)) is { Length: > 0 } words ? words : null,
             Doing = stream is { Working: true } ? stream.Doing : null,
             QueuedBehind = stream is not null && queuedLines.Length > 0 ? BehindOf(midTurn, queuedLines.Length) : null,
             // The person's turns only: a turn that answered the node's brain request (a verdict, a wording, a summary) is not how fast it answers them.
@@ -111,8 +112,19 @@ public sealed class WatchtowerChat
             // Empty while it works and no call runs, so a client never takes the last unanswered call of an earlier process for the one running now.
             Running = stream is { Working: true } ? [.. stream.Running] : null,
             Stopped = stream?.LastStop is { } stopped ? new ChatStopped { By = stopped.By, At = stopped.At } : null,
+            Schedules = tower.Schedules?.Standing() is { Count: > 0 } jobs ? [.. jobs.Select(ScheduleOf)] : null,
         };
     }
+
+    internal static ChatSchedule ScheduleOf(StandingJob job) => new()
+    {
+        Id = job.Id,
+        Every = NodeSettings.DurationText(job.Every),
+        Text = job.Text,
+        NextAt = job.NextAt,
+        LastAt = job.LastAt,
+        LastOutcome = job.LastOutcome,
+    };
 
     // The sessions with a transcript to read, in the order they began (a watchtower that never got to say anything leaves no trace), how many entries
     // they make together with their dividers, and the last one's window (which holds no entries: what it asks and has queued).

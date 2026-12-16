@@ -745,6 +745,18 @@ public static class Verbs
     /// <summary><c>orders node</c>: the live standing orders, one line each as <c>o1  text</c>, in the result's <see cref="CommandResult.Made"/>.</summary>
     public const string Orders = "orders";
 
+    /// <summary>
+    /// <c>schedule node &lt;every&gt; &lt;text&gt;</c>: keeps a standing job (#1858), a text the node says to the watchtower every so often (10 minutes to 7 days)
+    /// when something changed since the last said run; the result's <see cref="CommandResult.Made"/> is its id (<c>sj1</c>).
+    /// </summary>
+    public const string Schedule = "schedule";
+
+    /// <summary><c>schedule-stop node &lt;id&gt;</c>: stops a standing job for good; the result's <see cref="CommandResult.Made"/> is the stopped id.</summary>
+    public const string ScheduleStop = "schedule-stop";
+
+    /// <summary><c>schedules node</c>: the standing jobs that stand, one line each (id, every, next run, text), in the result's <see cref="CommandResult.Made"/>.</summary>
+    public const string Schedules = "schedules";
+
     /// <summary><c>digest node</c>: the digest now, as a For-you card, beside the ones at 08:00 and 18:00.</summary>
     public const string Digest = "digest";
 
