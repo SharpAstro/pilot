@@ -1,0 +1,1 @@
+settings page, 82 rows, 1600x900: best frame 6.9 ms
