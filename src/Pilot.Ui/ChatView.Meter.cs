@@ -122,7 +122,7 @@ internal sealed partial class ChatView<TSurface>
             return WrappedProse.OneLine($"{ChatMeter.CellBar(row)} {words}", 12f, ink, cut: true).RowH(MeterRowHeight).Whole(words);
         }
         var fraction = ChatMeter.Fraction(row);
-        var fill = near ? Palette.Current.Held : Palette.Current.Flying;
+        var fill = MeterFill(Palette.Current, near);
         var bar = Layout.Builder.VStack(
                 Layout.Builder.Spacer().RowH((MeterRowHeight - MeterBarHeight) / 2f),
                 MeterBar(fraction, fill).RowH(MeterBarHeight))
@@ -132,6 +132,13 @@ internal sealed partial class ChatView<TSurface>
             .Select(w => (Layout.Node)Layout.Builder.Text(w + " ", StatusSize, ink).WAuto().Selectable().RowH(MeterRowHeight)));
         return Layout.Builder.WrapH([.. parts]).WithMaxLines(2, ellipsis: true).WStar().WithTooltip(words, Layout.DockSide.Top);
     }
+
+    /// <summary>
+    /// The fill's colour: day's dim ink, or its amber Held at and past the compact share; at night, whose palette is red on black, the brightest red (FailedText,
+    /// 4.58:1 on the foot), since Dim is 1.7:1 there. Near full is said in words too, so the colour never carries it alone.
+    /// </summary>
+    internal static RGBAColor32 MeterFill(Palette palette, bool near) =>
+        ReferenceEquals(palette, Palette.Night) ? palette.FailedText : near ? palette.Held : palette.Dim;
 
     private static Layout.Node MeterBar(float fraction, RGBAColor32 fill)
     {
