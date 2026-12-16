@@ -2311,7 +2311,7 @@ one open **Settings** heading, and a row whose group the node did not name under
 
 A setting that does not apply (`SettingApplies`, the one rule, never copied) is not drawn. At the end of an open group a line says
 `1 hidden setting has a saved value, show`; pressed, those settings are drawn in place with `Hidden: <why>`, still editable and undoable,
-and the line becomes `hide`. A folded group's count includes them. A press that changes what applies (the Cloud benches switch, `lan`,
+and the line becomes `1 hidden setting shown, hide again`. A folded group's count includes them. A press that changes what applies (the Cloud benches switch, `lan`,
 `autopilot`) shows or hides its dependants from the answered row at once. **Cloud benches** is one switch, `bench-cloud`, the first row of
 its group: off, nothing else of the group is drawn but the saved-value line; on, the rest follow and `Still needed: Bench subscription,
 Bench resource group` stays under the rows while a needed setting has no value.
