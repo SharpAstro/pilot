@@ -177,7 +177,19 @@ internal sealed record FlightLine
         return Node is { } node ? $"{node.Name} | {line}" : line;
     }
 
-    /// <summary>The flights in drawing order: flying, then held, then landed, newest first within each.</summary>
+    /// <summary>
+    /// Where the flight stands in the state order, the one the default drawing order and the State column's sort share: 0 flying, 1 flying
+    /// but waiting (queued, or held back by a hold: the amber "flying" rows, not the green), 2 held, 3 landed. Colour is not the only thing
+    /// telling a flight that runs from one that does not yet, so the order says it too.
+    /// </summary>
+    public int StateRank => Row.State switch
+    {
+        FlightState.Flying => Queued is not null || Row.OnHold is not null ? 1 : 0,
+        FlightState.Held => 2,
+        _ => 3,
+    };
+
+    /// <summary>The flights in drawing order: flying, then flying but waiting, then held, then landed, newest first within each.</summary>
     public static IReadOnlyList<FlightLine> Build(IEnumerable<FlightRow> flights, IEnumerable<SessionRow> sessions, DateTimeOffset now, IEnumerable<LegRow>? legs = null, AdmissionRow? admission = null)
     {
         var flightRows = flights as IReadOnlyCollection<FlightRow> ?? [.. flights];
@@ -207,7 +219,7 @@ internal sealed record FlightLine
 
     /// <summary>Lines in drawing order (<see cref="Build"/>'s), several nodes' merged.</summary>
     public static IReadOnlyList<FlightLine> Order(IEnumerable<FlightLine> lines) =>
-        lines.OrderBy(l => l.Row.State switch { FlightState.Flying => 0, FlightState.Held => 1, _ => 2 })
+        lines.OrderBy(l => l.StateRank)
             .ThenByDescending(l => l.Row.CreatedAt)
             .ToList();
 
