@@ -203,7 +203,8 @@ public sealed partial class Watchtower : IStreamRoute
     private WorkerStart StreamStartOf(string brief, string reason) =>
         new(Name, options.WatchtowerFolder, null, brief, Model: Models.Model(RoleModels.Watchtower), Effort: Models.Effort(RoleModels.Watchtower),
             // No disallowed tools: with --permission-prompt-tool stdio an AskUserQuestion reaches the chat as a question the person answers.
-            RemoteControl: false, AllowedTools: AllowedTools, Reason: reason);
+            // Remote Control is a control request the stream session writes once it is up (StreamSession.RemoteControlLine), not a flag.
+            RemoteControl: true, AllowedTools: AllowedTools, Reason: reason);
 
     /// <summary>
     /// Starts a fresh stream watchtower with <paramref name="start"/>'s brief as its first message; returns its row id (the first eight
@@ -325,6 +326,7 @@ public sealed partial class Watchtower : IStreamRoute
                     : e.StopReason is not null || code == 0 ? SessionState.Ended : SessionState.Failed,
                 SpendWeighted = spend,
                 StartedAt = e.StartedAt,
+                RemoteControlUrl = session.RemoteControlUrl,
                 EndedBecause = code is null ? null
                     : e.StopReason ?? $"it exited ({code}){(string.IsNullOrWhiteSpace(e.ExitError) ? "" : ": " + LegCommander.OneLine(e.ExitError))}",
             };
@@ -345,7 +347,7 @@ public sealed partial class Watchtower : IStreamRoute
         }
         switch (change.Kind)
         {
-            case StreamChangeKind.Init or StreamChangeKind.TurnStarted:
+            case StreamChangeKind.Init or StreamChangeKind.TurnStarted or StreamChangeKind.RemoteControl:
                 Publish(e);
                 if (change.Kind == StreamChangeKind.Init)
                 {
@@ -361,6 +363,9 @@ public sealed partial class Watchtower : IStreamRoute
                 break;
             case StreamChangeKind.Refused when change.Command is { } command:
                 Refused(command, change.Outcome ?? "a permission check");
+                break;
+            case StreamChangeKind.ToolFinished when change.Tool == PushTool:
+                PushFinished(change.Outcome ?? "", change.Command);
                 break;
             case StreamChangeKind.TurnEnded:
                 lock (_streamsLock)

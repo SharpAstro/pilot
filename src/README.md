@@ -1834,6 +1834,8 @@ reach it from claude.ai or a phone, in its own folder (`%LOCALAPPDATA%\pilot2\wa
 `PILOT_WATCHTOWER_FOLDER`). It is briefed from the node's state (flights, legs, open cards, what it may and may not do),
 never from an earlier watchtower's conversation, and the node says every Ring and For-you card to it as it opens.
 
+**How the phone reaches it (PIL1861).** The watchtower is a print-mode stream-json process (PIL855), and `claude -p --remote-control` is accepted but does nothing there (probed on Claude Code 2.1.348, `Pilot.Node.Tests/Fixtures/RemoteControl`). So the node asks for Remote Control on the stream itself: once the process is up, before the brief, `StreamSession` writes a `remote_control` control request, and Claude Code answers with the session's link. The link is `SessionRow.RemoteControlUrl` on the watchtower's row, so the GUI's watchtower panel shows it as it shows any session's. A resume after a crash and a restart on a changed setting start a new process and ask again; a compaction is a turn of the same process and keeps the link. A turn the person begins on the phone reaches the session past the node's stdin: the stream session counts it as a turn of its own (`TurnTiming.NotTheNodes`), left out of the chat's answer times since its start is not known, the chat shows the message from the transcript as the person's, and `PersonsWord` reads it as it reads a message typed in the GUI. A refusal (an organisation that turns Remote Control off, no claude.ai login) leaves the row with no link and is logged as `Remote Control was not given`; the pushes then fail as before and the push-unsent card says why.
+
 | When | The node |
 | --- | --- |
 | there is something to watch (a flight not landed, a job running or waiting, a ring open) and none runs, or it ended or failed | starts a fresh one (a Handled line says why) |
@@ -2040,11 +2042,33 @@ is tried again in 10 min. This replaced the watchtower's keep-warm round every 5
 
 ### Signals
 
-- **Rings reach your phone.** The watchtower pushes a ring card it leaves open with Claude Code's push notification,
-  once; a For-you card is never pushed.
+- **What reaches your phone** is decided by the node, by card kind, in one table (`PhonePush` in Pilot.Contracts, beside
+  `ToastTier`), and told to the watchtower: a card it says has brackets that end in `push` (`[ring, leg-failed, push]`) when the watchtower
+  is to push it, and the watchtower pushes exactly those with Claude Code's push notification. The node keeps per card that it was marked
+  (`watchtower-told` in the data folder), so each is pushed once: a fresh watchtower's brief carries the mark on the cards it
+  lists, a card told before it rang, in a wake, or with no room in the brief is said again, marked, once its push is due, and a restart
+  marks none twice.
+  - *Pushed as soon as the card rings:* a question for you (from For you too: `assistant-ask`, `session-waiting`, `worker-waiting`,
+    `grant-asked`), a ring raised by hand, and a failure only you
+    can decide (`leg-failed`, `conflict-decision`, `go-around-cap`, the review loop and its caps, a refusal, work that would be
+    lost, your machine or money).
+  - *A ring the watchtower raises*, new or on an existing card (`ring card/<id>`), is answered with the word to push it, once per card. While the
+    brain or an investigator still decides whether it rings, the answer says not to push yet, and the card is said marked if it rings. A ring
+    somebody else raises (a flight's session, `pilot ring`) is said to the watchtower, marked.
+  - *Pushed only if still open at its retell (30 minutes on):* a ring the watchtower may settle first, such as `overlap` and
+    the stalls, failures and checks it can answer with a nudge, a go-around, a resume or a re-run.
+  - *Never pushed:* Handled lines, For-you cards (the digest, a release that is out, a ring the brain judged quiet) and whatever the node or the watchtower settles itself.
+  - A watchtower that asks you a question itself (AskUserQuestion) pushes one short line first, since it cannot push while it
+    waits for the answer; its ask card (`watchtower-ask`) is never said to it. A permission prompt comes with no push from the watchtower:
+    its card is on the desktop and in the chat, and rings there after 15 minutes.
+  - *A push Claude Code did not send* is not lost: the node reads each PushNotification result on the watchtower's stream, and
+    when Claude Code says it was not sent ("Mobile push not sent (Remote Control inactive).", "Not sent: this terminal is
+    active ...") it raises one For-you card (`push-unsent`) per reason and fresh watchtower, naming Claude Code's words and the
+    push's message; a repeat updates it, and a push that goes through closes it. Once closed, the same reason raises no second card until a
+    fresh watchtower starts; the node's log has every refusal. The watchtower is not told of it.
 - **The digest**, at 08:00 and 18:00 local time (`pilot digest` for one now): a For-you card of what landed, what the
   node and the watchtower handled, line by line, and what is parked (held flights, failed legs, open cards). A newer
-  digest closes the last; the watchtower pushes it as one short message.
+  digest closes the last. It needs nothing of you, so it is not pushed.
 - **Budgets** are applied by the node: a worker past its leg's budget rings with **Extend** (by half) and **Redo leg**,
   and keeps working until you choose. `pilot leg extend <tokens>` raises it by hand.
 
