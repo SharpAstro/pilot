@@ -92,7 +92,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>How long a running job (not a benchmark) may hold its slot while another waits before one Ring card offers to cancel it.</summary>
     public TimeSpan LongJobWindow { get; set; } = TimeSpan.FromMinutes(20);
 
-    // Jobs a long-job card was raised for: once per job.
+    // Jobs a long-job card was raised for: once per job, across restarts (seeded from the stored cards at recovery, PIL1907).
     private readonly ConcurrentDictionary<string, byte> _longJobTold = new(StringComparer.Ordinal);
 
     // Benches whose owner has been told they wait for a quiet CPU: once per bench.
@@ -910,6 +910,18 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             if (RecoverRunning(job) is { } gone)
             {
                 toTell.Add(gone);
+            }
+        }
+        // PIL1907: the jobs a long-job card was raised for, read back from the stored cards, so this node rings no second one for the
+        // same job and closes an open one when its job ends or nothing waits. An open card is told whatever its job is doing (one that
+        // ended while no node ran must still close at the first look); a closed one only while its job runs, so the first look does not
+        // walk the whole card history.
+        foreach (var card in state.Cards().Where(c => c.Kind == LongJobKind && c.Subject.StartsWith(Verbs.JobTargetPrefix, StringComparison.Ordinal)))
+        {
+            var id = card.Subject[Verbs.JobTargetPrefix.Length..];
+            if (card.State == CardState.Open || _running.ContainsKey(id))
+            {
+                _longJobTold.TryAdd(id, 0);
             }
         }
         // Back on the queue through the dispatcher, which owns it, in the order they were handed over.
@@ -1861,7 +1873,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     /// <summary>
     /// A running job (not a benchmark) that has held its slot past <see cref="LongJobWindow"/> while another job is queued raises one
-    /// Ring card, once per job, whose choice cancels it. The card closes when the job ends or the queue empties.
+    /// Ring card, once per job, whose choice cancels it. The card closes when the job ends or the queue empties. Once per job holds
+    /// across a node restart: recovery seeds the set from the stored cards.
     /// </summary>
     private void CheckLongJob()
     {
@@ -1871,8 +1884,18 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             _longJobTold.TryRemove(told, out _);
             state.CloseCardsAbout(Verbs.JobTarget(told), "the job ended", LongJobKind);
         }
+        // A look can reach the dispatcher before a carried job's HandedOver, when _queue is empty though a row waits: that is no
+        // reason to close a card that would then never ring again.
         if (_queue.Count == 0)
         {
+            if (_longJobTold.IsEmpty)
+            {
+                return;
+            }
+            if (state.LocalJobs().Any(j => j.State == JobState.Queued))
+            {
+                return;
+            }
             foreach (var told in _longJobTold.Keys)
             {
                 state.CloseCardsAbout(Verbs.JobTarget(told), "nothing waits behind it now", LongJobKind);

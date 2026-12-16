@@ -147,24 +147,18 @@ public sealed class IdeasFrameCostTests
         chrome.Gallery.Lookup = _ => picture;
         chrome.Gallery.Draw = AttachmentPictures.PaintOn(renderer.Surface);
         var bounds = new RectF32(0, 0, width, height);
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        double Frame(Action render)
-        {
-            watch.Restart();
-            render();
-            return watch.Elapsed.TotalMilliseconds;
-        }
+        static (double Clock, double Cpu) Frame(Action render) => ThreadCpu.Time(render);
 
         // Each frame is split from inside: the page's own tree build and its layout (arrange and draw) are timed by IdeasView around its
         // RenderLayout, and the chrome is what is left of the frame, so the three add up to it. The first frame is on a fresh chrome and a
         // fresh screen: nothing of this chrome's cached, though the process is warm (above). A repeat frame is the same screen again (a hover, a scroll).
         chrome.Show(PilotPage.Ideas);
-        (double Total, double Tree, double Layout, double Chrome) Split(IdeasScreen screen)
+        (double Total, double Tree, double Layout, double Chrome, double Cpu) Split(IdeasScreen screen)
         {
-            var total = Frame(() => chrome.Render(sessions, null, cards, null, null, null, null, bounds, null, screen));
+            var (total, cpu) = Frame(() => chrome.Render(sessions, null, cards, null, null, null, null, bounds, null, screen));
             var built = chrome.Ideas.LastTreeBuild.TotalMilliseconds;
             var laid = chrome.Ideas.LastLayout.TotalMilliseconds;
-            return (total, built, laid, total - built - laid);
+            return (total, built, laid, total - built - laid, cpu);
         }
         var first = Split(ideas with { AsOf = ideas.AsOf.AddSeconds(1) });
         var same = ideas with { AsOf = ideas.AsOf.AddSeconds(2) };
@@ -176,13 +170,13 @@ public sealed class IdeasFrameCostTests
         var page = chrome.PageBounds.ShouldNotBeNull();
         var ctx = new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, dpi);
         var tree = chrome.Ideas.Tree(same);
-        var arrange = Enumerable.Range(0, 3).Min(_ => Frame(() => Layout.Engine.Arrange(tree, new Rect<float>(page.X, page.Y, page.Width, page.Height), ctx)));
+        var arrange = Enumerable.Range(0, 3).Min(_ => Frame(() => Layout.Engine.Arrange(tree, new Rect<float>(page.X, page.Y, page.Width, page.Height), ctx)).Clock);
         var draw = best.Layout - arrange;
 
         var inv = CultureInfo.InvariantCulture;
         var line = $"ideas frame | {mode} | {width} wide | DPI {dpi.ToString(inv)}\tfirst frame {first.Total:F1} ms (tree {first.Tree:F1} + layout {first.Layout:F1} + chrome {first.Chrome:F1})"
             + $"\trepeat frame {best.Total:F1} ms (tree {best.Tree:F1} + layout {best.Layout:F1} + chrome {best.Chrome:F1})\tof layout: arrange {arrange:F1} ms, draw {draw:F1} ms";
-        var repeatMax = repeats.Max(r => r.Total);
+        var repeatMax = repeats.Max(r => r.Cpu);
         var file = Environment.GetEnvironmentVariable("PILOT_FRAME_TIMES") is { Length: > 0 } given ? given
             : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } dir ? Path.Combine(dir, "frame-times.txt")
             : null;
@@ -194,7 +188,7 @@ public sealed class IdeasFrameCostTests
             }
         }
         TestContext.Current.TestOutputHelper?.WriteLine(line);
-        // Generous, as PageFrameTimeTests: a loaded CI machine must not fail it; the cut is pinned by the counted test below.
+        // Generous, as PageFrameTimeTests, and the CPU time of the frame, so a loaded machine does not fail it; the cut is pinned by the counted test below.
         repeatMax.ShouldBeLessThan(1000d, line);
     }
 
