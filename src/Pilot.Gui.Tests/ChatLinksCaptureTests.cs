@@ -37,7 +37,7 @@ public sealed class ChatLinksCaptureTests
     [InlineData(false, 1500, 800)]
     [InlineData(true, 560, 900)]
     [InlineData(true, 1500, 800)]
-    public void TheChatShowsEveryKindOfLinkReadableAndTheAwayMarkOnlyAfterWhatLeavesTheApp(bool night, int width, int height)
+    public async Task TheChatShowsEveryKindOfLinkReadableAndTheAwayMarkOnlyAfterWhatLeavesTheApp(bool night, int width, int height)
     {
         var renderer = new RgbaImageRenderer((uint)width, (uint)height);
         try
@@ -59,7 +59,7 @@ public sealed class ChatLinksCaptureTests
             for (var i = 0; i < 100 && chrome.Chat.Entries.Count < 2; i++)
             {
                 Frame();
-                Task.Delay(50, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+                await Task.Delay(50, TestContext.Current.CancellationToken);
             }
             chrome.Chat.Entries.Count.ShouldBe(2, "the page did not finish loading");
             Frame();

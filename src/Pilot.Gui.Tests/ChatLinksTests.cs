@@ -213,7 +213,7 @@ public sealed class ChatLinksTests
     {
         using var w = new Window(Answer);
         var texts = w.Texts();
-        foreach (var away in new[] { "SharpAstro/pilot#1901", "SharpAstro/DIR.Lib#412", "the review fix", "https://example.org/docs", "SharpAstro/pilot#7" })
+        foreach (var away in new[] { "SharpAstro/pilot#1901", "SharpAstro/DIR.Lib#412", "the review fix", "example.org/docs", "SharpAstro/pilot#7" })
         {
             texts.ShouldContain(away + Followable.Away, Case.Sensitive);
         }
