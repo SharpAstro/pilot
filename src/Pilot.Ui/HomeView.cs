@@ -362,7 +362,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             blocks.AddRange(top.Select((row, i) => Layout.Builder.Text($"{i + 1}. {row.Key}: {SpendText.Tokens(row.Tokens)} tokens", 14f, Bright).Selectable().RowH(22f)));
             blocks.Add(Layout.Builder.Spacer().RowH(14f));
         }
-        blocks.Add(Layout.Builder.Text(screen.Flying, 16f, screen.Flying == "Nothing is flying" ? Dim : Live).Selectable().RowH(28f));
+        blocks.Add(Layout.Builder.Text(screen.Flying, 16f, screen.Flying == "Nothing is flying" ? Dim : Live).Selectable().Whole(screen.Flying).RowH(28f));
         blocks.Add(Layout.Builder.Text(screen.Waiting, 16f, screen.Waiting == "Nothing waits on you" ? Dim : Ring).Selectable().RowH(28f));
         Queue(blocks, screen);
         Section(blocks, "Flights", screen.FlightChips, "no flight is in play");

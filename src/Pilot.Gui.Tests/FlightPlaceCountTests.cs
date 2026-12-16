@@ -150,6 +150,7 @@ public sealed class FlightPlaceCountTests
     }
 
     [Fact]
+    [Trait("Category", "Invariant")]
     public void TheReadmeHoldsTheTableOfTheThreeWordsOnceAndNoOldCountHelperIsNamed()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
