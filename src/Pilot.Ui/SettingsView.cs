@@ -924,6 +924,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             _scroll = new ListScrollController { Mode = ScrollBarMode.Interactive };
         }
         var kept = Filter(pieces, query);
+        // The jump list names only the sections the query left on the page, so it never offers a jump to nothing.
+        _jumps.RemoveAll(j => !_anchors.TryGetValue(j.Key, out var anchor) || !kept.Any(k => ReferenceEquals(k, anchor)));
         // The search row is outside the scroll and always the same height, so nothing under the pointer moves as the list changes.
         var shown = kept.Count == 0
             ? Layout.Builder.VStack(Layout.Builder.HStack(
