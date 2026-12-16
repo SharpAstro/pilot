@@ -156,7 +156,7 @@ public sealed class PlayChoiceTests
     public void TheChoiceIsKeptAsAWordAndAnOldFilesBoolReadsAsInPlayOrEverythingAndAnUnknownValueAsInPlay()
     {
         var file = TempFile();
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(file) ?? throw new InvalidOperationException("The temp file has no folder: " + file));
         try
         {
             var play = new PlayFilter(file);
@@ -181,7 +181,7 @@ public sealed class PlayChoiceTests
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);
+            Directory.Delete(Path.GetDirectoryName(file) ?? throw new InvalidOperationException("The temp file has no folder: " + file), recursive: true);
         }
     }
 
@@ -377,8 +377,8 @@ public sealed class PlayChoiceTests
         var screen = Screen();
         var home = new HomeScreen(screen, new SessionsScreen([], "test", Now), new JobsScreen([], "test", Now), CardsScreen.Empty);
 
-        (home with { Choice = PlayChoice.InPlay }).FlightChips.Select(c => c.Flight!.Code).ShouldBe(["FLYING", "INREVIEW", "LAYOVER", "CIRCLING", "ONHOLD", "PLANNING"], ignoreOrder: true);
-        (home with { Choice = PlayChoice.Planned }).FlightChips.Select(c => c.Flight!.Code).ShouldBe(["ATTHEGATE", "GATE2", "GATE3"], ignoreOrder: true);
+        (home with { Choice = PlayChoice.InPlay }).FlightChips.Select(c => c.Flight?.Code).ShouldBe(["FLYING", "INREVIEW", "LAYOVER", "CIRCLING", "ONHOLD", "PLANNING"], ignoreOrder: true);
+        (home with { Choice = PlayChoice.Planned }).FlightChips.Select(c => c.Flight?.Code).ShouldBe(["ATTHEGATE", "GATE2", "GATE3"], ignoreOrder: true);
         (home with { Choice = PlayChoice.Everything }).FlightChips.Count.ShouldBe(9);
 
         using var renderer = NewRenderer();

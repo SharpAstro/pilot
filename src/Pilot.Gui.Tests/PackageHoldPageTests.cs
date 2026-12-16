@@ -214,7 +214,7 @@ public sealed class PackageHoldPageTests
             {
                 tips.ShouldContain(held.Title, "list");
                 // The wait is in the state cell's hover, after what its word means (#1891).
-                tips.ShouldContain(t => t!.Contains(wait.Replace("waiting for PNG243,", "waiting for PNG243 to land,"), StringComparison.Ordinal));
+                tips.ShouldContain(t => t is not null && t.Contains(wait.Replace("waiting for PNG243,", "waiting for PNG243 to land,"), StringComparison.Ordinal));
                 tips.ShouldContain(held.Legs);
                 tips.ShouldContain($"holding for {LongId} 3.23.7");
             }

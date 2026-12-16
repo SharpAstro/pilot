@@ -151,7 +151,7 @@ public sealed class FlightPlaceViewTests
         // "flying" is said only for a flight with a leg flying, in any case.
         line.StateLine.Contains("flying", StringComparison.OrdinalIgnoreCase).ShouldBe(place == FlightPlace.Flying);
         ChipBrief.Flight(line)[1].ShouldStartWith($"{code} · {word}");
-        var chip = new HomeScreen(Screen(), new SessionsScreen([], "t", Now), new JobsScreen([], "t", Now), CardsScreen.Empty).FlightChips.SingleOrDefault(c => c.Flight!.Code == code);
+        var chip = new HomeScreen(Screen(), new SessionsScreen([], "t", Now), new JobsScreen([], "t", Now), CardsScreen.Empty).FlightChips.SingleOrDefault(c => c.Flight?.Code == code);
         if (place != FlightPlace.Landed)
         {
             chip.ShouldNotBeNull().Label.ShouldBe($"{code} · {word}");
@@ -175,14 +175,14 @@ public sealed class FlightPlaceViewTests
     public void TheMapNoteOfAWaitingFlightIsItsPlaceLineAndTheWordsBetweenLegsAndQueuedAreGone(string code)
     {
         var line = LineOf(code);
-        var note = FlightMap.Build([line]).Route(code)!.Note.ShouldNotBeNull();
+        var note = FlightMap.Build([line]).Route(code).ShouldNotBeNull().Note.ShouldNotBeNull();
 
         note.Text.ShouldBe(line.StateOneLine);
         note.Text.ShouldStartWith(line.State);
         note.Text.ShouldNotContain("between legs");
         note.Text.ShouldNotContain("queued");
         note.Whole.ShouldStartWith(FlightPlaces.Tooltip(line.Place));
-        FlightMap.Build([LineOf("FLYING")]).Route("FLYING")!.Note.ShouldBeNull();
+        FlightMap.Build([LineOf("FLYING")]).Route("FLYING").ShouldNotBeNull().Note.ShouldBeNull();
     }
 
     [Fact]

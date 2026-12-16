@@ -101,22 +101,26 @@ public sealed class SignalTests
         var first = digest.Raise(_time.GetUtcNow());
 
         (first.Bin, first.Kind, first.Subject).ShouldBe((CardBin.ForYou, Digest.Kind, "node"));
-        first.Title.ShouldBe("Digest: 1 landed, 1 flying, 1 card open");
+        first.Title.ShouldBe("Digest: 1 landed, 1 at the gate · 1 on layover, 1 card open");
         // The golden card (#797): a card only to be read says so, with the one button that closes it.
         first.Choices.Select(c => (c.Label, c.Verb)).ShouldBe([("Mark it read", Verbs.Dismiss)]);
-        first.Detail.ShouldBe(string.Join(Environment.NewLine,
+        // The parked line of a flight waiting for another says its place in the Flights header's words, then what it waits for (#1891).
+        var lines = first.Detail.ShouldNotBeNull().Split(Environment.NewLine);
+        lines.Where(l => !l.StartsWith("- TIA2 ", StringComparison.Ordinal)).ShouldBe(
+        [
             "Landed:",
             "- TIA1: Planets TIA1",
             "Handled:",
             "- TIA3/parser's worker went idle; nudged (1 of 2)",
             "Parked:",
-            "- TIA2 held, waiting for TIA3",
             "- TIA3/parser failed: the API is down",
-            "- TIA3c2 open: TIA3/parser failed"));
+            "- TIA3c2 open: TIA3/parser failed",
+        ]);
+        lines.Single(l => l.StartsWith("- TIA2 ", StringComparison.Ordinal)).ShouldContain("waiting for TIA3");
 
         _time.Advance(TimeSpan.FromHours(10));
         var second = digest.Raise(_time.GetUtcNow());
-        second.Title.ShouldBe("Digest: 0 landed, 1 flying, 1 card open");
+        second.Title.ShouldBe("Digest: 0 landed, 1 at the gate · 1 on layover, 1 card open");
         _state.Cards().Single(c => c.Id == first.Id).Outcome.ShouldBe("a newer digest");
     }
 
