@@ -61,7 +61,7 @@ internal static class NodeLauncher
             return (NodeLaunch.NoNodeBinary, $"no node answers on {socketPath}, and {NodeFileName} is not beside pilot-gui to start one");
         }
 
-        using var node = DetachedProcess.Start(binary, ["--node-socket", socketPath], Path.GetDirectoryName(binary)!, new Dictionary<string, string?>());
+        using var node = DetachedProcess.Start(binary, ["--node-socket", socketPath], PathFolder.Of(binary), new Dictionary<string, string?>());
         var until = DateTimeOffset.UtcNow + ReadyBudget;
         while (DateTimeOffset.UtcNow < until)
         {

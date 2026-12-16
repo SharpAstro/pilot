@@ -51,13 +51,17 @@ internal sealed partial class IdeasView<TSurface>
 
     private async Task UploadAsync(TextEditorState editor, byte[] bytes, string ext)
     {
+        if (Upload is not { } upload)
+        {
+            return;
+        }
         Interlocked.Increment(ref _uploading);
         _pasteSaid = null;
         Changed?.Invoke();
         (string? Id, string? Error) result;
         try
         {
-            result = await Upload!(bytes, ext, CancellationToken.None);
+            result = await upload(bytes, ext, CancellationToken.None);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or System.Text.Json.JsonException)
         {

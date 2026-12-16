@@ -146,7 +146,7 @@ internal sealed record LegDetail
     [
         .. leg.Artifacts
             .GroupBy(a => a.Title, StringComparer.Ordinal)
-            .Select(g => g.MaxBy(a => a.At)!)
+            .Select(g => g.OrderByDescending(a => a.At).First())
             .OrderByDescending(a => a.At)
             .Select(a =>
             {
@@ -189,8 +189,8 @@ internal sealed record FlightDetail
     public IReadOnlyList<AttachmentRef> Attachments =>
     [
         .. Legs.SelectMany(l => l.Artifacts
-            .Where(a => a.Attachment is not null && a.AttachmentExt is not null)
-            .Select(a => new AttachmentRef(a.Attachment!, Legs.Count > 1 ? $"{l.Name}: {a.Title}" : a.Title, a.AttachmentExt!, Line.Node))),
+            .Select(a => a is { Attachment: { } id, AttachmentExt: { } ext } ? new AttachmentRef(id, Legs.Count > 1 ? $"{l.Name}: {a.Title}" : a.Title, ext, Line.Node) : null)
+            .OfType<AttachmentRef>()),
     ];
 
     /// <summary>What the ledger says the flight has spent so far, per leg and round; null where the node has not told or the flight has spent nothing.</summary>

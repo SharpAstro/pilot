@@ -211,7 +211,7 @@ internal sealed record RepoLine
         var marked = nodes.Select((n, i) => (Index: i, Lines: n.Lines.Select(l => l.Marked(n.Mark)).ToList())).ToList();
         var groups = marked.SelectMany(n => n.Lines.Select(l => (n.Index, Line: l)))
             .Where(x => x.Line.Status.GitHub is { Length: > 0 })
-            .GroupBy(x => x.Line.Status.GitHub!, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(x => x.Line.Status.GitHub ?? "", StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Select(x => x.Index).Distinct().Count() > 1)
             .ToList();
         var joined = new HashSet<RepoLine>(groups.SelectMany(g => g.Select(x => x.Line)), ReferenceEqualityComparer.Instance);
@@ -293,7 +293,7 @@ internal sealed record RepoLine
             Flight = flight,
             Session = line,
             Activity = session?.State switch { SessionState.Working => "working", SessionState.Waiting => "waiting", SessionState.Idle => "idle", _ => "none" },
-            LastMessage = line is null ? "" : session!.WaitingFor ?? session.ApiError ?? (line.LastResponse == "none yet" ? "no response yet" : $"last response {line.LastResponse}"),
+            LastMessage = session is null || line is null ? "" : session.WaitingFor ?? session.ApiError ?? (line.LastResponse == "none yet" ? "no response yet" : $"last response {line.LastResponse}"),
             Action = card is not null ? $"card waiting: {card.Title}" : leg is not null ? $"leg {leg.Name} flying" : "nothing",
             CardWaiting = card is not null,
             Pull = status.Branch is { } branch ? pulls.FirstOrDefault(p => p.Pr.Head == branch) : null,

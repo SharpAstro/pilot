@@ -334,7 +334,7 @@ internal sealed class GuiSettingsFile : IDisposable
 
         try
         {
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
+            Directory.CreateDirectory(PathFolder.Of(Path));
             // Beside it and moved over it, so a window closed mid-write leaves the old file whole.
             var temp = Path + ".tmp";
             File.WriteAllText(temp, json);

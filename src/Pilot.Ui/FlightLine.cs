@@ -189,7 +189,7 @@ internal sealed record FlightLine
         var entries = queuedFlights.Select((q, i) => (q, i)).ToDictionary(x => x.q.Code, x => x, StringComparer.Ordinal);
         legs = legRows;
         flights = flightRows;
-        var byFlight = sessions.Where(s => s.Flight is not null).ToLookup(s => s.Flight!, StringComparer.Ordinal);
+        var byFlight = sessions.Where(s => s.Flight is not null).ToLookup(s => s.Flight ?? throw new InvalidOperationException("a session listed without its flight"), StringComparer.Ordinal);
         var legsOf = (legs ?? []).ToLookup(l => l.Flight, StringComparer.Ordinal);
         return Order(flights.Select(f => (From(f, byFlight[f.Code].ToList(), now) with { Legs = LegsText([.. legsOf[f.Code].OrderBy(l => l.Order)]), LegRows = [.. legsOf[f.Code].OrderBy(l => l.Order)] }).Admitted(queued.GetValueOrDefault(f.Code), detail.GetValueOrDefault(f.Code), admission, entries.GetValueOrDefault(f.Code))));
     }

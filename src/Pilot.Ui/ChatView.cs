@@ -986,7 +986,12 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
             // This node's own chat (a design's too) sends through the send that takes a picture, with none.
             send = words => own(words, null);
         }
-        var queued = Enqueue(message, send ?? CurrentSend()!, SendKey, SendKey, about: quoted, picture: picture);
+        // The guard at the top found a send to use; one that went away since leaves the box as it is.
+        if ((send ?? CurrentSend()) is not { } chosen)
+        {
+            return Task.CompletedTask;
+        }
+        var queued = Enqueue(message, chosen, SendKey, SendKey, about: quoted, picture: picture);
         _composer.Clear();
         if (quoted is not null)
         {
@@ -1235,7 +1240,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     /// <summary>The window's shared gallery (PIL1366): a person's message with a picture draws its thumbnail through it, and a click opens it window-wide.</summary>
     public AttachmentGallery Gallery
     {
-        get => _entries.Gallery!;
+        get => _entries.Gallery ?? throw new InvalidOperationException("the chat's entries hold no gallery");
         set => _entries.Gallery = value;
     }
 
@@ -1488,7 +1493,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
             return Layout.Builder.VStack(StatusRow(held, buttons), page.WithGap(6f).HStar()).WithGap(4f).Stretch();
         }
         var body = page.WithGap(8f).Pad(Gutter, 8f).Stretch();
-        var whole = Layout.Builder.VStack(ScrollingHead(top!), body.HStar(1f, BodyFloor)).Bg(PageBg).Stretch();
+        var whole = Layout.Builder.VStack(ScrollingHead(top ?? throw new InvalidOperationException("the page's top bar was not built")), body.HStar(1f, BodyFloor)).Bg(PageBg).Stretch();
         whole = WithPageSelection(whole);
         return About?.Over(whole) ?? whole;
     }

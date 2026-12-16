@@ -1,3 +1,5 @@
+using Pilot.Contracts;
+
 namespace Pilot.Ui;
 
 /// <summary>
@@ -26,7 +28,7 @@ public sealed class BuddySettingsWatcher : IDisposable
         : this(Loader(Path.GetFullPath(path)), changed, debounce ?? DefaultDebounce, time ?? TimeProvider.System)
     {
         var full = Path.GetFullPath(path);
-        var folder = Path.GetDirectoryName(full)!;
+        var folder = PathFolder.Of(full);
         Directory.CreateDirectory(folder);
         _watcher = new FileSystemWatcher(folder, Path.GetFileName(full))
         {

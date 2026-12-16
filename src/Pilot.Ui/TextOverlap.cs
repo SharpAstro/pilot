@@ -139,7 +139,13 @@ internal static class TextOverlap
                     {
                         if (Intersect(rect, leaves[k].Bounds) is { Width: > 0, Height: > 0 })
                         {
-                            (leaves[k].Covers ?? (leaves[k] = leaves[k] with { Covers = [] }).Covers!).Add(rect);
+                            var covers = leaves[k].Covers;
+                            if (covers is null)
+                            {
+                                covers = [];
+                                leaves[k] = leaves[k] with { Covers = covers };
+                            }
+                            covers.Add(rect);
                         }
                     }
                 }

@@ -384,7 +384,7 @@ internal sealed record FleetPages(SessionsScreen Sessions, FlightsScreen Flights
         var cards = CardsScreen.Merge(
             reach.Where(f => f.Reach.Connected).Select(f => (Mark(f.Mark), f.Feed.Cards())),
             feeds[0].Feed.Cards().Watchtower,
-            reach.Where(f => Unreachable(f.Reach)).Select(f => HeldNode.Of(f.Mark, f.Reach.DownSince!.Value, f.Feed.Cards(), now)));
+            reach.Select(f => Unreachable(f.Reach) && f.Reach.DownSince is { } since ? HeldNode.Of(f.Mark, since, f.Feed.Cards(), now) : null).OfType<HeldNode>());
         var repoScreens = shown.Select(f => (f.Mark, Screen: f.Feed.Repos(now))).ToList();
         var repos = RepoLine.Fleet(repoScreens.Select(f => (Mark(f.Mark), f.Screen.Lines)));
         // Unread while every shown node still waits for its first read; the page is as old as the oldest read.
@@ -392,7 +392,7 @@ internal sealed record FleetPages(SessionsScreen Sessions, FlightsScreen Flights
         var reposRead = repoScreens.Select(f => f.Screen.ReadAt).ToList();
         // A node's machine as it last sampled it; none from a node that sends no row (an older one), and none from one the window
         // cannot reach, whose last figures may be long out of date.
-        var machines = reach.Where(f => !Unreachable(f.Reach)).Select(f => (f.Mark, Row: f.Feed.Machine)).Where(f => f.Row is not null).Select(f => new MachineLine(Mark(f.Mark), f.Row!)).ToList();
+        var machines = reach.Where(f => !Unreachable(f.Reach)).Select(f => f.Feed.Machine is { } row ? new MachineLine(Mark(f.Mark), row) : null).OfType<MachineLine>().ToList();
         // History is coming while any shown node's has been asked and has not arrived: this window's node's lands first, and a pending
         // jump to a peer's ended row must not stop waiting before the peer's pages are in (PIL1723 R1.1). A peer the window cannot
         // reach is left out, or its wait would never end.

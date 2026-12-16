@@ -49,14 +49,13 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
     private BuddySettings? _fromDisk;
 
     private SdlVulkanApp? _app;
-    private SdlVulkanWindow? _window;
-    private VulkanContext? _context;
-    private VkRenderer? _renderer;
+    // What the open step makes and the close step (Dispose) lets go, held together: all four exist or none does, so an entry point takes the whole
+    // with one pattern and never one member without the others.
+    private OpenWindow? _open;
     private float _scale = 1f;
     private float _density = 1f;
     private float _pointerX, _pointerY;
     private int _pixelWidth, _pixelHeight, _unitWidth, _unitHeight;
-    private BuddyStage? _stage;
     private uint _wakeEvent;
     private int _wakePending;
     private bool _running = true;
@@ -149,12 +148,31 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         };
     }
 
+    /// <summary>The window, its Vulkan context and renderer, and the stage that draws into them: made once when the window opens, disposed with the host.</summary>
+    private sealed class OpenWindow(SdlVulkanWindow window, VulkanContext context, VkRenderer renderer, BuddyStage stage) : IDisposable
+    {
+        public SdlVulkanWindow Window { get; } = window;
+
+        public VulkanContext Context { get; } = context;
+
+        public VkRenderer Renderer { get; } = renderer;
+
+        public BuddyStage Stage { get; } = stage;
+
+        public void Dispose()
+        {
+            Renderer.Dispose();
+            Context.Dispose();
+            Window.Dispose();
+        }
+    }
+
     private static DateTimeOffset? EarlierOf(DateTimeOffset? a, DateTimeOffset? b) => a is null ? b : b is null ? a : a < b ? a : b;
 
     // Shows or hides the window for the presence rule; a window shown again draws its scene at once.
     private void ShowWindow(bool shown)
     {
-        if (_window is null)
+        if (_open is not { } open)
         {
             return;
         }
@@ -165,7 +183,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         }
         else
         {
-            HideWindow(_window.Handle);
+            HideWindow(open.Window.Handle);
         }
     }
 
@@ -209,26 +227,27 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         // The window is measured from the cat at the largest size, whatever is chosen now (the swapchain is not recreated): Large is only about 30 design px taller
         // than Medium, so a later choice of any size draws at once and the window never has to follow it.
         var (designWidth, designHeight) = BuddyWindowSize.Measure(_font, BuddySettings.SizeScales.Max());
-        _window = _app.CreateTransparentWindow("pilot-buddy", (int)designWidth, (int)designHeight, borderless: true, alwaysOnTop: true, focusable: true, hidden: true);
+        var window = _app.CreateTransparentWindow("pilot-buddy", (int)designWidth, (int)designHeight, borderless: true, alwaysOnTop: true, focusable: true, hidden: true);
         // The design is drawn at the display's scale: the window is asked for that many pixels, and the scale is what it got.
-        var wanted = Math.Max(_window.DisplayScale, 1f);
-        _window.SetSizeInPixels((int)MathF.Ceiling(designWidth * wanted), (int)MathF.Ceiling(designHeight * wanted));
-        _window.GetSizeInPixels(out _pixelWidth, out _pixelHeight);
-        GetWindowSize(_window.Handle, out _unitWidth, out _unitHeight);
+        var wanted = Math.Max(window.DisplayScale, 1f);
+        window.SetSizeInPixels((int)MathF.Ceiling(designWidth * wanted), (int)MathF.Ceiling(designHeight * wanted));
+        window.GetSizeInPixels(out _pixelWidth, out _pixelHeight);
+        GetWindowSize(window.Handle, out _unitWidth, out _unitHeight);
         _density = _unitWidth > 0 ? (float)_pixelWidth / _unitWidth : 1f;
         _scale = _pixelWidth / designWidth;
 
-        _context = VulkanContext.CreateTransparentForSharedDevice(_app.DeviceFor(_window), _window, (uint)_pixelWidth, (uint)_pixelHeight);
+        var context = VulkanContext.CreateTransparentForSharedDevice(_app.DeviceFor(window), window, (uint)_pixelWidth, (uint)_pixelHeight);
         // One SDF atlas page of AtlasPageDim squared (the renderer's default is 2048, 4 MB of R8 and its upload ring): the cat draws a few dozen glyphs, and a
         // page appends when one fills, so a small first page costs nothing later.
-        _renderer = new VkRenderer(_context, (uint)_pixelWidth, (uint)_pixelHeight, sdfInitialAtlasDim: AtlasPageDim);
-        _warmer = new BuddyGlyphWarmer(new RendererAtlas(_renderer, _font));
-        _stage = new BuddyStage(this, _model, _policy, () => _settings, () => BuddyTheme.PaletteFor(_theme), Displays, CatBox, () => _desk.CardFactory<RgbaImage>(),
+        var renderer = new VkRenderer(context, (uint)_pixelWidth, (uint)_pixelHeight, sdfInitialAtlasDim: AtlasPageDim);
+        _warmer = new BuddyGlyphWarmer(new RendererAtlas(renderer, _font));
+        var stage = new BuddyStage(this, _model, _policy, () => _settings, () => BuddyTheme.PaletteFor(_theme), Displays, CatBox, () => _desk.CardFactory<RgbaImage>(),
             geometry => _desk.Geometry = geometry, _font, _pixelWidth, _pixelHeight, _unitWidth, _unitHeight, _scale, _warmer);
-        _log($"pilot-buddy: window {_pixelWidth}x{_pixelHeight} px at scale {_scale:0.##}, IsTransparent {_window.IsTransparent}, AlphaPresentation {_context.AlphaPresentation}, "
+        _open = new OpenWindow(window, context, renderer, stage);
+        _log($"pilot-buddy: window {_pixelWidth}x{_pixelHeight} px at scale {_scale:0.##}, IsTransparent {window.IsTransparent}, AlphaPresentation {context.AlphaPresentation}, "
             + $"theme {(_theme.Dark ? "dark" : "bright")}{(_theme.Reason is { } reason ? $" ({reason})" : string.Empty)}");
 
-        WindowsShell.HideFromTaskbar(_window.GetNativeWindowHandle());
+        WindowsShell.HideFromTaskbar(window.GetNativeWindowHandle());
         Place();
         // The first frame is drawn (and its shape set) before the window is shown, so it never shows empty.
         lock (_gate)
@@ -237,10 +256,10 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         }
         // A capture looks at the screen under the window first without it: whatever the desktop shows there is the known backdrop.
         _backdrop = _options.Capture is null ? null : Grab();
-        _session.Watch(_window.GetNativeWindowHandle(), _hub);
+        _session.Watch(window.GetNativeWindowHandle(), _hub);
         _deskPresence.Watch(_hub);
         _hub.Install();
-        _hotkeyShell.Attach(_window.GetNativeWindowHandle());
+        _hotkeyShell.Attach(window.GetNativeWindowHandle());
         lock (_gate)
         {
             _hotkey.Apply(_settings);
@@ -248,8 +267,8 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         }
         if (!_presence.Hidden)
         {
-            _window.Show();
-            _window.SetAlwaysOnTop(true);
+            window.Show();
+            window.SetAlwaysOnTop(true);
         }
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -299,8 +318,8 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         lock (_gate)
         {
             return new BuddyMemory(
-                () => _context is null ? null : new BuddyGpuFacts(
-                    (int)_context.SwapchainWidth, (int)_context.SwapchainHeight, null, _context.MainTargetHasDepth, AtlasPageDim, _warmer?.Warmed ?? 0, _context.AlphaPresentation.ToString()),
+                () => _open?.Context is { } context ? new BuddyGpuFacts(
+                    (int)context.SwapchainWidth, (int)context.SwapchainHeight, null, context.MainTargetHasDepth, AtlasPageDim, _warmer?.Warmed ?? 0, context.AlphaPresentation.ToString()) : null,
                 () =>
                 {
                     var m = _feed.Mirror;
@@ -314,7 +333,11 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
     /// <summary>The screen under the window now, RGBA, or null.</summary>
     private byte[]? Grab()
     {
-        _window!.GetPosition(out var x, out var y);
+        if (_open is not { } open)
+        {
+            return null;
+        }
+        open.Window.GetPosition(out var x, out var y);
         return WindowsShell.CaptureScreen((int)(x * _density), (int)(y * _density), _pixelWidth, _pixelHeight);
     }
 
@@ -325,9 +348,14 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
     private int TakeCapture(string path)
     {
         var after = Grab();
-        if (after is null || _backdrop is null)
+        if (_open is not { } open || after is null || _backdrop is null)
         {
             _log("pilot-buddy: the screen could not be captured (not Windows, or no display)");
+            return 1;
+        }
+        if (_desk.Geometry is not { } geometry)
+        {
+            _log("pilot-buddy: the screen could not be captured (the cat has drawn no frame yet)");
             return 1;
         }
         var folder = Path.GetDirectoryName(Path.GetFullPath(path));
@@ -339,16 +367,16 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         var backdropPath = Path.ChangeExtension(path, ".backdrop.png");
         File.WriteAllBytes(backdropPath, PngWriter.Encode(_backdrop, _pixelWidth, _pixelHeight));
 
-        var layout = _desk.Geometry!.Layout;
+        var layout = geometry.Layout;
         var cornerX = layout.CatX < _pixelWidth / 2f ? _pixelWidth - 16 : 2;
         var cornerY = layout.CatY < _pixelHeight / 2f ? _pixelHeight - 16 : 2;
         var corner = MeanDifference(after, _backdrop, cornerX, cornerY, 14, 14);
         var body = MeanDifference(after, _backdrop, (int)(layout.CatX + 80 * layout.CatDevice), (int)(layout.CatY + 70 * layout.CatDevice), (int)(40 * layout.CatDevice), (int)(20 * layout.CatDevice));
         // Where a click at the cat's body would go, as the desktop says: this window (caught) or another (through).
-        _window!.GetPosition(out var wx, out var wy);
+        open.Window.GetPosition(out var wx, out var wy);
         var at = WindowsShell.WindowAt((int)(wx * _density + layout.CatX + 100 * layout.CatDevice), (int)(wy * _density + layout.CatY + 80 * layout.CatDevice));
-        var clicks = at == 0 ? "unknown" : at == _window.GetNativeWindowHandle() ? "caught by the cat" : "passing through to the window below";
-        _log($"pilot-buddy: capture {path} (backdrop alone: {backdropPath}); AlphaPresentation {_context!.AlphaPresentation}; "
+        var clicks = at == 0 ? "unknown" : at == open.Window.GetNativeWindowHandle() ? "caught by the cat" : "passing through to the window below";
+        _log($"pilot-buddy: capture {path} (backdrop alone: {backdropPath}); AlphaPresentation {open.Context.AlphaPresentation}; "
             + $"mean difference from the backdrop per channel: corner {corner} (0 means transparent), cat's body {body} (more than 20 means drawn); a click on the cat's body is {clicks} (click-through is {(_clickThrough ? "on" : "off")}); "
             + (corner < 3 && body > 20 ? "VERDICT: as expected" : "VERDICT: NOT as expected, look at the pictures"));
         return corner < 3 && body > 20 ? 0 : 3;
@@ -393,7 +421,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
                     _policy.Redraw();
                 }
                 // In Free the cat walks off the nearest side and its paw badge sits on that screen edge: the window follows the phase (the dropped place comes back with the cat).
-                _stage!.Turn();
+                _open?.Stage.Turn();
                 wakeAt = _policy.NextWake;
             }
             var now = _time.GetUtcNow();
@@ -500,15 +528,15 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         }
     }
 
-    private void DrawFrame() => _stage!.DrawFrame();
+    private void DrawFrame() => _open?.Stage.DrawFrame();
 
     /// <inheritdoc />
-    void IBuddySurface.SetPosition(int x, int y) => _window!.SetPosition(x, y);
+    void IBuddySurface.SetPosition(int x, int y) => _open?.Window.SetPosition(x, y);
 
     /// <inheritdoc />
     bool IBuddySurface.SetShape(RgbaImage mask)
     {
-        var set = _window!.SetShape(mask);
+        var set = _open?.Window.SetShape(mask) ?? false;
         if (!set)
         {
             _log("pilot-buddy: the window's shape was not set; clicks will not pass through");
@@ -520,29 +548,40 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
     void IBuddySurface.SetClickThrough(bool through)
     {
         _clickThrough = through;
-        WindowsShell.SetClickThrough(_window!.GetNativeWindowHandle(), through);
+        if (_open is { } open)
+        {
+            WindowsShell.SetClickThrough(open.Window.GetNativeWindowHandle(), through);
+        }
     }
 
     /// <summary>Shows the window and keeps it on top (the host's own step, not one of the stage's turns).</summary>
     private void ShowWindow()
     {
-        _window!.Show();
-        _window.SetAlwaysOnTop(true);
+        if (_open is { } open)
+        {
+            open.Window.Show();
+            open.Window.SetAlwaysOnTop(true);
+        }
     }
 
     /// <inheritdoc />
-    bool IBuddySurface.AtlasDirty => _renderer!.FontAtlasDirty;
+    bool IBuddySurface.AtlasDirty => _open?.Renderer.FontAtlasDirty ?? false;
 
     /// <inheritdoc />
     void IBuddySurface.Present(BuddyFrame? frame)
     {
-        if (_renderer!.BeginFrame(new RGBAColor32(0, 0, 0, 0)))
+        if (_open is not { } open)
+        {
+            return;
+        }
+        var renderer = open.Renderer;
+        if (renderer.BeginFrame(new RGBAColor32(0, 0, 0, 0)))
         {
             if (frame is not null)
             {
-                BuddyScene.Draw(_renderer, _font, frame.Palette, frame.View, _scale, false, frame.Corner, _desk.CardFactory<VulkanContext>(), frame.CatSize);
+                BuddyScene.Draw(renderer, _font, frame.Palette, frame.View, _scale, false, frame.Corner, _desk.CardFactory<VulkanContext>(), frame.CatSize);
             }
-            _renderer.EndFrame();
+            renderer.EndFrame();
         }
     }
 
@@ -608,7 +647,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
     }
 
     /// <summary>Puts the window in the chosen corner of the chosen monitor (the primary one when none was chosen or it is gone).</summary>
-    private void Place() => _stage!.Place();
+    private void Place() => _open?.Stage.Place();
 
     // The text input the chat wants (1 on, 0 off) and the one applied; SDL's calls are main-thread only, so the loop applies it (ApplyTextInput).
     private int _textInputWanted, _textInputApplied;
@@ -634,17 +673,18 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
     private void ApplyTextInput()
     {
         var raises = Volatile.Read(ref _raiseRequested);
-        if (raises != _raiseServed && _window is not null)
+        var window = _open?.Window;
+        if (raises != _raiseServed && window is not null)
         {
             _raiseServed = raises;
             if (Volatile.Read(ref _textInputWanted) == 1 && _textInputApplied == 1)
             {
-                RaiseWindow(_window.Handle);
-                StartTextInput(_window.Handle);
+                RaiseWindow(window.Handle);
+                StartTextInput(window.Handle);
             }
         }
         var wanted = Volatile.Read(ref _textInputWanted);
-        if (wanted == _textInputApplied || _window is null)
+        if (wanted == _textInputApplied || window is null)
         {
             return;
         }
@@ -652,27 +692,35 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         if (wanted == 1)
         {
             // A click on the cat need not have given the always-on-top window the keyboard: it is raised to take it.
-            RaiseWindow(_window.Handle);
-            StartTextInput(_window.Handle);
+            RaiseWindow(window.Handle);
+            StartTextInput(window.Handle);
         }
         else
         {
-            StopTextInput(_window.Handle);
+            StopTextInput(window.Handle);
         }
     }
 
     /// <inheritdoc />
     public void MoveBy(int dx, int dy)
     {
-        _window!.GetPosition(out var x, out var y);
-        _window.SetPosition(x + (int)MathF.Round(dx / _density), y + (int)MathF.Round(dy / _density));
+        if (_open is not { } open)
+        {
+            return;
+        }
+        open.Window.GetPosition(out var x, out var y);
+        open.Window.SetPosition(x + (int)MathF.Round(dx / _density), y + (int)MathF.Round(dy / _density));
     }
 
     /// <inheritdoc />
     public void Dropped()
     {
-        _window!.GetPosition(out var x, out var y);
-        if (BuddyPlacement.Drop(_settings, Displays(), x, y, _unitWidth, _unitHeight, CatBox(), _stage!.SceneCorner) is { } dropped)
+        if (_open is not { } open)
+        {
+            return;
+        }
+        open.Window.GetPosition(out var x, out var y);
+        if (BuddyPlacement.Drop(_settings, Displays(), x, y, _unitWidth, _unitHeight, CatBox(), open.Stage.SceneCorner) is { } dropped)
         {
             // Corner: the chosen corner of the monitor it was dropped on is where it returns. Free: where it was dropped, clamped onto the work area, is remembered for that monitor.
             Apply(dropped.Settings);
@@ -690,9 +738,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         _session.Dispose();
         _deskPresence.Dispose();
         _hub.Dispose();
-        _renderer?.Dispose();
-        _context?.Dispose();
-        _window?.Dispose();
+        _open?.Dispose();
         _app?.Dispose();
     }
 }

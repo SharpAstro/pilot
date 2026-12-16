@@ -73,7 +73,7 @@ internal sealed class PrototypeCellGrid<TSurface>(Renderer<TSurface> renderer, P
             return;
         }
         Ensure();
-        var cells = _cells!;
+        var cells = _cells ?? throw new InvalidOperationException("Ensure left the cells unbuilt");
         var scale = _grid.Width / (Columns * PrototypeCells.CellWidth);
         PrototypeCells.Draw(Renderer, cells.Buffer, FontPath ?? "",_grid.X, _grid.Y, scale);
 
