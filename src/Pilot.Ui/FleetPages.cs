@@ -278,19 +278,20 @@ internal sealed class PlayFilter
     /// <summary>The pills in a line, for a dump or a test: <c>[In play] Everything</c>, the shown one bracketed.</summary>
     public string Line() => InPlay ? "[In play] Everything" : "In play [Everything]";
 
+    /// <summary>The counts' text size in the bar, design units: what <see cref="TopBar"/> puts on the bar's baseline.</summary>
+    public const float TextSize = 15f;
+
     /// <summary>
     /// A page's count in the header: <paramref name="counts"/>, then <paramref name="hidden"/> (<c>29 landed hidden</c>) as a
     /// click that switches to Everything, so what is out of view is named and one click away.
     /// </summary>
     public static IEnumerable<Layout.Node> Summary(PlayFilter? play, string counts, string? hidden, string action, RGBAColor32 body, RGBAColor32 hover, Palette? night = null)
     {
-        // Bottom-aligned as the page's title is: its 20 and these 15 design units then share a baseline, where centred
-        // boxes of two sizes do not.
         // Its words wrap, as the bar flows: a counts line longer than a narrow page's row runs on a second line, not past the page (PIL380).
-        yield return WrappedProse.Of(hidden is null ? counts : counts + " ·", 15f, body).WAuto();
+        yield return WrappedProse.Of(hidden is null ? counts : counts + " ·", TextSize, body).WAuto();
         if (hidden is not null)
         {
-            yield return Layout.Builder.Text(hidden, 15f, night?.Bright ?? ClauseColor, TextAlign.Far, TextAlign.Far)
+            yield return Layout.Builder.Text(hidden, TextSize, night?.Bright ?? ClauseColor, TextAlign.Near, TextAlign.Near)
                 .WAuto()
                 .BgHover(hover)
                 .Follows(new HitResult.ButtonHit(action), _ => play?.ShowEverything());
@@ -298,7 +299,7 @@ internal sealed class PlayFilter
     }
 
     /// <summary>
-    /// <see cref="Summary"/> with an icon for each count's words: <c>44 flights  ✈ 1  ⏳ 42  🛬 149</c>. The whole line in words is the tooltip of
+    /// <see cref="Summary"/> with an icon for each count's words: <c>44 flights  ✈ 1  🕒 42  🛬 149</c>. The whole line in words is the tooltip of
     /// every count; the hidden one's says what its click does.
     /// </summary>
     public static IEnumerable<Layout.Node> Marks(PlayFilter? play, IReadOnlyList<CountMark> marks, CountMark? hidden, string action, RGBAColor32 body, RGBAColor32 hover, Palette? night = null)
@@ -321,7 +322,7 @@ internal sealed class PlayFilter
     {
         Layout.Node Said(string text, TextAlign align)
         {
-            var leaf = Layout.Builder.Text(text, 15f, ink, align, TextAlign.Far);
+            var leaf = Layout.Builder.Text(text, TextSize, ink, align, TextAlign.Near);
             return selectable ? leaf.Selectable() : leaf;
         }
         return mark.Icon is { } icon

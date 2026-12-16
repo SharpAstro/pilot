@@ -27,7 +27,7 @@ public sealed class CountMarksTests
     private static Layout.Node Bar(NightSwitch night, PlayFilter play)
     {
         Palette.Use(night);
-        return TopBar.Build(new PageHeader("flights")
+        return TopBar.Build(new PageHeader("Flights")
         {
             Counts = Words, CountMarks = All, Hidden = Landed.Text, HiddenMark = Landed, HiddenAction = "flights:play-all",
         }, new TopBarParts(null, play, null, null, night));
@@ -45,7 +45,7 @@ public sealed class CountMarksTests
         var arranged = Arrange(renderer, Bar(new NightSwitch { On = dark }, new PlayFilter()));
         Palette.Use(null);
 
-        string[] icons = dark ? ["✈", "◷", "‖", "⚑", "⚒"] : ["✈", "⏳", "🚦", "✋", "🔧"];
+        string[] icons = dark ? ["✈", "◷", "‖", "⚑", "⚒"] : ["✈", "🕒", "🚦", "🛑", "🔧"];
         var said = arranged.Where(a => a.Node.Tooltip == Words).ToList();
         said.Count.ShouldBe(All.Length);
         for (var i = 0; i < All.Length; i++)
@@ -75,7 +75,7 @@ public sealed class CountMarksTests
         AboutCard.CountMarks.What.Length.ShouldBeLessThanOrEqualTo(AboutCard.TerminalLineChars);
     }
 
-    /// <summary>⏸ drew nothing, number and all, in the first capture of this header. The emoji are looked for only where the machine has an emoji font.</summary>
+    /// <summary>⏸, then ⏳, drew nothing in the first captures of this header. The emoji are looked for only where the machine has an emoji font.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

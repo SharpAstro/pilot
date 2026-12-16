@@ -2,6 +2,7 @@ using DIR.Lib;
 using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
 using Pilot.Ui;
+using SharpAstro.Png;
 using Shouldly;
 using Xunit;
 
@@ -350,6 +351,49 @@ public sealed class FlightMapLayersTests
             view.MapLayers.Palette.PanelRect.ShouldBe(first);
             view.MapLayers.Palette.OffsetAlong.ShouldBe(along);
         }
+    }
+
+    /// <summary>The menu's lower rows lay over the flight's panel under a map shorter than they are, out of reach; they scroll inside the menu now.</summary>
+    [Fact]
+    public void AMenuTallerThanTheMapScrollsItsRowsInsideItself()
+    {
+        var (renderer, view) = Map(1280, 480);
+        using var _ = renderer;
+        var lines = Enumerable.Range(1, 12).Select(i => Line(Flight("F" + i), new NodeMark("n" + i, "n" + i, "LE" + i, i == 1), Leg("F" + i, "one", 1, LegState.Flying))).ToArray();
+        var router = new InputRouter(view.Ui, new BackgroundTaskTracker(), () => { }) { Widgets = () => [view] };
+        void Paint()
+        {
+            view.Render(new FlightsScreen(lines, "test", Live.At), new RectF32(0, 0, 1280, 480));
+            router.AfterPaint();
+        }
+        List<ClickableRegion> Rows()
+        {
+            var regions = new List<ClickableRegion>();
+            view.CollectPaintedRegions(regions);
+            return [.. regions.Where(r => r.Result is HitResult.ButtonHit b && b.Action.StartsWith("FlightMapLayer:", StringComparison.Ordinal))];
+        }
+        bool Reached() => Rows().Any(r => r.Result is HitResult.ButtonHit b && b.Action == FlightMapLayerPalette.RowAction(FlightMapLayers.All[^1]) && r.Height > 10f);
+        Paint();
+        Paint();
+        var panel = view.MapLayers.Palette.PanelRect;
+        Reached().ShouldBeFalse($"the menu {panel} fits the map, so this shows nothing");
+        view.MapLayers.MenuScroll.Mode.ShouldBe(ScrollBarMode.Interactive, "a bar says there is more");
+        // For the PR, as FlightMapCaptureTests does.
+        if (Environment.GetEnvironmentVariable("PILOT_MAP_CAPTURES") is { Length: > 0 } folder)
+        {
+            File.WriteAllBytes(Path.Combine(folder, "map-short-menu.png"), PngWriter.Encode([.. renderer.Surface.Pixels], 1280, 480));
+        }
+
+        for (var notch = 0; notch < 20; notch++)
+        {
+            // As the chrome gives it out: the map first, and what it leaves to the router.
+            var wheel = new InputEvent.Scroll(-1f, panel.X + panel.Width / 2f, panel.Y + panel.Height / 2f);
+            (view.TakesMapWheel(wheel) || router.Handle(wheel)).ShouldBeTrue();
+            Paint();
+        }
+
+        Reached().ShouldBeTrue("the last layer is in reach once the menu scrolled");
+        Rows().ShouldAllBe(r => r.Y >= panel.Y - 0.5f && r.Y + r.Height <= panel.Y + panel.Height + 0.5f);
     }
 
     [Fact]

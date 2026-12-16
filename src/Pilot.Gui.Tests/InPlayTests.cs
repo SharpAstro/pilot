@@ -121,14 +121,14 @@ public sealed partial class InPlayTests
         inPlay.ShouldContain("FLY1");
         inPlay.ShouldContain("HELD1");
         inPlay.ShouldNotContain("LAND2");
-        inPlay.ShouldContain("3 landed hidden");
+        HeaderBar.HiddenSaid(view.Tree(Flights())).ShouldBe("3 landed hidden: click to show everything");
         inPlay.ShouldContain("In play");
 
         play.ShowEverything();
         var everything = Describe(view.Tree(Flights()));
         everything.ShouldContain("LAND2");
         everything.ShouldContain("LAND3");
-        everything.ShouldNotContain("landed hidden");
+        HeaderBar.HiddenSaid(view.Tree(Flights())).ShouldBeNull();
     }
 
     [Fact]

@@ -121,7 +121,7 @@ public sealed partial class InPlayTests
         chrome.Play.InPlay.ShouldBeTrue();
         var open = Describe(chrome.Flights.Tree(Flights()));
         open.ShouldContain("LAND2 is outside In play");
-        open.ShouldContain("2 landed hidden");
+        HeaderBar.HiddenSaid(chrome.Flights.Tree(Flights())).ShouldBe("2 landed hidden: click to show everything");
 
         // Back to the table: the flight's row is there, selected, and still named as outside In play.
         chrome.Flights.CloseDetail();
@@ -135,7 +135,7 @@ public sealed partial class InPlayTests
         var moved = Describe(chrome.Flights.Tree(Flights()));
         moved.ShouldNotContain("outside In play");
         moved.ShouldNotContain("LAND2");
-        moved.ShouldContain("3 landed hidden");
+        HeaderBar.HiddenSaid(chrome.Flights.Tree(Flights())).ShouldBe("3 landed hidden: click to show everything");
     }
 
     [Fact]
