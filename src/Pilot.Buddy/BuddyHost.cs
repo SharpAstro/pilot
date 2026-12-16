@@ -228,22 +228,36 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         // than Medium, so a later choice of any size draws at once and the window never has to follow it.
         var (designWidth, designHeight) = BuddyWindowSize.Measure(_font, BuddySettings.SizeScales.Max());
         var window = _app.CreateTransparentWindow("pilot-buddy", (int)designWidth, (int)designHeight, borderless: true, alwaysOnTop: true, focusable: true, hidden: true);
-        // The design is drawn at the display's scale: the window is asked for that many pixels, and the scale is what it got.
-        var wanted = Math.Max(window.DisplayScale, 1f);
-        window.SetSizeInPixels((int)MathF.Ceiling(designWidth * wanted), (int)MathF.Ceiling(designHeight * wanted));
-        window.GetSizeInPixels(out _pixelWidth, out _pixelHeight);
-        GetWindowSize(window.Handle, out _unitWidth, out _unitHeight);
-        _density = _unitWidth > 0 ? (float)_pixelWidth / _unitWidth : 1f;
-        _scale = _pixelWidth / designWidth;
+        // A step failing before the OpenWindow exists would leave the window, context and renderer made so far with no owner (Dispose only knows _open):
+        // they are let go here, newest first, and the failure goes on.
+        VulkanContext? context = null;
+        VkRenderer? renderer = null;
+        try
+        {
+            // The design is drawn at the display's scale: the window is asked for that many pixels, and the scale is what it got.
+            var wanted = Math.Max(window.DisplayScale, 1f);
+            window.SetSizeInPixels((int)MathF.Ceiling(designWidth * wanted), (int)MathF.Ceiling(designHeight * wanted));
+            window.GetSizeInPixels(out _pixelWidth, out _pixelHeight);
+            GetWindowSize(window.Handle, out _unitWidth, out _unitHeight);
+            _density = _unitWidth > 0 ? (float)_pixelWidth / _unitWidth : 1f;
+            _scale = _pixelWidth / designWidth;
 
-        var context = VulkanContext.CreateTransparentForSharedDevice(_app.DeviceFor(window), window, (uint)_pixelWidth, (uint)_pixelHeight);
-        // One SDF atlas page of AtlasPageDim squared (the renderer's default is 2048, 4 MB of R8 and its upload ring): the cat draws a few dozen glyphs, and a
-        // page appends when one fills, so a small first page costs nothing later.
-        var renderer = new VkRenderer(context, (uint)_pixelWidth, (uint)_pixelHeight, sdfInitialAtlasDim: AtlasPageDim);
-        _warmer = new BuddyGlyphWarmer(new RendererAtlas(renderer, _font));
-        var stage = new BuddyStage(this, _model, _policy, () => _settings, () => BuddyTheme.PaletteFor(_theme), Displays, CatBox, () => _desk.CardFactory<RgbaImage>(),
-            geometry => _desk.Geometry = geometry, _font, _pixelWidth, _pixelHeight, _unitWidth, _unitHeight, _scale, _warmer);
-        _open = new OpenWindow(window, context, renderer, stage);
+            context = VulkanContext.CreateTransparentForSharedDevice(_app.DeviceFor(window), window, (uint)_pixelWidth, (uint)_pixelHeight);
+            // One SDF atlas page of AtlasPageDim squared (the renderer's default is 2048, 4 MB of R8 and its upload ring): the cat draws a few dozen glyphs, and a
+            // page appends when one fills, so a small first page costs nothing later.
+            renderer = new VkRenderer(context, (uint)_pixelWidth, (uint)_pixelHeight, sdfInitialAtlasDim: AtlasPageDim);
+            _warmer = new BuddyGlyphWarmer(new RendererAtlas(renderer, _font));
+            var stage = new BuddyStage(this, _model, _policy, () => _settings, () => BuddyTheme.PaletteFor(_theme), Displays, CatBox, () => _desk.CardFactory<RgbaImage>(),
+                geometry => _desk.Geometry = geometry, _font, _pixelWidth, _pixelHeight, _unitWidth, _unitHeight, _scale, _warmer);
+            _open = new OpenWindow(window, context, renderer, stage);
+        }
+        catch
+        {
+            renderer?.Dispose();
+            context?.Dispose();
+            window.Dispose();
+            throw;
+        }
         _log($"pilot-buddy: window {_pixelWidth}x{_pixelHeight} px at scale {_scale:0.##}, IsTransparent {window.IsTransparent}, AlphaPresentation {context.AlphaPresentation}, "
             + $"theme {(_theme.Dark ? "dark" : "bright")}{(_theme.Reason is { } reason ? $" ({reason})" : string.Empty)}");
 

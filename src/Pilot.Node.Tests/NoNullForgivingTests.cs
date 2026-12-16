@@ -41,14 +41,28 @@ public sealed partial class NoNullForgivingTests
     [GeneratedRegex(@"[A-Za-z_][A-Za-z0-9_]*")]
     private static partial Regex Identifier();
 
-    [GeneratedRegex(@"^(?:CS86\d\d|nullable)$", RegexOptions.IgnoreCase)]
+    // A nullable warning by any of its names: CS8600 to CS8999 (the compiler's nullable range), the bare number 8600 and the word "nullable".
+    [GeneratedRegex(@"^(?:(?:CS)?8[6-9]\d\d|nullable)$", RegexOptions.IgnoreCase)]
     private static partial Regex NullableWarning();
+
+    // A file with no identifier, closing bracket, quote or angle bracket right before a "!" (and not "!=") holds no postfix "!", so it is not parsed.
+    // A superset on purpose ("return !f" matches too): a false hit only costs a parse, a miss would hide a site.
+    [GeneratedRegex(@"[A-Za-z0-9_)\]>""']\s*!(?!=)|#\s*(?:nullable|pragma)", RegexOptions.IgnoreCase)]
+    private static partial Regex MayHoldASite();
+
+    // A project or props file that turns nullable analysis off or silences its warnings has the same effect as a pragma in every source file.
+    [GeneratedRegex(@"<Nullable>\s*disable\s*</Nullable>|<(?:NoWarn|WarningsNotAsErrors|TreatWarningsAsErrors)\b[^>]*>[^<]*(?:\b(?:CS)?8[6-9]\d\d\b|nullable)", RegexOptions.IgnoreCase)]
+    private static partial Regex ProjectSwitchesNullableOff();
 
     /// <summary>Every null-forgiving operator, <c>#nullable disable</c> and nullable-warning pragma in one source text. A file with
     /// <c>#if</c> is parsed again with every symbol it names defined, so no site hides in an inactive branch.</summary>
     public static IReadOnlyList<Site> Find(string file, string text)
     {
         var found = new SortedDictionary<(int Line, string Code), Site>();
+        if (!MayHoldASite().IsMatch(text))
+        {
+            return [];
+        }
         Scan(file, text, [], found);
         var symbols = IfLine().Matches(text)
             .SelectMany(m => Identifier().Matches(m.Groups[1].Value).Select(i => i.Value))
@@ -82,13 +96,18 @@ public sealed partial class NoNullForgivingTests
                 case NullableDirectiveTriviaSyntax { SettingToken.RawKind: (int)SyntaxKind.DisableKeyword }:
                     Add(node, "#nullable disable");
                     break;
+                // "#pragma warning disable" with no code silences every warning, nullable ones included.
                 case PragmaWarningDirectiveTriviaSyntax { DisableOrRestoreKeyword.RawKind: (int)SyntaxKind.DisableKeyword } pragma
-                    when pragma.ErrorCodes.Any(c => NullableWarning().IsMatch(c.ToString().Trim())):
+                    when pragma.ErrorCodes.Count == 0 || pragma.ErrorCodes.Any(c => NullableWarning().IsMatch(c.ToString().Trim())):
                     Add(node, "#pragma warning disable");
                     break;
             }
         }
     }
+
+    /// <summary>The lines of a project, props or targets file that switch nullable analysis off or its warnings away.</summary>
+    public static IReadOnlyList<Site> FindInProject(string file, string text) =>
+        [.. text.Split('\n').Select((l, i) => (l, i)).Where(x => ProjectSwitchesNullableOff().IsMatch(x.l)).Select(x => new Site(file, x.i + 1, "project: " + x.l.Trim()))];
 
     private static List<Site> FindAll()
     {
@@ -109,6 +128,16 @@ public sealed partial class NoNullForgivingTests
                 all.Add(s);
             }
         });
+        var projects = Directory.EnumerateFiles(src, "*.*", SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".csproj", StringComparison.Ordinal) || f.EndsWith(".props", StringComparison.Ordinal) || f.EndsWith(".targets", StringComparison.Ordinal))
+            .Where(f => !Path.GetRelativePath(src, f).Replace('\\', '/').Split('/').Any(s => s is "bin" or "obj"));
+        foreach (var f in projects)
+        {
+            foreach (var s in FindInProject(Path.GetRelativePath(src, f).Replace('\\', '/'), File.ReadAllText(f)))
+            {
+                all.Add(s);
+            }
+        }
         return [.. all.OrderBy(s => s.File, StringComparer.Ordinal).ThenBy(s => s.Line)];
     }
 
@@ -152,6 +181,24 @@ public sealed partial class NoNullForgivingTests
         Find("a.cs", "#nullable disable\nclass C { }").Count.ShouldBe(1);
         Find("a.cs", "#pragma warning disable CS8600\nclass C { }").Count.ShouldBe(1);
         Find("a.cs", "#pragma warning disable nullable\nclass C { }").Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void FindsABarePragmaANumberOnlyCodeAndANullableCodeAmongOthers()
+    {
+        Find("a.cs", "#pragma warning disable\nclass C { }").Count.ShouldBe(1);
+        Find("a.cs", "#pragma warning disable 8600\nclass C { }").Count.ShouldBe(1);
+        Find("a.cs", "#pragma warning disable CS1591, CS8602\nclass C { }").Count.ShouldBe(1);
+        Find("a.cs", "#nullable disable warnings\nclass C { }").Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void FindsAProjectThatSwitchesNullableOffOrItsWarningsAway()
+    {
+        FindInProject("a.csproj", "<Nullable>disable</Nullable>").Count.ShouldBe(1);
+        FindInProject("a.csproj", "<NoWarn>$(NoWarn);CS8618</NoWarn>").Count.ShouldBe(1);
+        FindInProject("a.csproj", "<NoWarn>$(NoWarn);nullable</NoWarn>").Count.ShouldBe(1);
+        FindInProject("a.csproj", "<Nullable>enable</Nullable>\n<NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>").ShouldBeEmpty();
     }
 
     [Fact]

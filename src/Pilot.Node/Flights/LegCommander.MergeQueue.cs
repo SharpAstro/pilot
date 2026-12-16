@@ -87,11 +87,12 @@ public sealed partial class LegCommander
     {
         var existing = state.Merges().FirstOrDefault(m => m.Flight == flight.Code);
         var at = time.GetUtcNow();
-        var standing = existing is { Open: true };
+        // An entry still open keeps who added it and when: asked once here, the row read twice below.
+        var standing = existing is { Open: true } ? existing : null;
         var row = new MergeRow
         {
             Flight = flight.Code, Repo = flight.Repo, Pr = flight.PullRequest, Head = head, Method = method, State = MergeEntryState.Waiting,
-            By = existing is { Open: true } standingRow ? standingRow.By : by, AddedAt = existing is { Open: true } standingAdded ? standingAdded.AddedAt : at, ChangedAt = at,
+            By = standing?.By ?? by, AddedAt = standing?.AddedAt ?? at, ChangedAt = at,
         };
         lock (_turns)
         {
