@@ -182,9 +182,16 @@ curl --unix-socket <path> http://localhost/api/v1/node
   its own successors do not inherit it): its run record says "restarted by the watchdog after N s", the "node was down N
   min" card names the gap, and `fast=3` or more rings "The node keeps dying and the watchdog keeps restarting it". A Run
   entry that starts the node with no watchdog is out of date: the setup check says so and Rewrite keeps its options.
-  `pilot-node setup` also lists, under what is left, the `reg add` commands that make WER write a dump of `pilot-node.exe`
-  to `<data>\crash-dumps` (`HKLM\...\LocalDumps\pilot-node.exe`, `DumpType` 1); HKLM needs an administrator, so setup never
-  writes it. `NodeWatchdogTests` prove it on fakes; its one Integration test kills a sleeping stand-in and sees a new one
+  The setup row **Crash dumps** (optional, Windows) says in words what it does, and its **Install** button asks Windows once for
+  administrator rights, for one elevated script that sets both values: `HKLM\...\LocalDumps\pilot-node.exe`, `DumpFolder`
+  `<data>\crash-dumps` and `DumpType` 1. The row is done when the registry reads so afterwards, never because the button was
+  pressed. A refused prompt says "Windows was not given permission; nothing was changed"; a script that ran and failed says why (it leaves
+  its message in `<data>\crash-dumps-setup.error`). Installed, the row names the folder and offers **Remove**
+  (`setup node no-crash-dumps`), which deletes only that key, through the same prompt. While the prompt is up the check itself says
+  it is waiting for Windows, so every window and the terminal say the same. "Show the commands" lists the `reg` commands for someone who
+  runs them by hand. Only the person's press elevates: the node refuses both keys from the watchtower, an investigator, a flight's
+  session, an assistant and a LAN grant, and a node with no interactive desktop offers no button and says why. The install and a
+  repo's setup never run it. `NodeWatchdogTests` and `CrashDumpsSetupTests` prove it on fakes; the watchdog's one Integration test kills a sleeping stand-in and sees a new one
   within a minute. The live run (kill pilot-node by hand, see it back and the card) is the controller's.
 
 ### Stored records
@@ -1460,6 +1467,7 @@ runs compare. These are settings (`pilot settings`, `pilot set node <key> <value
 
 | key | takes | default |
 |---|---|---|
+| `bench-cloud` | `on` or `off`: the Cloud benches switch | unset: on exactly when `bench-subscription` and `bench-resource-group` are both saved |
 | `bench-subscription` | the Azure subscription id (a GUID) | unset |
 | `bench-resource-group` | an Azure resource group name | unset |
 | `bench-region` | an Azure region, as `az account list-locations` names it | `westeurope` |
@@ -1470,8 +1478,12 @@ runs compare. These are settings (`pilot settings`, `pilot set node <key> <value
 | `bench-auth` | `az-login` (this machine's own `az login`) or `service-principal` | `az-login` |
 | `bench-sp-app-id`, `bench-sp-tenant`, `bench-sp-secret` | the service principal's app id (GUID), tenant (GUID or domain) and secret | unset |
 
-**An unset subscription or resource group means cloud benches are off**, and every bench runs on the node's machine exactly as
-described above; the answer to a `set` of any of these keys says whether cloud benches are on. With `service-principal` the app
+**`bench-cloud` off means every bench runs on the node's machine**, whatever Azure values are saved (they are kept for next time,
+and `pilot settings` counts them as hidden with a saved value); the answer says `cloud benches are off: bench-cloud is off`. Unset,
+the switch is on exactly when a subscription and a resource group are saved, so nobody's benches change. A bench already on a VM when
+the switch is turned off still ends and is cleaned up (the end and the sweep of a lost one read the saved values without asking the
+switch), and its cost still counts in the month's spend. **An unset subscription or resource group means cloud benches are off**
+too, and every bench runs on the node's machine exactly as described above; the answer to a `set` of any of these keys says whether cloud benches are on. With `service-principal` the app
 id, tenant and secret must all be set too. Nothing secret is in the repo: `az-login` stores nothing, and the secret lives only in
 the node's `settings.json`, which the Settings page, `pilot settings` and the answer to `set` show only as `set` or not.
 
@@ -1486,7 +1498,8 @@ did); both fields are optional, so `NodeWire.Version` stays.
    `bench-auth service-principal` with `bench-sp-app-id`, `bench-sp-tenant` and `bench-sp-secret` (the secret is kept only in the
    node's `settings.json`).
 2. Make a resource group for the bench VMs (`az group create`), and set `bench-subscription` and `bench-resource-group`. These two
-   switch cloud benches on; the node deletes each VM and its resources when the bench ends, so the group stays empty.
+   switch cloud benches on (or set `bench-cloud on` once they are saved, and `bench-cloud off` to stop sending benches to Azure
+   without losing them); the node deletes each VM and its resources when the bench ends, so the group stays empty.
 3. Leave `bench-region`, `bench-vm-size` and `bench-image` at their defaults unless a bench needs more cores, and set
    `bench-spot-price` (the most to pay per VM hour) and `bench-monthly-cap` (the most the month's cloud benches may cost).
 4. A bench that needs the machine's own hardware takes `--local`. Once the month's cost has reached the monthly cap, the next
@@ -2288,7 +2301,55 @@ runs (`runs netsh`, `runs gh, which asks GitHub`) for a page's "checking…" lin
 alone. `set node <key> …` answers with the changed setting's new row in `CommandResult.Setting` (a `SettingRow`, as the page
 would show it after the change, on every path that saved it, the command-line-wins one included), so a page shows the new
 value from the answer and need not read the page again. `pilot settings` reads both routes and prints the checklist and
-the settings as before.
+the settings.
+
+**Groups and conditions (PIL1896).** Every setting names its group where `NodeSettingsCommands.BuildRows` describes it (a required
+argument of `KeyRow`, so a key without one does not compile): This machine, Usage limits, Models, Flights and merging, Trackers, Jobs,
+Autopilot and watchtower, When something counts as stale, Clean-up, Cloud benches, in that order (`SettingGroups.All`, each with a
+hint). The answer carries them as `SettingsPage.Groups` and the settings ordered by group, then by the order of `NodeSettings.Keys`;
+each row has `Group`, `Condition` (the other key and the values it must have, must not have, or that it holds any value), `Needed`
+(must be given once it applies) and `Differs` (the running value differs from the default, told by meaning as the chosen choice is:
+`4.0` is the default `4`). All are optional, so `NodeWire.Version` stays, and a client that ignores them draws every setting. The one
+function `SettingApplies.Why(rows, key)` (Pilot.Contracts) says from the rows alone whether a setting applies and, if not, why in
+words (`Bench Azure sign-in is az-login`); a condition holds only if the setting it points at applies too. The pairs: `bench-*` on
+`bench-cloud` on; `bench-sp-app-id`, `bench-sp-tenant`, `bench-sp-secret` on `bench-auth` service-principal; `lan-port`,
+`accept-fleet-flights`, `adopt-after` on `lan` on; `autopilot-ci-grants`, `autopilot-stall-minutes`, `autopilot-investigations` and
+`investigator-range` on `autopilot` on; `maintenance-idle` on `maintenance-every` not off; `maintenance-prune-hours` on
+`git-prune-days` not 14 (outside the window git keeps two weeks, so at 14 the window changes nothing); `priority-start-limit` on
+`priority-repos` having an entry; `jobs-per-repo`, `job-memory`, `heavy-memory` on `max-jobs` not 1 (with one job at a time none can
+hold anything). Not conditions, since each still works on its own: the `watchtower-compact-*` and `watchtower-chat-messages` keys
+(the watchtower runs with autopilot off too), `git-prune-days` and `package-age-days` (a sweep asked by hand uses them),
+`update-channel` (`pilot update` by hand uses it), `shortcut-token` (an sc-N flight needs no `repo-trackers` entry).
+
+`pilot settings` prints a heading per group with how many of its settings differ from the default, then the rows that apply, then for
+the hidden ones with a saved value a line such as `1 hidden setting has a saved value: bench-sp-app-id (Bench Azure sign-in is
+az-login)`, so nothing saved is lost silently. `pilot settings --all` prints every row, a hidden one with `hidden: <why>`. The key and
+value columns are as they were. `pilot settings set <key>` takes a hidden key as ever.
+
+**The Settings page's groups (PIL1896, `SettingsView.Groups.cs`).** The page draws a heading per group: a fold mark, the title, how many
+of its settings differ (`Jobs, 2 changed` is drawn `Jobs  2 changed`) and the group's hint, under the title on a narrow window. The whole
+heading is the button. From the keyboard Up and Down walk the headings (with no field holding the keyboard), the one reached is lit and
+brought into view, and Enter or Space folds or opens it; a press of the pointer takes the light away again. `Piece`/`Filter` stay the one way the list is built, so search, counts and
+the jump list read the same pieces. With nothing remembered **This machine** is open and the rest are folded; the open groups are kept
+in `gui-settings.json` as `settingsOpenGroups` (a nullable member: a file from an older build, or a missing one, reads as the default;
+an empty list means all folded). pilot-tui keeps them for the run only. Rows without a group (a node older than the groups) stand under
+one open **Settings** heading, and a row whose group the node did not name under **Other settings**.
+
+A setting that does not apply (`SettingApplies`, the one rule, never copied) is not drawn. At the end of an open group a line says
+`1 hidden setting has a saved value, show`; pressed, those settings are drawn in place with `Hidden: <why>`, still editable and undoable,
+and the line becomes `1 hidden setting shown, hide again`. A folded group's count includes them. A press that changes what applies (the Cloud benches switch, `lan`,
+`autopilot`) shows or hides its dependants from the answered row at once; a setting that waits for a restart counts as what was saved, and
+its switch shows that too (`SettingApplies.Meant`). **Cloud benches** is one switch, `bench-cloud`, the first row of
+its group: off, nothing else of the group is drawn but the saved-value line; on, the rest follow and `Still needed: Bench subscription,
+Bench resource group` stays under the rows while a needed setting has no value.
+
+Search ignores the folds and the conditions: a match in a folded group is drawn under its heading, a hidden one with why it is hidden,
+and clearing the query puts the folds back as they were. On a window at least 1100 wide a **jump list** stands beside the settings
+(`JumpListWidth`, 200): the groups, then Setup, Desktop cat, Notifications and Grants (the groups lead, as the list is there for them, though
+Setup stands above them on the page so that what is not set up is seen first). Pressing one opens it (a folded group) and scrolls
+it into view (`ListScrollController.RevealExtent`); a mark shows where you are, the list does not scroll with the page, and it is left out
+on a narrower window where it would squeeze the rows. In the terminal the same tree is drawn in cells (`TerminalFrameTests`), the
+headings as buttons (`settings:group:<key>`).
 
 A role's range, and the job limits, are in force at once (the next session of that kind starts with
 them; a waiting job starts as soon as the new limit allows). So are `maintenance` and `accept-fleet-flights` (#177),
@@ -2453,7 +2514,7 @@ Above the settings, the page has the setup checklist: started at logon, Claude C
 LAN, the firewall's two port rules (UDP discovery port, TCP LAN port; Windows; any binary at any path is let in), the watchtower's folder trusted (read from Claude Code's own record,
 a folder above it counting), gh signed in, and usage figures. Each says how it stands; those the node can fix have a
 button (`setup node <check>`): the logon entry, the hooks, the LAN, the firewall rules (one elevation prompt, which
-replaces an earlier install's per-program rule with the two port rules), the Windows Defender exclusions (below), the trust prompt (opened in a window titled for what it is). `pilot settings`
+replaces an earlier install's per-program rule with the two port rules), the Windows Defender exclusions (below), the trust prompt (opened in a window titled for what it is), the crash-dump setting (Install and Remove, one elevation prompt each), gh's sign-in (a window that runs `gh auth login`) and the hooks' and the merge guard's URL in `allowedHttpHookUrls` (**Allow the URL**; where the hooks or the guard are missing too, the same press installs them and the button says so, **Allow and install hooks**). A row that asks for something the node cannot do for the person (a runaway-agent clone, the Shortcut token, a status line that writes the usage figures) says so and has "Show the commands" or its own setting. `pilot settings`
 prints both. The route and both verbs are this machine's only: a grant from the LAN never reaches them, and nor does
 the watchtower.
 

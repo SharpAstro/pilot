@@ -10,6 +10,12 @@ public sealed record SettingsPage
     public required SettingRow[] Settings { get; init; }
 
     /// <summary>
+    /// The groups the settings fall in (<see cref="SettingRow.Group"/> names one by its key), in the order to show them. Optional (PIL1896): an older node
+    /// sends none and a page then shows its settings in one list; a newer one sends them whatever the page does with them.
+    /// </summary>
+    public SettingGroup[] Groups { get; init => field = value ?? []; } = [];
+
+    /// <summary>
     /// The setup checklist. The node does not send it with the page: a host that shows both fills it from
     /// <see cref="SetupChecks"/>.
     /// </summary>
@@ -45,6 +51,13 @@ public sealed record SettingRow
     /// <summary>The values it takes, for a setting that takes one of a few; empty for a free one (a prefix, folders).</summary>
     public string[] Choices { get; init => field = value ?? []; } = [];
 
+    /// <summary>
+    /// The one of <see cref="Choices"/> the running value is, matched on what the value means and not on how it is spelt (22:00-06:00 is 22-06,
+    /// 0.3 is 0.30); null when it is none of them, and the page then shows the value itself. Optional: an older node sends none, and the page
+    /// then compares the spelling as it did.
+    /// </summary>
+    public string? Chosen { get; init; }
+
     /// <summary>Whether it is a list (repo roots): <c>set node &lt;key&gt;</c> takes every value at once.</summary>
     public bool Many { get; init; }
 
@@ -56,6 +69,126 @@ public sealed record SettingRow
 
     /// <summary>For a role range: the fleet's value, when one is set; null otherwise.</summary>
     public string? FleetValue { get; init; }
+
+    // The members below were added with PIL1896, all optional so NodeWire.Version stays: a node from before sends none (null), and a page
+    // reads null as "no group, always applies, not needed, differs unknown", so an old node's page looks as it always did.
+
+    /// <summary>The key of the <see cref="SettingGroup"/> this setting is in; null from an older node.</summary>
+    public string? Group { get; init; }
+
+    /// <summary>The setting and value this one depends on, or null when it applies whatever the others say. Read it through <see cref="SettingApplies"/>.</summary>
+    public SettingCondition? Condition { get; init; }
+
+    /// <summary>Whether the setting must be given for what it belongs to to work, once it applies (the Azure subscription of a cloud bench); null reads as no.</summary>
+    public bool? Needed { get; init; }
+
+    /// <summary>Whether the running value differs from the default, told by what the values mean (22:00-06:00 is 22-06, 0.3 is 0.30) and not by their spelling; null from an older node, unknown.</summary>
+    public bool? Differs { get; init; }
+
+    /// <summary>Whether the value is a secret: the row then says only <c>set</c>, which is never put in a field to edit; null from an older node, unknown, or for a setting that is none.</summary>
+    public bool? Secret { get; init; }
+}
+
+/// <summary>A group of settings: its key (what <see cref="SettingRow.Group"/> names), its title and a short hint of what it holds.</summary>
+public sealed record SettingGroup(string Key, string Title, string Hint);
+
+/// <summary>
+/// What a setting depends on, as data: another setting, and the values it must have (<see cref="Is"/>), the values it must not have
+/// (<see cref="IsNot"/>), or that it has any value at all (<see cref="HasValue"/>). Exactly one of the three is given.
+/// </summary>
+public sealed record SettingCondition
+{
+    /// <summary>The key of the setting this one depends on.</summary>
+    public required string Key { get; init; }
+
+    /// <summary>The values the other setting must have for this one to apply; compared on what the other row is set to (<see cref="SettingApplies.Meant"/>).</summary>
+    public string[]? Is { get; init; }
+
+    /// <summary>The values the other setting must not have.</summary>
+    public string[]? IsNot { get; init; }
+
+    /// <summary>True when the other setting must hold any value at all (a list with an entry, a text that is not empty).</summary>
+    public bool? HasValue { get; init; }
+
+    public static SettingCondition On(string key, params string[] values) => new() { Key = key, Is = values };
+
+    public static SettingCondition Not(string key, params string[] values) => new() { Key = key, IsNot = values };
+
+    public static SettingCondition Any(string key) => new() { Key = key, HasValue = true };
+}
+
+/// <summary>
+/// Whether a setting applies, from the rows alone (PIL1896): the one function the GUI, the terminal UI and the CLI share. It works on the rows
+/// because the answer to a set carries only the changed row, and the settings that depend on it must follow at once. A setting with no
+/// condition applies; so does one whose condition names a row that is not there (an older node), as nothing says it does not. A condition
+/// holds only if the setting it points at applies too, so a chain hides together, and one that loops applies to nobody.
+/// </summary>
+public static class SettingApplies
+{
+    /// <summary>Why <paramref name="key"/> does not apply, in words (<c>Bench Azure sign-in is az-login</c>); null when it applies.</summary>
+    public static string? Why(IReadOnlyList<SettingRow> rows, string key) => Why(rows, key, []);
+
+    /// <summary>
+    /// What a row is set to: the choice in force (<see cref="SettingRow.Chosen"/>), else its value; for one that waits for a restart
+    /// (<see cref="SettingRow.Pending"/>), what was saved. A saved reset names no value, and of an on/off pair it is then the side that does not run.
+    /// A switch shows this and a condition is read against it, so the two never disagree.
+    /// </summary>
+    public static string Meant(SettingRow row)
+    {
+        var running = (row.Chosen ?? row.Value).Trim();
+        if (!row.Pending)
+        {
+            return running;
+        }
+        if (row.Saved is { } saved)
+        {
+            return saved.Trim();
+        }
+        return row.Choices.Length == 2 && row.Choices.Contains("on", StringComparer.OrdinalIgnoreCase) && row.Choices.Contains("off", StringComparer.OrdinalIgnoreCase)
+            ? row.Choices.First(c => !c.Equals(running, StringComparison.OrdinalIgnoreCase))
+            : running;
+    }
+
+    /// <summary>Whether <paramref name="key"/> applies.</summary>
+    public static bool Applies(IReadOnlyList<SettingRow> rows, string key) => Why(rows, key) is null;
+
+    private static string? Why(IReadOnlyList<SettingRow> rows, string key, HashSet<string> seen)
+    {
+        var row = rows.FirstOrDefault(r => r.Key == key);
+        if (row?.Condition is not { } condition)
+        {
+            return null;
+        }
+        if (!seen.Add(key))
+        {
+            return $"{row.Label} depends on itself";
+        }
+        var other = rows.FirstOrDefault(r => r.Key == condition.Key);
+        if (other is null)
+        {
+            return null;
+        }
+        // The setting it points at must apply first: a chain of them is hidden together, and says why at the head.
+        if (Why(rows, other.Key, seen) is { } above)
+        {
+            return above;
+        }
+        var meant = Meant(other);
+        var holds = condition switch
+        {
+            { Is: { } values } => values.Any(v => v.Equals(meant, StringComparison.OrdinalIgnoreCase)),
+            { IsNot: { } values } => !values.Any(v => v.Equals(meant, StringComparison.OrdinalIgnoreCase)),
+            { HasValue: true } => meant.Length > 0,
+            _ => true,
+        };
+        if (holds)
+        {
+            return null;
+        }
+        return condition.HasValue == true
+            ? $"{other.Label} has no entry"
+            : $"{other.Label} is {(meant.Length == 0 ? "not set" : meant.Replace('\n', ';'))}";
+    }
 }
 
 /// <summary>A node whose value for a setting differs from the fleet's: its name and what it runs with.</summary>
@@ -114,4 +247,30 @@ public sealed record SetupCheck
 
     /// <summary>What reading it runs or asks (<c>runs netsh</c>, <c>asks GitHub</c>), for a page's "checking…" line; null when it only reads files.</summary>
     public string? Runs { get; init; }
+
+    // The members below were added with #1895. A node from before sends none of them (null), and a page reads null as "nothing more
+    // to show", so an old node's row looks as it always did.
+
+    /// <summary>The commands that do the fix by hand, one per entry, for a row's "show the commands"; null when there are none to show.</summary>
+    public string[]? ByHand { get; init; }
+
+    /// <summary>A second button beside <see cref="Fix"/>, such as Remove for something installed; null when there is none.</summary>
+    public SetupAction? Also { get; init; }
+
+    /// <summary>Whether pressing the fix puts a Windows prompt on this machine's screen (an administrator prompt, a console window); null reads as no.</summary>
+    public bool? Prompts { get; init; }
+
+    /// <summary>Whether a fix of this check is running and waiting for Windows (its prompt is up): the check says so itself until the fix has ended, so every window and the terminal say the same.</summary>
+    public bool? Waiting { get; init; }
+
+    /// <summary>What the last press of the fix came to when it did not work: Windows was refused, or the script failed and why. Null once the check is measured as done or there was no press.</summary>
+    public string? Said { get; init; }
+}
+
+/// <summary>A button of a setup row: what it says and the setup key it runs (<c>setup node &lt;key&gt;</c>).</summary>
+public sealed record SetupAction
+{
+    public required string Label { get; init; }
+
+    public required string Key { get; init; }
 }

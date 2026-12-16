@@ -1142,6 +1142,9 @@ internal sealed class PilotChrome<TSurface>
         return true;
     }
 
+    /// <summary>The Settings page's Enter or Space on the heading its arrows lit, ahead of the router in the window and in pilot-tui alike; false on every other page.</summary>
+    internal bool HandleSettingsGroupKey(InputEvent evt) => Page == PilotPage.Settings && Settings.HandleGroupKey(evt, overlayOpen: More.Menu.IsOpen);
+
     /// <summary>
     /// The window's own keys and buttons, ahead of what is painted and of a focused field: Alt+Left and the mouse's back
     /// button go <see cref="Back"/>, Alt+Right and its forward button go <see cref="Forward"/>. The button acts as it goes down;
@@ -1177,6 +1180,11 @@ internal sealed class PilotChrome<TSurface>
         // The Settings search box: Ctrl+F focuses it, Escape clears it while it has the keyboard (which the router would not hand to the page), or while
         // nothing else would take the Escape: another field being edited, or the rail's open More menu, keeps it.
         if (Page == PilotPage.Settings && Settings.HandleSearchKey(evt, overlayOpen: More.Menu.IsOpen))
+        {
+            return true;
+        }
+
+        if (HandleSettingsGroupKey(evt))
         {
             return true;
         }
@@ -1682,6 +1690,7 @@ internal sealed class PilotChrome<TSurface>
             table.Changed += redraw;
         }
         file.Attach(PullRequests);
+        file.Attach(Settings);
         file.Attach(Designs);
         Designs.TargetChanged += redraw;
         file.Attach(Night);

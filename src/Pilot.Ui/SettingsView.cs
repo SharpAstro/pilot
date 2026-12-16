@@ -14,7 +14,7 @@ namespace Pilot.Ui;
 /// does not show its settings to another machine, so the title names this node's owner, the top bar offers no node pills, and
 /// a line under the bar says another node's settings are changed on that machine. Generic over the surface, as the other pages are.
 /// </summary>
-internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : PilotWidgetBase<TSurface>(renderer)
+internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer) : PilotWidgetBase<TSurface>(renderer)
 {
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(5);
 
@@ -56,8 +56,11 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
 
     /// <summary>The lists this page scrolls, whose scroll bars <see cref="PilotWidgetBase{TSurface}.WithoutScrollBars"/> takes away.</summary>
 
-    protected override IEnumerable<ListScrollController> PageScrolls => [_scroll];
+    protected override IEnumerable<ListScrollController> PageScrolls => [_scroll, _jumpScroll];
     private readonly Dictionary<string, TextInputState> _fields = new(StringComparer.Ordinal);
+
+    /// <summary>The text box of the setting <paramref name="key"/> once drawn, for a test.</summary>
+    internal TextInputState? FieldOf(string key) => _fields.GetValueOrDefault(key);
     // What the page has read, as one immutable record swapped whole: reads land on the pool, the render thread draws what
     // it finds, and neither waits on the other.
     // Checks: what the node last measured (null until it first answers); Checking: a read the person is waiting on is out
@@ -150,7 +153,13 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         Palette.Use(Night);
         BeginFrame();
         PageWidth = Scale.ToDesignX(bounds.Width);
-        RenderLayout(Tree(now), bounds);
+        var arranged = RenderLayout(Tree(now), bounds);
+        if (RevealJump(arranged))
+        {
+            Render(now, bounds);
+            return;
+        }
+        NoteHere(arranged);
     }
 
     /// <summary>The room's width in design units as the last <see cref="Render"/> or <c>Tree(now, width)</c> had it; null before the first. A range row lays its captions out against it (#770).</summary>
@@ -183,7 +192,8 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         return About?.Over(tree) ?? tree;
     }
 
-    public override bool HandleInput(InputEvent evt) => false;
+    /// <summary>Up and Down, left by everything painted, walk the groups' headings (<see cref="HandleGroupKey"/> folds the one they stand on).</summary>
+    public override bool HandleInput(InputEvent evt) => evt is InputEvent.KeyDown key && MoveGroup(key);
 
     /// <summary>Reads the settings now, and again every few seconds while it is drawn; the checks are read beside them, on their own task.</summary>
     private void Read()
@@ -563,8 +573,18 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
 
     private bool EscapeIsTheSearchs(bool overlayOpen) => Ui.Focus.Current is not { } field ? !overlayOpen : ReferenceEquals(field, Search);
 
+    /// <summary>
+    /// The page's text boxes' colours: the palette's (or the library's own, in Standard) with the hint made to read at AA on the box's own ground. The
+    /// library's grey hint is 3.3:1 on its slate and Night's dim red 1.7:1 on its black, so "Search settings" was there and could not be read (the owner saw the box empty).
+    /// </summary>
+    internal static TextInputColors FieldColors()
+    {
+        var colors = Palette.Input ?? new TextInputColors();
+        return colors with { Placeholder = Contrast.Readable(colors.Placeholder, colors.Background, Palette.Current.Bright) };
+    }
+
     private Layout.Node SearchRow() =>
-        Layout.Builder.HStack(Layout.Builder.TextInput(Search, 13f, Palette.Input).Bg(FieldBg).WStar(1f, SearchFloor, SearchWidth).HFixed(AboutCard.HeaderButton))
+        Layout.Builder.HStack(Layout.Builder.TextInput(Search, 13f, FieldColors()).Bg(FieldBg).WStar(1f, SearchFloor, SearchWidth).HFixed(AboutCard.HeaderButton))
             .WithGap(8f).CrossCenter().Pad(Gutter, 4f).RowH(SearchRowHeight);
 
     /// <summary>The Desktop cat's settings, as the file says them (the cat's own card writes the same file); null leaves the section out (a host with no buddy settings path).</summary>
@@ -673,7 +693,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         if (!check.Ok && check.Fix is null)
         {
             // Nothing to switch: no cat beside the node, or not Windows. The check's own line says which, whole on hover.
-            return CatRow("Start at logon", hint, [Layout.Builder.Text("unavailable", 13f, Dim).WAuto(), WrappedProse.OneLine(check.Line, 12f, Faint)]);
+            return CatRow("Start at logon", hint, [Layout.Builder.Text("unavailable", 13f, Dim).WAuto(), WrappedProse.OneLine(check.Line, 12f, Dim)]);
         }
         var action = $"settings:fix:{BuddyAutostartKey}";
         var on = check.Ok;
@@ -711,71 +731,115 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private static Layout.Node CatRow(string title, string hint, IEnumerable<Layout.Node> controls) =>
         Layout.Builder.VStack(
                 Layout.Builder.HStack([Layout.Builder.Text(title, 13f, Body).Selectable().WFixed(CatTitleWidth), .. controls]).WithGap(8f).CrossCenter().RowH(30f),
-                WrappedProse.OneLine(hint, 12f, Faint).RowH(20f))
-            .Pad(Gutter, 4f).RowH(62f);
+                // The hint wraps (never an ellipsis) and the row takes the height it asks for, at least the old one line's.
+                WrappedProse.Of(hint, 12f, Dim).HAuto())
+            .Pad(Gutter, 4f).WStar().HAuto();
 
     private const float CatTitleWidth = 130f;
 
-    // A switch: the library's, turning the other way; what it shows is the file's state after the save.
-    private Layout.Node CatSwitch(string key, bool on, Func<BuddySettings, bool, BuddySettings> set) =>
-        SwitchOf(on, v => Buddy?.Update(s => set(s, v)), $"settings:{key}");
+    // The last refused save of a cat setting (its name and why), kept as page state until the next save that works (#1788).
+    private CatFault? _catFault;
 
-    private IEnumerable<Layout.Node> CatSegments(string key, IReadOnlyList<string> choices, int chosen, Action<int> pick) =>
-        [Bar($"settings:{key}", [.. choices.Select((label, i) => (label, $"settings:{key}:{i}"))], chosen, pick)];
+    private sealed record CatFault(string Setting, string Why);
+
+    /// <summary>The words of the line in the Desktop cat section: what could not be saved and why; null when the last save worked.</summary>
+    internal string? CatFaultLine => Volatile.Read(ref _catFault) is { } fault ? $"Could not save the cat's {fault.Setting}: {fault.Why}" : null;
+
+    // The tail of the saves in flight: each save waits for the one pressed before it, so they land in the order pressed (a lock-free queue: one atomic swap).
+    private Task _catSaves = Task.CompletedTask;
+
+    /// <summary>Completes when every cat save pressed so far has ended, for a test to wait on.</summary>
+    internal Task CatSaved => Volatile.Read(ref _catSaves);
+
+    // A save of the cat's file off the render thread: a held file makes it wait up to AtomicFile.Deadline. The answer is kept with the setting's name.
+    private void CatSave(string name, Func<BuddySettings, BuddySettings> change)
+    {
+        if (Buddy is not { } source)
+        {
+            return;
+        }
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var before = Interlocked.Exchange(ref _catSaves, done.Task);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await before.ConfigureAwait(false);
+                var result = source.TryUpdate(change);
+                Volatile.Write(ref _catFault, result.Saved ? null : new CatFault(name, result.Why ?? "the file could not be written."));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                Volatile.Write(ref _catFault, new CatFault(name, ex.Message.ReplaceLineEndings(" ").Trim()));
+            }
+            finally
+            {
+                done.SetResult();
+                Changed?.Invoke();
+            }
+        });
+    }
+
+    // A switch: the library's, turning the other way; what it shows is the file's state after the save.
+    private Layout.Node CatSwitch(string key, string name, bool on, Func<BuddySettings, bool, BuddySettings> set) =>
+        SwitchOf(on, v => CatSave(name, s => set(s, v)), $"settings:{key}");
+
+    private IEnumerable<Layout.Node> CatSegments(string key, IReadOnlyList<string> choices, int chosen, string name, Func<int, Func<BuddySettings, BuddySettings>> change) =>
+        [Bar($"settings:{key}", [.. choices.Select((label, i) => (label, $"settings:{key}:{i}"))], chosen, i => CatSave(name, change(i)))];
 
     private void CatPieces(BuddySettingsSource source, Action<Part, Layout.Node, string?[]> add, DateTimeOffset now, SetupCheck? logon, SettingsPage page)
     {
         var cat = source.Current;
-        add(Part.Section, Section("Desktop cat", "what wakes the cat, where it sits and how long it sleeps; the cat's own card changes the same file"), []);
+        add(Part.Section, Anchor("section:cat", "Desktop cat", CatSection()), []);
         if (CatDesk is not null)
         {
             add(Part.Row, CatRunningRow(), ["Running", CatRunningHint, "buddy-running", "Start", "Not running"]);
         }
         add(Part.Row, CatLogonRow(logon), ["Start at logon", LogonHint(), BuddyAutostartKey, "autostart"]);
-        add(Part.Row, CatRow("Wake for asks", "a session asks you something", [CatSwitch("buddy-wake-ask", cat.WakesForAsk, (s, v) => s with { WakeAsk = v })]),
+        add(Part.Row, CatRow("Wake for asks", "a session asks you something", [CatSwitch("buddy-wake-ask", "wake for asks", cat.WakesForAsk, (s, v) => s with { WakeAsk = v })]),
             ["Wake for asks", "a session asks you something", "buddy-wake-ask", "Wakes for"]);
-        add(Part.Row, CatRow("Wake for merges", "a PR merged or a flight landed", [CatSwitch("buddy-wake-merged", cat.WakesForMerged, (s, v) => s with { WakeMerged = v })]),
+        add(Part.Row, CatRow("Wake for merges", "a PR merged or a flight landed", [CatSwitch("buddy-wake-merged", "wake for merges", cat.WakesForMerged, (s, v) => s with { WakeMerged = v })]),
             ["Wake for merges", "a PR merged or a flight landed", "buddy-wake-merged", "landings", "Wakes for"]);
-        add(Part.Row, CatRow("Wake for failures", "CI failed or a session got stuck", [CatSwitch("buddy-wake-failed", cat.WakesForFailed, (s, v) => s with { WakeFailed = v })]),
+        add(Part.Row, CatRow("Wake for failures", "CI failed or a session got stuck", [CatSwitch("buddy-wake-failed", "wake for failures", cat.WakesForFailed, (s, v) => s with { WakeFailed = v })]),
             ["Wake for failures", "CI failed or a session got stuck", "buddy-wake-failed", "CI failures and stuck sessions", "Wakes for"]);
         add(Part.Row, CatRow("Placement", "snap to a corner when dropped, or stay where you drop it (remembered per monitor)",
-                CatSegments("buddy-placement", BuddySettings.PlacementChoices, cat.PlacementIndex, i => source.Update(s => s with { Placement = i }))),
+                CatSegments("buddy-placement", BuddySettings.PlacementChoices, cat.PlacementIndex, "placement", i => s => s with { Placement = i })),
             ["Placement", "snap to a corner when dropped, or stay where you drop it (remembered per monitor)", "buddy-placement"]);
         // The corner means something only while the cat snaps to one: in Free the row is not shown, so no control is dead.
         if (!cat.IsFree)
         {
             add(Part.Row, CatRow("Corner", "which corner of the screen the cat sits in",
-                    CatSegments("buddy-corner", BuddySettings.CornerChoices, cat.CornerIndex, i => source.Update(s => s with { Corner = i }))),
+                    CatSegments("buddy-corner", BuddySettings.CornerChoices, cat.CornerIndex, "corner", i => s => s with { Corner = i })),
                 ["Corner", "which corner of the screen the cat sits in", "buddy-corner"]);
         }
         add(Part.Row, CatRow("Size", "how big the cat is; the text in its bubble keeps the system text size",
-                CatSegments("buddy-size", BuddySettings.SizeChoices, cat.SizeIndex, i => source.Update(s => s with { Size = i }))),
+                CatSegments("buddy-size", BuddySettings.SizeChoices, cat.SizeIndex, "size", i => s => s with { Size = i })),
             ["Size", "how big the cat is; the text in its bubble keeps the system text size", "buddy-size"]);
         add(Part.Row, CatRow("Go away after", "a quiet sleep this long and the cat leaves a paw at the edge; a wake brings it back",
-                CatSegments("buddy-long-sleep", BuddySettings.LongSleepLabels, cat.LongSleepIndex, i => source.Update(s => s with { LongSleepMinutes = BuddySettings.LongSleepChoices[i] }))),
+                CatSegments("buddy-long-sleep", BuddySettings.LongSleepLabels, cat.LongSleepIndex, "go away time", i => s => s with { LongSleepMinutes = BuddySettings.LongSleepChoices[i] })),
             ["Go away after", "a quiet sleep this long and the cat leaves a paw at the edge; a wake brings it back", "buddy-long-sleep"]);
         add(Part.Row, CatRow("Away after", "a lock always counts; nothing pops while you are away, and one digest shows when you are back",
-                CatSegments("buddy-away-after", BuddySettings.AwayAfterLabels, cat.AwayAfterIndex, i => source.Update(s => s with { AwayAfterMinutes = BuddySettings.AwayAfterChoices[i] }))),
+                CatSegments("buddy-away-after", BuddySettings.AwayAfterLabels, cat.AwayAfterIndex, "away time", i => s => s with { AwayAfterMinutes = BuddySettings.AwayAfterChoices[i] })),
             ["Away after", "a lock always counts; nothing pops while you are away, and one digest shows when you are back", "buddy-away-after"]);
         add(Part.Row, CatRow("In remote sessions", "show the cat inside a remote desktop session; off, it stays hidden there and the node's toasts carry on",
-                [CatSwitch("buddy-remote", cat.ShowsInRemoteSessions, (s, v) => s with { ShowInRemoteSessions = v })]),
+                [CatSwitch("buddy-remote", "remote sessions", cat.ShowsInRemoteSessions, (s, v) => s with { ShowInRemoteSessions = v })]),
             ["In remote sessions", "show the cat inside a remote desktop session; off, it stays hidden there and the node's toasts carry on", "buddy-remote"]);
         var clickHint = cat.ClickThroughHintFor(HotkeyPlatformSupported);
-        add(Part.Row, CatRow("Click-through", clickHint, [CatSwitch("buddy-click-through", cat.ClicksPassThrough, (s, v) => s with { ClickThrough = v })]),
+        add(Part.Row, CatRow("Click-through", clickHint, [CatSwitch("buddy-click-through", "click-through", cat.ClicksPassThrough, (s, v) => s with { ClickThrough = v })]),
             ["Click-through", clickHint, "buddy-click-through"]);
         var hotkeyHint = HotkeyHint(cat);
         add(Part.Row, CatRow("Wake hotkey", hotkeyHint,
-                CatSegments("buddy-hotkey", BuddySettings.HotkeyChoices, cat.HotkeyIndex, i => source.Update(s => s with { Hotkey = i }))),
+                CatSegments("buddy-hotkey", BuddySettings.HotkeyChoices, cat.HotkeyIndex, "wake hotkey", i => s => s with { Hotkey = i })),
             ["Wake hotkey", hotkeyHint, "buddy-hotkey", "keyboard shortcut"]);
         add(Part.Row, CatRow("Snooze for", "nothing wakes the cat until the snooze ends",
-                CatSegments("buddy-snooze", BuddySettings.SnoozeChoices, cat.SnoozeIndex, i => source.Update(s => s.WithSnooze(i, source.Time.GetUtcNow(), source.Zone)))),
+                CatSegments("buddy-snooze", BuddySettings.SnoozeChoices, cat.SnoozeIndex, "snooze", i => s => s.WithSnooze(i, source.Time.GetUtcNow(), source.Zone))),
             ["Snooze for", "nothing wakes the cat until the snooze ends", "buddy-snooze"]);
         add(Part.Row, CatToastsRow(page), ["Toasts", "while the cat shows the cards, normal toasts wait for it; urgent ones still toast", "buddy-toasts", "desktop toasts"]);
         if (cat.IsSnoozed(now) && cat.SnoozedUntil is { } snoozedUntil)
         {
             var until = TimeZoneInfo.ConvertTime(snoozedUntil, source.Zone).ToString("ddd HH:mm", System.Globalization.CultureInfo.CurrentCulture);
             add(Part.Row, CatRow("Snoozed until", "the cat is asleep to everything until then",
-                    [Layout.Builder.Text(until, 13f, Bright).Selectable().WAuto(), Pill("Wake now", "settings:buddy-wake-now", () => source.Update(s => s.WithSnooze(0, now, source.Zone)))]),
+                    [Layout.Builder.Text(until, 13f, Bright).Selectable().WAuto(), Pill("Wake now", "settings:buddy-wake-now", () => CatSave("snooze", s => s.WithSnooze(0, now, source.Zone)))]),
                 ["Snoozed until", "the cat is asleep to everything until then", "buddy-snoozed-until", "Wake now"]);
         }
     }
@@ -783,11 +847,15 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private Layout.Node Main(SettingsPage page, Seen read, DateTimeOffset now)
     {
         var lead = new List<Layout.Node>(OtherNodesRow());
+        _anchors = [];
+        _jumps = [];
+        // Known before any row is built: the rows' room is the page's less the list of groups.
+        _jumpShown = (PageWidth ?? WideRoom) >= JumpListMinPage;
         var pieces = new List<Piece<Layout.Node>>();
         void Add(Part part, Layout.Node node, params string?[] texts) => pieces.Add(new Piece<Layout.Node>(part, [.. texts.OfType<string>()], node));
         if (LoadChecks is not null)
         {
-            Add(Part.Section, SetupSection(read));
+            Add(Part.Section, Anchor("section:setup", "Setup", SetupSection(read)));
             if (read.Checks is not { } measured)
             {
                 // Before the node's first answer the page does not know the rows: one stands for them.
@@ -807,19 +875,14 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                 }
             }
         }
-        Add(Part.Section, Section("Settings", "the node restarts to run with a change at once; its sessions, flights and jobs carry on"));
-        for (var i = 0; i < page.Settings.Length; i++)
-        {
-            var setting = page.Settings[i];
-            Add(Part.Row, SettingRowNode(setting, i), setting.Label, setting.Detail, setting.Key);
-        }
+        GroupedSettings(page, Search.Text.Trim(), Add);
         if (Buddy is { } buddy)
         {
             CatPieces(buddy, (part, node, texts) => Add(part, node, texts), now, read.Checks?.Checks.FirstOrDefault(c => c.Key == BuddyAutostartKey), page);
         }
         if (Notifications is { } bar)
         {
-            Add(Part.Section, Section("Notifications", "how long the Notifications page keeps what happened; what needs you stays until it is answered"));
+            Add(Part.Section, Anchor("section:notifications", "Notifications", Section("Notifications", "how long the Notifications page keeps what happened; what needs you stays until it is answered")));
             Add(Part.Row, Layout.Builder.HStack([
                     Layout.Builder.Text("Keep history for", 13f, Body).Selectable().WAuto(),
                     Bar("settings:keep", [.. NotificationsHost.KeepChoices.Select(c => (c.Label, $"settings:keep:{c.Label}"))],
@@ -830,7 +893,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         var held = read.Held;
         if (LoadGrants is not null || LoadHeld is not null)
         {
-            Add(Part.Section, Section("Grants", "who may command this node, and which nodes you may command"));
+            Add(Part.Section, Anchor("section:grants", "Grants", Section("Grants", "who may command this node, and which nodes you may command")));
             Add(Part.Subhead, Subhead("Given by this node"));
             if (given.Length == 0)
             {
@@ -861,20 +924,37 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             _scroll = new ListScrollController { Mode = ScrollBarMode.Interactive };
         }
         var kept = Filter(pieces, query);
+        // The jump list names only the sections the query left on the page, so it never offers a jump to nothing.
+        _jumps.RemoveAll(j => !_anchors.TryGetValue(j.Key, out var anchor) || !kept.Any(k => ReferenceEquals(k, anchor)));
         // The search row is outside the scroll and always the same height, so nothing under the pointer moves as the list changes.
         var shown = kept.Count == 0
             ? Layout.Builder.VStack(Layout.Builder.HStack(
                     Layout.Builder.Text($"No setting matches '{query}'", 13f, Body).Whole($"No setting matches '{query}'").WStar(),
                     Pill("Clear", "settings:search:clear", ClearSearch)).WithGap(12f).CrossCenter().Pad(8f, 10f).RowH(38f))
             : Layout.Builder.VStack([.. lead, .. kept]);
-        return Layout.Builder.VStack(SearchRow(), shown.WithScroll(_scroll).Pad(Gutter, 8f).Stretch()).Stretch();
+        var list = shown.WithScroll(_scroll).Pad(Gutter, 8f).Stretch();
+        return Layout.Builder.VStack(SearchRow(), _jumpShown ? Layout.Builder.HStack(JumpList(), list).Stretch() : list).Stretch();
     }
 
+    // The Desktop cat heading with the line of a refused save under it: its height is reserved (two lines) whether or not there is something to say, so no control moves.
+    private Layout.Node CatSection()
+    {
+        var words = CatFaultLine;
+        var line = words is null
+            ? Layout.Builder.Spacer().WStar().HFixed(CatFaultHeight)
+            : WrappedProse.Of(words, 12f, Todo, maxLines: 2).WithTooltip(words).HFixed(CatFaultHeight);
+        return Layout.Builder.VStack(Section("Desktop cat", "what wakes the cat, where it sits and how long it sleeps; the cat's own card changes the same file"), line.Pad(Gutter, 0f))
+            .WStar().HAuto();
+    }
+
+    private const float CatFaultHeight = 34f;
+
+    // A hint is body text, so it takes the Dim ink (5.4:1 on the Standard ground), as a group's does: Faint is 2.9:1, for marks and not for words.
     private static Layout.Node Section(string title, string hint) =>
         Layout.Builder.HStack(
                 Layout.Builder.Text(title, 15f, Bright).Selectable().WAuto(),
-                WrappedProse.OneLine(hint, 12f, Faint))
-            .WithGap(12f).Pad(8f, 10f).RowH(38f);
+                WrappedProse.Of(hint, 12f, Dim).HAuto())
+            .WithGap(12f).Pad(8f, 10f).WStar().HAuto();
 
     // Setup's heading carries the refresh: it measures the checks again, and shows it is working until the node answers.
     private Layout.Node SetupSection(Seen read)
@@ -882,9 +962,9 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         var hint = read.ChecksProblem is { } problem ? $"could not read the checks again: {problem}" : $"what it takes for {Owner} to be part of the fleet";
         return Layout.Builder.HStack(
                 Layout.Builder.Text("Setup", 15f, Bright).WAuto(),
-                WrappedProse.OneLine(hint, 12f, read.ChecksProblem is null ? Faint : Todo, selectable: false),
+                WrappedProse.Of(hint, 12f, read.ChecksProblem is null ? Dim : Todo, selectable: false).HAuto(),
                 read.Checking ? Dead("refresh", "Reading the checks") : Pill("refresh", "settings:checks:refresh", () => _ = ReadChecksAsync(refresh: true, waited: true, CancellationToken.None)))
-            .WithGap(12f).Pad(8f, 10f).RowH(38f);
+            .WithGap(12f).Pad(8f, 10f).WStar().HAuto();
     }
 
     private static Layout.Node PendingChecksRow(string? problem)
@@ -955,15 +1035,37 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private Layout.Node CheckRow(SetupCheck check, int index, DateTimeOffset checkedAt, DateTimeOffset now, bool checking)
     {
         var line = checking ? $"checking… ({check.Runs ?? "reads files"})" : check.Line;
-        var tooLong = line.Length > CheckLineFits;
+        // Beside the title only where it fits the room the title and the buttons leave, measured; a narrow page has much less than CheckLineFits letters.
+        var tooLong = line.Length > CheckLineFits || TextWidth()(line, 12f) > RowRoom - SlackAround - TitleWidth - FixWidth - 2 * 14f;
         var age = now - checkedAt;
         var stale = age > ChecksStale;
+        var waiting = !checking && check.Waiting == true;
         var action = $"settings:fix:{check.Key}";
-        var fix = !checking && check.Fix is { } label && Send is not null
-            ? NodePill(label, action, () => Act(Verbs.Setup, [check.Key], $"{check.Title}: {label}…", action))
-            : Layout.Builder.Spacer().WStar();
-        var status = checking ? "checking…" : $"{(check.Ok ? "done" : check.Optional ? "optional" : "to do")} · checked {SessionLine.Ago(age)}{(stale ? " (stale)" : "")}";
-        var statusColor = checking ? Dim : stale ? Todo : check.Ok ? Ok : check.Optional ? Dim : Todo;
+        // While the node says the check waits for Windows (its prompt is up) the buttons are held, in this window and every other, since the
+        // node's check says it and not this window's press: a refreshed or second page shows the same.
+        var buttons = new List<Layout.Node>();
+        if (!checking && Send is not null)
+        {
+            if (waiting)
+            {
+                buttons.Add(Dead("Waiting", "Windows is asking for administrator rights: answer its prompt"));
+            }
+            else
+            {
+                if (check.Fix is { } label)
+                {
+                    buttons.Add(NodePill(label, action, () => Act(Verbs.Setup, [check.Key], $"{check.Title}: {label}…", action)));
+                }
+                if (check.Also is { } also)
+                {
+                    var alsoAction = $"settings:fix:{also.Key}";
+                    buttons.Add(NodePill(also.Label, alsoAction, () => Act(Verbs.Setup, [also.Key], $"{check.Title}: {also.Label}…", alsoAction)));
+                }
+            }
+        }
+        var fix = buttons.Count == 0 ? Layout.Builder.Spacer().WStar() : Layout.Builder.HStack([.. buttons]).WithGap(6f).WStar();
+        var status = checking ? "checking…" : waiting ? "waiting for Windows" : $"{(check.Ok ? "done" : check.Optional ? "optional" : "to do")} · checked {SessionLine.Ago(age)}{(stale ? " (stale)" : "")}";
+        var statusColor = checking ? Dim : waiting ? Todo : stale ? Todo : check.Ok ? Ok : check.Optional ? Dim : Todo;
         var row = Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(checking ? Faint : check.Ok ? Ok : check.Optional ? Optional : Todo).WFixed(StripeWidth).HStar(),
                 Layout.Builder.VStack(
@@ -973,13 +1075,45 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                 tooLong ? Layout.Builder.Spacer().WStar() : Layout.Builder.Text(line, 12f, Body).WithTooltip(line).WStar(),
                 Layout.Builder.HStack(fix, Layout.Builder.Spacer().WStar()).WFixed(FixWidth))
             .WithGap(14f).Pad(8f, 6f).RowH(RowHeight);
+        // Under the row, full width: a line too long for its column, what the last press came to (a refusal or a failure, in words, in the
+        // warning colour so the colour is never alone: the words say it), and the commands to run by hand, selectable to copy.
+        var below = new List<Layout.Node>();
         if (tooLong)
         {
-            var whole = Layout.Builder.VStack(row, WrappedProse.Paragraphs(line, 12f, Body, 40).Pad(CheckLineIndent, 2f))
-                .WStar().HAuto();
-            return (index & 1) == 1 ? whole.Bg(RowAltBg) : whole;
+            below.Add(WrappedProse.Paragraphs(line, 12f, Body, 40).Pad(CheckLineIndent, 2f));
         }
-        return (index & 1) == 1 ? row.Bg(RowAltBg) : row;
+        if (!checking && check.Said is { Length: > 0 } said)
+        {
+            below.Add(WrappedProse.Of(said, 12f, Todo).Pad(CheckLineIndent, 2f).HAuto());
+        }
+        if (!checking && check.ByHand is { Length: > 0 } commands)
+        {
+            var open = _commandsShown.Contains(check.Key);
+            var toggle = $"settings:commands:{check.Key}";
+            below.Add(Layout.Builder.HStack(Pill(open ? "Hide the commands" : "Show the commands", toggle, () => ToggleCommands(check.Key))).Pad(CheckLineIndent, 2f).HAuto());
+            if (open)
+            {
+                foreach (var command in commands)
+                {
+                    below.Add(WrappedProse.Of(command, 12f, Bright).Pad(CheckLineIndent, 2f).HAuto());
+                }
+            }
+        }
+        if (below.Count == 0)
+        {
+            return (index & 1) == 1 ? row.Bg(RowAltBg) : row;
+        }
+        var whole = Layout.Builder.VStack([row, .. below]).WStar().HAuto();
+        return (index & 1) == 1 ? whole.Bg(RowAltBg) : whole;
+    }
+
+    // The checks whose commands are shown: a person's own opening, kept by key across the page's redraws and the checks' re-reads.
+    private System.Collections.Immutable.ImmutableHashSet<string> _commandsShown = System.Collections.Immutable.ImmutableHashSet<string>.Empty;
+
+    private void ToggleCommands(string key)
+    {
+        System.Collections.Immutable.ImmutableInterlocked.Update(ref _commandsShown, shown => shown.Contains(key) ? shown.Remove(key) : shown.Add(key));
+        Changed?.Invoke();
     }
 
     private Layout.Node SettingRowNode(SettingRow setting, int index)
@@ -995,7 +1129,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         // what still does not fit flows onto lines of its own (#770), so no pill or chip is cut by the page's edge.
         var measure = TextWidth();
         var need = EditorNeed(setting, measure);
-        var room = PageWidth ?? WideRoom;
+        var room = RowRoom;
         var stacked = room - SlackAround - 14f - TitleWidth < need;
         var width = Math.Max(0f, room - SlackAround - (stacked ? 0f : 14f + TitleWidth));
         var stripe = Layout.Builder.Spacer().Bg(setting.Pending ? Todo : Faint).WFixed(StripeWidth).HStar();
@@ -1004,7 +1138,8 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             Layout.Builder.Text(state, 11f, setting.Pending ? Todo : Dim).Selectable().RowH(18f));
         var body = Layout.Builder.VStack(
             Editor(setting, width, need, measure),
-            Layout.Builder.Text(setting.Detail, 11f, Dim).WithTooltip(setting.Detail).Selectable().RowH(18f));
+            // The description wraps and the row takes the height it asks for; it is never cut (the owner's screenshot had every one ended in an ellipsis).
+            WrappedProse.Of(setting.Detail, 11f, Dim).HAuto());
         Layout.Node row;
         if (stacked)
         {
@@ -1014,10 +1149,10 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         }
         else
         {
-            row = Layout.Builder.HStack(stripe, title.WFixed(TitleWidth), body.WStar()).WithGap(14f).Pad(8f, 6f);
-            // Repo roots grow a line per folder: their row takes the height its lines ask for.
+            row = Layout.Builder.HStack(stripe, title.WFixed(TitleWidth), body.WStar().HAuto()).WithGap(14f).Pad(8f, 6f);
+            // The row takes the height its lines ask for: a repo root a line per folder, a description as many lines as it wraps to.
             // WStar as the range row's: an Auto wide row counts its Star body as nothing, so the list's wrapping controls measured against no width.
-            row = setting.Many ? row.WStar().HAuto() : row.RowH(RowHeight);
+            row = row.WStar().HAuto();
         }
         return (index & 1) == 1 ? row.Bg(RowAltBg) : row;
     }
@@ -1030,7 +1165,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private const float FieldWidth = 220f;
     private const float ListNeed = 240f;
 
-    private static float EditorNeed(SettingRow setting, Func<string, float, float> measure)
+    internal static float EditorNeed(SettingRow setting, Func<string, float, float> measure)
     {
         if (setting.Many)
         {
@@ -1041,10 +1176,29 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         var width = IsOnOff(setting)
             ? SwitchNeed
             : setting.Choices.Length > 0
-                ? setting.Choices.Sum(c => PillOf(c == "none" ? "default" : c))
+                ? setting.Choices.Sum(c => PillOf(c == "none" ? "default" : c)) + (OwnValue(setting) is { } own ? PillOf(own) : 0f)
                 : FieldWidth;
         return setting.Saved is not null && setting.Source != SettingSources.CommandLine ? width + EditorGap + PillOf("reset") : width;
     }
+
+    /// <summary>
+    /// The index of the choice in force: the node's own answer (<see cref="SettingRow.Chosen"/>, matched on what the value means), or from an
+    /// older node that sends none the spelling compared as it always was. -1 when the value is none of the choices.
+    /// </summary>
+    internal static int ChosenIndex(SettingRow setting)
+    {
+        if (setting.Chosen is { } chosen)
+        {
+            return Array.FindIndex(setting.Choices, c => string.Equals(c, chosen, StringComparison.OrdinalIgnoreCase));
+        }
+        // A saved value the node does not run yet (Pending) is said by the line under the row; the lit segment is what runs now, so the saved one can be pressed again.
+        var current = setting.Pending ? setting.Value : setting.Saved ?? setting.Value;
+        return Array.FindIndex(setting.Choices, c => string.Equals(c, current, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The running value as a segment of its own (32, 22:30-06:00) when it is none of the choices, so the row never looks unset; null when a choice is lit.</summary>
+    internal static string? OwnValue(SettingRow setting) =>
+        !setting.Many && !IsOnOff(setting) && !IsRange(setting) && setting.Choices.Length > 0 && setting.Value.Length > 0 && ChosenIndex(setting) < 0 ? setting.Value : null;
 
     // A role's range (#599): its key ends in -range and its choices are the line of pairs, in order.
     internal static bool IsRange(SettingRow setting) => setting.Key.EndsWith("-range", StringComparison.Ordinal) && setting.Choices.Length > 1;
@@ -1131,7 +1285,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         var n = setting.Choices.Length;
         var measure = TextWidth();
         // Beside its title when the line has room for a cell a pair can read in; else under the title, with the row's whole width.
-        var room = PageWidth ?? WideRoom;
+        var room = RowRoom;
         var beside = room - SlackAround - 14f - TitleWidth;
         var stacked = beside < n * 30f;
         var lineWidth = Math.Max(n * 12f, stacked ? room - SlackAround : beside);
@@ -1207,7 +1361,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             var text = "differs from the fleet's: " + string.Join("; ", setting.Deviations.Select(d => $"{d.Node} runs {d.Value}"));
             lines.Add(WrappedProse.Paragraphs(text, 11f, Todo, 40));
         }
-        lines.Add(Layout.Builder.Text(setting.Detail, 11f, Dim).WithTooltip(setting.Detail).Selectable().RowH(18f));
+        lines.Add(WrappedProse.Of(setting.Detail, 11f, Dim).HAuto());
         var title = Layout.Builder.VStack(
             Layout.Builder.Text(setting.Label, 14f, Bright).Selectable().RowH(22f),
             Layout.Builder.Text(SourceWords(setting), 11f, Dim).Selectable().RowH(18f));
@@ -1266,24 +1420,36 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         var parts = new List<Layout.Node>();
         if (IsOnOff(setting))
         {
-            // An on | off pair is a switch: the node's press parks the knob, its refusal rings the track.
-            var on = string.Equals(setting.Saved ?? setting.Value, "on", StringComparison.OrdinalIgnoreCase);
+            // An on | off pair is a switch: the node's press parks the knob, its refusal rings the track. It shows what is set, also while that waits for a
+            // restart (the line under the title says so): a knob left at what runs would look unpressed and send the same side again.
+            var on = string.Equals(SettingApplies.Meant(setting), "on", StringComparison.OrdinalIgnoreCase);
             var action = $"settings:{setting.Key}:{(on ? "off" : "on")}";
             parts.Add(NodeSwitch(on, action, () => Act(Verbs.Set, [setting.Key, on ? "off" : "on"], $"setting {setting.Label} to {(on ? "off" : "on")}…", action)));
         }
         else if (setting.Choices.Length > 0)
         {
-            // A saved value the node does not run yet (Pending) is said by the line under the row; the lit segment is what runs now, so the saved one can be pressed again.
-            var current = setting.Pending ? setting.Value : setting.Saved ?? setting.Value;
             // The wire value for "leave it to Claude Code" is none; the button says default, as the help line does.
             string LabelOf(string choice) => choice == "none" ? "default" : choice;
-            parts.Add(Bar($"settings:{setting.Key}", [.. setting.Choices.Select(c => (LabelOf(c), $"settings:{setting.Key}:{c}"))],
-                Array.FindIndex(setting.Choices, c => string.Equals(c, current, StringComparison.OrdinalIgnoreCase)),
-                i => Act(Verbs.Set, [setting.Key, setting.Choices[i]], $"setting {setting.Label} to {LabelOf(setting.Choices[i])}…", $"settings:{setting.Key}:{setting.Choices[i]}")));
+            // The lit segment stays what runs now; a value that is none of the choices is one more, lit, that reads the value itself and does nothing when pressed.
+            var items = setting.Choices.Select(c => (LabelOf(c), $"settings:{setting.Key}:{c}")).ToList();
+            var own = OwnValue(setting);
+            if (own is not null)
+            {
+                items.Add((own, $"settings:{setting.Key}:own"));
+            }
+            parts.Add(Bar($"settings:{setting.Key}", items, own is not null ? setting.Choices.Length : ChosenIndex(setting),
+                i =>
+                {
+                    if (i < setting.Choices.Length)
+                    {
+                        Act(Verbs.Set, [setting.Key, setting.Choices[i]], $"setting {setting.Label} to {LabelOf(setting.Choices[i])}…", $"settings:{setting.Key}:{setting.Choices[i]}");
+                    }
+                }));
         }
         else
         {
-            parts.Add(Field(setting, setting.Value, text => [setting.Key, text]).WFixed(Math.Min(FieldWidth, width)));
+            var fieldWidth = Math.Min(FieldWidth, width);
+            parts.Add(Field(setting, setting.Value, text => [setting.Key, text], fieldWidth, setting.Value, TextWidth()).WFixed(fieldWidth));
         }
         if (setting.Saved is not null && setting.Source != SettingSources.CommandLine)
         {
@@ -1368,7 +1534,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         }
         else
         {
-            stack.Add(field.RowH(ControlH));
+            stack.Add(field);
         }
         return Layout.Builder.VStack([.. stack]).WithGap(6f);
     }
@@ -1491,8 +1657,21 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         return Elide(text, low);
     }
 
+    // A setting whose value is a secret (the node says which): the field shows the word set, which must never be edited in place nor saved as the secret.
+    // An older node says nothing, and a value that reads set is then taken for one.
+    private static bool IsSecret(SettingRow setting) => setting.Secret ?? setting.Value == "set";
+
+    // The fields that had the keyboard on the last frame, by setting: a field that gains it takes the current value to edit, one that loses it lets the value go.
+    private readonly HashSet<string> _fieldHadKeyboard = new(StringComparer.Ordinal);
+
+    // The room a field's text has inside its box, in design units at 12: the box less its padding and border.
+    private const float FieldInset = 16f;
+
     // A field's working id is its own: Enter sends, and the field says "saving…" until the node answers (a second Enter is ignored meanwhile).
-    private Layout.Node Field(SettingRow setting, string placeholder, Func<string, string[]> args)
+    // <paramref name="room"/> is the box's width: a long placeholder is elided to it (the library clips only a focused field) and its whole text is on hover.
+    // <paramref name="current"/> is the value a scalar field edits: it is put in the box when the field gets the keyboard, so a long one can be read and edited
+    // (the library scrolls it), and leaving or Escape puts the box back empty with the value as its placeholder, unchanged.
+    private Layout.Node Field(SettingRow setting, string placeholder, Func<string, string[]> args, float? room = null, string? current = null, Func<string, float, float>? measure = null)
     {
         var control = $"settings:{setting.Key}:field";
         if (!_fields.TryGetValue(setting.Key, out var input))
@@ -1500,17 +1679,40 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             input = new TextInputState();
             _fields[setting.Key] = input;
         }
-        input.Placeholder = Busy(control) ? "saving…" : placeholder;
+        var shown = placeholder;
+        if (room is { } width && measure is not null)
+        {
+            shown = ElideToFit(placeholder, width - FieldInset, measure);
+        }
+        var editable = current is not null && !IsSecret(setting);
+        if (current is { } value && editable)
+        {
+            if (input.IsActive && _fieldHadKeyboard.Add(setting.Key))
+            {
+                input.Text = value;
+                input.SelectAll();
+            }
+            else if (!input.IsActive && _fieldHadKeyboard.Remove(setting.Key))
+            {
+                input.Clear();
+            }
+        }
+        input.Placeholder = Busy(control) ? "saving…" : shown;
         input.OnCommit = text =>
         {
-            if (text.Trim().Length > 0 && !Busy(control))
+            var trimmed = text.Trim();
+            if (trimmed.Length > 0 && !Busy(control) && !(editable && trimmed == current))
             {
-                Act(Verbs.Set, args(text.Trim()), $"{setting.Label}: {text.Trim()}…", control);
+                Act(Verbs.Set, args(trimmed), $"{setting.Label}: {trimmed}…", control);
+            }
+            if (trimmed.Length > 0 && !Busy(control))
+            {
                 input.Clear();
             }
             return Task.CompletedTask;
         };
-        return Layout.Builder.TextInput(input, 13f, Palette.Input).Bg(FieldBg);
+        var box = Layout.Builder.TextInput(input, 13f, FieldColors()).Bg(FieldBg).HFixed(ControlH);
+        return shown != placeholder && !input.IsActive ? box.WithTooltip(placeholder) : box;
     }
 
     private static string[] Roots(SettingRow setting) =>

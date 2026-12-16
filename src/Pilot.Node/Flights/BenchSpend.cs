@@ -47,7 +47,9 @@ public static class BenchSpend
     public static SpendBench? For(IEnumerable<JobRow> jobs, NodeSettings settings, DateTimeOffset now)
     {
         var (cloud, _) = settings.BenchCloudOrWhy();
-        var month = Month(jobs, now, cloud?.SpotPricePerHour ?? settings.BenchSpotPrice ?? NodeSettings.DefaultBenchSpotPrice, cloud?.MonthlyCap);
+        // The price and the cap of what is saved count for the benches already run, with the switch off too.
+        var saved = cloud ?? settings.BenchCloudRegardless().Cloud;
+        var month = Month(jobs, now, saved?.SpotPricePerHour ?? settings.BenchSpotPrice ?? NodeSettings.DefaultBenchSpotPrice, saved?.MonthlyCap);
         return cloud is null && month.Runs == 0 ? null : month;
     }
 }

@@ -315,7 +315,38 @@ internal sealed partial class PageData
                 Key = $"option-{i}", Label = $"Option {i}", Detail = $"A setting with a detail of some length, number {i}", Value = i % 2 == 0 ? "on" : "off", Source = SettingSources.Default, Choices = ["on", "off"],
             }));
         }
-        return new SettingsPage { File = lengthen ? LongPath + @"\settings.json" : @"C:\Users\ada\AppData\Local\pilot2\settings.json", Settings = [.. settings] };
+        // The Cloud benches group (#1896): the switch, a needed setting with no value, one with a value, and a saved one that is hidden while the switch is off.
+        settings.Add(new() { Key = "bench-cloud", Label = "Cloud benches", Detail = Detail("Run benches in Azure"), Value = "on", Saved = "on", Source = SettingSources.File, Choices = ["on", "off"] });
+        settings.Add(new() { Key = "bench-subscription", Label = "Bench subscription", Detail = Detail("The Azure subscription the benches run in"), Value = "", Source = SettingSources.Default, Needed = true, Condition = SettingCondition.On("bench-cloud", "on") });
+        settings.Add(new() { Key = "bench-resource-group", Label = "Bench resource group", Detail = Detail("The resource group the benches are made in"), Value = "pilot-benches", Saved = "pilot-benches", Source = SettingSources.File, Needed = true, Condition = SettingCondition.On("bench-cloud", "on") });
+        settings.Add(new() { Key = "bench-region", Label = "Bench region", Detail = Detail("Where the benches run"), Value = "westeurope", Source = SettingSources.Default, Condition = SettingCondition.On("bench-cloud", "on") });
+        // Groups: machine and models are the first rows, the ordinary options spread over jobs and flights, the Azure rows are the cloud group's.
+        var group = new Dictionary<string, string>();
+        foreach (var s in settings)
+        {
+            group[s.Key] = s.Key switch
+            {
+                "lan" or "update-channel" or "repo-roots" or "repo-trackers" => "machine",
+                _ when s.Key.EndsWith("-range", StringComparison.Ordinal) => "models",
+                _ when s.Key.StartsWith("bench-", StringComparison.Ordinal) => "cloud",
+                _ when s.Key.StartsWith("option-", StringComparison.Ordinal) && int.Parse(s.Key["option-".Length..]) % 2 == 0 => "jobs",
+                _ => "flights",
+            };
+        }
+        SettingRow[] grouped = [.. settings.Select(s => s with { Group = group[s.Key], Differs = s.Source is SettingSources.File or SettingSources.ThisNode ? true : null })];
+        return new SettingsPage
+        {
+            File = lengthen ? LongPath + @"\settings.json" : @"C:\Users\ada\AppData\Local\pilot2\settings.json",
+            Groups =
+            [
+                new SettingGroup("machine", "This machine", Detail("how this node listens, updates and finds repos")),
+                new SettingGroup("models", "Models", Detail("the range each role may use")),
+                new SettingGroup("flights", "Flights", Detail("how flights are started and watched")),
+                new SettingGroup("jobs", "Jobs", Detail("how builds and tests run")),
+                new SettingGroup("cloud", "Cloud benches", Detail("benches that run in Azure")),
+            ],
+            Settings = grouped,
+        };
     }
 
     /// <summary>

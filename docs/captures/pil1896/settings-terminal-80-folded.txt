@@ -1,0 +1,70 @@
+ 🏠1  🗼2  💬3  ✈️4  📁5  🔀9  📋6  🌐7  ⚙️8  💡 0  🪙$  🎨d  🔔n               
+ SEB-SURFACE's settings (this machine)               Night       Autopilot   ?  
+ set up                                                                         
+ saved in C:\Users\ada\AppData\Local\pilot2\settings.json · the command line…   
+ Search settings                                                                
+                                                                                
+  Setup  what it takes for SEB-SURFACE to be part of the fleet       refresh    
+  ▶  This machine 3 changed                                                     
+   how this node listens, updates and finds repos                               
+  ▶  Models 2 changed                                                           
+   the range each role may use                                                  
+  ▶  Flights                                                                    
+   how flights are started and watched                                          
+  ▶  Jobs                                                                       
+   how builds and tests run                                                     
+  ▶  Cloud benches 2 changed                                                    
+   benches that run in Azure                                                    
+  Notifications  how long the Notifications page keeps what happened; what      
+                 needs you stays until it is answered                           
+  Keep history for  1 hour  6 hours  24 hours  3 days  7 days                   
+                                                                                
+  Grants  who may command this node, and which nodes you may command            
+ Given by this node                                                             
+ no machine on the LAN holds a grant here                                       
+ Held by you                                                                    
+ no other node is commanded from here: Connect on its row asks for a grant      
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                

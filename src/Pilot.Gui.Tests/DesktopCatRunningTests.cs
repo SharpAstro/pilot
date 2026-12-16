@@ -155,6 +155,7 @@ public sealed class DesktopCatRunningTests : IDisposable
         var regions = new List<ClickableRegion>();
         chrome.Settings.CollectPaintedRegions(regions);
         regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
+        chrome.Settings.CatSaved.GetAwaiter().GetResult();
     }
 
     private static bool HasButton(PilotChrome<RgbaImage> chrome, string action)

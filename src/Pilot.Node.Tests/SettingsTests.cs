@@ -141,7 +141,7 @@ public sealed class SettingsTests : IDisposable
     [InlineData("machine", "DESKTOP", "machine takes two letters and a number, as in DE1")]
     [InlineData("update-channel", "nightly", "update-channel takes stable or beta")]
     [InlineData("max-jobs", "0", "max-jobs takes a number, 1 to 64")]
-    [InlineData("colour", "blue", "there is no setting colour; there are lan, machine, repo-roots, update-channel, update-policy, max-jobs, jobs-per-repo, gui-slots, job-memory, heavy-memory, job-priority, job-plane-output, job-build-cache, lan-port, start-limit, priority-repos, priority-start-limit, week-limit, week-pace, spend-alert, watchtower-compact-share, watchtower-chat-messages, watchtower-compact-idle, watchtower-compact-above, merge-method, toasts, mcp-transport, maintenance, accept-fleet-flights, autopilot, review-deep-first, user-skills, shortcut-token, repo-trackers, no-auto-merge-repos, opus-cap, review-limit, one-flight-per-repo, sub-task-repos, merge-batch, pr-watch-idle, adopt-after, archive-landed-after, maintenance-every, maintenance-idle, package-age-days, git-prune-days, maintenance-prune-hours, delete-landed-branches, max-go-arounds, scratch-days, designer-keep, disk-alert-gb, flight-ci-budget, autopilot-ci-grants, autopilot-stall-minutes, autopilot-investigations, stale-flight-hours, stale-pr-hours, stale-recheck-hours, stale-card-hours, stale-holds, stale-unreachable-hours, bench-subscription, bench-resource-group, bench-region, bench-vm-size, bench-image, bench-spot-price, bench-monthly-cap, bench-auth, bench-sp-app-id, bench-sp-tenant, bench-sp-secret, watchtower-range, worker-range, planner-range, reviewer-range, designer-range, investigator-range, summary-model, worker-ladder")]
+    [InlineData("colour", "blue", "there is no setting colour; there are lan, machine, repo-roots, update-channel, update-policy, max-jobs, jobs-per-repo, gui-slots, job-memory, heavy-memory, job-priority, job-plane-output, job-build-cache, lan-port, start-limit, priority-repos, priority-start-limit, week-limit, week-pace, spend-alert, watchtower-compact-share, watchtower-chat-messages, watchtower-compact-idle, watchtower-compact-above, merge-method, toasts, mcp-transport, maintenance, accept-fleet-flights, autopilot, review-deep-first, user-skills, shortcut-token, repo-trackers, no-auto-merge-repos, opus-cap, review-limit, one-flight-per-repo, sub-task-repos, merge-batch, pr-watch-idle, adopt-after, archive-landed-after, maintenance-every, maintenance-idle, package-age-days, git-prune-days, maintenance-prune-hours, delete-landed-branches, max-go-arounds, scratch-days, designer-keep, disk-alert-gb, flight-ci-budget, autopilot-ci-grants, autopilot-stall-minutes, autopilot-investigations, stale-flight-hours, stale-pr-hours, stale-recheck-hours, stale-card-hours, stale-holds, stale-unreachable-hours, bench-cloud, bench-subscription, bench-resource-group, bench-region, bench-vm-size, bench-image, bench-spot-price, bench-monthly-cap, bench-auth, bench-sp-app-id, bench-sp-tenant, bench-sp-secret, watchtower-range, worker-range, planner-range, reviewer-range, designer-range, investigator-range, summary-model, worker-ladder")]
     // Invariant: the "colour" case spells out every key, so a filtered check that adds a setting runs it too.
     [Trait("Category", InvariantTraitTests.Invariant)]
     public void ASettingRefusesWhatItDoesNotTake(string key, string value, string error)
@@ -408,7 +408,7 @@ public sealed class SettingsTests : IDisposable
         var channel = page.Settings.Single(s => s.Key == NodeSettings.UpdateChannelKey);
         (channel.Value, channel.Saved, channel.Pending, channel.Source).ShouldBe(("stable", "beta", true, SettingSources.Default));
         channel.Choices.ShouldBe(["stable", "beta"]);
-        page.Settings.Select(s => s.Key).ShouldBe(NodeSettings.Keys);
+        page.Settings.Select(s => s.Key).ShouldBe(NodeSettings.Keys.OrderBy(k => SettingGroups.Order(NodeSettingsCommands.GroupOf(k))), ignoreOrder: false); // by group, then by the order of the keys (PIL1896)
         // The page carries no checklist: it has its own route.
         page.Checks.ShouldBeEmpty();
         (await node.Client.GetSetupChecksAsync(Ct)).Response.ShouldNotBeNull().Checks.Select(c => c.Key).ShouldContain(NodeSetup.AutostartKey);
@@ -526,7 +526,7 @@ public sealed class SettingsTests : IDisposable
         Set("off").Error.ShouldBeNull();
         Directory.Exists(Path.Combine(skills, "demo")).ShouldBeFalse();
         var off = Check();
-        (off.Ok, off.Optional, off.Fix).ShouldBe((false, true, null));
+        (off.Ok, off.Optional, off.Fix).ShouldBe((false, true, "Turn on"));
         off.Line.ShouldContain("off");
 
         Set("on").Error.ShouldBeNull();
@@ -541,7 +541,7 @@ public sealed class SettingsTests : IDisposable
 
         var page = await commands.PageAsync(Ct);
 
-        page.Settings.Select(s => s.Key).ShouldBe(NodeSettings.Keys);
+        page.Settings.Select(s => s.Key).ShouldBe(NodeSettings.Keys.OrderBy(k => SettingGroups.Order(NodeSettingsCommands.GroupOf(k))), ignoreOrder: false); // by group, then by the order of the keys (PIL1896)
         page.Checks.ShouldBeEmpty();
         runs().ShouldBe(0);
     }
@@ -593,7 +593,7 @@ public sealed class SettingsTests : IDisposable
         // The CLI and the pages that show both read the page with the checks filled in from their route.
         var both = (await node.Client.GetSettingsWithChecksAsync(Ct)).Response.ShouldNotBeNull();
         both.Checks.Select(c => c.Key).ShouldBe(checks.Checks.Select(c => c.Key));
-        both.Settings.Select(s => s.Key).ShouldBe(NodeSettings.Keys);
+        both.Settings.Select(s => s.Key).ShouldBe(NodeSettings.Keys.OrderBy(k => SettingGroups.Order(NodeSettingsCommands.GroupOf(k))), ignoreOrder: false); // by group, then by the order of the keys (PIL1896)
     }
 
     [Fact]
@@ -1136,7 +1136,7 @@ public sealed class SettingsTests : IDisposable
         var settings = new NodeSettings();
         foreach (var (key, value) in new[]
         {
-            ("bench-subscription", Guid1), ("bench-resource-group", "pilot-bench"), ("bench-region", "northeurope"), ("bench-vm-size", "Standard_F16s_v2"),
+            ("bench-cloud", "on"), ("bench-subscription", Guid1), ("bench-resource-group", "pilot-bench"), ("bench-region", "northeurope"), ("bench-vm-size", "Standard_F16s_v2"),
             ("bench-image", "Canonical:ubuntu-24_04-lts:server:24.04.202601010"), ("bench-spot-price", "0.42"), ("bench-monthly-cap", "75"), ("bench-auth", "service-principal"),
             ("bench-sp-app-id", Guid2), ("bench-sp-tenant", "contoso.onmicrosoft.com"), ("bench-sp-secret", "s3cr3t"),
         })

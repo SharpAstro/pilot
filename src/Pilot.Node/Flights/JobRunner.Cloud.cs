@@ -407,7 +407,8 @@ public sealed partial class JobRunner
     {
         var settings = BenchSettings();
         var prefix = CloudBenchNames.For(job.Id).Prefix;
-        var (cloud, whyNot) = settings.BenchCloudOrWhy();
+        // The switch is not asked here: a VM that is already up is deleted whatever bench-cloud says now.
+        var (cloud, whyNot) = settings.BenchCloudRegardless();
         var where = settings.BenchResourceGroup is { } group ? $" in the resource group {group}" : "";
         var vm = job.BenchVm;
         string error;

@@ -257,22 +257,53 @@ public sealed record BuddySettings
     }
 
     /// <summary>Writes the file, through a temporary one so a crash never leaves half of it. False when it could not be written. <paramref name="move"/> is the rename and <paramref name="time"/> the clock and wait of its retries (a test's seams, passed to <see cref="AtomicFile.Replace"/>).</summary>
-    public bool Save(string? path = null, Action<string, string>? move = null, TimeSpan? deadline = null, TimeProvider? time = null)
+    public bool Save(string? path = null, Action<string, string>? move = null, TimeSpan? deadline = null, TimeProvider? time = null) =>
+        TrySave(path, move, deadline, time).Saved;
+
+    /// <summary><see cref="Save"/> with the reason it could not write, in plain words, for the Settings pane to show beside the cat's controls (#1788).</summary>
+    public BuddySaveResult TrySave(string? path = null, Action<string, string>? move = null, TimeSpan? deadline = null, TimeProvider? time = null)
     {
+        path ??= DefaultPath;
+        var file = Path.GetFileName(path);
+        var temporary = path + ".tmp";
         try
         {
-            path ??= DefaultPath;
             Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(path)));
-            var temporary = path + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(this, BuddyJson.Default.BuddySettings));
-            AtomicFile.Replace(temporary, path, move, deadline, time);
-            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return new BuddySaveResult(false, BuddySaveResult.WhyWriting(ex, file));
+        }
+        try
+        {
+            AtomicFile.Replace(temporary, path, move, deadline, time);
+            return new BuddySaveResult(true, null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new BuddySaveResult(false, BuddySaveResult.WhyReplacing(ex, file));
         }
     }
+}
+
+/// <summary>Whether <see cref="BuddySettings.Save"/> wrote the file and, when it did not, why in plain words (the file named, what to do).</summary>
+public readonly record struct BuddySaveResult(bool Saved, string? Why)
+{
+    // Windows' ERROR_HANDLE_DISK_FULL and ERROR_DISK_FULL, and ENOSPC on Unix: a full disk, however the runtime words it.
+    private static bool DiskFull(Exception ex) => (ex.HResult & 0xFFFF) is 0x27 or 0x70 || ex.HResult == 28;
+
+    /// <summary>Why the temporary file could not be written beside the settings file.</summary>
+    internal static string WhyWriting(Exception ex, string file) => ex switch
+    {
+        _ when DiskFull(ex) => $"the disk is full, so {file} could not be written. Free some space and try again.",
+        UnauthorizedAccessException => $"the folder of {file} is read-only or not yours to write. Try again after fixing its permissions.",
+        _ => $"{file} could not be written ({ex.Message.ReplaceLineEndings(" ").Trim()}). Try again.",
+    };
+
+    /// <summary>Why the new file could not take the old one's place, after the retries of <see cref="AtomicFile.Replace"/> ran out.</summary>
+    internal static string WhyReplacing(Exception ex, string file) =>
+        DiskFull(ex) ? $"the disk is full, so {file} could not be written. Free some space and try again." : $"{file} is held by another program. Try again.";
 }
 
 /// <summary>How the cat's wake hotkey stands, written by the cat beside <c>buddy-settings.json</c> as <c>buddy-hotkey.json</c> for the GUI's Settings row to read. Members nullable (stored-records rule).</summary>

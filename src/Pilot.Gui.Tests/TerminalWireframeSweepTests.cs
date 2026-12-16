@@ -77,6 +77,8 @@ public static class TerminalWireframeSweepTests
         if (page == PilotPage.Settings && PageData.SettingsFor(state) is { } settingsPage)
         {
             chrome.Settings.Load = _ => Task.FromResult(settingsPage);
+            // Every group open, so the sweep sees every row and not only those of This machine (#1896).
+            chrome.Settings.RestoreOpenGroups(settingsPage.Groups.Select(g => g.Key));
             chrome.Settings.LoadRepos ??= _ => Task.FromResult<RepoInfo[]>(data.WizardRepos.Length > 0 ? data.WizardRepos : [new RepoInfo { Name = "pilot", Path = @"C:\work\pilot" }]);
         }
         chrome.Show(page);

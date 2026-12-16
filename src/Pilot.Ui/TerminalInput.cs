@@ -146,6 +146,12 @@ internal sealed class TerminalInput<TSurface>(
             return;
         }
 
+        // The Settings page's heading the arrows lit folds ahead of the router, which would give the key to the bar pressed last.
+        if (evt is not null && chrome.HandleSettingsGroupKey(evt))
+        {
+            return;
+        }
+
         // A page change earlier in the same batch of input (a chord, Back, a rail click) leaves the old page's box holding the keyboard
         // until the next paint; settle that now so a typed character does not go into a box that is no longer shown.
         if (chrome.Page != PilotPage.Chat)

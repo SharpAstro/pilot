@@ -97,7 +97,7 @@ public sealed class RoleRangeRowsTests
         }
     }
 
-    /// <summary>Text the page cuts with an ellipsis is never cut silently (#887): the range row's summary and help lines and the section hint carry their whole text as the tooltip.</summary>
+    /// <summary>Text the page cuts with an ellipsis is never cut silently (#887): the range row's summary and help lines carry their whole text as the tooltip; the section hint wraps and shows it whole.</summary>
     [Theory]
     [InlineData(500)]
     [InlineData(700)]
@@ -114,7 +114,9 @@ public sealed class RoleRangeRowsTests
 
         tooltips.ShouldContain(t => t.StartsWith("sonnet-high..opus-medium", StringComparison.Ordinal) && t.EndsWith("the fleet's range is sonnet-medium..opus-xhigh", StringComparison.Ordinal));
         tooltips.ShouldContain("setting this node's range: a press moves the nearer handle");
-        tooltips.ShouldContain("the node restarts to run with a change at once; its sessions, flights and jobs carry on");
+        // The section hint is no longer cut (PIL1896): it wraps, so its whole text is on the page as words and needs no tooltip.
+        var words = string.Join(' ', arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value.Trim()));
+        words.ShouldContain("the node restarts to run with a change at once; its sessions, flights and jobs carry on");
     }
 
     public static TheoryData<string, string, int, float> RangeRowCases()

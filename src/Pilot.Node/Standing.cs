@@ -239,6 +239,13 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         {
             return "autopilot is the person's to change: set it from the GUI, or from a terminal you run yourself";
         }
+        // The crash-dump setting asks Windows for administrator rights on this machine's screen: only the person's own press, from the page or a
+        // terminal they run, may do that, whoever else asks and however (an assistant's setup would otherwise run with a Handled line).
+        if (command.Verb == Verbs.Setup && Kind != StandingKind.Person && command.Args is [{ } setupKey, ..]
+            && setupKey.Trim().ToLowerInvariant() is NodeSetup.CrashDumpsKey or NodeSetup.NoCrashDumpsKey)
+        {
+            return "installing or removing the crash dump setting asks Windows for administrator rights on this machine: it is the person's to press, on the Settings page or from a terminal you run yourself";
+        }
         switch (Kind)
         {
             // What the watchtower asks leave for is the person's to give: a session that could answer its own prompt would have none.

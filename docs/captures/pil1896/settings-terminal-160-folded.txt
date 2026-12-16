@@ -1,0 +1,70 @@
+ 🏠   1  🗼   2  💬   3  ✈️   4  📁   5  🔀   9  📋   6  🌐   7  ⚙️   8  💡   0  🪙   $  🎨   d  🔔   n                                                         
+ SEB-SURFACE's settings (this machine)   set up                                                                                      Night       Autopilot   ?  
+ saved in C:\Users\ada\AppData\Local\pilot2\settings.json · the command line wins over it                                                                       
+ Search settings                                                                                                                                                
+                                                                                                                                                                
+  This machine             Setup  what it takes for SEB-SURFACE to be part of the fleet                                                              refresh    
+  Models                   ▶  This machine 3 changed how this node listens, updates and finds repos                                                             
+  Flights                  ▶  Models 2 changed the range each role may use                                                                                      
+  Jobs                     ▶  Flights how flights are started and watched                                                                                       
+  Cloud benches            ▶  Jobs how builds and tests run                                                                                                     
+  Setup                    ▶  Cloud benches 2 changed benches that run in Azure                                                                                 
+  Notifications            Notifications  how long the Notifications page keeps what happened; what needs you stays until it is answered                        
+  Grants                   Keep history for  1 hour  6 hours  24 hours  3 days  7 days                                                                          
+                                                                                                                                                                
+                           Grants  who may command this node, and which nodes you may command                                                                   
+                          Given by this node                                                                                                                    
+                          no machine on the LAN holds a grant here                                                                                              
+                          Held by you                                                                                                                           
+                          no other node is commanded from here: Connect on its row asks for a grant                                                             
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
