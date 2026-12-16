@@ -44,6 +44,7 @@ namespace Pilot.Contracts;
 [JsonSerializable(typeof(DesignDetail))]
 [JsonSerializable(typeof(DesignList))]
 [JsonSerializable(typeof(ChatPage))]
+[JsonSerializable(typeof(ChatSchedule))]
 [JsonSerializable(typeof(DesignIds))]
 [JsonSerializable(typeof(DesignRenderStamp))]
 [JsonSerializable(typeof(DesignRenders))]

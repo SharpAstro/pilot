@@ -97,6 +97,12 @@ public sealed record ChatPage
     public string[]? Running { get; init; }
 
     /// <summary>
+    /// The standing jobs that stand (#1858), oldest first, each with its next run and last outcome, for a client to show beside the chat.
+    /// Null with none, and from an older node.
+    /// </summary>
+    public ChatSchedule[]? Schedules { get; init; }
+
+    /// <summary>
     /// The always-allow rules the node keeps for its watchtower (PIL1857), oldest first; each is answered by the node at once and never shown as an
     /// ask, until <see cref="Verbs.RevokeAllow"/> drops it. Null with none, and from an older node.
     /// </summary>
@@ -138,6 +144,28 @@ public sealed record ChatPage
 
     /// <summary>The share of its window, in percent, past which the idle watchtower is compacted. Null where <see cref="WatchtowerSetting"/> is null, and from an older node.</summary>
     public double? CompactShare { get; init; }
+}
+
+/// <summary>One standing job as the chat shows it: what the watchtower is asked to do every so often, and when it next runs.</summary>
+public sealed record ChatSchedule
+{
+    /// <summary><c>sj1</c>: what <see cref="TranscriptEntry.Job"/> names.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>How often, in plain words (<c>1h</c>, <c>30m</c>).</summary>
+    public required string Every { get; init; }
+
+    public required string Text { get; init; }
+
+    /// <summary>When it runs next.</summary>
+    public DateTimeOffset NextAt { get; init; }
+
+    /// <summary>When a run was last said to the watchtower; null before any.</summary>
+    public DateTimeOffset? LastAt { get; init; }
+
+    /// <summary>What the last run came to: <c>reported</c>, <c>nothing new</c>, <c>no reply</c>, <c>failed</c>, <c>stopped</c>, <c>said</c> (not ended yet) or <c>skipped: nothing changed</c>; null before any.</summary>
+    public string? LastOutcome { get; init; }
+
 }
 
 /// <summary>One always-allow rule of the watchtower (<see cref="ChatPage.Allowed"/>).</summary>

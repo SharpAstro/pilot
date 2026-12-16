@@ -1,3 +1,4 @@
+using Pilot.Node.Flights;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -154,6 +155,9 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
         private bool _nodeSpoke;
         private bool _fedBefore;
         private int _lines;
+        // The standing job (#1858) whose run's turn the entries being read belong to: set by the run's message, kept through tool results
+        // and replies, and ended by the next prompt of any other kind.
+        private string? _job;
 
         public List<TranscriptEntry> Entries { get; } = [];
 
@@ -193,6 +197,7 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
                     _nodeSpoke = false;
                     LastPrompt = null;
                     _fedBefore = false;
+                    _job = null;
                 }
                 file.Seek(_offset, SeekOrigin.Begin);
                 var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(64 * 1024);
@@ -293,6 +298,7 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
                     {
                         entry = entry with { Text = BrainClient.ForPerson(entry.Text) };
                     }
+                    entry = Standing(entry);
                     var added = entry with { Index = Entries.Count, Id = $"{lineKey}:{ordinal++}", At = at, Text = Clip(entry.Text), Full = entry.Full is { } full ? Clip(full) : null };
                     if (added is { Kind: TranscriptKind.User, From: null })
                     {
@@ -304,6 +310,32 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
             catch (JsonException)
             {
             }
+        }
+
+        /// <summary>
+        /// Marks what belongs to a standing run (#1858): the run's message, a note beginning <c>[standing job sj1, ...]</c>, carries its job, and so
+        /// does each entry of the turn that answers it, up to the next prompt (a tool result is not one). A reply that is only
+        /// <see cref="StandingJobs.QuietMarker"/> keeps no words and is marked quiet, so a client folds the run; a reply with words has the
+        /// marker cut out of them and is shown whole as the report.
+        /// </summary>
+        private TranscriptEntry Standing(TranscriptEntry entry)
+        {
+            if (entry.Kind == TranscriptKind.User)
+            {
+                _job = entry.Note ? StandingJobs.JobOf(entry.Text) : null;
+                return _job is null ? entry : entry with { Job = _job };
+            }
+            if (_job is null)
+            {
+                return entry;
+            }
+            entry = entry with { Job = _job };
+            if (entry.Kind == TranscriptKind.Assistant && entry.Text.Contains(StandingJobs.QuietMarker, StringComparison.Ordinal))
+            {
+                var words = StandingJobs.WithoutMarker(entry.Text);
+                return words.Length == 0 ? entry with { Text = "", Quiet = true } : entry with { Text = words };
+            }
+            return entry;
         }
 
         /// <summary>

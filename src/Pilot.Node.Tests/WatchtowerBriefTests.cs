@@ -22,7 +22,7 @@ public class WatchtowerBriefTests
     }
 
     /// <summary>The commands the brief may write as shell `pilot`: the reading ones, which press nothing. Every other MCP tool is a press.</summary>
-    private static readonly HashSet<string> Reading = ["status", "cards", "sessions", "summary", "repos", "nodes", "orders", "ideas", "run"];
+    private static readonly HashSet<string> Reading = ["status", "cards", "sessions", "summary", "repos", "nodes", "orders", "ideas", "run", "schedules"];
 
     /// <summary>Each press, as the shell would spell it (<c>flight_merge</c> is <c>pilot flight merge</c>), from the MCP server's own tool list.</summary>
     internal static IReadOnlyList<string> ShellPresses()
@@ -154,6 +154,46 @@ public class WatchtowerBriefTests
         // A rule changed in the rules file changes the fingerprint, so a fresh watchtower reads it; the machine is a rule of it.
         Briefs.WatchtowerFingerprint("wt", "pilot", machine: "DU1").ShouldNotBe(Briefs.WatchtowerFingerprint("wt", "pilot", machine: "SE1"));
         Briefs.WatchtowerFingerprint("wt", "pilot").ShouldNotBe(Briefs.WatchtowerFingerprint("wt", "other"));
+    }
+
+    [Fact]
+    public void TheStandingJobsAreListedWithTheirNextRunsInLocalTimeAndTheQuietRuleAndHowToKeepOne()
+    {
+        var zone = TimeZoneInfo.CreateCustomTimeZone("plus2", TimeSpan.FromHours(2), "plus2", "plus2");
+        var jobs = new[]
+        {
+            new StandingJob { Id = "sj1", Every = TimeSpan.FromHours(1), Text = "sweep the flights", At = DateTimeOffset.UnixEpoch, NextAt = new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero) },
+            new StandingJob { Id = "sj2", Every = TimeSpan.FromMinutes(30), Text = "Gone already", At = DateTimeOffset.UnixEpoch, NextAt = DateTimeOffset.UnixEpoch, StoppedAt = DateTimeOffset.UnixEpoch },
+        };
+
+        var brief = Briefs.Watchtower("wt", [], [], [], "pilot", jobs: jobs, zone: zone);
+
+        var heading = brief.IndexOf("## Standing jobs", StringComparison.Ordinal);
+        heading.ShouldBeGreaterThan(brief.IndexOf("## Standing orders", StringComparison.Ordinal));
+        heading.ShouldBeLessThan(brief.IndexOf("## Where things stand", StringComparison.Ordinal));
+        brief.ShouldContain("- sj1, every 1h, next 2026-12-16 12:00: sweep the flights");
+        brief.ShouldNotContain("Gone already");
+        brief.ShouldContain("mcp__pilot__schedule <every> <text>");
+        brief.ShouldContain("mcp__pilot__schedule_stop <id>");
+        brief.ShouldContain($"ends your turn with only {StandingJobs.QuietMarker}");
+    }
+
+    [Fact]
+    public void NoStandingJobIsListedWhenNoneStandsButTheRuleStillIs()
+    {
+        var brief = Briefs.Watchtower("wt", [], [], [], "pilot");
+
+        var part = brief[brief.IndexOf("## Standing jobs", StringComparison.Ordinal)..brief.IndexOf("## Where things stand", StringComparison.Ordinal)];
+        part.ShouldContain("None stand now.");
+        part.ShouldNotContain("- sj");
+        part.ShouldContain(StandingJobs.QuietMarker);
+    }
+
+    [Fact]
+    public void TheQuietMarkerIsNotABrainAnswerSoTheBrainsReaderLeavesItAlone()
+    {
+        Pilot.Node.Sessions.BrainClient.IsAnswer(StandingJobs.QuietMarker).ShouldBeFalse();
+        Pilot.Node.Sessions.BrainClient.ForPerson(StandingJobs.QuietMarker).ShouldBe(StandingJobs.QuietMarker);
     }
 
     private static Pilot.Contracts.CardRow Card(string id, Pilot.Contracts.CardBin bin, string title = "a card") =>

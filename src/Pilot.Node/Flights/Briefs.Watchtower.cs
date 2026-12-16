@@ -24,7 +24,7 @@ public static partial class Briefs
     /// <param name="model">The model the watchtower runs on, when the node chose one (#114): said, so a lighter model rings for a judgement rather than makes it.</param>
     /// <param name="machine">Kept for the callers that name it; the machine's rules are in the rules file.</param>
     /// <param name="rulesFile">The path of the rules file the node wrote, named in the brief.</param>
-    public static string Watchtower(string name, IReadOnlyList<FlightRow> flights, IReadOnlyList<LegRow> legs, IReadOnlyList<CardRow> cards, string pilot, string? model = null, string? machine = null, IReadOnlySet<string>? alreadyTold = null, IReadOnlyList<StaleItem>? stale = null, IReadOnlyList<NodeNote>? orders = null, string? rulesFile = null)
+    public static string Watchtower(string name, IReadOnlyList<FlightRow> flights, IReadOnlyList<LegRow> legs, IReadOnlyList<CardRow> cards, string pilot, string? model = null, string? machine = null, IReadOnlySet<string>? alreadyTold = null, IReadOnlyList<StaleItem>? stale = null, IReadOnlyList<NodeNote>? orders = null, string? rulesFile = null, IReadOnlyList<StandingJob>? jobs = null, TimeZoneInfo? zone = null)
     {
         var text = new StringBuilder(WatchtowerHead(name, pilot, model, rulesFile ?? WatchtowerRulesFileName));
         // Before everything that changes: an order the controller gave an earlier watchtower (a hold, a scope rule) outlives it (#782).
@@ -55,6 +55,7 @@ public static partial class Briefs
         text.AppendLine($"When the controller gives you an order that should outlast your session (a hold on a flight or repo, a scope rule), record it with `mcp__pilot__order \"<their words>\"`;");
         text.AppendLine($"`{pilot} orders` lists them, and `mcp__pilot__order_done <id>` retires one when they lift it. Never retire one on your own say-so.");
         text.AppendLine();
+        AppendStandingJobs(text, pilot, jobs, zone ?? TimeZoneInfo.Local);
         if (stale is { Count: > 0 })
         {
             text.AppendLine($"## {StaleSection.Heading}");
@@ -122,6 +123,35 @@ public static partial class Briefs
             AppendCardLines(text, told);
         }
         return text.ToString();
+    }
+
+    /// <summary>
+    /// The '## Standing jobs' part (#1858): the live jobs with their next run in the node's local time, how to add, list and stop one, and the quiet
+    /// rule. Not part of <see cref="WatchtowerFingerprint"/>, as the orders are not: adding or stopping a job never replaces the live watchtower.
+    /// </summary>
+    private static void AppendStandingJobs(StringBuilder text, string pilot, IReadOnlyList<StandingJob>? jobs, TimeZoneInfo zone)
+    {
+        text.AppendLine("## Standing jobs");
+        text.AppendLine("The node says each of these to you when it is due, as its own message '[standing job <id>, every <interval>] <text>'; it skips a run when nothing the person would care about changed since the last.");
+        var live = jobs?.Where(j => j.Id.Length > 0 && j.StoppedAt is null).ToList() ?? [];
+        if (live.Count == 0)
+        {
+            text.AppendLine("None stand now.");
+        }
+        foreach (var job in live.Take(MaxOrdersListed))
+        {
+            var line = job.Text.ReplaceLineEndings(" ");
+            line = line.Length > MaxOrderText ? line[..MaxOrderText] + "..." : line;
+            text.AppendLine($"- {job.Id}, every {NodeSettings.DurationText(job.Every)}, next {TimeZoneInfo.ConvertTime(job.NextAt, zone):yyyy-MM-dd HH:mm}: {line}");
+        }
+        if (live.Count > MaxOrdersListed)
+        {
+            text.AppendLine($"(more stand than fit here: `{pilot} schedules` lists them all)");
+        }
+        text.AppendLine($"When the person asks for something to repeat (\"every hour, sweep the flights\"), keep it with `mcp__pilot__schedule <every> <text>` (every is 10m to 7d, as 30m, 1h or 1d) and say back its id and next run.");
+        text.AppendLine($"`{pilot} schedules` lists them and `mcp__pilot__schedule_stop <id>` stops one.");
+        text.AppendLine($"A standing run with nothing that needs the person ends your turn with only {StandingJobs.QuietMarker} and no other word; anything that needs them is said in words, with no marker.");
+        text.AppendLine();
     }
 
     /// <summary>

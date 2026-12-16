@@ -352,6 +352,12 @@ public sealed partial class Watchtower : IStreamRoute
                 {
                     e.LastResponseAt = time.GetUtcNow();
                 }
+                // The stream session's turn end is what the node trusts for a turn's end: the turn that answers a standing run
+                // says what that run came to (#1858, StandingJobs.OutcomeOf).
+                if (!e.Compacting && Interlocked.Exchange(ref _standingAsked, null) is { } standingJob)
+                {
+                    Schedules?.Ended(standingJob, StandingJobs.OutcomeOf(change.Turn));
+                }
                 if (e.Compacting)
                 {
                     // Before the row is published with the session id it may have changed to: the chat's earlier segment keeps the old one.
@@ -366,6 +372,11 @@ public sealed partial class Watchtower : IStreamRoute
                     e.ExitError = change.Error;
                     e.EndedAt = time.GetUtcNow();
                     e.Compacting = false;
+                }
+                // Its process went with the run unanswered: the next turn is not the run's.
+                if (Interlocked.Exchange(ref _standingAsked, null) is { } unanswered)
+                {
+                    Schedules?.Ended(unanswered, change.Requested ? StandingJobs.StoppedOutcome : StandingJobs.FailedOutcome);
                 }
                 Publish(e);
                 if (!change.Requested)

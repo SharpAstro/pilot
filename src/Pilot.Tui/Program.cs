@@ -326,6 +326,20 @@ chat.OnStopOn = async node =>
     Redraw();
     return refused;
 };
+chat.OnStopSchedule = async id =>
+{
+    var refused = await ChatCommands.StopScheduleAsync(client, id, Who, stop.Token);
+    Redraw();
+    return refused;
+};
+chat.OnStopScheduleOn = async (node, id) =>
+{
+    var refused = clients.For(node) is { } to
+        ? await ChatCommands.StopScheduleAsync(to, id, Who, stop.Token)
+        : FleetClients.WatchOnly(node);
+    Redraw();
+    return refused;
+};
 chat.OnAnswerNow = async sendId =>
 {
     var refused = await ChatCommands.AnswerNowAsync(client, sendId, Who, stop.Token);

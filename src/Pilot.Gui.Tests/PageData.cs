@@ -672,6 +672,29 @@ internal sealed partial class PageData
         return new PullRequestsScreen(row, "live from the node on node.sock", at ?? Now) { Node = "SE1" };
     }
 
+    /// <summary>Three standing jobs as the chat's page carries them (#1858): one with a long text, one that reported, one that found nothing new.</summary>
+    internal static ChatSchedule[] ChatSchedules(bool lengthen) =>
+    [
+        new ChatSchedule { Id = "sj1", Every = "1h", Text = lengthen ? "sweep every flight and card and tell me only what needs me: " + LongTitle + " " + LongPath : "sweep the flights", NextAt = Now.AddMinutes(37), LastAt = Now.AddMinutes(-23), LastOutcome = "nothing new" },
+        new ChatSchedule { Id = "sj2", Every = "30m", Text = "check the merge queue", NextAt = Now.AddMinutes(7), LastAt = Now.AddMinutes(-23), LastOutcome = "reported" },
+        new ChatSchedule { Id = "sj3", Every = "1d", Text = "summarise the day's spend", NextAt = Now.AddHours(9) },
+    ];
+
+    /// <summary>A quiet run (its tool call folded, a reply of only the quiet marker) and a run that reported, from index <paramref name="start"/>.</summary>
+    internal static TranscriptEntry[] ChatJobEntries(int start)
+    {
+        var at = Now.AddMinutes(-23);
+        return
+        [
+            new TranscriptEntry { Index = start, Kind = TranscriptKind.User, Note = true, Job = "sj1", Text = "sweep the flights", At = at },
+            new TranscriptEntry { Index = start + 1, Kind = TranscriptKind.ToolUse, Job = "sj1", Tool = "Bash", Text = "pilot status", ToolUseId = "jt1", At = at.AddSeconds(2) },
+            new TranscriptEntry { Index = start + 2, Kind = TranscriptKind.ToolResult, Job = "sj1", Text = "ok", ToolUseId = "jt1", At = at.AddSeconds(3) },
+            new TranscriptEntry { Index = start + 3, Kind = TranscriptKind.Assistant, Job = "sj1", Quiet = true, Text = "", At = at.AddSeconds(4) },
+            new TranscriptEntry { Index = start + 4, Kind = TranscriptKind.User, Note = true, Job = "sj2", Text = "check the merge queue", At = at.AddSeconds(30) },
+            new TranscriptEntry { Index = start + 5, Kind = TranscriptKind.Assistant, Job = "sj2", Text = "PR #1858 left the queue red: the Windows leg failed.", At = at.AddSeconds(40) },
+        ];
+    }
+
     // A feed of n entries: replies, a person's messages, tool calls with their results, as the chat and a transcript show them.
     private static TranscriptEntry[] ChatFeed(int n, bool lengthen)
     {

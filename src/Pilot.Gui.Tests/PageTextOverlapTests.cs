@@ -463,12 +463,17 @@ public sealed class PageTextOverlapTests
         var chat = chrome.Chat;
         chat.Time = new FakeClock();
         var feed = data.Chat;
+        // The standing jobs' strip and two runs of them (#1858), with any feed that has entries.
+        if (feed.Length > 0)
+        {
+            feed = [.. feed, .. PageData.ChatJobEntries(feed.Length)];
+        }
         // A watchtower mid-turn when the feed has anything to show: the reply so far, two lines waiting behind it with the first one's Answer
         // now, and the last twenty turns' timings under the box, so the sweep and the frame time cover what PIL855 added.
         var live = feed.Length > 0;
         var lengthen = data.State is "long" or "many";
         var tail = live ? StreamingChatTests.Tail(lengthen) with { Stopping = lengthen ? true : null } : null;
-        ChatPage Page(TranscriptEntry[] entries) => (tail ?? new ChatPage { Entries = [], Total = 0 }) with { Entries = entries, Total = feed.Length };
+        ChatPage Page(TranscriptEntry[] entries) => (tail ?? new ChatPage { Entries = [], Total = 0 }) with { Entries = entries, Total = feed.Length, Schedules = live ? PageData.ChatSchedules(lengthen) : null };
         chat.Load = (after, _) => Task.FromResult(Page(after < 0 ? feed : []));
         chat.OnSend = _ => Task.FromResult<string?>(null);
         chat.OnAnswerNow = _ => Task.FromResult<string?>(null);
