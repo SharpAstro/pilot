@@ -177,7 +177,7 @@ public sealed partial class WatchtowerChatTests
         _time.Advance(TimeSpan.FromHours(1));
         jobs.Fingerprint = () => "b";
         jobs.Look();
-        await UntilAsync(() => _tower.CurrentStream() is { Working: false }, "idle");
+        await RowIdleAsync();
         await _tower.LookAsync(Ct);
         await SayAsync("s2", StandingJobs.RunMessage("sj1", TimeSpan.FromHours(1), "sweep the flights"));
         await UntilAsync(() => _tower.CurrentStream() is { Working: true }, "the second run's turn");
@@ -187,10 +187,13 @@ public sealed partial class WatchtowerChatTests
         await UntilAsync(() => jobs.Standing().Single().LastOutcome == StandingJobs.ReportedOutcome, "the reported outcome");
     }
 
+    // A look says a run by the row, which follows the stream a moment after its turn ends: waiting on the stream alone races it.
+    private Task RowIdleAsync() => UntilAsync(() => _tower.CurrentStream() is { Working: false } && _tower.Current() is { State: SessionState.Idle }, "its row to be idle");
+
     // Says the due run as the node would: the look marks it said, and its message reaches the fake process.
     private async Task SayRunAsync(StandingJobs jobs, string sendId, string job, string text)
     {
-        await UntilAsync(() => _tower.CurrentStream() is { Working: false }, "idle");
+        await RowIdleAsync();
         await _tower.LookAsync(Ct);
         jobs.Standing().Single(j => j.Id == job).LastOutcome.ShouldBe(StandingJobs.SaidOutcome);
         await SayAsync(sendId, StandingJobs.RunMessage(job, TimeSpan.FromHours(1), text));

@@ -271,6 +271,8 @@ public sealed partial class WatchtowerChatTests
         await UntilAsync(() => chat.Page(-1).Asks is { Length: 1 }, "a third unmatched call asking");
         process.Emit(ResultLine);
         await UntilAsync(() => chat.Page(-1).Asks is null, "the turn ending and calling p5 off");
+        // The ask leaves the pending list before its change is delivered and ledgered, so wait for the answered line itself.
+        await UntilAsync(() => chat.Page(-1).Answered is { } lines && lines.Any(a => a.Id == "p5"), "p5's cancelled line");
 
         var page = chat.Page(-1);
         var rule = page.Allowed.ShouldNotBeNull().Single();
