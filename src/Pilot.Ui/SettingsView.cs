@@ -1031,7 +1031,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     private const float FieldWidth = 220f;
     private const float ListNeed = 240f;
 
-    private static float EditorNeed(SettingRow setting, Func<string, float, float> measure)
+    internal static float EditorNeed(SettingRow setting, Func<string, float, float> measure)
     {
         if (setting.Many)
         {
@@ -1064,7 +1064,7 @@ internal sealed class SettingsView<TSurface>(Renderer<TSurface> renderer) : Pilo
 
     /// <summary>The running value as a segment of its own (32, 22:30-06:00) when it is none of the choices, so the row never looks unset; null when a choice is lit.</summary>
     internal static string? OwnValue(SettingRow setting) =>
-        !setting.Many && !IsOnOff(setting) && setting.Choices.Length > 0 && setting.Value.Length > 0 && ChosenIndex(setting) < 0 ? setting.Value : null;
+        !setting.Many && !IsOnOff(setting) && !IsRange(setting) && setting.Choices.Length > 0 && setting.Value.Length > 0 && ChosenIndex(setting) < 0 ? setting.Value : null;
 
     // A role's range (#599): its key ends in -range and its choices are the line of pairs, in order.
     internal static bool IsRange(SettingRow setting) => setting.Key.EndsWith("-range", StringComparison.Ordinal) && setting.Choices.Length > 1;
