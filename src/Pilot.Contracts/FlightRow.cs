@@ -964,46 +964,6 @@ public static class FlightPhases
     }
 }
 
-/// <summary>
-/// How many flights fly, wait queued, wait held and are on the owner's hold (<see cref="FlightRow.OnHold"/>), each counted once: the
-/// one count the Flights header, Home, the Fleet line and the digest all read, built on <see cref="FlightPhases"/>. A queued flight
-/// waits for admission and is not flying. A flight on the owner's hold keeps its <see cref="FlightRow.State"/> but counts as on
-/// hold and in no other column. A landed flight is none of the four.
-/// </summary>
-public readonly record struct FlightCounts(int Flying, int Held, int OnHold, int Queued = 0)
-{
-    /// <summary>Counts <paramref name="flights"/> without their legs: a flight is queued when its own <see cref="FlightRow.Queued"/> says so.</summary>
-    public static FlightCounts Of(IEnumerable<FlightRow> flights) => Of(flights, []);
-
-    /// <summary>Counts <paramref name="flights"/>, each in one column, reading the queue from <paramref name="legs"/> too.</summary>
-    public static FlightCounts Of(IEnumerable<FlightRow> flights, IEnumerable<LegRow> legs)
-    {
-        var all = legs as IReadOnlyCollection<LegRow> ?? [.. legs];
-        int flying = 0, held = 0, onHold = 0, queued = 0;
-        foreach (var flight in flights)
-        {
-            switch (FlightPhases.Of(flight, all))
-            {
-                case FlightPhase.Landed:
-                    break;
-                case FlightPhase.OnHold:
-                    onHold++;
-                    break;
-                case FlightPhase.Held:
-                    held++;
-                    break;
-                case FlightPhase.Queued:
-                    queued++;
-                    break;
-                default:
-                    flying++;
-                    break;
-            }
-        }
-        return new FlightCounts(flying, held, onHold, queued);
-    }
-}
-
 /// <summary>What a held flight waits for, in one place for every client's <c>held, waiting for …</c>.</summary>
 public static class FlightWaiting
 {

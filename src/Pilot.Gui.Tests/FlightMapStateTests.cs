@@ -263,10 +263,9 @@ public sealed class FlightMapStateTests
     public void TheHeaderCountsAreThoseOfPilotStatus()
     {
         var (flights, legs) = FlightMapWorld.World();
-        var counts = FlightCounts.Of(flights, legs);
+        var counts = FlightPlaceCounts.Of(flights, legs);
         var screen = new FlightsScreen(FlightMapWorld.Lines(flights, legs), "", Live.At);
-        screen.Counts.ShouldContain($"{counts.Flying} flying · {counts.Queued} queued · {counts.Held} held · {counts.OnHold} on hold");
-        counts.Queued.ShouldBe(3);
+        screen.Counts.ShouldContain(counts.Text());
 
         var snapshot = new SnapshotEvent { Seq = 1, At = Live.At.AddHours(1), Stream = "s", Sessions = [], Notes = [], Flights = flights, Legs = legs };
         var status = PilotCommand.Status(snapshot).Split('\n');
@@ -286,7 +285,7 @@ public sealed class FlightMapStateTests
         var (renderer, view) = Show(FlightMapWorld.Lines(flights, legs), 1800, 1000, night: false);
         using var _ = renderer;
         view.Map.Routes.Count(r => r.Plane is not null).ShouldBe(2);
-        view.Map.Routes.Count(r => r.Phase == FlightPhase.Queued).ShouldBe(counts.Queued);
+        view.Map.Routes.Count(r => r.Phase == FlightPhase.Queued).ShouldBe(3);
     }
 
     [Theory]

@@ -51,27 +51,15 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
     };
 
     /// <summary>
-    /// The count without what is hidden: <c>10 flights · 6 flying · 3 held · 1 on hold</c>. A flight on the owner's hold counts as on
-    /// hold and not as flying (<see cref="FlightCounts"/>), so the header agrees with the rows that say <c>on hold</c>.
+    /// The count without what is hidden: <c>10 flights · 6 flying · 3 at the gate · 1 on hold</c>. One count by place
+    /// (<see cref="FlightPlaceCounts"/>), zero counts left out, so the header agrees with the rows, the Fleet line and Home.
     /// </summary>
     public string Counts
     {
         get
         {
-            var (flying, held, onHold, queued) = FlightCounts.Of(Lines.Select(l => l.Row), Lines.SelectMany(l => l.LegRows));
-            var summary = $"{Lines.Count} {(Lines.Count == 1 ? "flight" : "flights")} · {flying} flying";
-            if (queued > 0)
-            {
-                summary += $" · {queued} queued";
-            }
-            if (held > 0)
-            {
-                summary += $" · {held} held";
-            }
-            if (onHold > 0)
-            {
-                summary += $" · {onHold} on hold";
-            }
+            var places = FlightPlaceCounts.Of(Lines.Select(l => l.Row), Lines.SelectMany(l => l.LegRows)).Text();
+            var summary = $"{Lines.Count} {(Lines.Count == 1 ? "flight" : "flights")}{(places.Length > 0 ? " · " + places : "")}";
             return Rounds.Count > 0 ? $"{summary} · {Rounds.Count} fix {(Rounds.Count == 1 ? "round" : "rounds")}" : summary;
         }
     }

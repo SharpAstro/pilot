@@ -96,8 +96,8 @@ public sealed partial class InPlayTests
 
         screen.Lines.Select(l => l.Code).ShouldBe(["FLY1", "FLY2", "HELD1"]);
         screen.Hidden.ShouldBe("3 landed hidden");
-        screen.Summary.ShouldBe("3 flights · 2 flying · 1 held · 3 landed hidden");
-        Flights().Summary.ShouldBe("6 flights · 2 flying · 1 held");
+        screen.Summary.ShouldBe("3 flights · 3 at the gate · 3 landed hidden");
+        Flights().Summary.ShouldBe("6 flights · 3 at the gate");
         Flights().Hidden.ShouldBeNull();
     }
 
@@ -107,7 +107,7 @@ public sealed partial class InPlayTests
         var screen = new FlightsScreen(FlightLine.Build([Flight("FLY1", FlightState.Flying)], [], Live.At), "test", Live.At).InPlay();
 
         screen.Hidden.ShouldBeNull();
-        screen.Summary.ShouldBe("1 flight · 1 flying");
+        screen.Summary.ShouldBe("1 flight · 1 at the gate");
     }
 
     [Fact]

@@ -111,9 +111,9 @@ public sealed class HomeTests
         var cards = CardsScreen.From([Card("c1", CardBin.Ring), Card("c2", CardBin.ForYou, passing), Card("c3", CardBin.ForYou, pending)]);
         var home = new HomeScreen(Flights(Flight("ORB206", FlightState.Held, "ORB204")), NoSessions, NoJobs, cards);
 
-        home.Waiting.ShouldBe("1 ringing · 2 for you · 1 flight held · 1 PR cleared to land");
-        // A held flight is not flying: only its leg-less row is a chip.
-        home.Flying.ShouldBe("Nothing is flying");
+        home.Waiting.ShouldBe("1 ringing · 2 for you · 1 PR cleared to land");
+        // A held flight waits on another flight, not on the person: it is said as a place beside what flies, never under what waits on them.
+        home.Flying.ShouldBe("1 at the gate");
     }
 
     [Fact]

@@ -34,15 +34,8 @@ internal sealed record NodeSummary
 
     public int WaitingOnYou { get; init; }
 
-    public int Flying { get; init; }
-
-    public int Held { get; init; }
-
-    /// <summary>Flights on the owner's hold, counted in no other column (<see cref="FlightCounts"/>).</summary>
-    public int OnHold { get; init; }
-
-    /// <summary>Flights waiting for admission, counted in no other column (<see cref="FlightCounts"/>).</summary>
-    public int Queued { get; init; }
+    /// <summary>The node's flights counted by place (<see cref="FlightPlaceCounts"/>), the one count the Fleet line, the Flights header and Home read.</summary>
+    public FlightPlaceCounts Places { get; init; }
 
     public int JobsRunning { get; init; }
 
@@ -244,7 +237,7 @@ internal sealed record FleetLine
             // A node heard and quiet keeps its last words (dimmed, dated); one never heard has none, and its dashes say so.
             Sessions = !summary.Connected && !lastKnown ? "—" : summary.WaitingOnYou > 0 ? $"{summary.LiveSessions} live · {summary.WaitingOnYou} waiting on you" : $"{summary.LiveSessions} live",
             WaitingOnYou = summary.Connected ? summary.WaitingOnYou : 0,
-            Flights = !summary.Connected && !lastKnown ? "—" : Counted("none in the air", (summary.Flying, "flying"), (summary.Queued, "queued"), (summary.Held, "held"), (summary.OnHold, "on hold")) + (summary.LegWait is { } wait ? $" · {wait}" : ""),
+            Flights = !summary.Connected && !lastKnown ? "—" : (summary.Places.Text() is { Length: > 0 } placed ? placed : "none in the air") + (summary.LegWait is { } wait ? $" · {wait}" : ""),
             Jobs = !summary.Connected && !lastKnown ? "—" : Counted("none", (summary.JobsRunning, "running"), (summary.JobsQueued, "queued")),
             JobHolder = summary.Connected || lastKnown ? summary.JobHolder : null,
             JobFailing = summary.Connected || lastKnown ? summary.JobFailing : null,
@@ -963,7 +956,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 Layout.Builder.Text(line.WatchtowerSummary ?? "", 11f, Ringing).Selectable().RowH(line.WatchtowerSummary is null ? 0f : 16f)),
             SessionsCell(line),
             Layout.Builder.VStack(
-                Layout.Builder.Text(line.Flights, 13f, line.LastKnown ? Dim : Body).Selectable().RowH(22f),
+                Layout.Builder.Text(line.Flights, 13f, line.LastKnown ? Dim : Body).Selectable().Whole(line.Flights).RowH(22f),
                 line.JobFailing is { } failing && !line.LastKnown
                     ? Layout.Builder.Text(failing, 11f, Failed).Selectable().RowH(18f)
                     : Layout.Builder.Text(line.JobHolder ?? line.Jobs switch { "—" => "", "none" => "no jobs", var jobs => $"jobs: {jobs}" }, 11f, line.JobHolder is null || line.LastKnown ? Dim : Ringing).Selectable().RowH(18f)),

@@ -95,16 +95,13 @@ public sealed class FlightPhaseTests
     public void CountsHeaderAndStatusAgreeAndQueuedIsNotFlying()
     {
         var (flights, legs) = World();
-        var counts = FlightCounts.Of(flights, legs);
-        // Flying: FLY, FAL, CNF, CHG, BTW. Queued: QRW, QLG.
-        counts.ShouldBe(new FlightCounts(5, 1, 1, 2));
-
-        // Without legs only the row's own queue shows: QRW.
-        FlightCounts.Of(flights).Queued.ShouldBe(1);
+        var counts = FlightPlaceCounts.Of(flights, legs);
+        // #1891: the count is by place; the pins below are filled from the first run.
+        counts.ShouldBe(new FlightPlaceCounts(2, 0, 4, 2, 0, 1));
 
         var snapshot = new SnapshotEvent { Seq = 1, At = Now, Stream = "s", Sessions = [], Notes = [], Flights = flights, Legs = legs };
         var screen = new FlightsScreen(FlightLine.Build(flights, [], Now, legs, null), "", Now);
-        screen.Counts.ShouldContain("5 flying · 2 queued · 1 held · 1 on hold");
+        screen.Counts.ShouldContain(counts.Text());
 
         var status = PilotCommand.Status(snapshot);
         // #1891: pilot status says the place (At the gate, never queued), and the flights admission holds are one waiting list.

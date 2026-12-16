@@ -19,7 +19,7 @@ public sealed class FleetTests
     private static NodeSummary Summary(string stream, string? account = null, bool connected = true, int flying = 0, int rings = 0, int waiting = 0) => new()
     {
         Connected = connected, Status = connected ? "live" : "waiting for the node on 10.0.0.9:47731; retrying every 2s", Stream = stream,
-        Account = account, LiveSessions = 3, WaitingOnYou = waiting, Flying = flying, Rings = rings,
+        Account = account, LiveSessions = 3, WaitingOnYou = waiting, Places = new FlightPlaceCounts(flying, 0, 0, 0, 0, 0), Rings = rings,
         Node = new NodeInfo { WireVersion = 1, Version = "2.0.9", MachineName = "DESKTOP-7", MachinePrefix = "SE2", ProcessId = 1, StartedAt = Live.At, DataFolder = "/d", SocketPath = "/s", Stream = stream },
     };
 
@@ -449,7 +449,7 @@ public sealed class FleetTests
     {
         var heard = new DateTimeOffset(2026, 10, 28, 12, 5, 0, TimeSpan.Zero);
         var hhmm = heard.ToLocalTime().ToString("HH:mm");
-        var gone = InMaintenance("s2", connected: false) with { DownSince = heard, RetryEvery = TimeSpan.FromSeconds(2), LiveSessions = 3, WaitingOnYou = 1, Flying = 2, Rings = 1 };
+        var gone = InMaintenance("s2", connected: false) with { DownSince = heard, RetryEvery = TimeSpan.FromSeconds(2), LiveSessions = 3, WaitingOnYou = 1, Places = new FlightPlaceCounts(2, 0, 0, 0, 0, 0), Rings = 1 };
         var line = FleetLine.From("10.0.0.9:47731", here: false, canCommand: true, null, gone);
 
         line.LastKnown.ShouldBeTrue();
@@ -573,9 +573,9 @@ public sealed class FleetTests
         var busy = new NodeMark("10.0.0.7:47731", "10.0.0.7:47731", "DE1", Here: false);
         var gone = new NodeMark("10.0.0.9:47731", "10.0.0.9:47731", "DE2", Here: false);
         var quiet = new NodeMark("10.0.0.5:47731", "10.0.0.5:47731", "LE1", Here: false);
-        var inMaintenance = InMaintenance("de1", connected: true) with { Usage = "5 h 42% · 7 d 18%", Flying = 1, Rings = 1 };
+        var inMaintenance = InMaintenance("de1", connected: true) with { Usage = "5 h 42% · 7 d 18%", Places = new FlightPlaceCounts(1, 0, 0, 0, 0, 0), Rings = 1 };
         inMaintenance = inMaintenance with { Node = inMaintenance.Node! with { Autopilot = true, MachinePrefix = "DE1", MachineName = "NAS-1" } };
-        var down = InMaintenance("de2", connected: false) with { DownSince = heard, RetryEvery = TimeSpan.FromSeconds(2), Usage = "5 h 42% · 7 d 18%", Flying = 1, Rings = 1 };
+        var down = InMaintenance("de2", connected: false) with { DownSince = heard, RetryEvery = TimeSpan.FromSeconds(2), Usage = "5 h 42% · 7 d 18%", Places = new FlightPlaceCounts(1, 0, 0, 0, 0, 0), Rings = 1 };
         down = down with { Node = down.Node! with { Autopilot = true, MachinePrefix = "DE2", MachineName = "LAPTOP-3" } };
         var never = Summary("le1", connected: false) with { Node = null, Status = "no node on 10.0.0.5:47731: refused; retrying every 2s" };
         var screen = new FleetScreen(

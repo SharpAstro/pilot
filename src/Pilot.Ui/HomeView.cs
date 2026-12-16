@@ -54,40 +54,44 @@ internal sealed record HomeScreen(FlightsScreen Flights, SessionsScreen Sessions
         get
         {
             // A stale flight (its node unreachable) is a last known row: it is not counted as flying.
-            var flights = FlightCounts.Of(Flights.Lines.Where(l => l.Stale is null).Select(l => l.Row), Flights.Lines.Where(l => l.Stale is null).SelectMany(l => l.LegRows)).Flying;
+            var places = Places;
+            var flights = places.Flying;
             // Only a flight not landed has a leg in the air: a row a node left flying on a landed flight is not one.
             var legs = Flights.Lines.Where(l => l.Stale is null && l.Row.State != FlightState.Landed).Sum(l => l.LegRows.Count(leg => leg.State == LegState.Flying));
             var workers = Sessions.Lines.Count(l => l.IsLive && l.Row.Role == SessionRole.Worker);
             var jobs = Jobs.Lines.Count(l => l.Row.State == JobState.Running);
-            return flights + legs + workers + jobs == 0
+            // The other places are said beside the flying ones (#1891), from the one count the Flights header and the Fleet line read.
+            var waiting = (places with { Flying = 0 }).Text();
+            return flights + legs + workers + jobs == 0 && waiting.Length == 0
                 ? "Nothing is flying"
                 : Join([
                     flights > 0 ? Count(flights, "flight flying", "flights flying") : null,
                     legs > 0 ? Count(legs, "leg flying", "legs flying") : null,
                     workers > 0 ? Count(workers, "live worker", "live workers") : null,
                     jobs > 0 ? Count(jobs, "job running", "jobs running") : null,
+                    waiting.Length > 0 ? waiting : null,
                 ]);
         }
     }
 
-    /// <summary>Open cards that are ringing, held flights and PRs cleared to land, or <c>Nothing waits on you</c>.</summary>
+    /// <summary>The flights of nodes that answer, counted by place (<see cref="FlightPlaceCounts"/>); a stale flight's last known row is not counted.</summary>
+    private FlightPlaceCounts Places => FlightPlaceCounts.Of(Flights.Lines.Where(l => l.Stale is null).Select(l => l.Row), Flights.Lines.Where(l => l.Stale is null).SelectMany(l => l.LegRows));
+
+    /// <summary>Open cards that are ringing and for you, PRs cleared to land and moves that failed, or <c>Nothing waits on you</c>. A flight held for a connection is not the person's wait.</summary>
     public string Waiting
     {
         get
         {
             var rings = Cards.Open.Count(c => c.Bin == CardBin.Ring);
             var forYou = Cards.Open.Count(c => c.Bin == CardBin.ForYou);
-            // One count with the Flights header and the Fleet line: a flight on the owner's hold is counted there, once, not as held.
-            var held = FlightCounts.Of(Flights.Lines.Where(l => l.Stale is null).Select(l => l.Row), Flights.Lines.Where(l => l.Stale is null).SelectMany(l => l.LegRows)).Held;
             var cleared = Cards.Open.Count(c => c.Choices.Any(ch => ch.Status == ChoiceStatus.Passing));
             // A move that failed leaves the flight here until the person retries it (or the node does): it waits on them.
             var moves = Flights.Lines.Count(l => l.MoveMark is not null);
-            return rings + forYou + held + cleared + moves == 0
+            return rings + forYou + cleared + moves == 0
                 ? "Nothing waits on you"
                 : Join([
                     rings > 0 ? $"{rings} ringing" : null,
                     forYou > 0 ? $"{forYou} for you" : null,
-                    held > 0 ? Count(held, "flight held", "flights held") : null,
                     cleared > 0 ? Count(cleared, "PR cleared to land", "PRs cleared to land") : null,
                     moves > 0 ? Count(moves, "move failed", "moves failed") : null,
                 ]);
@@ -126,7 +130,7 @@ internal sealed record HomeScreen(FlightsScreen Flights, SessionsScreen Sessions
     }
 
     /// <summary>Whether anything is flying or waits: false is the quiet page.</summary>
-    public bool Quiet => Flying == "Nothing is flying" && Waiting == "Nothing waits on you";
+    public bool Quiet => Flying == "Nothing is flying" && Waiting == "Nothing waits on you" && !Flights.Lines.Any(l => l.Stale is null && l.Row.State != FlightState.Landed);
 
     private static string Mark(NodeMark? node, string label) => node is null ? label : $"{node.Name} · {label}";
 
@@ -361,7 +365,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         blocks.Add(Layout.Builder.Text(screen.Flying, 16f, screen.Flying == "Nothing is flying" ? Dim : Live).Selectable().RowH(28f));
         blocks.Add(Layout.Builder.Text(screen.Waiting, 16f, screen.Waiting == "Nothing waits on you" ? Dim : Ring).Selectable().RowH(28f));
         Queue(blocks, screen);
-        Section(blocks, "Flights", screen.FlightChips, "no flight is flying or held");
+        Section(blocks, "Flights", screen.FlightChips, "no flight is in play");
         MoveFailures(blocks, screen);
         Section(blocks, "Sessions", screen.SessionChips, "no live session");
         Section(blocks, "Background tasks", screen.JobChips, "no job running or queued");

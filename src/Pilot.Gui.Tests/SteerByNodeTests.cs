@@ -372,7 +372,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
 
     private static NodeSummary Summary() => new()
     {
-        Connected = true, Status = "live", Stream = "s", Account = null, LiveSessions = 1, WaitingOnYou = 0, Flying = 0, Rings = 0,
+        Connected = true, Status = "live", Stream = "s", Account = null, LiveSessions = 1, WaitingOnYou = 0, Rings = 0,
         Node = new NodeInfo { WireVersion = 1, Version = "2.0.9", MachineName = "DESKTOP-7", MachinePrefix = "SE1", ProcessId = 1, StartedAt = Live.At, DataFolder = "/d", SocketPath = "/s", Stream = "s" },
     };
 

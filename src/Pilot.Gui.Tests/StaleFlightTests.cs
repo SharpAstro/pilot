@@ -162,7 +162,7 @@ public sealed class StaleFlightTests : IAsyncDisposable
         var live = Pages(filter);
         var before = new HomeScreen(live.Flights, live.Sessions, live.Jobs, live.Cards);
         before.Flying.ShouldStartWith("2 flights flying");
-        before.Waiting.ShouldContain("1 flight held");
+        before.Waiting.ShouldNotContain("held");
 
         await De1GoesDown(filter);
         var pages = Pages(filter);

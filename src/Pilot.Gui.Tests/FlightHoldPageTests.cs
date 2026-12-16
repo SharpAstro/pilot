@@ -128,14 +128,14 @@ public sealed class FlightHoldPageTests
         var screen = new FlightsScreen([.. lines], "test", Live.At);
 
         // The two rows that say "on hold" are not in the flying count above them.
-        screen.Counts.ShouldBe("3 flights · 1 flying · 2 on hold");
-        screen.Summary.ShouldBe("3 flights · 1 flying · 2 on hold");
+        screen.Counts.ShouldBe("3 flights · 1 at the gate · 2 on hold");
+        screen.Summary.ShouldBe("3 flights · 1 at the gate · 2 on hold");
         // A landed flight on hold is landed, not on hold; a flight on hold and Held (waiting on a connection) is counted once, as on hold.
         var rows = new[] { Flight(true) with { State = FlightState.Landed }, Flight(true, code: "PIL773") with { State = FlightState.Held }, Flight(false, code: "PIL774") with { State = FlightState.Held }, Flight(false, code: "PIL775") };
-        FlightCounts.Of(rows).ShouldBe(new FlightCounts(Flying: 1, Held: 1, OnHold: 1));
+        FlightPlaceCounts.Of(rows, []).ShouldBe(new FlightPlaceCounts(Flying: 0, InReview: 0, AtTheGate: 2, Layover: 0, Circling: 0, OnHold: 1));
         // The count Home says for flights flying is the same one.
         var home = new HomeScreen(screen, new SessionsScreen([], "test", Live.At), new JobsScreen([], "test", Live.At), CardsScreen.Empty);
-        home.Flying.ShouldBe("1 flight flying");
+        home.Flying.ShouldBe("1 at the gate · 2 on hold");
         // Home's chip of a flight on hold is amber like its row, not the green of a flying one.
         var chip = home.FlightChips.Single(c => c.Flight!.Code == "PIL771");
         chip.Tone.ShouldBe("on hold");
