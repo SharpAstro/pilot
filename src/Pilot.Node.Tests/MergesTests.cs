@@ -528,6 +528,9 @@ public sealed class MergesTests
     [InlineData(MergeEntryState.Merging, "merged: the flight lands", "merging  · merged: the flight lands")]
     [InlineData(MergeEntryState.Checks, "merging when checks pass", "checks  · merging when checks pass")]
     [InlineData(MergeEntryState.Merging, null, "merging")]
+    // A taken entry is looked at, not updated: the line says "taken", once, and in the update too.
+    [InlineData(MergeEntryState.Updating, "taken from the queue: the PR is looked at, then merged", "taken from the queue: the PR is looked at, then merged")]
+    [InlineData(MergeEntryState.Updating, "#63 is behind its base: brought up to date with its base", "taken  · #63 is behind its base: brought up to date with its base")]
     public void AMergeLineSaysTheStatesWordOnce(MergeEntryState state, string? why, string said)
     {
         var row = new MergeRow { Flight = "TIA1", Repo = "tianwen", Pr = 63, Head = PrHead, Method = "squash", State = state, Why = why, Place = 1, AddedAt = DateTimeOffset.UtcNow };

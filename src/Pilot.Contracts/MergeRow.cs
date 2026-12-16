@@ -4,8 +4,9 @@ namespace Pilot.Contracts;
 
 /// <summary>
 /// One flight's place in its repo's merge queue: the node owns the queue, as it owns jobs. A merge asked for (by hand, armed at
-/// green, or by the node itself) adds an entry, and the node takes each repo's entries in order, one at a time: it brings the head up
-/// to date by plain git (the base merged in, a plain push), waits for a passed review at that head and green checks, then merges
+/// green, or by the node itself) adds an entry, and the node takes each repo's entries in order, one at a time: it looks at the PR and, where
+/// there is no GitHub merge queue or GitHub reports a conflict or Behind, brings the head up to date by plain git (the base merged in, a plain
+/// push), waits for a passed review at that head and green checks, then merges
 /// it. Keyed by flight: a flight has one entry, and a new head replaces its entry's head.
 /// </summary>
 public sealed record MergeRow
@@ -72,7 +73,11 @@ public enum MergeEntryState
     [JsonStringEnumMemberName("waiting")]
     Waiting,
 
-    /// <summary>Being brought up to date with its base: fetch, the base merged in, a plain push.</summary>
+    /// <summary>
+    /// Taken from the queue: the PR is looked at. Only where there is no GitHub merge queue, or GitHub reports a conflict or Behind, is the
+    /// base then merged in and pushed (fetch, a plain merge, a plain push), and the why says so; a merge queue builds the PR on the latest base itself.
+    /// Printed as "taken"; the wire and store name stays "updating".
+    /// </summary>
     [JsonStringEnumMemberName("updating")]
     Updating,
 
