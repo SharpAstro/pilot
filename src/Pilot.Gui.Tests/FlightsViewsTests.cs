@@ -280,16 +280,11 @@ public sealed class FlightsViewsTests
     [Fact]
     public void TheFlyingFlightsThatRunComeBeforeTheFlyingOnesThatWaitInTheDefaultOrderAndInTheStateSort()
     {
-        var built = FlightLine.Build([Flight("G1", minutes: 5), Flight("Q1", minutes: 1), Flight("O1", minutes: 2), Flight("G2", minutes: 3), Flight("H", FlightState.Held, 2, "G1")], [], Live.At);
+        var built = FlightLine.Build([Flight("G1", minutes: 5), Flight("Q1", minutes: 1), Flight("O1", minutes: 2) with { OnHold = new FlightOnHold { Reason = "wait", Since = Live.At, By = "seb" } }, Flight("G2", minutes: 3), Flight("H", FlightState.Held, 2, "G1")], [], Live.At);
         FlightLine Of(string code)
         {
             var line = built.Single(l => l.Code == code);
-            return code switch
-            {
-                "Q1" => line with { Queued = "waiting for the repo" },
-                "O1" => line with { Row = line.Row with { OnHold = new FlightOnHold { Reason = "wait", Since = Live.At, By = "seb" } } },
-                _ => line,
-            };
+            return code == "Q1" ? line with { Queued = "waiting for the repo" } : line;
         }
         string[] expected = ["G2", "G1", "Q1", "O1", "H"];
 
@@ -300,8 +295,9 @@ public sealed class FlightsViewsTests
         var screen = new FlightsScreen(new[] { "O1", "Q1", "G2", "H", "G1" }.Select(Of).ToList(), "test", Live.At);
         ClickTitle(view, screen, "State");
         view.Table.Sort.ShouldBe(new ListTable.SortState("State", Descending: false));
-        // The sort is (rank, state text), so within the waiting rank the text decides ("on hold" before "queued"), not the age.
-        view.Shown.Select(l => l.Code).ShouldBe(["G2", "G1", "O1", "Q1", "H"]);
+        // The sort is (rank, state text), then the input order. Q1's text is "flying" (queued is only in its detail) and O1's is
+        // "on hold", so within the waiting rank "flying" sorts before "on hold": Q1 then O1, whatever order the screen is handed in.
+        view.Shown.Select(l => l.Code).ShouldBe(expected);
     }
 
     [Fact]
