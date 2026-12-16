@@ -512,6 +512,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             }
             return state.Complete(command, await Get<WatchtowerChat>().AnswerNowAsync(sendId, cancellationToken));
         }
+        if (command.Verb == Verbs.WatchtowerModel)
+        {
+            return Get<NodeSettingsCommands>().WatchtowerModel(command, Get<Watchtower>());
+        }
         if (command.Verb == Verbs.SessionInterrupt)
         {
             var tower = Get<Watchtower>();
