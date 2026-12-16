@@ -157,7 +157,12 @@ public static class ClaudePermissions
         {
             // The whole server, or one of its tools: mcp__pilot, mcp__pilot__*, mcp__pilot__answer. Another server's name that starts the same (mcp__pilot2) is not it.
             var rest = rule[McpServerRule.Length..];
-            return rest.Length == 0 || rest is "__*" || WatchtowerTools.Contains(rule, StringComparer.Ordinal);
+            if (rest.Length == 0 || rest is "__*" || WatchtowerTools.Contains(rule, StringComparer.Ordinal))
+            {
+                return true;
+            }
+            // A glob over some tools (mcp__pilot__flight_*): it removes every tool the watchtower uses that starts the same.
+            return rule.EndsWith('*') && WatchtowerTools.Any(t => t.StartsWith(rule[..^1], StringComparison.Ordinal));
         }
         var (tool, command) = Split(rule);
         if (!Tools.Contains(tool, StringComparer.Ordinal))
@@ -165,6 +170,11 @@ public static class ClaudePermissions
             return false;
         }
         command = command.Trim();
+        // A bare Bash or PowerShell denies every command, pilot's included.
+        if (command.Length == 0)
+        {
+            return true;
+        }
         if (command.EndsWith(" *", StringComparison.Ordinal))
         {
             command = command[..^2].TrimEnd();
@@ -182,8 +192,8 @@ public static class ClaudePermissions
         {
             return false;
         }
-        // Every pilot verb (Bash(pilot:*)), or one the watchtower runs, or a rule narrower than it (pilot flight merge PIL1): the verb starts the rule.
-        return after.Length == 0 || SessionVerbs.Any(v => after.Equals(v, StringComparison.Ordinal) || after.StartsWith(v + " ", StringComparison.Ordinal));
+        // Every pilot verb (Bash(pilot:*)), or one the watchtower runs, or a rule narrower than it (pilot flight merge PIL1): the verb starts the rule; or a broader one (pilot flight) that starts a verb.
+        return after.Length == 0 || SessionVerbs.Any(v => after.Equals(v, StringComparison.Ordinal) || after.StartsWith(v + " ", StringComparison.Ordinal) || v.StartsWith(after + " ", StringComparison.Ordinal));
     }
 
     /// <summary>

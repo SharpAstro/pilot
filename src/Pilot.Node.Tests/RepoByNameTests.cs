@@ -86,6 +86,22 @@ public sealed class RepoByNameTests
     }
 
     [Fact]
+    public void ABareNameTwoClonesShareIsRefusedListingEachOwnerSlashName()
+    {
+        RepoInfo[] twins =
+        [
+            new() { Name = "pilot", Path = "/a/pilot", GitHub = "SharpAstro/pilot", Flights = 5 },
+            new() { Name = "pilot", Path = "/b/pilot", GitHub = "sebgod/pilot", Flights = 1 },
+        ];
+
+        var said = Should.Throw<FlightException>(() => RepoByName.Find(twins, "pilot")).Message;
+
+        said.ShouldContain("SharpAstro/pilot");
+        said.ShouldContain("sebgod/pilot");
+        RepoByName.Find(twins, "sebgod/pilot")?.Path.ShouldBe("/b/pilot");
+    }
+
+    [Fact]
     public void ARootedPathStaysAPathForTheNodeToResolve()
     {
         var rooted = Path.GetFullPath(Path.Combine(Here, "clone"));

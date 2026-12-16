@@ -175,7 +175,7 @@ public sealed class WatchtowerToolsTests : IDisposable
     }
 
     [Fact]
-    public async Task ThePersonsChoiceIsSaidInGeneralWordsWhenTheSettingsCannotBeRead()
+    public async Task WhenTheUserSettingsHoldNoMatchingDenyTheCardSaysNoneWasFoundAndNamesTheOtherPlaces()
     {
         await StartedAsync();
 
@@ -183,7 +183,40 @@ public sealed class WatchtowerToolsTests : IDisposable
 
         var card = ToolCards(openOnly: true).ShouldHaveSingleItem();
         card.Detail.ShouldNotBeNull().ShouldContain("`mcp__pilot__answer`");
-        card.Detail.ShouldContain("a deny rule in your Claude Code settings (permissions.deny) names it");
+        card.Detail.ShouldContain("No deny rule naming it was found in your user settings file");
+        card.Detail.ShouldContain("project's .claude/settings.json");
+        card.Detail.ShouldContain("managed settings");
+        card.Detail.ShouldContain("the installed pilot may not have it");
+        card.Detail.ShouldNotContain("could not read");
+        card.Detail.ShouldContain("remove the cause so the watchtower can press");
+        card.Detail.ShouldContain("brings it back after a day");
+    }
+
+    [Fact]
+    public async Task ASettingsFileThatCannotBeReadIsSaidSoAndNeverBlamedOnADeny()
+    {
+        File.WriteAllText(Path.Combine(_profile.Profile.Root, "settings.json"), "{ not json");
+        await StartedAsync();
+
+        await EmitInitAsync(Without("mcp__pilot__answer"), "connected");
+
+        var card = ToolCards(openOnly: true).ShouldHaveSingleItem();
+        card.Detail.ShouldNotBeNull().ShouldContain("could not read your Claude Code settings file");
+        card.Detail.ShouldNotContain("No deny rule naming it was found");
+    }
+
+    [Fact]
+    public async Task AServerThatDidNotConnectHasItsOwnSummaryAndTheSummaryBlamesNoDeny()
+    {
+        await StartedAsync();
+
+        await EmitInitAsync(null, "failed");
+
+        var card = ToolCards(openOnly: true).ShouldHaveSingleItem();
+        card.Title.ShouldContain("did not connect");
+        var summary = CardSummaries.For(card.Kind, card.Subject, card.Title, card.Choices);
+        summary.ShouldNotContain("remove that deny");
+        summary.ShouldContain("MCP server did not connect");
     }
 
     [Fact]

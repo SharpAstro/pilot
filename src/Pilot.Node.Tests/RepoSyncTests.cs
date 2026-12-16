@@ -491,6 +491,27 @@ public sealed class RepoSyncTests : IDisposable
         node.GitHub.IssuesCreated.ToArray()[1].Body.ShouldBe("text");
     }
 
+    // PIL1862: the watchtower runs outside every repo, so create-issue and create-flight take a repo by name or owner/name, resolved by the node.
+    [Fact]
+    public async Task CreateIssueAndCreateFlightTakeARepoByOwnerSlashNameAndRefuseAnUnknownOneNamingTheKnownRepos()
+    {
+        await using var node = await NodeHarness.StartOnModelAsync(Ct, foldersRepoRoot: true);
+        node.Repos.ShouldNotBeNull().Seed("tianwen", "https://github.com/SharpAstro/tianwen.git");
+
+        foreach (var given in new[] { "tianwen", "SharpAstro/tianwen" })
+        {
+            var made = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.CreateIssue, Target = Verbs.RepoTarget(given), Args = ["Planets"], Who = "gui" }, Ct)).Response!;
+            made.Ok.ShouldBeTrue($"{given}: {made.Error}");
+        }
+        foreach (var verb in new[] { Verbs.CreateIssue, Verbs.CreateFlight })
+        {
+            var refused = (await node.Client.SendAsync(new CommandRequest { Verb = verb, Target = Verbs.RepoTarget("SharpAstro/nope"), Args = ["1"], Who = "gui" }, Ct)).Response!;
+            refused.Ok.ShouldBeFalse();
+            refused.Error.ShouldNotBeNull().ShouldContain("SharpAstro/nope is no repo this node knows");
+            refused.Error.ShouldContain("tianwen");
+        }
+    }
+
     private static int Port()
     {
         using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);

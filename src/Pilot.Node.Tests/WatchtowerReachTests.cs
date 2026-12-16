@@ -146,8 +146,10 @@ public sealed class WatchtowerReachTests : IDisposable
     public void Item05_AnyNodeByTheNodeArgumentAndAGrantMayAnswerAndDismiss()
     {
         var root = PilotCommand.Build(Path.GetTempPath(), TextWriter.Null, TextWriter.Null);
-        foreach (var (name, (path, chain)) in McpServer.Tools(root).Where(t => t.Key is "answer" or "dismiss" or "tell" or "flight_create" or "run"))
+        var tools = McpServer.Tools(root);
+        foreach (var name in new[] { "answer", "dismiss", "tell", "flight_create", "run" })
         {
+            var (path, chain) = tools[name];
             McpServer.Describe(name, path, chain).InputSchema.Properties.ShouldContainKey("node");
         }
         var grant = new Standing(StandingKind.Grant);
@@ -257,24 +259,21 @@ public sealed class WatchtowerReachTests : IDisposable
         var accepted = Command(Verbs.FinishLeg, "flight/TIA1/parser", args: ["accepted"]);
         DecisionSources.IsOverride(accepted, null).ShouldBeTrue();
         DecisionSources.OverrideIsThePersons(accepted).ShouldNotBeEmpty();
-        // OPEN (found by this list): no standing refuses the lookout a withdrawal. Its brief says "never on your own" in prose only, its CLI rules
-        // have no `flight withdraw` (left to the auto-mode classifier), but the whole pilot MCP server is allowed, so `mcp__pilot__flight_withdraw`
-        // is as open to it as any tool.
+        // A withdrawal ends sessions and deletes the plane and branch: refused to the lookout, allowed to the assistant at the person's word.
+        var withdraw = Command(Verbs.WithdrawFlight, "flight/TIA1", args: ["why"]);
+        lookout.Refusal(withdraw, _state).ShouldNotBeNull();
+        assistant.Refusal(withdraw, _state).ShouldBeNull();
         Flat(Rules()).ShouldContain("never on your own");
-        ClaudePermissions.SessionVerbs.ShouldNotContain("flight withdraw");
-        ClaudePermissions.SessionRules("/bin/pilot.exe").ShouldContain(ClaudePermissions.McpServerRule);
-        lookout.Refusal(Command(Verbs.WithdrawFlight, "flight/TIA1", args: ["why"]), _state).ShouldBeNull();
     }
 
-    // (11) Another node's plane is changed only by that node's watchtower: a grant's standing reads it (FlightChanges) and never takes the node's
-    // settings, setup or grants, which are your-only.
+    // (11) Another node's plane is changed only by that node's watchtower. Only the rules hold this one (no code refuses an edit of another node's
+    // plane, which is a folder on that machine this node cannot reach): the rules say to pass it to that node's watchtower and never to edit or push it.
     [Fact]
     public void Item11_AnotherNodesPlaneIsChangedOnlyByThatNodesWatchtower()
     {
-        Standing.YourOnlyVerbs.ShouldContain(Verbs.Set);
-        Standing.YourOnlyVerbs.ShouldContain(Verbs.Setup);
-        Standing.YourOnlyVerbs.ShouldContain(Verbs.RevokeGrant);
-        Standing.YourOnlyVerbs.ShouldNotContain(Verbs.FlightChanges);
+        var rules = Flat(Rules());
+        rules.ShouldContain("pass it to that node's watchtower, which owns its planes");
+        rules.ShouldContain("Never edit or push another node's plane from here; ask its watchtower.");
         // What reaches another node comes in under a grant, and a grant's FlightChanges only reads that node's plane.
         Standing.Of(Command(Verbs.FlightChanges, "flight/TIA1") with { Grant = "SE1" }, _state, Lookout).Kind.ShouldBe(StandingKind.Grant);
     }

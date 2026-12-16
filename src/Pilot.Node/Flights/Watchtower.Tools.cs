@@ -17,6 +17,9 @@ public sealed partial class Watchtower
     /// <summary>The server name of pilot's MCP tools in a session's init line.</summary>
     public const string PilotServer = "pilot";
 
+    /// <summary>The title of the card for a pilot MCP server that did not connect; <see cref="CardSummaries"/> keys its own summary on it.</summary>
+    public const string ServerFailedTitle = "The watchtower's pilot tools did not connect";
+
     private const string ToolPrefix = "mcp__pilot__";
 
     /// <summary>The one card's subject: one per node.</summary>
@@ -59,7 +62,7 @@ public sealed partial class Watchtower
         }
         if (string.Equals(server.Status, "failed", StringComparison.OrdinalIgnoreCase))
         {
-            RaiseToolsCard("The watchtower's pilot tools did not connect",
+            RaiseToolsCard(ServerFailedTitle,
                 "Claude Code could not connect the pilot MCP server to the watchtower's session, so it has none of pilot's tools (mcp__pilot__answer and the rest) "
                 + "and cannot press a card. Its server did not connect: check the node is up and that pilot's MCP server starts (pilot-node setup shows the mcp check). "
                 + "Until it does, press the cards yourself. This card closes once a start of the watchtower lists every tool.");
@@ -80,25 +83,30 @@ public sealed partial class Watchtower
         }
         var shown = string.Join(", ", missing.Select(m => $"`{m}`"));
         var denies = DenyRulesNaming(missing);
-        var cause = denies.Count > 0
-            ? $"Claude Code removed {(missing.Count == 1 ? "it" : "them")} because a deny rule in your Claude Code settings names {(denies.Count == 1 ? "it" : "them")}: permissions.deny holds {string.Join(", ", denies.Select(d => $"`{d}`"))}."
-            : $"Claude Code removed {(missing.Count == 1 ? "it" : "them")} because a deny rule in your Claude Code settings (permissions.deny) names {(missing.Count == 1 ? "it" : "them")}.";
+        var it = missing.Count == 1 ? "it" : "them";
+        var cause = denies switch
+        {
+            { Count: > 0 } => $"Claude Code removed {it} because a deny rule in your Claude Code settings names {(denies.Count == 1 ? "it" : "them")}: permissions.deny holds {string.Join(", ", denies.Select(d => $"`{d}`"))}.",
+            null => $"The node could not read your Claude Code settings file, so it cannot say why {it} {(missing.Count == 1 ? "is" : "are")} missing. A permissions.deny rule there is the usual cause.",
+            _ => $"No deny rule naming {it} was found in your user settings file (~/.claude/settings.json). Look for one in the project's .claude/settings.json or settings.local.json or in managed settings, or the installed pilot may not have {it}.",
+        };
         RaiseToolsCard(
             missing.Count == 1 ? $"The watchtower lacks its {ShortName(missing[0])} tool" : $"The watchtower lacks {missing.Count} of its tools",
             $"The watchtower's rules tell it to use {shown}, and its session does not have {(missing.Count == 1 ? "it" : "them")}, so it cannot press a card with {(missing.Count == 1 ? "it" : "them")}. "
             + $"{cause} "
-            + "Your choice: remove that deny so the watchtower can press, or keep it and press those cards yourself. The node never removes a deny. "
+            + $"Your choice: remove {(denies is { Count: > 0 } ? "that deny" : "the cause")} so the watchtower can press, or keep it and press those cards yourself (dismissing this card brings it back after a day). The node never removes a deny. "
             + "This card closes once a start of the watchtower lists every tool.");
     }
 
     private static string ShortName(string tool) => tool.StartsWith(ToolPrefix, StringComparison.Ordinal) ? tool[ToolPrefix.Length..].Replace('_', ' ') : tool;
 
-    // The deny rules of the user's settings that name one of the missing tools (or the whole server); empty when the file cannot be read, so the card says it in general words.
-    private IReadOnlyList<string> DenyRulesNaming(IReadOnlyList<string> missing)
+    // The deny rules of the user's settings that name one of the missing tools (or the whole server); empty when the file was read and holds none;
+    // null when it could not be read, so the card says that in general words.
+    private IReadOnlyList<string>? DenyRulesNaming(IReadOnlyList<string> missing)
     {
         if (Profile is not { } profile)
         {
-            return [];
+            return null;
         }
         try
         {
@@ -108,7 +116,7 @@ public sealed partial class Watchtower
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            return [];
+            return null;
         }
     }
 

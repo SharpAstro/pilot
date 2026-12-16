@@ -26,9 +26,18 @@ internal static class RepoByName
     }
 
     /// <summary>The repo among <paramref name="repos"/> whose folder name or GitHub owner/name is <paramref name="name"/> (any case), else null.</summary>
-    public static RepoInfo? Find(IReadOnlyList<RepoInfo> repos, string name) =>
-        repos.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase))
-        ?? repos.FirstOrDefault(r => r.GitHub is { } gitHub && string.Equals(gitHub, name, StringComparison.OrdinalIgnoreCase));
+    public static RepoInfo? Find(IReadOnlyList<RepoInfo> repos, string name)
+    {
+        var byName = repos.Where(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (byName.Length > 1)
+        {
+            // Two clones of one folder name (under two roots): picking the first would send an issue or a flight to the wrong one.
+            var each = string.Join(", ", byName.Select(r => r.GitHub ?? r.Path));
+            throw new FlightException($"{name} names {byName.Length} repos this node knows ({each}); name the one you mean by its owner/name");
+        }
+        return byName.FirstOrDefault()
+            ?? repos.FirstOrDefault(r => r.GitHub is { } gitHub && string.Equals(gitHub, name, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>The refusal for a name no repo has, naming the ones the node knows.</summary>
     public static string Unknown(string given, IReadOnlyList<RepoInfo> repos) =>

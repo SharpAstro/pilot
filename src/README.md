@@ -1934,10 +1934,7 @@ The watchtower's reach against a dev session's, as three lists, each item a line
 
 **The person's, by design**
 10. The your-only verbs on the watchtower's own say-so (settings, setup, grants, update, restart), an override (PIL1229), an ask's answer, the autopilot switch and a ring card's dismissal. Test: `Item10_ThePersonOnlyThingsStayRefusedToTheWatchtowerOnItsOwn`.
-11. Another node's plane is changed only by that node's watchtower. Test: `Item11_AnotherNodesPlaneIsChangedOnlyByThatNodesWatchtower`.
-
-**Open gap (not person-only by a standing)**
-A flight's withdrawal is listed in item 10 but no standing refuses the lookout `flight withdraw`: `LookoutNever` lacks it (only `FlightSessionNever` has it). The watchtower is kept from it by its brief ("never on your own", prose) and the auto-mode classifier. Its CLI allow rules have no `flight withdraw`, but the whole pilot MCP server is allowed (`mcp__pilot`), so `mcp__pilot__flight_withdraw` is as open to it as any tool. Item 10 asserts this as it stands. Closing it means adding `Verbs.WithdrawFlight` to the lookout's never set.
+11. Another node's plane is changed only by that node's watchtower. Held by the watchtower's rules only (no code refuses it). Test: `Item11_AnotherNodesPlaneIsChangedOnlyByThatNodesWatchtower`.
 
 ### Standing jobs (#1858)
 

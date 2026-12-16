@@ -325,6 +325,19 @@ public sealed class ClaudePermissionsTests : IDisposable
     }
 
     [Fact]
+    public void ShadowedNamesADenyBroaderThanOneVerb()
+    {
+        ClaudePermissions.Shadowed(Deny("Bash(pilot flight:*)")).ShouldBe(["Bash(pilot flight:*)"]);
+        ClaudePermissions.Shadowed(Deny("Bash(pilot leg:*)")).ShouldBe(["Bash(pilot leg:*)"]);
+        ClaudePermissions.Shadowed(Deny("PowerShell(pilot flight *)")).ShouldBe(["PowerShell(pilot flight *)"]);
+        ClaudePermissions.Shadowed(Deny("Bash")).ShouldBe(["Bash"]);
+        ClaudePermissions.Shadowed(Deny("PowerShell")).ShouldBe(["PowerShell"]);
+        ClaudePermissions.Shadowed(Deny("mcp__pilot__flight_*")).ShouldBe(["mcp__pilot__flight_*"]);
+        // A word that only starts a verb's word is no match, nor a glob over no tool of the watchtower's.
+        ClaudePermissions.Shadowed(Deny("Bash(pilot fl:*)", "mcp__pilot__zzz_*", "Read")).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void ShadowedIsEmptyForNoDenyAndForADenyOfOtherThings()
     {
         ClaudePermissions.Shadowed("").ShouldBeEmpty();
