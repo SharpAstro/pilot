@@ -283,9 +283,14 @@ internal sealed partial class PullRequestsView<TSurface>
 
     // The words of a row's buttons: Standard's Bright, and Held for a refused press; Night's are the ink of the library's controls (pure red), the one
     // red that reads 4.5:1 on its neutral control fill, where Bright is about 3:1.
-    private RGBAColor32 ButtonInk => NightOrNull is null ? P.Bright : UiThemes.For(P).Palette.BodyText;
+    // Static and taking the palette so a test reads the choice the page makes instead of repeating it.
+    internal static RGBAColor32 ButtonInkOf(Palette p) => ReferenceEquals(p, Palette.Night) ? UiThemes.For(p).Palette.BodyText : p.Bright;
 
-    private RGBAColor32 FailedInk => NightOrNull is null ? P.Held : UiThemes.For(P).Palette.BodyText;
+    internal static RGBAColor32 FailedInkOf(Palette p) => ReferenceEquals(p, Palette.Night) ? UiThemes.For(p).Palette.BodyText : p.Held;
+
+    private RGBAColor32 ButtonInk => ButtonInkOf(P);
+
+    private RGBAColor32 FailedInk => FailedInkOf(P);
 
     // A button of a row: a word on a pill the slot's width and a chip's height; Merge is green (amber while its checks run, as the
     // card's is) and Go around red, but the word says it first. Night is its dim red on black with the words only.
@@ -328,7 +333,7 @@ internal sealed partial class PullRequestsView<TSurface>
                 return Said("Reviewing…", $"The node took the review of {name}; the next read of the PRs shows it", ButtonInk, bg, width);
             }
             // Pressed, the node not yet answered: said, and not pressed again.
-            return Presses.Button(pr.Url, ReviewHit(pr), Idle, _ => Said("Starting review…", $"Asking the node to review {name}", P.Dim, bg, width));
+            return Presses.Button(pr.Url, ReviewHit(pr), Idle, _ => Said("Starting review…", $"Asking the node to review {name}", ButtonInk, bg, width));
         }
         if (action.Kind == PullRequestActionKind.AddressReview && action.Card is null)
         {
@@ -336,12 +341,12 @@ internal sealed partial class PullRequestsView<TSurface>
             {
                 return Said("Addressing…", $"The node took the fixer on {name}'s review findings; the next read of the PRs shows the result", ButtonInk, bg, width);
             }
-            return Presses.Button(FixKey(pr.Url), FixHit(pr), Idle, _ => Said("Starting fix…", $"Asking the node to fix {name}'s review findings", P.Dim, bg, width));
+            return Presses.Button(FixKey(pr.Url), FixHit(pr), Idle, _ => Said("Starting fix…", $"Asking the node to fix {name}'s review findings", ButtonInk, bg, width));
         }
         // Merge and Go around ask through the card, whose own press says the card is with the node.
         return action.Card is { } card
             ? Presses.ButtonOf($"pr:{pr.Url}:{ActionId(action.Kind)}", () => CardWorking?.Invoke(card), Idle,
-                _ => Layout.Builder.Text($"{action.Label} …", ChipSize, P.Dim, TextAlign.Center, TextAlign.Center).Bg(bg).WFixed(width).HStar())
+                _ => Layout.Builder.Text($"{action.Label} …", ChipSize, ButtonInk, TextAlign.Center, TextAlign.Center).Bg(bg).WFixed(width).HStar())
             : Idle();
     }
 

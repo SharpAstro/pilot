@@ -19,11 +19,7 @@ public sealed class ChipToneCaptureTests
     [Fact]
     public void ACardPerStatusIsCapturedAtANarrowAndAWideWindowInBothPalettes()
     {
-        if (Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is not { Length: > 0 } artifacts)
-        {
-            return;
-        }
-        var folder = Directory.CreateDirectory(artifacts).FullName;
+        var folder = Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts ? Directory.CreateDirectory(artifacts).FullName : null;
         var cards = ChoiceStatus.Rows.Keys.Select((status, i) =>
         {
             var merged = status == ChoiceStatus.Merged;
@@ -55,6 +51,12 @@ public sealed class ChipToneCaptureTests
                     chrome.Show(PilotPage.Home);
                     chrome.Render(new SessionsScreen([], "test", Now), null, CardsScreen.From(cards, now: Now), new RectF32(0, 0, width, height));
 
+                    // A page that drew something is not one flat colour.
+                    ((byte[])[.. renderer.Surface.Pixels]).Distinct().Count().ShouldBeGreaterThan(1, $"{mode} {width}");
+                    if (folder is null)
+                    {
+                        continue;
+                    }
                     var png = Path.Combine(folder, $"chip-tones-{width}-{mode}.png");
                     File.WriteAllBytes(png, PngWriter.Encode(renderer.Surface.Pixels, width, height));
                     File.ReadAllBytes(png).Take(4).ShouldBe(new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G' });

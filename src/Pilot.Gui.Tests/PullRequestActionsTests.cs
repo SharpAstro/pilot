@@ -724,10 +724,9 @@ public sealed class PullRequestActionsTests
         // The inks the page really uses on the neutral button fill: Standard's Bright and Held, Night's pure red control ink.
         foreach (var palette in new[] { Palette.Standard, Palette.Night })
         {
-            var night = ReferenceEquals(palette, Palette.Night);
             var fill = UiThemes.Neutral(palette).Bg;
-            Contrast(night ? UiThemes.For(palette).Palette.BodyText : palette.Bright, fill).ShouldBeGreaterThanOrEqualTo(4.5);
-            Contrast(night ? UiThemes.For(palette).Palette.BodyText : palette.Held, fill).ShouldBeGreaterThanOrEqualTo(4.5);
+            Contrast(PullRequestsView<RgbaImage>.ButtonInkOf(palette), fill).ShouldBeGreaterThanOrEqualTo(4.5);
+            Contrast(PullRequestsView<RgbaImage>.FailedInkOf(palette), fill).ShouldBeGreaterThanOrEqualTo(4.5);
         }
     }
 
