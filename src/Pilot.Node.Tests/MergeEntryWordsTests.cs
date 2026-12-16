@@ -81,7 +81,8 @@ public sealed class MergeEntryWordsTests : ReviewTestsBase
         var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8]);
 
         result.Error.ShouldBeNull();
-        // The merge only joined GitHub's queue.
+        // The merge only joined GitHub's queue (FakeGitHub records a direct merge in Merged too, so the way is what proves it).
+        result.Way.ShouldBe(MergeWays.Queued);
         _github.Merged.ShouldHaveSingleItem();
         recording.Events.ShouldNotContain(e => e.Contains(UpToDate, StringComparison.OrdinalIgnoreCase));
         // Nothing pushed: the remote branch is still where the flight left it (it must exist, so a missing branch is no pass).
