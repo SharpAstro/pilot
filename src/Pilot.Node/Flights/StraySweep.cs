@@ -62,6 +62,12 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
     /// <summary>Whose kill command the cards name: null reads the OS the node runs on (a seam for tests).</summary>
     public bool? Windows { get; init; }
 
+    /// <summary>
+    /// The node's own process, which is named as the node and never ended. A test sets it: over a made-up process table the test host's real pid can be
+    /// one of the made-up ones (5100 on a CI runner, run 49911410886), and the sweep then took that process for the node.
+    /// </summary>
+    public int SelfPid { get; init; } = Environment.ProcessId;
+
     private StrayFinder? _finder;
 
     private StrayFinder Finder => _finder ??= new StrayFinder(table, time, Windows);
@@ -460,13 +466,13 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
                 ?? OwnSessionName(commandLine, byId);
             // The node's own process is named as the node: its card was read as a stranger's for 4 h while the node spun a core (DE1, 2026-11-26).
             // Its kill command stays the shell line 'pilot node restart', as every other stray's is a shell line (taskkill, kill) a person runs; the card's words for the watchtower (RaiseBusy, the End refusal) name mcp__pilot__node_restart (#1691).
-            var self = entry.Pid == Environment.ProcessId;
+            var self = entry.Pid == SelfPid;
             var owner = self ? "the node itself" : session is not null ? $"session {session}" : "no job or session of the node's";
             var why = self
                 ? $"it has used {cores:0.0} cores without a break for {StrayAge(now - from)}; that is the node's own work, which is a bug in the node"
                 : $"it has used {cores:0.0} cores without a break for {StrayAge(now - from)}, and nothing that waits computes";
             // The ancestors that name its work, read only for a process about to be named: a later arm of the same chain is held by this card's fate (PIL1884).
-            var chain = new CardProcess { Name = entry.Name, Ancestors = ProcessChain.Of(entry.Pid, start, parents, processNames, table, livePids) };
+            var chain = new CardProcess { Name = entry.Name, Ancestors = ProcessChain.Of(entry.Pid, start, parents, processNames, table, livePids, SelfPid) };
             found.Add((new Stray(entry.Pid, entry.Name, commandLine, now - start, cpu, owner, why,
                 self ? "pilot node restart" : Finder.KillCommandFor(entry.Pid), NodeLaunched: false, start, Busy: true), now - from, chain));
         }
@@ -507,7 +513,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
     {
         _named[key] = stray;
         // The node's own process and the shell's, the browser's and Windows' own are named only: a press would end the node, or the desktop.
-        var self = stray.Pid == Environment.ProcessId;
+        var self = stray.Pid == SelfPid;
         var endable = !self && !NeverEnded(stray.Name);
         var name = stray.Name.Length > 24 ? stray.Name[..24] : stray.Name;
         var what = endable ? "End it on this card if it should not be computing, or dismiss the card if it should (it is not raised again for a day, nor is the next process of the same chain: the same image name under the same living script runner)."
@@ -557,7 +563,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         {
             return state.Complete(command, $"{stray.Name} is the shell's, the browser's or Windows' own, and the node never ends it");
         }
-        if (stray.Pid == Environment.ProcessId)
+        if (stray.Pid == SelfPid)
         {
             return state.Complete(command, $"process {stray.Pid} is the node itself; restart it with mcp__pilot__node_restart instead");
         }

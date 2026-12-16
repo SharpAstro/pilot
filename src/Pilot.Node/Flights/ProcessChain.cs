@@ -41,9 +41,8 @@ public static class ProcessChain
     /// The ancestors of the process <paramref name="pid"/> (started <paramref name="start"/>) that count, nearest first, each with the start it
     /// has now. <paramref name="parents"/> and <paramref name="names"/> are one snapshot's; <paramref name="livePids"/> the pids of the live sessions.
     /// </summary>
-    internal static CardAncestor[] Of(int pid, DateTimeOffset start, IReadOnlyDictionary<int, int> parents, IReadOnlyDictionary<int, string> names, IProcessTable table, IReadOnlySet<int> livePids, int? selfPid = null)
+    internal static CardAncestor[] Of(int pid, DateTimeOffset start, IReadOnlyDictionary<int, int> parents, IReadOnlyDictionary<int, string> names, IProcessTable table, IReadOnlySet<int> livePids, int selfPid)
     {
-        var self = selfPid ?? Environment.ProcessId;
         var found = new List<CardAncestor>();
         var visited = new HashSet<int> { pid };
         var child = pid;
@@ -59,7 +58,7 @@ public static class ProcessChain
             {
                 break;
             }
-            if (parent == self || livePids.Contains(parent))
+            if (parent == selfPid || livePids.Contains(parent))
             {
                 break;
             }

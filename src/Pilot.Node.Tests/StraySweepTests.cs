@@ -52,6 +52,9 @@ public sealed class StraySweepTests
         public ProcessDetail? DetailsOf(int pid) => Details.TryGetValue(pid, out var detail) ? detail : null;
     }
 
+    // The node's own process in the made-up table, so the test host's real pid, which can be any number, plays no part.
+    private const int NodePid = 5_000_000;
+
     private readonly FakeTable _table = new();
     private readonly ManualTime _time = new(Began.AddHours(3));
     private readonly NodeState _state;
@@ -66,6 +69,7 @@ public sealed class StraySweepTests
         _sweep = new StraySweep(_state, _table, _time)
         {
             Windows = true,
+            SelfPid = NodePid,
             LivePids = () => [.. _live],
             KnownOf = id => _known.TryGetValue(id, out var known) ? known : [],
         };
