@@ -551,7 +551,8 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   pushes plain. So PR open, a go-around's finish and the node's own update never push a
   branch behind its base. A go-around's last leg is brought up to date before its check runs: a conflict leaves the leg flying for its
   worker, whose brief says to merge the base in, rerun the check and push plain before it says done.
-- **A merge never goes to the queue behind its base.** `MergeableAsync` (the Merge verb, the node's merge, arming and re-running
+- **A merge never goes to the queue behind its base, unless GitHub's merge queue builds it on the latest base itself.** On a base with a
+  GitHub merge queue the update is skipped on purpose, and the queue builds the PR on the latest base. `MergeableAsync` (the Merge verb, the node's merge, arming and re-running
   checks) fetches and tests `git merge-base --is-ancestor <base> <PR head>` itself, not only GitHub's BEHIND (which needs a "require up
   to date" rule), and GitHub's Behind state is refused the same way. A PR behind is brought up to date by `BringUpToDateAsync` (pushed,
   reviewed afresh), `MergeAsync` is never called, and the command says it is *behind its base* and the merge is offered again once the
@@ -567,7 +568,8 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   a row per entry: flight, PR, repo, place, head, state, why). A Merge (by hand, armed at green, or by the node) adds one entry per
   flight, or gives the one it has the new head and keeps its place; it is no merge on the spot. The node takes a repo's entries in
   order (`MergeAsync`, `WaitTurnAsync`), one at a time per repo (another repo's queue is its own): `waiting` behind others,
-  `updating` (fetch, the base merged in, a plain push: never a rebase, never a force push), `checks` (waiting for green checks, or for a
+  `updating` (shown as *taken*: the entry has its turn and the PR is looked at; the base is merged in and pushed, never a rebase, never a force
+  push, only where the base has no merge queue or GitHub reports a conflict or Behind, and the entry says so then), `checks` (waiting for green checks, or for a
   passed review at its head: `AwaitsReview`, which `LookAtMergesAsync` takes at each look), `merging` (`gh pr merge`, or joining
   GitHub's own queue where the base has one), `merged` (the flight lands) or `dropped` with its why. **A merge needs a passed review at its
   head and green checks.** A head moved by a clean base merge alone, with the plane at the head the review read and nothing taken from the
@@ -575,7 +577,7 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   is raised for it); any other change is reviewed afresh. A conflict or a failed check takes the entry out with its why and sends it on as
   before (the watchtower for a conflict); taking a merge back (#342) removes the entry. Only a flight with a merge command under way holds a repo's turn (`updating`, `merging`, `batched`: a batch holds it while its CI runs), so an
   entry left by a node that went away holds nothing. An entry armed in `checks` (its command ended) leaves the turn on purpose: the next
-  entry is updated and merged, and the armed one is brought up to date again, by the same plain merge, when its checks go green.
+  entry is updated and merged, and the armed one is taken from the queue again when its checks go green: it is brought up to date by the same plain merge only where it is behind and the base has no GitHub merge queue (a base with one builds the PR on the latest base itself, and the entry says so, never "brought up to date").
   **No entry stands open with nothing driving it.** A merge command that ends in an exception (given up, the node stopping) drops its
   entry with why on its way out (`EndUnfinished`), and a batch that ends that way puts its members back to waiting first. At node start
   and at each look `EndLeftMerges` drops every `waiting`, `updating` or `batched` entry whose flight has no merge command under way, and

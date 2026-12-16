@@ -387,8 +387,13 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             }
             var number = flight.PullRequest!.Value;
             var queue = await github.MergeQueueAsync(flight.RepoPath, number, cancellationToken);
+            var baseBranch = flight.Base.StartsWith("origin/", StringComparison.Ordinal) ? flight.Base["origin/".Length..] : flight.Base;
+            // An armed flight on a base with a merge queue says the queue builds it on the latest base, so GitHub's out-of-date banner
+            // does not read as something stuck. Said whether or not the PR is behind: it costs no call.
             var said = queue is { State: "OPEN", Queued: true } ? queue.Position is { } position ? $"in the merge queue, position {position}" : "in the merge queue"
-                : state.Flights().FirstOrDefault(f => f.Code == flight.Code)?.MergeWhenGreen is not null ? "merges once its checks pass" : null;
+                : state.Flights().FirstOrDefault(f => f.Code == flight.Code)?.MergeWhenGreen is not null
+                    ? queue is not null ? $"merges once its checks pass: the merge queue builds it on the latest {baseBranch}" : "merges once its checks pass"
+                    : null;
             if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is { State: FlightState.Flying } now && now.MergeQueue != said)
             {
                 // Only a flying flight takes the note: one that landed while the question was out must not get a stale note back.
@@ -404,7 +409,6 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             }
             var subject = Verbs.FlightTarget(flight.Code);
             // How long the PR has been in GitHub's queue, against the queue's check timeout, is put on its merge entry for `pilot merges` (#867).
-            var baseBranch = flight.Base.StartsWith("origin/", StringComparison.Ordinal) ? flight.Base["origin/".Length..] : flight.Base;
             var timeout = queue.Queued ? await github.QueueCheckTimeoutAsync(flight.RepoPath, baseBranch, cancellationToken) : null;
             NoteQueueTime(flight.Code, queue.Queued ? queue.JoinedAt : null, timeout);
             if (queue.Queued)
