@@ -1,4 +1,4 @@
-"""Zips one runtime's publish of pilot v2 as a release asset, with the VERSION marker that makes it an installed release.
+"""Zips one runtime's publish of pilot as a release asset, with the VERSION marker that makes it an installed release.
 
     python .github/release-zip.py <publish folder> <version> <rid> <zip>
 

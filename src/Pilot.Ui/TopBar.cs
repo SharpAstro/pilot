@@ -7,7 +7,7 @@ namespace Pilot.Ui;
 /// builds no header of its own; it hands one of these to <see cref="TopBar.Build"/>, which lays it out beside what every page
 /// shares (the node and In play pills, Autopilot, the update light and ?).
 /// </summary>
-/// <param name="Title">The page's name after <c>pilot v2</c>: <c>flights</c>, <c>background tasks</c>.</param>
+/// <param name="Title">The page's name, the bar's title: <c>Flights</c>, <c>Background tasks</c>. The program's name is in the window's title only.</param>
 internal sealed record PageHeader(string Title)
 {
     /// <summary>The page's counts line (<c>12 flights · 8 flying</c>); null or empty says none.</summary>
@@ -61,7 +61,7 @@ internal sealed record PageHeader(string Title)
 internal sealed record TopBarParts(NodeFilter? Nodes, PlayFilter? Play, AutopilotSwitch? Autopilot, AboutCard? About, NightSwitch? Night = null, IReadOnlyList<Layout.Node>? NodePills = null);
 
 /// <summary>
-/// The one top bar every page shows, Home included (#231): <b>pilot v2</b> and the page's name, then the node pills and the In
+/// The one top bar every page shows, Home included (#231): the page's name, then the node pills and the In
 /// play pills where the page uses them; the page's counts and buttons in the middle; Autopilot, the update light and ? at the
 /// right on every page. Under it, the source line and the page's extra lines. Every page's bar is this one tree, so the heights,
 /// the baseline and the order cannot drift.
@@ -112,8 +112,7 @@ internal static class TopBar
         var night = parts.Night?.Palette;
         var palette = night ?? Palette.Standard;
         var items = new List<Layout.Node>();
-        items.Add(Layout.Builder.Text("pilot v2", 20f, palette.Bright, TextAlign.Near, TextAlign.Far).WAuto());
-        items.Add(Title(page.Title, palette.Dim));
+        items.Add(Title(page.Title, palette.Bright));
         items.AddRange(parts.NodePills ?? parts.Nodes?.Pills(night) ?? []);
         items.AddRange(parts.Play?.Pills(night) ?? []);
         if (page.CountMarks is { Count: > 0 } marks)

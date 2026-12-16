@@ -252,7 +252,7 @@ public static class Autostart
         var exec = string.Join(' ', new[] { nodePath }.Concat(nodeArgs).Select(SystemdQuote));
         return $"""
             [Unit]
-            Description=pilot v2's node
+            Description=pilot's node
             After=network-online.target
 
             [Service]

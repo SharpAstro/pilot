@@ -65,7 +65,7 @@ internal sealed partial class PullRequestsView<TSurface>
                 lines.Add(Layout.Builder.Text(note, 12f, P.Held).RowH(20f).WithTooltip(note));
             }
         }
-        return TopBar.Build(new PageHeader("pull requests")
+        return TopBar.Build(new PageHeader("Pull requests")
         {
             Counts = screen.Counts,
             CountsFit = true,
