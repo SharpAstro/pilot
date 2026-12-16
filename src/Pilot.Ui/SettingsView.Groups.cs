@@ -26,6 +26,8 @@ internal sealed partial class SettingsView<TSurface>
     // Below this room the heading's hint goes under its title; the indent lines it up with the title, past the fold mark and the gap.
     private const float HintBesideMin = 700f;
     private const float HintIndent = 26f;
+    /// <summary>The left inset of a line that sits under a row's stripe and gutter (the Gutter, the stripe and 6 of air), one constant so no Pad computes.</summary>
+    private const float RowInset = 26f;
 
     private const float JumpRowHeight = 28f;
     private const float JumpMark = 3f;
@@ -266,10 +268,10 @@ internal sealed partial class SettingsView<TSurface>
 
     // A setting that does not apply but is drawn (a search found it, or the person asked to see it): why it is hidden is its first line.
     private Layout.Node WithWhy(Layout.Node row, string why) =>
-        Layout.Builder.VStack(WrappedProse.Of($"Hidden: {why}", 11f, Todo).HAuto().Pad(Gutter + StripeWidth + 6f, 0f), row).WStar().HAuto();
+        Layout.Builder.VStack(WrappedProse.Of($"Hidden: {why}", 11f, Todo).HAuto().Pad(RowInset, 0f), row).WStar().HAuto();
 
     private Layout.Node LinkLine(string text, string action, Action onClick) =>
-        Layout.Builder.Text(text, 12f, Body).WStar().HFixed(26f).Pad(Gutter + StripeWidth + 6f, 0f)
+        Layout.Builder.Text(text, 12f, Body).WStar().HFixed(26f).Pad(RowInset, 0f)
             .BgHover(Palette.Current.RowHoverBg)
             .Follows(new HitResult.ButtonHit(action), _ => onClick())
             .Activatable(_ => onClick())
@@ -334,7 +336,7 @@ internal sealed partial class SettingsView<TSurface>
             }
             if (StillNeeded(page.Settings, rows) is { } needed)
             {
-                add(Part.Row, Layout.Builder.Text(needed, 12f, Todo).WStar().HFixed(26f).Pad(Gutter + StripeWidth + 6f, 0f).Selectable(), [needed]);
+                add(Part.Row, Layout.Builder.Text(needed, 12f, Todo).WStar().HFixed(26f).Pad(RowInset, 0f).Selectable(), [needed]);
             }
             if (kept.Length > 0)
             {
