@@ -162,6 +162,27 @@ public sealed class InPlaySnapshotTests(Xunit.ITestOutputHelper output)
         log[1].ShouldContain("client gui, scope inplay");
     }
 
+    /// <summary>#1894: the window's Planned choice lists flights at the gate and queued jobs, so the in-play snapshot carries every flight that is not landed and every queued job.</summary>
+    [Fact]
+    public void EveryFlightNotLandedAndEveryQueuedJobIsInTheInPlaySnapshotSoPlannedShowsThemAtOnce()
+    {
+        var state = BuildSe1State();
+        var sink = new MirrorSink();
+        using var subscription = state.Subscribe(since: null, stream: null, sink, SnapshotScopes.InPlay, ClientKinds.Gui);
+        var snapshot = sink.Events.OfType<SnapshotEvent>().Single();
+        var all = state.Snapshot();
+
+        var codes = snapshot.Flights.Select(f => f.Code).ToHashSet();
+        var unlanded = all.Flights.Where(f => f.State != FlightState.Landed).ToArray();
+        unlanded.ShouldNotBeEmpty();
+        unlanded.ShouldAllBe(f => codes.Contains(f.Code));
+        var legs = snapshot.Legs.Select(l => l.Flight + "/" + l.Name).ToHashSet();
+        all.Legs.Where(l => unlanded.Any(f => f.Code == l.Flight)).ShouldAllBe(l => legs.Contains(l.Flight + "/" + l.Name));
+        var queued = all.Jobs.Where(j => j.State == JobState.Queued).ToArray();
+        var jobIds = snapshot.Jobs.Select(j => j.Id).ToHashSet();
+        queued.ShouldAllBe(j => jobIds.Contains(j.Id));
+    }
+
     [Fact]
     public void EveryRowTheGuisInPlayKeepsIsInTheInPlaySnapshot()
     {

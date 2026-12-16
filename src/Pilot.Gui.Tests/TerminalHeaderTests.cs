@@ -137,8 +137,9 @@ public sealed class TerminalHeaderTests
             var rail = TerminalRail.Tree(id, GlyphMode.Emoji, null, null, Live.At, _ => { }, null, columns);
             var arranged = Layout.Engine.Arrange(TerminalFrame.Tree(rail, page, null), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored);
             var header = arranged.First(a => a.Bounds.Y == 1 && a.Node.Background == Palette.Standard.HeaderBg && a.Bounds.Width > columns / 2);
+            // Sessions at 160: with the Planned segment the node bar, the choice bar and the counts no longer fit beside the corner, so the bar takes a second line (it wraps, as designed).
             // Repos at 160: the All repos switch, a track and its label, no longer fits beside the sync button and the corner, so it takes a second line of the bar.
-            var expected = name == "flights" ? flightsRows : name == "chat" ? chatRows : name == "repos" && columns < 250 ? 3 : 2;
+            var expected = name == "flights" ? flightsRows : name == "chat" ? chatRows : name is "repos" or "sessions" && columns < 250 ? 3 : 2;
             if (header.Bounds.Height != expected)
             {
                 bad.Add($"{name} {columns}x{rows}: the header is {header.Bounds.Height} rows, not {expected}");
@@ -265,7 +266,7 @@ public sealed class TerminalHeaderTests
             var arranged = Layout.Engine.Arrange(TerminalFrame.Tree(rail, page, null), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored);
             var expected = new List<string> { "nodes:all" };
             expected.AddRange(keys.Select(k => $"nodes:{k}"));
-            expected.AddRange(["play:in-play", "play:everything"]);
+            expected.AddRange(["play:in-play", "play:planned", "play:everything"]);
             var rowsOf = new Dictionary<string, int>();
             foreach (var action in expected)
             {
@@ -337,7 +338,7 @@ public sealed class TerminalHeaderTests
             NodeMark[] marks = [Here, new("b", "b", "LE1", false), new("c", "c", "SE2", false)];
             rig.Chrome.Nodes.Choices = [.. marks.Take(nodes)];
             var arranged = rig.Frame();
-            arranged.Count(a => HeaderBar.IsSegment(a.Node)).ShouldBe(nodes + 1 + 2, $"{page}: the node bar (All nodes and {nodes} nodes) and the In play bar are on the frame");
+            arranged.Count(a => HeaderBar.IsSegment(a.Node)).ShouldBe(nodes + 1 + 3, $"{page}: the node bar (All nodes and {nodes} nodes) and the In play, Planned and Everything bar are on the frame");
             arranged.Count(a => a.Node.Hit is HitResult.ListItemHit).ShouldBeGreaterThanOrEqualTo(3, $"{page} declares its rows as ListItemHit");
             var first = selected();
 
