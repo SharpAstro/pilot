@@ -23,22 +23,9 @@ internal sealed record AllowedTextFault(string Case, string Fault, string Reason
 /// <summary>The faults the sweep finds today and lets pass, each with its reason and issue: the list is the sweep's to-do.</summary>
 internal static class TextOverlapAllowList
 {
-    // The views fix the sweep's faults (a long title wraps, the PR title column gives up its floor, a long identifier in an idea breaks at its humps,
-    // the priority line wraps, and a window shorter than 480 units scrolls the Flights, Jobs, Chat and Sessions pages, the flight page's head scrolling
-    // itself where it is long). One fault is left: the LAYERS menu is taller than the map body in a short window. The menu's translucent rows over the
-    // map's labels (DIR.Lib#182) are not a fault any more: FlightMapLayerPalette sets PaletteColors.Backing, an opaque panel behind them.
-    // The fold or scroll that fixes what is left is pilot's to build, so the entries cite a pilot issue, not a DIR.Lib one. They cite #790, which
-    // closes when its flight merges: point PilotFlightPilIssue at the LAYERS menu's own issue once one is filed. The entries go when the menu
-    // scrolls or folds.
-    private const int PilotFlightPilIssue = 790;
-
-    public static readonly IReadOnlyList<AllowedTextFault> Entries =
-    [
-        new("flights canvas | * | 500 wide *", "overlap: 'PR states' * is drawn over 'artifacts' *",
-            "At 500 wide the LAYERS menu (a fixed 124 units, a dozen rows) is taller than the map body, so its lower rows ('PR states') lie over the "
-            + "flight detail's text below the map ('artifacts'); the painter clips the menu at the map body, so the capture shows no overlap, but the arranged "
-            + "rows do. The menu should scroll or fold its lower rows when the map is short", PilotFlightPilIssue),
-    ];
+    // Empty: the views fixed what the sweep found, the LAYERS menu in a short window last (it scrolls now, FlightMapLayerPalette.Build). A fault that cannot be
+    // fixed yet goes here with its reason and its own issue.
+    public static readonly IReadOnlyList<AllowedTextFault> Entries = [];
 
     public static bool Covers(string key, string line) => Entries.Any(e => e.Covers(key, line));
 }

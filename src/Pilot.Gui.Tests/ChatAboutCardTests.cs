@@ -450,7 +450,7 @@ public sealed class ChatAboutCardTests
         chrome.Chat.Node.ShouldBeNull();
         chrome.Chat.Entries.Single().Text.ShouldBe("this node's watchtower");
         fleet.Read.ShouldNotContain("SE1");
-        Described(chrome.Chat).ShouldContain("fleet chat");
+        Described(chrome.Chat).ShouldContain("Fleet chat");
         Described(chrome.Chat).ShouldContain("about card c1 · SE1: card c1");
 
         await Typed(chrome, "why did it land?");
@@ -471,13 +471,13 @@ public sealed class ChatAboutCardTests
         chrome.Nodes.Choices = [new NodeMark("node.sock", "node.sock", "DE1", Here: true), Se1Node];
 
         var fleetChat = Described(chrome.Chat);
-        fleetChat.ShouldContain("fleet chat");
+        fleetChat.ShouldContain("Fleet chat");
         fleetChat.ShouldContain("held by DE1's watchtower");
         chrome.Chat.Input.Placeholder.ShouldBe("Message the fleet chat");
 
         chrome.Chat.SwitchTo(Se1Node);
         var other = Described(chrome.Chat);
-        other.ShouldContain("watchtower · SE1");
+        other.ShouldContain("Watchtower · SE1");
         other.ShouldContain("Fleet chat");
         chrome.Chat.Input.Placeholder.ShouldBe("Message SE1's watchtower");
     }
@@ -509,7 +509,7 @@ public sealed class ChatAboutCardTests
         chrome.Page.ShouldBe(PilotPage.Chat);
         chrome.Chat.Node.ShouldNotBeNull().Where.ShouldBe(Se1Node.Where);
         chrome.Chat.Entries.Single().Text.ShouldBe("SE1's watchtower");
-        Described(chrome.Chat).ShouldContain("watchtower · SE1");
+        Described(chrome.Chat).ShouldContain("Watchtower · SE1");
         await Typed(chrome, "status?");
         fleet.ToNode["SE1"].ShouldBe(["status?"]);
 

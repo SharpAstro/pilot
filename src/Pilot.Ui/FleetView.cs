@@ -771,7 +771,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     public override bool HandleInput(InputEvent evt) => evt is InputEvent.KeyDown key && HandleListKey(key.Key, key.Modifiers);
 
     private Layout.Node Header(FleetScreen screen) =>
-        TopBar.Build(new PageHeader("fleet")
+        TopBar.Build(new PageHeader("Fleet")
         {
             Counts = screen.Summary,
             Source = Said ?? "every node heard on the LAN or granted to you, each on its own account · watching needs no grant, commanding one does",

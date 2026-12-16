@@ -48,7 +48,7 @@ public sealed class HeaderBarTests
     }
 
     private static ImmutableArray<Layout.ArrangedNode<float>> Header(RgbaImageRenderer renderer, NodeFilter nodes, PlayFilter play, NightSwitch? night = null) =>
-        Arrange(renderer, TopBar.Build(new PageHeader("flights"), Parts(nodes, play, night)));
+        Arrange(renderer, TopBar.Build(new PageHeader("Flights"), Parts(nodes, play, night)));
 
     private static (float Y, float Mid) Row(Rect<float> r) => (r.Y, r.Y + r.Height / 2f);
 
@@ -60,7 +60,7 @@ public sealed class HeaderBarTests
         var play = new PlayFilter();
         var arranged = Header(renderer, nodes, play);
 
-        var title = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "pilot v2" } }).Bounds;
+        var title = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "Flights" } }).Bounds;
         foreach (var actions in new[] { new[] { "nodes:all", "nodes:a", "nodes:b", "nodes:c" }, new[] { "play:in-play", "play:everything" } })
         {
             var segments = actions.Select(a => Segment(arranged, a)).ToList();
@@ -242,7 +242,7 @@ public sealed class HeaderBarTests
         var marks = new[] { Se1, De1, Le1 }.Concat(Enumerable.Range(2, 10).Select(i => new NodeMark($"le{i}", $"le{i}", $"LE{i}", false))).ToArray();
         var nodes = Nodes(marks);
         using var renderer = new RgbaImageRenderer((uint)width, 400u);
-        var arranged = Layout.Engine.Arrange(TopBar.Build(new PageHeader("flights"), Parts(nodes, new PlayFilter())),
+        var arranged = Layout.Engine.Arrange(TopBar.Build(new PageHeader("Flights"), Parts(nodes, new PlayFilter())),
             new Rect<float>(0, 0, width, 400), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
 
         var segments = arranged.Where(a => HeaderBar.IsNodeSegment(a.Node)).Select(a => (Action: ((HitResult.ButtonHit)a.Node.Hit.ShouldNotBeNull()).Action, a.Bounds)).ToList();

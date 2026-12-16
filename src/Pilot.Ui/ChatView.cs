@@ -374,7 +374,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     internal string WatchtowerOwner => Node?.Name ?? Nodes?.Choices.FirstOrDefault(c => c.Here)?.Name ?? Environment.MachineName;
 
     /// <summary>The page's name: the fleet chat, held by this node's watchtower, else the chosen node's watchtower.</summary>
-    internal string Title => Node is { } on ? $"watchtower · {on.Name}" : "fleet chat";
+    internal string Title => Node is { } on ? $"Watchtower · {on.Name}" : "Fleet chat";
 
     /// <summary>Whether another node's chat can be read from here; null asks <see cref="LoadOn"/>. A node that cannot says so on its pill.</summary>
     public Func<NodeMark, bool>? CanRead { get; set; }

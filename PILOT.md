@@ -1,7 +1,7 @@
 # PILOT.md
 
 What a plane can and cannot do in this repo. The node quotes this page whole into the planner, worker and reviewer
-briefs, so it stays short. v2 is the solution under `src/`; v1 (`pilot.py`, `web/`, `plugins/`, `tests/`) is Python and
+briefs, so it stays short. The program is the solution under `src/`; v1 (`pilot.py`, `web/`, `plugins/`, `tests/`) is Python and
 is neither built nor tested by CI.
 
 ## What a plane can and cannot do

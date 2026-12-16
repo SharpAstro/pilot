@@ -363,7 +363,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     }
 
     private Layout.Node Header(HomeScreen screen) =>
-        TopBar.Build(new PageHeader("home")
+        TopBar.Build(new PageHeader("Home")
         {
             Source = PageHeader.SourceLine(screen.Flights.Source, screen.Flights.AsOf),
             Lines = Maintenance ? [Layout.Builder.Text(MaintenanceNotice.LineFor(Palette.Current), 12f, Ring).Selectable().RowH(20f)] : [],

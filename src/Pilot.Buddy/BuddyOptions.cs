@@ -89,7 +89,7 @@ public sealed record BuddyOptions
 
     /// <summary>The help text.</summary>
     public const string Help =
-        "pilot-buddy: the desktop cat of pilot v2 (one per desktop)\n"
+        "pilot-buddy: pilot's desktop cat (one per desktop)\n"
         + "  --node-socket <path>   the node's socket; else PILOT_NODE_SOCKET, else this user's default\n"
         + "  --node <host:port>     a node on the LAN (also --remote)\n"
         + "  --capture <out.png>    open the window, wait --hold (3s), write the screen under it to the PNG and exit\n"
