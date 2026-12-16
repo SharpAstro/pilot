@@ -206,9 +206,9 @@ public sealed class SessionsViewTests
 
         Click(view, screen, "sessions:table:Spend");
 
-        var groups = view.Shown.GroupBy(l => l.Node!.Name).ToList();
-        view.Shown.Select(l => l.Node!.Name).Distinct().Count().ShouldBe(2);
-        view.Shown.Select(l => l.Node!.Name).ShouldBe([.. view.Shown.Select(l => l.Node!.Name).OrderBy(n => n, StringComparer.Ordinal)], "a node's rows are not split");
+        var groups = view.Shown.GroupBy(l => l.Node.ShouldNotBeNull().Name).ToList();
+        view.Shown.Select(l => l.Node.ShouldNotBeNull().Name).Distinct().Count().ShouldBe(2);
+        view.Shown.Select(l => l.Node.ShouldNotBeNull().Name).ShouldBe([.. view.Shown.Select(l => l.Node.ShouldNotBeNull().Name).OrderBy(n => n, StringComparer.Ordinal)], "a node's rows are not split");
         foreach (var group in groups)
         {
             group.Select(l => l.Row.SpendWeighted).ShouldBe([.. group.Select(l => l.Row.SpendWeighted).OrderByDescending(s => s)]);

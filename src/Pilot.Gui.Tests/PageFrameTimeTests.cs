@@ -86,7 +86,7 @@ public sealed class PageFrameTimeTests
     public async Task TheSettingsTreeWithManyLongRepoNamesIsBuiltAndArrangedFarUnderAFrameBudget(int width, float dpi, int height)
     {
         var longNames = Enumerable.Range(0, 40).Select(i => $"a-repo-with-a-very-long-name-number-{i}-that-goes-past-any-chip-and-any-row-{new string('x', 30)}").ToArray();
-        var many = PageData.SettingsFor("many")!;
+        var many = PageData.SettingsFor("many").ShouldNotBeNull();
         var page = many with
         {
             Settings = [.. many.Settings.Select(s => s.Key is "repo-roots" or "repo-trackers" ? s with { Value = string.Join('\n', longNames.Select(n => s.Key == "repo-trackers" ? $"{n}=github" : $@"C:\work\{n}")), Saved = null } : s)],

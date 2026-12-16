@@ -28,7 +28,7 @@ public sealed class HomeQueueGroupTests
     private static Layout.ArrangedNode<float>[] Chips(Layout.ArrangedNode<float>[] arranged) =>
         [.. arranged.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: { } act } && act.StartsWith("home:queued:", StringComparison.Ordinal))];
 
-    private static string Code(Layout.ArrangedNode<float> a) => ((HitResult.ButtonHit)a.Node.Hit!).Action["home:queued:".Length..];
+    private static string Code(Layout.ArrangedNode<float> a) => ((HitResult.ButtonHit)a.Node.Hit.ShouldNotBeNull()).Action["home:queued:".Length..];
 
     private static string Words(Layout.ArrangedNode<float>[] arranged) =>
         string.Concat(arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value));

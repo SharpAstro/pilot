@@ -259,7 +259,7 @@ public sealed class ToastTests
         w.Frame(T0.AddSeconds(1), job: JobState.Succeeded);
 
         // A point in the toast at the bottom right, scanned upward from the page's bottom (the card's height is not assumed).
-        var page = w.Chrome.PageBounds!.Value;
+        var page = w.Chrome.PageBounds.ShouldNotBeNull().Value;
         var x = page.Right - NotificationsHost.Style.Margin * dpi - NotificationsHost.Style.ToastWidth * dpi / 2;
         (float X, float Y)? over = null;
         for (var y = page.Bottom - 2f; y > page.Bottom - 400f && over is null; y -= 4f)
@@ -290,7 +290,7 @@ public sealed class ToastTests
         using var w = new Window(width, height, dpi);
         w.Frame(T0, job: JobState.Running);
         w.Frame(T0.AddSeconds(1), job: JobState.Succeeded);
-        var page = w.Chrome.PageBounds!.Value;
+        var page = w.Chrome.PageBounds.ShouldNotBeNull().Value;
         var column = page.Right - NotificationsHost.Style.Margin * dpi - NotificationsHost.Style.ToastWidth * dpi / 2f;
         var top = page.Y + (NotificationsHost.Style.Margin + 10f) * dpi; // scaled as the column is (the review of #1227)
 

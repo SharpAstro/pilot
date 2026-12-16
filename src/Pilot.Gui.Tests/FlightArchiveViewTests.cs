@@ -238,7 +238,7 @@ public sealed class FlightArchiveViewTests
                     var view = View(renderer, new PlayFilter());
                     if (everything)
                     {
-                        view.Play!.ShowEverything();
+                        view.Play.ShouldNotBeNull().ShowEverything();
                     }
                     var screen = Screen();
                     view.OnReadArchived = (node, offset, count) => Task.FromResult<(ArchivedFlightsPage?, string?)>((Page(offset, 6, node == Here ? 500 : 20), null));

@@ -180,7 +180,7 @@ public sealed class FlightMapStateTests
         var (renderer, view) = Show(FlightMapWorld.Lines(flights, legs), 1800, 1000, night: false);
         using var _ = renderer;
 
-        var route = view.Map.Route(code)!;
+        var route = view.Map.Route(code).ShouldNotBeNull();
         (route.Plane is not null).ShouldBe(plane, $"{code} plane");
         Has(view, $"map:{code}:plane").ShouldBe(plane);
         // Only the held flight has a gate, and it stays clickable with nothing parked on it.
@@ -211,15 +211,15 @@ public sealed class FlightMapStateTests
         var (renderer, view) = Show(FlightMapWorld.Lines(flights, legs), 1800, 1000, night: false);
         using var _ = renderer;
 
-        var route = view.Map.Route(code)!;
+        var route = view.Map.Route(code).ShouldNotBeNull();
         route.Phase.ShouldBe(FlightPhase.Queued);
         route.QueuedWhy.ShouldBe(why);
         route.Plane.ShouldBeNull();
         view.MapWords.Select(w => w.Text).ShouldContain($"queued: {why}");
         Hit(view, $"map:{code}:note").Tooltip.ShouldNotBeNull().ShouldContain(why);
         // A flight whose leg flies has no queue reason and no note.
-        view.Map.Route("FLY")!.QueuedWhy.ShouldBeNull();
-        view.Map.Route("FLY")!.Note.ShouldBeNull();
+        view.Map.Route("FLY").ShouldNotBeNull().QueuedWhy.ShouldBeNull();
+        view.Map.Route("FLY").ShouldNotBeNull().Note.ShouldBeNull();
     }
 
     [Fact]
@@ -248,7 +248,7 @@ public sealed class FlightMapStateTests
         var (renderer, view) = Show(FlightMapWorld.Lines(flights, legs), 1800, 1000, night: false);
         using var _ = renderer;
 
-        var route = view.Map.Route(code)!;
+        var route = view.Map.Route(code).ShouldNotBeNull();
         route.Note.ShouldNotBeNull().Text.ShouldStartWith(words);
         view.MapWords.Select(w => w.Text).ShouldContain(t => t.StartsWith(words, StringComparison.Ordinal) && !t.EndsWith('…'));
     }

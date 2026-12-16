@@ -260,7 +260,7 @@ public sealed class UnreachableNodeTests : IAsyncDisposable
 
         cards.Held.ShouldBeEmpty();
         cards.Open.Select(c => c.Title).ShouldBe(["ORB9 stalled", "TIA1 landed"]);
-        cards.NodeOf(cards.Open[0])!.Name.ShouldBe("DE1");
+        cards.NodeOf(cards.Open[0]).ShouldNotBeNull().Name.ShouldBe("DE1");
         cards.Summary.ShouldBe("1 ringing · 1 for you");
         // Up again, and so down again later: the new time, not the old one.
         _watch.Feeds("node.sock", _here, Now).Select(f => f.Feed.Reach).ShouldAllBe(r => r.Connected && r.DownSince == null);
@@ -277,7 +277,7 @@ public sealed class UnreachableNodeTests : IAsyncDisposable
 
         summary.Connected.ShouldBeFalse();
         summary.DownSince.ShouldBe(WentDown);
-        Pages(filter).Cards.Held.Single().Since.ShouldBe(summary.DownSince!.Value);
+        Pages(filter).Cards.Held.Single().Since.ShouldBe(summary.DownSince.ShouldNotBeNull().Value);
     }
 
     [Fact]
@@ -340,7 +340,7 @@ public sealed class UnreachableNodeTests : IAsyncDisposable
 
         var regions = new List<ClickableRegion>();
         chrome.Cards.CollectPaintedRegions(regions);
-        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == $"cards:node:{de1.Key}").OnClick!.Invoke(InputModifier.None);
+        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == $"cards:node:{de1.Key}").OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         Draw();
 
         chrome.Page.ShouldBe(PilotPage.Fleet);

@@ -141,7 +141,7 @@ public sealed class RenderThreadFrameTimeTests
         System.Threading.Channels.Channel<bool>? built = null;
         var builderFrames = new FrameWatch(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
         var builder = new PageBuilder<RgbaImage>(here, fleet, builderChrome, builderFrames, clock, "node.sock",
-            canCommand: (_, _) => true, held: () => [], lookAtFleet: () => { }, lightShown: () => null, askFrame: _ => { }, say: line => built!.Writer.TryComplete(new InvalidOperationException(line)),
+            canCommand: (_, _) => true, held: () => [], lookAtFleet: () => { }, lightShown: () => null, askFrame: _ => { }, say: line => built.ShouldNotBeNull().Writer.TryComplete(new InvalidOperationException(line)),
             initialPage: PilotPage.Home, stop: stop.Token);
         built = System.Threading.Channels.Channel.CreateUnbounded<bool>();
         builder.Looked += made => built.Writer.TryWrite(made);
@@ -150,7 +150,7 @@ public sealed class RenderThreadFrameTimeTests
         async Task<(FleetPages Pages, FleetScreen Screen)> Build()
         {
             // Settled looks before this ask are forgotten; the ask is made at once and the fake clock moves past the builder's gap.
-            while (built!.Reader.TryRead(out _))
+            while (built.ShouldNotBeNull().Reader.TryRead(out _))
             {
             }
             builder.Ask(PilotPage.Home);
@@ -165,7 +165,7 @@ public sealed class RenderThreadFrameTimeTests
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
                     deadline.CancelAfter(TimeSpan.FromSeconds(3));
                     // A wait that is cancelled takes nothing off the channel, unlike a read abandoned half way.
-                    while (!settled && await built!.Reader.WaitToReadAsync(deadline.Token))
+                    while (!settled && await built.ShouldNotBeNull().Reader.WaitToReadAsync(deadline.Token))
                     {
                         settled = built.Reader.TryRead(out var made) && made;
                     }
@@ -182,7 +182,7 @@ public sealed class RenderThreadFrameTimeTests
                     throw new TimeoutException($"the builder settled nothing after an ask: fake clock {clock.GetUtcNow():O}, {clock.Armed} timers armed, builds counted {builderFrames.Builds.Count}");
                 }
             }
-            var latest = builder.Latest!;
+            var latest = builder.Latest.ShouldNotBeNull();
             return (latest.Item1, latest.Item2);
         }
         // One delta applied, so the next build is of a changed fleet.

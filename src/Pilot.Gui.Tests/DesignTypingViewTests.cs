@@ -16,7 +16,7 @@ public sealed class DesignTypingViewTests
     private static DesignsScreen WithDraft()
     {
         var sample = PageData.DesignsFor("sample", Now);
-        var doc = sample.Open!.Doc!;
+        var doc = sample.Open.ShouldNotBeNull().Doc.ShouldNotBeNull();
         var draft = doc with { Cells = [doc.Cells[0], doc.Cells[1] with { Objective = "Shows the settings, grouped, with the one that changed first. " + new string('x', 5) }] };
         return sample with { Open = sample.Open with { Draft = draft } };
     }
@@ -75,7 +75,7 @@ public sealed class DesignTypingViewTests
     {
         using var rig = new Rig();
         rig.View.BeginEdit(1, "objective").ShouldBeTrue();
-        rig.View.Editor.Text.ShouldBe(rig.Screen.Open!.Notebook!.Cells[1].Objective);
+        rig.View.Editor.Text.ShouldBe(rig.Screen.Open.ShouldNotBeNull().Notebook.ShouldNotBeNull().Cells[1].Objective);
         rig.Paint();
 
         var all = rig.Arranged();
@@ -103,7 +103,7 @@ public sealed class DesignTypingViewTests
         using var rig = new Rig();
         var headings = new List<string?>();
         rig.View.OnEdit = (_, _, _, _, heading) => headings.Add(heading);
-        var first = rig.Screen.Open!.Notebook!.Cells[1].Heading;
+        var first = rig.Screen.Open.ShouldNotBeNull().Notebook.ShouldNotBeNull().Cells[1].Heading;
 
         rig.View.BeginEdit(1, "objective").ShouldBeTrue();
         rig.View.Editor.Text = "Lists the settings, newest first.";
@@ -145,7 +145,7 @@ public sealed class DesignTypingViewTests
         var sample = PageData.DesignsFor("sample", Now);
         foreach (var stored in new string?[] { null, "", new string('x', DesignTitle.MaxLength + 1) })
         {
-            using var rig = new Rig(sample with { Open = DesignPages.Load(sample.Open!.Detail with { Row = sample.Open.Detail.Row with { Title = stored } }) });
+            using var rig = new Rig(sample with { Open = DesignPages.Load(sample.Open.ShouldNotBeNull().Detail with { Row = sample.Open.Detail.Row with { Title = stored } }) });
             var all = rig.Arranged();
             all.Any(a => a.Node.Tooltip != null && a.Node.Tooltip.StartsWith("DSN-1", StringComparison.Ordinal) && !a.Node.Tooltip.Contains('·')).ShouldBeTrue($"the id alone for {stored?.Length.ToString() ?? "null"}");
             SentenceRuns.Texts(all.Select(a => a.Node)).ShouldNotContain(t => t.Contains(new string('x', 10), StringComparison.Ordinal));
@@ -195,7 +195,7 @@ public sealed class DesignTypingViewTests
     {
         // Typing lands in the current draft by cell number, so a page on v1 of a design whose current is v2 offers no edit and says where to type.
         var sample = PageData.DesignsFor("sample", Now);
-        var older = sample with { Open = sample.Open! with { Version = 1 } };
+        var older = sample with { Open = sample.Open.ShouldNotBeNull() with { Version = 1 } };
         using var rig = new Rig(older);
         rig.View.BeginEdit(1, "objective").ShouldBeFalse();
         rig.View.Editing.ShouldBeNull();
@@ -217,7 +217,7 @@ public sealed class DesignTypingViewTests
         rig.View.Editing.ShouldBeNull();
         rig.Edits.ShouldHaveSingleItem().ShouldBe(("DSN-1", "objective", "2", "Typed before the pick."));
 
-        var older = rig.Screen with { Open = rig.Screen.Open! with { Version = 1, Draft = null } };
+        var older = rig.Screen with { Open = rig.Screen.Open.ShouldNotBeNull() with { Version = 1, Draft = null } };
         var all = rig.Arranged(older);
         all.Select(a => a.Node).OfType<Layout.Node.Leaf>().Any(l => l.Content is Layout.Content.TextEditor).ShouldBeFalse("no editor on v1");
         var texts = SentenceRuns.Texts(all.Select(a => a.Node));
@@ -233,7 +233,7 @@ public sealed class DesignTypingViewTests
         using var rig = new Rig();
         rig.View.BeginEdit(1, "objective").ShouldBeTrue();
         rig.View.Editor.Text = "Typed a moment before v3 came.";
-        var open = rig.Screen.Open!;
+        var open = rig.Screen.Open.ShouldNotBeNull();
         var passed = rig.Screen with { Open = open with { Detail = open.Detail with { Row = open.Detail.Row with { Current = 3 } } } };
         var all = rig.Arranged(passed);
         rig.View.Editing.ShouldBeNull();
@@ -248,7 +248,7 @@ public sealed class DesignTypingViewTests
     {
         // The labels the owner copies ("cell 2, published in v2") select like the prose; the offers to type a missing part are the control that opens the editor, so they stay unselectable and read alike.
         var sample = PageData.DesignsFor("sample", Now);
-        var doc = sample.Open!.Doc!;
+        var doc = sample.Open.ShouldNotBeNull().Doc.ShouldNotBeNull();
         var bare = doc with { Objective = null, Cells = [doc.Cells[0] with { Notes = "Some notes." }, doc.Cells[1] with { Objective = null, Notes = "" }] };
         using var rig = new Rig(sample with { Open = sample.Open with { Doc = bare } });
         var texts = rig.Arranged().Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().ToList();
@@ -271,7 +271,7 @@ public sealed class DesignTypingViewTests
     {
         // R1.6 of the review: the check asks for an objective on the design and on every cell, so a missing one has an 'Add objective' like 'Add notes'.
         var sample = PageData.DesignsFor("sample", Now);
-        var doc = sample.Open!.Doc!;
+        var doc = sample.Open.ShouldNotBeNull().Doc.ShouldNotBeNull();
         var bare = doc with { Objective = null, Cells = [doc.Cells[0], doc.Cells[1] with { Objective = null }] };
         using var rig = new Rig(sample with { Open = sample.Open with { Doc = bare } });
         var all = rig.Arranged();
@@ -293,7 +293,7 @@ public sealed class DesignTypingViewTests
     {
         // R3 blocking 1 of the review: the offer hung on the notes' if, so the usual design (an objective, no design notes) showed a false 'Add objective' and two editors once its objective was opened.
         var sample = PageData.DesignsFor("sample", Now);
-        sample.Open!.Doc!.Notes.ShouldBe("", "the sample design has no notes of its own");
+        sample.Open.ShouldNotBeNull().Doc.ShouldNotBeNull().Notes.ShouldBe("", "the sample design has no notes of its own");
         using var rig = new Rig(sample);
         var all = rig.Arranged();
         AddObjectives(all).ShouldBe(0);
@@ -312,7 +312,7 @@ public sealed class DesignTypingViewTests
     {
         // The case R1.6 asked for: the check refuses a design with no objective, so one with notes and no objective must still be able to get it by typing.
         var sample = PageData.DesignsFor("sample", Now);
-        var doc = sample.Open!.Doc! with { Objective = null, Notes = "The design's own notes." };
+        var doc = sample.Open.ShouldNotBeNull().Doc.ShouldNotBeNull() with { Objective = null, Notes = "The design's own notes." };
         using var rig = new Rig(sample with { Open = sample.Open with { Doc = doc } });
         var all = rig.Arranged();
         AddObjectives(all).ShouldBe(1, "the design's; every cell has one");
@@ -327,8 +327,8 @@ public sealed class DesignTypingViewTests
     {
         // R1.5 of the review: the store's draft of a version with no DESIGN.md keeps NOTES.md on the first cell; the page reads the version the same way, so cells 2 and up are not 'draft' with nothing typed.
         var sample = PageData.DesignsFor("sample", Now);
-        var open = sample.Open! with { Doc = null };
-        open.Notebook!.Cells[0].Notes.ShouldBe(open.Notes!.Trim());
+        var open = sample.Open.ShouldNotBeNull() with { Doc = null };
+        open.Notebook.ShouldNotBeNull().Cells[0].Notes.ShouldBe(open.Notes.ShouldNotBeNull().Trim());
         open.Notebook.Cells.Skip(1).ShouldAllBe(c => c.Notes == "");
         var draft = open.Notebook with { Objective = "", Cells = [.. open.Notebook.Cells.Select(c => c with { Objective = "" })] };
         (open with { Draft = draft }).HasDraftChange.ShouldBeFalse("the draft the store makes from the version changes nothing");

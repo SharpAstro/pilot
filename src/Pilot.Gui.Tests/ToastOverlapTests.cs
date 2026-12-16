@@ -58,7 +58,7 @@ public sealed class ToastOverlapTests
         // The card's title is longer than a toast line, its summary is past ToastSummaryFits (cut to 3 lines) and the cut-short line is drawn,
         // and that line's rect overlaps no other text line.
         Stuck().Title.Length.ShouldBeGreaterThan(40);
-        Stuck().Summary!.Length.ShouldBeGreaterThan(PilotChrome<RgbaImage>.ToastSummaryFits);
+        Stuck().Summary.ShouldNotBeNull().Length.ShouldBeGreaterThan(PilotChrome<RgbaImage>.ToastSummaryFits);
         var cutShort = seen.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: var v } } && PilotChrome<RgbaImage>.ToastCutLabel.Contains(v.Trim()) && v.Trim().Length > 0).ToArray();
         cutShort.ShouldNotBeEmpty("the cut-short line is drawn");
 
@@ -73,7 +73,7 @@ public sealed class ToastOverlapTests
         // The summary's words are in its own ink: the leg's link row under it is 12 units too, in the link's.
         var between = texts.Where(a => SizeOf(a) == 12f && a.Bounds.Y >= titleBottom - 0.5f && a.Bounds.Y + a.Bounds.Height <= cutTop + 0.5f).OrderBy(a => a.Bounds.Y).ToArray();
         var summaryWords = between.Where(a => between.Length > 0 && InkOf(a) == InkOf(between[0])).ToArray();
-        var squeezedSummary = string.Concat(Stuck().Summary!.Where(ch => !char.IsWhiteSpace(ch)));
+        var squeezedSummary = string.Concat(Stuck().Summary.ShouldNotBeNull().Where(ch => !char.IsWhiteSpace(ch)));
         summaryWords.ShouldNotBeEmpty($"the summary is drawn between the title (bottom {titleBottom}) and the cut-short line (top {cutTop}); the text leaves: "
             + string.Join(" | ", texts.Select(a => $"{SizeOf(a)}@{a.Bounds.Y:0.#}:{((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value.Trim()}")));
         summaryWords.ShouldAllBe(a => squeezedSummary.Contains(string.Concat(((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value.Where(ch => !char.IsWhiteSpace(ch) && ch != '…'))),

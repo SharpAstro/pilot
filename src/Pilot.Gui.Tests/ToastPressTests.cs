@@ -323,7 +323,7 @@ public sealed class ToastPressTests
                         && a.Bounds.X + a.Bounds.Width <= b.X + b.Width + 0.5f && a.Bounds.Y + a.Bounds.Height <= b.Y + b.Height + 0.5f)
                     .Select(a => (a.Node as Layout.Node.Leaf)?.Content as Layout.Content.Text)
                     .Where(t => t is { } && t.Value.Trim().Length > 0)
-                    .Select(t => t!.Color));
+                    .Select(t => t.ShouldNotBeNull().Color));
                 drawnInk.ShouldNotBeEmpty("the refusal's words are drawn as text whose colour is read here");
                 // Two frames after the refusal is noted: the toast is drawn with it, and the ground is read from those pixels.
                 rig.Frame(CardsScreen.From([Card()]), 3);

@@ -150,12 +150,12 @@ public sealed class FlightMapLayersTests
         var view = new FlightsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Mode = FlightsViewMode.Canvas, Play = new PlayFilter() };
         var screen = new FlightsScreen(Lines(), "test", Live.At);
 
-        view.Play!.ShowEverything();
+        view.Play.ShouldNotBeNull().ShowEverything();
         view.Render(screen, new RectF32(0, 0, 1280, 800));
         view.Map.Route("L").ShouldNotBeNull();
         view.Map.Routes.Count.ShouldBe(Lines().Length);
 
-        view.Play!.ShowInPlay();
+        view.Play.ShouldNotBeNull().ShowInPlay();
         view.Render(screen, new RectF32(0, 0, 1280, 800));
         view.Map.Route("L").ShouldBeNull();
     }
@@ -228,11 +228,11 @@ public sealed class FlightMapLayersTests
     public void ALayerOffLeavesItsMarksOffTheMapAndItsHitRegionsGone()
     {
         var all = FlightMap.Build(Lines(), new FlightMapLayerState());
-        var gate = all.Route("B")!.Gate!;
-        var landedAirport = all.Route("L")!.Airports[0];
+        var gate = all.Route("B").ShouldNotBeNull().Gate.ShouldNotBeNull();
+        var landedAirport = all.Route("L").ShouldNotBeNull().Airports[0];
         // The held plane sits at its gate, over it.
-        all.At(gate.X, gate.Y)!.Value.Flight.ShouldBe("B");
-        all.At(landedAirport.X, landedAirport.Y)!.Value.Flight.ShouldBe("L");
+        all.At(gate.X, gate.Y).ShouldNotBeNull().Value.Flight.ShouldBe("B");
+        all.At(landedAirport.X, landedAirport.Y).ShouldNotBeNull().Value.Flight.ShouldBe("L");
 
         var noHeld = FlightMap.Build(Lines(), new FlightMapLayerState { ShowHeld = false });
         noHeld.Route("B").ShouldBeNull();
@@ -246,7 +246,7 @@ public sealed class FlightMapLayersTests
         noLanded.Routes.Select(r => r.Flight).ShouldNotContain("L");
         // Every point the landed flight's marks held now answers something else, or nothing.
         noLanded.At(landedAirport.X, landedAirport.Y)?.Flight.ShouldNotBe("L");
-        noLanded.At(all.Route("L")!.Destination.X, all.Route("L")!.Destination.Y)?.Flight.ShouldNotBe("L");
+        noLanded.At(all.Route("L").ShouldNotBeNull().Destination.X, all.Route("L").ShouldNotBeNull().Destination.Y)?.Flight.ShouldNotBe("L");
     }
 
     [Fact]

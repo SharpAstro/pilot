@@ -96,8 +96,8 @@ public sealed class NotificationsBarTests
         open.PageBounds.ShouldNotBeNull();
         shut.PageBounds.ShouldBe(open.PageBounds, "the page is laid out into the same rect, open or collapsed");
 
-        var page = open.PageBounds!.Value;
-        var panel = open.CardsBounds!.Value;
+        var page = open.PageBounds.ShouldNotBeNull().Value;
+        var panel = open.CardsBounds.ShouldNotBeNull().Value;
         (panel.X + panel.Width).ShouldBe(page.X + page.Width + Pilot.Ui.NotificationsHost.StripWidth * dpi, 0.5f, "the bar ends where the page and the strip beside it do, the window's edge");
         panel.X.ShouldBeGreaterThan(page.X, "the bar covers the page's right side only");
         (page.X + page.Width).ShouldBe(width - Pilot.Ui.NotificationsHost.StripWidth * dpi, 1f, "the strip's column is reserved: the page ends at it, open or collapsed");
@@ -167,7 +167,7 @@ public sealed class NotificationsBarTests
         var regions = new List<ClickableRegion>();
         chrome.Rail.CollectPaintedRegions(regions);
         var entry = regions.Where(r => r.Result is HitResult.ListItemHit).Last();
-        entry.OnClick!.Invoke(InputModifier.None);
+        entry.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
     }
 
     [Fact]
@@ -201,7 +201,7 @@ public sealed class NotificationsBarTests
         var at = LayerRegions(chrome).First(r => r.Result is HitResult.ButtonHit b && b.Action == action);
         // A button's own press is not the bell's: the chrome leaves it alone, and the region's click runs.
         chrome.PressNotification(at.Result).ShouldBeFalse();
-        at.OnClick!.Invoke(InputModifier.None);
+        at.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         return true;
     }
 

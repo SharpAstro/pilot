@@ -59,7 +59,7 @@ public sealed partial class InPlayTests
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);
+            Directory.Delete(PathFolder.Of(file), recursive: true);
         }
     }
 
@@ -71,7 +71,7 @@ public sealed partial class InPlayTests
         Chrome(renderer, file).Play.InPlay.ShouldBeTrue();
         Chrome(renderer).Play.InPlay.ShouldBeTrue();
 
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        Directory.CreateDirectory(PathFolder.Of(file));
         try
         {
             foreach (var content in new[] { "", "not json", "{", "[]", "{}", "{ \"inPlay\": \"no\" }", "{ \"inPlay\": null }", "\0\0\0" })
@@ -85,7 +85,7 @@ public sealed partial class InPlayTests
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);
+            Directory.Delete(PathFolder.Of(file), recursive: true);
         }
     }
 
@@ -114,7 +114,7 @@ public sealed partial class InPlayTests
         using var renderer = NewRenderer();
         var chrome = Chrome(renderer);
 
-        chrome.Home.OnFlight!(Flights().Lines.Single(l => l.Code == "LAND2"));
+        chrome.Home.OnFlight.ShouldNotBeNull()(Flights().Lines.Single(l => l.Code == "LAND2"));
 
         chrome.Page.ShouldBe(PilotPage.Flights);
         chrome.Flights.OpenCode.ShouldBe("LAND2");
@@ -144,11 +144,11 @@ public sealed partial class InPlayTests
         using var renderer = NewRenderer();
         var chrome = Chrome(renderer);
 
-        chrome.Home.OnFlight!(Flights().Lines.Single(l => l.Code == "FLY1"));
+        chrome.Home.OnFlight.ShouldNotBeNull()(Flights().Lines.Single(l => l.Code == "FLY1"));
         Describe(chrome.Flights.Tree(Flights())).ShouldNotContain("outside In play");
 
         chrome.Play.ShowEverything();
-        chrome.Home.OnFlight!(Flights().Lines.Single(l => l.Code == "LAND2"));
+        chrome.Home.OnFlight.ShouldNotBeNull()(Flights().Lines.Single(l => l.Code == "LAND2"));
         Describe(chrome.Flights.Tree(Flights())).ShouldNotContain("outside In play");
     }
 
@@ -159,7 +159,7 @@ public sealed partial class InPlayTests
         var chrome = Chrome(renderer);
         var ended = Sessions().Lines.Single(l => l.Name == "s-ended");
 
-        chrome.Home.OnSession!(ended);
+        chrome.Home.OnSession.ShouldNotBeNull()(ended);
 
         chrome.Page.ShouldBe(PilotPage.Sessions);
         chrome.Sessions.Transcript.IsOpen.ShouldBeTrue();
@@ -186,7 +186,7 @@ public sealed partial class InPlayTests
         var chrome = Chrome(renderer);
         var job = Jobs().Lines.Single(l => l.Id == "jnew").Row with { Owner = "aaaa0004" };
 
-        chrome.Jobs.OnSession!(job);
+        chrome.Jobs.OnSession.ShouldNotBeNull()(job);
 
         chrome.Page.ShouldBe(PilotPage.Sessions);
         chrome.Sessions.Transcript.Key.ShouldBe(Sessions().Lines.Single(l => l.Name == "s-ended").Key);
@@ -194,7 +194,7 @@ public sealed partial class InPlayTests
 
         using var other = NewRenderer();
         var repos = Chrome(other);
-        repos.Repos.OnSession!(Sessions().Lines.Single(l => l.Name == "s-failed"));
+        repos.Repos.OnSession.ShouldNotBeNull()(Sessions().Lines.Single(l => l.Name == "s-failed"));
         repos.Page.ShouldBe(PilotPage.Sessions);
         Describe(repos.Sessions.Tree(Sessions())).ShouldContain("s-failed is outside In play");
     }
@@ -205,7 +205,7 @@ public sealed partial class InPlayTests
         using var renderer = NewRenderer();
         var chrome = Chrome(renderer);
 
-        chrome.Home.OnJob!(Jobs().Lines.Single(l => l.Id == "jold"));
+        chrome.Home.OnJob.ShouldNotBeNull()(Jobs().Lines.Single(l => l.Id == "jold"));
 
         chrome.Page.ShouldBe(PilotPage.Jobs);
         var text = Describe(chrome.Jobs.Tree(Jobs()));

@@ -130,7 +130,7 @@ public sealed class StreamingChatTests
         chat.Render(new RectF32(0, 0, 1280, 800));
         var regions = new List<ClickableRegion>();
         chat.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
     }
 
     private static ImmutableArray<Layout.ArrangedNode<float>> Pixels(ChatView<RgbaImage> chat, RgbaImageRenderer renderer, int width, int height) =>
@@ -359,7 +359,7 @@ public sealed class StreamingChatTests
         var chat = Chat(renderer, () => Whole(Tail(false)));
         await Open(chat, 5);
         chat.Close();
-        var whole = ChatStatus.Line(Timings(20))!;
+        var whole = ChatStatus.Line(Timings(20)).ShouldNotBeNull();
         whole.ShouldBe("first word 3.1 s (median 4.3 s), turn 28 s (median 27 s) · last 20 messages");
 
         // Wide: the whole line is drawn, nothing cut; it carries its whole text on hover.

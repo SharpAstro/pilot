@@ -121,7 +121,7 @@ public sealed class PullRequestActionsTests
     {
         var flying = Pr("SharpAstro/pilot", 536, PullRequestKind.ChecksRunning, "Checks running", flight: "PIL525") with { Draft = true };
         Kinds(flying).ShouldNotContain(PullRequestActionKind.Review);
-        PullRequestActions.FlightReviewSaid(flying)!.Value.Label.ShouldBe("In flight");
+        PullRequestActions.FlightReviewSaid(flying).ShouldNotBeNull().Value.Label.ShouldBe("In flight");
         PullRequestActions.FlightReviewSaid(flying with { Review = PullRequestReview.Passed }).ShouldBeNull();
         PullRequestActions.FlightReviewSaid(flying with { Flight = null }).ShouldBeNull();
 
@@ -232,7 +232,7 @@ public sealed class PullRequestActionsTests
         ButtonOrNull(arranged, Id(plain, "address-review")).ShouldBeNull();
 
         // A read that shows another review word takes over, and the row is no longer waiting on the fixer.
-        var read = Screen(screen.Row! with { PullRequests = [plain with { Review = PullRequestReview.Reviewing }] });
+        var read = Screen(screen.Row.ShouldNotBeNull() with { PullRequests = [plain with { Review = PullRequestReview.Reviewing }] });
         Words(Arrange(renderer, page, read)).ShouldNotContain("fixing");
 
         // The node's refusal, in its words.
@@ -320,7 +320,7 @@ public sealed class PullRequestActionsTests
         var (_, page) = Window(renderer);
         var screen = Screen();
         var arranged = Arrange(renderer, page, screen, width, 1100f);
-        var prs = screen.Row!.PullRequests;
+        var prs = screen.Row.ShouldNotBeNull().PullRequests;
         PullRequestRow P(int number) => prs.Single(p => p.Number == number);
 
         // Which buttons each row has, by state.
@@ -394,7 +394,7 @@ public sealed class PullRequestActionsTests
         var screen = Screen();
         var arranged = Arrange(renderer, page, screen);
         string Tooltip(PullRequestRow pr, string action) => arranged.Single(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == Id(pr, action)).Node.Tooltip.ShouldNotBeNull();
-        Tooltip(screen.Row!.PullRequests[0], "merge").ShouldContain("SharpAstro/pilot#252");
+        Tooltip(screen.Row.ShouldNotBeNull().PullRequests[0], "merge").ShouldContain("SharpAstro/pilot#252");
         Tooltip(screen.Row.PullRequests[1], "merge").ShouldContain("checks are still running");
         Tooltip(screen.Row.PullRequests[3], "go-around").ShouldContain("TIA1799");
         Tooltip(screen.Row.PullRequests[4], "start-review").ShouldContain("pilot review pr");
@@ -428,7 +428,7 @@ public sealed class PullRequestActionsTests
 
         // The rows' buttons: through the same hook, so the same card and the same choice.
         var arranged = Arrange(renderer, page, screen);
-        var prs = screen.Row!.PullRequests;
+        var prs = screen.Row.ShouldNotBeNull().PullRequests;
         Click(arranged, Id(prs[0], "merge"));
         Click(arranged, Id(prs[1], "merge"));
         Click(arranged, Id(prs[3], "go-around"));
@@ -456,7 +456,7 @@ public sealed class PullRequestActionsTests
         page.OnOpen = opened.Add;
         var screen = Screen();
         var arranged = Arrange(renderer, page, screen);
-        var prs = screen.Row!.PullRequests;
+        var prs = screen.Row.ShouldNotBeNull().PullRequests;
 
         Click(arranged, Id(prs[4], "start-review"));
         reviewed.ShouldBe(["review-pr pr/SharpAstro/tianwen#1820 [] gui"]);
@@ -478,7 +478,7 @@ public sealed class PullRequestActionsTests
         var answer = new TaskCompletionSource();
         page.OnReview = (_, _) => answer.Task;
         var screen = Screen();
-        var pr = screen.Row!.PullRequests[4];
+        var pr = screen.Row.ShouldNotBeNull().PullRequests[4];
         static string[] Words(ImmutableArray<Layout.ArrangedNode<float>> arranged) =>
             [.. arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value)];
         Arrange(renderer, page, screen);
@@ -511,7 +511,7 @@ public sealed class PullRequestActionsTests
         var changed = 0;
         page.Changed = () => changed++;
         var screen = Screen();
-        var pr = screen.Row!.PullRequests[4];
+        var pr = screen.Row.ShouldNotBeNull().PullRequests[4];
         static string[] Words(ImmutableArray<Layout.ArrangedNode<float>> arranged) =>
             [.. arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value)];
 
@@ -537,7 +537,7 @@ public sealed class PullRequestActionsTests
         var screen = Screen();
         _ = page.Tree(screen);
         var rowsBefore = page.VisiblePullRequests.ToList();
-        var prs = screen.Row!.PullRequests;
+        var prs = screen.Row.ShouldNotBeNull().PullRequests;
 
         await page.ReviewAsync(prs[4]);
         page.ReviewRefused.ShouldBe("review SharpAstro/tianwen#1820 refused: SharpAstro/tianwen#1820 is merged, not open");
@@ -588,7 +588,7 @@ public sealed class PullRequestActionsTests
         var answer = new TaskCompletionSource();
         page.OnReview = (_, _) => answer.Task;
         var screen = Screen();
-        var pr = screen.Row!.PullRequests[4];
+        var pr = screen.Row.ShouldNotBeNull().PullRequests[4];
         var arranged = Arrange(renderer, page, screen);
         Texts(arranged).ShouldContain("Review");
         Texts(arranged).ShouldNotContain("Starting review…");
@@ -621,7 +621,7 @@ public sealed class PullRequestActionsTests
         using var renderer = new RgbaImageRenderer(1280, 900);
         var (_, page) = Window(renderer);
         var screen = Screen(Row() with { PullRequests = [Pr("SharpAstro/DIR.Lib", 301, PullRequestKind.Behind, "Behind", review: PullRequestReview.Reviewing)] });
-        var pr = screen.Row!.PullRequests[0];
+        var pr = screen.Row.ShouldNotBeNull().PullRequests[0];
         var arranged = Arrange(renderer, page, screen);
         Texts(arranged).ShouldContain("Reviewing…");
         TooltipOf(arranged, "Reviewing…").ShouldBe("Pilot is reviewing SharpAstro/DIR.Lib#301");
@@ -640,7 +640,7 @@ public sealed class PullRequestActionsTests
         var why = refused ? "SharpAstro/tianwen#1820 is merged, not open" : "the node's socket is not there";
         page.OnReview = (_, _) => Task.FromException(refused ? new InvalidOperationException(why) : new IOException(why));
         var screen = Screen();
-        var pr = screen.Row!.PullRequests[4];
+        var pr = screen.Row.ShouldNotBeNull().PullRequests[4];
 
         await page.ReviewAsync(pr);
         var arranged = Arrange(renderer, page, screen);

@@ -74,9 +74,9 @@ public sealed class TerminalTests
         flights.OpenMenu(screen.Lines[0], 0, new PointerPress(10f, 10f, MouseButton.Right, InputModifier.None, 1));
 
         flights.MenuItems.Select(i => i.Label).ShouldBe(["Start render", "Remove render…", "Plan a leg…", "Hold…", "Open flight", "Open its plane's folder", "Open its repo's folder", "Copy TIA1611", "Copy its branch"]);
-        flights.MenuItems[0].OnChoose!();
+        flights.MenuItems[0].OnChoose.ShouldNotBeNull()();
         acted.ShouldHaveSingleItem().Verb.ShouldBe(Verbs.StartLeg);
-        flights.MenuItems[^1].OnChoose!();
+        flights.MenuItems[^1].OnChoose.ShouldNotBeNull()();
         copied.ShouldBe(["flight/tia1611"]);
 
         chrome.About.Facts = () => AboutFacts.For("pilot-gui", null, "node.sock");
@@ -104,7 +104,7 @@ public sealed class TerminalTests
         flights.Tree(screen);
 
         flights.OpenMenu(screen.Lines[0], 0, new PointerPress(10f, 10f, MouseButton.Right, InputModifier.None, 1));
-        flights.MenuItems.Single(i => i.Label == "Remove render…").OnChoose!();
+        flights.MenuItems.Single(i => i.Label == "Remove render…").OnChoose.ShouldNotBeNull()();
 
         // The field lands in the cells under the buttons, asking; Enter sends the verb with the why.
         acted.ShouldBeEmpty();
@@ -119,7 +119,7 @@ public sealed class TerminalTests
 
         // Plan a leg says its start in the chat's box, which the terminal then holds the keyboard for.
         flights.OpenMenu(screen.Lines[0], 0, new PointerPress(10f, 10f, MouseButton.Right, InputModifier.None, 1));
-        flights.MenuItems.Single(i => i.Label == "Plan a leg…").OnChoose!();
+        flights.MenuItems.Single(i => i.Label == "Plan a leg…").OnChoose.ShouldNotBeNull()();
         chrome.Page.ShouldBe(PilotPage.Chat);
         chrome.Chat.Input.Text.ShouldBe("plan a leg on TIA1611: ");
         acted.Count.ShouldBe(1);
@@ -240,12 +240,12 @@ public sealed class TerminalTests
         described.ShouldContain("reported");
 
         // Unfolded, the result sits under its call, not after the words that came between them.
-        Regions().Single(r => r.Result is HitResult.ButtonHit { Action: "transcript:call:0" }).OnClick!.Invoke(InputModifier.None);
+        Regions().Single(r => r.Result is HitResult.ButtonHit { Action: "transcript:call:0" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         described = Described();
         described.IndexOf("└ one", StringComparison.Ordinal).ShouldBeLessThan(described.IndexOf("Meanwhile,", StringComparison.Ordinal));
         described.ShouldContain("five");
 
-        Regions().Single(r => r.Result is HitResult.ButtonHit { Action: "transcript:copy:3" }).OnClick!.Invoke(InputModifier.None);
+        Regions().Single(r => r.Result is HitResult.ButtonHit { Action: "transcript:copy:3" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         copied.ShouldBe(["rm -rf build"]);
         sessions.Transcript.Close();
     }
@@ -288,7 +288,7 @@ public sealed class TerminalTests
         sessions.Render(screen, new RectF32(0, 0, 1280, 800));
         var regions = new List<ClickableRegion>();
         sessions.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "transcript:end" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "transcript:end" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         described = Described();
         described.ShouldContain("Earlier");
@@ -331,7 +331,7 @@ public sealed class TerminalTests
         sessions.CollectPaintedRegions(regions);
         foreach (var link in regions.Where(r => r.Result is HitResult.LinkHit).ToList())
         {
-            link.OnClick!.Invoke(InputModifier.None);
+            link.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         }
         opened.Distinct().ShouldBe(["https://github.com/x/y/pull/1"]);
         sessions.Transcript.Close();
@@ -373,7 +373,7 @@ public sealed class TerminalTests
             sessions.CollectPaintedRegions(regions);
             return regions;
         }
-        void Click(string action) => Regions().Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        void Click(string action) => Regions().Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         async Task Loaded(string? agent)
         {
             for (var i = 0; i < 100 && (sessions.Transcript.Agent != agent || sessions.Transcript.Entries.Count < 1); i++)

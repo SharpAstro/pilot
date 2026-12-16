@@ -171,7 +171,7 @@ public sealed class FlightsCanvasTests
         targets.ShouldNotBeEmpty();
         targets.ShouldAllBe(r => r.X >= 0 && r.X + r.Width <= width);
         // Each stop is drawn at the fit's scale, never under half: the first airport's square against its design size.
-        var first = targets.Single(r => r.Tooltip!.StartsWith("F0/leg1:", StringComparison.Ordinal));
+        var first = targets.Single(r => r.Tooltip.ShouldNotBeNull().StartsWith("F0/leg1:", StringComparison.Ordinal));
         var scale = first.Width / (2f * FlightMap.AirportRadius);
         scale.ShouldBe(view.Viewport.Scale, 0.03f);
         scale.ShouldBeGreaterThanOrEqualTo(MapViewport.MinScale - 0.01f);
@@ -207,7 +207,7 @@ public sealed class FlightsCanvasTests
     // What a click at a map point lands on: the last painted region holding it that takes a click, as the router would pick it.
     private static ClickableRegion? TopAtDesign(FlightsView<RgbaImage> view, float designX, float designY)
     {
-        var body = view.MapBody!.Value;
+        var body = view.MapBody.ShouldNotBeNull().Value;
         var (x, y) = (body.X + view.Viewport.ViewX(designX), body.Y + view.Viewport.ViewY(designY));
         var regions = new List<ClickableRegion>();
         view.CollectPaintedRegions(regions);
@@ -241,7 +241,7 @@ public sealed class FlightsCanvasTests
     {
         var (renderer, view) = Show(FlightsViewMode.Canvas, 1280, TwoNodeLines());
         using var _ = renderer;
-        var route = view.Map.Route("C", "se1")!;
+        var route = view.Map.Route("C", "se1").ShouldNotBeNull();
         var c = view.Map.Continents.Single(c => c.Key == "se1");
         var first = route.Airports[0];
         var points = new (float X, float Y)[]
@@ -257,7 +257,7 @@ public sealed class FlightsCanvasTests
             CodeOf(view).ShouldBe("A");
             var hit = TopAtDesign(view, x, y).ShouldNotBeNull();
             hit.Result.ShouldBe(new HitResult.ButtonHit("map:C:row"));
-            hit.OnClick!.Invoke(InputModifier.None);
+            hit.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
             CodeOf(view).ShouldBe("C");
         }
     }
@@ -267,7 +267,7 @@ public sealed class FlightsCanvasTests
     {
         var (renderer, view) = Show(FlightsViewMode.Canvas, 1280, TwoNodeLines());
         using var _ = renderer;
-        var airport = view.Map.Route("B", "de1")!.Airports[0];
+        var airport = view.Map.Route("B", "de1").ShouldNotBeNull().Airports[0];
 
         var hit = TopAtDesign(view, airport.X, airport.Y).ShouldNotBeNull();
         hit.Result.ShouldBe(new HitResult.ButtonHit("map:B:leg:parser"));
@@ -301,7 +301,7 @@ public sealed class FlightsCanvasTests
         CodeOf(view).ShouldBe("A");
 
         // Up from the first row of the second node box lands on the last row of the box above it.
-        TopAtDesign(view, view.Map.Route("C", "se1")!.Destination.X, view.Map.Route("C", "se1")!.Destination.Y)!.Value.OnClick!.Invoke(InputModifier.None);
+        TopAtDesign(view, view.Map.Route("C", "se1").ShouldNotBeNull().Destination.X, view.Map.Route("C", "se1").ShouldNotBeNull().Destination.Y).ShouldNotBeNull().Value.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         CodeOf(view).ShouldBe("C");
         Press(view, InputKey.Up);
         CodeOf(view).ShouldBe("B");
@@ -319,7 +319,7 @@ public sealed class FlightsCanvasTests
         Press(view, InputKey.Home);
         view.HandleInput(new InputEvent.KeyDown(InputKey.D1, InputModifier.Ctrl)).ShouldBeTrue();
         var vp = view.Viewport;
-        var last = view.Map.Route("R13")!;
+        var last = view.Map.Route("R13").ShouldNotBeNull();
         var (_, by, _, bh) = view.Map.RowBand(last);
         // At full size the last row sits below the view.
         vp.ViewY(by + bh).ShouldBeGreaterThan(vp.ViewHeight);
@@ -330,7 +330,7 @@ public sealed class FlightsCanvasTests
         vp.ViewY(by + bh).ShouldBeLessThanOrEqualTo(vp.ViewHeight);
         vp.ViewY(by).ShouldBeGreaterThanOrEqualTo(0f);
         Press(view, InputKey.Home);
-        vp.ViewY(view.Map.RowBand(view.Map.Route("R00")!).Y).ShouldBeGreaterThanOrEqualTo(0f);
+        vp.ViewY(view.Map.RowBand(view.Map.Route("R00").ShouldNotBeNull()).Y).ShouldBeGreaterThanOrEqualTo(0f);
     }
 
     private static ClickableRegion Region(FlightsView<RgbaImage> view, Func<string, bool> tooltip)
@@ -434,7 +434,7 @@ public sealed class FlightsCanvasTests
             }
         });
         using var _ = renderer;
-        var route = view.Map.Route("A")!;
+        var route = view.Map.Route("A").ShouldNotBeNull();
         route.Plane.ShouldBeNull();
         var map = view.Map.At(route.Destination.X, route.Destination.Y).ShouldNotBeNull();
         (map.Kind, map.PullRequest).ShouldBe((MapHitKind.Destination, 7));
@@ -529,8 +529,8 @@ public sealed class FlightsCanvasTests
         using var __ = landed;
         var bright = (night ? Palette.Night : Palette.Standard).Bright;
 
-        view.Map.Route("A")!.Plane.ShouldNotBeNull();
-        landedView.Map.Route("A")!.Plane.ShouldBeNull();
+        view.Map.Route("A").ShouldNotBeNull().Plane.ShouldNotBeNull();
+        landedView.Map.Route("A").ShouldNotBeNull().Plane.ShouldBeNull();
         // The plane's own target, as wide as the ring.
         var ring = Hit(view, "map:A:plane");
         ring.Width.ShouldBe(2f * FlightMap.PlaneRadius * view.Viewport.Scale, 0.5f);

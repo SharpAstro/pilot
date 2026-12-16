@@ -84,7 +84,7 @@ public sealed class NotificationsLongWordTests
         chrome.PageWidget.CollectPaintedRegions(regions);
         foreach (var fold in regions.Where(r => r.Result is HitResult.ButtonHit { Action: var a } && a.EndsWith(":detail", StringComparison.Ordinal)))
         {
-            fold.OnClick!.Invoke(InputModifier.None);
+            fold.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         }
         Frame(T0.AddSeconds(3));
         Frame(T0.AddSeconds(4));

@@ -30,7 +30,7 @@ public sealed class PriorityPickerTests
         _ => null,
     };
 
-    private static string Action(Layout.Node n) => ((HitResult.ButtonHit)n.Hit!).Action;
+    private static string Action(Layout.Node n) => ((HitResult.ButtonHit)n.Hit.ShouldNotBeNull()).Action;
 
     [Fact]
     public void ClosedWithALevelNamesItAndAnArrowDown()

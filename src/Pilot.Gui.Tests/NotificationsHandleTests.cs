@@ -68,7 +68,7 @@ public sealed class NotificationsHandleTests
         var (chrome, renderer) = Draw(false, CardsScreen.Empty);
         using var _ = renderer;
         var at = Handle(chrome);
-        var page = chrome.PageBounds!.Value;
+        var page = chrome.PageBounds.ShouldNotBeNull().Value;
         (at.X + at.Width).ShouldBe(Width, 1f, "the strip sits on the window's right edge");
         at.Width.ShouldBe(NotificationsHost.StripWidth, 1f);
         at.Y.ShouldBe(page.Y, 1f, "from the top of the page area");
@@ -79,7 +79,7 @@ public sealed class NotificationsHandleTests
         PressInWindow(chrome);
         chrome.Notifications.Open.ShouldBeTrue();
         chrome.Page.ShouldBe(PilotPage.Jobs, "the strip toggles the bar and does not open the page");
-        var over = chrome.PageBounds!.Value;
+        var over = chrome.PageBounds.ShouldNotBeNull().Value;
         (over.X + over.Width).ShouldBe(page.X + page.Width, 1f, "open over the page, the page does not move");
         PressAt(chrome, page.X + 40f, page.Y + page.Height / 2f);
         chrome.Notifications.Open.ShouldBeFalse("a press outside the open bar collapses it");
@@ -108,7 +108,7 @@ public sealed class NotificationsHandleTests
         var regions = new List<ClickableRegion>();
         chrome.NotificationsLayer.CollectPaintedRegions(regions);
         regions.Any(r => r.Result is HitResult.ButtonHit { Action: NotificationsHost.HandleAction }).ShouldBeFalse("no strip while docked");
-        var page = chrome.PageBounds!.Value;
+        var page = chrome.PageBounds.ShouldNotBeNull().Value;
         (page.X + page.Width).ShouldBe(Width - NotificationsHost.Style.BarWidth, 1.5f, "docked, the page is the room less the bar");
     }
 

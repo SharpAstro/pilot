@@ -148,7 +148,7 @@ public sealed class CardScreenshotTests
         chrome.ShowsCards.ShouldBeTrue();
         painted.ShouldHaveSingleItem().Width.ShouldBeLessThanOrEqualTo(AttachmentGallery.ThumbWidth + 0.01f);
 
-        Regions(chrome).Single(r => r.Result is HitResult.ButtonHit { Action: "attachment:card:c1:a1b2c3d4e5f6" }).OnClick!.Invoke(InputModifier.None);
+        Regions(chrome).Single(r => r.Result is HitResult.ButtonHit { Action: "attachment:card:c1:a1b2c3d4e5f6" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         chrome.Gallery.Viewing.ShouldNotBeNull().Id.ShouldBe("a1b2c3d4e5f6");
         painted.Clear();
         draw();
@@ -164,7 +164,7 @@ public sealed class CardScreenshotTests
         (full.Width / full.Height).ShouldBe(2f, 0.02f);
 
         // A click closes it, as does Escape.
-        Regions(chrome).Single(r => r.Result is HitResult.ButtonHit { Action: "attachment:close" }).OnClick!.Invoke(InputModifier.None);
+        Regions(chrome).Single(r => r.Result is HitResult.ButtonHit { Action: "attachment:close" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         chrome.Gallery.Viewing.ShouldBeNull();
         chrome.Gallery.Open(new AttachmentRef("a1b2c3d4e5f6", "Screenshot", "png", null));
         chrome.HandleInput(new InputEvent.KeyDown(InputKey.Escape, InputModifier.None)).ShouldBeTrue();
@@ -220,7 +220,7 @@ public sealed class CardScreenshotTests
             (x >= close.X && x <= close.X + close.Width && y >= close.Y && y <= close.Y + close.Height).ShouldBeTrue();
         }
         chrome.CoveredAfterPage(600f, 450f).ShouldBeTrue();
-        close.OnClick!.Invoke(InputModifier.None);
+        close.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         chrome.Gallery.Viewing.ShouldBeNull();
     }
 

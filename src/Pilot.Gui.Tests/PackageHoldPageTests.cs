@@ -144,7 +144,7 @@ public sealed class PackageHoldPageTests
         }
         // A .png path is the stem of the frames; anything else is a folder.
         var stem = capture.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? capture[..^4] : Path.Combine(capture, "package-hold");
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(stem))!);
+        Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(stem)));
         File.WriteAllBytes($"{stem}-{name}.png", SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, width, height));
     }
 

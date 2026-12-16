@@ -165,7 +165,7 @@ public sealed class ToastSurfaceTests
         var toast = rig.ToastRegions();
         var surfaces = toast.Where(r => r.IsSurface).ToList();
         surfaces.ShouldNotBeEmpty("the toast is a surface");
-        var page = rig.Chrome.PageBounds!.Value;
+        var page = rig.Chrome.PageBounds.ShouldNotBeNull().Value;
         foreach (var surface in surfaces)
         {
             surface.X.ShouldBeGreaterThan(page.X + page.Width / 2f, "the toast is at the right");
@@ -181,7 +181,7 @@ public sealed class ToastSurfaceTests
                 {
                     continue;
                 }
-                if (rows.Cast<ClickableRegion?>().FirstOrDefault(r => Inside(r!.Value, x, y)) is { } row)
+                if (rows.Cast<ClickableRegion?>().FirstOrDefault(r => Inside(r.ShouldNotBeNull().Value, x, y)) is { } row)
                 {
                     var open = (X: row.X + 40f, Y: y);
                     if (!surfaces.Any(s => Inside(s, open.X, open.Y)))
@@ -215,7 +215,7 @@ public sealed class ToastSurfaceTests
     }
 
     /// <summary>The index of the first row the list registers (rows outside the clip are not registered, so a scroll shows here and a row's Y alone would not).</summary>
-    private static int TopIndex(Rig rig) => ((HitResult.ListItemHit)rig.SessionRows()[0].Result!).Index;
+    private static int TopIndex(Rig rig) => ((HitResult.ListItemHit)rig.SessionRows()[0].Result.ShouldNotBeNull()).Index;
 
     [Theory]
     [MemberData(nameof(Cases))]

@@ -89,7 +89,7 @@ public sealed class MapViewportTests
         vp.ViewX(map.Width / 2f).ShouldBe(vp.ViewWidth / 2f, 0.5f);
         vp.ViewY(map.Height / 2f).ShouldBe(vp.ViewHeight / 2f, 0.5f);
         // The targets sit where the viewport puts them: two stops' distance on the surface is their design distance times the scale.
-        var stops = Targets(view).Where(r => r.Tooltip!.Contains("/leg", StringComparison.Ordinal)).OrderBy(r => r.X).ToList();
+        var stops = Targets(view).Where(r => r.Tooltip.ShouldNotBeNull().Contains("/leg", StringComparison.Ordinal)).OrderBy(r => r.X).ToList();
         stops.Count.ShouldBeGreaterThan(1);
         var (a, b) = (map.Routes.SelectMany(r => r.Airports).OrderBy(p => p.X).First(), map.Routes.SelectMany(r => r.Airports).OrderBy(p => p.X).Last());
         ((stops[^1].X - stops[0].X) / (b.X - a.X)).ShouldBe(vp.Scale, 0.02f);
@@ -126,7 +126,7 @@ public sealed class MapViewportTests
         view.MapShown.ShouldBeTrue();
         view.Viewport.Scale.ShouldBe(MapViewport.MinScale, 0.001f);
         // The last stop of a route on the right-hand continent is past the right edge: nothing of it shows yet.
-        bool Last() => Targets(view).Any(r => r.Tooltip!.StartsWith("F1/leg24:", StringComparison.Ordinal) && r.X >= 0 && r.X + r.Width <= width);
+        bool Last() => Targets(view).Any(r => r.Tooltip.ShouldNotBeNull().StartsWith("F1/leg24:", StringComparison.Ordinal) && r.X >= 0 && r.X + r.Width <= width);
         Last().ShouldBeFalse();
 
         // Shift+wheel down moves the map left; a few dozen notches bring its far side in.

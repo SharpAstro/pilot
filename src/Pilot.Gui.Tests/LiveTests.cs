@@ -155,7 +155,7 @@ internal sealed class FakeNode
     {
         lock (_lock)
         {
-            _current!.Writer.TryWrite((nodeEvent, null));
+            _current.ShouldNotBeNull().Writer.TryWrite((nodeEvent, null));
         }
     }
 
@@ -165,7 +165,7 @@ internal sealed class FakeNode
         var applied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_lock)
         {
-            _current!.Writer.TryWrite((nodeEvent, applied));
+            _current.ShouldNotBeNull().Writer.TryWrite((nodeEvent, applied));
         }
         return applied.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
@@ -175,7 +175,7 @@ internal sealed class FakeNode
     {
         lock (_lock)
         {
-            _current!.Writer.TryWrite((null, null));
+            _current.ShouldNotBeNull().Writer.TryWrite((null, null));
         }
     }
 
@@ -538,7 +538,7 @@ public sealed class SayBarTests
         // As wide as its widest entry ("Say to ended…" and the rest), every row the same, and on screen.
         menu.Select(r => r.Width).Distinct().ShouldHaveSingleItem().ShouldBeGreaterThan(80f);
         menu.ShouldAllBe(r => r.X >= 0f && r.X + r.Width <= bounds.Width);
-        menu[view.MenuItems.ToList().FindIndex(i => i.Label == "Archive")].OnClick!.Invoke(InputModifier.None);
+        menu[view.MenuItems.ToList().FindIndex(i => i.Label == "Archive")].OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         acted.ShouldHaveSingleItem().Target.ShouldBe("session/bbbb2222");
     }
 
@@ -546,7 +546,7 @@ public sealed class SayBarTests
     {
         var at = regions.FindIndex(r => r.Result is HitResult.ButtonHit hit && hit.Action == action);
         at.ShouldBeGreaterThanOrEqualTo(0, $"no {action} among {string.Join(", ", regions.Select(r => r.Result))}");
-        regions[at].OnClick!.Invoke(InputModifier.None);
+        regions[at].OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
     }
 
     [Fact]

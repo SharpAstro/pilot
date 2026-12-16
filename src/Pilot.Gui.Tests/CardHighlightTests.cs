@@ -64,9 +64,9 @@ public sealed class CardHighlightTests
             Frame();
         }
 
-        public (float X, float Y) BarSpot() => (Chrome.CardsBounds!.Value.X + 40f, Chrome.CardsBounds!.Value.Y + 40f);
+        public (float X, float Y) BarSpot() => (Chrome.CardsBounds.ShouldNotBeNull().Value.X + 40f, Chrome.CardsBounds.ShouldNotBeNull().Value.Y + 40f);
 
-        public (float X, float Y) PageSpot() => (Chrome.PageBounds!.Value.X + 40f, Chrome.PageBounds!.Value.Y + 200f);
+        public (float X, float Y) PageSpot() => (Chrome.PageBounds.ShouldNotBeNull().Value.X + 40f, Chrome.PageBounds.ShouldNotBeNull().Value.Y + 200f);
 
         public void Move((float X, float Y) at) => Chrome.HandleInput(new InputEvent.MouseMove(at.X, at.Y));
 
@@ -229,7 +229,7 @@ public sealed class CardHighlightTests
         early.Wait.ShouldBe(CardsView<RgbaImage>.HighlightFor, "the loop is asked again at the deadline, a timed wake and not a spin");
 
         w.Now = T0 + CardsView<RgbaImage>.HighlightFor;
-        w.Chrome.HighlightOwes()!.Value.Due.ShouldBeTrue("the frame that ends it is owed");
+        w.Chrome.HighlightOwes().ShouldNotBeNull().Value.Due.ShouldBeTrue("the frame that ends it is owed");
         w.Frame();
         w.Chrome.Cards.HighlightedCard.ShouldBeNull();
         w.Chrome.HighlightOwes().ShouldBeNull("once cleared nothing is owed, so the idle window stays idle");

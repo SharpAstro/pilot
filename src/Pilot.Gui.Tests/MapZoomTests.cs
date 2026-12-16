@@ -50,13 +50,13 @@ public sealed class MapZoomTests
     // The map point a surface point is over now, and where a map point sits on the surface.
     private static (float X, float Y) DesignAt(FlightsView<RgbaImage> view, float x, float y)
     {
-        var body = view.MapBody!.Value;
+        var body = view.MapBody.ShouldNotBeNull().Value;
         return (view.Viewport.DesignX(x - body.X), view.Viewport.DesignY(y - body.Y));
     }
 
     private static (float X, float Y) SurfaceOf(FlightsView<RgbaImage> view, (float X, float Y) design)
     {
-        var body = view.MapBody!.Value;
+        var body = view.MapBody.ShouldNotBeNull().Value;
         return (body.X + view.Viewport.ViewX(design.X), body.Y + view.Viewport.ViewY(design.Y));
     }
 
@@ -118,8 +118,8 @@ public sealed class MapZoomTests
         using var _ = renderer;
         var vp = view.Viewport;
         var (fit, panX, panY) = (vp.Scale, vp.PanX, vp.PanY);
-        var centre = DesignAt(view, view.MapBody!.Value.X + vp.ViewWidth / 2f, view.MapBody!.Value.Y + vp.ViewHeight / 2f);
-        var middle = (view.MapBody!.Value.X + vp.ViewWidth / 2f, view.MapBody!.Value.Y + vp.ViewHeight / 2f);
+        var centre = DesignAt(view, view.MapBody.ShouldNotBeNull().Value.X + vp.ViewWidth / 2f, view.MapBody.ShouldNotBeNull().Value.Y + vp.ViewHeight / 2f);
+        var middle = (view.MapBody.ShouldNotBeNull().Value.X + vp.ViewWidth / 2f, view.MapBody.ShouldNotBeNull().Value.Y + vp.ViewHeight / 2f);
 
         view.HandleInput(Ctrl(InputKey.Plus)).ShouldBeTrue();
         show();
@@ -147,7 +147,7 @@ public sealed class MapZoomTests
         var (renderer, view, show) = Open();
         using var _ = renderer;
         var vp = view.Viewport;
-        var body = view.MapBody!.Value;
+        var body = view.MapBody.ShouldNotBeNull().Value;
         var middle = (body.X + vp.ViewWidth / 2f, body.Y + vp.ViewHeight / 2f);
         var centre = DesignAt(view, middle.Item1, middle.Item2);
 
@@ -235,7 +235,7 @@ public sealed class MapZoomTests
     // A surface point inside the map body that no painted target covers (the layers menu and pill have regions too).
     private static (float X, float Y) EmptyPoint(FlightsView<RgbaImage> view)
     {
-        var body = view.MapBody!.Value;
+        var body = view.MapBody.ShouldNotBeNull().Value;
         // Only the targets: the map's own clip region spans the whole body.
         var regions = Regions(view).Where(r => r.Result is HitResult.ButtonHit && r.Width < body.Width * 0.9f).ToList();
         for (var y = body.Y + 8f; y < body.Y + body.Height - 8f; y += 6f)
@@ -489,7 +489,7 @@ public sealed class MapZoomTests
         var regions = new List<ClickableRegion>();
         view.CollectPaintedRegions(regions);
         var pill = regions.Last(r => r.Result is HitResult.ButtonHit { Action: "map:zoom" });
-        var body = view.MapBody!.Value;
+        var body = view.MapBody.ShouldNotBeNull().Value;
         // Bottom-right of the map, inside it.
         pill.X.ShouldBeGreaterThan(body.X + body.Width / 2f);
         pill.Y.ShouldBeGreaterThan(body.Y + body.Height / 2f);

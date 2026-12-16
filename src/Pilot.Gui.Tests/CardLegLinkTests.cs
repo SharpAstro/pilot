@@ -39,7 +39,7 @@ public sealed class CardLegLinkTests
             Choices = goAroundTarget is null ? [] : [new CardChoice { Label = Verbs.RedoLeg("render"), Verb = Verbs.GoAround, Target = goAroundTarget }],
         };
 
-        CardLeg.Of(card).ShouldBe(code is null ? null : new CardLeg(code, leg!));
+        CardLeg.Of(card).ShouldBe(code is null ? null : new CardLeg(code, leg.ShouldNotBeNull()));
         CardLeg.Of(card)?.ToString().ShouldBe(code is null ? null : $"{code}/{leg}");
     }
 
@@ -55,7 +55,7 @@ public sealed class CardLegLinkTests
         view.OnLeg = (code, leg) => opened = (code, leg);
 
         var regions = Regions(view, CardsScreen.From([Card("c1", title, summary)]));
-        regions.Where(r => r.Result is HitResult.ButtonHit { Action: "card:c1:leg" }).ShouldHaveSingleItem().OnClick!.Invoke(InputModifier.None);
+        regions.Where(r => r.Result is HitResult.ButtonHit { Action: "card:c1:leg" }).ShouldHaveSingleItem().OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         opened.ShouldBe(("TIA1611", "leg9"));
     }
@@ -202,7 +202,7 @@ public sealed class CardLegLinkTests
 
         var regions = new List<ClickableRegion>();
         chrome.Cards.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "card:c1:leg" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "card:c1:leg" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         chrome.Render(new SessionsScreen([], "test", Now), screen, cards, new RectF32(0, 0, 900, 700));
 
         chrome.Page.ShouldBe(PilotPage.Flights);

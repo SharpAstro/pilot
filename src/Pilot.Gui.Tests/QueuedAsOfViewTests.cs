@@ -53,7 +53,7 @@ public sealed class QueuedAsOfViewTests
             .QueueGroups.Single(g => g.Members.Any(m => m.Code == code));
         group.Why.ShouldBe(Why);
         group.WhyAsOf(TimeZoneInfo.Local, Now).ShouldBe(FlightPhases.WithAsOf(Why, flights.Max(f => f.QueuedAt), TimeZoneInfo.Local, Now));
-        var note = FlightMap.Build([line]).Route(code)!.Note.ShouldNotBeNull();
+        var note = FlightMap.Build([line]).Route(code).ShouldNotBeNull().Note.ShouldNotBeNull();
         note.Text.ShouldBe($"queued: {expected}");
         note.Whole.ShouldBe($"Queued, not flying: {expected}");
     }
@@ -76,7 +76,7 @@ public sealed class QueuedAsOfViewTests
         var lines = Screen(Flights()).Lines;
 
         lines.Single(l => l.Code == "PIL1").Queued.ShouldNotBeNull().ShouldContain("(as of ");
-        lines.Single(l => l.Code == "PIL1").Queued!.ShouldNotContain("not asked since");
+        lines.Single(l => l.Code == "PIL1").Queued.ShouldNotBeNull().ShouldNotContain("not asked since");
         lines.Single(l => l.Code == "PIL2").Queued.ShouldNotBeNull().ShouldEndWith(", not asked since)");
         lines.Single(l => l.Code == "PIL3").Queued.ShouldBe(Why);
     }

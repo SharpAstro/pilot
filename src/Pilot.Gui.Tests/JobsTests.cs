@@ -410,7 +410,7 @@ public sealed class JobsTests
         // The row's menu asks the same question, and sends nothing by itself.
         jobs.OpenMenu(running, 0, new PointerPress(10f, 10f, MouseButton.Right, InputModifier.None, 1));
         jobs.MenuItems.Select(i => i.Label).Take(2).ShouldBe(["Cancel…", "Force cancel…"]);
-        jobs.MenuItems[1].OnChoose!();
+        jobs.MenuItems[1].OnChoose.ShouldNotBeNull()();
         forced.ShouldBe(["j14"]);
         TestText.Flat(Cells(jobs, screen)).ShouldContain("Force cancel j14?");
 
@@ -463,7 +463,7 @@ public sealed class JobsTests
         var described = Cells(jobs, Screen());
         described.ShouldContain("j14: Passed Parser.NestedGroups");
         described.ShouldContain("output · 4 KB");
-        jobs.Log!.Lines.Length.ShouldBe(2);
+        jobs.Log.ShouldNotBeNull().Lines.Length.ShouldBe(2);
         reads.ShouldBeGreaterThan(0);
     }
 
@@ -520,14 +520,14 @@ public sealed class JobsTests
         var labels = jobs.MenuItems.Select(i => i.Label).ToList();
         labels.ShouldContain("Pause");
         labels.ShouldNotContain("Resume");
-        jobs.MenuItems.First(i => i.Label == "Pause").OnChoose!();
+        jobs.MenuItems.First(i => i.Label == "Pause").OnChoose.ShouldNotBeNull()();
 
         jobs.OpenMenu(paused, 0, new PointerPress(10f, 10f, MouseButton.Right, InputModifier.None, 1));
         labels = jobs.MenuItems.Select(i => i.Label).ToList();
         labels.ShouldContain("Resume");
         labels.ShouldContain("Cancel…");
         labels.ShouldNotContain("Pause");
-        jobs.MenuItems.First(i => i.Label == "Resume").OnChoose!();
+        jobs.MenuItems.First(i => i.Label == "Resume").OnChoose.ShouldNotBeNull()();
 
         sent.ShouldBe(["pause-job j14", "resume-job j16"]);
         new JobsScreen([running, paused], "live", Live.At).Counts.ShouldBe("2 jobs · 1 running · 1 paused");
@@ -566,7 +566,7 @@ public sealed class JobsTests
         var sessions = new List<string>();
         var cancelled = new List<string>();
         jobs.OnCancel = job => { cancelled.Add(job.Id); return Task.FromResult<string?>(null); };
-        jobs.OnSession = job => sessions.Add(job.Owner!);
+        jobs.OnSession = job => sessions.Add(job.Owner.ShouldNotBeNull());
         jobs.OnOpen = _ => { };
         jobs.CopyText = copied.Add;
         var screen = Screen();
@@ -575,14 +575,14 @@ public sealed class JobsTests
         jobs.OpenMenu(screen.Lines[0], 0, new PointerPress(10f, 10f, MouseButton.Right, InputModifier.None, 1));
 
         jobs.MenuItems.Select(i => i.Label).ShouldBe(["Cancel…", "Its session", "Open its log", "Open its folder", "Copy j14", "Copy its command", "Copy its log's path"]);
-        jobs.MenuItems[1].OnChoose!();
+        jobs.MenuItems[1].OnChoose.ShouldNotBeNull()();
         sessions.ShouldBe(["c3d4e5f6"]);
-        jobs.MenuItems[^2].OnChoose!();
+        jobs.MenuItems[^2].OnChoose.ShouldNotBeNull()();
         copied.ShouldBe(["dotnet test j14"]);
 
         // The menu's Cancel… asks, as the button does: it cancelled at once before, so it is chosen here, not only read.
         jobs.OpenMenu(screen.Lines[0], 0, new PointerPress(10f, 10f, MouseButton.Right, InputModifier.None, 1));
-        jobs.MenuItems[0].OnChoose!();
+        jobs.MenuItems[0].OnChoose.ShouldNotBeNull()();
         cancelled.ShouldBeEmpty();
         TestText.Flat(Cells(jobs, screen)).ShouldContain("Cancel j14?");
 
@@ -607,7 +607,7 @@ public sealed class JobsTests
         chrome.LinkCardTranscripts(() => sessions, () => new FlightsScreen([], "live", Live.At));
         chrome.Show(PilotPage.Jobs);
 
-        jobs.OnSession!(Screen().Lines[0].Row);
+        jobs.OnSession.ShouldNotBeNull()(Screen().Lines[0].Row);
 
         chrome.Page.ShouldBe(PilotPage.Sessions);
         chrome.Sessions.Transcript.RowId.ShouldBe("c3d4e5f6");

@@ -65,7 +65,7 @@ public sealed class ButtonLabelCentredTests
         else
         {
             leaf = leaves[0];
-            button = arranged.Where(a => a.Node is not Layout.Node.Leaf && Inside(a.Bounds, leaf.Bounds) && Math.Abs(Convert.ToDouble(a.Bounds.Width) - Convert.ToDouble(context.ToSurfaceX(target.DisabledWidth!.Value))) < 1.5)
+            button = arranged.Where(a => a.Node is not Layout.Node.Leaf && Inside(a.Bounds, leaf.Bounds) && Math.Abs(Convert.ToDouble(a.Bounds.Width) - Convert.ToDouble(context.ToSurfaceX(target.DisabledWidth.ShouldNotBeNull().Value))) < 1.5)
                 .OrderBy(a => Convert.ToDouble(a.Bounds.Width)).First();
         }
         var text = (Layout.Content.Text)((Layout.Node.Leaf)leaf.Node).Content;
@@ -135,7 +135,7 @@ public sealed class ButtonLabelCentredTests
         {
             var regions = new List<ClickableRegion>();
             chrome.Home.CollectPaintedRegions(regions);
-            regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action.StartsWith("summary:", StringComparison.Ordinal)).OnClick!.Invoke(InputModifier.None);
+            regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action.StartsWith("summary:", StringComparison.Ordinal)).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
             chrome.Render(data.Sessions, data.Flights, null, data.Jobs, null, null, null, bounds);
         }
         var tree = chrome.Home.Tree(HomeOf(data));
@@ -170,7 +170,7 @@ public sealed class ButtonLabelCentredTests
             _ = chrome.PullRequests.RefreshAsync();
         }
         var data = PageData.For("sample");
-        Centred(chrome.PullRequests.Tree(data.PullRequests!, Width), renderer, new Target(running ? "Refreshing…" : "Refresh", "prs:refresh"));
+        Centred(chrome.PullRequests.Tree(data.PullRequests.ShouldNotBeNull(), Width), renderer, new Target(running ? "Refreshing…" : "Refresh", "prs:refresh"));
         pending.TrySetResult();
     }
 
@@ -205,7 +205,7 @@ public sealed class ButtonLabelCentredTests
         var tree = chrome.Home.Tree(home);
         foreach (var line in new[] { live.First(), live.Last() })
         {
-            var label = home.OwnerChip(home.Machines![0], machine.Processes![line == live.First() ? 0 : 1])!.Label;
+            var label = home.OwnerChip(home.Machines.ShouldNotBeNull()[0], machine.Processes.ShouldNotBeNull()[line == live.First() ? 0 : 1]).ShouldNotBeNull().Label;
             Centred(tree, renderer, new Target(label, "home:machine:", MayEndInEllipsis: true));
         }
     }

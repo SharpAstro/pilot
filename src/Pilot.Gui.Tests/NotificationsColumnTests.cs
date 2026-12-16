@@ -204,7 +204,7 @@ public sealed class NotificationsColumnTests
         // Every dimmed word reads at AA on the toned fill it is drawn on (the success tone read 4.49:1 with the plain Dim).
         foreach (var (word, frame) in new[] { ("Job", FrameOf("Job")), ("437", FrameOf("437")), ("took", ok) })
         {
-            Contrast.Ratio(InkOf(word), frame.Background!.Value).ShouldBeGreaterThanOrEqualTo(Contrast.AA, $"'{word}' on its history card's fill");
+            Contrast.Ratio(InkOf(word), frame.Background.ShouldNotBeNull().Value).ShouldBeGreaterThanOrEqualTo(Contrast.AA, $"'{word}' on its history card's fill");
         }
     }
 }

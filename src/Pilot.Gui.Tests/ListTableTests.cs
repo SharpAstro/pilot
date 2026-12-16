@@ -244,9 +244,9 @@ public sealed class ListTableTests : IDisposable
         }
         finally
         {
-            if (Directory.Exists(Path.GetDirectoryName(path)!))
+            if (Directory.Exists(PathFolder.Of(path)))
             {
-                Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+                Directory.Delete(PathFolder.Of(path), recursive: true);
             }
         }
     }
@@ -363,7 +363,7 @@ public sealed class ListTableTests : IDisposable
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+            Directory.Delete(PathFolder.Of(path), recursive: true);
         }
     }
 
@@ -869,7 +869,7 @@ public sealed class ListTableTests : IDisposable
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+            Directory.Delete(PathFolder.Of(path), recursive: true);
         }
     }
 
@@ -882,7 +882,7 @@ public sealed class ListTableTests : IDisposable
     public void ASettingsFileThatCannotBeReadMeansTheDefaults(string content)
     {
         var path = TempFile();
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(PathFolder.Of(path));
         try
         {
             File.WriteAllText(path, content);
@@ -895,7 +895,7 @@ public sealed class ListTableTests : IDisposable
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+            Directory.Delete(PathFolder.Of(path), recursive: true);
         }
     }
 
@@ -918,7 +918,7 @@ public sealed class ListTableTests : IDisposable
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+            Directory.Delete(PathFolder.Of(path), recursive: true);
         }
     }
 

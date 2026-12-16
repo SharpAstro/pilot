@@ -44,14 +44,14 @@ public sealed class NodeRowFeedTests : IAsyncDisposable
         await Until(() => _node.OpenCount == 1);
         _node.Send(Live.Snapshot(1, "s-1") with { Node = new NodeRow { Autopilot = true } });
         await Until(() => _feed.Node is { Autopilot: true });
-        _feed.Node!.Maintenance.ShouldBeFalse();
+        _feed.Node.ShouldNotBeNull().Maintenance.ShouldBeFalse();
         _feed.Node.MachinePrefix.ShouldBe("SE1");
 
         var before = _feed.Version;
         _node.Send(new NodeChangedEvent { Seq = 2, At = Live.At, Row = new NodeRow { Maintenance = true, Autopilot = true, AcceptsFleetFlights = true } });
         await Until(() => _feed.Node is { Maintenance: true });
 
-        _feed.Node!.AcceptsFleetFlights.ShouldBeTrue();
+        _feed.Node.ShouldNotBeNull().AcceptsFleetFlights.ShouldBeTrue();
         _feed.Version.ShouldBeGreaterThan(before);
         _feed.Node.MachinePrefix.ShouldBe("SE1");
         _asked.ShouldBe(1);

@@ -245,7 +245,7 @@ public sealed class HeaderBarTests
         var arranged = Layout.Engine.Arrange(TopBar.Build(new PageHeader("flights"), Parts(nodes, new PlayFilter())),
             new Rect<float>(0, 0, width, 400), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
 
-        var segments = arranged.Where(a => HeaderBar.IsNodeSegment(a.Node)).Select(a => (Action: ((HitResult.ButtonHit)a.Node.Hit!).Action, a.Bounds)).ToList();
+        var segments = arranged.Where(a => HeaderBar.IsNodeSegment(a.Node)).Select(a => (Action: ((HitResult.ButtonHit)a.Node.Hit.ShouldNotBeNull()).Action, a.Bounds)).ToList();
         segments.Select(s => s.Action).ShouldBe(["nodes:all", .. marks.Select(m => $"nodes:{m.Key}")], "every segment once, with its own hit");
         foreach (var (action, bounds) in segments)
         {

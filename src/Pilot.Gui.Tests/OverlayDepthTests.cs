@@ -99,7 +99,7 @@ public sealed class OverlayDepthTests
             var regions = Regions(Chrome.NotificationsLayer);
             var button = regions.Last(r => r.Result is HitResult.ButtonHit b && b.Action.StartsWith($"toast:{cardId}:", StringComparison.Ordinal));
             var (cx, cy) = (button.X + button.Width / 2f, button.Y + button.Height / 2f);
-            var toast = regions.Where(r => cx >= r.X && cx < r.X + r.Width && cy >= r.Y && cy < r.Y + r.Height).MaxBy(r => r.Width * r.Height)!;
+            var toast = regions.Where(r => cx >= r.X && cx < r.X + r.Width && cy >= r.Y && cy < r.Y + r.Height).MaxBy(r => r.Width * r.Height).ShouldNotBeNull();
             return new RectF32(toast.X, toast.Y, toast.Width, toast.Height);
         }
 

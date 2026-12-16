@@ -134,7 +134,7 @@ public sealed class ReposPageTests
         var worktree = screen[0].Worktrees[0];
         worktree.Activity.ShouldBe("waiting");
         worktree.LastMessage.ShouldBe("permission to run: dotnet test");
-        worktree.Session!.Name.ShouldBe("asks");
+        worktree.Session.ShouldNotBeNull().Name.ShouldBe("asks");
     }
 
     [Fact]
@@ -387,9 +387,9 @@ public sealed class ReposPageTests
         var now = DateTimeOffset.UtcNow;
 
         FleetPages pages = watch.Pages("node.sock", here, filter, now);
-        await Until(() => (pages = watch.Pages("node.sock", here, filter, now)).Repos!.Lines.Count == 2);
+        await Until(() => (pages = watch.Pages("node.sock", here, filter, now)).Repos.ShouldNotBeNull().Lines.Count == 2);
 
-        pages.Repos!.Lines.Select(l => (l.Node!.Name, l.Name)).ShouldBe([("SE1", "orbit"), ("LE1", "orbit-laptop")]);
+        pages.Repos.ShouldNotBeNull().Lines.Select(l => (l.Node.ShouldNotBeNull().Name, l.Name)).ShouldBe([("SE1", "orbit"), ("LE1", "orbit-laptop")]);
         pages.Repos.Lines[1].Worktrees.ShouldAllBe(w => w.Node!.Name == "LE1");
 
         // The terminal shows the Node column, and the header's pill picks one node's repos.
@@ -403,7 +403,7 @@ public sealed class ReposPageTests
         hits.ShouldNotContain($"repo:{pages.Repos.Lines[1].Key}:new-flight");
         filter.Line().ShouldBe("[All nodes] SE1 LE1");
         filter.Toggle(filter.Choices.Single(c => c.Name == "LE1").Key);
-        watch.Pages("node.sock", here, filter, now).Repos!.Lines.ShouldHaveSingleItem().Name.ShouldBe("orbit-laptop");
+        watch.Pages("node.sock", here, filter, now).Repos.ShouldNotBeNull().Lines.ShouldHaveSingleItem().Name.ShouldBe("orbit-laptop");
 
         // The same GitHub repo on both nodes (the laptop's clone under another folder name) is one joined row with both clones under it.
         var same = RepoLine.Fleet([
@@ -411,7 +411,7 @@ public sealed class ReposPageTests
             ((NodeMark?)pages.Repos.Lines[1].Node, RepoLine.Build([Sample()[0] with { Name = "orbit-laptop", Path = "/l/orbit" }], [], [], [], [], Live.At)),
         ]);
         var joined = same.ShouldHaveSingleItem();
-        joined.Clones.Select(c => c.Node!.Name).ShouldBe(["LE1", "SE1"]);
+        joined.Clones.Select(c => c.Node.ShouldNotBeNull().Name).ShouldBe(["LE1", "SE1"]);
         joined.Pulls.Count.ShouldBe(Sample()[0].PullRequests.Length);
     }
 

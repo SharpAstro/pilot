@@ -142,7 +142,7 @@ public sealed class PageBuilderTests
         RenderThread.Mark();
         try
         {
-            var pages = rig.Builder.Latest!;
+            var pages = rig.Builder.Latest.ShouldNotBeNull();
             rig.Chrome.Flights.Jobs = pages.Item1.JobRows;
             rig.Chrome.Summaries.Shelf = pages.Item1.Summaries ?? SummaryShelf.Empty;
             rig.Chrome.Render(pages.Item1.Sessions, pages.Item1.Flights, pages.Item1.Cards, pages.Item1.Jobs, pages.Item2, pages.Item1.Repos, pages.Item1.PullRequests,

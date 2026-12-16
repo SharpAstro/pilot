@@ -157,7 +157,7 @@ public sealed class SettingsSearchTests
         chrome.Render(new SessionsScreen([], "test", Live.At), new RectF32(0, 0, 1280, 900));
         var regions = new List<ClickableRegion>();
         chrome.Settings.CollectPaintedRegions(regions);
-        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == "settings:search:clear").OnClick!.Invoke(InputModifier.None);
+        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == "settings:search:clear").OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         chrome.Settings.Search.Text.ShouldBe("");
         Texts(chrome, renderer).ShouldContain("Desktop toasts");
     }

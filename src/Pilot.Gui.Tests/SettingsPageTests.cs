@@ -586,8 +586,8 @@ public sealed class SettingsPageTests
         buttons.ShouldNotContain("settings:checks:refresh");
         buttons.ShouldNotContain("settings:fix:firewall");
 
-        gate!.SetResult(Measured(now, TimeSpan.Zero));
-        await WaitAsync(() => chrome.Settings.Checks!.CheckedAt == now);
+        gate.ShouldNotBeNull().SetResult(Measured(now, TimeSpan.Zero));
+        await WaitAsync(() => chrome.Settings.Checks.ShouldNotBeNull().CheckedAt == now);
         (texts, buttons) = Look(chrome, renderer, now);
         texts.ShouldContain("done · checked 0s ago");
         texts.ShouldNotContain(t => t.StartsWith("checking…", StringComparison.Ordinal));
@@ -620,13 +620,13 @@ public sealed class SettingsPageTests
 
         Draw(chrome);
         await WaitAsync(() => chrome.Settings.Page is not null && chrome.Settings.Checks is not null);
-        chrome.Settings.Page!.Settings.Single(s => s.Key == "update-channel").Pending.ShouldBeTrue();
+        chrome.Settings.Page.ShouldNotBeNull().Settings.Single(s => s.Key == "update-channel").Pending.ShouldBeTrue();
         Look(chrome, renderer, now).Texts.ShouldContain("saved as beta: applies at the next start");
 
         Click(Regions(chrome), "settings:update-channel:beta");
-        await WaitAsync(() => !chrome.Settings.Page!.Settings.Single(s => s.Key == "update-channel").Pending);
+        await WaitAsync(() => !chrome.Settings.Page.ShouldNotBeNull().Settings.Single(s => s.Key == "update-channel").Pending);
 
-        var row = chrome.Settings.Page!.Settings.Single(s => s.Key == "update-channel");
+        var row = chrome.Settings.Page.ShouldNotBeNull().Settings.Single(s => s.Key == "update-channel");
         row.Value.ShouldBe("beta");
         row.Saved.ShouldBe("beta");
         Look(chrome, renderer, now).Texts.ShouldNotContain("saved as beta: applies at the next start");
@@ -671,12 +671,12 @@ public sealed class SettingsPageTests
         // The switch parks its knob and takes no press while the node has it.
         buttons.ShouldNotContain("settings:lan:off");
         buttons.ShouldNotContain("settings:lan:on");
-        chrome.Settings.Page!.Settings.Single(s => s.Key == "lan").Value.ShouldBe("on");
+        chrome.Settings.Page.ShouldNotBeNull().Settings.Single(s => s.Key == "lan").Value.ShouldBe("on");
         // The send runs on the thread pool, so it is waited for; the second press was refused at once, before it.
         await WaitAsync(() => Volatile.Read(ref sends) > 0);
 
         reply.SetResult(new SettingsReply("refused: the node's command line gives lan, and wins", ReplyKind.Refused));
-        await WaitAsync(() => chrome.Settings.Said!.StartsWith("refused", StringComparison.Ordinal));
+        await WaitAsync(() => chrome.Settings.Said.ShouldNotBeNull().StartsWith("refused", StringComparison.Ordinal));
         // Said is set inside the press, before Presses clears it as pending: a look between the two still read "setting…" (PR #1847's
         // Windows run, 2026-12-14). The press's own end is the signal the look waits for, as the tests below wait for theirs.
         await WaitAsync(() => chrome.Settings.Presses.PendingOf("settings:lan:off") is null);
@@ -932,7 +932,7 @@ public sealed class SettingsPageTests
 
         var field = Hovers(chrome, renderer, now).Fields.First(f => f.Placeholder == "or a folder's path, then Enter");
         field.Text = @"D:\clones\own";
-        await field.OnCommit!(field.Text);
+        await field.OnCommit.ShouldNotBeNull()(field.Text);
         await WaitAsync(() => chrome.Settings.Said?.StartsWith("refused", StringComparison.Ordinal) == true);
 
         lock (sent)
@@ -1083,7 +1083,7 @@ public sealed class SettingsPageTests
     }
 
     private static void Click(List<ClickableRegion> regions, string action) =>
-        regions.Where(r => r.Result is HitResult.ButtonHit b && b.Action == action).Select(r => r.OnClick).First(c => c is not null)!.Invoke(InputModifier.None);
+        regions.Where(r => r.Result is HitResult.ButtonHit b && b.Action == action).Select(r => r.OnClick).First(c => c is not null).ShouldNotBeNull().Invoke(InputModifier.None);
 
     private static async Task WaitAsync(Func<bool> done)
     {
