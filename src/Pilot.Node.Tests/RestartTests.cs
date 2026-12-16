@@ -60,7 +60,7 @@ public sealed class RestartTests
         node.App.Services.GetRequiredService<JobRunner>().Run(new CommandRequest
         {
             Verb = Verbs.Run, Target = Verbs.SessionTarget(Owner), Args = [Path.GetTempPath(), "0", command], Who = "pil294-restart",
-        }).Made!;
+        }).Made.ShouldNotBeNull();
 
     // The ceiling of every wait in this class (pilot #746 and #810): a test waits on the condition it needs, on the clock, and a passing
     // test never waits for the ceiling, so it is the slowest box's, not the usual one's. Pilot's checks run below normal, and on a box
@@ -94,7 +94,7 @@ public sealed class RestartTests
                 () => node.State.Jobs().FirstOrDefault(j => j.Id == id) is { } job && condition(found = job),
                 TimeSpan.FromSeconds(seconds), Ct, $"job {id} never came to the state awaited",
                 () => node.State.Jobs().FirstOrDefault(j => j.Id == id)?.ToString() ?? "no such job");
-            return found!;
+            return found.ShouldNotBeNull();
         }
     }
 
@@ -155,7 +155,7 @@ public sealed class RestartTests
         var jobs = second.App.Services.GetRequiredService<JobRunner>();
         await WaitForAsync(() => jobs.IsRunning(id));
         jobs.IsRunning(id).ShouldBeTrue();
-        Alive(running.Pid!.Value).ShouldBeTrue();
+        Alive(running.Pid.ShouldNotBeNull()).ShouldBeTrue();
         File.Exists(running.ExitPath).ShouldBeFalse();
         await File.WriteAllTextAsync(gate, "go", Ct);
         var ended = await Until(second, id, j => j.EndedAt is not null && j.Told);
@@ -180,7 +180,7 @@ public sealed class RestartTests
         await using var second = await StartAsync(first.Folder);
         var jobs = second.App.Services.GetRequiredService<JobRunner>();
         await WaitForAsync(() => jobs.IsRunning(id));
-        var real = jobs.Say!;
+        var real = jobs.Say.ShouldNotBeNull();
         var thrown = 0;
         jobs.Say = (command, token) => Interlocked.Increment(ref thrown) == 1 ? throw new InvalidOperationException("the say blew up") : real(command, token);
         await File.WriteAllTextAsync(gate, "go", Ct);
@@ -201,7 +201,7 @@ public sealed class RestartTests
         await first.StopKeepingFolderAsync();
         await WaitForAsync(() => File.Exists(running.ExitPath));
         File.Exists(running.ExitPath).ShouldBeTrue();
-        await WaitForAsync(() => !Alive(running.Pid!.Value));
+        await WaitForAsync(() => !Alive(running.Pid.ShouldNotBeNull()));
 
         await using var second = await StartAsync(first.Folder);
         var ended = await Until(second, id, j => j.EndedAt is not null && j.Told);
@@ -322,7 +322,7 @@ public sealed class RestartTests
         });
         childPid.ShouldNotBeNull();
         await first.StopKeepingFolderAsync();
-        Alive(running.Pid!.Value).ShouldBeTrue();
+        Alive(running.Pid.ShouldNotBeNull()).ShouldBeTrue();
 
         await using var second = await StartAsync(first.Folder);
         var jobs = second.App.Services.GetRequiredService<JobRunner>();
@@ -332,7 +332,7 @@ public sealed class RestartTests
         var ended = await Until(second, id, j => j.EndedAt is not null);
 
         ended.State.ShouldBe(JobState.Cancelled, Why(second, id));
-        await WaitForAsync(() => !Alive(running.Pid!.Value) && !Alive(childPid!.Value));
+        await WaitForAsync(() => !Alive(running.Pid.ShouldNotBeNull()) && !Alive(childPid.ShouldNotBeNull()));
         Alive(running.Pid.Value).ShouldBeFalse();
         Alive(childPid.Value).ShouldBeFalse();
     }
@@ -371,7 +371,7 @@ public sealed class RestartTests
     {
         var first = await StartAsync();
         var log = Path.Combine(first.Options.DataFolder, "jobs", "j99.log");
-        Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(log).ShouldNotBeNull());
         first.State.PutJob(new JobRow
         {
             Id = "j99", Command = "something old", Cwd = Path.GetTempPath(), Owner = Owner, OwnerName = "pil294-restart", State = JobState.Running,

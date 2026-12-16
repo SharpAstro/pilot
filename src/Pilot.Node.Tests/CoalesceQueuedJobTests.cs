@@ -13,7 +13,8 @@ public sealed class CoalesceQueuedJobTests : JobTestsBase
     {
     }
 
-    private Clock _clock = null!;
+    private Clock? _clockOrNull;
+    private Clock _clock { get => _clockOrNull ?? throw new InvalidOperationException("_clock is read before Full() set it"); set => _clockOrNull = value; }
 
     private JobRunner Full()
     {
@@ -118,8 +119,8 @@ public sealed class CoalesceQueuedJobTests : JobTestsBase
         Row(a).State.ShouldBe(JobState.Cancelled);
         Row(a).Error.ShouldNotBeNull().ShouldContain($"replaced by {again}");
         Row(again).QueuedAt.ShouldBe(queuedAt, "the survivor carries the older's wait, not a fresh one");
-        Row(again).QueuedAt!.Value.ShouldBeLessThan(Row(other).QueuedAt!.Value, "so it still sorts ahead of the job queued in between");
-        (_clock.GetUtcNow() - Row(again).QueuedAt!.Value).ShouldBeGreaterThan(JobOrder.WaitBound);
+        Row(again).QueuedAt.ShouldNotBeNull().ShouldBeLessThan(Row(other).QueuedAt.ShouldNotBeNull(), "so it still sorts ahead of the job queued in between");
+        (_clock.GetUtcNow() - Row(again).QueuedAt.ShouldNotBeNull()).ShouldBeGreaterThan(JobOrder.WaitBound);
     }
 
     [Fact]

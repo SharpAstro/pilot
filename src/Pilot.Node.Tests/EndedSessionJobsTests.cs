@@ -86,7 +86,7 @@ public sealed class EndedSessionJobsTests : IDisposable
     {
         JobRow? job = null;
         await _changes.UntilAsync(() => condition(job = _state.Jobs().Single(j => j.Id == id)), Ceiling, Ct, $"job {id} did not reach the state");
-        return job!;
+        return job.ShouldNotBeNull();
     }
 
     private async Task Release(string holder)

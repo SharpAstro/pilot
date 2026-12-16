@@ -35,7 +35,7 @@ public sealed class JobCancelRaceTests : JobTestsBase
             {
                 return;
             }
-            Fake!.Exit(holder, 0);
+            Fake.ShouldNotBeNull().Exit(holder, 0);
             Task.Run(() => Until(next, j => j.State == JobState.Running)).Wait(WaitCeiling).ShouldBeTrue("the next job started");
         };
 

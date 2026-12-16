@@ -63,7 +63,7 @@ public sealed class NodeStateTests
 
         var after = new NodeState(journal, TimeProvider.System);
 
-        after.Legs("TIA1").Single().Recheck!.Outcome.ShouldBe(expected switch
+        after.Legs("TIA1").Single().Recheck.ShouldNotBeNull().Outcome.ShouldBe(expected switch
         {
             "carried" => LegRecheck.CarriedOutcome("dotnet test"),
             "running" => LegRecheck.RunningCarriedOutcome("dotnet test"),

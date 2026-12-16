@@ -22,7 +22,7 @@ public sealed class ReposCloneTests
 
         Merge().Count(l => l.Status.GitHub == "SharpAstro/pilot").ShouldBe(1);
         pilot.Joined.ShouldBeTrue();
-        pilot.Clones.Select(c => c.Node!.Name).ShouldBe(["DE1", "SE1"]);
+        pilot.Clones.Select(c => c.Node.ShouldNotBeNull().Name).ShouldBe(["DE1", "SE1"]);
         pilot.Nodes.Select(n => n.Name).ShouldBe(["DE1", "SE1"]);
         pilot.Clones.Select(c => c.Main).ShouldBe(["main · clean · 11 behind", "main · clean · 1 behind"]);
         pilot.Clones.Select(c => c.Worktrees.Count).ShouldBe([2, 20]);
@@ -85,7 +85,7 @@ public sealed class ReposCloneTests
         var notes = Merge().Where(l => l.Status.GitHub is null).ToList();
 
         notes.Count.ShouldBe(2);
-        notes.Select(l => l.Node!.Name).Order().ShouldBe(["DE1", "SE1"]);
+        notes.Select(l => l.Node.ShouldNotBeNull().Name).Order().ShouldBe(["DE1", "SE1"]);
         notes.ShouldAllBe(l => !l.Joined);
     }
 
@@ -219,8 +219,8 @@ public sealed class ReposCloneTests
         var text = CellLayout.Describe(Arrange(repos, screen));
 
         var pilotLine = Of(Merge(), "SharpAstro/pilot");
-        var se1 = text.IndexOf("↳ " + pilotLine.Clones.Single(c => c.Node!.Name == "SE1").Status.Path, StringComparison.Ordinal);
-        var de1 = text.IndexOf("↳ " + pilotLine.Clones.Single(c => c.Node!.Name == "DE1").Status.Path, StringComparison.Ordinal);
+        var se1 = text.IndexOf("↳ " + pilotLine.Clones.Single(c => c.Node.ShouldNotBeNull().Name == "SE1").Status.Path, StringComparison.Ordinal);
+        var de1 = text.IndexOf("↳ " + pilotLine.Clones.Single(c => c.Node.ShouldNotBeNull().Name == "DE1").Status.Path, StringComparison.Ordinal);
         se1.ShouldBeGreaterThan(text.IndexOf("SharpAstro/pilot", StringComparison.Ordinal));
         de1.ShouldBeGreaterThan(se1);
         text.ShouldContain("main · clean · 1 behind");
@@ -244,8 +244,8 @@ public sealed class ReposCloneTests
         var opened = new List<RepoLine>();
         repos.OnNewFlight = opened.Add;
         var pilot = screen.Lines.Single(l => l.Joined);
-        var here = pilot.Clones.Single(c => c.Node!.Here);
-        var there = pilot.Clones.Single(c => !c.Node!.Here);
+        var here = pilot.Clones.Single(c => c.Node.ShouldNotBeNull().Here);
+        var there = pilot.Clones.Single(c => !c.Node.ShouldNotBeNull().Here);
 
         var hits = Arrange(repos, screen).Select(a => a.Node.Hit).OfType<HitResult.ButtonHit>().Select(b => b.Action).ToList();
         hits.ShouldContain($"repo:{pilot.Key}:new-flight");
@@ -260,7 +260,7 @@ public sealed class ReposCloneTests
             CellLayout.HitTest(arranged, node.Bounds.X, node.Bounds.Y);
         }
         opened.Count.ShouldBe(2);
-        opened.ShouldAllBe(l => l.Node!.Here && l.Status.Path == here.Status.Path);
+        opened.Select(l => (Line: l, Here: l.Node.ShouldNotBeNull().Here)).ShouldAllBe(x => x.Here && x.Line.Status.Path == here.Status.Path);
     }
 
     [Fact]
@@ -313,9 +313,9 @@ public sealed class ReposCloneTests
 
         repos.HandleInput(new InputEvent.KeyDown(InputKey.Right, InputModifier.None)).ShouldBeTrue();
         repos.IsOpen(repos.Lines[repos.Selected]).ShouldBeTrue();
-        CellLayout.Describe(Arrange(repos, screen)).ShouldContain("↳ " + repos.Lines[repos.Selected].Clones.Single(c => c.Node!.Name == "DE1").Status.Path);
+        CellLayout.Describe(Arrange(repos, screen)).ShouldContain("↳ " + repos.Lines[repos.Selected].Clones.Single(c => c.Node.ShouldNotBeNull().Name == "DE1").Status.Path);
         repos.HandleInput(new InputEvent.KeyDown(InputKey.Left, InputModifier.None)).ShouldBeTrue();
-        CellLayout.Describe(Arrange(repos, screen)).ShouldNotContain("↳ " + repos.Lines[repos.Selected].Clones.Single(c => c.Node!.Name == "DE1").Status.Path);
+        CellLayout.Describe(Arrange(repos, screen)).ShouldNotContain("↳ " + repos.Lines[repos.Selected].Clones.Single(c => c.Node.ShouldNotBeNull().Name == "DE1").Status.Path);
     }
 
     private static void ClickTitle(ReposView<RgbaImage> repos, ReposScreen screen, string title)
@@ -360,7 +360,7 @@ public sealed class ReposCloneTests
             joined.Count.ShouldBeGreaterThan(1);
             foreach (var node in new[] { "DE1", "SE1" })
             {
-                joined.ShouldAllBe(l => text.Contains("↳ " + l.Clones.Single(c => c.Node!.Name == node).Status.Path, StringComparison.Ordinal));
+                joined.Select(l => l.Clones.Single(c => c.Node.ShouldNotBeNull().Name == node).Status.Path).ShouldAllBe(path => text.Contains("↳ " + path, StringComparison.Ordinal));
             }
         }
     }

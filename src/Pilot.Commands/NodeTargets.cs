@@ -71,7 +71,7 @@ public static class NodeTargets
         {
             var announced = await discover(window, cancellationToken,
                 peers => peers.Any(p => string.Equals(p.Properties.GetValueOrDefault("machine"), held.Name, StringComparison.OrdinalIgnoreCase)));
-            var now = Match(announced, held.Name!, Environment.MachineName, window);
+            var now = Match(announced, held.Name ?? throw new InvalidOperationException($"the grant found by the name {target} has no name"), Environment.MachineName, window);
             if (now.Why is null)
             {
                 return now;

@@ -32,11 +32,11 @@ public sealed class CardCommitLinkTests
         view.CollectPaintedRegions(regions);
         var link = regions.Where(r => r.Result is HitResult.ButtonHit { Action: "card:c9:commit:bc32366a1" }).ShouldHaveSingleItem();
 
-        link.OnClick!.Invoke(InputModifier.None);
+        link.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         opened.ShouldBe(Url);
         link.OnContextMenu.ShouldNotBeNull().Invoke(new PointerPress(40f, 90f, MouseButton.Right, InputModifier.None, 1));
         view.Links.MenuItems.Select(i => i.Label).ShouldBe([LinkMenu.CopyLabel]);
-        view.Links.MenuItems[0].OnChoose!();
+        view.Links.MenuItems[0].OnChoose.ShouldNotBeNull()();
         copied.ShouldBe([Url]);
     }
 }

@@ -191,7 +191,7 @@ public sealed class FlightDetailTests
         leaves.IndexOf(said).ShouldBe(leaves.IndexOf(link) + 1);
         leaves.FindIndex(t => t.Value == "TIA1611").ShouldBeLessThan(leaves.IndexOf(link));
         // A click opens it through the host's opener, a right-click offers Copy URL.
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "pr:TIA1611" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "pr:TIA1611" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         opened.ShouldBe(["https://github.com/x/tianwen/pull/7"]);
     }
 
@@ -213,7 +213,7 @@ public sealed class FlightDetailTests
         leaves.Count(t => t.Value.Contains("PR #7", StringComparison.Ordinal)).ShouldBe(1);
         leaves.FindIndex(t => t.Value == "TIA1611").ShouldBeLessThan(leaves.IndexOf(link));
         // A link that leaves the app: a click opens it through the host's opener, a right-click offers Copy URL.
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "pr:TIA1611:browser" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "pr:TIA1611:browser" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         opened.ShouldBe(["https://github.com/x/tianwen/pull/7"]);
     }
 
@@ -326,7 +326,7 @@ public sealed class FlightDetailTests
         {
             var regions = new List<ClickableRegion>();
             flights.CollectPaintedRegions(regions);
-            regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:review-fold" }).OnClick!.Invoke(InputModifier.None);
+            regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:review-fold" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         }
 
         var folded = Said();
@@ -388,7 +388,7 @@ public sealed class FlightDetailTests
             {
                 var regions = new List<ClickableRegion>();
                 chrome.Flights.CollectPaintedRegions(regions);
-                regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:review-fold" }).OnClick!.Invoke(InputModifier.None);
+                regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:review-fold" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
                 chrome.Render(new SessionsScreen([], "test", Now), screen, new RectF32(0, 0, width, 1300));
             }
             File.WriteAllBytes(Path.Combine(dir, $"review-{width}{(night ? "-night" : "")}{(open ? "-open" : "")}{(older ? "-older" : "")}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, width, 1300));
@@ -467,9 +467,9 @@ public sealed class FlightDetailTests
         buttons.ShouldNotContain("artifact-folder:TIA1611:render:Preview");
 
         // A path opens its file and its folder, a URL the browser: the host's opener takes each as it is.
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "artifact:TIA1611:render:The planets" }).OnClick!.Invoke(InputModifier.None);
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "artifact-folder:TIA1611:render:The planets" }).OnClick!.Invoke(InputModifier.None);
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "artifact:TIA1611:render:Preview" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "artifact:TIA1611:render:The planets" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "artifact-folder:TIA1611:render:The planets" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "artifact:TIA1611:render:Preview" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         opened.ShouldBe([@"C:\caps\planets-2.png", @"C:\caps", "https://example.org/preview"]);
 
         flights.HandleInput(new InputEvent.KeyDown(InputKey.Escape, InputModifier.None)).ShouldBeTrue();
@@ -512,7 +512,7 @@ public sealed class FlightDetailTests
         chrome.Cards.Focus.ShouldBe("TIA1611");
         var regions = new List<ClickableRegion>();
         flights.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:merge-card" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:merge-card" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         answered.ShouldBe((ready, 1));
 
         // While that Merge is with the node, the page's button reads "Merge …" and takes no second press, as the panel's does.
@@ -554,7 +554,7 @@ public sealed class FlightDetailTests
         var regions = new List<ClickableRegion>();
         flights.CollectPaintedRegions(regions);
         var button = regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:address-review" });
-        button.OnClick!.Invoke(InputModifier.None);
+        button.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         answered.ShouldBe((card, 2));
         var offered = PullRequestActions.Offered(new PullRequestRow { Repo = "x/tianwen", Number = 7, Title = "T", Url = "https://github.com/x/tianwen/pull/7", Kind = PullRequestKind.Ready, Label = "Ready", Flight = "TIA1611", Review = PullRequestReview.Changes }, [card])
             .Single(a => a.Kind == PullRequestActionKind.AddressReview);
@@ -660,7 +660,7 @@ public sealed class FlightDetailTests
         }
 
         var unplanned = Open(new FlightsScreen([FlightLine.Build([Flight()], [], Now, []).Single()], "live", Now));
-        unplanned.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:plan" }).OnClick!.Invoke(InputModifier.None);
+        unplanned.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:plan" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         acted.Single().ShouldSatisfyAllConditions(a => a.Verb.ShouldBe(Verbs.PlanFlight), a => a.Target.ShouldBe("flight/TIA1611"));
 
         flights.CloseDetail();
@@ -673,7 +673,7 @@ public sealed class FlightDetailTests
         var flying = Open(new FlightsScreen([line], "live", Now));
         flying.Any(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:plan" }).ShouldBeFalse();
         flying.Count(r => r.Result is HitResult.ButtonHit { Action: var action } && action.StartsWith("flight:TIA1611:session:", StringComparison.Ordinal)).ShouldBe(1);
-        flying.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:session:wwww0001" }).OnClick!.Invoke(InputModifier.None);
+        flying.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:session:wwww0001" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         opened.ShouldBe(["wwww0001"]);
     }
 
@@ -854,7 +854,7 @@ public sealed class FlightDetailTests
         texts.ShouldContain("pilot/review passed · pilot: passed");
         texts.ShouldNotContain(t => t.Contains("GitHub:", StringComparison.Ordinal));
         // The comment's page opens as the PR's does: through the host's opener.
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "review:TIA1611" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "review:TIA1611" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         opened.ShouldBe(["https://github.com/x/tianwen/pull/7#pullrequestreview-1"]);
     }
 
@@ -1095,7 +1095,7 @@ public sealed class FlightDetailTests
         {
             var regions = new List<ClickableRegion>();
             v.CollectPaintedRegions(regions);
-            regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:checklist:leg9" }).OnClick!.Invoke(InputModifier.None);
+            regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:checklist:leg9" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
             return true;
         }, painted: v => seen = (v.DetailOffset, v.LegBlockInView("leg9"), v.LegBlockInView("leg1")));
         seen.Offset.ShouldBeGreaterThan(0);
@@ -1104,7 +1104,7 @@ public sealed class FlightDetailTests
         after.Faults.Select(f => f.Line).ShouldBeEmpty();
 
         // The checklist has scrolled out of view by now, so the link is pressed on the page as first painted.
-        before.Regions.Single(r => r.Result is HitResult.ButtonHit { Action: "subtask:TIA1611:leg3" }).OnClick!.Invoke(InputModifier.None);
+        before.Regions.Single(r => r.Result is HitResult.ButtonHit { Action: "subtask:TIA1611:leg3" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         opened.ShouldBe([SubTaskBase + "3"]);
     }
 

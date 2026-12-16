@@ -44,7 +44,7 @@ public sealed class FlightPriorityPickerTests
         }
 
         public void Click(string action) =>
-            Regions().First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+            Regions().First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         public bool Has(string action) => Regions().Any(r => r.Result is HitResult.ButtonHit b && b.Action == action);
     }
@@ -225,7 +225,7 @@ public sealed class FlightPriorityPickerTests
         var current = page.View.MenuItems.Single(i => i.Label == "Priority Medium (current)");
         current.IsEnabled.ShouldBeFalse();
         current.Tooltip.ShouldBe("the flight's priority now");
-        page.View.MenuItems.Single(i => i.Label == "Priority Urgent").OnChoose!();
+        page.View.MenuItems.Single(i => i.Label == "Priority Urgent").OnChoose.ShouldNotBeNull()();
         page.Sent.Single().ShouldSatisfyAllConditions(
             a => a.Verb.ShouldBe(Verbs.FlightPriority),
             a => a.Target.ShouldBe("flight/PIL1491"),

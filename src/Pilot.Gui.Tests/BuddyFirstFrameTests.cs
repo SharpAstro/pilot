@@ -84,7 +84,7 @@ public sealed class BuddyFirstFrameTests
     {
         using var cpu = new RgbaImageRenderer(400, 300);
         var layout = BuddyScene.Draw(cpu, Font, BuddyPalette.For(false), new BuddyView(GrumpFace.Alert, 0, notice, null), 1f);
-        return string.Concat(layout.Bubble!.Lines.Select(l => l.Text + "\n"));
+        return string.Concat(layout.Bubble.ShouldNotBeNull().Lines.Select(l => l.Text + "\n"));
     }
 
     /// <summary>The host's frame loop until the policy is satisfied (bounded, so a bug fails and never loops). Returns the text each presented frame showed.</summary>

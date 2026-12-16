@@ -149,10 +149,14 @@ public sealed class PackageWatch(NodeState state, FlightCommander flights, INuGe
         // version is up the hold is cleared and the leg starts afresh.
         if (legs is not null)
         {
-            foreach (var leg in state.Legs().Where(l => l.Hold is not null && l.State == LegState.Planned))
+            foreach (var leg in state.Legs().Where(l => l.State == LegState.Planned))
             {
+                if (leg.Hold is not { } legHold)
+                {
+                    continue;
+                }
                 var subject = $"{leg.Flight}/{leg.Name}";
-                if (await LookAtAsync(subject, Verbs.LegTarget(leg.Flight, leg.Name), "holds for", leg.Hold!,
+                if (await LookAtAsync(subject, Verbs.LegTarget(leg.Flight, leg.Name), "holds for", legHold,
                         new CardChoice { Label = "Start without the package", Verb = Verbs.StartLeg, Target = Verbs.LegTarget(leg.Flight, leg.Name), Args = ["anyway"] },
                         () => legs.MarkHoldLateAsync(leg.Flight, leg.Name, cancellationToken)) is { } up)
                 {

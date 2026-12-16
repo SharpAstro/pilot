@@ -103,7 +103,7 @@ public sealed class TrackerTests : IDisposable
     {
         var json = JsonSerializer.Serialize(Row(TrackerKind.Shortcut), PilotJsonContext.Default.FlightRow);
         json.ShouldContain("\"tracker\":\"shortcut\"");
-        var back = JsonSerializer.Deserialize(json, PilotJsonContext.Default.FlightRow)!;
+        var back = JsonSerializer.Deserialize(json, PilotJsonContext.Default.FlightRow).ShouldNotBeNull();
         back.Tracker.ShouldBe(TrackerKind.Shortcut);
         back.Item.ShouldBe(new WorkItem(TrackerKind.Shortcut, 101645));
     }
@@ -117,7 +117,7 @@ public sealed class TrackerTests : IDisposable
         var legacy = JsonSerializer.Serialize(old);
         legacy.ShouldNotContain("tracker");
 
-        var back = JsonSerializer.Deserialize(legacy, PilotJsonContext.Default.FlightRow)!;
+        var back = JsonSerializer.Deserialize(legacy, PilotJsonContext.Default.FlightRow).ShouldNotBeNull();
         back.Tracker.ShouldBe(TrackerKind.GitHub);
         back.Issue.ShouldBe(101645);
         back.Item.Display.ShouldBe("#101645");
@@ -182,7 +182,7 @@ public sealed class TrackerTests : IDisposable
         handler.Requests.ShouldNotBeEmpty();
         foreach (var request in handler.Requests)
         {
-            request.RequestUri!.ToString().ShouldBe("https://api.app.shortcut.com/api/v3/stories/101645");
+            request.RequestUri.ShouldNotBeNull().ToString().ShouldBe("https://api.app.shortcut.com/api/v3/stories/101645");
             request.Headers.GetValues("Shortcut-Token").ShouldBe(["secret"]);
         }
         handler.Requests[0].Method.ShouldBe(HttpMethod.Get);
@@ -196,7 +196,7 @@ public sealed class TrackerTests : IDisposable
         result.Ok.ShouldBeTrue(result.Error);
         _state.Flights().Single().Title.ShouldBe("The controller's title");
         // No title read, only the node label's work on the story: reads and a put of its labels.
-        handler.Requests.ShouldAllBe(r => r.RequestUri!.ToString() == "https://api.app.shortcut.com/api/v3/stories/7");
+        handler.Requests.ShouldAllBe(r => r.RequestUri != null && r.RequestUri.ToString() == "https://api.app.shortcut.com/api/v3/stories/7");
         handler.Requests.Count(r => r.Method == HttpMethod.Put).ShouldBe(1);
     }
 
@@ -255,7 +255,7 @@ public sealed class TrackerTests : IDisposable
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
-            var url = request.RequestUri!.ToString();
+            var url = request.RequestUri.ShouldNotBeNull().ToString();
             Asked.Add((request.Method, url, body));
             var (status, text) = answer(request.Method, url, body);
             return new HttpResponseMessage(status) { Content = new StringContent(text) };
@@ -292,7 +292,7 @@ public sealed class TrackerTests : IDisposable
         var post = handler.Asked[0];
         post.Method.ShouldBe(HttpMethod.Post);
         post.Url.ShouldBe(StoryUrl + "/tasks");
-        JsonDocument.Parse(post.Body!).RootElement.GetProperty("description").GetString().ShouldBe("parser");
+        JsonDocument.Parse(post.Body.ShouldNotBeNull()).RootElement.GetProperty("description").GetString().ShouldBe("parser");
     }
 
     [Fact]
@@ -303,7 +303,7 @@ public sealed class TrackerTests : IDisposable
         var put = handler.Asked.Single();
         put.Method.ShouldBe(HttpMethod.Put);
         put.Url.ShouldBe(StoryUrl + "/tasks/555");
-        JsonDocument.Parse(put.Body!).RootElement.GetProperty("complete").GetBoolean().ShouldBeTrue();
+        JsonDocument.Parse(put.Body.ShouldNotBeNull()).RootElement.GetProperty("complete").GetBoolean().ShouldBeTrue();
     }
 
     [Fact]
@@ -397,7 +397,7 @@ public sealed class TrackerTests : IDisposable
     {
         var json = JsonSerializer.Serialize(Leg(new SubTask { Id = "13", Url = "https://github.com/o/r/issues/13" }), PilotJsonContext.Default.LegRow);
         json.ShouldContain("\"subTask\":{\"id\":\"13\",\"url\":\"https://github.com/o/r/issues/13\"}");
-        JsonSerializer.Deserialize(json, PilotJsonContext.Default.LegRow)!.SubTask.ShouldBe(new SubTask { Id = "13", Url = "https://github.com/o/r/issues/13" });
+        JsonSerializer.Deserialize(json, PilotJsonContext.Default.LegRow).ShouldNotBeNull().SubTask.ShouldBe(new SubTask { Id = "13", Url = "https://github.com/o/r/issues/13" });
     }
 
     [Fact]
@@ -405,7 +405,7 @@ public sealed class TrackerTests : IDisposable
     {
         var json = JsonSerializer.Serialize(Leg(), PilotJsonContext.Default.LegRow);
         json.ShouldNotContain("subTask");
-        var back = JsonSerializer.Deserialize(json, PilotJsonContext.Default.LegRow)!;
+        var back = JsonSerializer.Deserialize(json, PilotJsonContext.Default.LegRow).ShouldNotBeNull();
         back.SubTask.ShouldBeNull();
         back.Name.ShouldBe("parser");
     }
@@ -415,7 +415,7 @@ public sealed class TrackerTests : IDisposable
     {
         var (settings, error) = NodeSettings.With(new NodeSettings(), NodeSettings.ShortcutTokenKey, ["abc123"]);
         error.ShouldBeNull();
-        settings!.ShortcutToken.ShouldBe("abc123");
-        NodeSettings.With(settings, NodeSettings.ShortcutTokenKey, ["default"]).Settings!.ShortcutToken.ShouldBeNull();
+        settings.ShouldNotBeNull().ShortcutToken.ShouldBe("abc123");
+        NodeSettings.With(settings, NodeSettings.ShortcutTokenKey, ["default"]).Settings.ShouldNotBeNull().ShortcutToken.ShouldBeNull();
     }
 }

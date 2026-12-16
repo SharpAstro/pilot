@@ -147,11 +147,11 @@ public sealed class BuddyChatCardIdTests
             return layout;
         }
 
-        public ChatCard Card => Desk.Geometry!.Layout.Card.ShouldBeOfType<ChatCard>();
+        public ChatCard Card => Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeOfType<ChatCard>();
 
         public void OpenChat()
         {
-            var layout = Desk.Geometry!.Layout;
+            var layout = Desk.Geometry.ShouldNotBeNull().Layout;
             Desk.ButtonDown(1, layout.CatX + 100, layout.CatY + 80);
             Desk.ButtonUp(1, layout.CatX + 100, layout.CatY + 80);
             _woken.Wait(TimeSpan.FromSeconds(10)).ShouldBeTrue("the chat card's opening refresh ended");
@@ -161,7 +161,7 @@ public sealed class BuddyChatCardIdTests
         // A click on a hit: press and release on it. A reveal toggle repaints at once; a choice or the GUI link runs on the pool and wakes the host when it ends.
         public void Click(CardHit hit, bool async = false)
         {
-            var layout = Desk.Geometry!.Layout;
+            var layout = Desk.Geometry.ShouldNotBeNull().Layout;
             var x = layout.CardX + hit.X + 2;
             var y = layout.CardY + hit.Y + 4;
             Desk.ButtonDown(1, x, y);
@@ -179,7 +179,7 @@ public sealed class BuddyChatCardIdTests
 
         public void Over(CardHit hit, float dx = 2)
         {
-            var layout = Desk.Geometry!.Layout;
+            var layout = Desk.Geometry.ShouldNotBeNull().Layout;
             Desk.PointerMoved(layout.CardX + hit.X + dx, layout.CardY + hit.Y + 4);
             Draw();
         }
@@ -308,7 +308,7 @@ public sealed class BuddyChatCardIdTests
         card.RevealFirstRow.ShouldBeGreaterThanOrEqualTo(card.TopRow, "the reveal is scrolled into view");
         var area = card.AnswerArea.ShouldNotBeNull();
         choices.Concat([link]).ShouldAllBe(h => Inside(area, h), "the reveal sits inside the answer scroll area");
-        (card.Height).ShouldBeLessThanOrEqualTo(rig.Desk.Geometry!.Layout.CatY - rig.Desk.Geometry.Layout.CardY + 0.5f);
+        (card.Height).ShouldBeLessThanOrEqualTo(rig.Desk.Geometry.ShouldNotBeNull().Layout.CatY - rig.Desk.Geometry.Layout.CardY + 0.5f);
     }
 
     // The hits of one id in layout order (the asked line first), so a test names a copy.
@@ -370,7 +370,7 @@ public sealed class BuddyChatCardIdTests
         card.Hits.Where(h => h.Id == "card:" + OpenId && h.Nth == 0).ShouldAllBe(h => h.Y < second.Y);
 
         // A click on the first copy (scrolled back to it) moves the reveal under it.
-        rig.Desk.Wheel(20, rig.Desk.Geometry!.Layout.CardX + 20, rig.Desk.Geometry.Layout.CardY + card.AnswerArea!.Value.Y + 5);
+        rig.Desk.Wheel(20, rig.Desk.Geometry.ShouldNotBeNull().Layout.CardX + 20, rig.Desk.Geometry.Layout.CardY + card.AnswerArea.ShouldNotBeNull().Y + 5);
         rig.Draw();
         var first = rig.Card.Hits.SingleOrDefault(h => h.Id == "card:" + OpenId && h.Nth == 0);
         first.ShouldNotBeNull();

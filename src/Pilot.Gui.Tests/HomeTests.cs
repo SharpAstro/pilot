@@ -124,8 +124,8 @@ public sealed class HomeTests
         var home = new HomeScreen(Flights(Flight("ORB204", FlightState.Flying), Flight("ORB205", FlightState.Landed)), sessions, jobs, CardsScreen.Empty);
 
         home.FlightChips.Select(c => c.Label).ShouldBe(["ORB204 · flying"]);
-        home.FlightChips.Single().Flight!.Code.ShouldBe("ORB204");
-        home.SessionChips.ShouldAllBe(c => c.Session!.IsLive);
+        home.FlightChips.Single().Flight.ShouldNotBeNull().Code.ShouldBe("ORB204");
+        home.SessionChips.Select(c => c.Session.ShouldNotBeNull()).ShouldAllBe(s => s.IsLive);
         home.SessionChips.Select(c => c.Label).ShouldContain("xy1-orb204-parser");
         home.JobChips.Select(c => c.Label).ShouldBe(["j14 · running", "j15 · queued"]);
 
@@ -134,18 +134,18 @@ public sealed class HomeTests
         chrome.Page.ShouldBe(PilotPage.Home);
         chrome.LinkCardTranscripts(() => sessions, () => home.Flights, jobs: () => jobs);
 
-        chrome.Home.OnFlight!(home.FlightChips.Single().Flight!);
+        chrome.Home.OnFlight.ShouldNotBeNull()(home.FlightChips.Single().Flight.ShouldNotBeNull());
         chrome.Page.ShouldBe(PilotPage.Flights);
         chrome.Flights.OpenCode.ShouldBe("ORB204");
 
         chrome.Show(PilotPage.Home);
-        var parser = home.SessionChips.Single(c => c.Label == "xy1-orb204-parser").Session!;
-        chrome.Home.OnSession!(parser);
+        var parser = home.SessionChips.Single(c => c.Label == "xy1-orb204-parser").Session.ShouldNotBeNull();
+        chrome.Home.OnSession.ShouldNotBeNull()(parser);
         chrome.Page.ShouldBe(PilotPage.Sessions);
         chrome.Sessions.Transcript.RowId.ShouldBe(parser.Row.Id);
 
         chrome.Show(PilotPage.Home);
-        chrome.Home.OnJob!(home.JobChips[1].Job!);
+        chrome.Home.OnJob.ShouldNotBeNull()(home.JobChips[1].Job.ShouldNotBeNull());
         chrome.Page.ShouldBe(PilotPage.Jobs);
         jobs.Lines[chrome.Jobs.Selected].Id.ShouldBe("j15");
     }

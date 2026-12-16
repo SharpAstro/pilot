@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Pilot.Contracts;
@@ -143,15 +144,15 @@ public sealed class StoreRecovery : IDisposable
             {
                 if (Attempt(folder, aside, create, seq, moved, out var started, out var failure))
                 {
-                    return Finish(started!, aside, seq, last, error, tried);
+                    return Finish(started, aside, seq, last, error, tried);
                 }
-                tried.Add($"the backup at seq {seq}: {Describe(failure!)}");
+                tried.Add($"the backup at seq {seq}: {Describe(failure)}");
                 lastFailure = failure;
             }
 
             if (Attempt(folder, aside, create, null, moved, out var empty, out lastFailure))
             {
-                return Finish(empty!, aside, null, last, error, tried);
+                return Finish(empty, aside, null, last, error, tried);
             }
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -179,7 +180,7 @@ public sealed class StoreRecovery : IDisposable
     /// fails leaves the store folder as it found it: the files it made go into the aside folder, and so does a backup that does not load.
     /// </summary>
     private static bool Attempt(string folder, string aside, Func<INodeJournal, NodeState> create, long? backup, List<(string From, string To)> moved,
-        out StoreRecovery? started, out Exception? failure, string? label = null)
+        [NotNullWhen(true)] out StoreRecovery? started, [NotNullWhen(false)] out Exception? failure, string? label = null)
     {
         FileJournal? journal = null;
         try
@@ -295,7 +296,7 @@ public sealed class StoreRecovery : IDisposable
         {
             return;
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        Directory.CreateDirectory(PathFolder.Of(to));
         File.Move(from, to);
         moved?.Add((from, to));
     }

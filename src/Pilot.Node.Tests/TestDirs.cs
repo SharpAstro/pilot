@@ -1,3 +1,4 @@
+using Shouldly;
 namespace Pilot.Node.Tests;
 
 /// <summary>Deletes a test's temporary folder, patient with a git child that is still letting go of it (#748: Windows
@@ -32,7 +33,7 @@ internal static class TestDirs
     /// execute bit (only a hint on stderr), so a test whose hook refuses passes on Windows and sees nothing refused on ubuntu.</summary>
     public static void WriteHook(string path, string script)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
         File.WriteAllText(path, script);
         if (!OperatingSystem.IsWindows())
         {

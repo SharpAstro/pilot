@@ -651,12 +651,12 @@ internal sealed class SessionTranscripts(ClaudeProfile profile, string sessionId
     /// <summary>Reads what the files gained since the last call, and says what the transcripts hold now.</summary>
     public TranscriptFacts Refresh()
     {
-        if (!Locate())
+        if (!Locate() || _main is null)
         {
             return TranscriptFacts.None;
         }
 
-        _dirty |= _main!.Refresh();
+        _dirty |= _main.Refresh();
         foreach (var file in ClaudeProfile.SubagentFiles(_main.Path))
         {
             if (!_subagents.TryGetValue(file, out var tail))

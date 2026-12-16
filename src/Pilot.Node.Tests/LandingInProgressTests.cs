@@ -54,7 +54,7 @@ public sealed class LandingInProgressTests : ReviewTestsBase
         var flights = new FlightCommander(_state, new Planes(new GatedGit(_git, gate)), TimeProvider.System, _workers, _github);
         var land = flights.RunAsync(new CommandRequest { Verb = Verbs.Land, Target = Verbs.FlightTarget(flight.Code), Who = "controller" }, Ct);
         await Within(gate.Reached, "the plane's removal was out");
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.PrOrThrow with { State = "MERGED" };
 
         await new PrChecks(_state, _github, TimeProvider.System, flights, _legs).LookAsync(Ct);
 
@@ -85,7 +85,7 @@ public sealed class LandingInProgressTests : ReviewTestsBase
         {
             _state.CloseCard(card.Id, "dismissed: known", "gui").ShouldBeTrue();
         }
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.PrOrThrow with { State = "MERGED" };
 
         await new PrChecks(_state, _github, TimeProvider.System, flights, _legs).LookAsync(Ct);
 
@@ -104,7 +104,7 @@ public sealed class LandingInProgressTests : ReviewTestsBase
         var options = new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1");
         var legs = new LegCommander(_state, _workers, new FakeChecks(), _github, _git, new Planes(_git), flights, options, TimeProvider.System);
 
-        var result = await legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = Verbs.FlightTarget(flight.Code), Args = [_github.Pr!.Head[..8]], Who = "controller" }, Ct);
+        var result = await legs.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = Verbs.FlightTarget(flight.Code), Args = [_github.PrOrThrow.Head[..8]], Who = "controller" }, Ct);
 
         result.Error.ShouldBeNull();
         result.Ok.ShouldBeTrue();
@@ -123,7 +123,7 @@ public sealed class LandingInProgressTests : ReviewTestsBase
         RealGit(); // the refusal is a file the plane holds uncommitted: git's own status says so
         var (flight, _) = await Passed("1056");
         File.WriteAllText(Path.Combine(flight.Worktree, "half.txt"), "not done\n");
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.PrOrThrow with { State = "MERGED" };
 
         await new PrChecks(_state, _github, TimeProvider.System, _flights, _legs).LookAsync(Ct);
 

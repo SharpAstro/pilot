@@ -93,7 +93,7 @@ internal static class SessionWait
                                 // The node has answered: from here the wait is the session's, and the timeout counts.
                                 budget.CancelAfter(Timeout.InfiniteTimeSpan);
                                 timer = new CancellationTokenSource(timeout, time ?? TimeProvider.System);
-                                expiry = timer.Token.UnsafeRegister(static state => ((CancellationTokenSource)state!).Cancel(), budget);
+                                expiry = timer.Token.UnsafeRegister(static state => (state as CancellationTokenSource)?.Cancel(), budget);
                             }
                             stream = snapshot.Stream;
                             rows = snapshot.Sessions.ToDictionary(r => r.Id);

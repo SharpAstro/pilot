@@ -17,7 +17,7 @@ public sealed class BenchSlotTests : JobTestsBase
 
     private string HandBench(JobRunner jobs, string command)
     {
-        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [Verbs.AloneArg, _root, "0", command], Who = "se1-tia1-parser" }).Made!;
+        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [Verbs.AloneArg, _root, "0", command], Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
         jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
         return id;
     }
@@ -246,7 +246,7 @@ public sealed class BenchSlotTests : JobTestsBase
     public async Task ALegWorkerAndReviewerAreAdmittedWhileABenchIsQueuedAndWhileItRunsButAJobStillWaits()
     {
         var (jobs, _, _, gone) = Idle(() => _cpu);
-        var roomy = new RoleModels(NodeSettings.With(new NodeSettings(), "opus-cap", ["5"]).Settings!);
+        var roomy = new RoleModels(NodeSettings.With(new NodeSettings(), "opus-cap", ["5"]).Settings.ShouldNotBeNull());
         var gate = new AdmissionGate(_state, () => roomy, "DE1");
 
         var first = Hand(jobs, Sleep(30));

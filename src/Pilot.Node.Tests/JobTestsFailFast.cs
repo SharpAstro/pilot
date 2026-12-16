@@ -63,7 +63,7 @@ public sealed class JobTestsFailFast : JobTestsBase
         run.Tail.ShouldContain($"stopped at its first failure: {Short}");
         var row = _state.Jobs().Single(j => j.Kind == JobKind.Check);
         // Stopped at its first failure (the error above) is the proof: the job would otherwise have run its own 60 s sleep out. No wall-clock bound.
-        IsAlive(row.Pid!.Value).ShouldBeFalse();
+        IsAlive(row.Pid.ShouldNotBeNull()).ShouldBeFalse();
         var childPid = int.Parse(ReadLog(pidFile).Trim(), System.Globalization.CultureInfo.InvariantCulture);
         for (var i = 0; i < 100 && IsAlive(childPid); i++)
         {

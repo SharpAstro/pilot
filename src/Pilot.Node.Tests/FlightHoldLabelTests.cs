@@ -24,11 +24,11 @@ public sealed class FlightHoldLabelTests : ReviewTestsBase
         var flight = await NewFlight("1", "parser");
         await Fly(flight, "parser");
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
-        var pr = F(flight.Code).PullRequest!.Value;
+        var pr = F(flight.Code).PullRequest.ShouldNotBeNull();
 
         (await Hold(flight.Code)).Error.ShouldBeNull();
 
-        F(flight.Code).OnHold!.Labelled.ShouldBe(true);
+        F(flight.Code).OnHold.ShouldNotBeNull().Labelled.ShouldBe(true);
         _github.IssueLabels[flight.Issue].Keys.ShouldContain(PilotMarks.Hold);
         (_github.IssueLabels.GetValueOrDefault(pr)?.Keys ?? []).ShouldNotContain(PilotMarks.Hold);
         var comment = _github.IssueComments.Single(c => c.Number == flight.Issue && c.Body.StartsWith(PilotMarks.HoldCommentStart, StringComparison.Ordinal)).Body;
@@ -52,7 +52,7 @@ public sealed class FlightHoldLabelTests : ReviewTestsBase
 
         result.Error.ShouldBeNull();
         result.Made.ShouldNotBeNull().ShouldContain("no permission");
-        F(flight.Code).OnHold!.Labelled.ShouldBe(false);
+        F(flight.Code).OnHold.ShouldNotBeNull().Labelled.ShouldBe(false);
         _state.Cards(openOnly: false).Single(c => c.Kind == LegCommander.OnHoldKind && c.Title.Contains("is on hold")).Detail.ShouldNotBeNull()
             .ShouldContain("sweep tries the label again");
         (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, "parser"), "node")).Error.ShouldNotBeNull().ShouldContain("on hold");
@@ -176,7 +176,7 @@ public sealed class FlightHoldLabelTests : ReviewTestsBase
 
             var one = F(1).OnHold.ShouldNotBeNull();
             (one.By, one.Reason, one.Labelled).ShouldBe(("seb", "the newest reason", true));
-            (F(2).OnHold!.By, F(2).OnHold!.Reason).ShouldBe((LegCommander.TheOwner, "held on GitHub"));
+            (F(2).OnHold.ShouldNotBeNull().By, F(2).OnHold.ShouldNotBeNull().Reason).ShouldBe((LegCommander.TheOwner, "held on GitHub"));
             F(3).OnHold.ShouldBeNull();
             _state.Cards(openOnly: false).Where(c => c.Kind == LegCommander.OnHoldKind && c.Bin == CardBin.Handled).Select(c => c.Subject)
                 .ShouldBe([Verbs.FlightTarget("TIA1"), Verbs.FlightTarget("TIA2")], ignoreOrder: true);
@@ -201,8 +201,8 @@ public sealed class FlightHoldLabelTests : ReviewTestsBase
 
             await Look(repo);
 
-            (F(1).OnHold!.By, F(1).OnHold!.Reason).ShouldBe((LegCommander.TheOwner, "held on GitHub"));
-            (F(2).OnHold!.By, F(2).OnHold!.Reason).ShouldBe(("ana", "the newer reason"));
+            (F(1).OnHold.ShouldNotBeNull().By, F(1).OnHold.ShouldNotBeNull().Reason).ShouldBe((LegCommander.TheOwner, "held on GitHub"));
+            (F(2).OnHold.ShouldNotBeNull().By, F(2).OnHold.ShouldNotBeNull().Reason).ShouldBe(("ana", "the newer reason"));
         }
 
         [Fact]
@@ -320,12 +320,12 @@ public sealed class FlightHoldLabelTests : ReviewTestsBase
             // The label still will not go on: the hold stands, and the failure is the repo status's, not a release.
             _github.IssueLabelFails = "no permission";
             var status = (await Look(repo)).Single();
-            F(1).OnHold!.Labelled.ShouldBe(false);
+            F(1).OnHold.ShouldNotBeNull().Labelled.ShouldBe(false);
             status.Errors.ShouldContain(e => e.Contains("no permission"));
 
             _github.IssueLabelFails = null;
             await Look(repo);
-            F(1).OnHold!.Labelled.ShouldBe(true);
+            F(1).OnHold.ShouldNotBeNull().Labelled.ShouldBe(true);
             _github.IssueLabels[1].Keys.ShouldContain(PilotMarks.Hold);
             await Look(repo);
             F(1).OnHold.ShouldNotBeNull();

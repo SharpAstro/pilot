@@ -166,7 +166,7 @@ public sealed class NotificationsPageTests
         w.Bar.Open = true;
         w.Frame(T0, Ringing());
         w.Bar.OpenPage.ShouldNotBeNull();
-        w.Bar.OpenPage!.Invoke();
+        w.Bar.OpenPage.ShouldNotBeNull().Invoke();
         w.Chrome.Page.ShouldBe(PilotPage.Notifications);
     }
 

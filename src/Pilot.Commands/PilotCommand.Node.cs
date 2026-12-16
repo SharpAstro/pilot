@@ -105,7 +105,7 @@ public static partial class PilotCommand
                         // and not announced, so the line does not say the node will run them; its pilot status does (the review of #1084).
                         await output.WriteLineAsync($"  desktop: {(gui == "yes" ? "an interactive one, for GUI jobs (its pilot status says whether its GUI lane is on)" : "none interactive (no GUI jobs)")}");
                     }
-                    await output.WriteLineAsync("  " + await NodeTargets.WatchtowerLineAsync(peer.EndPoint.ToString()!, TimeSpan.FromSeconds(2), ct));
+                    await output.WriteLineAsync("  " + await NodeTargets.WatchtowerLineAsync($"{peer.EndPoint}", TimeSpan.FromSeconds(2), ct));
                 }
                 return 0;
             });
@@ -119,7 +119,7 @@ public static partial class PilotCommand
                 },
                 async (p, _, ct) =>
                 {
-                    if (!NodeClient.IsEndpoint(p.GetValue(endpoint)!, out var target))
+                    if (!NodeClient.IsEndpoint(p.GetRequiredValue(endpoint), out var target))
                     {
                         throw new UsageException($"connect takes a node as host:port, not {p.GetValue(endpoint)}");
                     }
@@ -190,7 +190,7 @@ public static partial class PilotCommand
             });
             var grantId = Arg("grant", "The grant's id, from pilot grants");
             var revoke = Action(new Command("revoke", "Take a grant back: that machine can watch, and no longer command") { Arguments = { grantId } },
-                (p, client, ct) => Send(client, Verbs.RevokeGrant, Verbs.NodeTarget, [p.GetValue(grantId)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.RevokeGrant, Verbs.NodeTarget, [p.GetRequiredValue(grantId)], who, ct));
             grants.Subcommands.Add(revoke);
 
             // The Settings page's, for a terminal and an agent: this machine's node only.
@@ -224,12 +224,12 @@ public static partial class PilotCommand
             var settingValue = Words("value", "Its value (every folder, for repo-roots); none, or default, takes it out", required: false);
             var setFleet = new Option<bool>("--fleet") { Description = "For a role range (worker-range, planner-range, reviewer-range, designer-range, investigator-range, watchtower-range): set the fleet's range, pushed to every node, not only this node's own; written after the value" };
             var set = Action(new Command("set", "Save a setting; the node restarts to run with it at once, jobs carry on. A role range (worker-range, planner-range, reviewer-range, designer-range, investigator-range, watchtower-range) takes --fleet after the value to set the fleet's layer") { Arguments = { settingKey, settingValue }, Options = { actingOn, setFleet } },
-                (p, client, ct) => Send(client, Verbs.Set, Verbs.NodeTarget, [p.GetValue(settingKey)!, .. p.GetValue(settingValue) ?? [], .. p.GetValue(setFleet) ? new[] { "--fleet" } : []], who, ct, p.GetValue(actingOn)));
+                (p, client, ct) => Send(client, Verbs.Set, Verbs.NodeTarget, [p.GetRequiredValue(settingKey), .. p.GetValue(settingValue) ?? [], .. p.GetValue(setFleet) ? new[] { "--fleet" } : []], who, ct, p.GetValue(actingOn)));
             var checkKey = Arg("check", "autostart, no-autostart, hooks, merge-guard, claude-permissions, mcp, lan, firewall, defender or trust");
             var defenderProcesses = new Option<bool>("--processes") { Description = "With defender: exclude pilot-node, dotnet, MSBuild, VBCSCompiler, testhost, git, git-lfs, git-remote-https and every *Tests*.exe runner built under the repo roots as processes too, not only the folders" };
             var trustFolder = new Argument<string?>("folder") { Description = "With trust: the folder to trust (a tracked repo's checkout, the watchtower folder or the PR-review clone cache); none is the watchtower folder", Arity = ArgumentArity.ZeroOrOne };
             var setupCommand = Action(new Command("setup", "Make a setup check's fix: the logon entry, the hooks, the merge guard, Claude Code's allow rules for pilot's commands (claude-permissions), pilot's MCP server registered with Claude Code at user scope (mcp), the LAN, the firewall rule and the Defender exclusions (each asks for elevation), the trust prompt (setup node trust [folder])") { Arguments = { checkKey, trustFolder }, Options = { defenderProcesses, actingOn } },
-                (p, client, ct) => Send(client, Verbs.Setup, Verbs.NodeTarget, [p.GetValue(checkKey)!, .. p.GetValue(trustFolder) is { Length: > 0 } folder ? new[] { folder } : [], .. p.GetValue(defenderProcesses) ? new[] { "--processes" } : []], who, ct, p.GetValue(actingOn)));
+                (p, client, ct) => Send(client, Verbs.Setup, Verbs.NodeTarget, [p.GetRequiredValue(checkKey), .. p.GetValue(trustFolder) is { Length: > 0 } folder ? new[] { folder } : [], .. p.GetValue(defenderProcesses) ? new[] { "--processes" } : []], who, ct, p.GetValue(actingOn)));
             settings.Subcommands.Add(set);
             settings.Subcommands.Add(setupCommand);
 

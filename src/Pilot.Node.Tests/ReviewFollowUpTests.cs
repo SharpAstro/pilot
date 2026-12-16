@@ -24,13 +24,13 @@ public sealed class ReviewFollowUpTests : ReviewTestsBase
         Git(F(flight.Code).Worktree, "add", ".");
         Git(F(flight.Code).Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "fix A, B and C");
         // The node sent the fix round itself; the worker's finish pushes and starts the second review.
-        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "parser"), _state.Legs(flight.Code).Single().Worker!, "done", "fixed")).Error.ShouldBeNull();
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "parser"), _state.Legs(flight.Code).Single().Worker.ShouldNotBeNull(), "done", "fixed")).Error.ShouldBeNull();
         await Started(_legs, flight.Code);
         return flight.Code;
     }
 
     private Task<CommandResult> Merge(string code) =>
-        Run(Verbs.Merge, Verbs.FlightTarget(code), "controller", _github.Pr!.Head);
+        Run(Verbs.Merge, Verbs.FlightTarget(code), "controller", _github.Pr.ShouldNotBeNull().Head);
 
     private const string Answers =
         "## Earlier points\n| Point | Answer | Where or why |\n|---|---|---|\n"
@@ -67,12 +67,12 @@ public sealed class ReviewFollowUpTests : ReviewTestsBase
         (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "pass",
             Answers + "\n## Not blocking\n- E could be tidier in Lexer.cs:8\n- F deserves a comment in Parser.cs:40\n")).Error.ShouldBeNull();
         F(code).Holding.ShouldBeNull();
-        Task<CommandResult> Again() => Run(Verbs.Merge, Verbs.FlightTarget(code), "controller", _github.Pr!.Head);
+        Task<CommandResult> Again() => Run(Verbs.Merge, Verbs.FlightTarget(code), "controller", _github.Pr.ShouldNotBeNull().Head);
         (await Again()).Error.ShouldBeNull();
 
         var issue = _github.IssuesCreated.ShouldHaveSingleItem();
         issue.Body.ShouldNotBeNull().ShouldContain("R1.4");
-        var body = _github.IssueBodies[F(code).FollowUpIssue!.Value];
+        var body = _github.IssueBodies[F(code).FollowUpIssue.ShouldNotBeNull()];
         body.ShouldContain("R1.4");
         body.ShouldNotContain("E could be tidier");
         body.ShouldNotContain("F deserves a comment");
@@ -293,7 +293,7 @@ public sealed class ReviewFollowUpTests : ReviewTestsBase
         var results = await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         results.ShouldContain(r => r.Error == null);
-        results.Where(r => r.Error != null).ShouldAllBe(r => r.Error!.Contains("landed"));
+        results.Where(r => r.Error != null).ShouldAllBe(r => r.Error != null && r.Error.Contains("landed"));
         _github.Merged.ShouldHaveSingleItem();
     }
 

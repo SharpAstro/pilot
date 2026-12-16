@@ -27,7 +27,7 @@ public sealed class AutopilotMergeCardTests : ReviewTestsBase
         MergeCards().ShouldHaveSingleItem().Bin.ShouldBe(CardBin.ForYou);
 
         // The person's press arms the node's wait: the same card, in place, still quiet.
-        (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8])).Ok.ShouldBeTrue();
+        (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.PrOrThrow.Head[..8])).Ok.ShouldBeTrue();
         NoMergeCardRings();
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights, _legs);
         await checks.LookAsync(Ct);
@@ -36,10 +36,10 @@ public sealed class AutopilotMergeCardTests : ReviewTestsBase
         _github.Checks = ChoiceStatus.Passing;
         await checks.LookAsync(Ct);
         NoMergeCardRings();
-        _github.Queue = GhAnswers.MergeQueue("queued", _github.Pr!.Head, 1);
+        _github.Queue = GhAnswers.MergeQueue("queued", _github.PrOrThrow.Head, 1);
         await checks.LookAsync(Ct);
         NoMergeCardRings();
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.PrOrThrow with { State = "MERGED" };
         await checks.LookAsync(Ct);
         NoMergeCardRings();
     }
@@ -63,7 +63,7 @@ public sealed class AutopilotMergeCardTests : ReviewTestsBase
         _state.Cards().ShouldNotContain(c => c.Kind == PrChecks.NodeMergeRefused);
 
         // The leg lands: the node raises the PR-ready card again at the reviewed head and merges from it (the fixture's PR head is the reviewed one).
-        _github.Pr = _github.Pr! with { Head = _state.Flights().Single(f => f.Code == flight.Code).Review!.ReviewedHead! };
+        _github.Pr = _github.PrOrThrow with { Head = _state.Flights().Single(f => f.Code == flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         _state.PutLeg(notes with { State = LegState.Done });
         await checks.LookAsync(Ct);
 
@@ -80,7 +80,7 @@ public sealed class AutopilotMergeCardTests : ReviewTestsBase
         var (flight, _) = await Passed("43");
         _github.MergeAnswers = "gh: Pull request is already in the queue";
 
-        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8]);
+        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.PrOrThrow.Head[..8]);
 
         result.Ok.ShouldBeTrue(result.Error);
         result.Way.ShouldBe(MergeWays.Queued);
@@ -96,7 +96,7 @@ public sealed class AutopilotMergeCardTests : ReviewTestsBase
         var (flight, _) = await Passed("44");
         _github.MergeAnswers = "gh: Head sha didn't match expected head oid";
 
-        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8]);
+        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.PrOrThrow.Head[..8]);
 
         result.Ok.ShouldBeFalse();
         result.Way.ShouldNotBe(MergeWays.Queued);
@@ -109,7 +109,7 @@ public sealed class AutopilotMergeCardTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Pending;
         var (flight, _) = await Passed("41");
-        (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8])).Ok.ShouldBeTrue();
+        (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.PrOrThrow.Head[..8])).Ok.ShouldBeTrue();
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights, _legs);
         await checks.LookAsync(Ct);
         NoMergeCardRings();
@@ -133,7 +133,7 @@ public sealed class AutopilotMergeCardTests : ReviewTestsBase
         var (flight, _) = await Passed("48");
         // The card is raised for a send-back the node could not make: GitHub refused to turn the PR back to draft.
         var held = _state.Flights().Single(f => f.Code == flight.Code);
-        _state.PutFlight(held with { Review = held.Review! with { State = ReviewState.Changes }, MergeWhenGreen = null });
+        _state.PutFlight(held with { Review = held.Review.ShouldNotBeNull() with { State = ReviewState.Changes }, MergeWhenGreen = null });
         _github.DraftFails = "GitHub did not answer";
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 2, 3, "build (ubuntu slow shard)", "https://github.com/x/tianwen/actions/runs/1/job/2");
         var checks = new PrChecks(_state, _github, _clock, _flights, _legs);

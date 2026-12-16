@@ -68,11 +68,11 @@ public sealed partial class DesignSync
     // The design as it stands, whether GitHub failed (the sweep skips the repo for the round), and why it was not minted when it was not (held, issues off, GitHub's failure).
     private async Task<(DesignRow Row, bool Failed, string? WhyNot)> MintOneAsync(DesignRow design, CancellationToken cancellationToken)
     {
-        if (MintRepo(design) is not { } info)
+        if (MintRepo(design) is not { GitHub: { } gitHub } info)
         {
             return (design, false, null);
         }
-        if (IssuesOff.IsOff(info.GitHub!))
+        if (IssuesOff.IsOff(gitHub))
         {
             return (design, false, $"{info.GitHub} has issues disabled, so no repo id is minted on it for now");
         }
@@ -93,7 +93,7 @@ public sealed partial class DesignSync
         catch (Exception ex) when (ex is FlightException or DesignException or IOException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
             string whyNot;
-            if (ex is FlightException && IssuesOff.Noted(info.GitHub!, ex.Message))
+            if (ex is FlightException && IssuesOff.Noted(gitHub, ex.Message))
             {
                 whyNot = $"{info.GitHub} has issues disabled, so no repo id is minted on it for {IssuesOff.For.TotalHours:0} h";
                 await Error.WriteLineAsync($"design: {info.GitHub} has issues disabled, so its designs are not given a repo id for {IssuesOff.For.TotalHours:0} h").ConfigureAwait(false);
@@ -194,7 +194,10 @@ public sealed partial class DesignSync
             .ThenBy(d => DesignIdText.TryParse(d.Id, out _, out _, out var n) ? n : int.MaxValue);
         foreach (var design in pending)
         {
-            var gitHub = MintRepo(design)!.GitHub!;
+            if (MintRepo(design) is not { GitHub: { } gitHub })
+            {
+                continue;
+            }
             if (failed.Contains(gitHub))
             {
                 continue;

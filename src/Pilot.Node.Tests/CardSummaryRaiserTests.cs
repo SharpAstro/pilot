@@ -48,7 +48,7 @@ public sealed class CardSummaryRaiserTests : ReviewTestsBase
     {
         var flight = await NewFlight("42", "parser");
         (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, "parser"), "controller")).Error.ShouldBeNull();
-        var worker = _state.Legs(flight.Code).Single().Worker!;
+        var worker = _state.Legs(flight.Code).Single().Worker.ShouldNotBeNull();
 
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "parser"), worker, "failed", "the grammar cannot be parsed")).Error.ShouldBeNull();
 

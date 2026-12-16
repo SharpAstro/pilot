@@ -53,7 +53,7 @@ public sealed class ReposRowTests : IDisposable
 
         public bool TryWrite(byte[] message)
         {
-            Events.Add(JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent)!);
+            Events.Add(JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull());
             return true;
         }
 
@@ -96,7 +96,7 @@ public sealed class ReposRowTests : IDisposable
         var sink = new Collect();
         using var subscription = state.Subscribe(null, null, sink);
 
-        sink.Events.OfType<SnapshotEvent>().Single().Repos!.Repos.Single().Name.ShouldBe("alpha");
+        sink.Events.OfType<SnapshotEvent>().Single().Repos.ShouldNotBeNull().Repos.Single().Name.ShouldBe("alpha");
     }
 
     [Fact]
@@ -111,8 +111,8 @@ public sealed class ReposRowTests : IDisposable
 
         var restored = new NodeState(journal, TimeProvider.System);
 
-        restored.Repos()!.Repos.Single().Branch.ShouldBe("feat");
-        restored.Snapshot().Repos!.ReadAt.ShouldBe(Noon.AddMinutes(1));
+        restored.Repos().ShouldNotBeNull().Repos.Single().Branch.ShouldBe("feat");
+        restored.Snapshot().Repos.ShouldNotBeNull().ReadAt.ShouldBe(Noon.AddMinutes(1));
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class ReposRowTests : IDisposable
         var other = Watch(held, git);
         await ((IHostedService)other).StartAsync(Ct);
         await ((IHostedService)other).StopAsync(CancellationToken.None);
-        held.Repos()!.Repos.ShouldNotContain(r => r.Unread);
+        held.Repos().ShouldNotBeNull().Repos.ShouldNotContain(r => r.Unread);
     }
 
     [Fact]
@@ -175,12 +175,12 @@ public sealed class ReposRowTests : IDisposable
         var watch = Watch(state);
 
         await watch.RefreshAsync(Ct);
-        state.Repos()!.Repos.Single(r => r.Name == "gamma").Branch.ShouldBe("main");
+        state.Repos().ShouldNotBeNull().Repos.Single(r => r.Name == "gamma").Branch.ShouldBe("main");
 
         Git(repo, "checkout", "-q", "-b", "other");
         await watch.RefreshAsync(Ct);
 
-        state.Repos()!.Repos.Single(r => r.Name == "gamma").Branch.ShouldBe("other");
+        state.Repos().ShouldNotBeNull().Repos.Single(r => r.Name == "gamma").Branch.ShouldBe("other");
         (await watch.StatusAsync(refresh: false, Ct)).Single(r => r.Name == "gamma").Branch.ShouldBe("other");
     }
 }

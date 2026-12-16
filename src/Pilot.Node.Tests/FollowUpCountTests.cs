@@ -383,7 +383,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         await Fly(flight, "parser", report: report);
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "fine")).Ok.ShouldBeTrue();
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.PrOrThrow with { State = "MERGED" };
         await new PrChecks(_state, _github, TimeProvider.System, _flights).LookAsync(Ct);
         F(flight.Code).State.ShouldBe(FlightState.Landed);
         return flight.Code;
@@ -464,7 +464,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         await FixRound(flight.Code, "fix.txt", "Parser.cs");
         var rows = "## Earlier points\n| Point | Answer | Where or why |\n|---|---|---|\n| R1.1 | addressed | Parser.cs:20 |\n| R1.2 | addressed | Lexer.cs:3 |\n| R1.3 | addressed | Lexer.cs:3 |\n";
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", rows)).Error.ShouldBeNull();
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.PrOrThrow with { State = "MERGED" };
         await new PrChecks(_state, _github, TimeProvider.System, _flights).LookAsync(Ct);
 
         _github.IssueBodies.ContainsKey(issue).ShouldBeFalse();
@@ -518,7 +518,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass",
             "## Earlier points\n| Point | Answer | Where or why |\n|---|---|---|\n| R1.1 | addressed | fix.txt:1 |\n| R1.2 | deferred: larger than the flight | the lexer wants a rewrite |\n")).Error.ShouldBeNull();
 
-        (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head)).Error.ShouldBeNull();
+        (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head)).Error.ShouldBeNull();
 
         var body = _github.IssueBodies[existing];
         body.ShouldContain("- [x] `PIL1:R1.3`");

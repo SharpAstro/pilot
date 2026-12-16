@@ -37,7 +37,7 @@ public sealed class ChatPictureFeedCaptureTests
         held.Chat.GetClipboardImage = () => ([1, 2, 3], "png");
         held.Chat.OnSendWithPicture = (_, _) => Task.FromResult<string?>(null);
         held.Chat.Tree();
-        held.Chat.Input.OnKeyOverride!(TextInputKey.Paste).ShouldBeTrue();
+        held.Chat.Input.OnKeyOverride.ShouldNotBeNull()(TextInputKey.Paste).ShouldBeTrue();
         held.Chat.Input.InsertText("and this one, the second frame?");
 
         held.Chat.Render(new RectF32(0, 0, width, height));

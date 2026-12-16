@@ -46,13 +46,13 @@ public sealed class ReviewModelTests : ReviewTestsBase
         Git(flight.Worktree, "add", ".");
         Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "fix");
         // The node sent the fix round itself; the worker's finish pushes and starts the re-review.
-        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "parser"), _state.Legs(flight.Code).Single().Worker!, "done", "fixed")).Error.ShouldBeNull();
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "parser"), _state.Legs(flight.Code).Single().Worker.ShouldNotBeNull(), "done", "fixed")).Error.ShouldBeNull();
         await Started(_legs, flight.Code);
 
         _workers.Started.Last().Model.ShouldBe("sonnet");
         F(flight.Code).Review.ShouldNotBeNull().Model.ShouldBe("sonnet");
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Answered(flight.Code) + "fixed")).Error.ShouldBeNull();
-        F(flight.Code).ReviewRounds!.Last().Model.ShouldBe("sonnet");
+        F(flight.Code).ReviewRounds.ShouldNotBeNull().Last().Model.ShouldBe("sonnet");
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class ReviewModelTests : ReviewTestsBase
         File.WriteAllText(Path.Combine(flight.Worktree, "fix.txt"), "more\n");
         Git(flight.Worktree, "add", ".");
         Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "fix");
-        (await Run(Verbs.FinishLeg, Verbs.LegTarget(code, "parser"), _state.Legs(code).Single().Worker!, "done", "fixed")).Error.ShouldBeNull();
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(code, "parser"), _state.Legs(code).Single().Worker.ShouldNotBeNull(), "done", "fixed")).Error.ShouldBeNull();
         await Started(_legs, code);
 
         var again = _workers.Started.Last();

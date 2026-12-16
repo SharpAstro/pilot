@@ -66,7 +66,7 @@ public sealed class CursorAndLinksTests
     [
         .. Layout.Engine.Arrange(tree, new Rect<int>(0, 0, columns, 60), CellMeasureContext.PixelAuthored)
             .Where(a => a.Node.Hit is HitResult.ButtonHit)
-            .Select(a => (((HitResult.ButtonHit)a.Node.Hit!).Action, a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } ? t.Value : "")),
+            .Select(a => (((HitResult.ButtonHit)a.Node.Hit.ShouldNotBeNull()).Action, a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } ? t.Value : "")),
     ];
 
     private static string TextOf(List<(string Action, string Text)> buttons, string action) => string.Concat(buttons.Where(b => b.Action == action).Select(b => b.Text)).TrimEnd();

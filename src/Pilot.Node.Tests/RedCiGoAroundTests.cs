@@ -176,8 +176,8 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
     [Fact]
     public async Task AFindingsRoundWaitingForAdmissionTakesTheFailingLinesInsteadOfASecondRound()
     {
-        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!;
-        _legs.Models = new RoleModels(NodeSettings.With(settings, "one-flight-per-repo", ["on"]).Settings!);
+        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings.ShouldNotBeNull();
+        _legs.Models = new RoleModels(NodeSettings.With(settings, "one-flight-per-repo", ["on"]).Settings.ShouldNotBeNull());
         var flight = await DoneWithAPr("1", advances: false);
         await NewFlight("2", "other");
         _state.PutLeg(_state.Legs("TIA2").Single(l => l.Name == "other") with { State = LegState.Flying, Worker = "du1-tia2-other", StartedAt = DateTimeOffset.UtcNow });

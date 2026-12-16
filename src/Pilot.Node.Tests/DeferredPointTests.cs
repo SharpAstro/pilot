@@ -37,7 +37,7 @@ public sealed class DeferredPointTests : ReviewTestsBase
         return code;
     }
 
-    private Task<CommandResult> Merge(string code) => Run(Verbs.Merge, Verbs.FlightTarget(code), "controller", _github.Pr!.Head);
+    private Task<CommandResult> Merge(string code) => Run(Verbs.Merge, Verbs.FlightTarget(code), "controller", _github.PrOrThrow.Head);
 
     [Fact]
     public async Task ANodesOwnPointEditsThePrBodyAndCreatesNoIssue()
@@ -48,7 +48,7 @@ public sealed class DeferredPointTests : ReviewTestsBase
 
         _github.IssuesCreated.ShouldBeEmpty();
         var edit = _github.PrBodyEdits.ShouldHaveSingleItem();
-        edit.Number.ShouldBe(F(code).PullRequest!.Value);
+        edit.Number.ShouldBe(F(code).PullRequest.ShouldNotBeNull());
         edit.Body.ShouldContain("R1.3");
         edit.Body.ShouldContain("add the follow-up note to the PR body");
         F(code).FollowUpIssue.ShouldBeNull();

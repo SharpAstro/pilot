@@ -46,7 +46,7 @@ internal static class FixRounds
         }
         git(worktree, ["add", "."]);
         git(worktree, ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", $"fix {string.Join(", ", files)}"]);
-        var finished = await legs.RunAsync(new CommandRequest { Verb = Verbs.FinishLeg, Target = Verbs.LegTarget(code, leg), Args = ["done", "fixed the findings"], Who = flying.Worker! }, ct);
+        var finished = await legs.RunAsync(new CommandRequest { Verb = Verbs.FinishLeg, Target = Verbs.LegTarget(code, leg), Args = ["done", "fixed the findings"], Who = flying.Worker.ShouldNotBeNull() }, ct);
         finished.Error.ShouldBeNull();
         await legs.WhenNotStartingAsync(code, TimeSpan.FromMinutes(5), ct);
     }

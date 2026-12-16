@@ -1,3 +1,4 @@
+using Shouldly;
 using System.Text.Json.Nodes;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
@@ -170,7 +171,7 @@ internal static class GhAnswers
             ["bucket"] = c.Bucket,
             ["link"] = c.Link ?? $"https://github.com/SharpAstro/pilot/actions/runs/1/job/{c.Name.Length}",
             ["name"] = c.Name,
-        })]).ToJsonString())!;
+        })]).ToJsonString()).ShouldNotBeNull();
     }
 
     /// <summary>
@@ -192,14 +193,14 @@ internal static class GhAnswers
         ChoiceStatus.Pending => "pending",
         ChoiceStatus.Failing => "fail",
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, "no recorded check bucket says that"),
-    }, "gate"))!;
+    }, "gate")).ShouldNotBeNull();
 
     /// <summary>What <c>MergeQueueAsync</c> returns: the queue recording of <paramref name="state"/> (queued, idle, dropped), for the PR head <paramref name="head"/>, at <paramref name="position"/> when queued.</summary>
     public static MergeQueueState MergeQueue(string state = "idle", string? head = null, int? position = null, string? prState = null,
         DateTimeOffset? removedAt = null, string? removedReason = null)
     {
-        var o = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "gh", "queue-" + state + ".json")))!;
-        var pr = o["data"]!["repository"]!["pullRequest"]!.AsObject();
+        var o = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "gh", "queue-" + state + ".json"))).ShouldNotBeNull();
+        var pr = o["data"].ShouldNotBeNull()["repository"].ShouldNotBeNull()["pullRequest"].ShouldNotBeNull().AsObject();
         if (head is not null)
         {
             pr["headRefOid"] = head;
@@ -214,7 +215,7 @@ internal static class GhAnswers
             {
                 throw new ArgumentException($"Only the 'dropped' queue recording has a removal to change, not '{state}'.", nameof(removedAt));
             }
-            var last = pr["timelineItems"]!["nodes"]!.AsArray().Last()!.AsObject();
+            var last = pr["timelineItems"].ShouldNotBeNull()["nodes"].ShouldNotBeNull().AsArray().Last().ShouldNotBeNull().AsObject();
             if (removedAt is not null)
             {
                 last["createdAt"] = Utc(removedAt.Value);
@@ -236,7 +237,7 @@ internal static class GhAnswers
             }
             entry["position"] = position;
         }
-        return GhCli.ParseMergeQueue(o.ToJsonString())!;
+        return GhCli.ParseMergeQueue(o.ToJsonString()).ShouldNotBeNull();
     }
 
     /// <summary>
@@ -246,8 +247,8 @@ internal static class GhAnswers
     public static CiRun CiRun(long id, double minutes, string? conclusion = "success", string name = "CI", string @event = "pull_request",
         DateTimeOffset? started = null, DateTimeOffset? completedAt = null)
     {
-        var o = (JsonObject)JsonNode.Parse(GhRecordingTests.Recording("ci-runs", conclusion is null ? "running" : "completed"))!;
-        var run = o["workflow_runs"]!.AsArray()[0]!.AsObject();
+        var o = (JsonObject)JsonNode.Parse(GhRecordingTests.Recording("ci-runs", conclusion is null ? "running" : "completed")).ShouldNotBeNull();
+        var run = o["workflow_runs"].ShouldNotBeNull().AsArray()[0].ShouldNotBeNull().AsObject();
         run["id"] = id;
         run["name"] = name;
         run["event"] = @event;
@@ -278,14 +279,14 @@ internal static class GhAnswers
     public static MergeState MergeState(string kind, int done = 0, int total = 0, int? position = null, string? failedName = null, string? failedLink = null,
         string? droppedReason = null, bool draft = false, bool review = false)
     {
-        var o = (JsonObject)JsonNode.Parse(GhRecordingTests.Recording("merge-state", "draft"))!;
+        var o = (JsonObject)JsonNode.Parse(GhRecordingTests.Recording("merge-state", "draft")).ShouldNotBeNull();
         o["isDraft"] = false;
         o["autoMergeRequest"] = null;
         o["mergeable"] = "MERGEABLE";
         o["reviewDecision"] = "";
         o["state"] = "OPEN";
         o["mergeStateStatus"] = "CLEAN";
-        var template = o["statusCheckRollup"]!.AsArray().Select(c => c!.AsObject()).First(c => c["conclusion"]?.GetValue<string>() == "SUCCESS");
+        var template = o["statusCheckRollup"].ShouldNotBeNull().AsArray().Select(c => c.ShouldNotBeNull().AsObject()).First(c => c["conclusion"]?.GetValue<string>() == "SUCCESS");
         JsonObject Check(string name, string status, string? conclusion, string? link = null)
         {
             var c = (JsonObject)template.DeepClone();
@@ -303,7 +304,7 @@ internal static class GhAnswers
         var rollup = new JsonArray();
         for (var i = 1; i <= total; i++)
         {
-            rollup.Add(failing && i == 1 ? Check(failedName!, "COMPLETED", "FAILURE", failedLink)
+            rollup.Add(failing && i == 1 ? Check(failedName.ShouldNotBeNull(), "COMPLETED", "FAILURE", failedLink)
                 : i <= done ? Check($"check {i}", "COMPLETED", "SUCCESS")
                 : Check($"check {i}", "IN_PROGRESS", null));
         }
@@ -382,7 +383,7 @@ internal static class GhAnswers
     private static Editor Load(string method, string recording, string fields, string where)
     {
         var state = recording;
-        var e = new Editor((JsonObject)JsonNode.Parse(GhRecordingTests.Recording(method, state == "open" ? "draft" : state))!, fields, where);
+        var e = new Editor((JsonObject)JsonNode.Parse(GhRecordingTests.Recording(method, state == "open" ? "draft" : state)).ShouldNotBeNull(), fields, where);
         if (recording == "open")
         {
             // No recording is of a plain open PR: the draft one with the draft mark and the pilot labels taken off.
@@ -396,7 +397,7 @@ internal static class GhAnswers
     }
 
     private static Editor First(string method, string state, string fields, string where) =>
-        new((JsonObject)JsonNode.Parse(GhRecordingTests.Recording(method, state))!.AsArray()[0]!.DeepClone(), fields, where);
+        new((JsonObject)JsonNode.Parse(GhRecordingTests.Recording(method, state)).ShouldNotBeNull().AsArray()[0].ShouldNotBeNull().DeepClone(), fields, where);
 
     private static string Utc(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
 

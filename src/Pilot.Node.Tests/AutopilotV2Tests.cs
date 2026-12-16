@@ -19,7 +19,8 @@ public sealed class AutopilotV2Tests : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node { get => _nodeOrNull ?? throw new InvalidOperationException("_node is not set: InitializeAsync has not run"); set => _nodeOrNull = value; }
 
     private string Repo => Path.Combine(_node.Folder, "tianwen");
 
@@ -28,7 +29,7 @@ public sealed class AutopilotV2Tests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _node = await NodeHarness.StartOnModelAsync(Ct);
-        SeedRepo.MakeOn(_node.Repos!, _node.Folder);
+        SeedRepo.MakeOn(_node.Repos.ShouldNotBeNull(), _node.Folder);
     }
 
     public async ValueTask DisposeAsync() => await _node.DisposeAsync();
@@ -64,7 +65,7 @@ public sealed class AutopilotV2Tests : IAsyncLifetime
 
         around.Ok.ShouldBeTrue(around.Error);
         _node.State.Legs().Single(l => l.Flight == "TIA7").GoArounds.ShouldBe(rounds + 1);
-        _node.State.Cards().ShouldContain(c => c.Kind == CardKinds.NodeRan && c.Detail!.Contains("job j962"));
+        _node.State.Cards().ShouldContain(c => c.Kind == CardKinds.NodeRan && c.Detail.ShouldNotBeNull().Contains("job j962"));
         _node.State.Decisions().ShouldContain(d => d.By == InvestigatorName && d.Reason.Contains("job j962"));
         Rings().ShouldBe(rungBefore);
 

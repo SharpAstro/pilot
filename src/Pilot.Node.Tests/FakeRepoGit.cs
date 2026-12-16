@@ -1,3 +1,4 @@
+using Shouldly;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
@@ -94,7 +95,8 @@ internal sealed class FakeRepoGit : IGit
 
     // What the git run being answered addresses: the repo of its folder (an empty one in a bare repo or none), and the bare repo it reads
     // as origin (the one its folder is in, or its remote reaches). Set under the gate by each Run.
-    private Repo _repo = null!;
+    private Repo? _repoOrNull;
+    private Repo _repo { get => _repoOrNull ?? throw new InvalidOperationException("no repo is addressed yet: Run sets it"); set => _repoOrNull = value; }
     private Bare? _bare;
 
     private Dictionary<string, string> Refs => _repo.Refs;
@@ -1073,7 +1075,7 @@ internal sealed class FakeRepoGit : IGit
         var answers = refs.Select(r => _preReceive?.Invoke(r)).ToList();
         var refused = answers.Any(x => x is not null);
         var refusal = answers.OfType<IReadOnlyList<string>>().SelectMany(l => l).ToList();
-        var stdout = new StringBuilder($"To {_bare!.Path}\n");
+        var stdout = new StringBuilder($"To {_bare.ShouldNotBeNull().Path}\n");
         var stderr = new StringBuilder();
         foreach (var dstRef in refs)
         {
@@ -1096,7 +1098,7 @@ internal sealed class FakeRepoGit : IGit
         if (refused)
         {
             stderr.Append(string.Concat(refusal.Select(l => "remote: " + l + "\n")));
-            stderr.Append($"error: failed to push some refs to '{_bare!.Path}'\n");
+            stderr.Append($"error: failed to push some refs to '{_bare.ShouldNotBeNull().Path}'\n");
         }
         return new GitRun(refused ? 1 : 0, stdout.ToString(), stderr.ToString());
     }
@@ -1116,21 +1118,21 @@ internal sealed class FakeRepoGit : IGit
         var moves = !known || old != id;
         if (known && moves)
         {
-            var fastForward = IsAncestor(old!, id);
+            var fastForward = IsAncestor(old.ShouldNotBeNull(), id);
             var leased = lease is not null && lease.Split('=', 2)[1].Split(':') is [_, var expected] && Resolve(expected, wt) == old;
             if (!fastForward && !force && !leased)
             {
-                return Fail($" ! [rejected]        {src} -> {dst} (non-fast-forward)\nerror: failed to push some refs to '{_bare!.Path}'", 1);
+                return Fail($" ! [rejected]        {src} -> {dst} (non-fast-forward)\nerror: failed to push some refs to '{_bare.ShouldNotBeNull().Path}'", 1);
             }
         }
         // The origin's pre-receive hook sees the update before any ref moves (an up-to-date push sends none); git relays a refusal line by line as "remote: ...".
         if (moves && _preReceive?.Invoke(dstRef) is { } refusal)
         {
             var relayed = string.Concat(refusal.Select(l => "remote: " + l + "\n"));
-            return Fail($"{relayed}To {_bare!.Path}\n ! [remote rejected] {src} -> {dst} (pre-receive hook declined)\nerror: failed to push some refs to '{_bare!.Path}'", 1);
+            return Fail($"{relayed}To {_bare.ShouldNotBeNull().Path}\n ! [remote rejected] {src} -> {dst} (pre-receive hook declined)\nerror: failed to push some refs to '{_bare.ShouldNotBeNull().Path}'", 1);
         }
         OriginRefs[dstRef] = id;
-        Take(_bare!.Present, id);
+        Take(_bare.ShouldNotBeNull().Present, id);
         if (dstRef.StartsWith("refs/heads/", StringComparison.Ordinal))
         {
             Refs["refs/remotes/origin/" + dstRef["refs/heads/".Length..]] = id;
@@ -1697,7 +1699,7 @@ internal sealed class FakeRepoGit : IGit
             return Fail($"fatal: bad revision '{a[0]}'", 128);
         }
         var pick = _commits[id];
-        var current = HeadId(wt)!;
+        var current = HeadId(wt).ShouldNotBeNull();
         var parentTree = pick.Parents.Count > 0 ? _commits[pick.Parents[0]].Tree : new Dictionary<string, string>();
         var (merged, conflicts) = Merge3(parentTree, _commits[current].Tree, pick.Tree, null, false);
         if (conflicts.Count > 0)
@@ -2216,7 +2218,7 @@ internal sealed class FakeRepoGit : IGit
         foreach (var path in conflicts)
         {
             var file = System.IO.Path.Combine(wt.Path, path);
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file).ShouldNotBeNull());
             File.WriteAllText(file, $"<<<<<<< HEAD\n{mine.GetValueOrDefault(path)}=======\n{theirs.GetValueOrDefault(path)}>>>>>>> {theirName}\n");
         }
     }
@@ -2233,7 +2235,7 @@ internal sealed class FakeRepoGit : IGit
             {
                 return Fail("fatal: There is no merge to abort (MERGE_HEAD missing).", 128);
             }
-            var head = _commits[HeadId(wt)!].Tree;
+            var head = _commits[HeadId(wt).ShouldNotBeNull()].Tree;
             var before = wt.Index;
             wt.Index = new Dictionary<string, string>(head);
             wt.Merging = null;
@@ -2277,7 +2279,7 @@ internal sealed class FakeRepoGit : IGit
         {
             return Fail($"merge: {a[0]} - not something we can merge", 1);
         }
-        var current = HeadId(wt)!;
+        var current = HeadId(wt).ShouldNotBeNull();
         if (IsAncestor(target, current))
         {
             return Ok("Already up to date.\n");
@@ -2414,7 +2416,7 @@ internal sealed class FakeRepoGit : IGit
         {
             return Fail($"fatal: invalid upstream '{a[0]}'", 128);
         }
-        var head = HeadId(wt)!;
+        var head = HeadId(wt).ShouldNotBeNull();
         if (IsAncestor(upstream, head))
         {
             return Ok($"Current branch {wt.Branch ?? "HEAD"} is up to date.\n");
@@ -2471,7 +2473,7 @@ internal sealed class FakeRepoGit : IGit
         foreach (var (path, content) in tree)
         {
             var file = System.IO.Path.Combine(wt.Path, path);
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file).ShouldNotBeNull());
             if (!File.Exists(file) || File.ReadAllText(file) != content)
             {
                 File.WriteAllText(file, content);

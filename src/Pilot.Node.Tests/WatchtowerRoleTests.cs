@@ -82,12 +82,12 @@ public sealed class WatchtowerRoleTests : IDisposable
 
         _workers.Stopped.ShouldBe(["fb183143"]);
         _state.CurrentWatchtower.ShouldBe(first);
-        _tower.Current()!.Id.ShouldBe(first);
+        _tower.Current().ShouldNotBeNull().Id.ShouldBe(first);
 
         // Still listed live: the newest-row rule alone would call the first replaced; the record says otherwise.
         var rows = _state.Sessions();
         SessionMessenger.ReplacedBy(rows.Single(r => r.Id == first), rows, _state.CurrentWatchtower).ShouldBeNull();
-        SessionMessenger.ReplacedBy(rows.Single(r => r.Id == "fb183143"), rows, _state.CurrentWatchtower)!.Id.ShouldBe(first);
+        SessionMessenger.ReplacedBy(rows.Single(r => r.Id == "fb183143"), rows, _state.CurrentWatchtower).ShouldNotBeNull().Id.ShouldBe(first);
 
         Row("fb183143", SessionState.Ended, _time.GetUtcNow());
         _state.RaiseCard(CardBin.Ring, "leg-failed", "flight/TIA9/parser", "TIA9/parser failed");
@@ -110,7 +110,7 @@ public sealed class WatchtowerRoleTests : IDisposable
         await _tower.LookAsync(Ct);
 
         _workers.Started.ShouldHaveSingleItem();
-        _tower.Current()!.Id.ShouldBe("live0001");
+        _tower.Current().ShouldNotBeNull().Id.ShouldBe("live0001");
         _state.CurrentWatchtower.ShouldBe("live0001");
         _workers.Stopped.ShouldNotContain("live0001");
     }

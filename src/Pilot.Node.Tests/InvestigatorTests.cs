@@ -1028,7 +1028,7 @@ public sealed class InvestigatorTests
         await _investigator.SettledAsync();
         var run = Run();
         _state.PutSession(Row(run.Name, SessionState.Ended, id: "0e000000"));
-        _state.PutSession(Row(run.Name, SessionState.Ended, id: run.Job!));
+        _state.PutSession(Row(run.Name, SessionState.Ended, id: run.Job.ShouldNotBeNull()));
 
         _investigator.Look();
 

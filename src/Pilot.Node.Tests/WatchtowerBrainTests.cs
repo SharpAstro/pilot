@@ -71,10 +71,10 @@ public sealed class WatchtowerBrainTests : IDisposable
 
     private static RoleModels ModelsOf(string watchtowerRange, params (string Key, string Value)[] more)
     {
-        var settings = NodeSettings.With(new NodeSettings(), RoleModels.RangeKey(RoleModels.Watchtower), [watchtowerRange]).Settings!;
+        var settings = NodeSettings.With(new NodeSettings(), RoleModels.RangeKey(RoleModels.Watchtower), [watchtowerRange]).Settings.ShouldNotBeNull();
         foreach (var (key, value) in more)
         {
-            settings = NodeSettings.With(settings, key, [value]).Settings!;
+            settings = NodeSettings.With(settings, key, [value]).Settings.ShouldNotBeNull();
         }
         return new RoleModels(settings);
     }
@@ -325,8 +325,8 @@ public sealed class WatchtowerBrainTests : IDisposable
     {
         NodeSettings.With(new NodeSettings(), key, [value]).Error.ShouldNotBeNull();
 
-        var set = NodeSettings.With(new NodeSettings(), key, ["30"]).Settings!;
+        var set = NodeSettings.With(new NodeSettings(), key, ["30"]).Settings.ShouldNotBeNull();
         set.Get(key).ShouldBe(["30"]);
-        NodeSettings.With(set, key, ["default"]).Settings!.Get(key).ShouldBeNull();
+        NodeSettings.With(set, key, ["default"]).Settings.ShouldNotBeNull().Get(key).ShouldBeNull();
     }
 }

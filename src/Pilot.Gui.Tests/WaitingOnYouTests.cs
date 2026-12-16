@@ -131,7 +131,7 @@ public sealed class WaitingOnYouTests
         chat.Render(new RectF32(0, 0, 1280, 800));
         var regions = new List<ClickableRegion>();
         chat.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
     }
 
     [Fact]
@@ -362,7 +362,7 @@ public sealed class WaitingOnYouTests
         await Until(() => answers.Count == 1);
         answers[0].Id.ShouldBe("q1");
         answers[0].Decision.ShouldBe("answer");
-        JsonDocument.Parse(answers[0].Words!).RootElement.GetProperty("Which repo should the flight fly in?").GetString().ShouldBe("tianwen");
+        JsonDocument.Parse(answers[0].Words.ShouldNotBeNull()).RootElement.GetProperty("Which repo should the flight fly in?").GetString().ShouldBe("tianwen");
     }
 
     [Fact]
@@ -381,7 +381,7 @@ public sealed class WaitingOnYouTests
         Click(chat, "chat:ask:q1:answer");
         await Until(() => answers.Count == 1);
 
-        JsonDocument.Parse(answers[0].Words!).RootElement.GetProperty("Which repo should the flight fly in?").GetString().ShouldBe("tianwen, renderer, and the docs");
+        JsonDocument.Parse(answers[0].Words.ShouldNotBeNull()).RootElement.GetProperty("Which repo should the flight fly in?").GetString().ShouldBe("tianwen, renderer, and the docs");
     }
 
     [Fact]
@@ -396,7 +396,7 @@ public sealed class WaitingOnYouTests
         chat.OtherBox("q1", 0).Text = "a repo of my own";
         Click(chat, "chat:ask:q1:answer");
         await Until(() => answers.Count == 1);
-        JsonDocument.Parse(answers[0].Words!).RootElement.EnumerateObject().Single().Value.GetString().ShouldBe("a repo of my own");
+        JsonDocument.Parse(answers[0].Words.ShouldNotBeNull()).RootElement.EnumerateObject().Single().Value.GetString().ShouldBe("a repo of my own");
 
         Click(chat, "chat:ask:q1:deny");
         await Until(() => answers.Count == 2);

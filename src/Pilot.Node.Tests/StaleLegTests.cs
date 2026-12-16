@@ -57,7 +57,7 @@ public sealed class StaleLegTests
         var card = Stale().ShouldHaveSingleItem();
         (card.Kind, card.Bin, card.Subject).ShouldBe((LegWatch.LegStale, CardBin.Handled, "flight/TIA1/parser"));
         card.Title.ShouldContain("go-around 3");
-        var rows = card.Detail!.Split('\n');
+        var rows = card.Detail.ShouldNotBeNull().Split('\n');
         rows.Length.ShouldBe(4);
         rows[1].ShouldContain("j1");
         rows[1].ShouldContain("4 m");
@@ -82,7 +82,7 @@ public sealed class StaleLegTests
 
         var card = Stale().ShouldHaveSingleItem();
         card.Title.ShouldContain("flying 6 h");
-        card.Detail!.Split('\n').Length.ShouldBe(2);
+        card.Detail.ShouldNotBeNull().Split('\n').Length.ShouldBe(2);
     }
 
     [Fact]

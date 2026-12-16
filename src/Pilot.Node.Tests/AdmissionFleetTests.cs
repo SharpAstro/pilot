@@ -17,15 +17,19 @@ public sealed class AdmissionFleetTests : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private NodeHarness _a = null!;
-    private NodeHarness _b = null!;
+    private NodeHarness? _aOrNull;
+    private NodeHarness _a { get => _aOrNull ?? throw new InvalidOperationException("_a is not set: InitializeAsync has not run"); set => _aOrNull = value; }
+    private NodeHarness? _bOrNull;
+    private NodeHarness _b { get => _bOrNull ?? throw new InvalidOperationException("_b is not set: InitializeAsync has not run"); set => _bOrNull = value; }
 
     private AdmissionGate GateA => _a.App.Services.GetRequiredService<AdmissionGate>();
 
     private AdmissionGate GateB => _b.App.Services.GetRequiredService<AdmissionGate>();
 
-    private TestPeer ToB = null!;
-    private TestPeer ToA = null!;
+    private TestPeer? ToBOrNull;
+    private TestPeer ToB { get => ToBOrNull ?? throw new InvalidOperationException("ToB is not set: InitializeAsync has not run"); set => ToBOrNull = value; }
+    private TestPeer? ToAOrNull;
+    private TestPeer ToA { get => ToAOrNull ?? throw new InvalidOperationException("ToA is not set: InitializeAsync has not run"); set => ToAOrNull = value; }
 
     public async ValueTask InitializeAsync()
     {
@@ -56,7 +60,7 @@ public sealed class AdmissionFleetTests : IAsyncLifetime
     private static void Cap(NodeHarness node, int cap, bool onePerRepo = false)
     {
         var models = node.App.Services.GetRequiredService<RoleModels>();
-        models.Apply(NodeSettings.With(NodeSettings.With(new NodeSettings(), NodeSettings.OpusCapKey, [cap.ToString()]).Settings!, NodeSettings.OneFlightPerRepoKey, [onePerRepo ? "on" : "off"]).Settings!);
+        models.Apply(NodeSettings.With(NodeSettings.With(new NodeSettings(), NodeSettings.OpusCapKey, [cap.ToString()]).Settings.ShouldNotBeNull(), NodeSettings.OneFlightPerRepoKey, [onePerRepo ? "on" : "off"]).Settings.ShouldNotBeNull());
     }
 
     private static FlightRow Flight(NodeHarness node, string code, string repo = "tianwen", FlightState state = FlightState.Flying, PeerConnection[]? waits = null)
@@ -114,7 +118,7 @@ public sealed class AdmissionFleetTests : IAsyncLifetime
         TryStart(_b, GateB, "PIL2").Decision.ShouldBeOfType<AdmissionDecision.Wait>();
 
         // Its session ends; the sweep tells the keeper, and the slot is free.
-        GateA.End("leg:PIL1", token!);
+        GateA.End("leg:PIL1", token.ShouldNotBeNull());
         await GateA.SweepAsync(Ct);
         await GateB.SweepAsync(Ct);
         TryStart(_b, GateB, "PIL2").Decision.ShouldBeOfType<AdmissionDecision.Admit>();
@@ -129,7 +133,7 @@ public sealed class AdmissionFleetTests : IAsyncLifetime
         second.ShouldBeOfType<AdmissionDecision.Admit>();
         TryStart(_a, GateA, "PIL1").Decision.ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldContain("PIL2 worker on BB1");
 
-        GateB.End("leg:PIL2", token!);
+        GateB.End("leg:PIL2", token.ShouldNotBeNull());
         await GateB.SweepAsync(Ct);
 
         TryStart(_a, GateA, "PIL1").Decision.ShouldBeOfType<AdmissionDecision.Admit>();

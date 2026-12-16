@@ -150,7 +150,7 @@ public abstract class ReviewTestsBase : IDisposable
         start.Error.ShouldBeNull();
         // start-leg answers "started" after StartAnswerWithin; the worker is on the leg only once its launch is done, which a loaded machine does later.
         await Started(_legs, flight.Code);
-        var worker = _state.Legs(flight.Code).Single(l => l.Name == leg).Worker!;
+        var worker = _state.Legs(flight.Code).Single(l => l.Name == leg).Worker.ShouldNotBeNull();
         File.WriteAllText(Path.Combine(flight.Worktree, $"{leg}-{Guid.NewGuid():N}.txt"), string.Concat(Enumerable.Repeat("work\n", lines)));
         Git(flight.Worktree, "add", ".");
         Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", $"{leg} work");
@@ -197,7 +197,7 @@ public abstract class ReviewTestsBase : IDisposable
         await Fly(flight, "parser");
         await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller");
         (await Run(Verbs.Review, $"flight/{flight.Code}", Reviewer(flight.Code), "pass", "fine")).Ok.ShouldBeTrue();
-        return (F(flight.Code), _github.Pr!.Number);
+        return (F(flight.Code), _github.Pr.ShouldNotBeNull().Number);
     }
 
     private protected void Window(double used, TimeSpan resetsIn) =>
@@ -247,7 +247,7 @@ public sealed class ReviewTests1 : ReviewTestsBase
 
         start.Brief.ShouldContain("Depth: standard (priority repo, usage at 88%).");
         start.Brief.ShouldContain("no subagents, or one at most");
-        F("TIA1").Review!.Depth.ShouldBe(ReviewDepth.Standard);
+        F("TIA1").Review.ShouldNotBeNull().Depth.ShouldBe(ReviewDepth.Standard);
     }
 
     [Fact]
@@ -400,7 +400,7 @@ public sealed class ReviewTests1 : ReviewTestsBase
         var card = Open().ShouldHaveSingleItem();
 
         // Merged by a person on GitHub, not through the card: the next look sees it and lands the flight (TIA1658's #1780).
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "MERGED" };
         await new PrChecks(_state, _github, TimeProvider.System, _flights).LookAsync(Ct);
 
         // Landing needs no one: a Handled line, so nothing is left open.
@@ -424,7 +424,7 @@ public sealed class ReviewTests1 : ReviewTestsBase
         // Merged through the card, which closes then: on a base with a queue that only queued it.
         var ready = Open().ShouldHaveSingleItem();
         _state.CloseCard(ready.Id, "done", "controller").ShouldBeTrue();
-        var head = _github.Pr!.Head;
+        var head = _github.Pr.ShouldNotBeNull().Head;
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights);
 
         // While it waits, the flight says where; nothing is carded.
@@ -563,7 +563,7 @@ public sealed class ReviewTests1 : ReviewTestsBase
         await checks.LookAsync(Ct);
         _github.Merged.ShouldBeEmpty();
         var armed = F(flight.Code).MergeWhenGreen.ShouldNotBeNull();
-        (armed[0], armed[^1]).ShouldBe((_github.Pr!.Head, LegCommander.ArmedByRules));
+        (armed[0], armed[^1]).ShouldBe((_github.Pr.ShouldNotBeNull().Head, LegCommander.ArmedByRules));
         Open().ShouldNotContain(c => c.Kind == LegCommander.PrReady);
 
         _github.Checks = ChoiceStatus.Failing;
@@ -588,7 +588,7 @@ public sealed class ReviewTests1 : ReviewTestsBase
         var (flight, _) = await Passed("33");
         _github.Checks = ChoiceStatus.Pending;
         _legs.Models = new RoleModels(new NodeSettings());
-        (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8])).Ok.ShouldBeTrue();
+        (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr.ShouldNotBeNull().Head[..8])).Ok.ShouldBeTrue();
         F(flight.Code).MergeWhenGreen.ShouldNotBeNull().ShouldNotContain(LegCommander.ArmedByRules);
         // Choosing Merge on the card closes it.
         _state.CloseCard(Open().Single(c => c.Kind == LegCommander.PrReady).Id, "chose Merge", "controller").ShouldBeTrue();
@@ -621,7 +621,7 @@ public sealed class ReviewTests1 : ReviewTestsBase
 
         // Main moved: the base is merged into the flight (a clean merge alone keeps its pass), and the refused merge's card, with its
         // stale head, goes with the old PR-ready card, which is raised again for the new head.
-        _github.Pr = _github.Pr! with { Mergeable = "CONFLICTING" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Mergeable = "CONFLICTING" };
         await checks.LookAsync(Ct);
 
         F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
@@ -641,7 +641,7 @@ public sealed class ReviewTests1 : ReviewTestsBase
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights, _legs);
 
         var startedBefore = _workers.Started.Count;
-        _github.Queue = GhAnswers.MergeQueue("dropped", _github.Pr!.Head, removedAt: DateTimeOffset.UtcNow.AddSeconds(-5), removedReason: "MERGE_CONFLICT");
+        _github.Queue = GhAnswers.MergeQueue("dropped", _github.Pr.ShouldNotBeNull().Head, removedAt: DateTimeOffset.UtcNow.AddSeconds(-5), removedReason: "MERGE_CONFLICT");
         await checks.LookAsync(Ct);
 
         // The Handled card is the update's success: a failed update rings with a card of the same words in a different bin and kind.
@@ -651,7 +651,7 @@ public sealed class ReviewTests1 : ReviewTestsBase
         // the PR-ready card offers the new head.
         Git(F("TIA21").Worktree, "merge-base", "--is-ancestor", "origin/main", "HEAD");
         F("TIA21").Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
-        Open().Single(c => c.Kind == LegCommander.PrReady).Choices.Single(ch => ch.Verb == Verbs.Merge).Args[0].ShouldBe(_github.Pr!.Head);
+        Open().Single(c => c.Kind == LegCommander.PrReady).Choices.Single(ch => ch.Verb == Verbs.Merge).Args[0].ShouldBe(_github.Pr.ShouldNotBeNull().Head);
         _workers.Started.Count.ShouldBe(startedBefore);
         // Once a removal, as for any other: the update count, not only the card count, holds still.
         await checks.LookAsync(Ct);
@@ -669,12 +669,12 @@ public sealed class ReviewTests1 : ReviewTestsBase
         PilotLabels(_github.Labels[number]).ShouldBe(["pilot: passed"]);
 
         // Joining the queue is a label, and GitHub refusing it is a card, not a failed look.
-        _github.Queue = GhAnswers.MergeQueue("queued", _github.Pr!.Head, 2);
+        _github.Queue = GhAnswers.MergeQueue("queued", _github.Pr.ShouldNotBeNull().Head, 2);
         _github.LabelFails = "GitHub refused the label: rate limited";
         await checks.LookAsync(Ct);
         var refused = _state.Cards().Single(c => c.Kind == PrMarks.RefusedKind);
         refused.Detail.ShouldNotBeNull().ShouldContain("pilot: queued");
-        F(flight.Code).Review!.LabelOverride.ShouldBe("pilot: queued");
+        F(flight.Code).Review.ShouldNotBeNull().LabelOverride.ShouldBe("pilot: queued");
         PilotLabels(_github.Labels[number]).ShouldBe(["pilot: passed"]);
 
         // Still refused: tried again at the look, not carded twice.
@@ -685,14 +685,14 @@ public sealed class ReviewTests1 : ReviewTestsBase
         await checks.LookAsync(Ct);
         PilotLabels(_github.Labels[number]).ShouldBe(["pilot: queued"]);
         Open().ShouldNotContain(c => c.Kind == PrMarks.RefusedKind);
-        F(flight.Code).Review!.MarksWhy.ShouldBeNull();
+        F(flight.Code).Review.ShouldNotBeNull().MarksWhy.ShouldBeNull();
         _github.Statuses.Last().State.ShouldBe("success");
 
         // Out of the queue (dropped, and carded for that): the review's own label again.
-        _github.Queue = GhAnswers.MergeQueue("idle", _github.Pr!.Head);
+        _github.Queue = GhAnswers.MergeQueue("idle", _github.Pr.ShouldNotBeNull().Head);
         await checks.LookAsync(Ct);
         PilotLabels(_github.Labels[number]).ShouldBe(["pilot: passed"]);
-        F(flight.Code).Review!.LabelOverride.ShouldBeNull();
+        F(flight.Code).Review.ShouldNotBeNull().LabelOverride.ShouldBeNull();
     }
 
     [Fact]
@@ -707,21 +707,21 @@ public sealed class ReviewTests1 : ReviewTestsBase
         File.WriteAllText(Path.Combine(Repo, "README.md"), "ours\n");
         Git(Repo, "commit", "-qam", "README on main");
         Git(Repo, "push", "-q", "origin", "main");
-        var number = _github.Pr!.Number;
+        var number = _github.Pr.ShouldNotBeNull().Number;
         _github.Pr = _github.Pr with { Mergeable = "CONFLICTING" };
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights, _legs);
 
         await checks.LookAsync(Ct);
 
         // Put to a worker for the conflict (the last leg goes round, which turns the passed review to changes as for any go-around), and the label says the conflict.
-        F("TIA32").Review!.State.ShouldBe(ReviewState.Changes);
+        F("TIA32").Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
         PilotLabels(_github.Labels[number]).ShouldBe(["pilot: conflicts"]);
 
         // GitHub working it out again after a push does not lift it; its saying MERGEABLE does.
-        _github.Pr = _github.Pr! with { Mergeable = "UNKNOWN" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Mergeable = "UNKNOWN" };
         await checks.LookAsync(Ct);
         PilotLabels(_github.Labels[number]).ShouldBe(["pilot: conflicts"]);
-        _github.Pr = _github.Pr! with { Mergeable = "MERGEABLE" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Mergeable = "MERGEABLE" };
         await checks.LookAsync(Ct);
         PilotLabels(_github.Labels[number]).ShouldNotContain("pilot: conflicts");
     }
@@ -731,10 +731,10 @@ public sealed class ReviewTests1 : ReviewTestsBase
     public async Task TheLookKeepsTheHeadAndPilotLabelGitHubHasOnTheFlightAndWhereTheyDisagreeWithTheNode()
     {
         var (flight, number) = await Passed("33");
-        var reviewed = F(flight.Code).Review!.ReviewedHead.ShouldNotBeNull();
+        var reviewed = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights, _legs);
         // GitHub has caught up with the push: the head the reviewer read in the plane.
-        _github.Pr = _github.Pr! with { Head = reviewed };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = reviewed };
 
         await checks.LookAsync(Ct);
 
@@ -743,20 +743,20 @@ public sealed class ReviewTests1 : ReviewTestsBase
 
         // The label taken off by hand, and the branch pushed to since the reviewer read it.
         _github.Labels[number].TryRemove("pilot: passed", out _);
-        _github.Pr = _github.Pr! with { Head = "beef1111beef1111" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = "beef1111beef1111" };
         await checks.LookAsync(Ct);
 
         // The label is set back at the look (PIL795); the head is the author's to move, so it is only recorded.
         var drifted = F(flight.Code);
         (drifted.GitHubHead, drifted.GitHubLabel).ShouldBe(("beef1111beef1111", "pilot: passed"));
         drifted.GitHubDisagrees.ShouldBe($"the head moved to beef1111b since the review read {reviewed[..9]}");
-        (drifted.Review!.Label, drifted.Review.StatusState).ShouldBe(("pilot: passed", "success"));
+        (drifted.Review.ShouldNotBeNull().Label, drifted.Review.StatusState).ShouldBe(("pilot: passed", "success"));
         PilotLabels(_github.Labels[number]).ShouldBe(["pilot: passed"]);
         _github.LabelCalls.Count(c => c.Number == number).ShouldBe(3);
 
         // Changed by hand to another pilot: label, and the branch back: the label is set back and they agree again.
         _github.Labels[number].TryAdd("pilot: changes", 0);
-        _github.Pr = _github.Pr! with { Head = reviewed };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = reviewed };
         await checks.LookAsync(Ct);
         var again = F(flight.Code);
         (again.GitHubHead, again.GitHubLabel, again.GitHubDisagrees).ShouldBe((reviewed, "pilot: passed", null));
@@ -773,12 +773,12 @@ public sealed class ReviewTests1 : ReviewTestsBase
         _github.Checks = ChoiceStatus.Pending;
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights, _legs);
 
-        _github.Pr = _github.Pr! with { Draft = true };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Draft = true };
         await checks.LookAsync(Ct);
         F(flight.Code).GitHubDraft.ShouldBe(true);
 
         // Made ready for review (by the node on a pass, or by hand): the next look says so.
-        _github.Pr = _github.Pr! with { Draft = false };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Draft = false };
         await checks.LookAsync(Ct);
         F(flight.Code).GitHubDraft.ShouldBe(false);
     }
@@ -793,7 +793,7 @@ public sealed class ReviewTests2 : ReviewTestsBase
     {
         var (flight, _) = await Passed("34");
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights, _legs);
-        _github.Pr = _github.Pr! with { State = "CLOSED" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "CLOSED" };
         _github.Labels[_github.Pr.Number].Clear();
 
         await checks.LookAsync(Ct);
@@ -812,7 +812,7 @@ public sealed class ReviewTests2 : ReviewTestsBase
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights);
 
         // Taken out of the queue while its PR-ready card is open: that card offers the merge already.
-        _github.Queue = GhAnswers.MergeQueue("dropped", _github.Pr!.Head, removedAt: DateTimeOffset.UtcNow, removedReason: "MANUALLY_REMOVED");
+        _github.Queue = GhAnswers.MergeQueue("dropped", _github.Pr.ShouldNotBeNull().Head, removedAt: DateTimeOffset.UtcNow, removedReason: "MANUALLY_REMOVED");
         await checks.LookAsync(Ct);
         Open().ShouldHaveSingleItem().Kind.ShouldBe(LegCommander.PrReady);
 
@@ -834,7 +834,7 @@ public sealed class ReviewTests2 : ReviewTestsBase
         (await Run(Verbs.Review, "flight/TIA5", Reviewer("TIA5"), "pass", "fine")).Ok.ShouldBeTrue();
         // Its card dismissed after a rebase by hand moved its head, then merged on GitHub.
         (await Run(Verbs.Dismiss, $"card/{Open().ShouldHaveSingleItem().Id}", "controller", "rebased by hand")).Ok.ShouldBeTrue();
-        _github.Pr = _github.Pr! with { State = "MERGED" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "MERGED" };
         _github.CloseIssueFails = "HTTP 403";
 
         await new PrChecks(_state, _github, TimeProvider.System, _flights).LookAsync(Ct);
@@ -855,7 +855,7 @@ public sealed class ReviewTests2 : ReviewTestsBase
         await Fly(empty, "parser");
         await Run(Verbs.OpenPr, Verbs.FlightTarget("TIA6"), "controller");
         Git(empty.Worktree, "reset", "-q", "--hard", "origin/main");
-        _github.Pr = _github.Pr! with { State = "CLOSED" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "CLOSED" };
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights);
 
         await checks.LookAsync(Ct);
@@ -871,7 +871,7 @@ public sealed class ReviewTests2 : ReviewTestsBase
         var flight = await NewFlight("7", "parser");
         await Fly(flight, "parser");
         await Run(Verbs.OpenPr, Verbs.FlightTarget("TIA7"), "controller");
-        _github.Pr = _github.Pr! with { State = "CLOSED" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { State = "CLOSED" };
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights);
 
         await checks.LookAsync(Ct);
@@ -1039,7 +1039,7 @@ public sealed class ReviewTests2 : ReviewTestsBase
         await checks.LookAsync(Ct);
 
         F("TIA7").Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
-        _github.DraftCalls.ShouldContain((_github.Pr!.Number, true));
+        _github.DraftCalls.ShouldContain((_github.Pr.ShouldNotBeNull().Number, true));
         // The node sends the done leg round itself (PIL270), once a head: a Handled line, no ring.
         Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewChanges);
         _state.Cards().ShouldContain(c => c.Kind == LegCommander.NodeFixRoundKind || c.Kind == LegCommander.NodeFixRoundWaitingKind);
@@ -1389,7 +1389,7 @@ public sealed class ReviewTests3 : ReviewTestsBase
         Git(Repo, "push", "-q", "origin", "main");
         var head = Git(flight.Worktree, "rev-parse", "HEAD");
         var started = _workers.Started.Count;
-        _github.Pr = _github.Pr! with { Mergeable = "CONFLICTING" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Mergeable = "CONFLICTING" };
         var checks = new PrChecks(_state, _github, TimeProvider.System, legs: _legs);
 
         await checks.LookAsync(Ct);
@@ -1447,7 +1447,7 @@ public sealed class ReviewTests3 : ReviewTestsBase
         (await Run(Verbs.Review, "flight/TIA16", Reviewer("TIA16"), "changes", "naming")).Ok.ShouldBeTrue();
         // The node sent the findings round itself, so the leg is flying again with no card to press.
         _workers.Started.Last().Brief.ShouldContain("merge origin/<base> into the plane");
-        var worker = _state.Legs("TIA16").Single().Worker!;
+        var worker = _state.Legs("TIA16").Single().Worker.ShouldNotBeNull();
 
         // Main moves on a file the flight also changed: its finish is refused, the plane undone and the leg still flying.
         File.WriteAllText(Path.Combine(Repo, "README.md"), "ours\n");
@@ -1485,7 +1485,7 @@ public sealed class ReviewTests3 : ReviewTestsBase
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "changes", "naming")).Ok.ShouldBeTrue();
         // The node sent the findings round itself, so the leg is flying again with no card to press.
         var leg = _state.Legs(flight.Code).Single();
-        var worker = leg.Worker!;
+        var worker = leg.Worker.ShouldNotBeNull();
         var started = _workers.Started.Count;
 
         // The worker made the fix and pushed it itself, then lost its way at the end and said it failed.
@@ -1523,7 +1523,7 @@ public sealed class ReviewTests3 : ReviewTestsBase
         await Run(Verbs.OpenPr, Verbs.FlightTarget(code), "controller");
         (await Run(Verbs.Review, $"flight/{code}", Reviewer(code), "changes", "naming")).Ok.ShouldBeTrue();
         // The node sent the findings round itself, so the leg is flying again with no card to press.
-        var worker = _state.Legs(code).Single().Worker!;
+        var worker = _state.Legs(code).Single().Worker.ShouldNotBeNull();
 
         // GitHub's "Update branch", a committed suggestion or the controller's resolution: a push the node did not make.
         var other = Path.Combine(_root, $"other{number}");
@@ -1561,7 +1561,7 @@ public sealed class ReviewTests4 : ReviewTestsBase
         var head = Git(flight.Worktree, "rev-parse", "HEAD");
         MainMoves();
 
-        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8]);
+        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr.ShouldNotBeNull().Head[..8]);
 
         result.Error.ShouldNotBeNull().ShouldContain("is behind its base");
         result.Error.ShouldContain("merge is offered again");
@@ -1587,10 +1587,10 @@ public sealed class ReviewTests4 : ReviewTestsBase
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 3, 3);
         var (flight, _) = await Passed("39");
         var head = Git(flight.Worktree, "rev-parse", "HEAD");
-        _github.Queue = GhAnswers.MergeQueue("idle", _github.Pr!.Head);
+        _github.Queue = GhAnswers.MergeQueue("idle", _github.Pr.ShouldNotBeNull().Head);
         MainMoves();
 
-        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8]);
+        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr.ShouldNotBeNull().Head[..8]);
 
         result.Error.ShouldBeNull();
         _github.Merged.ShouldHaveSingleItem();
@@ -1608,7 +1608,7 @@ public sealed class ReviewTests4 : ReviewTestsBase
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 3, 3);
         var (flight, _) = await Passed("15");
 
-        (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8])).Error.ShouldBeNull();
+        (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr.ShouldNotBeNull().Head[..8])).Error.ShouldBeNull();
 
         _github.Merged.ShouldHaveSingleItem();
     }
@@ -1620,11 +1620,11 @@ public sealed class ReviewTests4 : ReviewTestsBase
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Pending, 1, 3);
         var (flight, _) = await Passed("16");
         MainMoves();
-        (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8])).Error.ShouldNotBeNull().ShouldContain("is behind its base");
+        (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr.ShouldNotBeNull().Head[..8])).Error.ShouldNotBeNull().ShouldContain("is behind its base");
 
         // The update is pushed and its pass goes to the new head; GitHub shows it, and the merge is offered again.
         var newHead = Git(flight.Worktree, "rev-parse", "HEAD");
-        _github.Pr = _github.Pr! with { Head = newHead };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = newHead };
         (await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", newHead[..8])).Error.ShouldBeNull();
 
         // Its checks still run on the new head: armed to merge when they pass, not sent to the queue.
@@ -1641,7 +1641,7 @@ public sealed class ReviewTests4 : ReviewTestsBase
         File.WriteAllText(Path.Combine(flight.Worktree, "scratch.txt"), "not committed");
         MainMoves();
 
-        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8]);
+        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr.ShouldNotBeNull().Head[..8]);
 
         result.Error.ShouldNotBeNull().ShouldContain("not committed");
         result.Error.ShouldNotContain("goes around");
@@ -1659,10 +1659,10 @@ public sealed class ReviewTests4 : ReviewTestsBase
         var head = Git(flight.Worktree, "rev-parse", "HEAD");
         _github.Merge = GhAnswers.MergeState(MergeKinds.Queued, position: 1);
         // A PR GitHub has queued is one whose base has a merge queue, as GitHub reads both.
-        _github.Queue = GhAnswers.MergeQueue("queued", _github.Pr!.Head, 1);
+        _github.Queue = GhAnswers.MergeQueue("queued", _github.Pr.ShouldNotBeNull().Head, 1);
         MainMoves();
 
-        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr!.Head[..8]);
+        var result = await Run(Verbs.Merge, $"flight/{flight.Code}", "controller", _github.Pr.ShouldNotBeNull().Head[..8]);
 
         // Still queued, and not pushed: an update would drop it from the queue.
         result.Error.ShouldBeNull();
@@ -1680,7 +1680,7 @@ public sealed class ReviewTests4 : ReviewTestsBase
         await Run(Verbs.OpenPr, Verbs.FlightTarget("TIA38"), "controller");
         (await Run(Verbs.Review, "flight/TIA38", Reviewer("TIA38"), "changes", "naming")).Ok.ShouldBeTrue();
         // The node sent the findings round itself, so the leg is flying again with no card to press.
-        var worker = _state.Legs("TIA38").Single().Worker!;
+        var worker = _state.Legs("TIA38").Single().Worker.ShouldNotBeNull();
 
         // The worker amends a commit that is already pushed: the remote's old commit is merged in, so the plain push still goes up.
         var old = Git(flight.Worktree, "rev-parse", "HEAD");
@@ -1771,7 +1771,7 @@ public sealed class ReviewTests4 : ReviewTestsBase
         File.WriteAllText(Path.Combine(Repo, "README.md"), "ours\n");
         Git(Repo, "commit", "-qam", "README on main");
         Git(Repo, "push", "-q", "origin", "main");
-        _github.Pr = _github.Pr! with { Mergeable = "CONFLICTING" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Mergeable = "CONFLICTING" };
 
         await new PrChecks(_state, _github, TimeProvider.System, legs: _legs).LookAsync(Ct);
 
@@ -1797,7 +1797,7 @@ public sealed class ReviewTests4 : ReviewTestsBase
         File.WriteAllText(Path.Combine(Repo, "README.md"), "ours\n");
         Git(Repo, "commit", "-qam", "README on main");
         Git(Repo, "push", "-q", "origin", "main");
-        _github.Pr = _github.Pr! with { Mergeable = "CONFLICTING" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Mergeable = "CONFLICTING" };
         var checks = new PrChecks(_state, _github, TimeProvider.System, legs: _legs);
 
         await checks.LookAsync(Ct);
@@ -1856,17 +1856,17 @@ public sealed class ReviewTests5 : ReviewTestsBase
         File.WriteAllText(Path.Combine(flight.Worktree, "fix.txt"), "fixed\n");
         Git(flight.Worktree, "add", ".");
         Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "keep the last line");
-        var worker = _state.Legs("TIA2").Single().Worker!;
+        var worker = _state.Legs("TIA2").Single().Worker.ShouldNotBeNull();
         (await Run(Verbs.FinishLeg, "flight/TIA2/parser", worker, "done", "fixed")).Error.ShouldBeNull();
 
         _workers.Started.Count(s => s.Name == Reviewer("TIA2")).ShouldBe(reviewsBefore + 1);
-        F("TIA2").Review!.State.ShouldBe(ReviewState.Reviewing);
+        F("TIA2").Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
         Git(Repo, "ls-remote", "origin", "flight/tia2").ShouldContain(Git(flight.Worktree, "rev-parse", "HEAD"));
 
         // Asked for changes again, the controller may pass it anyway, from the command line only (#797: no card offers it).
         await Run(Verbs.Review, "flight/TIA2", Reviewer("TIA2"), "changes", Answered("TIA2") + "naming");
         (await Run(Verbs.Review, "flight/TIA2", "controller", "pass", "ready anyway")).Ok.ShouldBeTrue();
-        var kept = F("TIA2").Review!.Report.ShouldNotBeNull();
+        var kept = F("TIA2").Review.ShouldNotBeNull().Report.ShouldNotBeNull();
         kept.ShouldStartWith("ready anyway (passed by controller over: ");
         kept.ShouldContain("naming");
         // The round stores who passed it, so the tail is read from that, never from prose that quotes one (#1140).
@@ -1907,7 +1907,7 @@ public sealed class ReviewTests5 : ReviewTestsBase
         // gh could not say: the review stays on, no merge card is raised, and the reviewer may say it again.
         _github.DraftFails = "gh could not mark #71 ready for review: no network";
         (await Run(Verbs.Review, "flight/TIA5", Reviewer("TIA5"), "pass", "fine")).Error.ShouldNotBeNull().ShouldContain("no network");
-        F("TIA5").Review!.State.ShouldBe(ReviewState.Reviewing);
+        F("TIA5").Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
         Open().ShouldBeEmpty();
 
         _github.DraftFails = null;
@@ -1980,7 +1980,7 @@ public sealed class ReviewTests5 : ReviewTestsBase
 
         // Sent back as the node's own sends are: the PR a draft, the review turned to Changes, no card left offering a stale merge.
         _github.DraftCalls.ShouldContain((pr.Number, true));
-        F(code).Review!.State.ShouldBe(ReviewState.Changes);
+        F(code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
         Open().ShouldBeEmpty();
         _workers.Started.Last().Brief.ShouldContain("checks failed");
 
@@ -1988,13 +1988,13 @@ public sealed class ReviewTests5 : ReviewTestsBase
         Git(flight.Worktree, "add", ".");
         Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "make the build pass");
         var reviewsBefore = _workers.Started.Count(s => s.Name == Reviewer(code));
-        var worker = _state.Legs(code).Single().Worker!;
+        var worker = _state.Legs(code).Single().Worker.ShouldNotBeNull();
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(code, "parser"), worker, "done", "fixed")).Error.ShouldBeNull();
 
         // The finished go-around went up, and a fresh review reads it: the flight is never left with every leg done and no card.
         Git(Repo, "ls-remote", "origin", "flight/tia31").ShouldContain(Git(flight.Worktree, "rev-parse", "HEAD"));
         _workers.Started.Count(s => s.Name == Reviewer(code)).ShouldBe(reviewsBefore + 1);
-        F(code).Review!.State.ShouldBe(ReviewState.Reviewing);
+        F(code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
         // The fix's push starts a fresh CI run on the new head: the failed checks were the old head's (a pass over red CI is refused, #1351).
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Pending);
         (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "pass", "fine now")).Ok.ShouldBeTrue();

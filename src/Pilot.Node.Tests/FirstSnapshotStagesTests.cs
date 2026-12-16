@@ -87,11 +87,11 @@ public sealed class FirstSnapshotStagesTests(Xunit.ITestOutputHelper output)
         var applyMs = apply.Elapsed.TotalMilliseconds;
 
         output.WriteLine($"build {buildMs:0.#} ms, serialise {serialiseMs:0.#} ms ({bytes.Length} bytes), deserialise {readMs:0.#} ms, mirror apply {applyMs:0.#} ms");
-        output.WriteLine($"{snapshot.Sessions!.Length} sessions, {snapshot.Flights!.Length} flights, {snapshot.Cards!.Length} cards, {snapshot.Jobs!.Length} jobs");
+        output.WriteLine($"{snapshot.Sessions.ShouldNotBeNull().Length} sessions, {snapshot.Flights.ShouldNotBeNull().Length} flights, {snapshot.Cards.ShouldNotBeNull().Length} cards, {snapshot.Jobs.ShouldNotBeNull().Length} jobs");
 
-        snapshot.Sessions!.Length.ShouldBe(Sessions);
-        snapshot.Flights!.Length.ShouldBe(Flights);
-        snapshot.Jobs!.Length.ShouldBe(0, "every job ended 30 days ago, past a client's history");
+        snapshot.Sessions.ShouldNotBeNull().Length.ShouldBe(Sessions);
+        snapshot.Flights.ShouldNotBeNull().Length.ShouldBe(Flights);
+        snapshot.Jobs.ShouldNotBeNull().Length.ShouldBe(0, "every job ended 30 days ago, past a client's history");
         var line = lines.ShouldHaveSingleItem();
         line.ShouldContain("client snapshot built in");
         line.ShouldContain("client unknown, scope full");

@@ -22,7 +22,7 @@ public sealed class FakeGitHubTests
     private sealed record Case(Func<FakeGitHub, int, Task> Call, Func<FakeGitHub, IEnumerable<object>> Entries, Action<FakeGitHub, int>? Seed = null);
 
     private static Case Of<T>(Func<FakeGitHub, int, Task> call, Func<FakeGitHub, IEnumerable<T>> entries, Action<FakeGitHub, int>? seed = null) =>
-        new(call, g => entries(g).Select(e => (object)e!), seed);
+        new(call, g => entries(g).Select(e => (object?)e ?? throw new InvalidOperationException("the fake GitHub listed a null entry")), seed);
 
     /// <summary>Issues the guarded writes act on, made in a milestone before the calls begin, each as GitHub holds it.</summary>
     private static void SeedIssues(FakeGitHub github, int count)

@@ -102,9 +102,19 @@ public sealed class BenchRun(NodeState state, NodeOptions options, RepoCatalog r
 
         // The repo is brought up to date, so a ref that is a branch of origin is read as it stands there.
         await git.RunAsync(["fetch", "--quiet", "origin"], repo.Path, cancellationToken);
-        var wanted = spec.Ref is not null
-            ? new[] { ("ref", spec.Ref) }
-            : new[] { ("baseline", spec.Baseline!), ("candidate", spec.Candidate!) };
+        (string Label, string Ref)[] wanted;
+        if (spec.Ref is { } named)
+        {
+            wanted = [("ref", named)];
+        }
+        else if (spec.Baseline is { } baseline && spec.Candidate is { } candidate)
+        {
+            wanted = [("baseline", baseline), ("candidate", candidate)];
+        }
+        else
+        {
+            return state.Complete(command, "bench takes a ref, or a baseline and a candidate to compare");
+        }
         var shas = new List<(string Label, string Ref, string Sha)>();
         foreach (var (label, name) in wanted)
         {

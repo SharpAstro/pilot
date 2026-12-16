@@ -96,7 +96,7 @@ public sealed class WaitingShownTests
 
         var link = Regions(sessions, screen).Single(r => r.Result is HitResult.ButtonHit { Action: "transcript:answer" });
         link.Cursor.ShouldBe(CursorKind.Pointer);
-        link.OnClick!.Invoke(InputModifier.None);
+        link.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         opened.ShouldBe([Url]);
         Says(Described(sessions, screen), "Answer in the browser" + Followable.Away).ShouldBeTrue();
@@ -170,7 +170,7 @@ public sealed class WaitingShownTests
 
         var pill = Regions(sessions, screen).Single(r => r.Result is HitResult.ButtonHit { Action: "session:a1b2c3d4:answer" });
         pill.Cursor.ShouldBe(CursorKind.Pointer);
-        pill.OnClick!.Invoke(InputModifier.None);
+        pill.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         opened.ShouldBe([Url]);
     }
 

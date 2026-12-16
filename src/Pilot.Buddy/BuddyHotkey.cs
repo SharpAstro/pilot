@@ -128,6 +128,11 @@ internal sealed class WindowsMessageHub : IDisposable
     // Kept in a field: SDL holds the native pointer of the delegate, so it must not be collected.
     private WindowsMessageHook? _hook;
 
+    // What replaces the hook on Dispose: the binding's parameter is not nullable, so unhooking installs a hook that lets every message through
+    // (true, as OnMessage answers) and does nothing else. Static and in a field because SDL keeps the native pointer of the delegate, so it must
+    // not be collected.
+    private static readonly WindowsMessageHook PassEverything = (_, _) => true;
+
     /// <summary>Every message: its number and wParam.</summary>
     public event Action<int, nint>? Message;
 
@@ -166,7 +171,7 @@ internal sealed class WindowsMessageHub : IDisposable
     {
         if (_hook is not null)
         {
-            SetWindowsMessageHook(null!, 0);
+            SetWindowsMessageHook(PassEverything, 0);
             _hook = null;
         }
     }

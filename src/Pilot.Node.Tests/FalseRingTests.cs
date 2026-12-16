@@ -37,7 +37,7 @@ public sealed class FalseRingTests : ReviewTestsBase
         LegNotDone(flight);
         // The squash merge's tree is the plane's head tree: the leg's commit was in it, so nothing is left behind.
         var merge = SquashOf(flight, Git(flight.Worktree, "rev-parse", "HEAD^{tree}"));
-        _github.Pr = _github.Pr! with { State = "MERGED", MergeCommit = merge };
+        _github.Pr = _github.PrOrThrow with { State = "MERGED", MergeCommit = merge };
 
         await Checks().LookAsync(Ct);
 
@@ -59,7 +59,7 @@ public sealed class FalseRingTests : ReviewTestsBase
         LegNotDone(flight);
         // The merge holds the base's tree alone: the plane's work is not in it, so the new work goes to a new PR and the node rings.
         var merge = SquashOf(flight, Git(flight.Worktree, "rev-parse", $"{(flight.Base.Length > 0 ? flight.Base : "origin/main")}^{{tree}}"));
-        _github.Pr = _github.Pr! with { State = "MERGED", MergeCommit = merge };
+        _github.Pr = _github.PrOrThrow with { State = "MERGED", MergeCommit = merge };
 
         await Checks().LookAsync(Ct);
 
@@ -75,7 +75,7 @@ public sealed class FalseRingTests : ReviewTestsBase
         var (flight, _) = await Passed("2002");
         LegNotDone(flight);
         // GitHub names no merge commit: the trees cannot be compared, which is not "equal".
-        _github.Pr = _github.Pr! with { State = "MERGED", MergeCommit = "" };
+        _github.Pr = _github.PrOrThrow with { State = "MERGED", MergeCommit = "" };
 
         await Checks().LookAsync(Ct);
 
@@ -107,7 +107,7 @@ public sealed class FalseRingTests : ReviewTestsBase
         Open().ShouldNotContain(c => c.Choices.Any(ch => ch.Verb == Verbs.Merge));
         Open().ShouldNotContain(c => c.Bin == CardBin.Ring);
         _github.Merged.ShouldBeEmpty();
-        number.ShouldBe(_github.Pr!.Number);
+        number.ShouldBe(_github.PrOrThrow.Number);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class FalseRingTests : ReviewTestsBase
             return Task.CompletedTask;
         };
 
-        var result = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var result = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head);
 
         result.Ok.ShouldBeTrue(result.Error);
         F(flight.Code).State.ShouldBe(FlightState.Landed);
@@ -161,14 +161,14 @@ public sealed class FalseRingTests : ReviewTestsBase
             Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "render work");
         }
         var leg = _state.Legs(flight.Code).Single(l => l.Name == "render");
-        (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, "render"), leg.Worker!, "1")).Ok.ShouldBeTrue();
+        (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, "render"), leg.Worker.ShouldNotBeNull(), "1")).Ok.ShouldBeTrue();
         return (flight, _state.Legs(flight.Code).Single(l => l.Name == "render"));
     }
 
     private void WorkerIs(LegRow leg, SessionState state, string? waitingFor = null) =>
         _state.PutSession(new SessionRow
         {
-            Id = leg.WorkerJob!, SessionId = leg.WorkerJob + "-0000-4000-8000-000000000000", Name = leg.Worker!, Kind = SessionKind.Background, Cwd = "/work",
+            Id = leg.WorkerJob.ShouldNotBeNull(), SessionId = leg.WorkerJob + "-0000-4000-8000-000000000000", Name = leg.Worker.ShouldNotBeNull(), Kind = SessionKind.Background, Cwd = "/work",
             Role = SessionRole.Worker, Flight = leg.Flight, Leg = leg.Name, ContextTokens = 1000, ContextWindow = 200_000, State = state, WaitingFor = waitingFor, SpendWeighted = 0,
             LastResponseAt = _watchTime.GetUtcNow(), StartedAt = _watchTime.GetUtcNow(),
         });
@@ -258,7 +258,7 @@ public sealed class FalseRingTests : ReviewTestsBase
     {
         var (flight, leg) = await FlyingLeg("3623");
 
-        var result = await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "render"), leg.Worker!, "retired", "the controller told me to stop: the work moved to another flight");
+        var result = await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "render"), leg.Worker.ShouldNotBeNull(), "retired", "the controller told me to stop: the work moved to another flight");
 
         result.Ok.ShouldBeTrue(result.Error);
         var ended = _state.Legs(flight.Code).Single(l => l.Name == "render");
@@ -276,7 +276,7 @@ public sealed class FalseRingTests : ReviewTestsBase
     {
         var (flight, leg) = await FlyingLeg("3624");
 
-        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "render"), leg.Worker!, "retired")).Ok.ShouldBeFalse();
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "render"), leg.Worker.ShouldNotBeNull(), "retired")).Ok.ShouldBeFalse();
         _state.Legs(flight.Code).Single(l => l.Name == "render").State.ShouldBe(LegState.Flying);
     }
 
@@ -388,7 +388,7 @@ public sealed class FalseRingTests : ReviewTestsBase
         var (flight, leg) = await FlyingLeg("3625");
 
         // A reason that names no one is a worker ending its own leg with no check: refused, the leg flies on.
-        var refused = await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "render"), leg.Worker!, "retired", "I do not feel like finishing");
+        var refused = await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "render"), leg.Worker.ShouldNotBeNull(), "retired", "I do not feel like finishing");
 
         refused.Ok.ShouldBeFalse();
         refused.Error.ShouldNotBeNull().ShouldContain("whose word");
@@ -411,7 +411,7 @@ public sealed class FalseRingTests : ReviewTestsBase
         var tree = Git(flight.Worktree, "merge-tree", "--write-tree", "HEAD", "origin/main");
         var merge = Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit-tree", tree, "-p", "origin/main", "-m", "squash of the flight");
         tree.ShouldNotBe(Git(flight.Worktree, "rev-parse", "HEAD^{tree}"));
-        _github.Pr = _github.Pr! with { State = "MERGED", MergeCommit = merge };
+        _github.Pr = _github.PrOrThrow with { State = "MERGED", MergeCommit = merge };
 
         await Checks().LookAsync(Ct);
 

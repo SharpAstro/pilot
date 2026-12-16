@@ -100,7 +100,7 @@ public sealed class CommandTimingTests
         };
 
         var json = System.Text.Json.JsonSerializer.Serialize(info, PilotJsonContext.Default.NodeInfo);
-        System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.NodeInfo)!.CommandTimings.ShouldBe(info.CommandTimings);
+        System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.NodeInfo).ShouldNotBeNull().CommandTimings.ShouldBe(info.CommandTimings);
     }
 
     [Fact]

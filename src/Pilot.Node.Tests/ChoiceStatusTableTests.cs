@@ -12,7 +12,7 @@ namespace Pilot.Node.Tests;
 public sealed class ChoiceStatusTableTests
 {
     private static string[] Statuses() =>
-        [.. typeof(ChoiceStatus).GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f is { IsLiteral: true, FieldType.Name: "String" }).Select(f => (string)f.GetRawConstantValue()!)];
+        [.. typeof(ChoiceStatus).GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f is { IsLiteral: true, FieldType.Name: "String" }).Select(f => (string)f.GetRawConstantValue().ShouldNotBeNull())];
 
     [Fact]
     public void EveryStatusHasARowAndEveryRowIsAStatus()

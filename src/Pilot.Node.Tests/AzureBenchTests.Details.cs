@@ -75,7 +75,7 @@ public sealed partial class AzureBenchTests
         _cloud.On(c => c.Is("az", "login"), c =>
         {
             // What az keeps for a service principal: the secret, in its config folder.
-            File.WriteAllText(Path.Combine(c.Environment!["AZURE_CONFIG_DIR"], "service_principal_entries.json"), Secret);
+            File.WriteAllText(Path.Combine(c.Environment.ShouldNotBeNull()["AZURE_CONFIG_DIR"], "service_principal_entries.json"), Secret);
             return FakeCloud.Ok();
         });
         // A bench that prints its environment, and an az that quotes the secret back in its error text.
@@ -93,7 +93,7 @@ public sealed partial class AzureBenchTests
         login.After("--username").ShouldBe("app-1234");
         login.After("--password").ShouldBe(Secret);
         login.After("--tenant").ShouldBe("tenant-5678");
-        Commands.Where(c => c.Program == "az").ShouldAllBe(c => c.Environment!["AZURE_CONFIG_DIR"] == config);
+        Commands.Where(c => c.Program == "az").ShouldAllBe(c => c.Environment.ShouldNotBeNull()["AZURE_CONFIG_DIR"] == config);
         // The machine's own login is not looked at when the service principal is set.
         Commands.ShouldNotContain(c => c.Is("az", "account", "show"));
         Log.ShouldNotContain(line => line.Contains(Secret, StringComparison.Ordinal));
@@ -335,7 +335,7 @@ public sealed partial class AzureBenchTests
         _cloud.On(c => c.Program == "git", (c, ct) => real.RunAsync(c, ct).GetAwaiter().GetResult());
         _cloud.On(c => c.Program == "scp" && !c.Args.Contains("-r"), c =>
         {
-            File.Copy(Path.Combine(c.WorkingDirectory!, "bench.bundle"), Path.Combine(vm, "bench.bundle"));
+            File.Copy(Path.Combine(c.WorkingDirectory.ShouldNotBeNull(), "bench.bundle"), Path.Combine(vm, "bench.bundle"));
             return FakeCloud.Ok();
         });
         var request = Request() with { RepoPath = repo, Refs = [new CloudBenchRef("baseline", "main~1", first), new CloudBenchRef("candidate", "main", second)] };

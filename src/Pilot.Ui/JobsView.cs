@@ -878,7 +878,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             yield break;
         }
-        yield return Fact("pid", pid.ToString()!, Dim);
+        yield return Fact("pid", pid.Value.ToString(), Dim);
         var below = (log?.Tree ?? []).Where(p => p.Pid != pid).ToList();
         for (var i = 0; i < below.Count && i < TreeRows; i++)
         {

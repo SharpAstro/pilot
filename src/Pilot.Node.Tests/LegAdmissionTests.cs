@@ -15,9 +15,9 @@ public sealed class LegAdmissionTests : LegCommanderTestsBase
 {
     private void Settings(int cap, bool oneFlightPerRepo = false)
     {
-        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", [cap.ToString()]).Settings!;
-        settings = NodeSettings.With(settings, "worker-range", ["opus"]).Settings!;
-        settings = NodeSettings.With(settings, "one-flight-per-repo", [oneFlightPerRepo ? "on" : "off"]).Settings!;
+        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", [cap.ToString()]).Settings.ShouldNotBeNull();
+        settings = NodeSettings.With(settings, "worker-range", ["opus"]).Settings.ShouldNotBeNull();
+        settings = NodeSettings.With(settings, "one-flight-per-repo", [oneFlightPerRepo ? "on" : "off"]).Settings.ShouldNotBeNull();
         _legs.Models = new RoleModels(settings);
     }
 

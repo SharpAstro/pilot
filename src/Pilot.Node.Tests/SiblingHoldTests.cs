@@ -20,7 +20,7 @@ public sealed class SiblingHoldTests : ReviewTestsBase
             Args = ["1", "Flight 1b", Verbs.AnywayFlag],
         }, Ct);
         made.Ok.ShouldBeTrue(made.Error);
-        return (a, F(made.Made!));
+        return (a, F(made.Made.ShouldNotBeNull()));
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed class SiblingHoldTests : ReviewTestsBase
             Fly(repo, "TIA9");
             await Look();
             F("TIA1").OnHold.ShouldNotBeNull().FromLabel.ShouldBe(true);
-            F("TIA1").OnHold!.Own.ShouldBe(true);
+            F("TIA1").OnHold.ShouldNotBeNull().Own.ShouldBe(true);
 
             _github.SetIssueLabels(1, "pilot node: DE1");
             await Look();

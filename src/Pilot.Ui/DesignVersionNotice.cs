@@ -24,9 +24,10 @@ internal static class DesignVersionNotice
         }
         var list = designs as IReadOnlyCollection<DesignRow> ?? [.. designs];
         return [.. flight.Designs
-            .Select(d => (Built: d, Row: list.FirstOrDefault(r => r.Is(d.Id))))
-            .Where(p => p.Row?.Current is { } now && now > p.Built.Version)
-            .Select(p => new Newer(p.Row!.ShownId, p.Row!.Current!.Value, p.Built.Version))];
+            .Select(d => list.FirstOrDefault(r => r.Is(d.Id)) is { Current: { } now } row && now > d.Version
+                ? new Newer(row.ShownId, now, d.Version)
+                : (Newer?)null)
+            .OfType<Newer>()];
     }
 
     /// <summary>The notice's words.</summary>
@@ -72,7 +73,7 @@ internal static class DesignVersionNotice
         }
         var carried = (flights ?? []).Where(f => f.Designs.Any(d => row.Is(d.Id)))
             .Select(f => (Version: f.Designs.First(d => row.Is(d.Id)).Version, Flight: f.Code, At: f.CreatedAt));
-        var recorded = row.Builds.Where(b => b.Flight is { Length: > 0 }).Select(b => (b.Version, Flight: b.Flight!, At: b.At ?? DateTimeOffset.MinValue));
+        var recorded = row.Builds.Where(b => b.Flight is { Length: > 0 }).Select(b => (b.Version, Flight: b.Flight ?? throw new InvalidOperationException("a build kept without its flight"), At: b.At ?? DateTimeOffset.MinValue));
         var best = carried.Concat(recorded).OrderByDescending(b => b.Version).ThenByDescending(b => b.At).Cast<(int Version, string Flight, DateTimeOffset At)?>().FirstOrDefault();
         var now = current.ToString(CultureInfo.InvariantCulture);
         if (best is not { } built)

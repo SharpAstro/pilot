@@ -445,7 +445,7 @@ public class StalenessTests
         var reading = Read([recent]);
         reading.Stale.ShouldBeEmpty();
         reading.Nearing.ShouldBeEmpty();
-        Staleness.LastMove(recent, [], [], null, TimeZoneInfo.Utc)!.Value.At.ShouldBe(Now - TimeSpan.FromHours(3));
+        Staleness.LastMove(recent, [], [], null, TimeZoneInfo.Utc).ShouldNotBeNull().At.ShouldBe(Now - TimeSpan.FromHours(3));
 
         var nearing = Read([Flight(age: TimeSpan.FromHours(20)) with { AdmittedAt = Now - TimeSpan.FromHours(7) }]);
         nearing.Stale.ShouldBeEmpty();
@@ -469,7 +469,7 @@ public class StalenessTests
         var reading = Read([flight]);
         reading.Stale.ShouldBeEmpty();
         reading.Nearing.ShouldBeEmpty();
-        var move = Staleness.LastMove(flight, [], [], null, TimeZoneInfo.Utc)!.Value;
+        var move = Staleness.LastMove(flight, [], [], null, TimeZoneInfo.Utc).ShouldNotBeNull();
         move.At.ShouldBe(Now - TimeSpan.FromHours(2));
         move.Text.ShouldBe("got its turn (admission wait ended)");
     }
@@ -490,7 +490,7 @@ public class StalenessTests
         var reading = Read([recent]);
         reading.Stale.ShouldBeEmpty();
         reading.Nearing.ShouldBeEmpty();
-        var move = Staleness.LastMove(recent, [], [], null, TimeZoneInfo.Utc)!.Value;
+        var move = Staleness.LastMove(recent, [], [], null, TimeZoneInfo.Utc).ShouldNotBeNull();
         move.At.ShouldBe(Now - TimeSpan.FromHours(3));
         move.Text.ShouldContain("released");
 

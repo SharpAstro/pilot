@@ -107,9 +107,9 @@ public sealed class LegCardTests
         var card = Open().ShouldHaveSingleItem();
         // How long and how many steps are the detail's; the title says what happened (#797).
         card.Title.ShouldBe("TIA1 is stuck: its worker stopped working");
-        card.Detail!.ShouldStartWith("no turn for 10 min, 1 of 2 steps");
-        card.Detail!.ShouldContain("idle with room in its context");
-        card.Detail!.ShouldContain("nudged 2 times with no answer, and the node nudges no more");
+        card.Detail.ShouldNotBeNull().ShouldStartWith("no turn for 10 min, 1 of 2 steps");
+        card.Detail.ShouldNotBeNull().ShouldContain("idle with room in its context");
+        card.Detail.ShouldNotBeNull().ShouldContain("nudged 2 times with no answer, and the node nudges no more");
         card.Choices.Select(c => c.Label).ShouldBe(["Nudge the worker", Verbs.RestartWorker]);
     }
 

@@ -92,7 +92,7 @@ public sealed class QueuedMergeAnswerTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var (flight, _) = await Passed("96");
-        _state.PutFlight(F(flight.Code) with { MergeWhenGreen = [_github.Pr!.Head, "squash", "", LegCommander.ArmedByRules] });
+        _state.PutFlight(F(flight.Code) with { MergeWhenGreen = [_github.Pr.ShouldNotBeNull().Head, "squash", "", LegCommander.ArmedByRules] });
         var clock = new ShiftedClock();
         var thrown = MergeAnswerRateLimited(clock, TimeSpan.FromMinutes(30));
         var checks = Checks(clock);

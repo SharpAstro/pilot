@@ -146,7 +146,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
 
         foreach (var group in failures.All()
             .Where(r => r.Flight is { Length: > 0 } && r.At >= since)
-            .GroupBy(r => (Flight: r.Flight!, r.Signature)))
+            .GroupBy(r => (Flight: r.Flight ?? "", r.Signature)))
         {
             string Id(FailureRecord r) => $"{r.Signature}@{r.At.ToUniversalTime().ToString("yyyyMMddTHHmmss", CultureInfo.InvariantCulture)}";
             var two = Newest(group.OrderBy(r => r.At));

@@ -13,9 +13,9 @@ internal static class AdmissionHeld
 {
     public static RoleModels CapOfOne()
     {
-        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["1"]).Settings!;
-        settings = NodeSettings.With(settings, "worker-range", ["opus"]).Settings!;
-        settings = NodeSettings.With(settings, "reviewer-range", ["opus"]).Settings!;
+        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["1"]).Settings.ShouldNotBeNull();
+        settings = NodeSettings.With(settings, "worker-range", ["opus"]).Settings.ShouldNotBeNull();
+        settings = NodeSettings.With(settings, "reviewer-range", ["opus"]).Settings.ShouldNotBeNull();
         return new RoleModels(settings);
     }
 
@@ -64,8 +64,8 @@ public sealed class AdmissionFlightReviewTests : ReviewTestsBase
     {
         // PIL1521 (PIL1480 #1517: its review waited 2 h 30 min behind PIL1486's leg starts). TIA1 is older and has two legs, the first flying;
         // TIA2 is younger, its legs are done and its PR open, its review queued behind TIA1.
-        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!;
-        _legs.Models = new RoleModels(NodeSettings.With(settings, "one-flight-per-repo", ["on"]).Settings!);
+        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings.ShouldNotBeNull();
+        _legs.Models = new RoleModels(NodeSettings.With(settings, "one-flight-per-repo", ["on"]).Settings.ShouldNotBeNull());
         var older = await NewFlight("1", "one");
         (await Run(Verbs.PlanLeg, Verbs.FlightTarget(older.Code), "controller", "name=two", "goal=Then this", "done-when=It is done", "item=The step")).Ok.ShouldBeTrue();
         var younger = await NewFlight("2", "parser");
@@ -115,8 +115,8 @@ public sealed class AdmissionFlightReviewTests : ReviewTestsBase
     /// </summary>
     private async Task<FlightRow> FindingsRoundHeldByTia2()
     {
-        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings!;
-        _legs.Models = new RoleModels(NodeSettings.With(settings, "one-flight-per-repo", ["on"]).Settings!);
+        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings.ShouldNotBeNull();
+        _legs.Models = new RoleModels(NodeSettings.With(settings, "one-flight-per-repo", ["on"]).Settings.ShouldNotBeNull());
         var flight = await NewFlight("1", "parser");
         await Fly(flight, "parser");
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();

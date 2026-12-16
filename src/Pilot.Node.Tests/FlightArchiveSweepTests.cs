@@ -79,7 +79,7 @@ public sealed class FlightArchiveSweepTests : IDisposable
         Has(state.Snapshot(), "TIA2").ShouldBeTrue();
         state.ArchivedFlightRows().Select(r => r.Code).ShouldBe(["TIA1"]);
         state.ArchivedFlightCount().ShouldBe(1, "the count the node row carries, without the sort");
-        state.Archive!.Read("TIA1").ShouldNotBeNull().Legs.Length.ShouldBe(1);
+        state.Archive.ShouldNotBeNull().Read("TIA1").ShouldNotBeNull().Legs.Length.ShouldBe(1);
     }
 
     [Fact]

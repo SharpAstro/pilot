@@ -58,7 +58,7 @@ public sealed class Attachments(string dataFolder)
         var target = PathOf(owner, id, ext);
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            Directory.CreateDirectory(PathFolder.Of(target));
             File.Copy(artifact.Location, target, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -76,7 +76,7 @@ public sealed class Attachments(string dataFolder)
     public const string IdeaOwner = "ideas";
 
     /// <summary>The folder holding the idea images, which Claude is given to read.</summary>
-    public string IdeaFolder => Path.GetDirectoryName(PathOf(IdeaOwner, "x", "png"))!;
+    public string IdeaFolder => PathFolder.Of(PathOf(IdeaOwner, "x", "png"));
 
     /// <summary><paramref name="ext"/> (no dot, lower case) when it names an image the node keeps, else null.</summary>
     public static string? IdeaImageExtension(string? ext) =>
@@ -98,7 +98,7 @@ public sealed class Attachments(string dataFolder)
         var target = PathOf(IdeaOwner, id, ext);
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            Directory.CreateDirectory(PathFolder.Of(target));
             File.WriteAllBytes(target, bytes);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

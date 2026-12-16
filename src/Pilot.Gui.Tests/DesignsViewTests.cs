@@ -201,7 +201,7 @@ public sealed class DesignsViewTests
     public void ADesignWithNoVersionSaysSoAndShowsItsBrief()
     {
         var full = Sample();
-        var detail = full.Open!.Detail with { Row = full.Open.Detail.Row with { Current = null, Versions = 0 }, Versions = [] };
+        var detail = full.Open.ShouldNotBeNull().Detail with { Row = full.Open.Detail.Row with { Current = null, Versions = 0 }, Versions = [] };
         using var rig = new Rig(full with { Open = DesignPages.Load(detail) });
         rig.View.Open("DSN-1");
         rig.Paint();
@@ -224,7 +224,7 @@ public sealed class DesignsViewTests
     {
         var title = PageData.MaxTitle;
         var full = Sample();
-        var detail = full.Open!.Detail with { Row = full.Open.Detail.Row with { Title = title, Current = null, Versions = 0 }, Versions = [], Brief = string.Join(' ', Enumerable.Repeat("A long brief sentence.", 40)) };
+        var detail = full.Open.ShouldNotBeNull().Detail with { Row = full.Open.Detail.Row with { Title = title, Current = null, Versions = 0 }, Versions = [], Brief = string.Join(' ', Enumerable.Repeat("A long brief sentence.", 40)) };
         using var rig = new Rig(full with { Open = DesignPages.Load(detail) });
         rig.View.Open("DSN-1");
         rig.Paint();
@@ -248,7 +248,7 @@ public sealed class DesignsViewTests
         var title = firstLine[..80] + "sayin";
         DesignTitle.Shown(title).ShouldBeNull();
         var full = Sample();
-        var detail = full.Open!.Detail with { Row = full.Open.Detail.Row with { Title = title }, Brief = brief };
+        var detail = full.Open.ShouldNotBeNull().Detail with { Row = full.Open.Detail.Row with { Title = title }, Brief = brief };
         using var rig = new Rig(full with { Open = DesignPages.Load(detail) });
         rig.View.Open("DSN-1");
         rig.Paint();
@@ -264,7 +264,7 @@ public sealed class DesignsViewTests
         {
             var full = Sample();
             var brief = $"## 2026-11-16T09:00:00Z{Environment.NewLine}{Environment.NewLine}A piece.";
-            var detail = full.Open!.Detail with { Brief = brief };
+            var detail = full.Open.ShouldNotBeNull().Detail with { Brief = brief };
             using var rig = new Rig(full with { Open = DesignPages.Load(detail) });
             PageTime.Zone = TimeZoneInfo.CreateCustomTimeZone("test+5:30", TimeSpan.FromHours(5.5), "test", "test");
             rig.Paint();
@@ -291,7 +291,7 @@ public sealed class DesignsViewTests
     }
 
     private static DesignsScreen WithCells(DesignsScreen screen, params DesignCell[] cells) =>
-        screen with { Open = screen.Open! with { Doc = screen.Open.Doc! with { Cells = cells } } };
+        screen with { Open = screen.Open.ShouldNotBeNull() with { Doc = screen.Open.Doc.ShouldNotBeNull() with { Cells = cells } } };
 
     private static int IndexOfText(List<string> texts, string text)
     {
@@ -402,15 +402,15 @@ public sealed class DesignsViewTests
         using var rig = new Rig(Sample());
         rig.View.Open("DSN-1");
         rig.Paint();
-        var player = rig.View.PlayerOf(0, 0)!;
+        var player = rig.View.PlayerOf(0, 0).ShouldNotBeNull();
 
         // The prototype's "Open settings" is a goto:settings action; the player registers it as a button.
         var open = Painted(player).Where(r => r.Result is HitResult.ButtonHit { Action: { } a } && a.Contains("settings", StringComparison.Ordinal)).ToList();
         open.ShouldNotBeEmpty("the prototype's goto button is among the frame's player's regions");
         rig.Click(open[0]);
 
-        rig.View.PlayerOf(0, 0)!.CurrentScreen.Id.ShouldBe("settings");
-        rig.View.PlayerOf(1, 0)!.CurrentScreen.Id.ShouldBe("settings");
+        rig.View.PlayerOf(0, 0).ShouldNotBeNull().CurrentScreen.Id.ShouldBe("settings");
+        rig.View.PlayerOf(1, 0).ShouldNotBeNull().CurrentScreen.Id.ShouldBe("settings");
     }
 
     [Fact]
@@ -462,7 +462,7 @@ public sealed class DesignsViewTests
                 "# Nine\n\n**Objective:** Shows two screens.\n\n## Home\n\n**Objective:** The home.\n\n```screen id=home size=Phone\n```\n\n## Settings\n\n**Objective:** The settings.\n\n```screen id=settings\n```\n");
             var written = DesignPages.Load(detail);
             written.Doc.ShouldNotBeNull().Objective.ShouldBe("Shows two screens.");
-            written.Notebook!.Cells.Select(c => c.Heading).ShouldBe(["Home", "Settings"]);
+            written.Notebook.ShouldNotBeNull().Cells.Select(c => c.Heading).ShouldBe(["Home", "Settings"]);
             written.Notebook.Cells[0].Frames.Single().Size.ShouldBe("Phone");
         }
         finally
@@ -475,13 +475,13 @@ public sealed class DesignsViewTests
     public void AnOlderVersionWithNoDesignMdShowsOneCellPerScreenWithItsNotesOnTheFirst()
     {
         var full = Sample();
-        var page = full.Open! with { Doc = null, Notes = "Older notes for the whole version." };
+        var page = full.Open.ShouldNotBeNull() with { Doc = null, Notes = "Older notes for the whole version." };
         using var rig = new Rig(full with { Open = page });
         rig.View.Open("DSN-1");
         rig.Paint();
 
         var texts = TextsOf(rig);
-        foreach (var heading in page.Document!.Screens.Select(s => s.Title ?? s.Id))
+        foreach (var heading in page.Document.ShouldNotBeNull().Screens.Select(s => s.Title ?? s.Id))
         {
             texts.ShouldContain(heading);
         }
@@ -509,7 +509,7 @@ public sealed class DesignsViewTests
     // The cell where a text of the grid starts: its column and row.
     private static (int Column, int Row) CellOf(Rig rig, string text)
     {
-        var rows = rig.View.GridOf()!.Cells!.FrontRowText();
+        var rows = rig.View.GridOf().ShouldNotBeNull().Cells.ShouldNotBeNull().FrontRowText();
         for (var row = 0; row < rows.Length; row++)
         {
             if (rows[row].IndexOf(text, StringComparison.Ordinal) is var column and >= 0)
@@ -528,7 +528,7 @@ public sealed class DesignsViewTests
 
         grid.Columns.ShouldBe(80);
         grid.Rows.ShouldBe(24);
-        grid.Cells!.Columns.ShouldBe(80);
+        grid.Cells.ShouldNotBeNull().Columns.ShouldBe(80);
         var text = grid.Cells.Text();
         text.ShouldContain("Fleet");
         text.ShouldContain("Open settings");
@@ -544,7 +544,7 @@ public sealed class DesignsViewTests
     public void AFrameDoesNotRebuildTheArrangementUntilSomethingChanges()
     {
         using var rig = CellsRig();
-        var grid = rig.View.GridOf()!;
+        var grid = rig.View.GridOf().ShouldNotBeNull();
         var builds = grid.Builds;
 
         rig.Paint();
@@ -558,28 +558,28 @@ public sealed class DesignsViewTests
         using var rig = CellsRig();
         var (column, row) = CellOf(rig, "Open settings");
 
-        var (x, y) = rig.View.GridOf()!.CellCentre(column + 3, row);
+        var (x, y) = rig.View.GridOf().ShouldNotBeNull().CellCentre(column + 3, row);
         ClickAt(rig, x, y);
 
-        rig.View.PlayerOf()!.CurrentScreen.Id.ShouldBe("settings");
-        rig.View.GridOf()!.Cells!.Text().ShouldContain("Delete this node");
+        rig.View.PlayerOf().ShouldNotBeNull().CurrentScreen.Id.ShouldBe("settings");
+        rig.View.GridOf().ShouldNotBeNull().Cells.ShouldNotBeNull().Text().ShouldContain("Delete this node");
     }
 
     [Fact]
     public void AKeyTypedIntoTheFocusedTextInputShowsInTheGrid()
     {
         using var rig = CellsRig();
-        rig.View.PlayerOf()!.Goto("settings").ShouldBeTrue();
+        rig.View.PlayerOf().ShouldNotBeNull().Goto("settings").ShouldBeTrue();
         rig.Paint();
         var (column, row) = CellOf(rig, "Node name");
 
-        var (x, y) = rig.View.GridOf()!.CellCentre(column + 2, row);
+        var (x, y) = rig.View.GridOf().ShouldNotBeNull().CellCentre(column + 2, row);
         ClickAt(rig, x, y);
         rig.Router.Handle(new InputEvent.TextInput("Z"));
         rig.Router.Handle(new InputEvent.TextInput("7"));
         rig.Paint();
 
-        rig.View.GridOf()!.Cells!.Text().ShouldContain("Z7");
+        rig.View.GridOf().ShouldNotBeNull().Cells.ShouldNotBeNull().Text().ShouldContain("Z7");
     }
 
     private static List<string> ActionsOf(Rig rig) =>
@@ -673,7 +673,7 @@ public sealed class DesignsViewTests
     {
         var screen = PageData.BuildableDesigns(Now, repo: true, idea: true, flight: null);
         var row = screen.Rows[0] with { Builds = [new DesignBuildRow { Version = 1, Flight = "PIL1", Repo = "pilot", Issue = 1, At = Now }] };
-        screen = screen with { Rows = [row, .. screen.Rows.Skip(1)], Open = screen.Open! with { Detail = screen.Open.Detail with { Row = row } } };
+        screen = screen with { Rows = [row, .. screen.Rows.Skip(1)], Open = screen.Open.ShouldNotBeNull() with { Detail = screen.Open.Detail with { Row = row } } };
         using var rig = new Rig(screen);
         var sent = new List<(string? Repo, string? Milestone)>();
         rig.View.OnBuild = (_, _, repo, milestone) => sent.Add((repo, milestone));

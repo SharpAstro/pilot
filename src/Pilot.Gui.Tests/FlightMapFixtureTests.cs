@@ -48,11 +48,11 @@ public sealed class FlightMapFixtureTests
     public void ADomesticFlightStaysOnItsContinentWithItsLegsInOrder()
     {
         var map = Map();
-        var route = map.Route("ORB10")!;
+        var route = map.Route("ORB10").ShouldNotBeNull();
 
         route.Node.ShouldBe("de1");
         route.Airports.Select(a => (a.Leg, a.State)).ShouldBe([("lexer", AirportState.Done), ("parser", AirportState.Flying), ("errors", AirportState.Planned)]);
-        route.Plane!.Leg.ShouldBe("parser");
+        route.Plane.ShouldNotBeNull().Leg.ShouldBe("parser");
         map.Domestic.ShouldContain(c => c.From == "ORB10" && c.To == "ORB11");
     }
 
@@ -64,7 +64,7 @@ public sealed class FlightMapFixtureTests
         // NOV20 on SE1 holds for ORB10 on DE1 as the node keeps it, in its peer connections: one dashed arc, from DE1 to SE1.
         var arc = map.Arcs.ShouldHaveSingleItem();
         (arc.FromNode, arc.From, arc.ToNode, arc.To, arc.Held).ShouldBe(("de1", "ORB10", "se1", "NOV20", true));
-        map.Route("NOV20")!.Node.ShouldBe("se1");
+        map.Route("NOV20").ShouldNotBeNull().Node.ShouldBe("se1");
         Lines().Single(l => l.Code == "NOV20").Row.Connections.ShouldBeEmpty();
     }
 
@@ -73,9 +73,9 @@ public sealed class FlightMapFixtureTests
     {
         var map = Map();
 
-        map.Route("ORB11")!.Gate!.WaitsFor.ShouldBe("ORB10");
-        map.Route("NOV20")!.Gate!.WaitsFor.ShouldBe("ORB10 on DE1");
-        map.Route("ORB10")!.Gate.ShouldBeNull();
+        map.Route("ORB11").ShouldNotBeNull().Gate.ShouldNotBeNull().WaitsFor.ShouldBe("ORB10");
+        map.Route("NOV20").ShouldNotBeNull().Gate.ShouldNotBeNull().WaitsFor.ShouldBe("ORB10 on DE1");
+        map.Route("ORB10").ShouldNotBeNull().Gate.ShouldBeNull();
     }
 
     [Theory]
@@ -87,7 +87,7 @@ public sealed class FlightMapFixtureTests
     public void ADestinationIsInEachPrState(string flight, string status, int pr)
     {
         var map = Map();
-        var route = map.Route(flight)!;
+        var route = map.Route(flight).ShouldNotBeNull();
         var destination = route.Destination;
 
         destination.Status.ToString().ShouldBe(status);

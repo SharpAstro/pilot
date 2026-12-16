@@ -15,7 +15,8 @@ public sealed class DesignPublishTests : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node { get => _nodeOrNull ?? throw new InvalidOperationException("_node is not set: InitializeAsync has not run"); set => _nodeOrNull = value; }
 
     public async ValueTask InitializeAsync() => _node = await NodeHarness.StartAsync(Ct);
 
@@ -192,7 +193,7 @@ public sealed class DesignPublishTests : IAsyncLifetime
             new FileInfo(file).IsReadOnly.ShouldBeTrue(file);
         }
 
-        var record = JsonSerializer.Deserialize(File.ReadAllText(Path.Combine(DesignFolder(), "design.json")), PilotJsonContext.Default.DesignRow)!;
+        var record = JsonSerializer.Deserialize(File.ReadAllText(Path.Combine(DesignFolder(), "design.json")), PilotJsonContext.Default.DesignRow).ShouldNotBeNull();
         record.Current.ShouldBe(1);
         record.Versions.ShouldBe(1);
         record.Why.ShouldBe("brief");
@@ -257,7 +258,7 @@ public sealed class DesignPublishTests : IAsyncLifetime
         var (exit, said) = await Pilot("design", "publish", "DSN-1", "--why", why);
         exit.ShouldBe(0, said);
 
-        var record = JsonSerializer.Deserialize(File.ReadAllText(Path.Combine(DesignFolder(), "design.json")), PilotJsonContext.Default.DesignRow)!;
+        var record = JsonSerializer.Deserialize(File.ReadAllText(Path.Combine(DesignFolder(), "design.json")), PilotJsonContext.Default.DesignRow).ShouldNotBeNull();
         record.Why.ShouldBe(why);
         record.History.Select(v => v.Why).ShouldBe([why]);
     }
@@ -297,7 +298,7 @@ public sealed class DesignPublishTests : IAsyncLifetime
         HashOf(v1).ShouldBe(before);
         File.ReadAllText(Path.Combine(v1, "prototype.json")).ShouldNotContain("Fleets");
 
-        var record = JsonSerializer.Deserialize(File.ReadAllText(Path.Combine(DesignFolder(), "design.json")), PilotJsonContext.Default.DesignRow)!;
+        var record = JsonSerializer.Deserialize(File.ReadAllText(Path.Combine(DesignFolder(), "design.json")), PilotJsonContext.Default.DesignRow).ShouldNotBeNull();
         record.Current.ShouldBe(2);
         record.History.Select(v => (v.Number, v.Why)).ShouldBe([(1, "brief"), (2, "message")]);
         (await Pilot("design", "show", "DSN-1")).Output.ShouldContain("current version: v2 of 2");
@@ -444,7 +445,7 @@ public sealed class DesignPublishTests : IAsyncLifetime
         said.ShouldContain("exists already");
         HashOf(v2).ShouldBe(v2Before);
         HashOf(v1).ShouldNotBeNullOrEmpty();
-        JsonSerializer.Deserialize(File.ReadAllText(Path.Combine(DesignFolder(), "design.json")), PilotJsonContext.Default.DesignRow)!.Current.ShouldBe(1);
+        JsonSerializer.Deserialize(File.ReadAllText(Path.Combine(DesignFolder(), "design.json")), PilotJsonContext.Default.DesignRow).ShouldNotBeNull().Current.ShouldBe(1);
     }
 
     [Fact]

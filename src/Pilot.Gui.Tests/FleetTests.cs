@@ -96,7 +96,7 @@ public sealed class FleetTests
     public void EachNodesLastHourTrafficIsShownAndNeverOverlaps(int width)
     {
         var row = new NodeTrafficRow { Hour = Live.At, HttpIn = 3_000_000, HttpOut = 1_000_000, ChildBytes = 9_000_000, GitRuns = 4, GhRuns = 20 };
-        var withTraffic = Summary("s2", "bo@example.org") with { Node = Summary("s2").Node! with { Traffic = row } };
+        var withTraffic = Summary("s2", "bo@example.org") with { Node = Summary("s2").Node.ShouldNotBeNull() with { Traffic = row } };
         var line = FleetLine.From("10.0.0.9:47731", here: false, canCommand: true, null, withTraffic, Live.At);
         var without = FleetLine.From("node.sock", here: true, canCommand: true, null, Summary("s1", "ada@example.org"), Live.At);
 
@@ -127,7 +127,7 @@ public sealed class FleetTests
     [InlineData(700)]
     public void TheSlowestCommandsP95IsShownAndNeverOverlaps(int width)
     {
-        var info = Summary("s2", "bo@example.org").Node! with
+        var info = Summary("s2", "bo@example.org").Node.ShouldNotBeNull() with
         {
             Traffic = new NodeTrafficRow { Hour = Live.At, HttpIn = 3_000_000, HttpOut = 1_000_000, ChildBytes = 9_000_000, GitRuns = 4, GhRuns = 20 },
             CommandTimings = [new CommandTimingRow { Verb = "say", Count = 40, P50Ms = 300, P95Ms = 1200 }, new CommandTimingRow { Verb = "merge", Count = 2, P50Ms = 100, P95Ms = 4800 }],
@@ -161,7 +161,7 @@ public sealed class FleetTests
     public void TheGhWindowHasItsOwnRowAndNeverDisplacesTheCommandsLine(int width)
     {
         const string full = "gh, last 15 min: 412 calls, ~1380 points; pr view x188 (PrChecks.LookAsync x120, LegCommander.PrimeAsync x40, RepoWatch.SweepAsync x28), api graphql x120 (GhCli.OpenPullRequestsByHeadAsync x120), issue view x60 (LegCommander.PrimeAsync x60), api rest x30 (GhCli.Labels x30), pr checks x14 (PrChecks.LookAsync x14)";
-        var info = Summary("s2", "bo@example.org").Node! with
+        var info = Summary("s2", "bo@example.org").Node.ShouldNotBeNull() with
         {
             Traffic = new NodeTrafficRow { Hour = Live.At, HttpIn = 3_000_000, HttpOut = 1_000_000, ChildBytes = 9_000_000, GitRuns = 4, GhRuns = 20 },
             CommandTimings = [new CommandTimingRow { Verb = "merge", Count = 2, P50Ms = 100, P95Ms = 4800 }],
@@ -181,7 +181,7 @@ public sealed class FleetTests
         var leaves = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ToArray();
         string TextOf(dynamic a) => ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value;
         var previousBottom = leaves.Where(a => TextOf(a).StartsWith("10.0.0.9:47731", StringComparison.Ordinal)).ShouldHaveSingleItem() is var where ? where.Bounds.Y + where.Bounds.Height : 0f;
-        string[] parts = [.. line.TrafficLines, line.GhShort!];
+        string[] parts = [.. line.TrafficLines, line.GhShort.ShouldNotBeNull()];
         foreach (var part in parts)
         {
             var leaf = leaves.Where(a => TextOf(a) == part).ShouldHaveSingleItem();
@@ -294,7 +294,7 @@ public sealed class FleetTests
         Draw();
         var regions = Painted(chrome.Fleet);
         regions.Select(r => r.Result).OfType<HitResult.ButtonHit>().Select(b => b.Action).ShouldContain($"fleet:{remote.Where}:waiting");
-        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == $"fleet:{remote.Where}:waiting").OnClick!.Invoke(InputModifier.None);
+        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == $"fleet:{remote.Where}:waiting").OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         Draw();
 
         chrome.Page.ShouldBe(PilotPage.Sessions);
@@ -422,7 +422,7 @@ public sealed class FleetTests
     }
 
     private static NodeSummary InMaintenance(string stream, bool connected = true) =>
-        Summary(stream, "bo@example.org", connected) with { Node = Summary(stream).Node! with { Maintenance = true } };
+        Summary(stream, "bo@example.org", connected) with { Node = Summary(stream).Node.ShouldNotBeNull() with { Maintenance = true } };
 
     /// <summary>A node whose NodeInfo says maintenance wears 🔧 maintenance on its row; one not reached says nothing it last said.</summary>
     [Fact]
@@ -574,13 +574,13 @@ public sealed class FleetTests
         var gone = new NodeMark("10.0.0.9:47731", "10.0.0.9:47731", "DE2", Here: false);
         var quiet = new NodeMark("10.0.0.5:47731", "10.0.0.5:47731", "LE1", Here: false);
         var inMaintenance = InMaintenance("de1", connected: true) with { Usage = "5 h 42% · 7 d 18%", Flying = 1, Rings = 1 };
-        inMaintenance = inMaintenance with { Node = inMaintenance.Node! with { Autopilot = true, MachinePrefix = "DE1", MachineName = "NAS-1" } };
+        inMaintenance = inMaintenance with { Node = inMaintenance.Node.ShouldNotBeNull() with { Autopilot = true, MachinePrefix = "DE1", MachineName = "NAS-1" } };
         var down = InMaintenance("de2", connected: false) with { DownSince = heard, RetryEvery = TimeSpan.FromSeconds(2), Usage = "5 h 42% · 7 d 18%", Flying = 1, Rings = 1 };
-        down = down with { Node = down.Node! with { Autopilot = true, MachinePrefix = "DE2", MachineName = "LAPTOP-3" } };
+        down = down with { Node = down.Node.ShouldNotBeNull() with { Autopilot = true, MachinePrefix = "DE2", MachineName = "LAPTOP-3" } };
         var never = Summary("le1", connected: false) with { Node = null, Status = "no node on 10.0.0.5:47731: refused; retrying every 2s" };
         var screen = new FleetScreen(
         [
-            FleetLine.From(live.Where, here: true, canCommand: true, null, Summary("se1", "ada@example.org", flying: 2) with { Node = Summary("se1").Node! with { MachinePrefix = "SE1", MachineName = "DESKTOP-7" } }),
+            FleetLine.From(live.Where, here: true, canCommand: true, null, Summary("se1", "ada@example.org", flying: 2) with { Node = Summary("se1").Node.ShouldNotBeNull() with { MachinePrefix = "SE1", MachineName = "DESKTOP-7" } }),
             FleetLine.From(busy.Where, here: false, canCommand: true, null, inMaintenance, heard.AddMinutes(30)),
             FleetLine.From(gone.Where, here: false, canCommand: true, null, down, heard.AddMinutes(30)),
             FleetLine.From(quiet.Where, here: false, canCommand: true, null, never, heard.AddMinutes(30)),
@@ -622,7 +622,7 @@ public sealed class FleetTests
     }
 
     private static NodeSummary WithWatchtower(WatchtowerHealth? health, bool connected = true) =>
-        Summary("s2", connected: connected) with { Node = Summary("s2").Node! with { Watchtower = health } };
+        Summary("s2", connected: connected) with { Node = Summary("s2").Node.ShouldNotBeNull() with { Watchtower = health } };
 
     private static WatchtowerHealth Calm => new()
     {
@@ -653,8 +653,8 @@ public sealed class FleetTests
 
         line.WatchtowerChurning.ShouldBeTrue();
         line.WatchtowerMark.ShouldBe("⚠ watchtower churning (9 in 24 h)");
-        line.Watchtower!.ShouldContain("typically ends 4 min after its last reply");
-        line.Watchtower!.ShouldContain("last ended: process gone");
+        line.Watchtower.ShouldNotBeNull().ShouldContain("typically ends 4 min after its last reply");
+        line.Watchtower.ShouldNotBeNull().ShouldContain("last ended: process gone");
         line.ToDumpLine().ShouldContain("⚠ watchtower churning (9 in 24 h)");
         new FleetScreen([line], Live.At).Summary.ShouldBe("1 node · 1 live · 1 with a churning watchtower");
 
@@ -785,7 +785,7 @@ public sealed class FleetTests
         {
             Usage = "5h 41% · 7d 12%",
             DownSince = lastKnown ? new DateTimeOffset(2026, 10, 28, 12, 5, 0, TimeSpan.Zero) : null,
-            Node = Summary("s2").Node! with { Maintenance = true, Autopilot = true, Watchtower = churning },
+            Node = Summary("s2").Node.ShouldNotBeNull() with { Maintenance = true, Autopilot = true, Watchtower = churning },
         };
         var line = FleetLine.From("10.0.0.9:47731", here: false, canCommand: true, null, summary, Live.At);
         using var renderer = new RgbaImageRenderer((uint)width, 400);
@@ -842,7 +842,7 @@ public sealed class FleetTests
         FleetLine Node(string where, string prefix, string usage, int live, int flying, int rings)
         {
             var summary = Summary(where, "ada@example.org", flying: flying, rings: rings) with { LiveSessions = live, Usage = usage };
-            return FleetLine.From(where, here: where == "a.sock", canCommand: true, null, summary with { Node = summary.Node! with { MachinePrefix = prefix } });
+            return FleetLine.From(where, here: where == "a.sock", canCommand: true, null, summary with { Node = summary.Node.ShouldNotBeNull() with { MachinePrefix = prefix } });
         }
 
         return new FleetScreen(

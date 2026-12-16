@@ -196,7 +196,7 @@ public sealed class AboutCardTerminalTests
         /// <summary>The card's text leaves that were given room, in the card's row order.</summary>
         public List<(string Text, Rect<int> Bounds)> Kept => [.. Subtree.Where(a => a.Bounds.Width > 0 && a.Bounds.Height > 0)
             .Select(a => (Text: (a.Node as Layout.Node.Leaf)?.Content is Layout.Content.Text t ? t.Value : null, a.Bounds))
-            .Where(l => l.Text is not null).Select(l => (l.Text!, l.Bounds))];
+            .Where(l => l.Text is not null).Select(l => (l.Text.ShouldNotBeNull(), l.Bounds))];
     }
 
     /// <summary>

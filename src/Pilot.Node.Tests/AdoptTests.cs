@@ -205,7 +205,7 @@ public sealed class AdoptTests : IDisposable
         Directory.Exists(Path.Combine(Repo, ".claude", "worktrees", "pil900")).ShouldBeFalse();
 
         // The setting moves the line: a node silent for 20 minutes is adoptable once adopt-after says 15 minutes.
-        _flights.Models.Apply(NodeSettings.With(new NodeSettings(), NodeSettings.AdoptAfterKey, ["15m"]).Settings!);
+        _flights.Models.Apply(NodeSettings.With(new NodeSettings(), NodeSettings.AdoptAfterKey, ["15m"]).Settings.ShouldNotBeNull());
         (await Adopt()).Ok.ShouldBeTrue();
     }
 
@@ -283,7 +283,7 @@ public sealed class AdoptTests : IDisposable
         await _flights.WhenAdvancedAsync();
 
         result.Ok.ShouldBeTrue(result.Error);
-        _state.Flights().Single().MovedFrom!.Adopted.ShouldBeTrue();
+        _state.Flights().Single().MovedFrom.ShouldNotBeNull().Adopted.ShouldBeTrue();
         // The refusals are lines, not rings: the adoption stands and nothing the node can press would post them.
         var told = _state.Cards().Single(c => c.Kind == "adopt-comment-refused");
         told.Bin.ShouldBe(CardBin.Handled);
@@ -300,9 +300,9 @@ public sealed class AdoptTests : IDisposable
     {
         var adopted = new FlightMoved { From = "DE1", AfterLeg = "parser", At = Start, Adopted = true };
         var json = System.Text.Json.JsonSerializer.Serialize(adopted, PilotJsonContext.Default.FlightMoved);
-        System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.FlightMoved)!.Adopted.ShouldBeTrue();
+        System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.FlightMoved).ShouldNotBeNull().Adopted.ShouldBeTrue();
 
-        var older = System.Text.Json.JsonSerializer.Deserialize("""{"from":"DE1","afterLeg":"parser","at":"2026-11-08T09:00:00+00:00"}""", PilotJsonContext.Default.FlightMoved)!;
+        var older = System.Text.Json.JsonSerializer.Deserialize("""{"from":"DE1","afterLeg":"parser","at":"2026-11-08T09:00:00+00:00"}""", PilotJsonContext.Default.FlightMoved).ShouldNotBeNull();
         older.Adopted.ShouldBeFalse();
         older.Text.ShouldBe("moved from DE1 after leg parser");
         new FlightMoved { From = "DE1", At = Start, Adopted = true }.Text.ShouldBe("adopted from DE1");

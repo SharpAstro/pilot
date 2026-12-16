@@ -360,8 +360,7 @@ public static class JobMemory
     public static MemoryEstimate Estimate(IEnumerable<JobRow> jobs, JobKey key)
     {
         var runs = jobs.Where(Counts)
-            .Select(j => (Job: j, Key: JobKey.Parse(j.MemoryKey)))
-            .Where(r => r.Key is not null && r.Job.EndedAt is not null && r.Key.Repo == key.Repo && r.Key.ToolVerb == key.ToolVerb)
+            .SelectMany(j => JobKey.Parse(j.MemoryKey) is { } parsed && j.EndedAt is not null && parsed.Repo == key.Repo && parsed.ToolVerb == key.ToolVerb ? new[] { (Job: j, Key: parsed) } : [])
             .OrderByDescending(r => r.Job.EndedAt)
             .ToList();
         foreach (var (basis, match) in new (MemoryBasis, Func<JobKey, bool>)[]
@@ -371,11 +370,12 @@ public static class JobMemory
             (MemoryBasis.Verb, _ => true),
         })
         {
-            var last = runs.Where(r => match(r.Key!)).Take(Window).Select(r => r.Job).ToList();
-            if (last.Count > 0)
+            var last = runs.Where(r => match(r.Key)).Take(Window).Select(r => r.Job).ToList();
+            var medians = last.Select(j => j.MemoryMedian).OfType<long>().ToArray();
+            if (last.Count > 0 && medians.Length > 0)
             {
                 // The latest is first: one that is above the median raises the estimate to itself at once.
-                var bytes = Math.Max(Median([.. last.Select(j => j.MemoryMedian!.Value)]), last[0].MemoryMedian!.Value);
+                var bytes = Math.Max(Median(medians), last[0].MemoryMedian ?? medians[0]);
                 return new MemoryEstimate(bytes, last.Max(j => j.MemoryPeak ?? j.MemoryMedian), last.Count, basis);
             }
         }

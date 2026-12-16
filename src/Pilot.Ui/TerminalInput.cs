@@ -21,7 +21,7 @@ internal sealed class TerminalInput<TSurface>(
     Action redraw,
     Action quit)
 {
-    private InputRouter _router = null!;
+    private InputRouter? _router;
     private IReadOnlyList<IPixelWidget>? _widgets;
 
     /// <summary>
@@ -31,7 +31,7 @@ internal sealed class TerminalInput<TSurface>(
     /// </summary>
     public required InputRouter Router
     {
-        get => _router;
+        get => _router ?? throw new InvalidOperationException("the input router was not set");
         init
         {
             _router = value;
@@ -57,7 +57,7 @@ internal sealed class TerminalInput<TSurface>(
     /// </summary>
     private HitResult? HitAt(int column, int row)
     {
-        foreach (var widget in _router.Widgets())
+        foreach (var widget in Router.Widgets())
         {
             if (widget.HitTest(column, row) is { } hit)
             {

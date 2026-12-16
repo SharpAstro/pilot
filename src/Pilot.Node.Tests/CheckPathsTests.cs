@@ -41,7 +41,7 @@ public sealed class CheckPathsTests : IDisposable
     private void Write(string relative)
     {
         var path = Path.Combine(Plane, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
         File.WriteAllText(path, "<Project />\n");
     }
 

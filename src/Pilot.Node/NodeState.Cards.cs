@@ -131,12 +131,11 @@ public sealed partial class NodeState
             // The key a dismissal is remembered by, taken before the hold's words decorate the title: a card dismissed before the hold, one
             // raised during it and one raised after the release all share it, so the hold neither breaks a dismissal nor ends one (#853).
             var key = cause ?? title;
-            if (!line && OnHoldOf(subject) is { } onHold)
+            if (!line && OnHoldOf(subject) is { } onHold && FlightWaiting.OnHoldText(onHold) is { } said)
             {
                 // The owner's hold (#771): the card says so. Its choices are all kept, never stripped: a card raised once (an overlap's Connect
                 // and Plan) is not raised again on the release, so what it offers must still be there; the dispatch gate refuses a button the
                 // hold forbids, with the hold's words, and the release takes this note off (LiftHoldFromCards).
-                var said = FlightWaiting.OnHoldText(onHold)!;
                 title = $"{title} ({said})";
                 detail = $"{HeldLead}{said}.{HeldLeadMiddle}{onHold.Code}{HeldLeadEnd}{(detail is { Length: > 0 } ? " " + detail : "")}";
             }
@@ -598,7 +597,7 @@ public sealed partial class NodeState
             next = next with { Summary = summary is null && next.Title == card.Title && next.Kind == card.Kind ? card.Summary : CardSummaries.Resolve(summary, detail, next.Kind, next.Subject, next.Title, next.Choices) };
             next = next with { Commits = CommitsOf(next, link) };
             if (next.Bin == card.Bin && next.Commits.Count == card.Commits.Count && next.Commits.All(c => card.Commits.TryGetValue(c.Key, out var u) && u == c.Value) && next.Title == card.Title && next.Detail == card.Detail && next.Link == card.Link && next.Kind == card.Kind && next.Summary == card.Summary
-                && next.Choices.SequenceEqual(card.Choices, EqualityComparer<CardChoice>.Create((a, b) => a! with { Args = [] } == b! with { Args = [] } && a.Args.SequenceEqual(b.Args))))
+                && next.Choices.SequenceEqual(card.Choices, EqualityComparer<CardChoice>.Create((a, b) => a is null || b is null ? a is null && b is null : a with { Args = [] } == b with { Args = [] } && a.Args.SequenceEqual(b.Args))))
             {
                 return false;
             }

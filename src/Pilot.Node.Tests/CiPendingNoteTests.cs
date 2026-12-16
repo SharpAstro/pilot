@@ -48,7 +48,7 @@ public sealed class CiPendingNoteTests : ReviewTestsBase
 
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked.\n\n## Not blocking\n- CI had not finished when I read it\n- a comment is stale")).Error.ShouldBeNull();
 
-        var notes = ReviewFindings.Read(_state.Flights().Single(f => f.Code == flight.Code).ReviewRounds!.Last().Findings).NotBlocking;
+        var notes = ReviewFindings.Read(_state.Flights().Single(f => f.Code == flight.Code).ReviewRounds.ShouldNotBeNull().Last().Findings).NotBlocking;
         notes.ShouldBe(["- a comment is stale"]);
         _state.Legs(flight.Code).ShouldContain(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg, StringComparison.Ordinal));
     }

@@ -290,7 +290,7 @@ public sealed class PageTextOverlapTests
         if (page is "design page" or DesignPagePhone or DesignPageDesktop or DesignPageNoVersion)
         {
             // The chat beside the prototype has something said: three turns and two versions, the designer checking.
-            await PageData.OpenDesignChat(chrome.Designs, DesignsOf(data, page).Open!.Detail.Row.Id, PageData.DesignChatPage(lengthen: state is "long" or "many"));
+            await PageData.OpenDesignChat(chrome.Designs, DesignsOf(data, page).Open.ShouldNotBeNull().Detail.Row.Id, PageData.DesignChatPage(lengthen: state is "long" or "many"));
             if (page is DesignPagePhone or DesignPageDesktop)
             {
                 chrome.Designs.PickTarget(page == DesignPagePhone ? "Phone" : "Desktop");
@@ -423,7 +423,7 @@ public sealed class PageTextOverlapTests
                 if (region.Result is HitResult.ButtonHit { Action: var action } && action.StartsWith("card:", StringComparison.Ordinal) && action.EndsWith(":detail", StringComparison.Ordinal)
                     && !view.DetailOpenOn(action["card:".Length..^":detail".Length]))
                 {
-                    region.OnClick!.Invoke(InputModifier.None);
+                    region.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
                     opened = true;
                 }
             }

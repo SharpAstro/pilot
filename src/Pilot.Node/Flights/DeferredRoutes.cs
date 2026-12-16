@@ -133,10 +133,10 @@ internal static class DeferredRoutes
             var name = repo[(repo.LastIndexOf('/') + 1)..];
             // A point the flight already filed there with `pilot follow-up` is that issue, not filed again (pilot #1507: TIA2580's R1.6 was filed by its
             // sessions as Node.Lib#6 and #7, and its merge filed it a third time as #8).
-            var linked = deferred.Select(i => (Item: i, Issue: FiledAs(recorded, name, i))).Where(x => x.Issue is not null).ToList();
+            var linked = deferred.SelectMany(i => FiledAs(recorded, name, i) is { } filed ? new[] { (Item: i, Issue: filed) } : []).ToList();
             if (linked.Count > 0)
             {
-                Add([.. linked.Select(x => Line(OwnReason, repo, x.Issue!.Value, x.Item.Key))]);
+                Add([.. linked.Select(x => Line(OwnReason, repo, x.Issue, x.Item.Key))]);
             }
             var list = deferred.Where(i => linked.All(x => x.Item != i)).ToList();
             if (list.Count == 0)
@@ -155,9 +155,10 @@ internal static class DeferredRoutes
                 Add([.. keys.Select(k => Line(OwnReason, repo, number, k))]);
                 continue;
             }
-            IssueInfo issue = null!;
-            await off(async () => issue = await c.Github.CreateIssueWithLabelsAsync(path, $"{c.Subject}: {(list.Count == 1 ? "a point its review" : "points its review")} deferred to {repo}",
+            IssueInfo? createdIssue = null;
+            await off(async () => createdIssue = await c.Github.CreateIssueWithLabelsAsync(path, $"{c.Subject}: {(list.Count == 1 ? "a point its review" : "points its review")} deferred to {repo}",
                 $"{c.Subject} merges with {(list.Count == 1 ? "this point" : "these points")} deferred to this repo, because the change belongs here (pilot #1226).\n\n{ReviewFollowUp.Points(list, ReviewFollowUp.KeyOf(c.Subject))}", [FrameworkLabel], cancellationToken));
+            var issue = createdIssue ?? throw new InvalidOperationException($"the guard returned without the issue it was asked to create in {repo}");
             number = issue.Number;
             // A flight records the issue as one of its follow-ups, so it flies when the flight lands; a PR no flight owns passes none (PIL1340).
             followUp?.Invoke(repo, issue, $"{c.Subject}: {(list.Count == 1 ? "a point its review" : "points its review")} deferred to {repo}");

@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Pilot.Node;
 
 /// <summary>One model and effort a session can run on, as <c>sonnet-high</c>; a null effort is Claude Code's own default (written as the bare model).</summary>
@@ -51,7 +53,7 @@ public sealed record RoleRange(ModelPair Default, ModelPair Max)
     }
 
     /// <summary>Reads <c>default..max</c>, or <c>default max</c> as two values, or one pair that is both; why not in <paramref name="error"/>.</summary>
-    public static bool TryParse(IReadOnlyList<string> values, out RoleRange? range, out string? error)
+    public static bool TryParse(IReadOnlyList<string> values, [NotNullWhen(true)] out RoleRange? range, out string? error)
     {
         range = null;
         var given = values.Select(v => v.Trim()).Where(v => v.Length > 0).ToArray();

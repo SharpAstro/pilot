@@ -85,18 +85,18 @@ public sealed class DesignIdeaLinkTests : IDisposable
         var linked = await RunAsync(de1, Verbs.DesignLink, design.Id, IdeaIds.Id(idea));
 
         linked.Ok.ShouldBeTrue(linked.Error);
-        de1.Store.Find(design.Id)!.Ideas().ShouldBe([$"pilot I{idea}"]);
+        de1.Store.Find(design.Id).ShouldNotBeNull().Ideas().ShouldBe([$"pilot I{idea}"]);
         Row(de1, idea).Designs.ShouldBe([new IdeaDesignLink(design.Id, "Rings", null)]);
         Row(de1, idea).Design.ShouldBe(design.Id);
 
         // The same link again changes nothing.
         (await RunAsync(de1, Verbs.DesignLink, design.Id, $"pilot {IdeaIds.Id(idea)}")).Made.ShouldNotBeNull().ShouldContain("already");
-        de1.Store.Find(design.Id)!.Ideas().Length.ShouldBe(1);
+        de1.Store.Find(design.Id).ShouldNotBeNull().Ideas().Length.ShouldBe(1);
 
         var unlinked = await RunAsync(de1, Verbs.DesignUnlink, design.Id, IdeaIds.Id(idea));
 
         unlinked.Ok.ShouldBeTrue(unlinked.Error);
-        de1.Store.Find(design.Id)!.Ideas().ShouldBeEmpty();
+        de1.Store.Find(design.Id).ShouldNotBeNull().Ideas().ShouldBeEmpty();
         Row(de1, idea).Designs.ShouldBeEmpty();
         Row(de1, idea).Design.ShouldBeNull();
     }
@@ -110,7 +110,7 @@ public sealed class DesignIdeaLinkTests : IDisposable
         (await RunAsync(de1, Verbs.DesignLink, design.Id, "I999")).Error.ShouldNotBeNull().ShouldContain("no idea");
         (await RunAsync(de1, Verbs.DesignLink, design.Id, "nonsense")).Error.ShouldNotBeNull().ShouldContain("no idea id");
         (await RunAsync(de1, Verbs.DesignLink, "DSN-77", "I1")).Error.ShouldNotBeNull().ShouldContain("no design");
-        de1.Store.Find(design.Id)!.Ideas().ShouldBeEmpty();
+        de1.Store.Find(design.Id).ShouldNotBeNull().Ideas().ShouldBeEmpty();
     }
 
     [Fact]
@@ -130,14 +130,14 @@ public sealed class DesignIdeaLinkTests : IDisposable
         // Two designs on one idea, the older link first, each with its version.
         Row(de1, first).Designs.ShouldBe([new IdeaDesignLink(a.Id, "A", null), new IdeaDesignLink(b.Id, "B", 2)]);
         // One design on two ideas.
-        de1.Store.Find(b.Id)!.Ideas().ShouldBe([$"pilot I{first}", $"pilot I{second}"]);
+        de1.Store.Find(b.Id).ShouldNotBeNull().Ideas().ShouldBe([$"pilot I{first}", $"pilot I{second}"]);
         Row(de1, second).Designs.ShouldBe([new IdeaDesignLink(b.Id, "B", 2)]);
         // The record survives a round trip through its JSON.
-        var read = JsonSerializer.Deserialize(JsonSerializer.Serialize(de1.Store.Find(b.Id), PilotJsonContext.Default.DesignRow), PilotJsonContext.Default.DesignRow)!;
+        var read = JsonSerializer.Deserialize(JsonSerializer.Serialize(de1.Store.Find(b.Id), PilotJsonContext.Default.DesignRow), PilotJsonContext.Default.DesignRow).ShouldNotBeNull();
         read.ForIdeas.ShouldBe([$"pilot I{first}", $"pilot I{second}"]);
 
         // An idea is satisfied once any linked design has a published version: FindByIdea answers that one, and ForIdea lists them oldest first.
-        de1.Store.FindByIdea($"pilot I{first}")!.Id.ShouldBe(b.Id);
+        de1.Store.FindByIdea($"pilot I{first}").ShouldNotBeNull().Id.ShouldBe(b.Id);
         de1.Store.ForIdea($"pilot I{first}").Select(d => d.Id).ShouldBe([a.Id, b.Id]);
 
         await RunAsync(de1, Verbs.DesignUnlink, a.Id, IdeaIds.Id(first));
@@ -159,7 +159,7 @@ public sealed class DesignIdeaLinkTests : IDisposable
 
         de1.State.Ideas().Single(i => i.Repo == "tianwen").Designs.Select(d => d.Id).ShouldBe([design.Id]);
         // The record keeps the link as written, so an unlink by the old id still finds it.
-        de1.Store.Find(design.Id)!.Ideas().ShouldBe([$"pilot I{idea}"]);
+        de1.Store.Find(design.Id).ShouldNotBeNull().Ideas().ShouldBe([$"pilot I{idea}"]);
         (await RunAsync(de1, Verbs.DesignUnlink, design.Id, IdeaIds.Id(idea))).Ok.ShouldBeTrue();
         de1.State.Ideas().Single(i => i.Repo == "tianwen").Designs.ShouldBeEmpty();
     }
@@ -174,9 +174,9 @@ public sealed class DesignIdeaLinkTests : IDisposable
 
         de1.State.PutIdeas("pilot", []);
 
-        de1.Store.Find(design.Id)!.Ideas().ShouldBe([$"pilot I{idea}"]);
+        de1.Store.Find(design.Id).ShouldNotBeNull().Ideas().ShouldBe([$"pilot I{idea}"]);
         (await RunAsync(de1, Verbs.DesignUnlink, design.Id, IdeaIds.Id(idea))).Ok.ShouldBeTrue();
-        de1.Store.Find(design.Id)!.Ideas().ShouldBeEmpty();
+        de1.Store.Find(design.Id).ShouldNotBeNull().Ideas().ShouldBeEmpty();
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public sealed class DesignIdeaLinkTests : IDisposable
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "design.json"), $$"""{"id":"DSN-1","title":"Old","repo":"pilot","fromIdea":"pilot I{{first}}"}""");
 
-        var old = de1.Store.Find("DSN-1")!;
+        var old = de1.Store.Find("DSN-1").ShouldNotBeNull();
         old.ForIdeas.ShouldBeEmpty();
         old.Ideas().ShouldBe([$"pilot I{first}"]);
         de1.State.RefreshIdeaDesigns();
@@ -197,7 +197,7 @@ public sealed class DesignIdeaLinkTests : IDisposable
 
         (await RunAsync(de1, Verbs.DesignLink, "DSN-1", IdeaIds.Id(second))).Ok.ShouldBeTrue();
 
-        var now = de1.Store.Find("DSN-1")!;
+        var now = de1.Store.Find("DSN-1").ShouldNotBeNull();
         now.FromIdea.ShouldBeNull();
         now.ForIdeas.ShouldBe([$"pilot I{first}", $"pilot I{second}"]);
     }
@@ -210,24 +210,24 @@ public sealed class DesignIdeaLinkTests : IDisposable
         var design = de1.Store.New("pilot", "Disk alert", "brief");
         Published(de1.Store, design.Id, 1, "first screen");
         await de1.Sync.SyncAsync(design.Id, Ct);
-        var issue = de1.Store.Find(design.Id)!.IssueNumber!.Value;
+        var issue = de1.Store.Find(design.Id).ShouldNotBeNull().IssueNumber.ShouldNotBeNull();
         var before = _github.IssueComments.Count;
 
         await RunAsync(de1, Verbs.DesignLink, design.Id, IdeaIds.Id(idea));
         await RunAsync(de1, Verbs.DesignLink, design.Id, IdeaIds.Id(idea));
 
-        var body = (await _github.IssueNowAsync(_repo, issue, Ct))!.Body;
+        var body = (await _github.IssueNowAsync(_repo, issue, Ct)).ShouldNotBeNull().Body;
         body.ShouldContain($"Ideas: SharpAstro/pilot#{idea}");
-        DesignIssueDocument.Meta(body)!.Ideas.ShouldBe([$"SharpAstro/pilot#{idea}"]);
+        DesignIssueDocument.Meta(body).ShouldNotBeNull().Ideas.ShouldBe([$"SharpAstro/pilot#{idea}"]);
         // The idea's issue names the design and the design's issue, once (the second link was no change).
         var told = _github.IssueComments.ToArray()[before..];
         told.ShouldBe([(idea, $"Design {design.Id} (SharpAstro/pilot#{issue}) is linked to this idea.")]);
 
         await RunAsync(de1, Verbs.DesignUnlink, design.Id, IdeaIds.Id(idea));
 
-        var after = (await _github.IssueNowAsync(_repo, issue, Ct))!.Body;
+        var after = (await _github.IssueNowAsync(_repo, issue, Ct)).ShouldNotBeNull().Body;
         after.ShouldNotContain("Ideas:");
-        DesignIssueDocument.Meta(after)!.Ideas.ShouldBeNull();
+        DesignIssueDocument.Meta(after).ShouldNotBeNull().Ideas.ShouldBeNull();
         _github.IssueComments.ToArray()[(before + 1)..].ShouldBe([(idea, $"Design {design.Id} (SharpAstro/pilot#{issue}) is no longer linked to this idea.")]);
     }
 
@@ -242,8 +242,8 @@ public sealed class DesignIdeaLinkTests : IDisposable
 
         await de1.Sync.SyncAsync(design.Id, Ct);
 
-        var issue = de1.Store.Find(design.Id)!.IssueNumber!.Value;
-        DesignIssueDocument.Meta((await _github.IssueNowAsync(_repo, issue, Ct))!.Body)!.Ideas.ShouldBe([$"SharpAstro/pilot#{idea}"]);
+        var issue = de1.Store.Find(design.Id).ShouldNotBeNull().IssueNumber.ShouldNotBeNull();
+        DesignIssueDocument.Meta((await _github.IssueNowAsync(_repo, issue, Ct)).ShouldNotBeNull().Body).ShouldNotBeNull().Ideas.ShouldBe([$"SharpAstro/pilot#{idea}"]);
     }
 
     [Fact]
@@ -276,7 +276,7 @@ public sealed class DesignIdeaLinkTests : IDisposable
         // An unlink on the first node reaches the second without a new version.
         await RunAsync(de1, Verbs.DesignUnlink, design.Id, IdeaIds.Id(first));
         await se2.Sync.MirrorAsync(Ct);
-        se2.Store.Find(read.Id)!.ForIdeas.ShouldBe([$"pilot I{second}"]);
+        se2.Store.Find(read.Id).ShouldNotBeNull().ForIdeas.ShouldBe([$"pilot I{second}"]);
         se2.State.RefreshIdeaDesigns();
         Row(se2, first).Designs.ShouldBeEmpty();
     }
@@ -305,19 +305,19 @@ public sealed class DesignIdeaLinkTests : IDisposable
         var design = de1.Store.New("pilot", "Disk alert", "brief");
         Published(de1.Store, design.Id, 1, "first screen");
         await de1.Sync.SyncAsync(design.Id, Ct);
-        var issue = de1.Store.Find(design.Id)!.IssueNumber!.Value;
+        var issue = de1.Store.Find(design.Id).ShouldNotBeNull().IssueNumber.ShouldNotBeNull();
 
         _github.EditIssueFails = "GitHub did not answer";
         await RunAsync(de1, Verbs.DesignLink, design.Id, IdeaIds.Id(idea));
 
-        de1.Store.Find(design.Id)!.ForIdeas.ShouldBe([$"pilot I{idea}"], "the link is kept on the node");
-        (await _github.IssueNowAsync(_repo, issue, Ct))!.Body.ShouldNotContain("Ideas:");
+        de1.Store.Find(design.Id).ShouldNotBeNull().ForIdeas.ShouldBe([$"pilot I{idea}"], "the link is kept on the node");
+        (await _github.IssueNowAsync(_repo, issue, Ct)).ShouldNotBeNull().Body.ShouldNotContain("Ideas:");
         de1.Sync.IdeasDue.ShouldBe([design.Id]);
 
         _github.EditIssueFails = null;
         await de1.Sync.SweepAsync(Ct);
 
-        (await _github.IssueNowAsync(_repo, issue, Ct))!.Body.ShouldContain($"Ideas: SharpAstro/pilot#{idea}");
+        (await _github.IssueNowAsync(_repo, issue, Ct)).ShouldNotBeNull().Body.ShouldContain($"Ideas: SharpAstro/pilot#{idea}");
         de1.Sync.IdeasDue.ShouldBeEmpty();
     }
 }

@@ -1062,9 +1062,9 @@ public sealed class ConnectTests : OverlapTestsBase
         held.State.ShouldBe(FlightState.Held);
         held.PeerConnections.ShouldHaveSingleItem().Node.ShouldBe("DE1");
 
-        var json = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(held, PilotJsonContext.Default.FlightRow))!.AsObject();
+        var json = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(held, PilotJsonContext.Default.FlightRow)).ShouldNotBeNull().AsObject();
         json.Remove("peerConnections").ShouldBeTrue();
-        var old = System.Text.Json.JsonSerializer.Deserialize(json.ToJsonString(), PilotJsonContext.Default.FlightRow)!;
+        var old = System.Text.Json.JsonSerializer.Deserialize(json.ToJsonString(), PilotJsonContext.Default.FlightRow).ShouldNotBeNull();
         old.PeerConnections.ShouldBeEmpty();
         Should.NotThrow(() => System.Text.Json.JsonSerializer.Serialize(old, PilotJsonContext.Default.FlightRow));
     }

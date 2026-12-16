@@ -38,7 +38,7 @@ public sealed class FleetRoutingTests : IDisposable
     public void Dispose() => _repos.Dispose();
 
     private void Maintenance(bool on) =>
-        _models.Apply(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, [on ? "on" : "off"]).Settings!);
+        _models.Apply(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, [on ? "on" : "off"]).Settings.ShouldNotBeNull());
 
     private Task<CommandResult> Create(params string[] args) =>
         _flights.RunAsync(new CommandRequest { Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(Repo), Args = args, Who = "tests" }, Ct);
@@ -88,14 +88,14 @@ public sealed class FleetRoutingTests : IDisposable
     {
         var peer = Willing("DE1");
         _fleet.Peers.Add(peer);
-        var withTracker = NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, ["on"]).Settings!;
-        _models.Apply(NodeSettings.With(withTracker, "repo-trackers", ["tianwen=shortcut"]).Settings!);
+        var withTracker = NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, ["on"]).Settings.ShouldNotBeNull();
+        _models.Apply(NodeSettings.With(withTracker, "repo-trackers", ["tianwen=shortcut"]).Settings.ShouldNotBeNull());
 
         (await Create("101645", "Story")).Ok.ShouldBeTrue();
         peer.Sent.ShouldHaveSingleItem().Args.ShouldBe(["sc-101645", "Story"]);
 
         peer.Sent.Clear();
-        _models.Apply(NodeSettings.With(withTracker, "repo-trackers", ["tianwen=github"]).Settings!);
+        _models.Apply(NodeSettings.With(withTracker, "repo-trackers", ["tianwen=github"]).Settings.ShouldNotBeNull());
         (await Create("42")).Ok.ShouldBeTrue();
         peer.Sent.ShouldHaveSingleItem().Args.ShouldBe(["#42"]);
     }

@@ -117,7 +117,7 @@ public sealed class TerminalFrameTests
             if (scrolledUp)
             {
                 // The list is anchored to its end; a person who scrolled up reads from further up, and the frame is arranged again.
-                var list = arranged.Select(a => a.Node.Scroll).First(s => s is { Mode: ScrollBarMode.Interactive })!;
+                var list = arranged.Select(a => a.Node.Scroll).First(s => s is { Mode: ScrollBarMode.Interactive }).ShouldNotBeNull();
                 list.AtomOffset = Math.Max(0, list.AtomOffset - 7);
                 arranged = Layout.Engine.Arrange(TerminalFrame.Tree(rail, chrome.Chat.Tree(), panel), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored);
             }
@@ -501,7 +501,7 @@ public sealed class TerminalFrameTests
         var screen = new FlightsScreen(FlightLine.Build([flight], [], Live.At, legs), "live", Live.At);
         flights.Tree(screen);
         flights.OpenMenu(screen.Lines[0], 0, new PointerPress(10f, 10f, MouseButton.Right, InputModifier.None, 1));
-        flights.MenuItems.Single(i => i.Label == "Remove render…").OnChoose!();
+        flights.MenuItems.Single(i => i.Label == "Remove render…").OnChoose.ShouldNotBeNull()();
         new TextInputFocus().Focus(flights.WhyInput);
 
         var arranged = PaintFrame(viewport, PilotPage.Flights, flights.Tree(screen), columns, rows);

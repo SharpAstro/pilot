@@ -298,9 +298,9 @@ public sealed class NotificationsHoverTests
             return (r.X + r.Width / 2f, r.Y + r.Height / 2f);
         }
 
-        public (float X, float Y) PageSpot() => (Chrome.PageBounds!.Value.X + 40f, Chrome.PageBounds!.Value.Y + 200f);
+        public (float X, float Y) PageSpot() => (Chrome.PageBounds.ShouldNotBeNull().X + 40f, Chrome.PageBounds.ShouldNotBeNull().Y + 200f);
 
-        public (float X, float Y) BarSpot() => (Chrome.CardsBounds!.Value.X + 40f, Chrome.CardsBounds!.Value.Y + 40f);
+        public (float X, float Y) BarSpot() => (Chrome.CardsBounds.ShouldNotBeNull().X + 40f, Chrome.CardsBounds.ShouldNotBeNull().Y + 40f);
 
         public void Move((float X, float Y) at) => Chrome.HandleInput(new InputEvent.MouseMove(at.X, at.Y));
 

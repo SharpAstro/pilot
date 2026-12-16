@@ -127,8 +127,8 @@ public static partial class DefenderExclusions
         }
         return value.ValueKind switch
         {
-            JsonValueKind.String => [value.GetString()!],
-            JsonValueKind.Array => [.. value.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!)],
+            JsonValueKind.String => value.GetString() is { } single ? [single] : [],
+            JsonValueKind.Array => [.. value.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()).OfType<string>()],
             _ => [],
         };
     }

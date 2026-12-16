@@ -183,7 +183,7 @@ public sealed class BuddyAwayDigestTests
         _model.Current.ShouldNotBeNull().Id.ShouldBe("flight:PIL1", "leaving changes nothing showing");
 
         AddCard(Card("second", "session-waiting"));
-        _model.Current!.Id.ShouldBe("flight:PIL1");
+        _model.Current.ShouldNotBeNull().Id.ShouldBe("flight:PIL1");
         _model.Waiting.ShouldBeEmpty("nothing queues to pop behind it while away");
 
         // The good news ends by itself, as it does while nobody is at the desk: no press the person could not make.
@@ -287,7 +287,7 @@ public sealed class BuddyAwayDigestTests
         var digest = _model.Digest.ShouldNotBeNull();
         digest.Items.Select(i => i.Id).ShouldBe(["card:bad", "card:second"]);
         _model.Current.ShouldNotBeNull().Body.ShouldBe(digest.Summary);
-        _model.Current!.Kind.ShouldBe(NoticeKind.Digest);
+        _model.Current.ShouldNotBeNull().Kind.ShouldBe(NoticeKind.Digest);
         _model.Waiting.ShouldBeEmpty();
 
         _model.Dismiss();

@@ -58,7 +58,7 @@ public sealed class TopBarBaselineTests
         var stride = (int)(Width * scale);
         var (x0, x1, y0, y1) = ((int)box.X, (int)(box.X + box.Width), (int)box.Y, (int)(box.Y + box.Height) + 1);
         (int, int, int) At(int x, int y) => (pixels[(y * stride + x) * 4], pixels[(y * stride + x) * 4 + 1], pixels[(y * stride + x) * 4 + 2]);
-        var fill = Enumerable.Range(x0, x1 - x0).SelectMany(x => Enumerable.Range(y0, y1 - y0).Select(y => At(x, y))).GroupBy(c => c).MaxBy(g => g.Count())!.Key;
+        var fill = Enumerable.Range(x0, x1 - x0).SelectMany(x => Enumerable.Range(y0, y1 - y0).Select(y => At(x, y))).GroupBy(c => c).MaxBy(g => g.Count()).ShouldNotBeNull().Key;
         bool Ink(int x, int y) => At(x, y) is var (r, g, b) && Math.Abs(r - fill.Item1) + Math.Abs(g - fill.Item2) + Math.Abs(b - fill.Item3) > 150;
         bool Column(int x) => Enumerable.Range(y0, y1 - y0).Any(y => Ink(x, y));
         // Only the line of text in the middle of the leaf: a pill's leaf holds its ring too. The whole letter, to the first empty column: a 4 and a 2

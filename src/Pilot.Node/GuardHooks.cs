@@ -1,3 +1,4 @@
+using Pilot.Contracts;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -28,7 +29,7 @@ public static class GuardHooks
     public const string Home = "https://github.com/DrawboardLtd/runaway-agent";
 
     /// <summary>The folder the scripts go in: <c>hooks</c> beside the settings file, as install.sh does for a profile.</summary>
-    public static string HooksFolder(string settingsFile) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsFile))!, "hooks");
+    public static string HooksFolder(string settingsFile) => Path.Combine(PathFolder.Of(Path.GetFullPath(settingsFile)), "hooks");
 
     /// <summary>The guards <paramref name="settings"/> does not wire yet, whatever way their command is spelled.</summary>
     public static IReadOnlyList<Guard> Missing(string settings)
@@ -79,7 +80,7 @@ public static class GuardHooks
         root["hooks"] is JsonObject hooks
         && hooks[guard.Event] is JsonArray entries
         && entries.Any(e => e is JsonObject entry && entry["hooks"] is JsonArray handlers
-            && handlers.Any(h => h is JsonObject o && o["command"]?.GetValueKind() == JsonValueKind.String && RunsScript(o["command"]!.GetValue<string>(), guard.Script)));
+            && handlers.Any(h => h is JsonObject o && o["command"] is JsonValue { } commandValue && commandValue.TryGetValue<string>(out var command) && RunsScript(command, guard.Script)));
 
     private static bool RunsScript(string command, string script)
     {

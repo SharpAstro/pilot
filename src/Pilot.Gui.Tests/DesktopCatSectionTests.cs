@@ -86,7 +86,7 @@ public sealed class DesktopCatSectionTests : IDisposable
         chrome.Settings.CollectPaintedRegions(regions);
         var at = regions.FindIndex(r => r.Result is HitResult.ButtonHit b && b.Action == action);
         (at >= 0).ShouldBeTrue($"no painted '{action}' among: {string.Join(", ", regions.Select(r => (r.Result as HitResult.ButtonHit)?.Action).Where(a => a is not null))}");
-        regions[at].OnClick!.Invoke(InputModifier.None);
+        regions[at].OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         // The save runs off the render thread (a held file makes it wait): the tests read the file once it has ended.
         chrome.Settings.CatSaved.GetAwaiter().GetResult();
     }

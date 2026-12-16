@@ -100,7 +100,7 @@ public sealed class PullRequestsPageTests
     // The list rows that are PRs, in order (the headers are list rows too, and are not as tall).
     private static IEnumerable<Layout.ArrangedNode<float>> PrRows(ImmutableArray<Layout.ArrangedNode<float>> arranged) =>
         arranged.Where(a => a.Node.Hit is HitResult.ListItemHit && a.Bounds.Height == PullRequestsView<RgbaImage>.RowHeight)
-            .OrderBy(a => ((HitResult.ListItemHit)a.Node.Hit!).Index);
+            .OrderBy(a => ((HitResult.ListItemHit)a.Node.Hit.ShouldNotBeNull()).Index);
 
     private static string Dump(ImmutableArray<Layout.ArrangedNode<float>> arranged) =>
         string.Join("\n", SentenceRuns.Texts(arranged.Select(a => a.Node)));
@@ -274,7 +274,7 @@ public sealed class PullRequestsPageTests
         var arranged = Arrange(renderer, page, Screen());
 
         // The repos by name, whatever their PRs' states, so a group never moves on a refresh.
-        var headers = arranged.Where(a => a.Node.Hit is HitResult.ButtonHit b && b.Action.StartsWith("prs:group:", StringComparison.Ordinal)).Select(a => ((HitResult.ButtonHit)a.Node.Hit!).Action).ToList();
+        var headers = arranged.Where(a => a.Node.Hit is HitResult.ButtonHit b && b.Action.StartsWith("prs:group:", StringComparison.Ordinal)).Select(a => ((HitResult.ButtonHit)a.Node.Hit.ShouldNotBeNull()).Action).ToList();
         headers.ShouldBe(["prs:group:sebgod/notes", "prs:group:SharpAstro/DIR.Lib", "prs:group:SharpAstro/pilot", "prs:group:SharpAstro/tianwen"]);
         Numbers(page).ShouldBe([12, 300, 301, 252, 261, 258, 1799, 1820]);
 
@@ -319,8 +319,8 @@ public sealed class PullRequestsPageTests
         var (_, page) = Chrome(renderer);
         var arranged = Arrange(renderer, page, Screen(row), width);
 
-        var tips = arranged.Select(a => a.Node.Tooltip).Where(t => t is not null).ToList();
-        tips.ShouldContain(t => t!.StartsWith(PullRequestStates.RebaseOnlyLabel) && t.Contains("cannot be replayed by rebase") && t.Contains("Nothing to fix"));
+        var tips = arranged.Select(a => a.Node.Tooltip).OfType<string>().ToList();
+        tips.ShouldContain(t => t.StartsWith(PullRequestStates.RebaseOnlyLabel) && t.Contains("cannot be replayed by rebase") && t.Contains("Nothing to fix"));
         tips.ShouldContain("Conflicts: it conflicts with the base and needs a fix (go around).");
 
         var day = Palette.Standard;
@@ -416,7 +416,7 @@ public sealed class PullRequestsPageTests
         var (_, page) = Chrome(renderer);
         var screen = Screen();
         var arranged = Arrange(renderer, page, screen, width, 1100f);
-        var prs = screen.Row!.PullRequests;
+        var prs = screen.Row.ShouldNotBeNull().PullRequests;
 
         // One row height, every group's rows alike, and one height for each group's header.
         var rows = PrRows(arranged).Select(a => a.Bounds).ToList();
@@ -434,7 +434,7 @@ public sealed class PullRequestsPageTests
         Column(pr => n => n.Tooltip == pr.Label).Length.ShouldBe(1, "state chips");
         Column(pr => n => n.Hit is HitResult.ButtonHit b && b.Action == $"pr:{pr.Url}").Length.ShouldBe(1, "titles");
         Column(pr => n => n.Hit is HitResult.ButtonHit b && b.Action == $"pr:{pr.Url}:flight").Length.ShouldBe(1, "flight chips");
-        Column(pr => n => n.Tooltip?.StartsWith($"Updated {pr.UpdatedAt!.Value.UtcDateTime:yyyy-MM-dd HH:mm}", StringComparison.Ordinal) == true).Length.ShouldBe(1, "ages");
+        Column(pr => n => n.Tooltip?.StartsWith($"Updated {pr.UpdatedAt.ShouldNotBeNull().UtcDateTime:yyyy-MM-dd HH:mm}", StringComparison.Ordinal) == true).Length.ShouldBe(1, "ages");
 
         // The chip fills its column, so a column of them is one width however short a label is.
         var chips = prs.Select(pr => arranged.First(a => a.Node.Tooltip is { } t && t.StartsWith(pr.Label, StringComparison.Ordinal)).Bounds).ToList();
@@ -783,14 +783,14 @@ public sealed class PullRequestsPageTests
         chrome.Render(sessions, null, cards, null, null, null, screen, new RectF32(0, 0, 1280, 900));
         chrome.Render(sessions, null, cards, null, null, null, screen, new RectF32(0, 0, 1280, 900));
         // The first row is #12, no flight's: it lights none.
-        page.SelectedRow!.Number.ShouldBe(12);
+        page.SelectedRow.ShouldNotBeNull().Number.ShouldBe(12);
         chrome.Cards.Focus.ShouldBeNull();
 
         // #252, a flight's: its cards are lit.
         page.SelectPr(3);
         chrome.Render(sessions, null, cards, null, null, null, screen, new RectF32(0, 0, 1280, 900));
         chrome.Render(sessions, null, cards, null, null, null, screen, new RectF32(0, 0, 1280, 900));
-        page.SelectedRow!.Number.ShouldBe(252);
+        page.SelectedRow.ShouldNotBeNull().Number.ShouldBe(252);
         chrome.Cards.Focus.ShouldBe("PIL252");
 
         // The flight chip opens the flight's page, a move Back returns from, to the same selection.
@@ -941,7 +941,7 @@ public sealed class PullRequestsPageTests
 
         chrome.Night.On = true;
         chrome.Render(sessions, null, null, null, null, null, Screen(), new RectF32(0, 0, 1280, 900));
-        page.Night!.Palette.ShouldBeSameAs(Palette.Night);
+        page.Night.ShouldNotBeNull().Palette.ShouldBeSameAs(Palette.Night);
         renderer.Surface.Pixels.ToArray().ShouldNotBe(day);
 
         var regions = new List<ClickableRegion>();
@@ -955,7 +955,7 @@ public sealed class PullRequestsPageTests
         // And the day's again once the Night switch is off.
         chrome.Night.On = false;
         chrome.Render(sessions, null, null, null, null, null, Screen(), new RectF32(0, 0, 1280, 900));
-        (page.Night!.Palette ?? Palette.Standard).ShouldBeSameAs(Palette.Standard);
+        (page.Night.ShouldNotBeNull().Palette ?? Palette.Standard).ShouldBeSameAs(Palette.Standard);
     }
 
     [Fact]
@@ -981,20 +981,20 @@ public sealed class PullRequestsPageTests
 
         // The stream's later row replaces the held one.
         se1.Send(new PullRequestsChangedEvent { Seq = 2, At = Now, Row = newer with { PullRequests = [.. newer.PullRequests.Take(2)] } });
-        await Until(() => here.PullRequests()!.PullRequests.Length == 2);
+        await Until(() => here.PullRequests().ShouldNotBeNull().PullRequests.Length == 2);
 
         // The page of the fleet: one row a PR whatever node read it, as old as the oldest read.
         using var vessel = new RgbaImageRenderer(1, 1);
         var (chrome, _) = Chrome(vessel);
         FleetPages pages = watch.Pages("node.sock", here, chrome.Nodes, Now);
-        await Until(() => (pages = watch.Pages("node.sock", here, chrome.Nodes, Now)).PullRequests!.Row!.PullRequests.Length == 3);
-        var merged = pages.PullRequests!.Row!;
+        await Until(() => (pages = watch.Pages("node.sock", here, chrome.Nodes, Now)).PullRequests.ShouldNotBeNull().Row.ShouldNotBeNull().PullRequests.Length == 3);
+        var merged = pages.PullRequests.ShouldNotBeNull().Row.ShouldNotBeNull();
         merged.PullRequests.Select(p => p.Number).Order().ShouldBe([252, 261, 1820]);
         merged.ReadAt.ShouldBe(older.ReadAt);
 
         // And a node picked alone is that node's read only.
         chrome.Nodes.Toggle(chrome.Nodes.Choices.Single(c => c.Name == "LE1").Key);
-        watch.Pages("node.sock", here, chrome.Nodes, Now).PullRequests!.Row!.PullRequests.Select(p => p.Number).Order().ShouldBe([252, 1820]);
+        watch.Pages("node.sock", here, chrome.Nodes, Now).PullRequests.ShouldNotBeNull().Row.ShouldNotBeNull().PullRequests.Select(p => p.Number).Order().ShouldBe([252, 1820]);
         chrome.Nodes.ShowAll();
     }
 
@@ -1081,7 +1081,7 @@ public sealed class PullRequestsPageTests
     };
 
     private static string[] OrgHeaders(ImmutableArray<Layout.ArrangedNode<float>> arranged) =>
-        [.. arranged.Where(a => a.Node.Hit is HitResult.ButtonHit b && b.Action.StartsWith("prs:org:", StringComparison.Ordinal)).Select(a => ((HitResult.ButtonHit)a.Node.Hit!).Action["prs:org:".Length..])];
+        [.. arranged.Where(a => a.Node.Hit is HitResult.ButtonHit b && b.Action.StartsWith("prs:org:", StringComparison.Ordinal)).Select(a => ((HitResult.ButtonHit)a.Node.Hit.ShouldNotBeNull()).Action["prs:org:".Length..])];
 
     [Fact]
     public void AnOrgHeadsItsReposWithItsCountsAndTheOrgsGoByName()
@@ -1180,14 +1180,14 @@ public sealed class PullRequestsPageTests
         var header = day.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "prs:org:SharpAstro" }).Node;
         header.Background.ShouldNotBeNull();
         // Day: body text on the org's blue at 4.5:1 or more, on its hover too.
-        Contrast(Palette.Standard.Body, header.Background!.Value).ShouldBeGreaterThanOrEqualTo(4.5);
+        Contrast(Palette.Standard.Body, header.Background.ShouldNotBeNull()).ShouldBeGreaterThanOrEqualTo(4.5);
         Contrast(Palette.Standard.Body, UiThemes.Neutral(Palette.Standard).Hover).ShouldBeGreaterThanOrEqualTo(4.5);
 
         // Night: no darker than the red the rows' ink is read on, never the button red that takes it under 3:1.
         chrome.Night.On = true;
         page.Night = chrome.Night;
         var night = Arrange(renderer, page, Screen());
-        var dark = night.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "prs:org:SharpAstro" }).Node.Background!.Value;
+        var dark = night.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "prs:org:SharpAstro" }).Node.Background.ShouldNotBeNull();
         dark.ShouldBe(Palette.Night.HeaderBg);
         Contrast(Palette.Night.Bright, dark).ShouldBeGreaterThanOrEqualTo(3.0);
     }
@@ -1592,7 +1592,7 @@ public sealed class PullRequestsPageTests
         ClickTitle(renderer, page, screen, "Pull request");
         Arrange(renderer, page, screen, 1600f);
 
-        page.SelectedRow!.Number.ShouldBe(258);
+        page.SelectedRow.ShouldNotBeNull().Number.ShouldBe(258);
         page.SelectedUrl.ShouldBe("https://github.com/SharpAstro/pilot/pull/258");
         page.Selected.ShouldNotBe(before);
     }
@@ -1608,7 +1608,7 @@ public sealed class PullRequestsPageTests
         if (refused)
         {
             page.OnFixReview = (_, _) => throw new InvalidOperationException(HoldingRefusal.Substring(HoldingRefusal.IndexOf("refused: ", StringComparison.Ordinal) + 9));
-            await page.FixReviewAsync(screen.Row!.PullRequests.Single(p => p.Number == 301));
+            await page.FixReviewAsync(screen.Row.ShouldNotBeNull().PullRequests.Single(p => p.Number == 301));
             page.Refusal().ShouldBe(HoldingRefusal);
         }
         var arranged = Arrange(renderer, page, screen, width);
@@ -1672,7 +1672,7 @@ public sealed class PullRequestsPageTests
                 var (chrome, page) = Chrome(renderer);
                 var screen = Screen();
                 page.OnFixReview = (_, _) => throw new InvalidOperationException(HoldingRefusal.Substring(HoldingRefusal.IndexOf("refused: ", StringComparison.Ordinal) + 9));
-                await page.FixReviewAsync(screen.Row!.PullRequests.Single(p => p.Number == 301));
+                await page.FixReviewAsync(screen.Row.ShouldNotBeNull().PullRequests.Single(p => p.Number == 301));
                 chrome.Show(PilotPage.PullRequests);
                 for (var i = 0; i < 2; i++)
                 {

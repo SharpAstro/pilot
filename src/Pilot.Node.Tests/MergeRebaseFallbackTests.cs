@@ -23,7 +23,7 @@ public sealed class MergeRebaseFallbackGitTests() : ReviewTestsBase(realGit: tru
         Git(plane, "push", "-q", "origin", flight.Branch);
         var head = Git(plane, "rev-parse", "HEAD");
         _state.UpdateFlight(flight.Code, f => f with { Review = f.Review is { } r ? r with { ReviewedHead = head } : null });
-        _github.Pr = _github.Pr! with { Head = head };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = head };
         return (F(flight.Code), head);
     }
 
@@ -38,7 +38,7 @@ public sealed class MergeRebaseFallbackGitTests() : ReviewTestsBase(realGit: tru
         merge.Error.ShouldBeNull();
         // The plane goes when the flight lands, so the merged head is read from what GitHub was asked to merge, and checked in the repo.
         var (number, shaped, method) = _github.Merged.ShouldHaveSingleItem();
-        number.ShouldBe(_github.Pr!.Number);
+        number.ShouldBe(_github.Pr.ShouldNotBeNull().Number);
         method.ShouldBe("rebase");
         shaped.ShouldNotBe(head);
         Git(Repo, "rev-list", "--merges", "--count", $"origin/main..{shaped}").ShouldBe("0");
@@ -50,7 +50,7 @@ public sealed class MergeRebaseFallbackGitTests() : ReviewTestsBase(realGit: tru
     public async Task ALinearBranchStillMergesWithRebase()
     {
         var (flight, _) = await Passed("1");
-        var head = _github.Pr!.Head;
+        var head = _github.Pr.ShouldNotBeNull().Head;
         Git(flight.Worktree, "rev-list", "--merges", "--count", "origin/main..HEAD").ShouldBe("0");
 
         (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", head, "rebase")).Error.ShouldBeNull();
@@ -76,11 +76,11 @@ public sealed class MergeRebaseFallbackGitTests() : ReviewTestsBase(realGit: tru
         var (flight, _) = await Passed("2");
         // The first flight landed: main moved, so GitHub now reads this PR as conflicting. Its plane merges main cleanly.
         MainMoves();
-        _github.Pr = _github.Pr! with { Mergeable = "CONFLICTING" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Mergeable = "CONFLICTING" };
         var before = Git(flight.Worktree, "rev-parse", "HEAD");
         var readyBefore = _state.Cards(openOnly: true).Where(c => c.Kind == LegCommander.PrReady && c.Subject == Verbs.FlightTarget(flight.Code)).Select(c => c.Id).ToArray();
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "node", _github.Pr!.Head, "rebase");
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "node", _github.Pr.ShouldNotBeNull().Head, "rebase");
 
         // The plane has main merged in and pushed, and the entry waits for the review of the new head. The node's own merge is not
         // refused for it: bringing the branch up to date is what it did.

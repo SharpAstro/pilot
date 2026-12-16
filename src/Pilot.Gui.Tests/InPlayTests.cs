@@ -208,7 +208,7 @@ public sealed partial class InPlayTests
         inPlay.ShouldNotContain("s-archived");
         inPlay.ShouldContain("2 ended hidden");
 
-        view.Play!.ShowEverything();
+        view.Play.ShouldNotBeNull().ShowEverything();
         var everything = Describe(view.Tree(Sessions()));
         everything.ShouldContain("s-ended");
         everything.ShouldContain("s-failed");
@@ -373,7 +373,7 @@ public sealed partial class InPlayTests
         var jobs = Jobs();
         chrome.LinkCardTranscripts(() => Sessions(), () => Flights(), jobs: () => jobs);
 
-        chrome.Home.OnFlight!(Flights().Lines.Single(l => l.Code == "LAND2"));
+        chrome.Home.OnFlight.ShouldNotBeNull()(Flights().Lines.Single(l => l.Code == "LAND2"));
 
         chrome.Page.ShouldBe(PilotPage.Flights);
         chrome.Flights.OpenCode.ShouldBe("LAND2");

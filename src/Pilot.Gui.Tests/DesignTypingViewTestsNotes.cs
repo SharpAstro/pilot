@@ -18,14 +18,14 @@ public sealed class DesignTypingViewTestsNotes
     private static DesignsScreen WithNotes(Func<DesignRow, DesignRow>? change = null)
     {
         var sample = PageData.DesignsFor("sample", Now);
-        var doc = sample.Open!.Doc!;
+        var doc = sample.Open.ShouldNotBeNull().Doc.ShouldNotBeNull();
         var cell = doc.Cells[0] with { Notes = LongNotes };
         var withNotes = sample with { Open = sample.Open with { Doc = doc with { Cells = [cell, .. doc.Cells.Skip(1)] } } };
         if (change is null)
         {
             return withNotes;
         }
-        var row = change(withNotes.Open!.Detail.Row);
+        var row = change(withNotes.Open.ShouldNotBeNull().Detail.Row);
         var detail = withNotes.Open.Detail with { Row = row };
         return withNotes with { Rows = [row, .. withNotes.Rows.Skip(1)], Open = withNotes.Open with { Detail = detail } };
     }
@@ -210,7 +210,7 @@ public sealed class DesignTypingViewTestsNotes
         chrome.Designs.Terminal = (columns, rows);
         chrome.Designs.OnEdit = (_, _, _, _, _) => { };
         chrome.Designs.OnPublishTyped = (_, _, _) => { };
-        chrome.Designs.Open(screen.Open!.Detail.Row.Id);
+        chrome.Designs.Open(screen.Open.ShouldNotBeNull().Detail.Row.Id);
         var rail = TerminalRail.Tree(PilotPage.Designs, GlyphMode.Emoji, null, null, PageData.Now, _ => { }, null, columns);
         TerminalFrame.Build(rail, chrome.Designs.Tree(screen), null, columns, rows, CellMeasureContext.PixelAuthored);
         chrome.Designs.BeginEdit(0, "notes").ShouldBeTrue();

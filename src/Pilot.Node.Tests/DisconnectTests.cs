@@ -255,9 +255,9 @@ public sealed class DisconnectCliTests : IAsyncDisposable
         foreach (var (issue, title) in new[] { ("1", "Planets"), ("2", "Moons") })
         {
             var made = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(Path.Combine(_nodeRoot, "tianwen")), Args = [issue, title], Who = "gui" }, Ct);
-            made.Response!.Ok.ShouldBeTrue(made.Response.Error);
+            made.Response.ShouldNotBeNull().Ok.ShouldBeTrue(made.Response.Error);
         }
-        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Connect, Target = "flight/TIA2", Args = ["TIA1"], Who = "gui" }, Ct)).Response!.Ok.ShouldBeTrue();
+        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Connect, Target = "flight/TIA2", Args = ["TIA1"], Who = "gui" }, Ct)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
         node.State.Flights().Single(f => f.Code == "TIA2").State.ShouldBe(FlightState.Held);
 
         var output = new StringWriter();

@@ -156,11 +156,11 @@ public sealed class DesignSyncTests : IDisposable
 
         await de1.Sync.SyncAsync(design.Id, Ct);
 
-        var row = de1.Store.Find(design.Id)!;
+        var row = de1.Store.Find(design.Id).ShouldNotBeNull();
         row.SyncError.ShouldBeNull();
         row.SyncedVersion.ShouldBe(1);
         row.IssueRepo.ShouldBe("SharpAstro/pilot");
-        var issue = row.IssueNumber!.Value;
+        var issue = row.IssueNumber.ShouldNotBeNull();
         _github.IssuesCreated.Count.ShouldBe(1);
         _github.IssueLabels[issue].ContainsKey("pilot: design").ShouldBeTrue();
 
@@ -181,7 +181,7 @@ public sealed class DesignSyncTests : IDisposable
         pr.Body.ShouldContain($"docs/designs/{issue}/");
 
         // The document between the markers, each frame its render's raw link at the version's commit, and the meta line naming that commit and folder.
-        var body = (await _github.IssueNowAsync(_repo, issue, Ct))!.Body;
+        var body = (await _github.IssueNowAsync(_repo, issue, Ct)).ShouldNotBeNull().Body;
         body.ShouldContain("<!-- pilot:design -->");
         body.ShouldContain("<!-- /pilot:design -->");
         body.ShouldContain($"![The dialog on a phone](https://github.com/SharpAstro/pilot/blob/commit1/docs/designs/{issue}/renders/home.png?raw=true)");
@@ -211,7 +211,7 @@ public sealed class DesignSyncTests : IDisposable
         await de1.Sync.SyncAsync(design.Id, Ct);
 
         _github.IssuesCreated.ShouldBeEmpty();
-        var body = (await _github.IssueNowAsync(_repo, issue.Number, Ct))!.Body;
+        var body = (await _github.IssueNowAsync(_repo, issue.Number, Ct)).ShouldNotBeNull().Body;
         body.ShouldStartWith("What the people wrote.\n\nA second paragraph.");
         body.ShouldContain("Version 2.");
         body.ShouldNotContain("Version 1.");
@@ -230,18 +230,18 @@ public sealed class DesignSyncTests : IDisposable
         var first = Made(de1);
         Published(de1.Store, first.Id, 1, "first");
         await de1.Sync.SyncAsync(first.Id, Ct);
-        var issue = de1.Store.Find(first.Id)!.IssueNumber!.Value;
-        var body = (await _github.IssueNowAsync(_repo, issue, Ct))!.Body;
+        var issue = de1.Store.Find(first.Id).ShouldNotBeNull().IssueNumber.ShouldNotBeNull();
+        var body = (await _github.IssueNowAsync(_repo, issue, Ct)).ShouldNotBeNull().Body;
 
         var second = Made(de1);
         var refused = await Should.ThrowAsync<DesignException>(() => de1.Sync.LinkAsync(second.Id, "pilot", issue, Ct));
         refused.Message.ShouldContain($"already keeps {first.Id}");
-        de1.Store.Find(second.Id)!.IssueNumber.ShouldBeNull();
+        de1.Store.Find(second.Id).ShouldNotBeNull().IssueNumber.ShouldBeNull();
 
         var de2 = NodeOf("DE2");
         var theirs = Made(de2);
         (await Should.ThrowAsync<DesignException>(() => de2.Sync.LinkAsync(theirs.Id, "pilot", issue, Ct))).Message.ShouldContain("one issue keeps one design");
-        (await _github.IssueNowAsync(_repo, issue, Ct))!.Body.ShouldBe(body);
+        (await _github.IssueNowAsync(_repo, issue, Ct)).ShouldNotBeNull().Body.ShouldBe(body);
 
         // Linking a design again to its own issue is fine.
         (await de1.Sync.LinkAsync(first.Id, "pilot", issue, Ct)).ShouldContain($"#{issue}");
@@ -258,7 +258,7 @@ public sealed class DesignSyncTests : IDisposable
 
         await de1.Sync.SyncAsync(design.Id, Ct);
 
-        var line = de1.Store.Find(design.Id)!.SyncError.ShouldNotBeNull();
+        var line = de1.Store.Find(design.Id).ShouldNotBeNull().SyncError.ShouldNotBeNull();
         line.ShouldNotContain(DesignSyncText.NoAnswer);
         line.ShouldBe("Not synced: SharpAstro/pilot has no issue #404. v1 is saved on DE1 and will be sent again.");
     }
@@ -282,7 +282,7 @@ public sealed class DesignSyncTests : IDisposable
         var refused = await Should.ThrowAsync<DesignException>(() => de1.Sync.LinkAsync(design.Id, "pilot", 99, Ct));
 
         refused.Message.ShouldContain("no issue #99");
-        de1.Store.Find(design.Id)!.IssueNumber.ShouldBeNull();
+        de1.Store.Find(design.Id).ShouldNotBeNull().IssueNumber.ShouldBeNull();
     }
 
     [Fact]
@@ -295,7 +295,7 @@ public sealed class DesignSyncTests : IDisposable
 
         await de1.Sync.SyncAsync(design.Id, Ct);
 
-        var failed = de1.Store.Find(design.Id)!;
+        var failed = de1.Store.Find(design.Id).ShouldNotBeNull();
         failed.Current.ShouldBe(1);
         failed.SyncedVersion.ShouldBeNull();
         failed.SyncError.ShouldBe("Not synced: offline. v1 is saved on DE1 and will be sent again.");
@@ -304,7 +304,7 @@ public sealed class DesignSyncTests : IDisposable
         _github.DesignCallsFail = null;
         await de1.Sync.SweepAsync(Ct);
 
-        var sent = de1.Store.Find(design.Id)!;
+        var sent = de1.Store.Find(design.Id).ShouldNotBeNull();
         sent.SyncedVersion.ShouldBe(1);
         sent.SyncError.ShouldBeNull();
         _github.FolderCommits.Count.ShouldBe(1);
@@ -334,7 +334,7 @@ public sealed class DesignSyncTests : IDisposable
         await de1.Sync.SyncAsync(design.Id, Ct);
 
         _github.IssuesCreated.Count.ShouldBe(1);
-        de1.Store.Find(design.Id)!.SyncedVersion.ShouldBe(1);
+        de1.Store.Find(design.Id).ShouldNotBeNull().SyncedVersion.ShouldBe(1);
     }
 
     [Fact]
@@ -356,8 +356,8 @@ public sealed class DesignSyncTests : IDisposable
         _time.Advance(TimeSpan.FromSeconds(31));
         await running;
 
-        de1.Store.Find(design.Id)!.SyncError.ShouldBe("Not synced: GitHub did not answer. v1 is saved on DE1 and will be sent again.");
-        de1.Store.Find(design.Id)!.SyncedVersion.ShouldBeNull();
+        de1.Store.Find(design.Id).ShouldNotBeNull().SyncError.ShouldBe("Not synced: GitHub did not answer. v1 is saved on DE1 and will be sent again.");
+        de1.Store.Find(design.Id).ShouldNotBeNull().SyncedVersion.ShouldBeNull();
     }
 
     [Fact]
@@ -369,7 +369,7 @@ public sealed class DesignSyncTests : IDisposable
 
         await de1.Sync.SyncAsync(design.Id, Ct);
 
-        var row = de1.Store.Find(design.Id)!;
+        var row = de1.Store.Find(design.Id).ShouldNotBeNull();
         row.SyncError.ShouldBeNull();
         row.IssueNumber.ShouldBeNull();
         _github.IssuesCreated.ShouldBeEmpty();
@@ -393,11 +393,11 @@ public sealed class DesignSyncTests : IDisposable
         Published(de1.Store, design.Id, 2, "second");
         await de1.Sync.SyncAsync(design.Id, Ct);
 
-        de1.Store.Find(design.Id)!.SyncedVersion.ShouldBe(2);
+        de1.Store.Find(design.Id).ShouldNotBeNull().SyncedVersion.ShouldBe(2);
         _github.FolderCommits.Select(c => c.Continued).ToArray().ShouldBe([false, false]);
         _github.Created.Count.ShouldBe(2);
-        var body = (await _github.IssueNowAsync(_repo, de1.Store.Find(design.Id)!.IssueNumber!.Value, Ct))!.Body;
-        DesignIssueDocument.Meta(body)!.Commit.ShouldBe("commit2");
+        var body = (await _github.IssueNowAsync(_repo, de1.Store.Find(design.Id).ShouldNotBeNull().IssueNumber.ShouldNotBeNull(), Ct)).ShouldNotBeNull().Body;
+        DesignIssueDocument.Meta(body).ShouldNotBeNull().Commit.ShouldBe("commit2");
     }
 
     /// <summary>
@@ -414,7 +414,7 @@ public sealed class DesignSyncTests : IDisposable
 
         await de1.Sync.SyncAsync(design.Id, Ct);
 
-        var held = de1.Store.Find(design.Id)!;
+        var held = de1.Store.Find(design.Id).ShouldNotBeNull();
         held.SyncedVersion.ShouldBeNull();
         held.SyncError.ShouldBe("Not synced: render home.png is 600 KB, over the 500 KB a render may be. v1 stays on DE1; make the renders smaller and publish again.");
         _github.FolderCommits.ShouldBeEmpty();
@@ -424,12 +424,12 @@ public sealed class DesignSyncTests : IDisposable
         var at = held.SyncErrorAt;
         _time.Advance(TimeSpan.FromMinutes(2));
         await de1.Sync.SweepAsync(Ct);
-        de1.Store.Find(design.Id)!.SyncErrorAt.ShouldBe(at, "the same line is not written again");
+        de1.Store.Find(design.Id).ShouldNotBeNull().SyncErrorAt.ShouldBe(at, "the same line is not written again");
 
         Published(de1.Store, design.Id, 2, "smaller");
         await de1.Sync.SyncAsync(design.Id, Ct);
 
-        var sent = de1.Store.Find(design.Id)!;
+        var sent = de1.Store.Find(design.Id).ShouldNotBeNull();
         sent.SyncedVersion.ShouldBe(2);
         sent.SyncError.ShouldBeNull();
         _github.FolderCommits.Single().Message.ShouldBe("smaller");
@@ -452,7 +452,7 @@ public sealed class DesignSyncTests : IDisposable
         var design = Made(de1);
         Published(de1.Store, design.Id, 1, "first screen");
         await de1.Sync.SyncAsync(design.Id, Ct);
-        var issue = de1.Store.Find(design.Id)!.IssueNumber!.Value;
+        var issue = de1.Store.Find(design.Id).ShouldNotBeNull().IssueNumber.ShouldNotBeNull();
 
         var se2 = NodeOf("SE2");
         await se2.Sync.MirrorAsync(Ct);
@@ -497,10 +497,10 @@ public sealed class DesignSyncTests : IDisposable
         var design = Made(de1);
         Published(de1.Store, design.Id, 1, "first screen");
         await de1.Sync.SyncAsync(design.Id, Ct);
-        var issue = de1.Store.Find(design.Id)!.IssueNumber!.Value;
+        var issue = de1.Store.Find(design.Id).ShouldNotBeNull().IssueNumber.ShouldNotBeNull();
 
         // As an older node left it: no commit or folder on the meta line, nothing in a folder, the files on design/<issue>.
-        var now = (await _github.IssueNowAsync(_repo, issue, Ct))!;
+        var now = (await _github.IssueNowAsync(_repo, issue, Ct)).ShouldNotBeNull();
         var older = now.Body.Replace($",\"commit\":\"commit1\",\"folder\":\"docs/designs/{issue}\"", "", StringComparison.Ordinal);
         older.ShouldNotBe(now.Body);
         (await _github.EditIssueAsync(_repo, issue, now.Title, older, now.UpdatedAt, Ct)).ShouldBeTrue();
@@ -530,7 +530,7 @@ public sealed class DesignSyncTests : IDisposable
         File.WriteAllText(Path.Combine(folder, "page.html"), "<html><body><p>Hi</p></body></html>");
         File.WriteAllText(Path.Combine(folder, "style.css"), "body { background: #101010; }");
         await de1.Sync.SyncAsync(design.Id, Ct);
-        de1.Store.Find(design.Id)!.SyncError.ShouldBeNull();
+        de1.Store.Find(design.Id).ShouldNotBeNull().SyncError.ShouldBeNull();
 
         var se2 = NodeOf("SE2");
         await se2.Sync.MirrorAsync(Ct);
@@ -551,7 +551,7 @@ public sealed class DesignSyncTests : IDisposable
         var design = Made(de1);
         Published(de1.Store, design.Id, 1, "first screen");
         await de1.Sync.SyncAsync(design.Id, Ct);
-        var issue = de1.Store.Find(design.Id)!.IssueNumber!.Value;
+        var issue = de1.Store.Find(design.Id).ShouldNotBeNull().IssueNumber.ShouldNotBeNull();
         var key = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_repo));
         var read = await _github.OpenMilestoneIssuesAsync(_repo, Ct);
         (DateTimeOffset, MilestoneIssue[])? Watched(TimeSpan age, string path) =>
@@ -624,8 +624,8 @@ public sealed class DesignSyncTests : IDisposable
         var with = DesignIssueDocument.Meta(DesignIssueDocument.Block("DSN-3", document, 1, "why", "DE1", "SharpAstro/pilot", 7, [], repoId: "PIL-DSN3"));
         var without = DesignIssueDocument.Meta(DesignIssueDocument.Block("DSN-3", document, 1, "why", "DE1", "SharpAstro/pilot", 7, []));
 
-        with!.RepoId.ShouldBe("PIL-DSN3");
-        without!.RepoId.ShouldBeNull();
+        with.ShouldNotBeNull().RepoId.ShouldBe("PIL-DSN3");
+        without.ShouldNotBeNull().RepoId.ShouldBeNull();
     }
 
     [Fact]

@@ -68,7 +68,7 @@ public sealed class DesignIdMintTests : IDisposable
 
     private string? IdOnIssue(int number) => DesignIssueDocument.Meta(_github.IssueNowAsync(_tianwen, number, Ct).Result?.Body)?.RepoId;
 
-    private static string RepoIdOf(DesignStore store, string id) => store.Find(id)!.RepoId!;
+    private static string RepoIdOf(DesignStore store, string id) => store.Find(id).ShouldNotBeNull().RepoId.ShouldNotBeNull();
 
     [Fact]
     public async Task TwoNodesMakingTianwenDesignsInTurnNeverShareAnId()
@@ -82,8 +82,8 @@ public sealed class DesignIdMintTests : IDisposable
         };
 
         ids.ShouldBe(["TIA-DSN1", "TIA-DSN2", "TIA-DSN3", "TIA-DSN4"]);
-        le1.Store.Find("TIA-DSN3")!.Id.ShouldBe("DSN-2", "the local key stays the node's own counter");
-        se1.Store.Find("TIA-DSN2")!.Id.ShouldBe("DSN-1");
+        le1.Store.Find("TIA-DSN3").ShouldNotBeNull().Id.ShouldBe("DSN-2", "the local key stays the node's own counter");
+        se1.Store.Find("TIA-DSN2").ShouldNotBeNull().Id.ShouldBe("DSN-1");
     }
 
     [Fact]
@@ -128,8 +128,8 @@ public sealed class DesignIdMintTests : IDisposable
 
         RepoIdOf(se1.Store, second.Id).ShouldBe("TIA-DSN1");
         minted.RepoId.ShouldBe("TIA-DSN2", "its claim found a lower-numbered issue holding TIA-DSN1 and took the next");
-        IdOnIssue(minted.IssueNumber!.Value).ShouldBe("TIA-DSN2", "the issue was edited to hold it");
-        IdOnIssue(se1.Store.Find(second.Id)!.IssueNumber!.Value).ShouldBe("TIA-DSN1");
+        IdOnIssue(minted.IssueNumber.ShouldNotBeNull()).ShouldBe("TIA-DSN2", "the issue was edited to hold it");
+        IdOnIssue(se1.Store.Find(second.Id).ShouldNotBeNull().IssueNumber.ShouldNotBeNull()).ShouldBe("TIA-DSN1");
     }
 
     [Fact]
@@ -139,10 +139,10 @@ public sealed class DesignIdMintTests : IDisposable
 
         var row = await MadeAsync(le1);
 
-        var issue = (await _github.IssueNowAsync(_tianwen, row.IssueNumber!.Value, Ct))!;
+        var issue = (await _github.IssueNowAsync(_tianwen, row.IssueNumber.ShouldNotBeNull(), Ct)).ShouldNotBeNull();
         issue.Title.ShouldBe("Design TIA-DSN1: Disk alert");
-        issue.Labels!.ShouldContain(DesignSyncText.Label);
-        var meta = DesignIssueDocument.Meta(issue.Body)!;
+        issue.Labels.ShouldNotBeNull().ShouldContain(DesignSyncText.Label);
+        var meta = DesignIssueDocument.Meta(issue.Body).ShouldNotBeNull();
         meta.RepoId.ShouldBe("TIA-DSN1");
         meta.Node.ShouldBe("LE1");
         meta.Design.ShouldBe(row.Id);
@@ -159,9 +159,9 @@ public sealed class DesignIdMintTests : IDisposable
         await le1.Sync.SyncAsync(row.Id, Ct);
 
         _github.IssuesCreated.Count.ShouldBe(1, "the claim issue is the design's issue: no second one");
-        var after = le1.Store.Find(row.Id)!;
+        var after = le1.Store.Find(row.Id).ShouldNotBeNull();
         after.SyncedVersion.ShouldBe(1);
-        var meta = DesignIssueDocument.Meta((await _github.IssueNowAsync(_tianwen, after.IssueNumber!.Value, Ct))!.Body)!;
+        var meta = DesignIssueDocument.Meta((await _github.IssueNowAsync(_tianwen, after.IssueNumber.ShouldNotBeNull(), Ct)).ShouldNotBeNull().Body).ShouldNotBeNull();
         meta.Version.ShouldBe(1);
         meta.RepoId.ShouldBe("TIA-DSN1");
     }
@@ -187,14 +187,14 @@ public sealed class DesignIdMintTests : IDisposable
         RepoIdOf(se1.Store, other.Id).ShouldBe("TIA-DSN3", "SE1's DSN-1 is another design than LE1's");
         foreach (var (node, design) in new[] { (le1, older), (le1, newer), (se1, other) })
         {
-            var held = node.Store.Find(design.Id)!;
-            IdOnIssue(held.IssueNumber!.Value).ShouldBe(held.RepoId, "the id is in the issue's meta");
-            (await _github.IssueNowAsync(_tianwen, held.IssueNumber!.Value, Ct))!.Title.ShouldBe($"Design {held.RepoId}: {held.Title}");
-            node.Store.Find(held.RepoId!)!.Id.ShouldBe(design.Id);
+            var held = node.Store.Find(design.Id).ShouldNotBeNull();
+            IdOnIssue(held.IssueNumber.ShouldNotBeNull()).ShouldBe(held.RepoId, "the id is in the issue's meta");
+            (await _github.IssueNowAsync(_tianwen, held.IssueNumber.ShouldNotBeNull(), Ct)).ShouldNotBeNull().Title.ShouldBe($"Design {held.RepoId}: {held.Title}");
+            node.Store.Find(held.RepoId.ShouldNotBeNull()).ShouldNotBeNull().Id.ShouldBe(design.Id);
             node.Store.Find("DSN-1").ShouldNotBeNull("the local key still answers");
         }
-        le1.Store.Find("DSN-1")!.RepoId.ShouldBe("TIA-DSN2");
-        se1.Store.Find("DSN-1")!.RepoId.ShouldBe("TIA-DSN3");
+        le1.Store.Find("DSN-1").ShouldNotBeNull().RepoId.ShouldBe("TIA-DSN2");
+        se1.Store.Find("DSN-1").ShouldNotBeNull().RepoId.ShouldBe("TIA-DSN3");
     }
 
     [Fact]
@@ -223,15 +223,15 @@ public sealed class DesignIdMintTests : IDisposable
         winner.RepoId.ShouldBe("TIA-DSN1");
         var row = await MadeAsync(le1);
         // LE1's claim was cut short after its issue was made with TIA-DSN1, an id SE1's lower issue holds; the record never got it.
-        var now = (await _github.IssueNowAsync(_tianwen, row.IssueNumber!.Value, Ct))!;
+        var now = (await _github.IssueNowAsync(_tianwen, row.IssueNumber.ShouldNotBeNull(), Ct)).ShouldNotBeNull();
         (await _github.EditIssueAsync(_tianwen, now.Number, "Design TIA-DSN1: Disk alert", DesignIssueDocument.ClaimBlock(row.Id, "TIA-DSN1", "LE1", row.Title), now.UpdatedAt, Ct)).ShouldBeTrue();
         le1.Store.Update(row.Id, r => r with { RepoId = null });
 
         await le1.Sync.SweepAsync(Ct);
 
         RepoIdOf(le1.Store, row.Id).ShouldBe("TIA-DSN2", "the rival's lower issue keeps TIA-DSN1");
-        IdOnIssue(row.IssueNumber!.Value).ShouldBe("TIA-DSN2", "the issue was rewritten to the next number");
-        IdOnIssue(winner.IssueNumber!.Value).ShouldBe("TIA-DSN1");
+        IdOnIssue(row.IssueNumber.ShouldNotBeNull()).ShouldBe("TIA-DSN2", "the issue was rewritten to the next number");
+        IdOnIssue(winner.IssueNumber.ShouldNotBeNull()).ShouldBe("TIA-DSN1");
     }
 
     [Fact]
@@ -270,7 +270,7 @@ public sealed class DesignIdMintTests : IDisposable
         var told = await le1.Sync.MadeAnswerAsync(row, Ct);
 
         told.ShouldBe("DSN-1 (its repo id follows when GitHub answers)");
-        le1.Store.Find(row.Id)!.RepoId.ShouldBeNull();
+        le1.Store.Find(row.Id).ShouldNotBeNull().RepoId.ShouldBeNull();
 
         _github.DesignCallsFail = null;
         await le1.Sync.SweepAsync(Ct);
@@ -295,7 +295,7 @@ public sealed class DesignIdMintTests : IDisposable
         _time.Advance(le1.Sync.Deadline);
 
         (await told.WaitAsync(TimeSpan.FromSeconds(5), Ct)).ShouldBe("DSN-1 (its repo id follows when GitHub answers)");
-        le1.Store.Find(row.Id)!.RepoId.ShouldBeNull();
+        le1.Store.Find(row.Id).ShouldNotBeNull().RepoId.ShouldBeNull();
     }
 
     [Fact]
@@ -310,10 +310,10 @@ public sealed class DesignIdMintTests : IDisposable
 
         RepoIdOf(le1.Store, row.Id).ShouldBe("TIA-DSN3");
         told.ShouldContain("TIA-DSN3");
-        var now = (await _github.IssueNowAsync(_tianwen, issue.Number, Ct))!;
+        var now = (await _github.IssueNowAsync(_tianwen, issue.Number, Ct)).ShouldNotBeNull();
         now.Title.ShouldBe("Disk alerts need a threshold", "a person's title is kept");
         now.Body.ShouldContain("People's own words.");
-        DesignIssueDocument.Meta(now.Body)!.RepoId.ShouldBe("TIA-DSN3");
+        DesignIssueDocument.Meta(now.Body).ShouldNotBeNull().RepoId.ShouldBe("TIA-DSN3");
         _github.IssuesCreated.ShouldBeEmpty("the linked issue is the claim");
     }
 
@@ -328,7 +328,7 @@ public sealed class DesignIdMintTests : IDisposable
 
         await se1.Sync.MirrorAsync(Ct);
 
-        var mirrored = se1.Store.Find(row.RepoId!)!;
+        var mirrored = se1.Store.Find(row.RepoId.ShouldNotBeNull()).ShouldNotBeNull();
         mirrored.Id.ShouldStartWith("GH-SharpAstro-tianwen-");
         mirrored.MadeOn.ShouldBe("LE1");
         mirrored.RepoId.ShouldBe("TIA-DSN1");

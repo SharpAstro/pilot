@@ -26,7 +26,7 @@ public sealed class LabelsFollowStateTests : PrMarksTestsBase
 
     public override void Dispose()
     {
-        var folder = Path.GetDirectoryName(_journal.BlackBoxPath)!;
+        var folder = Path.GetDirectoryName(_journal.BlackBoxPath).ShouldNotBeNull();
         _journal.Dispose();
         base.Dispose();
         try
@@ -41,13 +41,13 @@ public sealed class LabelsFollowStateTests : PrMarksTestsBase
     private BlackBoxLine[] BlackBox()
     {
         using var box = new StreamReader(new FileStream(_journal.BlackBoxPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
-        return [.. box.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => System.Text.Json.JsonSerializer.Deserialize(l, PilotJsonContext.Default.BlackBoxLine)!)];
+        return [.. box.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => System.Text.Json.JsonSerializer.Deserialize(l, PilotJsonContext.Default.BlackBoxLine).ShouldNotBeNull())];
     }
 
     private Task LookAsync() => new PrChecks(_state, _github, TimeProvider.System, _flights, _legs).LookAsync(Ct);
 
     /// <summary>The fake's PR head is the one from before the push; the look would note that as a head disagreement, which is not what these tests are about.</summary>
-    private void GitHubHasTheHeadThePlaneHas() => _github.Pr = _github.Pr! with { Head = Reviewed };
+    private void GitHubHasTheHeadThePlaneHas() => _github.Pr = _github.PrOrThrow with { Head = Reviewed };
 
     [Fact]
     [Trait("Category", "Slow")]
@@ -68,7 +68,7 @@ public sealed class LabelsFollowStateTests : PrMarksTestsBase
         (await Verdict(flight.Code, "pass", Notes)).Error.ShouldBeNull();
 
         Pilot(_github.Labels[71]).ShouldBe(["pilot: passed"]);
-        F(flight.Code).Review!.Label.ShouldBe("pilot: passed");
+        F(flight.Code).Review.ShouldNotBeNull().Label.ShouldBe("pilot: passed");
         // The node label is another kind and stays.
         _github.IssueLabels[71].Keys.ShouldBe(["pilot node: DU1"]);
 
@@ -97,7 +97,7 @@ public sealed class LabelsFollowStateTests : PrMarksTestsBase
         Pilot(_github.Labels[71]).ShouldBe(["pilot: passed"]);
         _github.LabelCalls.Count.ShouldBe(writes + 1);
         var after = F(flight.Code);
-        (after.GitHubLabel, after.GitHubDisagrees, after.Review!.Label, after.Review.MarksWhy).ShouldBe(("pilot: passed", null, "pilot: passed", null));
+        (after.GitHubLabel, after.GitHubDisagrees, after.Review.ShouldNotBeNull().Label, after.Review.MarksWhy).ShouldBe(("pilot: passed", null, "pilot: passed", null));
         var line = BlackBox().Single(l => l.Verb == PrMarks.LabelCorrectedVerb);
         (line.Who, line.Target, line.Ok).ShouldBe(("node", "flight/TIA1", true));
         line.Why.ShouldNotBeNull().ShouldBe("pilot: passed is pilot: changes on GitHub; set again");

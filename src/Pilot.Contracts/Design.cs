@@ -429,11 +429,10 @@ public static class DesignSyncText
             return null;
         }
         var landed = row.Record.LastOrDefault(r => r.Landed is { Length: > 0 } && r.Folder is { Length: > 0 } && r.MergeCommit is { Length: > 0 });
-        if (landed is null)
+        if (landed?.MergeCommit is not { } commit)
         {
             return null;
         }
-        var commit = landed.MergeCommit!;
         var shortSha = commit.Length > 7 ? commit[..7] : commit;
         return $"{repo} {landed.Folder} at {shortSha}, v{N(landed.Version)}";
     }

@@ -159,7 +159,7 @@ public abstract class JobTestsBase : IDisposable
         // #1833: a red names what the job waited for, as the row last read says it: its state, step and error.
         await _changes.UntilAsync(() => condition(job = _state.Jobs().Single(j => j.Id == id)), ceiling ?? WaitCeiling, Ct, $"job {id} never came to the state awaited",
             () => job is null ? "no row read" : $"{job.State}{(job.Step is { Length: > 0 } step ? ", " + step : "")}{(job.Error is { Length: > 0 } error ? ", error: " + error : "")}");
-        return job!;
+        return job.ShouldNotBeNull();
     }
 
     /// <summary>
@@ -365,7 +365,7 @@ public abstract class JobTestsBase : IDisposable
     /// <summary>Hands over a job; <paramref name="timeoutSeconds"/> 0 is the default timeout.</summary>
     private protected string HandTimed(JobRunner jobs, string command, int timeoutSeconds)
     {
-        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [_root, timeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture), command], Who = "se1-tia1-parser" }).Made!;
+        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [_root, timeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture), command], Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
         jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
         return id;
     }
@@ -382,7 +382,7 @@ public abstract class JobTestsBase : IDisposable
             using var doc = System.Text.Json.JsonDocument.Parse(message);
             if (doc.RootElement.TryGetProperty("job", out var job) && job.GetProperty("state").GetString() == "running")
             {
-                running(job.GetProperty("id").GetString()!);
+                running(job.GetProperty("id").GetString().ShouldNotBeNull());
             }
             return true;
         }
@@ -682,7 +682,7 @@ public sealed class JobTests1 : JobTestsBase
         int? pid = null;
         try
         {
-            var id = Run(leftBehind).Made!;
+            var id = Run(leftBehind).Made.ShouldNotBeNull();
             pid = await PidIn(pidFile);
 
             var job = await Ended(id);
@@ -722,7 +722,7 @@ public sealed class JobTests1 : JobTestsBase
             var read = await server.ReadAsync(new byte[1], timeout.Token);
 
             read.ShouldBe(0);
-            IsAlive(running.Pid!.Value).ShouldBeTrue();
+            IsAlive(running.Pid.ShouldNotBeNull()).ShouldBeTrue();
         }
         finally
         {
@@ -737,7 +737,7 @@ public sealed class JobTests1 : JobTestsBase
     [Trait("Category", "Slow")]
     public async Task AFailingJobSaysItsExitCode()
     {
-        var job = await Ended(Run(Echo("3 failed", 3)).Made!);
+        var job = await Ended(Run(Echo("3 failed", 3)).Made.ShouldNotBeNull());
 
         (job.State, job.ExitCode, job.Error).ShouldBe((JobState.Failed, 3, "exit 3"));
         _said.Single().Args[0].ShouldContain("failed: exit 3");
@@ -748,13 +748,13 @@ public sealed class JobTests1 : JobTestsBase
     public async Task AFinishedJobLeavesItsRealExitCodeInTheExitFileAndItsRowHoldsItsPidAndStartTime()
     {
         var before = DateTimeOffset.UtcNow.AddSeconds(-5);
-        var ok = await Ended(Run(Echo("fine")).Made!);
-        var bad = await Ended(Run(Echo("not fine", 7)).Made!);
+        var ok = await Ended(Run(Echo("fine")).Made.ShouldNotBeNull());
+        var bad = await Ended(Run(Echo("not fine", 7)).Made.ShouldNotBeNull());
 
         foreach (var (job, code) in new[] { (ok, 0), (bad, 7) })
         {
             job.ExitPath.ShouldBe(job.LogPath + ".exit");
-            File.ReadAllText(job.ExitPath!).Trim().ShouldBe(code.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            File.ReadAllText(job.ExitPath.ShouldNotBeNull()).Trim().ShouldBe(code.ToString(System.Globalization.CultureInfo.InvariantCulture));
             File.Exists(job.ExitPath + ".tmp").ShouldBeFalse();
             job.ExitCode.ShouldBe(code);
             job.Pid.ShouldNotBeNull().ShouldBeGreaterThan(0);
@@ -772,7 +772,7 @@ public sealed class JobTests1 : JobTestsBase
     public async Task ARunningJobsRowHoldsItsPidBeforeItEnds()
     {
         UseFake();
-        var id = Run(Sleep(30)).Made!;
+        var id = Run(Sleep(30)).Made.ShouldNotBeNull();
 
         var running = await Until(id, j => j.State == JobState.Running);
 
@@ -780,7 +780,7 @@ public sealed class JobTests1 : JobTestsBase
         running.ProcessStartedAt.ShouldNotBeNull();
         running.ExitPath.ShouldBe(running.LogPath + ".exit");
         File.Exists(running.ExitPath).ShouldBeFalse();
-        Fake!.Job(id).Pid.ShouldBe(running.Pid!.Value);
+        Fake.ShouldNotBeNull().Job(id).Pid.ShouldBe(running.Pid.ShouldNotBeNull());
         _jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "controller" });
         await Ended(id);
     }
@@ -793,7 +793,7 @@ public sealed class JobTests1 : JobTestsBase
             ? "'to stdout é'; [Console]::Error.WriteLine('to stderr'); 'and stdout again'"
             : "echo 'to stdout é'; echo 'to stderr' 1>&2; echo 'and stdout again'";
 
-        var job = await Ended(Run(command).Made!);
+        var job = await Ended(Run(command).Made.ShouldNotBeNull());
 
         job.State.ShouldBe(JobState.Succeeded);
         // The first line of the log names the shell that ran the job (pilot #697); what follows is the command's own output.
@@ -810,7 +810,7 @@ public sealed class JobTests1 : JobTestsBase
         var command = OperatingSystem.IsWindows()
             ? $"$p = Start-Process pwsh -ArgumentList '-NoProfile','-Command','Start-Sleep 60' -NoNewWindow -PassThru; Set-Content '{pidFile}' $p.Id; $p.WaitForExit()"
             : $"sleep 60 & echo $! > '{pidFile}'; wait";
-        var id = Run(command).Made!;
+        var id = Run(command).Made.ShouldNotBeNull();
         await Until(id, j => j.State == JobState.Running);
         var childPid = await PidIn(pidFile);
         IsAlive(childPid).ShouldBeTrue();
@@ -838,7 +838,7 @@ public sealed class JobTests1 : JobTestsBase
         var command = OperatingSystem.IsWindows()
             ? $"pwsh -NoProfile -Command \"Set-Content '{pidFile}' `$PID; Start-Sleep 60\""
             : $"sleep 60 & echo $! > '{pidFile}'; wait";
-        var id = Run(command).Made!;
+        var id = Run(command).Made.ShouldNotBeNull();
         var running = await Until(id, j => j.State == JobState.Running);
         var childPid = await PidIn(pidFile);
         IsAlive(childPid).ShouldBeTrue();
@@ -851,7 +851,7 @@ public sealed class JobTests1 : JobTestsBase
         }
         var tree = Log();
         tree.Pid.ShouldBe(running.Pid);
-        tree.Tree![0].Pid.ShouldBe(running.Pid!.Value);
+        tree.Tree.ShouldNotBeNull()[0].Pid.ShouldBe(running.Pid.ShouldNotBeNull());
         tree.Tree[0].Depth.ShouldBe(0);
         tree.Tree.Single(p => p.Pid == childPid).Depth.ShouldBeGreaterThan(0);
         tree.Stuck.ShouldBeNull();
@@ -868,8 +868,8 @@ public sealed class JobTests1 : JobTestsBase
         }
         var stuck = Log();
         stuck.Stuck.ShouldNotBeNull().ShouldStartWith("process exited, output still held by ");
-        stuck.Tree!.ShouldContain(p => p.Pid == childPid);
-        stuck.Tree!.ShouldNotContain(p => p.Pid == running.Pid);
+        stuck.Tree.ShouldNotBeNull().ShouldContain(p => p.Pid == childPid);
+        stuck.Tree.ShouldNotBeNull().ShouldNotContain(p => p.Pid == running.Pid);
         _state.Jobs().Single(j => j.Id == id).State.ShouldBe(JobState.Running);
         IsAlive(childPid).ShouldBeTrue();
 
@@ -896,7 +896,7 @@ public sealed class JobTests1 : JobTestsBase
         var command = OperatingSystem.IsWindows()
             ? $"pwsh -NoProfile -Command \"Set-Content '{pidFile}' `$PID; Start-Sleep 60\""
             : $"sleep 60 & echo $! > '{pidFile}'; wait";
-        var id = Run(command).Made!;
+        var id = Run(command).Made.ShouldNotBeNull();
         await Until(id, j => j.State == JobState.Running);
         var childPid = await PidIn(pidFile);
 
@@ -916,7 +916,7 @@ public sealed class JobTests1 : JobTestsBase
     public async Task ACancelTakesNoArgumentButForce()
     {
         UseFake();
-        var id = Run(Sleep(30)).Made!;
+        var id = Run(Sleep(30)).Made.ShouldNotBeNull();
         await Until(id, j => j.State == JobState.Running);
 
         _jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Args = ["now"], Who = "controller" })
@@ -936,7 +936,7 @@ public sealed class JobTests1 : JobTestsBase
         var command = OperatingSystem.IsWindows()
             ? $"$p = Start-Process pwsh -ArgumentList '-NoProfile','-Command','Start-Sleep 60' -NoNewWindow -PassThru; Set-Content '{pidFile}' $p.Id; $p.WaitForExit()"
             : $"sleep 60 & echo $! > '{pidFile}'; wait";
-        var id = Run(command, timeoutSeconds: 20).Made!;
+        var id = Run(command, timeoutSeconds: 20).Made.ShouldNotBeNull();
         var running = await Until(id, j => j.State == JobState.Running);
         var childPid = await PidIn(pidFile);
 
@@ -945,11 +945,11 @@ public sealed class JobTests1 : JobTestsBase
         (job.State, job.Error).ShouldBe((JobState.Failed, "stopped after its timeout of 20s"));
         // No wall-clock bound: the state and error above prove the timeout stopped it (the tree would sleep 60 s), and the loop
         // below waits for the tree to be gone.
-        for (var i = 0; i < 100 && (IsAlive(childPid) || IsAlive(running.Pid!.Value)); i++)
+        for (var i = 0; i < 100 && (IsAlive(childPid) || IsAlive(running.Pid.ShouldNotBeNull())); i++)
         {
             await Task.Delay(50, Ct);
         }
-        (IsAlive(running.Pid!.Value), IsAlive(childPid)).ShouldBe((false, false));
+        (IsAlive(running.Pid.ShouldNotBeNull()), IsAlive(childPid)).ShouldBe((false, false));
     }
 
     [Fact]
@@ -961,7 +961,7 @@ public sealed class JobTests1 : JobTestsBase
             return;
         }
         // Unwrapped, as a check's line is: read twice, the outer pwsh would expand $LASTEXITCODE to nothing and end 0 (TIA1827).
-        var job = await Ended(Run("pwsh -NoProfile -Command \"cmd /c exit 3; exit $LASTEXITCODE\"").Made!);
+        var job = await Ended(Run("pwsh -NoProfile -Command \"cmd /c exit 3; exit $LASTEXITCODE\"").Made.ShouldNotBeNull());
 
         (job.State, job.ExitCode, job.Error).ShouldBe((JobState.Failed, 3, "exit 3"));
     }
@@ -970,7 +970,7 @@ public sealed class JobTests1 : JobTestsBase
     public async Task ACancelledJobStopsAndItsOwnerIsTold()
     {
         UseFake();
-        var id = Run(Sleep(30)).Made!;
+        var id = Run(Sleep(30)).Made.ShouldNotBeNull();
         await Until(id, j => j.State == JobState.Running);
 
         _jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "controller" }).Ok.ShouldBeTrue();
@@ -985,8 +985,8 @@ public sealed class JobTests1 : JobTestsBase
     [Trait("Category", "Slow")]
     public async Task ASecondJobWaitsItsTurnAndStartsWhenTheFirstEnds()
     {
-        var first = Run(Sleep(2)).Made!;
-        var second = Run(Echo("second ran")).Made!;
+        var first = Run(Sleep(2)).Made.ShouldNotBeNull();
+        var second = Run(Echo("second ran")).Made.ShouldNotBeNull();
 
         var waiting = await Until(second, j => j.Step is not null);
         (waiting.State, waiting.Step).ShouldBe((JobState.Queued, "next in line: another job is running; needs 1.0 GB (a guess, it has not run before)"));
@@ -995,7 +995,7 @@ public sealed class JobTests1 : JobTestsBase
         (await Ended(first)).State.ShouldBe(JobState.Succeeded);
         var ran = await Ended(second);
         (ran.State, ran.Step).ShouldBe((JobState.Succeeded, "second ran"));
-        ran.StartedAt.ShouldBeGreaterThanOrEqualTo(ran.QueuedAt!.Value);
+        ran.StartedAt.ShouldBeGreaterThanOrEqualTo(ran.QueuedAt.ShouldNotBeNull());
         _said.Count.ShouldBe(2);
     }
 
@@ -1005,11 +1005,11 @@ public sealed class JobTests1 : JobTestsBase
         UseFake();
         // Two may run at once, so it is memory that holds the second back, not the slot.
         _jobs.MaxRunning = 2;
-        var holder = Run(Sleep(30)).Made!;
+        var holder = Run(Sleep(30)).Made.ShouldNotBeNull();
         await Until(holder, j => j.State == JobState.Running);
         _free = 512L << 20;
 
-        var id = Run(Echo("ran")).Made!;
+        var id = Run(Echo("ran")).Made.ShouldNotBeNull();
 
         // Nothing is known of it: the guess of 1 GB, with no job-memory floor set.
         (await Until(id, j => j.Step is not null)).Step.ShouldBe("next in line: waiting for 1.0 GB of free memory (a guess, it has not run before; 0.5 GB now)");
@@ -1025,7 +1025,7 @@ public sealed class JobTests1 : JobTestsBase
         UseFake();
         _free = 0;
 
-        var id = Run(Echo("ran")).Made!;
+        var id = Run(Echo("ran")).Made.ShouldNotBeNull();
 
         (await Ended(id)).State.ShouldBe(JobState.Succeeded);
     }
@@ -1041,11 +1041,11 @@ public sealed class JobTests1 : JobTestsBase
         // The floor is below the estimate here, so the estimate is what the job is held for.
         _jobs.MinFreeMemory = 1L << 30;
         _jobs.MaxRunning = 2;
-        var holder = Run(Sleep(30)).Made!;
+        var holder = Run(Sleep(30)).Made.ShouldNotBeNull();
         await Until(holder, j => j.State == JobState.Running);
         _free = 3L << 30;
 
-        var id = Run(Echo("x")).Made!;
+        var id = Run(Echo("x")).Made.ShouldNotBeNull();
 
         (await Until(id, j => j.Step is not null)).Step.ShouldBe("next in line: waiting for 4.0 GB of free memory (median of its last 3 runs, peak 9.0 GB; 3.0 GB now)");
         _free = 4L << 30;
@@ -1062,11 +1062,11 @@ public sealed class JobTests1 : JobTestsBase
         SeedRun("j1", Echo("x"), median: 8L << 30, peak: 9L << 30, ended: 1);
         _jobs.MinFreeMemory = 2L << 30;
         _jobs.MaxRunning = 2;
-        var holder = Run(Sleep(30)).Made!;
+        var holder = Run(Sleep(30)).Made.ShouldNotBeNull();
         await Until(holder, j => j.State == JobState.Running);
         _free = 2L << 30;
 
-        var id = Run(Echo("x")).Made!;
+        var id = Run(Echo("x")).Made.ShouldNotBeNull();
 
         (await Until(id, j => j.Step is not null)).Step.ShouldBe("next in line: waiting for 8.0 GB of free memory (median of its last run, peak 9.0 GB; 2.0 GB now)");
         _jobs.Pump();
@@ -1101,12 +1101,12 @@ public sealed class JobTests2 : JobTestsBase
         await spiky.Recovered.WaitAsync(WaitCeiling, Ct);
         try
         {
-            var made = spiky.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.NodeTarget, Args = [_root, "0", "sleep 1; echo slept"], Who = "t" }).Made!;
+            var made = spiky.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.NodeTarget, Args = [_root, "0", "sleep 1; echo slept"], Who = "t" }).Made.ShouldNotBeNull();
             var ran = await Until(made, j => j.EndedAt is not null);
 
             (ran.MemoryMedian, ran.MemoryPeak).ShouldBe((1L << 30, 7L << 30));
             // The spike did not move the estimate: its median did not, and the estimate is made of medians.
-            JobMemory.Estimate(_state.Jobs(), JobKey.Parse(ran.MemoryKey)!).Bytes.ShouldBe(1L << 30);
+            JobMemory.Estimate(_state.Jobs(), JobKey.Parse(ran.MemoryKey).ShouldNotBeNull()).Bytes.ShouldBe(1L << 30);
         }
         finally
         {
@@ -1133,12 +1133,12 @@ public sealed class JobTests2 : JobTestsBase
     {
         UseFake();
         _free = 1L << 30;
-        var holder = Run(Sleep(30)).Made!;
+        var holder = Run(Sleep(30)).Made.ShouldNotBeNull();
         await Until(holder, j => j.State == JobState.Running);
         Run(Echo("b"));
         _free = 0;
 
-        var behind = Run(Echo("c")).Made!;
+        var behind = Run(Echo("c")).Made.ShouldNotBeNull();
 
         (await Until(behind, j => j.Step is not null)).Step.ShouldBe("queued, 1 ahead of it; needs 1.0 GB (a guess, it has not run before), 0.0 GB free now");
         Cancel(holder);
@@ -1149,9 +1149,9 @@ public sealed class JobTests2 : JobTestsBase
     {
         UseFake();
         _free = 0;
-        var holder = Run(Sleep(30)).Made!;
+        var holder = Run(Sleep(30)).Made.ShouldNotBeNull();
         await Until(holder, j => j.State == JobState.Running);
-        var id = Run(Echo("never")).Made!;
+        var id = Run(Echo("never")).Made.ShouldNotBeNull();
         await Until(id, j => j.Step is not null);
 
         _jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "controller" }).Ok.ShouldBeTrue();
@@ -1201,7 +1201,7 @@ public sealed class JobTests2 : JobTestsBase
         using var watch = _state.Subscribe(null, null, new OnJobRunning(id =>
             answer ??= _jobs.IsRunning(id) ? "found" : "not running"));
 
-        var id = Run(Sleep(30)).Made!;
+        var id = Run(Sleep(30)).Made.ShouldNotBeNull();
         await Until(id, j => j.State == JobState.Running);
         _jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "controller" });
         await Ended(id);
@@ -1230,14 +1230,14 @@ public sealed class JobTests2 : JobTestsBase
         var started = Run("echo 'tests passed'; sleep 1");
 
         started.Ok.ShouldBeTrue();
-        (await Ended(started.Made!)).State.ShouldBe(JobState.Succeeded);
+        (await Ended(started.Made.ShouldNotBeNull())).State.ShouldBe(JobState.Succeeded);
     }
     [Fact]
     [Trait("Category", "Slow")]
     public async Task TwoChecksAndFourJobsAtMaxJobsFourNeverRunMoreThanFourAtOnceAndAllFinish()
     {
         _jobs.MaxRunning = 4;
-        var ids = Enumerable.Range(0, 4).Select(_ => Run(Sleep(1)).Made!).ToList();
+        var ids = Enumerable.Range(0, 4).Select(_ => Run(Sleep(1)).Made.ShouldNotBeNull()).ToList();
         var checks = new[] { "one", "two" }.Select(leg => _jobs.RunCheckAsync("TIA1", leg, Sleep(1), _root, TimeSpan.FromMinutes(30), Ct)).ToList();
 
         var most = 0;
@@ -1567,7 +1567,7 @@ public sealed class JobTests2 : JobTestsBase
     public async Task ARestartAskedForWhileAJobRunsLeavesItRunningForTheNextNodeToFollow()
     {
         var first = await Node.StartAsync(_root);
-        var id = first.Run(_root, "sleep 2; echo 'ended under the successor'").Made!;
+        var id = first.Run(_root, "sleep 2; echo 'ended under the successor'").Made.ShouldNotBeNull();
         var running = await first.UntilAsync(id, j => j.State == JobState.Running, Ct);
         var lifetime = new RestartLifetime();
         var successors = new List<string>();
@@ -1581,7 +1581,8 @@ public sealed class JobTests2 : JobTestsBase
                 return true;
             },
         };
-        var commands = new NodeSettingsCommands(new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data")), first.State, restarter, null!, TimeProvider.System, first.Jobs, null!);
+        var options = new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data"));
+        var commands = new NodeSettingsCommands(options, first.State, restarter, new NodeSetup(options, "/opt/pilot/pilot-node", _root), TimeProvider.System, first.Jobs, RoleModels.Unset);
 
         var result = commands.RestartNode(new CommandRequest { Verb = Verbs.RestartNode, Target = Verbs.NodeTarget, Who = "se1-tia1-parser" });
 
@@ -1593,7 +1594,7 @@ public sealed class JobTests2 : JobTestsBase
 
         await first.StopAsync();
         first.Said.ShouldBeEmpty();
-        IsAlive(running.Pid!.Value).ShouldBeTrue();
+        IsAlive(running.Pid.ShouldNotBeNull()).ShouldBeTrue();
         using var second = await Node.StartAsync(_root);
         second.Job(id).State.ShouldBe(JobState.Running);
         second.Jobs.IsRunning(id).ShouldBeTrue();
@@ -1606,13 +1607,13 @@ public sealed class JobTests2 : JobTestsBase
     public async Task AJobARestartedNodeFindsAgainEndsUnderItWithItsRealExitCodeAndItsOwnerIsToldOnce()
     {
         var first = await Node.StartAsync(_root);
-        var id = first.Run(_root, "sleep 2; echo 'finished under the next node'; exit 5").Made!;
+        var id = first.Run(_root, "sleep 2; echo 'finished under the next node'; exit 5").Made.ShouldNotBeNull();
         var running = await first.UntilAsync(id, j => j.State == JobState.Running, Ct);
 
         await first.StopAsync();
         // The node going away is not the job's end: nothing was said, and the process still runs.
         first.Said.ShouldBeEmpty();
-        IsAlive(running.Pid!.Value).ShouldBeTrue();
+        IsAlive(running.Pid.ShouldNotBeNull()).ShouldBeTrue();
 
         var second = await Node.StartAsync(_root);
         try
@@ -1647,10 +1648,10 @@ public sealed class JobTests2 : JobTestsBase
     {
         var first = await Node.StartAsync(_root);
         // The sleep keeps the job running until the first node is stopped: a command that ends at once can be ended by that node itself before the test sees it running.
-        var id = first.Run(_root, "sleep 2; echo 'ended in the dark'; exit 4").Made!;
+        var id = first.Run(_root, "sleep 2; echo 'ended in the dark'; exit 4").Made.ShouldNotBeNull();
         var running = await first.UntilAsync(id, j => j.State == JobState.Running, Ct);
         await first.StopAsync();
-        for (var i = 0; i < 300 && !(File.Exists(running.ExitPath) && !IsAlive(running.Pid!.Value)); i++)
+        for (var i = 0; i < 300 && !(File.Exists(running.ExitPath) && !IsAlive(running.Pid.ShouldNotBeNull())); i++)
         {
             await Task.Delay(50, Ct);
         }
@@ -1674,10 +1675,10 @@ public sealed class JobTests2 : JobTestsBase
     public async Task AJobThatEndedWhileNoNodeWasUpWithExitCodeZeroSucceeded()
     {
         var first = await Node.StartAsync(_root);
-        var id = first.Run(_root, "sleep 2; " + Echo("all passed")).Made!;
+        var id = first.Run(_root, "sleep 2; " + Echo("all passed")).Made.ShouldNotBeNull();
         var running = await first.UntilAsync(id, j => j.State == JobState.Running, Ct);
         await first.StopAsync();
-        for (var i = 0; i < 300&& !(File.Exists(running.ExitPath) && !IsAlive(running.Pid!.Value)); i++)
+        for (var i = 0; i < 300&& !(File.Exists(running.ExitPath) && !IsAlive(running.Pid.ShouldNotBeNull())); i++)
         {
             await Task.Delay(50, Ct);
         }
@@ -1840,11 +1841,11 @@ public sealed class JobTests3 : JobTestsBase
     {
         // A job runs while the three wait behind it: with nothing running the head would start at once, whatever the memory.
         var first = await Node.StartAsync(_root, () => 0);
-        var blocker = first.Run(_root, Sleep(30)).Made!;
+        var blocker = first.Run(_root, Sleep(30)).Made.ShouldNotBeNull();
         await first.UntilAsync(blocker, j => j.State == JobState.Running, Ct);
-        var one = first.Run(_root, Echo("one ran")).Made!;
-        var two = first.Run(_root, Echo("two ran")).Made!;
-        var three = first.Run(_root, Echo("three ran")).Made!;
+        var one = first.Run(_root, Echo("one ran")).Made.ShouldNotBeNull();
+        var two = first.Run(_root, Echo("two ran")).Made.ShouldNotBeNull();
+        var three = first.Run(_root, Echo("three ran")).Made.ShouldNotBeNull();
         await first.UntilAsync(three, j => j.Step is not null, Ct);
         await first.StopAsync();
 
@@ -1878,7 +1879,7 @@ public sealed class JobTests3 : JobTestsBase
             ? $"$p = Start-Process pwsh -ArgumentList '-NoProfile','-Command','Start-Sleep 60' -NoNewWindow -PassThru; Set-Content '{pidFile}' $p.Id; $p.WaitForExit()"
             : $"sleep 60 & echo $! > '{pidFile}'; wait";
         var first = await Node.StartAsync(_root);
-        var id = first.Run(_root, command).Made!;
+        var id = first.Run(_root, command).Made.ShouldNotBeNull();
         await first.UntilAsync(id, j => j.State == JobState.Running, Ct);
         var childPid = await PidIn(pidFile);
         await first.StopAsync();
@@ -1907,7 +1908,7 @@ public sealed class JobTests3 : JobTestsBase
         // pass before the test looked), so the window is a wide one; what the count proves is the gap between timeout and restart.
         const int timeout = 6;
         var first = await Node.StartAsync(_root);
-        var id = first.Run(_root, Sleep(60), timeoutSeconds: timeout).Made!;
+        var id = first.Run(_root, Sleep(60), timeoutSeconds: timeout).Made.ShouldNotBeNull();
         var started = await first.UntilAsync(id, j => j.State == JobState.Running || j.EndedAt is not null, Ct);
         (started.State, started.Error).ShouldBe((JobState.Running, null),
             "the first node ended the job itself before the test could stop it: the machine was too slow for the timeout window");
@@ -1922,7 +1923,7 @@ public sealed class JobTests3 : JobTestsBase
         // Counted from the start: it had about half the timeout left when the second node came up. A fresh timeout from the restart
         // would end it no earlier than restarted + timeout, so ending before that proves the count. Both ends are the job's own row
         // and the test's restart stamp, not how long the test took to get here.
-        job.EndedAt!.Value.ShouldBeLessThan(restarted + TimeSpan.FromSeconds(timeout));
+        job.EndedAt.ShouldNotBeNull().ShouldBeLessThan(restarted + TimeSpan.FromSeconds(timeout));
     }
 
     [Fact]
@@ -1932,7 +1933,7 @@ public sealed class JobTests3 : JobTestsBase
         // successor finds a real one (the real reattach is in the Slow tests of RestartTests).
         var launcher = new FakeJobLauncher(TimeProvider.System);
         var first = await Node.StartAsync(_root, launcher: launcher);
-        var id = first.Run(_root, Sleep(60)).Made!;
+        var id = first.Run(_root, Sleep(60)).Made.ShouldNotBeNull();
         var running = await first.UntilAsync(id, j => j.State == JobState.Running, Ct);
 
         await first.StopAsync();
@@ -1953,7 +1954,7 @@ public sealed class JobTests3 : JobTestsBase
         UseFake();
         _refuse = "the folder is gone";
 
-        var job = await Ended(Run(Echo("done")).Made!);
+        var job = await Ended(Run(Echo("done")).Made.ShouldNotBeNull());
         // The ring follows the refused tell, a moment after the job ends: waited for, as the end is (flaky under load).
         await When(() => _state.Cards(openOnly: true).Length > 0, "the ring for the refused tell");
 
@@ -2085,7 +2086,7 @@ public sealed class JobTests3 : JobTestsBase
         var marker = Path.Combine(_root, "grandchild-stop.pid");
         using var node = await Node.StartAsync(_root);
         node.Jobs.MaxRunning = 2;
-        var jobId = node.Run(_root, "sleep 90; " + Echo("still going")).Made!;
+        var jobId = node.Run(_root, "sleep 90; " + Echo("still going")).Made.ShouldNotBeNull();
         var job = await node.UntilAsync(jobId, j => j is { State: JobState.Running, Pid: not null }, Ct);
         var running = node.Jobs.RunCheckAsync("TIA1", "one", Grandchild(marker), _root, TimeSpan.FromMinutes(30), Ct);
         var waiting = node.Jobs.RunCheckAsync("TIA1", "two", Echo("never"), _root, TimeSpan.FromMinutes(30), Ct);
@@ -2119,7 +2120,7 @@ public sealed class JobTests3 : JobTestsBase
             (stillQueued.State, stillQueued.EndedAt).ShouldBe((JobState.Queued, null));
             IsAlive(child).ShouldBeTrue();
             node.Job(jobId).State.ShouldBe(JobState.Running);
-            IsAlive(job.Pid!.Value).ShouldBeTrue();
+            IsAlive(job.Pid.ShouldNotBeNull()).ShouldBeTrue();
         }
         finally
         {
@@ -2163,7 +2164,7 @@ public sealed class JobTests3 : JobTestsBase
             }
 
             IsAlive(child).ShouldBeTrue();
-            IsAlive(check.Pid!.Value).ShouldBeTrue();
+            IsAlive(check.Pid.ShouldNotBeNull()).ShouldBeTrue();
             (kept.State, kept.EndedAt).ShouldBe((JobState.Running, null));
 
             using var second = await Node.StartAsync(_root);
@@ -2210,7 +2211,7 @@ public sealed class JobTests3 : JobTestsBase
             {
                 start.ArgumentList.Add(arg);
             }
-            return System.Diagnostics.Process.Start(start)!;
+            return System.Diagnostics.Process.Start(start).ShouldNotBeNull();
         }
         using var checkProcess = Spawn();
         using var jobProcess = Spawn();

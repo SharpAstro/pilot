@@ -47,9 +47,9 @@ public sealed partial class LegCommander
             {
                 await alerts.LookAtCheckAsync(site, output, () => PlaneChangedFilesAsync(flight, cancellationToken), cancellationToken);
             }
-            else
+            else if (Investigations is { } investigations)
             {
-                await Investigations!.LookAtCheckAsync(site, output, () => PlaneChangedFilesAsync(flight, cancellationToken), cancellationToken);
+                await investigations.LookAtCheckAsync(site, output, () => PlaneChangedFilesAsync(flight, cancellationToken), cancellationToken);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

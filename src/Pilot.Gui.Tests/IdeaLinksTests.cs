@@ -66,7 +66,7 @@ public sealed class IdeaLinksTests
         var actions = regions.Select(r => (r.Result as HitResult.ButtonHit)?.Action).OfType<string>().ToList();
         actions.ShouldContain("card:c1:idea:I381");
         actions.ShouldContain("handled:c2:idea:I384");
-        regions.First(r => r.Result is HitResult.ButtonHit { Action: "handled:c2:idea:I384" }).OnClick!.Invoke(InputModifier.None);
+        regions.First(r => r.Result is HitResult.ButtonHit { Action: "handled:c2:idea:I384" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         followed.ShouldHaveSingleItem().FlightCode.ShouldBe("PIL384");
     }
 
@@ -85,7 +85,7 @@ public sealed class IdeaLinksTests
         chrome.Render(new SessionsScreen([], "test", At), null, null, null, null, null, new RectF32(0, 0, 1280, 900), null, screen);
         var regions = new List<ClickableRegion>();
         chrome.Ideas.CollectPaintedRegions(regions);
-        regions.First(r => r.Result is HitResult.ButtonHit { Action: "ideas:flight:pilot I370" }).OnClick!.Invoke(InputModifier.None);
+        regions.First(r => r.Result is HitResult.ButtonHit { Action: "ideas:flight:pilot I370" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         opened.ShouldBe(["PIL370"]);
     }

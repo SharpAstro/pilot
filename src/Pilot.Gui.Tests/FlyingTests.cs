@@ -123,7 +123,7 @@ public sealed class FlyingTests
     }
 
     private static void Press(List<ClickableRegion> regions, string action) =>
-        regions.Single(r => r.Result is HitResult.ButtonHit hit && hit.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit hit && hit.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
     private static bool AsksWhy(PilotChrome<RgbaImage> chrome, List<ClickableRegion> regions) =>
         regions.Any(r => r.Result is HitResult.TextInputHit hit && hit.Input == chrome.Flights.WhyInput);
@@ -258,7 +258,7 @@ public sealed class FlyingTests
         chrome.Cards.CollectPaintedRegions(regions);
         // The title is the link, and the only one: no button that could read as "raise a PR".
         regions.Any(r => r.Result is HitResult.ButtonHit { Action: "card:c5:open" }).ShouldBeFalse();
-        regions.First(r => r.Result is HitResult.ButtonHit { Action: "card:c5:title" }).OnClick!.Invoke(InputModifier.None);
+        regions.First(r => r.Result is HitResult.ButtonHit { Action: "card:c5:title" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         opened.ShouldBe(["https://github.com/SharpAstro/DIR.Lib/pull/138"]);
     }
 
@@ -386,7 +386,7 @@ public sealed class FlyingTests
             flights.CollectPaintedRegions(regions);
             var at = regions.FindIndex(r => r.Result is HitResult.ButtonHit hit && hit.Action == action);
             at.ShouldBeGreaterThanOrEqualTo(0, $"no {action} among {string.Join(", ", regions.Select(r => r.Result))}");
-            regions[at].OnClick!.Invoke(InputModifier.None);
+            regions[at].OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         }
 
         Click("flights:new");

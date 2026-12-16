@@ -107,7 +107,10 @@ public sealed class UsageReader(NodeState state, string file, TimeProvider time)
         // node that restarted puts the hold its figures say without waiting for a start (#1193).
         state.RefreshHold();
         // The merged figures, not this read: a stale writer must not raise, or miss, the warning either.
-        var usage = state.Usage()!;
+        if (state.Usage() is not { } usage)
+        {
+            return;
+        }
 
         FollowHighCard(usage);
     }

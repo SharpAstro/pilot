@@ -69,7 +69,7 @@ public sealed class DesignRecordTests : IDisposable
         }
         await _sync.SyncAsync(design.Id, Ct);
         _github.IssueComments.Clear();
-        return (design.Id, _store.Find(design.Id)!.IssueNumber!.Value);
+        return (design.Id, _store.Find(design.Id).ShouldNotBeNull().IssueNumber.ShouldNotBeNull());
     }
 
     private static FlightRow Flight(string code, FlightState state, params (string Id, int Version)[] designs) => new()
@@ -89,8 +89,8 @@ public sealed class DesignRecordTests : IDisposable
         var body = LegCommander.PrBody(flight, [], _record.Section(flight));
 
         body.ShouldContain("## Designs");
-        body.ShouldContain($"**{_store.Find(a)!.ShownId}** Disk alert, built as v1, prototype sha256 `ab1cd`, design issue SharpAstro/pilot#{issueA}");
-        body.ShouldContain($"**{_store.Find(b)!.ShownId}** Rings, built as v2, prototype sha256 `ab2cd`, design issue SharpAstro/pilot#{issueB}");
+        body.ShouldContain($"**{_store.Find(a).ShouldNotBeNull().ShownId}** Disk alert, built as v1, prototype sha256 `ab1cd`, design issue SharpAstro/pilot#{issueA}");
+        body.ShouldContain($"**{_store.Find(b).ShouldNotBeNull().ShownId}** Rings, built as v2, prototype sha256 `ab2cd`, design issue SharpAstro/pilot#{issueB}");
         body.ShouldContain("Closes");
     }
 
@@ -123,7 +123,7 @@ public sealed class DesignRecordTests : IDisposable
         _github.CommentFails = "rate limited";
         await _record.OpenedAsync(flight, 77, flight.PullRequestUrl, Ct);
         _github.IssueComments.ShouldBeEmpty();
-        _store.Find(a)!.Record.ShouldBeEmpty();
+        _store.Find(a).ShouldNotBeNull().Record.ShouldBeEmpty();
 
         _github.CommentFails = null;
         await _record.OpenedAsync(flight, 77, flight.PullRequestUrl, Ct);
@@ -152,7 +152,7 @@ public sealed class DesignRecordTests : IDisposable
         _github.ClosedIssues.ToArray().ShouldBe([(issueA, "Built as v1 by PIL9 in #77, merged at abc1234")]);
         _github.IssueLabels[issueA].Keys.ShouldNotContain("pilot: editing");
         _github.IssueLabels[issueA].Keys.ShouldNotContain("pilot node: DE1");
-        _store.Find(a)!.Record.Single().Landed.ShouldBe("closed");
+        _store.Find(a).ShouldNotBeNull().Record.Single().Landed.ShouldBe("closed");
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class DesignRecordTests : IDisposable
         _github.CloseIssueFails = "502";
         await _record.LandedAsync(flight, 77, "abc1234", Ct);
         _github.ClosedIssues.ShouldBeEmpty();
-        _store.Find(a)!.Record.Single().Landed.ShouldBeNull();
+        _store.Find(a).ShouldNotBeNull().Record.Single().Landed.ShouldBeNull();
 
         _github.CloseIssueFails = null;
         await _record.SweepAsync(Ct);
@@ -228,14 +228,14 @@ public sealed class DesignRecordTests : IDisposable
 
         _github.ClosedIssues.ShouldBeEmpty();
         _github.IssueComments.Single().Body.ShouldContain("built v3; the design is at v4");
-        _store.Find(a)!.Record.Single().Landed.ShouldBe("commented");
+        _store.Find(a).ShouldNotBeNull().Record.Single().Landed.ShouldBe("commented");
     }
 
     [Fact]
     public async Task ANewVersionOfAClosedDesignReopensItsIssueWithTheVersionNotBuiltYet()
     {
         var (a, issueA) = await DesignAsync("Disk alert");
-        var closed = (await _github.IssueNowAsync(_repo, issueA, Ct))! with { Open = false };
+        var closed = (await _github.IssueNowAsync(_repo, issueA, Ct)).ShouldNotBeNull() with { Open = false };
         _github.MilestoneIssuesOf[Path.GetFullPath(_repo)][issueA] = closed;
         Published(a, 2);
 
@@ -245,6 +245,6 @@ public sealed class DesignRecordTests : IDisposable
         reopened.Number.ShouldBe(issueA);
         reopened.Comment.ShouldContain("v2");
         reopened.Comment.ShouldContain("not built yet");
-        (await _github.IssueNowAsync(_repo, issueA, Ct))!.Open.ShouldBeTrue();
+        (await _github.IssueNowAsync(_repo, issueA, Ct)).ShouldNotBeNull().Open.ShouldBeTrue();
     }
 }

@@ -175,9 +175,9 @@ internal sealed partial class IdeasView<TSurface>
             .Stretch();
 
         var detail = new List<Layout.Node>();
-        if (_selected is { } key && _board.Find(key) is { } picked)
+        if (_selected is { } key && _board.Find(key) is { } picked && _board.SectionOf(key) is { } pickedSection)
         {
-            detail.Add(ItemRow(picked, _board.SectionOf(key)!));
+            detail.Add(ItemRow(picked, pickedSection));
         }
         else
         {
@@ -258,8 +258,8 @@ internal sealed partial class IdeasView<TSurface>
         {
             TitleColumn => By(items, _ => true, i => i.Title, StringComparer.OrdinalIgnoreCase, sort.Descending),
             KindColumn => By(items, _ => true, i => i.Idea is null ? 1 : 0, Comparer<int>.Default, sort.Descending),
-            ReadinessColumn => By(items, i => ReadinessOf(i) is not null, i => ReadinessOf(i)!.Ready ? 0 : 1, Comparer<int>.Default, sort.Descending),
-            FlightColumn => By(items, i => FlightCodeOf(i) is not null, i => FlightCodeOf(i)!, StringComparer.OrdinalIgnoreCase, sort.Descending),
+            ReadinessColumn => By(items, i => ReadinessOf(i) is not null, i => ReadinessOf(i) is { Ready: true } ? 0 : 1, Comparer<int>.Default, sort.Descending),
+            FlightColumn => By(items, i => FlightCodeOf(i) is not null, i => FlightCodeOf(i) ?? "", StringComparer.OrdinalIgnoreCase, sort.Descending),
             // Ascending is the youngest first, as an age reads: the last updated is the least old.
             AgeColumn => By(items, _ => true, i => i.UpdatedAt, Comparer<DateTimeOffset>.Default, !sort.Descending),
             // Ascending is the most urgent first; the rows with no priority come after them, in the node's order.

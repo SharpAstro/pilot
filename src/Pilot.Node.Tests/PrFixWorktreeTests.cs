@@ -56,7 +56,7 @@ public sealed class PrFixWorktreeTests : PrFixTestsBase
 
         refused.Error.ShouldNotBeNull().ShouldContain("someone");
         Fixers.ShouldBeEmpty();
-        _state.Cards().Where(c => c.Kind == PrReviews.FixAuthorHoldsKind).ShouldHaveSingleItem().Detail!.ShouldContain("someone");
+        _state.Cards().Where(c => c.Kind == PrReviews.FixAuthorHoldsKind).ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain("someone");
         // The same reason answers a recheck, so it starts none either.
         (await _reviews.WhyNoFixerAsync(Seven, _reviews.Of(Seven).ShouldNotBeNull(), Ct)).ShouldNotBeNull().ShouldContain("someone");
     }
@@ -158,8 +158,8 @@ public sealed class PrFixWorktreeTests : PrFixTestsBase
         refused.Error.ShouldNotBeNull().ShouldContain(elsewhere);
         Fixers.ShouldBeEmpty();
         var card = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixFailedKind).ShouldHaveSingleItem();
-        card.Detail!.ShouldContain(elsewhere);
-        card.Detail!.ShouldContain("outside");
+        card.Detail.ShouldNotBeNull().ShouldContain(elsewhere);
+        card.Detail.ShouldNotBeNull().ShouldContain("outside");
     }
 
     private const string Question = "README.md:1 design: should this be a service at all?";

@@ -154,7 +154,7 @@ public sealed class DesktopCatRunningTests : IDisposable
         Render(chrome, 1280, 1400);
         var regions = new List<ClickableRegion>();
         chrome.Settings.CollectPaintedRegions(regions);
-        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         chrome.Settings.CatSaved.GetAwaiter().GetResult();
     }
 
@@ -268,14 +268,14 @@ public sealed class DesktopCatRunningTests : IDisposable
         var chrome = await LoadedAsync(renderer, new FakeCat(true), logon);
 
         Click(chrome, "settings:fix:buddy-autostart");
-        await WaitAsync(() => logon.On && chrome.Settings.Checks!.Checks.Single(c => c.Key == "buddy-autostart").Ok, chrome, 1280, 1400);
+        await WaitAsync(() => logon.On && chrome.Settings.Checks.ShouldNotBeNull().Checks.Single(c => c.Key == "buddy-autostart").Ok, chrome, 1280, 1400);
         lock (logon.Sent)
         {
             logon.Sent.ShouldBe([["setup", "buddy-autostart"]], ignoreOrder: false);
         }
 
         Click(chrome, "settings:fix:buddy-autostart");
-        await WaitAsync(() => !logon.On && !chrome.Settings.Checks!.Checks.Single(c => c.Key == "buddy-autostart").Ok, chrome, 1280, 1400);
+        await WaitAsync(() => !logon.On && !chrome.Settings.Checks.ShouldNotBeNull().Checks.Single(c => c.Key == "buddy-autostart").Ok, chrome, 1280, 1400);
         lock (logon.Sent)
         {
             logon.Sent.Last().ShouldBe(["setup", "no-buddy-autostart"]);

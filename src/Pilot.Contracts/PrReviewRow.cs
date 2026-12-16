@@ -268,6 +268,12 @@ public sealed record PrRef(string Owner, string Name, int Number)
 
     public override string ToString() => $"{Repo}#{Number}";
 
+    /// <summary>The PR made from its parts: <paramref name="repo"/> is <c>owner/name</c>, as a stored row keeps it, so there is nothing to parse and no null.</summary>
+    public static PrRef Of(string repo, int number) =>
+        repo.IndexOf('/') is > 0 and var slash
+            ? new PrRef(repo[..slash], repo[(slash + 1)..], number)
+            : throw new ArgumentException($"the repo '{repo}' is not owner/name", nameof(repo));
+
     /// <summary><paramref name="text"/> as a PR, or null when it names none.</summary>
     public static PrRef? Parse(string? text)
     {

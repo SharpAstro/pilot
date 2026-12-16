@@ -147,7 +147,7 @@ public sealed partial class NodeState
             return pending;
         }
         _usageWrittenAt = null;
-        Publish(new UsageChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Usage = WithHold(usage)! });
+        Publish(new UsageChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Usage = HoldOn(usage) });
         return pending;
     }
 
@@ -164,7 +164,7 @@ public sealed partial class NodeState
                 return;
             }
             var usage = (_usage ?? new UsageRow { ReadAt = at }) with { LoginChangedAt = at };
-            Publish(new UsageChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Usage = WithHold(usage)! });
+            Publish(new UsageChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Usage = HoldOn(usage) });
         }
     }
 
@@ -177,7 +177,9 @@ public sealed partial class NodeState
     private HoldRow? _hold;
 
     /// <summary>The usage as clients see it: the held figures with the hold worked out live when a <see cref="HoldSource"/> is wired.</summary>
-    private UsageRow? WithHold(UsageRow? usage) => usage is null || HoldSource is null ? usage : usage with { Hold = _hold };
+    private UsageRow? WithHold(UsageRow? usage) => usage is null ? null : HoldOn(usage);
+
+    private UsageRow HoldOn(UsageRow usage) => HoldSource is null ? usage : usage with { Hold = _hold };
 
     /// <summary>
     /// Works the hold out again and publishes the usage when it changed. Asked when a limit opens or ends, by <c>UsageReader.Read</c> after every read and by the start gate;
@@ -197,7 +199,7 @@ public sealed partial class NodeState
                 return;
             }
             _hold = hold;
-            var usage = WithHold(_usage ?? new UsageRow { ReadAt = _time.GetUtcNow() })!;
+            var usage = HoldOn(_usage ?? new UsageRow { ReadAt = _time.GetUtcNow() });
             Publish(new UsageChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Usage = usage });
         }
     }

@@ -352,8 +352,8 @@ internal sealed class TranscriptEntryView
         var label = behind == ChatPage.ReadAtNextStep ? "sent" : "queued";
         List<Layout.Node> parts =
         [
-            acting
-                ? WrappedProse.Of(behind!, 12f, Dim)
+            behind is { Length: > 0 } waitingOn
+                ? WrappedProse.Of(waitingOn, 12f, Dim)
                 : Layout.Builder.Text("not read yet: it reads this at its next step", 11f, Faint).Selectable(),
             // With something to act on the message wraps whole (a long one is read in full, not cut at the edge); the plain line keeps its lines.
             .. text.ReplaceLineEndings("\n").Split('\n').Take(6).Select(l => acting && l.Length > 0

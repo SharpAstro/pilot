@@ -143,7 +143,12 @@ public sealed class SayAllCliTests : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node
+    {
+        get => _nodeOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _node is not set yet");
+        set => _nodeOrNull = value;
+    }
 
     public async ValueTask InitializeAsync()
     {
@@ -252,7 +257,7 @@ public sealed class SayAllCliTests : IAsyncLifetime
         var output = new StringWriter();
         await server.RunAsync(new StringReader("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""" + "\n"), output, Ct);
         var tools = JsonDocument.Parse(output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)[0]).RootElement
-            .GetProperty("result").GetProperty("tools").EnumerateArray().ToDictionary(t => t.GetProperty("name").GetString()!);
+            .GetProperty("result").GetProperty("tools").EnumerateArray().ToDictionary(t => t.GetProperty("name").GetString().ShouldNotBeNull());
 
         tools.ShouldContainKey("say-all");
         var schema = tools["say-all"].GetProperty("inputSchema");
@@ -270,7 +275,7 @@ public sealed class SayAllCliTests : IAsyncLifetime
         await server.RunAsync(new StringReader("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"say-all","arguments":{"text":["hi","all"],"flight":["PIL9"],"role":["worker","reviewer"],"dry-run":true}}}""" + "\n"), call, Ct);
         var result = JsonDocument.Parse(call.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)[0]).RootElement.GetProperty("result");
         result.GetProperty("isError").GetBoolean().ShouldBeFalse();
-        result.GetProperty("content")[0].GetProperty("text").GetString()!.ShouldContain("would say session/a1b2c3d4");
+        result.GetProperty("content")[0].GetProperty("text").GetString().ShouldNotBeNull().ShouldContain("would say session/a1b2c3d4");
         _node.Delivery.Calls.ShouldBeEmpty();
     }
 }

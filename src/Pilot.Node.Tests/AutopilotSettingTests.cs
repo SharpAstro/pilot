@@ -42,12 +42,12 @@ public sealed class AutopilotSettingTests : IDisposable
     [Fact]
     public void ItSavesOnAndOffClearsAndRefusesOther()
     {
-        var on = NodeSettings.With(new NodeSettings(), "autopilot", ["on"]).Settings!;
+        var on = NodeSettings.With(new NodeSettings(), "autopilot", ["on"]).Settings.ShouldNotBeNull();
         on.Get("autopilot").ShouldBe(["on"]);
         new RoleModels(on).Autopilot.ShouldBeTrue();
-        var off = NodeSettings.With(on, "autopilot", ["off"]).Settings!;
+        var off = NodeSettings.With(on, "autopilot", ["off"]).Settings.ShouldNotBeNull();
         new RoleModels(off).Autopilot.ShouldBeFalse();
-        NodeSettings.With(on, "autopilot", ["default"]).Settings!.Autopilot.ShouldBeNull();
+        NodeSettings.With(on, "autopilot", ["default"]).Settings.ShouldNotBeNull().Autopilot.ShouldBeNull();
         NodeSettings.With(new NodeSettings(), "autopilot", ["maybe"]).Error.ShouldBe("autopilot takes on or off");
     }
 

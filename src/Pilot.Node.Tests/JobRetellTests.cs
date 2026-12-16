@@ -269,7 +269,7 @@ public sealed class JobRetellTests : IDisposable
         var told = await TellNowAsync();
         _apiError = "usage_limit_reached";
         _apiResets = _clock.GetUtcNow() + TimeSpan.FromHours(1);
-        Session(SessionState.Idle, told.ToldAt!.Value.AddMinutes(1));
+        Session(SessionState.Idle, told.ToldAt.ShouldNotBeNull().AddMinutes(1));
 
         _clock.Advance(TimeSpan.FromHours(1) + After * 2);
         (await Sweep()).ShouldBeFalse();
@@ -295,7 +295,7 @@ public sealed class JobRetellTests : IDisposable
     {
         StopOnLimit("usage_limit_reached", TimeSpan.FromHours(5));
         var seen = _clock.GetUtcNow();
-        _outage.OpenLimit(_apiResets!.Value, "usage limit", seen, Verbs.ModelFamily("claude-opus-5-5"));
+        _outage.OpenLimit(_apiResets.ShouldNotBeNull(), "usage limit", seen, Verbs.ModelFamily("claude-opus-5-5"));
         _clock.Advance(TimeSpan.FromMinutes(1));
 
         // Another session of the same family answered a turn requested after the limit was seen: the limit ends by evidence, and the owner's
@@ -789,7 +789,7 @@ public sealed class JobRetellTests : IDisposable
     {
         Session(SessionState.Idle, _clock.GetUtcNow());
         _outage.Look(_state.Sessions(), _clock.GetUtcNow());
-        return _outage.LastWindow!.Value;
+        return _outage.LastWindow.ShouldNotBeNull();
     }
 
     private Task<bool> TellSweep() => _jobs.TellUntoldAsync(null, TestContext.Current.CancellationToken);
@@ -1132,7 +1132,7 @@ public sealed class JobRetellTests : IDisposable
 
     private JobRow Later(string id, TimeSpan after, string command = "echo hi", string? cwd = null, string owner = "w0000001")
     {
-        var at = _state.Jobs().Single(j => j.Id == "j1").ToldAt!.Value + after;
+        var at = _state.Jobs().Single(j => j.Id == "j1").ToldAt.ShouldNotBeNull() + after;
         var row = new JobRow
         {
             Id = id, Command = command, Cwd = cwd ?? _root, Owner = owner, State = JobState.Succeeded, ExitCode = 0,

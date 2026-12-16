@@ -23,11 +23,11 @@ public sealed class NotesLegReportTests : ReviewTestsBase
         await Fly(flight, "parser");
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
-        _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         var leg = _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg);
         (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, leg.Name), "controller", "anyway")).Error.ShouldBeNull();
         await Started(_legs, flight.Code);
-        var worker = _state.Legs(flight.Code).Single(l => l.Name == leg.Name).Worker!;
+        var worker = _state.Legs(flight.Code).Single(l => l.Name == leg.Name).Worker.ShouldNotBeNull();
         File.WriteAllText(Path.Combine(flight.Worktree, "note-fix.txt"), "fixed\n");
         Git(flight.Worktree, "add", ".");
         Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "make the note");

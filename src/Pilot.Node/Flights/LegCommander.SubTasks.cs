@@ -72,12 +72,16 @@ public sealed partial class LegCommander
             await TryAsync(flight, "read its sub-tasks", async () => items = await tracker.SubTasksAsync(flight.RepoPath, flight.Issue, cancellationToken));
             var legs = state.Legs(code);
             // A read that gave nothing may be one that failed, so the list is trusted only when it has something in it: then a done leg's sub-task not done yet is marked; else only the leg just finished.
-            foreach (var leg in legs.Where(l => l.State == LegState.Done && l.SubTask is not null))
+            foreach (var leg in legs.Where(l => l.State == LegState.Done))
             {
-                var listed = items.FirstOrDefault(i => i.Id == leg.SubTask!.Id);
+                if (leg.SubTask is not { } subTask)
+                {
+                    continue;
+                }
+                var listed = items.FirstOrDefault(i => i.Id == subTask.Id);
                 if (items.Length > 0 ? listed is { Done: false } : leg.Name == finished)
                 {
-                    await TryAsync(flight, $"mark the sub-task of {leg.Name} done", () => tracker.CompleteSubTaskAsync(flight.RepoPath, flight.Issue, leg.SubTask!, cancellationToken));
+                    await TryAsync(flight, $"mark the sub-task of {leg.Name} done", () => tracker.CompleteSubTaskAsync(flight.RepoPath, flight.Issue, subTask, cancellationToken));
                 }
             }
 

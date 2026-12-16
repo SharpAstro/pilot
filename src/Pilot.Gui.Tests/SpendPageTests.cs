@@ -69,7 +69,7 @@ public sealed class SpendPageTests
     }
 
     private static SpendScreen WithBench() =>
-        Screen() with { Report = Screen().Report! with { Bench = new SpendBench { Month = "2026-10", Runs = 3, Minutes = 41.5, Cost = 0.3125, Evictions = 1, Cap = 50 } } };
+        Screen() with { Report = Screen().Report.ShouldNotBeNull() with { Bench = new SpendBench { Month = "2026-10", Runs = 3, Minutes = 41.5, Cost = 0.3125, Evictions = 1, Cap = 50 } } };
 
     [Fact]
     public void TheBenchVmLineIsDrawnOnlyWhenThereIsSomethingToShow()
@@ -185,7 +185,7 @@ public sealed class SpendPageTests
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(png)!, recursive: true);
+            Directory.Delete(PathFolder.Of(png), recursive: true);
         }
     }
 }

@@ -112,7 +112,7 @@ public sealed partial class LegCommander
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == CardKinds.StartCause && !_causes.ContainsKey(c.Subject)))
         {
             var trust = card.Choices.FirstOrDefault(c => c.Verb == Verbs.Setup && c.Args is ["trust", { Length: > 0 }, ..]);
-            var lines = new CauseLines(trust is null ? StartCauseKind.ClaudeNotRunnable : StartCauseKind.UntrustedFolder, trust?.Args![1])
+            var lines = new CauseLines(trust is null ? StartCauseKind.ClaudeNotRunnable : StartCauseKind.UntrustedFolder, trust is { Args: [_, var trustFolder, ..] } ? trustFolder : null)
             {
                 WindowOpen = card.Detail?.Contains(WindowOpenText, StringComparison.Ordinal) == true,
             };
@@ -202,6 +202,6 @@ public sealed partial class LegCommander
         .. lines.Kind == StartCauseKind.UntrustedFolder && lines.Folder is { Length: > 0 } folder
             ? [new CardChoice { Label = TrustLabel(folder), Verb = Verbs.Setup, Target = Verbs.NodeTarget, Args = ["trust", folder] }]
             : (CardChoice[])[],
-        .. lines.Starts.Where(b => b.Again is not null).Select(b => b.Again! with { Label = $"Start again: {b.What}" }),
+        .. lines.Starts.Select(b => b.Again is { } again ? again with { Label = $"Start again: {b.What}" } : null).OfType<CardChoice>(),
     ];
 }

@@ -168,11 +168,11 @@ public sealed class PeerPullRequestsTests : IDisposable
         cache.RowOf("B1").ShouldBeNull();
         peer.Push(RowOf(Noon, 7));
         await Until(cache, () => cache.RowOf("B1")?.PullRequests.Length == 1);
-        cache.RowOf("B1")!.PullRequests.Single().Number.ShouldBe(7);
+        cache.RowOf("B1").ShouldNotBeNull().PullRequests.Single().Number.ShouldBe(7);
 
         peer.Push(RowOf(Noon.AddSeconds(30), 7, 8));
         await Until(cache, () => cache.RowOf("B1")?.PullRequests.Length == 2);
-        cache.RowOf("B1")!.RepoReads.Single().ReadAt.ShouldBe(Noon.AddSeconds(30));
+        cache.RowOf("B1").ShouldNotBeNull().RepoReads.Single().ReadAt.ShouldBe(Noon.AddSeconds(30));
 
         peer.Loads.ShouldBe(0);
         peer.Opened.ShouldBe(1);
@@ -207,7 +207,7 @@ public sealed class PeerPullRequestsTests : IDisposable
         // B has read pilot; A's watch takes B's read from the cache, asking nobody.
         var github = new FakeGitHub();
         github.PutPullRequest(Pr(7));
-        var clone = Directory.CreateDirectory(Path.Combine(_root, "pilot", ".git")).Parent!.FullName;
+        var clone = Directory.CreateDirectory(Path.Combine(_root, "pilot", ".git")).Parent.ShouldNotBeNull().FullName;
         File.WriteAllText(Path.Combine(clone, RepoCatalog.MarkerFile), "rules");
         File.WriteAllText(Path.Combine(clone, ".git", "config"), "[remote \"origin\"]\n\turl = https://github.com/SharpAstro/pilot.git\n");
         var state = new NodeState(new InMemoryJournal(), _clock);
@@ -220,7 +220,7 @@ public sealed class PeerPullRequestsTests : IDisposable
 
         peer.Push(RowOf(Noon, 7));
         await Until(cache, () => cache.RowOf("B1") is not null);
-        var taken = (await watch.RefreshAsync(Ct))!;
+        var taken = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
         github.Searches.Count.ShouldBe(0);
         peer.Loads.ShouldBe(0);
         taken.PullRequests.Select(p => p.Number).ShouldBe([7]);
@@ -232,7 +232,7 @@ public sealed class PeerPullRequestsTests : IDisposable
         await Until(cache, () => peer.Opened >= 2);
         _clock.Advance(Pace + TimeSpan.FromSeconds(1));
         cache.RowOf("B1").ShouldBeNull();
-        var read = (await watch.RefreshAsync(Ct))!;
+        var read = (await watch.RefreshAsync(Ct)).ShouldNotBeNull();
         github.Searches.Count.ShouldBe(1);
         read.PullRequests.Select(p => p.Number).ShouldBe([7]);
         read.RepoReads.Single().By.ShouldBe("A1");

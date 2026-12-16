@@ -339,8 +339,8 @@ public sealed partial class LegCommander
     /// (<see cref="SessionTracker"/>'s JoinFlight), so the person's own controller session there has a worker's row.
     /// </summary>
     private bool PlannedByPerson(FlightRow flight, string? who) =>
-        IsPerson(flight, who)
-        && !who!.StartsWith(FlightSessionPrefix(flight), StringComparison.OrdinalIgnoreCase)
+        who is not null && IsPerson(flight, who)
+        && !who.StartsWith(FlightSessionPrefix(flight), StringComparison.OrdinalIgnoreCase)
         && SessionRoles.Resolve(who).Role == SessionRole.AdHoc;
 
     /// <summary>The card a removed leg leaves, a line saying it went and why.</summary>

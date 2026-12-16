@@ -118,7 +118,7 @@ public sealed class DesignsCaptureTests
         chrome.Designs.Surface.Width.ShouldBe(720);
         var arranged = Layout.Engine.Arrange(chrome.Designs.Tree(screen), new Rect<float>(0, 0, width, height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
         var rect = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Fill { Key: "design-frame:0:0" } }).Bounds;
-        var size = chrome.Designs.PlayerOf()!.DesignSize;
+        var size = chrome.Designs.PlayerOf().ShouldNotBeNull().DesignSize;
         size.Width.ShouldBe(720f);
         // The frame is the design's size scaled to its well, never wider than the well's rectangle and never taller.
         var frame = chrome.Designs.FrameRectOf().ShouldNotBeNull();
@@ -301,7 +301,7 @@ public sealed class DesignsCaptureTests
     {
         var sample = PageData.DesignsFor("sample", Now);
         var cell = new DesignCell("Home", "Shows the home screen as a phone and as a terminal, side by side.", [new DesignFrame("home", "Phone"), new DesignFrame("home", "80x24")], "Each frame keeps its own size.");
-        return sample with { Open = sample.Open! with { Doc = sample.Open.Doc! with { Cells = [cell] } } };
+        return sample with { Open = sample.Open.ShouldNotBeNull() with { Doc = sample.Open.Doc.ShouldNotBeNull() with { Cells = [cell] } } };
     }
 
     /// <summary>A cell with two frames, a phone and a terminal, each with its own toolbar in its own well, at 1920 wide: one PNG for the PR and no text overlap.</summary>
@@ -347,7 +347,7 @@ public sealed class DesignsCaptureTests
         chrome.Designs.Players.Count.ShouldBe(2);
         chrome.Designs.FrameCellsOf(0, 1).ShouldBe((80, 24));
         arranged.Select(a => a.Node.Hit).OfType<HitResult.ButtonHit>().Select(h => h.Action).Where(act => act.StartsWith("designs:frame-point:", StringComparison.Ordinal)).Distinct().Count().ShouldBe(2, "a toolbar for each frame");
-        var buttons = string.Join("; ", arranged.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: { } act } && act.StartsWith("designs:frame-", StringComparison.Ordinal)).Select(a => $"{((HitResult.ButtonHit)a.Node.Hit!).Action}@{a.Bounds.X},{a.Bounds.Y} {a.Bounds.Width}x{a.Bounds.Height}"));
+        var buttons = string.Join("; ", arranged.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: { } act } && act.StartsWith("designs:frame-", StringComparison.Ordinal)).Select(a => $"{((HitResult.ButtonHit)a.Node.Hit.ShouldNotBeNull()).Action}@{a.Bounds.X},{a.Bounds.Y} {a.Bounds.Width}x{a.Bounds.Height}"));
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty(buttons);
         var buffer = new CellBuffer { ColorMode = ColorMode.TrueColor };
         TerminalWireframeSweepTests.Record(arranged, columns, rows, buffer);
@@ -422,7 +422,7 @@ public sealed class DesignsCaptureTests
                 new DesignCell("Settings", "Lists the settings of the app.", [new DesignFrame("settings")], "Opens from the gear on Home."),
             ]
             : [new DesignCell("Home", null, [new DesignFrame("home")], notes)];
-        return screen with { Open = screen.Open! with { Doc = new DesignDocument("Targets", twoCells ? "A home screen and a settings screen." : null, cells) } };
+        return screen with { Open = screen.Open.ShouldNotBeNull() with { Doc = new DesignDocument("Targets", twoCells ? "A home screen and a settings screen." : null, cells) } };
     }
 
     /// <summary>
@@ -451,7 +451,7 @@ public sealed class DesignsCaptureTests
             };
             doc["screens"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["id"] = "home", ["title"] = "Home", ["root"] = root });
         });
-        screen = screen with { Open = screen.Open! with { Doc = new DesignDocument("Targets", null, [new DesignCell("Home", null, [new DesignFrame("home")], "")]) } };
+        screen = screen with { Open = screen.Open.ShouldNotBeNull() with { Doc = new DesignDocument("Targets", null, [new DesignCell("Home", null, [new DesignFrame("home")], "")]) } };
         const int width = 1920, height = 1080;
         using var renderer = new RgbaImageRenderer(width, height);
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
@@ -571,7 +571,7 @@ public sealed class DesignsCaptureTests
         var minted = full.Rows[0] with { RepoId = "TIA-DSN3", Title = PageData.MaxTitle };
         var mirrored = full.Rows[1] with { Id = "GH-SharpAstro-pilot-7", RepoId = "PIL-DSN2", MadeOn = "DE1", Title = "Mirrored from another node" };
         var plain = full.Rows[2] with { Repo = null, RepoId = null, Title = "No repo yet" };
-        var open = full.Open! with { Detail = full.Open.Detail with { Row = minted } };
+        var open = full.Open.ShouldNotBeNull() with { Detail = full.Open.Detail with { Row = minted } };
         return full with { Rows = [minted, mirrored, plain], Open = open, Source = "SE1" };
     }
 

@@ -125,7 +125,7 @@ public sealed class RemoteJobLogTests
                     {
                         return;
                     }
-                    var path = context.Request.Url!.AbsolutePath;
+                    var path = context.Request.Url.ShouldNotBeNull().AbsolutePath;
                     JobLog log;
                     lock (_lines)
                     {

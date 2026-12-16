@@ -277,7 +277,7 @@ public sealed class CheckRunnerTests
             script = shell.Script;
             if (OperatingSystem.IsWindows())
             {
-                File.ReadAllText(script!).ShouldStartWith("echo hi\n");
+                File.ReadAllText(script.ShouldNotBeNull()).ShouldStartWith("echo hi\n");
                 shell.Start.FileName.ShouldBe("pwsh");
             }
             else

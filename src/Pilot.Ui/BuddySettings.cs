@@ -268,7 +268,7 @@ public sealed record BuddySettings
         var temporary = path + ".tmp";
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)) ?? throw new IOException($"{path} has no folder"));
+            Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(path)));
             File.WriteAllText(temporary, JsonSerializer.Serialize(this, BuddyJson.Default.BuddySettings));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -341,7 +341,7 @@ public sealed record BuddyHotkeyStatus
         try
         {
             path ??= DefaultPath;
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(path)));
             var temporary = path + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(this, BuddyJson.Default.BuddyHotkeyStatus));
             AtomicFile.Replace(temporary, path, move, deadline, time);

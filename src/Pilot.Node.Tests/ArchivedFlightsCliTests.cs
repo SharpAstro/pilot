@@ -16,7 +16,8 @@ public sealed class ArchivedFlightsCliTests : IAsyncLifetime
 
     private static readonly DateTimeOffset Start = new(2026, 11, 1, 9, 0, 0, TimeSpan.Zero);
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node { get => _nodeOrNull ?? throw new InvalidOperationException("_node is not set: InitializeAsync has not run"); set => _nodeOrNull = value; }
 
     public async ValueTask InitializeAsync() => _node = await NodeHarness.StartAsync(Ct, git: new BranchGone());
 

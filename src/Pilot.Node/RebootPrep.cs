@@ -268,9 +268,13 @@ public sealed class RebootPrep(NodeState state, TimeProvider time, string folder
         SetMaintenance?.Invoke(false);
         state.CloseCardsAbout(Verbs.NodeTarget, $"resumed by {who}", ReadyKind);
         var files = saved.Count > 0 ? saved : Directory.Exists(folder) ? [.. Directory.EnumerateFiles(folder, "flight-*-reboot-*.md").Select(f => new Expected("", Path.GetFileName(f), FlightOf(f), f, DateTimeOffset.MinValue, "saved"))] : [];
-        foreach (var file in files.Where(f => f.Flight is not null))
+        foreach (var file in files)
         {
-            state.RaiseCard(CardBin.Handled, Kind, Verbs.FlightTarget(file.Flight!), $"{file.Flight} resumes from its reboot file",
+            if (file.Flight is not { } flight)
+            {
+                continue;
+            }
+            state.RaiseCard(CardBin.Handled, Kind, Verbs.FlightTarget(flight), $"{file.Flight} resumes from its reboot file",
                 $"Its session's state before the reboot is in {file.File}: the next worker of {file.Flight} is briefed from it, and the file then moves to read/.");
         }
         state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, $"Resumed after the reboot by {who}", $"Maintenance mode is off; {files.Count} saved {(files.Count == 1 ? "state" : "states")} in {folder}.");
@@ -374,7 +378,7 @@ public sealed class RebootPrep(NodeState state, TimeProvider time, string folder
             try
             {
                 var to = ReadPathOf(each);
-                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                Directory.CreateDirectory(PathFolder.Of(to));
                 AtomicFile.Replace(each, to);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -56,11 +56,11 @@ internal sealed partial class McpServer
     private async Task<string> SubscribeAsync(JsonElement id, ResourceReadParams given, CancellationToken cancellationToken)
     {
         var uri = given.Uri;
-        if (!McpDesigns.Is(uri))
+        if (uri is null || !McpDesigns.Is(uri))
         {
             throw new McpException(ResourceNotFound, $"there is no subscribable resource {uri}; the design resources are (pilot://designs and below)");
         }
-        var key = McpDesigns.DesignOf(uri!);
+        var key = McpDesigns.DesignOf(uri);
         Seen? seen = null;
         HashSet<string>? list;
         try
@@ -89,7 +89,7 @@ internal sealed partial class McpServer
             {
                 _subscribed[bucket] = uris = new HashSet<string>(StringComparer.Ordinal);
             }
-            uris.Add(uri!);
+            uris.Add(uri);
             if (seen is not null)
             {
                 // A design already watched keeps what was seen first, so a change since the last poll is still told; a second subscribe must not absorb it.

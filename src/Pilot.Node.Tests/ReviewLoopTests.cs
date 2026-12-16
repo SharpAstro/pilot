@@ -13,7 +13,7 @@ public sealed class ReviewLoopTests : ReviewTestsBase
     private static void Commit(string worktree, string name)
     {
         var path = Path.Combine(worktree, name);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
         File.WriteAllText(path, "more\n");
         Git(worktree, "add", ".");
         Git(worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", $"fix {name}");
@@ -128,7 +128,7 @@ public sealed class ReviewLoopTests : ReviewTestsBase
         F(code).ReviewRoundsAllowed.ShouldBe(4);
         Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewLoopKind);
 
-        var worker = _state.Legs(code).Single(l => l.Name == "parser").Worker!;
+        var worker = _state.Legs(code).Single(l => l.Name == "parser").Worker.ShouldNotBeNull();
         Commit(flight.Worktree, "fix4.txt");
         (await Run(Verbs.Check, $"flight/{code}/parser", worker, "1")).Ok.ShouldBeTrue();
         var before = _workers.Started.Count;
@@ -236,7 +236,7 @@ public sealed class ReviewLoopTests : ReviewTestsBase
 
         (await Run(Verbs.Review, Verbs.FlightTarget(code), Tower, "pass", "passed with the findings noted")).Error.ShouldBeNull();
 
-        F(code).Review!.State.ShouldBe(ReviewState.Passed);
+        F(code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
         Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewLoopKind);
     }
 
@@ -258,14 +258,14 @@ public sealed class ReviewLoopTests : ReviewTestsBase
         var head = Git(F(code).Worktree, "rev-parse", "HEAD");
 
         (await _legs.ChecksFailedAsync(code, head, Ct)).ShouldBeNull();
-        F(code).Review!.State.ShouldBe(ReviewState.Changes);
+        F(code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
         Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewLoopKind);
 
         // The node sent the last leg round itself (PIL270), as no review's round.
         await Started(_legs, code);
         F(code).ReviewRoundsAllowed.ShouldBeNull();
 
-        var worker = _state.Legs(code).Single(l => l.Name == "parser").Worker!;
+        var worker = _state.Legs(code).Single(l => l.Name == "parser").Worker.ShouldNotBeNull();
         Commit(F(code).Worktree, "fix4.txt");
         (await Run(Verbs.Check, $"flight/{code}/parser", worker, "1")).Ok.ShouldBeTrue();
         var before = _workers.Started.Count;
@@ -298,7 +298,7 @@ public sealed class ReviewLoopTests : ReviewTestsBase
     public async Task TheFlightsOwnWorkerIsNotThePersonAtAHeldLoop()
     {
         var code = await Looping("1", 3, stuck: true);
-        var worker = _state.Legs(code).Single(l => l.Name == "parser").Worker!;
+        var worker = _state.Legs(code).Single(l => l.Name == "parser").Worker.ShouldNotBeNull();
 
         (await Run(Verbs.GoAround, $"flight/{code}/parser", worker, "again")).Error.ShouldNotBeNull().ShouldContain("watchtower's call");
         (await Run(Verbs.StartReview, Verbs.FlightTarget(code), Reviewer(code))).Error.ShouldNotBeNull().ShouldContain("watchtower's call");

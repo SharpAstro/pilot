@@ -313,7 +313,7 @@ public sealed class WatchtowerEndsByDesignTests : IDisposable
     [Fact]
     public void ARowOfAFinishedJobWithNoProcessSaysClaudeCodeEndedItAfterItsTurn()
     {
-        var agent = ClaudeAgentsJson.Parse(AgentRows.List(AgentRows.Background(AgentRows.SessionB, "x", "done", pid: null, status: null)))!.Single();
+        var agent = ClaudeAgentsJson.Parse(AgentRows.List(AgentRows.Background(AgentRows.SessionB, "x", "done", pid: null, status: null))).ShouldNotBeNull().Single();
 
         SessionRowBuilder.Build(agent, TranscriptFacts.None, null, null, SessionRoleInfo.AdHoc, job: Finished()).EndedBecause
             .ShouldBe("Claude Code ended the job after its turn finished (done)");

@@ -36,7 +36,7 @@ public sealed class DuplicatePlannerTests : LegCommanderTestsBase
         var git = _git;
         var options = new NodeOptions(Path.Combine(_root, "node2.sock"), Path.Combine(_root, "data2"), MachinePrefix: "DU1");
         _mine = new LegCommander(_state, _recording, _checks, _github, git, new Planes(git), _flights, options, _clock);
-        var settings = NodeSettings.With(new NodeSettings(), "one-flight-per-repo", ["off"]).Settings!;
+        var settings = NodeSettings.With(new NodeSettings(), "one-flight-per-repo", ["off"]).Settings.ShouldNotBeNull();
         _mine.Models = new RoleModels(settings);
     }
 
@@ -74,8 +74,8 @@ public sealed class DuplicatePlannerTests : LegCommanderTestsBase
         stop.Reason.ShouldBe(SessionEndReasons.DuplicatePlanner);
         var card = _state.Cards().Where(c => c.Kind == LegCommander.DuplicatePlannerEnded).ShouldHaveSingleItem();
         card.Bin.ShouldBe(CardBin.Handled);
-        card.Detail!.ShouldContain("job00001");
-        card.Detail!.ShouldContain("extra001");
+        card.Detail.ShouldNotBeNull().ShouldContain("job00001");
+        card.Detail.ShouldNotBeNull().ShouldContain("extra001");
 
         // The next sweep finds one planner and stops nothing more.
         await _mine.AdvanceAllAsync(Ct);
@@ -93,7 +93,7 @@ public sealed class DuplicatePlannerTests : LegCommanderTestsBase
         await _mine.AdvanceAllAsync(Ct);
 
         _recording.Stops.ShouldHaveSingleItem().Job.ShouldBe("older001");
-        _state.Cards().Where(c => c.Kind == LegCommander.DuplicatePlannerEnded).ShouldHaveSingleItem().Detail!.ShouldContain("newer001");
+        _state.Cards().Where(c => c.Kind == LegCommander.DuplicatePlannerEnded).ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain("newer001");
     }
 
     [Fact]

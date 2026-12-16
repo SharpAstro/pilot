@@ -67,6 +67,7 @@ public sealed class TopBarCountsAlignmentTests
     [Fact]
     public void TheSourceLinesTimeIsLocal()
     {
+        var before = PageTime.Zone;
         PageTime.Zone = TimeZoneInfo.CreateCustomTimeZone("plus11", TimeSpan.FromHours(11), "plus11", "plus11");
         try
         {
@@ -75,7 +76,7 @@ public sealed class TopBarCountsAlignmentTests
         }
         finally
         {
-            PageTime.Zone = null!;
+            PageTime.Zone = before;
         }
     }
 }

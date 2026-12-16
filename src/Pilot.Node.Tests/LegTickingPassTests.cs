@@ -74,7 +74,7 @@ public sealed class LegTickingPassTests : LegCommanderTestsBase
 
     // The worker's session as it ended, long enough ago to be past the watch's idle grace.
     private void WorkerEnded() =>
-        _state.PutSession(Session(L("parser").WorkerJob!, "du1-tia1-parser", SessionState.Ended, TimeSpan.FromMinutes(10)));
+        _state.PutSession(Session(L("parser").WorkerJob.ShouldNotBeNull(), "du1-tia1-parser", SessionState.Ended, TimeSpan.FromMinutes(10)));
 
     private Task<CommandResult> AsTicker(string verb, params string[] args) =>
         _legs.RunAsync(new CommandRequest { Verb = verb, Target = "flight/TIA1/parser", Args = args, Who = Ticker }, Ct);
@@ -155,7 +155,7 @@ public sealed class LegTickingPassTests : LegCommanderTestsBase
     {
         await FlyingAsync(commit: true);
         // Idle, not ended: the worker is still there, so the route is the one past MaxNudges, not the ended one.
-        _state.PutSession(Session(L("parser").WorkerJob!, "du1-tia1-parser", SessionState.Idle, TimeSpan.FromMinutes(10)));
+        _state.PutSession(Session(L("parser").WorkerJob.ShouldNotBeNull(), "du1-tia1-parser", SessionState.Idle, TimeSpan.FromMinutes(10)));
 
         // Two nudges, then the ticker where the ring would have been.
         await _watch.LookAsync(Ct);
@@ -179,7 +179,7 @@ public sealed class LegTickingPassTests : LegCommanderTestsBase
         await FlyingAsync(commit: true);
         WorkerEnded();
         await LookUntilTickerAsync();
-        var worker = L("parser").WorkerJob!;
+        var worker = L("parser").WorkerJob.ShouldNotBeNull();
         var ticker = L("parser").TickerJob.ShouldNotBeNull();
         _state.PutSession(Session(ticker, Ticker, SessionState.Working, TimeSpan.Zero));
 
@@ -215,7 +215,7 @@ public sealed class LegTickingPassTests : LegCommanderTestsBase
         await FlyingAsync(commit: true);
         WorkerEnded();
         await LookUntilTickerAsync();
-        var worker = L("parser").WorkerJob!;
+        var worker = L("parser").WorkerJob.ShouldNotBeNull();
         var ticker = L("parser").TickerJob.ShouldNotBeNull();
 
         await _legs.RestartWorkerAsync("TIA1", "parser", Ct);
@@ -296,14 +296,14 @@ public sealed class LegTickingPassTests : LegCommanderTestsBase
         WorkerEnded();
         await LookUntilTickerAsync();
         (await AsTicker(Verbs.Check, "1")).Ok.ShouldBeTrue();
-        _state.PutSession(Session(L("parser").TickerJob!, Ticker, SessionState.Ended, TimeSpan.FromMinutes(5)));
+        _state.PutSession(Session(L("parser").TickerJob.ShouldNotBeNull(), Ticker, SessionState.Ended, TimeSpan.FromMinutes(5)));
     }
 
     [Fact]
     public async Task A_ticker_that_ended_with_step_two_unticked_sends_the_leg_round_naming_the_step_and_rings_nothing()
     {
         await TickerEndedWithStepTwoUntickedAsync();
-        var worker = L("parser").WorkerJob!;
+        var worker = L("parser").WorkerJob.ShouldNotBeNull();
 
         await _watch.LookAsync(Ct);
 
@@ -325,7 +325,7 @@ public sealed class LegTickingPassTests : LegCommanderTestsBase
     public async Task A_second_ticker_stop_on_the_same_leg_after_its_go_around_rings_worker_idle_once()
     {
         await TickerEndedWithStepTwoUntickedAsync();
-        var worker = L("parser").WorkerJob!;
+        var worker = L("parser").WorkerJob.ShouldNotBeNull();
         await _watch.LookAsync(Ct);
         await Until(() => L("parser").WorkerJob != worker);
 
@@ -380,7 +380,7 @@ public sealed class LegTickingPassTests : LegCommanderTestsBase
         await LookUntilTickerAsync();
         (await AsTicker(Verbs.Check, "1")).Ok.ShouldBeTrue();
         (await AsTicker(Verbs.Check, "2")).Ok.ShouldBeTrue();
-        _state.PutSession(Session(L("parser").TickerJob!, Ticker, SessionState.Ended, TimeSpan.FromMinutes(5)));
+        _state.PutSession(Session(L("parser").TickerJob.ShouldNotBeNull(), Ticker, SessionState.Ended, TimeSpan.FromMinutes(5)));
     }
 
     [Fact]
@@ -434,13 +434,13 @@ public sealed class LegTickingPassTests : LegCommanderTestsBase
         await Until(() => L("parser").Recheck is { Outcome: null });
 
         // The ticker was told its check is rerunning and ended its turn, as told: its session ended, long past the idle grace.
-        _state.PutSession(Session(L("parser").TickerJob!, Ticker, SessionState.Ended, TimeSpan.FromMinutes(5)));
+        _state.PutSession(Session(L("parser").TickerJob.ShouldNotBeNull(), Ticker, SessionState.Ended, TimeSpan.FromMinutes(5)));
         await _watch.LookAsync(Ct);
         _clock.Advance(TimeSpan.FromMinutes(10));
         await _watch.LookAsync(Ct);
 
         _state.Cards().ShouldNotContain(c => c.Bin == CardBin.Ring);
-        _workers.Stopped.ShouldNotContain(L("parser").TickerJob!);
+        _workers.Stopped.ShouldNotContain(L("parser").TickerJob.ShouldNotBeNull());
         // The node's finish is not asked for a second time while the first one's rerun runs.
         _checks.Runs.Count.ShouldBe(1);
 
@@ -483,7 +483,7 @@ public sealed class LegTickingPassTests : LegCommanderTestsBase
         _checks.Runs.ShouldBeEmpty();
         L("parser").State.ShouldBe(LegState.Flying);
         _state.Cards().ShouldNotContain(c => c.Bin == CardBin.Ring);
-        _workers.Stopped.ShouldNotContain(L("parser").TickerJob!);
+        _workers.Stopped.ShouldNotContain(L("parser").TickerJob.ShouldNotBeNull());
 
         // Past the idle grace with no turn of its own, it is stopped and finished as any other.
         _clock.Advance(TimeSpan.FromMinutes(10));
@@ -514,7 +514,7 @@ public sealed class LegTickingPassTests : LegCommanderTestsBase
     public async Task A_node_that_restarted_after_a_ticker_sent_the_leg_round_does_not_send_it_round_a_second_time()
     {
         await TickerEndedWithStepTwoUntickedAsync();
-        var worker = L("parser").WorkerJob!;
+        var worker = L("parser").WorkerJob.ShouldNotBeNull();
         await _watch.LookAsync(Ct);
         await Until(() => L("parser").WorkerJob != worker);
 
@@ -524,7 +524,7 @@ public sealed class LegTickingPassTests : LegCommanderTestsBase
         Commit(flight.Worktree, "More parser");
         WorkerEnded();
         await LookUntilTickerAsync();
-        _state.PutSession(Session(L("parser").TickerJob!, Ticker, SessionState.Ended, TimeSpan.FromMinutes(5)));
+        _state.PutSession(Session(L("parser").TickerJob.ShouldNotBeNull(), Ticker, SessionState.Ended, TimeSpan.FromMinutes(5)));
 
         // A fresh watch over the same state, as after a restart: nothing of the first one's memory is left.
         var restarted = new LegWatch(_state, RunAsync, _clock)
