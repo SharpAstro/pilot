@@ -24,15 +24,24 @@ and far under the test's budget. The captures are `docs/captures/pil1896/setting
 
 ## After the groups-page leg
 
+Measured again on the merged head once the test read the node's table by its columns (the first numbers, 14.3 ms and 0.9 ms, were of rows whose one
+choice was `needed=False`). Each test ran in a process of its own on a quiet machine (`pilot run --alone --local`): run side by side, as the test
+project does by default, the same page reads 30 ms.
+
 | Page | Rows | Size | Best frame |
 |---|---|---|---|
-| Settings, before the flight | 82 | 1600x900 | 6.9 ms |
-| Settings, after the row-fixes leg | 82 | 1600x900 | 13.4 ms |
-| Settings, groups page, every group open | 83 | 1600x900 | 14.3 ms |
-| Settings, groups page, all groups folded | 83 | 1600x900 | 0.9 ms |
+| Settings, one list (a node that sends no groups) | 83 | 1600x900 | 15.8 ms |
+| Settings, groups page, every group open | 83 | 1600x900 | 17.7 ms |
+| Settings, groups page, all groups folded | 83 | 1600x900 | 2.0 ms |
 
-Same method (`SettingsGroupsCaptureTests.TheFrameTimeWithEveryGroupOpenAndWithAllFoldedIsRecorded`: best of 15 frames after 40 warm-up frames, Standard
-palette): the node's 80 real settings dealt into five groups, plus the Setup, Notifications and Grants sections. With every group open the page costs
-about one headings' worth more than after the row-fixes leg, still under one 60 Hz frame (16.7 ms). A folded group builds no rows, so with the default
-folds a person draws a frame in under a millisecond. Hidden settings are not built either. The captures are `docs/captures/pil1896/settings-<state>-<width>-<palette>.png`
-(states: folded, open, searched-hidden, cloud-off, cloud-on-missing, cloud-on-complete) and the terminal frames `settings-terminal-<columns>-<folded|open>.txt`.
+`SettingsPageCaptureTests.TheFrameTimeOfTheSettingsPageWithAllRowsIsRecorded` and
+`SettingsGroupsCaptureTests.TheFrameTimeWithEveryGroupOpenAndWithAllFoldedIsRecorded`: best of 15 frames after 40 warm-up frames, Standard palette. Compare
+these three with each other; the 6.9 ms and 13.4 ms above are of another day's machine and were not taken alone.
+
+- Every group open is the most the page can draw: the node's real settings in their ten groups with the conditions taken off, so no row is hidden. The
+  headings and the jump list cost about 2 ms over the one list, and the whole is **just over one 60 Hz frame (16.7 ms)**. A frame is drawn when something changes, not all the time.
+- What costs is the rows, not the groups: each description is a wrapped run of words since the row-fixes leg. A folded group builds no rows and a hidden
+  setting is not built, so the page as it opens (This machine alone) is far nearer the folded number.
+
+The captures are `docs/captures/pil1896/settings-<state>-<width>-<palette>.png` (states: folded, open, searched-hidden, cloud-off, cloud-on-missing,
+cloud-on-complete) and the terminal frames `settings-terminal-<columns>-<folded|open>.txt`.

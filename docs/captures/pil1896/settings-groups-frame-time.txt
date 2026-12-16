@@ -1,2 +1,2 @@
-settings page, 83 rows, every group open, 1600x900: best frame 14.3 ms
-settings page, 83 rows, all groups folded, 1600x900: best frame 0.9 ms
+settings page, 83 rows, every group open, 1600x900: best frame 17.7 ms
+settings page, 83 rows, all groups folded, 1600x900: best frame 2.0 ms
