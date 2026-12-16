@@ -135,6 +135,10 @@ internal sealed class AboutCard
     /// </summary>
     public static readonly (string Mark, string What) AwayMark = (Followable.Away.Trim(), "a link that opens elsewhere (the browser, a folder)");
 
+    /// <summary>What the icons of the Flights header's counts mean, in its order: a terminal has no hover to say it.</summary>
+    public static (string Marks, string What) CountMarks =>
+        (string.Join(" ", CountIcon.Flights.Select(i => i.Glyph)), string.Join(", ", CountIcon.Flights.Select(i => i.Word)));
+
     /// <summary>Whether the card shows, over the page.</summary>
     public bool IsOpen { get; private set; }
 
@@ -256,6 +260,7 @@ internal sealed class AboutCard
             rows.Add(Line(keys, what, night));
         }
         rows.Add(Line(AwayMark.Mark, AwayMark.What, night));
+        rows.Add(Line(CountMarks.Marks, CountMarks.What, night));
         if (KeysFirst && facts.Count > 0)
         {
             rows.Add(Layout.Builder.Text(FactsHeading, 13f, bright).RowH(24f));

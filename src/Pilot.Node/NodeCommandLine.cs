@@ -232,7 +232,7 @@ public static class NodeCommandLine
             return 0;
         });
 
-        var root = new RootCommand("pilot v2's node: one per machine, the one writer of its flights, legs, cards and sessions")
+        var root = new RootCommand("pilot's node: one per machine, the one writer of its flights, legs, cards and sessions")
         {
             Options = { socket, data, machine, noWatchtower, watchtowerFolder, lan, lanPort, localOnly, maxJobs, jobMemory, updatePolicy, updateChannel, releaseFeed, repoRoot, after },
             Subcommands = { hook, mergeGuard, hooks, autostart, watchdog, setup, reviewCost },

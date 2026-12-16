@@ -7,7 +7,7 @@ using SharpAstro.AppShell;
 using SharpAstro.Png;
 using static SDL3.SDL;
 
-// pilot v2's GUI: every session on the machine as a row, live from the node, and a bar to say something to the
+// pilot's GUI: every session on the machine as a row, live from the node, and a bar to say something to the
 // selected one. --snapshot shows a file instead (the bundled sample is the contract's); --say says one thing and
 // exits.
 ConsoleOutput.AttachToParent();
@@ -250,14 +250,14 @@ if (gate is null)
 {
     if (InstanceGate.TryHandOff(gateChannel, linkArgument ?? string.Empty, TimeSpan.FromSeconds(5)))
     {
-        Note("pilot-gui: pilot v2's window is already open; raised it instead of opening another.");
+        Note("pilot-gui: pilot's window is already open; raised it instead of opening another.");
         return 0;
     }
 
-    Note("pilot-gui: another pilot v2 window holds the gate but did not answer; opening one anyway.");
+    Note("pilot-gui: another pilot window holds the gate but did not answer; opening one anyway.");
 }
 
-var Title = remoteEndpoint is null ? "pilot v2 · sessions" : $"pilot v2 · {remoteEndpoint}";
+var Title = remoteEndpoint is null ? "pilot" : $"pilot · {remoteEndpoint}";
 // Who the app is, for the taskbar grouping, the process name and a power-inhibit reason. The version is the GUI assembly's
 // informational version, read by reflection and passed whole with its "+<sha>" source-revision suffix (null lets SDL fill it
 // from the entry assembly). clickThroughOnFocus (true) and keepDisplayAwake
@@ -1543,7 +1543,7 @@ loop.CheckNeedsRedraw = () =>
 // and screenshots the real swapchain, which the CPU --capture never shows.
 using var inspector = DebugInspector.Attach(loop, new DebugInspectorOptions
 {
-    AppName = "pilot v2",
+    AppName = "pilot",
     WindowTitle = () => Title,
     GetRegions = () =>
     {

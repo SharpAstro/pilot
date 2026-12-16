@@ -39,11 +39,14 @@ internal static class FlowRow
     /// pixels and in terminal cells alike, where a reserve in design units is not.
     /// </summary>
     public static Layout.Node Of(float room, float gap, Layout.Node trailing, IEnumerable<Layout.Node> items) =>
-        Layout.Builder.WrapH([.. items.Select(item => Cell(item, room))])
-            .WithGap(gap)
-            .WithFirstLineTrailing(trailing)
-            .WStar()
-            .HAuto();
+        OfCells(gap, trailing, items.Select(item => Cell(item, room)));
+
+    /// <summary>As above for <paramref name="cells"/> the caller made itself (<see cref="Cell"/>, <see cref="Middle"/>); a null <paramref name="trailing"/> is none.</summary>
+    public static Layout.Node OfCells(float gap, Layout.Node? trailing, IEnumerable<Layout.Node> cells)
+    {
+        var flow = Layout.Builder.WrapH([.. cells]).WithGap(gap);
+        return (trailing is null ? flow : flow.WithFirstLineTrailing(trailing)).WStar().HAuto();
+    }
 
     /// <summary>
     /// One item of a flow, beside a <see cref="Strut"/> of a line and <paramref name="room"/> above and below it, so the cell is as
@@ -51,6 +54,14 @@ internal static class FlowRow
     /// </summary>
     public static Layout.Node Cell(Layout.Node item, float room) =>
         Layout.Builder.HStack(item, Strut(room)).WAuto().HAuto();
+
+    /// <summary>
+    /// A <see cref="Cell"/> with <paramref name="item"/> in its middle, for controls of different heights on one line: a Cell stands its item at the row's
+    /// top, so a switch's word stood higher than a button's. The item has a box of its own because DIR.Lib's engine takes a child's height from its full
+    /// form even when it draws its narrow one (SharpAstro/DIR.Lib#422): a pill bar wrapped onto two rows was centred as if it were one, and its second row lay over the next line.
+    /// </summary>
+    public static Layout.Node Middle(Layout.Node item, float room) =>
+        Layout.Builder.HStack(Layout.Builder.VStack(item).WAuto().HAuto(), Strut(room)).CrossCenter().WAuto().HAuto();
 
     /// <summary>
     /// A row of no width, said as what it is: one <see cref="Line"/> of text and <paramref name="room"/> above and below it, a

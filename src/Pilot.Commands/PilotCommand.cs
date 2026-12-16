@@ -115,7 +115,7 @@ public static partial class PilotCommand
         var chat = tree.ChatCommand();
         var strays = tree.StraysCommand();
 
-        var root = new RootCommand("pilot v2's command line, against this machine's node or one on the LAN (--node). Inside a flight's plane, --leg defaults to its flying leg.")
+        var root = new RootCommand("pilot's command line, against this machine's node or one on the LAN (--node). Inside a flight's plane, --leg defaults to its flying leg.")
         {
             Options = { tree.socket, tree.node, tree.outputFormat },
             Subcommands = { status, attachments, sessions, sessionCommand,reposCommand, repoCommand, prsCommand, issueCommand, idea, ideas, design, designs, flight, followUp, legCommand, checkCommand, artifact, cards, cardCommand, answer, dismiss, say, sayAll, compact, note, order, orders, schedule, schedules, review, runCommand, testCommand, buildCommand, gitCommand, benchCommand, jobsCommand, mergesCommand, spendCommand, decisionsCommand, jobShow, tell, chat, watchtower, digest, summary, summarise, reviewCost, update, nodeCommand, archive, ring, flag, handled, investigated, nodes, connectNode, grants, settings, logs, strays, gui },

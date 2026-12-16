@@ -1,3 +1,4 @@
+using Console.Lib;
 using DIR.Lib;
 using Layout = DIR.Lib.Layout;
 
@@ -15,6 +16,10 @@ internal static class HeaderBar
     /// <summary>Whether <paramref name="node"/> is the button or header bar segment whose action is <paramref name="action"/>.</summary>
     public static bool Is(Layout.Node node, string action) =>
         node.Hit is HitResult.ButtonHit b && b.Action == action;
+
+    /// <summary>What the Flights header says of its hidden flights (<c>3 landed hidden: click to show everything</c>): the tooltip of its icon and number, none when nothing is hidden.</summary>
+    public static string? HiddenSaid(Layout.Node tree) =>
+        Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 200, 50), CellMeasureContext.PixelAuthored).Select(a => a.Node).FirstOrDefault(n => Is(n, "flights:play-all"))?.Tooltip;
 
     /// <summary>Whether <paramref name="node"/> is a segment of the node bar or the In play bar.</summary>
     public static bool IsSegment(Layout.Node node) =>

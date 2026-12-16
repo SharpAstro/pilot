@@ -296,8 +296,8 @@ public sealed class FlightDetailTests
 
         // Nothing is drawn past the page's right edge: the long words broke at their separators instead of running off it.
         texts.Where(a => a.Bounds.Right > width + 0.5f).Select(a => ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value).ShouldBeEmpty();
-        // Each path is more than one leaf, each of them selectable and none carrying a space the path did not have.
-        var pieces = texts.Select(a => (Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Where(t => path.Contains(t.Value.TrimEnd(), StringComparison.Ordinal) && t.Value.Length > 3).ToList();
+        // Each path is more than one leaf, each of them selectable and none carrying a space the path did not have. The page's title, Flights, is in the path too.
+        var pieces = texts.Select(a => (Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Where(t => path.Contains(t.Value.TrimEnd(), StringComparison.Ordinal) && t.Value.Length > 3 && t.Value != "Flights").ToList();
         pieces.Count.ShouldBeGreaterThan(2);
         pieces.ShouldAllBe(t => t.Selectable);
         // The leaves in reading order, joined, are the report's own words: the path appears whole twice, the name twice.
