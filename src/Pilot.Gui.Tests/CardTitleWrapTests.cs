@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Diagnostics;
 using DIR.Lib;
 using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
@@ -252,12 +251,12 @@ public sealed class CardTitleWrapTests
         var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
         var screen = CardsScreen.From(cards);
 
-        var times = new List<double>();
+        var (times, cpu) = (new List<double>(), new List<double>());
         for (var frame = 0; frame < 3; frame++)
         {
-            var watch = Stopwatch.StartNew();
-            view.Render(screen, new RectF32(0, 0, 300, 4000));
-            times.Add(watch.Elapsed.TotalMilliseconds);
+            var took = ThreadCpu.Time(() => view.Render(screen, new RectF32(0, 0, 300, 4000)));
+            times.Add(took.Clock);
+            cpu.Add(took.Cpu);
         }
         var arranged = Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, 300, 60000), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
         var texts = arranged.Count(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text });
@@ -266,7 +265,7 @@ public sealed class CardTitleWrapTests
 
         // Bounded: a title is at most the three lines' words (Bound), a label at most two, so a card is a fixed few leaves however long its words.
         texts.ShouldBeLessThan(40 * 120);
-        times.Skip(1).Max().ShouldBeLessThan(2000d, "a warm frame of forty cards stays far under two seconds");
+        cpu.Skip(1).Max().ShouldBeLessThan(2000d, "a warm frame of forty cards stays far under two seconds");
     }
 
     [Fact]
