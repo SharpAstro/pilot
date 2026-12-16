@@ -98,7 +98,7 @@ public sealed class FlightCodeTests
         {
             var code = FlightCodes.Next("TIA", 1611, flights);
             code.ShouldBe($"TIA1611{suffix}");
-            flights.Add(Flight(code!, "tianwen") with { State = FlightState.Landed });
+            flights.Add(Flight(code.ShouldNotBeNull(), "tianwen") with { State = FlightState.Landed });
         }
         FlightCodes.Next("TIA", 1611, flights).ShouldBeNull();
     }
@@ -607,9 +607,9 @@ public sealed class PlaneSettingsTests : IDisposable
         PlaneSettings.DisableRepoMcpServers(_plane).ShouldBe(["sdl-ui-inspector", "console-inspector"]);
         PlaneSettings.DisableRepoMcpServers(_plane);
 
-        var written = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.AsObject();
-        written["disabledMcpjsonServers"]!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["console-inspector", "sdl-ui-inspector"]);
-        written["permissions"]!["allow"]![0]!.GetValue<string>().ShouldBe("Bash(ls:*)");
+        var written = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file)).ShouldNotBeNull().AsObject();
+        written["disabledMcpjsonServers"].ShouldNotBeNull().AsArray().Select(n => n.ShouldNotBeNull().GetValue<string>()).ShouldBe(["console-inspector", "sdl-ui-inspector"]);
+        written["permissions"].ShouldNotBeNull()["allow"].ShouldNotBeNull()[0].ShouldNotBeNull().GetValue<string>().ShouldBe("Bash(ls:*)");
     }
 }
 

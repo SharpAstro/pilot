@@ -160,7 +160,7 @@ public sealed class NodeWaitTests : IDisposable
         var (restarting, _, said) = await WaitOnARefusingNode(new NodeWait(short1, time: clock), clock);
         restarting.ShouldBeGreaterThan(TimeSpan.FromMinutes(2.5));
         restarting.ShouldBeLessThanOrEqualTo(TimeSpan.FromMinutes(3));
-        said!.ShouldContain("it is restarting (restart: the settings changed)");
+        said.ShouldNotBeNull().ShouldContain("it is restarting (restart: the settings changed)");
 
         clock = new JumpingClock();
         WriteRun("update swap: 2.0.13", Start);

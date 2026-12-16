@@ -242,7 +242,7 @@ public sealed class McpParentTests : IDisposable
         WaitUntilExeced(root, "mcp");
         await root.StandardInput.WriteLineAsync(Initialize);
         await root.StandardInput.FlushAsync(Ct);
-        (await root.StandardOutput.ReadLineAsync(Ct).AsTask().WaitAsync(Bound, Ct))!.ShouldContain("\"serverInfo\"");
+        (await root.StandardOutput.ReadLineAsync(Ct).AsTask().WaitAsync(Bound, Ct)).ShouldNotBeNull().ShouldContain("\"serverInfo\"");
 
         await File.WriteAllTextAsync(Path.Combine(_folder, "VERSION"), "99.0.0 win-x64\n", Ct);
         await root.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":2,"method":"ping"}""");

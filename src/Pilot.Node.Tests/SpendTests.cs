@@ -182,13 +182,13 @@ public sealed class SpendTests : IDisposable
         // Without a reset, or with one already past, it is the span back from now.
         var counted = ledger.Report("5h", now, TimeZoneInfo.Utc, null).ShouldNotBeNull();
         (counted.From, counted.To, counted.FromAccount).ShouldBe((now.AddHours(-5), now, false));
-        ledger.Report("5h", now, TimeZoneInfo.Utc, usage with { FiveHour = new UsageWindow { UsedPercent = 1, ResetsAt = now.AddMinutes(-1) } })!.From.ShouldBe(now.AddHours(-5));
+        ledger.Report("5h", now, TimeZoneInfo.Utc, usage with { FiveHour = new UsageWindow { UsedPercent = 1, ResetsAt = now.AddMinutes(-1) } }).ShouldNotBeNull().From.ShouldBe(now.AddHours(-5));
 
         // The account's week began five days ago, so the entry three days back is in it and the one eight days back is not.
         var week = ledger.Report("week", now, TimeZoneInfo.Utc, usage).ShouldNotBeNull();
         (week.From, week.To).ShouldBe((now.AddDays(-5), now.AddDays(2)));
         week.Messages.ShouldBe(3);
-        ledger.Report("week", now, TimeZoneInfo.Utc, null)!.Messages.ShouldBe(3);
+        ledger.Report("week", now, TimeZoneInfo.Utc, null).ShouldNotBeNull().Messages.ShouldBe(3);
 
         // Today is the local day: 06:00 and 10:30 are in it in UTC, but not for a zone 13 h ahead, whose day began at 11:00 UTC.
         var today = ledger.Report("today", now, TimeZoneInfo.Utc, null).ShouldNotBeNull();
@@ -227,8 +227,8 @@ public sealed class SpendTests : IDisposable
         {
             thirds.Record("t" + i, "n", new SessionRoleInfo(SessionRole.Worker, "F" + i, null, null), "worker", 0, [new SpendMessage("t" + i, new MessageUsage(1, 0, 0, 0), at, "m", null)], at);
         }
-        thirds.Report("today", at, TimeZoneInfo.Utc, null)!.Flights.Sum(r => r.Share).ShouldBe(100, 1e-9);
-        new SpendLedger().Report("today", at, TimeZoneInfo.Utc, null)!.Flights.ShouldBeEmpty();
+        thirds.Report("today", at, TimeZoneInfo.Utc, null).ShouldNotBeNull().Flights.Sum(r => r.Share).ShouldBe(100, 1e-9);
+        new SpendLedger().Report("today", at, TimeZoneInfo.Utc, null).ShouldNotBeNull().Flights.ShouldBeEmpty();
     }
 
     [Fact]

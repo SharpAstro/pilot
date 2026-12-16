@@ -186,7 +186,7 @@ public sealed class CurrentSessionTests : IDisposable
         var refused = await messenger.SayAsync(say with { Target = "session/t0000001" }, Ct);
 
         refused.Ok.ShouldBeFalse();
-        refused.Error!.ShouldContain("was replaced by t0000002");
+        refused.Error.ShouldNotBeNull().ShouldContain("was replaced by t0000002");
         delivery.Calls.ShouldBeEmpty();
     }
 
@@ -271,7 +271,7 @@ public sealed class CurrentSessionTests : IDisposable
         var started = _workers.Started.Count;
         started.ShouldBe(1);
         Row("job00001", "du1-watchtower", SessionState.Idle, startedAt: Start);
-        _tower.Current()!.Id.ShouldBe("job00001");
+        _tower.Current().ShouldNotBeNull().Id.ShouldBe("job00001");
         _state.RemoveSession("job00001");
 
         // The older ended session is not adopted as current.

@@ -156,12 +156,12 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
         {
             var legacy = current.FirstOrDefault(e => e.Name is null && Same(e.Address, address));
             found = current.FirstOrDefault(e => Same(e.Name, name));
-            if (found is null && legacy is null)
+            if ((found ?? legacy) is not { } existing)
             {
                 return false;
             }
             // The entry of this name is the one kept; an old entry of this address is the same node's, so it goes, or becomes the named one.
-            var kept = (found ?? legacy!) with { Name = name, Address = address };
+            var kept = existing with { Name = name, Address = address };
             current.RemoveAll(e => Same(e.Name, name) || (e.Name is null && Same(e.Address, address)));
             current.Add(kept);
             found = kept;

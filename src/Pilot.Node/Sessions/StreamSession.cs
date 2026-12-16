@@ -1093,7 +1093,7 @@ public sealed class StreamSession : IAsyncDisposable
                 var options = new List<AskOption>();
                 if (item.TryGetProperty("options", out var offered) && offered.ValueKind == JsonValueKind.Array)
                 {
-                    options.AddRange(offered.EnumerateArray().Where(o => Str(o, "label") is { Length: > 0 }).Select(o => new AskOption(Str(o, "label")!, Str(o, "description"))));
+                    options.AddRange(offered.EnumerateArray().Select(o => Str(o, "label") is { Length: > 0 } label ? new AskOption(label, Str(o, "description")) : null).OfType<AskOption>());
                 }
                 questions.Add(new AskQuestion(text, Str(item, "header"), item.TryGetProperty("multiSelect", out var multi) && multi.ValueKind == JsonValueKind.True, options));
             }
@@ -1398,9 +1398,9 @@ public sealed class ClaudeStreamProcessLauncher : IStreamProcessLauncher
         {
             _contained = contained;
             var process = _process = contained.Process;
-            _stdin = new StreamWriter(contained.StandardInput!, new System.Text.UTF8Encoding(false));
-            _stdout = new StreamReader(contained.StandardOutput!, System.Text.Encoding.UTF8);
-            _stderr = new StreamReader(contained.StandardError!, System.Text.Encoding.UTF8);
+            _stdin = new StreamWriter(contained.StandardInput ?? throw new InvalidOperationException("the contained claude process has no redirected standard input"), new System.Text.UTF8Encoding(false));
+            _stdout = new StreamReader(contained.StandardOutput ?? throw new InvalidOperationException("the contained claude process has no redirected standard output"), System.Text.Encoding.UTF8);
+            _stderr = new StreamReader(contained.StandardError ?? throw new InvalidOperationException("the contained claude process has no redirected standard error"), System.Text.Encoding.UTF8);
             // Standard error is drained, or a chatty claude would block on a full pipe; the last lines are kept for an exit report.
             _ = Task.Run(async () =>
             {

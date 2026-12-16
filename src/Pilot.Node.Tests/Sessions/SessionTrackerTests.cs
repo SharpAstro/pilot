@@ -119,7 +119,7 @@ public sealed class SessionTrackerTests : IDisposable
         var shot = Path.Combine(_profile.Folder, "shot.png");
         File.WriteAllBytes(shot, [0x89, 0x50, 0x4E, 0x47]);
         var kept = attachments.Keep("a1b2c3d4", new Artifact { Title = "shot", Location = shot, At = Start }, null);
-        var copy = attachments.PathOf("a1b2c3d4", kept.Attachment!, "png");
+        var copy = attachments.PathOf("a1b2c3d4", kept.Attachment.ShouldNotBeNull(), "png");
         File.Exists(copy).ShouldBeTrue();
 
         _agents.Json = "[]";
@@ -380,7 +380,7 @@ public sealed class SessionTrackerTests : IDisposable
         }
         _agents.Json = AgentRows.List(
             AgentRows.Background(AgentRows.SessionB, "pil269-stale", "working", pid: 4343, status: "busy"),
-            AgentRows.Background(resumedId, _tracker.ListedName(tower)!, "working", pid: 4244, status: "busy"));
+            AgentRows.Background(resumedId, _tracker.ListedName(tower).ShouldNotBeNull(), "working", pid: 4244, status: "busy"));
         await PollAsync();
 
         var rows = _state.Sessions();

@@ -78,12 +78,12 @@ public sealed class DesignBuildTests : IDisposable
         text.ShouldContain(Path.Combine(folder, "renders", "list.png"));
         text.ShouldContain(Path.Combine(folder, "renders", "detail.png"));
         text.ShouldContain(Path.Combine(folder, "prototype.json"));
-        text.ShouldContain(design.PrototypeSha256!);
+        text.ShouldContain(design.PrototypeSha256.ShouldNotBeNull());
         var flight = _state.Flights().ShouldHaveSingleItem();
         flight.Code.ShouldBe(built.Made);
         var recorded = flight.Designs.ShouldHaveSingleItem();
         (recorded.Id, recorded.Version, recorded.Sha256).ShouldBe((design.Id, 1, design.PrototypeSha256));
-        var build = _store.Find(design.Id)!.Builds.ShouldHaveSingleItem();
+        var build = _store.Find(design.Id).ShouldNotBeNull().Builds.ShouldHaveSingleItem();
         (build.Version, build.Flight, build.Repo).ShouldBe((1, flight.Code, "pilot"));
     }
 
@@ -117,7 +117,7 @@ public sealed class DesignBuildTests : IDisposable
         var again = await Build(design.Id);
 
         again.Ok.ShouldBeFalse();
-        again.Error.ShouldNotBeNull().ShouldContain(first.Made!);
+        again.Error.ShouldNotBeNull().ShouldContain(first.Made.ShouldNotBeNull());
         _github.IssuesCreated.Count.ShouldBe(1);
 
         _state.PutFlight(_state.Flights().Single() with { State = FlightState.Landed });
@@ -125,7 +125,7 @@ public sealed class DesignBuildTests : IDisposable
 
         third.Ok.ShouldBeTrue(third.Error);
         _github.IssuesCreated.Count.ShouldBe(2);
-        _store.Find(design.Id)!.Builds.Length.ShouldBe(2);
+        _store.Find(design.Id).ShouldNotBeNull().Builds.Length.ShouldBe(2);
     }
 
     [Fact]
@@ -176,8 +176,8 @@ public sealed class DesignBuildTests : IDisposable
         var recorded = flight.Designs.ShouldHaveSingleItem();
         (flight.FromIdea, recorded.Id, recorded.Version, recorded.Sha256).ShouldBe(("I1", design.Id, 1, design.PrototypeSha256));
         // One comment on the idea's issue, the build's whole text: plan-idea's own "Designs:" line is left out for a build (#1180 R1.4).
-        _github.IssueComments.Where(c => c.Number == 1).ShouldHaveSingleItem().Body.ShouldContain(design.PrototypeSha256!);
-        _store.Find(design.Id)!.Builds.ShouldHaveSingleItem().Issue.ShouldBe(1);
+        _github.IssueComments.Where(c => c.Number == 1).ShouldHaveSingleItem().Body.ShouldContain(design.PrototypeSha256.ShouldNotBeNull());
+        _store.Find(design.Id).ShouldNotBeNull().Builds.ShouldHaveSingleItem().Issue.ShouldBe(1);
     }
 
     [Fact]
@@ -207,10 +207,10 @@ public sealed class DesignBuildTests : IDisposable
         (recorded.Id, recorded.Version).ShouldBe((design.Id, 2));
         flight.Repo.ShouldBe("pilot");
         flight.FromIdea.ShouldBeNull();
-        var latest = _store.Find(design.Id)!.Builds.Last();
+        var latest = _store.Find(design.Id).ShouldNotBeNull().Builds.Last();
         (latest.Repo, latest.Version, latest.Flight).ShouldBe(("pilot", 2, second.Made));
         latest.Issue.ShouldNotBe(1);
-        _store.Find(design.Id)!.Builds.Length.ShouldBe(2);
+        _store.Find(design.Id).ShouldNotBeNull().Builds.Length.ShouldBe(2);
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public sealed class DesignBuildTests : IDisposable
 
         again.Ok.ShouldBeFalse();
         again.Error.ShouldNotBeNull().ShouldContain("is being built already");
-        again.Error.ShouldContain(first.Made!);
+        again.Error.ShouldContain(first.Made.ShouldNotBeNull());
         _github.IssuesCreated.Count.ShouldBe(issuesBefore);
 
         _state.PutFlight(_state.Flights().Single() with { State = FlightState.Landed });
@@ -251,7 +251,7 @@ public sealed class DesignBuildTests : IDisposable
         var built = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(design.Id), Args = [], Who = "tests" }, Ct);
 
         built.Ok.ShouldBeTrue(built.Error);
-        _store.Find(design.Id)!.RepoId.ShouldBe("TIA-DSN3");
+        _store.Find(design.Id).ShouldNotBeNull().RepoId.ShouldBe("TIA-DSN3");
         var issue = _github.IssuesCreated.Last(i => i.Title.StartsWith("Build ", StringComparison.Ordinal));
         issue.Title.ShouldBe("Build Night list (TIA-DSN3 v1)");
         var text = issue.Body.ShouldNotBeNull();
@@ -261,7 +261,7 @@ public sealed class DesignBuildTests : IDisposable
         text.ShouldNotContain("show " + design.Id);
         var recorded = _state.Flights().Single(f => f.Code == built.Made).Designs.ShouldHaveSingleItem();
         recorded.Id.ShouldBe("TIA-DSN3");
-        _store.Find("TIA-DSN3")!.Builds.ShouldHaveSingleItem().Flight.ShouldBe(built.Made);
+        _store.Find("TIA-DSN3").ShouldNotBeNull().Builds.ShouldHaveSingleItem().Flight.ShouldBe(built.Made);
     }
 
     [Fact]
@@ -270,7 +270,7 @@ public sealed class DesignBuildTests : IDisposable
         var design = Design("tianwen");
         var first = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(design.Id), Args = [], Who = "tests" }, Ct);
         first.Ok.ShouldBeTrue(first.Error);
-        var repoId = _store.Find(design.Id)!.RepoId!;
+        var repoId = _store.Find(design.Id).ShouldNotBeNull().RepoId.ShouldNotBeNull();
 
         var again = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(repoId), Args = [], Who = "tests" }, Ct);
 
@@ -303,7 +303,7 @@ public sealed class DesignBuildTests : IDisposable
         built.Ok.ShouldBeTrue(built.Error);
         _github.IssuesCreated.Last().Title.ShouldBe($"Build Night list ({design.Id} v1)");
         _state.Flights().Single().Designs.ShouldHaveSingleItem().Id.ShouldBe(design.Id);
-        _store.Find(design.Id)!.RepoId.ShouldBeNull();
+        _store.Find(design.Id).ShouldNotBeNull().RepoId.ShouldBeNull();
     }
 
     [Fact]
@@ -315,7 +315,7 @@ public sealed class DesignBuildTests : IDisposable
         var built = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(design.Id), Args = [], Who = "tests" }, Ct);
 
         built.Ok.ShouldBeTrue(built.Error);
-        _store.Find(design.Id)!.RepoId.ShouldBeNull();
+        _store.Find(design.Id).ShouldNotBeNull().RepoId.ShouldBeNull();
         _github.IssuesCreated.Last().Title.ShouldBe($"Build Night list ({design.Id} v1)");
         _state.Flights().Single(f => f.Code == built.Made).Designs.ShouldHaveSingleItem().Id.ShouldBe(design.Id);
         var log = _log.ToString();
@@ -335,7 +335,7 @@ public sealed class DesignBuildTests : IDisposable
         var built = await _minting.RunAsync(new CommandRequest { Verb = Verbs.DesignBuild, Target = Verbs.DesignTarget(design.Id), Args = [], Who = "tests" }, Ct);
 
         built.Ok.ShouldBeTrue(built.Error);
-        _store.Find(design.Id)!.RepoId.ShouldBeNull();
+        _store.Find(design.Id).ShouldNotBeNull().RepoId.ShouldBeNull();
         _state.Flights().Single(f => f.Code == built.Made).Designs.ShouldHaveSingleItem().Id.ShouldBe(design.Id);
         _log.ToString().ShouldContain("is held");
     }

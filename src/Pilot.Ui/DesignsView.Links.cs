@@ -49,7 +49,7 @@ internal sealed partial class DesignsView<TSurface>
             var repo = IdeaIds.Parse(q).Ref?.Repo ?? IdeaIds.DefaultRepo;
             parts.Add(LinkedThing.Chip($"designs:for-idea:{repo}", IdeaName(q), idea is null ? null : idea.Title, idea is null ? null : LinkedThing.StateText(idea.State),
                 Bright, ChippedHover, Dim, $"Open the idea {q} on the Ideas page", OnIdea is null ? null : _ => OnIdea(q),
-                can ? () => OnLinkIdea!(row.Id, q, false) : null, $"Take the link of {IdeaName(q)} to this design away").HFixed(height));
+                can && OnLinkIdea is { } unlink ? () => unlink(row.Id, q, false) : null, $"Take the link of {IdeaName(q)} to this design away").HFixed(height));
         }
         if (can)
         {
@@ -70,6 +70,10 @@ internal sealed partial class DesignsView<TSurface>
             yield break;
         }
         var row = page.Detail.Row;
+        if (OnLinkIdea is not { } link)
+        {
+            yield break;
+        }
         var linked = row.Ideas().ToHashSet(StringComparer.OrdinalIgnoreCase);
         var free = _ideas.Where(i => i.State != IdeaState.Dropped && !linked.Contains(i.Qualified)).ToList();
         if (free.Count == 0)
@@ -87,7 +91,7 @@ internal sealed partial class DesignsView<TSurface>
                 .Follows(new HitResult.ButtonHit($"designs:pick-idea:{idea.Repo}:{idea.Id}"), _ =>
                 {
                     _pickingIdea = false;
-                    OnLinkIdea!(row.Id, q, true);
+                    link(row.Id, q, true);
                 }));
         }
         if (free.Count > PickerRows)

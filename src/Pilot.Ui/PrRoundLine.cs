@@ -71,7 +71,7 @@ internal sealed record PrRoundLine
                 continue;
             }
             var session = fixing ? fixer : SessionPick.ByName(all, review.Reviewer);
-            var sessionName = fixing ? review.Fixer! : review.Reviewer;
+            var sessionName = fixing && review.Fixer is { } fixerName ? fixerName : review.Reviewer;
             var state = fixing ? "fixing" : "reviewing";
             lines.Add(new PrRoundLine
             {

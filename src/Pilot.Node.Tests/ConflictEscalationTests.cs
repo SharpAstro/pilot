@@ -42,7 +42,7 @@ public sealed class ConflictEscalationTests : ReviewTestsBase
     {
         var leg = Leg(code);
         leg.State.ShouldBe(LegState.Flying);
-        (await Run(Verbs.FinishLeg, Verbs.LegTarget(code, leg.Name), leg.Worker!, "failed", report)).Error.ShouldBeNull();
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(code, leg.Name), leg.Worker.ShouldNotBeNull(), "failed", report)).Error.ShouldBeNull();
         await Started(_legs, code);
     }
 
@@ -98,7 +98,7 @@ public sealed class ConflictEscalationTests : ReviewTestsBase
     public async Task ADoneWorkerWhosePlaneStillConflictsAtTheSameBaseHeadCountsAsFailed()
     {
         var flight = await FirstWorker("63");
-        var worker = Leg(flight.Code).Worker!;
+        var worker = Leg(flight.Code).Worker.ShouldNotBeNull();
         // It ends its leg done with nothing merged: a test merge of the base into its plane still conflicts.
         (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, "parser"), worker, "1")).Ok.ShouldBeTrue();
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "parser"), worker, "done", "merged it")).Error.ShouldBeNull();
@@ -113,7 +113,7 @@ public sealed class ConflictEscalationTests : ReviewTestsBase
     public async Task ADoneWorkerThatMergedTheBaseEndsTheLadderAndTheLegIsDone()
     {
         var flight = await FirstWorker("64");
-        var worker = Leg(flight.Code).Worker!;
+        var worker = Leg(flight.Code).Worker.ShouldNotBeNull();
         Git(flight.Worktree, "fetch", "-q", "origin");
         try
         {
@@ -162,7 +162,7 @@ public sealed class ConflictEscalationTests : ReviewTestsBase
         await Fail(flight.Code);
         var started = _workers.Started.Count;
 
-        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "parser"), Leg(flight.Code).Worker!, "failed", Decision)).Error.ShouldBeNull();
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "parser"), Leg(flight.Code).Worker.ShouldNotBeNull(), "failed", Decision)).Error.ShouldBeNull();
 
         _workers.Started.Count.ShouldBe(started);
         var card = Open().Where(c => c.Bin == CardBin.Ring).ShouldHaveSingleItem();
@@ -179,16 +179,16 @@ public sealed class ConflictEscalationTests : ReviewTestsBase
         card.Choices.ShouldAllBe(c => c.Verb == Verbs.GoAround && c.Target == Verbs.LegTarget(flight.Code, "parser"));
         card.Choices[0].Label.ShouldBe("Keep the base's behaviour");
         card.Choices[1].Label.ShouldBe("Keep the branch's behaviour");
-        card.Choices[0].Args!.Single().ShouldContain("keep the base's behaviour");
-        card.Choices[0].Args!.Single().ShouldContain("the parser leg's documented flag is lost");
-        card.Choices[1].Args!.Single().ShouldContain("keep the branch's behaviour");
+        card.Choices[0].Args.ShouldNotBeNull().Single().ShouldContain("keep the base's behaviour");
+        card.Choices[0].Args.ShouldNotBeNull().Single().ShouldContain("the parser leg's documented flag is lost");
+        card.Choices[1].Args.ShouldNotBeNull().Single().ShouldContain("keep the branch's behaviour");
         // Nothing else rings: the decision card is the one thing the person is asked.
         Open().Where(c => c.Bin == CardBin.Ring).Select(c => c.Kind).ShouldBe([LegCommander.ConflictDecisionKind]);
         Leg(flight.Code).State.ShouldBe(LegState.Failed);
 
         // A choice sends the leg round, told which side to keep.
         var choice = card.Choices[1];
-        (await Run(choice.Verb, choice.Target!, "controller", choice.Args!)).Error.ShouldBeNull();
+        (await Run(choice.Verb, choice.Target.ShouldNotBeNull(), "controller", choice.Args.ShouldNotBeNull())).Error.ShouldBeNull();
         await Started(_legs, flight.Code);
 
         _workers.Started.Count.ShouldBe(started + 1);
@@ -240,7 +240,7 @@ public sealed class ConflictEscalationTests : ReviewTestsBase
         var started = _workers.Started.Count;
 
         // Rung 3 is a go-around too: the leg is at the cap, so it is refused and the person is rung by the go-around-cap card.
-        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "parser"), Leg(flight.Code).Worker!, "failed", "still wrong")).Error.ShouldBeNull();
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "parser"), Leg(flight.Code).Worker.ShouldNotBeNull(), "failed", "still wrong")).Error.ShouldBeNull();
 
         _workers.Started.Count.ShouldBe(started);
         Leg(flight.Code).GoArounds.ShouldBe(2);

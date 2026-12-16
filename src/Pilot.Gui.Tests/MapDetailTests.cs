@@ -52,7 +52,7 @@ public sealed class MapDetailTests
     {
         var regions = new List<ClickableRegion>();
         view.CollectPaintedRegions(regions);
-        return [.. regions.Where(r => r.Tooltip is not null).Select(r => r.Tooltip!)];
+        return [.. regions.Where(r => r.Tooltip is not null).Select(r => r.Tooltip.ShouldNotBeNull())];
     }
 
     [Theory]

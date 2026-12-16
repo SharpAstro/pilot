@@ -223,7 +223,7 @@ public sealed partial class PrReviews
     private static string DesignRings(IReadOnlyList<DesignQuestion> questions)
     {
         var why = questions.Where(q => q.WhyRings is not null)
-            .Select(q => questions.Count == 1 ? q.WhyRings! : $"{q.Finding.Path}:{q.Finding.Line} {q.WhyRings}").ToList();
+            .Select(q => q.WhyRings is { } rings ? (questions.Count == 1 ? rings : $"{q.Finding.Path}:{q.Finding.Line} {rings}") : null).OfType<string>().ToList();
         return why.Count == 0 ? "" : $"\nIt rings because {string.Join("; ", why)}.";
     }
 
@@ -296,7 +296,7 @@ public sealed partial class PrReviews
         try
         {
             var read = await github.PullRequestOfAsync(pr.Repo, pr.Number, cancellationToken);
-            var clone = TrackedClone(pr)!;
+            var clone = TrackedClone(pr) ?? throw new FlightException($"{pr} is not cloned on this machine");
             if (read.HeadRef.Length > 0
                 && await HolderOfBranchAsync(clone, Path.Combine(clone, ".claude", "worktrees", $"fix-{Slug(pr.Name)}-{pr.Number}"), read.HeadRef, cancellationToken) is { } holder
                 && AuthoringSessionIn(holder) is { } author)
@@ -365,10 +365,7 @@ public sealed partial class PrReviews
             {
                 throw new FlightException($"{pr}'s review asks a question of design and it has no answer yet: answer it on the PR, or give the answer with review fix {pr} <answer>");
             }
-        }
-        if (asksDesign)
-        {
-            return await ActOnAnswerAsync(pr, review, given!, command.Who, command.PersonsWord, command.Autopilot, words, cancellationToken, command);
+            return await ActOnAnswerAsync(pr, review, given, command.Who, command.PersonsWord, command.Autopilot, words, cancellationToken, command);
         }
         // The watchtower's fixer keeps the guards the node's own fixer keeps (the review of #470): no fourth round, no
         // design question, and no push to another author's PR until the person has chosen Fix it. Those stay the person's.

@@ -300,7 +300,7 @@ public sealed class LegFailureTests : IDisposable
     private void Write(string relative, string text)
     {
         var path = Path.Combine(Plane, relative.Replace('/', Path.DirectorySeparatorChar));
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
         File.WriteAllText(path, text);
     }
 

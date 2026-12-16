@@ -434,7 +434,7 @@ public sealed class PrReviewTests1 : PrReviewTestsBase
         (await Run(Verbs.ReviewPr, "pr/acme/gadget#9", "controller")).Error.ShouldBeNull();
         var second = Row("acme/gadget", 9);
         _github.Cloned.Count.ShouldBe(1);
-        _workers.Stopped.ShouldBe([first.ReviewerJob!]);
+        _workers.Stopped.ShouldBe([first.ReviewerJob.ShouldNotBeNull()]);
         (second.Head, second.ReviewerJob, second.State).ShouldBe((moved, "job00002", PrReviewState.Reviewing));
         PrOrigins.Git(second.Worktree, "rev-parse", "HEAD").ShouldBe(moved);
     }
@@ -459,7 +459,7 @@ public sealed class PrReviewTests1 : PrReviewTestsBase
         // Over after the reviewer's grace, not at the next sweep: the worktree goes and the reviewer is stopped.
         await WaitFor(() => Row("acme/widget", 7).State == PrReviewState.Closed);
         Directory.Exists(started.Worktree).ShouldBeFalse();
-        _workers.Stopped.ShouldContain(started.ReviewerJob!);
+        _workers.Stopped.ShouldContain(started.ReviewerJob.ShouldNotBeNull());
     }
 
     [Fact]
@@ -469,7 +469,7 @@ public sealed class PrReviewTests1 : PrReviewTestsBase
         var grace = TimeSpan.FromSeconds(90);
         var clock = new TimerTime(DateTimeOffset.UtcNow);
         var ask = SelfPosting(grace, clock);
-        var sweeper = _selfPosting!;
+        var sweeper = _selfPosting.ShouldNotBeNull();
         (await ask(Verbs.ReviewPr, "controller")).Error.ShouldBeNull();
         var started = Row("acme/widget", 7);
 
@@ -479,13 +479,13 @@ public sealed class PrReviewTests1 : PrReviewTestsBase
         answered.Error.ShouldBeNull();
         _github.Posted.ShouldHaveSingleItem().Number.ShouldBe(7);
         Directory.Exists(started.Worktree).ShouldBeTrue();
-        _workers.Stopped.ShouldNotContain(started.ReviewerJob!);
+        _workers.Stopped.ShouldNotContain(started.ReviewerJob.ShouldNotBeNull());
         Row("acme/widget", 7).State.ShouldBe(PrReviewState.Reviewed);
 
         // A sweep inside the grace leaves it too, though its card is closed: only the verdict's own delayed task ends it.
         await sweeper.SweepAsync(Ct);
         Directory.Exists(started.Worktree).ShouldBeTrue();
-        _workers.Stopped.ShouldNotContain(started.ReviewerJob!);
+        _workers.Stopped.ShouldNotContain(started.ReviewerJob.ShouldNotBeNull());
 
         // Nothing goes before the grace has passed; once the verdict's delayed task waits on it, the clock moves past it and both go.
         await clock.WhenWaiting(1).WaitAsync(TimeSpan.FromSeconds(20), Ct);
@@ -493,7 +493,7 @@ public sealed class PrReviewTests1 : PrReviewTestsBase
         clock.Advance(grace);
         await WaitFor(() => Row("acme/widget", 7).State == PrReviewState.Closed);
         Directory.Exists(started.Worktree).ShouldBeFalse();
-        _workers.Stopped.ShouldBe([started.ReviewerJob!]);
+        _workers.Stopped.ShouldBe([started.ReviewerJob.ShouldNotBeNull()]);
     }
 
     [Fact]
@@ -571,7 +571,7 @@ public sealed class PrReviewTests1 : PrReviewTestsBase
         (await Run(Verbs.PrVerdict, "pr/acme/widget#7", reviewer, "approve", "again")).Error.ShouldBe("acme/widget#7's review is reviewed already");
 
         // The reviewer is stopped once it has had its grace to end its turn.
-        await WaitFor(() => _workers.Stopped.Contains(row.ReviewerJob!));
+        await WaitFor(() => _workers.Stopped.Contains(row.ReviewerJob.ShouldNotBeNull()));
 
         // Still there while the card is open; gone, and the review over, once it closes.
         await _reviews.SweepAsync(Ct);
@@ -622,7 +622,7 @@ public sealed class PrReviewTests1 : PrReviewTestsBase
         await ReviewedWidget("comment");
         _github.Merged.ShouldBe([(7, _widgetHead, "squash")]);
         Row("acme/widget", 7).QueuedAt.ShouldNotBeNull();
-        _state.Cards().ShouldContain(c => c.Kind == PrReviews.QueuedKind && c.Title.Contains("Queued acme/widget#7") && c.Detail!.Contains("Reviewed comment, checks green"));
+        _state.Cards().ShouldContain(c => c.Kind == PrReviews.QueuedKind && c.Title.Contains("Queued acme/widget#7") && c.Detail != null && c.Detail.Contains("Reviewed comment, checks green"));
 
         await _reviews.SweepAsync(Ct);
         _github.Merged.Count.ShouldBe(1);
@@ -657,7 +657,7 @@ public sealed class PrReviewTests2 : PrReviewTestsBase
     {
         await ReviewedWidget("approve", checks: ChoiceStatus.Pending);
         _github.Merged.ShouldBeEmpty();
-        _state.CloseCard(Row("acme/widget", 7).Card!, "dismissed", "controller");
+        _state.CloseCard(Row("acme/widget", 7).Card.ShouldNotBeNull(), "dismissed", "controller");
         await _reviews.SweepAsync(Ct);
         _github.Merged.ShouldBeEmpty();
         Row("acme/widget", 7).State.ShouldBe(PrReviewState.Closed);
@@ -679,7 +679,7 @@ public sealed class PrReviewTests2 : PrReviewTestsBase
         }
         await ReviewedWidget("approve");
         var row = Row("acme/widget", 7);
-        _state.CloseCard(row.Card!, "dismissed", "controller");
+        _state.CloseCard(row.Card.ShouldNotBeNull(), "dismissed", "controller");
         var held = new FileStream(Path.Combine(row.Worktree, "held.txt"), FileMode.Create, FileAccess.ReadWrite, FileShare.None);
         try
         {
@@ -887,7 +887,7 @@ public sealed class PrReviewTests3 : PrReviewTestsBase
     {
         (await Run(Verbs.ReviewPr, "pr/acme/widget#7", "controller")).Error.ShouldBeNull();
         (await Run(Verbs.PrVerdict, "pr/acme/widget#7", Row("acme/widget", 7).Reviewer, "approve", "Right as it is.")).Error.ShouldBeNull();
-        File.ReadAllText(Row("acme/widget", 7).Draft!).ShouldContain("\"event\": \"APPROVE\"");
+        File.ReadAllText(Row("acme/widget", 7).Draft.ShouldNotBeNull()).ShouldContain("\"event\": \"APPROVE\"");
 
         // gh is signed in as the PR's author by the time it is posted: GitHub would refuse an approval there.
         _github.Login = "ada";
@@ -994,6 +994,14 @@ public sealed class PrReviewTests3 : PrReviewTestsBase
 /// <summary>How a PR is named, and what its reviewer's session is: no git needed.</summary>
 public sealed class PrRefTests
 {
+    [Fact]
+    public void ARefIsMadeFromAStoredRowsRepoAndNumberWithNothingToParse() =>
+        PrRef.Of("acme/widget", 7).ShouldBe(new PrRef("acme", "widget", 7));
+
+    [Fact]
+    public void ARepoThatIsNotOwnerSlashNameIsRefusedByName() =>
+        Should.Throw<ArgumentException>(() => PrRef.Of("widget", 7)).Message.ShouldContain("widget");
+
     [Theory]
     [InlineData("acme/widget#7", "acme", "widget", 7)]
     [InlineData("pr/acme/widget#7", "acme", "widget", 7)]
@@ -1027,8 +1035,18 @@ public sealed class PrReviewCliTests : IAsyncLifetime
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "p2q-" + Guid.NewGuid().ToString("N")[..8]);
-    private NodeHarness _node = null!;
-    private FakeRepoGit _git = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node
+    {
+        get => _nodeOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _node is not set yet");
+        set => _nodeOrNull = value;
+    }
+    private FakeRepoGit? _gitOrNull;
+    private FakeRepoGit _git
+    {
+        get => _gitOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _git is not set yet");
+        set => _gitOrNull = value;
+    }
     private string _head = "";
 
     public async ValueTask InitializeAsync()

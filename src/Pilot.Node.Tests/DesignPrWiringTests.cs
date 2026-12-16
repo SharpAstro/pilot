@@ -26,7 +26,7 @@ public sealed class DesignPrWiringTests : PrMarksTestsBase
         _state.PutFlight(flight with { Designs = [new FlightDesignRow { Id = design.Id, Version = 1, Sha256 = "abc123" }] });
         (await Run(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), "controller", "name=parser", "goal=Do it", "done-when=It is done", "item=The step")).Ok.ShouldBeTrue();
         (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, "parser"), "controller")).Error.ShouldBeNull();
-        var worker = _state.Legs(flight.Code).Single().Worker!;
+        var worker = _state.Legs(flight.Code).Single().Worker.ShouldNotBeNull();
         File.WriteAllText(Path.Combine(flight.Worktree, "parser.txt"), "work\n");
         Git(flight.Worktree, "add", ".");
         Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "parser work");

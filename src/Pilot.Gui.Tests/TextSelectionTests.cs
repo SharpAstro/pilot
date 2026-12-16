@@ -169,7 +169,7 @@ public sealed class TextSelectionTests
         window.Send(new InputEvent.MouseDown(inside.X + 3f, inside.Y + inside.Height / 2f, MouseButton.Right)).ShouldBeTrue();
 
         window.Chrome.Flights.Links.MenuItems.Select(i => i.Label).ShouldBe([LinkMenu.CopySelectionLabel]);
-        window.Chrome.Flights.Links.MenuItems[0].OnChoose!.Invoke();
+        window.Chrome.Flights.Links.MenuItems[0].OnChoose.ShouldNotBeNull().Invoke();
         window.Copied.Single().ShouldStartWith("1. CI is red");
         window.Chrome.Flights.Links.NoticeShown.ShouldBeTrue();
     }

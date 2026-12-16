@@ -32,7 +32,7 @@ public sealed class ToastPressTests
     {
         using var measure = new RgbaImageRenderer(1, 1);
         var ctx = new PixelMeasureContext<RgbaImage>(measure, SessionsCapture.FontPath, 1f);
-        return Layout.Engine.Arrange(Layout.Builder.HStack([NotificationsLayout.PlainButton("Dismiss", NotificationsHost.Colors(), NotificationsHost.Style, null!, () => { })]), new Rect<float>(0, 0, RowWidth, 100f), ctx)
+        return Layout.Engine.Arrange(Layout.Builder.HStack([NotificationsLayout.PlainButton("Dismiss", NotificationsHost.Colors(), NotificationsHost.Style, new HitResult.ButtonHit("dismiss"), () => { })]), new Rect<float>(0, 0, RowWidth, 100f), ctx)
             .Skip(1).Max(a => a.Bounds.X + a.Bounds.Width);
     }
     private const string LongLabel = "Start it and then wait for the review of the whole flight before going on to land it";
@@ -323,7 +323,7 @@ public sealed class ToastPressTests
                         && a.Bounds.X + a.Bounds.Width <= b.X + b.Width + 0.5f && a.Bounds.Y + a.Bounds.Height <= b.Y + b.Height + 0.5f)
                     .Select(a => (a.Node as Layout.Node.Leaf)?.Content as Layout.Content.Text)
                     .Where(t => t is { } && t.Value.Trim().Length > 0)
-                    .Select(t => t!.Color));
+                    .Select(t => t.ShouldNotBeNull().Color));
                 drawnInk.ShouldNotBeEmpty("the refusal's words are drawn as text whose colour is read here");
                 // Two frames after the refusal is noted: the toast is drawn with it, and the ground is read from those pixels.
                 rig.Frame(CardsScreen.From([Card()]), 3);

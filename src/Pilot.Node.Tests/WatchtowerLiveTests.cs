@@ -128,7 +128,7 @@ public sealed class WatchtowerLiveTests : IDisposable
         await _tower.LookAsync(Ct);
 
         var end = _ends.ShouldHaveSingleItem();
-        end.Args!.Single().ShouldStartWith("quiet:");
+        end.Args.ShouldNotBeNull().Single().ShouldStartWith("quiet:");
         _state.Cards().Single(c => c.Bin == CardBin.Handled).Title.ShouldContain("no UI");
     }
 

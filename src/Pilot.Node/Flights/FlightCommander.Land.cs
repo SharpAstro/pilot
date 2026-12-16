@@ -308,7 +308,7 @@ public sealed partial class FlightCommander
             {
                 foreach (var release in released.Where(r => !consumer.PackageWaits.Any(w => w.Id == r.Id && w.Producer == r.Producer)))
                 {
-                    if (await packages!.ConsumesAsync(consumer, flight, release.Id, cancellationToken))
+                    if (packages is not null && await packages.ConsumesAsync(consumer, flight, release.Id, cancellationToken))
                     {
                         consumed.Add((consumer.Code, release.Id, release.Producer));
                     }
@@ -578,9 +578,9 @@ public sealed partial class FlightCommander
                     {
                         candidates.Add(candidate);
                     }
-                    else
+                    else if (outcome is { } folded)
                     {
-                        result.Add(outcome!);
+                        result.Add(folded);
                     }
                 }
                 if (candidates.Count > 0)

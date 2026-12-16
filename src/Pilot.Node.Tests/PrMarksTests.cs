@@ -97,7 +97,7 @@ public abstract class PrMarksTestsBase : IDisposable
         var flight = _state.Flights().Single();
         (await Run(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), "controller", "name=parser", "goal=Do it", "done-when=It is done", "item=The step")).Ok.ShouldBeTrue();
         (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, "parser"), "controller")).Error.ShouldBeNull();
-        var worker = _state.Legs(flight.Code).Single().Worker!;
+        var worker = _state.Legs(flight.Code).Single().Worker.ShouldNotBeNull();
         File.WriteAllText(Path.Combine(flight.Worktree, "parser.txt"), "work\n");
         Git(flight.Worktree, "add", ".");
         Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "parser work");
@@ -169,7 +169,7 @@ public sealed class PrMarksTests1 : PrMarksTestsBase
         var flight = await Opened();
 
         // GitHub still says the head from before the push (the fake's): the status goes on the plane's, which the reviewer reads.
-        _github.Pr!.Head.ShouldNotBe(Reviewed);
+        _github.Pr.ShouldNotBeNull().Head.ShouldNotBe(Reviewed);
         var status = _github.Statuses.ShouldHaveSingleItem();
         (status.Sha, status.State, status.Description, status.Url).ShouldBe((Reviewed, "pending", "reviewing", flight.PullRequestUrl));
         _github.LabelCalls.ShouldBe([(71, "pilot: reviewing")]);
@@ -183,7 +183,7 @@ public sealed class PrMarksTests1 : PrMarksTestsBase
     {
         var flight = await Opened();
         // The branch moves after the review started: the pass must not attach to code the reviewer never saw.
-        _github.Pr = _github.Pr! with { Head = Moved };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = Moved };
 
         (await Verdict(flight.Code, "pass", "every Done-when holds")).Error.ShouldBeNull();
 
@@ -242,7 +242,7 @@ public sealed class PrMarksTests1 : PrMarksTestsBase
         Pilot(_github.Labels[71]).ShouldBe(["pilot: changes"]);
         await FixRounds.StartedAsync(_legs, _github, 71, flight.Code, up, Ct);
         Pilot(_github.Labels[71]).ShouldBe(["pilot: fixing"]);
-        F(flight.Code).Review!.Label.ShouldBe("pilot: fixing");
+        F(flight.Code).Review.ShouldNotBeNull().Label.ShouldBe("pilot: fixing");
     }
 
     [Fact]
@@ -269,7 +269,7 @@ public sealed class PrMarksTests1 : PrMarksTestsBase
         (await Verdict(flight.Code, "changes", "first round")).Error.ShouldBeNull();
         // The node sends the fix round itself; the worker's finish starts the second review.
         await FixRound(flight.Code);
-        F(flight.Code).Review!.ReviewUrl.ShouldBeNull();
+        F(flight.Code).Review.ShouldNotBeNull().ReviewUrl.ShouldBeNull();
         _github.Posted.Count.ShouldBe(1);
 
         (await Verdict(flight.Code, "pass", "second round")).Error.ShouldBeNull();
@@ -278,7 +278,7 @@ public sealed class PrMarksTests1 : PrMarksTestsBase
         _github.Posted.Select(p => System.Text.Json.JsonDocument.Parse(p.Payload).RootElement.GetProperty("event").GetString()).ShouldAllBe(e => e == "COMMENT");
         _github.Posted.ToArray()[0].Payload.ShouldContain("first round");
         _github.Posted.ToArray()[1].Payload.ShouldContain("second round");
-        F(flight.Code).Review!.ReviewUrl.ShouldNotBeNull().ShouldEndWith("pullrequestreview-9002");
+        F(flight.Code).Review.ShouldNotBeNull().ReviewUrl.ShouldNotBeNull().ShouldEndWith("pullrequestreview-9002");
     }
 }
 
@@ -323,16 +323,16 @@ public sealed class PrMarksTests2 : PrMarksTestsBase
     public async Task OnlyAConflictingPrIsLabelledConflictsARebaseOnlyOneIsNot()
     {
         var flight = await Opened();
-        var open = _github.Pr!;
+        var open = _github.Pr.ShouldNotBeNull();
 
         // Mergeable but not rebaseable: GitHub's word is MERGEABLE, the node lays it squashed, so there is nothing to fix and no label.
         await _legs.NoteGitHubAsync(flight.Code, open with { Mergeable = "MERGEABLE", Rebaseable = false }, queued: false, Ct);
         Pilot(_github.Labels[71]).ShouldBe(["pilot: reviewing"]);
-        F(flight.Code).Review!.LabelOverride.ShouldBeNull();
+        F(flight.Code).Review.ShouldNotBeNull().LabelOverride.ShouldBeNull();
 
         // A real conflict still sets it.
         await _legs.NoteGitHubAsync(flight.Code, open with { Mergeable = "CONFLICTING", Rebaseable = false }, queued: false, Ct);
-        F(flight.Code).Review!.LabelOverride.ShouldBe(PilotMarks.Conflicts);
+        F(flight.Code).Review.ShouldNotBeNull().LabelOverride.ShouldBe(PilotMarks.Conflicts);
         Pilot(_github.Labels[71]).ShouldBe([PilotMarks.Conflicts]);
     }
 
@@ -369,7 +369,7 @@ public sealed class PrMarksTests2 : PrMarksTestsBase
         _github.StatusFails = "GitHub refused the status: rate limited";
         (await Verdict(flight.Code, "pass", "all good")).Error.ShouldBeNull();
         _github.Posted.Count.ShouldBe(1);
-        F(flight.Code).Review!.MarksWhy.ShouldNotBeNull();
+        F(flight.Code).Review.ShouldNotBeNull().MarksWhy.ShouldNotBeNull();
         var cards = _state.Cards().Count(c => c.Kind == PrMarks.RefusedKind);
         cards.ShouldBe(1);
 
@@ -380,7 +380,7 @@ public sealed class PrMarksTests2 : PrMarksTestsBase
         _github.StatusFails = null;
         await _legs.RetryMarksAsync(Ct);
 
-        var review = F(flight.Code).Review!;
+        var review = F(flight.Code).Review.ShouldNotBeNull();
         (review.StatusState, review.Label, review.MarksWhy).ShouldBe(("success", "pilot: passed", null));
         _github.Statuses.Last().ShouldBe((Reviewed, "success", $"passed at {Reviewed[..9]}", review.ReviewUrl));
         _github.Posted.Count.ShouldBe(1);
@@ -396,14 +396,14 @@ public sealed class PrMarksTests2 : PrMarksTestsBase
         (await Verdict(flight.Code, "changes", "fix the parser")).Error.ShouldBeNull();
         _github.Posted.ShouldBeEmpty();
         // The status and the label are set without the link; the comment is what is left.
-        F(flight.Code).Review!.MarksWhy.ShouldNotBeNull().ShouldContain("nope");
+        F(flight.Code).Review.ShouldNotBeNull().MarksWhy.ShouldNotBeNull().ShouldContain("nope");
         _github.Statuses.Last().State.ShouldBe("failure");
 
         _github.PostFails = null;
         await _legs.RetryMarksAsync(Ct);
 
         _github.Posted.ShouldHaveSingleItem().Payload.ShouldContain("fix the parser");
-        var review = F(flight.Code).Review!;
+        var review = F(flight.Code).Review.ShouldNotBeNull();
         review.MarksWhy.ShouldBeNull();
         // The status already stood at failure, but linked the PR page: it is set again with the comment's link.
         review.ReviewUrl.ShouldNotBeNull();

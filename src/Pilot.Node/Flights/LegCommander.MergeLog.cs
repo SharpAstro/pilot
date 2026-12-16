@@ -22,9 +22,9 @@ public sealed partial class LegCommander
         {
             what = $"{how ?? "merged"}; the flight lands";
         }
-        else if (merged)
+        else if (merged && error is { } landError)
         {
-            what = $"{how ?? "merged"}, but the flight did not land: {LogText(error!)}";
+            what = $"{how ?? "merged"}, but the flight did not land: {LogText(landError)}";
         }
         else if (error is not null)
         {

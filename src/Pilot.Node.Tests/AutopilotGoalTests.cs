@@ -52,9 +52,9 @@ public sealed class AutopilotGoalTests
     public void TheGrantBoundIsASettingWithOneADayAsItsDefault()
     {
         new RoleModels(new NodeSettings()).AutopilotCiGrants.ShouldBe(1);
-        var set = NodeSettings.With(new NodeSettings(), NodeSettings.AutopilotCiGrantsKey, ["2"]).Settings!;
+        var set = NodeSettings.With(new NodeSettings(), NodeSettings.AutopilotCiGrantsKey, ["2"]).Settings.ShouldNotBeNull();
         new RoleModels(set).AutopilotCiGrants.ShouldBe(2);
-        NodeSettings.With(set, NodeSettings.AutopilotCiGrantsKey, ["default"]).Settings!.AutopilotCiGrants.ShouldBeNull();
+        NodeSettings.With(set, NodeSettings.AutopilotCiGrantsKey, ["default"]).Settings.ShouldNotBeNull().AutopilotCiGrants.ShouldBeNull();
         NodeSettings.With(new NodeSettings(), NodeSettings.AutopilotCiGrantsKey, ["x"]).Error.ShouldNotBeNull();
     }
 
@@ -161,7 +161,7 @@ public sealed class AutopilotGoalTestsCiGrant : ReviewTestsBase
         _legs.RunAsync(new CommandRequest { Verb = Verbs.CiBudget, Target = Verbs.FlightTarget(flight.Code), Args = [Verbs.CiContinue], Who = who, Autopilot = autopilot, Why = "job j962 is green" }, Ct);
 
     private void Cap(FlightRow flight) =>
-        _state.PutFlight(F(flight.Code) with { Ci = F(flight.Code).Ci! with { CappedWhy = "again, past the budget of 4", CappedAt = DateTimeOffset.UtcNow } });
+        _state.PutFlight(F(flight.Code) with { Ci = F(flight.Code).Ci.ShouldNotBeNull() with { CappedWhy = "again, past the budget of 4", CappedAt = DateTimeOffset.UtcNow } });
 
     [Fact]
     public async Task TheWatchtowerWithoutTheNodesAutopilotMarkIsRefusedAsEver()
@@ -171,7 +171,7 @@ public sealed class AutopilotGoalTestsCiGrant : ReviewTestsBase
         var refused = await Grant(flight, Watchtower, autopilot: false);
 
         refused.Error.ShouldNotBeNull().ShouldContain("only the person");
-        F(flight.Code).Ci!.Extra.ShouldBe(0);
+        F(flight.Code).Ci.ShouldNotBeNull().Extra.ShouldBe(0);
     }
 
     [Fact]
@@ -180,16 +180,16 @@ public sealed class AutopilotGoalTestsCiGrant : ReviewTestsBase
         var flight = await Capped("72");
 
         (await Grant(flight, Watchtower, autopilot: true)).Error.ShouldBeNull();
-        F(flight.Code).Ci!.Extra.ShouldBe(1);
+        F(flight.Code).Ci.ShouldNotBeNull().Extra.ShouldBe(1);
         Cap(flight);
 
         var second = await Grant(flight, Watchtower, autopilot: true);
         second.Error.ShouldNotBeNull().ShouldContain("the person's");
-        F(flight.Code).Ci!.Extra.ShouldBe(1);
+        F(flight.Code).Ci.ShouldNotBeNull().Extra.ShouldBe(1);
 
         _clock.Advance(TimeSpan.FromHours(25));
         (await Grant(flight, Watchtower, autopilot: true)).Error.ShouldBeNull();
-        F(flight.Code).Ci!.Extra.ShouldBe(2);
+        F(flight.Code).Ci.ShouldNotBeNull().Extra.ShouldBe(2);
     }
 
     [Fact]
@@ -201,14 +201,14 @@ public sealed class AutopilotGoalTestsCiGrant : ReviewTestsBase
 
         (await Grant(flight, "controller", autopilot: false)).Error.ShouldBeNull();
 
-        F(flight.Code).Ci!.Extra.ShouldBe(2);
+        F(flight.Code).Ci.ShouldNotBeNull().Extra.ShouldBe(2);
     }
 
     [Fact]
     public async Task AZeroBoundLeavesEveryGrantToThePerson()
     {
         var flight = await Capped("74");
-        _legs.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.AutopilotCiGrantsKey, ["0"]).Settings!);
+        _legs.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.AutopilotCiGrantsKey, ["0"]).Settings.ShouldNotBeNull());
 
         (await Grant(flight, Watchtower, autopilot: true)).Error.ShouldNotBeNull().ShouldContain("the person's");
     }
@@ -224,7 +224,8 @@ public sealed class AutopilotGoalTestsVerbs : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node { get => _nodeOrNull ?? throw new InvalidOperationException("_node is not set: InitializeAsync has not run"); set => _nodeOrNull = value; }
 
     private string Repo => Path.Combine(_node.Folder, "tianwen");
 
@@ -235,7 +236,7 @@ public sealed class AutopilotGoalTestsVerbs : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _node = await NodeHarness.StartOnModelAsync(Ct);
-        SeedRepo.MakeOn(_node.Repos!, _node.Folder);
+        SeedRepo.MakeOn(_node.Repos.ShouldNotBeNull(), _node.Folder);
         (await Send("gui", Verbs.Set, Verbs.NodeTarget, ["autopilot", "on"], null, agent: false)).Error.ShouldBeNull();
         (await Send("gui", Verbs.CreateFlight, Verbs.RepoTarget(Repo), ["7", "Parser"], null, agent: false)).Ok.ShouldBeTrue();
         await _node.PlannedAsync();
@@ -249,7 +250,7 @@ public sealed class AutopilotGoalTestsVerbs : IAsyncLifetime
 
     private void LeftALineAndADecision(string who, string why)
     {
-        _node.State.Cards().ShouldContain(c => c.Kind == CardKinds.NodeRan && c.AskedBy == who && c.Detail!.Contains(why));
+        _node.State.Cards().ShouldContain(c => c.Kind == CardKinds.NodeRan && c.AskedBy == who && c.Detail.ShouldNotBeNull().Contains(why));
         _node.State.Decisions().ShouldContain(d => d.By == who && d.Reason == why);
     }
 
@@ -333,7 +334,7 @@ public sealed class AutopilotGoalTestsVerbs : IAsyncLifetime
         });
 
         (await Send(Lookout, Verbs.CiBudget, target, [Verbs.CiContinue], "it is fine")).Error.ShouldNotBeNull().ShouldContain("evidence");
-        _node.State.Flights().Single(f => f.Code == "TIA7").Ci!.Extra.ShouldBe(0);
+        _node.State.Flights().Single(f => f.Code == "TIA7").Ci.ShouldNotBeNull().Extra.ShouldBe(0);
 
         var why = "job j962 is green and run 25123456789 shows the cap was one slow leg";
         var granted = await Send(Lookout, Verbs.CiBudget, target, [Verbs.CiContinue], why);

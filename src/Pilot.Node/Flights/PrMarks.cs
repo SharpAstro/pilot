@@ -325,14 +325,15 @@ internal sealed class PrMarks(NodeState state, IGitHub github, NodeOptions optio
     {
         var repo = RepoOf(flight.PullRequestUrl)
             ?? throw new FlightException($"{flight.Code}'s PR page {flight.PullRequestUrl ?? "(none)"} does not say which repo it is on");
+        var pullNumber = flight.PullRequest ?? throw new FlightException($"{flight.Code} has no PR to post its review on");
         var shown = review.State == ReviewState.Passed ? "passed" : "asks for changes";
         var body = $"**pilot's review {(review.GoAround > 0 ? $"(go-around {review.GoAround}) " : "")}{shown}**{(head is { Length: > 0 } ? $" on `{CommitRefs.Short(head)}`" : "")}\n\n{(review.Report ?? "").Trim()}";
         var path = Path.Combine(Path.GetFullPath(options.DataFolder), "reviews", "flights", $"{flight.Code}-{review.GoAround}-{review.State.ToString().ToLowerInvariant()}.json");
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(PathFolder.Of(path));
         await File.WriteAllBytesAsync(path, Payload(head, body), cancellationToken);
         try
         {
-            return (await github.PostReviewAsync(repo, flight.PullRequest!.Value, path, cancellationToken)).Url;
+            return (await github.PostReviewAsync(repo, pullNumber, path, cancellationToken)).Url;
         }
         catch (FlightException)
         {

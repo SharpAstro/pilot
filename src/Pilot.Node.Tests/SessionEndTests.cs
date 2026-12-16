@@ -130,7 +130,7 @@ public sealed class SessionEndTests : IDisposable
 
         (await _messenger.EndAsync(End("a1b2c3d4", "cli", "not wanted"), Ct)).Ok.ShouldBeTrue();
 
-        _ledger.Find(["a1b2c3d4"])!.EndReason.ShouldBe($"{SessionEndReasons.Person}: not wanted");
+        _ledger.Find(["a1b2c3d4"]).ShouldNotBeNull().EndReason.ShouldBe($"{SessionEndReasons.Person}: not wanted");
     }
 
     [Fact]

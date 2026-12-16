@@ -214,7 +214,7 @@ public sealed class CardFastPathTests
         var fetch = new LinkCardFetch(Link(PilotLink.ForCard("c7")), new StepClock());
         await fetch.TryAsk(nodes.For, Deadline).ShouldNotBeNull();
         nodes.Asked.ShouldBe(["own:c7"]);
-        fetch.Answer!.Card!.Id.ShouldBe("c7");
+        fetch.Answer.ShouldNotBeNull().Card.ShouldNotBeNull().Id.ShouldBe("c7");
         fetch.TryAsk(nodes.For, Deadline).ShouldBeNull("asked once");
     }
 
@@ -228,7 +228,7 @@ public sealed class CardFastPathTests
         await fetch.TryAsk(nodes.For, Deadline).ShouldNotBeNull();
         nodes.Asked.ShouldBe(["DE1:c7"]);
         fetch.Refusal.ShouldBeNull();
-        fetch.Merge(null)!.Open.Select(c => c.Id).ShouldBe(["c7"]);
+        fetch.Merge(null).ShouldNotBeNull().Open.Select(c => c.Id).ShouldBe(["c7"]);
     }
 
     [Fact]

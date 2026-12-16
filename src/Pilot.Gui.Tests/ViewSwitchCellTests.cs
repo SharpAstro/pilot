@@ -49,10 +49,10 @@ public sealed class ViewSwitchCellTests
             var lines = Enumerable.Range(0, 4).Select(y =>
             {
                 var cells = Enumerable.Range(0, columns).Select(x => buffer.BackAt(x, y)).ToArray();
-                var page = cells.GroupBy(c => c.Style.Background).MaxBy(g => g.Count())!.Key;
+                var page = cells.GroupBy(c => c.Style.Background).MaxBy(g => g.Count()).ShouldNotBeNull().Key;
                 return new string([.. cells.Select(c => c.Glyph is ' ' or '\0' ? c.Style.Background != page && c.Style.Background.Alpha > 0 ? '\u2591' : ' ' : c.Glyph)]).TrimEnd();
             });
-            File.WriteAllText(Path.Combine(Path.GetDirectoryName(capture)!, $"flights-header-{columns}x{rows}.txt"), string.Join("\n", lines) + "\n");
+            File.WriteAllText(Path.Combine(PathFolder.Of(capture), $"flights-header-{columns}x{rows}.txt"), string.Join("\n", lines) + "\n");
         }
     }
 

@@ -58,11 +58,10 @@ public static class CiBudgets
         DateTimeOffset? since = null;
         foreach (var workflow in runs.Where(r => noModel?.Contains(r.Id) != true).GroupBy(r => r.Name))
         {
-            if (RedStreak(workflow) is not [.., var first])
+            if (RedStreak(workflow) is not [.., { CompletedAt: { } start }])
             {
                 continue;
             }
-            var start = first.CompletedAt!.Value;
             since = since is { } earlier && earlier < start ? earlier : start;
         }
         return since;

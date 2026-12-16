@@ -187,7 +187,7 @@ public sealed class SummaryTests
     {
         Fill();
         const string report = "## Verdict: changes\n\n### Blocking\n- The fetch is dropped.\n\n## Earlier points\n| Point | Answer |\n|---|---|\n| R1.1 | addressed |";
-        _state.UpdateFlight("TIA1611", f => f with { Review = f.Review! with { Report = report + new string('x', 1400) } });
+        _state.UpdateFlight("TIA1611", f => f with { Review = f.Review.ShouldNotBeNull() with { Report = report + new string('x', 1400) } });
         _state.RaiseCard(CardBin.ForYou, "review-notes", "flight/TIA1611", "TIA1611's review left notes", "The whole of the notes, " + new string('y', 600));
 
         var fleet = SummaryRecords.Fleet(_state, Start).ShouldNotBeNull();
@@ -245,7 +245,7 @@ public sealed class SummaryTests
         records.ShouldNotContain("The store could not write its snapshot");
         // The fleet shows a done leg as a line; the one flight keeps its goal, since what has been done is what is asked.
         records.ShouldContain("Goal: Port the plate solver");
-        SummaryRecords.Fleet(_state, Start)!.ShouldNotContain("Goal: Port the plate solver");
+        SummaryRecords.Fleet(_state, Start).ShouldNotBeNull().ShouldNotContain("Goal: Port the plate solver");
     }
 
     [Fact]
@@ -282,7 +282,7 @@ public sealed class SummaryTests
         });
         var held = new[] { PrHead, ReviewedHead, OtherPrHead };
 
-        foreach (var records in new[] { SummaryRecords.Fleet(_state, Start)!, SummaryRecords.Flight(_state, "TIA1611", Start)!, SummaryRecords.Flight(_state, "DIR7", Start)! })
+        foreach (var records in new[] { SummaryRecords.Fleet(_state, Start).ShouldNotBeNull(), SummaryRecords.Flight(_state, "TIA1611", Start).ShouldNotBeNull(), SummaryRecords.Flight(_state, "DIR7", Start).ShouldNotBeNull() })
         {
             var hashes = Regex.Matches(records, @"\b[0-9a-f]{7,40}\b").Select(m => m.Value).ToList();
             hashes.ShouldAllBe(h => held.Any(full => full.StartsWith(h, StringComparison.Ordinal)), $"a hash the node does not hold:\n{records}");
@@ -290,7 +290,7 @@ public sealed class SummaryTests
             held.ShouldAllBe(full => !records.Contains(full, StringComparison.Ordinal));
         }
 
-        var fleet = SummaryRecords.Fleet(_state, Start)!;
+        var fleet = SummaryRecords.Fleet(_state, Start).ShouldNotBeNull();
         fleet.ShouldContain("4f2c9a01");
         fleet.ShouldContain("9b8a7c6d");
         fleet.ShouldContain("DrawboardLtd/bullclip-backend#2479");
@@ -298,7 +298,7 @@ public sealed class SummaryTests
         fleet.ShouldContain("src/IndexSync.cs:84");
 
         // A flight with no PR holds no hash to quote.
-        Regex.IsMatch(SummaryRecords.Flight(_state, "DIR7", Start)!, @"\b[0-9a-f]{7,40}\b").ShouldBeFalse();
+        Regex.IsMatch(SummaryRecords.Flight(_state, "DIR7", Start).ShouldNotBeNull(), @"\b[0-9a-f]{7,40}\b").ShouldBeFalse();
     }
 
     [Fact]
@@ -307,7 +307,7 @@ public sealed class SummaryTests
         _state.PutFlight(Flight("TIA1611"));
         _state.PutLeg(Leg("TIA1611", "solver", 1, LegState.Failed, report: new string('x', SummaryRecords.MaxReport + 500)));
 
-        var records = SummaryRecords.Flight(_state, "TIA1611", Start)!;
+        var records = SummaryRecords.Flight(_state, "TIA1611", Start).ShouldNotBeNull();
 
         records.ShouldContain(new string('x', SummaryRecords.MaxReport) + " …");
         records.ShouldNotContain(new string('x', SummaryRecords.MaxReport + 1));
@@ -317,8 +317,8 @@ public sealed class SummaryTests
     public void ThePromptIsFixedInTwoSectionsAndLimitsTheSecond()
     {
         Fill();
-        var fleet = SummaryPrompt.Fleet(2, SummaryRecords.Fleet(_state, Start)!);
-        var one = SummaryPrompt.Flight("TIA1611", SummaryRecords.Flight(_state, "TIA1611", Start)!);
+        var fleet = SummaryPrompt.Fleet(2, SummaryRecords.Fleet(_state, Start).ShouldNotBeNull());
+        var one = SummaryPrompt.Flight("TIA1611", SummaryRecords.Flight(_state, "TIA1611", Start).ShouldNotBeNull());
 
         foreach (var prompt in new[] { fleet, one })
         {
@@ -333,8 +333,8 @@ public sealed class SummaryTests
         fleet.ShouldContain("about 2 flights in play");
         one.ShouldContain("At most 120 words");
         one.ShouldContain("about the flight TIA1611");
-        fleet.ShouldEndWith(SummaryRecords.Fleet(_state, Start)!);
-        one.ShouldEndWith(SummaryRecords.Flight(_state, "TIA1611", Start)!);
+        fleet.ShouldEndWith(SummaryRecords.Fleet(_state, Start).ShouldNotBeNull());
+        one.ShouldEndWith(SummaryRecords.Flight(_state, "TIA1611", Start).ShouldNotBeNull());
         SummaryPrompt.FleetWords.ShouldBe(160);
         SummaryPrompt.FlightWords.ShouldBe(120);
     }
@@ -454,7 +454,7 @@ public sealed class SummaryTests
         var (row, error) = await _summaries.MakeAsync(SummaryRow.FleetScope, Ct);
 
         error.ShouldBeNull();
-        _model.Prompts.ShouldHaveSingleItem().ShouldBe(SummaryPrompt.Fleet(2, SummaryRecords.Fleet(_state, Start)!));
+        _model.Prompts.ShouldHaveSingleItem().ShouldBe(SummaryPrompt.Fleet(2, SummaryRecords.Fleet(_state, Start).ShouldNotBeNull()));
         row.ShouldBe(new SummaryRow { Scope = "*", Markdown = FakeSummaryModel.Fine.Text, MadeAt = Start, Tokens = 1234, Cost = 0.0021 });
         _state.Summaries().ShouldHaveSingleItem().ShouldBe(row);
         _state.Snapshot().Summaries.ShouldHaveSingleItem().ShouldBe(row);
@@ -508,7 +508,7 @@ public sealed class SummaryTests
 
         foreach (var json in sink.Messages)
         {
-            mirror.Apply(System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.NodeEvent)!);
+            mirror.Apply(System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull());
         }
         mirror.Summaries["TIA1611"].ShouldBe(_state.Summaries().Single());
         var late = new NodeMirror();
@@ -597,17 +597,17 @@ public sealed class SummaryTests
         node.State.PutLeg(Leg("TIA1611", "solver", 1, LegState.Flying));
         await using var events = await node.Client.OpenEventsAsync(since: null, stream: null, Ct);
         var mirror = new NodeMirror();
-        mirror.Apply((await events.ReadAsync(Ct))!);
+        mirror.Apply((await events.ReadAsync(Ct)).ShouldNotBeNull());
 
         var sent = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Summarise, Target = Verbs.NodeTarget, Who = "tests" }, Ct);
 
         sent.Success.ShouldBeTrue(sent.Error);
-        sent.Response!.Ok.ShouldBeTrue(sent.Response.Error);
+        sent.Response.ShouldNotBeNull().Ok.ShouldBeTrue(sent.Response.Error);
         sent.Response.Made.ShouldBe(FakeSummaryModel.Fine.Text);
         node.Summary.Prompts.ShouldHaveSingleItem().ShouldContain("Flight TIA1611");
         while (mirror.Seq < node.State.Seq)
         {
-            mirror.Apply((await events.ReadAsync(Ct))!);
+            mirror.Apply((await events.ReadAsync(Ct)).ShouldNotBeNull());
         }
         var kept = mirror.Summaries["*"];
         (kept.Markdown, kept.Tokens, kept.Cost).ShouldBe((FakeSummaryModel.Fine.Text, 1234L, 0.0021));

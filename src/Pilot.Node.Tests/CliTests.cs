@@ -13,8 +13,10 @@ public sealed class CliTests : IAsyncLifetime
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "p2c-" + Guid.NewGuid().ToString("N")[..8]);
-    private NodeHarness _node = null!;
-    private SeededRepos _repos = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node { get => _nodeOrNull ?? throw new InvalidOperationException("_node is not set: InitializeAsync has not run"); set => _nodeOrNull = value; }
+    private SeededRepos? _reposOrNull;
+    private SeededRepos _repos { get => _reposOrNull ?? throw new InvalidOperationException("_repos is not set: InitializeAsync has not run"); set => _reposOrNull = value; }
 
     private string Repo => Path.Combine(_root, "tianwen");
 
@@ -403,7 +405,7 @@ public sealed class CliTests : IAsyncLifetime
         {
             JobRow? found = null;
             await changes.UntilAsync(() => _node.State.Jobs().SingleOrDefault() is { } job && condition(found = job), TimeSpan.FromSeconds(25), Ct, what);
-            return found!;
+            return found.ShouldNotBeNull();
         }
     }
 

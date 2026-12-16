@@ -122,15 +122,15 @@ public class StatusPrReviewTests
     {
         SessionRow[] rows = [Round("old", SessionState.Idle, 1), Round("new", SessionState.Ended, 5)];
 
-        SessionPick.ByName(rows, "de1-fix-pilot-1000")!.Id.ShouldBe("old");
-        SessionPick.ByName(rows.Reverse(), "de1-fix-pilot-1000")!.Id.ShouldBe("old");
+        SessionPick.ByName(rows, "de1-fix-pilot-1000").ShouldNotBeNull().Id.ShouldBe("old");
+        SessionPick.ByName(rows.Reverse(), "de1-fix-pilot-1000").ShouldNotBeNull().Id.ShouldBe("old");
     }
 
     [Fact]
     public void SessionPickTakesTheLatestStartedWhenNoneIsLiveOrAllAre()
     {
-        SessionPick.ByName([Round("a", SessionState.Ended, 1), Round("b", SessionState.Failed, 2)], "de1-fix-pilot-1000")!.Id.ShouldBe("b");
-        SessionPick.ByName([Round("b", SessionState.Working, 2), Round("a", SessionState.Waiting, 1)], "de1-fix-pilot-1000")!.Id.ShouldBe("b");
+        SessionPick.ByName([Round("a", SessionState.Ended, 1), Round("b", SessionState.Failed, 2)], "de1-fix-pilot-1000").ShouldNotBeNull().Id.ShouldBe("b");
+        SessionPick.ByName([Round("b", SessionState.Working, 2), Round("a", SessionState.Waiting, 1)], "de1-fix-pilot-1000").ShouldNotBeNull().Id.ShouldBe("b");
     }
 
     [Fact]

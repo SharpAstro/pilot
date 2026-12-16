@@ -275,8 +275,7 @@ internal class RealWatchdogHost(string nodePath, IReadOnlyList<string> nodeArgs,
 
     public async Task<WatchdogExit?> WaitForExitAsync(int pid, TimeSpan max, CancellationToken cancellationToken)
     {
-        Process process;
-        if (!_started.TryGetValue(pid, out process!))
+        if (!_started.TryGetValue(pid, out var process))
         {
             try
             {
@@ -317,7 +316,7 @@ internal class RealWatchdogHost(string nodePath, IReadOnlyList<string> nodeArgs,
             {
                 return pid;
             }
-            var start = new ProcessStartInfo(nodePath) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(nodePath)! };
+            var start = new ProcessStartInfo(nodePath) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = PathFolder.Of(nodePath) };
             foreach (var arg in nodeArgs)
             {
                 start.ArgumentList.Add(arg);

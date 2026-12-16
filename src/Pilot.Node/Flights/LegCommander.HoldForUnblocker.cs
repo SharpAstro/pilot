@@ -22,9 +22,13 @@ public sealed partial class LegCommander
     public static string? UnblockerHeldFor(NodeState state, string flight)
     {
         const string lead = "held for unblocker ";
-        foreach (var leg in state.Legs(flight).Where(l => l.State == LegState.Planned && l.Report?.StartsWith(lead, StringComparison.Ordinal) == true))
+        foreach (var leg in state.Legs(flight).Where(l => l.State == LegState.Planned))
         {
-            var rest = leg.Report![lead.Length..];
+            if (leg.Report is not { } report || !report.StartsWith(lead, StringComparison.Ordinal))
+            {
+                continue;
+            }
+            var rest = report[lead.Length..];
             var code = new string([.. rest.TakeWhile(char.IsLetterOrDigit)]);
             if (code.Length > 0 && state.Flights().FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)) is { } other && other.State != FlightState.Landed)
             {

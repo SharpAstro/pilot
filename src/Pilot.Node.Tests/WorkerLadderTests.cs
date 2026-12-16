@@ -150,7 +150,7 @@ public sealed class WorkerLadderTests : LegCommanderTestsBase
         var job = L("parser").WorkerJob;
 
         // A nudge or Resume is a Say to the live session: it never reaches a worker start.
-        await Leg(Verbs.Say, Verbs.SessionTarget(L("parser").Worker!), "carry on");
+        await Leg(Verbs.Say, Verbs.SessionTarget(L("parser").Worker.ShouldNotBeNull()), "carry on");
 
         _workers.Started.Count.ShouldBe(started);
         (L("parser").WorkerJob, L("parser").AttemptModel).ShouldBe((job, "opus"));

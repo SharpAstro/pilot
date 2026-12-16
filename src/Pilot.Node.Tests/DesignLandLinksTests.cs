@@ -72,7 +72,7 @@ public sealed class DesignLandLinksTests : IDisposable
         }
         await _sync.SyncAsync(design.Id, Ct);
         _github.IssueComments.Clear();
-        return (design.Id, _store.Find(design.Id)!.IssueNumber!.Value);
+        return (design.Id, _store.Find(design.Id).ShouldNotBeNull().IssueNumber.ShouldNotBeNull());
     }
 
     private FlightRow Flight(string id, int version, string code = "PIL9", int pr = 77) => new()
@@ -87,10 +87,10 @@ public sealed class DesignLandLinksTests : IDisposable
     {
         _store.Update(id, r => r with { Record = [.. r.Record, new DesignRecordRow { Flight = flight.Code, Version = flight.Designs[0].Version, Folder = DesignSyncText.RepoFolder(issue) }] });
         _state.PutFlight(flight);
-        _github.PrBodies[flight.PullRequest!.Value] = LegCommander.PrBody(flight, [], _record.Section(flight));
+        _github.PrBodies[flight.PullRequest.ShouldNotBeNull()] = LegCommander.PrBody(flight, [], _record.Section(flight));
     }
 
-    private async Task<string> IssueBodyAsync(int issue) => (await _github.IssueNowAsync(_repo, issue, Ct))!.Body;
+    private async Task<string> IssueBodyAsync(int issue) => (await _github.IssueNowAsync(_repo, issue, Ct)).ShouldNotBeNull().Body;
 
     [Fact]
     public async Task AfterTheLandTheIssuePicturesNameTheFullMergeCommitAndTheFolderAndNotTheBranch()
@@ -106,11 +106,11 @@ public sealed class DesignLandLinksTests : IDisposable
         var body = await IssueBodyAsync(issue);
         body.ShouldContain($"https://github.com/SharpAstro/pilot/blob/{Sha}/docs/designs/{issue}/renders/home.png?raw=true");
         body.ShouldNotContain($"design/{issue}");
-        var meta = DesignIssueDocument.Meta(body)!;
+        var meta = DesignIssueDocument.Meta(body).ShouldNotBeNull();
         meta.Commit.ShouldBe(Sha);
         meta.Folder.ShouldBe($"docs/designs/{issue}");
         meta.Node.ShouldBe("DE1");
-        var row = _store.Find(id)!.Record.Single();
+        var row = _store.Find(id).ShouldNotBeNull().Record.Single();
         row.MergeCommit.ShouldBe(Sha);
         row.MergedAt.ShouldBe("0123456");
         row.LinksWritten.ShouldBe(true);
@@ -129,8 +129,8 @@ public sealed class DesignLandLinksTests : IDisposable
 
         await locks.ReadBackAsync(id, Ct);
 
-        _store.Find(id)!.GitHubIgnored.ShouldBeEmpty();
-        _store.Find(id)!.GitHubEdits.ShouldBeEmpty();
+        _store.Find(id).ShouldNotBeNull().GitHubIgnored.ShouldBeEmpty();
+        _store.Find(id).ShouldNotBeNull().GitHubEdits.ShouldBeEmpty();
         (await IssueBodyAsync(issue)).ShouldBe(before);
         _github.Edits.Count.ShouldBe(edits);
     }
@@ -185,7 +185,7 @@ public sealed class DesignLandLinksTests : IDisposable
         calls.ShouldContain($"fileat {Sha} docs/designs/{issue}/DESIGN.md");
         calls.ShouldContain($"fileat {Sha} docs/designs/{issue}/renders/home.png");
         _github.Branches.ContainsKey((Path.GetFullPath(_repo), $"design/{issue}")).ShouldBeFalse();
-        _store.Find(id)!.Record.Single().BranchGone.ShouldBe(true);
+        _store.Find(id).ShouldNotBeNull().Record.Single().BranchGone.ShouldBe(true);
     }
 
     [Fact]
@@ -204,7 +204,7 @@ public sealed class DesignLandLinksTests : IDisposable
         (await IssueBodyAsync(issue)).ShouldBe(before);
         (await IssueBodyAsync(issue)).ShouldContain($"/blob/commit3/docs/designs/{issue}/");
         _github.PrBodyEdits.ShouldBeEmpty();
-        _store.Find(id)!.Record.Single().BranchGone.ShouldBeNull();
+        _store.Find(id).ShouldNotBeNull().Record.Single().BranchGone.ShouldBeNull();
     }
 
     [Fact]
@@ -218,7 +218,7 @@ public sealed class DesignLandLinksTests : IDisposable
         await _record.LandedAsync(flight, 77, "0123456", Ct, Sha);
 
         _github.BranchesDeleted.ShouldBeEmpty();
-        _store.Find(id)!.Record.Single().BranchGone.ShouldBeNull();
+        _store.Find(id).ShouldNotBeNull().Record.Single().BranchGone.ShouldBeNull();
         var edits = _github.Edits.Count;
         var prEdits = _github.PrBodyEdits.Count;
 
@@ -227,7 +227,7 @@ public sealed class DesignLandLinksTests : IDisposable
         await _record.SweepAsync(Ct);
 
         _github.BranchesDeleted.Count.ShouldBe(1);
-        _store.Find(id)!.Record.Single().BranchGone.ShouldBe(true);
+        _store.Find(id).ShouldNotBeNull().Record.Single().BranchGone.ShouldBe(true);
         _github.ClosedIssues.Count.ShouldBe(1);
         _github.IssueComments.ShouldBeEmpty();
         // The links are asked for before they are written (#1219 R1.3): none was written while one did not answer, and the sweep wrote them once.
@@ -292,7 +292,7 @@ public sealed class DesignLandLinksTests : IDisposable
         var body = await IssueBodyAsync(issue);
         body.ShouldContain($"/blob/{commit}/docs/designs/{issue}/renders/home.png?raw=true");
         body.ShouldNotContain(Sha);
-        DesignIssueDocument.Meta(body)!.Commit.ShouldBe(commit);
+        DesignIssueDocument.Meta(body).ShouldNotBeNull().Commit.ShouldBe(commit);
     }
 
     [Fact]
@@ -366,7 +366,7 @@ public sealed class DesignLandLinksTests : IDisposable
         (await FilesAtAsync(firstCommit, folder)).ShouldBe([$"{folder}/DESIGN.md", $"{folder}/prototype.json", $"{folder}/renders/home.png", $"{folder}/screens/home.json"]);
         _state.PutFlight(first);
         await _record.LandedAsync(first, 77, firstCommit[..7], Ct, firstCommit);
-        _store.Find(id)!.Record.Single(r => r.Flight == "PIL9").BranchGone.ShouldBe(true);
+        _store.Find(id).ShouldNotBeNull().Record.Single(r => r.Flight == "PIL9").BranchGone.ShouldBe(true);
         var firstComment = _github.ClosedIssues.Single().Comment;
         firstComment.ShouldContain($"/tree/{firstCommit}/{folder}");
 
@@ -388,7 +388,7 @@ public sealed class DesignLandLinksTests : IDisposable
         _github.LandCalls.ShouldContain(c => c.StartsWith($"fileat {firstCommit} {folder}", StringComparison.Ordinal));
         _github.ClosedIssues.First().Comment.ShouldBe(firstComment);
         _github.ClosedIssues.Last().Comment.ShouldContain($"/tree/{secondCommit}/{folder}");
-        _store.Find(id)!.Record.Single(r => r.Flight == "PIL10").BranchGone.ShouldBe(true);
+        _store.Find(id).ShouldNotBeNull().Record.Single(r => r.Flight == "PIL10").BranchGone.ShouldBe(true);
     }
 
     [Fact]

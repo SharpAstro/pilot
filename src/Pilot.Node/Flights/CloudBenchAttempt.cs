@@ -183,10 +183,14 @@ internal sealed partial class CloudBenchAttempt(ICloudProcess process, IRetailPr
         if (_cloud.ServicePrincipal)
         {
             // A config folder of its own, so the secret az keeps for a service principal is in the job's tmp (deleted after) and not in the machine's ~/.azure.
+            if (_cloud.AppId is not { } appId || _cloud.Secret is not { } secret || _cloud.Tenant is not { } tenant)
+            {
+                return "az login as the service principal needs its app id, secret and tenant, and the cloud settings lack one";
+            }
             var config = ConfigFolder;
             Directory.CreateDirectory(config);
             _azEnvironment["AZURE_CONFIG_DIR"] = config;
-            var login = await ExecAsync(Az(["login", "--service-principal", "--username", _cloud.AppId!, "--password", _cloud.Secret!, "--tenant", _cloud.Tenant!, "--allow-no-subscriptions", "--output", "none", "--only-show-errors"]), cancellationToken);
+            var login = await ExecAsync(Az(["login", "--service-principal", "--username", appId, "--password", secret, "--tenant", tenant, "--allow-no-subscriptions", "--output", "none", "--only-show-errors"]), cancellationToken);
             return login.Ok ? null : $"az login as the service principal {_cloud.AppId} failed: {login.Why}";
         }
         var account = await ExecAsync(Az(["account", "show", "--subscription", _cloud.Subscription, "--output", "none", "--only-show-errors"]), cancellationToken);
@@ -206,9 +210,9 @@ internal sealed partial class CloudBenchAttempt(ICloudProcess process, IRetailPr
         }
         _priceIsUpperBound = read is not > 0;
         _price = _priceIsUpperBound ? _cloud.SpotPricePerHour : read;
-        Say(_priceIsUpperBound
-            ? $"=== the retail price of {_cloud.VmSize} spot in {_cloud.Region} could not be read: the max price ${AzureRetailPrices.Show(_cloud.SpotPricePerHour)} an hour stands as the upper bound ==="
-            : $"=== spot price ${AzureRetailPrices.Show(read!.Value)} an hour (Azure retail prices) ===");
+        Say(read is { } spotPrice and > 0
+            ? $"=== spot price ${AzureRetailPrices.Show(spotPrice)} an hour (Azure retail prices) ==="
+            : $"=== the retail price of {_cloud.VmSize} spot in {_cloud.Region} could not be read: the max price ${AzureRetailPrices.Show(_cloud.SpotPricePerHour)} an hour stands as the upper bound ===");
     }
 
     // A bundle holds refs, not bare commits, so each commit gets a ref of its own under refs/pilot-bench for as long as the bundle takes.

@@ -124,7 +124,7 @@ public sealed class FlightHoldTests : ReviewTestsBase
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("4");
         // The fake PR's head is a fixed one: it stands for the head the review read, as GitHub shows it.
-        _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
+        _github.Pr = _github.PrOrThrow with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         var head = _github.Pr.Head[..8];
 
         (await Hold(flight)).Error.ShouldBeNull();
@@ -147,13 +147,13 @@ public sealed class FlightHoldTests : ReviewTestsBase
         _github.AutoMergeAllowed = true;
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Pending, 1, 3);
         var flight = await Reviewed("5");
-        var head = _github.Pr!.Head[..8];
+        var head = _github.PrOrThrow.Head[..8];
         (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", head)).Error.ShouldBeNull();
         F(flight.Code).MergeWhenGreen.ShouldNotBeNull();
-        var number = F(flight.Code).PullRequest!.Value;
+        var number = F(flight.Code).PullRequest.ShouldNotBeNull();
         _github.AutoMergeArmed.ShouldHaveSingleItem();
 
-        _github.Queue = GhAnswers.MergeQueue("queued", _github.Pr.Head, 1);
+        _github.Queue = GhAnswers.MergeQueue("queued", _github.PrOrThrow.Head, 1);
         (await Hold(flight)).Error.ShouldBeNull();
 
         F(flight.Code).MergeWhenGreen.ShouldBeNull();
@@ -204,7 +204,7 @@ public sealed class FlightHoldTests : ReviewTestsBase
         NodeAdvances();
         var flight = await NewFlight("6", "parser");
         (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, "parser"), "controller")).Error.ShouldBeNull();
-        var worker = _state.Legs(flight.Code).Single().Worker!;
+        var worker = _state.Legs(flight.Code).Single().Worker.ShouldNotBeNull();
         (await Hold(flight)).Error.ShouldBeNull();
 
         File.WriteAllText(Path.Combine(flight.Worktree, "late.txt"), "late\n");
@@ -231,8 +231,8 @@ public sealed class FlightHoldTests : ReviewTestsBase
         (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "changes", "naming")).Ok.ShouldBeTrue();
         // The node sends the fix round itself: the go-around's worker is started with the findings.
         await Started(_legs, code);
-        var worker = _state.Legs(code).Single().Worker!;
-        var pr = F(code).PullRequest!.Value;
+        var worker = _state.Legs(code).Single().Worker.ShouldNotBeNull();
+        var pr = F(code).PullRequest.ShouldNotBeNull();
         var pushedBefore = Git(Repo, "ls-remote", "origin", flight.Branch);
 
         // The go-around's fix is committed in the plane while main moves on a file of its own, then the owner holds the flight.
@@ -259,7 +259,7 @@ public sealed class FlightHoldTests : ReviewTestsBase
         Should.Throw<InvalidOperationException>(() => Git(flight.Worktree, "merge-base", "--is-ancestor", "origin/main", "HEAD"));
         Git(Repo, "ls-remote", "origin", flight.Branch).ShouldBe(pushedBefore);
         _workers.Started.Count(s => s.Name == Reviewer(code)).ShouldBe(reviewsBefore);
-        F(code).Review!.State.ShouldBe(ReviewState.Changes);
+        F(code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
         _github.AutoMergeDisarmed.Count.ShouldBe(disarmedBefore);
 
         // The release's next due step (the sweep's unread-head push) brings the base in, pushes and starts the review at the new head.
@@ -271,7 +271,7 @@ public sealed class FlightHoldTests : ReviewTestsBase
         Git(flight.Worktree, "merge-base", "--is-ancestor", "origin/main", pushed);
         Git(Repo, "ls-remote", "origin", flight.Branch).ShouldStartWith(pushed);
         _workers.Started.Count(s => s.Name == Reviewer(code)).ShouldBe(reviewsBefore + 1);
-        F(code).Review!.State.ShouldBe(ReviewState.Reviewing);
+        F(code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
         F(code).PullRequest.ShouldBe(pr);
     }
 
@@ -414,15 +414,15 @@ public sealed class FlightHoldTests : ReviewTestsBase
         F(flight.Code).OnHold.ShouldBeNull();
     }
 
-    private string on(FlightRow flight) => FlightWaiting.OnHoldText(F(flight.Code))!;
+    private string on(FlightRow flight) => FlightWaiting.OnHoldText(F(flight.Code)).ShouldNotBeNull();
 
     /// <summary>A leg's worker as the session listing shows it: idle after a turn, or working with no first turn yet.</summary>
     private void WorkerSession(LegRow leg, bool turned, DateTimeOffset at) =>
         _state.PutSession(new SessionRow
         {
-            Id = leg.WorkerJob!,
+            Id = leg.WorkerJob.ShouldNotBeNull(),
             SessionId = leg.WorkerJob + "-0000-4000-8000-000000000000",
-            Name = leg.Worker!,
+            Name = leg.Worker.ShouldNotBeNull(),
             Kind = SessionKind.Background,
             Cwd = leg.Flight,
             Role = SessionRole.Worker,
@@ -469,8 +469,8 @@ public sealed class FlightHoldTests : ReviewTestsBase
             time.Advance(TimeSpan.FromMinutes(10));
             await watch.LookAsync(Ct);
         }
-        said.Select(c => (c.Verb, c.Target)).Order().ShouldBe(new[] { idle, never }.Select(f => (Verbs.Say, Verbs.SessionTarget(_state.Legs(f.Code).Single().WorkerJob!))).Order());
-        said.ShouldAllBe(c => c.Args![0].Contains("is grounded by me"));
+        said.Select(c => (c.Verb, c.Target)).Order().ShouldBe(new[] { idle, never }.Select(f => (Verbs.Say, Verbs.SessionTarget(_state.Legs(f.Code).Single().WorkerJob.ShouldNotBeNull()))).Order());
+        said.ShouldAllBe(c => c.Args.ShouldNotBeNull()[0].Contains("is grounded by me"));
         said.Clear();
         (_workers.Started.Count, _workers.Stopped.Count).ShouldBe((started, stopped));
         _state.Cards(openOnly: false).ShouldNotContain(c => LegWatch.Kinds.Contains(c.Kind) || c.Kind == "worker-nudged");
@@ -486,8 +486,8 @@ public sealed class FlightHoldTests : ReviewTestsBase
 
         // The first look after the release takes up both: the idle worker told to carry on (which is its wake, so no nudge on top of
         // it), the one with no first turn stopped and started afresh.
-        said.ShouldContain(c => c.Verb == Verbs.Say && c.Target == Verbs.SessionTarget(_state.Legs(idle.Code).Single().WorkerJob!) && c.Args![0].Contains("no longer grounded"));
-        said.ShouldNotContain(c => c.Target == Verbs.SessionTarget(_state.Legs(idle.Code).Single().WorkerJob!) && !c.Args![0].Contains("no longer grounded"));
+        said.ShouldContain(c => c.Verb == Verbs.Say && c.Target == Verbs.SessionTarget(_state.Legs(idle.Code).Single().WorkerJob.ShouldNotBeNull()) && c.Args.ShouldNotBeNull()[0].Contains("no longer grounded"));
+        said.ShouldNotContain(c => c.Target == Verbs.SessionTarget(_state.Legs(idle.Code).Single().WorkerJob.ShouldNotBeNull()) && !c.Args.ShouldNotBeNull()[0].Contains("no longer grounded"));
         (_workers.Started.Count, _workers.Stopped.Count).ShouldBe((started + 1, stopped + 1));
         _state.Cards(openOnly: false).ShouldContain(c => c.Kind == LegWatch.NeverTurned && c.Subject == Verbs.LegTarget(never.Code, "parser") && c.Title.Contains("started again"));
     }
@@ -514,7 +514,7 @@ public sealed class FlightHoldTests : ReviewTestsBase
         await Started(_legs, flight.Code);
         var leg = _state.Legs(flight.Code).Single();
         WorkerSession(leg, turned: true, _clock.GetUtcNow());
-        return (flight, leg.WorkerJob!);
+        return (flight, leg.WorkerJob.ShouldNotBeNull());
     }
 
     [Fact]
@@ -534,7 +534,7 @@ public sealed class FlightHoldTests : ReviewTestsBase
         var told = sent.ShouldHaveSingleItem();
         told.Verb.ShouldBe(Verbs.Say);
         told.Target.ShouldBe(Verbs.SessionTarget(first));
-        told.Args![0].ShouldContain($"{flight.Code} is grounded by me: {Why}");
+        told.Args.ShouldNotBeNull()[0].ShouldContain($"{flight.Code} is grounded by me: {Why}");
         told.Args[0].ShouldContain("commit it");
         told.Args[0].ShouldContain("10 minutes after the ground");
 
@@ -543,7 +543,7 @@ public sealed class FlightHoldTests : ReviewTestsBase
         await watch.LookAsync(Ct);
         var end = sent.Where(c => c.Verb == Verbs.EndSession).ShouldHaveSingleItem();
         end.Target.ShouldBe(Verbs.SessionTarget(first));
-        end.Args![0].ShouldStartWith(SessionEndReasons.Grounded);
+        end.Args.ShouldNotBeNull()[0].ShouldStartWith(SessionEndReasons.Grounded);
         end.Args[0].ShouldContain(Why);
         _state.Cards().Where(c => c.Kind == LegWatch.GroundedSessionsEnded).ShouldHaveSingleItem().ShouldSatisfyAllConditions(
             c => c.Bin.ShouldBe(CardBin.Handled),
@@ -579,7 +579,7 @@ public sealed class FlightHoldTests : ReviewTestsBase
         _clock.Advance(TimeSpan.FromMinutes(2));
         (await Run(Verbs.Unground, Verbs.FlightTarget(flight.Code), "me")).Error.ShouldBeNull();
         await watch.LookAsync(Ct);
-        sent.Select(c => c.Args![0]).ShouldSatisfyAllConditions(
+        sent.Select(c => c.Args.ShouldNotBeNull()[0]).ShouldSatisfyAllConditions(
             said => said.Count().ShouldBe(2),
             said => said.First().ShouldContain("is grounded"),
             said => said.Last().ShouldContain("no longer grounded"));

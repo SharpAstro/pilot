@@ -54,7 +54,7 @@ public sealed class BetaVersionScriptTests : IDisposable
         start.ArgumentList.Add(script.Replace('\\', '/'));
         start.ArgumentList.Add(majorMinor);
         start.ArgumentList.Add(run);
-        using var process = TestEnvironment.Start(start)!;
+        using var process = TestEnvironment.Start(start).ShouldNotBeNull();
         var error = process.StandardError.ReadToEndAsync();
         var output = process.StandardOutput.ReadToEndAsync();
         process.WaitForExit((int)HelperGit.WaitBudget.TotalMilliseconds).ShouldBeTrue("the script did not finish in time");

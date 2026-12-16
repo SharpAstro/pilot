@@ -139,7 +139,7 @@ public sealed class BuddyChatTests
         node.Page = new ChatPage { Entries = [Said(1, TranscriptKind.Assistant, string.Join(' ', Enumerable.Repeat("word", 400)))], Total = 2 };
         await fresh.RefreshAsync(CancellationToken.None);
 
-        fresh.Answer!.Split(' ').Length.ShouldBe(400, "the answer is not cut: the card scrolls it");
+        fresh.Answer.ShouldNotBeNull().Split(' ').Length.ShouldBe(400, "the answer is not cut: the card scrolls it");
         fresh.Question.ShouldBe("go");
 
         fresh.OpenInGui().ShouldBeTrue();
@@ -275,7 +275,7 @@ public sealed class BuddyChatTests
             Chat.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
             Say(lines);
             Draw();
-            var at = Desk.Geometry!.Layout;
+            var at = Desk.Geometry.ShouldNotBeNull().Layout;
             Desk.ButtonDown(1, at.CatX + 100, at.CatY + 80);
             Desk.ButtonUp(1, at.CatX + 100, at.CatY + 80);
             // Opening the chat card refreshes it on the thread pool and repaints when that ends (BuddyDesk.RunAsync). Not waited for, that repaint
@@ -297,7 +297,7 @@ public sealed class BuddyChatTests
 
         public BuddyDesk Desk { get; }
 
-        public ChatCard Card => Desk.Geometry!.Layout.Card.ShouldBeOfType<ChatCard>();
+        public ChatCard Card => Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeOfType<ChatCard>();
 
         // The answer is `lines` paragraphs, "line 1" to "line N", so each is one line of the card.
         public void Say(int lines)
@@ -316,8 +316,8 @@ public sealed class BuddyChatTests
         // Turns the wheel with the pointer over the middle of the answer area (or off it), then draws again.
         public void Wheel(float dy, bool overAnswer = true)
         {
-            var layout = Desk.Geometry!.Layout;
-            var area = Card.AnswerArea!.Value;
+            var layout = Desk.Geometry.ShouldNotBeNull().Layout;
+            var area = Card.AnswerArea.ShouldNotBeNull();
             var (x, y) = overAnswer ? (layout.CardX + (area.X + 10) * layout.Scale, layout.CardY + (area.Y + 10) * layout.Scale) : (layout.CatX + 5, layout.CatY + 5);
             Desk.Wheel(dy, x, y);
             Draw();
@@ -326,8 +326,8 @@ public sealed class BuddyChatTests
         // Several wheel events before one draw, as the host handles a batch of events.
         public void WheelBatch(int count, float dy)
         {
-            var layout = Desk.Geometry!.Layout;
-            var area = Card.AnswerArea!.Value;
+            var layout = Desk.Geometry.ShouldNotBeNull().Layout;
+            var area = Card.AnswerArea.ShouldNotBeNull();
             for (var i = 0; i < count; i++)
             {
                 Desk.Wheel(dy, layout.CardX + (area.X + 10) * layout.Scale, layout.CardY + (area.Y + 10) * layout.Scale);
@@ -340,8 +340,8 @@ public sealed class BuddyChatTests
         // The pointer moves off the answer area (onto the cat) and back over it.
         public void PointerOffAndBack()
         {
-            var layout = Desk.Geometry!.Layout;
-            var area = Card.AnswerArea!.Value;
+            var layout = Desk.Geometry.ShouldNotBeNull().Layout;
+            var area = Card.AnswerArea.ShouldNotBeNull();
             Desk.PointerMoved(layout.CatX + 5, layout.CatY + 5);
             Desk.PointerMoved(layout.CardX + (area.X + 10) * layout.Scale, layout.CardY + (area.Y + 10) * layout.Scale);
         }
@@ -355,7 +355,7 @@ public sealed class BuddyChatTests
         shown.ShouldContain("line 40");
         shown.ShouldNotContain("line 1");
         shown.Length.ShouldBeLessThan(40);
-        rig.Card.AnswerArea!.Value.H.ShouldBe(ChatCard.AnswerMaxHeight);
+        rig.Card.AnswerArea.ShouldNotBeNull().H.ShouldBe(ChatCard.AnswerMaxHeight);
         rig.Card.TopRow.ShouldBe(rig.Card.FollowTop);
         rig.Card.Items.ShouldContain(i => i.Kind == CardItemKind.ScrollTrack);
         rig.Card.Items.ShouldContain(i => i.Kind == CardItemKind.ScrollThumb);
@@ -477,7 +477,7 @@ public sealed class BuddyChatTests
         var rig = new ScrollRig(3);
         rig.Card.Items.Any(i => i.Kind is CardItemKind.ScrollTrack or CardItemKind.ScrollThumb).ShouldBeFalse();
         rig.Card.FollowTop.ShouldBe(0);
-        rig.Card.AnswerArea!.Value.H.ShouldBeLessThan(ChatCard.AnswerMaxHeight, "only as tall as its content");
+        rig.Card.AnswerArea.ShouldNotBeNull().H.ShouldBeLessThan(ChatCard.AnswerMaxHeight, "only as tall as its content");
         var version = rig.Desk.Version;
         rig.Wheel(1);
         rig.Desk.Version.ShouldBe(version);

@@ -359,7 +359,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 // Recorded in Claude Code's file, carefully (ClaudeTrust); the prompt in a window only when that cannot be.
                 // A folder is given by a card or a person: only one the node starts a session in is trusted, so a typo cannot trust an arbitrary folder.
                 var asked = folder is { Length: > 0 };
-                var target = asked ? Path.GetFullPath(folder!) : options.WatchtowerFolder;
+                var target = folder is { Length: > 0 } givenFolder ? Path.GetFullPath(givenFolder) : options.WatchtowerFolder;
                 if (asked && WhyNoTrust(target) is { } refusal)
                 {
                     return refusal;
@@ -572,7 +572,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
 
     private static bool HasHttpHooks(string text) =>
         HookCommands.Parse(text)["hooks"] is JsonObject hooks && hooks.Any(p => p.Value is JsonArray entries
-            && entries.OfType<JsonObject>().Where(e => e["hooks"] is JsonArray).SelectMany(e => e["hooks"]!.AsArray()).Any(h => HookCommands.IsLoopbackHttp(h, NodeWire.HooksRoute)));
+            && entries.OfType<JsonObject>().Select(e => e["hooks"]).OfType<JsonArray>().SelectMany(a => a).Any(h => HookCommands.IsLoopbackHttp(h, NodeWire.HooksRoute)));
 
     /// <summary>Whether Claude Code's settings hold pilot's hook on every event, for this node's binary.</summary>
     public bool HooksInstalled()
@@ -627,7 +627,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             var updated = MergeGuard.Install(text, nodePath, HttpPort, HttpToken);
             if (updated != text)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(SettingsFile))!);
+                Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(SettingsFile)));
                 var temp = SettingsFile + ".pilot.tmp";
                 File.WriteAllText(temp, updated, new System.Text.UTF8Encoding(false));
                 AtomicFile.Replace(temp, SettingsFile);
@@ -701,7 +701,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             var updated = ClaudePermissions.Install(text, PermissionRules());
             if (updated != text)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(SettingsFile))!);
+                Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(SettingsFile)));
                 if (exists)
                 {
                     File.Copy(SettingsFile, SettingsFile + ".pilot-bak", overwrite: true);
@@ -928,7 +928,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             var updated = GuardHooks.Install(text, folder);
             if (updated != text)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(SettingsFile)!);
+                Directory.CreateDirectory(PathFolder.Of(SettingsFile));
                 var temp = SettingsFile + ".pilot.tmp";
                 File.WriteAllText(temp, updated, new System.Text.UTF8Encoding(false));
                 AtomicFile.Replace(temp, SettingsFile);
@@ -1359,7 +1359,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             start.Environment["GH_NO_UPDATE_NOTIFIER"] = "1";
             // Seen like every other start (#933), so a unit test that reaches setup's real netsh, pwsh, gh or dotnet fails at once.
             ProcessStarts.Observe(SetupStartKind, start);
-            using var process = Process.Start(start)!;
+            using var process = Process.Start(start) ?? throw new InvalidOperationException($"{start.FileName} did not start");
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
             if (!process.WaitForExit(budget))

@@ -139,7 +139,7 @@ internal static class ProcessContainment
 
         using var _ = exit;
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var registration = ThreadPool.RegisterWaitForSingleObject(exit, static (state, _) => ((TaskCompletionSource)state!).TrySetResult(), ended, Timeout.Infinite, executeOnlyOnce: true);
+        var registration = ThreadPool.RegisterWaitForSingleObject(exit, static (state, _) => (state as TaskCompletionSource)?.TrySetResult(), ended, Timeout.Infinite, executeOnlyOnce: true);
         try
         {
             await ended.Task.WaitAsync(cancellationToken);

@@ -143,7 +143,7 @@ public static partial class PilotCommand
                 async (p, client, ct) =>
                 {
                     // The node's name goes in the link only when --node named one that is not this machine's.
-                    return await CardOpenAsync(client, p.GetValue(id)!, OtherNode(p), LinkLauncherOverride ?? LaunchLink, output, error, ct);
+                    return await CardOpenAsync(client, p.GetRequiredValue(id), OtherNode(p), LinkLauncherOverride ?? LaunchLink, output, error, ct);
                 });
             return new Command("card", "Work on one card") { Subcommands = { open } };
         }
@@ -167,10 +167,10 @@ public static partial class PilotCommand
             // with it, and the node takes such an answer or dismissal as theirs. A dismissal's reason stays its own words.
             var answerWords = new Option<string[]>("--words") { Description = "The words a choice that asks for them needs, such as the design card's Answer", Arity = ArgumentArity.OneOrMore, AllowMultipleArgumentsPerToken = true };
             var answer = Action(new Command("answer", "Run the card's choice; the card closes when it is done") { Arguments = { card, choice }, Options = { actingOn, answerWords } },
-                (p, client, ct) => Send(client, Verbs.Answer, Verbs.CardTarget(p.GetValue(card)!), [Join(p, choice), .. p.GetValue(answerWords) ?? []], who, ct, p.GetValue(actingOn)));
+                (p, client, ct) => Send(client, Verbs.Answer, Verbs.CardTarget(p.GetRequiredValue(card)), [Join(p, choice), .. p.GetValue(answerWords) ?? []], who, ct, p.GetValue(actingOn)));
             var dismissReason = Words("reason", "Why it needs nothing", required: false);
             var dismiss = Action(new Command("dismiss", "Close the card with nothing done") { Arguments = { card, dismissReason }, Options = { actingOn } },
-                (p, client, ct) => Send(client, Verbs.Dismiss, Verbs.CardTarget(p.GetValue(card)!), p.GetValue(dismissReason) ?? [], who, ct, p.GetValue(actingOn)));
+                (p, client, ct) => Send(client, Verbs.Dismiss, Verbs.CardTarget(p.GetRequiredValue(card)), p.GetValue(dismissReason) ?? [], who, ct, p.GetValue(actingOn)));
 
             var subject = Arg("subject", "What it is about: flight/<code>, flight/<code>/<leg>, session/<id>, node or card/<id> (an open card: its words are added to that card, which is rung again, and no second card is raised)");
             var cardTitle = Arg("title", "The card in a line");
@@ -190,8 +190,8 @@ public static partial class PilotCommand
                                 return 2;
                             }
                         }
-                        return await Send(client, Verbs.Raise, p.GetValue(subject)!,
-                            p.GetValue(detail) is { } d ? [bin, p.GetValue(cardTitle)!, d] : [bin, p.GetValue(cardTitle)!], who, ct, attachment: image);
+                        return await Send(client, Verbs.Raise, p.GetRequiredValue(subject),
+                            p.GetValue(detail) is { } d ? [bin, p.GetRequiredValue(cardTitle), d] : [bin, p.GetRequiredValue(cardTitle)], who, ct, attachment: image);
                     });
             var ring = Raise("ring", "ring", "Raise a card that needs the controller and pushes to them");
             var flag = Raise("flag", "for-you", "Raise a card for the controller, without a push");
@@ -202,7 +202,7 @@ public static partial class PilotCommand
             var outcome = Arg("outcome", "issue (an issue and a flight were made), action (one thing done) or ring (the person is needed)");
             var outcomeWhy = Words("why", "Why, naming the evidence; for ring, what was tried and the one thing the person needs to do");
             var investigated = Action(new Command(Verbs.Investigated, "An investigator's one outcome: recorded as a Handled line and a decision, and the run ends") { Arguments = { investigatedSubject, outcome, outcomeWhy } },
-                (p, client, ct) => Send(client, Verbs.Investigated, p.GetValue(investigatedSubject)!, [p.GetValue(outcome)!, .. p.GetValue(outcomeWhy) ?? []], who, ct));
+                (p, client, ct) => Send(client, Verbs.Investigated, p.GetRequiredValue(investigatedSubject), [p.GetRequiredValue(outcome), .. p.GetValue(outcomeWhy) ?? []], who, ct));
 
             return (cards, answer, dismiss, ring, flag, handled, investigated);
         }

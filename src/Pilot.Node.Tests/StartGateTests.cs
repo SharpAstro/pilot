@@ -532,7 +532,7 @@ public sealed class StartGateTests : IDisposable
             var row = UsageApi.Parse($$$"""{"five_hour":{"utilization":{{{80 + i * 3}}},"resets_at":"{{{stamp}}}"}}""", _time.GetUtcNow()).ShouldNotBeNull();
             _state.PutUsage(row, authoritative: true);
             _gate.HoldBecause("k", 90, 99, "kind", "flight/TIA9", "TIA9 waits to start its reviewer").ShouldNotBeNull();
-            untils.Add(_state.Usage()!.Hold?.Until);
+            untils.Add(_state.Usage().ShouldNotBeNull().Hold?.Until);
             _time.Advance(TimeSpan.FromMinutes(2));
         }
 
@@ -890,7 +890,7 @@ public sealed class StartGateTests : IDisposable
         var models = new RoleModels(NodeSettings.With(new NodeSettings(), "week-limit", ["75"]).Settings);
         models.WeekLimit.ShouldBe(75);
         NodeSettings.With(new NodeSettings(), "week-limit", ["101"]).Error.ShouldBe("week-limit takes the 7-day window's share in percent, above 0 and up to 100");
-        NodeSettings.With(new NodeSettings { WeekLimit = 75 }, "week-limit", ["default"]).Settings!.WeekLimit.ShouldBeNull();
+        NodeSettings.With(new NodeSettings { WeekLimit = 75 }, "week-limit", ["default"]).Settings.ShouldNotBeNull().WeekLimit.ShouldBeNull();
     }
 
     [Fact]

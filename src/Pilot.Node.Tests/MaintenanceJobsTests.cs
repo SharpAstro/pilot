@@ -63,7 +63,7 @@ public sealed class MaintenanceJobsTests : IDisposable
         }
         foreach (var dir in files.Select(Path.GetDirectoryName).Distinct())
         {
-            Directory.SetLastWriteTimeUtc(dir!, at);
+            Directory.SetLastWriteTimeUtc(dir.ShouldNotBeNull(), at);
         }
         return folder;
     }

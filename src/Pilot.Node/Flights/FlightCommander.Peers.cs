@@ -83,11 +83,13 @@ public sealed partial class FlightCommander
             {
                 why.Add(read.Why);
             }
-            var rows = (read.Flights ?? []).Where(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)).Select(f => new PeerFound(read.Node!, f)).ToList();
-            if (rows.Count == 0 && read.Flights is not null && await ArchivedOnPeerAsync(peers[i], gitHub, code, budget.Token, cancellationToken) is { } archived)
+            var rows = read.Node is { } readNode
+                ? (read.Flights ?? []).Where(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)).Select(f => new PeerFound(readNode, f)).ToList()
+                : [];
+            if (rows.Count == 0 && read.Flights is not null && read.Node is { } archivedNode && await ArchivedOnPeerAsync(peers[i], gitHub, code, budget.Token, cancellationToken) is { } archived)
             {
                 // A flight the peer archived is no longer in its snapshot, but it is the landed flight it was: the peer is asked for it by name.
-                rows.Add(new PeerFound(read.Node!, archived));
+                rows.Add(new PeerFound(archivedNode, archived));
             }
             found.AddRange(rows);
         }
@@ -143,9 +145,12 @@ public sealed partial class FlightCommander
         var reads = await Task.WhenAll(peers.Select(p => ReadAllFlightsAsync(p, budget.Token, cancellationToken)));
         foreach (var read in reads.Where(r => string.Equals(r.Node, node, StringComparison.OrdinalIgnoreCase)))
         {
-            found.AddRange((read.Flights ?? []).Where(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)).Select(f => new PeerFound(read.Node!, f)));
+            if (read.Node is { } readNode)
+            {
+                found.AddRange((read.Flights ?? []).Where(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)).Select(f => new PeerFound(readNode, f)));
+            }
         }
-        why.AddRange(reads.Where(r => r.Why is not null && (r.Node is null || string.Equals(r.Node, node, StringComparison.OrdinalIgnoreCase))).Select(r => r.Why!));
+        why.AddRange(reads.Where(r => r.Why is not null && (r.Node is null || string.Equals(r.Node, node, StringComparison.OrdinalIgnoreCase))).Select(r => r.Why).OfType<string>());
         return (found, why);
     }
 
@@ -375,7 +380,7 @@ public sealed partial class FlightCommander
             var nameless = reads.Count(r => r is { Flights: null, Node: null, Unanswered: true });
             if (named is { Unanswered: true })
             {
-                return (await UnreachableAsync(flight, wait, named.Why!, pr), false, false);
+                return (await UnreachableAsync(flight, wait, named.Why ?? "it did not answer", pr), false, false);
             }
             if (named is null && nameless > 0)
             {
@@ -389,7 +394,7 @@ public sealed partial class FlightCommander
             return (wait with { Note = $"{wait.Node} is not a node this one holds a grant for", UnreachableSince = null }, false, false);
         }
         // The peer's flights of the one repo: its own checkout's path is its own, so the flight is matched by its code.
-        var row = read.Flights!.FirstOrDefault(f => string.Equals(f.Code, wait.Code, StringComparison.OrdinalIgnoreCase));
+        var row = (read.Flights ?? []).FirstOrDefault(f => string.Equals(f.Code, wait.Code, StringComparison.OrdinalIgnoreCase));
         if (row is null)
         {
             if ((await GitHubSaysAsync(flight, wait, cancellationToken)).Ended)
@@ -415,7 +420,7 @@ public sealed partial class FlightCommander
             // The wait now points at the survivor, so what GitHub is asked about is the survivor's branch, PR and issue, never the folded one's.
             // A survivor the peer does not list falls back to the code's plain branch, which is a guess: a flight made from a tracker story
             // carries a suffix (flight/pil30-sc-101645) that only the listed row knows.
-            var survivor = read.Flights!.FirstOrDefault(f => string.Equals(f.Code, into, StringComparison.OrdinalIgnoreCase));
+            var survivor = (read.Flights ?? []).FirstOrDefault(f => string.Equals(f.Code, into, StringComparison.OrdinalIgnoreCase));
             return (wait with
             {
                 Code = into, Note = null,
@@ -493,7 +498,7 @@ public sealed partial class FlightCommander
     {
         try
         {
-            return await github!.PullRequestAsync(flight.RepoPath, peerRow.Branch, cancellationToken) is { State: "MERGED" } pr && pr.Number == peerRow.PullRequest;
+            return github is not null && await github.PullRequestAsync(flight.RepoPath, peerRow.Branch, cancellationToken) is { State: "MERGED" } pr && pr.Number == peerRow.PullRequest;
         }
         catch (FlightException)
         {

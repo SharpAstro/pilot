@@ -604,7 +604,7 @@ internal sealed class PilotChrome<TSurface>
             {
                 Keep(Page);
             }
-            return _widgetsOf.Pages!;
+            return _widgetsOf.Pages ?? throw new InvalidOperationException("the page's widgets were not kept");
         }
     }
 
@@ -795,10 +795,12 @@ internal sealed class PilotChrome<TSurface>
                 }, _ =>
                 {
                     var text = pending == $"card:{card.Id}:{number}" ? $"{shown} …" : shown;
+                    // The library's buttons take a real hit; the dead one is the same node with its hit and its press taken off, so it looks the
+                    // same and answers nothing.
                     var dead = first
-                        ? NotificationsLayout.PrimaryButton(text, severity, colors, NotificationsHost.Style, null!, () => { })
-                        : NotificationsLayout.PlainButton(text, colors, NotificationsHost.Style, null!, () => { });
-                    return dead;
+                        ? NotificationsLayout.PrimaryButton(text, severity, colors, NotificationsHost.Style, new HitResult.ButtonHit(hit), () => { })
+                        : NotificationsLayout.PlainButton(text, colors, NotificationsHost.Style, new HitResult.ButtonHit(hit), () => { });
+                    return dead with { Hit = null, OnClick = null };
                 }));
             }
             return buttons;
@@ -1355,7 +1357,7 @@ internal sealed class PilotChrome<TSurface>
             }
             else if (PointerOf(evt) is var (px, py))
             {
-                target = Over(CardsBounds!.Value, px, py) ? panel : page;
+                target = CardsBounds is { } cardsBounds && Over(cardsBounds, px, py) ? panel : page;
             }
             else if (!page.PageSelection.HasSelection && panel.PageSelection.HasSelection)
             {
@@ -2117,7 +2119,7 @@ internal sealed class PilotChrome<TSurface>
             IsEnabled = h.IsEnabled,
             OnChoose = () => ChooseHidden(h),
         })];
-        More.Chords = [.. hidden.Where(h => h.IsEnabled && h.Shortcut is not null).Select(h => (h.Shortcut!.Value, (Action)(() => ChooseHidden(h))))];
+        More.Chords = [.. hidden.Where(h => h.IsEnabled).Select(h => h.Shortcut is { } shortcut ? (shortcut, (Action)(() => ChooseHidden(h))) : ((KeyChord, Action)?)null).OfType<(KeyChord, Action)>()];
         // A zero-width anchor at the cell's right edge: the menu hangs to the right at its natural width, not the cell's.
         More.Anchor = new RectF32(area.X + area.Width, area.Y + (cells.Count - 1) * area.Width, 0f, area.Width);
         Rail.Render(area, cells, active);

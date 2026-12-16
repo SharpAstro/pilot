@@ -18,10 +18,30 @@ public sealed class McpDesignNoticesTests : IAsyncLifetime
     private readonly SemaphoreSlim _release = new(0);
     private readonly Channel<bool> _ticks = Channel.CreateUnbounded<bool>();
 
-    private NodeHarness _node = null!;
-    private Feed _input = null!;
-    private Lines _output = null!;
-    private Task _running = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node
+    {
+        get => _nodeOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _node is not set yet");
+        set => _nodeOrNull = value;
+    }
+    private Feed? _inputOrNull;
+    private Feed _input
+    {
+        get => _inputOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _input is not set yet");
+        set => _inputOrNull = value;
+    }
+    private Lines? _outputOrNull;
+    private Lines _output
+    {
+        get => _outputOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _output is not set yet");
+        set => _outputOrNull = value;
+    }
+    private Task? _runningOrNull;
+    private Task _running
+    {
+        get => _runningOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _running is not set yet");
+        set => _runningOrNull = value;
+    }
     private int _next = 10;
 
     public async ValueTask InitializeAsync()
@@ -247,7 +267,7 @@ public sealed class McpDesignNoticesTests : IAsyncLifetime
         var reply = await Request("resources/subscribe", "pilot://designs/DSN-9/chat");
 
         reply.GetProperty("error").GetProperty("code").GetInt32().ShouldBe(-32002);
-        reply.GetProperty("error").GetProperty("message").GetString()!.ShouldContain("DSN-1");
+        reply.GetProperty("error").GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("DSN-1");
         var other = await Request("resources/subscribe", "pilot://flights");
         other.GetProperty("error").GetProperty("code").GetInt32().ShouldBe(-32002);
     }
@@ -269,7 +289,7 @@ public sealed class McpDesignNoticesTests : IAsyncLifetime
         var result = replies[0].GetProperty("result");
         result.GetProperty("capabilities").GetProperty("resources").GetProperty("subscribe").GetBoolean().ShouldBeTrue();
         result.GetProperty("capabilities").GetProperty("resources").GetProperty("listChanged").GetBoolean().ShouldBeTrue();
-        var instructions = result.GetProperty("instructions").GetString()!;
+        var instructions = result.GetProperty("instructions").GetString().ShouldNotBeNull();
         instructions.ShouldContain("pilot://designs");
         instructions.ShouldContain("resources/subscribe");
         instructions.ShouldContain("notifications/resources/updated");

@@ -47,7 +47,7 @@ public sealed class IdeasDesignMarkTests
     }
 
     private static void Click(List<ClickableRegion> regions, string action) =>
-        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
     private static IEnumerable<string> Actions(List<ClickableRegion> regions) =>
         regions.Select(r => r.Result).OfType<HitResult.ButtonHit>().Select(b => b.Action);

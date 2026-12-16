@@ -46,7 +46,7 @@ public sealed class QueueOrderTests : JobTestsBase
                 SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow,
             });
         }
-        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = $"session/{session}", Args = [cwd, "0", command], Who = "se1-tia1-parser" }).Made!;
+        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = $"session/{session}", Args = [cwd, "0", command], Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
         jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
         return id;
     }

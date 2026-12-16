@@ -97,7 +97,7 @@ public sealed class ModelCapTests
         CardSummaries.For(TurnOutage.ModelCapCardKind, card.Subject, card.Title, card.Choices).ShouldStartWith("One model family is on its own");
 
         _outage.CapOf("Fable", Now).ShouldNotBeNull().Until.ShouldBe(Week);
-        _outage.CapOf("Fable", Now)!.Value.Say.ShouldBe($"Fable is on its weekly cap until {LocalMoment.Of(Week, Now)}, so a start on Fable waits until then");
+        _outage.CapOf("Fable", Now).ShouldNotBeNull().Say.ShouldBe($"Fable is on its weekly cap until {LocalMoment.Of(Week, Now)}, so a start on Fable waits until then");
         _outage.CapOf("Opus", Now).ShouldBeNull();
         _outage.CapOf(null, Now).ShouldBeNull();
 

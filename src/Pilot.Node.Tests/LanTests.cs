@@ -92,20 +92,20 @@ public sealed class LanTests
         var card = node.State.Cards(openOnly: true).ShouldHaveSingleItem();
         (card.Bin, card.Kind, card.Title).ShouldBe((CardBin.Ring, NodeLan.AskedKind, "se2-gui asks to fly flights on this node"));
         card.Choices.Select(c => c.Label).ShouldBe(["Allow se2-gui to run commands", "Refuse se2-gui"]);
-        (await remote.GrantTicketAsync(ticket.Id, Ct)).Response!.Token.ShouldBeNull();
+        (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token.ShouldBeNull();
 
         // This machine's person allows it; the token comes back once.
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
         var allowed = (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull();
         (allowed.Outcome, allowed.Token).ShouldSatisfyAllConditions(t => t.Outcome.ShouldBe("accepted"), t => t.Token.ShouldNotBeNullOrEmpty());
-        (await remote.GrantTicketAsync(ticket.Id, Ct)).Response!.Token.ShouldBeNull();
+        (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token.ShouldBeNull();
 
         // With it, commands go through, under the grant's label: it passes for nobody here.
         using var granted = NodeClient.Remote($"127.0.0.1:{port}", allowed.Token);
         (await granted.SendAsync(Note("from afar"), Ct)).Success.ShouldBeTrue();
         node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("se2-gui/tests");
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Land, Target = "flight/TIA1", Who = $"{node.Options.Machine.ToLowerInvariant()}-watchtower" }, Ct))
-            .Response!.Who.ShouldBe($"se2-gui/{node.Options.Machine.ToLowerInvariant()}-watchtower");
+            .Response.ShouldNotBeNull().Who.ShouldBe($"se2-gui/{node.Options.Machine.ToLowerInvariant()}-watchtower");
         // The person at the other node's GUI answers what this node's watchtower asks (no watchtower runs here, so there is nothing to
         // answer: what is pinned is that the verb is reached); a session there does not, by the verb or by the ask's card.
         var ask = node.State.RaiseCard(CardBin.ForYou, CardKinds.WatchtowerAsk, "watchtower/ask/p1", "The watchtower asks you: which one?", null,
@@ -176,12 +176,12 @@ public sealed class LanTests
         var port = FreePort();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
         using var remote = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await remote.AskGrantAsync("se2-gui", Ct)).Response!;
+        var ticket = (await remote.AskGrantAsync("se2-gui", Ct)).Response.ShouldNotBeNull();
         var card = node.State.Cards(openOnly: true).Single();
 
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[1].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
 
-        var read = (await remote.GrantTicketAsync(ticket.Id, Ct)).Response!;
+        var read = (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull();
         (read.Outcome, read.Token).ShouldBe(("declined", (string?)null));
         (await node.Client.GrantsAsync(Ct)).Response.ShouldBeEmpty();
     }
@@ -234,7 +234,7 @@ public sealed class LanTests
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
         var token = (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token;
         token.ShouldNotBeNullOrEmpty();
-        return token!;
+        return token.ShouldNotBeNull();
     }
 
     /// <summary>

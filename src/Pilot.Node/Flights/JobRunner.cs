@@ -157,7 +157,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     {
         try
         {
-            await Ready!().WaitAsync(ReadyBudget, time, _stopping);
+            await (Ready is { } ready ? ready() : Task.CompletedTask).WaitAsync(ReadyBudget, time, _stopping);
         }
         catch (TimeoutException)
         {
@@ -412,7 +412,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var told = owners is null && await RedoToldInOutageAsync(cancellationToken);
         foreach (var row in state.Jobs().Where(j => j is { EndedAt: not null, Owner: not null, Told: false } && j.Kind != JobKind.Check).ToList())
         {
-            if (owners is not null && !owners.Contains(row.Owner!) || _watches.ContainsKey(row.Id) || _mirrorEnding.ContainsKey(row.Id) || !_tried.TryAdd(row.Id, 0))
+            if (row.Owner is not { } rowOwner)
+            {
+                continue;
+            }
+            if (owners is not null && !owners.Contains(rowOwner) || _watches.ContainsKey(row.Id) || _mirrorEnding.ContainsKey(row.Id) || !_tried.TryAdd(row.Id, 0))
             {
                 continue;
             }
@@ -491,18 +495,22 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         foreach (var row in candidates)
         {
+            if (row is not { Owner: { } rowOwner, ToldAt: { } rowTold, EndedAt: { } rowEnded })
+            {
+                continue;
+            }
             if (_settledOwner.TryGetValue(row.Id, out var settledOn))
             {
                 // Settled: its owner ended for good with nothing replacing it. Skipped while the owner's row is the very instance it was
                 // judged on (rows are records the state replaces on change) and no live session of its name and role started since; a later
                 // live replacement is still retold to, as before, because the row is then judged afresh below.
-                if (ReferenceEquals(index.OwnerRow(row.Owner!), settledOn) && !index.HasLiveReplacement(settledOn))
+                if (ReferenceEquals(index.OwnerRow(rowOwner), settledOn) && !index.HasLiveReplacement(settledOn))
                 {
                     continue;
                 }
                 _settledOwner.TryRemove(row.Id, out _);
             }
-            var ownerRow = index.OwnerRow(row.Owner!);
+            var ownerRow = index.OwnerRow(rowOwner);
             if (ownerRow is null)
             {
                 continue;
@@ -516,9 +524,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
             // The wake target once, from the rows already read: inside the lambda it ran for every row compared, each run copying every
             // session under the state lock, so a tick cost (told jobs) x (sessions)^2 and held one core and the lock flat out (DE1, 2026-11-25).
-            var wakeId = index.WakeTarget(row.Owner!);
+            var wakeId = index.WakeTarget(rowOwner);
             var target = replacement ?? index.ById(wakeId) ?? ownerRow;
-            if (handOvers!.SupersededBy(row, target.Id) is { } later)
+            if (handOvers?.SupersededBy(row, target.Id) is { } later)
             {
                 // A later job of the same command and cwd was handed over after this tell: the worker moved on, so the tell is settled
                 // with no retell and no card (#1415). RetellRung is the mark of a row settled without one.
@@ -550,7 +558,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 // retold after what waited on it ended.
                 continue;
             }
-            var lastTold = row.RetoldAt ?? row.ToldAt!.Value;
+            var lastTold = row.RetoldAt ?? rowTold;
             var silentSince = lastTold;
             if (row.RetoldAt is null && row.ToldWhileWorking == true)
             {
@@ -613,10 +621,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                     $"told {row.ToldAt:HH:mm:ss} ({row.ToldWay}) and again {row.RetoldAt:HH:mm:ss} ({row.RetoldWay}); its session ({target.Id}) is idle and has not answered either");
                 continue;
             }
-            var took = row.EndedAt!.Value - row.StartedAt;
+            var took = rowEnded - row.StartedAt;
             var how = HowOf(row);
             var lead = waits is null ? "" : $" and {waits}";
-            var text = $"Repeat: you were told this {Took(now - row.ToldAt!.Value)} ago and have not acted on it{lead}. Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
+            var text = $"Repeat: you were told this {Took(now - rowTold)} ago and have not acted on it{lead}. Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
             string way;
             try
             {
@@ -688,11 +696,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         /// <summary>The id of a later job of the same owner (or the session the retell goes to), command and cwd, handed over after the row was told; null if none.</summary>
         public string? SupersededBy(JobRow row, string? targetId)
         {
-            if (row.ToldAt is not { } toldAt)
+            if (row.ToldAt is not { } toldAt || row.Owner is not { } rowOwner)
             {
                 return null;
             }
-            foreach (var owner in targetId is not null && !string.Equals(targetId, row.Owner, StringComparison.Ordinal) ? new[] { row.Owner!, targetId } : [row.Owner!])
+            foreach (var owner in targetId is not null && !string.Equals(targetId, rowOwner, StringComparison.Ordinal) ? new[] { rowOwner, targetId } : [rowOwner])
             {
                 if (_by.TryGetValue((owner, row.Command), out var list)
                     && list.FindIndex(e => FlightCommander.SamePath(e.Cwd, row.Cwd)) is var i and >= 0
@@ -784,14 +792,18 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var handOvers = new HandOvers(allJobs);
         foreach (var row in allJobs.Where(j => j is { Owner: not null, Told: true, ToldAt: not null, EndedAt: not null } && j.Kind != JobKind.Check).ToList())
         {
+            if (row is not { Owner: { } rowOwner, ToldAt: { } rowTold, EndedAt: { } rowEnded })
+            {
+                continue;
+            }
             // Half-open: a tell stamped at the very moment the outage ended was sent after it, and is not one to redo.
             if (row.ToldWay is "owner-ended" or "gone"
-                || !windows.Any(w => InWindow(row.ToldAt!.Value, w) || row.RetoldAt is { } retoldAt && InWindow(retoldAt, w)))
+                || !windows.Any(w => InWindow(rowTold, w) || row.RetoldAt is { } retoldAt && InWindow(retoldAt, w)))
             {
                 continue;
             }
             var sessions = state.Sessions();
-            var ownerRow = OwnerRow(row.Owner!, sessions);
+            var ownerRow = OwnerRow(rowOwner, sessions);
             if (ownerRow is null)
             {
                 continue;
@@ -804,16 +816,16 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
             // The wake target once, from the rows already read: inside the lambda it ran for every row compared, each run copying every
             // session under the state lock, so a tick cost (told jobs) x (sessions)^2 and held one core and the lock flat out (DE1, 2026-11-25).
-            var wakeId = WakeTarget(row.Owner!, sessions);
+            var wakeId = WakeTarget(rowOwner, sessions);
             var target = replacement ?? sessions.FirstOrDefault(s => s.Id == wakeId) ?? ownerRow;
             if (handOvers.SupersededBy(row, target.Id) is not null)
             {
                 // Superseded by a later job of the same command and cwd: settled by the retell sweep, not told again (#1415).
                 continue;
             }
-            var window = windows.First(w => InWindow(row.ToldAt!.Value, w) || row.RetoldAt is { } at && InWindow(at, w));
+            var window = windows.First(w => InWindow(rowTold, w) || row.RetoldAt is { } at && InWindow(at, w));
             var how = HowOf(row);
-            var took = row.EndedAt!.Value - row.StartedAt;
+            var took = rowEnded - row.StartedAt;
             var predecessor = replacement is null ? "" : $"Your predecessor {ownerRow.Name} ({ownerRow.Id}), the session you replaced, started this job; its result is passed on to you.\n";
             var text = $"{predecessor}Redo: sessions were not taking turns from {window.Since.ToLocalTime():HH:mm} to {window.Until.ToLocalTime():HH:mm}, so the earlier tell of this probably never reached you. "
                 + $"Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
@@ -992,7 +1004,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         if (process is not null && process.IsAlive())
         {
             _running[job.Id] = process;
-            if (job.Kind == JobKind.Check && !OperatingSystem.IsLinux())
+            if (job.Kind == JobKind.Check && job.Pid is { } checkPid && !OperatingSystem.IsLinux())
             {
                 // Not on Linux: Contain cannot set PR_SET_PDEATHSIG on a running process, and Background would add the idle I/O class to a wrapper that Node.Lib's DetachedProcess already niced (for Idle it also sets the idle I/O class, ionice -c3). On macOS Idle is applied to the running wrapper (Node.Lib's SetNice and taskpolicy steps act on its main thread only, by its own report), which is what LimitsFor asks. A crash of this node must end it again, as for a check it started: the wrapper is held where it can still be
                 // assigned (it sits in its own job, and nesting is allowed from Windows 8); else it is only followed. The hold covers
@@ -1001,7 +1013,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 try
                 {
                     // Contain takes the Process over and disposes it, so it is one of its own, never the launcher's.
-                    var contained = ContainedProcess.Contain(System.Diagnostics.Process.GetProcessById(job.Pid!.Value), ProcessContainment.LimitsFor(Priority));
+                    var contained = ContainedProcess.Contain(System.Diagnostics.Process.GetProcessById(checkPid), ProcessContainment.LimitsFor(Priority));
                     ProcessContainment.Log(Log, $"recovered check {job.Id}", contained.Report);
                     _holds[job.Id] = contained;
                 }
@@ -1975,7 +1987,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     {
         try
         {
-            await Say!(request, _stopping);
+            if (Say is { } say)
+            {
+                await say(request, _stopping);
+            }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -2654,7 +2669,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             .Where(j => j.State == JobState.Succeeded && j.MemoryKey == key && j.EndedAt is not null)
             .OrderByDescending(j => j.EndedAt)
             .Take(5)
-            .Select(j => (j.EndedAt!.Value - j.StartedAt - j.PausedFor).Ticks)
+            .Select(j => j.EndedAt is { } end ? (end - j.StartedAt - j.PausedFor).Ticks : null as long?)
+            .OfType<long>()
             .ToList();
         if (took.Count == 0)
         {
@@ -2895,7 +2911,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
             state.PutJob(pause
                 ? row with { PausedAt = now, Step = "paused" }
-                : row with { PausedAt = null, PausedFor = row.PausedFor + (now - row.PausedAt!.Value), Step = "resumed" });
+                : row with { PausedAt = null, PausedFor = row.PausedFor + (row.PausedAt is { } pausedAt ? now - pausedAt : TimeSpan.Zero), Step = "resumed" });
             return state.Complete(command, null);
         }
     }
@@ -3854,9 +3870,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     {
         try
         {
+            if (job.Owner is not { } jobOwner)
+            {
+                return;
+            }
             var sessions = state.Sessions();
-            var ownerRow = OwnerRow(job.Owner!, sessions);
-            var target = WakeTarget(job.Owner!, job.OwnerName);
+            var ownerRow = OwnerRow(jobOwner, sessions);
+            var target = WakeTarget(jobOwner, job.OwnerName);
             var handed = "";
             if (ownerRow is not null)
             {
@@ -3873,7 +3893,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                     return;
                 }
             }
-            else if (Ledger?.Find([job.Owner!]) is { EndedAt: not null })
+            else if (Ledger?.Find([jobOwner]) is { EndedAt: not null })
             {
                 return;
             }
@@ -3898,7 +3918,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                     return;
                 }
             }
-            await Say!(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(target), Args = [text], Who = LegWatch.Who }, _stopping);
+            if (Say is { } say)
+            {
+                await say(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(target), Args = [text], Who = LegWatch.Who }, _stopping);
+            }
         }
         catch (Exception)
         {

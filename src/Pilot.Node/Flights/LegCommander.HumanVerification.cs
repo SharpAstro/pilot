@@ -138,7 +138,7 @@ public sealed partial class LegCommander
         var checks = flight.HumanChecks ?? [];
         // A filed issue's page is its repo's issues path plus its number: the sample (one just filed) gives the repo.
         var cut = sampleUrl?.LastIndexOf('/') ?? -1;
-        var issuesPath = cut > 0 ? sampleUrl![..(cut + 1)] : null;
+        var issuesPath = cut > 0 && sampleUrl is { } sample ? sample[..(cut + 1)] : null;
         var milestones = issuesPath is not null && issuesPath.EndsWith("/issues/", StringComparison.Ordinal) ? issuesPath[..^"issues/".Length] + "milestones" : null;
         var lines = checks.Select(c => issuesPath is not null ? $"{issuesPath}{c.Number} {c.Title}" : $"#{c.Number} {c.Title}");
         var subject = Verbs.FlightTarget(flight.Code);

@@ -96,7 +96,7 @@ public sealed class LongJobRingTests : JobTestsBase
     {
         var second = new JobRunner(_state, new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data")), clock)
         {
-            Launcher = Fake!, FreeMemory = () => null, IdleWindow = TimeSpan.FromMinutes(15), IdleCpu = TimeSpan.FromSeconds(5),
+            Launcher = Fake.ShouldNotBeNull(), FreeMemory = () => null, IdleWindow = TimeSpan.FromMinutes(15), IdleCpu = TimeSpan.FromSeconds(5),
         };
         clock.Advanced = second.NudgeWatches;
         await second.RecoverAsync(Ct);
@@ -173,7 +173,7 @@ public sealed class LongJobRingTests : JobTestsBase
         var second = await Restarted(clock);
         var freed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         second.SlotFreed += id => freed.TrySetResult();
-        Fake!.Finish(first);
+        Fake.ShouldNotBeNull().Finish(first);
         await freed.Task.WaitAsync(WaitCeiling, Ct);
         second.Dispatch(JobRunner.LookAgain.Instance);
 
@@ -196,7 +196,7 @@ public sealed class LongJobRingTests : JobTestsBase
         var second = await Restarted(clock, handOver: false);
         var freed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         second.SlotFreed += id => freed.TrySetResult();
-        Fake!.Finish(first);
+        Fake.ShouldNotBeNull().Finish(first);
         await freed.Task.WaitAsync(WaitCeiling, Ct);
         second.Dispatch(JobRunner.LookAgain.Instance);
 
@@ -238,7 +238,7 @@ public sealed class LongJobRingTests : JobTestsBase
         LongCards().ShouldHaveSingleItem();
 
         // It ends and its row says so, while the first runner (the stopped node) no longer looks at cards.
-        Fake!.Finish(first);
+        Fake.ShouldNotBeNull().Finish(first);
         await Until(first, j => j.EndedAt is not null);
         var second = await Restarted(clock);
         second.Dispatch(JobRunner.LookAgain.Instance);

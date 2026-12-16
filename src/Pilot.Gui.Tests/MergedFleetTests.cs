@@ -110,7 +110,7 @@ public sealed class MergedFleetTests : IAsyncDisposable
         pages.Sessions.Lines.Count.ShouldBe(7);
         pages.Sessions.Lines.Count(l => l.Node?.Name == "SE1").ShouldBe(2);
         pages.Sessions.Lines.Count(l => l.Node?.Name == "LE1").ShouldBe(5);
-        pages.Sessions.Lines.ShouldAllBe(l => l.ToDumpLine().StartsWith(l.Node!.Name + " | ", StringComparison.Ordinal));
+        pages.Sessions.Lines.Select(l => (Line: l, Name: l.Node.ShouldNotBeNull().Name)).ShouldAllBe(x => x.Line.ToDumpLine().StartsWith(x.Name + " | ", StringComparison.Ordinal));
         filter.Line().ShouldBe("[All nodes] SE1 LE1");
         // Both nodes have a session aaaa0001; the rows stay apart.
         pages.Sessions.Lines.Select(l => l.Key).Distinct().Count().ShouldBe(7);
@@ -119,7 +119,7 @@ public sealed class MergedFleetTests : IAsyncDisposable
         pages = _watch.Pages("node.sock", _here, filter, Live.At);
 
         pages.Sessions.Lines.Count.ShouldBe(5);
-        pages.Sessions.Lines.ShouldAllBe(l => l.Node!.Name == "LE1");
+        pages.Sessions.Lines.Select(l => l.Node.ShouldNotBeNull().Name).ShouldAllBe(n => n == "LE1");
         filter.Line().ShouldBe("All nodes SE1 [LE1]");
     }
 
@@ -163,8 +163,8 @@ public sealed class MergedFleetTests : IAsyncDisposable
         filter.Choices.Select(c => c.Name).ShouldBe(["SE1", "LE1"]);
 
         // Both are still choices, so every row is marked; LE1's still LE1's, so a transcript or a command goes to LE1.
-        pages.Sessions.Lines.Where(l => l.Node!.Name == "SE1").Select(l => l.Name).ShouldBe(["se1-watchtower", "se1-tia1-gpu"], ignoreOrder: true);
-        pages.Sessions.Lines.Where(l => l.Node!.Name == "LE1").ShouldNotBeEmpty();
+        pages.Sessions.Lines.Where(l => l.Node.ShouldNotBeNull().Name == "SE1").Select(l => l.Name).ShouldBe(["se1-watchtower", "se1-tia1-gpu"], ignoreOrder: true);
+        pages.Sessions.Lines.Where(l => l.Node.ShouldNotBeNull().Name == "LE1").ShouldNotBeEmpty();
         pages.Flights.Lines.Single(l => l.Code == "ORB2").Node.ShouldNotBeNull().Name.ShouldBe("LE1");
         // Its cards are not: they leave the panel for one line naming LE1 (UnreachableNodeTests).
         pages.Cards.Open.Select(c => c.Title).ShouldBe(["TIA1 landed"]);
@@ -177,18 +177,18 @@ public sealed class MergedFleetTests : IAsyncDisposable
         var filter = new NodeFilter();
         var pages = await TwoNodes(filter);
 
-        pages.Flights.Lines.Select(l => (l.Node!.Name, l.Code)).ShouldBe([("LE1", "ORB2"), ("SE1", "TIA1"), ("LE1", "ORB3")], ignoreOrder: true);
+        pages.Flights.Lines.Select(l => (l.Node.ShouldNotBeNull().Name, l.Code)).ShouldBe([("LE1", "ORB2"), ("SE1", "TIA1"), ("LE1", "ORB3")], ignoreOrder: true);
         pages.Flights.Lines[^1].Code.ShouldBe("ORB3");
         pages.Jobs.Lines.Select(l => l.ToDumpLine().Split(" | ")[0] + " " + l.Id).ShouldBe(["SE1 j1", "LE1 j1", "LE1 j2"]);
         pages.Jobs.Lines.Select(l => l.Key).Distinct().Count().ShouldBe(3);
-        pages.Cards.Open.Select(c => $"{pages.Cards.NodeOf(c)!.Name}: {c.Title}").ShouldBe(["SE1: TIA1 landed", "LE1: ORB2's PR is ready"], ignoreOrder: true);
+        pages.Cards.Open.Select(c => $"{pages.Cards.NodeOf(c).ShouldNotBeNull().Name}: {c.Title}").ShouldBe(["SE1: TIA1 landed", "LE1: ORB2's PR is ready"], ignoreOrder: true);
 
         filter.Toggle(filter.Choices.Single(c => c.Name == "SE1").Key);
         pages = _watch.Pages("node.sock", _here, filter, Live.At);
 
         filter.Line().ShouldBe("All nodes [SE1] LE1");
         pages.Flights.Lines.ShouldHaveSingleItem().Code.ShouldBe("TIA1");
-        pages.Jobs.Lines.ShouldHaveSingleItem().Node!.Name.ShouldBe("SE1");
+        pages.Jobs.Lines.ShouldHaveSingleItem().Node.ShouldNotBeNull().Name.ShouldBe("SE1");
         pages.Cards.Open.ShouldHaveSingleItem().Title.ShouldBe("TIA1 landed");
 
         // Several: both picked is both shown.
@@ -241,7 +241,7 @@ public sealed class MergedFleetTests : IAsyncDisposable
 
         described.ShouldContain("for you · SE1");
         described.ShouldContain("for you · LE1");
-        chrome.Cards.NodeOf(pages.Cards.Open.Single(c => c.Title == "ORB2's PR is ready"))!.Where.ShouldBe(Lan);
+        chrome.Cards.NodeOf(pages.Cards.Open.Single(c => c.Title == "ORB2's PR is ready")).ShouldNotBeNull().Where.ShouldBe(Lan);
     }
 
     [Fact]
@@ -307,7 +307,7 @@ public sealed class MergedFleetTests : IAsyncDisposable
 
         view.SelectedId.ShouldBe(le1Watchtower.Key);
         after.Lines[view.Selected].Name.ShouldBe("le1-watchtower");
-        after.Lines[view.Selected].Node!.Name.ShouldBe("LE1");
+        after.Lines[view.Selected].Node.ShouldNotBeNull().Name.ShouldBe("LE1");
     }
 
     [Fact]

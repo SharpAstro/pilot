@@ -173,7 +173,7 @@ public sealed class MachineTests
             new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase) { [integrated] = 1L << 29, [Adapter] = 12L << 30 });
 
         gpu.ShouldBe(new MachineGpu { Percent = 8, MemoryUsed = 4L << 30, MemoryTotal = 12L << 30 });
-        MachineSampler.ParseGpu([(Engine(1, "3D", integrated), 70), (Engine(2, "3D", integrated), 60)], [], new Dictionary<string, long>())!.Percent.ShouldBe(100);
+        MachineSampler.ParseGpu([(Engine(1, "3D", integrated), 70), (Engine(2, "3D", integrated), 60)], [], new Dictionary<string, long>()).ShouldNotBeNull().Percent.ShouldBe(100);
     }
 
     [Fact]
@@ -325,7 +325,7 @@ public sealed class MachineTests
         MachineSampler.Differs(held, Row(40, 8L << 30, held.Gpu, Now.AddSeconds(5), Proc(1, 12))).ShouldBeTrue();
         MachineSampler.Differs(held, Row(20, 10L << 30, held.Gpu, Now.AddSeconds(5), Proc(1, 12))).ShouldBeTrue();
         MachineSampler.Differs(held, Row(20, 8L << 30, null, Now.AddSeconds(5), Proc(1, 12))).ShouldBeTrue();
-        MachineSampler.Differs(held, Row(20, 8L << 30, held.Gpu! with { Percent = 50 }, Now.AddSeconds(5), Proc(1, 12))).ShouldBeTrue();
+        MachineSampler.Differs(held, Row(20, 8L << 30, held.Gpu.ShouldNotBeNull() with { Percent = 50 }, Now.AddSeconds(5), Proc(1, 12))).ShouldBeTrue();
         // A busy process came, one went, one took over, or one is now the node's.
         MachineSampler.Differs(held, Row(20, 8L << 30, held.Gpu, Now.AddSeconds(5), Proc(1, 12), Proc(3, 5))).ShouldBeTrue();
         MachineSampler.Differs(held, Row(20, 8L << 30, held.Gpu, Now.AddSeconds(5))).ShouldBeTrue();
@@ -412,14 +412,14 @@ public sealed class MachineTests
         }
         // The oldest reading kept is the last at or before a minute ago, so the span is a minute and no longer than a step more.
         (window[^1].At - window[0].At).ShouldBe(TimeSpan.FromSeconds(60));
-        MachineSampler.NetRate(window)!.Value.In.ShouldBe(1000d);
+        MachineSampler.NetRate(window).ShouldNotBeNull().In.ShouldBe(1000d);
 
         // A reset leaves only the reading after it; the next one makes a rate again.
         MachineSampler.KeepNetWindow(window, Net(125, 10, 10));
         window.Count.ShouldBe(1);
         MachineSampler.NetRate(window).ShouldBeNull();
         MachineSampler.KeepNetWindow(window, Net(130, 5_010, 10));
-        MachineSampler.NetRate(window)!.Value.In.ShouldBe(1000d);
+        MachineSampler.NetRate(window).ShouldNotBeNull().In.ShouldBe(1000d);
     }
 
     [Fact]
@@ -511,7 +511,7 @@ public sealed class MachineTests
         delta.Seq.ShouldBe(snapshot.Seq + 1);
         delta.Machine.Processes.ShouldHaveSingleItem().Owner.ShouldBe("j1");
         Json(mirror.Machine).ShouldBe(Json(node.State.Machine()));
-        mirror.Machine!.CpuPercent.ShouldBe(80);
+        mirror.Machine.ShouldNotBeNull().CpuPercent.ShouldBe(80);
         mirror.Machine.Gpu.ShouldBeNull();
         mirror.Machine.Line().ShouldBe("cpu 80% · mem 12/32 GB");
     }
@@ -521,7 +521,7 @@ public sealed class MachineTests
     {
         var state = new NodeState(new InMemoryJournal(), new ManualTime(Now));
         state.PutMachine(Row(20, at: Now));
-        var json = JsonSerializer.SerializeToNode<NodeEvent>(state.Snapshot(), PilotJsonContext.Default.NodeEvent)!.AsObject();
+        var json = JsonSerializer.SerializeToNode<NodeEvent>(state.Snapshot(), PilotJsonContext.Default.NodeEvent).ShouldNotBeNull().AsObject();
         json.ContainsKey("machine").ShouldBeTrue();
         json.Remove("machine");
 

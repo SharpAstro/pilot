@@ -41,7 +41,7 @@ public sealed partial class FlightCommander
             // The same hand-over again (the sender did not hear the answer and asks once more): it was taken, so it is answered taken.
             if (await TookFromAsync(here, move, cancellationToken))
             {
-                return (code, $"{code} {here.MovedFrom!.Text}");
+                return (code, $"{code} {here.MovedFrom?.Text}");
             }
             // A flight that left this node earlier and comes back: its row here is the line it left, so it is replaced; any other row is a flight of this node's.
             if (here is not { State: FlightState.Landed, MovedTo: not null })

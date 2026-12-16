@@ -301,11 +301,10 @@ internal sealed class ListTable
     {
         bool DroppingSlack(int j) => j >= 0 && j < columns.Count && columns[j] is { DropBelow: not null, Width: { IsStar: true, Max: <= 0f } };
         var slack = DroppingSlack(moving - 1) ? moving - 1 : DroppingSlack(moving + 1) ? moving + 1 : -1;
-        if (PageWidth is not { } room || slack < 0)
+        if (PageWidth is not { } room || slack < 0 || columns[slack].DropBelow is not { } least)
         {
             return null;
         }
-        var least = columns[slack].DropBelow!.Value;
         var others = 0f;
         for (var i = 0; i < columns.Count; i++)
         {
@@ -435,8 +434,8 @@ internal sealed class ListTable
             return;
         }
         var widths = Widths.Save().Widths;
-        var dragged = _titles.Take(widths.Length).Select((title, i) => (Title: title, Width: widths[i])).Where(t => t.Width is not null).ToList();
-        System.Collections.Immutable.ImmutableInterlocked.Update(ref _byTitle, byTitle => byTitle.SetItems(dragged.Select(t => KeyValuePair.Create(t.Title, t.Width!.Value))));
+        var dragged = _titles.Take(widths.Length).Select((title, i) => widths[i] is { } width ? KeyValuePair.Create(title, width) : (KeyValuePair<string, float>?)null).OfType<KeyValuePair<string, float>>().ToList();
+        System.Collections.Immutable.ImmutableInterlocked.Update(ref _byTitle, byTitle => byTitle.SetItems(dragged));
         Changed?.Invoke();
     }
 }

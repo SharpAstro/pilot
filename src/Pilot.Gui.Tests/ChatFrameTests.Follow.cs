@@ -146,7 +146,7 @@ public sealed partial class ChatFrameTests
         // The pill's own click, as a person makes it.
         var regions = new List<ClickableRegion>();
         chat.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "chat:end" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "chat:end" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         var back = Draw(renderer, chat);
         back.JumpShown.ShouldBeFalse("back at the end the pill goes");
         back.Has("● running pilot status").ShouldBeTrue();

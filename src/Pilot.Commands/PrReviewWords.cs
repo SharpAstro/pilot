@@ -24,7 +24,7 @@ internal static class PrReviewWords
     /// <summary>The fixer's line, read from the fixer's session: <c>fixing, name, round N, working</c> while it is live, <c>fix ended, ...</c> once it is not.</summary>
     internal static string Fix(PrReviewRow review, IReadOnlyList<SessionRow> sessions)
     {
-        var fixer = review.Fixer!;
+        var fixer = review.Fixer ?? throw new InvalidOperationException("a review with no fixer has no fixer line");
         var round = review.FixRound ?? 1;
         var session = SessionPick.ByName(sessions, fixer);
         if (session is null)

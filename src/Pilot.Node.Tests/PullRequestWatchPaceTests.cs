@@ -66,7 +66,7 @@ public sealed class PullRequestWatchPaceTests : IDisposable
         {
             await rig.SettledAsync(1);
 
-            _budget!.HeldUntil().ShouldBe(reset);
+            _budget.ShouldNotBeNull().HeldUntil().ShouldBe(reset);
             _budget.Holds(["pr", "view", "1"]).ShouldNotBeNull().ShouldContain("rate limit");
             _budget.Holds(["api", "rate_limit"]).ShouldBeNull("the free rate_limit read is never held");
 
@@ -285,12 +285,12 @@ public sealed class PullRequestWatchPaceTests : IDisposable
             await rig.SettledAsync(2);
 
             // And the settings file says it as 5m, reads it back, and takes default, a bare number as minutes, and no less than a minute.
-            var saved = NodeSettings.With(new NodeSettings(), NodeSettings.PrWatchIdleKey, ["5m"]).Settings!;
+            var saved = NodeSettings.With(new NodeSettings(), NodeSettings.PrWatchIdleKey, ["5m"]).Settings.ShouldNotBeNull();
             saved.PrWatchIdle.ShouldBe(TimeSpan.FromMinutes(5));
             saved.Get(NodeSettings.PrWatchIdleKey).ShouldBe(["5m"]);
-            NodeSettings.With(saved, NodeSettings.PrWatchIdleKey, ["default"]).Settings!.PrWatchIdle.ShouldBeNull();
-            NodeSettings.With(saved, NodeSettings.PrWatchIdleKey, ["20"]).Settings!.PrWatchIdle.ShouldBe(TimeSpan.FromMinutes(20));
-            NodeSettings.With(saved, NodeSettings.PrWatchIdleKey, ["1h"]).Settings!.Get(NodeSettings.PrWatchIdleKey).ShouldBe(["1h"]);
+            NodeSettings.With(saved, NodeSettings.PrWatchIdleKey, ["default"]).Settings.ShouldNotBeNull().PrWatchIdle.ShouldBeNull();
+            NodeSettings.With(saved, NodeSettings.PrWatchIdleKey, ["20"]).Settings.ShouldNotBeNull().PrWatchIdle.ShouldBe(TimeSpan.FromMinutes(20));
+            NodeSettings.With(saved, NodeSettings.PrWatchIdleKey, ["1h"]).Settings.ShouldNotBeNull().Get(NodeSettings.PrWatchIdleKey).ShouldBe(["1h"]);
             NodeSettings.With(saved, NodeSettings.PrWatchIdleKey, ["30s"]).Error.ShouldNotBeNull();
             NodeSettings.With(saved, NodeSettings.PrWatchIdleKey, ["soon"]).Error.ShouldNotBeNull();
             new RoleModels(null).PrWatchIdle.ShouldBe(TimeSpan.FromMinutes(15));

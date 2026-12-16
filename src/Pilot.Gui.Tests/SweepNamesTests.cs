@@ -24,7 +24,7 @@ public sealed class SweepNamesTests
         var il = cases.GetMethodBody()?.GetILAsByteArray();
         if (il is null) return false;
         return new[] { typeof(TerminalWireframeSweepTests), typeof(WireframeSweepTests) }
-            .Select(h => BitConverter.GetBytes(h.GetMethod("RowsOf", BindingFlags.NonPublic | BindingFlags.Static)!.MetadataToken))
+            .Select(h => BitConverter.GetBytes(h.GetMethod("RowsOf", BindingFlags.NonPublic | BindingFlags.Static).ShouldNotBeNull().MetadataToken))
             .Any(token => il.AsSpan().IndexOf(token) >= 0);
     }
 
@@ -36,13 +36,13 @@ public sealed class SweepNamesTests
 
     [Fact]
     public void EveryTerminalSweepClassIsFoundByTheTerminalFilter() =>
-        Terminal.Where(t => !t.FullName!.Contains("TerminalWireframeSweep", StringComparison.Ordinal))
+        Terminal.Where(t => !t.FullName.ShouldNotBeNull().Contains("TerminalWireframeSweep", StringComparison.Ordinal))
             .Select(t => $"{t.FullName} escapes FullyQualifiedName~TerminalWireframeSweep")
             .ShouldBeEmpty();
 
     [Fact]
     public void EveryPixelSweepClassIsFoundByThePixelFilter() =>
-        Pixel.Where(t => !t.FullName!.Contains("WireframeSweep", StringComparison.Ordinal))
+        Pixel.Where(t => !t.FullName.ShouldNotBeNull().Contains("WireframeSweep", StringComparison.Ordinal))
             .Select(t => $"{t.FullName} escapes FullyQualifiedName~WireframeSweep")
             .ShouldBeEmpty();
 

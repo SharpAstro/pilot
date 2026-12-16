@@ -30,7 +30,7 @@ public sealed class ConflictResolutionTests : ReviewTestsBase
             {
                 (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), review, "fine")).Ok.ShouldBeTrue();
             }
-            _github.Pr = _github.Pr! with { Mergeable = "CONFLICTING" };
+            _github.Pr = _github.PrOrThrow with { Mergeable = "CONFLICTING" };
         }
         MainRewritesTheReadme();
         return F(flight.Code);
@@ -74,7 +74,7 @@ public sealed class ConflictResolutionTests : ReviewTestsBase
     private void LiveSession(FlightRow flight, LegRow leg) =>
         _state.PutSession(new SessionRow
         {
-            Id = leg.WorkerJob!, SessionId = leg.WorkerJob + "-0000-4000-8000-000000000000", Name = leg.Worker!, Kind = SessionKind.Background, Cwd = flight.Worktree,
+            Id = leg.WorkerJob.ShouldNotBeNull(), SessionId = leg.WorkerJob + "-0000-4000-8000-000000000000", Name = leg.Worker.ShouldNotBeNull(), Kind = SessionKind.Background, Cwd = flight.Worktree,
             Role = SessionRole.Worker, Flight = flight.Code, Leg = leg.Name, ContextTokens = 0, ContextWindow = 200_000, SpendWeighted = 0, State = SessionState.Idle, StartedAt = DateTimeOffset.UtcNow, LastResponseAt = DateTimeOffset.UtcNow,
         });
 
@@ -126,7 +126,7 @@ public sealed class ConflictResolutionTests : ReviewTestsBase
         // The leg's rounds spent for the verdict, so the node sends no fix round itself (pilot #1271) and the leg is done when main conflicts.
         _state.PutLeg(_state.Legs(flight.Code).Single() with { ReviewGoArounds = LegCommander.MaxReviewGoArounds });
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "changes", "## Blocking\n- the null check in src/Parser.cs is gone")).Ok.ShouldBeTrue();
-        _github.Pr = _github.Pr! with { Mergeable = "CONFLICTING" };
+        _github.Pr = _github.PrOrThrow with { Mergeable = "CONFLICTING" };
         MainRewritesTheReadme();
         // The leg already went round once on the review, so a go-around on it is one the gate looks at.
         _state.PutLeg(_state.Legs(flight.Code).Single() with { GoArounds = 1, ReviewGoArounds = 1 });
@@ -162,7 +162,7 @@ public sealed class ConflictResolutionTests : ReviewTestsBase
         var flight = await Conflicted("43");
         _state.CloseCard(Open().ShouldHaveSingleItem().Id, "done", "controller").ShouldBeTrue();
         var started = _workers.Started.Count;
-        _github.Queue = GhAnswers.MergeQueue("dropped", _github.Pr!.Head, removedAt: DateTimeOffset.UtcNow.AddSeconds(-5), removedReason: "MERGE_CONFLICT");
+        _github.Queue = GhAnswers.MergeQueue("dropped", _github.PrOrThrow.Head, removedAt: DateTimeOffset.UtcNow.AddSeconds(-5), removedReason: "MERGE_CONFLICT");
 
         await new PrChecks(_state, _github, TimeProvider.System, _flights, _legs).LookAsync(Ct);
 
@@ -193,7 +193,7 @@ public sealed class ConflictResolutionTests : ReviewTestsBase
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 3, 3);
         _github.MergeRefuses = "the PR conflicts with its base";
 
-        var result = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var result = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head);
 
         result.Ok.ShouldBeFalse();
         result.Error.ShouldNotBeNull().ShouldContain(LegCommander.WorkerResolves);
@@ -236,7 +236,7 @@ public sealed class ConflictResolutionTests : ReviewTestsBase
     {
         var flight = await Conflicted("48", openPr: false);
         await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "alice");
-        var worker = _state.Legs(flight.Code).Single().Worker!;
+        var worker = _state.Legs(flight.Code).Single().Worker.ShouldNotBeNull();
         var started = _workers.Started.Count;
 
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "parser"), worker, "failed", "could not resolve it")).Error.ShouldBeNull();
@@ -357,7 +357,7 @@ public sealed class ConflictResolutionRecheckTests : PrRecheckTestsBase
     {
         var flight = await PassedFlightAsync(readme: "theirs\n");
         MainMoves("README.md", "ours\n");
-        _github.Pr = _github.Pr! with { Mergeable = "CONFLICTING" };
+        _github.Pr = _github.PrOrThrow with { Mergeable = "CONFLICTING" };
         var started = _workers.Started.Count;
 
         await LookAsync();

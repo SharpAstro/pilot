@@ -158,7 +158,7 @@ public static class IssueIds
         text = text.Trim();
         var hash = text.LastIndexOf('#');
         var repo = hash > 0 ? text[..hash].TrimEnd('/') : null;
-        return int.TryParse(text.AsSpan(hash + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0 && (hash <= 0 || repo!.Length > 0)
+        return int.TryParse(text.AsSpan(hash + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0 && (hash <= 0 || repo is { Length: > 0 })
             ? (repo, number)
             : null;
     }

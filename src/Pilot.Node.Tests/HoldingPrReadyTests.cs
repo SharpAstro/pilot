@@ -28,7 +28,7 @@ public sealed class HoldingPrReadyTests : ReviewTestsBase
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
         F(flight.Code).Holding.ShouldNotBeNull();
-        _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
+        _github.Pr = _github.PrOrThrow with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         return flight;
     }
 
@@ -46,7 +46,7 @@ public sealed class HoldingPrReadyTests : ReviewTestsBase
     private async Task<string> StartedNotesLeg(FlightRow flight)
     {
         (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), "controller", "anyway")).Error.ShouldBeNull();
-        var worker = _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg).Worker!;
+        var worker = _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg).Worker.ShouldNotBeNull();
         foreach (var step in new[] { "1", "2" })
         {
             (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, step)).Ok.ShouldBeTrue();
@@ -94,8 +94,8 @@ public sealed class HoldingPrReadyTests : ReviewTestsBase
         var worker = await StartedNotesLeg(flight);
         // No commit is made, so the PR's head is the reviewed one; the plane's own head stands for both, so the merge's head check agrees.
         var head = Git(flight.Worktree, "rev-parse", "HEAD").Trim();
-        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review! with { ReviewedHead = head } });
-        _github.Pr = _github.Pr! with { Head = head };
+        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review.ShouldNotBeNull() with { ReviewedHead = head } });
+        _github.Pr = _github.PrOrThrow with { Head = head };
 
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", Made)).Error.ShouldBeNull();
         await Checks().LookAsync(Ct);
@@ -135,7 +135,7 @@ public sealed class HoldingPrReadyTests : ReviewTestsBase
     public async Task AClearRaisesNoReadyCardWhenAPersonDismissedOneForTheReviewedHeadOrAMergeFailedCardIsOpen()
     {
         var dismissed = await NotesLegEndedUnmade("6");
-        var head = F(dismissed.Code).Review!.ReviewedHead!;
+        var head = F(dismissed.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
         var old = _state.RaiseCard(CardBin.ForYou, LegCommander.PrReady, Verbs.FlightTarget(dismissed.Code), "earlier",
             choices: [new CardChoice { Label = "Merge", Verb = Verbs.Merge, Target = Verbs.FlightTarget(dismissed.Code), Args = [head] }]);
         _state.CloseCard(old.Id, "dismissed", "me");
@@ -154,7 +154,7 @@ public sealed class HoldingPrReadyTests : ReviewTestsBase
     {
         var flight = await NotesLegEndedUnmade(issue);
         _state.OpenLegs(flight.Code).ShouldBeEmpty();
-        var head = F(flight.Code).Review!.ReviewedHead!;
+        var head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
         var merge = new CardChoice { Label = "Merge", Verb = Verbs.Merge, Target = Verbs.FlightTarget(flight.Code), Args = [head] };
         var card = _state.RaiseCard(CardBin.ForYou, kind, Verbs.FlightTarget(flight.Code), "a merge card", choices: [merge]);
         _legs.ShowMergeState(card, GhAnswers.MergeState(MergeKinds.Ready, 1, 1), head);
@@ -193,7 +193,7 @@ public sealed class HoldingPrReadyTests : ReviewTestsBase
         // A later round passes with the first note answered and one new note (pilot #1699): the new note holds nothing and plans no leg, so the
         // flight is ready and the PR-ready card is raised.
         var again = Made + "\n## Not blocking\n- an unused `c2` could be a discard";
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Reviewing } });
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review.ShouldNotBeNull() with { State = ReviewState.Reviewing } });
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", again)).Error.ShouldBeNull();
         await Checks().LookAsync(Ct);
 

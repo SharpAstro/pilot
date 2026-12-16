@@ -128,7 +128,7 @@ public sealed class NodeRestarter(IHostApplicationLifetime lifetime, ILogger<Nod
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                WorkingDirectory = Path.GetDirectoryName(node)!,
+                WorkingDirectory = PathFolder.Of(node),
             };
             start.ArgumentList.Add(NodeCommandLine.AfterOption);
             start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));

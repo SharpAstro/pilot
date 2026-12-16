@@ -33,14 +33,14 @@ public sealed partial class JobRunner
     /// </summary>
     private async Task<bool> RerunStaleAsync(JobRow ended, string[]? last)
     {
-        if (!MayBeStale(ended, last) || Feed is not { } feed)
+        if (last is null || !MayBeStale(ended, last) || Feed is not { } feed)
         {
             return false;
         }
         IReadOnlyList<RestoreMiss> stale;
         try
         {
-            stale = await StaleRestoreCache.ListedMissesAsync(string.Join('\n', last!), feed, _stopping);
+            stale = await StaleRestoreCache.ListedMissesAsync(string.Join('\n', last), feed, _stopping);
         }
         catch (OperationCanceledException)
         {
@@ -52,7 +52,7 @@ public sealed partial class JobRunner
         }
         var jobId = state.NextJobId();
         var logPath = Path.Combine(options.DataFolder, "jobs", $"{jobId}.log");
-        Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+        Directory.CreateDirectory(PathFolder.Of(logPath));
         var now = time.GetUtcNow();
         var again = new JobRow
         {

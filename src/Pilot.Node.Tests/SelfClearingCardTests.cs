@@ -181,7 +181,7 @@ public sealed class SelfClearingCardTests
         state.PutFlight(Flight() with { Review = new ReviewRow { State = ReviewState.Passed, Reviewer = "du1-tia1-review", StartedAt = Start }, PullRequestUrl = pr });
         state.PutLeg(Leg(LegState.Done));
         state.PutFlight(Flight() with { Code = "TIA2", Branch = "flight/tia2", Worktree = "/r/TIA2", Issue = 2 });
-        var prRef = PrRef.Parse(pr)!;
+        var prRef = PrRef.Parse(pr).ShouldNotBeNull();
         var design = state.RaiseCard(CardBin.ForYou, PrReviews.DesignKind, Verbs.PrTarget(prRef.Repo, prRef.Number), "a design question", null,
             [new CardChoice { Label = "Start the review again", Verb = Verbs.StartReview, Target = "flight/TIA2" }]);
         var merge = state.RaiseCard(CardBin.ForYou, LegCommander.PrReady, "flight/TIA1", "TIA1's PR is ready", null,

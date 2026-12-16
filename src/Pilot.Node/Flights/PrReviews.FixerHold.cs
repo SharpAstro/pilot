@@ -333,7 +333,7 @@ public sealed partial class PrReviews
     /// <summary>The kept folder's work is pushed or gone: the row stops naming it, so a later commit of the folder's real owner is not read as the fixer's.</summary>
     private void ForgetLeftWorktree(PrReviewRow review)
     {
-        if ((review.FixLeftWorktree is not null || review.FixHeldKey is not null) && Of(PrRef.Parse($"{review.Repo}#{review.Number}")!) is { } latest
+        if ((review.FixLeftWorktree is not null || review.FixHeldKey is not null) && Of(PrRef.Of(review.Repo, review.Number)) is { } latest
             && (latest.FixLeftWorktree is not null || latest.FixHeldKey is not null))
         {
             state.PutPrReview(latest with { FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null });
@@ -488,7 +488,7 @@ public sealed partial class PrReviews
     {
         try
         {
-            return await StartFixerAsync(pr, Of(pr)!, cancellationToken);
+            return await StartFixerAsync(pr, Of(pr) ?? throw new FlightException($"{pr} has no review row to start a fixer on"), cancellationToken);
         }
         catch (FlightException ex)
         {
@@ -530,7 +530,7 @@ public sealed partial class PrReviews
         var stamp = time.GetUtcNow().UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
         var patch = Path.Combine(folder, $"{pr.Name}-{pr.Number}-{CommitRefs.Short(baseCommit)}-{stamp}.patch");
         var raw = patch + ".diff";
-        PruneOldPatches(Path.GetDirectoryName(folder)!);
+        PruneOldPatches(PathFolder.Of(folder));
         try
         {
             Directory.CreateDirectory(folder);
@@ -582,7 +582,7 @@ public sealed partial class PrReviews
             {
                 return;
             }
-            var carried = state.PrReviews().Select(r => r.FixCarriedPatch).Where(p => p is { Length: > 0 }).Select(p => Path.GetFullPath(p!)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var carried = state.PrReviews().Select(r => r.FixCarriedPatch).OfType<string>().Where(p => p.Length > 0).Select(p => Path.GetFullPath(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var cut = time.GetUtcNow().UtcDateTime - FixPatchKeep;
             foreach (var file in Directory.EnumerateFiles(root, "*.patch", SearchOption.AllDirectories))
             {

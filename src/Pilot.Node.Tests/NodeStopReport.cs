@@ -1,3 +1,4 @@
+using Shouldly;
 using System.Diagnostics;
 using System.Net.NetworkInformation;
 using Microsoft.Extensions.DependencyInjection;
@@ -121,7 +122,7 @@ internal sealed class NodeStopReport
     private static IHostedService Create(IServiceProvider sp, ServiceDescriptor d)
         => d.ImplementationFactory is { } factory ? (IHostedService)factory(sp)
             : d.ImplementationInstance is IHostedService instance ? instance
-            : (IHostedService)ActivatorUtilities.CreateInstance(sp, d.ImplementationType!);
+            : (IHostedService)ActivatorUtilities.CreateInstance(sp, d.ImplementationType.ShouldNotBeNull());
 
     /// <summary>A hosted service whose StopAsync is timed; <see cref="Inner"/> is the service itself.</summary>
     internal sealed class TimedHostedService(IHostedService inner, NodeStopReport report) : IHostedLifecycleService, IAsyncDisposable

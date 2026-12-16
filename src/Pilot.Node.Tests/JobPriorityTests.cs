@@ -46,7 +46,7 @@ public sealed partial class JobPriorityTests : JobTestsBase
 
     private static string Output(string shellLine)
     {
-        using var process = Process.Start(new ProcessStartInfo("/bin/sh") { ArgumentList = { "-c", shellLine }, RedirectStandardOutput = true, UseShellExecute = false })!;
+        using var process = Process.Start(new ProcessStartInfo("/bin/sh") { ArgumentList = { "-c", shellLine }, RedirectStandardOutput = true, UseShellExecute = false }).ShouldNotBeNull();
         var text = process.StandardOutput.ReadToEnd().Trim();
         process.WaitForExit();
         return text;
@@ -66,7 +66,7 @@ public sealed partial class JobPriorityTests : JobTestsBase
     {
         _jobs.Priority = priority;
 
-        var job = await Ended(Run(Probe).Made!);
+        var job = await Ended(Run(Probe).Made.ShouldNotBeNull());
 
         job.State.ShouldBe(Pilot.Contracts.JobState.Succeeded);
         ShouldRunAt(ReadLog(job.LogPath), priority);
@@ -161,7 +161,7 @@ public sealed partial class JobPriorityTests : JobTestsBase
             }
             job.ShouldNotBeNull("a Running check row with a pid");
             launcher.StartedAt.ShouldNotBeNull().ShouldNotBe(ProcessPriorityClass.Idle, "the wrapper as launched, before the hold");
-            using var wrapper = Process.GetProcessById(job.Pid!.Value);
+            using var wrapper = Process.GetProcessById(job.Pid.ShouldNotBeNull());
             wrapper.PriorityClass.ShouldBe(ProcessPriorityClass.Idle);
             log.ToString().ShouldNotContain("containment:");
         }
@@ -218,7 +218,7 @@ public sealed partial class JobPriorityTests : JobTestsBase
             Role = SessionRole.Worker, Flight = "TIA1", Leg = "parser", ContextTokens = 0, ContextWindow = 200_000, State = SessionState.Idle,
             SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow,
         });
-        var id = runner.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [node.Folder, "0", Probe], Who = "se1-tia1-parser" }).Made!;
+        var id = runner.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [node.Folder, "0", Probe], Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < WaitCeiling)
         {

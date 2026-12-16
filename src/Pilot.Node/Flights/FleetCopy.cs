@@ -119,7 +119,7 @@ public sealed class FleetCopy
         }
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_file))!);
+            Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(_file)));
             var temp = _file + ".tmp";
             using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
             using (var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))

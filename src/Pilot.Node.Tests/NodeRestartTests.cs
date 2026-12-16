@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
 
@@ -43,7 +44,8 @@ public sealed class NodeRestartTests
             },
         };
         // Only the restart is asked of it: the setup, the jobs and the role models are for the settings it also runs.
-        var commands = new NodeSettingsCommands(new NodeOptions("/tmp/n.sock", Path.GetTempPath()), state, restarter, null!, TimeProvider.System, null!, null!);
+        var options = new NodeOptions("/tmp/n.sock", Path.GetTempPath());
+        var commands = new NodeSettingsCommands(options, state, restarter, new NodeSetup(options, nodePath, Path.GetTempPath()), TimeProvider.System, new JobRunner(state, options, TimeProvider.System), RoleModels.Unset);
         return (commands, state, lifetime, successors);
     }
 

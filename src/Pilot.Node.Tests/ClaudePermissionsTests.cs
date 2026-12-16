@@ -37,7 +37,7 @@ public sealed class ClaudePermissionsTests : IDisposable
         """;
 
     private static IEnumerable<string> Allow(string settings) =>
-        JsonNode.Parse(settings)!["permissions"]!["allow"]!.AsArray().Select(e => e!.GetValue<string>());
+        JsonNode.Parse(settings).ShouldNotBeNull()["permissions"].ShouldNotBeNull()["allow"].ShouldNotBeNull().AsArray().Select(e => e.ShouldNotBeNull().GetValue<string>());
 
     [Fact]
     public void TheRulesAreEachVerbForBothShellsThenTheNodesBinariesByPath()
@@ -51,7 +51,7 @@ public sealed class ClaudePermissionsTests : IDisposable
         }
         Rules.ShouldContain($"Bash({NodePath}:*)");
         Rules.ShouldContain($"PowerShell({NodePath}:*)");
-        var cli = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(NodePath))!, "pilot");
+        var cli = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(NodePath)).ShouldNotBeNull(), "pilot");
         Rules.ShouldContain($"Bash({cli}:*)");
         Rules.ShouldContain($"PowerShell({cli}:*)");
         Rules.ShouldContain($"Bash(\"{cli}\":*)");
@@ -196,7 +196,7 @@ public sealed class ClaudePermissionsTests : IDisposable
     [Fact]
     public void AllRulesPresentMissesNoneAndInstallsNothing()
     {
-        var settings = new JsonObject { ["permissions"] = new JsonObject { ["allow"] = new JsonArray(Rules.Select(r => (JsonNode)JsonValue.Create(r)!).ToArray()) } }.ToJsonString();
+        var settings = new JsonObject { ["permissions"] = new JsonObject { ["allow"] = new JsonArray(Rules.Select(r => (JsonNode)JsonValue.Create(r).ShouldNotBeNull()).ToArray()) } }.ToJsonString();
 
         ClaudePermissions.Missing(settings, Rules).ShouldBeEmpty();
         ClaudePermissions.Install(settings, Rules).ShouldBeSameAs(settings);
@@ -243,11 +243,11 @@ public sealed class ClaudePermissionsTests : IDisposable
     {
         var updated = ClaudePermissions.Install(Other, Rules);
 
-        var before = JsonNode.Parse(Other)!.AsObject();
-        var after = JsonNode.Parse(updated)!.AsObject();
-        after["model"]!.GetValue<string>().ShouldBe("opus");
+        var before = JsonNode.Parse(Other).ShouldNotBeNull().AsObject();
+        var after = JsonNode.Parse(updated).ShouldNotBeNull().AsObject();
+        after["model"].ShouldNotBeNull().GetValue<string>().ShouldBe("opus");
         JsonNode.DeepEquals(after["hooks"], before["hooks"]).ShouldBeTrue();
-        JsonNode.DeepEquals(after["permissions"]!["deny"], before["permissions"]!["deny"]).ShouldBeTrue();
+        JsonNode.DeepEquals(after["permissions"].ShouldNotBeNull()["deny"], before["permissions"].ShouldNotBeNull()["deny"]).ShouldBeTrue();
         after.Select(p => p.Key).ShouldBe(before.Select(p => p.Key));
         Allow(updated).Take(2).ShouldBe(["Bash(git status:*)", "Read"]);
     }
@@ -289,7 +289,7 @@ public sealed class ClaudePermissionsTests : IDisposable
         var settings = Path.Combine(_root, ".claude", "settings.json");
         if (settingsText is not null)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(settings).ShouldNotBeNull());
             File.WriteAllText(settings, settingsText);
         }
         var setup = new NodeSetup(new NodeOptions("/tmp/n.sock", _root), NodePath, Path.Combine(_root, ".claude"))

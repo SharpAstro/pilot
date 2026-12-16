@@ -133,7 +133,7 @@ public sealed class PullRequestLinksTests
         using var renderer = new RgbaImageRenderer(1280, (uint)Height);
         var chrome = Window(renderer);
         var screen = Prs();
-        var target = LastRow(screen.Row!);
+        var target = LastRow(screen.Row.ShouldNotBeNull());
         // A review card of a PR that is no flight's: subject pr/<owner>/<repo>#<n>, its link the PR.
         var card = Card("c7", "pr-review-ready", Verbs.PrTarget(target.Repo, target.Number), $"{target.Repo}#{target.Number}: review ready, passed", target.Url);
         var cards = CardsScreen.From([card]);
@@ -167,7 +167,7 @@ public sealed class PullRequestLinksTests
         using var renderer = new RgbaImageRenderer(1280, (uint)Height);
         var chrome = Window(renderer);
         var screen = Prs();
-        var target = LastRow(screen.Row!);
+        var target = LastRow(screen.Row.ShouldNotBeNull());
         chrome.Show(PilotPage.PullRequests);
         Settle(chrome, null, null, screen);
         InView(ListOf(renderer, chrome.PullRequests, screen, target, withCards: false)).ShouldBeFalse("a short window holds twelve rows at most");
@@ -185,7 +185,7 @@ public sealed class PullRequestLinksTests
         var frames = 0;
         chrome.PullRequests.Changed = () => frames++;
         var screen = Prs();
-        var target = LastRow(screen.Row!);
+        var target = LastRow(screen.Row.ShouldNotBeNull());
 
         chrome.OpenPullRequest(target.Repo, target.Number);
         Draw(chrome, null, null, screen);
@@ -203,7 +203,7 @@ public sealed class PullRequestLinksTests
         var opened = new List<string>();
         var chrome = Window(renderer, opened);
         var screen = Prs();
-        var pr = screen.Row!.PullRequests.Single(p => p.Number == 252);
+        var pr = screen.Row.ShouldNotBeNull().PullRequests.Single(p => p.Number == 252);
         var cards = CardsScreen.From([ReadyCard("PIL252", pr)]);
         Draw(chrome, null, cards, screen);
 
@@ -228,7 +228,7 @@ public sealed class PullRequestLinksTests
         using var renderer = new RgbaImageRenderer(1280, (uint)Height);
         var chrome = Window(renderer);
         var screen = Prs();
-        var pr = screen.Row!.PullRequests.Single(p => p.Number == 252);
+        var pr = screen.Row.ShouldNotBeNull().PullRequests.Single(p => p.Number == 252);
         var cards = CardsScreen.From([ReadyCard("PIL252", pr) with { Title = "PIL252's PR #252 is ready to merge: its review passed with two notes on the renderer and the writer" }]);
         Draw(chrome, null, cards, screen);
 
@@ -287,7 +287,7 @@ public sealed class PullRequestLinksTests
         using var cardsOnly = new RgbaImageRenderer(300, 300);
         var cards = new CardsView<RgbaImage>(cardsOnly) { FontPath = SessionsCapture.FontPath };
         cards.OnOpen = opened.Add;
-        var screen = CardsScreen.From([ReadyCard("PIL252", Prs().Row!.PullRequests.Single(p => p.Number == 252))]);
+        var screen = CardsScreen.From([ReadyCard("PIL252", Prs().Row.ShouldNotBeNull().PullRequests.Single(p => p.Number == 252))]);
         cards.Render(screen, new RectF32(0, 0, 300, 300));
         Has(cards, "card:c1:browser").ShouldBeFalse();
         Click(cards, "card:c1:title");
@@ -300,7 +300,7 @@ public sealed class PullRequestLinksTests
         using var renderer = new RgbaImageRenderer(1280, (uint)Height);
         var chrome = Window(renderer);
         var screen = Prs();
-        var pr = screen.Row!.PullRequests.Single(p => p.Number == 1799);
+        var pr = screen.Row.ShouldNotBeNull().PullRequests.Single(p => p.Number == 1799);
         var card = Card("c9", "merge-dropped", Verbs.FlightTarget("TIA1799"), "TIA1799's PR #1799 left the merge queue", pr.Url);
 
         // What a click on a notification for the card does: the same as its title.
@@ -323,7 +323,7 @@ public sealed class PullRequestLinksTests
         using var renderer = new RgbaImageRenderer(1280, (uint)Height);
         var chrome = Window(renderer);
         var screen = Prs();
-        var pr = screen.Row!.PullRequests.Single(p => p.Number == 252);
+        var pr = screen.Row.ShouldNotBeNull().PullRequests.Single(p => p.Number == 252);
         var cards = CardsScreen.From([ReadyCard("PIL252", pr)]);
         chrome.Show(PilotPage.Sessions);
         Draw(chrome, null, cards, screen);
@@ -406,7 +406,7 @@ public sealed class PullRequestLinksTests
         using var renderer = new RgbaImageRenderer(1280, (uint)Height);
         var chrome = Window(renderer);
         var screen = Prs();
-        var target = LastRow(screen.Row!);
+        var target = LastRow(screen.Row.ShouldNotBeNull());
         chrome.Show(PilotPage.PullRequests);
         // The last frame was laid out with the target's group folded: a list as short as that, so the scroll's limit is the short list's.
         chrome.PullRequests.Toggle(target.Repo);
@@ -554,7 +554,7 @@ public sealed class PullRequestLinksTests
         var flights = Flights(Flight("PIL252", "pilot", 252, 252));
         chrome.Show(PilotPage.PullRequests);
         Draw(chrome, flights, null, screen);
-        var pr = screen.Row!.PullRequests.Single(p => p.Number == 252);
+        var pr = screen.Row.ShouldNotBeNull().PullRequests.Single(p => p.Number == 252);
         // Revealed, so the list scrolls to it: SharpAstro's repos come after sebgod's filler ones by name.
         chrome.PullRequests.Reveal(pr.Repo, pr.Number);
         Draw(chrome, flights, null, screen);

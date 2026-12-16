@@ -53,7 +53,7 @@ internal sealed record UncleanEnd(NodeRunRecord Previous, string? LastLine, Date
     public bool LogonOnly => IsMachineRestart && NodeWait > LogonWait;
 
     /// <summary>A restart by the signed-in user or the power button that the node was quick to follow is a Handled line; the rest is for the person.</summary>
-    public bool Handled => IsMachineRestart && Restart!.ByThePerson && !LogonOnly;
+    public bool Handled => Restart is { BootedAt: not null } restart && restart.ByThePerson && !LogonOnly;
 
     /// <summary>The previous record's reason when it is a console close or a logoff, which says why and still rings; null for no reason or a plain one.</summary>
     public string? Signalled => Previous.ExitReason is { } r && NodeExitRecord.RingsOnNextStart(r) ? r : null;
@@ -68,9 +68,9 @@ internal sealed record UncleanEnd(NodeRunRecord Previous, string? LastLine, Date
     private string LastLineSaid =>
         $"its last log line at {DownSince.ToString("O", CultureInfo.InvariantCulture)} ({Minutes} min before this start) was {(LastLine is { Length: > 0 } ? $"\"{LastLine}\"" : "none")}";
 
-    public string Said => IsMachineRestart
-        ? $"{Previously} ended with the machine's restart (booted at {Restart!.BootedAt!.Value.ToString("O", CultureInfo.InvariantCulture)}{(Restart.By is { } by ? $", restarted by {by}" : "")}); {LastLineSaid}; " +
-          $"the machine was down {(Restart.ShutdownAt is null ? "at most " : "")}{Span(MachineDown)}, the node waited {Span(NodeWait)} after the boot"
+    public string Said => Restart is { BootedAt: { } booted } restart
+        ? $"{Previously} ended with the machine's restart (booted at {booted.ToString("O", CultureInfo.InvariantCulture)}{(restart.By is { } by ? $", restarted by {by}" : "")}); {LastLineSaid}; " +
+          $"the machine was down {(restart.ShutdownAt is null ? "at most " : "")}{Span(MachineDown)}, the node waited {Span(NodeWait)} after the boot"
         : $"{Previously} " + (Signalled is { } why ? $"was ended by {why}" : "ended with nothing said") + $"; {LastLineSaid}; down {Gap}";
 }
 

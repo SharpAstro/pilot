@@ -68,7 +68,7 @@ public sealed class NotificationsDockTests
         var (glyph, said) = PilotChrome<RgbaImage>.NotificationsGlyph(chrome.Notifications.Bell);
         chrome.Notifications.Bell.Count.ShouldBeGreaterThan(0, "the sample has cards that need the person");
         entry.Icon.ShouldBe(glyph, "the rail was drawn from this frame's cards, not the frame before");
-        entry.Tooltip.ShouldNotBeNull().ShouldContain(said!);
+        entry.Tooltip.ShouldNotBeNull().ShouldContain(said.ShouldNotBeNull());
     }
 
     [Theory]
@@ -87,7 +87,7 @@ public sealed class NotificationsDockTests
         chrome.ShowsCards.ShouldBeTrue();
         chrome.Notifications.Docked.ShouldBeTrue("the choice stays docked; only this window cannot afford it");
         chrome.Notifications.DockedNow.ShouldBe(docks);
-        var page = chrome.PageBounds!.Value;
+        var page = chrome.PageBounds.ShouldNotBeNull();
         if (docks)
         {
             (page.Width / dpi).ShouldBeLessThan((width / dpi) - 52f - 299f, "docked, the page is the window less the rail and the bar");
@@ -170,14 +170,14 @@ public sealed class NotificationsDockTests
         var (over, overRenderer) = Draw(BarStates.Over);
         using var _ = dockedRenderer;
         using var __ = overRenderer;
-        var page = docked.PageBounds!.Value;
-        var bar = docked.CardsBounds!.Value;
-        var full = over.PageBounds!.Value;
+        var page = docked.PageBounds.ShouldNotBeNull();
+        var bar = docked.CardsBounds.ShouldNotBeNull();
+        var full = over.PageBounds.ShouldNotBeNull();
 
         page.Width.ShouldBe(full.Width + NotificationsHost.StripWidth - NotificationsHost.Style.BarWidth, 1f, "the page is arranged in the width the bar leaves");
         (page.X + page.Width).ShouldBeLessThanOrEqualTo(bar.X + 0.5f, "everything the page draws, its text included, ends where the bar begins");
         (bar.X + bar.Width).ShouldBe(Width, 1f);
-        over.CardsBounds!.Value.X.ShouldBeLessThan(full.X + full.Width, "over, the bar is laid on the page");
+        over.CardsBounds.ShouldNotBeNull().X.ShouldBeLessThan(full.X + full.Width, "over, the bar is laid on the page");
     }
 
     [Fact]
@@ -185,13 +185,13 @@ public sealed class NotificationsDockTests
     {
         var (over, overRenderer) = Draw(BarStates.Over);
         using var _ = overRenderer;
-        var page = over.PageBounds!.Value;
+        var page = over.PageBounds.ShouldNotBeNull();
         Press(over, page.X + 200f, page.Y + 200f);
         over.Notifications.State.ShouldBe(BarStates.Collapsed);
 
         var (docked, dockedRenderer) = Draw(BarStates.Docked);
         using var __ = dockedRenderer;
-        var dockedPage = docked.PageBounds!.Value;
+        var dockedPage = docked.PageBounds.ShouldNotBeNull();
         var under = new List<ClickableRegion>();
         docked.NotificationsLayer.CollectPaintedRegions(under);
         var here = string.Join("; ", under.Where(r => r.X <= dockedPage.X + 200f && dockedPage.X + 200f <= r.X + r.Width && r.Y <= dockedPage.Y + 200f && dockedPage.Y + 200f <= r.Y + r.Height)

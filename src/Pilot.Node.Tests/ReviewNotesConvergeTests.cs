@@ -51,9 +51,9 @@ public sealed class ReviewNotesConvergeTests : ReviewTestsBase
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass",
             Table + "The fixes are right.\n\n## Not blocking\n- the new test wraps its lines at 140 columns (tests/ParserTests.cs:20)\n")).Error.ShouldBeNull();
 
-        Row(flight.Code).Review!.State.ShouldBe(ReviewState.Passed);
+        Row(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
         NothingHolds(flight.Code);
-        var round = Row(flight.Code).ReviewRounds!.Last();
+        var round = Row(flight.Code).ReviewRounds.ShouldNotBeNull().Last();
         round.NotHeldPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("wraps its lines");
         ReviewFindings.Read(round.Findings).NotBlocking.ShouldBeEmpty();
         round.Findings.ShouldContain("wraps its lines", Case.Sensitive, "the reviewer's words stay in the stored report");
@@ -77,7 +77,7 @@ public sealed class ReviewNotesConvergeTests : ReviewTestsBase
         passed.Error.ShouldNotBeNull().ShouldContain("cannot leave an earlier point not addressed");
 
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "changes", table + "## Blocking\n- R1.2 is still open (src/Cache.cs:5)\n")).Error.ShouldBeNull();
-        Row(flight.Code).Review!.State.ShouldBe(ReviewState.Changes);
+        Row(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
     }
 
     [Fact]
@@ -95,11 +95,11 @@ public sealed class ReviewNotesConvergeTests : ReviewTestsBase
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "changes",
             Table + "## Blocking\n- the fix throws on an empty input (src/Parser.cs:12)\n\n## Not blocking\n- a stale comment (src/Parser.cs:3)\n")).Error.ShouldBeNull();
 
-        Row(flight.Code).Review!.State.ShouldBe(ReviewState.Changes);
-        var round = Row(flight.Code).ReviewRounds!.Last();
+        Row(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
+        var round = Row(flight.Code).ReviewRounds.ShouldNotBeNull().Last();
         ReviewFindings.Read(round.Findings).Blocking.ShouldHaveSingleItem().ShouldContain("throws on an empty input");
         round.NotHeldPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("stale comment");
-        ReviewPoints.Number(Row(flight.Code).ReviewRounds!).ShouldNotContain(p => p.Round == 2 && !p.Blocking, "a point raised but not held is no point of the next re-review");
+        ReviewPoints.Number(Row(flight.Code).ReviewRounds.ShouldNotBeNull()).ShouldNotContain(p => p.Round == 2 && !p.Blocking, "a point raised but not held is no point of the next re-review");
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class ReviewNotesConvergeTests : ReviewTestsBase
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked.\n\n## Not blocking\n- a comment is stale\n")).Error.ShouldBeNull();
 
         _state.Legs(flight.Code).Count(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg, StringComparison.Ordinal)).ShouldBe(1);
-        Row(flight.Code).ReviewRounds!.Last().NotHeldPoints.ShouldBeNull();
+        Row(flight.Code).ReviewRounds.ShouldNotBeNull().Last().NotHeldPoints.ShouldBeNull();
     }
 
     [Fact]
@@ -158,12 +158,12 @@ public sealed class ReviewNotesConvergeTests : ReviewTestsBase
         await Fly(flight, "parser");
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked, nothing to raise.\n")).Error.ShouldBeNull();
-        Row(flight.Code).ReviewRounds!.Last().NotHeldPoints.ShouldBeNull();
+        Row(flight.Code).ReviewRounds.ShouldNotBeNull().Last().NotHeldPoints.ShouldBeNull();
         NextRoundStarts(flight.Code);
 
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Round 2.\n\n## Non-blocking\n- a comment is stale\n")).Error.ShouldBeNull();
 
         NothingHolds(flight.Code);
-        Row(flight.Code).ReviewRounds!.Last().NotHeldPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("stale");
+        Row(flight.Code).ReviewRounds.ShouldNotBeNull().Last().NotHeldPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("stale");
     }
 }

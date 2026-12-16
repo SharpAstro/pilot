@@ -202,14 +202,14 @@ public sealed class PullRequestWatchLiveTests : IDisposable
         try
         {
             await rig.SettledAsync(1);
-            var fullCost = rig.State.PullRequests()!.Cost;
+            var fullCost = rig.State.PullRequests().ShouldNotBeNull().Cost;
             await rig.PassAsync(1);
 
             // The full read took both repos; the live read searched only the session's repo, once, for the same points.
             rig.Live.ShouldBe(1);
             rig.GitHub.ClosedSinces.Count.ShouldBe(2);
             rig.GitHub.ClosedSinces.Last().ShouldBe(rig.Time.GetUtcNow().AddDays(-7));
-            rig.State.PullRequests()!.Closed.Select(c => c.Number).Order().ShouldBe([8, 500]);
+            rig.State.PullRequests().ShouldNotBeNull().Closed.Select(c => c.Number).Order().ShouldBe([8, 500]);
             rig.Lines.ShouldContain("(live: ");
             rig.Lines.Split('\n').Last(l => l.Contains("(live: ")).ShouldContain(", 2 merged or closed in 7 days (+0 points)");
             // The same points as the full read's one search: the closed PRs fit its page.
@@ -231,16 +231,16 @@ public sealed class PullRequestWatchLiveTests : IDisposable
         try
         {
             await rig.SettledAsync(1);
-            rig.State.PullRequests()!.Closed.Select(c => c.Number).ShouldBe([500]);
+            rig.State.PullRequests().ShouldNotBeNull().Closed.Select(c => c.Number).ShouldBe([500]);
 
             // A day on the repo's search fails, so nothing of it is read again: the entry is still listed on GitHub, and only the held
             // entry's own age (now past the 7 days) can drop it.
             rig.GitHub.SearchFail.Add(Pilot);
             rig.Time.Advance(TimeSpan.FromDays(1));
-            await Until(() => rig.GitHub.Searches.Count == 2 && rig.State.PullRequests()!.Errors.Length > 0);
+            await Until(() => rig.GitHub.Searches.Count == 2 && rig.State.PullRequests().ShouldNotBeNull().Errors.Length > 0);
 
             rig.GitHub.ClosedOnGitHub.Keys.ShouldContain((Pilot, 500));
-            var row = rig.State.PullRequests()!;
+            var row = rig.State.PullRequests().ShouldNotBeNull();
             row.RepoReads.Single(s => s.Repo == Pilot).ReadAt.ShouldBe(Noon);
             row.Closed.ShouldBeEmpty();
             // The open PR held from the first read stands, as a repo not read keeps what it had.
@@ -272,7 +272,7 @@ public sealed class PullRequestWatchLiveTests : IDisposable
             rig.Full.ShouldBe(2);
             rig.Live.ShouldBe(28);
             rig.GitHub.Searches.Select(s => string.Join(",", s)).Distinct().ShouldBe([Pilot]);
-            rig.HeadsHas(Pilot, Fixture().Head!).ShouldBeTrue();
+            rig.HeadsHas(Pilot, Fixture().Head.ShouldNotBeNull()).ShouldBeTrue();
         }
         finally
         {
@@ -289,15 +289,15 @@ public sealed class PullRequestWatchLiveTests : IDisposable
         try
         {
             await rig.SettledAsync(1);
-            rig.HeadsHas(Pilot, Fixture().Head!).ShouldBeTrue();
+            rig.HeadsHas(Pilot, Fixture().Head.ShouldNotBeNull()).ShouldBeTrue();
 
             // The node lands the PR; a lagging search still lists it.
             rig.State.ForgetPullRequest(Pilot, Fixture().Number);
             await rig.PassAsync(1);
 
             rig.Live.ShouldBe(1);
-            rig.HeadsHas(Pilot, Fixture().Head!).ShouldBeTrue();
-            rig.HeadState(Pilot, Fixture().Head!).ShouldBe("merged");
+            rig.HeadsHas(Pilot, Fixture().Head.ShouldNotBeNull()).ShouldBeTrue();
+            rig.HeadState(Pilot, Fixture().Head.ShouldNotBeNull()).ShouldBe("merged");
         }
         finally
         {
@@ -358,19 +358,19 @@ public sealed class PullRequestWatchLiveTests : IDisposable
         try
         {
             await rig.SettledAsync(1);
-            rig.State.PullRequests()!.PullRequests.Select(p => p.Repo).ShouldContain(Outside);
+            rig.State.PullRequests().ShouldNotBeNull().PullRequests.Select(p => p.Repo).ShouldContain(Outside);
             rig.HeadsHas(Outside, "feature/status").ShouldBeTrue();
 
             await rig.PassAsync(3);
             rig.Live.ShouldBe(3);
-            rig.State.PullRequests()!.PullRequests.Select(p => p.Repo).ShouldContain(Outside);
+            rig.State.PullRequests().ShouldNotBeNull().PullRequests.Select(p => p.Repo).ShouldContain(Outside);
 
             // The session ends: live reads stop, and the 15 minute read lets the repo go.
             rig.State.PutSession(session with { State = SessionState.Ended });
             await rig.PassAsync(12);
             rig.Live.ShouldBe(3);
-            rig.State.PullRequests()!.PullRequests.Select(p => p.Repo).ShouldNotContain(Outside);
-            rig.State.PullRequests()!.PullRequests.Select(p => p.Repo).ShouldContain(Pilot);
+            rig.State.PullRequests().ShouldNotBeNull().PullRequests.Select(p => p.Repo).ShouldNotContain(Outside);
+            rig.State.PullRequests().ShouldNotBeNull().PullRequests.Select(p => p.Repo).ShouldContain(Pilot);
         }
         finally
         {
@@ -387,8 +387,8 @@ public sealed class PullRequestWatchLiveTests : IDisposable
         {
             await rig.SettledAsync(1);
             // Quiet start: no session, so the first read reached the outside repo only if it is tracked; here it is not.
-            rig.State.PullRequests()!.PullRequests.Select(p => p.Repo).ShouldBe([Pilot]);
-            var held = rig.State.PullRequests()! with { Errors = [new PullRequestsError { Org = "SomeOrg", Message = "offline" }] };
+            rig.State.PullRequests().ShouldNotBeNull().PullRequests.Select(p => p.Repo).ShouldBe([Pilot]);
+            var held = rig.State.PullRequests().ShouldNotBeNull() with { Errors = [new PullRequestsError { Org = "SomeOrg", Message = "offline" }] };
             rig.State.PutPullRequests(held);
             var pilotStamp = held.RepoReads.Single(s => s.Repo == Pilot);
 
@@ -399,7 +399,7 @@ public sealed class PullRequestWatchLiveTests : IDisposable
             await rig.SettledAsync(2);
 
             rig.GitHub.Searches.Last().ShouldBe([Outside]);
-            var row = rig.State.PullRequests()!;
+            var row = rig.State.PullRequests().ShouldNotBeNull();
             row.PullRequests.Where(p => p.Repo == Pilot).Select(p => p.Number).ShouldBe([Fixture().Number]);
             row.PullRequests.Select(p => p.Repo).ShouldContain(Outside);
             row.RepoReads.Single(s => s.Repo == Pilot).ShouldBe(pilotStamp);
@@ -448,7 +448,7 @@ public sealed class PullRequestWatchLiveTests : IDisposable
             rig.Callers[1].ShouldBe(LiveCaller);
             await rig.PassAsync(8);
             rig.GitHub.Searches.Count.ShouldBe(2);
-            rig.State.PullRequests()!.PullRequests.ShouldNotBeEmpty("the held row stays");
+            rig.State.PullRequests().ShouldNotBeNull().PullRequests.ShouldNotBeEmpty("the held row stays");
         }
         finally
         {

@@ -189,7 +189,7 @@ public sealed class RateLimitedMergeTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var (flight, _) = await Passed("92");
-        _state.PutFlight(F(flight.Code) with { MergeWhenGreen = [_github.Pr!.Head, "squash", "", LegCommander.ArmedByRules] });
+        _state.PutFlight(F(flight.Code) with { MergeWhenGreen = [_github.Pr.ShouldNotBeNull().Head, "squash", "", LegCommander.ArmedByRules] });
         var clock = new ShiftedClock();
         var thrown = RateLimited(clock, TimeSpan.FromMinutes(30));
         var checks = Checks(clock);
@@ -226,7 +226,7 @@ public sealed class RateLimitedMergeTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var (flight, _) = await Passed("93");
-        _state.PutFlight(F(flight.Code) with { MergeWhenGreen = [_github.Pr!.Head, "squash", "", LegCommander.ArmedByRules] });
+        _state.PutFlight(F(flight.Code) with { MergeWhenGreen = [_github.Pr.ShouldNotBeNull().Head, "squash", "", LegCommander.ArmedByRules] });
         var clock = new ShiftedClock();
         var thrown = RateLimited(clock, TimeSpan.FromMinutes(60));
         var checks = Checks(clock);
@@ -277,7 +277,7 @@ public sealed class RateLimitedMergeTests : ReviewTestsBase
         _state.UpdateFlight(flight.Code, f => f.Review is { } r ? f with { Review = r with { ReviewedHead = old } } : f);
         _github.MergeScript.Enqueue(Limit);
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "node", _github.Pr!.Head);
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "node", _github.Pr.ShouldNotBeNull().Head);
 
         Git(plane, "rev-parse", "HEAD").ShouldNotBe(old);
         merge.Ok.ShouldBeFalse();
@@ -309,7 +309,7 @@ public sealed class RateLimitedMergeTests : ReviewTestsBase
             ex.ResetAt.ShouldBe(Reset);
             ex.Message.ShouldBe("gh could not read flight/x's PR: GraphQL: API rate limit already exceeded");
             ex.Refusal.ShouldBe(MergeRefusals.RateLimited);
-            ex.Refusal!.Class.ShouldBe(MergeRefusalClass.Passing);
+            ex.Refusal.ShouldNotBeNull().Class.ShouldBe(MergeRefusalClass.Passing);
         }
 
         [Fact]

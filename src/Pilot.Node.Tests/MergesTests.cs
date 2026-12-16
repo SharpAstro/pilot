@@ -213,7 +213,7 @@ public sealed class MergesTests
         node.GitHub.Merged.ShouldBeEmpty();
         Entry(node, "TIA1").State.ShouldBe(MergeEntryState.Checks);
 
-        node.State.PutFlight(flight with { Review = flight.Review! with { State = ReviewState.Passed, ReviewedHead = PrHead } });
+        node.State.PutFlight(flight with { Review = flight.Review.ShouldNotBeNull() with { State = ReviewState.Passed, ReviewedHead = PrHead } });
         await legs.LookAtMergesAsync(Ct);
 
         node.GitHub.Merged.ShouldHaveSingleItem();
@@ -261,7 +261,7 @@ public sealed class MergesTests
         Flight(node, "TIA1");
         Flight(node, "TIA2");
         node.GitHub.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 3, 3);
-        node.GitHub.Pr = node.GitHub.Pr! with { Mergeable = "CONFLICTING" };
+        node.GitHub.Pr = node.GitHub.Pr.ShouldNotBeNull() with { Mergeable = "CONFLICTING" };
 
         (await Merge(node, "TIA1")).Error.ShouldNotBeNull().ShouldContain("conflicts");
 
@@ -269,7 +269,7 @@ public sealed class MergesTests
         var entry = Entry(node, "TIA1");
         entry.State.ShouldBe(MergeEntryState.Dropped);
         entry.Why.ShouldNotBeNull();
-        node.GitHub.Pr = node.GitHub.Pr! with { Mergeable = "MERGEABLE" };
+        node.GitHub.Pr = node.GitHub.Pr.ShouldNotBeNull() with { Mergeable = "MERGEABLE" };
         node.GitHub.Queues = true;
         (await Merge(node, "TIA2")).Error.ShouldBeNull();
         Entry(node, "TIA2").Place.ShouldBe(1);

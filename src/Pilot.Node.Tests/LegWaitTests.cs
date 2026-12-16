@@ -72,9 +72,9 @@ public sealed class LegWaitTests : IDisposable
     private void Idle() =>
         _state.PutSession(new SessionRow
         {
-            Id = Parser.WorkerJob!,
+            Id = Parser.WorkerJob.ShouldNotBeNull(),
             SessionId = Parser.WorkerJob + "-0000-4000-8000-000000000000",
-            Name = Parser.Worker!,
+            Name = Parser.Worker.ShouldNotBeNull(),
             Kind = SessionKind.Background,
             Cwd = "/work/tia1",
             Role = SessionRole.Worker,

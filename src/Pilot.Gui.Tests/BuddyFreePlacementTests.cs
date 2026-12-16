@@ -32,7 +32,7 @@ public sealed class BuddyFreePlacementTests
     private static (BuddySettings Settings, int X, int Y, int Corner) DropCatAt(BuddySettings settings, IReadOnlyList<DisplayArea> displays, DisplayArea on, int catX, int catY, int fromCorner = 0)
     {
         var (wx, wy) = BuddyPlacement.WindowFor(catX, catY, WindowW, WindowH, Cat, fromCorner);
-        var (dropped, area) = BuddyPlacement.Drop(settings, displays, wx, wy, WindowW, WindowH, Cat, fromCorner)!.Value;
+        var (dropped, area) = BuddyPlacement.Drop(settings, displays, wx, wy, WindowW, WindowH, Cat, fromCorner).ShouldNotBeNull();
         area.ShouldBe(on);
         var (x, y, corner) = BuddyPlacement.Resolve(dropped, area, WindowW, WindowH, Cat);
         return (dropped, x, y, corner);
@@ -76,8 +76,8 @@ public sealed class BuddyFreePlacementTests
         var layout = BuddyScene.Draw(renderer, Font, BuddyPalette.For(false), card ? new BuddyView(GrumpFace.OneEyeOpen, 0, null, null) : view, 1f, false, corner, factory, 0.67f);
         var cat = new RectangleF(wx + layout.CatX, wy + layout.CatY, Cat.Width, Cat.Height);
         var shown = card
-            ? new RectangleF(wx + layout.CardX, wy + layout.CardY, layout.Card!.Width, layout.Card.Height)
-            : new RectangleF(wx + layout.BubbleX, wy + layout.BubbleY, layout.Bubble!.Width, layout.Bubble.Height);
+            ? new RectangleF(wx + layout.CardX, wy + layout.CardY, layout.Card.ShouldNotBeNull().Width, layout.Card.Height)
+            : new RectangleF(wx + layout.BubbleX, wy + layout.BubbleY, layout.Bubble.ShouldNotBeNull().Width, layout.Bubble.Height);
         return (cat, shown);
     }
 
@@ -149,7 +149,7 @@ public sealed class BuddyFreePlacementTests
     [Fact]
     public void ADropInCornerModeSnapsToTheCornerAndStoresNoPosition()
     {
-        var (dropped, area) = BuddyPlacement.Drop(new BuddySettings { Corner = 1 }, [Laptop, Side], 2300, 300, WindowW, WindowH, Cat, 1)!.Value;
+        var (dropped, area) = BuddyPlacement.Drop(new BuddySettings { Corner = 1 }, [Laptop, Side], 2300, 300, WindowW, WindowH, Cat, 1).ShouldNotBeNull();
         area.ShouldBe(Side);
         dropped.Monitor.ShouldBe("side");
         dropped.FreePositions.ShouldBeNull();
@@ -265,10 +265,10 @@ public sealed class BuddyFreePlacementTests
         free.ShouldNotContain("cats");
 
         var now = new DateTimeOffset(2026, 11, 28, 9, 0, 0, TimeSpan.Zero);
-        SettingsCard.Press(new BuddySettings(), "placement:1", now, TimeZoneInfo.Utc)!.IsFree.ShouldBeTrue();
-        SettingsCard.Press(Free, "placement:0", now, TimeZoneInfo.Utc)!.IsFree.ShouldBeFalse();
-        SettingsCard.Press(new BuddySettings(), "size:0", now, TimeZoneInfo.Utc)!.SizeIndex.ShouldBe(0);
-        SettingsCard.Press(new BuddySettings(), "size:9", now, TimeZoneInfo.Utc)!.SizeIndex.ShouldBe(2, "clamped");
+        SettingsCard.Press(new BuddySettings(), "placement:1", now, TimeZoneInfo.Utc).ShouldNotBeNull().IsFree.ShouldBeTrue();
+        SettingsCard.Press(Free, "placement:0", now, TimeZoneInfo.Utc).ShouldNotBeNull().IsFree.ShouldBeFalse();
+        SettingsCard.Press(new BuddySettings(), "size:0", now, TimeZoneInfo.Utc).ShouldNotBeNull().SizeIndex.ShouldBe(0);
+        SettingsCard.Press(new BuddySettings(), "size:9", now, TimeZoneInfo.Utc).ShouldNotBeNull().SizeIndex.ShouldBe(2, "clamped");
     }
 
     [Fact]
@@ -315,11 +315,11 @@ public sealed class BuddyFreePlacementTests
         (layout.CatX + GrumpCat.Width * layout.CatDevice).ShouldBeLessThanOrEqualTo(renderer.Width);
         layout.CatY.ShouldBeGreaterThanOrEqualTo(0);
         layout.BubbleY.ShouldBeGreaterThanOrEqualTo(0);
-        (layout.BubbleY + layout.Bubble!.Height * scale).ShouldBeLessThanOrEqualTo(layout.CatY, "the bubble ends above the cat");
+        (layout.BubbleY + layout.Bubble.ShouldNotBeNull().Height * scale).ShouldBeLessThanOrEqualTo(layout.CatY, "the bubble ends above the cat");
 
         // The bubble is built at the scene's scale, not the cat's: its size is the same at every cat size.
         var other = BuddyScene.Draw(renderer, Font, BuddyPalette.For(dark), view, scale, true, 0, null, 1f);
-        other.Bubble!.Width.ShouldBe(layout.Bubble.Width);
+        other.Bubble.ShouldNotBeNull().Width.ShouldBe(layout.Bubble.Width);
         other.Bubble.Height.ShouldBe(layout.Bubble.Height);
 
         Directory.CreateDirectory(OutFolder);

@@ -238,7 +238,7 @@ public sealed class BuddyDigestCaptureTests
             Draw();
         }
 
-        public SceneLayout Layout() => Desk.Geometry!.Layout;
+        public SceneLayout Layout() => Desk.Geometry.ShouldNotBeNull().Layout;
 
         public SceneLayout Draw()
         {
@@ -250,7 +250,7 @@ public sealed class BuddyDigestCaptureTests
 
         public (float X, float Y) Inside(string id)
         {
-            var layout = Desk.Geometry!.Layout;
+            var layout = Desk.Geometry.ShouldNotBeNull().Layout;
             var hit = layout.Card.ShouldBeOfType<DigestCard>().Hits.Single(h => h.Id == id);
             return (layout.CardX + hit.X + 4, layout.CardY + hit.Y + 4);
         }
@@ -280,7 +280,7 @@ public sealed class BuddyDigestCaptureTests
     {
         var rig = new Rig();
         rig.Show(new BuddyNotice("card:abc", NoticeKind.Trouble, "CI failed", "pilot"), new BuddyNotice("flight:PIL1", NoticeKind.GoodNews, "Landed", "pilot"));
-        rig.Desk.Geometry!.Layout.Card.ShouldBeOfType<DigestCard>();
+        rig.Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeOfType<DigestCard>();
 
         rig.Click(rig.Inside("row:0"));
 
@@ -297,7 +297,7 @@ public sealed class BuddyDigestCaptureTests
         rig.Click(rig.Inside("row:0"));
 
         var link = await rig.Gui.Link.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-        link.ShouldBe(rig.Feed.DigestLink(rig.Model.Digest!.Items[0]));
+        link.ShouldBe(rig.Feed.DigestLink(rig.Model.Digest.ShouldNotBeNull().Items[0]));
         link.ShouldNotBeNullOrEmpty();
     }
 

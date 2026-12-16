@@ -295,7 +295,7 @@ public sealed class IntercomTests : IDisposable
     {
         var session = Environment.GetEnvironmentVariable("PILOT_INTERCOM_PROBE");
         Assert.SkipWhen(string.IsNullOrEmpty(session), "PILOT_INTERCOM_PROBE is not set");
-        var endpoint = ClaudeProfile.Default().FindIntercom(session!).ShouldNotBeNull();
+        var endpoint = ClaudeProfile.Default().FindIntercom(session.ShouldNotBeNull()).ShouldNotBeNull();
         var times = new List<long>();
         for (var i = 1; i <= 5; i++)
         {

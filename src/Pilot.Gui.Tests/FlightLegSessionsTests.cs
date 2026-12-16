@@ -79,7 +79,7 @@ public sealed class FlightLegSessionsTests
             Session("dddd4444", SessionRole.Worker, "render-validator", SessionState.Ended, 50, endedMinutes: 55));
 
         var leg = detail.Legs[0];
-        leg.Session!.Row.Id.ShouldBe("cccc3333");
+        leg.Session.ShouldNotBeNull().Row.Id.ShouldBe("cccc3333");
         leg.Earlier.Select(e => e.Row.Id).ShouldBe(["dddd4444", "bbbb2222", "aaaa1111"]);
         leg.Earlier[0].Role.ShouldBe("validator");
         leg.Earlier[0].Ended.ShouldBe("ended 1h 5m ago");
@@ -157,7 +157,7 @@ public sealed class FlightLegSessionsTests
         var (leaves, regions, _) = Page(onSession: (row, _) => opened.Add(row.Id));
 
         leaves.Any(t => t.Value.Contains("de1-tia1611-cccc3333 · Opus 5.5 · xhigh · working", StringComparison.Ordinal)).ShouldBeTrue();
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:leg:render:session:cccc3333" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:leg:render:session:cccc3333" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         opened.ShouldBe(["cccc3333"]);
     }
 
@@ -168,7 +168,7 @@ public sealed class FlightLegSessionsTests
         var (leaves, regions, _) = Page(onSession: (row, _) => opened.Add(row.Id));
 
         leaves.Any(t => t.Value.Contains("de1-tia1611-aaaa1111", StringComparison.Ordinal) && t.Value.Contains("finished", StringComparison.Ordinal)).ShouldBeTrue();
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:leg:render:session:aaaa1111" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:leg:render:session:aaaa1111" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         opened.ShouldBe(["aaaa1111"]);
     }
 
@@ -189,8 +189,8 @@ public sealed class FlightLegSessionsTests
 
         leaves.Any(t => t.Value == "Planner").ShouldBeTrue();
         leaves.Any(t => t.Value == "Reviewer").ShouldBeTrue();
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:flight-session:pppp0001" }).OnClick!.Invoke(InputModifier.None);
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:flight-session:rrrr0001" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:flight-session:pppp0001" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:flight-session:rrrr0001" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         opened.ShouldBe(["pppp0001", "rrrr0001"]);
     }
 

@@ -28,7 +28,7 @@ public sealed class SessionMcpConfigTests : IDisposable
         return repo;
     }
 
-    private static string[] ServerNames(string file) => [.. ((JsonObject)JsonNode.Parse(File.ReadAllText(file))!["mcpServers"]!).Select(s => s.Key)];
+    private static string[] ServerNames(string file) => [.. ((JsonObject)JsonNode.Parse(File.ReadAllText(file)).ShouldNotBeNull()["mcpServers"].ShouldNotBeNull()).Select(s => s.Key)];
 
     [Fact]
     public void AStartCarriesTheStrictConfigWithPilotsServerOnly()
@@ -37,9 +37,9 @@ public sealed class SessionMcpConfigTests : IDisposable
         var file = SessionMcpConfig.Ensure(Path.Combine(_root, "data"), "/opt/pilot", "/run/node.sock", repo);
 
         ServerNames(file).ShouldBe(["pilot"]);
-        var pilot = JsonNode.Parse(File.ReadAllText(file))!["mcpServers"]!["pilot"]!;
-        pilot["command"]!.GetValue<string>().ShouldBe("/opt/pilot");
-        pilot["args"]!.AsArray().Select(a => a!.GetValue<string>()).ShouldBe(["--node-socket", "/run/node.sock", "mcp"]);
+        var pilot = JsonNode.Parse(File.ReadAllText(file)).ShouldNotBeNull()["mcpServers"].ShouldNotBeNull()["pilot"].ShouldNotBeNull();
+        pilot["command"].ShouldNotBeNull().GetValue<string>().ShouldBe("/opt/pilot");
+        pilot["args"].ShouldNotBeNull().AsArray().Select(a => a.ShouldNotBeNull().GetValue<string>()).ShouldBe(["--node-socket", "/run/node.sock", "mcp"]);
 
         var args = ClaudeWorkerLauncher.SessionArguments(new WorkerStart("de1-pil1-worker", repo, "pil1", "b", "sonnet", "low", McpConfig: file));
         args.ShouldContain("--strict-mcp-config");
@@ -82,9 +82,9 @@ public sealed class SessionMcpConfigTests : IDisposable
         watchtower.ShouldNotBe(worker);
         ServerNames(worker).ShouldBe(["pilot"]);
         ServerNames(watchtower).ShouldBe(["pilot", "buddy"]);
-        var buddy = JsonNode.Parse(File.ReadAllText(watchtower))!["mcpServers"]!["buddy"]!;
-        buddy["command"]!.GetValue<string>().ShouldBe("/opt/pilot-buddy");
-        buddy["args"]!.AsArray().Select(a => a!.GetValue<string>()).ShouldBe(["mcp"]);
+        var buddy = JsonNode.Parse(File.ReadAllText(watchtower)).ShouldNotBeNull()["mcpServers"].ShouldNotBeNull()["buddy"].ShouldNotBeNull();
+        buddy["command"].ShouldNotBeNull().GetValue<string>().ShouldBe("/opt/pilot-buddy");
+        buddy["args"].ShouldNotBeNull().AsArray().Select(a => a.ShouldNotBeNull().GetValue<string>()).ShouldBe(["mcp"]);
     }
 
     [Fact]
@@ -108,9 +108,9 @@ public sealed class SessionMcpConfigTests : IDisposable
         var worker = launcher.WithMcp(new WorkerStart("de1-pil1-worker", repo, "pil1", "b", "sonnet", "low"));
         var watchtower = launcher.WithMcp(new WorkerStart("de1-watchtower", repo, null, "b", "sonnet", "low", Reason: SessionStartReasons.WatchtowerStart));
 
-        ServerNames(worker.McpConfig!).ShouldBe(["pilot"]);
+        ServerNames(worker.McpConfig.ShouldNotBeNull()).ShouldBe(["pilot"]);
         // No pilot-buddy beside the test host, so the watchtower's config leaves the server out.
-        ServerNames(watchtower.McpConfig!).ShouldBe(["pilot"]);
+        ServerNames(watchtower.McpConfig.ShouldNotBeNull()).ShouldBe(["pilot"]);
     }
 
     [Fact]

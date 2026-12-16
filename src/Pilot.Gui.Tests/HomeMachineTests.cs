@@ -99,7 +99,7 @@ public sealed class HomeMachineTests : IAsyncDisposable
     {
         var pages = await TwoNodes(new NodeFilter());
 
-        pages.Machines!.Select(m => m.Node!.Name).ShouldBe(["SE1", "LE1"]);
+        pages.Machines.ShouldNotBeNull().Select(m => m.Node.ShouldNotBeNull().Name).ShouldBe(["SE1", "LE1"]);
         var dump = Home(pages).ToDump().Split('\n');
         dump.ShouldContain("machine SE1: cpu 34% · gpu 81% (6.1/12 GB) · mem 21/32 GB · net 2.3/0.4 Mbps (in/out)");
         dump.ShouldContain("machine LE1: cpu 12% · mem 6/16 GB");
@@ -116,7 +116,7 @@ public sealed class HomeMachineTests : IAsyncDisposable
     {
         var pages = await TwoNodes(new NodeFilter(), le1Row: false);
 
-        pages.Machines!.Select(m => m.Node!.Name).ShouldBe(["SE1"]);
+        pages.Machines.ShouldNotBeNull().Select(m => m.Node.ShouldNotBeNull().Name).ShouldBe(["SE1"]);
         Home(pages).ToDump().ShouldNotContain("machine LE1");
         using var renderer = new RgbaImageRenderer(1280, 2000);
         var home = new HomeView<RgbaImage>(renderer);
@@ -139,7 +139,7 @@ public sealed class HomeMachineTests : IAsyncDisposable
 
         // The merge leaves out the hidden node's row...
         var picked = _watch.Pages("node.sock", _here, filter, Live.At);
-        picked.Machines!.Select(m => m.Node!.Name).ShouldBe(["LE1"]);
+        picked.Machines.ShouldNotBeNull().Select(m => m.Node.ShouldNotBeNull().Name).ShouldBe(["LE1"]);
 
         // ...and the view filters a screen that still holds both, as it does the chips.
         using var renderer = new RgbaImageRenderer(1280, 2000);
@@ -168,7 +168,7 @@ public sealed class HomeMachineTests : IAsyncDisposable
         described.ShouldContain("2.3/0.4 Mbps (in/out)");
 
         // SE1's block draws the GPU; LE1's, a node without one, does not.
-        var le1 = Home(pages) with { Machines = [pages.Machines![1]] };
+        var le1 = Home(pages) with { Machines = [pages.Machines.ShouldNotBeNull()[1]] };
         var lone = Texts(home, le1);
         lone.ShouldContain("CPU");
         lone.ShouldContain("MEM");
@@ -188,7 +188,7 @@ public sealed class HomeMachineTests : IAsyncDisposable
             arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value == value).Bounds;
 
         // One node's block, so each label is there once.
-        var full = Arrange(Home(pages) with { Machines = [pages.Machines![0]] });
+        var full = Arrange(Home(pages) with { Machines = [pages.Machines.ShouldNotBeNull()[0]] });
         // Label and figure of one gauge, and of the next one, on one middle.
         var middles = new[] { "CPU", "GPU", "MEM", "NET", "34%", "81% (6.1/12 GB)", "21/32 GB", "2.3/0.4 Mbps (in/out)" }
             .Select(t => Text(full, t)).Select(b => b.Y + b.Height / 2f).ToList();
@@ -197,15 +197,15 @@ public sealed class HomeMachineTests : IAsyncDisposable
         Text(full, "CPU").Height.ShouldBeGreaterThan(0f);
 
         // Figures take their content width now (no fixed 150), so all four gauges fit one line at 1280; at 900 the net gauge wraps to a line of its own, whole and under the others, not over them.
-        var wrapped = Arrange(Home(pages) with { Machines = [pages.Machines![0]] }, 900);
+        var wrapped = Arrange(Home(pages) with { Machines = [pages.Machines.ShouldNotBeNull()[0]] }, 900);
         Text(wrapped, "2.3/0.4 Mbps (in/out)").Y.ShouldBeGreaterThanOrEqualTo(Text(wrapped, "21/32 GB").Y + Text(wrapped, "21/32 GB").Height - 0.5f);
 
         // The page ends at the same place whether the node has one busy process or five: nothing below the block moves.
-        var one = Home(pages) with { Machines = [pages.Machines![0] with { Row = pages.Machines![0].Row with { Processes = [Process(1, "claude", 5, 1L << 20)] } }] };
+        var one = Home(pages) with { Machines = [pages.Machines.ShouldNotBeNull()[0] with { Row = pages.Machines.ShouldNotBeNull()[0].Row with { Processes = [Process(1, "claude", 5, 1L << 20)] } }] };
         float Bottom(ImmutableArray<Layout.ArrangedNode<float>> arranged) =>
             arranged.Where(a => a.Node is Layout.Node.Leaf && a.Bounds.Height > 0f).Max(a => a.Bounds.Y + a.Bounds.Height);
-        var none = Home(pages) with { Machines = [pages.Machines![0] with { Row = pages.Machines![0].Row with { Processes = [] } }] };
-        Bottom(Arrange(one)).ShouldBe(Bottom(Arrange(Home(pages) with { Machines = [pages.Machines![0]] })), 0.5f);
+        var none = Home(pages) with { Machines = [pages.Machines.ShouldNotBeNull()[0] with { Row = pages.Machines.ShouldNotBeNull()[0].Row with { Processes = [] } }] };
+        Bottom(Arrange(one)).ShouldBe(Bottom(Arrange(Home(pages) with { Machines = [pages.Machines.ShouldNotBeNull()[0]] })), 0.5f);
         Bottom(Arrange(none)).ShouldBe(Bottom(Arrange(one)), 0.5f);
     }
 
@@ -226,12 +226,12 @@ public sealed class HomeMachineTests : IAsyncDisposable
         chrome.Home.OnJob = j => opened.Add($"job {j.Id}");
         foreach (var region in buttons.Where(r => ((HitResult.ButtonHit)r.Result).Action.StartsWith("home:machine:", StringComparison.Ordinal)))
         {
-            region.OnClick!.Invoke(InputModifier.None);
+            region.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         }
 
         // Every owned process opens its session or job (three of SE1's, one of LE1's); chrome, nobody's, opens nothing and is no button.
         opened.Order().ShouldBe(["job j1", "session le1-orb2-parser", "session se1-tia1-gpu", "session se1-watchtower"]);
-        screen.OwnerChip(pages.Machines![0], pages.Machines![0].Row.Processes.Last()).ShouldBeNull();
+        screen.OwnerChip(pages.Machines.ShouldNotBeNull()[0], pages.Machines.ShouldNotBeNull()[0].Row.Processes.Last()).ShouldBeNull();
     }
 
     [Fact]
@@ -240,9 +240,9 @@ public sealed class HomeMachineTests : IAsyncDisposable
         var pages = await TwoNodes(new NodeFilter());
         var longName = "Microsoft.VisualStudio.Setup.Service.exe --background-with-a-very-long-command-line";
         var longOwner = "se1-tianwen-reconciliation-parser-worker-3";
-        var row = pages.Machines![0].Row with { Processes = [Process(10, longName, 40, 3L << 30, longOwner)] };
+        var row = pages.Machines.ShouldNotBeNull()[0].Row with { Processes = [Process(10, longName, 40, 3L << 30, longOwner)] };
         var screen = new HomeScreen(pages.Flights, pages.Sessions with { Lines = [.. pages.Sessions.Lines, pages.Sessions.Lines.First(l => l.Row.Name == "se1-tia1-gpu") with { Name = longOwner, Row = pages.Sessions.Lines.First(l => l.Row.Name == "se1-tia1-gpu").Row with { Name = longOwner } }] }, pages.Jobs, pages.Cards,
-            [pages.Machines![0] with { Row = row }]);
+            [pages.Machines.ShouldNotBeNull()[0] with { Row = row }]);
         using var renderer = new RgbaImageRenderer(1280, 1600);
         var home = new HomeView<RgbaImage>(renderer);
 
@@ -260,9 +260,9 @@ public sealed class HomeMachineTests : IAsyncDisposable
         MachineLine WithRow(MachineLine line, params MachineProcess[] processes) => line with { Row = line.Row with { Processes = [.. processes] } };
         var lines = new[]
         {
-            WithRow(pages.Machines![0], Process(272451, "claude", 100.0, 1234L << 20, "se1-tia1-gpu"), Process(5120, "dotnet", 8.2, 7_400_000_000, "j1")),
-            WithRow(pages.Machines![1], Process(999999, "chrome", 99.9, 12L << 30), Process(77, "pilot-node", 1.5, 120L << 20)),
-            WithRow(pages.Machines![0], Process(100234, "msbuild", 63.4, 1_800_000_000), Process(4, "System", 0, 1L << 20)),
+            WithRow(pages.Machines.ShouldNotBeNull()[0], Process(272451, "claude", 100.0, 1234L << 20, "se1-tia1-gpu"), Process(5120, "dotnet", 8.2, 7_400_000_000, "j1")),
+            WithRow(pages.Machines.ShouldNotBeNull()[1], Process(999999, "chrome", 99.9, 12L << 30), Process(77, "pilot-node", 1.5, 120L << 20)),
+            WithRow(pages.Machines.ShouldNotBeNull()[0], Process(100234, "msbuild", 63.4, 1_800_000_000), Process(4, "System", 0, 1L << 20)),
         };
         var screen = new HomeScreen(pages.Flights, pages.Sessions, pages.Jobs, pages.Cards, [.. lines]);
         using var renderer = new RgbaImageRenderer((uint)width, 2400);
@@ -330,8 +330,8 @@ public sealed class HomeMachineTests : IAsyncDisposable
     public async Task AShortProcessNameCarriesItsWholeTextOnHoverToo()
     {
         var pages = await TwoNodes(new NodeFilter());
-        var row = pages.Machines![0].Row with { Processes = [Process(10, "node.exe", 40, 3L << 30, null)] };
-        var screen = new HomeScreen(pages.Flights, pages.Sessions, pages.Jobs, pages.Cards, [pages.Machines![0] with { Row = row }]);
+        var row = pages.Machines.ShouldNotBeNull()[0].Row with { Processes = [Process(10, "node.exe", 40, 3L << 30, null)] };
+        var screen = new HomeScreen(pages.Flights, pages.Sessions, pages.Jobs, pages.Cards, [pages.Machines.ShouldNotBeNull()[0] with { Row = row }]);
         using var renderer = new RgbaImageRenderer(1280, 1600);
         var home = new HomeView<RgbaImage>(renderer);
 
@@ -346,11 +346,11 @@ public sealed class HomeMachineTests : IAsyncDisposable
         var pages = await TwoNodes(new NodeFilter());
         const string commandLine = "\"C:\\Program Files\\dotnet\\dotnet.exe\" test src/Pilot.Node.Tests --filter Machine";
         const string folder = @"C:\Users\se\source\repos\sharpastro\pilot";
-        var row = pages.Machines![0].Row with
+        var row = pages.Machines.ShouldNotBeNull()[0].Row with
         {
             Processes = [Process(5120, "dotnet", 40, 3L << 30) with { CommandLine = commandLine, WorkingDirectory = folder }, Process(912, "chrome", 1, 1L << 30)],
         };
-        var screen = new HomeScreen(pages.Flights, pages.Sessions, pages.Jobs, pages.Cards, [pages.Machines![0] with { Row = row }]);
+        var screen = new HomeScreen(pages.Flights, pages.Sessions, pages.Jobs, pages.Cards, [pages.Machines.ShouldNotBeNull()[0] with { Row = row }]);
         using var renderer = new RgbaImageRenderer(1280, 1600);
         var home = new HomeView<RgbaImage>(renderer);
         ImmutableArray<Layout.ArrangedNode<float>> Arrange(float width) =>
@@ -373,7 +373,7 @@ public sealed class HomeMachineTests : IAsyncDisposable
         Shown(narrow, @"…\se\source\repos\sharpastro\pilot").ShouldBeFalse();
         Shown(narrow, "dotnet").ShouldBeTrue();
 
-        Home(pages with { Machines = [pages.Machines![0] with { Row = row }] }).ToDump()
+        Home(pages with { Machines = [pages.Machines.ShouldNotBeNull()[0] with { Row = row }] }).ToDump()
             .ShouldContain($"  dotnet · pid 5120 · 40% · 3 GB · in {folder}", Case.Sensitive);
     }
 

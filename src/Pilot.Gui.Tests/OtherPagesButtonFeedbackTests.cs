@@ -184,7 +184,7 @@ public sealed class OtherPagesButtonFeedbackTests
         // Drop: sent from its box (Enter); the row says "dropping…" at once and the page is working.
         Click(Tree(), ActionWith(Tree(), "ideas:drop:"));
         ideas.RowInput.Text = "a duplicate";
-        var firstDrop = ideas.RowInput.OnCommit!("a duplicate");
+        var firstDrop = ideas.RowInput.OnCommit.ShouldNotBeNull()("a duplicate");
         node.Sent.Select(s => s.Verb).ShouldBe([Verbs.DropIdea]);
         ideas.Working.ShouldBeTrue();
         Words(Tree()).ShouldContain("dropping…");

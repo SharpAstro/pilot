@@ -268,7 +268,7 @@ public sealed partial class GhCli
             {
                 return ChecksSummary.Unread;
             }
-            var checks = doc.RootElement.EnumerateArray().Select(c => (Bucket: TextOf(c, "bucket"), Name: TextOf(c, "name"), Link: TextOf(c, "link"))).Where(c => c.Bucket is not null).Select(c => (Bucket: c.Bucket!, c.Name, c.Link)).ToList();
+            var checks = doc.RootElement.EnumerateArray().SelectMany(c => TextOf(c, "bucket") is { } bucket ? new[] { (Bucket: bucket, Name: TextOf(c, "name"), Link: TextOf(c, "link")) } : []).ToList();
             return SummariseChecks(checks);
         }
         catch (JsonException)

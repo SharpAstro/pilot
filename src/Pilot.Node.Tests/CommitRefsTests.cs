@@ -46,9 +46,9 @@ public sealed class CommitRefsTests
         card.Commits.ShouldBe(new Dictionary<string, string> { ["bc32366a1"] = $"https://github.com/SharpAstro/Codecs/commit/bc32366a1" });
 
         var json = JsonSerializer.Serialize(card, PilotJsonContext.Default.CardRow);
-        JsonSerializer.Deserialize(json, PilotJsonContext.Default.CardRow)!.Commits.ShouldBe(card.Commits);
+        JsonSerializer.Deserialize(json, PilotJsonContext.Default.CardRow).ShouldNotBeNull().Commits.ShouldBe(card.Commits);
         // A card an older node wrote has no field and reads with none.
-        var old = JsonSerializer.Deserialize(json.Replace("\"commits\"", "\"x\""), PilotJsonContext.Default.CardRow)!;
+        var old = JsonSerializer.Deserialize(json.Replace("\"commits\"", "\"x\""), PilotJsonContext.Default.CardRow).ShouldNotBeNull();
         old.Commits.ShouldBeEmpty();
     }
 }

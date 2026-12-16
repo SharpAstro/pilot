@@ -66,7 +66,7 @@ public sealed class SummaryModelTests
         var (settings, error) = NodeSettings.With(new NodeSettings(), NodeSettings.SummaryModelKey, [model]);
 
         error.ShouldBeNull();
-        settings!.Get(NodeSettings.SummaryModelKey).ShouldBe([model]);
+        settings.ShouldNotBeNull().Get(NodeSettings.SummaryModelKey).ShouldBe([model]);
         new RoleModels(settings).SummaryModel.ShouldBe(model);
     }
 
@@ -86,13 +86,13 @@ public sealed class SummaryModelTests
     [Fact]
     public void DefaultTakesTheSettingOutAndTheFleetLayerIsKeptApart()
     {
-        var set = NodeSettings.With(new NodeSettings(), NodeSettings.SummaryModelKey, ["opus"]).Settings!;
-        var fleet = NodeSettings.WithFleet(set, NodeSettings.SummaryModelKey, ["haiku"]).Settings!;
+        var set = NodeSettings.With(new NodeSettings(), NodeSettings.SummaryModelKey, ["opus"]).Settings.ShouldNotBeNull();
+        var fleet = NodeSettings.WithFleet(set, NodeSettings.SummaryModelKey, ["haiku"]).Settings.ShouldNotBeNull();
 
-        fleet.Roles![NodeSettings.SummaryModelKey].ShouldBe("opus");
-        fleet.FleetRoles![NodeSettings.SummaryModelKey].ShouldBe("haiku");
+        fleet.Roles.ShouldNotBeNull()[NodeSettings.SummaryModelKey].ShouldBe("opus");
+        fleet.FleetRoles.ShouldNotBeNull()[NodeSettings.SummaryModelKey].ShouldBe("haiku");
 
-        var cleared = NodeSettings.With(fleet, NodeSettings.SummaryModelKey, ["default"]).Settings!;
+        var cleared = NodeSettings.With(fleet, NodeSettings.SummaryModelKey, ["default"]).Settings.ShouldNotBeNull();
         new RoleModels(cleared).SummaryModelWithSource().ShouldBe(("haiku", SettingSources.Fleet));
     }
 
@@ -102,13 +102,13 @@ public sealed class SummaryModelTests
         var file = Path.Combine(Path.GetTempPath(), "pilot-summary-model-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
-            var own = NodeSettings.With(new NodeSettings(), NodeSettings.SummaryModelKey, ["opus"]).Settings!;
-            NodeSettings.WithFleet(own, NodeSettings.SummaryModelKey, ["haiku"]).Settings!.Write(file);
+            var own = NodeSettings.With(new NodeSettings(), NodeSettings.SummaryModelKey, ["opus"]).Settings.ShouldNotBeNull();
+            NodeSettings.WithFleet(own, NodeSettings.SummaryModelKey, ["haiku"]).Settings.ShouldNotBeNull().Write(file);
 
             var read = new RoleModels(NodeSettings.Read(file));
 
             read.SummaryModelWithSource().ShouldBe(("opus", SettingSources.ThisNode));
-            NodeSettings.Read(file).FleetRoles![NodeSettings.SummaryModelKey].ShouldBe("haiku");
+            NodeSettings.Read(file).FleetRoles.ShouldNotBeNull()[NodeSettings.SummaryModelKey].ShouldBe("haiku");
         }
         finally
         {
@@ -131,7 +131,7 @@ public sealed class SummaryModelTests
         result.Ok.ShouldBeTrue(result.Error);
         result.Way.ShouldBe("summary-model saved as opus, and in force now; the next summary runs on it");
         node.App.Services.GetRequiredService<RoleModels>().SummaryModel.ShouldBe("opus");
-        var after = (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == NodeSettings.SummaryModelKey);
+        var after = (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == NodeSettings.SummaryModelKey);
         (after.Value, after.Saved, after.Source, after.Pending).ShouldBe(("opus", "opus", SettingSources.ThisNode, false));
 
         var refused = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [NodeSettings.SummaryModelKey, "gpt-5"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();

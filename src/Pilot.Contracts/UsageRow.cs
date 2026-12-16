@@ -118,7 +118,7 @@ public sealed record UsageRow
     // names no source (an older node's) leaves the read's alone, since nothing else is known.
     private static string? Mix(string? held, string? read)
     {
-        var names = new[] { held, read }.Where(s => s is { Length: > 0 }).SelectMany(s => s!.Split(SourceSeparator, StringSplitOptions.RemoveEmptyEntries))
+        var names = new[] { held, read }.OfType<string>().Where(s => s.Length > 0).SelectMany(s => s.Split(SourceSeparator, StringSplitOptions.RemoveEmptyEntries))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         return names.Count == 0 ? null : string.Join(SourceSeparator, names);
     }

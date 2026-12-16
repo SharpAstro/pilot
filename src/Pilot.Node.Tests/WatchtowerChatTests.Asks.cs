@@ -36,7 +36,7 @@ public sealed partial class WatchtowerChatTests
         var card = _state.Cards(openOnly: true).Single(c => c.Kind == "watchtower-ask");
         card.Choices.Select(c => c.Label).ShouldBe([Watchtower.DeclineLabel]);
         card.Detail.ShouldNotBeNull().ShouldContain("answer it in the chat");
-        StreamChat().Page(-1).Asks![0].Questions![0].MultiSelect.ShouldBeTrue();
+        StreamChat().Page(-1).Asks.ShouldNotBeNull()[0].Questions.ShouldNotBeNull()[0].MultiSelect.ShouldBeTrue();
 
         // An answer with an array of labels is several, joined by a comma; one that is no JSON object is refused and the ask stays.
         (await _tower.AnswerAskAsync(["m1", "answer", "not json"], Ct)).ShouldNotBeNull();

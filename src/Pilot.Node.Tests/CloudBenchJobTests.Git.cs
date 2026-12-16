@@ -24,7 +24,7 @@ public sealed partial class CloudBenchJobTests
     }
 
     private string RunAlone(JobRunner jobs, string cwd, params string[] words) =>
-        jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [Verbs.AloneArg, cwd, "0", .. words], Who = "se1-tia1-parser" }).Made!;
+        jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [Verbs.AloneArg, cwd, "0", .. words], Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
 
     [Fact]
     [Trait("Category", "Slow")]
@@ -88,7 +88,7 @@ public sealed partial class CloudBenchJobTests
     {
         var made = await bench.RunAsync(new CommandRequest { Verb = Verbs.Bench, Target = Verbs.NodeTarget, Args = ["tianwen", .. args], Who = "controller" }, Ct);
         made.Ok.ShouldBeTrue(made.Error);
-        return made.Made!;
+        return made.Made.ShouldNotBeNull();
     }
 
     private async Task<CardRow> BenchCard()

@@ -209,11 +209,11 @@ public sealed class GhCallCounterTests
         counter.Record(["pr", "view"], "A");
         counter.Record(["pr", "view"], "A");
 
-        counter.Of(T0)!.Calls.ShouldBe(1);
-        counter.Of(T0.AddMinutes(15))!.Calls.ShouldBe(2);
-        counter.Last()!.Calls.ShouldBe(1, "the closed window is the first, not the running one");
+        counter.Of(T0).ShouldNotBeNull().Calls.ShouldBe(1);
+        counter.Of(T0.AddMinutes(15)).ShouldNotBeNull().Calls.ShouldBe(2);
+        counter.Last().ShouldNotBeNull().Calls.ShouldBe(1, "the closed window is the first, not the running one");
         clock.Now = T0.AddMinutes(31);
-        counter.Last()!.Calls.ShouldBe(2);
+        counter.Last().ShouldNotBeNull().Calls.ShouldBe(2);
         clock.Now = T0.AddMinutes(46);
         counter.Last().ShouldBeNull("a window that counted nothing says nothing");
     }
@@ -249,7 +249,7 @@ public sealed class GhCallCounterTests
         var counter = new GhCallCounter(clock);
         counter.RecordCost("api graphql", "X", 5, T0);
         clock.Now = T0.AddMinutes(15);
-        counter.Last()!.EstimatedPoints.ShouldBe(0);
+        counter.Last().ShouldNotBeNull().EstimatedPoints.ShouldBe(0);
     }
 
     [Fact]

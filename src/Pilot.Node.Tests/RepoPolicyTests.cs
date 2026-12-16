@@ -71,7 +71,7 @@ public sealed class RepoPolicyTests : IDisposable
         settings.Write(file);
         NodeSettings.Read(file).RepoTrackers.ShouldBe(settings.RepoTrackers);
         NodeSettings.With(settings, "repo-trackers", ["bullclip-backend=jira"]).Error.ShouldNotBeNull().ShouldContain("repo=tracker");
-        NodeSettings.With(settings, "repo-trackers", ["default"]).Settings!.RepoTrackers.ShouldBeNull();
+        NodeSettings.With(settings, "repo-trackers", ["default"]).Settings.ShouldNotBeNull().RepoTrackers.ShouldBeNull();
     }
 
     [Theory]

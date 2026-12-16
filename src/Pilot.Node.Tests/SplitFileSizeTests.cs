@@ -49,7 +49,7 @@ public sealed class SplitFileSizeTests
 
         foreach (var glob in Globs)
         {
-            var folder = Path.Combine(root, Path.GetDirectoryName(glob)!.Replace('/', Path.DirectorySeparatorChar));
+            var folder = Path.Combine(root, Path.GetDirectoryName(glob).ShouldNotBeNull().Replace('/', Path.DirectorySeparatorChar));
             var files = Directory.EnumerateFiles(folder, Path.GetFileName(glob)).Order(StringComparer.Ordinal).ToList();
             files.ShouldNotBeEmpty($"{glob} matches no file");
 

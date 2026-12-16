@@ -738,7 +738,7 @@ public static partial class NodeApp
             // The repo watch's open-issue read, so a repo it reads is not listed again for its follow-ups; the repos pilot works in, as the
             // watch reads; and its first pass, which the first sweep waits for (#1503).
             OpenIssues = services.GetRequiredService<RepoWatch>().OpenIssuesOf,
-            TrackedRepos = () => [.. services.GetRequiredService<RepoCatalog>().Tracked().Select(r => r.GitHub!)],
+            TrackedRepos = () => [.. services.GetRequiredService<RepoCatalog>().Tracked().Select(r => r.GitHub).OfType<string>()],
             WatchRead = () => services.GetRequiredService<RepoWatch>().FirstPass,
         });
         builder.Services.AddSingleton(services => new StaleWatch(services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>())

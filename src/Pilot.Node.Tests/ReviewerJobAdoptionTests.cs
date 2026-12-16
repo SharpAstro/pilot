@@ -55,7 +55,7 @@ public sealed class ReviewerJobAdoptionTests : ReviewTestsBase
     {
         JobRow? job = null;
         await _changes.UntilAsync(() => condition(job = _state.Jobs().Single(j => j.Id == id)), Ceiling, Ct, $"job {id} did not reach the state");
-        return job!;
+        return job.ShouldNotBeNull();
     }
 
     private async Task Release(JobRunner jobs, string holder)
@@ -77,7 +77,7 @@ public sealed class ReviewerJobAdoptionTests : ReviewTestsBase
         var flight = await NewFlight(issue, "parser");
         await Fly(flight, "parser");
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
-        var reviewer = F(flight.Code).Review!.ReviewerJob!;
+        var reviewer = F(flight.Code).Review.ShouldNotBeNull().ReviewerJob.ShouldNotBeNull();
         Session(reviewer, Reviewer(flight.Code), DateTimeOffset.UtcNow.AddMinutes(-5), flight: flight.Code);
         var holder = Queue(jobs, Verbs.NodeTarget, "sleep 60; echo slept");
         await Until(holder, j => j.State == JobState.Running);

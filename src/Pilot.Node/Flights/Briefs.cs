@@ -115,7 +115,7 @@ public static partial class Briefs
         try
         {
             var attributes = folder is null ? null : Path.Combine(folder, ".gitattributes");
-            if (attributes is null || !File.Exists(attributes) || !File.ReadAllText(attributes).Contains("filter=lfs", StringComparison.Ordinal))
+            if (folder is null || attributes is null || !File.Exists(attributes) || !File.ReadAllText(attributes).Contains("filter=lfs", StringComparison.Ordinal))
             {
                 return "";
             }
@@ -124,7 +124,7 @@ public static partial class Briefs
         {
             return "";
         }
-        var missing = LfsFill.MissingPaths(folder!);
+        var missing = LfsFill.MissingPaths(folder);
         if (missing.Count == 0)
         {
             return $"\nThis repo uses git LFS: the node already filled the {noun}'s LFS files from the shared store, so no pull is needed.\n";

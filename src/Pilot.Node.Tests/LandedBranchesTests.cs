@@ -115,7 +115,7 @@ public sealed class LandedBranchesTests : IAsyncDisposable
         var (candidate, outcome) = await new LandedBranches(_git).FoldedCandidateAsync(other, null, false, Ct);
 
         candidate.ShouldBeNull();
-        outcome!.Result.ShouldBe(LandedBranchResult.RetryLater);
+        outcome.ShouldNotBeNull().Result.ShouldBe(LandedBranchResult.RetryLater);
     }
 
     [Fact]
@@ -257,9 +257,9 @@ public sealed class LandedBranchesTests : IAsyncDisposable
         outcomes[2].Result.ShouldBe(LandedBranchResult.Deleted);
         outcomes[1].Result.ShouldBe(LandedBranchResult.Failed);
         outcomes[1].Group.ShouldBe(LandedBranchGroups.PushFailed);
-        outcomes[1].Why!.ShouldContain("no deleting pil15 here");
-        outcomes[1].Why!.ShouldNotContain("To " + _origin, Case.Sensitive);
-        outcomes[1].Why!.ShouldNotContain("; To ", Case.Sensitive);
+        outcomes[1].Why.ShouldNotBeNull().ShouldContain("no deleting pil15 here");
+        outcomes[1].Why.ShouldNotBeNull().ShouldNotContain("To " + _origin, Case.Sensitive);
+        outcomes[1].Why.ShouldNotBeNull().ShouldNotContain("; To ", Case.Sensitive);
         OriginHas("flight/pil14").ShouldBeFalse();
         OriginHas("flight/pil15").ShouldBeTrue();
         LocalHas("flight/pil15").ShouldBeTrue();

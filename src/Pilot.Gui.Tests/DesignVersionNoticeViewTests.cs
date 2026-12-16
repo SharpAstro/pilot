@@ -108,7 +108,7 @@ public sealed class DesignVersionNoticeViewTests
         said.ShouldContain("Re-plan on v2");
         said.ShouldNotContain("DSN-3 is now");
 
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:PIL1185:replan:DSN-1" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:PIL1185:replan:DSN-1" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         var sent = acted.ShouldHaveSingleItem();
         (sent.Verb, sent.Target).ShouldBe((Verbs.DesignReplan, "flight/PIL1185"));
@@ -160,7 +160,7 @@ public sealed class DesignVersionNoticeViewTests
         var regions = new List<ClickableRegion>();
         chrome.Ideas.CollectPaintedRegions(regions);
         var button = regions.Single(r => r.Result is HitResult.ButtonHit { Action: var a } && a.StartsWith("ideas:replan:DSN-1:", StringComparison.Ordinal));
-        button.OnClick!.Invoke(InputModifier.None);
+        button.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         var request = sent.ShouldHaveSingleItem();
         (request.Verb, request.Target).ShouldBe((Verbs.DesignReplan, "flight/PIL1185"));

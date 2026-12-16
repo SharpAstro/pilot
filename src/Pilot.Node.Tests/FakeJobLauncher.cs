@@ -1,3 +1,4 @@
+using Shouldly;
 using System.Collections.Concurrent;
 using Pilot.Node.Flights;
 
@@ -241,7 +242,7 @@ public sealed class FakeJobLauncher(TimeProvider time) : IJobLauncher
                 switch (step.Kind)
                 {
                     case FakeScript.StepKind.Print:
-                        Print(step.Text!);
+                        Print(step.Text.ShouldNotBeNull());
                         lock (_gate)
                         {
                             _next++;

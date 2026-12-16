@@ -315,7 +315,7 @@ public sealed class QueuedPushTests : LegCommanderTestsBase
         pushedWhenDequeued.ShouldHaveSingleItem().ShouldNotBe(head);
         Git(Origin, "rev-parse", $"refs/heads/{flight.Branch}").ShouldBe(head);
         _github.DraftCalls.ShouldContain((63, true));
-        _state.Flights().Single().Review!.State.ShouldNotBe(ReviewState.Passed);
+        _state.Flights().Single().Review.ShouldNotBeNull().State.ShouldNotBe(ReviewState.Passed);
         var card = _state.Cards().Single(c => c.Kind == LegCommander.MergeTakenBackKind);
         (card.Bin, card.Subject).ShouldBe((CardBin.Handled, Verbs.FlightTarget("TIA1")));
         card.Title.ShouldBe("TIA1's PR #63 was taken out of the merge queue for new commits");
@@ -337,7 +337,7 @@ public sealed class QueuedPushTests : LegCommanderTestsBase
         error.ShouldContain("remove it from the queue on the PR page");
         Git(Origin, "rev-parse", $"refs/heads/{flight.Branch}").ShouldBe(pushed);
         L("parser").State.ShouldBe(LegState.Flying);
-        _state.Flights().Single().Review!.State.ShouldBe(ReviewState.Passed);
+        _state.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
     }
 }
 

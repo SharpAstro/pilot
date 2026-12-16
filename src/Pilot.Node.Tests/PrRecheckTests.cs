@@ -100,11 +100,11 @@ public abstract class PrRecheckTestsBase : IDisposable
     private protected async Task<PrReviewRow> ReviewedAsync(string verdict = "approve")
     {
         (await _reviews.RunAsync(new CommandRequest { Verb = Verbs.ReviewPr, Target = "pr/acme/widget#7", Who = "controller" }, Ct)).Error.ShouldBeNull();
-        var reviewer = Review()!.Reviewer;
+        var reviewer = Review().ShouldNotBeNull().Reviewer;
         (await _reviews.RunAsync(new CommandRequest { Verb = Verbs.PrVerdict, Target = "pr/acme/widget#7", Args = [verdict, "Fine."], Who = reviewer }, Ct)).Error.ShouldBeNull();
         _github.LabelCalls.Clear();
         _github.SetLabels(7, PilotMarks.Recheck);
-        return Review()!;
+        return Review().ShouldNotBeNull();
     }
 
     private protected string Origin => Path.Combine(_root, "github", "widget.git");
@@ -142,13 +142,13 @@ public abstract class PrRecheckTestsBase : IDisposable
         await ReviewedAsync("changes");
         PrOrigins.Git(Path.Combine(_root, "work-widget"), "push", "-q", "origin", "HEAD:refs/heads/feature/seven");
         _github.Prs["acme/widget#7"] = Pr("OPEN") with { HeadRef = "feature/seven" };
-        _state.PutPrReview(shape(Review()!));
+        _state.PutPrReview(shape(Review().ShouldNotBeNull()));
         _workers.Started.Clear();
 
         await LookAsync();
 
         _workers.Started.ShouldBeEmpty();
-        Review()!.Fixer.ShouldBeNull();
+        Review().ShouldNotBeNull().Fixer.ShouldBeNull();
         Handled().ShouldBe([$"recheck of widget#7: nothing to do at {Short(_head)}: its review asks for changes, and no fixer starts: {why}"]);
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == PrRecheck.FailedKind);
         _github.Labels[7].Keys.ShouldBe([PilotMarks.Changes]);
@@ -164,7 +164,7 @@ public abstract class PrRecheckTestsBase : IDisposable
         await Run(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), "controller", "name=parser", "goal=Do it", "done-when=It is done", "item=The step");
         await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, "parser"), "controller");
         await Launched(() => _state.Legs(flight.Code).Single().Worker is not null, "the worker was not recorded");
-        var worker = _state.Legs(flight.Code).Single().Worker!;
+        var worker = _state.Legs(flight.Code).Single().Worker.ShouldNotBeNull();
         File.WriteAllText(Path.Combine(flight.Worktree, readme is null ? "parser.txt" : "README.md"), readme ?? "work\n");
         PrOrigins.Git(flight.Worktree, "add", ".");
         PrOrigins.Git(flight.Worktree, "commit", "-q", "-m", "parser work");
@@ -481,7 +481,7 @@ public sealed class PrRecheckTests1 : PrRecheckTestsBase
         (await _reviews.RunAsync(new CommandRequest { Verb = Verbs.ReviewPr, Target = "pr/acme/widget#7", Who = "controller" }, Ct)).Error.ShouldBeNull();
         (await _reviews.RunAsync(new CommandRequest
         {
-            Verb = Verbs.PrVerdict, Target = "pr/acme/widget#7", Who = Review()!.Reviewer, Args = ["comment", "A question.", DecidableDesign.NoneReaches],
+            Verb = Verbs.PrVerdict, Target = "pr/acme/widget#7", Who = Review().ShouldNotBeNull().Reviewer, Args = ["comment", "A question.", DecidableDesign.NoneReaches],
         }, Ct)).Error.ShouldBeNull();
         // The node does not post it here, so the controller does: the post is when the design card is raised.
         (await _reviews.RunAsync(new CommandRequest { Verb = Verbs.PostReview, Target = "pr/acme/widget#7", Who = "controller" }, Ct)).Error.ShouldBeNull();
@@ -528,7 +528,7 @@ public sealed class PrRecheckTests2 :PrRecheckTestsBase
         await LookAsync();
 
         _github.Merged.ShouldHaveSingleItem().ShouldBe((7, _head, _reviews.Models.MergeMethod));
-        Review()!.QueuedAt.ShouldNotBeNull();
+        Review().ShouldNotBeNull().QueuedAt.ShouldNotBeNull();
         Handled().ShouldBe([$"recheck of widget#7: passed and green, queued for merge at {Short(_head)}"]);
         _github.Labels[7].Keys.ShouldBe([PilotMarks.Queued]);
     }
@@ -593,7 +593,7 @@ public sealed class PrRecheckTests2 :PrRecheckTestsBase
         // tianwen #1857: its fixer could not start, and once that was cleared the recheck took the label off with nothing started.
         _github.Login = "ada";
         await ReviewedAsync("changes");
-        Review()!.Fixer.ShouldBeNull();
+        Review().ShouldNotBeNull().Fixer.ShouldBeNull();
         _workers.Started.Clear();
         // The PR's branch, which the fixer works on: in the origin, and said by gh.
         PrOrigins.Git(Path.Combine(_root, "work-widget"), "push", "-q", "origin", "HEAD:refs/heads/feature/seven");
@@ -602,7 +602,7 @@ public sealed class PrRecheckTests2 :PrRecheckTestsBase
         await LookAsync();
 
         _workers.Started.ShouldHaveSingleItem().Name.ShouldBe("du1-fix-widget-7");
-        Review()!.Fixer.ShouldBe("du1-fix-widget-7");
+        Review().ShouldNotBeNull().Fixer.ShouldBe("du1-fix-widget-7");
         Handled().ShouldBe([$"recheck of widget#7: its review asks for changes at {Short(_head)}, fixer started"]);
         _github.Labels[7].Keys.ShouldBe([PilotMarks.Changes]);
     }
@@ -683,7 +683,7 @@ public sealed class PrRecheckTests2 :PrRecheckTestsBase
         PrOrigins.Git(Path.Combine(_root, "work-widget"), "push", "-q", "origin", "HEAD:refs/heads/feature/seven");
         _github.Prs["acme/widget#7"] = Pr("OPEN") with { HeadRef = "feature/seven" };
         (await _reviews.RunAsync(new CommandRequest { Verb = Verbs.FixPr, Target = "pr/acme/widget#7", Who = "controller" }, Ct)).Error.ShouldBeNull();
-        Review()!.Fixer.ShouldNotBeNull();
+        Review().ShouldNotBeNull().Fixer.ShouldNotBeNull();
 
         // The fixer pushed, and the review of the pushed head cannot start.
         var moved = FixerPushes();
@@ -778,7 +778,7 @@ public sealed class PrRecheckTests2 :PrRecheckTestsBase
         // Only a clean merge of the base moved the head: the pass goes with it.
         review.State.ShouldBe(ReviewState.Passed);
         var read = review.ReviewedHead.ShouldNotBeNull();
-        read.ShouldNotBe(flight.Review!.ReviewedHead);
+        read.ShouldNotBe(flight.Review.ShouldNotBeNull().ReviewedHead);
         read.ShouldBe(PrOrigins.Git(now.Worktree, "rev-parse", "HEAD").Trim());
         Handled().ShouldBe([$"recheck of widget#7: brought up to date with main, its review carried over to {Short(read)}"]);
         _github.Labels[7].Keys.ShouldBe([PilotMarks.Passed]);
@@ -794,7 +794,7 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
     {
         await PassedFlightAsync(readme: "theirs\n");
         MainMoves("README.md", "ours\n");
-        _github.Pr = _github.Pr! with { Mergeable = "CONFLICTING" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Mergeable = "CONFLICTING" };
 
         await LookAsync();
 
@@ -837,7 +837,7 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
 
         _state.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
         _github.DraftCalls.ShouldContain((7, true));
-        Handled().ShouldBe([$"recheck of widget#7: checks failed at {Short(_github.Pr!.Head)}, sent back as changes"]);
+        Handled().ShouldBe([$"recheck of widget#7: checks failed at {Short(_github.Pr.ShouldNotBeNull().Head)}, sent back as changes"]);
         await Launched(() => _state.Legs(code).All(l => l.State == LegState.Flying), "the node's round did not start");
         await Launched(() => _github.Labels[7].ContainsKey(PilotMarks.Fixing), "the label did not follow the round");
         _github.Labels[7].Keys.ShouldBe([PilotMarks.Fixing]);
@@ -899,7 +899,7 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
     {
         await PassedFlightAsync();
         const string moved = "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34";
-        _github.Pr = _github.Pr! with { Head = moved };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = moved };
         var started = _workers.Started.Count;
 
         await LookAsync();
@@ -907,7 +907,7 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
         _workers.Started.Count.ShouldBe(started + 1);
         var review = _state.Flights().Single().Review.ShouldNotBeNull();
         review.State.ShouldBe(ReviewState.Reviewing);
-        Handled().ShouldBe([$"recheck of widget#7: head ab12cd34a was not the one reviewed, review restarted at {Short(review.ReviewedHead!)}"]);
+        Handled().ShouldBe([$"recheck of widget#7: head ab12cd34a was not the one reviewed, review restarted at {Short(review.ReviewedHead.ShouldNotBeNull())}"]);
         _github.Labels[7].Keys.ShouldBe([PilotMarks.Reviewing]);
     }
 
@@ -920,7 +920,7 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
 
         await LookAsync();
 
-        var head = _github.Pr!.Head;
+        var head = _github.Pr.ShouldNotBeNull().Head;
         _github.Merged.ShouldHaveSingleItem().ShouldBe((7, head, _legs.Models.MergeMethod));
         Handled().ShouldBe([$"recheck of widget#7: passed and green, queued for merge at {Short(head)}"]);
         _github.Labels[7].Keys.ShouldBe([PilotMarks.Queued]);
@@ -931,7 +931,7 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
     {
         await PassedFlightAsync();
         _github.Checks = ChoiceStatus.Passing;
-        var head = _github.Pr!.Head;
+        var head = _github.Pr.ShouldNotBeNull().Head;
         var open = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _github.OnCall = call =>
@@ -982,7 +982,7 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
         _github.Merged.ShouldBeEmpty();
         _workers.Started.Count.ShouldBe(started);
         _state.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
-        Handled().ShouldBe([$"recheck of widget#7: nothing to do at {Short(_github.Pr!.Head)}: its checks are still running"]);
+        Handled().ShouldBe([$"recheck of widget#7: nothing to do at {Short(_github.Pr.ShouldNotBeNull().Head)}: its checks are still running"]);
         _github.Labels[7].Keys.ShouldBe([PilotMarks.Passed]);
     }
 
@@ -1069,7 +1069,7 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
         await checks.LookAsync(Ct);
         await _recheck.WhenIdleAsync();
 
-        Handled().ShouldBe([$"recheck of widget#7: nothing to do at {Short(_github.Pr!.Head)}: its checks are still running"]);
+        Handled().ShouldBe([$"recheck of widget#7: nothing to do at {Short(_github.Pr.ShouldNotBeNull().Head)}: its checks are still running"]);
         _github.Labels[7].Keys.ShouldBe([PilotMarks.Passed]);
     }
 

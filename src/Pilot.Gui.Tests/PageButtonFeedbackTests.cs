@@ -373,7 +373,7 @@ public sealed class PageButtonFeedbackTests
         view.Tree(screen);
         view.Select(0);
         view.Tree(screen);
-        var target = view.SelectedId!;
+        var target = view.SelectedId.ShouldNotBeNull();
         var name = screen.Lines.Single(l => l.Row.Id == target).Name;
 
         // Enter: said "saying…" at once, the text kept, and a second Enter sends nothing while the node thinks.

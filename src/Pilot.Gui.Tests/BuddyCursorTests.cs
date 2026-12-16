@@ -117,11 +117,11 @@ public sealed class BuddyCursorTests
             return layout;
         }
 
-        public T Card<T>() where T : BuddyCard => Desk.Geometry!.Layout.Card.ShouldBeOfType<T>();
+        public T Card<T>() where T : BuddyCard => Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeOfType<T>();
 
         public (float X, float Y) Inside(CardHit hit)
         {
-            var layout = Desk.Geometry!.Layout;
+            var layout = Desk.Geometry.ShouldNotBeNull().Layout;
             return (layout.CardX + hit.X + 4, layout.CardY + hit.Y + 4);
         }
 
@@ -143,7 +143,7 @@ public sealed class BuddyCursorTests
         // TheChatsLinksAreTheHandAndItsInputIsTheIBeam's pointer moves (Version 1 to 2, pilot #1697's CI, 2026-12-03).
         public void OpenChat()
         {
-            var layout = Desk.Geometry!.Layout;
+            var layout = Desk.Geometry.ShouldNotBeNull().Layout;
             Click((layout.CatX + 100, layout.CatY + 80));
             _woken.Wait(TimeSpan.FromSeconds(10)).ShouldBeTrue("the chat card's opening refresh ended");
             Draw();
@@ -186,7 +186,7 @@ public sealed class BuddyCursorTests
     public void TheHoverListsRowsAreTheHandAndTheCatBelowItIsTheArrow()
     {
         var rig = new Rig(null, othersShowCards: true);
-        var layout = rig.Desk.Geometry!.Layout;
+        var layout = rig.Desk.Geometry.ShouldNotBeNull().Layout;
         // The pointer over the cat shows the hover list (nothing is open).
         rig.Desk.PointerMoved(layout.CatX + 100, layout.CatY + 80);
         rig.Draw();
@@ -197,7 +197,7 @@ public sealed class BuddyCursorTests
             rig.Over(hit).ShouldBe(BuddyCursor.Hand, hit.Id);
         }
 
-        layout = rig.Desk.Geometry!.Layout;
+        layout = rig.Desk.Geometry.ShouldNotBeNull().Layout;
         rig.Desk.PointerMoved(layout.CatX + 100, layout.CatY + 80);
         rig.Desk.Cursor.ShouldBe(BuddyCursor.Arrow, "the cat itself is no link");
     }
@@ -221,7 +221,7 @@ public sealed class BuddyCursorTests
     {
         var rig = new Rig();
         rig.OpenChat();
-        var layout = rig.Desk.Geometry!.Layout;
+        var layout = rig.Desk.Geometry.ShouldNotBeNull().Layout;
         var chat = rig.Card<ChatCard>();
 
         rig.Over(chat.Hits.Single(h => h.Id == "input")).ShouldBe(BuddyCursor.IBeam);
@@ -307,7 +307,7 @@ public sealed class BuddyCursorTests
     {
         var rig = new Rig();
         rig.OpenChat();
-        var layout = rig.Desk.Geometry!.Layout;
+        var layout = rig.Desk.Geometry.ShouldNotBeNull().Layout;
         var sessions = rig.Card<ChatCard>().Hits.Single(h => h.Id == ChatCard.SessionsId);
         rig.Click((layout.CardX + sessions.X + 4, layout.CardY + sessions.Y + 4));
         rig.Draw();

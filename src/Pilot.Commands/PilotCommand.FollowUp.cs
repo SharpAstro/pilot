@@ -45,7 +45,7 @@ public static partial class PilotCommand
                     var (target, sender) = p.GetValue(flight) is { } named
                         ? (Verbs.FlightTarget(named), who)
                         : FlightHere(await SnapshotAsync(client, ct), cwd, who);
-                    string[] args = [p.GetValue(repo)!, p.GetValue(title) ?? "", p.GetValue(body) ?? "", .. p.GetValue(package) ? new[] { Verbs.PackageFlag } : [],
+                    string[] args = [p.GetRequiredValue(repo), p.GetValue(title) ?? "", p.GetValue(body) ?? "", .. p.GetValue(package) ? new[] { Verbs.PackageFlag } : [],
                         .. p.GetValue(point) is { Length: > 0 } key ? new[] { Verbs.PointFlag, key } : [],
                         .. existing is { } number ? new[] { Verbs.IssueFlag, number.ToString(System.Globalization.CultureInfo.InvariantCulture) } : []];
                     return await Send(client, Verbs.FlightFollowUp, target, args, sender, ct);

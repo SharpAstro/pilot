@@ -91,7 +91,7 @@ public sealed partial class LegCommander
         {
             throw new FlightException($"{point.Id} is addressed with no where: name the file and line, a commit, a leg or a job id");
         }
-        var by = command.PersonsWord is not null || string.IsNullOrWhiteSpace(command.Who) ? "the person" : command.Who!;
+        var by = command.PersonsWord is not null || command.Who is not { } who || string.IsNullOrWhiteSpace(who) ? "the person" : who;
         var answer = new ReviewPointAnswer(point.Id, end, $"{evidence} (ended by {by})");
         Record(flight.Code, f => f with { ReviewRounds = [.. rounds.Where(r => r.Round != last.Round), last with { Answers = [.. last.Answers ?? [], answer] }] });
         var after = FlightOf(command.Target);

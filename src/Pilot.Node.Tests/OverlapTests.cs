@@ -914,11 +914,11 @@ public sealed class OverlapTests2 : OverlapTestsBase
             Code = "PIL81", Repo = "pilot", RepoPath = Repo, Issue = 81, Branch = "flight/pil81", Worktree = Repo, Base = "main",
             State = FlightState.Landed, CreatedAt = DateTimeOffset.UtcNow,
         };
-        var json = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(row, PilotJsonContext.Default.FlightRow))!.AsObject();
+        var json = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(row, PilotJsonContext.Default.FlightRow)).ShouldNotBeNull().AsObject();
         json.Remove("overlaps").ShouldBeTrue();
         json.Remove("foldedIn").ShouldBeTrue();
 
-        var old = System.Text.Json.JsonSerializer.Deserialize(json.ToJsonString(), PilotJsonContext.Default.FlightRow)!;
+        var old = System.Text.Json.JsonSerializer.Deserialize(json.ToJsonString(), PilotJsonContext.Default.FlightRow).ShouldNotBeNull();
 
         old.Overlaps.ShouldBeEmpty();
         old.FoldedIn.ShouldBeEmpty();

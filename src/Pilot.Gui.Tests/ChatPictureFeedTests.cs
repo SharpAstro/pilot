@@ -107,7 +107,7 @@ public sealed class ChatPictureFeedTests
         using var held = new Held(1280, 900, Feed());
         held.Chat.Render(new RectF32(0, 0, 1280, 900));
 
-        Regions(held.Chat).Single(r => r.Result is HitResult.ButtonHit { Action: "attachment:chat:1:0:ab12cd34" }).OnClick!.Invoke(InputModifier.None);
+        Regions(held.Chat).Single(r => r.Result is HitResult.ButtonHit { Action: "attachment:chat:1:0:ab12cd34" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         var open = held.Chat.Gallery.Viewing.ShouldNotBeNull();
         open.Id.ShouldBe("ab12cd34");
         open.Ext.ShouldBe("png");
@@ -185,7 +185,7 @@ public sealed class ChatPictureFeedTests
         held.Chat.GetClipboardImage = () => ([1, 2, 3], "png");
         held.Chat.OnSendWithPicture = (_, _) => gate.Task;
         held.Chat.Tree();
-        held.Chat.Input.OnKeyOverride!(TextInputKey.Paste).ShouldBeTrue();
+        held.Chat.Input.OnKeyOverride.ShouldNotBeNull()(TextInputKey.Paste).ShouldBeTrue();
         held.Chat.Input.InsertText("sending words");
         var send = held.Chat.SendAsync();
 

@@ -625,7 +625,7 @@ public sealed record NodeSettings
                     HeavyMemoryKey => JsonValue.Create(HeavyMemoryGigabytes),
                     BenchSpotPriceKey => JsonValue.Create(BenchSpotPrice),
                     BenchMonthlyCapKey => JsonValue.Create(BenchMonthlyCap),
-                    JobPriorityKey => JsonValue.Create(Pilot.Node.Flights.JobPriorities.Name(JobPriority!.Value)),
+                    JobPriorityKey => JobPriority is { } priority ? JsonValue.Create(Pilot.Node.Flights.JobPriorities.Name(priority)) : null,
                     RepoRootsKey or PriorityReposKey or RepoTrackersKey or NoAutoMergeReposKey or SubTaskReposKey => new JsonArray([.. values.Select(v => (JsonNode?)JsonValue.Create(v))]),
                     _ => JsonValue.Create(values[0]),
                 };
@@ -640,7 +640,7 @@ public sealed record NodeSettings
             }
             root[FleetRangesField] = fleet;
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
+        Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(file)));
         var temp = file + ".tmp";
         using (var stream = File.Create(temp))
         using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
@@ -934,8 +934,8 @@ public sealed record NodeSettings
                 {
                     return (settings with { BenchAuth = null }, null);
                 }
-                return One()?.ToLowerInvariant() is AuthAzLogin or AuthServicePrincipal
-                    ? (settings with { BenchAuth = One()!.ToLowerInvariant() }, null)
+                return One()?.ToLowerInvariant() is (AuthAzLogin or AuthServicePrincipal) and { } auth
+                    ? (settings with { BenchAuth = auth }, null)
                     : (null, $"bench-auth takes {AuthAzLogin} (the machine's az login) or {AuthServicePrincipal} (bench-sp-app-id, bench-sp-tenant and bench-sp-secret)");
             case BenchSpAppIdKey:
                 if (clear)
@@ -952,7 +952,7 @@ public sealed record NodeSettings
                 }
                 return Guid.TryParseExact(One(), "D", out var tenantId)
                     ? (settings with { BenchSpTenant = tenantId.ToString("D") }, null)
-                    : IsDomainName(One()) ? (settings with { BenchSpTenant = One()!.ToLowerInvariant() }, null)
+                    : One() is { } domain && IsDomainName(domain) ? (settings with { BenchSpTenant = domain.ToLowerInvariant() }, null)
                     : (null, "bench-sp-tenant takes the tenant id (a GUID) or its domain, as in contoso.onmicrosoft.com");
             case BenchSpSecretKey:
                 return clear
@@ -1363,7 +1363,7 @@ public sealed record NodeSettings
                 {
                     return (null, $"{role} {why}");
                 }
-                roles[role] = range!.ToString();
+                roles[role] = range.ToString();
                 return (settings with { Roles = roles }, null);
             }
             default:

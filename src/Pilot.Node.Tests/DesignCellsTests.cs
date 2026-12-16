@@ -100,7 +100,7 @@ public sealed class DesignCellsTests
     public void TheNodeShipsTheMonospaceFaceTheGridIsDrawnIn()
     {
         File.Exists(DesignChecker.MonoFontPath).ShouldBeTrue(DesignChecker.MonoFontPath);
-        File.Exists(Path.Combine(Path.GetDirectoryName(DesignChecker.MonoFontPath)!, "DejaVuSansMono.LICENSE.txt")).ShouldBeTrue();
+        File.Exists(Path.Combine(Path.GetDirectoryName(DesignChecker.MonoFontPath).ShouldNotBeNull(), "DejaVuSansMono.LICENSE.txt")).ShouldBeTrue();
     }
 
     [Fact]

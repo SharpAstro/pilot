@@ -101,7 +101,7 @@ public sealed class FlightMapTests
     {
         var map = Map(Line(Flight("A"), De1, null, Leg("A", "third", 3, LegState.Planned), Leg("A", "first", 1, LegState.Done), Leg("A", "second", 2, LegState.Flying)));
 
-        var route = map.Route("A")!;
+        var route = map.Route("A").ShouldNotBeNull();
         route.Airports.Select(a => a.Leg).ShouldBe(["first", "second", "third"]);
         route.Airports.Select(a => a.State).ShouldBe([AirportState.Done, AirportState.Flying, AirportState.Planned]);
         route.Airports.Select(a => a.X).ShouldBe(route.Airports.Select(a => a.X).OrderBy(x => x));
@@ -172,7 +172,7 @@ public sealed class FlightMapTests
     public void ALandedFlightHasNoPlaneAndItsDestinationIsMerged()
     {
         var row = WithPr(Flight("A", FlightState.Landed)) with { LandedAt = Live.At };
-        var route = Map(Line(row, De1, null, Leg("A", "only", 1, LegState.Done))).Route("A")!;
+        var route = Map(Line(row, De1, null, Leg("A", "only", 1, LegState.Done))).Route("A").ShouldNotBeNull();
 
         route.Destination.Status.ShouldBe(DestinationStatus.Merged);
         route.Destination.PullRequest.ShouldBe(7);
@@ -183,7 +183,7 @@ public sealed class FlightMapTests
     public void NoPlaneIsParkedAtTheDestinationOnceEveryLegIsDone()
     {
         // pilot #1298: nothing flies, so nothing is drawn flying.
-        var route = Map(Line(WithPr(Flight("A")), De1, null, Leg("A", "only", 1, LegState.Done))).Route("A")!;
+        var route = Map(Line(WithPr(Flight("A")), De1, null, Leg("A", "only", 1, LegState.Done))).Route("A").ShouldNotBeNull();
 
         route.Plane.ShouldBeNull();
     }
@@ -223,8 +223,8 @@ public sealed class FlightMapTests
         var arc = map.Arcs.ShouldHaveSingleItem();
         (arc.FromNode, arc.From, arc.ToNode, arc.To, arc.Held).ShouldBe(("de1", "ORB10", "se1", "NOV20", true));
         map.Domestic.ShouldBeEmpty();
-        var (waited, holder) = (map.Route("ORB10", "de1")!, map.Route("NOV20", "se1")!);
-        holder.Gate!.WaitsFor.ShouldBe("ORB10 on DE1");
+        var (waited, holder) = (map.Route("ORB10", "de1").ShouldNotBeNull(), map.Route("NOV20", "se1").ShouldNotBeNull());
+        holder.Gate.ShouldNotBeNull().WaitsFor.ShouldBe("ORB10 on DE1");
         (arc.X0, arc.Y0).ShouldBe((waited.Destination.X, waited.Destination.Y));
         (arc.X1, arc.Y1).ShouldBe((holder.Gate.X, holder.Gate.Y));
 
@@ -243,8 +243,8 @@ public sealed class FlightMapTests
             Line(HeldFor("NOV21", "NE1", "A"), Se1));
 
         map.Connections.ShouldBeEmpty();
-        map.Route("NOV20")!.Gate!.WaitsFor.ShouldBe("ORB10 on DE1");
-        map.Route("NOV21")!.Gate!.WaitsFor.ShouldBe("A on NE1");
+        map.Route("NOV20").ShouldNotBeNull().Gate.ShouldNotBeNull().WaitsFor.ShouldBe("ORB10 on DE1");
+        map.Route("NOV21").ShouldNotBeNull().Gate.ShouldNotBeNull().WaitsFor.ShouldBe("A on NE1");
 
         // A page of this node alone marks no node, so a wait for a peer's flight has nothing to reach either.
         FlightMap.Build([Line(Flight("ORB10")), Line(HeldFor("NOV20", "DE1", "ORB10"))]).Connections.ShouldBeEmpty();
@@ -269,7 +269,7 @@ public sealed class FlightMapTests
     [Fact]
     public void AHeldFlightIsParkedAtItsGateWithWhatItWaitsFor()
     {
-        var route = Map(Line(Flight("C", FlightState.Held, "A"), De1, null, Leg("C", "x", 1, LegState.Planned))).Route("C")!;
+        var route = Map(Line(Flight("C", FlightState.Held, "A"), De1, null, Leg("C", "x", 1, LegState.Planned))).Route("C").ShouldNotBeNull();
 
         route.Gate.ShouldNotBeNull();
         route.Gate.WaitsFor.ShouldBe("A");
@@ -294,16 +294,16 @@ public sealed class FlightMapTests
     public void APointHitsAPlaneAnAirportOrADestinationAndEmptySeaHitsNothing()
     {
         var map = Map(Line(Flight("A"), De1, null, Leg("A", "one", 1, LegState.Done), Leg("A", "two", 2, LegState.Flying), Leg("A", "three", 3, LegState.Planned)));
-        var route = map.Route("A")!;
+        var route = map.Route("A").ShouldNotBeNull();
 
-        var plane = map.At(route.Plane!.X, route.Plane.Y)!.Value;
+        var plane = map.At(route.Plane.ShouldNotBeNull().X, route.Plane.Y).ShouldNotBeNull();
         plane.Kind.ShouldBe(MapHitKind.Plane);
         plane.Flight.ShouldBe("A");
 
-        var airport = map.At(route.Airports[0].X, route.Airports[0].Y)!.Value;
+        var airport = map.At(route.Airports[0].X, route.Airports[0].Y).ShouldNotBeNull();
         (airport.Kind, airport.Flight, airport.Leg).ShouldBe((MapHitKind.Airport, "A", "one"));
 
-        var destination = map.At(route.Destination.X, route.Destination.Y)!.Value;
+        var destination = map.At(route.Destination.X, route.Destination.Y).ShouldNotBeNull();
         destination.Kind.ShouldBe(MapHitKind.Destination);
         destination.Flight.ShouldBe("A");
 
@@ -314,9 +314,9 @@ public sealed class FlightMapTests
     public void TheDestinationHitCarriesThePrNumber()
     {
         var map = Map(Line(WithPr(Flight("A", FlightState.Landed)) with { LandedAt = Live.At }, De1));
-        var d = map.Route("A")!.Destination;
+        var d = map.Route("A").ShouldNotBeNull().Destination;
 
-        map.At(d.X, d.Y)!.Value.PullRequest.ShouldBe(7);
+        map.At(d.X, d.Y).ShouldNotBeNull().PullRequest.ShouldBe(7);
     }
 
     [Fact]
@@ -330,14 +330,14 @@ public sealed class FlightMapTests
 
         foreach (var code in new[] { "A", "B" })
         {
-            var route = map.Route(code)!;
+            var route = map.Route(code).ShouldNotBeNull();
             route.Plane.ShouldBeNull();
             var d = route.Destination;
             map.At(d.X, d.Y).ShouldBe(new MapHit(MapHitKind.Destination, code, PullRequest: 7, Node: "de1"));
         }
-        var held = map.Route("D")!;
+        var held = map.Route("D").ShouldNotBeNull();
         held.Plane.ShouldBeNull();
-        map.At(held.Gate!.X, held.Gate.Y).ShouldBe(new MapHit(MapHitKind.Gate, "D", Node: "de1"));
+        map.At(held.Gate.ShouldNotBeNull().X, held.Gate.Y).ShouldBe(new MapHit(MapHitKind.Gate, "D", Node: "de1"));
     }
 
     [Fact]
@@ -470,7 +470,7 @@ public sealed class FlightMapTests
             view.CollectPaintedRegions(regions);
             regions.Single(r => r.Result is DIR.Lib.HitResult.ButtonHit { Action: "map:PIL51:gate" }).OnClick.ShouldNotBeNull().Invoke(DIR.Lib.InputModifier.None);
             view.Render(screen, bounds);
-            File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(capture)!, $"map-chain-{(night ? "night" : "day")}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, 1280, 800));
+            File.WriteAllBytes(Path.Combine(PathFolder.Of(capture), $"map-chain-{(night ? "night" : "day")}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, 1280, 800));
         }
     }
 

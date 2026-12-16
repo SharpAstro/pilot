@@ -408,7 +408,7 @@ public sealed class FeedHistoryTests : IAsyncDisposable
         // This node's history lands first, without the row: the jump keeps waiting, as the peer's pages are still coming.
         await _node.SendApplied(History(1, last: true));
         window.Pages.Sessions.HistoryComing.ShouldBeTrue("the peer's history has not arrived");
-        window.Chrome.HistoryHere!().ShouldBeFalse();
+        window.Chrome.HistoryHere.ShouldNotBeNull()().ShouldBeFalse();
         window.Draw();
         (window.Chrome.Sessions.SelectedId?.EndsWith("gone", StringComparison.Ordinal) ?? false).ShouldBeFalse();
 
@@ -468,7 +468,7 @@ public sealed class FeedHistoryTests : IAsyncDisposable
         window.Draw();
 
         var old = Job("j-old", JobState.Succeeded);
-        window.Chrome.Home.OnJob!(JobLine.Build([old], Live.At)[0]);
+        window.Chrome.Home.OnJob.ShouldNotBeNull()(JobLine.Build([old], Live.At)[0]);
         window.Needs.ShouldBe(1);
         window.Chrome.Page.ShouldBe(PilotPage.Jobs);
         await _node.Asked(1);
@@ -490,7 +490,7 @@ public sealed class FeedHistoryTests : IAsyncDisposable
         window.Draw();
 
         var late = Job("j-late", JobState.Running);
-        window.Chrome.Home.OnJob!(JobLine.Build([late], Live.At)[0]);
+        window.Chrome.Home.OnJob.ShouldNotBeNull()(JobLine.Build([late], Live.At)[0]);
         window.Needs.ShouldBe(1);
         window.Draw();
         _node.HistoryAsks.ShouldBeEmpty();

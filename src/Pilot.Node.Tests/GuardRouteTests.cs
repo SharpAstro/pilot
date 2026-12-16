@@ -111,7 +111,7 @@ public sealed class GuardRouteTests : IDisposable
 
         var (status, body) = await GuardAsync(Request(input));
         status.ShouldBe(StatusCodes.Status200OK);
-        body.ShouldBe(MergeGuard.Answer(TestGuard.Decide(input, true)!));
+        body.ShouldBe(MergeGuard.Answer(TestGuard.Decide(input, true).ShouldNotBeNull()));
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class GuardRouteTests : IDisposable
         var (status, body) = await GuardAsync(Request(input, session: "worker"));
 
         status.ShouldBe(StatusCodes.Status200OK);
-        body.ShouldBe(MergeGuard.Answer(TestGuard.Decide(input, true)!));
+        body.ShouldBe(MergeGuard.Answer(TestGuard.Decide(input, true).ShouldNotBeNull()));
         (await GuardAsync(Request(input, session: ""))).Status.ShouldBe(StatusCodes.Status204NoContent);
     }
 

@@ -31,7 +31,7 @@ public sealed class DesignHtmlScreensTests : IDisposable
     private void Write(string relative, string text)
     {
         var file = Path.Combine(_folder, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(file).ShouldNotBeNull());
         File.WriteAllText(file, text, new UTF8Encoding(false));
     }
 

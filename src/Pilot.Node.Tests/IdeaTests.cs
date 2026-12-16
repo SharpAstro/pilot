@@ -335,7 +335,7 @@ public sealed class IdeaTests : IDisposable
 
         public bool TryWrite(byte[] message)
         {
-            events.Add(System.Text.Json.JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent)!);
+            events.Add(System.Text.Json.JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull());
             return true;
         }
 
@@ -351,7 +351,7 @@ public sealed class IdeaTests : IDisposable
 
         public bool TryWrite(byte[] message)
         {
-            mirror.Apply(System.Text.Json.JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent)!);
+            mirror.Apply(System.Text.Json.JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull());
             return true;
         }
 

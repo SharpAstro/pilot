@@ -138,7 +138,10 @@ public static class ReviewCost
                 var usage = found ? transcripts.Usage : default;
                 list.Add(new ReviewCostSession(i + 1, candidate.Name, model ?? round?.Model, head, candidate.StartedAt, usage, found ? usage.WeightedTwentieths / 20 : candidate.Spend, found));
             }
-            rows.Add(new ReviewCostFlight(flight.Code, flight.Repo, flight.PullRequest, flight.LandedAt!.Value, list));
+            if (flight.LandedAt is { } landedAt)
+            {
+                rows.Add(new ReviewCostFlight(flight.Code, flight.Repo, flight.PullRequest, landedAt, list));
+            }
         }
         return new ReviewCostReport(rows, since, until, repo);
     }

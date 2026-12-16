@@ -99,13 +99,17 @@ public sealed partial class NodeState
         // worker (it was left waiting on the answer), so what the journal holds is never read as running.
         foreach (var key in _legs.Where(l => l.Value.Recheck is { Outcome: null }).Select(l => l.Key).ToList())
         {
-            var check = _legs[key].Recheck!.Check;
+            if (_legs[key].Recheck is not { } recheck)
+            {
+                continue;
+            }
+            var check = recheck.Check;
             // A rerun whose finish named who asked for it is finished by this node itself once it is up (the leg watch resumes it, pilot #819):
             // it keeps no outcome, for there is nothing for the worker to do, and carries on as rechecking. The check's job, whether queued,
             // still running or ended by a crash, is the finish's to attach to or to run afresh, so the job's state is not read here.
-            if (_legs[key].Recheck!.By is { Length: > 0 })
+            if (recheck.By is { Length: > 0 })
             {
-                _legs[key] = _legs[key] with { Recheck = _legs[key].Recheck! with { Resume = true } };
+                _legs[key] = _legs[key] with { Recheck = recheck with { Resume = true } };
                 continue;
             }
             // A check job still queued carries over the restart (the job runner puts it back in its place): say so, not that the rerun was lost.
@@ -114,7 +118,7 @@ public sealed partial class NodeState
             var outcome = open.Any(j => j.State == JobState.Queued) ? LegRecheck.CarriedOutcome(check)
                 : open.Any(j => j is { State: JobState.Running, Pid: not null, ProcessStartedAt: not null }) ? LegRecheck.RunningCarriedOutcome(check)
                 : LegRecheck.RestartedOutcome(check);
-            _legs[key] = _legs[key] with { Recheck = _legs[key].Recheck! with { Outcome = outcome } };
+            _legs[key] = _legs[key] with { Recheck = recheck with { Outcome = outcome } };
         }
 
         // An answer to a card that was underway died with the node that ran it: no card comes back saying one is, so its buttons are

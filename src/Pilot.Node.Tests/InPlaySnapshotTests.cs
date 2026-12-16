@@ -32,7 +32,7 @@ public sealed class InPlaySnapshotTests(Xunit.ITestOutputHelper output)
 
         public bool TryWrite(byte[] message)
         {
-            var nodeEvent = JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent)!;
+            var nodeEvent = JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull();
             Events.Add(nodeEvent);
             Mirror.Apply(nodeEvent);
             return true;

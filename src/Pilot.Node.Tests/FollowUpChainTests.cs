@@ -100,7 +100,7 @@ public sealed class FollowUpChainTests : PackageWaitTestsBase
 
         var round = sent.ShouldHaveSingleItem();
         round.Verb.ShouldBe(Verbs.GoAround);
-        round.Args![0].ShouldContain($"TIA1 landed, {CodeOf(node, "plainapp")} landed");
+        round.Args.ShouldNotBeNull()[0].ShouldContain($"TIA1 landed, {CodeOf(node, "plainapp")} landed");
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class FollowUpChainTests : PackageWaitTestsBase
         await watch.LookAsync(Ct);
 
         var round = sent.ShouldHaveSingleItem();
-        round.Args![0].ShouldContain($"TIA1 landed, {y} landed, {z} landed");
+        round.Args.ShouldNotBeNull()[0].ShouldContain($"TIA1 landed, {y} landed, {z} landed");
     }
 
     [Fact]

@@ -66,7 +66,7 @@ public sealed class UpdateLightTests
         var regions = new List<ClickableRegion>();
         flights.CollectPaintedRegions(regions);
 
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "about:restart" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "about:restart" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         restarted.ShouldBe(1);
     }

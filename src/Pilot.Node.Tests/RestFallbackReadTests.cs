@@ -175,7 +175,7 @@ public sealed class RestFallbackReadTests
                 return args is ["pr", "checks", ..] ? (0, skippedBuild, "")
                     : args is ["api", var path, ..] && path.Contains("/check-runs", StringComparison.Ordinal) ? (0, runs, "")
                     : args is ["api", var statusPath, ..] && statusPath.Contains("/status", StringComparison.Ordinal) ? (0, """{"total_count":0,"statuses":[]}""", "")
-                    : await rest.Runner!(args, cwd, token);
+                    : await rest.Runner.ShouldNotBeNull()(args, cwd, token);
             },
             Delay = (_, _) => Task.CompletedTask,
         };
@@ -217,8 +217,8 @@ public sealed class RestFallbackReadTests
         var running = new GhCli
         {
             Runner = async (args, cwd, token) => args is ["api", var path, ..] && path.Contains("/check-runs", StringComparison.Ordinal)
-                ? (0, (await pending.Runner!(args, cwd, token)).Output.Replace("\"status\":\"completed\",\"conclusion\":\"success\"", "\"status\":\"in_progress\",\"conclusion\":null", StringComparison.Ordinal), "")
-                : await pending.Runner!(args, cwd, token),
+                ? (0, (await pending.Runner.ShouldNotBeNull()(args, cwd, token)).Output.Replace("\"status\":\"completed\",\"conclusion\":\"success\"", "\"status\":\"in_progress\",\"conclusion\":null", StringComparison.Ordinal), "")
+                : await pending.Runner.ShouldNotBeNull()(args, cwd, token),
         };
         (await running.ChecksAsync("repo", 1496, CancellationToken.None)).ShouldBe(ChoiceStatus.Pending);
     }
@@ -233,7 +233,7 @@ public sealed class RestFallbackReadTests
         {
             Runner = async (args, cwd, token) =>
             {
-                var answer = await green.Runner!(args, cwd, token);
+                var answer = await green.Runner.ShouldNotBeNull()(args, cwd, token);
                 if (args is ["api", var path, ..] && (cut == "runs" ? path.Contains("/check-runs", StringComparison.Ordinal) : path.Contains("/status", StringComparison.Ordinal)))
                 {
                     // GitHub says there are more than the page holds.
@@ -266,7 +266,7 @@ public sealed class RestFallbackReadTests
                     var page = path.Contains("&page=2", StringComparison.Ordinal) ? all.Skip(100) : all.Take(100);
                     return Task.FromResult((0, $"{{\"total_count\":150,\"check_runs\":[{string.Join(',', page)}]}}", ""));
                 }
-                return green.Runner!(args, cwd, token);
+                return green.Runner.ShouldNotBeNull()(args, cwd, token);
             },
         };
         var summary = (await paged.ChecksSummaryAsync("repo", 1496, CancellationToken.None)).ShouldNotBeNull();
@@ -293,7 +293,7 @@ public sealed class RestFallbackReadTests
                     var page = path.Contains("&page=2", StringComparison.Ordinal) ? all.Skip(100) : all.Take(100);
                     return Task.FromResult((0, $"{{\"total_count\":150,\"statuses\":[{string.Join(',', page)}]}}", ""));
                 }
-                return green.Runner!(args, cwd, token);
+                return green.Runner.ShouldNotBeNull()(args, cwd, token);
             },
         };
         var summary = (await paged.ChecksSummaryAsync("repo", 1496, CancellationToken.None)).ShouldNotBeNull();
@@ -323,7 +323,7 @@ public sealed class RestFallbackReadTests
                     calls.Add(path);
                     return Task.FromResult((0, $"{{\"total_count\":5000,\"{key}\":[{page}]}}", ""));
                 }
-                return green.Runner!(args, cwd, token);
+                return green.Runner.ShouldNotBeNull()(args, cwd, token);
             },
         };
         (await capped.ChecksSummaryAsync("repo", 1496, CancellationToken.None)).ShouldBe(ChecksSummary.Unread);

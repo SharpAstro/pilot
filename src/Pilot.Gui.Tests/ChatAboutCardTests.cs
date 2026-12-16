@@ -42,7 +42,7 @@ public sealed class ChatAboutCardTests
     {
         var regions = new List<ClickableRegion>();
         chrome.Cards.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class ChatAboutCardTests
         chrome.Render(new SessionsScreen([], "test", Now), new FlightsScreen([FlightLine.Build([Flight()], [], Now, [])[0]], "test", Now), CardsScreen.From([ready], [], Now), new RectF32(0, 0, 1280, 900));
         var regions = new List<ClickableRegion>();
         chrome.Flights.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:chat-card" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:chat-card" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         chrome.Page.ShouldBe(PilotPage.Chat);
         chrome.Chat.QuotedCard.ShouldBe(ready);
@@ -155,7 +155,7 @@ public sealed class ChatAboutCardTests
         Press(chrome, "card:c1:chat");
 
         chrome.Page.ShouldBe(PilotPage.Chat);
-        chrome.Chat.QuotedCard!.Id.ShouldBe("c1");
+        chrome.Chat.QuotedCard.ShouldNotBeNull().Id.ShouldBe("c1");
         chrome.Chat.Tree();
         chrome.Chat.Ui.Focus.Current.ShouldBe(chrome.Chat.Input);
         Described(chrome.Chat).ShouldContain("about card c1: card c1");
@@ -164,7 +164,7 @@ public sealed class ChatAboutCardTests
         var regions = new List<ClickableRegion>();
         chrome.Chat.Render(new RectF32(0, 0, 1280, 900));
         chrome.Chat.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "chat:drop-card" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "chat:drop-card" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         chrome.Chat.QuotedCard.ShouldBeNull();
     }
 
@@ -248,7 +248,7 @@ public sealed class ChatAboutCardTests
     private static TranscriptEntry SentClipped(string words, CardRow card, string? sendId) => new()
     {
         Index = 0, Kind = TranscriptKind.User, At = Now, SendId = sendId,
-        Text = CardContext.Clip(CardContext.Compose(card, "DE1", null, words), TranscriptPage.TextLimit)!,
+        Text = CardContext.Clip(CardContext.Compose(card, "DE1", null, words), TranscriptPage.TextLimit).ShouldNotBeNull(),
     };
 
     private static async Task<(ChatView<RgbaImage> Chat, string Drawn, string[] Ids)> ClippedSendAsync(RgbaImageRenderer renderer, string words)
@@ -259,7 +259,7 @@ public sealed class ChatAboutCardTests
         chat.Load = (after, _) => Task.FromResult(new ChatPage { Entries = after < 0 && entry is not null ? [entry] : [], Total = entry is null ? 0 : 1 });
         chat.OnSend = _ =>
         {
-            ids.Add(ChatCommands.SendId.Value!);
+            ids.Add(ChatCommands.SendId.Value.ShouldNotBeNull());
             return Task.FromResult<string?>(null);
         };
         chat.Open();
@@ -417,7 +417,7 @@ public sealed class ChatAboutCardTests
         await WaitForAsync(() => chrome.Chat.Entries.Count > 0);
 
         chrome.Page.ShouldBe(PilotPage.Chat);
-        chrome.Chat.Node!.Where.ShouldBe(Se1Node.Where);
+        chrome.Chat.Node.ShouldNotBeNull().Where.ShouldBe(Se1Node.Where);
         chrome.Chat.Entries.Single().Text.ShouldBe("SE1's watchtower");
         fleet.Read.ShouldContain("SE1");
         Described(chrome.Chat).ShouldContain("about card c1 · SE1: card c1");
@@ -503,11 +503,11 @@ public sealed class ChatAboutCardTests
         var regions = new List<ClickableRegion>();
         chrome.Fleet.CollectPaintedRegions(regions);
 
-        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == $"fleet:{Se1Node.Where}:chat").OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == $"fleet:{Se1Node.Where}:chat").OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         await WaitForAsync(() => chrome.Chat.Entries.Count > 0);
 
         chrome.Page.ShouldBe(PilotPage.Chat);
-        chrome.Chat.Node!.Where.ShouldBe(Se1Node.Where);
+        chrome.Chat.Node.ShouldNotBeNull().Where.ShouldBe(Se1Node.Where);
         chrome.Chat.Entries.Single().Text.ShouldBe("SE1's watchtower");
         Described(chrome.Chat).ShouldContain("Watchtower · SE1");
         await Typed(chrome, "status?");
@@ -516,7 +516,7 @@ public sealed class ChatAboutCardTests
         chrome.Chat.Render(new RectF32(0, 0, 1280, 900));
         var chat = new List<ClickableRegion>();
         chrome.Chat.CollectPaintedRegions(chat);
-        chat.Single(r => r.Result is HitResult.ButtonHit { Action: "chat:back" }).OnClick!.Invoke(InputModifier.None);
+        chat.Single(r => r.Result is HitResult.ButtonHit { Action: "chat:back" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         chrome.Chat.Node.ShouldBeNull();
         chrome.Chat.Close();
     }
@@ -562,7 +562,7 @@ public sealed class ChatAboutCardTests
         chrome.Chat.Render(new RectF32(0, 0, 1280, 900));
         var regions = new List<ClickableRegion>();
         chrome.Chat.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "chat:node:here" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "chat:node:here" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         await WaitForAsync(() => chrome.Chat.Entries.Count > 0 && chrome.Chat.Entries[0].Text == "this node's watchtower");
 
         chrome.Chat.Node.ShouldBeNull();

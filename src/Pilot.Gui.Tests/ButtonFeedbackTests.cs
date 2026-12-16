@@ -100,7 +100,7 @@ public sealed class ButtonFeedbackTests
     public async Task AThrownFaultOfTheNodesWireIsARefusalInItsMessage(Type fault)
     {
         var presses = Counting(out _);
-        var why = await presses.PressAsync("k", "k:go", _ => throw (Exception)Activator.CreateInstance(fault, "the node is gone")!, TestContext.Current.CancellationToken);
+        var why = await presses.PressAsync("k", "k:go", _ => throw (Exception)Activator.CreateInstance(fault, "the node is gone").ShouldNotBeNull(), TestContext.Current.CancellationToken);
 
         why.ShouldBe("the node is gone");
         presses.RefusedOf("k").ShouldBe("the node is gone");

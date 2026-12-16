@@ -153,18 +153,19 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
             // The counter moves first: a crash after it wastes a number, which is harmless; one before it would hand the number out twice.
             WriteAtomic(Path.Combine(Root, "ids.json"), JsonSerializer.Serialize(new DesignIds { Last = next }, PilotJsonContext.Default.DesignIds));
             var id = "DSN-" + next.ToString(CultureInfo.InvariantCulture);
+            var madeAt = _time.GetUtcNow();
             var row = new DesignRow
             {
                 Id = id,
                 Title = title?.Trim() is { Length: > 0 } given ? (DesignTitle.Problem(given) is { } bad ? throw new DesignException(bad) : DesignTitle.Clean(given)) : null,
                 Repo = repo?.Trim() is { Length: > 0 } named ? named : null,
-                At = _time.GetUtcNow(),
+                At = madeAt,
                 Versions = 0,
                 Terminals = sizes,
                 ForIdeas = fromIdea is { Length: > 0 } ? [fromIdea] : [],
             };
             Directory.CreateDirectory(Path.Combine(Root, id));
-            File.WriteAllText(Path.Combine(Root, id, BriefFile), Piece(brief, row.At!.Value));
+            File.WriteAllText(Path.Combine(Root, id, BriefFile), Piece(brief, madeAt));
             WriteRecord(row);
             return row;
         }
@@ -651,7 +652,7 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
                     Draft(set.Id, replace: true);
                 }
             }
-            return set.Title!;
+            return set.Title ?? throw new DesignException($"{set.Id} has no title after it was set");
         }
         if (part != "notes" && text.Length == 0)
         {
@@ -807,7 +808,7 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
         lock (_lock)
         {
             var prototype = DraftPrototypeOf(id, out var row);
-            var draft = Path.GetDirectoryName(prototype)!;
+            var draft = PathFolder.Of(prototype);
             var notes = Path.Combine(draft, NotesFile);
             var designFile = Path.Combine(draft, DocumentFile);
             if (!File.Exists(designFile) || string.IsNullOrWhiteSpace(File.ReadAllText(designFile)))
@@ -816,7 +817,7 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
             }
             var document = DesignChecker.Load(prototype, out var problems);
             var found = document is null ? problems : DesignChecker.Problems(prototype, terminals: row.Terminals, requireDocument: true);
-            if (found.Length > 0)
+            if (document is null || found.Length > 0)
             {
                 throw new DesignException($"{row.Id} draft is not clean, so there is no version to make:\n{string.Join('\n', found)}");
             }
@@ -826,7 +827,7 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
             {
                 throw new DesignException($"{row.Id} renders are not of the draft as it stands (prototype.json changed or was never rendered); pilot design render {row.Id} draws them again");
             }
-            var pngs = DesignChecker.RenderFiles(document!).Select(r => (Path: Path.Combine(renders, r.File), r.Target)).ToArray();
+            var pngs = DesignChecker.RenderFiles(document).Select(r => (Path: Path.Combine(renders, r.File), r.Target)).ToArray();
             if (pngs.FirstOrDefault(p => !File.Exists(p.Path)) is { Path: not null } missing)
             {
                 var atTarget = missing.Target.Length > 0 ? $" at target {missing.Target}" : "";
@@ -948,7 +949,7 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
                     foreach (var (path, bytes) in files.Where(f => IsVersionFile(f.Key)))
                     {
                         var to = Path.Combine(building, path.Replace('/', Path.DirectorySeparatorChar));
-                        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                        Directory.CreateDirectory(PathFolder.Of(to));
                         File.WriteAllBytes(to, bytes);
                     }
                     foreach (var file in Directory.EnumerateFiles(building, "*", SearchOption.AllDirectories))

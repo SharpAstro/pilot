@@ -59,12 +59,12 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         var view = new SessionsView<RgbaImage>(vessel) { CanSay = true, CanSteer = clients.CanSteer };
         view.OnSay = async (line, text) =>
         {
-            view.SayStatus = await GuiSay.SendAsync(clients.For(line.Node)!, line.Row.Id, text, Ct);
+            view.SayStatus = await GuiSay.SendAsync(clients.For(line.Node).ShouldNotBeNull(), line.Row.Id, text, Ct);
             return null;
         };
         var screen = Screen(Se1, Le1);
         view.Tree(screen);
-        view.Select(screen.Lines.ToList().FindIndex(l => l.Node!.Name == "LE1"));
+        view.Select(screen.Lines.ToList().FindIndex(l => l.Node.ShouldNotBeNull().Name == "LE1"));
 
         view.SayInput.Text = "hello le1";
         await view.SayInput.OnCommit.ShouldNotBeNull()(view.SayInput.Text);
@@ -86,7 +86,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         var view = new SessionsView<RgbaImage>(vessel) { CanSay = true, CanSteer = clients.CanSteer, OnConnect = node => { asked.Add(node.Where); return Task.FromResult<string?>(null); }, OnSay = (_, text) => { said.Add(text); return Task.FromResult<string?>(null); } };
         var screen = Screen(Se1, Le1);
         view.Tree(screen);
-        view.Select(screen.Lines.ToList().FindIndex(l => l.Node!.Name == "LE1"));
+        view.Select(screen.Lines.ToList().FindIndex(l => l.Node.ShouldNotBeNull().Name == "LE1"));
 
         var (arranged, text) = Arrange(view, screen);
         text.ShouldContain("Connect to LE1 to steer");
@@ -100,7 +100,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         _le1.Commands.ShouldBeEmpty();
 
         // SE1's own row says as ever.
-        view.Select(screen.Lines.ToList().FindIndex(l => l.Node!.Name == "SE1"));
+        view.Select(screen.Lines.ToList().FindIndex(l => l.Node.ShouldNotBeNull().Name == "SE1"));
         view.SayStatus = null;
         Arrange(view, screen).Text.ShouldNotContain("Connect to");
     }
@@ -192,7 +192,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         CellLayout.Describe(arranged).ShouldContain("Connect to LE1 to steer");
         var regions2 = new List<ClickableRegion>();
         chrome.Flights.CollectPaintedRegions(regions2);
-        regions2.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:LE11:connect" }).OnClick!.Invoke(InputModifier.None);
+        regions2.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:LE11:connect" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         asked.ShouldBe([_le1.Endpoint]);
     }
 
@@ -216,7 +216,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
 
         var regions = new List<ClickableRegion>();
         chrome.Flights.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:LE11:go-around" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:LE11:go-around" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         acted.ShouldBeEmpty("a go-around asks why first");
         chrome.Flights.Tree(flights);
         await chrome.Flights.WhyInput.OnCommit.ShouldNotBeNull()("it went in circles");
@@ -241,7 +241,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         chrome.Render(new SessionsScreen([], "test", Live.At), flights, CardsScreen.From([]), new RectF32(0, 0, 1280, 800));
         regions.Clear();
         chrome.Flights.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:SE11:plan-leg" }).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:SE11:plan-leg" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         chrome.Page.ShouldBe(PilotPage.Chat);
         chrome.Chat.Input.Text.ShouldBe("plan a leg on SE11: ");
         acted.Count.ShouldBe(1);
@@ -258,7 +258,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         var node = new NodeMark(refusing.Endpoint, refusing.Endpoint, "LE1", Here: false);
 
         clients.CanSteer(node).ShouldBeTrue();
-        var said = await GuiSay.SendAsync(clients.For(node)!, "aaaa0001", "hi", Ct, envelope => clients.NoteRefusal(node, envelope));
+        var said = await GuiSay.SendAsync(clients.For(node).ShouldNotBeNull(), "aaaa0001", "hi", Ct, envelope => clients.NoteRefusal(node, envelope));
         said.ShouldContain("needs a grant");
         clients.CanSteer(node).ShouldBeFalse();
         clients.For(node).ShouldBeNull();
@@ -272,7 +272,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
 
         // The node now accepts, and the say goes out carrying the new token, not the refused one.
         refusing.Status = HttpStatusCode.OK;
-        var sent = await GuiSay.SendAsync(clients.For(node)!, "aaaa0001", "again", Ct, envelope => clients.NoteRefusal(node, envelope));
+        var sent = await GuiSay.SendAsync(clients.For(node).ShouldNotBeNull(), "aaaa0001", "again", Ct, envelope => clients.NoteRefusal(node, envelope));
         sent.ShouldNotContain("needs a grant");
         refusing.Auths.Last().ShouldBe("Bearer new");
         clients.CanSteer(node).ShouldBeTrue();
@@ -295,7 +295,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         token = "fresh";
         held = true;
         clients.Refresh();
-        var said = await GuiSay.SendAsync(clients.For(node)!, "aaaa0001", "hello", Ct, envelope => clients.NoteRefusal(node, envelope));
+        var said = await GuiSay.SendAsync(clients.For(node).ShouldNotBeNull(), "aaaa0001", "hello", Ct, envelope => clients.NoteRefusal(node, envelope));
         said.ShouldNotContain("needs a grant");
         _le1.Auths.Last().ShouldBe("Bearer fresh");
         clients.CanSteer(node).ShouldBeTrue();
@@ -306,7 +306,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         clients.Refresh();
         token = "second";
         held = true;
-        await GuiSay.SendAsync(clients.For(node)!, "aaaa0001", "once more", Ct, envelope => clients.NoteRefusal(node, envelope));
+        await GuiSay.SendAsync(clients.For(node).ShouldNotBeNull(), "aaaa0001", "once more", Ct, envelope => clients.NoteRefusal(node, envelope));
         _le1.Auths.Last().ShouldBe("Bearer second");
     }
 

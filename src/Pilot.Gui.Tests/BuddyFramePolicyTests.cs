@@ -171,9 +171,9 @@ public sealed class BuddyFramePolicyTests
             return layout;
         }
 
-        public (float X, float Y) CatBody => (Desk.Geometry!.Layout.CatX + 100, Desk.Geometry.Layout.CatY + 80);
+        public (float X, float Y) CatBody => (Desk.Geometry.ShouldNotBeNull().Layout.CatX + 100, Desk.Geometry.Layout.CatY + 80);
 
-        public (float X, float Y) Cushion => (Desk.Geometry!.Layout.CatX + 100, Desk.Geometry.Layout.CatY + GrumpCat.CushionY + 5);
+        public (float X, float Y) Cushion => (Desk.Geometry.ShouldNotBeNull().Layout.CatX + 100, Desk.Geometry.Layout.CatY + GrumpCat.CushionY + 5);
 
         /// <summary>Released after each hand-off or chat verb of the desk ends and has repainted (its wake): awaited on the event, never on the clock.</summary>
         public SemaphoreSlim Woke { get; } = new(0);
@@ -321,14 +321,14 @@ public sealed class BuddyFramePolicyTests
         // Opening the chat refreshes it on the pool, and that run wakes the window once.
         await rig.AfterHandOff();
         rig.Draw();
-        var card = rig.Desk.Geometry!.Layout.Card.ShouldBeOfType<ChatCard>();
+        var card = rig.Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeOfType<ChatCard>();
         card.Lines.ShouldContain(l => l.Text == BuddyChat.Placeholder);
         BuddyChat.Placeholder.ShouldBe("Ask the watchtower…");
 
         // The input has the focus without a click on it: typing lands in it.
         rig.Desk.TextTyped("hi");
         rig.Draw();
-        rig.Desk.Geometry!.Layout.Card.ShouldBeOfType<ChatCard>().Lines.ShouldContain(l => l.Text == "hi");
+        rig.Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeOfType<ChatCard>().Lines.ShouldContain(l => l.Text == "hi");
 
         rig.Click(1, rig.CatBody);
         rig.Desk.Card.ShouldBe(DeskCard.None);
@@ -341,13 +341,13 @@ public sealed class BuddyFramePolicyTests
         rig.Click(1, rig.CatBody);
         await rig.AfterHandOff();
         rig.Draw();
-        var chat = rig.Desk.Geometry!.Layout.Card.ShouldBeOfType<ChatCard>();
+        var chat = rig.Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeOfType<ChatCard>();
         var sessions = chat.Hits.Single(h => h.Id == ChatCard.SessionsId);
         var layout = rig.Desk.Geometry.Layout;
         rig.Click(1, (layout.CardX + sessions.X + 4, layout.CardY + sessions.Y + 4));
         rig.Desk.Card.ShouldBe(DeskCard.Peek);
         rig.Draw();
-        var peek = rig.Desk.Geometry!.Layout.Card.ShouldBeOfType<PeekCard>();
+        var peek = rig.Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeOfType<PeekCard>();
 
         var talk = peek.Hits.Single(h => h.Id == PeekCard.TalkId);
         layout = rig.Desk.Geometry.Layout;
@@ -357,7 +357,7 @@ public sealed class BuddyFramePolicyTests
         rig.Draw();
         rig.Desk.TextTyped("x");
         rig.Draw();
-        rig.Desk.Geometry!.Layout.Card.ShouldBeOfType<ChatCard>().Lines.ShouldContain(l => l.Text == "x", "the input is focused after Talk too");
+        rig.Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeOfType<ChatCard>().Lines.ShouldContain(l => l.Text == "x", "the input is focused after Talk too");
     }
 
     [Fact]
@@ -401,7 +401,7 @@ public sealed class BuddyFramePolicyTests
         rig.Click(3, rig.CatBody);
         rig.Desk.Card.ShouldBe(DeskCard.Settings);
         rig.Draw();
-        rig.Desk.Geometry!.Layout.Card.ShouldBeOfType<SettingsCard>();
+        rig.Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeOfType<SettingsCard>();
 
         rig.Click(3, rig.Cushion);
         rig.Desk.Card.ShouldBe(DeskCard.None, "a right-click on the cushion toggles the same card");
@@ -445,7 +445,7 @@ public sealed class BuddyFramePolicyTests
         var rig = new Rig();
         rig.Model.Tell(Ask());
         var layout = rig.Draw();
-        var later = layout.Bubble!.Buttons.Single(b => b.Label == SpeechBubble.LaterLabel);
+        var later = layout.Bubble.ShouldNotBeNull().Buttons.Single(b => b.Label == SpeechBubble.LaterLabel);
         var open = layout.Bubble.Buttons.Single(b => b.Label == SpeechBubble.PrimaryLabel(BubbleStyle.Ask));
 
         rig.Click(1, rig.CatBody);
@@ -475,7 +475,7 @@ public sealed class BuddyFramePolicyTests
         rig.Gui.Takes = false;
         rig.Model.Tell(Ask());
         var layout = rig.Draw();
-        var open = layout.Bubble!.Buttons.Single(b => b.Label == SpeechBubble.PrimaryLabel(BubbleStyle.Ask));
+        var open = layout.Bubble.ShouldNotBeNull().Buttons.Single(b => b.Label == SpeechBubble.PrimaryLabel(BubbleStyle.Ask));
 
         rig.Click(1, (layout.BubbleX + open.X + open.Width / 2, layout.BubbleY + open.Y + open.Height / 2));
         await rig.Gui.Done.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
@@ -498,7 +498,7 @@ public sealed class BuddyFramePolicyTests
         rig.Gui.Throws = new System.ComponentModel.Win32Exception(5, "Access is denied");
         rig.Model.Tell(Ask());
         var layout = rig.Draw();
-        var open = layout.Bubble!.Buttons.Single(b => b.Label == SpeechBubble.PrimaryLabel(BubbleStyle.Ask));
+        var open = layout.Bubble.ShouldNotBeNull().Buttons.Single(b => b.Label == SpeechBubble.PrimaryLabel(BubbleStyle.Ask));
 
         rig.Click(1, (layout.BubbleX + open.X + open.Width / 2, layout.BubbleY + open.Y + open.Height / 2));
         // The wake comes only after the repaint under the gate, so it proves both.
@@ -531,7 +531,7 @@ public sealed class BuddyFramePolicyTests
         var rig = new Rig();
         rig.Click(3, rig.CatBody);
         var layout = rig.Draw();
-        var card = layout.Card!;
+        var card = layout.Card.ShouldNotBeNull();
         var hit = card.Hits.Single(h => h.Id == "corner:1");
 
         rig.Click(1, (layout.CardX + hit.X + hit.Width / 2, layout.CardY + hit.Y + hit.Height / 2));
@@ -539,7 +539,7 @@ public sealed class BuddyFramePolicyTests
         var moved = rig.Draw();
         moved.CatX.ShouldBeLessThan(layout.CatX, "the cat sits in the bottom left corner now");
 
-        var done = moved.Card!.Hits.Single(h => h.Id == "done");
+        var done = moved.Card.ShouldNotBeNull().Hits.Single(h => h.Id == "done");
         rig.Click(1, (moved.CardX + done.X + done.Width / 2, moved.CardY + done.Y + done.Height / 2));
         rig.Desk.Card.ShouldBe(DeskCard.None);
     }

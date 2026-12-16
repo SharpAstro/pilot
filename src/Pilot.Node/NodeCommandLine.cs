@@ -34,7 +34,7 @@ public static class NodeCommandLine
     /// <param name="nodePath">The binary the hooks run; this process's own unless a test names one (a test host is no pilot-node).</param>
     public static Task<int> RunAsync(string[] args, Stream stdin, TextWriter output, TextWriter error, CancellationToken cancellationToken, string? nodePath = null)
     {
-        var parsed = Build(stdin, output, error, nodePath ?? Environment.ProcessPath!).Parse(args);
+        var parsed = Build(stdin, output, error, nodePath ?? Environment.ProcessPath ?? throw new InvalidOperationException("the node's own path is unknown: this host reports no process path")).Parse(args);
         // hook runs inside every Claude Code session, fail-open by rule: even a command line it cannot read costs the
         // session nothing, no error line and no exit code Claude Code would show as a hook error.
         if (parsed.Errors.Count > 0 && args is [HookCommands.HookArgument or MergeGuard.Argument, ..])

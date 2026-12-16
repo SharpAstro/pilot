@@ -26,11 +26,11 @@ public sealed class PlaneOutputTests : JobTestsBase
 
     // The hosted loop is the dispatcher of the started runner, so a test hands a job over by its Run alone: a Dispatch from the test thread would race the loop.
     private string Queue(JobRunner jobs, string command, string cwd) =>
-        jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [cwd, "0", command], Who = "se1-tia1-parser" }).Made!;
+        jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [cwd, "0", command], Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
 
     private string Hand(JobRunner jobs, string command, string cwd)
     {
-        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [cwd, "0", command], Who = "se1-tia1-parser" }).Made!;
+        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [cwd, "0", command], Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
         jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
         return id;
     }
@@ -56,8 +56,8 @@ public sealed class PlaneOutputTests : JobTestsBase
         NodeSettings.JobPlaneOutputDefault.ShouldBeFalse();
         new NodeSettings().JobPlaneOutput.ShouldBeNull();
         _jobs.PlaneOutput.ShouldBeFalse();
-        NodeSettings.With(new NodeSettings(), NodeSettings.JobPlaneOutputKey, ["on"]).Settings!.JobPlaneOutput.ShouldBe(true);
-        NodeSettings.With(new NodeSettings(), NodeSettings.JobPlaneOutputKey, ["off"]).Settings!.JobPlaneOutput.ShouldBe(false);
+        NodeSettings.With(new NodeSettings(), NodeSettings.JobPlaneOutputKey, ["on"]).Settings.ShouldNotBeNull().JobPlaneOutput.ShouldBe(true);
+        NodeSettings.With(new NodeSettings(), NodeSettings.JobPlaneOutputKey, ["off"]).Settings.ShouldNotBeNull().JobPlaneOutput.ShouldBe(false);
         NodeSettings.With(new NodeSettings(), NodeSettings.JobPlaneOutputKey, ["maybe"]).Error.ShouldNotBeNull();
     }
 
@@ -377,7 +377,7 @@ public sealed class PlaneOutputTests : JobTestsBase
         if (OperatingSystem.IsWindows())
         {
             using var windows = DetachedShell.For("j1", "dotnet test --no-build", plane, log, log + ".exit", notice: notice);
-            var script = File.ReadAllText(windows.Script!);
+            var script = File.ReadAllText(windows.Script.ShouldNotBeNull());
             script.ShouldContain("Write-Output 'pilot: it''s a plane with no node build yet'");
             script.IndexOf(ShellScript.LogHeader(windows.Shell), StringComparison.Ordinal)
                 .ShouldBeLessThan(script.IndexOf("no node build yet", StringComparison.Ordinal));
@@ -487,7 +487,7 @@ public sealed class PlaneOutputTests : JobTestsBase
         var stdout = new ConcurrentQueue<string>();
         var stderr = new ConcurrentQueue<string>();
         var timed = new ConcurrentQueue<string>();
-        using var process = TestEnvironment.Start(start)!;
+        using var process = TestEnvironment.Start(start).ShouldNotBeNull();
         var output = LinesOf(process.StandardOutput, stdout, timed, clock);
         var error = LinesOf(process.StandardError, stderr, timed, clock);
         try

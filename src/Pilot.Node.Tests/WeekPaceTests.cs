@@ -119,9 +119,9 @@ public sealed class WeekPaceTests
     public void WeekPaceIsASettingThatTakesAMarginOrOnOrOffAndOffByDefault()
     {
         new RoleModels(null).WeekPaceFor("tianwen").ShouldBeNull();
-        NodeSettings.With(new NodeSettings(), "week-pace", ["on"]).Settings!.WeekPace.ShouldBe(10);
-        NodeSettings.With(new NodeSettings(), "week-pace", ["5"]).Settings!.WeekPace.ShouldBe(5);
-        NodeSettings.With(new NodeSettings { WeekPace = 5 }, "week-pace", ["off"]).Settings!.WeekPace.ShouldBeNull();
+        NodeSettings.With(new NodeSettings(), "week-pace", ["on"]).Settings.ShouldNotBeNull().WeekPace.ShouldBe(10);
+        NodeSettings.With(new NodeSettings(), "week-pace", ["5"]).Settings.ShouldNotBeNull().WeekPace.ShouldBe(5);
+        NodeSettings.With(new NodeSettings { WeekPace = 5 }, "week-pace", ["off"]).Settings.ShouldNotBeNull().WeekPace.ShouldBeNull();
         NodeSettings.With(new NodeSettings(), "week-pace", ["x"]).Error.ShouldNotBeNull();
         NodeSettings.Keys.ShouldContain("week-pace");
         NodeSettings.Keys.ShouldContain("spend-alert");

@@ -98,7 +98,7 @@ public sealed class PrReviewCardsTests : PrFixTestsBase
             ReviewCardsOf(openOnly: true).ShouldBeEmpty();
             ReviewCardsOf(openOnly: false).ShouldAllBe(c => c.Outcome != null && c.Outcome.Contains($"acme/widget#7 is {said}"));
         }
-        _reviews.Of(Seven)!.State.ShouldBe(review);
+        _reviews.Of(Seven).ShouldNotBeNull().State.ShouldBe(review);
     }
 
     private sealed class Clock(DateTimeOffset start) : TimeProvider
@@ -123,7 +123,7 @@ public sealed class PrReviewCardsTests : PrFixTestsBase
     public async Task APrHoldingOnlyAMergeCardIsReadOnceWithinMergeReadEveryAndAgainAfterIt()
     {
         await Review("acme/widget#7", "changes", Design);
-        _state.CloseCard(OpenDesign(_state)!.Id, "dismissed", "controller");
+        _state.CloseCard(OpenDesign(_state).ShouldNotBeNull().Id, "dismissed", "controller");
         _state.RaiseCard(CardBin.ForYou, PrReviews.MergeKind, Verbs.PrTarget("acme/widget", 7), "Merge", "detail",
             [new CardChoice { Label = "Merge", Verb = Verbs.ReviewPr, Target = Verbs.PrTarget("acme/widget", 7) }]);
         var (reviews, clock) = OnAFakeClock();
@@ -142,7 +142,7 @@ public sealed class PrReviewCardsTests : PrFixTestsBase
     public async Task AMergeReadStampDoesNotOutliveItsCardWhenItClosesAnyOtherWay()
     {
         await Review("acme/widget#7", "changes", Design);
-        _state.CloseCard(OpenDesign(_state)!.Id, "dismissed", "controller");
+        _state.CloseCard(OpenDesign(_state).ShouldNotBeNull().Id, "dismissed", "controller");
         var subject = Verbs.PrTarget("acme/widget", 7);
         CardChoice[] choices = [new CardChoice { Label = "Merge", Verb = Verbs.ReviewPr, Target = subject }];
         var merge = _state.RaiseCard(CardBin.ForYou, PrReviews.MergeKind, subject, "Merge", "detail", choices);
@@ -164,7 +164,7 @@ public sealed class PrReviewCardsTests : PrFixTestsBase
     public async Task AMergeReadStampIsKeyedByTheCardIdSoANewMergeCardRaisedBetweenSweepsIsReadAtOnce()
     {
         await Review("acme/widget#7", "changes", Design);
-        _state.CloseCard(OpenDesign(_state)!.Id, "dismissed", "controller");
+        _state.CloseCard(OpenDesign(_state).ShouldNotBeNull().Id, "dismissed", "controller");
         var subject = Verbs.PrTarget("acme/widget", 7);
         CardChoice[] choices = [new CardChoice { Label = "Merge", Verb = Verbs.ReviewPr, Target = subject }];
         var merge = _state.RaiseCard(CardBin.ForYou, PrReviews.MergeKind, subject, "Merge", "detail", choices);
@@ -186,7 +186,7 @@ public sealed class PrReviewCardsTests : PrFixTestsBase
     public async Task AMergeReadThatFailsLeavesNoStampSoTheNextSweepReadsItAgain()
     {
         await Review("acme/widget#7", "changes", Design);
-        _state.CloseCard(OpenDesign(_state)!.Id, "dismissed", "controller");
+        _state.CloseCard(OpenDesign(_state).ShouldNotBeNull().Id, "dismissed", "controller");
         _state.RaiseCard(CardBin.ForYou, PrReviews.MergeKind, Verbs.PrTarget("acme/widget", 7), "Merge", "detail",
             [new CardChoice { Label = "Merge", Verb = Verbs.ReviewPr, Target = Verbs.PrTarget("acme/widget", 7) }]);
         var (reviews, _) = OnAFakeClock();
@@ -257,7 +257,7 @@ public sealed class PrReviewCardsTests : PrFixTestsBase
         await restarted.SweepAsync(Ct);
         OpenDesign(state).ShouldBeNull();
         state.Cards().Count(c => c.Kind == PrReviews.DesignKind).ShouldBe(1);
-        restarted.Of(Seven)!.Raised.ShouldContain(PrReviews.DesignKind);
+        restarted.Of(Seven).ShouldNotBeNull().Raised.ShouldContain(PrReviews.DesignKind);
     }
 
     [Fact]
@@ -293,7 +293,7 @@ public sealed class PrReviewCardsTests : PrFixTestsBase
         await _reviews.SweepAsync(Ct);
         await _reviews.SweepAsync(Ct);
 
-        _reviews.Of(PrRef.Parse("acme/gadget#9")!)!.State.ShouldBe(PrReviewState.Closed);
+        _reviews.Of(PrRef.Parse("acme/gadget#9").ShouldNotBeNull()).ShouldNotBeNull().State.ShouldBe(PrReviewState.Closed);
         _state.Cards().Single(c => c.Id == ring.Id).State.ShouldBe(CardState.Open);
 
         _github.Prs["acme/gadget#9"] = _github.Prs["acme/gadget#9"] with { Head = "feedface00000000000000000000000000000000" };

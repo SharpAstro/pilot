@@ -25,7 +25,7 @@ public sealed class FlightDetailSpendTests
 
     private static FlightLine Line() => FlightLine.Build([Flight()], [], Now, Legs()).Single();
 
-    private static SpendFlightReport Sample() => SessionsCapture.LoadSnapshot(SessionsCapture.SamplePath).Spend!.Flights.Single(f => f.Flight == "TIA1611");
+    private static SpendFlightReport Sample() => SessionsCapture.LoadSnapshot(SessionsCapture.SamplePath).Spend.ShouldNotBeNull().Flights.Single(f => f.Flight == "TIA1611");
 
     private static List<string> Texts(SpendFlightReport? spend, int width = 1600)
     {

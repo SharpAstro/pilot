@@ -16,7 +16,8 @@ public sealed class DesignRendersMcpTests : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node { get => _nodeOrNull ?? throw new InvalidOperationException("_node is not set: InitializeAsync has not run"); set => _nodeOrNull = value; }
 
     public async ValueTask InitializeAsync() => _node = await NodeHarness.StartAsync(Ct);
 
@@ -80,7 +81,7 @@ public sealed class DesignRendersMcpTests : IAsyncLifetime
 
     private static JsonElement[] ContentOf(JsonElement reply) => [.. reply.GetProperty("result").GetProperty("content").EnumerateArray()];
 
-    private static string[] TextsOf(JsonElement[] content) => [.. content.Where(c => c.GetProperty("type").GetString() == "text").Select(c => c.GetProperty("text").GetString()!)];
+    private static string[] TextsOf(JsonElement[] content) => [.. content.Where(c => c.GetProperty("type").GetString() == "text").Select(c => c.GetProperty("text").GetString().ShouldNotBeNull())];
 
     private static JsonElement[] ImagesOf(JsonElement[] content) => [.. content.Where(c => c.GetProperty("type").GetString() == "image")];
 
@@ -97,7 +98,7 @@ public sealed class DesignRendersMcpTests : IAsyncLifetime
         replies[1].GetProperty("result").GetProperty("isError").GetBoolean().ShouldBeFalse();
         var image = ImagesOf(content).ShouldHaveSingleItem();
         image.GetProperty("mimeType").GetString().ShouldBe("image/png");
-        Convert.FromBase64String(image.GetProperty("data").GetString()!).ShouldBe(Render(_node, "home"));
+        Convert.FromBase64String(image.GetProperty("data").GetString().ShouldNotBeNull()).ShouldBe(Render(_node, "home"));
         var texts = TextsOf(content);
         texts.ShouldContain(t => t.Contains("other screens: "));
         // The line sits right before its image.
@@ -157,7 +158,7 @@ public sealed class DesignRendersMcpTests : IAsyncLifetime
         var content = ContentOf(replies[1]);
         string.Join(' ', TextsOf(ContentOf(replies[2]))).ShouldContain("settings (design): too large to send and could not be scaled down");
         ImagesOf(ContentOf(replies[2])).ShouldBeEmpty("an unreadable file over the cap is never sent unscaled");
-        var home = Convert.FromBase64String(ImagesOf(content).First().GetProperty("data").GetString()!);
+        var home = Convert.FromBase64String(ImagesOf(content).First().GetProperty("data").GetString().ShouldNotBeNull());
         SharpAstro.Codecs.ImageCodecs.TryReadInfo(home, out var info).ShouldBeTrue();
         info.Width.ShouldBe(global::Pilot.Contracts.DesignRenderCaps.LongestSide);
         var rgba = new byte[info.Width * info.Height * 4];
@@ -193,7 +194,7 @@ public sealed class DesignRendersMcpTests : IAsyncLifetime
                 McpTests.Call(3, "design_renders", """{"design":"DSN-1"}"""));
 
             var image = ImagesOf(ContentOf(replies[1])).ShouldHaveSingleItem();
-            Convert.FromBase64String(image.GetProperty("data").GetString()!).ShouldBe(Render(second, "home"));
+            Convert.FromBase64String(image.GetProperty("data").GetString().ShouldNotBeNull()).ShouldBe(Render(second, "home"));
             // This node has no such design: the call without node is refused, not answered from the other.
             replies[2].GetProperty("result").GetProperty("isError").GetBoolean().ShouldBeTrue();
         }
@@ -223,7 +224,7 @@ public sealed class DesignRendersMcpTests : IAsyncLifetime
         {
             start.ArgumentList.Add(arg);
         }
-        using var process = Process.Start(start)!;
+        using var process = Process.Start(start).ShouldNotBeNull();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(25));
         // Drain stderr so a chatty child cannot block on a full pipe; awaited in the finally, so a timeout leaves no unobserved task.
@@ -248,7 +249,7 @@ public sealed class DesignRendersMcpTests : IAsyncLifetime
             var content = ContentOf(answer.Value);
             var image = ImagesOf(content).ShouldHaveSingleItem();
             image.GetProperty("mimeType").GetString().ShouldBe("image/png");
-            Convert.FromBase64String(image.GetProperty("data").GetString()!).ShouldBe(Render(_node, "home"));
+            Convert.FromBase64String(image.GetProperty("data").GetString().ShouldNotBeNull()).ShouldBe(Render(_node, "home"));
             string.Join('\n', TextsOf(content)).ShouldContain("DSN-1 v1 screen home size design sha256 ");
         }
         finally

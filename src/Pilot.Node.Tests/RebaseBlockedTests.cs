@@ -36,7 +36,7 @@ public sealed class RebaseBlockedTests() : ReviewTestsBase(realGit: true)
         Git(plane, "push", "-q", "origin", flight.Branch);
         var old = Git(plane, "rev-parse", "HEAD");
         _state.UpdateFlight(flight.Code, f => f with { Review = f.Review is { } r ? r with { ReviewedHead = old } : null });
-        _github.Pr = _github.Pr! with { Head = old };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = old };
         // The ready card is the merge's own path; this look is the node's, which acts with none open.
         _state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), "test", LegCommander.PrReady);
         return (F(flight.Code), old);
@@ -64,7 +64,7 @@ public sealed class RebaseBlockedTests() : ReviewTestsBase(realGit: true)
         MergesOver(plane).ShouldBe(0);
         Git(Repo, "rev-parse", $"refs/heads/{flight.Branch}").ShouldBe(shaped);
         Git(plane, "rev-parse", $"refs/pilot/laid/{flight.Code}").ShouldBe(old);
-        F(flight.Code).Review!.ReviewedHead.ShouldBe(shaped);
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(shaped);
         F(flight.Code).RebaseOnly.ShouldBeNull();
         _state.Cards().ShouldContain(c => c.Kind == LegCommander.ShapedKind && c.Bin == CardBin.Handled);
         NoCardForThePerson();
@@ -124,14 +124,14 @@ public sealed class RebaseBlockedTests() : ReviewTestsBase(realGit: true)
     public async Task AConflictingPrKeepsTheConflictsLabelAndThePathOfTheConflict()
     {
         var (flight, _) = await BlockedFlight("3");
-        _github.Pr = _github.Pr! with { Mergeable = "CONFLICTING" };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Mergeable = "CONFLICTING" };
 
         await Checks().LookAsync(Ct);
 
         F(flight.Code).RebaseOnly.ShouldBeNull();
         _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.RebaseOnlyKind || c.Kind == LegCommander.ShapedKind || c.Kind == LegCommander.LaidKind);
-        F(flight.Code).Review!.LabelOverride.ShouldBe(PilotMarks.Conflicts);
-        _github.Labels[_github.Pr!.Number].Keys.ShouldContain(PilotMarks.Conflicts);
+        F(flight.Code).Review.ShouldNotBeNull().LabelOverride.ShouldBe(PilotMarks.Conflicts);
+        _github.Labels[_github.Pr.ShouldNotBeNull().Number].Keys.ShouldContain(PilotMarks.Conflicts);
     }
 
     [Fact]

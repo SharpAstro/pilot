@@ -203,7 +203,7 @@ public sealed class AccentCaptureTests
         (options is not null).ShouldBe(valid, error);
         if (valid)
         {
-            options!.Accent.ShouldNotBeNull();
+            options.ShouldNotBeNull().Accent.ShouldNotBeNull();
         }
         else
         {

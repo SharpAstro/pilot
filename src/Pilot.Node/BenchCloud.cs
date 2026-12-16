@@ -61,7 +61,8 @@ public sealed record BenchCloud
         {
             missing.Add(NodeSettings.BenchResourceGroupKey);
         }
-        if (missing.Count > 0)
+        // The pattern leaves both settings non-null below: missing lists exactly the ones that are not set.
+        if (settings.BenchSubscription is not { Length: > 0 } subscription || settings.BenchResourceGroup is not { Length: > 0 } resourceGroup)
         {
             return (null, $"cloud benches are off: {string.Join(" and ", missing)} {(missing.Count == 1 ? "is" : "are")} not set, so a bench runs on this machine");
         }
@@ -88,8 +89,8 @@ public sealed record BenchCloud
         }
         return (new BenchCloud
         {
-            Subscription = settings.BenchSubscription!,
-            ResourceGroup = settings.BenchResourceGroup!,
+            Subscription = subscription,
+            ResourceGroup = resourceGroup,
             Region = settings.BenchRegion ?? NodeSettings.DefaultBenchRegion,
             VmSize = settings.BenchVmSize ?? NodeSettings.DefaultBenchVmSize,
             Image = settings.BenchImage ?? NodeSettings.DefaultBenchImage,

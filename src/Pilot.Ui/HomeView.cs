@@ -111,7 +111,7 @@ internal sealed record HomeScreen(FlightsScreen Flights, SessionsScreen Sessions
             return QueuedGroup.Of(
                 Flights.Lines.Where(l => l.Stale is null && l.QueuedEntry is not null)
                     .OrderBy(l => l.QueuedIndex).ThenBy(l => nodes.IndexOf(l.Node?.Key)),
-                l => l.Node?.Key, l => l.QueuedEntry!);
+                l => l.Node?.Key, l => l.QueuedEntry ?? throw new InvalidOperationException("a flight listed as queued has no queue entry"));
         }
     }
 
@@ -215,7 +215,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private static RGBAColor32 StaleText => Palette.Current.StaleText;
 
     // A failed move's chip: the red of a failed check on a card's button, the one red fill the pilot's buttons use.
-    private static readonly (RGBAColor32 Bg, RGBAColor32 Hover) FailedChip = CardsView<TSurface>.StatusTint(ChoiceStatus.Failing)!.Value;
+    private static readonly (RGBAColor32 Bg, RGBAColor32 Hover) FailedChip = CardsView<TSurface>.StatusTint(ChoiceStatus.Failing) ?? throw new InvalidOperationException("a failing check has no tint");
 
     private readonly ListScrollController _scroll = new() { Mode = ScrollBarMode.Interactive };
 
@@ -623,9 +623,15 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             var cell = Layout.Builder.Text(owner ?? "", 12f, Dim).Selectable().WFixed(width).HStar();
             return owner is { Length: > 0 } ? cell.WithTooltip(owner) : cell;
         }
-        var pill = chip.Kind == HomeChipKind.Session
-            ? Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnSession?.Invoke(chip.Session!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:session:{chip.Session!.Key}"), fill: true)
-            : Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnJob?.Invoke(chip.Job!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:job:{chip.Job!.Key}"), fill: true);
+        var pill = chip switch
+        {
+            { Kind: HomeChipKind.Session, Session: { } session } =>
+                Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnSession?.Invoke(session), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:session:{session.Key}"), fill: true),
+            { Kind: not HomeChipKind.Session, Job: { } job } =>
+                Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnJob?.Invoke(job), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:job:{job.Key}"), fill: true),
+            // A chip that carries no session or job has nothing to open: its label, as the owner's word is.
+            _ => Layout.Builder.Text(chip.Label, 12f, Dim).Selectable().HStar(),
+        };
         // Centred in the row, the pill one height with the chips of the sections above.
         return Layout.Builder.VStack(
             Layout.Builder.Spacer().HStar(),
@@ -647,18 +653,19 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private Layout.Node Chip(HomeChip chip)
     {
         var label = CardsView<TSurface>.Ellipsize(chip.Label, ChipFits);
-        var pill = chip.Kind switch
+        var pill = chip switch
         {
             // A failed move's chip only opens the flight (Destructive is for confirming a destroying action); its words and the band under the chips say it failed, and so does its brief.
-            HomeChipKind.Flight when chip.Tone == "failed" =>
-                Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnFlight?.Invoke(chip.Flight!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:flight:{chip.Flight!.Code}")),
             // The chip of a stale flight still opens its page (the last known row); its words, not its tint, say why it is dim,
-            // and its brief says it again in full (ChipBrief.Flight).
-            HomeChipKind.Flight when chip.Tone == "stale" =>
-                Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnFlight?.Invoke(chip.Flight!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:flight:{chip.Flight!.Code}")),
-            HomeChipKind.Flight => Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnFlight?.Invoke(chip.Flight!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:flight:{chip.Flight!.Code}")),
-            HomeChipKind.Session => Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnSession?.Invoke(chip.Session!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:session:{chip.Session!.Key}")),
-            _ => Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnJob?.Invoke(chip.Job!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:job:{chip.Job!.Key}")),
+            // and its brief says it again in full (ChipBrief.Flight). Every flight chip is the same plain button.
+            { Kind: HomeChipKind.Flight, Flight: { } flight } =>
+                Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnFlight?.Invoke(flight), UiThemes.Current, hit: new HitResult.ButtonHit($"home:flight:{flight.Code}")),
+            { Kind: HomeChipKind.Session, Session: { } session } =>
+                Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnSession?.Invoke(session), UiThemes.Current, hit: new HitResult.ButtonHit($"home:session:{session.Key}")),
+            { Kind: not HomeChipKind.Flight and not HomeChipKind.Session, Job: { } job } =>
+                Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnJob?.Invoke(job), UiThemes.Current, hit: new HitResult.ButtonHit($"home:job:{job.Key}")),
+            // A chip that carries nothing to open is its label alone.
+            _ => Layout.Builder.Text(label, 12f, Dim).Selectable().HStar(),
         };
         // The brief opens below the chip, centred, and the tooltip layer keeps it inside the window (flipping above near the bottom).
         var shown = label == chip.Label ? chip.Brief : chip.Brief.Length > 0 ? $"{chip.Label}\n{chip.Brief}" : chip.Label;
