@@ -272,6 +272,29 @@ public sealed class SettingsGroupsPageTests
         Texts(chrome, renderer, 1600, 500).ShouldContain("Job timeout");
     }
 
+    [Theory]
+    [InlineData("long", 333f)]
+    [InlineData("many", 333f)]
+    [InlineData("long", 420f)]
+    public async Task NoTextOfTheGroupedPageReachesPastItsRightEdge(string state, float width)
+    {
+        using var renderer = new RgbaImageRenderer(1280, 900);
+        var page = PageData.SettingsFor(state).ShouldNotBeNull();
+        async Task<List<string>> PastOf(SettingsPage shown)
+        {
+            var chrome = await LoadedAsync(renderer, shown, 1280);
+            chrome.Settings.RestoreOpenGroups(shown.Groups.Select(g => g.Key));
+            var arranged = Layout.Engine.Arrange(chrome.Settings.Tree(DateTimeOffset.UtcNow, width), new Rect<float>(0, 0, width, 20000),
+                new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+            return [.. arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text } && a.Bounds.X + a.Bounds.Width > width + 0.5f)
+                .Select(a => ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value.Trim())];
+        }
+        // What the page already did before it had groups (a long word of a row's detail, the retention pills) is not this test's; the groups add nothing.
+        var before = await PastOf(page with { Groups = [] });
+        var past = (await PastOf(page)).Where(t => !before.Contains(t)).ToList();
+        past.ShouldBeEmpty(string.Join('\n', past));
+    }
+
     [Fact]
     public void TheStillNeededLineNamesOnlyTheNeededSettingsThatApplyWithoutAValue()
     {

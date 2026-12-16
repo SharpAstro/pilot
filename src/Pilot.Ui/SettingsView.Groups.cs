@@ -23,6 +23,10 @@ internal sealed partial class SettingsView<TSurface>
     /// <summary>The width of the list of groups, design units.</summary>
     internal const float JumpListWidth = 200f;
 
+    // Below this room the heading's hint goes under its title; the indent lines it up with the title, past the fold mark and the gap.
+    private const float HintBesideMin = 700f;
+    private const float HintIndent = 26f;
+
     private const float JumpRowHeight = 28f;
     private const float JumpMark = 3f;
 
@@ -245,9 +249,14 @@ internal sealed partial class SettingsView<TSurface>
         {
             parts.Add(Layout.Builder.Text(count, 12f, Body).WAuto());
         }
-        parts.Add(WrappedProse.Of(group.Hint, 12f, Faint, selectable: false).HAuto());
-        var heading = Layout.Builder.HStack([.. parts])
-            .WithGap(10f).Pad(8f, 10f).WStar().HAuto()
+        var hint = WrappedProse.Of(group.Hint, 12f, Faint, selectable: false).WStar().HAuto();
+        // Beside the title when the page is wide; on a narrow one it goes under, with the row's whole width, so the title and count never leave it
+        // a sliver where a long word would hang past the page's edge (a wrap puts one word on a line whatever the room).
+        var body = RowRoom < HintBesideMin
+            ? Layout.Builder.VStack(Layout.Builder.HStack([.. parts]).WithGap(10f).CrossCenter().WStar().HAuto(), hint.Pad(HintIndent, 0f)).WithGap(2f).WStar().HAuto()
+            : Layout.Builder.HStack([.. parts, hint]).WithGap(10f).CrossCenter().WStar().HAuto();
+        var heading = body
+            .Pad(8f, 10f).WStar().HAuto()
             .BgHover(Palette.Current.RowHoverBg)
             .Follows(new HitResult.ButtonHit($"settings:group:{group.Key}"), _ => ToggleGroup(group.Key))
             .Activatable(_ => ToggleGroup(group.Key))
