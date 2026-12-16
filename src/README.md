@@ -1849,6 +1849,21 @@ legs; the node refuses a merge or a landing from it, a card's included. The CLI 
 session by `CLAUDE_CODE_SESSION_ID` and sends it under that session's name. A session the node resumes keeps Remote
 Control on if it had it.
 
+It runs outside every repo, so it lacks what a dev session gets from its checkout; four gaps are closed (PIL1862):
+
+- **A repo by name.** `--repo` of `issue create` and `flight create` takes a repo's name or `owner/name` as `pilot repos`
+  lists it, on this node and over the LAN. A value that is not rooted and names no folder from the caller's is sent as given, and
+  the node finds the checkout among its own repos (`RepoByName`); an unknown name is refused naming the known ones. A path works as before.
+- **House rules.** The rules' `## Acting in a repo` section tells it to read the repo's CLAUDE.md files (checkout up to the
+  drive root, with their `@` imports) and PILOT.md before it acts there. The text names no repo, so the brief's fingerprint
+  does not move with the repos the node has read.
+- **Memory.** The same section points it at the dev memory of that checkout, `<config dir>/projects/<checkout path with every
+  character that is not an ASCII letter or digit turned into '-'>/memory/MEMORY.md` (`ClaudeProjectFolders`, with the config dir
+  `CLAUDE_CONFIG_DIR` or `~/.claude`), and has it write an owner's standing rule said in the chat there, in that memory's
+  format. The stream watchtower's file tools on such a memory folder are allowed without a prompt, as are those inside its own folder.
+- **Builds and tests.** `pilot run` runs where it is called, the watchtower's folder, so the rules send builds and tests through
+  `mcp__pilot__run` with `--cwd <the plane>`.
+
 ```bash
 pilot tell <text…>                             # to the watchtower, whichever session it is now
 pilot tell --card <id> <text…>                 # the same, about a card: its whole context goes ahead of your words
