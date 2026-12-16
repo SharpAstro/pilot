@@ -29,6 +29,9 @@ internal sealed partial class ChatView<TSurface>
     internal const float MeterBarWidth = 110f;
     internal const float MeterBarHeight = 6f;
     internal const float MeterRowHeight = 18f;
+
+    /// <summary>The space over the bar that centres it in the row: (<see cref="MeterRowHeight"/> - <see cref="MeterBarHeight"/>) / 2, declared so no view computes a size.</summary>
+    internal const float MeterBarTop = 6f;
     internal const float SwitchNoteHeight = 16f;
 
     private static string ModelOf(string pair) => pair.Contains('-') ? pair[..pair.IndexOf('-')] : pair;
@@ -124,7 +127,7 @@ internal sealed partial class ChatView<TSurface>
         var fraction = ChatMeter.Fraction(row);
         var fill = MeterFill(Palette.Current, near);
         var bar = Layout.Builder.VStack(
-                Layout.Builder.Spacer().RowH((MeterRowHeight - MeterBarHeight) / 2f),
+                Layout.Builder.Spacer().RowH(MeterBarTop),
                 MeterBar(fraction, fill).RowH(MeterBarHeight))
             .WFixed(MeterBarWidth).RowH(MeterRowHeight);
         var parts = new List<Layout.Node> { bar.WFixed(MeterBarWidth) };
