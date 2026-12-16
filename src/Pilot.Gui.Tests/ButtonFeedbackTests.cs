@@ -100,7 +100,7 @@ public sealed class ButtonFeedbackTests
     public async Task AThrownFaultOfTheNodesWireIsARefusalInItsMessage(Type fault)
     {
         var presses = Counting(out _);
-        var why = await presses.PressAsync("k", "k:go", _ => throw (Exception)Activator.CreateInstance(fault, "the node is gone")!, TestContext.Current.CancellationToken);
+        var why = await presses.PressAsync("k", "k:go", _ => throw (Exception)Activator.CreateInstance(fault, "the node is gone").ShouldNotBeNull(), TestContext.Current.CancellationToken);
 
         why.ShouldBe("the node is gone");
         presses.RefusedOf("k").ShouldBe("the node is gone");
@@ -170,6 +170,7 @@ public sealed class ButtonFeedbackTests
     [
         (@"^settings:[^:]+-range:(scope|handle):", "a range row's scope and handle pills only set which range and which handle the next pair press moves: local state, no command on the node"),
         (@"^settings:[^:]+:(choose$|tracker:)", "a repo list's Choose opens the node's repos and a tracker pill sets which tracker the next Add uses: local state, no command on the node (the Add itself goes through Presses)"),
+        (@"^settings:(group|hidden|jump):", "a group heading's fold, the line that shows a group's hidden settings and a jump list entry only change what the Settings page draws or where it scrolls: local state, no command on the node"),
         (@"^about:(toggle|restart)$", "the About card's fold, and a restart of this window, not a command on the node"),
         (@"^night:toggle$", "the window's palette"),
         (@"^settings:keep:", "the Notifications page's keep time: the window's own setting, kept in the GUI's settings file, no command on the node"),

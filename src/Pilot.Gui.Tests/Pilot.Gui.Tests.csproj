@@ -45,6 +45,8 @@
 
   <!-- The design sample the node's design tests use (a prototype of three screens, clean at every design size): the Designs page plays it. -->
   <ItemGroup>
+    <!-- The node's real settings (labels, details, defaults, choices), for the Settings page captures: the file stays current by itself (SettingKeysTests). -->
+    <Content Include="..\Pilot.Node.Tests\Fixtures\setting-keys.txt" Link="Fixtures\setting-keys.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\Pilot.Node.Tests\Fixtures\Designs\sample.prototype.json" Link="Fixtures\Designs\sample.prototype.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Fixtures\Designs\targets.prototype.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

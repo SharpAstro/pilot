@@ -53,9 +53,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         if (mine is null)
         {
             // The id names another command: that is a client's mistake, not a retry, and must not return the other's result.
-            return earlier!.Verb != command.Verb || earlier.Target != command.Target
-                ? state.Complete(command, $"request id {id} was used for {earlier.Verb} {earlier.Target}; a retry sends the same command")
-                : await earlier.Result.Task.WaitAsync(cancellationToken);
+            var prior = earlier ?? throw new InvalidOperationException($"request id {id} was seen but holds no earlier command");
+            return prior.Verb != command.Verb || prior.Target != command.Target
+                ? state.Complete(command, $"request id {id} was used for {prior.Verb} {prior.Target}; a retry sends the same command")
+                : await prior.Result.Task.WaitAsync(cancellationToken);
         }
 
         try
@@ -324,9 +325,9 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         _fromCard.Value = false;
         mark.HandlerStarted = Clock.GetUtcNow();
         var result = await RouteAsync(command, cancellationToken);
-        if (result.Ok && !fromCard && !assistantsYourOnly && DecisionSources.IsDirect(command.Verb, command.Args))
+        if (result.Ok && !fromCard && !assistantsYourOnly && DecisionSources.IsDirect(command.Verb, command.Args)
+            && DecisionSources.KindOf(command.Verb, command.Args) is { } kind)
         {
-            var kind = DecisionSources.KindOf(command.Verb, command.Args)!;
             state.RecordDecision(command.Target, kind, DecisionSources.QuestionOf(command), [], DecisionSources.ChoiceOf(command),
                 command.Who, ByKindOf(command, standing), DecisionSources.ReasonOf(command));
         }
@@ -467,7 +468,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 {
                     return state.Complete(command, notHeld);
                 }
-                heldPicture = Path.GetFullPath(Get<Attachments>().PathOf(Attachments.IdeaOwner, pictureId!, pictureExt!));
+                heldPicture = Path.GetFullPath(Get<Attachments>().PathOf(Attachments.IdeaOwner, pictureId ?? throw new InvalidOperationException("a kept card image has no id"), pictureExt ?? throw new InvalidOperationException("a kept card image has no extension")));
             }
             if (command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal))
             {

@@ -128,10 +128,10 @@ public sealed class GoAroundCapTests : LegHoldTestsBase
         set.Error.ShouldBeNull();
         set.Way.ShouldBe("max-go-arounds saved as 2, and in force now");
         models.MaxGoArounds.ShouldBe(2);
-        (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == NodeSettings.MaxGoAroundsKey).Value.ShouldBe("2");
+        (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == NodeSettings.MaxGoAroundsKey).Value.ShouldBe("2");
         foreach (var bad in new[] { "0", "51", "many" })
         {
-            (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["max-go-arounds", bad], Who = "tests" }, Ct)).Response!.Error.ShouldBe("max-go-arounds takes a number, 1 to 50");
+            (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["max-go-arounds", bad], Who = "tests" }, Ct)).Response.ShouldNotBeNull().Error.ShouldBe("max-go-arounds takes a number, 1 to 50");
         }
     }
 }

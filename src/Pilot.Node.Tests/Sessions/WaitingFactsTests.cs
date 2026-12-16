@@ -104,7 +104,7 @@ public sealed class WaitingFactsTests : IDisposable
             Lines.ToolResult("toolu_a"));
 
         facts.PendingTool.ShouldNotBeNull().Name.ShouldBe("Bash");
-        facts.PendingTool!.At.ShouldBe(DateTimeOffset.Parse("2026-10-24T08:00:01Z"));
+        facts.PendingTool.ShouldNotBeNull().At.ShouldBe(DateTimeOffset.Parse("2026-10-24T08:00:01Z"));
     }
 
     [Fact]
@@ -172,7 +172,7 @@ public sealed class WaitingFactsTests : IDisposable
         var back = JsonSerializer.Deserialize(json, PilotJsonContext.Default.SessionRow);
 
         back.ShouldBe(row);
-        back!.WaitingSince.ShouldNotBeNull();
+        back.ShouldNotBeNull().WaitingSince.ShouldNotBeNull();
         back.Asking.ShouldBe("Bash: ls");
         back.Gone.ShouldBeTrue();
         // A row that is none of it says none of it.

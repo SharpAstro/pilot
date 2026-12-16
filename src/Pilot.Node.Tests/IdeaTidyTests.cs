@@ -216,7 +216,7 @@ public sealed class IdeaTidyTests : IDisposable
 
         var copies = IdeaImagePrompt.Copies($"a\n![x](pilot-attachment:{id}.png)\n![y](pilot-attachment:nothere.png)\n![z](https://example.com/z.png)", attachments);
 
-        copies.ShouldBe([attachments.FindIdeaImage(id)!.Value.Path]);
+        copies.ShouldBe([attachments.FindIdeaImage(id).ShouldNotBeNull().Path]);
         IdeaImagePrompt.Copies("no images", attachments).ShouldBeEmpty();
     }
 

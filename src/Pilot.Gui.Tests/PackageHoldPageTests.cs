@@ -144,7 +144,7 @@ public sealed class PackageHoldPageTests
         }
         // A .png path is the stem of the frames; anything else is a folder.
         var stem = capture.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? capture[..^4] : Path.Combine(capture, "package-hold");
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(stem))!);
+        Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(stem)));
         File.WriteAllBytes($"{stem}-{name}.png", SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, width, height));
     }
 
@@ -159,7 +159,7 @@ public sealed class PackageHoldPageTests
     {
         var held = Line(Flight(FlightState.Held, [Wait()]), Leg("encoder", 1, LegState.Planned, Wait("3.23.7")), Leg("render", 2, LegState.Planned));
         var flying = Line(Flight(FlightState.Flying, code: "TIA1612"), Leg("encoder", 1, LegState.Planned, Wait("3.23.7"), "TIA1612"));
-        held.StateDetail.ShouldBe($"waiting for PNG243, {LongId} 3.23 on nuget.org");
+        held.StateDetail.ShouldBe($"encoder is next, waiting for PNG243 to land, {LongId} 3.23 on nuget.org");
 
         foreach (var (name, line, detail, mode) in new[]
         {
@@ -213,7 +213,8 @@ public sealed class PackageHoldPageTests
             if (!detail)
             {
                 tips.ShouldContain(held.Title, "list");
-                tips.ShouldContain(wait);
+                // The wait is in the state cell's hover, after what its word means (#1891).
+                tips.ShouldContain(t => t != null && t.Contains(wait.Replace("waiting for PNG243,", "waiting for PNG243 to land,"), StringComparison.Ordinal));
                 tips.ShouldContain(held.Legs);
                 tips.ShouldContain($"holding for {LongId} 3.23.7");
             }

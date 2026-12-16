@@ -101,7 +101,10 @@ public sealed partial class FlightCommander
             foreach (var followUp in made)
             {
                 var current = state.Flights().First(f => f.Code == waiter.Code);
-                var code = followUp.Flight!;
+                if (followUp.Flight is not { } code)
+                {
+                    continue;
+                }
                 if (string.Equals(code, waiter.Code, StringComparison.Ordinal)
                     || current.RepoFollowUps.Any(u => Same(u, followUp) || string.Equals(u.Flight, code, StringComparison.Ordinal))
                     || current.Connections.Contains(code, StringComparer.Ordinal)
@@ -282,7 +285,7 @@ public sealed partial class FlightCommander
         // made now and is connected to it afterwards, under the lock again.
         var toConnect = new List<FollowUpFlight>();
         // A flight made earlier whose connect failed is connected again.
-        toConnect.AddRange(landing.RepoFollowUps.Where(f => Unconnected(landing, f)).Select(f => new FollowUpFlight(f, f.Flight!, f.Node is { Length: > 0 } n ? n : Machine)));
+        toConnect.AddRange(landing.RepoFollowUps.SelectMany(f => Unconnected(landing, f) && f.Flight is { } followUpFlight ? new[] { new FollowUpFlight(f, followUpFlight, f.Node is { Length: > 0 } n ? n : Machine) } : []));
         await OffLockAsync(async () =>
         {
             await EnsureLocalFollowUpFlightsAsync(landing, false, toConnect, cancellationToken);
@@ -329,12 +332,16 @@ public sealed partial class FlightCommander
         foreach (var verdict in verdicts.Where(v => v.Reason is null))
         {
             var peer = facts.Single(f => ReferenceEquals(f.Facts, verdict.Facts)).Peer;
+            if (verdict.Facts.Checkout is not { } checkout)
+            {
+                continue;
+            }
             CommandResult result;
             try
             {
                 result = await peer.SendAsync(new CommandRequest
                 {
-                    Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(verdict.Facts.Checkout!), Who = "land", Args = [item.Display, followUp.Title],
+                    Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(checkout), Who = "land", Args = [item.Display, followUp.Title],
                 }, cancellationToken);
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or System.Net.WebSockets.WebSocketException)
@@ -352,7 +359,7 @@ public sealed partial class FlightCommander
             }
             refused.Add($"{verdict.Name}: refused it ({result.Error ?? "it made no flight"})");
         }
-        var why = verdicts.Where(v => v.Reason is not null).Select(v => v.Said!).Concat(refused);
+        var why = verdicts.Where(v => v.Reason is not null).Select(v => v.Said).OfType<string>().Concat(refused);
         throw new FlightException($"no node of the fleet takes {followUp.Repo}#{followUp.Issue.ToString(CultureInfo.InvariantCulture)}: {string.Join("; ", why)}");
     }
 }

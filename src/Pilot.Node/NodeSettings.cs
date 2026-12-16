@@ -119,6 +119,8 @@ public sealed record NodeSettings
 
     // Where a bench may run in Azure (#823). A subscription and a resource group both set turn cloud benches on; every other key has a
     // default, and nothing here is secret but the service principal's secret, which is shown as set or not, never as itself.
+    /// <summary>The Cloud benches switch (PIL1896): off means every bench runs on this machine whatever Azure values are saved; unset it is on exactly when a subscription and a resource group are saved.</summary>
+    public const string BenchCloudKey = "bench-cloud";
     public const string BenchSubscriptionKey = "bench-subscription";
     public const string BenchResourceGroupKey = "bench-resource-group";
     public const string BenchRegionKey = "bench-region";
@@ -148,7 +150,7 @@ public sealed record NodeSettings
 
     /// <summary>The bench-cloud keys (#823), in the order the Settings page shows them.</summary>
     public static IReadOnlyList<string> BenchKeys { get; } =
-        [BenchSubscriptionKey, BenchResourceGroupKey, BenchRegionKey, BenchVmSizeKey, BenchImageKey, BenchSpotPriceKey, BenchMonthlyCapKey, BenchAuthKey, BenchSpAppIdKey, BenchSpTenantKey, BenchSpSecretKey];
+        [BenchCloudKey, BenchSubscriptionKey, BenchResourceGroupKey, BenchRegionKey, BenchVmSizeKey, BenchImageKey, BenchSpotPriceKey, BenchMonthlyCapKey, BenchAuthKey, BenchSpAppIdKey, BenchSpTenantKey, BenchSpSecretKey];
 
     /// <summary>Whether <paramref name="key"/> is a bench-cloud key.</summary>
     public static bool IsBenchKey(string key) => BenchKeys.Contains(key);
@@ -311,6 +313,12 @@ public sealed record NodeSettings
     /// <summary>The Shortcut API token (<see cref="ShortcutTokenKey"/>) that reads a story's title; the <c>SHORTCUT_API_TOKEN</c> variable wins over it. Never shown by the settings output beyond set or not.</summary>
     public string? ShortcutToken { get; init; }
 
+    /// <summary>The Cloud benches switch (<see cref="BenchCloudKey"/>) as saved; null when it says nothing, and then <see cref="BenchCloudEffective"/> reads the subscription and the resource group.</summary>
+    public bool? BenchCloudOn { get; init; }
+
+    /// <summary>Whether cloud benches are on: the switch when saved, else on exactly when a subscription and a resource group are both saved, so nobody's benches change.</summary>
+    public bool BenchCloudEffective => BenchCloudOn ?? (BenchSubscription is { Length: > 0 } && BenchResourceGroup is { Length: > 0 });
+
     /// <summary>The Azure subscription a cloud bench's VM is made in (<see cref="BenchSubscriptionKey"/>), a GUID; with <see cref="BenchResourceGroup"/> it turns cloud benches on, and left out they are off.</summary>
     public string? BenchSubscription { get; init; }
 
@@ -349,6 +357,9 @@ public sealed record NodeSettings
     /// (cloud benches are off, every bench stays on the node's machine), or a service principal that is missing a part.
     /// </summary>
     public (BenchCloud? Cloud, string? Why) BenchCloudOrWhy() => BenchCloud.From(this);
+
+    /// <summary><see cref="BenchCloudOrWhy"/> without asking the <see cref="BenchCloudKey"/> switch: for what ends and deletes a VM that is already up, and for pricing the benches already run.</summary>
+    public (BenchCloud? Cloud, string? Why) BenchCloudRegardless() => BenchCloud.From(this, respectSwitch: false);
 
     public int? LanPort { get; init; }
 
@@ -607,6 +618,7 @@ public sealed record NodeSettings
                     WorkerLadderKey => JsonValue.Create(WorkerLadder),
                     JobPlaneOutputKey => JsonValue.Create(JobPlaneOutput),
                     JobBuildCacheKey => JsonValue.Create(JobBuildCache),
+                    BenchCloudKey => JsonValue.Create(BenchCloudOn),
                     LanPortKey => JsonValue.Create(LanPort),
                     MaxJobsKey => JsonValue.Create(MaxJobs),
                     MaxGoAroundsKey => JsonValue.Create(MaxGoArounds),
@@ -625,7 +637,7 @@ public sealed record NodeSettings
                     HeavyMemoryKey => JsonValue.Create(HeavyMemoryGigabytes),
                     BenchSpotPriceKey => JsonValue.Create(BenchSpotPrice),
                     BenchMonthlyCapKey => JsonValue.Create(BenchMonthlyCap),
-                    JobPriorityKey => JsonValue.Create(Pilot.Node.Flights.JobPriorities.Name(JobPriority!.Value)),
+                    JobPriorityKey => JobPriority is { } priority ? JsonValue.Create(Pilot.Node.Flights.JobPriorities.Name(priority)) : null,
                     RepoRootsKey or PriorityReposKey or RepoTrackersKey or NoAutoMergeReposKey or SubTaskReposKey => new JsonArray([.. values.Select(v => (JsonNode?)JsonValue.Create(v))]),
                     _ => JsonValue.Create(values[0]),
                 };
@@ -640,7 +652,7 @@ public sealed record NodeSettings
             }
             root[FleetRangesField] = fleet;
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
+        Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(file)));
         var temp = file + ".tmp";
         using (var stream = File.Create(temp))
         using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
@@ -671,6 +683,7 @@ public sealed record NodeSettings
         JobBuildCacheKey => JobBuildCache is { } buildCache ? [buildCache ? "on" : "off"] : null,
         LanPortKey => LanPort is { } port ? [port.ToString(CultureInfo.InvariantCulture)] : null,
         ShortcutTokenKey => ShortcutToken is { } token ? [token] : null,
+        BenchCloudKey => BenchCloudOn is { } cloudOn ? [cloudOn ? "on" : "off"] : null,
         BenchSubscriptionKey => BenchSubscription is { } subscription ? [subscription] : null,
         BenchResourceGroupKey => BenchResourceGroup is { } group ? [group] : null,
         BenchRegionKey => BenchRegion is { } region ? [region] : null,
@@ -873,6 +886,14 @@ public sealed record NodeSettings
                 return clear
                     ? (settings with { ShortcutToken = null }, null)
                     : One() is { } secret ? (settings with { ShortcutToken = secret }, null) : (null, "shortcut-token takes the API token, one word");
+            case BenchCloudKey:
+                if (clear)
+                {
+                    return (settings with { BenchCloudOn = null }, null);
+                }
+                return OnOff(One()) is { } cloudSwitch
+                    ? (settings with { BenchCloudOn = cloudSwitch }, null)
+                    : (null, "bench-cloud takes on or off (unset, it is on exactly when bench-subscription and bench-resource-group are saved)");
             case BenchSubscriptionKey:
                 if (clear)
                 {
@@ -934,8 +955,8 @@ public sealed record NodeSettings
                 {
                     return (settings with { BenchAuth = null }, null);
                 }
-                return One()?.ToLowerInvariant() is AuthAzLogin or AuthServicePrincipal
-                    ? (settings with { BenchAuth = One()!.ToLowerInvariant() }, null)
+                return One()?.ToLowerInvariant() is (AuthAzLogin or AuthServicePrincipal) and { } auth
+                    ? (settings with { BenchAuth = auth }, null)
                     : (null, $"bench-auth takes {AuthAzLogin} (the machine's az login) or {AuthServicePrincipal} (bench-sp-app-id, bench-sp-tenant and bench-sp-secret)");
             case BenchSpAppIdKey:
                 if (clear)
@@ -952,7 +973,7 @@ public sealed record NodeSettings
                 }
                 return Guid.TryParseExact(One(), "D", out var tenantId)
                     ? (settings with { BenchSpTenant = tenantId.ToString("D") }, null)
-                    : IsDomainName(One()) ? (settings with { BenchSpTenant = One()!.ToLowerInvariant() }, null)
+                    : One() is { } domain && IsDomainName(domain) ? (settings with { BenchSpTenant = domain.ToLowerInvariant() }, null)
                     : (null, "bench-sp-tenant takes the tenant id (a GUID) or its domain, as in contoso.onmicrosoft.com");
             case BenchSpSecretKey:
                 return clear
@@ -1363,7 +1384,7 @@ public sealed record NodeSettings
                 {
                     return (null, $"{role} {why}");
                 }
-                roles[role] = range!.ToString();
+                roles[role] = range.ToString();
                 return (settings with { Roles = roles }, null);
             }
             default:

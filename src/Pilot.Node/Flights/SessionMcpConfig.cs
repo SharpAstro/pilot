@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Pilot.Contracts;
 
 namespace Pilot.Node.Flights;
 
@@ -121,7 +122,10 @@ public static partial class SessionMcpConfig
                 {
                     foreach (var name in declared.Where(n => repoServers[n] is not null && servers[n] is null))
                     {
-                        servers[name] = repoServers[name]!.DeepClone();
+                        if (repoServers[name] is { } declaredServer)
+                        {
+                            servers[name] = declaredServer.DeepClone();
+                        }
                     }
                 }
             }
@@ -150,7 +154,7 @@ public static partial class SessionMcpConfig
         var path = http is { } endpoint ? Path.Combine(folder, SessionsFolder, $"{Safe(endpoint.Session)}-{file}") : Path.Combine(folder, file);
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(PathFolder.Of(path));
             if (!File.Exists(path) || File.ReadAllText(path) != text)
             {
                 // A config with a token is full command access as that session: the owner's alone.

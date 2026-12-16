@@ -35,33 +35,33 @@ public static partial class PilotCommand
             // a --why the command did not take, and a --why typed anyway became title words).
             var create = Action(new Command("create", "A flight on an issue of this repo, and its plane") { Arguments = { issue, title }, Options = { repo, anyway, unblocks, actingOn } },
                 (p, client, ct) => Send(client, Verbs.CreateFlight, Verbs.RepoTarget(RepoPath(client, p.GetValue(repo), cwd)),
-                    [p.GetValue(issue)!, .. p.GetValue(title) ?? [], .. p.GetValue(anyway) ? new[] { Verbs.AnywayFlag } : [], .. p.GetValue(unblocks) is { Length: > 0 } leg ? new[] { $"{Verbs.UnblocksFlag}={leg}" } : []], who, ct, p.GetValue(actingOn)));
+                    [p.GetRequiredValue(issue), .. p.GetValue(title) ?? [], .. p.GetValue(anyway) ? new[] { Verbs.AnywayFlag } : [], .. p.GetValue(unblocks) is { Length: > 0 } leg ? new[] { $"{Verbs.UnblocksFlag}={leg}" } : []], who, ct, p.GetValue(actingOn)));
 
             var other = Arg("other", "The flight it waits for");
             var connect = Action(new Command("connect", "The flight holds until the other, a flight of this node or of a reachable one, has landed") { Arguments = { code, other } },
-                (p, client, ct) => Send(client, Verbs.Connect, Verbs.FlightTarget(p.GetValue(code)!), [p.GetValue(other)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.Connect, Verbs.FlightTarget(p.GetRequiredValue(code)), [p.GetRequiredValue(other)], who, ct));
 
             var disconnectAnyway = new Option<bool>(Verbs.AnywayFlag) { Description = "Drop a connection the controller chose as the answer to an overlap (the person's to give)" };
             var disconnect = Action(new Command("disconnect", "Undo a connect: the flight stops waiting for the other (on this node or another) and flies when nothing else holds it") { Arguments = { code, other }, Options = { disconnectAnyway, actingOn } },
-                (p, client, ct) => Send(client, Verbs.Disconnect, Verbs.FlightTarget(p.GetValue(code)!), [p.GetValue(other)!, .. p.GetValue(disconnectAnyway) ? new[] { Verbs.AnywayFlag } : []], who, ct, p.GetValue(actingOn)));
+                (p, client, ct) => Send(client, Verbs.Disconnect, Verbs.FlightTarget(p.GetRequiredValue(code)), [p.GetRequiredValue(other), .. p.GetValue(disconnectAnyway) ? new[] { Verbs.AnywayFlag } : []], who, ct, p.GetValue(actingOn)));
 
             var fly = Action(new Command("fly", "Stop the flight's wait for a package nuget.org does not serve: it flies now") { Arguments = { code } },
-                (p, client, ct) => Send(client, Verbs.FlyAnyway, Verbs.FlightTarget(p.GetValue(code)!), [], who, ct));
+                (p, client, ct) => Send(client, Verbs.FlyAnyway, Verbs.FlightTarget(p.GetRequiredValue(code)), [], who, ct));
 
             var level = Arg("level", "urgent, high, medium, low, or none to clear it");
             var priority = Action(new Command("priority", "Set the Priority field of the flight's issue (none clears it)") { Arguments = { code, level } },
-                (p, client, ct) => Send(client, Verbs.FlightPriority, Verbs.FlightTarget(p.GetValue(code)!), [p.GetValue(level)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.FlightPriority, Verbs.FlightTarget(p.GetRequiredValue(code)), [p.GetRequiredValue(level)], who, ct));
 
             var move = Action(new Command("move", "Hand the flight to the best willing node of the fleet: its plane is pushed and checked, and this node stops flying it") { Arguments = { code }, Options = { actingOn } },
-                (p, client, ct) => Send(client, Verbs.MoveFlight, Verbs.FlightTarget(p.GetValue(code)!), [], who, ct, p.GetValue(actingOn)));
+                (p, client, ct) => Send(client, Verbs.MoveFlight, Verbs.FlightTarget(p.GetRequiredValue(code)), [], who, ct, p.GetValue(actingOn)));
 
             var adoptFrom = new Option<string>("--from") { Description = "The node whose flight this is: it has been silent longer than adopt-after, and this node holds its last copy of the flight", Required = true };
             var adopt = Action(new Command("adopt", "Take over a flight whose node is down: its plane is made from the branch it pushed, its legs and PR come from the last copy of that node, and the issue and PR say so") { Arguments = { code }, Options = { adoptFrom, actingOn } },
-                (p, client, ct) => Send(client, Verbs.AdoptFlight, Verbs.FlightTarget(p.GetValue(code)!), [p.GetValue(adoptFrom)!], who, ct, p.GetValue(actingOn)));
+                (p, client, ct) => Send(client, Verbs.AdoptFlight, Verbs.FlightTarget(p.GetRequiredValue(code)), [p.GetRequiredValue(adoptFrom)], who, ct, p.GetValue(actingOn)));
 
             var prTitle = Words("title", "The PR's title after the code; else the flight's", required: false);
             var pr = Action(new Command("pr", "Push the plane and open its PR") { Arguments = { code, prTitle } },
-                (p, client, ct) => Send(client, Verbs.OpenPr, Verbs.FlightTarget(p.GetValue(code)!), p.GetValue(prTitle) ?? [], who, ct));
+                (p, client, ct) => Send(client, Verbs.OpenPr, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(prTitle) ?? [], who, ct));
 
             var head = Arg("head", "The head commit you reviewed; the merge is refused if the PR moved past it");
             var method = new Option<string?>("--method") { Description = "squash (the default), rebase or merge" };
@@ -77,80 +77,80 @@ public static partial class PilotCommand
                 (p, client, ct) =>
                 {
                     var how = p.GetValue(method) ?? (p.GetValue(rebase) ? "rebase" : p.GetValue(mergeCommit) ? "merge" : p.GetValue(squash) ? "squash" : null);
-                    string[] args = how is null ? [p.GetValue(head)!] : [p.GetValue(head)!, how];
-                    return Send(client, Verbs.Merge, Verbs.FlightTarget(p.GetValue(code)!), args, who, ct, p.GetValue(actingOn));
+                    string[] args = how is null ? [p.GetRequiredValue(head)] : [p.GetRequiredValue(head), how];
+                    return Send(client, Verbs.Merge, Verbs.FlightTarget(p.GetRequiredValue(code)), args, who, ct, p.GetValue(actingOn));
                 });
 
             var land = Action(new Command("land", "The flight's work is in: its plane goes, its branch and code stay") { Arguments = { code }, Options = { actingOn } },
-                (p, client, ct) => Send(client, Verbs.Land, Verbs.FlightTarget(p.GetValue(code)!), [], who, ct, p.GetValue(actingOn)));
+                (p, client, ct) => Send(client, Verbs.Land, Verbs.FlightTarget(p.GetRequiredValue(code)), [], who, ct, p.GetValue(actingOn)));
 
             var withdrawWhy = Words("reason", "Why the flight is a mistake (required: it goes on the Handled card)");
             var withdraw = Action(new Command("withdraw", "End a mistaken flight that never did any work: its sessions, plane and branch go and its code is free; refused with a PR or commits past its base") { Arguments = { code, withdrawWhy }, Options = { actingOn } },
-                (p, client, ct) => Send(client, Verbs.WithdrawFlight, Verbs.FlightTarget(p.GetValue(code)!), p.GetValue(withdrawWhy) ?? [], who, ct, p.GetValue(actingOn)));
+                (p, client, ct) => Send(client, Verbs.WithdrawFlight, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(withdrawWhy) ?? [], who, ct, p.GetValue(actingOn)));
 
             var reviewStart = Action(new Command("review", "Start a fresh reviewer on the flight's branch (flight pr starts one by itself)") { Arguments = { code } },
-                (p, client, ct) => Send(client, Verbs.StartReview, Verbs.FlightTarget(p.GetValue(code)!), [], who, ct));
+                (p, client, ct) => Send(client, Verbs.StartReview, Verbs.FlightTarget(p.GetRequiredValue(code)), [], who, ct));
 
             var allowWhy = Words("why", "Why one more round is worth it", required: false);
             var allowRound = Action(new Command("allow-round", "Allow one more review round on a flight whose review loop was held for making no progress") { Arguments = { code, allowWhy } },
-                (p, client, ct) => Send(client, Verbs.AllowRound, Verbs.FlightTarget(p.GetValue(code)!), p.GetValue(allowWhy) ?? [], who, ct));
+                (p, client, ct) => Send(client, Verbs.AllowRound, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(allowWhy) ?? [], who, ct));
 
             var retryMore = new Argument<string[]>("more") { Description = "More landed flights' codes", Arity = ArgumentArity.ZeroOrMore };
             var branchRetry = Action(new Command("branch-retry", "Let the node push the delete of a landed flight's branch again after origin refused it (the next sweep tries once more)") { Arguments = { code, retryMore } },
-                (p, client, ct) => Send(client, Verbs.BranchRetry, Verbs.FlightTarget(p.GetValue(code)!), p.GetValue(retryMore) ?? [], who, ct));
+                (p, client, ct) => Send(client, Verbs.BranchRetry, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(retryMore) ?? [], who, ct));
 
             var ciAnswer = new Argument<string>("answer") { Description = "continue (raise the cap by one budget), land-green (land what is green) or split (split the flight)" };
             ciAnswer.AcceptOnlyFromAmong(Verbs.CiContinue, Verbs.CiLandGreen, Verbs.CiSplit);
             var ciBudget = Action(new Command("ci-budget", "Answer a flight whose CI spend passed flight-ci-budget: continue, land what is green, or split") { Arguments = { code, ciAnswer }, Options = { actingOn } },
-                (p, client, ct) => Send(client, Verbs.CiBudget, Verbs.FlightTarget(p.GetValue(code)!), [p.GetValue(ciAnswer)!], who, ct, p.GetValue(actingOn)));
+                (p, client, ct) => Send(client, Verbs.CiBudget, Verbs.FlightTarget(p.GetRequiredValue(code)), [p.GetRequiredValue(ciAnswer)], who, ct, p.GetValue(actingOn)));
 
             var clearWhy = Words("why", "Why the flight is cleared to land", required: false);
             var clear = Action(new Command("clear", "Clear a flight held in a holding pattern (its review passed with notes) to land: its merge is no longer held") { Arguments = { code, clearWhy } },
-                (p, client, ct) => Send(client, Verbs.Clear, Verbs.FlightTarget(p.GetValue(code)!), p.GetValue(clearWhy) ?? [], who, ct));
+                (p, client, ct) => Send(client, Verbs.Clear, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(clearWhy) ?? [], who, ct));
 
             var noteId = new Argument<string>("id") { Description = "The note's id in the last passed review (R<round>.<n>)" };
             var noteAnswer = new Argument<string>("answer") { Description = "not work (needs no change) or addressed (done, named by file:line, a commit, a leg or a job)" };
             noteAnswer.AcceptOnlyFromAmong("not work", "addressed");
             var noteEvidence = Words("evidence", "The evidence: why nothing is to be done, or where it was done");
             var noteEnd = Action(new Command("note-end", "Record one not-blocking note of a flight's last passed review as ended, with evidence, and settle the hold: no owner's word needed") { Arguments = { code, noteId, noteAnswer, noteEvidence } },
-                (p, client, ct) => Send(client, Verbs.NoteEnd, Verbs.FlightTarget(p.GetValue(code)!), [p.GetValue(noteId)!, p.GetValue(noteAnswer)!, .. p.GetValue(noteEvidence) ?? []], who, ct));
+                (p, client, ct) => Send(client, Verbs.NoteEnd, Verbs.FlightTarget(p.GetRequiredValue(code)), [p.GetRequiredValue(noteId), p.GetRequiredValue(noteAnswer), .. p.GetValue(noteEvidence) ?? []], who, ct));
 
             var holdWhy = Words("why", "Not read: the node refuses the command", required: false);
             var hold = Action(new Command("hold", "Refused by the node (pilot #1271): a review that passed with notes has its review-notes leg planned by the node, so there is no holding pattern to take. The leg makes the notes; the owner's word clears a hold with flight clear") { Arguments = { code, holdWhy } },
-                (p, client, ct) => Send(client, Verbs.Hold, Verbs.FlightTarget(p.GetValue(code)!), p.GetValue(holdWhy) ?? [], who, ct));
+                (p, client, ct) => Send(client, Verbs.Hold, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(holdWhy) ?? [], who, ct));
 
             var groundWhy = Words("why", "Why the flight is grounded");
             var ground = Action(new Command("ground", "Put a flight on the owner's hold: the node starts nothing for it and takes no outward step, an armed merge is disarmed, until flight unground") { Arguments = { code, groundWhy } },
-                (p, client, ct) => Send(client, Verbs.Ground, Verbs.FlightTarget(p.GetValue(code)!), p.GetValue(groundWhy) ?? [], who, ct));
+                (p, client, ct) => Send(client, Verbs.Ground, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(groundWhy) ?? [], who, ct));
 
             var ungroundWhy = Words("why", "Why the hold is released", required: false);
             var unground = Action(new Command("unground", "Release the owner's hold on a flight: it takes its next due step") { Arguments = { code, ungroundWhy } },
-                (p, client, ct) => Send(client, Verbs.Unground, Verbs.FlightTarget(p.GetValue(code)!), p.GetValue(ungroundWhy) ?? [], who, ct));
+                (p, client, ct) => Send(client, Verbs.Unground, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(ungroundWhy) ?? [], who, ct));
 
             // plan: a planner worker plans the legs from the issue; planned: what it says when it is done.
             var planCorrect = new Option<string?>("--correct") { Description = "Start the planner to correct this one planned leg (with its brief and the validator's no-go report), planning it again under its name or with --replaces, never remove then plan" };
             var planFlight = Action(new Command("plan", "Start a planner in the plane: it reads the issue and the code and plans the legs") { Arguments = { code }, Options = { planCorrect } },
-                (p, client, ct) => Send(client, Verbs.PlanFlight, Verbs.FlightTarget(p.GetValue(code)!), p.GetValue(planCorrect) is { Length: > 0 } leg ? [Verbs.CorrectArg + leg] : [], who, ct));
+                (p, client, ct) => Send(client, Verbs.PlanFlight, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(planCorrect) is { Length: > 0 } leg ? [Verbs.CorrectArg + leg] : [], who, ct));
             var replanDesign = new Argument<string>("design") { Description = DesignIdHelp };
             var designReplan = Action(new Command("replan-design", "Move a flight to a design's newer published version and have it re-planned: its recorded version and prototype hash change, the issue is told, a fresh planner starts") { Arguments = { code, replanDesign } },
-                (p, client, ct) => Send(client, Verbs.DesignReplan, Verbs.FlightTarget(p.GetValue(code)!), [p.GetValue(replanDesign)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.DesignReplan, Verbs.FlightTarget(p.GetRequiredValue(code)), [p.GetRequiredValue(replanDesign)], who, ct));
             var plannedSummary = Words("summary", "The plan in a line or two", required: false);
             var planned = Action(new Command("planned", "The planner is done: a card shows the legs and starts the first") { Arguments = { code, plannedSummary } },
-                (p, client, ct) => Send(client, Verbs.Planned, Verbs.FlightTarget(p.GetValue(code)!), p.GetValue(plannedSummary) ?? [], who, ct));
+                (p, client, ct) => Send(client, Verbs.Planned, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(plannedSummary) ?? [], who, ct));
             var overlapWhy = Words("why", "Why it looks like part of the other");
             var overlapFiles = new Option<string[]>("--file") { Description = "A file both flights change (repo-relative, as flight touches names it); give it once per file", AllowMultipleArgumentsPerToken = false };
             var overlapPick = new Option<string?>("--pick") { Description = "What flight touches picked for this flight: fold (this node's flight only) or connect (the default); the card's title says it" };
             overlapPick.AcceptOnlyFromAmong(Verbs.OverlapPickFold, Verbs.OverlapPickConnect);
             var overlap = Action(new Command("overlap", "The planner found the flight to overlap another, on this node or another: asks the controller to fold it in (this node only), connect it or plan in parallel") { Arguments = { code, other, overlapWhy }, Options = { overlapFiles, overlapPick } },
-                (p, client, ct) => Send(client, Verbs.Overlap, Verbs.FlightTarget(p.GetValue(code)!),
-                    [p.GetValue(other)!, .. (p.GetValue(overlapPick) is { } pick ? new[] { Verbs.OverlapPickArg + pick } : []), .. (p.GetValue(overlapFiles) ?? []).Select(f => Verbs.OverlapFileArg + f), .. p.GetValue(overlapWhy) ?? []], who, ct));
+                (p, client, ct) => Send(client, Verbs.Overlap, Verbs.FlightTarget(p.GetRequiredValue(code)),
+                    [p.GetRequiredValue(other), .. (p.GetValue(overlapPick) is { } pick ? new[] { Verbs.OverlapPickArg + pick } : []), .. (p.GetValue(overlapFiles) ?? []).Select(f => Verbs.OverlapFileArg + f), .. p.GetValue(overlapWhy) ?? []], who, ct));
             var touchedFiles = Words("file", "A file the flight's legs will change, repo-relative, as many as the legs have");
             var touches = Action(new Command("touches", "The planner's overlap check: compares the files its legs will change with every other flight in the air on every node and every open PR, and says fold, connect or parallel for each") { Arguments = { code, touchedFiles } },
-                (p, client, ct) => Send(client, Verbs.Touches, Verbs.FlightTarget(p.GetValue(code)!), p.GetValue(touchedFiles) ?? [], who, ct));
+                (p, client, ct) => Send(client, Verbs.Touches, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(touchedFiles) ?? [], who, ct));
             var separate = Action(new Command("separate", "Plan the flight in parallel with the other despite the overlap: a fresh planner is started, told the answer") { Arguments = { code, other } },
-                (p, client, ct) => Send(client, Verbs.Separate, Verbs.FlightTarget(p.GetValue(code)!), [p.GetValue(other)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.Separate, Verbs.FlightTarget(p.GetRequiredValue(code)), [p.GetRequiredValue(other)], who, ct));
             var connectOverlap = Action(new Command("connect-overlap", "Answer an overlap by connecting the flight to the other (on this node or another): it holds until the other has landed, and a fresh planner is started, told the answer") { Arguments = { code, other } },
-                (p, client, ct) => Send(client, Verbs.ConnectOverlap, Verbs.FlightTarget(p.GetValue(code)!), [p.GetValue(other)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.ConnectOverlap, Verbs.FlightTarget(p.GetRequiredValue(code)), [p.GetRequiredValue(other)], who, ct));
             // archive: a landed flight leaves the live state for the archive store (PIL1083); --landed does every landed one that can go.
             var archiveCode = new Argument<string?>("code") { Description = "The landed flight's code; leave it out with --landed", Arity = ArgumentArity.ZeroOrOne };
             var archiveLanded = new Option<bool>("--landed") { Description = "Every landed flight that can be archived; names the ones it leaves and why" };

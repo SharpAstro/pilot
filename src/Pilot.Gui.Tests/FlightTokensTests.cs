@@ -23,7 +23,7 @@ public sealed class FlightTokensTests
 
     private static SpendReport Today()
     {
-        var sample = SessionsCapture.LoadSnapshot(SessionsCapture.SamplePath).Spend!.Reports.Single(r => r.Window == "today");
+        var sample = SessionsCapture.LoadSnapshot(SessionsCapture.SamplePath).Spend.ShouldNotBeNull().Reports.Single(r => r.Window == "today");
         SpendRow Row(string key, long tokens) => new() { Key = key, Messages = 1, Tokens = tokens, Weighted = tokens / 4, Share = 0 };
         // The sample's own rows (TIA1611 3,000,000, ORB204 800,000, and the ledger's no-flight row) plus three more, out of order.
         return sample with { Flights = [.. sample.Flights, Row("PIL328", 1_500_000), Row("SE9", 50_000), Row("DE7", 2_250_000)] };
@@ -55,6 +55,7 @@ public sealed class FlightTokensTests
         var (chrome, vessel) = Chrome(1600);
         using var _ = vessel;
         chrome.Flights.Mode = FlightsViewMode.List;
+        chrome.Play.ShowEverything();
         var screen = FlightsPage();
         chrome.Flights.Render(screen, new RectF32(0, 0, 1600, 900));
 

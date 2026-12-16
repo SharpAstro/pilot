@@ -27,7 +27,7 @@ public sealed class NotesLegFinishingTests : ReviewTestsBase
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
         F(flight.Code).Holding.ShouldNotBeNull();
-        _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         return flight;
     }
 
@@ -52,11 +52,11 @@ public sealed class NotesLegFinishingTests : ReviewTestsBase
     public async Task ALegThatFinishesDoneWhileItsReviewerStartIsHeldGetsNoSecondLegAndNoCardAndTheFreshReviewEndsTheHold()
     {
         var flight = await PassedWithNote("1");
-        var reviewed = F(flight.Code).Review!.ReviewedHead!;
+        var reviewed = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
         var notesLeg = _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg);
         (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, notesLeg.Name), "controller", "anyway")).Error.ShouldBeNull();
         await Started(_legs, flight.Code);
-        var worker = _state.Legs(flight.Code).Single(l => l.Name == notesLeg.Name).Worker!;
+        var worker = _state.Legs(flight.Code).Single(l => l.Name == notesLeg.Name).Worker.ShouldNotBeNull();
         CommitNote(flight);
         // Every step the node planned for the leg is ticked, as a worker does before it finishes.
         for (var step = 1; step <= _state.Legs(flight.Code).Single(l => l.Name == notesLeg.Name).Checklist.Length; step++)
@@ -70,11 +70,11 @@ public sealed class NotesLegFinishingTests : ReviewTestsBase
         _workers.Hold = gate.Task;
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, notesLeg.Name), worker, "done", Made)).Error.ShouldBeNull();
         _legs.Starting(flight.Code).ShouldBeTrue();
-        F(flight.Code).Review!.ReviewedHead.ShouldBe(reviewed);
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(reviewed);
 
         // The PR still reports the reviewed head: the look and the settling plan, ring and raise nothing for it.
         await Checks().LookAsync(Ct);
-        (await _legs.SettleNodeHoldAsync(flight.Code, F(flight.Code).Holding!.Since, Ct)).ShouldBeFalse();
+        (await _legs.SettleNodeHoldAsync(flight.Code, F(flight.Code).Holding.ShouldNotBeNull().Since, Ct)).ShouldBeFalse();
         (await _legs.RestorePrReadyAsync(flight.Code, reviewed, Ct)).ShouldBeFalse();
         NothingForTheOldHead(flight.Code, legs);
         _state.Legs(flight.Code).ShouldNotContain(l => l.Name == $"{LegCommander.ReviewNotesLeg}-2");
@@ -93,19 +93,19 @@ public sealed class NotesLegFinishingTests : ReviewTestsBase
     public async Task APlaneHeadPastTheReviewedHeadWithNoReviewerStartOutPlansRingsAndReleasesNothingPastTheHoldBound()
     {
         var flight = await PassedWithNote("2");
-        var reviewed = F(flight.Code).Review!.ReviewedHead!;
+        var reviewed = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
         // The review-notes leg is taken out by the node, so none is on the way and the hold records no owner's remove (#1408):
         // were the fresh review not due, the sweep would plan one again for the old head's notes.
         foreach (var leg in _state.Legs(flight.Code).Where(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg, StringComparison.Ordinal)))
         {
             (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, leg.Name), "node", "the sweep is under test")).Error.ShouldBeNull();
         }
-        F(flight.Code).Holding!.RemovedNotes.ShouldBeNull();
+        F(flight.Code).Holding.ShouldNotBeNull().RemovedNotes.ShouldBeNull();
         // The push done and the review row not yet written: the plane is past the reviewed head, no reviewer is being started.
         CommitNote(flight);
         Git(flight.Worktree, "rev-parse", "HEAD").Trim().ShouldNotBe(reviewed);
         _legs.Starting(flight.Code).ShouldBeFalse();
-        var since = F(flight.Code).Holding!.Since;
+        var since = F(flight.Code).Holding.ShouldNotBeNull().Since;
         var clock = new ManualTime(since);
         var checks = Checks(clock);
 

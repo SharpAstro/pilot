@@ -17,9 +17,9 @@ namespace Pilot.Node;
 /// command line can.
 /// </summary>
 /// <remarks>
-/// Three fixes need a person, and say so rather than going around them: the firewall rule and the Defender exclusions ask
-/// for elevation (one prompt each, on this machine's screen), and the trust prompt is Claude Code's own, so the fix opens <c>claude</c> in the folder in a
-/// window that says what it is for. gh's login is a person's alone.
+/// Some fixes need a person, and say so rather than going around them: the firewall rule, the Defender exclusions and the crash-dump setting
+/// ask for elevation (one prompt each, on this machine's screen, and only on the person's press), the trust prompt is Claude Code's own, so the
+/// fix opens <c>claude</c> in the folder in a window that says what it is for, and gh's login opens a window that runs <c>gh auth login</c>.
 /// </remarks>
 public sealed class NodeSetup(NodeOptions options, string nodePath, string profileRoot)
 {
@@ -224,7 +224,19 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         });
 
         var (gh, ghLine) = GhSignedIn();
-        checks.Add(new SetupCheck { Key = GhKey, Title = "GitHub CLI signed in", Ok = gh, Line = gh ? ghLine : $"{ghLine}: run gh auth login (updates, PRs and issues go through it)" });
+        // gh signs in in a console window of its own (a browser or a code to type); with gh missing there is nothing to open, and
+        // with nobody at the desktop nobody to answer it.
+        var ghCanOpen = !gh && !ghLine.StartsWith("gh is not on PATH", StringComparison.Ordinal) && CanPrompt();
+        checks.Add(new SetupCheck
+        {
+            Key = GhKey,
+            Title = "GitHub CLI signed in",
+            Ok = gh,
+            Line = gh ? ghLine : $"{ghLine} (updates, PRs and issues go through it)" + (ghCanOpen ? ": Sign in opens a window that runs gh auth login" : ""),
+            Fix = ghCanOpen ? "Sign in (opens a window)" : null,
+            Prompts = ghCanOpen ? true : null,
+            ByHand = gh ? null : ["gh auth login"],
+        });
 
         var shortcut = ShortcutToken() is { Length: > 0 };
         checks.Add(new SetupCheck
@@ -232,7 +244,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             Key = ShortcutKey,
             Title = "Shortcut token",
             Ok = shortcut,
-            Line = shortcut ? "set: a flight on a Shortcut story (sc-N) takes its title from the card" : "no token: a Shortcut flight needs its title given; set shortcut-token (pilot settings) or SHORTCUT_API_TOKEN to read it from the card",
+            Line = shortcut ? "set: a flight on a Shortcut story (sc-N) takes its title from the card" : "no token: a Shortcut flight needs its title given. The token is a secret only you have: enter it in the Shortcut token setting on this page, or give the node SHORTCUT_API_TOKEN, to read the title from the card",
             Optional = true,
         });
 
@@ -297,13 +309,27 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 }
                 Autostart.RemoveBuddy(Runs);
                 return null;
+            case CrashDumpsKey:
+                return await Task.Run(() => FixCrashDumps(install: true), cancellationToken);
+            case NoCrashDumpsKey:
+                return await Task.Run(() => FixCrashDumps(install: false), cancellationToken);
+            case GhKey:
+                if (!CanPrompt())
+                {
+                    return "this node runs where nobody can answer a window: run gh auth login in a terminal on this machine";
+                }
+                return OpenShell("pilot: sign in to GitHub", "gh auth login") ? null : "no window opened: run gh auth login in a terminal";
             case HooksKey:
             {
+                if (AllowHookUrl(NodeWire.HooksRoute) is { } notAllowed)
+                {
+                    return notAllowed;
+                }
                 var output = new StringWriter();
                 return HookCommands.Hooks(install: true, SettingsFile, HookSocket(), nodePath, output, output, HttpPort, HttpToken) == 0 ? null : output.ToString().Trim();
             }
             case MergeGuardKey:
-                return InstallMergeGuard();
+                return AllowHookUrl(NodeWire.HooksGuardRoute) ?? InstallMergeGuard();
             case ClaudePermissionsKey:
                 return InstallClaudePermissions();
             case McpKey:
@@ -359,7 +385,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 // Recorded in Claude Code's file, carefully (ClaudeTrust); the prompt in a window only when that cannot be.
                 // A folder is given by a card or a person: only one the node starts a session in is trusted, so a typo cannot trust an arbitrary folder.
                 var asked = folder is { Length: > 0 };
-                var target = asked ? Path.GetFullPath(folder!) : options.WatchtowerFolder;
+                var target = folder is { Length: > 0 } givenFolder ? Path.GetFullPath(givenFolder) : options.WatchtowerFolder;
                 if (asked && WhyNoTrust(target) is { } refusal)
                 {
                     return refusal;
@@ -379,7 +405,43 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             case ToastsKey:
                 return await SendTestToastAsync(cancellationToken);
             default:
-                return $"setup takes {string.Join(", ", new[] { AutostartKey, NoAutostartKey, BuddyAutostartKey, NoBuddyAutostartKey, HooksKey, MergeGuardKey, ClaudePermissionsKey, McpKey, GuardHooksKey, BuildRspKey, UserSkillsKey, LanKey, FirewallKey, FirewallLeftoversKey, DefenderKey, TrustKey, ToastsKey })}, not {key}";
+                return $"setup takes {string.Join(", ", new[] { AutostartKey, NoAutostartKey, BuddyAutostartKey, NoBuddyAutostartKey, HooksKey, MergeGuardKey, ClaudePermissionsKey, McpKey, GuardHooksKey, BuildRspKey, UserSkillsKey, LanKey, FirewallKey, FirewallLeftoversKey, DefenderKey, TrustKey, GhKey, ToastsKey, CrashDumpsKey, NoCrashDumpsKey })}, not {key}";
+        }
+    }
+
+    /// <summary>
+    /// Adds the node's own loopback hooks URL for <paramref name="route"/> to <c>allowedHttpHookUrls</c> in Claude Code's settings when the person
+    /// has such a list that leaves it out (Claude Code would skip the hook); null when it is there or was added, else why not. Nothing else in the
+    /// list is touched.
+    /// </summary>
+    private string? AllowHookUrl(string route)
+    {
+        if (HttpPort <= 0)
+        {
+            return null;
+        }
+        try
+        {
+            var text = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile) : "";
+            var url = HookCommands.HooksUrl(HttpPort, route);
+            if (!HookCommands.UrlNotAllowed(text, url))
+            {
+                return null;
+            }
+            var root = HookCommands.Parse(text);
+            if (root["allowedHttpHookUrls"] is not JsonArray allowed)
+            {
+                return $"{SettingsFile}: allowedHttpHookUrls is not a list";
+            }
+            allowed.Add((JsonNode?)url);
+            var temp = SettingsFile + ".pilot.tmp";
+            File.WriteAllText(temp, root.ToJsonString(), new System.Text.UTF8Encoding(false));
+            AtomicFile.Replace(temp, SettingsFile);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return $"{SettingsFile}: {ex.Message}";
         }
     }
 
@@ -407,7 +469,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         // The file, not options.Saved: set node user-skills is applied live, and Saved is the file as the node started with it.
         if (!(NodeSettings.Read(options.SettingsFile).UserSkills ?? true))
         {
-            return new SetupCheck { Key = UserSkillsKey, Title = Title, Ok = false, Optional = true, Line = "user-skills is off: the node installs none" };
+            return new SetupCheck { Key = UserSkillsKey, Title = Title, Ok = false, Optional = true, Line = "user-skills is off: the node installs none", Fix = "Turn on" };
         }
         try
         {
@@ -451,8 +513,17 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         return await toaster.SendTest(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The setup check's key for the crash-dump setting.</summary>
+    /// <summary>The setup check's key for the crash-dump setting; its press asks Windows for administrator rights, once, for both registry values.</summary>
     public const string CrashDumpsKey = "crash-dumps";
+
+    /// <summary>The key that takes <see cref="CrashDumpsKey"/>'s two values out again, through the same prompt. Named like no-autostart.</summary>
+    public const string NoCrashDumpsKey = "no-crash-dumps";
+
+    /// <summary>What a refused administrator prompt says: the row stays as it was.</summary>
+    public const string WindowsRefused = "Windows was not given permission; nothing was changed";
+
+    /// <summary>Where the elevated script leaves why it failed, in the data folder, for the node to read (as Defender's script leaves its record).</summary>
+    public const string CrashDumpErrorFile = "crash-dumps-setup.error";
 
     /// <summary>Whether Windows Error Reporting's LocalDumps applies here: Windows only. A test replaces it.</summary>
     public bool CrashDumpsApply { get; init; } = OperatingSystem.IsWindows();
@@ -460,8 +531,28 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
     /// <summary>The LocalDumps setting for pilot-node.exe as HKLM holds it: its DumpType and DumpFolder, null for each that is not set. A test replaces it; the real one only reads.</summary>
     public Func<(int? DumpType, string? Folder)> CrashDumpSetting { get; init; } = ReadCrashDumpSetting;
 
+    /// <summary>
+    /// Whether somebody can answer a Windows prompt on this node's machine: false for a node that runs as a service or with no interactive
+    /// desktop, where the prompt would wait for nobody. A press that puts a prompt on the screen is not offered then. A test replaces it.
+    /// </summary>
+    public Func<bool> CanPrompt { get; init; } = () => Environment.UserInteractive;
+
+    /// <summary>Opens a console window that runs a command for a person (the title says what for); false when it did not open. A test replaces it.</summary>
+    public Func<string, string, bool> OpenShell { get; init; } = OpenShellWindow;
+
     /// <summary>The registry key WER reads a per-application dump setting from.</summary>
     public const string LocalDumpsKey = @"SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\pilot-node.exe";
+
+    // Set while an elevated fix waits for Windows: the check says so itself (SetupCheck.Waiting) so a second window and the terminal say the
+    // same, and the generation moves at its start and its end so the node's cached checks are measured again at both.
+    private int _waiting;
+    private int _generation;
+    private volatile string? _crashSaid;
+
+    /// <summary>Moves when an elevated fix starts waiting for Windows and when it ends; the node measures the checks again when it differs from the cached one's.</summary>
+    public int FixGeneration => Volatile.Read(ref _generation);
+
+    private string CrashDumpFolder() => Path.Combine(options.DataFolder, "crash-dumps");
 
     private static (int? DumpType, string? Folder) ReadCrashDumpSetting()
     {
@@ -480,18 +571,148 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         }
     }
 
-    /// <summary>The reg commands that make WER write a dump of pilot-node.exe when it crashes: HKLM, so an administrator runs them (setup never elevates for it).</summary>
-    public string CrashDumpCommand() =>
-        $"reg add \"HKLM\\{LocalDumpsKey}\" /v DumpFolder /t REG_EXPAND_SZ /d \"{Path.Combine(options.DataFolder, "crash-dumps")}\" /f && reg add \"HKLM\\{LocalDumpsKey}\" /v DumpType /t REG_DWORD /d 1 /f";
+    /// <summary>The reg commands that make WER write a dump of pilot-node.exe when it crashes, for someone who runs them by hand as an administrator.</summary>
+    public string[] CrashDumpCommands() =>
+    [
+        $"reg add \"HKLM\\{LocalDumpsKey}\" /v DumpFolder /t REG_EXPAND_SZ /d \"{CrashDumpFolder()}\" /f",
+        $"reg add \"HKLM\\{LocalDumpsKey}\" /v DumpType /t REG_DWORD /d 1 /f",
+    ];
 
-    /// <summary>A crash that leaves a dump: WER LocalDumps set for pilot-node.exe. Writing HKLM needs an administrator, so a missing setting lists the commands and has no button.</summary>
+    /// <summary>The reg command that takes the setting out again: only the key for pilot-node.exe, which is all Install writes.</summary>
+    public string[] CrashDumpRemoveCommands() => [$"reg delete \"HKLM\\{LocalDumpsKey}\" /f"];
+
+    /// <summary>
+    /// A crash that leaves a dump: WER LocalDumps set for pilot-node.exe. Missing, the row says in words what Install does and carries the
+    /// commands behind "show the commands"; installed, it names the folder and offers Remove. Both go through one administrator prompt on this
+    /// machine's screen, so with nobody to answer it (<see cref="CanPrompt"/>) no button is offered and the line says why.
+    /// </summary>
     public SetupCheck CrashDumpsCheck()
     {
         const string Title = "Crash dumps";
         var (type, folder) = CrashDumpSetting();
-        return type is not null && !string.IsNullOrEmpty(folder)
-            ? new SetupCheck { Key = CrashDumpsKey, Title = Title, Ok = true, Optional = true, Line = $"Windows Error Reporting writes a dump (type {type}) of a pilot-node crash to {folder}" }
-            : new SetupCheck { Key = CrashDumpsKey, Title = Title, Ok = false, Optional = true, Line = $"a pilot-node crash leaves no dump; run once as an administrator: {CrashDumpCommand()}" };
+        var waiting = Volatile.Read(ref _waiting) != 0;
+        var said = _crashSaid;
+        var canPrompt = CanPrompt();
+        if (waiting)
+        {
+            return new SetupCheck { Key = CrashDumpsKey, Title = Title, Ok = false, Optional = true, Waiting = true, Prompts = true, Line = "waiting for Windows: answer its administrator prompt; the setting is read again when it ends" };
+        }
+        if (type is not null && !string.IsNullOrEmpty(folder))
+        {
+            return new SetupCheck
+            {
+                Key = CrashDumpsKey,
+                Title = Title,
+                Ok = true,
+                Optional = true,
+                Line = $"Windows keeps a crash dump of pilot-node in {folder} (dump type {type}). Remove asks Windows for administrator rights again",
+                Said = said,
+                Prompts = canPrompt ? true : null,
+                ByHand = CrashDumpRemoveCommands(),
+                Also = canPrompt ? new SetupAction { Label = "Remove it", Key = NoCrashDumpsKey } : null,
+            };
+        }
+        return new SetupCheck
+        {
+            Key = CrashDumpsKey,
+            Title = Title,
+            Ok = false,
+            Optional = true,
+            Line = canPrompt
+                ? $"Keep a crash dump when pilot-node crashes: Windows Error Reporting then writes one to {CrashDumpFolder()}. Install asks Windows once for administrator rights to set that"
+                : $"Keep a crash dump when pilot-node crashes: Windows Error Reporting would write one to {CrashDumpFolder()}. This node runs where nobody can answer Windows' administrator prompt, so there is no button: show the commands and run them as an administrator",
+            Said = said,
+            ByHand = CrashDumpCommands(),
+            Fix = canPrompt ? "Install it" : null,
+            Prompts = canPrompt ? true : null,
+        };
+    }
+
+    private static string PsQuoted(string text) => "'" + text.Replace("'", "''", StringComparison.Ordinal) + "'";
+
+    /// <summary>The one elevated script for both values (install) or the key (remove); on a failure it leaves its message in <paramref name="errorFile"/> and exits 1.</summary>
+    internal string CrashDumpScript(bool install, string errorFile)
+    {
+        var key = PsQuoted(@"HKLM:\" + LocalDumpsKey);
+        var body = install
+            ? $"New-Item -ItemType Directory -Force -Path {PsQuoted(CrashDumpFolder())} | Out-Null\nNew-Item -Path {key} -Force | Out-Null\nNew-ItemProperty -Path {key} -Name DumpFolder -PropertyType ExpandString -Value {PsQuoted(CrashDumpFolder())} -Force | Out-Null\nNew-ItemProperty -Path {key} -Name DumpType -PropertyType DWord -Value 1 -Force | Out-Null"
+            : $"if (Test-Path -LiteralPath {key}) {{ Remove-Item -LiteralPath {key} -Recurse -Force }}";
+        return $"$ErrorActionPreference = 'Stop'\ntry {{\n{body}\n}} catch {{\nSet-Content -LiteralPath {PsQuoted(errorFile)} -Value $_.Exception.Message\nexit 1\n}}\n";
+    }
+
+    /// <summary>
+    /// Writes (<paramref name="install"/>) or takes out the LocalDumps setting with one elevated script, so one prompt; null when it now reads
+    /// as asked, else why not. The answer is the registry read afterwards, never the press. A refused prompt (nothing ran) is told apart
+    /// from a script that ran and failed, which leaves its message in a file the node reads.
+    /// </summary>
+    private string? FixCrashDumps(bool install)
+    {
+        if (!CrashDumpsApply)
+        {
+            return "Windows Error Reporting's dump setting applies on Windows only";
+        }
+        if (!CanPrompt())
+        {
+            return "this node runs where nobody can answer Windows' administrator prompt: show the commands and run them as an administrator";
+        }
+        _crashSaid = null;
+        var errorFile = Path.Combine(options.DataFolder, CrashDumpErrorFile);
+        var script = Path.Combine(Path.GetTempPath(), $"pilot-{Guid.NewGuid():N}.ps1");
+        try
+        {
+            Directory.CreateDirectory(options.DataFolder);
+            File.Delete(errorFile);
+            File.WriteAllText(script, CrashDumpScript(install, errorFile), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            Interlocked.Exchange(ref _waiting, 1);
+            Interlocked.Increment(ref _generation);
+            bool ran;
+            try
+            {
+                ran = RunElevated(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "conhost.exe"),
+                    $"--headless pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\"");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _waiting, 0);
+                Interlocked.Increment(ref _generation);
+            }
+            string? problem;
+            if (!ran)
+            {
+                problem = WindowsRefused;
+            }
+            else if (File.Exists(errorFile))
+            {
+                problem = $"Windows ran the script and it failed: {File.ReadAllText(errorFile).Trim()}";
+            }
+            else
+            {
+                var (type, folder) = CrashDumpSetting();
+                var set = type is not null && !string.IsNullOrEmpty(folder);
+                problem = install == set ? null
+                    : install ? "Windows ran the script, but the registry still shows no crash-dump setting for pilot-node.exe"
+                    : "Windows ran the script, but the registry still holds the crash-dump setting for pilot-node.exe";
+            }
+            _crashSaid = problem;
+            return problem;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _crashSaid = $"the setup script could not be written or read: {e.Message}";
+            return _crashSaid;
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(script);
+                File.Delete(errorFile);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // A temp file left behind is harmless; the answer is already given.
+            }
+        }
     }
 
     /// <summary>
@@ -558,7 +779,13 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             }
             if (HttpPort > 0 && HookCommands.UrlNotAllowed(text, HookCommands.HooksUrl(HttpPort, NodeWire.HooksRoute)))
             {
-                return new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = $"allowedHttpHookUrls in {SettingsFile} does not include {HookCommands.HooksUrl(HttpPort, NodeWire.HooksRoute)}, so Claude Code skips pilot's HTTP hooks: add that URL" };
+                // The fix allows the URL and then installs the hooks, which changes nothing when they are in: the button names the second only when it happens.
+                var url = HookCommands.HooksUrl(HttpPort, NodeWire.HooksRoute);
+                var add = $"add {url} to allowedHttpHookUrls in {SettingsFile}";
+                var skips = $"allowedHttpHookUrls in {SettingsFile} does not include {url}, so Claude Code skips pilot's HTTP hooks";
+                return HooksInstalled()
+                    ? new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = skips, Fix = "Allow the URL", ByHand = [add] }
+                    : new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = $"{skips}; they are not installed for {nodePath} either", Fix = "Allow and install hooks", ByHand = [add, "pilot settings setup hooks"] };
             }
             return HooksInstalled()
                 ? new SetupCheck { Key = HooksKey, Title = Title, Ok = true, Line = $"in {SettingsFile}" }
@@ -572,7 +799,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
 
     private static bool HasHttpHooks(string text) =>
         HookCommands.Parse(text)["hooks"] is JsonObject hooks && hooks.Any(p => p.Value is JsonArray entries
-            && entries.OfType<JsonObject>().Where(e => e["hooks"] is JsonArray).SelectMany(e => e["hooks"]!.AsArray()).Any(h => HookCommands.IsLoopbackHttp(h, NodeWire.HooksRoute)));
+            && entries.OfType<JsonObject>().Select(e => e["hooks"]).OfType<JsonArray>().SelectMany(a => a).Any(h => HookCommands.IsLoopbackHttp(h, NodeWire.HooksRoute)));
 
     /// <summary>Whether Claude Code's settings hold pilot's hook on every event, for this node's binary.</summary>
     public bool HooksInstalled()
@@ -606,7 +833,12 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             }
             if (HttpPort > 0 && HookCommands.UrlNotAllowed(text, HookCommands.HooksUrl(HttpPort, NodeWire.HooksGuardRoute)))
             {
-                return new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"allowedHttpHookUrls in {SettingsFile} does not include {HookCommands.HooksUrl(HttpPort, NodeWire.HooksGuardRoute)}, so Claude Code skips the merge guard: add that URL" };
+                var url = HookCommands.HooksUrl(HttpPort, NodeWire.HooksGuardRoute);
+                var add = $"add {url} to allowedHttpHookUrls in {SettingsFile}";
+                var skips = $"allowedHttpHookUrls in {SettingsFile} does not include {url}, so Claude Code skips the merge guard";
+                return MergeGuard.Installed(text, nodePath, HttpPort, HttpToken)
+                    ? new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = skips, Fix = "Allow the URL", ByHand = [add] }
+                    : new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"{skips}; it is not installed for {nodePath} either", Fix = "Allow and install guard", ByHand = [add, "pilot settings setup merge-guard"] };
             }
             return MergeGuard.Installed(text, nodePath, HttpPort, HttpToken)
                 ? new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = true, Line = $"in {SettingsFile}: gh pr merge, a merge by gh api and a push to a default branch are refused, pointing at pilot flight merge; a node session's direct dotnet test is refused, pointing at pilot run" }
@@ -627,7 +859,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             var updated = MergeGuard.Install(text, nodePath, HttpPort, HttpToken);
             if (updated != text)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(SettingsFile))!);
+                Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(SettingsFile)));
                 var temp = SettingsFile + ".pilot.tmp";
                 File.WriteAllText(temp, updated, new System.Text.UTF8Encoding(false));
                 AtomicFile.Replace(temp, SettingsFile);
@@ -701,7 +933,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             var updated = ClaudePermissions.Install(text, PermissionRules());
             if (updated != text)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(SettingsFile))!);
+                Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(SettingsFile)));
                 if (exists)
                 {
                     File.Copy(SettingsFile, SettingsFile + ".pilot-bak", overwrite: true);
@@ -928,7 +1160,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             var updated = GuardHooks.Install(text, folder);
             if (updated != text)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(SettingsFile)!);
+                Directory.CreateDirectory(PathFolder.Of(SettingsFile));
                 var temp = SettingsFile + ".pilot.tmp";
                 File.WriteAllText(temp, updated, new System.Text.UTF8Encoding(false));
                 AtomicFile.Replace(temp, SettingsFile);
@@ -1359,7 +1591,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             start.Environment["GH_NO_UPDATE_NOTIFIER"] = "1";
             // Seen like every other start (#933), so a unit test that reaches setup's real netsh, pwsh, gh or dotnet fails at once.
             ProcessStarts.Observe(SetupStartKind, start);
-            using var process = Process.Start(start)!;
+            using var process = Process.Start(start) ?? throw new InvalidOperationException($"{start.FileName} did not start");
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
             if (!process.WaitForExit(budget))
@@ -1390,6 +1622,33 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             }
             process.WaitForExit(TimeSpan.FromMinutes(2));
             return true;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    // A console window that runs one command for a person (gh auth login), titled and saying what it is for first.
+    private static bool OpenShellWindow(string title, string command)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+        try
+        {
+            var start = new ProcessStartInfo("pwsh") { UseShellExecute = true };
+            foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NoExit", "-Command" })
+            {
+                start.ArgumentList.Add(arg);
+            }
+            start.ArgumentList.Add(
+                $"$Host.UI.RawUI.WindowTitle = '{title.Replace("'", "''")}';" +
+                $"Write-Host 'pilot''s node opened this to run: {command.Replace("'", "''")}'; Write-Host 'Answer it here, then close this window.'; {command}");
+            ProcessStarts.Observe(SetupStartKind, start);
+            using var process = Process.Start(start);
+            return process is not null;
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {

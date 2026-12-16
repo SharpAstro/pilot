@@ -318,7 +318,7 @@ public sealed class TerminalInputTests
     public void EveryPageKeyAndGlobalKeyIsDeclaredOnTheFrame()
     {
         using var rig = new Rig();
-        var declared = rig.Frame().Select(a => a.Node.Shortcut).Where(c => c.HasValue).Select(c => c!.Value).ToHashSet();
+        var declared = rig.Frame().Select(a => a.Node.Shortcut).Where(c => c.HasValue).Select(c => c.ShouldNotBeNull()).ToHashSet();
         foreach (var (page, _, key) in TerminalRail.Keys)
         {
             declared.ShouldContain(TerminalRail.ChordFor(page), $"{page} Ctrl chord");

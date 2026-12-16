@@ -115,23 +115,23 @@ public sealed class BuddyPeekLinkTests
         // Opens the peek the way a person does: a click on the cat opens the chat, whose Sessions link goes to the peek.
         public PeekCard OpenPeek()
         {
-            var layout = Desk.Geometry!.Layout;
+            var layout = Desk.Geometry.ShouldNotBeNull().Layout;
             Click((layout.CatX + 100, layout.CatY + 80));
             // Opening the chat reads it again on the thread pool, which bumps the desk's Version and wakes it when it ends. Waited for
             // here, so it cannot land after a test reads Version (#1806: a Windows merge group read 3 where the wheel left 2).
             Woke.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken).ShouldBeTrue("the chat's refresh ended and woke the desk");
             Draw();
-            var chat = Desk.Geometry!.Layout.Card.ShouldBeOfType<ChatCard>();
+            var chat = Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeOfType<ChatCard>();
             var sessions = chat.Hits.Single(h => h.Id == ChatCard.SessionsId);
             layout = Desk.Geometry.Layout;
             Click((layout.CardX + sessions.X + 4, layout.CardY + sessions.Y + 4));
             Draw();
-            return Desk.Geometry!.Layout.Card.ShouldBeOfType<PeekCard>();
+            return Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeOfType<PeekCard>();
         }
 
         public (float X, float Y) Inside(CardHit hit)
         {
-            var layout = Desk.Geometry!.Layout;
+            var layout = Desk.Geometry.ShouldNotBeNull().Layout;
             return (layout.CardX + hit.X + 20, layout.CardY + hit.Y + 4);
         }
 
@@ -159,11 +159,11 @@ public sealed class BuddyPeekLinkTests
     {
         var rig = new Rig();
         var peek = rig.OpenPeek();
-        var layout = rig.Desk.Geometry!.Layout;
+        var layout = rig.Desk.Geometry.ShouldNotBeNull().Layout;
         var version = rig.Desk.Version;
         rig.Desk.Wheel(2, layout.CardX + 20, layout.CardY + 20);
         rig.Desk.Version.ShouldBe(version);
-        rig.Desk.Geometry!.Layout.Card.ShouldBeSameAs(peek);
+        rig.Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeSameAs(peek);
     }
 
     [Fact]
@@ -258,7 +258,7 @@ public sealed class BuddyPeekLinkTests
         rig.Desk.HoveredHit.ShouldBe("row:1");
         rig.Desk.OverRow.ShouldBeTrue("the host shows the hand cursor");
         rig.Draw(dark);
-        var hovered = rig.Desk.Geometry!.Layout.Card.ShouldBeOfType<PeekCard>();
+        var hovered = rig.Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeOfType<PeekCard>();
 
         hovered.Items.Count(i => i.Kind == CardItemKind.RowHover).ShouldBe(1);
         hovered.Height.ShouldBe(peek.Height, "nothing moves under the pointer");
@@ -287,7 +287,7 @@ public sealed class BuddyPeekLinkTests
 
         rig.Desk.PointerMoved(x, y);
         rig.Draw();
-        var hovered = rig.Desk.Geometry!.Layout.Card.ShouldBeOfType<PeekCard>();
+        var hovered = rig.Desk.Geometry.ShouldNotBeNull().Layout.Card.ShouldBeOfType<PeekCard>();
 
         hovered.Items.ShouldContain(i => i.Kind == CardItemKind.TipBox);
         var prefix = "SE1 · " + longName.Substring(0, 10);

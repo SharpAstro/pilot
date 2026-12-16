@@ -124,7 +124,7 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task TendFixerAsync(PrReviewRow review, CancellationToken cancellationToken)
     {
-        var pr = PrRef.Parse($"{review.Repo}#{review.Number}")!;
+        var pr = PrRef.Of(review.Repo, review.Number);
         PullRequest read;
         try
         {
@@ -211,12 +211,12 @@ public sealed partial class PrReviews
                 if (saved is { } made && notRemoved is not null)
                 {
                     RecordCarriedPatch(pr, made.Patch, made.Base);
-                    patchWords = $"What it committed or left uncommitted ({leftover!.Line}) is saved as the patch {made.Patch}, made on {CommitRefs.Short(made.Base)}, and its next fixer is told of the patch, but its worktree could not be removed ({LegCommander.OneLine(notRemoved)}), so the work is still in it and the hold rings about it.";
+                    patchWords = $"What it committed or left uncommitted ({leftover?.Line}) is saved as the patch {made.Patch}, made on {CommitRefs.Short(made.Base)}, and its next fixer is told of the patch, but its worktree could not be removed ({LegCommander.OneLine(notRemoved)}), so the work is still in it and the hold rings about it.";
                 }
                 else if (saved is { } madeGone)
                 {
                     RecordCarriedPatch(pr, madeGone.Patch, madeGone.Base);
-                    patchWords = $"What it committed or left uncommitted ({leftover!.Line}) is saved as the patch {madeGone.Patch}, made on {CommitRefs.Short(madeGone.Base)}, and its worktree is gone: the PR is not held for it, and its next fixer is told of the patch.";
+                    patchWords = $"What it committed or left uncommitted ({leftover?.Line}) is saved as the patch {madeGone.Patch}, made on {CommitRefs.Short(madeGone.Base)}, and its worktree is gone: the PR is not held for it, and its next fixer is told of the patch.";
                 }
                 else
                 {
@@ -381,7 +381,7 @@ public sealed partial class PrReviews
             var stoppedOnPurpose = sessions.Any(s => Ledger?.Find([s.SessionId, s.Id, .. s.EarlierSessionIds ?? []]) is { EndReason: not null and not SessionEndReasons.Finished and not SessionEndReasons.Crashed });
             if (!stoppedOnPurpose && review.FixerJob is { } ended && !string.Equals(review.FixerResumedJob, ended, StringComparison.Ordinal) && ResumeFixer is { } resume)
             {
-                if (Of(PrRef.Parse($"{review.Repo}#{review.Number}")!) is { } latest)
+                if (Of(PrRef.Of(review.Repo, review.Number)) is { } latest)
                 {
                     state.PutPrReview(latest with { FixerResumedJob = ended });
                 }
@@ -548,7 +548,7 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task FollowUpAsync(PrRef pr, PrReviewRow review, PullRequest read, CancellationToken cancellationToken, string? followWorktree = null)
     {
-        var worktree = followWorktree ?? review.FixWorktree!;
+        var worktree = followWorktree ?? review.FixWorktree ?? throw new InvalidOperationException($"{pr} has no fix worktree to follow up");
         var subject = Verbs.PrTarget(review.Repo, review.Number);
         if (review.FixerJob is { } job)
         {
@@ -709,9 +709,9 @@ public sealed partial class PrReviews
             return new TestMerge(TestMergeOutcome.Unknown);
         }
         string? fork = null;
-        foreach (var candidate in new[] { merged, reviewed }.Where(c => !string.IsNullOrEmpty(c)))
+        foreach (var candidate in new[] { merged, reviewed }.OfType<string>().Where(c => c.Length > 0))
         {
-            if ((await git.RunAsync(["merge-base", "--is-ancestor", candidate!, "HEAD"], worktree, cancellationToken)).Ok)
+            if ((await git.RunAsync(["merge-base", "--is-ancestor", candidate, "HEAD"], worktree, cancellationToken)).Ok)
             {
                 fork = candidate;
                 break;
@@ -719,9 +719,9 @@ public sealed partial class PrReviews
         }
         if (fork is null)
         {
-            foreach (var candidate in new[] { reviewed, merged }.Where(c => !string.IsNullOrEmpty(c)))
+            foreach (var candidate in new[] { reviewed, merged }.OfType<string>().Where(c => c.Length > 0))
             {
-                var found = await git.RunAsync(["merge-base", "HEAD", candidate!], worktree, cancellationToken);
+                var found = await git.RunAsync(["merge-base", "HEAD", candidate], worktree, cancellationToken);
                 if (found.Ok && found.Output.Trim() is { Length: > 0 } id)
                 {
                     fork = id;
@@ -838,7 +838,7 @@ public sealed partial class PrReviews
             }
         }
         state.CloseCardsAbout(Verbs.PrTarget(review.Repo, review.Number), "the fixer ended", FixLeftKind);
-        if (Of(PrRef.Parse($"{review.Repo}#{review.Number}")!) is { } latest)
+        if (Of(PrRef.Of(review.Repo, review.Number)) is { } latest)
         {
             state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
         }

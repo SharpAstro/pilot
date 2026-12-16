@@ -29,8 +29,8 @@ public sealed class KeptRestartTests : JobTestsBase
     {
         var made = RunKept(Kept(flags));
         made.Ok.ShouldBeTrue(made.Error);
-        await Until(made.Made!, j => j.State == JobState.Running);
-        return made.Made!;
+        await Until(made.Made.ShouldNotBeNull(), j => j.State == JobState.Running);
+        return made.Made.ShouldNotBeNull();
     }
 
     private CommandResult Stop(string id, string who = "owner") =>
@@ -57,7 +57,7 @@ public sealed class KeptRestartTests : JobTestsBase
         Row(given).Kept.ShouldNotBeNull().ShouldSatisfyAllConditions(
             k => k.MaxRestarts.ShouldBe(5),
             k => k.StopFile.ShouldBe(stopFile));
-        var loop = Fake!.Job(given).Launch.Loop.ShouldNotBeNull();
+        var loop = Fake.ShouldNotBeNull().Job(given).Launch.Loop.ShouldNotBeNull();
         loop.ShouldBe(new KeptLoop("test -f go", 5, KeptJob.MarkerOf(Row(given).LogPath), stopFile, TimeSpan.FromMilliseconds(10)));
     }
 
@@ -67,7 +67,7 @@ public sealed class KeptRestartTests : JobTestsBase
         var id = await StartKept();
 
         Row(id).Kept.ShouldNotBeNull().RestartIf.ShouldBeNull();
-        Fake!.Job(id).Launch.Loop.ShouldBeNull();
+        Fake.ShouldNotBeNull().Job(id).Launch.Loop.ShouldBeNull();
     }
 
     [Fact]
@@ -108,9 +108,9 @@ public sealed class KeptRestartTests : JobTestsBase
     public async Task TheRestartCountAndTheStepAreReadFromTheLogLinesAndJobLineShowsThem()
     {
         var id = await StartKept(Verbs.RestartIfArg, "true");
-        Row(id).Kept!.Restarts.ShouldBeNull();
+        Row(id).Kept.ShouldNotBeNull().Restarts.ShouldBeNull();
 
-        Fake!.Job(id).Print(KeptJob.RestartLine(1, 3, 1));
+        Fake.ShouldNotBeNull().Job(id).Print(KeptJob.RestartLine(1, 3, 1));
         var one = await Until(id, j => j.Kept?.Restarts == 1);
         one.Step.ShouldBe("restart 1 of 3");
         Pilot.Commands.PilotCommand.JobLine(one).ShouldContain("restart 1 of 3");
@@ -124,7 +124,7 @@ public sealed class KeptRestartTests : JobTestsBase
     public async Task ARunnerThatRecoversTheRowReadsTheCountAgainFromTheLog()
     {
         var id = await StartKept(Verbs.RestartIfArg, "true");
-        Fake!.Job(id).Print(KeptJob.RestartLine(1, 3, 1));
+        Fake.ShouldNotBeNull().Job(id).Print(KeptJob.RestartLine(1, 3, 1));
         await Until(id, j => j.Kept?.Restarts == 1);
         // Two more restarts while no node looked: the first node stops, the lines are written, the second node starts.
         await _jobs.StopAsync(CancellationToken.None);
@@ -141,7 +141,7 @@ public sealed class KeptRestartTests : JobTestsBase
             await second.Recovered.WaitAsync(WaitCeiling, Ct);
             var row = Row(id);
             row.State.ShouldBe(JobState.Running);
-            row.Kept!.Restarts.ShouldBe(3);
+            row.Kept.ShouldNotBeNull().Restarts.ShouldBe(3);
             row.Step.ShouldBe("restart 3 of 3");
         }
         finally
@@ -154,7 +154,7 @@ public sealed class KeptRestartTests : JobTestsBase
     public async Task StopWritesTheMarkerAndTheStopFileRecordsWhoAskedAndLeavesTheJobRunning()
     {
         var id = await StartKept(Verbs.RestartIfArg, "true", Verbs.StopFileArg, "night/stop.txt");
-        var kept = Row(id).Kept!;
+        var kept = Row(id).Kept.ShouldNotBeNull();
 
         var stopped = Stop(id, "owner");
 
@@ -163,17 +163,17 @@ public sealed class KeptRestartTests : JobTestsBase
         var marker = KeptJob.MarkerOf(Row(id).LogPath);
         var row = Row(id);
         row.State.ShouldBe(JobState.Running);
-        row.Kept!.StopAskedBy.ShouldBe("owner");
+        row.Kept.ShouldNotBeNull().StopAskedBy.ShouldBe("owner");
         var at = row.Kept.StopAskedAt.ShouldNotBeNull();
         var text = KeptJob.StopText("owner", at);
         text.ShouldStartWith("stop asked by owner at ");
         File.ReadAllText(marker).ShouldBe(text);
-        File.ReadAllText(kept.StopFile!).ShouldBe(text);
+        File.ReadAllText(kept.StopFile.ShouldNotBeNull()).ShouldBe(text);
         row.Step.ShouldBe("stop asked by owner");
         Pilot.Commands.PilotCommand.JobLine(row).ShouldContain("stop asked by owner");
         // Asked again, it says who asked first and writes nothing anew.
         Stop(id, "someone").Way.ShouldNotBeNull().ShouldContain("owner");
-        Row(id).Kept!.StopAskedBy.ShouldBe("owner");
+        Row(id).Kept.ShouldNotBeNull().StopAskedBy.ShouldBe("owner");
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public sealed class KeptRestartTests : JobTestsBase
 
         stopped.Ok.ShouldBeFalse();
         stopped.Error.ShouldNotBeNull().ShouldContain("no safe point");
-        Row(id).Kept!.StopAskedBy.ShouldBeNull();
+        Row(id).Kept.ShouldNotBeNull().StopAskedBy.ShouldBeNull();
     }
 
     [Fact]
@@ -205,16 +205,16 @@ public sealed class KeptRestartTests : JobTestsBase
     {
         PutOwner();
         var made = RunKept(Kept(Verbs.RestartIfArg, "true", Verbs.StopFileArg, "stop.txt"), target: Verbs.SessionTarget("ad000001"));
-        var id = made.Made!;
+        var id = made.Made.ShouldNotBeNull();
         await Until(id, j => j.State == JobState.Running);
         Stop(id, "owner").Ok.ShouldBeTrue();
         var marker = KeptJob.MarkerOf(Row(id).LogPath);
-        var stopFile = Row(id).Kept!.StopFile!;
+        var stopFile = Row(id).Kept.ShouldNotBeNull().StopFile.ShouldNotBeNull();
         File.Exists(marker).ShouldBeTrue();
         File.Exists(stopFile).ShouldBeTrue();
 
         // The line reaches its safe point and exits 0; the wrapper does not restart it.
-        Fake!.Exit(id, 0);
+        Fake.ShouldNotBeNull().Exit(id, 0);
         var ended = await Ended(id);
 
         ended.State.ShouldBe(JobState.Succeeded);
@@ -228,10 +228,10 @@ public sealed class KeptRestartTests : JobTestsBase
     {
         var id = await StartKept(Verbs.StopFileArg, "stop.txt");
         Stop(id).Ok.ShouldBeTrue();
-        var stopFile = Row(id).Kept!.StopFile!;
+        var stopFile = Row(id).Kept.ShouldNotBeNull().StopFile.ShouldNotBeNull();
         File.WriteAllText(stopFile, "stopping at step 400, checkpoint written");
 
-        Fake!.Exit(id, 0);
+        Fake.ShouldNotBeNull().Exit(id, 0);
         await Until(id, j => j.EndedAt is not null);
 
         File.ReadAllText(stopFile).ShouldBe("stopping at step 400, checkpoint written");
@@ -241,12 +241,12 @@ public sealed class KeptRestartTests : JobTestsBase
     [Fact]
     public async Task StopIsRefusedForAJobThatIsNotKeptOrNotRunningNamingCancel()
     {
-        var plain = _jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.NodeTarget, Args = [_root, "0", Sleep(60)], Who = "owner" }).Made!;
+        var plain = _jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.NodeTarget, Args = [_root, "0", Sleep(60)], Who = "owner" }).Made.ShouldNotBeNull();
         await Until(plain, j => j.State == JobState.Running);
         Stop(plain).Error.ShouldNotBeNull().ShouldContain($"pilot job {plain} cancel");
 
         var kept = await StartKept();
-        Fake!.Exit(kept, 0);
+        Fake.ShouldNotBeNull().Exit(kept, 0);
         await Until(kept, j => j.EndedAt is not null);
         Stop(kept).Error.ShouldNotBeNull().ShouldContain($"pilot job {kept} cancel");
         File.Exists(KeptJob.MarkerOf(Row(kept).LogPath)).ShouldBeFalse();
@@ -259,7 +259,7 @@ public sealed class KeptRestartTests : JobTestsBase
     {
         PutOwner();
         var made = RunKept(Kept(Verbs.RestartIfArg, "true"), target: Verbs.SessionTarget("ad000001"));
-        var id = made.Made!;
+        var id = made.Made.ShouldNotBeNull();
         await Until(id, j => j.State == JobState.Running);
 
         _jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "owner" }).Ok.ShouldBeTrue();
@@ -269,7 +269,7 @@ public sealed class KeptRestartTests : JobTestsBase
         ended.Error.ShouldNotBeNull().ShouldContain("cancelled by owner");
         // The restart loop lives in the job's wrapper, which the fake does not run, so a start count
         // here would prove nothing: the group's termination and the freed slot are the proof.
-        Fake!.Terminated.ShouldContain(id);
+        Fake.ShouldNotBeNull().Terminated.ShouldContain(id);
         _jobs.CountedRunning().ShouldBeEmpty();
     }
 

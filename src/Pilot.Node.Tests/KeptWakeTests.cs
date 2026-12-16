@@ -35,8 +35,8 @@ public sealed class KeptWakeTests : JobTestsBase
             Args = [Verbs.KeepArg, .. flags, _root, "0", "sleep 60; echo slept"], Who = "owner",
         });
         made.Ok.ShouldBeTrue(made.Error);
-        await Until(made.Made!, j => j.State == JobState.Running);
-        return made.Made!;
+        await Until(made.Made.ShouldNotBeNull(), j => j.State == JobState.Running);
+        return made.Made.ShouldNotBeNull();
     }
 
     private CommandResult Follow(string id, string? session) =>
@@ -60,7 +60,7 @@ public sealed class KeptWakeTests : JobTestsBase
         Row(id).ShouldSatisfyAllConditions(r => r.Owner.ShouldBe(Yours), r => r.OwnerName.ShouldBe("second"));
         Follow(id, Yours).Way.ShouldNotBeNull().ShouldContain("already follow");
 
-        Fake!.Exit(id, 0);
+        Fake.ShouldNotBeNull().Exit(id, 0);
         await Ended(id);
 
         _said.Single().Target.ShouldBe(Verbs.SessionTarget(Yours));
@@ -71,7 +71,7 @@ public sealed class KeptWakeTests : JobTestsBase
     {
         PutSession(Yours, "second");
         var id = await StartKept(null);
-        Fake!.Exit(id, 1);
+        Fake.ShouldNotBeNull().Exit(id, 1);
         await Until(id, j => j.EndedAt is not null);
         await When(() => _state.CardsOf(JobRunner.KeptEndedKind, Verbs.JobTarget(id)).Length == 1, "the card");
 
@@ -90,7 +90,7 @@ public sealed class KeptWakeTests : JobTestsBase
         PutSession(Yours, "second");
         PutSession("a1b2c3d5", "se1-x-y", SessionRole.Worker);
         var kept = await StartKept(null);
-        var plain = _jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.NodeTarget, Args = [_root, "0", "sleep 60; echo slept"], Who = "owner" }).Made!;
+        var plain = _jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.NodeTarget, Args = [_root, "0", "sleep 60; echo slept"], Who = "owner" }).Made.ShouldNotBeNull();
         await Until(plain, j => j.State == JobState.Running);
 
         Follow(kept, null).Error.ShouldNotBeNull().ShouldContain("terminal");
@@ -106,10 +106,10 @@ public sealed class KeptWakeTests : JobTestsBase
     {
         PutSession(Mine, "first");
         var id = await StartKept(Mine, Verbs.RestartIfArg, "true");
-        Fake!.Job(id).Print(KeptJob.RestartLine(1, 3, 1));
+        Fake.ShouldNotBeNull().Job(id).Print(KeptJob.RestartLine(1, 3, 1));
         await SaidCount(1);
         Said().Single().ShouldStartWith($"Your kept job {id} restarted (1 of 3) after exit 1");
-        Row(id).Kept!.RestartTold.ShouldBe(1);
+        Row(id).Kept.ShouldNotBeNull().RestartTold.ShouldBe(1);
 
         await _jobs.StopAsync(CancellationToken.None);
         Fake.Job(id).Print(KeptJob.RestartLine(2, 3, 1));
@@ -121,14 +121,14 @@ public sealed class KeptWakeTests : JobTestsBase
         try
         {
             await second.Recovered.WaitAsync(WaitCeiling, Ct);
-            Row(id).Kept!.Restarts.ShouldBe(2);
+            Row(id).Kept.ShouldNotBeNull().Restarts.ShouldBe(2);
             Fake.Job(id).Print(KeptJob.RestartLine(3, 3, 1));
             // Restart 2 happened while the node was down and was never told: the recovered runner tells it once, then 3, and nothing is told twice.
             await SaidCount(3);
             Said().Length.ShouldBe(3);
             Said()[1].ShouldStartWith($"Your kept job {id} restarted (2 of 3)");
             Said()[2].ShouldStartWith($"Your kept job {id} restarted (3 of 3)");
-            Row(id).Kept!.RestartTold.ShouldBe(3);
+            Row(id).Kept.ShouldNotBeNull().RestartTold.ShouldBe(3);
         }
         finally
         {
@@ -142,14 +142,14 @@ public sealed class KeptWakeTests : JobTestsBase
         PutSession(Mine, "first");
         var status = Path.Combine(_root, "status.txt");
         var id = await StartKept(Mine, Verbs.WakeWhenArg, "^(done:|FAILED)", Verbs.WakeFileArg, "status.txt");
-        Row(id).Kept!.WakeFile.ShouldBe(status);
+        Row(id).Kept.ShouldNotBeNull().WakeFile.ShouldBe(status);
 
         File.WriteAllText(status, "epoch 1\n");
         File.WriteAllText(status, "epoch 1\nepoch 2\n\n");
         File.WriteAllText(status, "epoch 1\ndone: r21h_s0\n");
         await SaidCount(1);
         Said()[0].ShouldBe($"Your kept job {id}: status.txt's last line is now \"done: r21h_s0\" (it matches ^(done:|FAILED))");
-        var woke = Row(id).Kept!;
+        var woke = Row(id).Kept.ShouldNotBeNull();
         woke.WokeLine.ShouldBe("done: r21h_s0");
         woke.WokeAt.ShouldNotBeNull();
 
@@ -172,7 +172,7 @@ public sealed class KeptWakeTests : JobTestsBase
         await _jobs.StopAsync(CancellationToken.None);
         var second = new JobRunner(_state, new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data")), TimeProvider.System)
         {
-            Launcher = Fake!, FreeMemory = () => null, WakeEvery = TimeSpan.FromMilliseconds(10),
+            Launcher = Fake.ShouldNotBeNull(), FreeMemory = () => null, WakeEvery = TimeSpan.FromMilliseconds(10),
             Say = (command, _) => { _said.Enqueue(command); return Task.FromResult(_state.Complete(command, null)); },
         };
         await second.StartAsync(CancellationToken.None);
@@ -194,9 +194,9 @@ public sealed class KeptWakeTests : JobTestsBase
     {
         PutSession(Mine, "first");
         var id = await StartKept(Mine, Verbs.WakeWhenArg, "^done:");
-        Row(id).Kept!.WakeFile.ShouldBeNull();
+        Row(id).Kept.ShouldNotBeNull().WakeFile.ShouldBeNull();
 
-        Fake!.Job(id).Print("done: from the log");
+        Fake.ShouldNotBeNull().Job(id).Print("done: from the log");
         await SaidCount(1);
 
         Said()[0].ShouldContain("its log's last line is now \"done: from the log\"");
@@ -222,7 +222,7 @@ public sealed class KeptWakeTests : JobTestsBase
         PutSession(Mine, "first");
         PutSession(Yours, "second");
         var id = await StartKept(Mine, Verbs.RestartIfArg, "true");
-        Fake!.Job(id).Print(KeptJob.RestartLine(1, 3, 1));
+        Fake.ShouldNotBeNull().Job(id).Print(KeptJob.RestartLine(1, 3, 1));
         await Until(id, j => j.Kept?.Restarts == 1);
         _jobs.EndedForGood = session => session == Mine;
         _said.Clear();

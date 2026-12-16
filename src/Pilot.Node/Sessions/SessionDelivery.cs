@@ -227,13 +227,13 @@ public partial class ClaudeCliDelivery(IClaudeAgents agents, string relayFolder,
                 jobSession = row.SessionId;
                 jobSeen = DateTimeOffset.UtcNow;
             }
-            if (jobSeen is { } seen && DateTimeOffset.UtcNow - seen > InPlaceWait)
+            if (jobSeen is { } seen && jobSession is { } listedSession && DateTimeOffset.UtcNow - seen > InPlaceWait)
             {
                 if (mine)
                 {
-                    SessionRoster.Mark(RosterFile, jobSession);
+                    SessionRoster.Mark(RosterFile, listedSession);
                 }
-                return jobSession!;
+                return listedSession;
             }
             if (DateTimeOffset.UtcNow > until)
             {

@@ -71,7 +71,7 @@ public sealed class RepoPolicyTests : IDisposable
         settings.Write(file);
         NodeSettings.Read(file).RepoTrackers.ShouldBe(settings.RepoTrackers);
         NodeSettings.With(settings, "repo-trackers", ["bullclip-backend=jira"]).Error.ShouldNotBeNull().ShouldContain("repo=tracker");
-        NodeSettings.With(settings, "repo-trackers", ["default"]).Settings!.RepoTrackers.ShouldBeNull();
+        NodeSettings.With(settings, "repo-trackers", ["default"]).Settings.ShouldNotBeNull().RepoTrackers.ShouldBeNull();
     }
 
     [Theory]
@@ -141,7 +141,7 @@ public sealed class RepoPolicyTests : IDisposable
         var with = present.Checks().Single(c => c.Key == NodeSetup.ShortcutKey);
 
         (without.Ok, without.Optional).ShouldBe((false, true));
-        without.Line.ShouldContain("shortcut-token");
+        without.Line.ShouldContain("Shortcut token setting");
         with.Ok.ShouldBeTrue();
         with.Line.ShouldStartWith("set");
     }

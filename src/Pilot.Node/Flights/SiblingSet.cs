@@ -79,7 +79,7 @@ public static class SiblingSet
         {
             return false;
         }
-        var lines = commandLines.Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => Words(l!)).ToList();
+        var lines = commandLines.OfType<string>().Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => Words(l)).ToList();
         if (lines.Any(IsBuilding))
         {
             return false;

@@ -482,7 +482,8 @@ internal sealed class NotificationsHost
         Fold();
         var onList = shown == PilotPage.Notifications;
         ToastsOnPage = !onList;
-        var barOpen = Open && panel is not null && !onList;
+        var openPanel = Open && !onList ? panel : null;
+        var barOpen = openPanel is not null;
         var colors = Colors();
         // The page's side carries no strip of its own (a strip of no width) and the toasts, none while the open bar holds every card (the stack
         // is wider than the bar and would peek out past its edge) or on the list itself.
@@ -491,11 +492,11 @@ internal sealed class NotificationsHost
         // The library docks a strip of no width beside what it builds and lays its bell and count past the edge; the rail's entry is the one
         // bell, so only the fill (the page and its toasts) is kept.
         body = body is Layout.Node.Dock { Fill: var fill } ? fill : body;
-        if (barOpen && DockedNow)
+        if (openPanel is not null && DockedNow)
         {
             // Docked: the page and the bar side by side, the page a star and the bar its fixed width, so the page is arranged in what is left.
             // The toggle key is declared on the bar, as the strip declares it where there is one.
-            return Layout.Builder.HStack(body.WStar().HStar(), OpenBar(panel!, colors).WithShortcut(Style.ToggleKey)).Stretch();
+            return Layout.Builder.HStack(body.WStar().HStar(), OpenBar(openPanel, colors).WithShortcut(Style.ToggleKey)).Stretch();
         }
         if (DockedNow)
         {
@@ -506,14 +507,14 @@ internal sealed class NotificationsHost
         var beside = StripReserved
             ? Layout.Builder.HStack(body.WStar().HStar(), Strip(barOpen)).Stretch()
             : Layout.Builder.Overlay(body.WStar().HStar(), Layout.Builder.HStack(Layout.Builder.Spacer().WStar().HStar(), Strip(barOpen)).Stretch()).Stretch();
-        if (!barOpen)
+        if (openPanel is null)
         {
             return beside;
         }
         // Over: a press outside the bar collapses it; the layer sits under the bar so a press on the bar is not one.
         var outside = Layout.Builder.Box(0f, 0f)
             .Clickable(new HitResult.ButtonHit(OutsideAction), _ => State = BarStates.Collapsed);
-        return Layout.Builder.Overlay(Layout.Builder.Overlay(beside, outside), Layout.Builder.HStack(Layout.Builder.Spacer().WStar().HStar(), OpenBar(panel!, colors)).Stretch()).Stretch();
+        return Layout.Builder.Overlay(Layout.Builder.Overlay(beside, outside), Layout.Builder.HStack(Layout.Builder.Spacer().WStar().HStar(), OpenBar(openPanel, colors)).Stretch()).Stretch();
     }
 
     /// <summary>

@@ -56,11 +56,14 @@ internal sealed partial class FlightsView<TSurface>
         {
             lines.Add(Layout.Builder.Text(lan.Line(screen.AsOf), 12f, Held).RowH(LanRowHeight));
         }
-        return TopBar.Build(new PageHeader("flights")
+        return TopBar.Build(new PageHeader("Flights")
         {
             Counts = screen.Counts,
+            CountMarks = screen.CountMarks,
             Hidden = screen.Hidden,
+            HiddenMark = screen.HiddenMark,
             HiddenAction = "flights:play-all",
+            Planned = new PlannedSegment(screen.PlannedCount),
             Buttons = buttons,
             Source = PageHeader.SourceLine(screen.Source, screen.AsOf, screen.Outside),
             Lines = lines,
@@ -79,11 +82,29 @@ internal sealed partial class FlightsView<TSurface>
             : Layout.Builder.VStack(FlightsBody(screen).HStar(1f, BodyMinHeight), rounds).Stretch();
     }
 
+    // What an empty list says is true of the window's choice (#1894): under In play with flights planned, that nothing is in play and how many wait, with a link to
+    // Planned; under Planned with flights in play, the reverse. Otherwise as before.
+    private Layout.Node EmptyFlights(FlightsScreen screen)
+    {
+        var planned = screen.PlannedCount;
+        if (screen.Read && Play is { } play && play.Choice == PlayChoice.InPlay && planned > 0)
+        {
+            return EmptyState.Choice($"Nothing is in play; {planned} {(planned == 1 ? "flight is" : "flights are")} planned", "Show Planned", "flights:show-planned", play.ShowPlanned, P);
+        }
+        if (screen.Read && Play is { } planning && planning.Choice == PlayChoice.Planned)
+        {
+            return screen.InPlayTotal is > 0 and var inPlay
+                ? EmptyState.Choice($"Nothing is planned; {inPlay} {(inPlay == 1 ? "flight is" : "flights are")} in play", "Show In play", "flights:show-in-play", planning.ShowInPlay, P)
+                : Layout.Builder.Text("Nothing is planned: every flight is in play or done. Everything, above, shows all", 16f, Dim, TextAlign.Center).Stretch();
+        }
+        return Layout.Builder.Text(EmptyState.Line(screen.Read, screen.Source, screen.Hidden is null ? "No flights yet: New flight, above, makes one" : "No flight in play: Everything, above, shows the landed"), 16f, Dim, TextAlign.Center).Stretch();
+    }
+
     private Layout.Node FlightsBody(FlightsScreen screen)
     {
         if (screen.Lines.Count == 0)
         {
-            return Layout.Builder.Text(EmptyState.Line(screen.Read, screen.Source, screen.Hidden is null ? "No flights yet: New flight, above, makes one" : "No flight in play: Everything, above, shows the landed"), 16f, Dim, TextAlign.Center).Stretch();
+            return EmptyFlights(screen);
         }
         if (CanvasShown && MapFits(screen))
         {
@@ -183,7 +204,13 @@ internal sealed partial class FlightsView<TSurface>
 
     /// <summary>The colour of a flight's state: dim for a stale row, which no longer says what the flight is doing.</summary>
     private RGBAColor32 StateColor(FlightLine line) =>
-        line.Stale is not null ? Dim : line.MoveMark is not null ? P.FailedText : line.StateRank switch { 0 => Flying, 1 or 2 => Held, _ => Landed };
+        line.Stale is not null ? Dim : line.MoveMark is not null ? P.FailedText : line.Place switch
+        {
+            FlightPlace.Flying => Flying,
+            FlightPlace.InReview => P.Link,
+            FlightPlace.AtTheGate or FlightPlace.Layover or FlightPlace.Circling or FlightPlace.OnHold => Held,
+            _ => Landed,
+        };
 
     /// <summary>The stripe at a row's or card's left edge: <see cref="StateColor"/>, except that a failed move's stripe is the red of a failed leg, its words being the lighter red that holds 4.5:1 on the failed ground.</summary>
     private RGBAColor32 StripeColor(FlightLine line) => line.MoveMark is not null ? Failed : StateColor(line);
@@ -231,8 +258,10 @@ internal sealed partial class FlightsView<TSurface>
                 : ListTable.Top(Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body), line.Title, TitleFits)),
             ListTable.Top(Layout.Builder.Text(line.Where, 13f, dim)),
             Layout.Builder.VStack(
-                Layout.Builder.Text(line.State, 14f, color).RowH(22f),
-                Whole(Layout.Builder.Text(line.RowDetail ?? "", 11f, failed ? P.FailedText : line.StateRank is 1 or 2 && line.Stale is null ? Body : Dim).RowH(18f), line.RowDetail ?? "", StateDetailFits)),
+                // The word with its since on the first line, so a cut never hides the time (PIL1749 R1.3); next and the wait on the second, cut by an ellipsis
+                // with the whole text on hover. Both hovers say the word's meaning first, then the node's whole reason with its as-of.
+                Layout.Builder.Text(line.StateHead, 14f, color).RowH(22f).WithTooltip(line.StateHover),
+                Layout.Builder.Text(line.RowDetail ?? "", 11f, failed ? P.FailedText : line.Place is not (FlightPlace.Flying or FlightPlace.Landed or FlightPlace.Moved) && line.Stale is null ? Body : Dim).RowH(18f).WithTooltip(line.StateHover)),
             LegsCell(line, landed),
             ListTable.Top(Layout.Builder.Text(line.Branch, 12f, dim)),
             line.TokensText is { } spent

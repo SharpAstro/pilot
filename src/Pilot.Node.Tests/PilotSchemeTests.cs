@@ -71,7 +71,7 @@ public sealed class PilotSchemeTests
 
         var with = new FakeIdentity();
         await new ToastIdentityRegistrar(with, @"C:\bin\pilot-node.exe", _ => true, NullLogger.Instance).StartAsync(TestContext.Current.CancellationToken);
-        with.Last!.Value.Icon.ShouldEndWith("pilot-256.png");
+        with.Last.ShouldNotBeNull().Icon.ShouldEndWith("pilot-256.png");
     }
 
     [Fact]

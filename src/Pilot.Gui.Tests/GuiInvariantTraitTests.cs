@@ -22,7 +22,7 @@ public sealed class GuiInvariantTraitTests
         typeof(LayoutDrivenTests),
         typeof(EveryTextButtonIsABuilderButtonTests),
         typeof(ButtonWidthIsAnArgumentTests),
-        typeof(ButtonFeedbackTests).GetMethod(nameof(ButtonFeedbackTests.EveryNodeBoundButtonOfEveryPageGoesThroughPressesOrIsListedHere))!,
+        typeof(ButtonFeedbackTests).GetMethod(nameof(ButtonFeedbackTests.EveryNodeBoundButtonOfEveryPageGoesThroughPressesOrIsListedHere)).ShouldNotBeNull(),
     ];
 
     [Fact]

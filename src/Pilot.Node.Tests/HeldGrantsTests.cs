@@ -25,7 +25,7 @@ public sealed class HeldGrantsTests : IDisposable
         HeldGrants.ForgetNames();
         try
         {
-            Directory.Delete(Path.GetDirectoryName(_tokens)!, recursive: true);
+            Directory.Delete(Path.GetDirectoryName(_tokens).ShouldNotBeNull(), recursive: true);
         }
         catch (IOException)
         {
@@ -50,7 +50,7 @@ public sealed class HeldGrantsTests : IDisposable
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
         var token = (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token;
         token.ShouldNotBeNullOrEmpty();
-        return token!;
+        return token.ShouldNotBeNull();
     }
 
     private async Task<CommandResult?> NoteAtAsync(string endpoint)
@@ -87,7 +87,7 @@ public sealed class HeldGrantsTests : IDisposable
         var port = FreePort();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port, machine: "SE7");
         var token = await GrantTokenAsync(node, port);
-        Directory.CreateDirectory(Path.GetDirectoryName(_tokens)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(_tokens).ShouldNotBeNull());
         File.WriteAllText(_tokens, $$"""{ "127.0.0.1:{{port}}": "{{token}}" }""");
         NodeTargets.TokenFor($"127.0.0.1:{port}", _tokens).ShouldBe(token);
 

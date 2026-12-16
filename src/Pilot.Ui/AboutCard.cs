@@ -135,6 +135,27 @@ internal sealed class AboutCard
     /// </summary>
     public static readonly (string Mark, string What) AwayMark = (Followable.Away.Trim(), "a link that opens elsewhere (the browser, a folder)");
 
+    /// <summary>What the icons of the Flights header's counts mean, in its order: a terminal has no hover to say it.</summary>
+    public static IReadOnlyList<(string Marks, string What)> CountMarks => CountMarkRows();
+
+    /// <summary>The icons in rows whose words fit <see cref="TerminalLineChars"/>, as many to a row as fit, in the header's order.</summary>
+    private static List<(string Marks, string What)> CountMarkRows()
+    {
+        List<(string Marks, string What)> rows = [];
+        List<CountIcon> row = [];
+        foreach (var icon in CountIcon.Flights)
+        {
+            if (row.Count > 0 && string.Join(", ", row.Append(icon).Select(i => i.Word)).Length > TerminalLineChars)
+            {
+                rows.Add((string.Join(" ", row.Select(i => i.Glyph)), string.Join(", ", row.Select(i => i.Word))));
+                row = [];
+            }
+            row.Add(icon);
+        }
+        rows.Add((string.Join(" ", row.Select(i => i.Glyph)), string.Join(", ", row.Select(i => i.Word))));
+        return rows;
+    }
+
     /// <summary>Whether the card shows, over the page.</summary>
     public bool IsOpen { get; private set; }
 
@@ -256,6 +277,10 @@ internal sealed class AboutCard
             rows.Add(Line(keys, what, night));
         }
         rows.Add(Line(AwayMark.Mark, AwayMark.What, night));
+        foreach (var (marks, what) in CountMarks)
+        {
+            rows.Add(Line(marks, what, night));
+        }
         if (KeysFirst && facts.Count > 0)
         {
             rows.Add(Layout.Builder.Text(FactsHeading, 13f, bright).RowH(24f));

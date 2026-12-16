@@ -163,7 +163,7 @@ public static class ReleaseInstall
                     throw new InvalidDataException($"the zip has {entry.FullName}, which is not a file inside it");
                 }
                 var path = Path.Combine(staging, name);
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                Directory.CreateDirectory(FolderOf(path));
                 entry.ExtractToFile(path, overwrite: true);
             }
         }
@@ -211,7 +211,7 @@ public static class ReleaseInstall
             foreach (var file in files)
             {
                 var target = current = Path.Combine(install, file);
-                MakeDirectories(Path.GetDirectoryName(target)!, made);
+                MakeDirectories(FolderOf(target), made);
                 var aside = File.Exists(target) ? MoveAside(target) : null;
                 done.Add((target, aside));
                 File.Copy(Path.Combine(staging, file), target, overwrite: false);
@@ -332,6 +332,10 @@ public static class ReleaseInstall
             }
         }
     }
+
+    /// <summary>The folder of a path; a root or empty path has none and throws naming it (no pilot type here, so not <c>PathFolder</c>).</summary>
+    private static string FolderOf(string path) =>
+        Path.GetDirectoryName(path) is { } folder ? folder : throw new InvalidOperationException($"the path '{path}' has no folder");
 
     // Creates folder and the folders above it that are missing, noting those it made, top first.
     private static void MakeDirectories(string folder, List<string> made)

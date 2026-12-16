@@ -413,7 +413,7 @@ public sealed class RepoWatchTests : IDisposable
         state.Milestones().Where(m => m.Repo == "sdlvulkan").ShouldBeEmpty("the stale milestone row is cleared");
         var offRead = watch.OpenIssuesOf(off).ShouldNotBeNull();
         offRead.Issues.ShouldNotBeNull().Length.ShouldBe(0);
-        watch.OpenIssuesOf(off)!.Value.At.ShouldBe(time.GetUtcNow());
+        watch.OpenIssuesOf(off).ShouldNotBeNull().At.ShouldBe(time.GetUtcNow());
         statuses.Single(s => s.Name == "tianwen").Errors.ShouldNotContain(e => !e.StartsWith("git ", StringComparison.Ordinal), "only the fake clone's git errors");
 
         for (var i = 0; i < 3; i++)

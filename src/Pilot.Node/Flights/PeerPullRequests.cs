@@ -162,7 +162,10 @@ public sealed class PeerPullRequests(Func<IFleet?> fleet, TimeProvider time, Fun
                     {
                         lock (_gate)
                         {
-                            _runs.Remove(run!);
+                            if (run is not null)
+                            {
+                                _runs.Remove(run);
+                            }
                         }
                         stop.Dispose();
                     }

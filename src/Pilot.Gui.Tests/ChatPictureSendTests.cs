@@ -47,7 +47,7 @@ public sealed class ChatPictureSendTests
         public bool CtrlV()
         {
             Chat.Tree();
-            return Chat.Input.OnKeyOverride!(TextInputKey.Paste);
+            return Chat.Input.OnKeyOverride.ShouldNotBeNull()(TextInputKey.Paste);
         }
 
         public string Described() =>
@@ -225,7 +225,7 @@ public sealed class ChatPictureSendTests
         var regions = new List<ClickableRegion>();
         rig.Chat.Render(new RectF32(0, 0, 1280, 900));
         rig.Chat.CollectPaintedRegions(regions);
-        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action.StartsWith("chat:edit:", StringComparison.Ordinal)).OnClick!.Invoke(InputModifier.None);
+        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action.StartsWith("chat:edit:", StringComparison.Ordinal)).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         rig.Chat.Input.Text.ShouldBe("see this");
         rig.Chat.PendingPicture.ShouldNotBeNull().Name.ShouldBe("pasted.png");

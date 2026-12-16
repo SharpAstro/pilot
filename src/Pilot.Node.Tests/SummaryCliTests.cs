@@ -16,7 +16,12 @@ public sealed class SummaryCliTests : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node
+    {
+        get => _nodeOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _node is not set yet");
+        set => _nodeOrNull = value;
+    }
 
     public async ValueTask InitializeAsync()
     {
@@ -198,7 +203,7 @@ public sealed class SummaryCliTests : IAsyncLifetime
         properties.GetProperty("fleet").GetProperty("type").GetString().ShouldBe("boolean");
         var result = replies[2].GetProperty("result");
         result.GetProperty("isError").GetBoolean().ShouldBeFalse();
-        var text = result.GetProperty("content")[0].GetProperty("text").GetString()!;
+        var text = result.GetProperty("content")[0].GetProperty("text").GetString().ShouldNotBeNull();
         text.ShouldContain("Solver is done; guide is flying.");
         text.ShouldContain("made 3 h ago");
         text.ShouldContain("5,432 tokens");
@@ -211,12 +216,12 @@ public sealed class SummaryCliTests : IAsyncLifetime
         var sent = await _node.Client.SendAsync(new CommandRequest { Verb = Verbs.Records, Target = Verbs.NodeTarget, Who = "tests" }, Ct);
 
         sent.Success.ShouldBeTrue(sent.Error);
-        sent.Response!.Ok.ShouldBeTrue(sent.Response.Error);
+        sent.Response.ShouldNotBeNull().Ok.ShouldBeTrue(sent.Response.Error);
         sent.Response.Made.ShouldNotBeNull().ShouldContain("Flight TIA1611: tianwen issue #1611");
         var one = await _node.Client.SendAsync(new CommandRequest { Verb = Verbs.Records, Target = Verbs.FlightTarget("TIA1611"), Who = "tests" }, Ct);
-        one.Response!.Made.ShouldNotBeNull().ShouldContain("Records of flight TIA1611");
+        one.Response.ShouldNotBeNull().Made.ShouldNotBeNull().ShouldContain("Records of flight TIA1611");
         var gone = await _node.Client.SendAsync(new CommandRequest { Verb = Verbs.Records, Target = Verbs.FlightTarget("NOPE1"), Who = "tests" }, Ct);
-        gone.Response!.Ok.ShouldBeFalse();
+        gone.Response.ShouldNotBeNull().Ok.ShouldBeFalse();
         _node.Summary.Prompts.ShouldBeEmpty();
         _node.State.Summaries().ShouldBeEmpty();
     }
@@ -264,7 +269,7 @@ public sealed class SummaryCliTests : IAsyncLifetime
 
     private void Fleet(params IFleetPeer[] peers)
     {
-        var summaries = (Summaries)_node.App.Services.GetService(typeof(Summaries))!;
+        var summaries = (Summaries)_node.App.Services.GetService(typeof(Summaries)).ShouldNotBeNull();
         summaries.Fleet = new FakeFleet(peers);
         summaries.Machine = "SE1";
     }

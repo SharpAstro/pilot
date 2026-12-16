@@ -172,7 +172,7 @@ public sealed partial class IdeaCommander
             }
             items.Add(item);
         }
-        var groups = items.Where(i => i.NewMilestone is not null).GroupBy(i => i.NewMilestone!, StringComparer.OrdinalIgnoreCase)
+        var groups = items.SelectMany(i => i.NewMilestone is { } newMilestone ? new[] { (Milestone: newMilestone, Item: i) } : []).GroupBy(x => x.Milestone, x => x.Item, StringComparer.OrdinalIgnoreCase)
             .Select(g => new NewMilestoneSuggestion(g.Key, kept[g.First().Number].NewDescription, [.. g.Select(i => i.Number)])).ToArray();
         lock (_keptGate)
         {
@@ -274,7 +274,7 @@ public sealed partial class IdeaCommander
                 }
                 else
                 {
-                    target = Open(item.Milestone!) ?? throw new FlightException($"{name} has no open milestone {item.Milestone} any more");
+                    target = (item.Milestone is { } milestone ? Open(milestone) : null) ?? throw new FlightException($"{name} has no open milestone {item.Milestone} any more");
                 }
                 await MoveToMilestoneAsync(name, path, number, target, item.UpdatedAt, refresh: false, cancellationToken);
                 moved.Add(number);

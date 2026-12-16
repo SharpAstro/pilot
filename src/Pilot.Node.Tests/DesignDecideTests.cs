@@ -52,7 +52,7 @@ public sealed class DesignDecideTests : PrFixTestsBase
     private async Task<PrReviewRow> Started(string pr = "acme/widget#7")
     {
         (await Run(Verbs.ReviewPr, pr, "controller")).Error.ShouldBeNull();
-        return _reviews.Of(PrRef.Parse(pr)!).ShouldNotBeNull();
+        return _reviews.Of(PrRef.Parse(pr).ShouldNotBeNull()).ShouldNotBeNull();
     }
 
     private async Task Verdict(PrReviewRow row, string verdict, params string[] findings) =>
@@ -354,7 +354,7 @@ public sealed class FlightDesignDecideTests : FlightDesignTestsBase
 
         // One on the flight's issue and one on its PR (DesignDecisionMirror), none of them a free-text answer.
         _github.IssueComments.Count.ShouldBe(2);
-        _github.IssueComments.Select(c => c.Number).ShouldBe([flight.Issue, flight.PullRequest!.Value], ignoreOrder: true);
+        _github.IssueComments.Select(c => c.Number).ShouldBe([flight.Issue, flight.PullRequest.ShouldNotBeNull()], ignoreOrder: true);
         _github.IssueComments.ShouldAllBe(c => c.Body.Contains("**Chosen by:** the pilot node (node)") && c.Body.Contains("the others miss: Make it a service"));
     }
 

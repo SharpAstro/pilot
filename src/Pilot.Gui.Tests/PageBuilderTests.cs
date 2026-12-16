@@ -33,11 +33,18 @@ public sealed class PageBuilderTests
         public readonly FakeClock Clock = new();
         public readonly FakeNode Here = new();
         public readonly FakeNode There = new();
-        public NodeFeed Feed = null!;
-        public FleetWatch Fleet = null!;
-        public PilotChrome<RgbaImage> Chrome = null!;
-        public FrameWatch Frames = null!;
-        public PageBuilder<RgbaImage> Builder = null!;
+        // Set by Open: the properties say so when a test reads one first.
+        private NodeFeed? _feed;
+        private FleetWatch? _fleet;
+        private PilotChrome<RgbaImage>? _chrome;
+        private FrameWatch? _frames;
+        private PageBuilder<RgbaImage>? _builder;
+        public NodeFeed Feed { get => _feed ?? throw NotOpen(nameof(Feed)); private set => _feed = value; }
+        public FleetWatch Fleet { get => _fleet ?? throw NotOpen(nameof(Fleet)); private set => _fleet = value; }
+        public PilotChrome<RgbaImage> Chrome { get => _chrome ?? throw NotOpen(nameof(Chrome)); private set => _chrome = value; }
+        public FrameWatch Frames { get => _frames ?? throw NotOpen(nameof(Frames)); private set => _frames = value; }
+        public PageBuilder<RgbaImage> Builder { get => _builder ?? throw NotOpen(nameof(Builder)); private set => _builder = value; }
+        private static InvalidOperationException NotOpen(string what) => new($"{what} is not there yet: Open has not run");
         public readonly CancellationTokenSource Stop = new();
         private long _seq = 1;
 
@@ -142,7 +149,7 @@ public sealed class PageBuilderTests
         RenderThread.Mark();
         try
         {
-            var pages = rig.Builder.Latest!;
+            var pages = rig.Builder.Latest.ShouldNotBeNull();
             rig.Chrome.Flights.Jobs = pages.Item1.JobRows;
             rig.Chrome.Summaries.Shelf = pages.Item1.Summaries ?? SummaryShelf.Empty;
             rig.Chrome.Render(pages.Item1.Sessions, pages.Item1.Flights, pages.Item1.Cards, pages.Item1.Jobs, pages.Item2, pages.Item1.Repos, pages.Item1.PullRequests,

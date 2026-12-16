@@ -236,7 +236,7 @@ public sealed class SubmodulePinTests : ReviewTestsBase
     {
         // Holds the scripted status and ancestry lines above to git's own answers.
         RealGit();
-        var root = Path.Combine(Path.GetDirectoryName(Repo)!, "heal-real");
+        var root = Path.Combine(Path.GetDirectoryName(Repo).ShouldNotBeNull(), "heal-real");
         var sub = Path.Combine(root, "sub");
         Directory.CreateDirectory(sub);
         Git(sub, "init", "-q", "-b", "main");
@@ -295,7 +295,7 @@ public sealed class SubmodulePinTests : ReviewTestsBase
     {
         RealGit();
         var (flight, _) = await Passed("1");
-        var root = Path.Combine(Path.GetDirectoryName(Repo)!, "heal-lay");
+        var root = Path.Combine(Path.GetDirectoryName(Repo).ShouldNotBeNull(), "heal-lay");
         var sub = Path.Combine(root, "sub");
         Directory.CreateDirectory(sub);
         Git(sub, "init", "-q", "-b", "main");
@@ -360,7 +360,7 @@ public sealed class SubmodulePinTests : ReviewTestsBase
         Git(inPlane, "checkout", "-q", Git(inPlane, "rev-parse", "HEAD~1"));
         Git(plane, "status", "--porcelain").ShouldContain("lib/sub");
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr.ShouldNotBeNull().Head);
 
         merge.Error.ShouldBeNull();
         Git(plane, "rev-parse", "HEAD").ShouldNotBe(old);
@@ -382,7 +382,7 @@ public sealed class SubmodulePinTests : ReviewTestsBase
         var old = Git(plane, "rev-parse", "HEAD");
         Git(inPlane, "checkout", "-q", three);
 
-        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr.ShouldNotBeNull().Head);
 
         merge.Ok.ShouldBeFalse();
         Git(plane, "rev-parse", "HEAD").ShouldBe(old);

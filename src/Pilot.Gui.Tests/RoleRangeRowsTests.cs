@@ -60,7 +60,7 @@ public sealed class RoleRangeRowsTests
     }
 
     private static void Click(List<ClickableRegion> regions, string action) =>
-        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
     [Fact]
     public async Task ARangeRowDrawsTheLineOfPairsItsSourceAndTheNodesThatDiffer()
@@ -97,7 +97,7 @@ public sealed class RoleRangeRowsTests
         }
     }
 
-    /// <summary>Text the page cuts with an ellipsis is never cut silently (#887): the range row's summary and help lines and the section hint carry their whole text as the tooltip.</summary>
+    /// <summary>Text the page cuts with an ellipsis is never cut silently (#887): the range row's summary and help lines carry their whole text as the tooltip; the section hint wraps and shows it whole.</summary>
     [Theory]
     [InlineData(500)]
     [InlineData(700)]
@@ -114,7 +114,9 @@ public sealed class RoleRangeRowsTests
 
         tooltips.ShouldContain(t => t.StartsWith("sonnet-high..opus-medium", StringComparison.Ordinal) && t.EndsWith("the fleet's range is sonnet-medium..opus-xhigh", StringComparison.Ordinal));
         tooltips.ShouldContain("setting this node's range: a press moves the nearer handle");
-        tooltips.ShouldContain("the node restarts to run with a change at once; its sessions, flights and jobs carry on");
+        // The section hint is no longer cut (PIL1896): it wraps, so its whole text is on the page as words and needs no tooltip.
+        var words = string.Join(' ', arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value.Trim()));
+        words.ShouldContain("the node restarts to run with a change at once; its sessions, flights and jobs carry on");
     }
 
     public static TheoryData<string, string, int, float> RangeRowCases()
@@ -183,7 +185,7 @@ public sealed class RoleRangeRowsTests
             .Select(r =>
             {
                 var b = bounds[r.Node];
-                var measured = context.MeasureText(r.Text!.Value, r.Text.FontSize).Width;
+                var measured = context.MeasureText(r.Text.ShouldNotBeNull().Value, r.Text.FontSize).Width;
                 var (left, right) = Extent(r.Node, r.Text, b, measured, dpi);
                 return (r.Text.Value, b, measured, left, right);
             })
@@ -572,7 +574,7 @@ public sealed class RoleRangeRowsTests
             chrome.Render(new SessionsScreen([], "test", Live.At), null, null, null, screen, new RectF32(0, 0, 1600, 1500));
             var regions = new List<ClickableRegion>();
             chrome.Fleet.CollectPaintedRegions(regions);
-            regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == $"fleet:{where}:take:worker").OnClick!.Invoke(InputModifier.None);
+            regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == $"fleet:{where}:take:worker").OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         }
 
         async Task Count(int n)
@@ -641,7 +643,7 @@ public sealed class RoleRangeRowsTests
         chrome.Render(new SessionsScreen([], "test", Live.At), null, null, null, Screen(), new RectF32(0, 0, 1600, 1500));
         var regions = new List<ClickableRegion>();
         chrome.Fleet.CollectPaintedRegions(regions);
-        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == "fleet:10.0.0.9:47731:take:worker").OnClick!.Invoke(InputModifier.None);
+        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == "fleet:10.0.0.9:47731:take:worker").OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         for (var i = 0; i < 200 && answers.Count > 0; i++)
         {
@@ -661,7 +663,7 @@ public sealed class RoleRangeRowsTests
         await feed.RefreshNodeAsync(Ct);
         await feed.RefreshNodeAsync(Ct);
         asked.ShouldBe(2);
-        feed.Node!.Ranges!.Single().Range.ShouldBe("opus-low..opus-low");
+        feed.Node.ShouldNotBeNull().Ranges.ShouldNotBeNull().Single().Range.ShouldBe("opus-low..opus-low");
 
         await FleetCommands.ThenRefreshAsync(() => Task.FromResult<(string?, string)>(("refused", "refused")), feed, Ct);
         asked.ShouldBe(2);
@@ -728,7 +730,7 @@ public sealed class RoleRangeRowsTests
                     var rowBounds = bounds[row];
                     var role = bounds[row.Children[0]];
                     var texts = Descendants(row.Children[1]).Where(n => TextOf(n) is not null).ToList();
-                    var fleetText = texts.Single(n => TextOf(n)!.StartsWith("fleet: ", StringComparison.Ordinal));
+                    var fleetText = texts.Single(n => TextOf(n).ShouldNotBeNull().StartsWith("fleet: ", StringComparison.Ordinal));
                     var fleetLeft = bounds[fleetText].X;
                     var who = $"{label}, {TextOf(row.Children[0])}";
                     (role.X + role.Width).ShouldBeLessThanOrEqualTo(fleetLeft, who);

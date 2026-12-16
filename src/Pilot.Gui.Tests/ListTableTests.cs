@@ -244,9 +244,9 @@ public sealed class ListTableTests : IDisposable
         }
         finally
         {
-            if (Directory.Exists(Path.GetDirectoryName(path)!))
+            if (Directory.Exists(PathFolder.Of(path)))
             {
-                Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+                Directory.Delete(PathFolder.Of(path), recursive: true);
             }
         }
     }
@@ -363,7 +363,7 @@ public sealed class ListTableTests : IDisposable
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+            Directory.Delete(PathFolder.Of(path), recursive: true);
         }
     }
 
@@ -373,12 +373,12 @@ public sealed class ListTableTests : IDisposable
         var view = new FlightsView<RgbaImage>(_renderer) { FontPath = SessionsCapture.FontPath, Mode = FlightsViewMode.List };
         var screen = FlightsScreenOf();
         var first = screen.Lines[0];
-        (string Title, string Value)[] columns = [("Flight", first.Code), ("Repo", first.Where), ("State", first.State), ("Branch", first.Branch)];
+        (string Title, string Value)[] columns = [("Flight", first.Code), ("Repo", first.Where), ("State", first.StateHead), ("Branch", first.Branch)];
 
         var cells = Arranged(view.Tree(screen), headerTitle: "Flight");
         (cells.HeaderX("State") - cells.HeaderX("Repo") - ListTable.ColumnGap).ShouldBe(140f, 0.5f);
-        (cells.HeaderX("Legs") - cells.HeaderX("State") - ListTable.ColumnGap).ShouldBe(160f, 0.5f);
-        (cells.HeaderX("Branch") - cells.HeaderX("Legs") - ListTable.ColumnGap).ShouldBe(210f, 0.5f);
+        (cells.HeaderX("Legs") - cells.HeaderX("State") - ListTable.ColumnGap).ShouldBe(200f, 0.5f);
+        (cells.HeaderX("Branch") - cells.HeaderX("Legs") - ListTable.ColumnGap).ShouldBe(170f, 0.5f);
         (cells.HeaderX("What") - cells.HeaderX("Flight") - ListTable.ColumnGap).ShouldBe(120f, 0.5f);
         foreach (var (title, value) in columns)
         {
@@ -392,13 +392,13 @@ public sealed class ListTableTests : IDisposable
         Drag(view, () => view.Render(screen, new RectF32(0f, 0f, PageWidth, PageHeight)), "flights:table:divider:3", 30f);
 
         var after = Arranged(view.Tree(screen), headerTitle: "Flight");
-        (after.HeaderX("Legs") - after.HeaderX("State") - ListTable.ColumnGap).ShouldBe(190f, 0.5f);
+        (after.HeaderX("Legs") - after.HeaderX("State") - ListTable.ColumnGap).ShouldBe(230f, 0.5f);
         foreach (var (title, value) in columns)
         {
             after.HeaderX(title).ShouldBe(after.RowX(value), $"{title} still sits over its values");
         }
         after.RowX(screen.Lines[1].Code).ShouldBe(after.HeaderX("Flight"));
-        view.Table.Saved.ShouldContainKeyAndValue("State", 190f);
+        view.Table.Saved.ShouldContainKeyAndValue("State", 230f);
     }
 
     [Fact]
@@ -869,7 +869,7 @@ public sealed class ListTableTests : IDisposable
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+            Directory.Delete(PathFolder.Of(path), recursive: true);
         }
     }
 
@@ -882,7 +882,7 @@ public sealed class ListTableTests : IDisposable
     public void ASettingsFileThatCannotBeReadMeansTheDefaults(string content)
     {
         var path = TempFile();
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(PathFolder.Of(path));
         try
         {
             File.WriteAllText(path, content);
@@ -895,7 +895,7 @@ public sealed class ListTableTests : IDisposable
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+            Directory.Delete(PathFolder.Of(path), recursive: true);
         }
     }
 
@@ -918,7 +918,7 @@ public sealed class ListTableTests : IDisposable
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+            Directory.Delete(PathFolder.Of(path), recursive: true);
         }
     }
 

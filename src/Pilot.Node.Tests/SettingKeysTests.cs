@@ -18,8 +18,17 @@ public sealed class SettingKeysTests
     {
         var (label, detail, choices) = NodeSettingsCommands.Describe(key);
         var made = key == NodeSettings.MachineKey ? "<this machine>" : NodeSettingsCommands.Default(key);
-        return $"{key} | live={NodeSettingsCommands.Live(key)} | default={made.ReplaceLineEndings(" ")} | many={NodeSettingsCommands.Many(key)} | {label} | {detail} | {string.Join("/", choices)}";
+        return $"{key} | live={NodeSettingsCommands.Live(key)} | default={made.ReplaceLineEndings(" ")} | many={NodeSettingsCommands.Many(key)} | {label} | {detail} | {string.Join("/", choices)} | group={NodeSettingsCommands.GroupOf(key)} | when={When(NodeSettingsCommands.ConditionOf(key))} | needed={NodeSettingsCommands.NeededOf(key)}";
     })) + "\n";
+
+    // A condition as a short text: the other key and the values it must have (=), must not have (!=), or any (=*).
+    internal static string When(Pilot.Contracts.SettingCondition? condition) => condition switch
+    {
+        null => "-",
+        { Is: { } values } => $"{condition.Key}={string.Join("|", values)}",
+        { IsNot: { } values } => $"{condition.Key}!={string.Join("|", values)}",
+        _ => $"{condition.Key}=*",
+    };
 
     [Fact]
     public void EveryKeyKeepsWhetherItIsLiveItsDefaultAndItsWords()

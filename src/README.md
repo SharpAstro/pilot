@@ -1,9 +1,9 @@
-# pilot v2
+# pilot
 
-pilot v2 runs every flight on a **node**, one per machine: the node owns all state and the long work, and the GUI,
+pilot runs every flight on a **node**, one per machine: the node owns all state and the long work, and the GUI,
 TUI, CLI and home dashboard are clients of it over a per-user local socket. v1 (`pilot.py`, `web/`, `plugins/`,
-`tests/` at the repo root) keeps flying until v2 replaces it phase by phase; nothing here touches it. The design is
-the [Pilot v2 design](https://claude.ai/code/artifact/0ebd8a10-0b5c-475b-a909-2e57815df554) doc, the issue #41.
+`tests/` at the repo root) is retired: its Python is still in the tree, and nothing here touches it. The design is
+the [Pilot design](https://claude.ai/code/artifact/0ebd8a10-0b5c-475b-a909-2e57815df554) doc, the issue #41.
 
 | Project | What it is |
 | --- | --- |
@@ -182,9 +182,16 @@ curl --unix-socket <path> http://localhost/api/v1/node
   its own successors do not inherit it): its run record says "restarted by the watchdog after N s", the "node was down N
   min" card names the gap, and `fast=3` or more rings "The node keeps dying and the watchdog keeps restarting it". A Run
   entry that starts the node with no watchdog is out of date: the setup check says so and Rewrite keeps its options.
-  `pilot-node setup` also lists, under what is left, the `reg add` commands that make WER write a dump of `pilot-node.exe`
-  to `<data>\crash-dumps` (`HKLM\...\LocalDumps\pilot-node.exe`, `DumpType` 1); HKLM needs an administrator, so setup never
-  writes it. `NodeWatchdogTests` prove it on fakes; its one Integration test kills a sleeping stand-in and sees a new one
+  The setup row **Crash dumps** (optional, Windows) says in words what it does, and its **Install** button asks Windows once for
+  administrator rights, for one elevated script that sets both values: `HKLM\...\LocalDumps\pilot-node.exe`, `DumpFolder`
+  `<data>\crash-dumps` and `DumpType` 1. The row is done when the registry reads so afterwards, never because the button was
+  pressed. A refused prompt says "Windows was not given permission; nothing was changed"; a script that ran and failed says why (it leaves
+  its message in `<data>\crash-dumps-setup.error`). Installed, the row names the folder and offers **Remove**
+  (`setup node no-crash-dumps`), which deletes only that key, through the same prompt. While the prompt is up the check itself says
+  it is waiting for Windows, so every window and the terminal say the same. "Show the commands" lists the `reg` commands for someone who
+  runs them by hand. Only the person's press elevates: the node refuses both keys from the watchtower, an investigator, a flight's
+  session, an assistant and a LAN grant, and a node with no interactive desktop offers no button and says why. The install and a
+  repo's setup never run it. `NodeWatchdogTests` and `CrashDumpsSetupTests` prove it on fakes; the watchdog's one Integration test kills a sleeping stand-in and sees a new one
   within a minute. The live run (kill pilot-node by hand, see it back and the card) is the controller's.
 
 ### Stored records
@@ -317,7 +324,7 @@ A flight is one issue's work on one repo, coded by the node from the repo's pref
 `TIA1611a` to `e` for further flights on it; a code is never given twice on the machine, landed ones included). Its
 **plane** is one worktree and one branch, `<repo>/.claude/worktrees/<code>` on `flight/<code>`, made from the repo's
 default branch: every leg flies on it in order and it lands as one PR. A session working in a plane's worktree belongs
-to its flight, however it was started; a v2 worker's name says it too (`du1-tia1611-parser`, with the machine's
+to its flight, however it was started; a worker's name says it too (`du1-tia1611-parser`, with the machine's
 prefix, `--machine` or `PILOT_MACHINE`, else from its name).
 
 | Command | What it does |
@@ -334,7 +341,7 @@ prefix, `--machine` or `PILOT_MACHINE`, else from its name).
 | `sync-repos node` | `git fetch -p --all` in each tracked repo, then a fast-forward-only merge of `origin/<default>` into its main checkout. Never a merge commit or a pull, and a checkout that is dirty, on another branch, diverged from origin or without an origin default is left alone and the outcome says why; a failed fetch or fast-forward is that repo's `failed`. Each git call is cut off after 2 minutes. The result's `made` is one `name<TAB>updated\|current\|skipped\|failed<TAB>detail` line per repo, and the repo status is read afresh after it. The controller's: refused from the watchtower, and from the LAN without a grant. |
 | `setup-repo repo/<path, name or owner/name>` | Gets a repo and this machine ready for pilot (see Repo setup below); the result's `made` is one tab-separated `RepoSetupOutcome` line per item (item, `present`, `made`, `skipped` or `failed`, detail). This machine's only, like `setup`: it changes Claude Code's settings. |
 | `create-issue repo/<path> <title> [body…]` | A new issue through `gh issue create`; the result's `made` is its number. The controller's, as `sync-repos` is. |
-| `ground flight/<code> <why…>` | The owner's hold (#771; `pilot flight ground`, not `flight hold`, which once took a review's holding pattern and is refused since #1271): records who, why and when on the flight (`FlightRow.OnHold`), puts the label `pilot: hold` on its issue so every node sees it from GitHub, and lets go of a merge the flight armed. While it stands the node starts nothing for the flight and takes no outward step (no leg, worker, planner, validator, reviewer, fixer, go-around, base merge, push, PR open or merge), from the node's own press, the sweeps, the watchtower or a card's button alike; a session already running (worker, validator, planner, reviewer) is told at once that the flight is grounded and given ten minutes (`LegWatch.GroundGrace`) to finish the edit it is on and commit it, then the leg watch ends it as `pilot session end` does, its jobs cancelled and the ground's reason in the ledger, and says so on one Handled card (#962). Meanwhile a worker's finish is let through and nothing follows it (the leg is recorded done, the base is not merged into the plane, nothing is pushed and GitHub's auto-merge is not touched; the release's next sweep brings the base in, pushes and starts the review), but a reviewer's or planner's report is refused. A session ended for a ground is wound down for good (no tell resumes it): the release starts afresh what was ended (the leg's worker, from its commits, its validator, the flight's planner or reviewer), and a session released inside the grace is told to carry on. A hold read from the label on GitHub (put from another node, by hand, or while this node was down) means the same: the repo sweep, the start of a leg, plan, validation or review, and a PR open or merge read it, and the merge the flight armed is let go of just as `ground` does. The leg watch leaves it alone too (no restart of a session that took no first turn, no nudge of an idle worker, no resume after a usage limit, no wake when a wait ends), and takes each stall up afresh once it is released. With two live flights on one issue the hold is the flight's own: grounding one leaves its sibling flying (only the `pilot: hold` label holds both). Needs a why; a repeat updates it. Shown as `on hold by <who>: <why>` (`the owner` when it was held from the CLI or the GUI); a hold from the label read from GitHub as `on hold by the label pilot: hold on #<n> (<who>: <why>)`, with who and why from pilot's newest hold comment since the last release, or no parenthesis with no such comment (a hold comment older than a `pilot: off hold` one is spent) ahead of every other stage in `status`, the summary, the digest, the watchtower's brief (which leaves a held flight alone) and the GUI, where the flight's state reads `on hold` (in the held colour, not `flying`) and the row and page offer **Release** (the page says the hold and offers no Plan it, even with no legs); a held flight is counted as on hold and not as flying, once, by one helper (`FlightCounts`) that the Flights header (`3 flights · 1 flying · 2 on hold`), Home, the Fleet line and the digest all read; a flight not held offers **Hold**, asking why. A card about a held flight says so and keeps its choices, which the hold refuses with its words; the release takes the note off the card. |
+| `ground flight/<code> <why…>` | The owner's hold (#771; `pilot flight ground`, not `flight hold`, which once took a review's holding pattern and is refused since #1271): records who, why and when on the flight (`FlightRow.OnHold`), puts the label `pilot: hold` on its issue so every node sees it from GitHub, and lets go of a merge the flight armed. While it stands the node starts nothing for the flight and takes no outward step (no leg, worker, planner, validator, reviewer, fixer, go-around, base merge, push, PR open or merge), from the node's own press, the sweeps, the watchtower or a card's button alike; a session already running (worker, validator, planner, reviewer) is told at once that the flight is grounded and given ten minutes (`LegWatch.GroundGrace`) to finish the edit it is on and commit it, then the leg watch ends it as `pilot session end` does, its jobs cancelled and the ground's reason in the ledger, and says so on one Handled card (#962). Meanwhile a worker's finish is let through and nothing follows it (the leg is recorded done, the base is not merged into the plane, nothing is pushed and GitHub's auto-merge is not touched; the release's next sweep brings the base in, pushes and starts the review), but a reviewer's or planner's report is refused. A session ended for a ground is wound down for good (no tell resumes it): the release starts afresh what was ended (the leg's worker, from its commits, its validator, the flight's planner or reviewer), and a session released inside the grace is told to carry on. A hold read from the label on GitHub (put from another node, by hand, or while this node was down) means the same: the repo sweep, the start of a leg, plan, validation or review, and a PR open or merge read it, and the merge the flight armed is let go of just as `ground` does. The leg watch leaves it alone too (no restart of a session that took no first turn, no nudge of an idle worker, no resume after a usage limit, no wake when a wait ends), and takes each stall up afresh once it is released. With two live flights on one issue the hold is the flight's own: grounding one leaves its sibling flying (only the `pilot: hold` label holds both). Needs a why; a repeat updates it. Shown as `on hold by <who>: <why>` (`the owner` when it was held from the CLI or the GUI); a hold from the label read from GitHub as `on hold by the label pilot: hold on #<n> (<who>: <why>)`, with who and why from pilot's newest hold comment since the last release, or no parenthesis with no such comment (a hold comment older than a `pilot: off hold` one is spent) ahead of every other stage in `status`, the summary, the digest, the watchtower's brief (which leaves a held flight alone) and the GUI, where the flight's state reads `on hold` (in the held colour, not `flying`) and the row and page offer **Release** (the page says the hold and offers no Plan it, even with no legs); a held flight is counted as on hold and not as flying, once, by the one count by place (`FlightPlaceCounts`, see **Where a flight is**) that the Flights header (an icon and a number for each count, `3 flights  ✈ 1  ⚑ 2`, with the whole line `3 flights · 1 flying · 2 on hold` as every count's tooltip and the ? card's row of marks naming the icons), Home and the Fleet line all read; a flight not held offers **Hold**, asking why. A card about a held flight says so and keeps its choices, which the hold refuses with its words; the release takes the note off the card. |
 | `unground flight/<code> [why…]` | Releases the hold, removes the label (unless a sibling flight on the issue is still held by its own row), leaves a sibling flight as it was, and the flight takes its next due step. |
 | `withdraw-flight flight/<code> <why…>` | (`pilot flight withdraw`) Ends a mistaken flight that never did any work: its sessions end, its jobs are cancelled, its plane and branch (local, and origin's when it exists) go, and its row and legs leave the live state through the `flightWithdrawn` event, so the code is free again and the flight is neither landed nor archived. Refused, naming what it found, when the flight has landed, has a PR or a merged PR, has commits past its base (in its plane or on origin) or its plane holds changes not committed. The why is required and goes on a Handled card. Two live flights on one issue (a `create --anyway`) raise a For-you card with a `Withdraw <newer>` button; the node and the watchtower never withdraw on their own. |
 | `flight-follow-up flight/<code> <repo> <title> <body> [--package] [--point <key>] [--issue <n>]` | (`pilot follow-up <owner/name> --title … --body … [--package] [--flight <code>]`, PIL1340; `--issue <n>` (PIL1783, wire 36) ties an issue that already exists there, opens none and takes title and body as optional: the title is `--title` else read from the issue at the located clone, and an older node is refused by the CLI since it would ignore it and open a second issue) A follow-up in another repo that the flight cannot make in its own: the issue is opened in that repo's clone (beside this flight's, else the clone under a repo root whose origin is that owner/name, `RepoCatalog.Locate`; labelled `framework`; refused saying it is not cloned on this machine and where it looked), its body naming the flight, its issue and its PR. It is recorded on the flight's row (`FlightRow.RepoFollowUps`: repo, issue, title, whether the change is needed as a package, the flight made for it and on which node, when) as soon as the issue exists, listed in `pilot status <code>` and under `### Follow-ups in other repos` in the PR body, on opening and in an open PR's body when recorded later (an edit gh refuses is said on stderr, never a refusal of the record). The flight's own repo (its GitHub remote or its folder name) is refused with the words that a same-repo finding is done in the flight itself; a landed flight is refused; a second call with the same repo and title answers with the issue already recorded and files nothing. `--package` says this flight waits for the other repo's release of the change as a published package (PIL1552): the follow-up's flight is made when it is recorded, and this flight is connected to it as its consumer, so the existing land, `PackageWait` and pin path holds this flight until the package is on nuget.org and bumps its pin; without it the follow-up's flight is made at the landing. `StoreContract` 14, wire 31. **At the record, for `--package`** (PIL1552) the same steps below make the follow-up's flight at once (a flight already on the issue, here or on a peer, is recorded, never doubled; a repo not cloned here or an issue with another node's label goes to a fleet node), with the create, GitHub and the peers asked with the lock let go, and the filing flight is connected to it (a connection here, so it is Held; a `PeerConnection` for a peer's flight); a failure is on the row (`Problem`) and stderr, never refuses the record, and `ensure-follow-ups` and the follow-up sweep make it while the flight flies. **At the landing** (`FlightCommander.FollowUpFlights.cs`, PIL1340) each follow-up without `--package` that has no flight gets one, with no one touching it. A follow-up whose repo is cloned beside the flight's, with no other node's label on its issue, is created through the node's own create-flight on its issue before the landing reads its consumers, and connected to the landing flight, so the release and `PackageWait` path that covers any connected flight covers it (a wait only for a package its projects name, as `ConsumesAsync` reads them, `--package` or not). A follow-up whose repo is not cloned here or whose issue carries another node's label is created after the landing on a fleet node that holds the repo (as a maintenance reroute is), recorded with that node's name. The `follow-up-package` card kind is no longer raised (its text stays for stored cards). A flight already on the issue (here or on a peer) is recorded, never doubled. The flight's code is commented on the follow-up issue. Every failure is said on stderr and on the row (`CrossRepoFollowUp.Problem`), never refuses or undoes the land; `FlightCommander.EnsureFollowUpFlightsAsync` (for the sweep) retries the ones still without a flight (every one once landed, a `--package` one while the flight flies). The follow-up sweep runs that step each cycle for every landed flight with a follow-up left without a flight, and for a flying one with a `--package` follow-up left without a flight, or with a flight its filing flight failed to connect to (no card: the row says what went wrong). For a landed flight it raises one For-you card (`landed-follow-up-no-flight`) naming each repo and issue, with a choice of the `ensure-follow-ups` verb (offered while the flight has landed and one is left, or while a `--package` one is left); the card closes once each has a flight, and such a flight is not archived. A review point deferred to another repo (`DeferredRoutes` OtherRepo) is recorded as one of the flight's follow-ups too. Worker and reviewer briefs say to use `pilot follow-up`, never plain `gh issue create`, for work in another repo, and what `--package` means (that repo's flight at once, this flight held for its release, its next leg bumping the pin) against without it (the flight made at the landing); the worker brief also names a leg whose check cannot pass until a dependency changes and releases (`follow-up <owner/name> --package`, then `leg finish failed` naming the issue), and the unrelated-failure rule points away from `gh issue create` for that case; the planner brief says work needed in another repo is never a step of a leg: record it with `follow-up --package` before the first leg plan (the node holds the flight), then lay the legs, the first bumping the pin (PIL401). |
@@ -405,6 +412,31 @@ or that has outlasted more than 3 starts, rings once on a For-you card (kind `re
 each such folder with its owner, when it was queued, its starts and the process holding it (Restart Manager over the
 files under it, else `handle.exe` when on PATH, else "holder unknown"). The card is kept, not raised again, while such
 folders stand, and closes when none is left. A new pin at a held queued path is made beside it.
+
+### Where a flight is
+
+One function, `FlightPlaces.Of` (`Pilot.Contracts`), says where a flight is, and every surface (`pilot status`, the digest, the watchtower's briefs, the Flights page, the map, Home and the Fleet line) takes its words from it (#1891). A flight whose legs none flies is never *flying*.
+
+| Where the flight is | The word |
+| --- | --- |
+| A leg of it is flying | Flying |
+| Its review is running | In review |
+| No leg has flown yet | At the gate |
+| Some legs have flown and some are still to fly | Layover |
+| Every leg is done and it waits for its PR, its review or its merge | Circling |
+| The owner's hold is on it | On hold |
+
+Landed and moved flights keep their own words (`landed`, `moved to DE1`). Each word carries what is next, what it waits for and since when. The counts say the same words, zero counts left out: `2 flying · 3 at the gate · 1 on layover`.
+
+### The window's choice: In play, Planned or Everything
+
+One bar in the header of the Home, Sessions, Flights and Background tasks pages chooses what the window lists (#1894). It is one choice for the whole window, kept in the GUI's `gui.json` as a word (`in-play`, `planned`, `everything`); an older file's `inPlay` true or false reads as In play or Everything, and an unknown value as In play.
+
+- **In play** (the default) is what has left the gate: a flight in any place but At the gate, and one At the gate whose planner (or any session) is working. Landed and moved flights are done and are in neither list. For jobs it is the running ones and what finished in the last 10 minutes; for sessions the working, waiting and idle ones.
+- **Planned** is what waits: the flights At the gate with no session working on them, in the order admission takes them, each with what it waits for (`FlightPlaces`, `FlightPlaceCounts`: the number on the segment, `Planned 48`, is the one count by place, so the bar and the rows agree). For jobs it is the queued ones. Sessions and the Cards panel have nothing to plan: Planned is dimmed there, shows what In play shows, and its tooltip says why, so a page switch never empties a page.
+- **Everything** is all of it, the done too.
+
+One flight in each place is listed under exactly one of In play and Planned, or neither once it is done. The node's in-play snapshot (`SnapshotScopes.InPlay`) carries every flight not landed and every queued job, so Planned shows them at once. An open card of a planned flight stays on the Cards page under every choice. A page left empty by the choice says what is true (`Nothing is in play; 48 flights are planned`) and links to the other choice.
 
 ### Legs
 
@@ -1441,6 +1473,7 @@ runs compare. These are settings (`pilot settings`, `pilot set node <key> <value
 
 | key | takes | default |
 |---|---|---|
+| `bench-cloud` | `on` or `off`: the Cloud benches switch | unset: on exactly when `bench-subscription` and `bench-resource-group` are both saved |
 | `bench-subscription` | the Azure subscription id (a GUID) | unset |
 | `bench-resource-group` | an Azure resource group name | unset |
 | `bench-region` | an Azure region, as `az account list-locations` names it | `westeurope` |
@@ -1451,8 +1484,12 @@ runs compare. These are settings (`pilot settings`, `pilot set node <key> <value
 | `bench-auth` | `az-login` (this machine's own `az login`) or `service-principal` | `az-login` |
 | `bench-sp-app-id`, `bench-sp-tenant`, `bench-sp-secret` | the service principal's app id (GUID), tenant (GUID or domain) and secret | unset |
 
-**An unset subscription or resource group means cloud benches are off**, and every bench runs on the node's machine exactly as
-described above; the answer to a `set` of any of these keys says whether cloud benches are on. With `service-principal` the app
+**`bench-cloud` off means every bench runs on the node's machine**, whatever Azure values are saved (they are kept for next time,
+and `pilot settings` counts them as hidden with a saved value); the answer says `cloud benches are off: bench-cloud is off`. Unset,
+the switch is on exactly when a subscription and a resource group are saved, so nobody's benches change. A bench already on a VM when
+the switch is turned off still ends and is cleaned up (the end and the sweep of a lost one read the saved values without asking the
+switch), and its cost still counts in the month's spend. **An unset subscription or resource group means cloud benches are off**
+too, and every bench runs on the node's machine exactly as described above; the answer to a `set` of any of these keys says whether cloud benches are on. With `service-principal` the app
 id, tenant and secret must all be set too. Nothing secret is in the repo: `az-login` stores nothing, and the secret lives only in
 the node's `settings.json`, which the Settings page, `pilot settings` and the answer to `set` show only as `set` or not.
 
@@ -1467,7 +1504,8 @@ did); both fields are optional, so `NodeWire.Version` stays.
    `bench-auth service-principal` with `bench-sp-app-id`, `bench-sp-tenant` and `bench-sp-secret` (the secret is kept only in the
    node's `settings.json`).
 2. Make a resource group for the bench VMs (`az group create`), and set `bench-subscription` and `bench-resource-group`. These two
-   switch cloud benches on; the node deletes each VM and its resources when the bench ends, so the group stays empty.
+   switch cloud benches on (or set `bench-cloud on` once they are saved, and `bench-cloud off` to stop sending benches to Azure
+   without losing them); the node deletes each VM and its resources when the bench ends, so the group stays empty.
 3. Leave `bench-region`, `bench-vm-size` and `bench-image` at their defaults unless a bench needs more cores, and set
    `bench-spot-price` (the most to pay per VM hour) and `bench-monthly-cap` (the most the month's cloud benches may cost).
 4. A bench that needs the machine's own hardware takes `--local`. Once the month's cost has reached the monthly cap, the next
@@ -2269,7 +2307,55 @@ runs (`runs netsh`, `runs gh, which asks GitHub`) for a page's "checking…" lin
 alone. `set node <key> …` answers with the changed setting's new row in `CommandResult.Setting` (a `SettingRow`, as the page
 would show it after the change, on every path that saved it, the command-line-wins one included), so a page shows the new
 value from the answer and need not read the page again. `pilot settings` reads both routes and prints the checklist and
-the settings as before.
+the settings.
+
+**Groups and conditions (PIL1896).** Every setting names its group where `NodeSettingsCommands.BuildRows` describes it (a required
+argument of `KeyRow`, so a key without one does not compile): This machine, Usage limits, Models, Flights and merging, Trackers, Jobs,
+Autopilot and watchtower, When something counts as stale, Clean-up, Cloud benches, in that order (`SettingGroups.All`, each with a
+hint). The answer carries them as `SettingsPage.Groups` and the settings ordered by group, then by the order of `NodeSettings.Keys`;
+each row has `Group`, `Condition` (the other key and the values it must have, must not have, or that it holds any value), `Needed`
+(must be given once it applies) and `Differs` (the running value differs from the default, told by meaning as the chosen choice is:
+`4.0` is the default `4`). All are optional, so `NodeWire.Version` stays, and a client that ignores them draws every setting. The one
+function `SettingApplies.Why(rows, key)` (Pilot.Contracts) says from the rows alone whether a setting applies and, if not, why in
+words (`Bench Azure sign-in is az-login`); a condition holds only if the setting it points at applies too. The pairs: `bench-*` on
+`bench-cloud` on; `bench-sp-app-id`, `bench-sp-tenant`, `bench-sp-secret` on `bench-auth` service-principal; `lan-port`,
+`accept-fleet-flights`, `adopt-after` on `lan` on; `autopilot-ci-grants`, `autopilot-stall-minutes`, `autopilot-investigations` and
+`investigator-range` on `autopilot` on; `maintenance-idle` on `maintenance-every` not off; `maintenance-prune-hours` on
+`git-prune-days` not 14 (outside the window git keeps two weeks, so at 14 the window changes nothing); `priority-start-limit` on
+`priority-repos` having an entry; `jobs-per-repo`, `job-memory`, `heavy-memory` on `max-jobs` not 1 (with one job at a time none can
+hold anything). Not conditions, since each still works on its own: the `watchtower-compact-*` and `watchtower-chat-messages` keys
+(the watchtower runs with autopilot off too), `git-prune-days` and `package-age-days` (a sweep asked by hand uses them),
+`update-channel` (`pilot update` by hand uses it), `shortcut-token` (an sc-N flight needs no `repo-trackers` entry).
+
+`pilot settings` prints a heading per group with how many of its settings differ from the default, then the rows that apply, then for
+the hidden ones with a saved value a line such as `1 hidden setting has a saved value: bench-sp-app-id (Bench Azure sign-in is
+az-login)`, so nothing saved is lost silently. `pilot settings --all` prints every row, a hidden one with `hidden: <why>`. The key and
+value columns are as they were. `pilot settings set <key>` takes a hidden key as ever.
+
+**The Settings page's groups (PIL1896, `SettingsView.Groups.cs`).** The page draws a heading per group: a fold mark, the title, how many
+of its settings differ (`Jobs, 2 changed` is drawn `Jobs  2 changed`) and the group's hint, under the title on a narrow window. The whole
+heading is the button. From the keyboard Up and Down walk the headings (with no field holding the keyboard), the one reached is lit and
+brought into view, and Enter or Space folds or opens it; a press of the pointer takes the light away again. `Piece`/`Filter` stay the one way the list is built, so search, counts and
+the jump list read the same pieces. With nothing remembered **This machine** is open and the rest are folded; the open groups are kept
+in `gui-settings.json` as `settingsOpenGroups` (a nullable member: a file from an older build, or a missing one, reads as the default;
+an empty list means all folded). pilot-tui keeps them for the run only. Rows without a group (a node older than the groups) stand under
+one open **Settings** heading, and a row whose group the node did not name under **Other settings**.
+
+A setting that does not apply (`SettingApplies`, the one rule, never copied) is not drawn. At the end of an open group a line says
+`1 hidden setting has a saved value, show`; pressed, those settings are drawn in place with `Hidden: <why>`, still editable and undoable,
+and the line becomes `1 hidden setting shown, hide again`. A folded group's count includes them. A press that changes what applies (the Cloud benches switch, `lan`,
+`autopilot`) shows or hides its dependants from the answered row at once; a setting that waits for a restart counts as what was saved, and
+its switch shows that too (`SettingApplies.Meant`). **Cloud benches** is one switch, `bench-cloud`, the first row of
+its group: off, nothing else of the group is drawn but the saved-value line; on, the rest follow and `Still needed: Bench subscription,
+Bench resource group` stays under the rows while a needed setting has no value.
+
+Search ignores the folds and the conditions: a match in a folded group is drawn under its heading, a hidden one with why it is hidden,
+and clearing the query puts the folds back as they were. On a window at least 1100 wide a **jump list** stands beside the settings
+(`JumpListWidth`, 200): the groups, then Setup, Desktop cat, Notifications and Grants (the groups lead, as the list is there for them, though
+Setup stands above them on the page so that what is not set up is seen first). Pressing one opens it (a folded group) and scrolls
+it into view (`ListScrollController.RevealExtent`); a mark shows where you are, the list does not scroll with the page, and it is left out
+on a narrower window where it would squeeze the rows. In the terminal the same tree is drawn in cells (`TerminalFrameTests`), the
+headings as buttons (`settings:group:<key>`).
 
 A role's range, and the job limits, are in force at once (the next session of that kind starts with
 them; a waiting job starts as soon as the new limit allows). So are `maintenance` and `accept-fleet-flights` (#177),
@@ -2434,7 +2520,7 @@ Above the settings, the page has the setup checklist: started at logon, Claude C
 LAN, the firewall's two port rules (UDP discovery port, TCP LAN port; Windows; any binary at any path is let in), the watchtower's folder trusted (read from Claude Code's own record,
 a folder above it counting), gh signed in, and usage figures. Each says how it stands; those the node can fix have a
 button (`setup node <check>`): the logon entry, the hooks, the LAN, the firewall rules (one elevation prompt, which
-replaces an earlier install's per-program rule with the two port rules), the Windows Defender exclusions (below), the trust prompt (opened in a window titled for what it is). `pilot settings`
+replaces an earlier install's per-program rule with the two port rules), the Windows Defender exclusions (below), the trust prompt (opened in a window titled for what it is), the crash-dump setting (Install and Remove, one elevation prompt each), gh's sign-in (a window that runs `gh auth login`) and the hooks' and the merge guard's URL in `allowedHttpHookUrls` (**Allow the URL**; where the hooks or the guard are missing too, the same press installs them and the button says so, **Allow and install hooks**). A row that asks for something the node cannot do for the person (a runaway-agent clone, the Shortcut token, a status line that writes the usage figures) says so and has "Show the commands" or its own setting. `pilot settings`
 prints both. The route and both verbs are this machine's only: a grant from the LAN never reaches them, and nor does
 the watchtower.
 

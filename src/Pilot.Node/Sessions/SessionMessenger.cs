@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using Pilot.Contracts;
 
 namespace Pilot.Node.Sessions;
@@ -154,7 +155,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
 
     private bool IsSenderRetried(CommandRequest command, string text) => _senderRetries.ContainsKey(SayKey(command.Target, text));
 
-    private bool TryHold(CommandRequest command, bool compact, out CommandResult? result)
+    private bool TryHold(CommandRequest command, bool compact, [NotNullWhen(true)] out CommandResult? result)
     {
         result = null;
         if (compact || SenderKind(command.Who) != "node" || Outage is null)
@@ -215,10 +216,13 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         {
             return;
         }
-        foreach (var entry in ledger.All().Where(e => e.ResumeMark is not null))
+        foreach (var entry in ledger.All())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var mark = entry.ResumeMark!;
+            if (entry.ResumeMark is not { } mark)
+            {
+                continue;
+            }
             string[] ids = [entry.JobId, .. entry.SessionIds];
             var rows = state.Sessions();
             var row = rows.FirstOrDefault(r => ids.Contains(r.Id) || ids.Contains(r.SessionId) || r.EarlierSessionIds?.Any(ids.Contains) == true);
@@ -260,14 +264,14 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             {
                 why = $"it was ended since ({ended})";
             }
-            if (why is not null)
+            if (row is null || why is not null)
             {
                 ledger.ResumeAbandoned(ids);
                 await log.WriteLineAsync($"say: who={mark.Who} target=session/{row?.Id ?? entry.JobId} way=none not retried: the say the node's stop cut to {name} is dropped, {why}");
                 await log.FlushAsync(CancellationToken.None);
                 continue;
             }
-            await log.WriteLineAsync($"say: who={mark.Who} target=session/{row!.Id} retrying a say the node's stop cut to {name}");
+            await log.WriteLineAsync($"say: who={mark.Who} target=session/{row.Id} retrying a say the node's stop cut to {name}");
             await log.FlushAsync(CancellationToken.None);
             try
             {
@@ -299,7 +303,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     {
         if (TryHold(command, compact, out var heldResult))
         {
-            return heldResult!;
+            return heldResult;
         }
         var clock = Stopwatch.StartNew();
         var parts = new SayParts();

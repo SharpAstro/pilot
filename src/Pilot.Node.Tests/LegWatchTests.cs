@@ -1884,7 +1884,7 @@ public sealed class LegWatchTests
         await _watch.LookAsync(Ct);
         var stopped = Open().ShouldHaveSingleItem();
         SummaryMatchesChoices(stopped);
-        stopped.Summary!.ShouldNotContain("nothing to do");
+        stopped.Summary.ShouldNotBeNull().ShouldNotContain("nothing to do");
     }
 
     [Fact]
@@ -1893,14 +1893,14 @@ public sealed class LegWatchTests
         Worker(SessionState.Idle, apiError: "rate_limit", resetsAt: Start.AddHours(2));
         await _watch.LookAsync(Ct);
         Open().ShouldBeEmpty();
-        Handled().Single(c => c.Kind == LegWatch.LimitWait).Summary!.ShouldContain("resumes it by itself");
+        Handled().Single(c => c.Kind == LegWatch.LimitWait).Summary.ShouldNotBeNull().ShouldContain("resumes it by itself");
 
         _time.Advance(TimeSpan.FromHours(2) + TimeSpan.FromMinutes(3));
         await _watch.LookAsync(Ct);
         await _watch.LookAsync(Ct);
         var again = Open().Single(c => c.Kind == LegWatch.Stopped);
         SummaryMatchesChoices(again);
-        again.Summary!.ShouldContain("still stopped");
+        again.Summary.ShouldNotBeNull().ShouldContain("still stopped");
     }
 
     [Fact]
@@ -1922,9 +1922,9 @@ public sealed class LegWatchTests
         var waiting = Open().Single(c => c.Kind == LegWatch.Waiting);
         waiting.Choices.ShouldHaveSingleItem();
         SummaryMatchesChoices(waiting);
-        waiting.Summary!.ShouldContain("waits on you");
-        waiting.Summary!.ShouldContain("lets this worker go on with the call");
-        waiting.Summary!.ShouldContain("stops this one and starts another on the leg from the branch");
+        waiting.Summary.ShouldNotBeNull().ShouldContain("waits on you");
+        waiting.Summary.ShouldNotBeNull().ShouldContain("lets this worker go on with the call");
+        waiting.Summary.ShouldNotBeNull().ShouldContain("stops this one and starts another on the leg from the branch");
 
         Worker(SessionState.Failed);
         await _watch.LookAsync(Ct);
@@ -2061,8 +2061,8 @@ public sealed class LegWatchTests
         {
             _restartedWorkers.Add($"{flight}/{leg}");
             var row = _state.Legs(flight).Single(l => l.Name == leg);
-            _stopped.Add(row.WorkerJob!);
-            _state.RemoveSession(row.WorkerJob!);
+            _stopped.Add(row.WorkerJob.ShouldNotBeNull());
+            _state.RemoveSession(row.WorkerJob.ShouldNotBeNull());
             _state.PutLeg(row with { WorkerJob = "fresh" + ++_fresh, StartedAt = _time.GetUtcNow() });
             return Task.CompletedTask;
         };
@@ -2129,7 +2129,7 @@ public sealed class LegWatchTests
         _restartedWorkers.Count.ShouldBe(1);
         var ring = Open().ShouldHaveSingleItem();
         (ring.Kind, ring.Title).ShouldBe((LegWatch.Missing, "TIA1/parser's worker du1-tia1-parser never showed up, 4 min after it started"));
-        ring.Detail!.ShouldContain("job fresh1");
+        ring.Detail.ShouldNotBeNull().ShouldContain("job fresh1");
     }
 
     [Fact]

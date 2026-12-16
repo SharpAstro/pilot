@@ -176,22 +176,21 @@ public sealed class PageTextOverlapTests
 
     /// <summary>
     /// The page's setup in <paramref name="state"/> (its chrome, a frame, its tree: <c>prepare</c>) and then its arrange, three times (<c>arrange</c>, the
-    /// warm one last), in milliseconds: what <see cref="PageFrameTimeTests"/> records for the views a fix touched.
+    /// warm one last), in milliseconds: what <see cref="PageFrameTimeTests"/> records for the views a fix touched. <c>cpu</c> is the CPU time each
+    /// arrange used, what its bound is held against (<see cref="ThreadCpu"/>).
     /// </summary>
-    internal static async Task<(double Prepare, double[] Arrange)> TimedArrange(string page, string state, int width, float dpi, int height, float textScale = 1f)
+    internal static async Task<(double Prepare, double[] Arrange, double[] Cpu)> TimedArrange(string page, string state, int width, float dpi, int height, float textScale = 1f)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         using var prepared = await Prepare(page, state, width, dpi, null, height, textScale: textScale);
         var prepare = watch.Elapsed.TotalMilliseconds;
         var ctx = new PixelMeasureContext<RgbaImage>(prepared.Renderer, SessionsCapture.FontPath, dpi * textScale);
-        var arrange = new double[3];
+        var (arrange, cpu) = (new double[3], new double[3]);
         for (var i = 0; i < arrange.Length; i++)
         {
-            watch.Restart();
-            Layout.Engine.Arrange(prepared.Tree, prepared.Rect, ctx);
-            arrange[i] = watch.Elapsed.TotalMilliseconds;
+            (arrange[i], cpu[i]) = ThreadCpu.Time(() => Layout.Engine.Arrange(prepared.Tree, prepared.Rect, ctx));
         }
-        return (prepare, arrange);
+        return (prepare, arrange, cpu);
     }
 
     internal static async Task<System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>>> ArrangedOf(string page, string state, int width, float dpi, Action<PilotChrome<RgbaImage>>? setup = null, int height = Height)
@@ -283,13 +282,15 @@ public sealed class PageTextOverlapTests
         if (page == "settings" && chrome.Settings.Load is null && PageData.SettingsFor(state) is { } settingsPage)
         {
             chrome.Settings.Load = _ => Task.FromResult(settingsPage);
+            // Every group open, so the sweep sees every row and not only those of This machine (#1896).
+            chrome.Settings.RestoreOpenGroups(settingsPage.Groups.Select(g => g.Key));
             chrome.Settings.LoadRepos ??= _ => Task.FromResult<RepoInfo[]>(data.WizardRepos.Length > 0 ? data.WizardRepos : [new RepoInfo { Name = "pilot", Path = @"C:\work\pilot" }]);
         }
         chrome.Show(PageOf(page));
         if (page is "design page" or DesignPagePhone or DesignPageDesktop or DesignPageNoVersion)
         {
             // The chat beside the prototype has something said: three turns and two versions, the designer checking.
-            await PageData.OpenDesignChat(chrome.Designs, DesignsOf(data, page).Open!.Detail.Row.Id, PageData.DesignChatPage(lengthen: state is "long" or "many"));
+            await PageData.OpenDesignChat(chrome.Designs, DesignsOf(data, page).Open.ShouldNotBeNull().Detail.Row.Id, PageData.DesignChatPage(lengthen: state is "long" or "many"));
             if (page is DesignPagePhone or DesignPageDesktop)
             {
                 chrome.Designs.PickTarget(page == DesignPagePhone ? "Phone" : "Desktop");
@@ -422,7 +423,7 @@ public sealed class PageTextOverlapTests
                 if (region.Result is HitResult.ButtonHit { Action: var action } && action.StartsWith("card:", StringComparison.Ordinal) && action.EndsWith(":detail", StringComparison.Ordinal)
                     && !view.DetailOpenOn(action["card:".Length..^":detail".Length]))
                 {
-                    region.OnClick!.Invoke(InputModifier.None);
+                    region.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
                     opened = true;
                 }
             }

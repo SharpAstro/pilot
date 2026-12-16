@@ -242,9 +242,9 @@ public sealed class TestGuardTests : IDisposable
         var file = SessionRoster.FileIn(_root);
         SessionRoster.Mark(file, "11111111-a");
         SessionRoster.Mark(file, "11111111-b");
-        JsonNode.Parse(File.ReadAllText(file))!.AsArray().Count.ShouldBe(1);
+        JsonNode.Parse(File.ReadAllText(file)).ShouldNotBeNull().AsArray().Count.ShouldBe(1);
         SessionRoster.Mark(file, "22222222");
-        JsonNode.Parse(File.ReadAllText(file))!.AsArray().Select(n => n!.GetValue<string>()).ShouldBe(["11111111", "22222222"]);
+        JsonNode.Parse(File.ReadAllText(file)).ShouldNotBeNull().AsArray().Select(n => n.ShouldNotBeNull().GetValue<string>()).ShouldBe(["11111111", "22222222"]);
     }
 
     [Fact]
@@ -256,8 +256,8 @@ public sealed class TestGuardTests : IDisposable
         using var marked = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(Input("dotnet test", sessionId: "3f2a9c1e-0")));
         var denied = new StringWriter();
         (await MergeGuard.RunAsync(marked, denied, roster: file)).ShouldBe(0);
-        var answer = JsonNode.Parse(denied.ToString())!["hookSpecificOutput"]!;
-        (answer["permissionDecision"]!.GetValue<string>(), answer["hookEventName"]!.GetValue<string>()).ShouldBe(("deny", "PreToolUse"));
+        var answer = JsonNode.Parse(denied.ToString()).ShouldNotBeNull()["hookSpecificOutput"].ShouldNotBeNull();
+        (answer["permissionDecision"].ShouldNotBeNull().GetValue<string>(), answer["hookEventName"].ShouldNotBeNull().GetValue<string>()).ShouldBe(("deny", "PreToolUse"));
         var reason = answer["permissionDecisionReason"]?.GetValue<string>();
         reason.ShouldNotBeNull().ShouldContain("pilot test <TestClass>");
         reason.ShouldContain("pilot build [<project>]");

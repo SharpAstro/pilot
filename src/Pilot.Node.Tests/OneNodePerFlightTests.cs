@@ -46,7 +46,7 @@ public sealed class OneNodePerFlightTests : IDisposable
         _legs.RunAsync(new CommandRequest { Verb = verb, Target = target, Who = "tests" }, Ct);
 
     // What this node's own code for an issue is, as its create would give it.
-    private string CodeFor(int issue) => FlightCodes.Next(FlightCodes.PrefixFor("tianwen", _state.Flights()), issue, _state.Flights())!;
+    private string CodeFor(int issue) => FlightCodes.Next(FlightCodes.PrefixFor("tianwen", _state.Flights()), issue, _state.Flights()).ShouldNotBeNull();
 
     private static FlightRow PeerFlight(string code, int issue, string branch, FlightState state = FlightState.Flying, string repoPath = "D:/src/tianwen") => new()
     {
@@ -114,8 +114,8 @@ public sealed class OneNodePerFlightTests : IDisposable
         var result = await Leg(Verbs.PlanFlight, Verbs.FlightTarget(flight.Code));
 
         result.Ok.ShouldBeFalse();
-        result.Error!.ShouldContain("on DE1");
-        result.Error!.ShouldContain("PEER7");
+        result.Error.ShouldNotBeNull().ShouldContain("on DE1");
+        result.Error.ShouldNotBeNull().ShouldContain("PEER7");
         var card = _state.Cards().Single(c => c.Kind == LegCommander.FlownElsewhereKind);
         (card.Bin, card.Subject).ShouldBe((CardBin.Handled, Verbs.FlightTarget(flight.Code)));
         card.Title.ShouldContain("DE1");
@@ -131,7 +131,7 @@ public sealed class OneNodePerFlightTests : IDisposable
         var result = await Leg(Verbs.StartLeg, Verbs.LegTarget(flight.Code, "parser"));
 
         result.Ok.ShouldBeFalse();
-        result.Error!.ShouldContain("on DE1");
+        result.Error.ShouldNotBeNull().ShouldContain("on DE1");
         _state.Cards().Single(c => c.Kind == LegCommander.FlownElsewhereKind).Bin.ShouldBe(CardBin.Handled);
         _state.Legs(flight.Code).Single().State.ShouldBe(LegState.Planned);
     }

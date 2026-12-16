@@ -155,7 +155,7 @@ public sealed class DesignChatTests
         rig.Paint();
         rig.View.Chat.Input.Text.ShouldBe("");
         // Ctrl+V with a picture on the clipboard keeps it for the next message.
-        rig.View.Chat.Input.OnKeyOverride!(TextInputKey.Paste).ShouldBeTrue();
+        rig.View.Chat.Input.OnKeyOverride.ShouldNotBeNull()(TextInputKey.Paste).ShouldBeTrue();
         rig.View.Chat.PendingPicture.ShouldNotBeNull();
         rig.Paint();
         string.Join("\n", rig.Texts()).ShouldContain("picture: pasted.png");
@@ -173,7 +173,7 @@ public sealed class DesignChatTests
     private static void PressFailed(Rig rig, string verb)
     {
         rig.Paint();
-        rig.Regions().First(r => r.Result is HitResult.ButtonHit b && b.Action.StartsWith($"chat:{verb}:", StringComparison.Ordinal)).OnClick!.Invoke(InputModifier.None);
+        rig.Regions().First(r => r.Result is HitResult.ButtonHit b && b.Action.StartsWith($"chat:{verb}:", StringComparison.Ordinal)).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
     }
 
     private static async Task SettledAsync(Func<bool> done)
@@ -198,7 +198,7 @@ public sealed class DesignChatTests
         };
         rig.View.Chat.GetClipboardImage = () => ([1, 2, 3], "png");
         await rig.OpenAsync(5);
-        rig.View.Chat.Input.OnKeyOverride!(TextInputKey.Paste).ShouldBeTrue();
+        rig.View.Chat.Input.OnKeyOverride.ShouldNotBeNull()(TextInputKey.Paste).ShouldBeTrue();
         rig.View.Chat.Input.InsertText("like this");
         await rig.View.Chat.SendAsync();
 
@@ -218,7 +218,7 @@ public sealed class DesignChatTests
 
         // Refused again, then Edit: the words go back in the box and the picture on it, for the next send.
         refuse = true;
-        rig.View.Chat.Input.OnKeyOverride!(TextInputKey.Paste).ShouldBeTrue();
+        rig.View.Chat.Input.OnKeyOverride.ShouldNotBeNull()(TextInputKey.Paste).ShouldBeTrue();
         rig.View.Chat.Input.InsertText("again");
         await rig.View.Chat.SendAsync();
         rig.View.Chat.Failures.Count.ShouldBe(1);
@@ -233,7 +233,7 @@ public sealed class DesignChatTests
     {
         using var rig = new Rig(PageData.DesignChatPage());
         await rig.OpenAsync(5);
-        var real = rig.View.PlayerOf()!;
+        var real = rig.View.PlayerOf().ShouldNotBeNull();
         real.CurrentScreen.Id.ShouldBe("home");
 
         rig.View.Point(true);
@@ -245,11 +245,11 @@ public sealed class DesignChatTests
         var pointed = rig.Regions().Where(r => r.Result is HitResult.ButtonHit { Action: var a } && a.Contains("__pointed=", StringComparison.Ordinal)).ToList();
         pointed.ShouldNotBeEmpty();
         var target = pointed[^1];
-        var key = ((HitResult.ButtonHit)target.Result!).Action[(((HitResult.ButtonHit)target.Result!).Action.IndexOf('=') + 1)..];
+        var key = ((HitResult.ButtonHit)target.Result.ShouldNotBeNull()).Action[(((HitResult.ButtonHit)target.Result.ShouldNotBeNull()).Action.IndexOf('=') + 1)..];
         rig.Click(target);
 
         rig.View.Chat.Input.Text.ShouldContain(key);
-        rig.View.PlayerOf()!.CurrentScreen.Id.ShouldBe("home");
+        rig.View.PlayerOf().ShouldNotBeNull().CurrentScreen.Id.ShouldBe("home");
         real.CurrentScreen.Id.ShouldBe("home");
 
         // Off, the prototype is the one the version made, and a click plays.

@@ -61,7 +61,7 @@ public sealed class ChatStopTests
         chat.Render(new RectF32(0, 0, 1280, 800));
         var regions = new List<ClickableRegion>();
         chat.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
     }
 
     private static Rect<float> BoxBounds(ChatView<RgbaImage> chat, RgbaImageRenderer renderer) =>

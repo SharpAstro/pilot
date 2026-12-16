@@ -21,7 +21,7 @@ internal sealed class TerminalInput<TSurface>(
     Action redraw,
     Action quit)
 {
-    private InputRouter _router = null!;
+    private InputRouter? _router;
     private IReadOnlyList<IPixelWidget>? _widgets;
 
     /// <summary>
@@ -31,7 +31,7 @@ internal sealed class TerminalInput<TSurface>(
     /// </summary>
     public required InputRouter Router
     {
-        get => _router;
+        get => _router ?? throw new InvalidOperationException("the input router was not set");
         init
         {
             _router = value;
@@ -57,7 +57,7 @@ internal sealed class TerminalInput<TSurface>(
     /// </summary>
     private HitResult? HitAt(int column, int row)
     {
-        foreach (var widget in _router.Widgets())
+        foreach (var widget in Router.Widgets())
         {
             if (widget.HitTest(column, row) is { } hit)
             {
@@ -142,6 +142,12 @@ internal sealed class TerminalInput<TSurface>(
 
         // Esc in the chat's box while a turn runs stops the turn; with none running it is not taken.
         if (evt is not null && (chrome.Chat.HandleStop(evt) || chrome.Designs.Chat.HandleStop(evt)))
+        {
+            return;
+        }
+
+        // The Settings page's heading the arrows lit folds ahead of the router, which would give the key to the bar pressed last.
+        if (evt is not null && chrome.HandleSettingsGroupKey(evt))
         {
             return;
         }

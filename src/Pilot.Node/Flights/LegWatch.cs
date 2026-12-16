@@ -262,8 +262,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             {
                 continue;
             }
+            if (leg.WorkerJob is not { } workerJob)
+            {
+                continue;
+            }
             var subject = Verbs.LegTarget(leg.Flight, leg.Name);
-            var worker = sessions.FirstOrDefault(s => s.Id == leg.WorkerJob);
+            var worker = sessions.FirstOrDefault(s => s.Id == workerJob);
             // A leg in its ticking pass is its ticker's: the worker ended, and the ticker ticks what its commits cover and finishes.
             // An idle worker is left alive while its ticker works, on purpose: it costs nothing idle, ticks are idempotent should it be
             // woken, and the finish (StopWorkerAfterFinishAsync) or a go-around (StopTickerAsync) stops both sessions.
@@ -281,7 +285,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 continue;
             }
             // A worker that shows no first turn is stopped and started once more, before any ring or nudge.
-            var (turned, twice) = await FirstTurnLadderAsync(subject, leg.WorkerJob!, worker, leg.StartedAt ?? now, "worker", NeverTurned, subject, Name(leg), now,
+            var (turned, twice) = await FirstTurnLadderAsync(subject, workerJob, worker, leg.StartedAt ?? now, "worker", NeverTurned, subject, Name(leg), now,
                 token => RestartWorker(leg.Flight, leg.Name, token), cancellationToken);
             if (twice is not null && worker is not null)
             {
@@ -408,7 +412,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             {
                 continue;
             }
-            var wait = leg.Wait!;
+            if (leg.Wait is not { } wait)
+            {
+                continue;
+            }
             var wakeAt = wait.WakeAt;
             var came = wait.Path is { } path && (File.Exists(path) || Directory.Exists(path))
                 ? $"`{path}` now exists"
@@ -470,6 +477,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             {
                 continue;
             }
+            if (leg.Recheck is not { Outcome: { } outcome })
+            {
+                continue;
+            }
             state.PutLeg(leg with { Recheck = null });
             // The ticker's finish is the one being told of when it is the leg's active session (its worker ended).
             if ((leg.TickerJob ?? leg.WorkerJob) is not { } job)
@@ -477,7 +488,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 continue;
             }
             _wokenAt[job] = now;
-            var result = await SayAsync(job, leg.Recheck!.Outcome!, cancellationToken);
+            var result = await SayAsync(job, outcome, cancellationToken);
             // A worker whose leg is done is on its way out: no ring that it could not be told.
             if (!result.Ok && leg.State == LegState.Flying)
             {
@@ -540,7 +551,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     private async Task RunHeldFinishAsync(LegRow leg, CancellationToken cancellationToken)
     {
         var subject = Subject(leg);
-        var held = leg.HeldFinish!;
+        if (leg.HeldFinish is not { } held)
+        {
+            return;
+        }
         try
         {
             await Ready.WaitAsync(cancellationToken);
@@ -631,7 +645,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     private async Task ResumeFinishAsync(LegRow leg, CancellationToken cancellationToken)
     {
         var subject = Subject(leg);
-        var recheck = leg.Recheck!;
+        if (leg.Recheck is not { } recheck)
+        {
+            return;
+        }
         try
         {
             await Ready.WaitAsync(cancellationToken);
@@ -640,7 +657,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 Verb = Verbs.FinishLeg,
                 Target = subject,
                 Args = recheck.Report is { Length: > 0 } report ? ["done", report] : ["done"],
-                Who = recheck.By!,
+                Who = recheck.By ?? Who,
             };
             string? error;
             var busy = false;
@@ -748,7 +765,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
 
     private async Task StoppedAsync(LegRow leg, SessionRow worker, string error, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var job = leg.WorkerJob!;
+        if (leg.WorkerJob is not { } job)
+        {
+            return;
+        }
         if (worker.ApiErrorResetsAt is not { } resets)
         {
             await NotePlaneAsync(leg, cancellationToken, Stopped);
@@ -833,7 +853,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         {
             return false;
         }
-        var job = leg.WorkerJob!;
+        if (leg.WorkerJob is not { } job)
+        {
+            return false;
+        }
         var subject = Subject(leg);
         var reason = entry.EndReason ?? "no reason recorded";
         // A reboot made ready ended it so the leg can resume after done: the old path owns it, nothing rings.
@@ -894,8 +917,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         {
             return;
         }
+        if (leg.WorkerJob is not { } job)
+        {
+            return;
+        }
         var since = worker.LastResponseAt ?? worker.StartedAt;
-        if (_wokenAt.TryGetValue(leg.WorkerJob!, out var woken) && woken > since)
+        if (_wokenAt.TryGetValue(job, out var woken) && woken > since)
         {
             since = woken;
         }
@@ -928,18 +955,17 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         {
             if (!OwnJobsWait(worker, leg).Open && HasBackgroundTask(worker))
             {
-                if (_ownJobNoted.Add("background:" + leg.WorkerJob!))
+                if (_ownJobNoted.Add("background:" + job))
                 {
                     state.RaiseCard(CardBin.Handled, "worker-waiting-job", Subject(leg), $"{leg.Flight}'s worker is waiting for its background task to end", "idle because it waits on a Claude Code background task of its own (a timer, a monitor); the task's end wakes it, and past the task's bound it is nudged as any idle worker");
                 }
             }
-            else if (_ownJobNoted.Add(leg.WorkerJob!))
+            else if (_ownJobNoted.Add(job))
             {
                 state.RaiseCard(CardBin.Handled, "worker-waiting-job", Subject(leg), $"{leg.Flight}'s worker is waiting for its job to end", "idle because it waits on a job of its own or of its leg; the job wakes it");
             }
             return;
         }
-        var job = leg.WorkerJob!;
         // A worker that ended with commits made and steps unticked gets the ticking pass, not a nudge or a go-around (PIL804).
         var tickingTried = false;
         if (worker.State == SessionState.Ended || worker.Gone)
@@ -1068,7 +1094,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// </summary>
     private async Task LookAtTickerAsync(LegRow leg, SessionRow[] sessions, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var job = leg.TickerJob!;
+        if (leg.TickerJob is not { } job)
+        {
+            return;
+        }
         if (!_tickerSeen.TryGetValue(job, out var seen))
         {
             _tickerSeen[job] = seen = now;
@@ -1214,10 +1243,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             mine.Add(earlier);
         }
         var owners = state.Jobs()
-            .Where(j => j is { EndedAt: not null, Owner: not null, Told: false } && j.Kind != JobKind.Check
-                && (mine.Contains(j.Owner!) || string.Equals(j.OwnerName, worker.Name, StringComparison.OrdinalIgnoreCase)
+            .Where(j => j is { EndedAt: not null, Told: false } && j.Kind != JobKind.Check
+                && j.Owner is { } owner && (mine.Contains(owner) || string.Equals(j.OwnerName, worker.Name, StringComparison.OrdinalIgnoreCase)
                     || (string.Equals(j.Flight, leg.Flight, StringComparison.OrdinalIgnoreCase) && string.Equals(j.Leg, leg.Name, StringComparison.OrdinalIgnoreCase))))
-            .Select(j => j.Owner!).Distinct(StringComparer.Ordinal).ToList();
+            .Select(j => j.Owner).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
         if (owners.Count == 0)
         {
             return false;
@@ -1304,7 +1333,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             _ => "a job of its own or of its leg",
         };
         state.CloseCardsAbout(Subject(leg), $"it waits on its own work, not on you ({what})", Waiting);
-        if (wait == OwnWait.OwnJob && _ownJobNoted.Add(leg.WorkerJob!))
+        if (wait == OwnWait.OwnJob && leg.WorkerJob is { } ownJob && _ownJobNoted.Add(ownJob))
         {
             // The same plain line as the idle look's (#797): what happened in the title, the why in the detail.
             state.RaiseCard(CardBin.Handled, "worker-waiting-job", Subject(leg), $"{leg.Flight}'s worker is waiting for its job to end", "waiting on a job of its own or of its leg; the job wakes it");
@@ -1331,8 +1360,8 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     private bool HasBackgroundTask(SessionRow worker) =>
         Background is not null
         && worker.State != SessionState.Ended && !worker.Gone
-        && new[] { worker.SessionId, worker.Id }.Concat(worker.EarlierSessionIds ?? []).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal)
-            .Any(id => Background.Running(id!).Count > 0);
+        && new[] { worker.SessionId, worker.Id }.Concat(worker.EarlierSessionIds ?? []).OfType<string>().Where(id => id.Length > 0).Distinct(StringComparer.Ordinal)
+            .Any(id => Background.Running(id).Count > 0);
 
     private OwnJobWait OwnJobsWait(SessionRow row, LegRow? leg = null) => OwnJobWait.Of(state, row, leg);
 
@@ -1355,7 +1384,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
 
     private async Task FullAsync(LegRow leg, SessionRow worker, DateTimeOffset since, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var job = leg.WorkerJob!;
+        if (leg.WorkerJob is not { } job)
+        {
+            return;
+        }
         var subject = Subject(leg);
         var share = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{100.0 * worker.ContextTokens / worker.ContextWindow:0}%");
         // A go-around already sent for this worker is still starting: do not send another.
@@ -1426,18 +1458,26 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     private async Task LookAtReviewsAsync(SessionRow[] sessions, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var reviewing = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var flight in state.Flights().Where(f => f.State != FlightState.Landed && f.OnHold is null && f.Review is { State: ReviewState.Reviewing, ReviewerJob: not null }))
+        foreach (var flight in state.Flights().Where(f => f.State != FlightState.Landed && f.OnHold is null))
         {
+            if (flight.Review is not { State: ReviewState.Reviewing, ReviewerJob: { } reviewerJob } flightReview)
+            {
+                continue;
+            }
             var subject = Verbs.FlightTarget(flight.Code);
             reviewing.Add(subject);
-            await LookAtReviewerAsync(sessions, now, flight.Review!.ReviewerJob!, flight.Review.StartedAt, subject, flight.Code, Verbs.StartReview, cancellationToken);
+            await LookAtReviewerAsync(sessions, now, reviewerJob, flightReview.StartedAt, subject, flight.Code, Verbs.StartReview, cancellationToken);
         }
         // Any PR's reviewer (#113) is watched as a flight's is.
-        foreach (var review in state.PrReviews().Where(r => r is { State: PrReviewState.Reviewing, ReviewerJob: not null }))
+        foreach (var review in state.PrReviews().Where(r => r.State == PrReviewState.Reviewing))
         {
+            if (review.ReviewerJob is not { } prReviewerJob)
+            {
+                continue;
+            }
             var subject = Verbs.PrTarget(review.Repo, review.Number);
             reviewing.Add(subject);
-            await LookAtReviewerAsync(sessions, now, review.ReviewerJob!, review.StartedAt, subject, $"{review.Repo}#{review.Number}", Verbs.ReviewPr, cancellationToken);
+            await LookAtReviewerAsync(sessions, now, prReviewerJob, review.StartedAt, subject, $"{review.Repo}#{review.Number}", Verbs.ReviewPr, cancellationToken);
         }
         // A subject no longer Reviewing (a verdict landed) starts its next round's ladder from the telling again.
         foreach (var subject in _reviewStalls.Keys.Where(k => !reviewing.Contains(k)).ToArray())
@@ -1475,10 +1515,14 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             {
                 continue;
             }
+            if (leg.ValidatorJob is not { } validatorJob)
+            {
+                continue;
+            }
             var subject = Subject(leg);
             var startedAt = state.Cards().Where(c => c.Kind == LegCommander.ValidatingKind && c.Subject == subject).Select(c => c.At).DefaultIfEmpty(now).Max();
             var row = sessions.FirstOrDefault(s => s.Id == leg.ValidatorJob);
-            var (done, twice) = await FirstTurnLadderAsync(subject + "/validator", leg.ValidatorJob!, row, startedAt, "validator", ValidationStalled, subject, Name(leg), now,
+            var (done, twice) = await FirstTurnLadderAsync(subject + "/validator", validatorJob, row, startedAt, "validator", ValidationStalled, subject, Name(leg), now,
                 token => RestartValidator(leg.Flight, leg.Name, token), cancellationToken);
             if (done && twice is null)
             {
@@ -1511,7 +1555,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     var said = await SayAsync(row.Id, "The node has no GO or NO-GO recorded from you (a command you sent may have been refused while the node restarted). File one now: pilot leg validate go \"<why>\" or pilot leg validate no-go \"<why>\".", cancellationToken);
                     if (said.Ok)
                     {
-                        _validatorTold[subject] = (leg.ValidatorJob!, now);
+                        _validatorTold[subject] = (validatorJob, now);
                         state.RaiseCard(CardBin.Handled, ValidationStalled, subject, $"{Name(leg)}'s validator was told to file its GO or NO-GO", why);
                         continue;
                     }
@@ -1873,8 +1917,8 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             var started = StartedPlanner(flight.Code);
             // A start is pending only while no listed planner row carries the started job's id (by identity, not by comparing clocks; PIL1190).
             var pending = started is { } fresh && !sessions.Any(r => r.Role == SessionRole.Planner && r.Flight == flight.Code && r.Id == fresh.Job);
-            DateTimeOffset? neverSince = pending
-                ? started!.Value.At
+            DateTimeOffset? neverSince = pending && started is { } pendingStart
+                ? pendingStart.At
                 : planner is not null && NoTurnYet(planner) ? planner.StartedAt : null;
             var plannerJob = planner?.Id ?? started?.Job ?? "unknown";
             if (neverSince is { } begun && _noFirstTurn.GetValueOrDefault(subject) < 2 && RedoNow(subject, plannerJob, begun, now))
@@ -1978,10 +2022,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             }
             // An idle row with no process is gone, not idle: a stop from outside frees the planner's place.
             var idle = planner is { State: SessionState.Idle, Gone: false };
-            if (tries == 0 && idle)
+            if (tries == 0 && idle && planner is { } idlePlanner)
             {
                 _planStalls[subject] = (1, now);
-                var told = await SayAsync(planner!.Id, $"You stopped before {flight.Code} has any legs. Finish the plan now: plan each leg and hand them in with the planned command your brief names; if the flight looks like part of another, say so with the overlap command.", cancellationToken);
+                var told = await SayAsync(idlePlanner.Id, $"You stopped before {flight.Code} has any legs. Finish the plan now: plan each leg and hand them in with the planned command your brief names; if the flight looks like part of another, say so with the overlap command.", cancellationToken);
                 if (told.Ok)
                 {
                     PlanActed(subject, "told the idle planner to finish");
@@ -2049,8 +2093,8 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             _planRung[subject] = plannerJob;
             var did = _planActs.TryGetValue(subject, out var acts) && acts.Count > 0 ? string.Join("; ", acts) : "did nothing to its planner";
             state.RaiseCard(CardBin.Ring, PlanStalled, subject, $"{flight.Code} has no legs and its planning stalled: {why}", $"the node {did}, and the flight still has no legs",
-                idle
-                    ? [new CardChoice { Label = $"Tell {flight.Code}'s planner to finish", Verb = Verbs.Say, Target = Verbs.SessionTarget(planner!.Id), Args = [$"Finish {flight.Code}'s plan now: plan its legs and hand them in."] }]
+                idle && planner is { } finishPlanner
+                    ? [new CardChoice { Label = $"Tell {flight.Code}'s planner to finish", Verb = Verbs.Say, Target = Verbs.SessionTarget(finishPlanner.Id), Args = [$"Finish {flight.Code}'s plan now: plan its legs and hand them in."] }]
                     : [new CardChoice { Label = $"Plan {flight.Code} again", Verb = Verbs.PlanFlight, Target = subject }]);
         }
         // A flight with legs now (or landed, or held) starts its next stall's ladder from the start.
@@ -2428,7 +2472,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         {
             return true;
         }
-        if (!_finishTried.Add(leg.WorkerJob!))
+        if (!_finishTried.Add(leg.WorkerJob ?? worker.Id))
         {
             return false;
         }
@@ -2454,6 +2498,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         if (worker.WaitingFor?.Contains('?') == true
             || PermissionAsks.Split(worker.Asking) is not var (tool, path)
             || state.Flights().FirstOrDefault(f => f.Code == leg.Flight)?.Worktree is not { Length: > 0 } plane
+            || path is not { Length: > 0 }
             || !PermissionGate.SafeInPlane(plane, tool, path))
         {
             return false;
@@ -2470,7 +2515,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             return false;
         }
         var call = PermissionAsks.Describe(tool, path, plane);
-        var instead = tool == "EnterWorktree" ? $"run `cd {plane}` in your shell instead of EnterWorktree: the plane is already your folder, and every command of yours runs there" : FileInstead(tool, path!, plane);
+        var instead = tool == "EnterWorktree" ? $"run `cd {plane}` in your shell instead of EnterWorktree: the plane is already your folder, and every command of yours runs there" : FileInstead(tool, path, plane);
         var reason = $"the last worker waited on a permission prompt for a call that only acts inside its own plane ({call}); do it without the prompt: {instead}";
         var around = await run(new CommandRequest { Verb = Verbs.GoAround, Target = subject, Args = [reason], Who = Who }, cancellationToken);
         return around.Ok;

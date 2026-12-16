@@ -650,7 +650,7 @@ public sealed partial class WatchtowerChatTests : IDisposable
         ]);
         page.Total.ShouldBe(4);
         page.Working.ShouldBeFalse();
-        (await node.Client.GetChatAsync(2, Ct)).Response!.Entries.Select(e => e.Index).ShouldBe([3]);
+        (await node.Client.GetChatAsync(2, Ct)).Response.ShouldNotBeNull().Entries.Select(e => e.Index).ShouldBe([3]);
     }
 
     [Fact]
@@ -760,7 +760,7 @@ public sealed partial class WatchtowerChatTests : IDisposable
         await UntilAsync(() => chat.Page(-1).Asks is { Length: 2 } && _state.Cards(openOnly: true).Count(c => c.Kind == "watchtower-ask") == 2, "both asks on the page, and their cards");
 
         var page = chat.Page(-1);
-        var prompt = page.Asks![0];
+        var prompt = page.Asks.ShouldNotBeNull()[0];
         (prompt.Id, prompt.Tool, prompt.Summary).ShouldBe(("p1", "Bash", "run: git push origin main (Bash)"));
         prompt.Input.ShouldNotBeNull().ShouldContain("git push origin main");
         prompt.Questions.ShouldBeNull();

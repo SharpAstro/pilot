@@ -245,7 +245,7 @@ public sealed class FlightDesignRingClearsTests : FlightDesignTestsBase
     /// <summary>A newer review of the flight's PR, its reviewer giving <paramref name="verdict"/>, posted by the controller as the first was.</summary>
     private async Task NewerReview(string verdict, params string[] findings)
     {
-        var earlier = _reviews.Of(PrRef.Parse("x/tianwen#71")!).ShouldNotBeNull();
+        var earlier = _reviews.Of(PrRef.Parse("x/tianwen#71").ShouldNotBeNull()).ShouldNotBeNull();
         _state.PutPrReview(new PrReviewRow
         {
             Repo = "x/tianwen", Number = earlier.Number, Url = earlier.Url, Base = "main", Head = Head, ClonePath = Repo, Worktree = earlier.Worktree,

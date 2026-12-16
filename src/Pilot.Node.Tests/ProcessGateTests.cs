@@ -207,7 +207,7 @@ public sealed class ProcessGateTests
         ProcessGate.InForeground.ShouldBeFalse();
         // What a Task.Run or a continuation made inside the command runs under: the command's captured context, run after it ended.
         var seen = true;
-        ExecutionContext.Run(captured!, _ => seen = ProcessGate.InForeground, null);
+        ExecutionContext.Run(captured.ShouldNotBeNull(), _ => seen = ProcessGate.InForeground, null);
         seen.ShouldBeFalse();
 
         // Work that runs while the command does, handed off, is background too; and nesting puts the outer scope back.
@@ -282,7 +282,7 @@ public sealed class ProcessGateTests
         // A start made from the command's own context once it has ended queues behind the full budget like any other background start.
         starts.Let("late");
         Task<Process>? lateStart = null;
-        ExecutionContext.Run(ofTheCommand!, _ => lateStart = traffic.StartProcessAsync("git", Info("late"), Ct), null);
+        ExecutionContext.Run(ofTheCommand.ShouldNotBeNull(), _ => lateStart = traffic.StartProcessAsync("git", Info("late"), Ct), null);
         lateStart.ShouldNotBeNull().IsCompleted.ShouldBeFalse();
         starts.HasEntered("late").ShouldBeFalse();
 

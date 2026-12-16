@@ -75,7 +75,7 @@ public sealed class NavigationTests
             Draw();
             var regions = new List<ClickableRegion>();
             Chrome.Fleet.CollectPaintedRegions(regions);
-            regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == $"fleet:{node.Where}:waiting").OnClick!.Invoke(InputModifier.None);
+            regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == $"fleet:{node.Where}:waiting").OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
             Draw();
         }
 
@@ -308,6 +308,7 @@ public sealed class NavigationTests
     {
         using var window = new Window();
         var chrome = window.Chrome;
+        chrome.Play.ShowEverything();
         chrome.Show(PilotPage.Flights);
         window.Draw();
         chrome.Flights.HandleInput(new InputEvent.KeyDown(InputKey.Enter)).ShouldBeTrue();
@@ -364,7 +365,7 @@ public sealed class NavigationTests
         chrome.LinkPullRequests();
         chrome.Show(PilotPage.PullRequests);
         window.Draw();
-        chrome.PullRequests.OnFlight!(PrOf(flight));
+        chrome.PullRequests.OnFlight.ShouldNotBeNull()(PrOf(flight));
         window.Draw();
         chrome.Page.ShouldBe(PilotPage.Flights);
         chrome.Flights.OpenCode.ShouldBe(flight);
@@ -520,14 +521,14 @@ public sealed class NavigationTests
         NavRegion(window, "nav:forward").IsDisabled.ShouldBeTrue();
         var enabled = NavRegion(window, "nav:back");
         enabled.IsDisabled.ShouldBeFalse();
-        enabled.OnClick!.Invoke(InputModifier.None);
+        enabled.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         chrome.Page.ShouldBe(PilotPage.Home);
 
         window.Draw();
         var forward = NavRegion(window, "nav:forward");
         forward.Tooltip.ShouldBe("Forward (Alt+Right)");
         forward.IsDisabled.ShouldBeFalse();
-        forward.OnClick!.Invoke(InputModifier.None);
+        forward.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         chrome.Page.ShouldBe(PilotPage.Sessions);
     }
 
@@ -536,7 +537,7 @@ public sealed class NavigationTests
     {
         var regions = new List<ClickableRegion>();
         view.CollectPaintedRegions(regions);
-        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         window.Draw();
     }
 

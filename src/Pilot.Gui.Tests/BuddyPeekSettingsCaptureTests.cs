@@ -139,7 +139,7 @@ public sealed class BuddyPeekSettingsCaptureTests
         if (kind is "chat-answer" or "chat-markdown" or "chat-long-scrolled")
         {
             // The answer is what came after the send: take the baseline as before it.
-            typeof(BuddyChat).GetField("_fromIndex", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(chat, 1);
+            typeof(BuddyChat).GetField("_fromIndex", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).ShouldNotBeNull().SetValue(chat, 1);
         }
         chat.Type(typed);
         return chat;
@@ -225,7 +225,7 @@ public sealed class BuddyPeekSettingsCaptureTests
         var layout = BuddyScene.Draw(renderer, Font, palette, BuddyScene.ViewOf(model), 1f, true, 0, pen => Build(pen, kind), catSize);
         Save($"{kind}-{(dark ? "dark" : "light")}-cat{catSize:0.0}", renderer, (int)winW, (int)winH);
 
-        var card = layout.Card!;
+        var card = layout.Card.ShouldNotBeNull();
         layout.CardX.ShouldBeGreaterThanOrEqualTo(0);
         layout.CardY.ShouldBeGreaterThanOrEqualTo(0, "the tallest chat still fits the window above the cat");
         (layout.CardX + card.Width).ShouldBeLessThanOrEqualTo(winW);
@@ -259,15 +259,15 @@ public sealed class BuddyPeekSettingsCaptureTests
         var pen = new Pen<RgbaImage>(renderer, Font, 0, 0, 1f);
         var peek = PeekCard.Build(pen, PeekOf("peek-many"));
         var second = peek.Hits.Single(h => h.Id == "row:1");
-        peek.HitAt(second.X + 5, second.Y + 5)!.Id.ShouldBe("row:1");
+        peek.HitAt(second.X + 5, second.Y + 5).ShouldNotBeNull().Id.ShouldBe("row:1");
 
         var card = SettingsCard.Build(pen, new BuddySettings());
         card.Hits.Select(h => h.Id).ShouldBe(["wakeAsk", "wakeMerged", "wakeFailed", "placement:0", "placement:1", "corner:0", "corner:1", "corner:2", "size:0", "size:1", "size:2", "longSleep", "clickThrough", "remote", "snooze", "done"]);
         var now = new DateTimeOffset(2026, 11, 26, 9, 0, 0, TimeSpan.Zero);
-        SettingsCard.Press(new BuddySettings(), "wakeFailed", now, TimeZoneInfo.Utc)!.WakesForFailed.ShouldBeFalse();
-        SettingsCard.Press(new BuddySettings(), "corner:2", now, TimeZoneInfo.Utc)!.CornerIndex.ShouldBe(2);
-        SettingsCard.Press(new BuddySettings(), "clickThrough", now, TimeZoneInfo.Utc)!.ClicksPassThrough.ShouldBeTrue();
-        var snoozed = SettingsCard.Press(new BuddySettings(), "snooze", now, TimeZoneInfo.Utc)!;
+        SettingsCard.Press(new BuddySettings(), "wakeFailed", now, TimeZoneInfo.Utc).ShouldNotBeNull().WakesForFailed.ShouldBeFalse();
+        SettingsCard.Press(new BuddySettings(), "corner:2", now, TimeZoneInfo.Utc).ShouldNotBeNull().CornerIndex.ShouldBe(2);
+        SettingsCard.Press(new BuddySettings(), "clickThrough", now, TimeZoneInfo.Utc).ShouldNotBeNull().ClicksPassThrough.ShouldBeTrue();
+        var snoozed = SettingsCard.Press(new BuddySettings(), "snooze", now, TimeZoneInfo.Utc).ShouldNotBeNull();
         snoozed.IsSnoozed(now).ShouldBeTrue();
         snoozed.IsSnoozed(now.AddHours(1)).ShouldBeFalse();
         SettingsCard.Press(new BuddySettings(), "done", now, TimeZoneInfo.Utc).ShouldBeNull();

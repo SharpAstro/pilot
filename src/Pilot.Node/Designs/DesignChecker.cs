@@ -101,7 +101,7 @@ public static class DesignChecker
     /// </summary>
     private static IEnumerable<string> DocumentLines(string prototypeFile, PrototypeDocument loaded, bool require)
     {
-        var file = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(prototypeFile))!, DesignDocument.FileName);
+        var file = Path.Combine(PathFolder.Of(Path.GetFullPath(prototypeFile)), DesignDocument.FileName);
         string text;
         try
         {
@@ -152,7 +152,7 @@ public static class DesignChecker
                 }
             }
         }
-        var screens = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(prototypeFile))!, DesignFiles.ScreensFolder);
+        var screens = Path.Combine(PathFolder.Of(Path.GetFullPath(prototypeFile)), DesignFiles.ScreensFolder);
         foreach (var id in known.Where(id => !named.Contains(id)))
         {
             var what = File.Exists(Path.Combine(screens, id + ".html")) ? $"screens/{id}.html"

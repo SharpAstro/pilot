@@ -22,14 +22,14 @@ public sealed class HandPlannedNoteLegTests : ReviewTestsBase
         await Fly(flight, "parser");
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", notes)).Error.ShouldBeNull();
-        _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
+        _github.Pr = _github.PrOrThrow with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         foreach (var l in _state.Legs(flight.Code).Where(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg, StringComparison.Ordinal)))
         {
             (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, l.Name), "me", "another leg makes the notes")).Error.ShouldBeNull();
         }
         (await Run(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), "controller", $"name={leg}", "goal=make the notes", "done-when=Notes made", "item=The step")).Error.ShouldBeNull();
         (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, leg), "controller", "anyway")).Error.ShouldBeNull();
-        var worker = _state.Legs(flight.Code).Single(l => l.Name == leg).Worker!;
+        var worker = _state.Legs(flight.Code).Single(l => l.Name == leg).Worker.ShouldNotBeNull();
         (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, leg), worker, "1")).Ok.ShouldBeTrue();
         return (flight, worker);
     }
@@ -39,8 +39,8 @@ public sealed class HandPlannedNoteLegTests : ReviewTestsBase
     {
         var (flight, worker) = await HoldingWithLeg("1", "retake-captures");
         var head = Git(flight.Worktree, "rev-parse", "HEAD").Trim();
-        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review! with { ReviewedHead = head } });
-        _github.Pr = _github.Pr! with { Head = head };
+        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review.ShouldNotBeNull() with { ReviewedHead = head } });
+        _github.Pr = _github.PrOrThrow with { Head = head };
         _legs.UnmadeNotesOf(F(flight.Code)).ShouldNotBeEmpty();
 
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "retake-captures"), worker, "done", Made)).Error.ShouldBeNull();
@@ -54,7 +54,7 @@ public sealed class HandPlannedNoteLegTests : ReviewTestsBase
     public async Task TheNodesHoldIsSettledByAHandPlannedLegsReport()
     {
         var (flight, worker) = await HoldingWithLeg("2", "retake-captures");
-        var hold = F(flight.Code).Holding!;
+        var hold = F(flight.Code).Holding.ShouldNotBeNull();
         // The hold is the node's own, not the leg's: the settle must still see the leg's report.
         _state.PutFlight(F(flight.Code) with { Holding = hold with { By = "node" } });
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "retake-captures"), worker, "done", Made)).Error.ShouldBeNull();
@@ -85,9 +85,9 @@ public sealed class HandPlannedNoteLegTests : ReviewTestsBase
     {
         var (flight, worker) = await HoldingWithLeg("3", "retake-captures");
         // The node's own hold: a hold the leg holds would write the report into the round's answers, and the report alone is what is tested.
-        _state.PutFlight(F(flight.Code) with { Holding = F(flight.Code).Holding! with { By = "node" } });
+        _state.PutFlight(F(flight.Code) with { Holding = F(flight.Code).Holding.ShouldNotBeNull() with { By = "node" } });
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, "retake-captures"), worker, "done", Made)).Error.ShouldBeNull();
-        var verdict = F(flight.Code).Review!.FinishedAt.ShouldNotBeNull();
+        var verdict = F(flight.Code).Review.ShouldNotBeNull().FinishedAt.ShouldNotBeNull();
         var leg = _state.Legs(flight.Code).Single(l => l.Name == "retake-captures");
         _state.PutLeg(leg with { FinishedAt = verdict - TimeSpan.FromHours(1) });
 

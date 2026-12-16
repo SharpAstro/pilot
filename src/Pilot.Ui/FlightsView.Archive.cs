@@ -100,7 +100,7 @@ internal sealed partial class FlightsView<TSurface>
     private IEnumerable<Layout.Node> ArchiveHeader(FlightsScreen screen)
     {
         _archivedNodes = screen.Archived;
-        if (Play is { InPlay: true })
+        if (Play is { Choice: not PlayChoice.Everything })
         {
             yield break;
         }

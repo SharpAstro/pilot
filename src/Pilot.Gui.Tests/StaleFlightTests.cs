@@ -162,7 +162,7 @@ public sealed class StaleFlightTests : IAsyncDisposable
         var live = Pages(filter);
         var before = new HomeScreen(live.Flights, live.Sessions, live.Jobs, live.Cards);
         before.Flying.ShouldStartWith("2 flights flying");
-        before.Waiting.ShouldContain("1 flight held");
+        before.Waiting.ShouldNotContain("held");
 
         await De1GoesDown(filter);
         var pages = Pages(filter);
@@ -172,8 +172,8 @@ public sealed class StaleFlightTests : IAsyncDisposable
         labels.ShouldContain($"ORB2 · {Mark}");
         labels.ShouldContain($"ORB3 · {Mark}");
         // The reachable node's chip is as it was; the down node keeps its pill, so two nodes are offered and the chip names SE1.
-        labels.ShouldContain("SE1 · TIA1 · flying");
-        home.FlightChips.Where(c => c.Tone == "stale").Select(c => c.Flight!.Code).ShouldBe(["ORB2", "ORB3"]);
+        labels.ShouldContain("SE1 · TIA1 · Flying");
+        home.FlightChips.Where(c => c.Tone == "stale").Select(c => c.Flight.ShouldNotBeNull().Code).ShouldBe(["ORB2", "ORB3"]);
         // A last known row is not what is flying or held now.
         home.Flying.ShouldStartWith("1 flight flying");
         home.Waiting.ShouldNotContain("held");
@@ -209,8 +209,8 @@ public sealed class StaleFlightTests : IAsyncDisposable
             // Keyed by flight: a PR chip can be painted more than once on the page, so a flight's hovers are read together, one text per code.
             var byFlight = regions
                 .Where(r => r.Result is HitResult.ButtonHit { Action: var a } && IsDestination(a) && r.Tooltip is not null)
-                .GroupBy(r => ((HitResult.ButtonHit)r.Result!).Action.Split(':')[1])
-                .ToDictionary(g => g.Key, g => string.Join("\n", g.Select(r => r.Tooltip!)));
+                .GroupBy(r => ((HitResult.ButtonHit)r.Result.ShouldNotBeNull()).Action.Split(':')[1])
+                .ToDictionary(g => g.Key, g => string.Join("\n", g.Select(r => r.Tooltip.ShouldNotBeNull())));
             byFlight.Keys.Order().ShouldBe(["ORB2", "ORB3", "TIA1"]);
             texts = [.. byFlight.Values];
         }
@@ -339,7 +339,7 @@ public sealed class StaleFlightTests : IAsyncDisposable
 
         pages.Flights.Lines.ShouldAllBe(l => l.StaleMark == null && !l.ToDumpLine().Contains("stale", StringComparison.Ordinal));
         var home = new HomeScreen(pages.Flights, pages.Sessions, pages.Jobs, pages.Cards);
-        home.FlightChips.Select(c => c.Label).ShouldContain("DE1 · ORB2 · flying");
+        home.FlightChips.Select(c => c.Label).ShouldContain("DE1 · ORB2 · Flying");
         home.FlightChips.ShouldAllBe(c => c.Tone != "stale");
         using var renderer = new RgbaImageRenderer(1600, 900);
         var chrome = Chrome(renderer);

@@ -594,8 +594,7 @@ public sealed partial class Watchtower(
         var lastHour = all.Count(g => !g.IsCompaction && now - g.StartedAt <= TimeSpan.FromHours(1));
         var last24 = all.Count(g => !g.IsCompaction && now - g.StartedAt <= TimeSpan.FromHours(24));
         var lifetimes = all
-            .Where(g => g.EndedAt is { } end && now - end <= TimeSpan.FromHours(1) && g.LastReplyAt is not null && g.AfterFinishedTurn != true && !IsNodeMadeEnd(g.EndedBecause))
-            .Select(g => g.EndedAt!.Value - g.LastReplyAt!.Value)
+            .SelectMany(g => g is { EndedAt: { } end, LastReplyAt: { } replied } && now - end <= TimeSpan.FromHours(1) && g.AfterFinishedTurn != true && !IsNodeMadeEnd(g.EndedBecause) ? new[] { end - replied } : [])
             .Order()
             .ToList();
         TimeSpan? typical = lifetimes.Count == 0 ? null
@@ -709,7 +708,7 @@ public sealed partial class Watchtower(
             return null;
         }
         var said = Fold(prompt.Text);
-        return said.Length > 0 && Quotes(said, why) ? command.Why!.Trim() : null;
+        return said.Length > 0 && Quotes(said, why) ? command.Why?.Trim() : null;
     }
 
     /// <summary>

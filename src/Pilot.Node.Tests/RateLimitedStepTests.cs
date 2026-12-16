@@ -94,7 +94,7 @@ public sealed class RateLimitedStepTests : ReviewTestsBase
     public async Task ATakeBackMetByTheRateLimitIsRefusedAsOneAndAnyOtherFailureIsWordedAsARefusal(bool rateLimit)
     {
         var (flight, number) = await Passed("61");
-        _github.AutoMergeArmed.Enqueue((number, _github.Pr!.Head, "squash"));
+        _github.AutoMergeArmed.Enqueue((number, _github.Pr.ShouldNotBeNull().Head, "squash"));
         var reset = _clock.GetUtcNow() + TimeSpan.FromMinutes(30);
         _github.DisarmFailure = rateLimit
             ? new RateLimitedException($"gh could not turn off auto-merge: {Limit}", reset)

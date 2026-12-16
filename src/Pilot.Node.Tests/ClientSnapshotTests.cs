@@ -66,12 +66,12 @@ public sealed class ClientSnapshotTests
         using var subscription = state.Subscribe(since: null, stream: null, sink);
 
         var snapshot = sink.Snapshot.ShouldNotBeNull();
-        snapshot.Cards!.Select(c => c.Id).ShouldBe([recent.Id, open.Id], ignoreOrder: true);
-        snapshot.Jobs!.Select(j => j.Id).ShouldBe(["j2", "j3"], ignoreOrder: true);
+        snapshot.Cards.ShouldNotBeNull().Select(c => c.Id).ShouldBe([recent.Id, open.Id], ignoreOrder: true);
+        snapshot.Jobs.ShouldNotBeNull().Select(j => j.Id).ShouldBe(["j2", "j3"], ignoreOrder: true);
 
         // The node's own snapshot, which the journal keeps, is whole.
         var whole = state.Snapshot();
-        whole.Cards!.Select(c => c.Id).ShouldContain(old.Id);
-        whole.Jobs!.Select(j => j.Id).ShouldContain("j1");
+        whole.Cards.ShouldNotBeNull().Select(c => c.Id).ShouldContain(old.Id);
+        whole.Jobs.ShouldNotBeNull().Select(j => j.Id).ShouldContain("j1");
     }
 }

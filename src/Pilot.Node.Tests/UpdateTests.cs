@@ -293,7 +293,7 @@ public sealed class UpdateTests : IDisposable
         foreach (var name in asides.Concat(kept))
         {
             var path = Path.Combine(_install, name);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
             File.WriteAllText(path, name);
         }
 
@@ -656,10 +656,10 @@ public sealed class UpdateTests : IDisposable
 
         async Task<string> Run(string json)
         {
-            var info = new System.Diagnostics.ProcessStartInfo(jq!) { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false };
+            var info = new System.Diagnostics.ProcessStartInfo(jq.ShouldNotBeNull()) { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false };
             info.ArgumentList.Add("-r");
             info.ArgumentList.Add(filter);
-            using var process = System.Diagnostics.Process.Start(info)!;
+            using var process = System.Diagnostics.Process.Start(info).ShouldNotBeNull();
             await process.StandardInput.WriteAsync(json);
             process.StandardInput.Close();
             var output = await process.StandardOutput.ReadToEndAsync(Ct);
@@ -792,7 +792,7 @@ public sealed class UpdateTests : IDisposable
         foreach (var (name, text) in files)
         {
             var path = Path.Combine(_install, name);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
             File.WriteAllText(path, text);
         }
         File.WriteAllText(Path.Combine(_install, ReleaseInstall.MarkerName), Marker(version, rid, files.Keys));

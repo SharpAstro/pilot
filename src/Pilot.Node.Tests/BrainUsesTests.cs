@@ -62,7 +62,7 @@ public sealed class BrainUsesTests
             [new CardChoice { Label = "Send it round", Verb = Verbs.GoAround, Target = "flight/TIA1/parser" }]);
         // Filed in For you first, silently, while the brain is asked.
         raised.Bin.ShouldBe(CardBin.ForYou);
-        await state.RingJudge!.SettledAsync();
+        await state.RingJudge.ShouldNotBeNull().SettledAsync();
         return state.Cards(openOnly: true).Single(c => c.Id == raised.Id);
     }
 
@@ -103,7 +103,7 @@ public sealed class BrainUsesTests
             [new CardChoice { Label = "Fix the review's findings", Verb = Verbs.GoAround, Target = "flight/COD70/review-notes-2" }]);
         state.UpdateCard(card.Id, Watchtower.RefusedPrefix + card.Title, "What to do: press it yourself.", card.Choices, null, bin: CardBin.Ring);
 
-        await state.RingJudge!.JudgeAsync(card, Ct);
+        await state.RingJudge.ShouldNotBeNull().JudgeAsync(card, Ct);
 
         var now = state.Cards(openOnly: true).Single(c => c.Id == card.Id);
         now.Bin.ShouldBe(CardBin.Ring);
@@ -124,7 +124,7 @@ public sealed class BrainUsesTests
         const string Refused = "What to do: press \"Fix the review's findings\" yourself.\n\nthe rule applies to tmap too";
         state.UpdateCard(card.Id, Watchtower.RefusedPrefix + card.Title, Refused, card.Choices, null, bin: CardBin.Ring);
 
-        await state.RingJudge!.JudgeAsync(card, Ct);
+        await state.RingJudge.ShouldNotBeNull().JudgeAsync(card, Ct);
 
         var now = state.Cards(openOnly: true).Single(c => c.Id == card.Id);
         (now.Bin, now.Title, now.Detail).ShouldBe((CardBin.Ring, Watchtower.RefusedPrefix + "COD70's review found things to fix", Refused));
@@ -174,7 +174,7 @@ public sealed class BrainUsesTests
         var raised = state.RaiseCard(CardBin.Ring, PrReviews.DesignKind, "pr/acme/widget#7", "acme/widget#7: the review asks a question of design: should this be a service?", "detail",
             [new CardChoice { Label = "Keep a library", Verb = Verbs.FixPr, Target = "pr/acme/widget#7", Args = ["Keep a library"] }], summary: "should this be a service? Recommended: Keep a library.");
 
-        await state.RingJudge!.SettledAsync();
+        await state.RingJudge.ShouldNotBeNull().SettledAsync();
 
         var card = state.Cards(openOnly: true).Single(c => c.Id == raised.Id);
         card.Bin.ShouldBe(CardBin.Ring);
@@ -201,7 +201,7 @@ public sealed class BrainUsesTests
         state.CloseCard(card.Id, "dismissed: not now", "gui").ShouldBeTrue();
 
         var again = state.RaiseCard(CardBin.Ring, "leg-failed", "flight/TIA1/parser", "TIA1/parser stopped: the check fails", "the build fails in Parser.cs");
-        await state.RingJudge!.SettledAsync();
+        await state.RingJudge.ShouldNotBeNull().SettledAsync();
 
         again.Id.ShouldBe(card.Id);
         state.Cards(openOnly: true).ShouldBeEmpty();

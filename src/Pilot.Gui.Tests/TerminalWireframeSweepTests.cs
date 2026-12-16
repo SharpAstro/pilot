@@ -77,6 +77,8 @@ public static class TerminalWireframeSweepTests
         if (page == PilotPage.Settings && PageData.SettingsFor(state) is { } settingsPage)
         {
             chrome.Settings.Load = _ => Task.FromResult(settingsPage);
+            // Every group open, so the sweep sees every row and not only those of This machine (#1896).
+            chrome.Settings.RestoreOpenGroups(settingsPage.Groups.Select(g => g.Key));
             chrome.Settings.LoadRepos ??= _ => Task.FromResult<RepoInfo[]>(data.WizardRepos.Length > 0 ? data.WizardRepos : [new RepoInfo { Name = "pilot", Path = @"C:\work\pilot" }]);
         }
         chrome.Show(page);
@@ -103,7 +105,7 @@ public static class TerminalWireframeSweepTests
             {
                 // The chat under the cell view has something said: three turns and two versions, the designer checking. The no-version
                 // page (#1160) is the issue's design: a long title made from its brief, a long brief, and no version, so the page says so.
-                await PageData.OpenDesignChat(chrome.Designs, PageTextOverlapTests.DesignsOf(data, name).Open!.Detail.Row.Id, PageData.DesignChatPage(lengthen: state is "long" or "many"));
+                await PageData.OpenDesignChat(chrome.Designs, PageTextOverlapTests.DesignsOf(data, name).Open.ShouldNotBeNull().Detail.Row.Id, PageData.DesignChatPage(lengthen: state is "long" or "many"));
             }
         }
         var width = docked ? pageColumns * 8f : columns * 8f;
@@ -174,7 +176,7 @@ public static class TerminalWireframeSweepTests
             hovered.Node.ShouldNotBeNull($"{name} | {columns}x{rows}: no node carries a tooltip, so no tooltip was opened");
             var b = hovered.Bounds;
             arranged = TerminalFrame.Build(rail, tree, cardsTree, columns, rows, CellMeasureContext.PixelAuthored,
-                new TooltipRequest(hovered.Node.Tooltip!, new RectF32(b.X, b.Y, b.Width, b.Height)));
+                new TooltipRequest(hovered.Node.Tooltip.ShouldNotBeNull(), new RectF32(b.X, b.Y, b.Width, b.Height)));
         }
         return Record(arranged, columns, rows, into);
     }

@@ -351,7 +351,7 @@ public sealed class PrRecheck : IHostedService
     /// (<see cref="PrMarks.VerdictLabel"/>: fixing while a leg flies), so a round's worker recorded meanwhile cannot be overwritten (PIL1898).
     /// </summary>
     private Task<Outcome> FinishVerdictAsync(Entry entry, PullRequest pr, string said, string code, CancellationToken cancellationToken) =>
-        FinishWithAsync(entry, pr, said, () => legs!.SetVerdictLabelAsync(code, entry.Path, entry.Number, cancellationToken), cancellationToken);
+        FinishWithAsync(entry, pr, said, () => legs?.SetVerdictLabelAsync(code, entry.Path, entry.Number, cancellationToken) ?? Task.CompletedTask, cancellationToken);
 
     private async Task<Outcome> FinishWithAsync(Entry entry, PullRequest pr, string said, Func<Task> write, CancellationToken cancellationToken)
     {

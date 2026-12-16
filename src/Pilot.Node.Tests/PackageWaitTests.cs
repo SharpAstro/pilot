@@ -167,8 +167,11 @@ public sealed class PackageWaitTests1 : PackageWaitTestsBase
         (wait.Id, wait.Line, wait.Above, wait.Producer, wait.Commit).ShouldBe(("Drawboard.Core", "1.2", "1.2.5", "TIA1", MergeCommit));
         // The test project is no package, and the status says what it waits for.
         FlightWaiting.For(waiting).ShouldBe("Drawboard.Core 1.2 on nuget.org");
-        new Digest(node.State, _time).Raise(_time.GetUtcNow()).Detail.ShouldNotBeNull().ShouldContain("- SDL2 held, waiting for Drawboard.Core 1.2 on nuget.org");
-        Briefs.Watchtower("wt", node.State.Flights(), node.State.Legs(), node.State.Cards(), "pilot").ShouldContain("SDL2: Issue 2 (sdlapp #2, held, waiting for Drawboard.Core 1.2 on nuget.org)");
+        // The digest's parked line says the flight's place and what it waits for, in the words the Flights page's header has (#1891).
+        var parked = new Digest(node.State, _time).Raise(_time.GetUtcNow()).Detail.ShouldNotBeNull().Split('\n').Single(l => l.StartsWith("- SDL2 ", StringComparison.Ordinal));
+        parked.ShouldContain("waiting for Drawboard.Core 1.2 on nuget.org");
+        parked.ShouldNotContain(" held,");
+        Briefs.Watchtower("wt", node.State.Flights(), node.State.Legs(), node.State.Cards(), "pilot").Split('\n').Single(l => l.Contains("SDL2: Issue 2 (sdlapp #2, ", StringComparison.Ordinal)).ShouldContain("waiting for Drawboard.Core 1.2 on nuget.org");
 
         // Nothing newer than what there was at the land: still held, and the look backs off.
         await node.Watch.LookAsync(Ct);

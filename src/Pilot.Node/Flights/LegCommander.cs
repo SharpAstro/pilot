@@ -716,7 +716,7 @@ public sealed partial class LegCommander(
             {
                 return (null, null);
             }
-            flight = Record(code, f => f with { Base = repaired.Base })!;
+            flight = Record(code, f => f with { Base = repaired.Base }) ?? flight;
             // kept was decided before the push, on the review as it stood then: a push that took the PR out of the merge queue turned the
             // passed review back meanwhile, and a review that is no longer passed carries nowhere and offers no PR-ready.
             if (kept is { Length: > 0 } && flight.Review is not { State: ReviewState.Passed })
@@ -727,7 +727,7 @@ public sealed partial class LegCommander(
             {
                 // Its review read this branch before the base was merged in: the merge alone moved it, so the pass goes with it to the
                 // new head (its status and label are set again there), and its PR-ready card offers the merge at that head.
-                flight = Record(code, f => f with { Review = f.Review is { } held ? held with { ReviewedHead = kept, StatusState = null } : null })!;
+                flight = Record(code, f => f with { Review = f.Review is { } held ? held with { ReviewedHead = kept, StatusState = null } : null }) ?? flight;
                 await OffLockAsync(null, () => _marks.ApplyAsync(code, cancellationToken));
                 state.CloseCardsAbout(Verbs.FlightTarget(code), $"{code} brought up to date with {flight.Base}; its review carries to {CommitRefs.Short(kept)}", PrReady, MergeFailed, PrChecks.NodeMergeRefused);
                 if (flight.PullRequest is not null)

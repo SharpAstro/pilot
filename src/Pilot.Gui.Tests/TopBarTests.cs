@@ -9,7 +9,7 @@ using Xunit;
 namespace Pilot.Gui.Tests;
 
 /// <summary>
-/// The one top bar (#231): every page, Home included, shows <b>pilot v2</b> and its name, the node pills, Autopilot, the update
+/// The one top bar (#231): every page, Home included, shows its name, the node pills, Autopilot, the update
 /// light and ?, in one height on one baseline and nothing clipped at 1280 px; the page supplies only its counts and its own
 /// buttons, which stand in the middle of the bar.
 /// </summary>
@@ -93,23 +93,22 @@ public sealed class TopBarTests
         using var renderer = new RgbaImageRenderer((int)Width, 800);
         var chrome = NewChrome(renderer);
 
-        Rect<float>? brand = null;
+        Rect<float>? title = null;
         Rect<float>? help = null;
         foreach (var (page, tree) in Pages(chrome))
         {
             var arranged = Arrange(renderer, tree);
 
-            // The brand and the page's name share a baseline, and the brand stands in the same place on every page.
-            var pilot = Text(arranged, "pilot v2");
+            // The page's name opens the bar, in the same place and on the same baseline on every page; the program's name is the window title's.
             // The Chat page is the fleet chat, and shows its nodes as one choice rather than the window's filter.
             var chatPage = page == "chat";
             // The Settings page names whose node it is, and offers no node pills: its settings are this machine's only.
             var settingsPage = page == "settings";
             // The Settings title is long enough to wrap at its spaces (TopBar.WrappedTitleChars): its first word stands for it.
-            var name = Text(arranged, chatPage ? chrome.Chat.Title : settingsPage ? $"{chrome.Settings.Owner}'s " : page);
-            (name.Y + name.Height).ShouldBe(pilot.Y + pilot.Height, page);
-            brand ??= pilot;
-            (pilot.X, pilot.Y, pilot.Width, pilot.Height).ShouldBe((brand.Value.X, brand.Value.Y, brand.Value.Width, brand.Value.Height), page);
+            var name = Text(arranged, chatPage ? chrome.Chat.Title : settingsPage ? $"{chrome.Settings.Owner}'s " : char.ToUpperInvariant(page[0]) + page[1..]);
+            title ??= name;
+            (name.X, name.Y, name.Height).ShouldBe((title.Value.X, title.Value.Y, title.Value.Height), page);
+            arranged.Count(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: var said } } && said.StartsWith("pilot", StringComparison.OrdinalIgnoreCase)).ShouldBe(0, page);
 
             // The buttons every page carries, as tall as the ? and on its row.
             var question = Button(arranged, "about:toggle");
@@ -225,13 +224,13 @@ public sealed class TopBarTests
             }
 
             // Whatever the page puts in the bar's row is on its one row: the segments' middle is the ?'s middle. The pages with bars
-            // carry All nodes, a and b (3 segments), and Sessions, Flights and Background tasks also In play and Everything (2 more),
+            // carry All nodes, a and b (3 segments), and Home, Sessions, Flights and Background tasks also In play, Planned and Everything (3 more),
             // so the loop cannot go empty again unnoticed (it once matched a hit no segment carries).
             var segments = arranged.Where(a => HeaderBar.IsSegment(a.Node)).ToList();
             segments.Count.ShouldBe(page switch
             {
                 "settings" or "chat" => 0,
-                "sessions" or "flights" or "background tasks" => 5,
+                "home" or "sessions" or "flights" or "background tasks" => 6,
                 _ => 3,
             }, page);
             foreach (var pill in segments)
@@ -266,7 +265,7 @@ public sealed class TopBarTests
         sync.X.ShouldBeLessThan(all.X);
     }
 
-    /// <summary>The In play pills sit beside the node pills on the pages that use them, and on no other.</summary>
+    /// <summary>The In play / Planned / Everything pills sit beside the node pills on the pages that use them (Home follows the choice for its flights), and on no other.</summary>
     [Fact]
     public void InPlayPillsAreOnlyOnThePagesThatUseThem()
     {
@@ -276,7 +275,7 @@ public sealed class TopBarTests
         foreach (var (page, tree) in Pages(chrome))
         {
             var has = Arrange(renderer, tree).Any(a => HeaderBar.Is(a.Node, "play:in-play"));
-            has.ShouldBe(page is "sessions" or "flights" or "background tasks", page);
+            has.ShouldBe(page is "home" or "sessions" or "flights" or "background tasks", page);
         }
     }
 
@@ -286,6 +285,8 @@ public sealed class TopBarTests
     {
         using var renderer = new RgbaImageRenderer((int)Width, 800);
         var chrome = NewChrome(renderer);
+        // The flights are at the gate: In play would list none of them, and this test is about the nodes.
+        chrome.Play.ShowEverything();
         var now = Live.At;
         var flights = new FlightsScreen([.. Flights(now).Lines.Select(l => l with { Node = Here }), .. Flights(now).Lines.Select(l => l with { Code = "ORB9", Node = Other })], "test", now);
         var sessions = new SessionsScreen(SessionLine.Order([

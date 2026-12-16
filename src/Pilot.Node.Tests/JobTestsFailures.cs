@@ -152,7 +152,7 @@ public sealed class JobTestsFailures : JobTestsBase
             _said.Enqueue(command);
             return Task.FromResult(_state.Complete(command, null));
         };
-        Fake!.On(_ => true, FakeScript.Holds([line ?? BuildLine, .. Enumerable.Range(1, linesAfter).Select(n => $"Restore step {n} done")]));
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds([line ?? BuildLine, .. Enumerable.Range(1, linesAfter).Select(n => $"Restore step {n} done")]));
         return (jobs, clock, Fake, Hand(jobs, "dotnet build"));
     }
 

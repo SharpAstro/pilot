@@ -266,7 +266,7 @@ public sealed class DesignChatTests : IDisposable
 
         _store.Update(id, r => r with { DesignerState = DesignerStates.Idle });
         Status(id).ShouldBe("published v1");
-        Run(Verbs.DesignChat, id).DesignChat!.Working.ShouldBeFalse();
+        Run(Verbs.DesignChat, id).DesignChat.ShouldNotBeNull().Working.ShouldBeFalse();
 
         _store.Update(id, r => r with { DesignerState = DesignerStates.Held, DesignerHeldUntil = Start.AddHours(2).AddMinutes(30) });
         // In the node's local time, as every other held time pilot says (#1158 R1.5: the chat alone said UTC).
@@ -281,7 +281,7 @@ public sealed class DesignChatTests : IDisposable
         Status(id).ShouldBe($"held until {Start.AddHours(3).ToLocalTime():HH:mm}");
     }
 
-    private string? Status(string id) => Run(Verbs.DesignChat, id).DesignChat!.Status;
+    private string? Status(string id) => Run(Verbs.DesignChat, id).DesignChat.ShouldNotBeNull().Status;
 
     [Fact]
     public async Task ASayWhileTheUsageLimitHoldsIsKeptAndDeliveredOnceItEnds()
@@ -294,8 +294,8 @@ public sealed class DesignChatTests : IDisposable
 
         _said.ShouldBeEmpty();
         Status(id).ShouldStartWith($"held until {Start.AddHours(2).ToLocalTime():HH:mm}");
-        _store.Find(id)!.DesignerPending.ShouldBe(["while held"]);
-        Run(Verbs.DesignChat, id).DesignChat!.Entries.Skip(1).ShouldHaveSingleItem().Text.ShouldBe("while held");
+        _store.Find(id).ShouldNotBeNull().DesignerPending.ShouldBe(["while held"]);
+        Run(Verbs.DesignChat, id).DesignChat.ShouldNotBeNull().Entries.Skip(1).ShouldHaveSingleItem().Text.ShouldBe("while held");
 
         _time.Advance(TimeSpan.FromHours(3));
         _state.PutUsage(new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = 5, ResetsAt = _time.GetUtcNow().AddHours(5) } });
@@ -319,7 +319,7 @@ public sealed class DesignChatTests : IDisposable
         Path.GetFileName(kept).ShouldBe("1-sketch_one.png");
         File.ReadAllBytes(kept).ShouldBe(png);
         _said.ShouldHaveSingleItem().Args[0].ShouldContain(kept);
-        Run(Verbs.DesignChat, id).DesignChat!.Entries.Skip(1).ShouldHaveSingleItem().Text.ShouldBe("like this\n[picture: pictures/1-sketch_one.png]");
+        Run(Verbs.DesignChat, id).DesignChat.ShouldNotBeNull().Entries.Skip(1).ShouldHaveSingleItem().Text.ShouldBe("like this\n[picture: pictures/1-sketch_one.png]");
     }
 
     [Fact]
@@ -349,7 +349,7 @@ public sealed class DesignChatTests : IDisposable
             """{"type":"assistant","timestamp":"2026-11-17T09:00:40Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"pilot design check DSN-1"}}]}}""");
         DesignerReplies("2026-11-17T09:00:50Z", "Looking.");
 
-        Run(Verbs.DesignChat, id).DesignChat!.Entries.Select(e => e.Text).ShouldBe(["a night list", "Looking."]);
+        Run(Verbs.DesignChat, id).DesignChat.ShouldNotBeNull().Entries.Select(e => e.Text).ShouldBe(["a night list", "Looking."]);
     }
 
     [Fact]
@@ -357,7 +357,7 @@ public sealed class DesignChatTests : IDisposable
     {
         var id = await DesignWithDesignerAsync();
 
-        var entry = Run(Verbs.DesignChat, id).DesignChat!.Entries.ShouldHaveSingleItem();
+        var entry = Run(Verbs.DesignChat, id).DesignChat.ShouldNotBeNull().Entries.ShouldHaveSingleItem();
         entry.Index.ShouldBe(0);
         entry.Kind.ShouldBe(TranscriptKind.User);
         entry.Text.ShouldBe("a night list");
@@ -376,7 +376,7 @@ public sealed class DesignChatTests : IDisposable
         DesignerReplies("2026-11-17T09:00:20Z", "Fixing the overlap.");
         _store.Update(id, r => r with { DesignerPhase = DesignerPhases.Checking, CheckFindings = 2 });
 
-        var page = Run(Verbs.DesignChat, id).DesignChat!;
+        var page = Run(Verbs.DesignChat, id).DesignChat.ShouldNotBeNull();
 
         page.Entries.Select(e => e.Text).ShouldBe(["a night list", "Fixing the overlap."]);
         page.Status.ShouldBe("checking: 2 findings");
@@ -411,7 +411,7 @@ public sealed class DesignChatTests : IDisposable
         await _designers.Settled;
 
         Status(id).ShouldBe("published v1");
-        _store.Find(id)!.DesignerTurnPublished.ShouldBe(true);
+        _store.Find(id).ShouldNotBeNull().DesignerTurnPublished.ShouldBe(true);
     }
 
     [Fact]

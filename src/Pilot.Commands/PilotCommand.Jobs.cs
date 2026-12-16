@@ -297,7 +297,7 @@ public static partial class PilotCommand
                     var owner = sessionId is { Length: > 0 } mine
                         ? (await SnapshotAsync(client, ct)).Sessions.FirstOrDefault(s => string.Equals(s.SessionId, mine, StringComparison.OrdinalIgnoreCase))
                         : null;
-                    List<string> args = [p.GetValue(benchRepo)!];
+                    List<string> args = [p.GetRequiredValue(benchRepo)];
                     foreach (var (flag, value) in new[] { ("--ref", @ref), ("--baseline", baseline), ("--candidate", candidate), ("--fetch", p.GetValue(benchFetch)), ("--pr", p.GetValue(benchPr)?.ToString(CultureInfo.InvariantCulture)) })
                     {
                         if (value is not null)
@@ -360,7 +360,7 @@ public static partial class PilotCommand
             var spendWaste = new Option<bool>("--waste") { Description = "Only what bought nothing kept, worst first: later rounds of a leg, base-merge re-reviews, sessions that ended without a result, replanned plans, failed starts again" };
             var spendCommand = Action(new Command("spend", "Tokens spent over a window, by flight and by role, from the node's ledger") { Options = { spendWindow, spendBy, spendWaste } }, async (p, client, ct) =>
             {
-                var window = p.GetValue(spendWindow)!;
+                var window = p.GetRequiredValue(spendWindow);
                 if (p.GetValue(spendWaste))
                 {
                     var wasted = await client.GetSpendWasteAsync(window, ct);
@@ -542,10 +542,10 @@ public static partial class PilotCommand
             });
             var cancelForce = new Option<bool>("--force") { Description = "Kill the job's wrapper and every process under it at once, including ones that outlived the wrapper and hold its output" };
             var cancelJob = Action(new Command("cancel", "Stop a running job; its owner is told") { Arguments = { jobId }, Options = { cancelForce } },
-                (p, client, ct) => Send(client, Verbs.CancelJob, Verbs.JobTarget(p.GetValue(jobId)!), p.GetValue(cancelForce) ? [Verbs.ForceArg] : [], who, ct));
+                (p, client, ct) => Send(client, Verbs.CancelJob, Verbs.JobTarget(p.GetRequiredValue(jobId)), p.GetValue(cancelForce) ? [Verbs.ForceArg] : [], who, ct));
             jobShow.Subcommands.Add(cancelJob);
             var stopJob = Action(new Command("stop", "Ask a running kept job to stop at its next safe point (its stop file and the node's marker are written, and it is not restarted); 'cancel' is the hard stop") { Arguments = { jobId } },
-                (p, client, ct) => Send(client, Verbs.StopJob, Verbs.JobTarget(p.GetValue(jobId)!), [], who, ct));
+                (p, client, ct) => Send(client, Verbs.StopJob, Verbs.JobTarget(p.GetRequiredValue(jobId)), [], who, ct));
             jobShow.Subcommands.Add(stopJob);
             var followJob = Action(new Command("follow", "Make this session the kept job's follower: its end, restarts and wakes come to you, and a job that ended untold says how it ended. Not from a terminal") { Arguments = { jobId } },
                 async (p, client, ct) =>
@@ -558,22 +558,22 @@ public static partial class PilotCommand
                         await output.WriteLineAsync($"refused: a terminal has no session to wake: run `pilot job {p.GetValue(jobId)} follow` from the Claude session that takes the work over");
                         return 1;
                     }
-                    return await Send(client, Verbs.FollowJob, Verbs.JobTarget(p.GetValue(jobId)!), [owner.Id], owner.Name, ct);
+                    return await Send(client, Verbs.FollowJob, Verbs.JobTarget(p.GetRequiredValue(jobId)), [owner.Id], owner.Name, ct);
                 });
             jobShow.Subcommands.Add(followJob);
             var pauseJob = Action(new Command("pause", "Freeze a running job's processes; it keeps its slot and its timeout stops") { Arguments = { jobId } },
-                (p, client, ct) => Send(client, Verbs.PauseJob, Verbs.JobTarget(p.GetValue(jobId)!), [], who, ct));
+                (p, client, ct) => Send(client, Verbs.PauseJob, Verbs.JobTarget(p.GetRequiredValue(jobId)), [], who, ct));
             jobShow.Subcommands.Add(pauseJob);
             var resumeJob = Action(new Command("resume", "Let a paused job run on") { Arguments = { jobId } },
-                (p, client, ct) => Send(client, Verbs.ResumeJob, Verbs.JobTarget(p.GetValue(jobId)!), [], who, ct));
+                (p, client, ct) => Send(client, Verbs.ResumeJob, Verbs.JobTarget(p.GetRequiredValue(jobId)), [], who, ct));
             jobShow.Subcommands.Add(resumeJob);
             var artifactName = new Argument<string>("name") { Description = "The file's name in the job's artifacts directory" };
             var artifactOut = new Option<string>("--out") { Description = "Where to write it (default: its name, in the current folder)" };
             var artifactJob = Action(new Command("artifact", "Fetch one file a job left in its artifacts directory, from the node (works from the LAN)") { Arguments = { artifactName }, Options = { artifactOut } },
                 async (p, client, ct) =>
                 {
-                    var name = p.GetValue(artifactName)!;
-                    var (status, _, bytes) = await client.GetJobArtifactAsync(p.GetValue(jobId)!, name, ct);
+                    var name = p.GetRequiredValue(artifactName);
+                    var (status, _, bytes) = await client.GetJobArtifactAsync(p.GetRequiredValue(jobId), name, ct);
                     if (status != System.Net.HttpStatusCode.OK)
                     {
                         await output.WriteLineAsync($"refused: no artifact {name} on job {p.GetValue(jobId)} (status {(int)status})");
@@ -590,7 +590,7 @@ public static partial class PilotCommand
             var logJob = Action(new Command("log", "Print a job's whole output through the node: all of it, or only the lines matching --grep (the log file itself is outside a plane)") { Options = { logGrep, logContext } },
                 async (p, client, ct) =>
                 {
-                    var id = p.GetValue(jobId)!;
+                    var id = p.GetRequiredValue(jobId);
                     var grep = p.GetValue(logGrep);
                     // A mirror row has no log on this node: say where to read it rather than ask for one it lacks.
                     if ((await SnapshotAsync(client, ct, historyIf: s => s.Jobs.All(j => j.Id != id))).Jobs.FirstOrDefault(j => j.Id == id) is { IsMirror: true } mirror)

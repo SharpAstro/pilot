@@ -60,7 +60,7 @@ public sealed class LinkMenuTests
         view.Links.MenuItems.Select(i => i.Label).ShouldBe([LinkMenu.CopyLabel]);
         // The menu is on the page, and its one row is what a click on it chooses.
         Painted(view, screen).ShouldContain(r => r.Result is HitResult.ListItemHit);
-        view.Links.MenuItems[0].OnChoose!();
+        view.Links.MenuItems[0].OnChoose.ShouldNotBeNull()();
         copied.ShouldBe([PrUrl]);
     }
 
@@ -73,7 +73,7 @@ public sealed class LinkMenuTests
         Link(Painted(view, CardsScreen.From([WaitingCard()])), "card:c7:answer").OnContextMenu.ShouldNotBeNull().Invoke(Right);
 
         view.Links.MenuItems.Select(i => i.Label).ShouldBe([LinkMenu.CopyLabel]);
-        view.Links.MenuItems[0].OnChoose!();
+        view.Links.MenuItems[0].OnChoose.ShouldNotBeNull()();
         copied.ShouldBe([RcUrl]);
     }
 
@@ -87,7 +87,7 @@ public sealed class LinkMenuTests
         Link(Painted(view, CardsScreen.From([], [tower])), "watchtower:rc").OnContextMenu.ShouldNotBeNull().Invoke(Right);
 
         view.Links.MenuItems.Select(i => i.Label).ShouldBe([LinkMenu.CopyLabel]);
-        view.Links.MenuItems[0].OnChoose!();
+        view.Links.MenuItems[0].OnChoose.ShouldNotBeNull()();
         copied.ShouldBe([RcUrl]);
     }
 
@@ -125,8 +125,8 @@ public sealed class LinkMenuTests
         var regions = Painted(view, screen);
         var plain = Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, 300, 800), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f)).Count();
 
-        Link(regions, "card:c5:title").OnContextMenu!.Invoke(Right);
-        view.Links.MenuItems[0].OnChoose!();
+        Link(regions, "card:c5:title").OnContextMenu.ShouldNotBeNull().Invoke(Right);
+        view.Links.MenuItems[0].OnChoose.ShouldNotBeNull()();
         view.Links.NoticeShown.ShouldBeTrue();
         Texts(view, screen).ShouldContain(LinkMenu.CopiedText);
 
@@ -215,14 +215,14 @@ public sealed class LinkMenuTests
         var pr = RegionsOf(flights).Single(r => r.Result is HitResult.ButtonHit { Action: "pr:TIA1611" });
         var press = PressIn(pr);
         Owner(RegionsOf(flights), press.X, press.Y).ShouldBe(pr);
-        pr.OnContextMenu!.Invoke(press);
+        pr.OnContextMenu.ShouldNotBeNull().Invoke(press);
 
         flights.Links.MenuItems.Select(i => i.Label).ShouldBe([LinkMenu.CopyLabel]);
         // Not the row menu, which is for a row of the list.
         flights.MenuItems.ShouldBeEmpty();
         chrome.Render(new SessionsScreen([], "test", Now), screen, new RectF32(0, 0, 1280, 800));
         RegionsOf(flights).ShouldContain(r => r.Result is HitResult.ListItemHit);
-        flights.Links.MenuItems[0].OnChoose!();
+        flights.Links.MenuItems[0].OnChoose.ShouldNotBeNull()();
         copied.ShouldBe([FlightPrUrl]);
     }
 
@@ -249,7 +249,7 @@ public sealed class LinkMenuTests
         {
             var link = RegionsOf(flights).Single(r => r.Result is HitResult.ButtonHit b && b.Action == action);
             link.OnContextMenu.ShouldNotBeNull(action).Invoke(PressIn(link));
-            flights.Links.MenuItems[0].OnChoose!();
+            flights.Links.MenuItems[0].OnChoose.ShouldNotBeNull()();
             copied[^1].ShouldBe(location, action);
         }
     }
@@ -274,7 +274,7 @@ public sealed class LinkMenuTests
         var owner = Owner(regions, row.X + row.Width - 6f, row.Y + 6f);
         owner.ShouldNotBeNull();
         owner.Value.Result.ShouldBeOfType<HitResult.ListItemHit>();
-        owner.Value.OnContextMenu!.Invoke(new PointerPress(row.X + row.Width - 6f, row.Y + 6f, MouseButton.Right, InputModifier.None, 1));
+        owner.Value.OnContextMenu.ShouldNotBeNull().Invoke(new PointerPress(row.X + row.Width - 6f, row.Y + 6f, MouseButton.Right, InputModifier.None, 1));
         flights.MenuItems.Select(i => i.Label).ShouldContain("Open flight");
         flights.Links.MenuItems.ShouldBeEmpty();
     }
@@ -291,10 +291,10 @@ public sealed class LinkMenuTests
 
         var pill = regions.Single(r => r.Result is HitResult.ButtonHit { Action: "session:a1b2c3d4:answer" });
         Owner(regions, pill.X + 4f, pill.Y + 4f).ShouldBe(pill);
-        pill.OnContextMenu!.Invoke(PressIn(pill));
+        pill.OnContextMenu.ShouldNotBeNull().Invoke(PressIn(pill));
         sessions.Links.MenuItems.Select(i => i.Label).ShouldBe([LinkMenu.CopyLabel]);
         sessions.MenuOpen.ShouldBeFalse();
-        sessions.Links.MenuItems[0].OnChoose!();
+        sessions.Links.MenuItems[0].OnChoose.ShouldNotBeNull()();
         copied.ShouldBe([RcUrl]);
 
         // Off the link, on the same row: the row's menu.
@@ -304,7 +304,7 @@ public sealed class LinkMenuTests
         var owner = Owner(regions, list.X + list.Width - 6f, list.Y + 6f);
         owner.ShouldNotBeNull();
         owner.Value.Result.ShouldBeOfType<HitResult.ListItemHit>();
-        owner.Value.OnContextMenu!.Invoke(new PointerPress(list.X + list.Width - 6f, list.Y + 6f, MouseButton.Right, InputModifier.None, 1));
+        owner.Value.OnContextMenu.ShouldNotBeNull().Invoke(new PointerPress(list.X + list.Width - 6f, list.Y + 6f, MouseButton.Right, InputModifier.None, 1));
         sessions.MenuOpen.ShouldBeTrue();
         sessions.Links.MenuItems.ShouldBeEmpty();
     }
@@ -324,7 +324,7 @@ public sealed class LinkMenuTests
         var answer = RegionsOf(sessions).Single(r => r.Result is HitResult.ButtonHit { Action: "transcript:answer" });
         answer.OnContextMenu.ShouldNotBeNull().Invoke(PressIn(answer));
         sessions.Transcript.Links.MenuItems.Select(i => i.Label).ShouldBe([LinkMenu.CopyLabel]);
-        sessions.Transcript.Links.MenuItems[0].OnChoose!();
+        sessions.Transcript.Links.MenuItems[0].OnChoose.ShouldNotBeNull()();
         copied.ShouldBe([RcUrl]);
     }
 
@@ -350,7 +350,7 @@ public sealed class LinkMenuTests
         links.Count.ShouldBeGreaterThanOrEqualTo(atLeast, page);
         foreach (var link in links)
         {
-            link.OnContextMenu.ShouldNotBeNull($"{page}: {((HitResult.ButtonHit)link.Hit!).Action}");
+            link.OnContextMenu.ShouldNotBeNull($"{page}: {((HitResult.ButtonHit)link.Hit.ShouldNotBeNull()).Action}");
         }
     }
 
@@ -404,7 +404,7 @@ public sealed class LinkMenuTests
         var pr = RegionsOf(chrome.Repos).First(r => r.Result is HitResult.ButtonHit { Action: "pr:205" });
         pr.OnContextMenu.ShouldNotBeNull().Invoke(PressIn(pr));
         chrome.Repos.Links.MenuItems.Select(i => i.Label).ShouldBe([LinkMenu.CopyLabel]);
-        chrome.Repos.Links.MenuItems[0].OnChoose!();
+        chrome.Repos.Links.MenuItems[0].OnChoose.ShouldNotBeNull()();
         copied.ShouldBe(["https://github.com/example-org/orbit/pull/205"]);
     }
 
@@ -572,7 +572,7 @@ public sealed class LinkMenuTests
             chrome.Flights.OpenDetail("TIA1611");
             chrome.Render(new SessionsScreen([], "test", Now), screen, new RectF32(0, 0, width, height));
             var pr = RegionsOf(chrome.Flights).Single(r => r.Result is HitResult.ButtonHit { Action: "pr:TIA1611" });
-            pr.OnContextMenu!.Invoke(PressIn(pr, 30f, 10f));
+            pr.OnContextMenu.ShouldNotBeNull().Invoke(PressIn(pr, 30f, 10f));
             chrome.Render(new SessionsScreen([], "test", Now), screen, new RectF32(0, 0, width, height));
             File.WriteAllBytes(Path.Combine(dir, $"link-menu-flight-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
         }
@@ -596,10 +596,10 @@ public sealed class LinkMenuTests
                 var screen = CardsScreen.From([longCard, WaitingCard()]);
                 view.Links.Now = () => Live.At;
                 var title = Link(Painted(view, screen), "card:c5:title");
-                title.OnContextMenu!.Invoke(new PointerPress(title.X + 30f, title.Y + 10f, MouseButton.Right, InputModifier.None, 1));
+                title.OnContextMenu.ShouldNotBeNull().Invoke(new PointerPress(title.X + 30f, title.Y + 10f, MouseButton.Right, InputModifier.None, 1));
                 if (chosen)
                 {
-                    view.Links.MenuItems[0].OnChoose!();
+                    view.Links.MenuItems[0].OnChoose.ShouldNotBeNull()();
                 }
                 view.Render(screen, new RectF32(0, 0, width, height));
                 File.WriteAllBytes(Path.Combine(dir, $"link-menu-{(chosen ? "copied" : "open")}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));

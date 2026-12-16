@@ -962,74 +962,6 @@ public static class FlightPhases
         var text = local.ToString(local.Date == today ? "HH:mm" : "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         return now - at > QueuedRefresh * 2 ? $"as of {text}, not asked since" : $"as of {text}";
     }
-
-    /// <summary>
-    /// PIL1190: what <c>pilot status</c> says of a queued flight: for one with no legs whose own <see cref="FlightRow.Queued"/> is set,
-    /// <c>planning queued behind TIA1 since 09:01</c> (<c>planning queued since 09:01: why</c> where it names no one); any other keeps
-    /// <c>queued: why</c>. Times are shown in <paramref name="zone"/>. Null when <see cref="QueuedWhy"/> is.
-    /// </summary>
-    public static string? QueuedText(FlightRow flight, IEnumerable<LegRow> legs, TimeZoneInfo zone, DateTimeOffset now)
-    {
-        var all = legs.ToList();
-        if (QueuedWhy(flight, all) is not { } why)
-        {
-            return null;
-        }
-        var reason = WithAsOf(why, QueuedAtOf(flight, all), zone, now);
-        if (flight.Queued is not null && !all.Any(l => l.Flight == flight.Code))
-        {
-            var since = "";
-            if (flight.QueuedSince is { } at)
-            {
-                var local = TimeZoneInfo.ConvertTime(at, zone);
-                var today = TimeZoneInfo.ConvertTime(now, zone).Date;
-                // The plain time when the wait began today; the date too when it did not (a wait behind the Opus cap can run overnight).
-                since = " since " + local.ToString(local.Date == today ? "HH:mm" : "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-            }
-            return flight.QueuedBehind is { } behind ? $"planning queued behind {behind}{since}" : $"planning queued{since}: {reason}";
-        }
-        return $"queued: {reason}";
-    }
-}
-
-/// <summary>
-/// How many flights fly, wait queued, wait held and are on the owner's hold (<see cref="FlightRow.OnHold"/>), each counted once: the
-/// one count the Flights header, Home, the Fleet line and the digest all read, built on <see cref="FlightPhases"/>. A queued flight
-/// waits for admission and is not flying. A flight on the owner's hold keeps its <see cref="FlightRow.State"/> but counts as on
-/// hold and in no other column. A landed flight is none of the four.
-/// </summary>
-public readonly record struct FlightCounts(int Flying, int Held, int OnHold, int Queued = 0)
-{
-    /// <summary>Counts <paramref name="flights"/> without their legs: a flight is queued when its own <see cref="FlightRow.Queued"/> says so.</summary>
-    public static FlightCounts Of(IEnumerable<FlightRow> flights) => Of(flights, []);
-
-    /// <summary>Counts <paramref name="flights"/>, each in one column, reading the queue from <paramref name="legs"/> too.</summary>
-    public static FlightCounts Of(IEnumerable<FlightRow> flights, IEnumerable<LegRow> legs)
-    {
-        var all = legs as IReadOnlyCollection<LegRow> ?? [.. legs];
-        int flying = 0, held = 0, onHold = 0, queued = 0;
-        foreach (var flight in flights)
-        {
-            switch (FlightPhases.Of(flight, all))
-            {
-                case FlightPhase.Landed:
-                    break;
-                case FlightPhase.OnHold:
-                    onHold++;
-                    break;
-                case FlightPhase.Held:
-                    held++;
-                    break;
-                case FlightPhase.Queued:
-                    queued++;
-                    break;
-                default:
-                    flying++;
-                    break;
-            }
-        }
-        return new FlightCounts(flying, held, onHold, queued);
-    }
 }
 
 /// <summary>What a held flight waits for, in one place for every client's <c>held, waiting for …</c>.</summary>
@@ -1080,7 +1012,7 @@ public static class FlightWaiting
     /// <summary>Where a leg is in a line of words: its state, or what it holds for (<c>holding for Drawboard.Core 1.2.7</c>).</summary>
     public static string LegState(LegRow leg) =>
         leg.Hold is { } hold ? $"holding for {hold.Id} {hold.Wanted ?? hold.Line}"
-        : leg.Queued is { } queued && leg.State == Pilot.Contracts.LegState.Planned ? "queued: " + queued
+        : leg.Queued is { } queued && leg.State == Pilot.Contracts.LegState.Planned ? AdmissionReasons.Short(queued)
         : leg.HeldFinish is { } held && leg.State == Pilot.Contracts.LegState.Flying ? $"finish held until {held.Until.ToLocalTime():yyyy-MM-dd HH:mm}"
         : leg.Recheck is { Outcome: null } recheck && leg.State == Pilot.Contracts.LegState.Flying ? RecheckText(recheck)
         : leg.Wait is { } wait && leg.State == Pilot.Contracts.LegState.Flying ? WaitText(wait)

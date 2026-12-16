@@ -76,7 +76,7 @@ public sealed class AlwaysAllowedTests
     }
 
     private static void Click(ChatView<RgbaImage> chat, string action) =>
-        Regions(chat).Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        Regions(chat).Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
     private static bool Has(ChatView<RgbaImage> chat, string action) =>
         Regions(chat).Any(r => r.Result is HitResult.ButtonHit b && b.Action == action);

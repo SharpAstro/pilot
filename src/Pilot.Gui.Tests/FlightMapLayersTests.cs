@@ -2,6 +2,7 @@ using DIR.Lib;
 using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
 using Pilot.Ui;
+using SharpAstro.Png;
 using Shouldly;
 using Xunit;
 
@@ -87,8 +88,8 @@ public sealed class FlightMapLayersTests
         var state = new FlightMapLayerState { Nodes = [("de1", "DE1"), ("se1", "SE1")] };
         var items = FlightMapLayerPalette.ItemsFor(state);
 
-        items.Select(i => i.Label).ShouldBe(["Landed", "Held", "Arcs only", "One node", "  DE1", "  SE1", "PR states"]);
-        items.First(i => i.Label == "Held").IsOn.ShouldBeTrue();
+        items.Select(i => i.Label).ShouldBe(["Landed", "Waiting on a flight", "Arcs only", "One node", "  DE1", "  SE1", "PR states"]);
+        items.First(i => i.Label == "Waiting on a flight").IsOn.ShouldBeTrue();
         items.First(i => i.Label == "Landed").IsOn.ShouldBeTrue();
         items.First(i => i.Label == "  DE1").IsAvailable.ShouldBeFalse();
 
@@ -150,12 +151,12 @@ public sealed class FlightMapLayersTests
         var view = new FlightsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Mode = FlightsViewMode.Canvas, Play = new PlayFilter() };
         var screen = new FlightsScreen(Lines(), "test", Live.At);
 
-        view.Play!.ShowEverything();
+        view.Play.ShouldNotBeNull().ShowEverything();
         view.Render(screen, new RectF32(0, 0, 1280, 800));
         view.Map.Route("L").ShouldNotBeNull();
         view.Map.Routes.Count.ShouldBe(Lines().Length);
 
-        view.Play!.ShowInPlay();
+        view.Play.ShouldNotBeNull().ShowInPlay();
         view.Render(screen, new RectF32(0, 0, 1280, 800));
         view.Map.Route("L").ShouldBeNull();
     }
@@ -168,7 +169,7 @@ public sealed class FlightMapLayersTests
 
     [Theory]
     [InlineData("landed", "Landed is off")]
-    [InlineData("held", "Held is off")]
+    [InlineData("held", "Waiting on a flight is off")]
     [InlineData("node", "One node shows a node not on the page")]
     [InlineData("arcs", "Arcs only finds no arc between nodes")]
     public void AMapTheLayersLeaveEmptySaysWhichLayerHidesItsFlightsAndKeepsTheMenu(string layer, string why)
@@ -219,7 +220,7 @@ public sealed class FlightMapLayersTests
         FlightLine[] lines = [Line(Flight("B", FlightState.Held), De1), Line(Flight("S"), Se1, Leg("S", "one", 1, LegState.Flying))];
         var held = new[] { lines[0] };
 
-        FlightMapLayers.Hiding(held, state, FlightMap.Build(held, state)).ShouldBe("No flight on the map: Held is off; One node shows SE1, which has none. The LAYERS menu changes what it shows.");
+        FlightMapLayers.Hiding(held, state, FlightMap.Build(held, state)).ShouldBe("No flight on the map: Waiting on a flight is off; One node shows SE1, which has none. The LAYERS menu changes what it shows.");
         FlightMapLayers.Hiding(lines, state, FlightMap.Build(lines, state)).ShouldBeNull();
         FlightMapLayers.Hiding([], state, FlightMap.Build([], state)).ShouldBeNull();
     }
@@ -228,11 +229,11 @@ public sealed class FlightMapLayersTests
     public void ALayerOffLeavesItsMarksOffTheMapAndItsHitRegionsGone()
     {
         var all = FlightMap.Build(Lines(), new FlightMapLayerState());
-        var gate = all.Route("B")!.Gate!;
-        var landedAirport = all.Route("L")!.Airports[0];
+        var gate = all.Route("B").ShouldNotBeNull().Gate.ShouldNotBeNull();
+        var landedAirport = all.Route("L").ShouldNotBeNull().Airports[0];
         // The held plane sits at its gate, over it.
-        all.At(gate.X, gate.Y)!.Value.Flight.ShouldBe("B");
-        all.At(landedAirport.X, landedAirport.Y)!.Value.Flight.ShouldBe("L");
+        all.At(gate.X, gate.Y).ShouldNotBeNull().Flight.ShouldBe("B");
+        all.At(landedAirport.X, landedAirport.Y).ShouldNotBeNull().Flight.ShouldBe("L");
 
         var noHeld = FlightMap.Build(Lines(), new FlightMapLayerState { ShowHeld = false });
         noHeld.Route("B").ShouldBeNull();
@@ -246,7 +247,7 @@ public sealed class FlightMapLayersTests
         noLanded.Routes.Select(r => r.Flight).ShouldNotContain("L");
         // Every point the landed flight's marks held now answers something else, or nothing.
         noLanded.At(landedAirport.X, landedAirport.Y)?.Flight.ShouldNotBe("L");
-        noLanded.At(all.Route("L")!.Destination.X, all.Route("L")!.Destination.Y)?.Flight.ShouldNotBe("L");
+        noLanded.At(all.Route("L").ShouldNotBeNull().Destination.X, all.Route("L").ShouldNotBeNull().Destination.Y)?.Flight.ShouldNotBe("L");
     }
 
     [Fact]
@@ -350,6 +351,49 @@ public sealed class FlightMapLayersTests
             view.MapLayers.Palette.PanelRect.ShouldBe(first);
             view.MapLayers.Palette.OffsetAlong.ShouldBe(along);
         }
+    }
+
+    /// <summary>The menu's lower rows lay over the flight's panel under a map shorter than they are, out of reach; they scroll inside the menu now.</summary>
+    [Fact]
+    public void AMenuTallerThanTheMapScrollsItsRowsInsideItself()
+    {
+        var (renderer, view) = Map(1280, 480);
+        using var _ = renderer;
+        var lines = Enumerable.Range(1, 12).Select(i => Line(Flight("F" + i), new NodeMark("n" + i, "n" + i, "LE" + i, i == 1), Leg("F" + i, "one", 1, LegState.Flying))).ToArray();
+        var router = new InputRouter(view.Ui, new BackgroundTaskTracker(), () => { }) { Widgets = () => [view] };
+        void Paint()
+        {
+            view.Render(new FlightsScreen(lines, "test", Live.At), new RectF32(0, 0, 1280, 480));
+            router.AfterPaint();
+        }
+        List<ClickableRegion> Rows()
+        {
+            var regions = new List<ClickableRegion>();
+            view.CollectPaintedRegions(regions);
+            return [.. regions.Where(r => r.Result is HitResult.ButtonHit b && b.Action.StartsWith("FlightMapLayer:", StringComparison.Ordinal))];
+        }
+        bool Reached() => Rows().Any(r => r.Result is HitResult.ButtonHit b && b.Action == FlightMapLayerPalette.RowAction(FlightMapLayers.All[^1]) && r.Height > 10f);
+        Paint();
+        Paint();
+        var panel = view.MapLayers.Palette.PanelRect;
+        Reached().ShouldBeFalse($"the menu {panel} fits the map, so this shows nothing");
+        view.MapLayers.MenuScroll.Mode.ShouldBe(ScrollBarMode.Interactive, "a bar says there is more");
+        // For the PR, as FlightMapCaptureTests does.
+        if (Environment.GetEnvironmentVariable("PILOT_MAP_CAPTURES") is { Length: > 0 } folder)
+        {
+            File.WriteAllBytes(Path.Combine(folder, "map-short-menu.png"), PngWriter.Encode([.. renderer.Surface.Pixels], 1280, 480));
+        }
+
+        for (var notch = 0; notch < 20; notch++)
+        {
+            // As the chrome gives it out: the map first, and what it leaves to the router.
+            var wheel = new InputEvent.Scroll(-1f, panel.X + panel.Width / 2f, panel.Y + panel.Height / 2f);
+            (view.TakesMapWheel(wheel) || router.Handle(wheel)).ShouldBeTrue();
+            Paint();
+        }
+
+        Reached().ShouldBeTrue("the last layer is in reach once the menu scrolled");
+        Rows().ShouldAllBe(r => r.Y >= panel.Y - 0.5f && r.Y + r.Height <= panel.Y + panel.Height + 0.5f);
     }
 
     [Fact]

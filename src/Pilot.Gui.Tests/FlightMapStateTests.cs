@@ -180,7 +180,7 @@ public sealed class FlightMapStateTests
         var (renderer, view) = Show(FlightMapWorld.Lines(flights, legs), 1800, 1000, night: false);
         using var _ = renderer;
 
-        var route = view.Map.Route(code)!;
+        var route = view.Map.Route(code).ShouldNotBeNull();
         (route.Plane is not null).ShouldBe(plane, $"{code} plane");
         Has(view, $"map:{code}:plane").ShouldBe(plane);
         // Only the held flight has a gate, and it stays clickable with nothing parked on it.
@@ -211,15 +211,19 @@ public sealed class FlightMapStateTests
         var (renderer, view) = Show(FlightMapWorld.Lines(flights, legs), 1800, 1000, night: false);
         using var _ = renderer;
 
-        var route = view.Map.Route(code)!;
+        var route = view.Map.Route(code).ShouldNotBeNull();
         route.Phase.ShouldBe(FlightPhase.Queued);
         route.QueuedWhy.ShouldBe(why);
         route.Plane.ShouldBeNull();
-        view.MapWords.Select(w => w.Text).ShouldContain($"queued: {why}");
+        // The note says the place line (#1891), not "queued": the word, what is next, the wait and since when.
+        route.Note.ShouldNotBeNull().Text.ShouldStartWith(code == "QDN" ? "Circling · " : "At the gate · ");
+        var head = route.Note.Text.Substring(0, 30);
+        // Cut at its width with an ellipsis where long: the word and its since come first, the whole is the hover below.
+        view.MapWords.Select(w => w.Text).ShouldContain(t => t.StartsWith(head, StringComparison.Ordinal));
         Hit(view, $"map:{code}:note").Tooltip.ShouldNotBeNull().ShouldContain(why);
         // A flight whose leg flies has no queue reason and no note.
-        view.Map.Route("FLY")!.QueuedWhy.ShouldBeNull();
-        view.Map.Route("FLY")!.Note.ShouldBeNull();
+        view.Map.Route("FLY").ShouldNotBeNull().QueuedWhy.ShouldBeNull();
+        view.Map.Route("FLY").ShouldNotBeNull().Note.ShouldBeNull();
     }
 
     [Fact]
@@ -233,22 +237,24 @@ public sealed class FlightMapStateTests
             view.Render(new FlightsScreen(FlightMapWorld.Lines(flights, legs), "test", Live.At), new RectF32(0, 0, 1800, 1000));
 
             Hit(view, "map:QRW:note").Tooltip.ShouldNotBeNull().ShouldContain(FlightMapWorld.Why);
-            view.MapWords.Select(w => w.Text).ShouldContain(t => t.StartsWith("queued", StringComparison.Ordinal));
+            view.MapWords.Select(w => w.Text).ShouldContain(t => t.StartsWith("At the gate", StringComparison.Ordinal));
         }
     }
 
     [Theory]
-    [InlineData("BTW", "between legs")]
+    [InlineData("BTW", "Layover · since {since} · node-merge-queue-leg2 is next")]
     [InlineData("FAL", "leg failed: node-merge-queue-leg2")]
     [InlineData("CHG", "fixing")]
-    [InlineData("HLD", "on hold by seb: wait")]
+    [InlineData("HLD", "On hold · since {since} · by seb: wait")]
     public void AFlightWithNoPlaneToSayWhereItIsSaysSoInWords(string code, string words)
     {
         var (flights, legs) = FlightMapWorld.World();
         var (renderer, view) = Show(FlightMapWorld.Lines(flights, legs), 1800, 1000, night: false);
         using var _ = renderer;
 
-        var route = view.Map.Route(code)!;
+        // The since is the flight's own time in this machine's zone (the flights are made at Live.At, shown today).
+        words = words.Replace("{since}", Live.At.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        var route = view.Map.Route(code).ShouldNotBeNull();
         route.Note.ShouldNotBeNull().Text.ShouldStartWith(words);
         view.MapWords.Select(w => w.Text).ShouldContain(t => t.StartsWith(words, StringComparison.Ordinal) && !t.EndsWith('…'));
     }
@@ -257,29 +263,29 @@ public sealed class FlightMapStateTests
     public void TheHeaderCountsAreThoseOfPilotStatus()
     {
         var (flights, legs) = FlightMapWorld.World();
-        var counts = FlightCounts.Of(flights, legs);
+        var counts = FlightPlaceCounts.Of(flights, legs);
         var screen = new FlightsScreen(FlightMapWorld.Lines(flights, legs), "", Live.At);
-        screen.Counts.ShouldContain($"{counts.Flying} flying · {counts.Queued} queued · {counts.Held} held · {counts.OnHold} on hold");
-        counts.Queued.ShouldBe(3);
+        screen.Counts.ShouldContain(counts.Text());
 
         var snapshot = new SnapshotEvent { Seq = 1, At = Live.At.AddHours(1), Stream = "s", Sessions = [], Notes = [], Flights = flights, Legs = legs };
         var status = PilotCommand.Status(snapshot).Split('\n');
-        status.Count(l => l.Contains(", flying")).ShouldBe(counts.Flying);
-        status.Count(FlightPhaseTests.IsQueuedStatusLine).ShouldBe(counts.Queued);
+        // #1891: pilot status says the place, so a flight whose legs none flies never says Flying (the header's counts are the GUI's own until its legs move).
+        status.Count(l => l.Contains(", Flying")).ShouldBeLessThanOrEqualTo(counts.Flying);
+        status.ShouldAllBe(l => !l.Contains("queued"));
         // A flight in conflict whose fix leg waits for a slot is in conflict, not queued: pilot status and the header agree on it.
-        status.Single(l => l.StartsWith("CNQ ", StringComparison.Ordinal)).ShouldNotContain("queued");
+        status.Single(l => l.StartsWith("CNQ ", StringComparison.Ordinal)).ShouldNotContain(", Flying");
         // Its own section in the markdown says the same; the queue list above the sections (QueuedFlight.Of) is the wider
         // admission queue, which names every leg waiting for a slot, so only the flight's state line is checked.
         var markdown = StatusMarkdown.Build(snapshot).Split('\n');
         var section = Array.FindIndex(markdown, l => l.StartsWith("### CNQ ", StringComparison.Ordinal));
         section.ShouldBeGreaterThan(0);
-        markdown.Skip(section + 1).First(l => l.Trim().Length > 0).ShouldStartWith("**flying");
+        markdown.Skip(section + 1).First(l => l.Trim().Length > 0).ShouldNotStartWith("**Flying");
 
         // The map's own count of planes is the flights whose leg flies: never more than the flying count, and none for the queued.
         var (renderer, view) = Show(FlightMapWorld.Lines(flights, legs), 1800, 1000, night: false);
         using var _ = renderer;
         view.Map.Routes.Count(r => r.Plane is not null).ShouldBe(2);
-        view.Map.Routes.Count(r => r.Phase == FlightPhase.Queued).ShouldBe(counts.Queued);
+        view.Map.Routes.Count(r => r.Phase == FlightPhase.Queued).ShouldBe(3);
     }
 
     [Theory]

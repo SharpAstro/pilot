@@ -352,7 +352,7 @@ public sealed class SayTests : IDisposable
         var result = await _messenger.CompactAsync(new CommandRequest { Verb = Verbs.Compact, Target = "session/b2c3d4e5", Args = [], Who = "node" }, Ct);
 
         result.Ok.ShouldBeFalse();
-        result.Error!.ShouldContain("not idle: a compaction is only ever its next turn");
+        result.Error.ShouldNotBeNull().ShouldContain("not idle: a compaction is only ever its next turn");
         _delivery.Calls.ShouldBeEmpty();
     }
 
@@ -416,7 +416,7 @@ public sealed class SayTests : IDisposable
 
         result.Ok.ShouldBeFalse();
         ledger.IsResumeRefused([AgentRows.SessionB]).ShouldBeTrue();
-        ledger.Find([AgentRows.SessionB])!.ResumeRefusal.ShouldNotBeNull().ShouldContain("its saved state is missing");
+        ledger.Find([AgentRows.SessionB]).ShouldNotBeNull().ResumeRefusal.ShouldNotBeNull().ShouldContain("its saved state is missing");
     }
 
     [Fact]

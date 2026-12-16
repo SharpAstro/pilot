@@ -20,6 +20,19 @@ internal sealed record HomeChip(HomeChipKind Kind, string Label, string Tone)
 
     public JobLine? Job { get; init; }
 
+    /// <summary>
+    /// A flight chip's tone, in a word, from its place and never from the text of its label: flying, in review, held for the waiting places, on hold. Every chip
+    /// is the same plain button, so a tone is no colour here: a place's colour is the Flights page's alone (<c>FlightsView.StateColor</c>: In review is the link blue).
+    /// </summary>
+    internal static string ToneOf(FlightPlace place) => place switch
+    {
+        FlightPlace.Flying => "flying",
+        FlightPlace.InReview => "in review",
+        FlightPlace.AtTheGate or FlightPlace.Layover or FlightPlace.Circling => "held",
+        FlightPlace.OnHold => "on hold",
+        _ => "landed",
+    };
+
     /// <summary>The chip's short brief for its hover (#258): at most <see cref="ChipBrief.MaxLines"/> lines, one per line of text.</summary>
     public string Brief { get; init; } = "";
 }
@@ -44,40 +57,44 @@ internal sealed record HomeScreen(FlightsScreen Flights, SessionsScreen Sessions
         get
         {
             // A stale flight (its node unreachable) is a last known row: it is not counted as flying.
-            var flights = FlightCounts.Of(Flights.Lines.Where(l => l.Stale is null).Select(l => l.Row), Flights.Lines.Where(l => l.Stale is null).SelectMany(l => l.LegRows)).Flying;
+            var places = Places;
+            var flights = places.Flying;
             // Only a flight not landed has a leg in the air: a row a node left flying on a landed flight is not one.
             var legs = Flights.Lines.Where(l => l.Stale is null && l.Row.State != FlightState.Landed).Sum(l => l.LegRows.Count(leg => leg.State == LegState.Flying));
             var workers = Sessions.Lines.Count(l => l.IsLive && l.Row.Role == SessionRole.Worker);
             var jobs = Jobs.Lines.Count(l => l.Row.State == JobState.Running);
-            return flights + legs + workers + jobs == 0
+            // The other places are said beside the flying ones (#1891), from the one count the Flights header and the Fleet line read.
+            var waiting = (places with { Flying = 0 }).Text();
+            return flights + legs + workers + jobs == 0 && waiting.Length == 0
                 ? "Nothing is flying"
                 : Join([
                     flights > 0 ? Count(flights, "flight flying", "flights flying") : null,
                     legs > 0 ? Count(legs, "leg flying", "legs flying") : null,
                     workers > 0 ? Count(workers, "live worker", "live workers") : null,
                     jobs > 0 ? Count(jobs, "job running", "jobs running") : null,
+                    waiting.Length > 0 ? waiting : null,
                 ]);
         }
     }
 
-    /// <summary>Open cards that are ringing, held flights and PRs cleared to land, or <c>Nothing waits on you</c>.</summary>
+    /// <summary>The flights of nodes that answer, counted by place (<see cref="FlightPlaceCounts"/>); a stale flight's last known row is not counted.</summary>
+    private FlightPlaceCounts Places => FlightPlaceCounts.Of(Flights.Lines.Where(l => l.Stale is null).Select(l => l.Row), Flights.Lines.Where(l => l.Stale is null).SelectMany(l => l.LegRows));
+
+    /// <summary>Open cards that are ringing and for you, PRs cleared to land and moves that failed, or <c>Nothing waits on you</c>. A flight held for a connection is not the person's wait.</summary>
     public string Waiting
     {
         get
         {
             var rings = Cards.Open.Count(c => c.Bin == CardBin.Ring);
             var forYou = Cards.Open.Count(c => c.Bin == CardBin.ForYou);
-            // One count with the Flights header and the Fleet line: a flight on the owner's hold is counted there, once, not as held.
-            var held = FlightCounts.Of(Flights.Lines.Where(l => l.Stale is null).Select(l => l.Row), Flights.Lines.Where(l => l.Stale is null).SelectMany(l => l.LegRows)).Held;
             var cleared = Cards.Open.Count(c => c.Choices.Any(ch => ch.Status == ChoiceStatus.Passing));
             // A move that failed leaves the flight here until the person retries it (or the node does): it waits on them.
             var moves = Flights.Lines.Count(l => l.MoveMark is not null);
-            return rings + forYou + held + cleared + moves == 0
+            return rings + forYou + cleared + moves == 0
                 ? "Nothing waits on you"
                 : Join([
                     rings > 0 ? $"{rings} ringing" : null,
                     forYou > 0 ? $"{forYou} for you" : null,
-                    held > 0 ? Count(held, "flight held", "flights held") : null,
                     cleared > 0 ? Count(cleared, "PR cleared to land", "PRs cleared to land") : null,
                     moves > 0 ? Count(moves, "move failed", "moves failed") : null,
                 ]);
@@ -111,25 +128,41 @@ internal sealed record HomeScreen(FlightsScreen Flights, SessionsScreen Sessions
             return QueuedGroup.Of(
                 Flights.Lines.Where(l => l.Stale is null && l.QueuedEntry is not null)
                     .OrderBy(l => l.QueuedIndex).ThenBy(l => nodes.IndexOf(l.Node?.Key)),
-                l => l.Node?.Key, l => l.QueuedEntry!);
+                l => l.Node?.Key, l => l.QueuedEntry ?? throw new InvalidOperationException("a flight listed as queued has no queue entry"));
         }
     }
 
     /// <summary>Whether anything is flying or waits: false is the quiet page.</summary>
-    public bool Quiet => Flying == "Nothing is flying" && Waiting == "Nothing waits on you";
+    public bool Quiet => Flying == "Nothing is flying" && Waiting == "Nothing waits on you" && !Flights.Lines.Any(l => l.Stale is null && l.Row.State != FlightState.Landed);
 
     private static string Mark(NodeMark? node, string label) => node is null ? label : $"{node.Name} · {label}";
 
-    /// <summary>Flying and held flights: a landed one has nothing to open for here.</summary>
+    /// <summary>
+    /// What the window's choice lists of the flights (#1894): In play what has left the gate, Planned what waits there, in the order admission takes it, Everything
+    /// all of them that are not done. The default is Everything, as a page built without the window's choice shows it.
+    /// </summary>
+    public PlayChoice Choice { get; init; } = PlayChoice.Everything;
+
+    /// <summary>How many flights are planned on this page (the number on the bar's Planned segment): the one count by place.</summary>
+    public int PlannedCount => Flights.PlannedCount;
+
+    private IEnumerable<FlightLine> ChosenFlights => Choice switch
+    {
+        PlayChoice.InPlay => Flights.Lines.Where(PlayRule.IsInPlay),
+        PlayChoice.Planned => PlayRule.AdmissionOrder(Flights.Lines.Where(PlayRule.IsPlanned)),
+        _ => Flights.Lines.Where(l => !PlayRule.IsDone(l)),
+    };
+
+    /// <summary>The flights the choice lists, as chips: a landed one has nothing to open for here.</summary>
     public IReadOnlyList<HomeChip> FlightChips =>
-        [.. Flights.Lines.Where(l => l.Row.State != FlightState.Landed)
+        [.. ChosenFlights.Where(l => l.Row.State != FlightState.Landed)
             .Select(l => l.StaleMark is { } stale
                 // Its node is in the mark, so the node's name is not said twice; the chip is the last known row, dimmed.
                 ? new HomeChip(HomeChipKind.Flight, $"{l.Code} · {stale}", "stale") { Flight = l, Brief = ChipBrief.Text(ChipBrief.Flight(l)) }
                 // A failed move's chip says so in its words, and is red; its reason and Retry move are in the band under the chips.
                 : l.MoveMark is { } failed
                     ? new HomeChip(HomeChipKind.Flight, Mark(l.Node, $"{l.Code} · {failed}"), "failed") { Flight = l, Brief = ChipBrief.Text(ChipBrief.Flight(l)) }
-                    : new HomeChip(HomeChipKind.Flight, Mark(l.Node, $"{l.Code} · {l.State}"), l.State) { Flight = l, Brief = ChipBrief.Text(ChipBrief.Flight(l)) })];
+                    : new HomeChip(HomeChipKind.Flight, Mark(l.Node, $"{l.Code} · {l.State}"), HomeChip.ToneOf(l.Place)) { Flight = l, Brief = ChipBrief.Text(ChipBrief.Flight(l)) })];
 
     /// <summary>The live sessions.</summary>
     public IReadOnlyList<HomeChip> SessionChips =>
@@ -206,16 +239,6 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private static RGBAColor32 Live => Palette.Current.Flying;
     private static RGBAColor32 Ring => Palette.Current.Held;
     private static RGBAColor32 PageBg => Palette.Current.Well;
-
-    private static (RGBAColor32 Bg, RGBAColor32 Hover) Green => (Palette.Current.Go, Palette.Current.GoHover);
-    private static (RGBAColor32 Bg, RGBAColor32 Hover) Amber => (Palette.Current.AmberChip, Palette.Current.AmberChipHover);
-
-    // A stale flight's chip: grey, not the green or amber of a state, its text lighter than Dim so it stays at AA on the grey.
-    private static (RGBAColor32 Bg, RGBAColor32 Hover) Stale => (Palette.Current.StaleChip, Palette.Current.StaleChipHover);
-    private static RGBAColor32 StaleText => Palette.Current.StaleText;
-
-    // A failed move's chip: the red of a failed check on a card's button, the one red fill the pilot's buttons use.
-    private static readonly (RGBAColor32 Bg, RGBAColor32 Hover) FailedChip = CardsView<TSurface>.StatusTint(ChoiceStatus.Failing)!.Value;
 
     private readonly ListScrollController _scroll = new() { Mode = ScrollBarMode.Interactive };
 
@@ -323,6 +346,11 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     {
         Palette.Use(Night);
         ResetTextWidth();
+        // The flights follow the window's In play / Planned / Everything choice, which the bar above sets.
+        if (Play is { } window && screen.Choice != window.Choice)
+        {
+            screen = screen with { Choice = window.Choice };
+        }
         // The node selection holds here as on every page; the pills above bring the others back.
         if (Nodes is { All: false } nodes)
         {
@@ -348,10 +376,10 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             blocks.AddRange(top.Select((row, i) => Layout.Builder.Text($"{i + 1}. {row.Key}: {SpendText.Tokens(row.Tokens)} tokens", 14f, Bright).Selectable().RowH(22f)));
             blocks.Add(Layout.Builder.Spacer().RowH(14f));
         }
-        blocks.Add(Layout.Builder.Text(screen.Flying, 16f, screen.Flying == "Nothing is flying" ? Dim : Live).Selectable().RowH(28f));
+        blocks.Add(Layout.Builder.Text(screen.Flying, 16f, screen.Flying == "Nothing is flying" ? Dim : Live).Selectable().Whole(screen.Flying).RowH(28f));
         blocks.Add(Layout.Builder.Text(screen.Waiting, 16f, screen.Waiting == "Nothing waits on you" ? Dim : Ring).Selectable().RowH(28f));
         Queue(blocks, screen);
-        Section(blocks, "Flights", screen.FlightChips, "no flight is flying or held");
+        Flights(blocks, screen);
         MoveFailures(blocks, screen);
         Section(blocks, "Sessions", screen.SessionChips, "no live session");
         Section(blocks, "Background tasks", screen.JobChips, "no job running or queued");
@@ -362,12 +390,44 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         return About?.Over(page) ?? page;
     }
 
-    private Layout.Node Header(HomeScreen screen) =>
-        TopBar.Build(new PageHeader("home")
+    /// <summary>The window's In play / Planned / Everything choice, which Home's flights follow; null shows all of them.</summary>
+    public PlayFilter? Play { get; set; }
+
+    // The flights' section: what the choice lists; empty, it says what is true of it (#1894) with a link to the other choice.
+    private void Flights(List<Layout.Node> blocks, HomeScreen screen)
+    {
+        var chips = screen.FlightChips;
+        if (chips.Count > 0 || Play is not { } play)
         {
+            Section(blocks, "Flights", chips, screen.Choice == PlayChoice.Planned ? "no flight is planned" : "no flight is in play");
+            return;
+        }
+        var planned = screen.PlannedCount;
+        var inPlay = screen.Flights.Lines.Count(PlayRule.IsInPlay);
+        (string Text, string Link, string Action, Action Go)? other = play.Choice switch
+        {
+            PlayChoice.InPlay when planned > 0 => ($"Nothing is in play; {planned} {(planned == 1 ? "flight is" : "flights are")} planned", "Show Planned", "home:show-planned", play.ShowPlanned),
+            PlayChoice.Planned when inPlay > 0 => ($"Nothing is planned; {inPlay} {(inPlay == 1 ? "flight is" : "flights are")} in play", "Show In play", "home:show-in-play", play.ShowInPlay),
+            _ => null,
+        };
+        if (other is not { } say)
+        {
+            Section(blocks, "Flights", chips, play.Choice == PlayChoice.Planned ? "no flight is planned" : "no flight is in play");
+            return;
+        }
+        blocks.Add(Layout.Builder.Spacer().RowH(14f));
+        blocks.Add(Layout.Builder.Text("Flights", 13f, Dim).Selectable().RowH(22f));
+        blocks.Add(WrappedProse.OneLine(say.Text, 12f, Dim).RowH(22f));
+        blocks.Add(Layout.Builder.Button(say.Link, Layout.ButtonKind.Standard, say.Go, UiThemes.Current, hit: new HitResult.ButtonHit(say.Action)).WAuto().WithCursor(CursorKind.Pointer));
+    }
+
+    private Layout.Node Header(HomeScreen screen) =>
+        TopBar.Build(new PageHeader("Home")
+        {
+            Planned = new PlannedSegment(screen.PlannedCount),
             Source = PageHeader.SourceLine(screen.Flights.Source, screen.Flights.AsOf),
             Lines = Maintenance ? [Layout.Builder.Text(MaintenanceNotice.LineFor(Palette.Current), 12f, Ring).Selectable().RowH(20f)] : [],
-        }, new TopBarParts(Nodes, null, Autopilot, About, Night));
+        }, new TopBarParts(Nodes, Play, Autopilot, About, Night));
 
     private void Section(List<Layout.Node> blocks, string title, IReadOnlyList<HomeChip> chips, string none)
     {
@@ -424,7 +484,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             {
                 // A group of one is the single row it always was.
                 var line = members[0];
-                var text = $"{(line.ShownPriority is null ? "" : line.ShownPriority + " · ")}{line.Code} · {line.Queued}";
+                var text = $"{(line.ShownPriority is null ? "" : line.ShownPriority + " · ")}{line.Code} · {line.State} · {line.Queued}";
                 blocks.Add(WrappedProse.OneLine(text, 13f, Palette.Current.Body, selectable: false)
                     .WithTooltip($"{text}\n{line.Title}")
                     .Follows(new HitResult.ButtonHit($"home:queued:{line.Code}"), _ => OnFlight?.Invoke(line))
@@ -623,9 +683,15 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             var cell = Layout.Builder.Text(owner ?? "", 12f, Dim).Selectable().WFixed(width).HStar();
             return owner is { Length: > 0 } ? cell.WithTooltip(owner) : cell;
         }
-        var pill = chip.Kind == HomeChipKind.Session
-            ? Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnSession?.Invoke(chip.Session!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:session:{chip.Session!.Key}"), fill: true)
-            : Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnJob?.Invoke(chip.Job!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:job:{chip.Job!.Key}"), fill: true);
+        var pill = chip switch
+        {
+            { Kind: HomeChipKind.Session, Session: { } session } =>
+                Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnSession?.Invoke(session), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:session:{session.Key}"), fill: true),
+            { Kind: not HomeChipKind.Session, Job: { } job } =>
+                Layout.Builder.Button(chip.Label, Layout.ButtonKind.Standard, () => OnJob?.Invoke(job), UiThemes.Current, hit: new HitResult.ButtonHit($"home:machine:job:{job.Key}"), fill: true),
+            // A chip that carries no session or job has nothing to open: its label, as the owner's word is.
+            _ => Layout.Builder.Text(chip.Label, 12f, Dim).Selectable().HStar(),
+        };
         // Centred in the row, the pill one height with the chips of the sections above.
         return Layout.Builder.VStack(
             Layout.Builder.Spacer().HStar(),
@@ -637,28 +703,22 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     // hover has the whole of it.
     private const int ChipFits = 30;
 
-    /// <summary>
-    /// A chip's colour from its tone. A flight on the owner's hold (<c>on hold</c>, #771) is in the held amber, as its row, stripe and page
-    /// are: never the green of a flying flight.
-    /// </summary>
-    internal static (RGBAColor32 Bg, RGBAColor32 Hover) TintOf(string? tone) =>
-        tone switch { "held" or "on hold" or "queued" => Amber, "stale" => Stale, "failed" => FailedChip, _ => Green };
-
     private Layout.Node Chip(HomeChip chip)
     {
         var label = CardsView<TSurface>.Ellipsize(chip.Label, ChipFits);
-        var pill = chip.Kind switch
+        var pill = chip switch
         {
             // A failed move's chip only opens the flight (Destructive is for confirming a destroying action); its words and the band under the chips say it failed, and so does its brief.
-            HomeChipKind.Flight when chip.Tone == "failed" =>
-                Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnFlight?.Invoke(chip.Flight!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:flight:{chip.Flight!.Code}")),
             // The chip of a stale flight still opens its page (the last known row); its words, not its tint, say why it is dim,
-            // and its brief says it again in full (ChipBrief.Flight).
-            HomeChipKind.Flight when chip.Tone == "stale" =>
-                Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnFlight?.Invoke(chip.Flight!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:flight:{chip.Flight!.Code}")),
-            HomeChipKind.Flight => Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnFlight?.Invoke(chip.Flight!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:flight:{chip.Flight!.Code}")),
-            HomeChipKind.Session => Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnSession?.Invoke(chip.Session!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:session:{chip.Session!.Key}")),
-            _ => Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnJob?.Invoke(chip.Job!), UiThemes.Current, hit: new HitResult.ButtonHit($"home:job:{chip.Job!.Key}")),
+            // and its brief says it again in full (ChipBrief.Flight). Every flight chip is the same plain button.
+            { Kind: HomeChipKind.Flight, Flight: { } flight } =>
+                Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnFlight?.Invoke(flight), UiThemes.Current, hit: new HitResult.ButtonHit($"home:flight:{flight.Code}")),
+            { Kind: HomeChipKind.Session, Session: { } session } =>
+                Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnSession?.Invoke(session), UiThemes.Current, hit: new HitResult.ButtonHit($"home:session:{session.Key}")),
+            { Kind: not HomeChipKind.Flight and not HomeChipKind.Session, Job: { } job } =>
+                Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => OnJob?.Invoke(job), UiThemes.Current, hit: new HitResult.ButtonHit($"home:job:{job.Key}")),
+            // A chip that carries nothing to open is its label alone.
+            _ => Layout.Builder.Text(label, 12f, Dim).Selectable().HStar(),
         };
         // The brief opens below the chip, centred, and the tooltip layer keeps it inside the window (flipping above near the bottom).
         var shown = label == chip.Label ? chip.Brief : chip.Brief.Length > 0 ? $"{chip.Label}\n{chip.Brief}" : chip.Label;

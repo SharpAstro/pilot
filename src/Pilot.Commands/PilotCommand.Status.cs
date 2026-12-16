@@ -76,16 +76,20 @@ public static partial class PilotCommand
             if (group.Members.Length == 1)
             {
                 var queued = group.Members[0];
-                yield return $"queued  {queued.Code}{(queued.MarkName() is { } mark ? $" [{mark}]" : "")}  {queued.Title}: {group.WhyAsOf(tz, at)}";
+                yield return $"waiting  {queued.Code}{(queued.MarkName() is { } mark ? $" [{mark}]" : "")}  {queued.Title}  ({PlaceWord(snapshot, queued.Code)}): {group.WhyAsOf(tz, at)}";
                 continue;
             }
-            yield return $"queued ({group.Members.Length}): {group.WhyAsOf(tz, at)}";
+            yield return $"waiting ({group.Members.Length}): {group.WhyAsOf(tz, at)}";
             foreach (var queued in group.Members)
             {
-                yield return $"  {queued.Code}{(queued.MarkName() is { } mark ? $" [{mark}]" : "")}  {queued.Title}";
+                yield return $"  {queued.Code}{(queued.MarkName() is { } mark ? $" [{mark}]" : "")}  {queued.Title}  ({PlaceWord(snapshot, queued.Code)})";
             }
         }
     }
+
+    /// <summary>The place word of the flight <paramref name="code"/> in <paramref name="snapshot"/> (<c>At the gate</c>); <c>Waiting</c> for a code it does not list.</summary>
+    internal static string PlaceWord(SnapshotEvent snapshot, string code) =>
+        snapshot.Flights.FirstOrDefault(f => f.Code == code) is { } flight ? FlightPlaces.Word(FlightPlaces.Of(flight, snapshot.Legs)) : "Waiting";
 
     /// <summary>
     /// The flights and their legs, a line each, and the live sessions. Landed flights are left out unless <paramref name="all"/>,
@@ -185,12 +189,7 @@ public static partial class PilotCommand
         }
         foreach (var flight in flights)
         {
-            var state = FlightWaiting.OnHoldText(flight) is { } onHold && flight.State != FlightState.Landed ? onHold : flight.State switch
-            {
-                FlightState.Held => $"held, waiting for {FlightWaiting.For(flight)}",
-                FlightState.Landed => flight.MovedTo?.Text ?? "landed",
-                _ => FlightPhases.Of(flight, snapshot.Legs) == FlightPhase.Queued && FlightPhases.QueuedText(flight, snapshot.Legs, zone ?? TimeZoneInfo.Local, now ?? DateTimeOffset.UtcNow) is { } queuedText ? queuedText : FlightWaiting.HoldingText(flight, FlightWaiting.CapCardOf(flight, snapshot.Cards)) is { } holding ? $"flying, {holding}" : "flying",
-            };
+            var state = FlightPlaces.StateWords(flight, snapshot.Legs, snapshot.Sessions, snapshot.Cards, zone ?? TimeZoneInfo.Local, now ?? DateTimeOffset.UtcNow);
             var level = flight.HasPriorityField && flight.IssuePriority is { } set ? $", priority {IssuePriorities.Name(set).ToLowerInvariant()}" : "";
             text.AppendLine($"{flight.Code}  {flight.Title ?? flight.Item.Noun}  ({flight.Repo} {flight.Item.Display}, {state}{level})");
             text.AppendLine($"  plane {flight.Worktree} on {flight.Branch}{(flight.PullRequestUrl is { } url ? $", PR {url}" : "")}{(FlightWaiting.BranchText(flight) is { } branchText ? $"; {branchText}" : "")}");

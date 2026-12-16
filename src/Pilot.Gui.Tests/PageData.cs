@@ -137,7 +137,7 @@ internal sealed partial class PageData
         var brief = "A card for one job: its id j6917 and the command on the first line, a line saying what it is doing and the whole of its output\n\n"
             + "## 2026-11-16T09:00:00Z\n\n" + string.Join(' ', Enumerable.Repeat("A long brief sentence about one job's card.", 30));
         var title = MaxTitle;
-        var detail = full.Open!.Detail with
+        var detail = full.Open.ShouldNotBeNull().Detail with
         {
             Row = full.Open.Detail.Row with { Title = title, Current = null, Versions = 0 },
             Versions = [],
@@ -155,7 +155,7 @@ internal sealed partial class PageData
         var full = DesignsFor("sample", now);
         DesignRow Edit(DesignRow r) => r with { Repo = repo ? r.Repo : null, FromIdea = idea ? "pilot I381" : null, ForIdeas = idea ? ["pilot I381"] : [] };
         var row = Edit(full.Rows[0]);
-        var detail = full.Open!.Detail with { Row = row };
+        var detail = full.Open.ShouldNotBeNull().Detail with { Row = row };
         var open = full.Open with { Detail = detail };
         FlightRow[] flights = flight is { } state
             ? [new FlightRow
@@ -187,7 +187,7 @@ internal sealed partial class PageData
         var json = File.ReadAllText(TargetsPrototypePath);
         if (edit is not null)
         {
-            var node = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+            var node = System.Text.Json.Nodes.JsonNode.Parse(json).ShouldNotBeNull().AsObject();
             edit(node);
             json = node.ToJsonString();
         }
@@ -315,7 +315,38 @@ internal sealed partial class PageData
                 Key = $"option-{i}", Label = $"Option {i}", Detail = $"A setting with a detail of some length, number {i}", Value = i % 2 == 0 ? "on" : "off", Source = SettingSources.Default, Choices = ["on", "off"],
             }));
         }
-        return new SettingsPage { File = lengthen ? LongPath + @"\settings.json" : @"C:\Users\ada\AppData\Local\pilot2\settings.json", Settings = [.. settings] };
+        // The Cloud benches group (#1896): the switch, a needed setting with no value, one with a value, and a saved one that is hidden while the switch is off.
+        settings.Add(new() { Key = "bench-cloud", Label = "Cloud benches", Detail = Detail("Run benches in Azure"), Value = "on", Saved = "on", Source = SettingSources.File, Choices = ["on", "off"] });
+        settings.Add(new() { Key = "bench-subscription", Label = "Bench subscription", Detail = Detail("The Azure subscription the benches run in"), Value = "", Source = SettingSources.Default, Needed = true, Condition = SettingCondition.On("bench-cloud", "on") });
+        settings.Add(new() { Key = "bench-resource-group", Label = "Bench resource group", Detail = Detail("The resource group the benches are made in"), Value = "pilot-benches", Saved = "pilot-benches", Source = SettingSources.File, Needed = true, Condition = SettingCondition.On("bench-cloud", "on") });
+        settings.Add(new() { Key = "bench-region", Label = "Bench region", Detail = Detail("Where the benches run"), Value = "westeurope", Source = SettingSources.Default, Condition = SettingCondition.On("bench-cloud", "on") });
+        // Groups: machine and models are the first rows, the ordinary options spread over jobs and flights, the Azure rows are the cloud group's.
+        var group = new Dictionary<string, string>();
+        foreach (var s in settings)
+        {
+            group[s.Key] = s.Key switch
+            {
+                "lan" or "update-channel" or "repo-roots" or "repo-trackers" => "machine",
+                _ when s.Key.EndsWith("-range", StringComparison.Ordinal) => "models",
+                _ when s.Key.StartsWith("bench-", StringComparison.Ordinal) => "cloud",
+                _ when s.Key.StartsWith("option-", StringComparison.Ordinal) && int.Parse(s.Key["option-".Length..]) % 2 == 0 => "jobs",
+                _ => "flights",
+            };
+        }
+        SettingRow[] grouped = [.. settings.Select(s => s with { Group = group[s.Key], Differs = s.Source is SettingSources.File or SettingSources.ThisNode ? true : null })];
+        return new SettingsPage
+        {
+            File = lengthen ? LongPath + @"\settings.json" : @"C:\Users\ada\AppData\Local\pilot2\settings.json",
+            Groups =
+            [
+                new SettingGroup("machine", "This machine", Detail("how this node listens, updates and finds repos")),
+                new SettingGroup("models", "Models", Detail("the range each role may use")),
+                new SettingGroup("flights", "Flights", Detail("how flights are started and watched")),
+                new SettingGroup("jobs", "Jobs", Detail("how builds and tests run")),
+                new SettingGroup("cloud", "Cloud benches", Detail("benches that run in Azure")),
+            ],
+            Settings = grouped,
+        };
     }
 
     /// <summary>
@@ -373,7 +404,7 @@ internal sealed partial class PageData
             Transcript = built.Transcript,
             WizardRepos = built.WizardRepos,
             WizardIssues = built.WizardIssues,
-            Spend = SpendScreen.From(snapshot.Spend!, "today", "sample", snapshot.At),
+            Spend = SpendScreen.From(snapshot.Spend.ShouldNotBeNull(), "today", "sample", snapshot.At),
             FlightSpend = built.FlightSpend,
             Designs = DesignsFor("sample", snapshot.At),
         };
@@ -485,8 +516,7 @@ internal sealed partial class PageData
                 Account = lengthen ? $"someone.with.a.long.name.{i}@example-organisation.org (Organisation account, max 20x, resets Friday)" : $"ada{i}@example.org",
                 LiveSessions = 3 + i,
                 WaitingOnYou = i % 3,
-                Flying = i % 4,
-                Held = i % 2,
+                Places = new FlightPlaceCounts(i % 4, 0, i % 2, 0, 0, 0),
                 JobsRunning = i % 3,
                 JobsQueued = i % 2,
                 Rings = i % 3,

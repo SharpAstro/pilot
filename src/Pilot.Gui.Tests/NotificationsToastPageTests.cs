@@ -162,8 +162,8 @@ public sealed class NotificationsToastPageTests
             // The open cards are Ring (Warn) and For you (Info): each row's fill and edge are its own severity's tokens.
             var severity = row.Node.Background == warn ? NotificationSeverity.Warn : NotificationSeverity.Info;
             row.Node.Background.ShouldBe(severity == NotificationSeverity.Warn ? warn : info);
-            row.Node.BorderStyle!.Color.ShouldBe(tokens.TintedEdge(severity));
-            row.Node.BorderStyle!.Radius.ShouldBe(tokens.CornerRadius);
+            row.Node.BorderStyle.ShouldNotBeNull().Color.ShouldBe(tokens.TintedEdge(severity));
+            row.Node.BorderStyle.ShouldNotBeNull().Radius.ShouldBe(tokens.CornerRadius);
             row.Node.ShadowStyle.ShouldBe(tokens.ToastShadow, "an open row carries the toast's shadow");
             row.Node.Background.ShouldNotBeNull();
             Inside(w, row).Count(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Icon }).ShouldBeGreaterThanOrEqualTo(2, "the severity icon and the Close cross");

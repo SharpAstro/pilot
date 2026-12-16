@@ -69,15 +69,15 @@ public sealed class GhBatchParseTests
     [Fact]
     public void TheShapesOfTheCasesAreWhatTheirNamesSay()
     {
-        One(Of("pending")).Checks!.Status.ShouldBe(ChoiceStatus.Pending);
+        One(Of("pending")).Checks.ShouldNotBeNull().Status.ShouldBe(ChoiceStatus.Pending);
         One(Of("pending")).Pull.Labels.ShouldBe(["pilot: recheck"]);
-        One(Of("red")).Checks!.Status.ShouldBe(ChoiceStatus.Failing);
-        One(Of("red")).Merge!.FailedName.ShouldBe("build");
+        One(Of("red")).Checks.ShouldNotBeNull().Status.ShouldBe(ChoiceStatus.Failing);
+        One(Of("red")).Merge.ShouldNotBeNull().FailedName.ShouldBe("build");
         One(Of("draft")).Pull.Draft.ShouldBeTrue();
         One(Of("armed")).AutoMergeArmed.ShouldBeTrue();
-        One(Of("queued")).Queue!.Position.ShouldBe(2);
-        One(Of("dropped")).Queue!.Queued.ShouldBeFalse();
-        One(Of("dropped")).Merge!.DroppedFromQueue.ShouldNotBeNull();
+        One(Of("queued")).Queue.ShouldNotBeNull().Position.ShouldBe(2);
+        One(Of("dropped")).Queue.ShouldNotBeNull().Queued.ShouldBeFalse();
+        One(Of("dropped")).Merge.ShouldNotBeNull().DroppedFromQueue.ShouldNotBeNull();
         One(Of("noqueue")).Queue.ShouldBeNull();
         One(Of("pending")).AutoMergeArmed.ShouldBeFalse();
     }

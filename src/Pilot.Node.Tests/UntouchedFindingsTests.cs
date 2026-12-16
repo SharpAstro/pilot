@@ -17,7 +17,7 @@ public sealed class UntouchedFindingsTests : ReviewTestsBase
     private static void Commit(string worktree, string relative)
     {
         var path = Path.Combine(worktree, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
         File.WriteAllText(path, "more\n");
         Git(worktree, "add", ".");
         Git(worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", $"edit {relative}");

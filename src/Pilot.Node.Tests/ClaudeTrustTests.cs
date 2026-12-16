@@ -25,11 +25,11 @@ public sealed class ClaudeTrustTests : IDisposable
         trust.Ensure(repo).ShouldBeNull();
 
         trust.Trusted(repo).ShouldBe(repo);
-        var root = JsonNode.Parse(System.IO.File.ReadAllText(File))!.AsObject();
-        root["oauthAccount"]!["emailAddress"]!.GetValue<string>().ShouldBe("a@b.c");
-        root["numStartups"]!.GetValue<int>().ShouldBe(7);
-        root["projects"]!["C:/elsewhere"]!["allowedTools"]!.AsArray().Count.ShouldBe(1);
-        root["projects"]![ClaudeTrust.Key(repo)]!["hasTrustDialogAccepted"]!.GetValue<bool>().ShouldBeTrue();
+        var root = JsonNode.Parse(System.IO.File.ReadAllText(File)).ShouldNotBeNull().AsObject();
+        root["oauthAccount"].ShouldNotBeNull()["emailAddress"].ShouldNotBeNull().GetValue<string>().ShouldBe("a@b.c");
+        root["numStartups"].ShouldNotBeNull().GetValue<int>().ShouldBe(7);
+        root["projects"].ShouldNotBeNull()["C:/elsewhere"].ShouldNotBeNull()["allowedTools"].ShouldNotBeNull().AsArray().Count.ShouldBe(1);
+        root["projects"].ShouldNotBeNull()[ClaudeTrust.Key(repo)].ShouldNotBeNull()["hasTrustDialogAccepted"].ShouldNotBeNull().GetValue<bool>().ShouldBeTrue();
         System.IO.File.Exists(File + ".pilot-bak").ShouldBeTrue("the file it replaced is kept");
         System.IO.File.Exists(File + ".pilot-tmp").ShouldBeFalse();
     }

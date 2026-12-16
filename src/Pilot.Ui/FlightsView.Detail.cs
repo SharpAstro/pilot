@@ -162,7 +162,8 @@ internal sealed partial class FlightsView<TSurface>
             head.Add(Layout.Builder.Text(prState, 12f, PrStateColor(prState)).WAuto().Selectable());
         }
         // The stale mark is a line of its own below: here it overlapped the title and cut the buttons at a narrow width.
-        head.Add(WrappedProse.Of(line.StateDetail is null ? line.State : $"{line.State} ({line.StateDetail})", 13f, color, selectable: true).WAuto());
+        // The place whole, wrapped and never cut: Layover · repos-page is next, waiting for PIL1856 on SE1 (since 19:55). Its hover says what the word means.
+        head.Add(WrappedProse.Of(line.StateLine, 13f, color, selectable: true).WAuto().WithTooltip(line.StateHover));
         // The buttons wrap onto lines of their own under the title, as Home's chips do: in the head row they took the title's room and
         // the last (a stale flight's dead "Remove render") ran past the page's edge at a narrow width.
         // Retry move is in the red band under the head, not said twice.
@@ -455,15 +456,14 @@ internal sealed partial class FlightsView<TSurface>
                 }
             }
         }
-        else if (line.Row.State != FlightState.Landed && FlightWaiting.OnHoldText(line.Row) is { } onHold)
+        else if (line.Row.State != FlightState.Landed && FlightWaiting.OnHoldText(line.Row) is not null)
         {
             // The owner's hold comes first: the node refuses every step but Release while it stands, so a held flight with no legs does
-            // not read "not planned yet" and offers no Plan it (FlightAction.For offers it only Release).
-            yield return WrappedProse.Of($"{onHold}; nothing runs on it until it is released", 12f, Held).WAuto();
+            // not offer Plan it (FlightAction.For offers it only Release). Nothing here: the header says it is on hold, by whom and why.
         }
         else if (line.Row.State == FlightState.Flying && line.LegRows.Count == 0)
         {
-            yield return WrappedProse.Of("not planned yet: no planner is running", 12f, Held).WAuto();
+            yield return WrappedProse.Of("no planner is running", 12f, Held).WAuto();
             if (CanCommand && OnAction is not null)
             {
                 var planHit = $"flight:{line.Code}:plan";
@@ -475,10 +475,7 @@ internal sealed partial class FlightsView<TSurface>
                     : CardsView<TSurface>.Dead("Plan it").WithTooltip(StaleWhy(line));
             }
         }
-        else if (line.Row.State == FlightState.Flying)
-        {
-            yield return WrappedProse.Of("nothing is running on it now", 12f, Dim).WAuto();
-        }
+        // A flight with legs and nothing running says so in its header's place word (At the gate, Layover, Circling): no second line.
     }
 
     private const string ValidatorSuffix = "-validator";
@@ -748,7 +745,7 @@ internal sealed partial class FlightsView<TSurface>
             && !string.Equals(reviewed, now, StringComparison.OrdinalIgnoreCase);
         var from = review.ReviewedHead is { Length: > 0 } read ? $"review of {FlightMarks.Short(read)}, round {review.GoAround + 1}" : $"review round {review.GoAround + 1}";
         yield return Layout.Builder.Text("The review asks for changes:", 13f, Held).RowH(22f).Selectable();
-        yield return Prose(older ? $"{from}; the head is now {FlightMarks.Short(current!)}" : from, 12f, older ? Held : Dim);
+        yield return Prose(older && current is not null ? $"{from}; the head is now {FlightMarks.Short(current)}" : from, 12f, older ? Held : Dim);
         // The report is Markdown, as the transcript's words are (a finding a list item, a name in backticks as code), folded to
         // each finding's first lines until Show all opens it; a report that fits shows no pill.
         var code = detail.Line.Row.Code;

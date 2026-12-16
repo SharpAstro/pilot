@@ -151,15 +151,15 @@ public abstract class PrFixTestsBase : IDisposable
     private protected async Task<PrReviewRow> Review(string pr, string verdict, params string[] findings)
     {
         (await Run(Verbs.ReviewPr, pr, "controller")).Error.ShouldBeNull();
-        var row = _reviews.Of(PrRef.Parse(pr)!).ShouldNotBeNull();
+        var row = _reviews.Of(PrRef.Parse(pr).ShouldNotBeNull()).ShouldNotBeNull();
         // A re-review answers every earlier point first (pilot #1107): these tests are not about the table, so each is answered addressed.
         (await Run(Verbs.PrVerdict, pr, row.Reviewer, [verdict, AnswersOf(row) + "Two things are wrong.", .. findings])).Error.ShouldBeNull();
         // A review the node posted ends after the reviewer's grace, not with the verdict's answer: wait it out.
-        for (var i = 0; i < 500 && _reviews.Of(PrRef.Parse(pr)!) is { PostedId: not null, State: not PrReviewState.Closed }; i++)
+        for (var i = 0; i < 500 && _reviews.Of(PrRef.Parse(pr).ShouldNotBeNull()) is { PostedId: not null, State: not PrReviewState.Closed }; i++)
         {
             await Task.Delay(10, Ct);
         }
-        return _reviews.Of(PrRef.Parse(pr)!).ShouldNotBeNull();
+        return _reviews.Of(PrRef.Parse(pr).ShouldNotBeNull()).ShouldNotBeNull();
     }
 
     private protected WorkerStart[] Fixers => [.. _workers.Started.Where(s => s.Name.Contains("-fix-"))];
@@ -274,7 +274,7 @@ public sealed class PrFixTests1 : PrFixTestsBase
         await Review("acme/widget#7", "changes", "README.md:1 still wrong");
 
         Fixers.ShouldHaveSingleItem();
-        _reviews.Of(new PrRef("acme", "widget", 7))!.Fixer.ShouldBe("du1-fix-widget-7");
+        _reviews.Of(new PrRef("acme", "widget", 7)).ShouldNotBeNull().Fixer.ShouldBe("du1-fix-widget-7");
     }
 
     [Fact]
@@ -303,7 +303,7 @@ public sealed class PrFixTests1 : PrFixTestsBase
 
         var start = Fixers.ShouldHaveSingleItem();
         (start.Name, start.RepoPath).ShouldBe(("du1-fix-widget-7", WidgetClone));
-        _reviews.Of(new PrRef("acme", "widget", 7))!.FixRound.ShouldBe(1);
+        _reviews.Of(new PrRef("acme", "widget", 7)).ShouldNotBeNull().FixRound.ShouldBe(1);
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == PrReviews.FixOfferKind);
     }
 
@@ -333,7 +333,7 @@ public sealed class PrFixTests1 : PrFixTestsBase
         var card = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.DesignKind).ShouldHaveSingleItem();
         card.Bin.ShouldBe(CardBin.Ring);
         card.Detail.ShouldNotBeNull().ShouldContain("should this be a service at all?");
-        _reviews.Of(new PrRef("acme", "widget", 7))!.Fixer.ShouldBeNull();
+        _reviews.Of(new PrRef("acme", "widget", 7)).ShouldNotBeNull().Fixer.ShouldBeNull();
     }
 }
 
@@ -843,7 +843,7 @@ public sealed class PrFixTests3 : PrFixTestsBase
     {
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
         await _reviews.SweepAsync(Ct);
-        _reviews.Of(new PrRef("acme", "widget", 7))!.State.ShouldBe(PrReviewState.Closed);
+        _reviews.Of(new PrRef("acme", "widget", 7)).ShouldNotBeNull().State.ShouldBe(PrReviewState.Closed);
 
         _state.PutSession(FixerSession(SessionState.Working));
         var lines = StatusMarkdown.Build(_state.Snapshot()).Split('\n').Select(l => l.TrimEnd('\r')).ToArray();

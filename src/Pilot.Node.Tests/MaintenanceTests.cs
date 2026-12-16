@@ -39,7 +39,7 @@ public sealed class MaintenanceTests : IDisposable
     public void Dispose() => _repos.Dispose();
 
     private static void Maintenance(RoleModels models, bool on) =>
-        models.Apply(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, [on ? "on" : "off"]).Settings!);
+        models.Apply(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, [on ? "on" : "off"]).Settings.ShouldNotBeNull());
 
     private Task<CommandResult> Flight(string verb, string target, params string[] args) =>
         _flights.RunAsync(new CommandRequest { Verb = verb, Target = target, Args = args, Who = "tests" }, Ct);
@@ -55,7 +55,7 @@ public sealed class MaintenanceTests : IDisposable
         NodeSettings.Keys.ShouldContain(NodeSettings.MaintenanceKey);
         NodeSettings.Keys.ShouldContain(NodeSettings.AcceptFleetFlightsKey);
 
-        var set = NodeSettings.With(NodeSettings.With(new NodeSettings(), "maintenance", ["on"]).Settings!, "accept-fleet-flights", ["yes"]).Settings!;
+        var set = NodeSettings.With(NodeSettings.With(new NodeSettings(), "maintenance", ["on"]).Settings.ShouldNotBeNull(), "accept-fleet-flights", ["yes"]).Settings.ShouldNotBeNull();
         set.Get("maintenance").ShouldBe(["on"]);
         set.Get("accept-fleet-flights").ShouldBe(["on"]);
         NodeSettings.With(set, "maintenance", ["sometimes"]).Error.ShouldBe("maintenance takes on or off");
@@ -66,7 +66,7 @@ public sealed class MaintenanceTests : IDisposable
         File.ReadAllText(file).ShouldContain("\"maintenance\": true");
         var read = NodeSettings.Read(file);
         (read.Maintenance, read.AcceptFleetFlights).ShouldBe((true, true));
-        NodeSettings.With(read, "maintenance", ["default"]).Settings!.Maintenance.ShouldBeNull();
+        NodeSettings.With(read, "maintenance", ["default"]).Settings.ShouldNotBeNull().Maintenance.ShouldBeNull();
     }
 
     [Fact]
@@ -82,14 +82,14 @@ public sealed class MaintenanceTests : IDisposable
         node.App.Services.GetRequiredService<RoleModels>().Maintenance.ShouldBeTrue();
         NodeSettings.Read(node.Options.SettingsFile).Maintenance.ShouldBe(true);
         (await node.Client.GetNodeAsync(Ct)).Maintenance.ShouldBeTrue();
-        var row = (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == "maintenance");
+        var row = (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == "maintenance");
         (row.Value, row.Source, row.Pending).ShouldBe(("on", SettingSources.File, false));
         // The Settings page offers both as on / off rows.
         row.Label.ShouldBe("Maintenance");
         row.Choices.ShouldBe(["on", "off"]);
-        (await node.Client.GetSettingsAsync(Ct)).Response!.Settings.Single(s => s.Key == "accept-fleet-flights").Choices.ShouldBe(["on", "off"]);
+        (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == "accept-fleet-flights").Choices.ShouldBe(["on", "off"]);
 
-        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["accept-fleet-flights", "on"], Who = "tests" }, Ct)).Response!.Way
+        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["accept-fleet-flights", "on"], Who = "tests" }, Ct)).Response.ShouldNotBeNull().Way
             .ShouldBe("accept-fleet-flights saved as on, and in force now");
         (await node.Client.GetNodeAsync(Ct)).AcceptsFleetFlights.ShouldBeTrue();
 
@@ -172,7 +172,7 @@ public sealed class MaintenanceTests : IDisposable
         var refused = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(Repo), Args = ["1"], Who = "tests" }, Ct);
 
         refused.Success.ShouldBeFalse();
-        refused.Response!.Error.ShouldBe($"{node.Options.Machine} is in maintenance: it takes no new flights");
+        refused.Response.ShouldNotBeNull().Error.ShouldBe($"{node.Options.Machine} is in maintenance: it takes no new flights");
         node.State.Flights().ShouldBeEmpty();
     }
 
@@ -190,7 +190,7 @@ public sealed class MaintenanceTests : IDisposable
         var ticket = (await remote.AskGrantAsync("se2-gui", Ct)).Response.ShouldNotBeNull();
         var card = node.State.Cards(openOnly: true).ShouldHaveSingleItem();
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
-        using var granted = NodeClient.Remote($"127.0.0.1:{port}", (await remote.GrantTicketAsync(ticket.Id, Ct)).Response!.Token);
+        using var granted = NodeClient.Remote($"127.0.0.1:{port}", (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token);
         CommandRequest Set(params string[] args) => new() { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = args, Who = "tests" };
 
         (await granted.SendAsync(Set("maintenance", "on"), Ct)).Success.ShouldBeTrue();

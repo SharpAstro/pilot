@@ -56,7 +56,7 @@ public sealed class FixFollowUpTests : PrFixTestsBase
         created.Body.ShouldContain("acme/widget#7");
         created.Body.ShouldContain("README.md:1 wrong");
         var card = _state.Cards().Single(c => c.Kind == PrReviews.FixFollowUpKind);
-        (card.Bin, card.Link).ShouldBe((CardBin.Handled, _github.Pr!.Url));
+        (card.Bin, card.Link).ShouldBe((CardBin.Handled, _github.PrOrThrow.Url));
         _reviews.Of(new PrRef("acme", "widget", 71)).ShouldNotBeNull();
         _workers.Started.Count(s => s.Name.Contains("-review-")).ShouldBe(2);
         Directory.Exists(FixWorktree).ShouldBeFalse();

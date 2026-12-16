@@ -70,7 +70,7 @@ public sealed partial class PrReviews
             {
                 try
                 {
-                    var started = await StartFixerAsync(PrRef.Parse(subject)!, review, cancellationToken);
+                    var started = await StartFixerAsync(PrRef.Of(review.Repo, review.Number), review, cancellationToken);
                     await Error.WriteLineAsync($"pr reviews: {subject}'s review left {string.Join(", ", keys)}: {started}; it is queued once they are made and reviewed");
                 }
                 catch (AnnouncedFlightException ex)
@@ -82,7 +82,7 @@ public sealed partial class PrReviews
                 {
                     await Error.WriteLineAsync($"pr reviews: {subject}'s review left {string.Join(", ", keys)} and no fixer could start ({ex.Message}); a later sweep tries again");
                     // Never a silent hold: the same card the changes path rings for the same failure, once.
-                    RaiseOnce(PrRef.Parse(subject)!, review, CardBin.ForYou, FixFailedKind, Verbs.PrTarget(review.Repo, review.Number),
+                    RaiseOnce(PrRef.Of(review.Repo, review.Number), review, CardBin.ForYou, FixFailedKind, Verbs.PrTarget(review.Repo, review.Number),
                         $"{subject}: the fixer could not start: {LegCommander.OneLine(ex.Message)}", $"It was to make the points the review left.\n{ex.Message}",
                         [new CardChoice { Label = "Start the fixer again", Verb = Verbs.FixPr, Target = Verbs.PrTarget(review.Repo, review.Number) }]);
                 }

@@ -94,7 +94,7 @@ public sealed class SessionEndWatcherTests : IDisposable
         second.RaiseCards(state, _ => { });
 
         end.IsMachineRestart.ShouldBeTrue();
-        end.Restart!.ShutdownAt.ShouldNotBeNull().ShouldBe(Utc(shutdown), TimeSpan.FromSeconds(1));
+        end.Restart.ShouldNotBeNull().ShutdownAt.ShouldNotBeNull().ShouldBe(Utc(shutdown), TimeSpan.FromSeconds(1));
         end.Restart.By.ShouldNotBeNull();
         end.Handled.ShouldBeTrue();
         state.Cards().ShouldHaveSingleItem().Bin.ShouldBe(CardBin.Handled);
@@ -130,7 +130,7 @@ public sealed class SessionEndWatcherTests : IDisposable
         var said = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var watcher = SessionEndWatcher.Start(said.Enqueue, record);
         Assert.SkipWhen(watcher is null, "this session has no desktop to create a window on: " + string.Join("; ", said));
-        var window = watcher!.Window;
+        var window = watcher.ShouldNotBeNull().Window;
         window.ShouldNotBe(0);
 
         SendMessageW(window, 0x0011, 0, 0).ShouldBe(1);

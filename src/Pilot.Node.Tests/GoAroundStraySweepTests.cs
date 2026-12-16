@@ -77,7 +77,7 @@ public sealed class GoAroundStraySweepTests : IDisposable
         var leg = node.State.Legs("TIA1").Single();
         leg.State.ShouldBe(LegState.Flying);
         leg.WorkerJob.ShouldNotBe("old00000");
-        node.State.Sessions().Select(s => s.Id).ShouldContain(leg.WorkerJob!);
+        node.State.Sessions().Select(s => s.Id).ShouldContain(leg.WorkerJob.ShouldNotBeNull());
         node.State.Cards().Where(c => c.Kind is LegWatch.StraySession or LegWatch.DoneWorkerEnded).ShouldBeEmpty();
     }
 }

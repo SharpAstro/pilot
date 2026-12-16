@@ -464,7 +464,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         {
             screen = screen with { Lines = [.. screen.Lines.Where(l => !l.Row.Archived)] };
         }
-        if (_pendingFirst is { } jump && Play is { InPlay: true } && screen.Lines.FirstOrDefault(jump) is { } outside
+        if (_pendingFirst is { } jump && Play is { Choice: not PlayChoice.Everything } && screen.Lines.FirstOrDefault(jump) is { } outside
             && !screen.InPlay().Lines.Any(l => l.Key == outside.Key))
         {
             // A jump to an ended session: shown whatever In play says, named as outside it, as a jump has always been.
@@ -474,7 +474,8 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         {
             _pinned = null;
         }
-        if (Play is { InPlay: true })
+        // Planned has nothing to list on this page (no session is planned): it shows what In play does, and the bar says so.
+        if (Play is { Choice: not PlayChoice.Everything })
         {
             screen = screen.InPlay(_pinned);
         }
@@ -794,11 +795,12 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             .RowH(SayBarHeight);
 
     private Layout.Node Header(SessionsScreen screen) =>
-        TopBar.Build(new PageHeader("sessions")
+        TopBar.Build(new PageHeader("Sessions")
         {
             Counts = screen.Counts + (screen.HistoryComing ? " · ended sessions are coming" : ""),
             Hidden = screen.Hidden,
             HiddenAction = "sessions:play-all",
+            Planned = PlannedSegments.NothingPlanned("sessions"),
             Buttons = [.. HeaderButtons()],
             Source = PageHeader.SourceLine(screen.Source, screen.AsOf,
                 string.Join(" · ", new[] { screen.Account, screen.Usage is { } usage ? $"usage {usage}" : null, screen.Outside }.Where(p => p is not null))

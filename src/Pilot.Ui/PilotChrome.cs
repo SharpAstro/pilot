@@ -330,11 +330,12 @@ internal sealed class PilotChrome<TSurface>
         PullRequests.Nodes = Nodes;
         Jobs.Nodes = Nodes;
         Fleet.Nodes = Nodes;
-        // And one In play / Everything choice, on the pages that list what is done and on the cards panel; Home and Repos show it all.
+        // And one In play / Planned / Everything choice, on the pages that list what is done and on the cards panel; Home follows it for its flights, and Repos shows it all.
         sessions.Play = Play;
         Flights.Play = Play;
         Jobs.Play = Play;
         Cards.Play = Play;
+        Home.Play = Play;
         Settings.About = About;
         Home.About = About;
         Settings.Nodes = Nodes;
@@ -520,7 +521,7 @@ internal sealed class PilotChrome<TSurface>
     /// Flights page (Everything there lists the landed flights, whose rows count their ended sessions), an unfolded Handled list, or a landed
     /// flight's page (its sessions and artifacts). The host says it to its feed every frame (<c>NodeFeed.WantHistory</c>); it asks the node once.
     /// </summary>
-    public bool WantsHistory => Page is PilotPage.Sessions or PilotPage.Jobs or PilotPage.Notifications or PilotPage.Flights && Play is { InPlay: false }
+    public bool WantsHistory => Page is PilotPage.Sessions or PilotPage.Jobs or PilotPage.Notifications or PilotPage.Flights && Play is { Choice: PlayChoice.Everything }
         || (Page == PilotPage.Notifications || Notifications.Open) && Cards.HandledOpen
         || Page == PilotPage.Flights && Flights.OpenIsLanded;
 
@@ -604,7 +605,7 @@ internal sealed class PilotChrome<TSurface>
             {
                 Keep(Page);
             }
-            return _widgetsOf.Pages!;
+            return _widgetsOf.Pages ?? throw new InvalidOperationException("the page's widgets were not kept");
         }
     }
 
@@ -795,10 +796,12 @@ internal sealed class PilotChrome<TSurface>
                 }, _ =>
                 {
                     var text = pending == $"card:{card.Id}:{number}" ? $"{shown} …" : shown;
+                    // The library's buttons take a real hit; the dead one is the same node with its hit and its press taken off, so it looks the
+                    // same and answers nothing.
                     var dead = first
-                        ? NotificationsLayout.PrimaryButton(text, severity, colors, NotificationsHost.Style, null!, () => { })
-                        : NotificationsLayout.PlainButton(text, colors, NotificationsHost.Style, null!, () => { });
-                    return dead;
+                        ? NotificationsLayout.PrimaryButton(text, severity, colors, NotificationsHost.Style, new HitResult.ButtonHit(hit), () => { })
+                        : NotificationsLayout.PlainButton(text, colors, NotificationsHost.Style, new HitResult.ButtonHit(hit), () => { });
+                    return dead with { Hit = null, OnClick = null };
                 }));
             }
             return buttons;
@@ -1139,6 +1142,9 @@ internal sealed class PilotChrome<TSurface>
         return true;
     }
 
+    /// <summary>The Settings page's Enter or Space on the heading its arrows lit, ahead of the router in the window and in pilot-tui alike; false on every other page.</summary>
+    internal bool HandleSettingsGroupKey(InputEvent evt) => Page == PilotPage.Settings && Settings.HandleGroupKey(evt, overlayOpen: More.Menu.IsOpen);
+
     /// <summary>
     /// The window's own keys and buttons, ahead of what is painted and of a focused field: Alt+Left and the mouse's back
     /// button go <see cref="Back"/>, Alt+Right and its forward button go <see cref="Forward"/>. The button acts as it goes down;
@@ -1174,6 +1180,11 @@ internal sealed class PilotChrome<TSurface>
         // The Settings search box: Ctrl+F focuses it, Escape clears it while it has the keyboard (which the router would not hand to the page), or while
         // nothing else would take the Escape: another field being edited, or the rail's open More menu, keeps it.
         if (Page == PilotPage.Settings && Settings.HandleSearchKey(evt, overlayOpen: More.Menu.IsOpen))
+        {
+            return true;
+        }
+
+        if (HandleSettingsGroupKey(evt))
         {
             return true;
         }
@@ -1355,7 +1366,7 @@ internal sealed class PilotChrome<TSurface>
             }
             else if (PointerOf(evt) is var (px, py))
             {
-                target = Over(CardsBounds!.Value, px, py) ? panel : page;
+                target = CardsBounds is { } cardsBounds && Over(cardsBounds, px, py) ? panel : page;
             }
             else if (!page.PageSelection.HasSelection && panel.PageSelection.HasSelection)
             {
@@ -1679,6 +1690,7 @@ internal sealed class PilotChrome<TSurface>
             table.Changed += redraw;
         }
         file.Attach(PullRequests);
+        file.Attach(Settings);
         file.Attach(Designs);
         Designs.TargetChanged += redraw;
         file.Attach(Night);
@@ -2117,7 +2129,7 @@ internal sealed class PilotChrome<TSurface>
             IsEnabled = h.IsEnabled,
             OnChoose = () => ChooseHidden(h),
         })];
-        More.Chords = [.. hidden.Where(h => h.IsEnabled && h.Shortcut is not null).Select(h => (h.Shortcut!.Value, (Action)(() => ChooseHidden(h))))];
+        More.Chords = [.. hidden.Where(h => h.IsEnabled).Select(h => h.Shortcut is { } shortcut ? (shortcut, (Action)(() => ChooseHidden(h))) : ((KeyChord, Action)?)null).OfType<(KeyChord, Action)>()];
         // A zero-width anchor at the cell's right edge: the menu hangs to the right at its natural width, not the cell's.
         More.Anchor = new RectF32(area.X + area.Width, area.Y + (cells.Count - 1) * area.Width, 0f, area.Width);
         Rail.Render(area, cells, active);

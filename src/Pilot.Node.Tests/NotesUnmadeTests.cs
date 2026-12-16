@@ -149,7 +149,7 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
         var flight = await Reviewed("7", Notes);
         (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), "me", "I will make the note myself")).Error.ShouldBeNull();
         F(flight.Code).Holding.ShouldNotBeNull().RemovedNotes.ShouldBe(["R1.1"]);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         clock.Advance(TimeSpan.FromMinutes(6));
 
         await TimedChecks(clock).LookAsync(Ct);
@@ -173,14 +173,14 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("13", Notes);
         (await Run(Verbs.RemoveLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), "me", "I will make the note myself")).Error.ShouldBeNull();
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Reviewing }, Holding = null });
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review.ShouldNotBeNull() with { State = ReviewState.Reviewing }, Holding = null });
 
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", EarlierAnswered + "Round 2.\n\n## Not blocking\n- a log line could name the job")).Error.ShouldBeNull();
 
         // Pilot #1699: a re-review's new note holds nothing and plans no leg; it is kept on the round.
         _state.Legs(flight.Code).ShouldNotContain(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg));
         F(flight.Code).Holding.ShouldBeNull();
-        F(flight.Code).ReviewRounds!.Last().NotHeldPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("a log line could name the job");
+        F(flight.Code).ReviewRounds.ShouldNotBeNull().Last().NotHeldPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("a log line could name the job");
     }
 
     [Fact]
@@ -189,7 +189,7 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
     {
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("8", Notes);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         clock.Advance(TimeSpan.FromMinutes(6));
 
         await TimedChecks(clock).LookAsync(Ct);
@@ -230,7 +230,7 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
         // Review of PIL1271, R1.11: every look settles a node-held hold again, so a card closed by Keep waiting came straight back.
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("10", Notes);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         clock.Advance(TimeSpan.FromMinutes(6));
         var card = Open().Single(c => c.Kind == LegCommander.NotesUnmadeKind);
 
@@ -262,7 +262,7 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("9", Notes);
         (await Run(Verbs.Clear, Verbs.FlightTarget(flight.Code), "me", "to try the merge on its own")).Error.ShouldBeNull();
-        var head = _github.Pr!.Head[..8];
+        var head = _github.Pr.ShouldNotBeNull().Head[..8];
 
         var refused = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", head);
 
@@ -272,9 +272,9 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
         _github.IssuesCreated.ShouldBeEmpty();
 
         // Each note given an end by a later round's table: the same merge goes through.
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Reviewing } });
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review.ShouldNotBeNull() with { State = ReviewState.Reviewing } });
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", EarlierAnswered + "Round 2, fine.")).Error.ShouldBeNull();
-        (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head[..8])).Error.ShouldBeNull();
+        (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr.ShouldNotBeNull().Head[..8])).Error.ShouldBeNull();
         _github.Merged.ShouldHaveSingleItem();
     }
 
@@ -286,7 +286,7 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
         var flight = await Reviewed("10", Notes);
         (await Run(Verbs.Clear, Verbs.FlightTarget(flight.Code), "me", "to try the merge on its own")).Error.ShouldBeNull();
 
-        (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "me", _github.Pr!.Head[..8], "squash", LegCommander.MergeAsIs)).Error.ShouldBeNull();
+        (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "me", _github.Pr.ShouldNotBeNull().Head[..8], "squash", LegCommander.MergeAsIs)).Error.ShouldBeNull();
 
         _github.Merged.ShouldHaveSingleItem();
         _github.IssuesCreated.ShouldHaveSingleItem().Body.ShouldNotBeNull().ShouldContain("rename `x` to `count`");
@@ -302,14 +302,14 @@ public sealed class NotesUnmadeTests : ReviewTestsBase
         var flight = await Reviewed("11", Notes);
         var first = _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg);
         _state.PutLeg(first with { State = LegState.Done, FinishedAt = DateTimeOffset.UtcNow, Report = EarlierAnswered + "made" });
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Reviewing }, Holding = null });
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review.ShouldNotBeNull() with { State = ReviewState.Reviewing }, Holding = null });
 
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", EarlierAnswered + "Round 2.\n\n## Not blocking\n- a log line could name the job")).Error.ShouldBeNull();
 
         _github.IssuesCreated.ShouldBeEmpty();
         _state.Legs(flight.Code).ShouldNotContain(l => l.Name == $"{LegCommander.ReviewNotesLeg}-2");
         F(flight.Code).Holding.ShouldBeNull();
-        F(flight.Code).ReviewRounds!.Last().NotHeldPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("a log line could name the job");
+        F(flight.Code).ReviewRounds.ShouldNotBeNull().Last().NotHeldPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("a log line could name the job");
     }
 
     [Fact]

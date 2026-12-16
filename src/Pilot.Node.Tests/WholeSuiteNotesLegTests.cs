@@ -65,7 +65,7 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
         if (_changed is { } changed)
         {
             var path = Path.Combine(flight.Worktree, changed);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
             File.WriteAllText(path, changed.EndsWith("Tests.cs", StringComparison.Ordinal)
                 ? $"public class {Path.GetFileNameWithoutExtension(changed)} {{ [Xunit.Fact] public void B() {{ }} }}\n"
                 : changed.EndsWith(".cs", StringComparison.Ordinal) ? "public class Changed { }\n" : "<Project />\n");
@@ -150,7 +150,7 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
         _state.RemoveLeg(flight.Code, LegCommander.ReviewNotesLeg);
 
         // The hold's settle is the re-plan path: it plans the leg for notes no leg is doing (PlanOrRingForNotesAsync).
-        (await _legs.SettleNodeHoldAsync(flight.Code, F(flight.Code).Holding!.Since, Ct)).ShouldBeFalse();
+        (await _legs.SettleNodeHoldAsync(flight.Code, F(flight.Code).Holding.ShouldNotBeNull().Since, Ct)).ShouldBeFalse();
 
         var leg = _state.Legs(flight.Code).Single(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg));
         leg.State.ShouldBeOneOf(LegState.Planned, LegState.Flying);

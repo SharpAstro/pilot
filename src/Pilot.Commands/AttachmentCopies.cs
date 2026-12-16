@@ -28,8 +28,8 @@ internal static class AttachmentCopies
             .OrderBy(c => c.At)];
 
         static IEnumerable<Copy> Of(string owner, string? leg, Artifact[] artifacts) =>
-            artifacts.Where(a => a.Attachment is not null && a.AttachmentExt is not null)
-                .Select(a => new Copy(owner, leg, a.Title, a.At, a.Attachment!, a.AttachmentExt!));
+            artifacts.Select(a => a.Attachment is { } attachment && a.AttachmentExt is { } ext ? new Copy(owner, leg, a.Title, a.At, attachment, ext) : null)
+                .OfType<Copy>();
     }
 
     /// <summary>Where the node keeps a copy under <paramref name="dataFolder"/>, as <c>Attachments.PathOf</c> names it.</summary>
@@ -61,7 +61,7 @@ internal static class AttachmentCopies
                     {
                         continue;
                     }
-                    Directory.CreateDirectory(Path.GetDirectoryName(temp)!);
+                    Directory.CreateDirectory(PathFolder.Of(temp));
                     await File.WriteAllBytesAsync(temp, bytes, cancellationToken);
                 }
                 paths[copy.Id] = temp;

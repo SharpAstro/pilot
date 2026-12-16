@@ -65,7 +65,7 @@ public sealed class LandingPathTests : ReviewTestsBase
         var (flight, _) = await Passed("1");
         _state.UpdateFlight(flight.Code, f => f with { MergeQueue = "in the merge queue, position 1" });
 
-        var result = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head);
+        var result = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head);
 
         result.Error.ShouldBeNull();
         F(flight.Code).State.ShouldBe(FlightState.Landed);
@@ -92,7 +92,7 @@ public sealed class LandingPathTests : ReviewTestsBase
         {
             (flight, _) = await Passed("1");
         }
-        var head = _github.Pr!.Head;
+        var head = _github.PrOrThrow.Head;
         _github.MergeScript.Enqueue(answer);
 
         string? error = null;
@@ -108,7 +108,7 @@ public sealed class LandingPathTests : ReviewTestsBase
                 await new PrChecks(_state, _github, TimeProvider.System, _flights, _legs).LookAsync(Ct);
                 break;
             case Path.Routine:
-                outcome = await LegCommander.LandPrAsync(_github, Repo, _github.Pr.Number, head, "squash", Ct);
+                outcome = await LegCommander.LandPrAsync(_github, Repo, _github.PrOrThrow.Number, head, "squash", Ct);
                 break;
             case Path.ArmedAtGreen:
                 _state.UpdateFlight(flight.Code, f => f with { MergeWhenGreen = [head, "squash", LegCommander.ArmedByNode] });
@@ -182,7 +182,7 @@ public sealed class LandingPathTests : ReviewTestsBase
     public async Task EveryShaOnTheCardsAMergeRaisesIsALinkAndNoButtonHoldsOne()
     {
         var (flight, _) = await Passed("1");
-        var head = _github.Pr!.Head;
+        var head = _github.PrOrThrow.Head;
         _github.Checks = ChoiceStatus.Passing;
         _legs.Models = new RoleModels(new NodeSettings());
         _github.MergeScript.Enqueue("GraphQL: Repository rule violations found");

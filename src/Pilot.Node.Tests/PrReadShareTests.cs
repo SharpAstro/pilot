@@ -42,7 +42,7 @@ public sealed class PrReadShareTests
     {
         var peer = Peer("B", 20, prs: [Pr(Repo, 1)]);
         ClosedPullRequest Closed(string repo, int n, string state) => new(repo, n, $"https://github.com/{repo}/pull/{n}", "h", state, Now.AddDays(-1));
-        peer = peer with { Row = peer.Row! with { Closed = [Closed(Repo, 7, "merged"), Closed(Repo, 8, "closed"), Closed("other/x", 9, "merged")] } };
+        peer = peer with { Row = peer.Row.ShouldNotBeNull() with { Closed = [Closed(Repo, 7, "merged"), Closed(Repo, 8, "closed"), Closed("other/x", 9, "merged")] } };
 
         var taken = One("A", [], peer).ShouldBeOfType<PrReadPlan.Taken>();
 

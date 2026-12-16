@@ -28,7 +28,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         // The fixture's PR sits at the head the review passed, as a real one does until a push (the restore after a leg wait reads it).
         if (F(flight.Code).Holding is not null)
         {
-            _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
+            _github.Pr = _github.PrOrThrow with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         }
         return flight;
     }
@@ -78,7 +78,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.PrReady);
         await Checks().LookAsync(Ct);
         _github.Merged.ShouldBeEmpty();
-        var refused = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr!.Head[..8]);
+        var refused = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head[..8]);
         refused.Error.ShouldNotBeNull();
     }
 
@@ -110,7 +110,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
     public async Task ClearFromAWorkerIsRefusedAndClearingAFlightNotHoldingToo()
     {
         var flight = await Reviewed("3", Notes);
-        var worker = _state.Legs(flight.Code).Single().Worker!;
+        var worker = _state.Legs(flight.Code).Single().Worker.ShouldNotBeNull();
 
         (await Run(Verbs.Clear, Verbs.FlightTarget(flight.Code), worker)).Error.ShouldNotBeNull().ShouldContain("only the watchtower");
         (await Run(Verbs.Clear, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code))).Error.ShouldNotBeNull();
@@ -133,7 +133,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         File.WriteAllText(Path.Combine(flight.Worktree, "fix.txt"), "fixed\n");
         Git(flight.Worktree, "add", ".");
         Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "small fix");
-        _github.Pr = _github.Pr! with { Head = "beef0000beef0000" };
+        _github.Pr = _github.PrOrThrow with { Head = "beef0000beef0000" };
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), Tower)).Error.ShouldBeNull();
 
         F(flight.Code).Holding.ShouldBeNull();
@@ -159,7 +159,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         _github.Checks = ChoiceStatus.Passing;
         NodeAdvances();
         var flight = await Reviewed("6", Notes);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
 
         // Within the bound with a live watchtower nothing rings.
@@ -194,7 +194,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
     {
         NodeAdvances();
         var flight = await Reviewed("7", Notes);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
 
         clock.Advance(TimeSpan.FromMinutes(31));
@@ -230,14 +230,14 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         var flight = await Reviewed("11", "Checked.\n\n## Not blocking\n- rename `x` to `count`");
         var first = _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg);
         _state.PutLeg(first with { State = LegState.Done, FinishedAt = DateTimeOffset.UtcNow });
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Reviewing }, Holding = null });
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review.ShouldNotBeNull() with { State = ReviewState.Reviewing }, Holding = null });
 
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", EarlierAnswered + "Round 2.\n\n## Not blocking\n- a log line could name the job")).Error.ShouldBeNull();
 
         _state.Legs(flight.Code).ShouldNotContain(l => l.Name == $"{LegCommander.ReviewNotesLeg}-2");
         _github.IssuesCreated.ShouldBeEmpty();
         F(flight.Code).Holding.ShouldBeNull("a note raised in a re-review holds nothing");
-        F(flight.Code).ReviewRounds!.Last().NotHeldPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("a log line could name the job");
+        F(flight.Code).ReviewRounds.ShouldNotBeNull().Last().NotHeldPoints.ShouldNotBeNull().ShouldHaveSingleItem().ShouldContain("a log line could name the job");
     }
 
     [Fact]
@@ -279,7 +279,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         _state.Legs(flight.Code).Count(l => l.Name.StartsWith("review-notes")).ShouldBe(1);
 
         // Another pass with notes (the controller's ready anyway turns Changes to Passed; here the reviewer is given a new verdict).
-        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review! with { State = ReviewState.Reviewing } });
+        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review.ShouldNotBeNull() with { State = ReviewState.Reviewing } });
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", EarlierAnswered + Notes)).Error.ShouldBeNull();
 
         _state.Legs(flight.Code).Count(l => l.Name.StartsWith("review-notes")).ShouldBe(1);
@@ -326,7 +326,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
     {
         (await Run(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), "controller", $"name={LegCommander.ReviewNotesLeg}", "goal=make the notes", "done-when=Notes made", "item=The step")).Error.ShouldBeNull();
         (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), "controller", "anyway")).Error.ShouldBeNull();
-        return _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg).Worker!;
+        return _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg).Worker.ShouldNotBeNull();
     }
 
     private void CommitFix(FlightRow flight)
@@ -357,7 +357,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
     {
         var flight = await Reviewed("21", Notes);
         var worker = await StartedNotesLeg(flight);
-        var reviewed = F(flight.Code).Review!.ReviewedHead!;
+        var reviewed = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
         CommitFix(flight);
         (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "1")).Ok.ShouldBeTrue();
         var stale = RaiseTimeoutCard(flight.Code);
@@ -426,7 +426,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         var flight = await Reviewed("30", Notes);
         LegsDone(flight.Code);
         _state.UpdateFlight(flight.Code, f => f with { Review = null });
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
         var card = RaiseTimeoutCard(flight.Code);
         clock.Advance(TimeSpan.FromMinutes(45));
@@ -444,7 +444,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         var flight = await Reviewed("31", Notes);
         LegsDone(flight.Code);
         _state.UpdateFlight(flight.Code, f => f with { Ci = new FlightCi { CappedWhy = "8 runs used the budget" } });
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
         var card = RaiseTimeoutCard(flight.Code);
         clock.Advance(TimeSpan.FromMinutes(45));
@@ -462,7 +462,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         var flight = await Reviewed("32", Notes);
         LegsDone(flight.Code);
         _state.RaiseCard(CardBin.Ring, LegCommander.ReviewNotesCapKind, Verbs.FlightTarget(flight.Code), "cap", "cap");
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
         var card = RaiseTimeoutCard(flight.Code);
         clock.Advance(TimeSpan.FromMinutes(45));
@@ -479,14 +479,14 @@ public sealed class HoldingPatternTests : ReviewTestsBase
     {
         NodeAdvances();
         var flight = await Reviewed("33", Notes);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
         clock.Advance(TimeSpan.FromMinutes(31));
         await checks.LookAsync(Ct);
         var old = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
 
         var fresh = old.At + TimeSpan.FromMinutes(1);
-        _state.UpdateFlight(flight.Code, f => f with { Holding = f.Holding! with { Since = fresh } });
+        _state.UpdateFlight(flight.Code, f => f with { Holding = f.Holding.ShouldNotBeNull() with { Since = fresh } });
         await checks.LookAsync(Ct);
         Open().ShouldNotContain(c => c.Id == old.Id);
 
@@ -529,7 +529,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
     {
         var flight = await Reviewed("22", Notes);
         var worker = await StartedNotesLeg(flight);
-        var reviewer = F(flight.Code).Review!.ReviewerJob;
+        var reviewer = F(flight.Code).Review.ShouldNotBeNull().ReviewerJob;
         (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "1")).Ok.ShouldBeTrue();
 
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", NotesAnswered)).Error.ShouldBeNull();
@@ -547,7 +547,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
     {
         var flight = await Reviewed("23", Notes);
         NodeAdvances();
-        var reviewed = F(flight.Code).Review!.ReviewedHead!;
+        var reviewed = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
         CommitFix(flight);
         Git(flight.Worktree, "push", "-q", "origin", $"flight/{flight.Code.ToLowerInvariant()}");
 
@@ -568,11 +568,11 @@ public sealed class HoldingPatternTests : ReviewTestsBase
     {
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("25", "Checked, nothing to add.");
-        var reviewed = F(flight.Code).Review!.ReviewedHead!;
+        var reviewed = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
         CommitFix(flight);
         Git(flight.Worktree, "push", "-q", "origin", $"flight/{flight.Code.ToLowerInvariant()}");
         var moved = Git(flight.Worktree, "rev-parse", "HEAD").Trim();
-        _github.Pr = _github.Pr! with { Head = moved };
+        _github.Pr = _github.PrOrThrow with { Head = moved };
 
         var refused = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "me", reviewed[..8]);
         await Started(_legs, flight.Code);
@@ -598,16 +598,16 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         _github.Checks = ChoiceStatus.Passing;
         NodeAdvances();
         var flight = await Reviewed("26", Notes);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
         clock.Advance(TimeSpan.FromMinutes(31));
         await checks.LookAsync(Ct);
         var card = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
-        var reviewed = F(flight.Code).Review!.ReviewedHead!;
+        var reviewed = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
         CommitFix(flight);
         Git(flight.Worktree, "push", "-q", "origin", $"flight/{flight.Code.ToLowerInvariant()}");
         var moved = Git(flight.Worktree, "rev-parse", "HEAD").Trim();
-        _github.Pr = _github.Pr! with { Head = moved };
+        _github.Pr = _github.PrOrThrow with { Head = moved };
 
         LegsDone(flight.Code);
         var merge = card.Choices[0];
@@ -645,7 +645,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("34", Notes);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         clock.Advance(TimeSpan.FromMinutes(10));
 
         // A live watchtower is given the whole bound: nothing is done for it.
@@ -669,7 +669,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         // The leg is Planned and nothing starts it (the sweep is not run): the hold names it.
         F(flight.Code).Holding.ShouldNotBeNull().By.ShouldBe(LegCommander.ReviewNotesLeg);
         _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg).State.ShouldBe(LegState.Planned);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
 
         // Inside the bound the leg is given the time to be started: no ring.
@@ -699,7 +699,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("51", Notes);
         QueueNotesLeg(flight.Code, InLine);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
 
         foreach (var minutes in new[] { 30, 30, 60 })
@@ -719,7 +719,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("52", Notes);
         QueueNotesLeg(flight.Code, InLine);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
         clock.Advance(TimeSpan.FromMinutes(120));
         await checks.LookAsync(Ct);
@@ -745,7 +745,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("53", Notes);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
         clock.Advance(TimeSpan.FromMinutes(31));
         await checks.LookAsync(Ct);
@@ -757,8 +757,9 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
         var closed = _state.Cards(openOnly: false).Single(c => c.Id == card.Id);
         closed.ClosedBy.ShouldBe("node");
-        closed.Outcome.ShouldNotBeNull().ShouldContain("is queued");
-        closed.Outcome.ShouldContain(InLine);
+        closed.Outcome.ShouldNotBeNull().ShouldContain("leg is next");
+        // The outcome names the queue in the place line's words (#1891): what is next and what it waits for.
+        closed.Outcome.ShouldContain("waiting for PIL9");
     }
 
     [Fact]
@@ -769,7 +770,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("54", Notes);
         _state.PutLeg(_state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg) with { State = LegState.Failed });
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
 
         clock.Advance(TimeSpan.FromMinutes(31));
@@ -786,7 +787,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         _state.PutLeg(leg with { State = LegState.Done, FinishedAt = finished });
         CommitFix(flight);
         var head = Git(flight.Worktree, "rev-parse", "HEAD").Trim();
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Reviewing, ReviewedHead = head, FinishedAt = null } });
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review.ShouldNotBeNull() with { State = ReviewState.Reviewing, ReviewedHead = head, FinishedAt = null } });
     }
 
     [Fact]
@@ -796,7 +797,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("55", Notes);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
         clock.Advance(TimeSpan.FromMinutes(120));
         LegPushedAndReviewRuns(flight, clock.GetUtcNow());
@@ -817,13 +818,13 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("56", Notes);
-        var reviewedAt = F(flight.Code).Review!.FinishedAt;
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var reviewedAt = F(flight.Code).Review.ShouldNotBeNull().FinishedAt;
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
         clock.Advance(TimeSpan.FromMinutes(120));
         LegPushedAndReviewRuns(flight, clock.GetUtcNow());
         // The reviewer is not up: the review row is still the earlier verdict (Passed, with the time it ended), the flight waits in admission.
-        _state.UpdateFlight(flight.Code, f => f with { Queued = InLine, Review = f.Review! with { State = ReviewState.Passed, FinishedAt = reviewedAt } });
+        _state.UpdateFlight(flight.Code, f => f with { Queued = InLine, Review = f.Review.ShouldNotBeNull() with { State = ReviewState.Passed, FinishedAt = reviewedAt } });
 
         foreach (var minutes in new[] { 31, 60 })
         {
@@ -841,14 +842,14 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         NodeAdvances();
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("57", Notes);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
         clock.Advance(TimeSpan.FromMinutes(120));
         LegPushedAndReviewRuns(flight, clock.GetUtcNow());
         await checks.LookAsync(Ct);
         clock.Advance(TimeSpan.FromMinutes(40));
         var reviewEnded = clock.GetUtcNow();
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Passed, FinishedAt = reviewEnded } });
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review.ShouldNotBeNull() with { State = ReviewState.Passed, FinishedAt = reviewEnded } });
 
         // The hold is long past the bound from Holding.Since and from the leg's end; only the review's end counts.
         clock.Advance(TimeSpan.FromMinutes(29));
@@ -869,12 +870,12 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         _github.Checks = ChoiceStatus.Passing;
         var flight = await Reviewed("59", Notes);
         // The hold begun by the pass is the review-notes leg's; here the node holds it (the case under test), as after that leg ended.
-        _state.UpdateFlight(flight.Code, f => f with { Holding = f.Holding! with { By = "node" } });
+        _state.UpdateFlight(flight.Code, f => f with { Holding = f.Holding.ShouldNotBeNull() with { By = "node" } });
         // Something moves the hold (a review is running), and every note has an end: moving spares the ring, never the node's own settling.
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review! with { State = ReviewState.Reviewing } });
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review.ShouldNotBeNull() with { State = ReviewState.Reviewing } });
         LegsDone(flight.Code);
         NotesMade(flight.Code);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
 
         await checks.LookAsync(Ct);
@@ -892,13 +893,13 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         var flight = await Reviewed("58", Notes);
         // The node plans no follow-up leg for the ended one (a node that does not advance), so only the bound is under test.
         _legs.Models = RoleModels.Unset;
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
         clock.Advance(TimeSpan.FromMinutes(120));
         // The leg ended now; the review's own end (set when the hold began) and Holding.Since are both long past, and nothing runs.
         var leg = _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg);
         _state.PutLeg(leg with { State = LegState.Done, FinishedAt = clock.GetUtcNow() });
-        _state.UpdateFlight(flight.Code, f => f with { Holding = f.Holding! with { By = leg.Name } });
+        _state.UpdateFlight(flight.Code, f => f with { Holding = f.Holding.ShouldNotBeNull() with { By = leg.Name } });
 
         clock.Advance(TimeSpan.FromMinutes(29));
         await checks.LookAsync(Ct);
@@ -920,10 +921,10 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         // A holding flight is raised no card (#1400); this one is a card raised for the hold's head, as the release or a hand would.
         _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.PrReady);
         var ready = _state.RaiseCard(CardBin.ForYou,LegCommander.PrReady, Verbs.FlightTarget(flight.Code), "ready", "ready",
-            [new CardChoice { Label = "Merge", Verb = Verbs.Merge, Target = Verbs.FlightTarget(flight.Code), Args = [F(flight.Code).Review!.ReviewedHead!] }]);
+            [new CardChoice { Label = "Merge", Verb = Verbs.Merge, Target = Verbs.FlightTarget(flight.Code), Args = [F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull()] }]);
         // A person's own dismissal (not the node's leg-wait close) leaves HoldingHead nothing to merge: the hold stays quiet.
         _state.CloseCard(ready.Id, "read it, leaving it", "me");
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
         var checks = TimedChecks(clock, live: true);
 
         clock.Advance(TimeSpan.FromMinutes(31));
@@ -941,7 +942,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
     {
         var flight = await Reviewed("24", Notes);
         await StartedNotesLeg(flight);
-        var clock = new ManualTime(F(flight.Code).Holding!.Since);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
 
         // The leg flying covers the wait: no timeout rings however long it flies.
         clock.Advance(TimeSpan.FromMinutes(45));

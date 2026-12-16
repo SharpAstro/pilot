@@ -28,7 +28,7 @@ public sealed class PageFrameTimeTests
     [MemberData(nameof(Cases))]
     public async Task ArrangeStaysFarUnderAFrameBudget(string page, string state, int width, float dpi, int height)
     {
-        var (prepare, arrange) = await PageTextOverlapTests.TimedArrange(page, state, width, dpi, height);
+        var (prepare, arrange, cpu) = await PageTextOverlapTests.TimedArrange(page, state, width, dpi, height);
         var line = $"{PageTextOverlapTests.Key(page, state, width, dpi, height)}\tsetup+first frame {prepare:F1} ms\tarrange {arrange[0]:F1} / {arrange[1]:F1} / {arrange[2]:F1} ms";
         // A pilot run job cannot set PILOT_FRAME_TIMES, so its artifact folder takes the lines when it is not set (PIL1232).
         var file = Environment.GetEnvironmentVariable("PILOT_FRAME_TIMES") is { Length: > 0 } given ? given
@@ -42,8 +42,8 @@ public sealed class PageFrameTimeTests
             }
         }
         TestContext.Current.TestOutputHelper?.WriteLine(line);
-        // Generous: a CPU-rendered CI machine under load, not a budget for the live GUI (its frame is the GPU's); it catches an arrange that turned quadratic.
-        arrange.Skip(1).Max().ShouldBeLessThan(1000d, line);
+        // Generous: not a budget for the live GUI (its frame is the GPU's); it catches an arrange that turned quadratic. The CPU time, not the clock's: ThreadCpu.
+        cpu.Skip(1).Max().ShouldBeLessThan(1000d, line);
     }
 
     /// <summary>The same many and long cases at text scale 2.25 (PIL1743): the scale is an in-memory factor, so the arrange stays inside the bound it holds at 1.0.</summary>
@@ -57,7 +57,7 @@ public sealed class PageFrameTimeTests
     [MemberData(nameof(TextScaleCases))]
     public async Task ArrangeAtTextScale225StaysFarUnderAFrameBudget(string page, string state, int width, float dpi, int height)
     {
-        var (prepare, arrange) = await PageTextOverlapTests.TimedArrange(page, state, width, dpi, height, 2.25f);
+        var (prepare, arrange, cpu) = await PageTextOverlapTests.TimedArrange(page, state, width, dpi, height, 2.25f);
         var line = $"{PageTextOverlapTests.Key(page, state, width, dpi, height)} | text scale 2.25\tsetup+first frame {prepare:F1} ms\tarrange {arrange[0]:F1} / {arrange[1]:F1} / {arrange[2]:F1} ms";
         var file = Environment.GetEnvironmentVariable("PILOT_FRAME_TIMES") is { Length: > 0 } given ? given
             : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } dir ? Path.Combine(dir, "frame-times.txt")
@@ -70,7 +70,7 @@ public sealed class PageFrameTimeTests
             }
         }
         TestContext.Current.TestOutputHelper?.WriteLine(line);
-        arrange.Skip(1).Max().ShouldBeLessThan(1000d, line);
+        cpu.Skip(1).Max().ShouldBeLessThan(1000d, line);
     }
 
     /// <summary>
@@ -86,7 +86,7 @@ public sealed class PageFrameTimeTests
     public async Task TheSettingsTreeWithManyLongRepoNamesIsBuiltAndArrangedFarUnderAFrameBudget(int width, float dpi, int height)
     {
         var longNames = Enumerable.Range(0, 40).Select(i => $"a-repo-with-a-very-long-name-number-{i}-that-goes-past-any-chip-and-any-row-{new string('x', 30)}").ToArray();
-        var many = PageData.SettingsFor("many")!;
+        var many = PageData.SettingsFor("many").ShouldNotBeNull();
         var page = many with
         {
             Settings = [.. many.Settings.Select(s => s.Key is "repo-roots" or "repo-trackers" ? s with { Value = string.Join('\n', longNames.Select(n => s.Key == "repo-trackers" ? $"{n}=github" : $@"C:\work\{n}")), Saved = null } : s)],
@@ -105,16 +105,13 @@ public sealed class PageFrameTimeTests
         chrome.Render(new SessionsScreen([], "test", Live.At), new RectF32(0, 0, width, height));
         var ctx = new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, dpi);
         var room = chrome.Settings.PageWidth.ShouldNotBeNull();
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        var times = new (double Tree, double Arrange)[3];
+        var times = new (double Tree, double Arrange, double Cpu)[3];
         for (var i = 0; i < times.Length; i++)
         {
-            watch.Restart();
-            var tree = chrome.Settings.Tree(PageData.Now);
-            var built = watch.Elapsed.TotalMilliseconds;
-            watch.Restart();
-            Layout.Engine.Arrange(tree, new Rect<float>(0, 0, room * dpi, height), ctx);
-            times[i] = (built, watch.Elapsed.TotalMilliseconds);
+            Layout.Node? tree = null;
+            var built = ThreadCpu.Time(() => tree = chrome.Settings.Tree(PageData.Now));
+            var arranged = ThreadCpu.Time(() => Layout.Engine.Arrange(tree.ShouldNotBeNull(), new Rect<float>(0, 0, room * dpi, height), ctx));
+            times[i] = (built.Clock, arranged.Clock, built.Cpu + arranged.Cpu);
         }
         var line = $"settings tree | many long repo names | {width} wide | DPI {dpi.ToString(System.Globalization.CultureInfo.InvariantCulture)}\ttree {times[0].Tree:F1} / {times[1].Tree:F1} / {times[2].Tree:F1} ms\tarrange {times[0].Arrange:F1} / {times[1].Arrange:F1} / {times[2].Arrange:F1} ms";
         if (Environment.GetEnvironmentVariable("PILOT_FRAME_TIMES") is { Length: > 0 } file)
@@ -125,7 +122,7 @@ public sealed class PageFrameTimeTests
             }
         }
         TestContext.Current.TestOutputHelper?.WriteLine(line);
-        times.Skip(1).Max(t => t.Tree + t.Arrange).ShouldBeLessThan(1000d, line);
+        times.Skip(1).Max(t => t.Cpu).ShouldBeLessThan(1000d, line);
     }
 
     private static readonly Lock Gate = new();

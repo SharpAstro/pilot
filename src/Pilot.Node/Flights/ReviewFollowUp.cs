@@ -236,7 +236,7 @@ public static partial class ReviewFollowUp
                 ended.Remove(answer.Id);
             }
         }
-        foreach (var reply in (legReports ?? []).Where(r => !string.IsNullOrWhiteSpace(r)).SelectMany(r => ReviewPoints.ParseAnswers(r!)))
+        foreach (var reply in (legReports ?? []).OfType<string>().Where(r => !string.IsNullOrWhiteSpace(r)).SelectMany(r => ReviewPoints.ParseAnswers(r)))
         {
             if (reply.Answer is ReviewPoints.Answer.NotWork or ReviewPoints.Answer.NodesOwn || (reply.Answer == ReviewPoints.Answer.Addressed && ReviewPoints.HasWhere(reply.Detail))
                 || (reply.Answer == ReviewPoints.Answer.Deferred && reply.Reason is not null))

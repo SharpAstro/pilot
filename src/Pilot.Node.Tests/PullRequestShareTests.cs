@@ -84,7 +84,7 @@ public sealed class PullRequestShareTests : IDisposable
         var root = Directory.CreateDirectory(Path.Combine(_root, name)).FullName;
         foreach (var repo in repos)
         {
-            var clone = Directory.CreateDirectory(Path.Combine(root, repo, ".git")).Parent!.FullName;
+            var clone = Directory.CreateDirectory(Path.Combine(root, repo, ".git")).Parent.ShouldNotBeNull().FullName;
             File.WriteAllText(Path.Combine(clone, RepoCatalog.MarkerFile), "rules");
             File.WriteAllText(Path.Combine(clone, ".git", "config"), $"[remote \"origin\"]\n\turl = https://github.com/SharpAstro/{repo}.git\n");
         }
@@ -124,19 +124,19 @@ public sealed class PullRequestShareTests : IDisposable
         var a = NewNode("A1", "pilot");
         var b = NewNode("B1", "pilot", "other");
         a.GitHub.PutClosed([Closed("pilot", 50, "merged", 3)]);
-        (await a.Watch.RefreshAsync(Ct))!.Closed.Select(c => c.Number).ShouldBe([50]);
+        (await a.Watch.RefreshAsync(Ct)).ShouldNotBeNull().Closed.Select(c => c.Number).ShouldBe([50]);
 
         b.GitHub.PutPullRequest(Pr("pilot", 7, "flight/PIL1"));
         b.GitHub.PutClosed([Closed("pilot", 60, "merged", 1), Closed("pilot", 61, "closed", 2), Closed("other", 62, "merged", 1)]);
         a.Link(new Peer(b));
         await b.Watch.RefreshAsync(Ct);
-        var row = (await a.Watch.RefreshAsync(Ct))!;
+        var row = (await a.Watch.RefreshAsync(Ct)).ShouldNotBeNull();
 
         // A took pilot from B (its GitHub asked once, for its own first read only).
         a.Searches.ShouldBe(1);
         row.RepoReads.ShouldHaveSingleItem().By.ShouldBe("B1");
         row.Closed.Select(c => (c.Repo, c.Number, c.State)).ShouldBe([("SharpAstro/pilot", 60, "merged"), ("SharpAstro/pilot", 61, "closed")]);
-        a.State.PullRequests()!.Closed.Select(c => c.Number).ShouldBe([60, 61]);
+        a.State.PullRequests().ShouldNotBeNull().Closed.Select(c => c.Number).ShouldBe([60, 61]);
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public sealed class PullRequestShareTests : IDisposable
         b.Link(new Peer(a));
 
         await b.Watch.RefreshAsync(Ct);
-        var row = (await a.Watch.RefreshAsync(Ct))!;
+        var row = (await a.Watch.RefreshAsync(Ct)).ShouldNotBeNull();
 
         a.Searches.ShouldBe(0);
         b.Searches.ShouldBe(1);
@@ -166,7 +166,7 @@ public sealed class PullRequestShareTests : IDisposable
         _clock.Advance(TimeSpan.FromSeconds(61));
         b.GitHub.PutPullRequest(Pr("pilot", 8));
         await b.Watch.RefreshAsync(Ct);
-        var next = (await a.Watch.RefreshAsync(Ct))!;
+        var next = (await a.Watch.RefreshAsync(Ct)).ShouldNotBeNull();
 
         a.Searches.ShouldBe(0);
         next.PullRequests.Select(p => p.Number).Order().ShouldBe([7, 8]);
@@ -188,7 +188,7 @@ public sealed class PullRequestShareTests : IDisposable
 
         // 61 s on, B's read is a pace old and B has not read again; A (looking first) leaves the repo to B and keeps what it held.
         _clock.Advance(TimeSpan.FromSeconds(61));
-        var row = (await a.Watch.ReadOnPaceAsync(Ct))!;
+        var row = (await a.Watch.ReadOnPaceAsync(Ct)).ShouldNotBeNull();
 
         a.Searches.ShouldBe(0);
         b.Searches.ShouldBe(1);
@@ -209,7 +209,7 @@ public sealed class PullRequestShareTests : IDisposable
         await b.Watch.RefreshAsync(Ct);
         await a.Watch.ReadOnPaceAsync(Ct);
         _clock.Advance(TimeSpan.FromSeconds(121));
-        var row = (await a.Watch.ReadOnPaceAsync(Ct))!;
+        var row = (await a.Watch.ReadOnPaceAsync(Ct)).ShouldNotBeNull();
 
         a.Searches.ShouldBe(1);
         row.RepoReads.Single().By.ShouldBe("A1");
@@ -228,7 +228,7 @@ public sealed class PullRequestShareTests : IDisposable
         await b.Watch.RefreshAsync(Ct);
         _clock.Advance(TimeSpan.FromSeconds(61));
         // B's read is a pace old and A holds nothing of the repo: waiting would leave A with no PRs of it.
-        var row = (await a.Watch.ReadOnPaceAsync(Ct))!;
+        var row = (await a.Watch.ReadOnPaceAsync(Ct)).ShouldNotBeNull();
 
         a.Searches.ShouldBe(1);
         row.PullRequests.Select(p => p.Number).ShouldBe([7]);
@@ -248,7 +248,7 @@ public sealed class PullRequestShareTests : IDisposable
         await b.Watch.ReadOnPaceAsync(Ct);
         b.Searches.ShouldBe(2);
         _clock.Advance(TimeSpan.FromSeconds(10));
-        var row = (await a.Watch.ReadOnPaceAsync(Ct))!;
+        var row = (await a.Watch.ReadOnPaceAsync(Ct)).ShouldNotBeNull();
 
         // B's second read found the same PRs, yet the stamp A sees is the second read's, 10 s old: A takes it.
         a.Searches.ShouldBe(0);
@@ -267,7 +267,7 @@ public sealed class PullRequestShareTests : IDisposable
 
         await b.Watch.RefreshAsync(Ct);
         _clock.Advance(TimeSpan.FromSeconds(30));
-        var row = (await a.Watch.RefreshAsync(Ct))!;
+        var row = (await a.Watch.RefreshAsync(Ct)).ShouldNotBeNull();
 
         // B's read is 30 s old, well inside a pace, and a timed read would take it; a refresh asked for searches GitHub.
         a.Searches.ShouldBe(1);
@@ -285,7 +285,7 @@ public sealed class PullRequestShareTests : IDisposable
         a.Link(new Peer(b));
 
         await b.Watch.RefreshAsync(Ct);
-        var row = (await a.Watch.RefreshAsync(Ct))!;
+        var row = (await a.Watch.RefreshAsync(Ct)).ShouldNotBeNull();
 
         // pilot comes from B; tianwen, which B does not track, A searches for itself.
         a.GitHub.Searches.Single().ShouldBe(["SharpAstro/tianwen"]);
@@ -311,7 +311,7 @@ public sealed class PullRequestShareTests : IDisposable
 
         toB.Down = true;
         _clock.Advance(TimeSpan.FromSeconds(30));
-        var row = (await a.Watch.RefreshAsync(Ct))!;
+        var row = (await a.Watch.RefreshAsync(Ct)).ShouldNotBeNull();
 
         a.Searches.ShouldBe(1);
         row.RepoReads.Single().By.ShouldBe("A1");
@@ -329,7 +329,7 @@ public sealed class PullRequestShareTests : IDisposable
         a.GitHub.PutPullRequest(Pr("pilot", 7));
         a.Link(new Peer(older));
 
-        var row = (await a.Watch.RefreshAsync(Ct))!;
+        var row = (await a.Watch.RefreshAsync(Ct)).ShouldNotBeNull();
 
         a.Searches.ShouldBe(1);
         row.PullRequests.Select(p => p.Number).ShouldBe([7]);
@@ -371,8 +371,8 @@ public sealed class PullRequestShareTests : IDisposable
         var onPace = a.Watch.ReadOnPaceAsync(Ct);
         var refresh = a.Watch.RefreshAsync(Ct);
         hold.SetResult();
-        var paced = (await onPace)!;
-        var asked = (await refresh)!;
+        var paced = (await onPace).ShouldNotBeNull();
+        var asked = (await refresh).ShouldNotBeNull();
 
         paced.RepoReads.Single(s => s.Repo.EndsWith("/pilot", StringComparison.Ordinal)).By.ShouldBe("B1");
         // The person's refresh read pilot from GitHub itself, a peer's read ten seconds old being too old for it.

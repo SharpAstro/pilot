@@ -80,8 +80,8 @@ public sealed class QueuedGroupTests
         var group = QueuedGroup.Of([Q("A1", Gate71), Q("B1", Gate98)]);
         group.ShouldAllBe(g => g.Members.Length == 1);
         var lines = PilotCommand.AdmissionLines(Snapshot(("A1", Gate71), ("B1", Gate98)), Utc, T0.AddMinutes(5)).ToArray();
-        lines.ShouldAllBe(l => !l.StartsWith("queued ("));
-        lines.Count(l => l.StartsWith("queued  ")).ShouldBe(2);
+        lines.ShouldAllBe(l => !l.StartsWith("waiting ("));
+        lines.Count(l => l.StartsWith("waiting  ")).ShouldBe(2);
     }
 
     [Fact]
@@ -110,11 +110,11 @@ public sealed class QueuedGroupTests
             }
             text.AppendLine("```").AppendLine().AppendLine("markdown status:").AppendLine("```");
             var markdown = StatusMarkdown.Build(snapshot, now: now, zone: Utc);
-            text.AppendLine(string.Join('\n', markdown.Split('\n').Where(l => l.TrimStart().StartsWith("- ") || l.StartsWith("  ")).Where(l => l.Contains("queued") || l.StartsWith("  "))));
+            text.AppendLine(string.Join('\n', markdown.Split('\n').Where(l => l.TrimStart().StartsWith("- ") || l.StartsWith("  ")).Where(l => l.Contains("waiting") || l.StartsWith("  "))));
             text.AppendLine("```").AppendLine();
         }
-        PilotCommand.AdmissionLines(nine, Utc, now).Count(l => l.StartsWith("queued (")).ShouldBe(2);
-        PilotCommand.AdmissionLines(mixed, Utc, now).Count(l => l.StartsWith("queued (")).ShouldBe(1);
+        PilotCommand.AdmissionLines(nine, Utc, now).Count(l => l.StartsWith("waiting (")).ShouldBe(2);
+        PilotCommand.AdmissionLines(mixed, Utc, now).Count(l => l.StartsWith("waiting (")).ShouldBe(1);
         if (Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } dir)
         {
             File.WriteAllText(Path.Combine(dir, "status-examples.txt"), text.ToString());

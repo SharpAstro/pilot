@@ -51,7 +51,7 @@ public sealed class PeerLoadStream(Func<long?, string?, CancellationToken, Task<
         {
             // A loop told to stop (nobody asked for Idle) may still be closing its stream: an ask now starts the next one, and the
             // closing one, a generation behind, touches nothing of it.
-            if (_loop is null || _loop.IsCompleted || _stop!.IsCancellationRequested)
+            if (_loop is null || _loop.IsCompleted || _stop is null || _stop.IsCancellationRequested)
             {
                 var generation = ++_generation;
                 _live = false;
@@ -216,7 +216,7 @@ public sealed class PeerLoadStream(Func<long?, string?, CancellationToken, Task<
         {
             if (_loop is { IsCompleted: false })
             {
-                _stop!.Cancel();
+                _stop?.Cancel();
             }
             loop = _loop;
         }

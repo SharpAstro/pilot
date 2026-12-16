@@ -87,7 +87,7 @@ public sealed class SummaryCardTests
         public async Task AnswerAsync(string? refused)
         {
             _answer.SetResult(refused);
-            await Tracked!;
+            await Tracked.ShouldNotBeNull();
         }
 
         public void Draw(FlightsScreen? flights = null) => Chrome.Render(NoSessions, flights, CardsScreen.Empty, new RectF32(0, 0, Width, Height));
@@ -294,7 +294,7 @@ public sealed class SummaryCardTests
 
         var button = window.Button(window.Chrome.Home);
         button.IsDisabled.ShouldBeFalse();
-        button.OnClick!.Invoke(InputModifier.None);
+        button.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         // Out: the card says so, the button is disabled and says what it is doing, and a second press sends nothing.
         window.Sent.Count.ShouldBe(1);
@@ -322,7 +322,7 @@ public sealed class SummaryCardTests
         using var window = new Window(1280, 2400);
         window.Chrome.Summaries.Shelf = Shelf([Here], (Here, Row(SummaryRow.FleetScope)));
         window.Draw();
-        window.Button(window.Chrome.Home).OnClick!.Invoke(InputModifier.None);
+        window.Button(window.Chrome.Home).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         // While it runs the old summary stays, and says it does.
         window.Words(window.Chrome.Home.Tree(Home())).ShouldContain("this one stays until it is done");
 
@@ -400,7 +400,7 @@ public sealed class SummaryCardTests
         words.ShouldNotContain("node-wide-words");
 
         window.Chrome.Render(NoSessions, screen, CardsScreen.Empty, new RectF32(0, 0, window.Width, window.Height));
-        window.Button(window.Chrome.Flights).OnClick!.Invoke(InputModifier.None);
+        window.Button(window.Chrome.Flights).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         Says(window.Sent.Single().Request("gui"), "flight/TIA1611", []);
         window.Sent.Single().Node.ShouldBe(Other);
         await window.AnswerAsync(null);
@@ -492,7 +492,7 @@ public sealed class SummaryCardTests
         // One middle: the title and the button centre on the same line.
         (title.Bounds.Y + title.Bounds.Height / 2).ShouldBe(button.Bounds.Y + button.Bounds.Height / 2, 1.0);
         // Running takes the button's place at its own size, so nothing beside it moves.
-        window.Button(window.Chrome.Home).OnClick!.Invoke(InputModifier.None);
+        window.Button(window.Chrome.Home).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         // The label sits inside the library button's padding, so the button is the node that holds the label leaf.
         var runningArranged = window.Arrange(window.Chrome.Home.Tree(Home()));
         var label = runningArranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "Refreshing…" } });
@@ -555,7 +555,7 @@ public sealed class SummaryCardTests
         using var window = new Window(520, 1600);
         window.Chrome.Summaries.Shelf = Shelf([Here]);
         window.Draw();
-        window.Button(window.Chrome.Home).OnClick!.Invoke(InputModifier.None);
+        window.Button(window.Chrome.Home).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         var why = "the node on LE1 (192.168.1.20:47731) could not be reached: " + new string('x', 160);
         await window.AnswerAsync(why);
 
@@ -588,7 +588,7 @@ public sealed class SummaryCardTests
             File.WriteAllBytes(Path.Combine(dir, $"summary-home-{width}.png"), PngWriter.Encode(window.Renderer.Surface.Pixels, width, height));
 
             // Running, with the old one standing.
-            window.Button(window.Chrome.Home).OnClick!.Invoke(InputModifier.None);
+            window.Button(window.Chrome.Home).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
             window.Draw(flights);
             File.WriteAllBytes(Path.Combine(dir, $"summary-home-running-{width}.png"), PngWriter.Encode(window.Renderer.Surface.Pixels, width, height));
 

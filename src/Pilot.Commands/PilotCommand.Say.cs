@@ -17,13 +17,13 @@ public static partial class PilotCommand
         {
             var sendId = Arg("send-id", "The send id of the queued message to answer now (the chat page's queued ids)");
             var now = Action(new Command("now", "Cancel the watchtower's running turn and answer this queued message next") { Arguments = { sendId } },
-                (p, client, ct) => Send(client, Verbs.ChatNow, Verbs.WatchtowerTarget, [p.GetValue(sendId)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.ChatNow, Verbs.WatchtowerTarget, [p.GetRequiredValue(sendId)], who, ct));
             // chat ask: answers a permission prompt or a question the watchtower waits on (the chat page's asks). The person's alone: the node refuses a session.
             var askId = Arg("request-id", "The id of the ask to answer (the chat page's asks)");
             var decision = Arg("decision", "allow, always, deny or answer");
             var askWords = Words("words", "For deny: why. For answer: the JSON object of each question's text to its answer", required: false);
             var ask = Action(new Command("ask", "Answer a permission prompt or a question the watchtower waits on: allow, always (allow and keep a rule no wider than the prompt named), deny [why] or answer <json>") { Arguments = { askId, decision, askWords } },
-                (p, client, ct) => Send(client, Verbs.AnswerAsk, Verbs.WatchtowerTarget, [p.GetValue(askId)!, p.GetValue(decision)!, .. Join(p, askWords) is { Length: > 0 } words ? [words] : Array.Empty<string>()], who, ct));
+                (p, client, ct) => Send(client, Verbs.AnswerAsk, Verbs.WatchtowerTarget, [p.GetRequiredValue(askId), p.GetRequiredValue(decision), .. Join(p, askWords) is { Length: > 0 } words ? [words] : Array.Empty<string>()], who, ct));
             // chat allowed: the always-allow rules the node keeps for its watchtower, read from the chat page, with where they are kept.
             var allowed = Action(new Command("allowed", "List the watchtower's always-allow rules (id, what they allow, when added) and where they are kept"),
                 async (p, client, ct) =>
@@ -51,11 +51,11 @@ public static partial class PilotCommand
             // chat revoke: drops one rule, so the same call asks again. The person's alone: the node refuses a session.
             var revokeId = Arg("rule-id", "The id of the always-allow rule to drop (pilot chat allowed)");
             var revoke = Action(new Command("revoke", "Drop one of the watchtower's always-allow rules, so the same call asks again") { Arguments = { revokeId } },
-                (p, client, ct) => Send(client, Verbs.RevokeAllow, Verbs.WatchtowerTarget, [p.GetValue(revokeId)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.RevokeAllow, Verbs.WatchtowerTarget, [p.GetRequiredValue(revokeId)], who, ct));
             // chat model: switches the watchtower's model and effort; kept across every resume, applied at its next idle. The person's alone.
             var modelPair = Arg("pair", "The model and effort, as opus-high, sonnet-medium or a bare model (sonnet, opus); effort max is never allowed");
             var model = Action(new Command("model", "Switch the watchtower's model and effort (a pair as opus-high, sonnet-medium, or a bare model): saved for every start and resume, and applied at its next idle, never mid-turn") { Arguments = { modelPair } },
-                (p, client, ct) => Send(client, Verbs.WatchtowerModel, Verbs.WatchtowerTarget, [p.GetValue(modelPair)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.WatchtowerModel, Verbs.WatchtowerTarget, [p.GetRequiredValue(modelPair)], who, ct));
             return new Command("chat", "The watchtower's chat") { Subcommands = { now, ask, allowed, revoke, model } };
         }
 
@@ -69,10 +69,10 @@ public static partial class PilotCommand
             var text = Words("text", "What to say to the watchtower at each run, when something changed since the last said run");
             var stopId = Arg("id", "The job's id (sj1), from pilot schedules");
             var stop = Action(new Command("stop", "Stop a standing job for good; its id is not reused") { Arguments = { stopId } },
-                (p, client, ct) => Send(client, Verbs.ScheduleStop, Verbs.NodeTarget, [p.GetValue(stopId)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.ScheduleStop, Verbs.NodeTarget, [p.GetRequiredValue(stopId)], who, ct));
             var schedule = Action(new Command("schedule", "Keep a standing job on the node: say the text to the watchtower every so often, skipped when nothing changed")
                 { Arguments = { every, text }, Subcommands = { stop } },
-                (p, client, ct) => Send(client, Verbs.Schedule, Verbs.NodeTarget, [p.GetValue(every)!, Join(p, text)], who, ct));
+                (p, client, ct) => Send(client, Verbs.Schedule, Verbs.NodeTarget, [p.GetRequiredValue(every), Join(p, text)], who, ct));
             var schedules = Action(new Command("schedules", "List the standing jobs that stand now: id, every, next run, text"),
                 (_, client, ct) => Send(client, Verbs.Schedules, Verbs.NodeTarget, [], who, ct));
             return (schedule, schedules);
@@ -85,13 +85,13 @@ public static partial class PilotCommand
             var session = Arg("session", "The session's row id");
             var text = Words("text", "What to say");
             var say = Action(new Command("say", "Say something to a session through the node") { Arguments = { session, text } },
-                (p, client, ct) => Send(client, Verbs.Say, Verbs.SessionTarget(p.GetValue(session)!), [Join(p, text)], who, ct));
+                (p, client, ct) => Send(client, Verbs.Say, Verbs.SessionTarget(p.GetRequiredValue(session)), [Join(p, text)], who, ct));
 
             // session end: the node ends a background session with a reason (the watchtower's way, as claude stop is refused under auto mode).
             var endSession = Arg("session", "The session's row id");
             var endWhy = Words("why", "Why it ends (required): kept in the session ledger");
             var endCommand = Action(new Command("end", "End a running background session through the node, cancelling its jobs, with a reason") { Arguments = { endSession, endWhy } },
-                (p, client, ct) => Send(client, Verbs.EndSession, Verbs.SessionTarget(p.GetValue(endSession)!), [Join(p, endWhy)], who, ct));
+                (p, client, ct) => Send(client, Verbs.EndSession, Verbs.SessionTarget(p.GetRequiredValue(endSession)), [Join(p, endWhy)], who, ct));
             // session report: a session says its own state (herdr's idle, working, blocked), and the node prefers it while newest.
             var reportState = Arg("state", "idle, working or blocked");
             var reportMessage = Words("message", "Why it is blocked (optional)", required: false);
@@ -101,7 +101,7 @@ public static partial class PilotCommand
                 { Arguments = { reportState, reportMessage }, Options = { reportSeq, reportSession } },
                 (p, client, ct) =>
                 {
-                    var state = p.GetValue(reportState)!;
+                    var state = p.GetRequiredValue(reportState);
                     if (state is not ("idle" or "working" or "blocked"))
                     {
                         throw new UsageException($"state takes idle, working or blocked; not '{state}'");
@@ -122,8 +122,8 @@ public static partial class PilotCommand
             var waitTimeout = new Option<string>("--timeout") { Description = "How long to wait, as 30s, 10m or 2h; default 10m. At the timeout it exits 4", DefaultValueFactory = _ => "10m" };
             var waitCommand = Action(new Command("wait", "Wait until a session is blocked or idle (or ended), then print its state and last words: replaces polling pilot sessions")
                 { Arguments = { waitSession }, Options = { waitUntil, waitTimeout } },
-                (p, client, ct) => TryDuration(p.GetValue(waitTimeout)!, out var span)
-                    ? SessionWait.RunAsync(client, p.GetValue(waitSession)!, p.GetValue(waitUntil), span, output, error, ct, clock)
+                (p, client, ct) => TryDuration(p.GetRequiredValue(waitTimeout), out var span)
+                    ? SessionWait.RunAsync(client, p.GetRequiredValue(waitSession), p.GetValue(waitUntil), span, output, error, ct, clock)
                     : throw new UsageException($"--timeout takes a span as 30s, 10m or 2h; not '{p.GetValue(waitTimeout)}'"));
             // session interrupt: stops the running turn of a stream session (the watchtower by default), as the CLI's Esc does (#1848).
             var interruptSession = new Argument<string?>("session") { Description = "The session's row id; default the watchtower", Arity = ArgumentArity.ZeroOrOne };
@@ -201,7 +201,7 @@ public static partial class PilotCommand
                 });
             var focus = Words("focus", "What its summary keeps, as /compact takes it", required: false);
             var compact = Action(new Command("compact", "Compact an idle background session's conversation (/compact): its next turn, a summary") { Arguments = { session, focus } },
-                (p, client, ct) => Send(client, Verbs.Compact, Verbs.SessionTarget(p.GetValue(session)!), p.GetValue(focus) ?? [], who, ct));
+                (p, client, ct) => Send(client, Verbs.Compact, Verbs.SessionTarget(p.GetRequiredValue(session)), p.GetValue(focus) ?? [], who, ct));
             var noteText = Words("text", "The note");
             var note = Action(new Command("note", "Keep a note on the node, for every client") { Arguments = { noteText } },
                 (p, client, ct) => Send(client, Verbs.Note, Verbs.NodeTarget, [Join(p, noteText)], who, ct));
@@ -210,7 +210,7 @@ public static partial class PilotCommand
             var orderText = Words("text", "The order: a hold on a flight or repo, a scope rule, anything that must outlast a session");
             var orderDoneId = Arg("id", "The order's id (o1), from pilot orders");
             var orderDone = Action(new Command("done", "Retire a standing order: the next watchtower brief no longer lists it") { Arguments = { orderDoneId } },
-                (p, client, ct) => Send(client, Verbs.OrderDone, Verbs.NodeTarget, [p.GetValue(orderDoneId)!], who, ct));
+                (p, client, ct) => Send(client, Verbs.OrderDone, Verbs.NodeTarget, [p.GetRequiredValue(orderDoneId)], who, ct));
             var order = Action(new Command("order", "Keep a standing order on the node, which every fresh watchtower reads first in its brief; 'order done <id>' retires one")
                 { Arguments = { orderText }, Subcommands = { orderDone } },
                 (p, client, ct) => Send(client, Verbs.Order, Verbs.NodeTarget, [Join(p, orderText)], who, ct));

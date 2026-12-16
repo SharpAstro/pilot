@@ -54,7 +54,7 @@ public sealed class TopBarCountsAlignmentTests
         var counts = string.Join(" · ", Enumerable.Range(1, 8).Select(i => $"{i * 3} pull requests in state {i}"));
         counts.Length.ShouldBeGreaterThan(80);
 
-        var bar = TopBar.Build(new PageHeader("pull requests") { Counts = counts, CountsFit = true, CountsCut = false }, new TopBarParts(null, null, null, null));
+        var bar = TopBar.Build(new PageHeader("Pull requests") { Counts = counts, CountsFit = true, CountsCut = false }, new TopBarParts(null, null, null, null));
 
         var nodes = Nodes(bar).ToList();
         nodes.ShouldContain(n => n.Tooltip == counts, "the whole line is on hover");
@@ -67,6 +67,7 @@ public sealed class TopBarCountsAlignmentTests
     [Fact]
     public void TheSourceLinesTimeIsLocal()
     {
+        var before = PageTime.Zone;
         PageTime.Zone = TimeZoneInfo.CreateCustomTimeZone("plus11", TimeSpan.FromHours(11), "plus11", "plus11");
         try
         {
@@ -75,7 +76,7 @@ public sealed class TopBarCountsAlignmentTests
         }
         finally
         {
-            PageTime.Zone = null!;
+            PageTime.Zone = before;
         }
     }
 }

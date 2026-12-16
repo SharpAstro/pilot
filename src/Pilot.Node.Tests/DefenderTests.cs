@@ -347,7 +347,7 @@ public sealed class DefenderTests : IDisposable
         })
         {
             var path = Path.Combine(root, exe.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
             File.WriteAllText(path, "");
         }
 

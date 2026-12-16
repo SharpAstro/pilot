@@ -111,7 +111,7 @@ public sealed class PressesTests
             Chrome.Render(new SessionsScreen([], "test", Live.At), null, null, null, Fleet(), new RectF32(0, 0, 1400, 1500));
             var regions = new List<ClickableRegion>();
             Chrome.Fleet.CollectPaintedRegions(regions);
-            regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == "fleet:10.0.0.9:47731:take:worker").OnClick!.Invoke(InputModifier.None);
+            regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == "fleet:10.0.0.9:47731:take:worker").OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         }
 
         public void Dispose() => _renderer.Dispose();

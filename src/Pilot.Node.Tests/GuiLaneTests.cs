@@ -35,7 +35,7 @@ public sealed class GuiLaneTests : JobTestsBase
 
     private string HandIn(JobRunner jobs, string cwd, string command, bool gui)
     {
-        var id = RunIn(jobs, cwd, command, gui).Made!;
+        var id = RunIn(jobs, cwd, command, gui).Made.ShouldNotBeNull();
         jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
         return id;
     }
@@ -91,7 +91,7 @@ public sealed class GuiLaneTests : JobTestsBase
         var second = HandIn(jobs, Repo("pilot"), Sleep(30), gui: true);
         Row(second).State.ShouldBe(JobState.Queued);
 
-        Fake!.Finish(first);
+        Fake.ShouldNotBeNull().Finish(first);
         await gone(first);
         jobs.Dispatch(JobRunner.LookAgain.Instance);
 

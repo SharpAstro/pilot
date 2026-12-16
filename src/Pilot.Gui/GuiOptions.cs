@@ -113,7 +113,7 @@ internal sealed record GuiOptions
             Arity = new ArgumentArity(2, 100_000),
         };
 
-        var root = new RootCommand("pilot v2's GUI: every Claude session on the machine, live from the node")
+        var root = new RootCommand("pilot's GUI: every Claude session on the machine, live from the node")
         {
             Options = { snapshot, socket, node, capture, size, page, flight, design, hover, view, select, peer, hereName, layers, night, accent, fold, exitAfter, say },
         };

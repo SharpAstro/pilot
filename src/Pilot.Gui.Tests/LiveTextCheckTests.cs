@@ -57,7 +57,7 @@ public sealed class LiveTextCheckTests
         raise.Verb.ShouldBe(Verbs.Raise);
         raise.Target.ShouldBe(Verbs.NodeTarget);
         raise.Who.ShouldBe("gui");
-        raise.Args!.Length.ShouldBe(3);
+        raise.Args.ShouldNotBeNull().Length.ShouldBe(3);
         raise.Args[0].ShouldBe("for-you");
         raise.Args[1].ShouldBe("GUI drew text over text on overlapping");
         raise.Args[2].ShouldContain("overlap: 'Waiting on you: three cards'");
@@ -115,7 +115,7 @@ public sealed class LiveTextCheckTests
             page.Render(new RectF32(0, 0, 900, 600));
         }
 
-        sent.ShouldHaveSingleItem().Args![1].ShouldBe("GUI drew text over text on overlapping");
+        sent.ShouldHaveSingleItem().Args.ShouldNotBeNull()[1].ShouldBe("GUI drew text over text on overlapping");
         logged.ShouldHaveSingleItem();
         check.Checks.ShouldBe(2);
     }
@@ -165,7 +165,7 @@ public sealed class LiveTextCheckTests
         check.Window = (1300, 900);
         page.Render(new RectF32(0, 0, 900, 600));
 
-        sent.ShouldHaveSingleItem().Args![2].ShouldContain("window 1300x900, page 900x600 at DPI 1");
+        sent.ShouldHaveSingleItem().Args.ShouldNotBeNull()[2].ShouldContain("window 1300x900, page 900x600 at DPI 1");
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public sealed class LiveTextCheckTests
         check.Observe("long", [.. nodes], 1.5f);
 
         var raise = sent.ShouldHaveSingleItem();
-        raise.Args![2].ShouldContain("'late'");
+        raise.Args.ShouldNotBeNull()[2].ShouldContain("'late'");
         raise.Args[2].ShouldContain("word900");
         check.Checks.ShouldBe(1, "the same size is checked once");
     }

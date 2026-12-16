@@ -224,8 +224,8 @@ internal static class SessionsCapture
         File.WriteAllBytes(pngPath, PngWriter.Encode(renderer.Surface.Pixels, width, height));
         var rowsPath = pngPath + ".rows.txt";
         var open = page == PilotPage.Flights ? flights?.Lines.FirstOrDefault(l => l.Code == openFlight) : null;
-        File.WriteAllText(rowsPath, open is not null
-            ? FlightDetail.From(open, flights!.AsOf, spend?.Flights.FirstOrDefault(f => f.Flight == open.Code)).ToDump() + "\n"
+        File.WriteAllText(rowsPath, open is not null && flights is not null
+            ? FlightDetail.From(open, flights.AsOf, spend?.Flights.FirstOrDefault(f => f.Flight == open.Code)).ToDump() + "\n"
             : page == PilotPage.Flights && flights is not null
             ? string.Concat(flights.Lines.Select(l => l.ToDumpLine() + "\n"))
             : page == PilotPage.Repos && repos is not null

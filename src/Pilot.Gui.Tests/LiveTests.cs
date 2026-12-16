@@ -155,7 +155,7 @@ internal sealed class FakeNode
     {
         lock (_lock)
         {
-            _current!.Writer.TryWrite((nodeEvent, null));
+            _current.ShouldNotBeNull().Writer.TryWrite((nodeEvent, null));
         }
     }
 
@@ -165,7 +165,7 @@ internal sealed class FakeNode
         var applied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_lock)
         {
-            _current!.Writer.TryWrite((nodeEvent, applied));
+            _current.ShouldNotBeNull().Writer.TryWrite((nodeEvent, applied));
         }
         return applied.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
@@ -175,7 +175,7 @@ internal sealed class FakeNode
     {
         lock (_lock)
         {
-            _current!.Writer.TryWrite((null, null));
+            _current.ShouldNotBeNull().Writer.TryWrite((null, null));
         }
     }
 
@@ -538,7 +538,7 @@ public sealed class SayBarTests
         // As wide as its widest entry ("Say to ended…" and the rest), every row the same, and on screen.
         menu.Select(r => r.Width).Distinct().ShouldHaveSingleItem().ShouldBeGreaterThan(80f);
         menu.ShouldAllBe(r => r.X >= 0f && r.X + r.Width <= bounds.Width);
-        menu[view.MenuItems.ToList().FindIndex(i => i.Label == "Archive")].OnClick!.Invoke(InputModifier.None);
+        menu[view.MenuItems.ToList().FindIndex(i => i.Label == "Archive")].OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         acted.ShouldHaveSingleItem().Target.ShouldBe("session/bbbb2222");
     }
 
@@ -546,7 +546,7 @@ public sealed class SayBarTests
     {
         var at = regions.FindIndex(r => r.Result is HitResult.ButtonHit hit && hit.Action == action);
         at.ShouldBeGreaterThanOrEqualTo(0, $"no {action} among {string.Join(", ", regions.Select(r => r.Result))}");
-        regions[at].OnClick!.Invoke(InputModifier.None);
+        regions[at].OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
     }
 
     [Fact]
@@ -736,11 +736,11 @@ public sealed class FlightsPageTests
 
         lines.Select(l => l.ToDumpLine()).ShouldBe(
         [
-            "TIA1611 | Planets on the GPU | tianwen #1611 | flying | no legs yet | flight/tia1611 | 2 sessions · 1 live",
-            "TIA1640 | issue #1640 | tianwen #1640 | held (waiting for TIA1611) | no legs yet | flight/tia1640 | no session",
-            "TIA1500 | issue #1500 | tianwen #1500 | landed (3h ago) | no legs yet | flight/tia1500 | no session",
+            "TIA1611 | Planets on the GPU | tianwen #1611 | At the gate (its plan is next) | no legs yet | flight/tia1611 | 2 sessions · 1 live",
+            "TIA1640 | issue #1640 | tianwen #1640 | At the gate (its plan is next, waiting for TIA1611 to land) | no legs yet | flight/tia1640 | no session",
+            "TIA1500 | issue #1500 | tianwen #1500 | Landed (3h ago) | no legs yet | flight/tia1500 | no session",
         ]);
-        new FlightsScreen(lines, "test", Live.At).Summary.ShouldBe("3 flights · 1 flying · 1 held");
+        new FlightsScreen(lines, "test", Live.At).Summary.ShouldBe("3 flights · 2 at the gate");
     }
 
     [Fact]
@@ -765,6 +765,7 @@ public sealed class FlightsPageTests
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
         var flights = new FlightsScreen(FlightLine.Build([Flight("TIA1611", FlightState.Flying), Flight("TIA1640", FlightState.Held, ["TIA1611"])], [], Live.At), "test", Live.At);
         chrome.Flights.Mode = FlightsViewMode.List;
+        chrome.Play.ShowEverything();
 
         chrome.Show(PilotPage.Flights);
         chrome.Render(new SessionsScreen([], "test", Live.At), flights, new RectF32(0, 0, 1280, 800));

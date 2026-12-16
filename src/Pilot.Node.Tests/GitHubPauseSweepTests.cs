@@ -121,7 +121,7 @@ public sealed class GitHubPauseSweepTestsOfTheUnreadHeadReview : ReviewTestsBase
         (await Run(Verbs.Review, $"flight/{code}", Reviewer(code), "changes", "fix it")).Ok.ShouldBeTrue();
         NodeAdvances();
         var read = Git(flight.Worktree, "rev-parse", "HEAD");
-        _state.PutFlight(F(code) with { Review = F(code).Review! with { ReviewedHead = read } });
+        _state.PutFlight(F(code) with { Review = F(code).Review.ShouldNotBeNull() with { ReviewedHead = read } });
         File.WriteAllText(Path.Combine(flight.Worktree, "later.txt"), "more\n");
         Git(flight.Worktree, "add", ".");
         Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "later");
@@ -139,7 +139,7 @@ public sealed class GitHubPauseSweepTestsOfTheUnreadHeadReview : ReviewTestsBase
 
         StepCards().ShouldBeEmpty();
         _workers.Started.Count.ShouldBe(started);
-        F(code).Review!.ReviewedHead.ShouldBe(read);
+        F(code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(read);
 
         // Past the end, GitHub answering: the head is pushed and the reviewer starts.
         _github.ArmedUnknown = false;
@@ -150,6 +150,6 @@ public sealed class GitHubPauseSweepTestsOfTheUnreadHeadReview : ReviewTestsBase
 
         StepCards().ShouldBeEmpty();
         _workers.Started.Count.ShouldBe(started + 1);
-        F(code).Review!.ReviewedHead.ShouldBe(head);
+        F(code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(head);
     }
 }

@@ -17,7 +17,12 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node
+    {
+        get => _nodeOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _node is not set yet");
+        set => _nodeOrNull = value;
+    }
 
     public async ValueTask InitializeAsync() => _node = await NodeHarness.StartAsync(Ct);
 
@@ -94,7 +99,7 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
     {
         var reply = await ReadOne(uri);
         reply.GetProperty("error").GetProperty("code").GetInt32().ShouldBe(-32002);
-        return reply.GetProperty("error").GetProperty("message").GetString()!;
+        return reply.GetProperty("error").GetProperty("message").GetString().ShouldNotBeNull();
     }
 
     private static JsonElement Contents(JsonElement reply) => reply.GetProperty("result").GetProperty("contents")[0];
@@ -127,13 +132,13 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
         await Published();
         var list = Contents(await ReadOne("pilot://designs"));
         list.GetProperty("mimeType").GetString().ShouldBe("application/json");
-        var rows = JsonDocument.Parse(list.GetProperty("text").GetString()!).RootElement;
+        var rows = JsonDocument.Parse(list.GetProperty("text").GetString().ShouldNotBeNull()).RootElement;
         rows.GetArrayLength().ShouldBe(1);
         rows[0].GetProperty("id").GetString().ShouldBe("DSN-1");
         rows[0].GetProperty("current").GetInt32().ShouldBe(1);
 
         var record = Contents(await ReadOne("pilot://designs/DSN-1"));
-        var detail = JsonDocument.Parse(record.GetProperty("text").GetString()!).RootElement;
+        var detail = JsonDocument.Parse(record.GetProperty("text").GetString().ShouldNotBeNull()).RootElement;
         detail.GetProperty("row").GetProperty("id").GetString().ShouldBe("DSN-1");
         detail.GetProperty("versions").GetArrayLength().ShouldBe(1);
     }
@@ -144,7 +149,7 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
         await Published();
         var current = Contents(await ReadOne("pilot://designs/DSN-1/document"));
         current.GetProperty("mimeType").GetString().ShouldBe("text/markdown");
-        var text = current.GetProperty("text").GetString()!;
+        var text = current.GetProperty("text").GetString().ShouldNotBeNull();
         text.ShouldContain("# A fleet screen");
         text.ShouldContain("[render of home](pilot://designs/DSN-1/versions/1/screens/home)");
         text.ShouldContain("[render of settings](pilot://designs/DSN-1/versions/1/screens/settings)");
@@ -152,7 +157,7 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
 
         // A version by its number reads the same; the draft links to the draft's renders.
         Contents(await ReadOne("pilot://designs/DSN-1/versions/1/document")).GetProperty("text").GetString().ShouldBe(text);
-        var draft = Contents(await ReadOne("pilot://designs/DSN-1/draft/document")).GetProperty("text").GetString()!;
+        var draft = Contents(await ReadOne("pilot://designs/DSN-1/draft/document")).GetProperty("text").GetString().ShouldNotBeNull();
         draft.ShouldContain("[render of home](pilot://designs/DSN-1/draft/screens/home)");
     }
 
@@ -168,18 +173,18 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
         var uris = replies[1].GetProperty("result").GetProperty("resources").EnumerateArray().Select(r => r.GetProperty("uri").GetString()).ToArray();
         uris.Skip(4).ShouldBe(["pilot://designs", "pilot://designs/TIA-DSN3", "pilot://designs/TIA-DSN3/document", "pilot://designs/TIA-DSN3/chat"]);
 
-        var byShown = Contents(await ReadOne("pilot://designs/TIA-DSN3/document")).GetProperty("text").GetString()!;
-        var byKey = Contents(await ReadOne("pilot://designs/DSN-1/document")).GetProperty("text").GetString()!;
+        var byShown = Contents(await ReadOne("pilot://designs/TIA-DSN3/document")).GetProperty("text").GetString().ShouldNotBeNull();
+        var byKey = Contents(await ReadOne("pilot://designs/DSN-1/document")).GetProperty("text").GetString().ShouldNotBeNull();
         byKey.ShouldBe(byShown);
         byShown.ShouldContain("[render of home](pilot://designs/TIA-DSN3/versions/1/screens/home)");
 
-        var record = JsonDocument.Parse(Contents(await ReadOne("pilot://designs/TIA-DSN3")).GetProperty("text").GetString()!).RootElement;
+        var record = JsonDocument.Parse(Contents(await ReadOne("pilot://designs/TIA-DSN3")).GetProperty("text").GetString().ShouldNotBeNull()).RootElement;
         record.GetProperty("row").GetProperty("id").GetString().ShouldBe("DSN-1");
         record.GetProperty("row").GetProperty("repoId").GetString().ShouldBe("TIA-DSN3");
         Contents(await ReadOne("pilot://designs/TIA-DSN3/chat")).GetProperty("mimeType").GetString().ShouldBe("application/json");
         Contents(await ReadOne("pilot://designs/DSN-1/chat")).GetProperty("mimeType").GetString().ShouldBe("application/json");
-        Convert.FromBase64String(Contents(await ReadOne("pilot://designs/TIA-DSN3/versions/1/screens/home")).GetProperty("blob").GetString()!)
-            .ShouldBe(Convert.FromBase64String(Contents(await ReadOne("pilot://designs/DSN-1/versions/1/screens/home")).GetProperty("blob").GetString()!));
+        Convert.FromBase64String(Contents(await ReadOne("pilot://designs/TIA-DSN3/versions/1/screens/home")).GetProperty("blob").GetString().ShouldNotBeNull())
+            .ShouldBe(Convert.FromBase64String(Contents(await ReadOne("pilot://designs/DSN-1/versions/1/screens/home")).GetProperty("blob").GetString().ShouldNotBeNull()));
     }
 
     [Fact]
@@ -220,14 +225,14 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
 
         var png = Contents(await ReadOne("pilot://designs/DSN-1/versions/1/screens/home"));
         png.GetProperty("mimeType").GetString().ShouldBe("image/png");
-        Convert.FromBase64String(png.GetProperty("blob").GetString()!).ShouldBe(await File.ReadAllBytesAsync(file, Ct));
+        Convert.FromBase64String(png.GetProperty("blob").GetString().ShouldNotBeNull()).ShouldBe(await File.ReadAllBytesAsync(file, Ct));
         png.TryGetProperty("text", out _).ShouldBeFalse();
 
         var terminal = Contents(await ReadOne("pilot://designs/DSN-1/versions/1/screens/home?size=80x24"));
-        Convert.FromBase64String(terminal.GetProperty("blob").GetString()!).ShouldBe([1, 2, 3, 4, 5]);
+        Convert.FromBase64String(terminal.GetProperty("blob").GetString().ShouldNotBeNull()).ShouldBe([1, 2, 3, 4, 5]);
 
         var draftFile = Path.Combine(DesignFolder(), "draft", "renders", "home.png");
-        Convert.FromBase64String(Contents(await ReadOne("pilot://designs/DSN-1/draft/screens/home")).GetProperty("blob").GetString()!)
+        Convert.FromBase64String(Contents(await ReadOne("pilot://designs/DSN-1/draft/screens/home")).GetProperty("blob").GetString().ShouldNotBeNull())
             .ShouldBe(await File.ReadAllBytesAsync(draftFile, Ct));
     }
 
@@ -252,9 +257,9 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
         {
             var png = Contents(await ReadOne(uri));
             png.GetProperty("mimeType").GetString().ShouldBe("image/png");
-            Convert.FromBase64String(png.GetProperty("blob").GetString()!).Length.ShouldBeGreaterThan(0);
+            Convert.FromBase64String(png.GetProperty("blob").GetString().ShouldNotBeNull()).Length.ShouldBeGreaterThan(0);
         }
-        var document = Contents(await ReadOne("pilot://designs/DSN-1/versions/1/document")).GetProperty("text").GetString()!;
+        var document = Contents(await ReadOne("pilot://designs/DSN-1/versions/1/document")).GetProperty("text").GetString().ShouldNotBeNull();
         document.ShouldContain("pilot://designs/DSN-1/versions/1/screens/home");
     }
 
@@ -265,7 +270,7 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
         (await Pilot("design", "say", "DSN-1", "--", "wider please")).Exit.ShouldBe(0);
         var chat = Contents(await ReadOne("pilot://designs/DSN-1/chat"));
         chat.GetProperty("mimeType").GetString().ShouldBe("application/json");
-        var text = chat.GetProperty("text").GetString()!;
+        var text = chat.GetProperty("text").GetString().ShouldNotBeNull();
         JsonDocument.Parse(text).RootElement.ValueKind.ShouldBe(JsonValueKind.Object);
         text.ShouldContain("wider please");
     }
@@ -314,12 +319,12 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
         // A published version's files are read-only.
         var prototypeFile = DesignPaths.PrototypeFile(Version1());
         File.SetAttributes(prototypeFile, FileAttributes.Normal);
-        var prototype = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(prototypeFile, Ct))!.AsObject();
+        var prototype = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(prototypeFile, Ct)).ShouldNotBeNull().AsObject();
         prototype["targets"] = System.Text.Json.Nodes.JsonNode.Parse(targets);
         await File.WriteAllTextAsync(prototypeFile, prototype.ToJsonString(), Ct);
 
         var png = Contents(await ReadOne("pilot://designs/DSN-1/versions/1/screens/home"));
-        Convert.FromBase64String(png.GetProperty("blob").GetString()!).ShouldBe(await File.ReadAllBytesAsync(Path.Combine(renders, render), Ct));
+        Convert.FromBase64String(png.GetProperty("blob").GetString().ShouldNotBeNull()).ShouldBe(await File.ReadAllBytesAsync(Path.Combine(renders, render), Ct));
         (await Refused("pilot://designs/DSN-1/versions/1/screens/nope")).ShouldContain("no screen nope");
     }
 
@@ -332,7 +337,7 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
         File.Move(Path.Combine(renders, "home.png"), Path.Combine(renders, "home.Desktop.png"));
         var prototypeFile = DesignPaths.PrototypeFile(Version1());
         File.SetAttributes(prototypeFile, FileAttributes.Normal);
-        var prototype = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(prototypeFile, Ct))!.AsObject();
+        var prototype = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(prototypeFile, Ct)).ShouldNotBeNull().AsObject();
         prototype["targets"] = System.Text.Json.Nodes.JsonNode.Parse("""[{"name":"Phone/Portrait","width":390,"height":844}]""");
         await File.WriteAllTextAsync(prototypeFile, prototype.ToJsonString(), Ct);
 
@@ -479,33 +484,33 @@ public sealed class McpDesignResourcesTests : IAsyncLifetime
                 .ShouldContain("pilot://designs/{id}/versions/{version}/screens/{screen}{?size}");
 
             var record = Contents(await Ask(Read(4, "pilot://designs/DSN-1")));
-            JsonDocument.Parse(record.GetProperty("text").GetString()!).RootElement.GetProperty("row").GetProperty("id").GetString().ShouldBe("DSN-1");
+            JsonDocument.Parse(record.GetProperty("text").GetString().ShouldNotBeNull()).RootElement.GetProperty("row").GetProperty("id").GetString().ShouldBe("DSN-1");
             var document = Contents(await Ask(Read(5, "pilot://designs/DSN-1/document")));
             document.GetProperty("mimeType").GetString().ShouldBe("text/markdown");
-            document.GetProperty("text").GetString()!.ShouldContain("[render of home](pilot://designs/DSN-1/versions/1/screens/home)");
+            document.GetProperty("text").GetString().ShouldNotBeNull().ShouldContain("[render of home](pilot://designs/DSN-1/versions/1/screens/home)");
             var png = Contents(await Ask(Read(6, "pilot://designs/DSN-1/versions/1/screens/home")));
-            Convert.FromBase64String(png.GetProperty("blob").GetString()!).ShouldBe(await File.ReadAllBytesAsync(Path.Combine(Version1(), "renders", "home.png"), Ct));
-            Contents(await Ask(Read(7, "pilot://designs/DSN-1/draft/document"))).GetProperty("text").GetString()!.ShouldContain("draft/screens/home");
-            Contents(await Ask(Read(9, "pilot://designs/DSN-1/versions/1/document"))).GetProperty("text").GetString()!.ShouldContain("versions/1/screens/home");
+            Convert.FromBase64String(png.GetProperty("blob").GetString().ShouldNotBeNull()).ShouldBe(await File.ReadAllBytesAsync(Path.Combine(Version1(), "renders", "home.png"), Ct));
+            Contents(await Ask(Read(7, "pilot://designs/DSN-1/draft/document"))).GetProperty("text").GetString().ShouldNotBeNull().ShouldContain("draft/screens/home");
+            Contents(await Ask(Read(9, "pilot://designs/DSN-1/versions/1/document"))).GetProperty("text").GetString().ShouldNotBeNull().ShouldContain("versions/1/screens/home");
             var terminal = Contents(await Ask(Read(10, "pilot://designs/DSN-1/versions/1/screens/home?size=80x24")));
-            Convert.FromBase64String(terminal.GetProperty("blob").GetString()!).ShouldBe([1, 2, 3, 4, 5]);
+            Convert.FromBase64String(terminal.GetProperty("blob").GetString().ShouldNotBeNull()).ShouldBe([1, 2, 3, 4, 5]);
             Contents(await Ask(Read(11, "pilot://designs/DSN-1/draft/screens/home"))).GetProperty("mimeType").GetString().ShouldBe("image/png");
-            JsonDocument.Parse(Contents(await Ask(Read(12, "pilot://designs/DSN-1/chat"))).GetProperty("text").GetString()!).RootElement.ValueKind.ShouldBe(JsonValueKind.Object);
+            JsonDocument.Parse(Contents(await Ask(Read(12, "pilot://designs/DSN-1/chat"))).GetProperty("text").GetString().ShouldNotBeNull()).RootElement.ValueKind.ShouldBe(JsonValueKind.Object);
             var unknown = (await Ask(Read(14, "pilot://designs/DSN-9"))).GetProperty("error");
             unknown.GetProperty("code").GetInt32().ShouldBe(-32002);
-            unknown.GetProperty("message").GetString()!.ShouldContain("no design DSN-9");
+            unknown.GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("no design DSN-9");
             var noScreen = (await Ask(Read(15, "pilot://designs/DSN-1/versions/1/screens/nope"))).GetProperty("error");
             noScreen.GetProperty("code").GetInt32().ShouldBe(-32002);
-            noScreen.GetProperty("message").GetString()!.ShouldContain("no screen nope");
+            noScreen.GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("no screen nope");
             var noSize = (await Ask(Read(16, "pilot://designs/DSN-1/versions/1/screens/home?size=5x5"))).GetProperty("error");
             noSize.GetProperty("code").GetInt32().ShouldBe(-32002);
-            noSize.GetProperty("message").GetString()!.ShouldContain("5x5");
+            noSize.GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("5x5");
             var badSize = (await Ask(Read(17, "pilot://designs/DSN-1/versions/1/screens/home?size=huge"))).GetProperty("error");
             badSize.GetProperty("code").GetInt32().ShouldBe(-32002);
-            badSize.GetProperty("message").GetString()!.ShouldContain("terminal size");
+            badSize.GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("terminal size");
             var refused = await Ask(Read(8, "pilot://designs/DSN-1/versions/9/document"));
             refused.GetProperty("error").GetProperty("code").GetInt32().ShouldBe(-32002);
-            refused.GetProperty("error").GetProperty("message").GetString()!.ShouldContain("v1");
+            refused.GetProperty("error").GetProperty("message").GetString().ShouldNotBeNull().ShouldContain("v1");
         }
         finally
         {

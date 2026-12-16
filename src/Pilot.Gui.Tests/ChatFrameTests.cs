@@ -188,7 +188,7 @@ public sealed partial class ChatFrameTests
         for (var i = 0; i < 150; i++)
         {
             var words = $"why did flight {i} land, and what would you change? {LongLine}";
-            feed.Add(new TranscriptEntry { Index = feed.Count, Kind = TranscriptKind.User, At = At, SendId = $"sent-{i}", Text = CardContext.Clip(CardContext.Compose(card, "DE1", null, words), TranscriptPage.TextLimit)! });
+            feed.Add(new TranscriptEntry { Index = feed.Count, Kind = TranscriptKind.User, At = At, SendId = $"sent-{i}", Text = CardContext.Clip(CardContext.Compose(card, "DE1", null, words), TranscriptPage.TextLimit).ShouldNotBeNull() });
             feed.Add(new TranscriptEntry { Index = feed.Count, Kind = TranscriptKind.Assistant, At = At, Text = string.Join("\n\n", Enumerable.Range(0, 8).Select(p => $"Paragraph {p} of the long reply {i}: the build is green and the tests pass. {LongLine}")) });
         }
         using var renderer = new RgbaImageRenderer(1600, 900);

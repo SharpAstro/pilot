@@ -104,7 +104,7 @@ internal sealed class MachineGpuCounters : IDisposable
         {
             return null;
         }
-        return MachineSampler.ParseGpu(_engines, _memory, _totals!);
+        return _totals is { } totals ? MachineSampler.ParseGpu(_engines, _memory, totals) : null;
     }
 
     private const uint MoreData = 0x800007D2;

@@ -450,8 +450,8 @@ public sealed class UnrelatedFailureTests : LegCommanderTestsBase
             new() { Number = 2, Title = "BarTests fails on ubuntu" },
             new() { Number = 3, Title = "BarTests.Breaks times out" },
         ];
-        UnrelatedFailures.Matching(open, "BarTests.Breaks")!.Number.ShouldBe(3);
-        UnrelatedFailures.Matching(open, "BarTests.Other")!.Number.ShouldBe(2);
+        UnrelatedFailures.Matching(open, "BarTests.Breaks").ShouldNotBeNull().Number.ShouldBe(3);
+        UnrelatedFailures.Matching(open, "BarTests.Other").ShouldNotBeNull().Number.ShouldBe(2);
         UnrelatedFailures.Matching(open, "BazTests.Other").ShouldBeNull();
         UnrelatedFailures.FailedTests("error CS1002: ; expected").ShouldBeNull();
         UnrelatedFailures.FailedTests(Failing("Ns.BarTests.Breaks(x: 1)")).ShouldBe(["BarTests.Breaks"]);
@@ -473,7 +473,7 @@ public sealed class UnrelatedFailureTests : LegCommanderTestsBase
         UnrelatedFailures.Only(check, "EphemerisTests.Loads").ShouldBe(
             "dotnet test T -c Release --filter-method *.EphemerisTests.Loads -- --report-trx");
         UnrelatedFailures.Only("dotnet test T --filter-class A --filter-method B.C", "X.Y").ShouldBe("dotnet test T --filter-method *.X.Y");
-        UnrelatedFailures.Excluding(check, ["A"])!.Replace("--filter-", "").ShouldNotContain("--filter");
+        UnrelatedFailures.Excluding(check, ["A"]).ShouldNotBeNull().Replace("--filter-", "").ShouldNotContain("--filter");
     }
 
     [Fact]
@@ -488,8 +488,8 @@ public sealed class UnrelatedFailureTests : LegCommanderTestsBase
     public void ThePlatformWildcardStopsAtANameBoundary()
     {
         // *.A matches Ns.A but not Ns.BA, which a bare *A would
-        UnrelatedFailures.Excluding("dotnet test T --filter-class F", ["A"])!.ShouldContain("--filter-not-class *.A");
-        UnrelatedFailures.Excluding("dotnet test T --filter-class F", ["A"])!.ShouldNotContain(" *A");
+        UnrelatedFailures.Excluding("dotnet test T --filter-class F", ["A"]).ShouldNotBeNull().ShouldContain("--filter-not-class *.A");
+        UnrelatedFailures.Excluding("dotnet test T --filter-class F", ["A"]).ShouldNotBeNull().ShouldNotContain(" *A");
     }
 
     [Fact]
@@ -502,7 +502,7 @@ public sealed class UnrelatedFailureTests : LegCommanderTestsBase
     public void ExcludingRewritesAVsTestSegmentAndAPlatformSegmentOfOneCheckEachInItsOwnTerms()
     {
         var check = "dotnet test A --filter 'FullyQualifiedName~X' && dotnet test B --filter-class Y";
-        UnrelatedFailures.Excluding(check, ["Z"])!.ShouldBe(
+        UnrelatedFailures.Excluding(check, ["Z"]).ShouldNotBeNull().ShouldBe(
             "dotnet test A --filter '(FullyQualifiedName~X)&FullyQualifiedName!~Z' && dotnet test B --filter-class Y --filter-not-class *.Z");
     }
 
@@ -511,7 +511,7 @@ public sealed class UnrelatedFailureTests : LegCommanderTestsBase
     {
         // #1092: the shape the offsets must survive: a segment left as it is ahead of one that grows, and one after it.
         var check = "dotnet test A --filter-query /*/*/Foo/* && dotnet test B --filter 'FullyQualifiedName~X' && dotnet test C --filter-query /*/*/Bar/*";
-        UnrelatedFailures.Excluding(check, ["Z"])!.ShouldBe(
+        UnrelatedFailures.Excluding(check, ["Z"]).ShouldNotBeNull().ShouldBe(
             "dotnet test A --filter-query /*/*/Foo/* && dotnet test B --filter '(FullyQualifiedName~X)&FullyQualifiedName!~Z' && dotnet test C --filter-query /*/*/Bar/*");
     }
 
@@ -519,7 +519,7 @@ public sealed class UnrelatedFailureTests : LegCommanderTestsBase
     public void ExcludingANestedClassLeavesItOutByItsWholeName()
     {
         // #1092: a nested class's runner name is Outer+Inner; the VSTest form excludes by that name, the platform form by *.Outer+Inner.
-        UnrelatedFailures.Excluding("dotnet test A --filter 'FullyQualifiedName~X'", ["Outer+Inner"])!.ShouldBe(
+        UnrelatedFailures.Excluding("dotnet test A --filter 'FullyQualifiedName~X'", ["Outer+Inner"]).ShouldNotBeNull().ShouldBe(
             "dotnet test A --filter '(FullyQualifiedName~X)&FullyQualifiedName!~Outer+Inner'");
     }
 }

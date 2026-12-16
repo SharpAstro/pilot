@@ -51,6 +51,24 @@ internal sealed class FlightMapLayerState
     /// <summary>Where the palette sits and whether it is rolled up; pinned to the right edge by default.</summary>
     public FloatingPaletteState Palette { get; } = new() { Side = Layout.DockSide.Right };
 
+    /// <summary>The palette's own scroll, for a map shorter than its rows.</summary>
+    public ListScrollController MenuScroll { get; } = new() { Mode = ScrollBarMode.None };
+
+    /// <summary>
+    /// After a frame's layout: the menu has a scroll bar only while some of its rows are out of sight, since the engine keeps the bar's column free
+    /// whether it draws one or not. True when that changed and the menu is to be drawn again.
+    /// </summary>
+    public bool NoteMenuFit()
+    {
+        var mode = MenuScroll.MaxOffset > 0f ? ScrollBarMode.Interactive : ScrollBarMode.None;
+        if (mode == MenuScroll.Mode)
+        {
+            return false;
+        }
+        MenuScroll.Mode = mode;
+        return true;
+    }
+
     /// <summary>
     /// A layer was changed, or the palette was moved or rolled up: the settings file writes itself (once the pointer is still) and
     /// the window asks for a frame.
@@ -112,7 +130,7 @@ internal static class FlightMapLayers
     public static readonly ImmutableArray<FlightMapLayer> All =
     [
         new("Landed", "landed", static s => s.ShowLanded, static (s, v) => s.ShowLanded = v),
-        new("Held", "held", static s => s.ShowHeld, static (s, v) => s.ShowHeld = v),
+        new("Waiting on a flight", "held", static s => s.ShowHeld, static (s, v) => s.ShowHeld = v),
         new("Arcs only", "arcs", static s => s.ArcsOnly, static (s, v) => s.ArcsOnly = v),
         // On picks the first node on the page (the one the window runs on); the rows under it pick another.
         new("One node", "node", static s => s.OnlyNode is not null, static (s, v) => s.OnlyNode = v ? s.Nodes.FirstOrDefault().Key : null,
@@ -137,7 +155,7 @@ internal static class FlightMapLayers
         }
         if (!state.ShowHeld && lines.Any(l => l.Row.State == FlightState.Held))
         {
-            why.Add("Held is off");
+            why.Add("Waiting on a flight is off");
         }
         if (state.OnlyNode is { } node && lines.Any(l => (l.Node?.Key ?? "") != node))
         {
@@ -229,7 +247,9 @@ internal static class FlightMapLayerPalette
     public static Layout.Node Build(FlightMapLayerState state, Palette palette, float fontSize, DesignScale scale, Action? onChanged = null)
     {
         var colors = ColorsOf(palette);
-        return FloatingPalette.Build(state.Palette, "LAYERS", ItemsFor(state).AsSpan(), in colors, fontSize, GripAction,
+        var menu = FloatingPalette.Build(state.Palette, "LAYERS", ItemsFor(state).AsSpan(), in colors, fontSize, GripAction,
             action => Press(state, action), scale, onChanged, panelWidth: PanelWidth);
+        // The engine keeps the panel no taller than the map, and its rows scroll in it: in a short window the lower ones lay over the flight's panel below.
+        return menu is Layout.Node.Anchored { Child: var panel } floating ? floating with { Child = panel.WithScroll(state.MenuScroll) } : menu;
     }
 }

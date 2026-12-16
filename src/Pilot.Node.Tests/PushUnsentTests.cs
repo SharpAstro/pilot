@@ -95,10 +95,10 @@ public sealed class PushUnsentTests : IDisposable
         var cards = Unsent();
         cards.ShouldAllBe(c => c.Kind == "push-unsent");
         cards.ShouldAllBe(c => c.Bin == CardBin.ForYou);
-        var remote = cards.Single(c => c.Detail!.Contains(RemoteInactive));
+        var remote = cards.Single(c => c.Detail.ShouldNotBeNull().Contains(RemoteInactive));
         remote.Detail.ShouldNotBeNull().ShouldContain("tianwen#2483: press Allow one more fix round");
         remote.Title.ShouldBe("A push the watchtower asked for was not sent");
-        var terminal = cards.Single(c => c.Detail!.Contains(TerminalActive));
+        var terminal = cards.Single(c => c.Detail.ShouldNotBeNull().Contains(TerminalActive));
         terminal.Detail.ShouldNotBeNull().ShouldContain("pilot#1861: review passed");
     }
 
@@ -113,7 +113,7 @@ public sealed class PushUnsentTests : IDisposable
 
         process.Emit(Call("p2", "PushNotification", "second words"));
         process.Emit(Result("p2", RemoteInactive));
-        await UntilAsync(() => Unsent().Single().Detail!.Contains("second words"), "the repeat to update the card");
+        await UntilAsync(() => Unsent().Single().Detail.ShouldNotBeNull().Contains("second words"), "the repeat to update the card");
         Unsent().Single().Id.ShouldBe(id, "one card per reason");
         Unsent().Single().Detail.ShouldNotBeNull().ShouldContain("2 times");
 

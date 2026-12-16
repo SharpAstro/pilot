@@ -121,6 +121,6 @@ public sealed class FirstSnapshotStagesTests(Xunit.ITestOutputHelper output)
         var seen = feed.Version;
         infoAnswer.SetResult(Info());
         await Until(() => feed.Version > seen && feed.Node is not null);
-        feed.Node!.MachinePrefix.ShouldBe("SE1");
+        feed.Node.ShouldNotBeNull().MachinePrefix.ShouldBe("SE1");
     }
 }

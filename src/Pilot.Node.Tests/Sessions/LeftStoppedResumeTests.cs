@@ -130,18 +130,18 @@ public sealed class LeftStoppedResumeTests : IDisposable
         var release = await FirstNodeCutMidStopAsync();
         try
         {
-            NewLedger().Find([Worker])!.ResumeMark.ShouldNotBeNull().Text.ShouldBe("the marker");
+            NewLedger().Find([Worker]).ShouldNotBeNull().ResumeMark.ShouldNotBeNull().Text.ShouldBe("the marker");
 
             var node = await RestartAsync();
             node.Ledger.LeftMidResume([Worker]).ShouldBeTrue();
-            node.Ledger.Find([Worker])!.EndReason.ShouldBeNull();
+            node.Ledger.Find([Worker]).ShouldNotBeNull().EndReason.ShouldBeNull();
             await TellEndAsync(node);
 
             node.Delivery.Calls.ShouldBe([$"resume {AgentRows.SessionB}"]);
             _log.ToString().ShouldContain("outcome=resumed");
             _log.ToString().ShouldNotContain("owner ended");
             _dropped.ShouldBeEmpty();
-            node.Ledger.Find([Worker])!.ResumeMark.ShouldBeNull();
+            node.Ledger.Find([Worker]).ShouldNotBeNull().ResumeMark.ShouldBeNull();
         }
         finally
         {
@@ -182,7 +182,7 @@ public sealed class LeftStoppedResumeTests : IDisposable
 
         node.Delivery.Calls.ShouldBe([$"resume {AgentRows.SessionB}"]);
         node.Delivery.Resumes.Single().Text.ShouldBe(NodeVoice.Prefix + "your job is still running");
-        node.Ledger.Find([Worker])!.ResumeMark.ShouldBeNull();
+        node.Ledger.Find([Worker]).ShouldNotBeNull().ResumeMark.ShouldBeNull();
         await node.Tracker.PollAsync(Ct);
         await node.Tracker.PollAsync(Ct);
         node.State.Sessions().Single(s => s.Id == Worker).State.ShouldNotBe(SessionState.Ended);
@@ -208,7 +208,7 @@ public sealed class LeftStoppedResumeTests : IDisposable
         await node.Messenger.RetryInterruptedAsync(Ct);
 
         node.Delivery.Calls.ShouldBeEmpty();
-        node.Ledger.Find([Worker])!.ResumeMark.ShouldNotBeNull();
+        node.Ledger.Find([Worker]).ShouldNotBeNull().ResumeMark.ShouldNotBeNull();
         _log.ToString().ShouldContain("left to its sender");
         await node.Tracker.PollAsync(Ct);
         await node.Tracker.PollAsync(Ct);
@@ -219,7 +219,7 @@ public sealed class LeftStoppedResumeTests : IDisposable
         node.Delivery.Calls.ShouldBe([$"resume {AgentRows.SessionB}"]);
         _log.ToString().ShouldContain("outcome=resumed");
         _log.ToString().ShouldNotContain("owner ended");
-        node.Ledger.Find([Worker])!.ResumeMark.ShouldBeNull();
+        node.Ledger.Find([Worker]).ShouldNotBeNull().ResumeMark.ShouldBeNull();
         _dropped.ShouldBeEmpty();
     }
 }

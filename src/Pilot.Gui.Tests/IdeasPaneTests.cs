@@ -84,7 +84,7 @@ public sealed class IdeasPaneTests
     }
 
     private static void Click(List<ClickableRegion> regions, string action) =>
-        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
     private static IEnumerable<string> Actions(List<ClickableRegion> regions) =>
         regions.Select(r => r.Result).OfType<HitResult.ButtonHit>().Select(b => b.Action);
@@ -144,7 +144,7 @@ public sealed class IdeasPaneTests
         var screen = Sample();
         Draw(chrome, screen);
         chrome.Ideas.NoteInput.InsertText("Cache the sky chart tiles");
-        await chrome.Ideas.NoteInput.OnCommit!("Cache the sky chart tiles");
+        await chrome.Ideas.NoteInput.OnCommit.ShouldNotBeNull()("Cache the sky chart tiles");
 
         sent.Count.ShouldBe(1);
         sent[0].Verb.ShouldBe(Verbs.NoteIdea);
@@ -176,9 +176,9 @@ public sealed class IdeasPaneTests
         Draw(chrome, screen);
 
         chrome.Ideas.NoteInput.InsertText("Scale status images to the terminal's width, up to three times");
-        var first = chrome.Ideas.NoteInput.OnCommit!("");
+        var first = chrome.Ideas.NoteInput.OnCommit.ShouldNotBeNull()("");
         chrome.Ideas.NoteInput.InsertText("A second idea");
-        var second = chrome.Ideas.NoteInput.OnCommit!("");
+        var second = chrome.Ideas.NoteInput.OnCommit.ShouldNotBeNull()("");
 
         // Both went to the node at once: the second did not wait for the first.
         sent.ShouldBe(2);
@@ -211,7 +211,7 @@ public sealed class IdeasPaneTests
         Spoken(renderer, chrome, screen, 1280).ShouldNotContain("Show a noted idea at once");
 
         chrome.Ideas.NoteInput.InsertText("Show a noted idea at once");
-        await chrome.Ideas.NoteInput.OnCommit!("");
+        await chrome.Ideas.NoteInput.OnCommit.ShouldNotBeNull()("");
 
         chrome.Ideas.Said.ShouldBe("noted I550");
         var spoken = Spoken(renderer, chrome, screen, 1280);
@@ -235,7 +235,7 @@ public sealed class IdeasPaneTests
         Draw(chrome, Sample());
         chrome.Ideas.NoteInput.InsertText("Cache tiles\nKeyed by chart centre and zoom.\n\n- evict by age");
         chrome.Ideas.NoteInput.LineCount.ShouldBe(4);
-        await chrome.Ideas.NoteInput.OnCommit!("");
+        await chrome.Ideas.NoteInput.OnCommit.ShouldNotBeNull()("");
 
         sent[0].Args[0].ShouldBe("Cache tiles\nKeyed by chart centre and zoom.\n\n- evict by age");
         chrome.Ideas.NoteInput.Text.ShouldBe("");
@@ -248,7 +248,7 @@ public sealed class IdeasPaneTests
         var (chrome, _, _) = Chrome(renderer, new IdeaReply(true, Made: "tianwen I1829"));
         Draw(chrome, Sample());
         chrome.Ideas.NoteInput.InsertText("Dither the preview");
-        await chrome.Ideas.NoteInput.OnCommit!("");
+        await chrome.Ideas.NoteInput.OnCommit.ShouldNotBeNull()("");
         chrome.Ideas.Said.ShouldBe("noted tianwen I1829");
         chrome.Ideas.Name(Idea(1829, "x", repo: "tianwen")).ShouldBe("tianwen I1829");
         chrome.Ideas.Name(Idea(381, "x")).ShouldBe("I381");
@@ -265,7 +265,7 @@ public sealed class IdeasPaneTests
         var (chrome, _, _) = Chrome(renderer, new IdeaReply(false, "gh is not signed in"));
         Draw(chrome, Sample());
         chrome.Ideas.NoteInput.InsertText("x");
-        await chrome.Ideas.NoteInput.OnCommit!("");
+        await chrome.Ideas.NoteInput.OnCommit.ShouldNotBeNull()("");
         chrome.Ideas.Said.ShouldBe("not noted: gh is not signed in");
         Spoken(renderer, chrome, Sample()).ShouldContain("not noted: gh is not signed in");
     }
@@ -359,11 +359,11 @@ public sealed class IdeasPaneTests
         var before = sent.Count;
         chrome.Ideas.OpenOn(idea, IdeasView<RgbaImage>.Mode.Drop);
         Draw(chrome, screen);
-        await chrome.Ideas.RowInput.OnCommit!("  ");
+        await chrome.Ideas.RowInput.OnCommit.ShouldNotBeNull()("  ");
         sent.Count.ShouldBe(before);
         chrome.Ideas.OpenAction.ShouldBe(("pilot I381", IdeasView<RgbaImage>.Mode.Drop));
         chrome.Ideas.Said.ShouldBe("say why it is dropped");
-        await chrome.Ideas.RowInput.OnCommit!("duplicate of I12");
+        await chrome.Ideas.RowInput.OnCommit.ShouldNotBeNull()("duplicate of I12");
         (sent.Last().Verb, sent.Last().Target).ShouldBe((Verbs.DropIdea, "idea/pilot/I381"));
         sent.Last().Args.ShouldBe(["duplicate of I12"]);
 
@@ -375,7 +375,7 @@ public sealed class IdeasPaneTests
         Actions(Regions(chrome, screen)).ShouldContain("ideas:edit-github:pilot I381");
         chrome.Ideas.EditInput.SetCaret(0, 10);
         chrome.Ideas.EditInput.InsertText(" in the GUI");
-        await chrome.Ideas.EditInput.OnCommit!(chrome.Ideas.EditInput.Text);
+        await chrome.Ideas.EditInput.OnCommit.ShouldNotBeNull()(chrome.Ideas.EditInput.Text);
         var edit = sent.Last();
         edit.Verb.ShouldBe(Verbs.EditIdea);
         edit.Target.ShouldBe("idea/pilot/I381");
@@ -405,7 +405,7 @@ public sealed class IdeasPaneTests
         var idea = screen.Ideas.First(i => i.Number == 381);
         // Claude's answer is held back until the test has seen the page waiting for it.
         var gate = hold ?? new TaskCompletionSource();
-        var answer = chrome.Ideas.Send!;
+        var answer = chrome.Ideas.Send.ShouldNotBeNull();
         chrome.Ideas.Send = async (verb, target, args, token) =>
         {
             var reply = await answer(verb, target, args, token);
@@ -451,7 +451,7 @@ public sealed class IdeasPaneTests
         chrome.Ideas.OpenOn(idea, IdeasView<RgbaImage>.Mode.Plan);
         Draw(chrome, screen, 1280, 1200);
         Click(Regions(chrome, screen), "ideas:milestone:pilot I381:m:Rings");
-        await chrome.Ideas.RowInput.OnCommit!("");
+        await chrome.Ideas.RowInput.OnCommit.ShouldNotBeNull()("");
         sent.Last().Args.ShouldBe(["Rings"]);
     }
 
@@ -467,7 +467,7 @@ public sealed class IdeasPaneTests
         text.ShouldNotContain("new milestone: v2");
         Actions(Regions(chrome, screen)).ShouldNotContain("ideas:plan-go:pilot I381");
         var before = sent.Count;
-        await chrome.Ideas.RowInput.OnCommit!("v2");
+        await chrome.Ideas.RowInput.OnCommit.ShouldNotBeNull()("v2");
         sent.Count.ShouldBe(before);
         sent.Any(s => s.Verb == Verbs.PlanIdea).ShouldBeFalse();
         chrome.Ideas.Said.ShouldContain("still choosing");
@@ -498,7 +498,7 @@ public sealed class IdeasPaneTests
         text = Spoken(renderer, chrome, screen, 1280);
         text.ShouldContain("new milestone: Lunar phases");
         text.ShouldNotContain("Rings");
-        await chrome.Ideas.RowInput.OnCommit!("Lunar phases");
+        await chrome.Ideas.RowInput.OnCommit.ShouldNotBeNull()("Lunar phases");
         sent.Last().Verb.ShouldBe(Verbs.PlanIdea);
         sent.Last().Args.ShouldBe([Verbs.NewMilestoneArg, "Lunar phases"]);
     }
@@ -511,7 +511,7 @@ public sealed class IdeasPaneTests
         var text = Spoken(renderer, chrome, screen, 1280);
         text.ShouldContain("● new milestone: Observatory · proposed");
         text.ShouldContain("Dome and roof control");
-        await chrome.Ideas.RowInput.OnCommit!("");
+        await chrome.Ideas.RowInput.OnCommit.ShouldNotBeNull()("");
         sent.Last().Args.ShouldBe([Verbs.NewMilestoneArg, "Observatory", "Dome and roof control"]);
         renderer.Dispose();
 
@@ -540,7 +540,7 @@ public sealed class IdeasPaneTests
             actions.ShouldContain("ideas:milestone:pilot I381:m:v2.3");
         }
         var before = sent.Count;
-        await chrome.Ideas.RowInput.OnCommit!("");
+        await chrome.Ideas.RowInput.OnCommit.ShouldNotBeNull()("");
         sent.Count.ShouldBe(before);
         chrome.Ideas.Said.ShouldContain("pick a milestone");
 
@@ -630,7 +630,7 @@ public sealed class IdeasPaneTests
         chrome.Ideas.EditInput.Text.ShouldBe("Ideas pane\nShow ideas in a pane.\n\n- a list");
         chrome.Ideas.EditInput.SetCaret(0, 10);
         chrome.Ideas.EditInput.InsertText("!");
-        await chrome.Ideas.EditInput.OnCommit!(chrome.Ideas.EditInput.Text);
+        await chrome.Ideas.EditInput.OnCommit.ShouldNotBeNull()(chrome.Ideas.EditInput.Text);
         sent.Last().Verb.ShouldBe(Verbs.EditIdea);
         sent.Last().Args[0].ShouldBe(read.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
         sent.Last().Args[1].ShouldBe("Ideas pane!\nShow ideas in a pane.\n\n- a list");
@@ -847,7 +847,7 @@ public sealed class IdeasPaneTests
         return uploaded;
     }
 
-    private static bool Paste(PilotChrome<RgbaImage> chrome, TextEditorState box) => box.OnKeyOverride!.Invoke(TextInputKey.Paste);
+    private static bool Paste(PilotChrome<RgbaImage> chrome, TextEditorState box) => box.OnKeyOverride.ShouldNotBeNull().Invoke(TextInputKey.Paste);
 
     [Fact]
     public async Task CtrlVOfAnImagePutsItsMarkerAtTheCaretOfTheNoteBox()
@@ -1202,7 +1202,7 @@ public sealed class IdeasPaneTests
         Spoken(renderer, chrome, screen, 1280).ShouldContain("checking whether it is ready to fly");
         // Pressed again while it runs: the button is gone, and asking again sends nothing more.
         Actions(Regions(chrome, screen, Wide, 1700)).ShouldNotContain("ideas:ready:pilot#12");
-        await chrome.Ideas.CheckReadyAsync(chrome.Ideas.Board.Find("pilot#12")!);
+        await chrome.Ideas.CheckReadyAsync(chrome.Ideas.Board.Find("pilot#12").ShouldNotBeNull());
         calls.ShouldBe(1);
         gate.SetResult();
         await Task.WhenAll(tasks);
@@ -1354,7 +1354,7 @@ public sealed class IdeasPaneTests
         var regions = Regions(chrome, screen);
         var grip = Region(regions, "ideas:drag:pilot#20");
         var press = new PointerPress(grip.X + 2, grip.Y + 2, MouseButton.Left, InputModifier.None, 1);
-        var capture = grip.OnPress!(press).ShouldNotBeNull();
+        var capture = grip.OnPress.ShouldNotBeNull()(press).ShouldNotBeNull();
         chrome.Ideas.Dragging.ShouldBe("pilot#20");
 
         // Over the milestone's header: it lights, and says what dropping does.
@@ -1371,10 +1371,10 @@ public sealed class IdeasPaneTests
         chrome.Ideas.Dragging.ShouldBeNull();
         // The node's answer is shown, and the row is still where the node last put it: only a read of the repo moves it.
         chrome.Ideas.Said.ShouldBe("the node moved #20 to v2.3");
-        chrome.Ideas.Board.SectionOf("pilot#20")!.Key.ShouldBe("none");
+        chrome.Ideas.Board.SectionOf("pilot#20").ShouldNotBeNull().Key.ShouldBe("none");
         var moved = screen with { Issues = [.. screen.Issues.Select(i => i.Number == 20 ? i with { Milestone = "v2.3" } : i)] };
         Draw(chrome, moved);
-        chrome.Ideas.Board.SectionOf("pilot#20")!.Key.ShouldBe("m:pilot/v2.3");
+        chrome.Ideas.Board.SectionOf("pilot#20").ShouldNotBeNull().Key.ShouldBe("m:pilot/v2.3");
     }
 
     [Fact]
@@ -1390,20 +1390,20 @@ public sealed class IdeasPaneTests
 
         // Let go over the pinned section (above the handle) and over the item's own section: nothing is asked.
         var divider = Region(regions, SplitHitId);
-        grip.OnPress!(Press())!.Release(new PointerMove(grip.X, divider.Y - 20, MouseButton.Left, InputModifier.None));
+        grip.OnPress.ShouldNotBeNull()(Press()).ShouldNotBeNull().Release(new PointerMove(grip.X, divider.Y - 20, MouseButton.Left, InputModifier.None));
         var own = Region(Regions(chrome, screen), "ideas:section:none");
-        grip.OnPress!(Press())!.Release(new PointerMove(own.X + 10, own.Y + 4, MouseButton.Left, InputModifier.None));
+        grip.OnPress.ShouldNotBeNull()(Press()).ShouldNotBeNull().Release(new PointerMove(own.X + 10, own.Y + 4, MouseButton.Left, InputModifier.None));
         // The right button does not lift an item.
-        grip.OnPress!(Press() with { Button = MouseButton.Right }).ShouldBeNull();
+        grip.OnPress.ShouldNotBeNull()(Press() with { Button = MouseButton.Right }).ShouldBeNull();
         await Task.WhenAll(tasks);
         sent.ShouldBeEmpty();
 
         var rings = Region(Regions(chrome, screen), "ideas:section:m:pilot/Rings");
-        grip.OnPress!(Press())!.Release(new PointerMove(rings.X + 10, rings.Y + 4, MouseButton.Left, InputModifier.None));
+        grip.OnPress.ShouldNotBeNull()(Press()).ShouldNotBeNull().Release(new PointerMove(rings.X + 10, rings.Y + 4, MouseButton.Left, InputModifier.None));
         await Task.WhenAll(tasks);
         sent.Single().Args[0].ShouldBe("Rings");
         chrome.Ideas.Said.ShouldBe("#20 not moved: pilot has no open milestone Rings");
-        chrome.Ideas.Board.SectionOf("pilot#20")!.Key.ShouldBe("none");
+        chrome.Ideas.Board.SectionOf("pilot#20").ShouldNotBeNull().Key.ShouldBe("none");
     }
 
     [Fact]
@@ -1415,14 +1415,14 @@ public sealed class IdeasPaneTests
         chrome.Ideas.SplitExtent = 200f;
         var grip = Region(Regions(chrome, screen), "ideas:drag:pilot#12");
         var none = Region(Regions(chrome, screen), "ideas:section:none");
-        grip.OnPress!(new PointerPress(grip.X + 2, grip.Y + 2, MouseButton.Left, InputModifier.None, 1))!.Release(new PointerMove(none.X + 10, none.Y + 4, MouseButton.Left, InputModifier.None));
+        grip.OnPress.ShouldNotBeNull()(new PointerPress(grip.X + 2, grip.Y + 2, MouseButton.Left, InputModifier.None, 1)).ShouldNotBeNull().Release(new PointerMove(none.X + 10, none.Y + 4, MouseButton.Left, InputModifier.None));
         await Task.WhenAll(tasks);
         (sent.Single().Verb, sent.Single().Target).ShouldBe((Verbs.SetMilestone, "issue/pilot/#12"));
         sent.Single().Args[0].ShouldBe(Verbs.NoMilestone);
 
         sent.Clear();
         var night = Region(Regions(chrome, screen), "ideas:section:m:tianwen/Night");
-        grip.OnPress!(new PointerPress(grip.X + 2, grip.Y + 2, MouseButton.Left, InputModifier.None, 1))!.Release(new PointerMove(night.X + 10, night.Y + 4, MouseButton.Left, InputModifier.None));
+        grip.OnPress.ShouldNotBeNull()(new PointerPress(grip.X + 2, grip.Y + 2, MouseButton.Left, InputModifier.None, 1)).ShouldNotBeNull().Release(new PointerMove(night.X + 10, night.Y + 4, MouseButton.Left, InputModifier.None));
         await Task.WhenAll(tasks);
         sent.ShouldBeEmpty();
         chrome.Ideas.Said.ShouldContain("is an issue of pilot");
@@ -1441,7 +1441,7 @@ public sealed class IdeasPaneTests
         var headerBefore = Region(regions, "ideas:section:none").Y;
         chrome.Ideas.SplitExtent.ShouldBeNull();
 
-        var capture = handle.OnPress!(new PointerPress(handle.X + 10, handle.Y + 3, MouseButton.Left, InputModifier.None, 1)).ShouldNotBeNull();
+        var capture = handle.OnPress.ShouldNotBeNull()(new PointerPress(handle.X + 10, handle.Y + 3, MouseButton.Left, InputModifier.None, 1)).ShouldNotBeNull();
         capture.Move(new PointerMove(handle.X + 10, handle.Y + 103, MouseButton.Left, InputModifier.None));
         capture.Release(new PointerMove(handle.X + 10, handle.Y + 103, MouseButton.Left, InputModifier.None));
         chrome.Ideas.SplitExtent.ShouldNotBeNull();
@@ -1616,7 +1616,7 @@ public sealed class IdeasPaneTests
         chrome.Ideas.ViewMode = IdeasViewMode.Canvas;
         var screen = BoardScreen();
         var grip = Region(Regions(chrome, screen), "ideas:drag:pilot#20");
-        var capture = grip.OnPress!(PressAt(grip)).ShouldNotBeNull();
+        var capture = grip.OnPress.ShouldNotBeNull()(PressAt(grip)).ShouldNotBeNull();
         chrome.Ideas.Dragging.ShouldBe("pilot#20");
 
         // Over the milestone's column: its header lights with an arrow into it, in the header, so no row moves under the pointer.
@@ -1635,9 +1635,9 @@ public sealed class IdeasPaneTests
         sent.Single().Args.ShouldBe(["v2.3", Updated.AddMinutes(20).ToString("O", System.Globalization.CultureInfo.InvariantCulture)]);
         chrome.Ideas.Dragging.ShouldBeNull();
         chrome.Ideas.Said.ShouldBe("the node moved #20 to v2.3");
-        chrome.Ideas.Board.SectionOf("pilot#20")!.Key.ShouldBe("none");
+        chrome.Ideas.Board.SectionOf("pilot#20").ShouldNotBeNull().Key.ShouldBe("none");
         Draw(chrome, screen with { Issues = [.. screen.Issues.Select(i => i.Number == 20 ? i with { Milestone = "v2.3" } : i)] });
-        chrome.Ideas.Board.SectionOf("pilot#20")!.Key.ShouldBe("m:pilot/v2.3");
+        chrome.Ideas.Board.SectionOf("pilot#20").ShouldNotBeNull().Key.ShouldBe("m:pilot/v2.3");
 
         // Letting go over its own column, over the Unsorted column (which takes no drop) or over nothing asks nothing; another repo's milestone is refused.
         sent.Clear();
@@ -1645,9 +1645,9 @@ public sealed class IdeasPaneTests
         grip = Region(Regions(chrome, screen), "ideas:drag:pilot#20");
         var own = Region(Regions(chrome, screen), "ideas:section:none");
         var unsorted = Region(Regions(chrome, screen), "ideas:section:unsorted");
-        grip.OnPress!(PressAt(grip))!.Release(MoveTo(own));
-        grip.OnPress!(PressAt(grip))!.Release(MoveTo(unsorted));
-        grip.OnPress!(PressAt(grip))!.Release(new PointerMove(5f, 5f, MouseButton.Left, InputModifier.None));
+        grip.OnPress.ShouldNotBeNull()(PressAt(grip)).ShouldNotBeNull().Release(MoveTo(own));
+        grip.OnPress.ShouldNotBeNull()(PressAt(grip)).ShouldNotBeNull().Release(MoveTo(unsorted));
+        grip.OnPress.ShouldNotBeNull()(PressAt(grip)).ShouldNotBeNull().Release(new PointerMove(5f, 5f, MouseButton.Left, InputModifier.None));
         await Task.WhenAll(tasks);
         sent.ShouldBeEmpty();
     }
@@ -1661,7 +1661,7 @@ public sealed class IdeasPaneTests
         var screen = BoardScreen();
         var grip = Region(Regions(chrome, screen), "ideas:drag:pilot#12");
         var none = Region(Regions(chrome, screen), "ideas:section:none");
-        grip.OnPress!(PressAt(grip))!.Release(MoveTo(none));
+        grip.OnPress.ShouldNotBeNull()(PressAt(grip)).ShouldNotBeNull().Release(MoveTo(none));
         await Task.WhenAll(tasks);
         (sent.Single().Verb, sent.Single().Target).ShouldBe((Verbs.SetMilestone, "issue/pilot/#12"));
         sent.Single().Args[0].ShouldBe(Verbs.NoMilestone);
@@ -1961,7 +1961,7 @@ public sealed class IdeasPaneTests
         var screen = BoardScreen();
         chrome.Ideas.DetailSplit = 1000f;
         var grip = Region(Regions(chrome, screen), "ideas:tree-drag:pilot#20");
-        var capture = grip.OnPress!(PressAt(grip)).ShouldNotBeNull();
+        var capture = grip.OnPress.ShouldNotBeNull()(PressAt(grip)).ShouldNotBeNull();
         chrome.Ideas.Dragging.ShouldBe("pilot#20");
 
         var target = Region(Regions(chrome, screen), "ideas:section:m:pilot/v2.3");
@@ -1978,25 +1978,25 @@ public sealed class IdeasPaneTests
         (sent.Single().Verb, sent.Single().Target).ShouldBe((Verbs.SetMilestone, "issue/pilot/#20"));
         sent.Single().Args[0].ShouldBe("v2.3");
         chrome.Ideas.Said.ShouldBe("the node moved #20 to v2.3");
-        chrome.Ideas.Board.SectionOf("pilot#20")!.Key.ShouldBe("none");
+        chrome.Ideas.Board.SectionOf("pilot#20").ShouldNotBeNull().Key.ShouldBe("none");
         Draw(chrome, screen with { Issues = [.. screen.Issues.Select(i => i.Number == 20 ? i with { Milestone = "v2.3" } : i)] });
-        chrome.Ideas.Board.SectionOf("pilot#20")!.Key.ShouldBe("m:pilot/v2.3");
+        chrome.Ideas.Board.SectionOf("pilot#20").ShouldNotBeNull().Key.ShouldBe("m:pilot/v2.3");
 
         // The rows of a milestone take the drop too (the section answers whole, not only its row); the Unsorted rows, the detail and the title row take none.
         sent.Clear();
         screen = BoardScreen();
         grip = Region(Regions(chrome, screen), "ideas:tree-drag:pilot#21");
         var inside = Region(Regions(chrome, screen), "ideas:row:pilot#13");
-        grip.OnPress!(PressAt(grip))!.Release(MoveTo(inside, 40f, 6f));
+        grip.OnPress.ShouldNotBeNull()(PressAt(grip)).ShouldNotBeNull().Release(MoveTo(inside, 40f, 6f));
         await Task.WhenAll(tasks);
         sent.Single().Args[0].ShouldBe("v2.3");
 
         sent.Clear();
         var unsorted = Region(Regions(chrome, screen), "ideas:section:unsorted");
         var detail = Region(Regions(chrome, screen), SplitDetail);
-        grip.OnPress!(PressAt(grip))!.Release(MoveTo(unsorted));
-        grip.OnPress!(PressAt(grip))!.Release(new PointerMove(40f, detail.Y + 40f, MouseButton.Left, InputModifier.None));
-        grip.OnPress!(PressAt(grip))!.Release(new PointerMove(40f, 10f, MouseButton.Left, InputModifier.None));
+        grip.OnPress.ShouldNotBeNull()(PressAt(grip)).ShouldNotBeNull().Release(MoveTo(unsorted));
+        grip.OnPress.ShouldNotBeNull()(PressAt(grip)).ShouldNotBeNull().Release(new PointerMove(40f, detail.Y + 40f, MouseButton.Left, InputModifier.None));
+        grip.OnPress.ShouldNotBeNull()(PressAt(grip)).ShouldNotBeNull().Release(new PointerMove(40f, 10f, MouseButton.Left, InputModifier.None));
         await Task.WhenAll(tasks);
         sent.ShouldBeEmpty();
     }
@@ -2011,11 +2011,11 @@ public sealed class IdeasPaneTests
         chrome.Ideas.DetailSplit = 1000f;
         var grip = Region(Regions(chrome, screen), "ideas:tree-drag:pilot#20");
         var rings = Region(Regions(chrome, screen), "ideas:section:m:pilot/Rings");
-        grip.OnPress!(PressAt(grip))!.Release(MoveTo(rings));
+        grip.OnPress.ShouldNotBeNull()(PressAt(grip)).ShouldNotBeNull().Release(MoveTo(rings));
         await Task.WhenAll(tasks);
         sent.Single().Args[0].ShouldBe("Rings");
         chrome.Ideas.Said.ShouldBe("#20 not moved: pilot has no open milestone Rings");
-        chrome.Ideas.Board.SectionOf("pilot#20")!.Key.ShouldBe("none");
+        chrome.Ideas.Board.SectionOf("pilot#20").ShouldNotBeNull().Key.ShouldBe("none");
     }
 
     [Fact]

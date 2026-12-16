@@ -152,7 +152,7 @@ public sealed class FlightCardIdTests : IDisposable
         // The withdrawn card as FlightCommander writes it: its detail ends with the writer's own sentence, which the flight count reads back.
         // FlightCommander's whole withdrawal path is run by WithdrawFlightTests.AFlightCreatedAgainWithAWithdrawnOnesCodeNumbersItsCardsPastTheWithdrawnOnesHighest.
         state.RaiseCard(CardBin.Handled, FlightCommander.WithdrawnKind, "issue #1", "PIL1 withdrawn by tests: mistake", $"Why: mistake{FlightCommander.CardsRanTo(ran)}");
-        FlightCommander.WithdrawnRanTo(state.Cards().Single().Detail!, "PIL1").ShouldBe(2);
+        FlightCommander.WithdrawnRanTo(state.Cards().Single().Detail.ShouldNotBeNull(), "PIL1").ShouldBe(2);
 
         state.PutFlight(Flight("PIL1"));
 
@@ -172,7 +172,7 @@ public sealed class FlightCardIdTests : IDisposable
         var fresh = state.RaiseCard(CardBin.Ring, LegCommander.PrReady, "flight/PIL1", "ready again");
 
         fresh.Id.ShouldBe("PIL1c3");
-        state.FindCard(again.Id)!.Outcome.ShouldBe("replaced by PIL1c3");
+        state.FindCard(again.Id).ShouldNotBeNull().Outcome.ShouldBe("replaced by PIL1c3");
     }
 
     [Fact]
@@ -185,7 +185,7 @@ public sealed class FlightCardIdTests : IDisposable
 
         state.CloseCard(minted, "dismissed", "tests").ShouldBeTrue();
         state.CloseCard(old, "dismissed", "tests").ShouldBeTrue();
-        state.FindCard("pil1c1")!.State.ShouldBe(CardState.Closed);
-        state.FindCard("c1")!.State.ShouldBe(CardState.Closed);
+        state.FindCard("pil1c1").ShouldNotBeNull().State.ShouldBe(CardState.Closed);
+        state.FindCard("c1").ShouldNotBeNull().State.ShouldBe(CardState.Closed);
     }
 }

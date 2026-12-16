@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 
 namespace Pilot.Contracts;
@@ -87,9 +88,9 @@ public static partial class CardNotice
     private static partial Regex ChoiceSplit();
 
     /// <summary>Reads a message <see cref="Compose"/> made; false for any other, including one with a card line it cannot read.</summary>
-    public static bool TryParse(string message, out CardNoticeMessage notice)
+    public static bool TryParse(string message, [NotNullWhen(true)] out CardNoticeMessage? notice)
     {
-        notice = null!;
+        notice = null;
         var lines = message.ReplaceLineEndings("\n").Trim().Split('\n');
         if (lines.Length < 2 || !HeaderLine().IsMatch(lines[0].Trim()))
         {

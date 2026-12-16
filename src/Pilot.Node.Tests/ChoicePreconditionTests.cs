@@ -176,7 +176,7 @@ public sealed class ChoicePreconditionTests
     public void ADesignQuestionRaisedAfterThePrReadyCardMarksItsMergeAndOneDismissedClearsIt()
     {
         const string PrUrl = "https://github.com/SharpAstro/tianwen/pull/7";
-        var pr = PrRef.Parse(PrUrl)!;
+        var pr = PrRef.Parse(PrUrl).ShouldNotBeNull();
         var state = NewState();
         state.PutFlight(Flight() with { Review = new ReviewRow { State = ReviewState.Passed, Reviewer = "du1-tia1-review", StartedAt = Start }, PullRequestUrl = PrUrl });
         state.PutLeg(Leg("parser", 1, LegState.Done));
@@ -294,7 +294,7 @@ public sealed class ChoicePreconditionTests
         }
         if (designCard)
         {
-            var pr = PrRef.Parse(PrUrl)!;
+            var pr = PrRef.Parse(PrUrl).ShouldNotBeNull();
             var design = node.State.RaiseCard(CardBin.ForYou, PrReviews.DesignKind, Verbs.PrTarget(pr.Repo, pr.Number), "a design question", null,
                 [new CardChoice { Label = "Answer", Verb = Verbs.Land, Target = "flight/TIA1" }]);
             words = words.Replace("{pr}", pr.ToString()).Replace("{design}", design.Id);

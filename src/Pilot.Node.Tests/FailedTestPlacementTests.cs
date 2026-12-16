@@ -15,7 +15,7 @@ public sealed class FailedTestPlacementTests : IDisposable
     private void Write(string relative, string text)
     {
         var path = Path.Combine(_root, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(path).ShouldNotBeNull());
         File.WriteAllText(path, text);
     }
 

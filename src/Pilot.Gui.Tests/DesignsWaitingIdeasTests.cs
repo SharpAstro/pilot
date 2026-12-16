@@ -57,13 +57,13 @@ public sealed class DesignsWaitingIdeasTests
             {
                 var rail = TerminalRail.Tree(PilotPage.Designs, GlyphMode.Emoji, null, null, Now, _ => { }, null, Columns);
                 var cells = TerminalFrame.Build(rail, chrome.Designs.Tree(screen), null, Columns, Rows, CellMeasureContext.PixelAuthored);
-                return cells.Where(a => a.Node.Hit is HitResult.ButtonHit).Select(a => new ArrangedHit(((HitResult.ButtonHit)a.Node.Hit!).Action, () => CellLayout.HitTest(cells, a.Bounds.X + 1, a.Bounds.Y)));
+                return cells.Where(a => a.Node.Hit is HitResult.ButtonHit).Select(a => new ArrangedHit(((HitResult.ButtonHit)a.Node.Hit.ShouldNotBeNull()).Action, () => CellLayout.HitTest(cells, a.Bounds.X + 1, a.Bounds.Y)));
             }
             // The regions a frame paints, as a click reaches them.
             chrome.Render(new SessionsScreen([], "test", Now), null, null, null, null, null, null, new RectF32(0, 0, 1280, 900), null, null, null, screen);
             var regions = new List<ClickableRegion>();
             chrome.Designs.CollectPaintedRegions(regions);
-            return regions.Where(r => r.Result is HitResult.ButtonHit).Select(r => new ArrangedHit(((HitResult.ButtonHit)r.Result!).Action, () => r.OnClick!.Invoke(InputModifier.None)));
+            return regions.Where(r => r.Result is HitResult.ButtonHit).Select(r => new ArrangedHit(((HitResult.ButtonHit)r.Result.ShouldNotBeNull()).Action, () => r.OnClick.ShouldNotBeNull().Invoke(InputModifier.None)));
         }
 
         public void Dispose() => _renderer.Dispose();
@@ -101,7 +101,7 @@ public sealed class DesignsWaitingIdeasTests
     {
         using var host = new Host(terminal);
         var chrome = host.Make();
-        var none = Sample() with { Ideas = [.. Sample().Ideas!.Where(i => i.Id != "I382")] };
+        var none = Sample() with { Ideas = [.. Sample().Ideas.ShouldNotBeNull().Where(i => i.Id != "I382")] };
         Said(host.Nodes(chrome, none)).ShouldNotContain("Ideas waiting for a design");
     }
 
@@ -198,7 +198,7 @@ public sealed class DesignsWaitingIdeasTests
         using var host = new Host(terminal);
         var chrome = host.Make();
         var screen = Sample();
-        chrome.Designs.Open(screen.Open!.Detail.Row.Id);
+        chrome.Designs.Open(screen.Open.ShouldNotBeNull().Detail.Row.Id);
         screen.Open.Detail.Row.FromIdea.ShouldBe("pilot I381");
 
         Said(host.Nodes(chrome, screen)).ShouldContain(t => t.StartsWith("I381 ", StringComparison.Ordinal));
@@ -217,8 +217,8 @@ public sealed class DesignsWaitingIdeasTests
         var chrome = host.Make();
         var screen = Sample();
         // The idea is gone from the snapshot (dropped or folded away): the design remembers it, and its id is still there.
-        var gone = screen with { Ideas = [], Open = screen.Open! with { Detail = screen.Open.Detail with { Row = screen.Open.Detail.Row with { FromIdea = "pilot I999" } } } };
-        chrome.Designs.Open(gone.Open!.Detail.Row.Id);
+        var gone = screen with { Ideas = [], Open = screen.Open.ShouldNotBeNull() with { Detail = screen.Open.Detail with { Row = screen.Open.Detail.Row with { FromIdea = "pilot I999" } } } };
+        chrome.Designs.Open(gone.Open.ShouldNotBeNull().Detail.Row.Id);
 
         Said(host.Nodes(chrome, gone)).ShouldContain("I999");
     }
@@ -230,7 +230,7 @@ public sealed class DesignsWaitingIdeasTests
         var chrome = host.Make();
         chrome.Ideas.Send = (_, _, _, _) => Task.FromResult(new IdeaReply(true));
         var screen = PageData.DesignIdeas();
-        chrome.Designs.OnIdea!("pilot I381");
+        chrome.Designs.OnIdea.ShouldNotBeNull()("pilot I381");
         chrome.Page.ShouldBe(PilotPage.Ideas);
         chrome.Render(new SessionsScreen([], "test", Now), null, null, null, null, null, new RectF32(0, 0, 1280, 900), null, screen);
         chrome.Ideas.Selected.ShouldBe("pilot#381");
@@ -314,7 +314,7 @@ public sealed class DesignsWaitingIdeasTests
         var width = lines.Max(l => l.Length) * cw;
         var height = lines.Length * ch;
         using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
-        var mono = Path.Combine(Path.GetDirectoryName(SessionsCapture.FontPath)!, "DejaVuSansMono.ttf");
+        var mono = Path.Combine(PathFolder.Of(SessionsCapture.FontPath), "DejaVuSansMono.ttf");
         var font = File.Exists(mono) ? mono : SessionsCapture.FontPath;
         renderer.FillRectangle(new RectInt(new PointInt(width, height), new PointInt(0, 0)), new RGBAColor32(24, 24, 28, 255));
         for (var y = 0; y < lines.Length; y++)

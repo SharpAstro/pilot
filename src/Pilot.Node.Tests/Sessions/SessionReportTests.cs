@@ -14,7 +14,7 @@ public sealed class SessionReportTests
     private static readonly DateTimeOffset T0 = new(2026, 11, 3, 8, 0, 0, TimeSpan.Zero);
 
     private static ClaudeAgentRow Agent(int? pid, string? status = "idle") =>
-        ClaudeAgentsJson.Parse(AgentRows.List(AgentRows.Background(AgentRows.SessionB, "x", "done", pid: pid, status: status)))!.Single();
+        ClaudeAgentsJson.Parse(AgentRows.List(AgentRows.Background(AgentRows.SessionB, "x", "done", pid: pid, status: status))).ShouldNotBeNull().Single();
 
     private static SessionRow Build(ClaudeAgentRow agent, HookState? hook = null, SessionReport? report = null) =>
         SessionRowBuilder.Build(agent, TranscriptFacts.None, null, null, SessionRoleInfo.AdHoc, hook, report);
@@ -101,7 +101,7 @@ public sealed class SessionReportTests
         // The whole sequence through the books, as the hook route and the report command play it.
         var reports = new ReportBook();
         var hooks = new HookBook { Reports = reports };
-        var agent = ClaudeAgentsJson.Parse(AgentRows.List(AgentRows.Background(AgentRows.SessionA, "x", "done", pid: 4343, status: "idle")))!.Single();
+        var agent = ClaudeAgentsJson.Parse(AgentRows.List(AgentRows.Background(AgentRows.SessionA, "x", "done", pid: 4343, status: "idle"))).ShouldNotBeNull().Single();
         SessionRow Row() => SessionRowBuilder.Build(agent, TranscriptFacts.None, null, null, SessionRoleInfo.AdHoc, hooks.Of(AgentRows.SessionA), reports.Of(AgentRows.SessionA));
 
         hooks.Apply(HookBookTests.HookOf("PreToolUse"), T0);
@@ -153,10 +153,10 @@ public sealed class SessionReportTests
         book.Accept(AgentRows.SessionB, "blocked", "first", seq: 5, T0).ShouldBeTrue();
         book.Accept(AgentRows.SessionB, "working", null, seq: 5, T0.AddSeconds(1)).ShouldBeFalse();
         book.Accept(AgentRows.SessionB, "working", null, seq: 4, T0.AddSeconds(2)).ShouldBeFalse();
-        book.Of(AgentRows.SessionB)!.State.ShouldBe("blocked");
+        book.Of(AgentRows.SessionB).ShouldNotBeNull().State.ShouldBe("blocked");
 
         book.Accept(AgentRows.SessionB, "idle", null, seq: 6, T0.AddSeconds(3)).ShouldBeTrue();
-        book.Of(AgentRows.SessionB)!.State.ShouldBe("idle");
+        book.Of(AgentRows.SessionB).ShouldNotBeNull().State.ShouldBe("idle");
 
         // No seq: the receive time in ms, which a later receive time beats.
         book.Accept(AgentRows.SessionB, "working", null, seq: null, T0.AddSeconds(4)).ShouldBeTrue();

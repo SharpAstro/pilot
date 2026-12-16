@@ -85,7 +85,7 @@ public static partial class DesignIdText
         return shape switch
         {
             DesignIdShape.Local => Local(number),
-            DesignIdShape.RepoRelative => RepoRelative(prefix!, number),
+            DesignIdShape.RepoRelative => RepoRelative(prefix ?? throw new InvalidOperationException("a repo-relative design id with no prefix"), number),
             _ => "GH-" + prefix,
         };
     }

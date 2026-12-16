@@ -110,7 +110,7 @@ public sealed class MergeTakeBackTests : IDisposable
     {
         node.State.Merges().ShouldBeEmpty();
         node.State.Flights().Single().MergeWhenGreen.ShouldBeNull();
-        node.State.Flights().Single().Review!.State.ShouldBe(ReviewState.Changes);
+        node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
         node.State.Cards().Single(c => c.Id == ready.Id).State.ShouldBe(CardState.Closed);
         node.State.Cards(openOnly: true).Any(c => c.Kind == LegCommander.PrReady).ShouldBeFalse();
         var card = node.State.Cards().Single(c => c.Kind == LegCommander.MergeTakenBackKind);
@@ -229,7 +229,7 @@ public sealed class MergeTakeBackTests : IDisposable
 
         node.GitHub.Dequeued.ShouldBe([63]);
         node.State.Flights().Single().MergeWhenGreen.ShouldBeNull();
-        node.State.Flights().Single().Review!.State.ShouldBe(ReviewState.Changes);
+        node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
         node.State.Legs("TIA1").Single().State.ShouldBe(LegState.Flying);
         node.State.Cards().Single(c => c.Kind == LegCommander.MergeTakenBackKind).Detail.ShouldNotBeNull().ShouldContain("fix the parser");
     }
@@ -260,7 +260,7 @@ public sealed class MergeTakeBackTests : IDisposable
 
         // The new leg is not done: the review is turned back, and no card offers a merge.
         node.State.Cards(openOnly: true).Any(c => c.Choices.Any(ch => ch.Verb == Verbs.Merge)).ShouldBeFalse();
-        node.State.Flights().Single().Review!.State.ShouldBe(ReviewState.Changes);
+        node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
         node.GitHub.Merged.ShouldBeEmpty();
     }
 
@@ -276,7 +276,7 @@ public sealed class MergeTakeBackTests : IDisposable
         node.GitHub.AutoMergeDisarmed.ShouldBeEmpty();
         node.State.Cards().Any(c => c.Kind == LegCommander.MergeTakenBackKind).ShouldBeFalse();
         node.State.Cards().Single(c => c.Id == ready.Id).State.ShouldBe(CardState.Open);
-        node.State.Flights().Single().Review!.State.ShouldBe(ReviewState.Passed);
+        node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
     }
 
     [Fact]
@@ -291,7 +291,7 @@ public sealed class MergeTakeBackTests : IDisposable
 
         result.Error.ShouldNotBeNull().ShouldContain("GitHub is down");
         node.State.Legs("TIA1").Select(l => l.Name).ShouldBe(["parser"]);
-        node.State.Flights().Single().Review!.State.ShouldBe(ReviewState.Passed);
+        node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
     }
 
     [Fact]

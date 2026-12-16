@@ -12,9 +12,9 @@ public sealed class IdleAdmissionTests : LegCommanderTestsBase
 {
     private void Settings(int cap, string onePerRepo = "off")
     {
-        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", [cap.ToString()]).Settings!;
-        settings = NodeSettings.With(settings, "worker-range", ["opus"]).Settings!;
-        settings = NodeSettings.With(settings, "one-flight-per-repo", [onePerRepo]).Settings!;
+        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", [cap.ToString()]).Settings.ShouldNotBeNull();
+        settings = NodeSettings.With(settings, "worker-range", ["opus"]).Settings.ShouldNotBeNull();
+        settings = NodeSettings.With(settings, "one-flight-per-repo", [onePerRepo]).Settings.ShouldNotBeNull();
         _legs.Models = new RoleModels(settings);
     }
 

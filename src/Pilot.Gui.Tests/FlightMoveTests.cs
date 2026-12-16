@@ -122,7 +122,7 @@ public sealed class FlightMoveTests
         rows.Count.ShouldBe(1);
         var words = Runs(arranged, rows[0].Bounds);
         // Said, not only coloured: the row's State column says it under "flying", and the code is the row's.
-        words.Select(r => r.Text).ShouldContain("move failed");
+        words.Select(r => r.Text).ShouldContain(t => t.StartsWith("move failed", StringComparison.Ordinal));
         words.Select(r => r.Text).ShouldContain("TIA1611");
         screen.Lines.Single(l => l.Code == "TIA1611").ToDumpLine().ShouldContain("move failed");
         screen.Lines.Where(l => l.Code != "TIA1611").ShouldAllBe(l => l.MoveMark == null && !l.ToDumpLine().Contains("move failed", StringComparison.Ordinal));
@@ -133,7 +133,8 @@ public sealed class FlightMoveTests
     [InlineData(true)]
     public void FlightMoveEveryWordOnTheRedRowIsAtFourPointFiveToOneOnTheRedItIsDrawnOn(bool selected)
     {
-        var screen = selected ? Screen(Rows) : NewestFirst();
+        // The selected row is the first one shown, and the default order is by place (a flight at the gate comes after the ones flying): the red flight alone is first.
+        var screen = selected ? Screen(Rows[0]) : NewestFirst();
         var p = Palette.Standard;
         var ground = selected ? p.FailedFocusBg : p.FailedBg;
         using var renderer = new RgbaImageRenderer(1600, 900);
@@ -265,7 +266,7 @@ public sealed class FlightMoveTests
         // One Retry move for the one failed flight, not one in the band and one more in the details panel.
         buttons.Count.ShouldBe(1);
         buttons[0].Result.ShouldBe(new HitResult.ButtonHit(id));
-        buttons[0].OnClick!.Invoke(InputModifier.None);
+        buttons[0].OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
         var action = sent.ShouldHaveSingleItem();
         action.Verb.ShouldBe(Verbs.MoveFlight);
@@ -303,7 +304,7 @@ public sealed class FlightMoveTests
 
         var retry = Regions(chrome, home: false).Where(r => r.Result is HitResult.ButtonHit { Action: "flight:TIA1611:move-flight" }).ToList();
         retry.Count.ShouldBe(1);
-        retry[0].OnClick!.Invoke(InputModifier.None);
+        retry[0].OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         sent.ShouldHaveSingleItem().Verb.ShouldBe(Verbs.MoveFlight);
 
         var texts = Runs(Arrange(chrome.Flights.Tree(Screen(Rows)), renderer, 1600, 900));
@@ -369,9 +370,9 @@ public sealed class FlightMoveTests
         var screen = Screen(Rows);
         var home = new HomeScreen(screen, NoSessions, NoJobs, CardsScreen.Empty);
 
-        home.FlightChips.Single(c => c.Flight!.Code == "TIA1611").Label.ShouldBe("TIA1611 · move failed");
-        home.FlightChips.Single(c => c.Flight!.Code == "TIA1611").Tone.ShouldBe("failed");
-        home.FlightChips.Where(c => c.Flight!.Code != "TIA1611").ShouldAllBe(c => c.Tone == "flying");
+        home.FlightChips.Single(c => c.Flight.ShouldNotBeNull().Code == "TIA1611").Label.ShouldBe("TIA1611 · move failed");
+        home.FlightChips.Single(c => c.Flight.ShouldNotBeNull().Code == "TIA1611").Tone.ShouldBe("failed");
+        home.FlightChips.Where(c => c.Flight.ShouldNotBeNull().Code != "TIA1611").ShouldAllBe(c => c.Tone == "flying");
         home.Waiting.ShouldBe("1 move failed");
         home.Quiet.ShouldBeFalse();
         home.ToDump().ShouldContain($"move failed: TIA1611 | {Reason}");

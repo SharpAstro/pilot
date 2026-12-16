@@ -55,6 +55,8 @@ public sealed partial class NormalBehaviourWordTests
         "GoneAutopilotKey",                  // identifier of the refused key's constant
         "`autopilot`",                       // README: the stored word of MergeBy / the refused key
         "<c>autopilot</c>",                  // doc comment on the stored word
+        "Autopilot and watchtower",          // PIL1896: the settings group of the switch and the watchtower's keys (SettingGroups, README)
+        "runs with autopilot off too",       // PIL1896: README, why the watchtower- keys are not conditions of the switch
     ];
 
     /// <summary>

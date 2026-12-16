@@ -86,7 +86,7 @@ public sealed class ClaudeIssueSplitter(Attachments? attachments = null) : IIssu
                     return null;
                 }
                 var questions = part.TryGetProperty("open_questions", out var q) && q.ValueKind == JsonValueKind.Array
-                    ? q.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!.Trim()).Where(e => e.Length > 0).ToArray()
+                    ? q.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()?.Trim()).OfType<string>().Where(e => e.Length > 0).ToArray()
                     : [];
                 parts.Add(new BreakUpPart(title, (ClaudeAgentsJson.Text(part, "body") ?? "").Trim(), questions));
             }

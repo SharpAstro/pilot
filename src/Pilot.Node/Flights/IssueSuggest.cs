@@ -69,7 +69,7 @@ public sealed class ClaudeIssueReadinessChecker : IIssueReadinessChecker
                 return null;
             }
             var reasons = root.TryGetProperty("reasons", out var listed) && listed.ValueKind == JsonValueKind.Array
-                ? listed.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.String).Select(r => r.GetString()!.Trim()).Where(r => r.Length > 0).ToArray()
+                ? listed.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.String).Select(r => r.GetString()?.Trim()).OfType<string>().Where(r => r.Length > 0).ToArray()
                 : [];
             return new ReadinessAnswer(ready.GetBoolean(), reasons);
         }

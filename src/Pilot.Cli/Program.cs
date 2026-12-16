@@ -2,7 +2,7 @@ using Console.Lib;
 using Pilot.Cli;
 using Pilot.Commands;
 
-// pilot v2's command line: what the controller, the watchtower, workers and scripts use against the node.
+// pilot's command line: what the controller, the watchtower, workers and scripts use against the node.
 return await PilotCommand.RunAsync(args, Environment.CurrentDirectory, System.Console.Out, System.Console.Error, CancellationToken.None, console: true, rich: RenderAsync, terminalLinks: TerminalTakesLinks());
 
 // Whether the node's reply lines may carry card links (OSC 8), decided once: standard output takes escapes as Console.Lib's StreamColor

@@ -344,29 +344,24 @@ internal sealed class FlightMap
         }
         var phase = FlightPhases.Of(line.Row, line.LegRows);
         var queuedWhy = phase == FlightPhase.Queued ? FlightPhases.QueuedWhy(line.Row, line.LegRows) : null;
-        return new MapRoute(line.Code, node, gate, airports, destination, plane) { Phase = phase, QueuedWhy = queuedWhy, Note = line.Stale is null ? NoteOf(line, phase, line.Queued ?? queuedWhy) : null };
+        return new MapRoute(line.Code, node, gate, airports, destination, plane) { Phase = phase, QueuedWhy = queuedWhy, Note = line.Stale is null ? NoteOf(line, phase) : null };
     }
 
     /// <summary>
-    /// The row's note from the flight's phase: the words for what the map cannot show with a plane. A queued flight says why it waits
-    /// whether it has planned legs, none yet (queued for its planner) or all done (queued for review).
+    /// The row's note: for a flight that waits (a queued one, one between legs, one on hold) the place line of <see cref="FlightPlaces"/>, the words
+    /// the Flights page's header has, with the place's meaning and the node's whole reason as its hover (#1891); for a failed leg or a fixing PR their own
+    /// words. A flight with a leg flying has no note: its plane says it.
     /// </summary>
-    internal static MapRowNote? NoteOf(FlightLine line, FlightPhase phase, string? queuedWhy) => phase switch
+    internal static MapRowNote? NoteOf(FlightLine line, FlightPhase phase) => phase switch
     {
-        FlightPhase.Queued when queuedWhy is { Length: > 0 } why => new($"queued: {why}", $"Queued, not flying: {why}"),
-        FlightPhase.Queued => new("queued: waits for admission", "Queued, not flying: it waits for admission."),
-        FlightPhase.BetweenLegs when line.LegRows.Count == 0 => new("no legs yet: the node plans them", "Between legs: no leg is planned yet; the node plans them."),
-        FlightPhase.BetweenLegs when line.LegRows.Any(l => l.State == LegState.Planned)
-            => new("between legs: the node picks the next", "Between legs: no worker flies; the node picks the next leg."),
+        FlightPhase.Queued or FlightPhase.BetweenLegs or FlightPhase.OnHold when line.Place is not (FlightPlace.Flying or FlightPlace.Landed or FlightPlace.Moved)
+            => new(line.StateOneLine, $"{line.StateTip}\n{line.Queued ?? line.StateLine}"),
         FlightPhase.Failed when line.LegRows.Where(l => l.State == LegState.Failed).OrderBy(l => l.Order).FirstOrDefault() is { } leg
             => new($"leg failed: {leg.Name}", $"Leg {leg.Name} failed; no leg flies. Go around or ground it."),
         FlightPhase.Failed => new("a leg failed", "A leg failed; no leg flies."),
         FlightPhase.MakingChanges => new("fixing", "Making the changes or notes the review left: the PR changes again before it merges, and its label reads pilot: fixing."),
-        FlightPhase.OnHold when FlightWaiting.OnHoldText(line.Row) is { } hold => new(hold, Capital(hold) + "."),
         _ => null,
     };
-
-    private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
     /// <summary>
     /// The connections between the flights on the map. <see cref="FlightRow.Connections"/> and <see cref="FlightRow.FoldedIn"/> name

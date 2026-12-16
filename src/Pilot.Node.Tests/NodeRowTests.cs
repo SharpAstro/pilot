@@ -19,7 +19,7 @@ public sealed class NodeRowTests
 
         public bool TryWrite(byte[] message)
         {
-            Events.Add(JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent)!);
+            Events.Add(JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull());
             return true;
         }
 

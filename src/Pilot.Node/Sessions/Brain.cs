@@ -137,7 +137,7 @@ public sealed partial class BrainClient(Func<StreamSession?> session, TimeProvid
             {
                 throw new BrainDownException(down);
             }
-            var stream = session()!;
+            var stream = session() ?? throw new BrainDownException("it has no session");
             var id = $"n{Interlocked.Increment(ref _ids)}";
             var answered = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
             var wrote = time.GetTimestamp();

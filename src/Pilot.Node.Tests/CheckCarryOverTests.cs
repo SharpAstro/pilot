@@ -38,11 +38,11 @@ public sealed class CheckCarryOverTests : JobTestsBase
         using var lifetime = new Lifetime();
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Ct, lifetime.ApplicationStopping);
         using var first = await Node.StartAsync(_root, lifetime: lifetime);
-        var busyId = first.Run(_root, Sleep(90)).Made!;
+        var busyId = first.Run(_root, Sleep(90)).Made.ShouldNotBeNull();
         var busy = await first.UntilAsync(busyId, j => j.State == JobState.Running, Ct);
         var run = first.Jobs.RunCheckAsync(Flight, LegName, checkCommand, _root, TimeSpan.FromMinutes(30), caller.Token);
         var check = first.State.Jobs().Single(j => j.Kind == JobKind.Check);
-        var afterId = first.Run(_root, Echo("after")).Made!;
+        var afterId = first.Run(_root, Echo("after")).Made.ShouldNotBeNull();
         await first.UntilAsync(afterId, j => j.Step is { } step && step.Contains("ahead"), Ct);
 
         // The shutdown: the host's stopping fires, which cancels the caller, and then the runner stops.
@@ -59,7 +59,7 @@ public sealed class CheckCarryOverTests : JobTestsBase
     {
         try
         {
-            using var process = System.Diagnostics.Process.GetProcessById(busy.Pid!.Value);
+            using var process = System.Diagnostics.Process.GetProcessById(busy.Pid.ShouldNotBeNull());
             process.Kill(entireProcessTree: true);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
@@ -187,7 +187,7 @@ public sealed class CheckCarryOverTests : JobTestsBase
     {
         using var lifetime = new Lifetime();
         using var node = await Node.StartAsync(_root, lifetime: lifetime);
-        var busyId = node.Run(_root, Sleep(90)).Made!;
+        var busyId = node.Run(_root, Sleep(90)).Made.ShouldNotBeNull();
         var busy = await node.UntilAsync(busyId, j => j.State == JobState.Running, Ct);
         try
         {

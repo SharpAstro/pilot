@@ -83,7 +83,10 @@ public sealed partial class LegCommander
         }
         foreach (var followUp in made)
         {
-            var code = followUp.Flight!;
+            if (followUp.Flight is not { } code)
+            {
+                continue;
+            }
             var onPeer = followUp.Node is { Length: > 0 } node && !string.Equals(node, flights.Machine, StringComparison.OrdinalIgnoreCase);
             if (flight.Connections.Contains(code, StringComparer.OrdinalIgnoreCase) || flight.PeerConnections.Any(c => string.Equals(c.Code, code, StringComparison.OrdinalIgnoreCase)))
             {
@@ -154,7 +157,7 @@ public sealed partial class LegCommander
         });
         state.CloseCardsAbout(target, $"{flight.Code}/{leg.Name} holds for a follow-up", "leg-failed", NoGoKind, ValidatingKind);
         var settled = FlightOf(legTarget);
-        var detail = $"{flight.Code} is {(settled.State == FlightState.Held ? "held" : "flying")} until {names} lands and its package is on nuget.org; the leg then starts again with a fresh worker and the pin bumped."
+        var detail = $"{flight.Code} is {FlightPlaces.Lower(FlightPlaces.Of(settled, state.Legs()))} until {names} lands and its package is on nuget.org; the leg then starts again with a fresh worker and the pin bumped."
             + (peerLines.Count > 0 ? "\n" + string.Join("\n", peerLines) : "");
         state.RaiseCard(CardBin.Handled, HoldKind, target, $"{flight.Code}/{leg.Name} {say}", detail);
         return $"{flight.Code}/{leg.Name} {say}";

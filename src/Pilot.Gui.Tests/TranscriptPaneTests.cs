@@ -88,7 +88,7 @@ public sealed class TranscriptPaneTests
         view.Render(screen, new RectF32(0, 0, 1280, 800));
         var regions = new List<ClickableRegion>();
         view.CollectPaintedRegions(regions);
-        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
     }
 
     // The list of rows: the widest stack among the page's own children (the head and foot stacks hold a handful). Not deeper, or an

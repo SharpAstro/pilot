@@ -179,7 +179,7 @@ public static class DesignFiles
 {
     public const string ScreensFolder = "screens";
 
-    private static string FolderOf(string prototypeFile) => Path.GetDirectoryName(Path.GetFullPath(prototypeFile))!;
+    private static string FolderOf(string prototypeFile) => PathFolder.Of(Path.GetFullPath(prototypeFile));
 
     /// <summary>The one stylesheet the HTML screens share, <c>screens/style.css</c>.</summary>
     public const string StyleFile = "style.css";

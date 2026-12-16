@@ -1,0 +1,1 @@
+settings page after row-fixes, 82 rows, 1600x900: best frame 13.4 ms

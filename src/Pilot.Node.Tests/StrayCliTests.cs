@@ -107,10 +107,10 @@ public sealed class StrayCliTests
     {
         var row = Machine(Stray(501));
 
-        var back = JsonSerializer.Deserialize(JsonSerializer.Serialize(row, PilotJsonContext.Default.MachineRow), PilotJsonContext.Default.MachineRow)!;
+        var back = JsonSerializer.Deserialize(JsonSerializer.Serialize(row, PilotJsonContext.Default.MachineRow), PilotJsonContext.Default.MachineRow).ShouldNotBeNull();
 
         back.Strays.ShouldHaveSingleItem().ShouldBe(row.Strays[0], "the record compares by value");
         // An older node's row has no field at all, and the optional field keeps NodeWire.Version where it was.
-        JsonSerializer.Deserialize("""{"sampledAt":"1970-01-01T00:00:00+00:00","cpuPercent":1,"cores":2,"memoryUsed":3,"memoryTotal":4}""", PilotJsonContext.Default.MachineRow)!.Strays.ShouldBeEmpty();
+        JsonSerializer.Deserialize("""{"sampledAt":"1970-01-01T00:00:00+00:00","cpuPercent":1,"cores":2,"memoryUsed":3,"memoryTotal":4}""", PilotJsonContext.Default.MachineRow).ShouldNotBeNull().Strays.ShouldBeEmpty();
     }
 }

@@ -73,9 +73,9 @@ public sealed class ChipTooltipTests
         flight.Brief.ShouldNotBeEmpty();
         session.Brief.ShouldNotBeEmpty();
         job.Brief.ShouldNotBeEmpty();
-        TooltipOf($"home:flight:{flight.Flight!.Code}").ShouldBe(ChipBrief.Text(ChipBrief.Flight(flight.Flight)));
-        TooltipOf($"home:session:{session.Session!.Key}").ShouldBe(ChipBrief.Text(ChipBrief.Session(session.Session)));
-        TooltipOf($"home:job:{job.Job!.Key}").ShouldBe(ChipBrief.Text(ChipBrief.Job(job.Job)));
+        TooltipOf($"home:flight:{flight.Flight.ShouldNotBeNull().Code}").ShouldBe(ChipBrief.Text(ChipBrief.Flight(flight.Flight)));
+        TooltipOf($"home:session:{session.Session.ShouldNotBeNull().Key}").ShouldBe(ChipBrief.Text(ChipBrief.Session(session.Session)));
+        TooltipOf($"home:job:{job.Job.ShouldNotBeNull().Key}").ShouldBe(ChipBrief.Text(ChipBrief.Job(job.Job)));
         // Every chip says something on hover, none is left dead.
         regions.Where(r => r is { Result: HitResult.ButtonHit { Action: var a } } && a.StartsWith("home:", StringComparison.Ordinal))
             .ShouldAllBe(r => !string.IsNullOrEmpty(r.Tooltip));

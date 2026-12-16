@@ -155,7 +155,9 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
     private static IEnumerable<FleetFlight> FlightsOf(Reached peer)
     {
         var live = (peer.Load.Sessions ?? []).Where(s => !s.Archived && s.State is SessionState.Working or SessionState.Waiting or SessionState.Idle
-            && s.Role is SessionRole.Worker or SessionRole.Reviewer or SessionRole.Planner && s.Flight is not null).ToLookup(s => s.Flight!, StringComparer.OrdinalIgnoreCase);
+            && s.Role is SessionRole.Worker or SessionRole.Reviewer or SessionRole.Planner)
+            .SelectMany(s => s.Flight is { } liveFlight ? new[] { (Flight: liveFlight, Session: s) } : [])
+            .ToLookup(x => x.Flight, x => x.Session, StringComparer.OrdinalIgnoreCase);
         foreach (var f in peer.Load.Flights)
         {
             // The same rule as this node's own flights (#1521). A peer's load with no Legs keeps the session-only reading; a peer's starts out are

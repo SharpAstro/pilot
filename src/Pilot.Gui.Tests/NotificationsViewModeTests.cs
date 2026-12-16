@@ -253,5 +253,5 @@ public sealed class NotificationsViewModeTests
     }
 
     private static void Click(Window w, string action) =>
-        Regions(w).First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        Regions(w).First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 }

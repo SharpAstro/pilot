@@ -93,7 +93,7 @@ public sealed class CardsPanelCaptureTests
         // the card it raises (CardsPanelFixture.ShouldMatch), so this capture cannot show a card the node does not raise.
         public static readonly CardRow[] After = [.. File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "cards-plain-after.jsonl"))
             .Where(l => l.Trim().Length > 0)
-            .Select(l => System.Text.Json.JsonSerializer.Deserialize(l, PilotJsonContext.Default.CardRow)!)];
+            .Select(l => System.Text.Json.JsonSerializer.Deserialize(l, PilotJsonContext.Default.CardRow).ShouldNotBeNull())];
     }
 
     private static ImmutableArray<Layout.ArrangedNode<float>> Arrange(IEnumerable<CardRow> cards, int height)

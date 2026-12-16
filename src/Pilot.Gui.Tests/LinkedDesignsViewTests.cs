@@ -48,7 +48,7 @@ public sealed class LinkedDesignsViewTests
     }
 
     private static void Click(List<ClickableRegion> regions, string action) =>
-        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick!.Invoke(InputModifier.None);
+        regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
 
     private static List<ClickableRegion> Regions(PilotChrome<RgbaImage> chrome, bool ideas)
     {

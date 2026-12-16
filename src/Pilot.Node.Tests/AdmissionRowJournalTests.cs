@@ -15,7 +15,7 @@ public sealed class AdmissionRowJournalTests
     [InlineData("""{"opusCount":1,"opusCap":3,"oneFlightPerRepo":true,"counted":["a"],"priority":[]}""")]
     public void AnAdmissionRowFromAnOlderNodeReadsBackEmptyAndSerializesAgain(string json)
     {
-        var row = JsonSerializer.Deserialize(json, PilotJsonContext.Default.AdmissionRow)!;
+        var row = JsonSerializer.Deserialize(json, PilotJsonContext.Default.AdmissionRow).ShouldNotBeNull();
 
         row.WaitingOnPerson.ShouldBeEmpty();
         Should.NotThrow(() => JsonSerializer.Serialize(row, PilotJsonContext.Default.AdmissionRow));

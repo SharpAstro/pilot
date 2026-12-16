@@ -16,7 +16,12 @@ public sealed class TerminalCardLinksTests : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node
+    {
+        get => _nodeOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _node is not set yet");
+        set => _nodeOrNull = value;
+    }
 
     public async ValueTask InitializeAsync() => _node = await NodeHarness.StartAsync(Ct);
 

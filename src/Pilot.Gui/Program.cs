@@ -7,7 +7,7 @@ using SharpAstro.AppShell;
 using SharpAstro.Png;
 using static SDL3.SDL;
 
-// pilot v2's GUI: every session on the machine as a row, live from the node, and a bar to say something to the
+// pilot's GUI: every session on the machine as a row, live from the node, and a bar to say something to the
 // selected one. --snapshot shows a file instead (the bundled sample is the contract's); --say says one thing and
 // exits.
 ConsoleOutput.AttachToParent();
@@ -51,7 +51,7 @@ if (GuiOptions.Parse(args, out var error, out var isHelp) is not { } options)
         return 0;
     }
 
-    LogLine(error!);
+    LogLine(error ?? "the arguments could not be read");
     return 2;
 }
 
@@ -250,14 +250,14 @@ if (gate is null)
 {
     if (InstanceGate.TryHandOff(gateChannel, linkArgument ?? string.Empty, TimeSpan.FromSeconds(5)))
     {
-        Note("pilot-gui: pilot v2's window is already open; raised it instead of opening another.");
+        Note("pilot-gui: pilot's window is already open; raised it instead of opening another.");
         return 0;
     }
 
-    Note("pilot-gui: another pilot v2 window holds the gate but did not answer; opening one anyway.");
+    Note("pilot-gui: another pilot window holds the gate but did not answer; opening one anyway.");
 }
 
-var Title = remoteEndpoint is null ? "pilot v2 · sessions" : $"pilot v2 · {remoteEndpoint}";
+var Title = remoteEndpoint is null ? "pilot" : $"pilot · {remoteEndpoint}";
 // Who the app is, for the taskbar grouping, the process name and a power-inhibit reason. The version is the GUI assembly's
 // informational version, read by reflection and passed whole with its "+<sha>" source-revision suffix (null lets SDL fill it
 // from the entry assembly). clickThroughOnFocus (true) and keepDisplayAwake
@@ -301,7 +301,7 @@ Pilot.Ui.DesktopLook DesktopLookNow() => new(SystemAccent.Current, DesktopAppear
 desktopFollow.Apply(DesktopLookNow());
 // Windows Accessibility > Text size, entered once on the chrome (PIL1743): at start here, live in the frame's apply step below.
 DesktopTextScale.LogOnce(LogLine);
-chrome.TextScale = desktopFollow.Applied!.TextScale;
+chrome.TextScale = (desktopFollow.Applied ?? throw new InvalidOperationException("the desktop look was not applied")).TextScale;
 int desktopChanged = 0;
 string WhatRendered()
 {
@@ -503,7 +503,8 @@ if (feed is not null && client is not null && clients is not null)
     view.Transcript.Load = async (rowId, agent, after, ct) =>
     {
         // Read from the node the open session runs on; reading needs no grant, as watching does not.
-        var envelope = await clients.For(view.Transcript.Node, command: false)!.GetTranscriptAsync(rowId, after, ct, agent);
+        var reader = clients.For(view.Transcript.Node, command: false) ?? throw new InvalidOperationException("no client reads the node this session runs on");
+        var envelope = await reader.GetTranscriptAsync(rowId, after, ct, agent);
         return envelope is { Success: true, Response: { } page } ? page : throw new InvalidOperationException(envelope.Error);
     };
     view.Transcript.Changed = Redraw;
@@ -511,7 +512,11 @@ if (feed is not null && client is not null && clients is not null)
     // on this machine, and a remote node's takes the one saved for it), decoded once, drawn as a texture.
     var attachmentPictures = new AttachmentPictures(async (copy, ct) =>
     {
-        var (status, _, bytes) = await clients.For(copy.Node, command: false)!.GetAttachmentAsync(copy.Id, ct);
+        if (clients.For(copy.Node, command: false) is not { } reader)
+        {
+            return null;
+        }
+        var (status, _, bytes) = await reader.GetAttachmentAsync(copy.Id, ct);
         return status == System.Net.HttpStatusCode.OK ? bytes : null;
     }, Redraw);
     chrome.Gallery.Lookup = attachmentPictures.Lookup;
@@ -689,7 +694,7 @@ if (feed is not null && client is not null && clients is not null)
     };
     // The chat with another node's watchtower (a card raised there was chatted about): its feed is read through its own
     // client, which needs no grant, and what is typed is told through the grant's, a refusal said in the chat.
-    chrome.Chat.LoadOn = async (node, after, ct) => (await clients.For(node, command: false)!.GetChatAsync(after, ct)) is { Success: true, Response: { } chat }
+    chrome.Chat.LoadOn = async (node, after, ct) => (clients.For(node, command: false) is { } reader ? await reader.GetChatAsync(after, ct) : null) is { Success: true, Response: { } chat }
         ? chat
         : throw new InvalidOperationException($"{node.Name} did not send its watchtower's chat");
     chrome.Chat.CanRead = node => clients.For(node, command: false) is not null;
@@ -1052,7 +1057,7 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Designs.OnStart = (brief, node) => _ = Task.Run(async () =>
     {
         // What pilot design new does on the node the page reads; the made design's page opens.
-        var (id, error) = await designReads!.StartAsync(brief, CancellationToken.None);
+        var (id, error) = await designReads.StartAsync(brief, CancellationToken.None);
         if (id is not null)
         {
             chrome.Designs.Started(id);
@@ -1282,11 +1287,11 @@ IReadOnlyList<MachineLine>? machines = null;
 PullRequestsScreen? pullRequests = null;
 // A snapshot file's spend, if it holds any: what the page shows without a node.
 SpendScreen? fileSpend = snapshot?.Spend is { } fileData ? SpendScreen.From(fileData, "today", screen.Source, snapshot.At) : null;
-if (fileSpend is not null)
+if (fileSpend is not null && snapshot?.Spend is { } snapshotSpend)
 {
-    chrome.Spend.OnWindow = window => fileSpend = SpendScreen.From(snapshot!.Spend!, window, screen.Source, snapshot.At);
-    chrome.Flights.Spend = snapshot!.Spend!.Flights;
-    chrome.Home.Today = snapshot.Spend.Reports.FirstOrDefault(r => r.Window == "today");
+    chrome.Spend.OnWindow = window => fileSpend = SpendScreen.From(snapshotSpend, window, screen.Source, snapshot.At);
+    chrome.Flights.Spend = snapshotSpend.Flights;
+    chrome.Home.Today = snapshotSpend.Reports.FirstOrDefault(r => r.Window == "today");
 }
 FlightsScreen? flights = snapshot is null ? null : new FlightsScreen(FlightLine.Build(snapshot.Flights, snapshot.Sessions, snapshot.At, snapshot.Legs, snapshot.Admission), screen.Source, snapshot.At) { Admission = snapshot.Admission, Rounds = PrRoundLine.Build(snapshot.PrReviews, snapshot.Sessions) };
 // A card about a leg opens its worker's transcript from the moment the card was raised.
@@ -1543,7 +1548,7 @@ loop.CheckNeedsRedraw = () =>
 // and screenshots the real swapchain, which the CPU --capture never shows.
 using var inspector = DebugInspector.Attach(loop, new DebugInspectorOptions
 {
-    AppName = "pilot v2",
+    AppName = "pilot",
     WindowTitle = () => Title,
     GetRegions = () =>
     {

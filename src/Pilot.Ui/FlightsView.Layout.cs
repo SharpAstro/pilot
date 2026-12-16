@@ -68,7 +68,7 @@ internal sealed partial class FlightsView<TSurface>
     internal Layout.Node Tree(FlightsScreen screen)
     {
         Palette.Use(Night);
-        // In play, the landed are left out of the table; an open flight's page still finds its flight among them.
+        // In play, the landed and the planned are left out of the table, and Planned lists the planned alone; an open flight's page still finds its flight among them.
         var whole = screen;
         // A flight a jump opened is shown too, until its page is shut and the selection has moved off it.
         if (_pinned is not null && _openCode != _pinned && !_selectPinned
@@ -76,9 +76,9 @@ internal sealed partial class FlightsView<TSurface>
         {
             _pinned = null;
         }
-        if (Play is { InPlay: true })
+        if (Play is { Choice: not PlayChoice.Everything } play)
         {
-            screen = screen.InPlay(_pinned);
+            screen = screen.For(play.Choice, _pinned);
         }
         // A clicked title orders the list only, never the grid or the canvas; the flight selected before it is found again by its code.
         if (!GridShown && !CanvasShown && Table.Sort is not null)

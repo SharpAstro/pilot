@@ -100,7 +100,7 @@ public sealed class JobTreeTests
     {
         _table.Add(201, 200, "chrome.exe", Began.AddSeconds(5));
 
-        Describe(Running()).Tree!.Select(p => p.Pid).ShouldBe([100, 101, 102, 103]);
+        Describe(Running()).Tree.ShouldNotBeNull().Select(p => p.Pid).ShouldBe([100, 101, 102, 103]);
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public sealed class JobTreeTests
         Describe(Running()).Stuck.ShouldNotBeNull();
 
         _table.Remove(103);
-        Describe(Running()).Tree!.Select(p => p.Pid).ShouldBe([101, 102]);
+        Describe(Running()).Tree.ShouldNotBeNull().Select(p => p.Pid).ShouldBe([101, 102]);
         _table.Remove(102);
         _table.Remove(101);
 
@@ -158,7 +158,7 @@ public sealed class JobTreeTests
         _table.Orphan(101);
         _table.Add(104, 103, "git.exe", Began.AddSeconds(10));
 
-        Describe(Running()).Tree!.Select(p => (p.Pid, p.Depth)).ShouldBe([(101, 1), (102, 2), (103, 3), (104, 4)]);
+        Describe(Running()).Tree.ShouldNotBeNull().Select(p => (p.Pid, p.Depth)).ShouldBe([(101, 1), (102, 2), (103, 3), (104, 4)]);
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class JobTreeTests
 
         var log = Describe(Running());
 
-        log.Tree!.Select(p => p.Pid).ShouldBe([102, 103]);
+        log.Tree.ShouldNotBeNull().Select(p => p.Pid).ShouldBe([102, 103]);
         log.Stuck.ShouldBe("process exited, output still held by 102");
     }
 
@@ -207,7 +207,7 @@ public sealed class JobTreeTests
         Describe(Running()).Tree.ShouldBeEmpty();
         _table.Entries.AddRange(all);
 
-        Describe(Running()).Tree!.Select(p => p.Pid).ShouldBe([101, 102, 103]);
+        Describe(Running()).Tree.ShouldNotBeNull().Select(p => p.Pid).ShouldBe([101, 102, 103]);
     }
 
     [Fact]
@@ -241,7 +241,7 @@ public sealed class JobTreeTests
     {
         var log = new JobLog { Lines = [], Length = 0, Pid = 5, Tree = [new JobProcessInfo("pwsh", 5, 0), new JobProcessInfo("dotnet", 6, 1)], Stuck = "process exited, output still held by 6" };
 
-        var back = System.Text.Json.JsonSerializer.Deserialize(System.Text.Json.JsonSerializer.Serialize(log, PilotJsonContext.Default.JobLog), PilotJsonContext.Default.JobLog)!;
+        var back = System.Text.Json.JsonSerializer.Deserialize(System.Text.Json.JsonSerializer.Serialize(log, PilotJsonContext.Default.JobLog), PilotJsonContext.Default.JobLog).ShouldNotBeNull();
 
         (back.Pid, back.Stuck).ShouldBe((5, "process exited, output still held by 6"));
         back.Tree.ShouldBe(log.Tree);

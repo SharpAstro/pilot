@@ -316,9 +316,9 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
         var code = row.Flight;
         var version = row.Version;
         var built = $"Built as v{version.ToString(CultureInfo.InvariantCulture)} by {code} in #{row.Pr?.ToString(CultureInfo.InvariantCulture)}, merged at {row.MergedAt}";
-        if (FilesPending(design, row))
+        if (FilesPending(design, row) && info.GitHub is { } linkRepo && row is { MergeCommit: { } linkCommit, Folder: { } linkFolder })
         {
-            built += $"; files: {DesignSyncText.FolderLink(info.GitHub!, row.MergeCommit!, row.Folder!)}";
+            built += $"; files: {DesignSyncText.FolderLink(linkRepo, linkCommit, linkFolder)}";
         }
         var current = design.Current ?? version;
         // Only a flight that could close the issue itself holds it open: one building this version or a newer. One building an older version only comments when
@@ -343,9 +343,9 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
         {
             await github.RemoveIssueLabelAsync(info.Path, issue, PilotMarks.Editing, cancellationToken);
         }
-        foreach (var node in labels.Select(PilotMarks.NodeOf).Where(n => n is { Length: > 0 }))
+        foreach (var node in labels.Select(PilotMarks.NodeOf).OfType<string>().Where(n => n.Length > 0))
         {
-            await github.RemoveIssueLabelAsync(info.Path, issue, PilotMarks.NodeLabel(node!), cancellationToken);
+            await github.RemoveIssueLabelAsync(info.Path, issue, PilotMarks.NodeLabel(node), cancellationToken);
         }
         store.Update(id, r => r with { LockWanted = false, LockHeld = false, LockedBy = null, LockError = null });
         await github.CloseIssueAsync(info.Path, issue, built, cancellationToken);
@@ -361,18 +361,22 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
     /// </summary>
     private async Task LinkFilesAsync(string id, DesignRecordRow row, int issue, RepoInfo info, CancellationToken cancellationToken)
     {
-        var repo = info.GitHub!;
-        var at = DesignLinkBase.OfCommit(row.MergeCommit!, row.Folder!);
+        // FilesPending holds these three for any row sent here; a row without them has no links to write.
+        if (info.GitHub is not { } repo || row.MergeCommit is not { } commit || row.Folder is not { } folder)
+        {
+            return;
+        }
+        var at = DesignLinkBase.OfCommit(commit, folder);
         if (row.LinksWritten != true)
         {
             // The links are asked for before they are written (#1219 R1.3): the folder, its document and each render at the merge commit. One that does not
             // answer yet leaves the issue as it was, and the sweep tries again, so the issue never links a file that is not there.
             var placed = store.ReadVersion(id, row.Version).Keys.Where(k => k == DesignStore.DocumentFile || k.StartsWith("renders/", StringComparison.Ordinal)).Select(at.PathOf);
-            foreach (var path in placed.Prepend(row.Folder!).Distinct(StringComparer.Ordinal))
+            foreach (var path in placed.Prepend(folder).Distinct(StringComparer.Ordinal))
             {
-                if (!await github.FileAtAsync(info.Path, row.MergeCommit!, path, cancellationToken))
+                if (!await github.FileAtAsync(info.Path, commit, path, cancellationToken))
                 {
-                    throw new FlightException($"the link to {path} at {CommitRefs.Short(row.MergeCommit!)} does not answer yet");
+                    throw new FlightException($"the link to {path} at {CommitRefs.Short(commit)} does not answer yet");
                 }
             }
             var now = await github.IssueNowAsync(info.Path, issue, cancellationToken)
@@ -401,16 +405,16 @@ public sealed partial class DesignRecord(DesignStore store, RepoCatalog repos, N
             Put(id, row.Flight, row.Version, r => r with { LinksWritten = true });
         }
         // Every new link is asked for: the folder, its document and the pictures of the block.
-        var paths = new List<string> { row.Folder!, at.PathOf(DesignStore.DocumentFile) };
+        var paths = new List<string> { folder, at.PathOf(DesignStore.DocumentFile) };
         if ((await github.IssueNowAsync(info.Path, issue, cancellationToken))?.Body is { } written)
         {
             paths.AddRange(LinkedPath().Matches(written).Select(m => m.Groups["path"].Value).Where(p => p.StartsWith(row.Folder + "/", StringComparison.Ordinal)));
         }
         foreach (var path in paths.Distinct(StringComparer.Ordinal))
         {
-            if (!await github.FileAtAsync(info.Path, row.MergeCommit!, path, cancellationToken))
+            if (!await github.FileAtAsync(info.Path, commit, path, cancellationToken))
             {
-                throw new FlightException($"the link to {path} at {CommitRefs.Short(row.MergeCommit!)} does not answer yet");
+                throw new FlightException($"the link to {path} at {CommitRefs.Short(commit)} does not answer yet");
             }
         }
         // A newer version published meanwhile keeps its own block, which links its own commit (pilot#1782; one published before that, the branch), so nothing is deleted.

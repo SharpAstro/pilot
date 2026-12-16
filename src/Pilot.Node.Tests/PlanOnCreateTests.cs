@@ -39,8 +39,8 @@ public sealed class PlanOnCreateTests : LegCommanderTestsBase
     [Fact]
     public async Task ACreateWithAdmissionFullIsQueuedWithTheReasonAndTheSweepStartsThePlannerOnceASlotFrees()
     {
-        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["1"]).Settings!;
-        settings = NodeSettings.With(settings, RoleModels.RangeKey(RoleModels.Planner), ["opus"]).Settings!;
+        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["1"]).Settings.ShouldNotBeNull();
+        settings = NodeSettings.With(settings, RoleModels.RangeKey(RoleModels.Planner), ["opus"]).Settings.ShouldNotBeNull();
         _legs.Models = new RoleModels(settings);
         OtherOpus("du1-other-worker", SessionState.Working);
 
@@ -60,7 +60,7 @@ public sealed class PlanOnCreateTests : LegCommanderTestsBase
     public async Task ACreateRoutedToAnotherNodeStartsNoPlannerHere()
     {
         Git(Repo, "remote", "add", "origin", "https://github.com/example/tianwen.git");
-        _flights.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, ["on"]).Settings!);
+        _flights.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, ["on"]).Settings.ShouldNotBeNull());
         _flights.Fleet = new OnePeer(new Peer { Checkout = "/elsewhere/tianwen" });
 
         var result = await Create(1);

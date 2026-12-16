@@ -46,7 +46,7 @@ internal sealed record LegWaitsFor(IReadOnlyList<WaitItem> Items, bool Retrying,
         var landed = w.Landed is not null || known?.Row.State == FlightState.Landed;
         // A row of this node's own records its machine name, so the node is named only for a flight the snapshot shows on another node, or one it does not show.
         var node = known is not null ? known.Node?.Name : w.Node is { Length: > 0 } n ? n : null;
-        var state = landed ? "landed" : known is not null ? known.State : node is not null ? "on " + node : "no flight yet";
+        var state = landed ? "landed" : known is not null ? known.State.ToLowerInvariant() : node is not null ? "on " + node : "no flight yet";
         if (!landed && known is not null && node is not null)
         {
             state += " on " + node;

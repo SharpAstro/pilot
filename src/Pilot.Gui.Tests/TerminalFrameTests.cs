@@ -117,7 +117,7 @@ public sealed class TerminalFrameTests
             if (scrolledUp)
             {
                 // The list is anchored to its end; a person who scrolled up reads from further up, and the frame is arranged again.
-                var list = arranged.Select(a => a.Node.Scroll).First(s => s is { Mode: ScrollBarMode.Interactive })!;
+                var list = arranged.Select(a => a.Node.Scroll).First(s => s is { Mode: ScrollBarMode.Interactive }).ShouldNotBeNull();
                 list.AtomOffset = Math.Max(0, list.AtomOffset - 7);
                 arranged = Layout.Engine.Arrange(TerminalFrame.Tree(rail, chrome.Chat.Tree(), panel), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored);
             }
@@ -365,6 +365,63 @@ public sealed class TerminalFrameTests
     private static Layout.ArrangedNode<int>? FieldNode(ImmutableArray<Layout.ArrangedNode<int>> arranged, TextInputState field)
         => arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.TextInput t } && ReferenceEquals(t.State, field)).Select(a => (Layout.ArrangedNode<int>?)a).FirstOrDefault();
 
+    // The Settings page's groups in cells (#1896): the same tree as the window's, folded and open, at the two widths the terminal is run at.
+    [Theory]
+    [InlineData(80, false)]
+    [InlineData(80, true)]
+    [InlineData(160, false)]
+    [InlineData(160, true)]
+    public async Task TheSettingsGroupsAreDrawnInCellsFoldedAndOpen(int columns, bool open)
+    {
+        // Every group open is a long page: the grid is tall enough that the last group is in it, as a scrolled terminal would show it.
+        var rows = open ? 260 : 70;
+        using var vessel = new RgbaImageRenderer(1, 1);
+        var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel));
+        var page = PageData.SettingsFor("many").ShouldNotBeNull();
+        chrome.Settings.Load = _ => Task.FromResult(page);
+        chrome.Settings.LoadChecks = (_, _) => Task.FromResult(new SetupChecks { CheckedAt = DateTimeOffset.UtcNow, Checks = [] });
+        chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([]);
+        chrome.Settings.RestoreOpenGroups(open ? page.Groups.Select(g => g.Key) : []);
+        Layout.Node Tree() => chrome.Settings.Tree(DateTimeOffset.UtcNow, columns * 8f);
+        Tree();
+        for (var i = 0; i < 200 && (chrome.Settings.Page is null || chrome.Settings.Checks is null); i++)
+        {
+            await Task.Delay(25, TestContext.Current.CancellationToken);
+        }
+        chrome.Settings.Page.ShouldNotBeNull();
+
+        var rail = TerminalRail.Tree(PilotPage.Settings, GlyphMode.Emoji, null, null, Live.At, _ => { }, null, columns);
+        var arranged = TerminalFrame.Clip(Layout.Engine.Arrange(TerminalFrame.Tree(rail, Tree(), null), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored));
+        var buffer = new CellBuffer { ColorMode = ColorMode.TrueColor };
+        buffer.Resize(columns, rows);
+        CellLayout.Paint(new BufferedViewport(buffer, columns, rows), arranged);
+        buffer.Flush(new NullSink());
+        var text = Enumerable.Range(0, rows).Select(buffer.FrontRowText).ToList();
+        var all = string.Join('\n', text);
+
+        all.ShouldContain("This machine", customMessage: all);
+        all.ShouldContain("Cloud benches", customMessage: all);
+        all.ShouldContain("changed", customMessage: all);
+        if (open)
+        {
+            all.ShouldContain("Still needed", customMessage: all);
+            all.ShouldContain("Repo roots", customMessage: all);
+        }
+        else
+        {
+            all.ShouldNotContain("Still needed", customMessage: all);
+            all.ShouldNotContain("Repo roots", customMessage: all);
+        }
+        // Every heading is a whole row to press.
+        var pressable = Enumerable.Range(0, rows).Where(y => text[y].Contains("Cloud benches", StringComparison.Ordinal))
+            .Any(y => Enumerable.Range(0, columns).Any(x => CellLayout.HitTest(arranged, x, y) is HitResult.ButtonHit { Action: "settings:group:cloud" }));
+        pressable.ShouldBeTrue(all);
+        if ((Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_DIR") is { Length: > 0 } given ? given : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS")) is { Length: > 0 } dir)
+        {
+            File.WriteAllText(Path.Combine(dir, $"settings-terminal-{columns}-{(open ? "open" : "folded")}.txt"), all);
+        }
+    }
+
     [Fact]
     public async Task TheCaretOfOneSettingsFieldFollowsItWhenRowsArriveAboveAndGoesWhenItIsClippedOut()
     {
@@ -432,6 +489,7 @@ public sealed class TerminalFrameTests
         var viewport = new StickyCaretViewport(columns, rows);
         using var vessel = new RgbaImageRenderer(1, 1);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel));
+        chrome.Play.ShowEverything();
         var flights = chrome.Flights;
         flights.CanvasAvailable = false;
         flights.CanCommand = true;
@@ -444,7 +502,7 @@ public sealed class TerminalFrameTests
         var screen = new FlightsScreen(FlightLine.Build([flight], [], Live.At, legs), "live", Live.At);
         flights.Tree(screen);
         flights.OpenMenu(screen.Lines[0], 0, new PointerPress(10f, 10f, MouseButton.Right, InputModifier.None, 1));
-        flights.MenuItems.Single(i => i.Label == "Remove render…").OnChoose!();
+        flights.MenuItems.Single(i => i.Label == "Remove render…").OnChoose.ShouldNotBeNull()();
         new TextInputFocus().Focus(flights.WhyInput);
 
         var arranged = PaintFrame(viewport, PilotPage.Flights, flights.Tree(screen), columns, rows);

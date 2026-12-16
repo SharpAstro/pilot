@@ -77,10 +77,7 @@ public sealed class TerminalHeaderTests
                     continue;
                 }
                 buttons++;
-                // The chat header's node pills wrap to the bar's second line at 160 columns (see EveryHeaderIsOneRowALineWithNoEmptyRow): still one row high.
-                // The Repos header's All repos switch (a track and its label) wraps the same way at 160 columns.
-                var wrappedLine = columns < 250 && ((name == "chat" && hit.Action.StartsWith("chat:node:", StringComparison.Ordinal)) || (name == "repos" && hit.Action == "repos:all"));
-                if (button.Bounds.Height != 1 || (button.Bounds.Y != 1 && !(wrappedLine && button.Bounds.Y == 2)))
+                if (button.Bounds.Height != 1 || button.Bounds.Y != 1)
                 {
                     bad.Add($"{name} {columns}x{rows}: {hit.Action} is rows {button.Bounds.Y}..{button.Bounds.Y + button.Bounds.Height - 1} ({button.Bounds.Height} high)");
                     continue;
@@ -118,12 +115,11 @@ public sealed class TerminalHeaderTests
     /// <summary>
     /// The header is its lines and no more, one row each: the bar's line and the source line under it, so two rows on every page at
     /// 250 columns and at 160. Flights at 160 has a second line of the bar: with four nodes, its node pills, the In play pills, its
-    /// counts and the view switch at their window widths (the brand, 12 unit gaps, 60 unit segments) do not fit beside the shared
-    /// corner. Chat at 160 has the same second line, for its four node pills: the corner's Night and Autopilot are DIR.Lib switches
-    /// now (a track and its state word, wider than the old pills), so the pills no longer fit beside it. A 32 unit row that rounds to two rows (a Min clamp) makes every header a row taller, the empty row under each line.
+    /// counts and the view switch at their window widths (12 unit gaps, 60 unit segments) do not fit beside the shared
+    /// corner. A 32 unit row that rounds to two rows (a Min clamp) makes every header a row taller, the empty row under each line.
     /// </summary>
     [Theory]
-    [InlineData(160, 44, 3, 3)]
+    [InlineData(160, 44, 3, 2)]
     [InlineData(250, 50, 2, 2)]
     public void EveryHeaderIsOneRowALineWithNoEmptyRow(int columns, int rows, int flightsRows, int chatRows)
     {
@@ -137,8 +133,7 @@ public sealed class TerminalHeaderTests
             var rail = TerminalRail.Tree(id, GlyphMode.Emoji, null, null, Live.At, _ => { }, null, columns);
             var arranged = Layout.Engine.Arrange(TerminalFrame.Tree(rail, page, null), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored);
             var header = arranged.First(a => a.Bounds.Y == 1 && a.Node.Background == Palette.Standard.HeaderBg && a.Bounds.Width > columns / 2);
-            // Repos at 160: the All repos switch, a track and its label, no longer fits beside the sync button and the corner, so it takes a second line of the bar.
-            var expected = name == "flights" ? flightsRows : name == "chat" ? chatRows : name == "repos" && columns < 250 ? 3 : 2;
+            var expected = name == "flights" ? flightsRows : name == "chat" ? chatRows : 2;
             if (header.Bounds.Height != expected)
             {
                 bad.Add($"{name} {columns}x{rows}: the header is {header.Bounds.Height} rows, not {expected}");
@@ -265,7 +260,7 @@ public sealed class TerminalHeaderTests
             var arranged = Layout.Engine.Arrange(TerminalFrame.Tree(rail, page, null), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored);
             var expected = new List<string> { "nodes:all" };
             expected.AddRange(keys.Select(k => $"nodes:{k}"));
-            expected.AddRange(["play:in-play", "play:everything"]);
+            expected.AddRange(["play:in-play", "play:planned", "play:everything"]);
             var rowsOf = new Dictionary<string, int>();
             foreach (var action in expected)
             {
@@ -337,7 +332,7 @@ public sealed class TerminalHeaderTests
             NodeMark[] marks = [Here, new("b", "b", "LE1", false), new("c", "c", "SE2", false)];
             rig.Chrome.Nodes.Choices = [.. marks.Take(nodes)];
             var arranged = rig.Frame();
-            arranged.Count(a => HeaderBar.IsSegment(a.Node)).ShouldBe(nodes + 1 + 2, $"{page}: the node bar (All nodes and {nodes} nodes) and the In play bar are on the frame");
+            arranged.Count(a => HeaderBar.IsSegment(a.Node)).ShouldBe(nodes + 1 + 3, $"{page}: the node bar (All nodes and {nodes} nodes) and the In play, Planned and Everything bar are on the frame");
             arranged.Count(a => a.Node.Hit is HitResult.ListItemHit).ShouldBeGreaterThanOrEqualTo(3, $"{page} declares its rows as ListItemHit");
             var first = selected();
 

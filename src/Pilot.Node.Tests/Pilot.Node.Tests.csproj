@@ -25,6 +25,8 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="Shouldly" />
+    <!-- The parser of NoNullForgivingTests: no analyzers, and no language folders in the output. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" ExcludeAssets="analyzers" SatelliteResourceLanguages="en" />
   </ItemGroup>
 
   <ItemGroup>

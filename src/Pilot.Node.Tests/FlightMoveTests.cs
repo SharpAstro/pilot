@@ -97,10 +97,10 @@ public abstract class FlightMoveTestsBase : IAsyncDisposable
     private protected string Git(string cwd, params string[] args) => _repos.Run(cwd, args);
 
     private protected void Fleet(bool willing) =>
-        _models.Apply(NodeSettings.With(new NodeSettings(), NodeSettings.AcceptFleetFlightsKey, [willing ? "on" : "off"]).Settings!);
+        _models.Apply(NodeSettings.With(new NodeSettings(), NodeSettings.AcceptFleetFlightsKey, [willing ? "on" : "off"]).Settings.ShouldNotBeNull());
 
     private protected void Maintenance(bool on) =>
-        _models.Apply(NodeSettings.With(NodeSettings.With(new NodeSettings(), NodeSettings.AcceptFleetFlightsKey, ["on"]).Settings!, NodeSettings.MaintenanceKey, [on ? "on" : "off"]).Settings!);
+        _models.Apply(NodeSettings.With(NodeSettings.With(new NodeSettings(), NodeSettings.AcceptFleetFlightsKey, ["on"]).Settings.ShouldNotBeNull(), NodeSettings.MaintenanceKey, [on ? "on" : "off"]).Settings.ShouldNotBeNull());
 
     /// <summary>The flight as SE1 holds it: a done leg with its report and a go-around, a planned one after it, a PR, a review and cards, one of them open.</summary>
     private protected FlightMove Sent()
@@ -151,7 +151,7 @@ public abstract class FlightMoveTestsBase : IAsyncDisposable
     private protected string SenderPlane => Path.Combine(Sending, ".claude", "worktrees", "tia900");
 
     private protected void SenderMaintenance(bool on) =>
-        _senderModels.Apply(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, [on ? "on" : "off"]).Settings!);
+        _senderModels.Apply(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, [on ? "on" : "off"]).Settings.ShouldNotBeNull());
 
     /// <summary>
     /// The flight on SE1, whose plane is a worktree of its clone on the pushed branch: the parser leg as given, a render leg planned after it,
@@ -279,7 +279,7 @@ public abstract class FlightMoveTestsBase : IAsyncDisposable
         });
 
         public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<RepoInfo[]?>([new RepoInfo { Name = "tianwen", Path = Checkout!, GitHub = GitHub }]);
+            Task.FromResult<RepoInfo[]?>([new RepoInfo { Name = "tianwen", Path = Checkout.ShouldNotBeNull(), GitHub = GitHub }]);
 
         /// <summary>The flights DE1 says it has: its node's state, as the stream's snapshot carries them.</summary>
         public NodeState? State { get; init; }
@@ -449,7 +449,7 @@ public sealed class FlightMoveTests1 : FlightMoveTestsBase
         json.ShouldContain("\"movedFrom\"");
         back.MovedFrom.ShouldBe(flight.MovedFrom);
         // A flight journaled before moves existed reads back with none.
-        JsonSerializer.Deserialize(JsonSerializer.Serialize(flight with { MovedFrom = null }, PilotJsonContext.Default.FlightRow), PilotJsonContext.Default.FlightRow)!.MovedFrom.ShouldBeNull();
+        JsonSerializer.Deserialize(JsonSerializer.Serialize(flight with { MovedFrom = null }, PilotJsonContext.Default.FlightRow), PilotJsonContext.Default.FlightRow).ShouldNotBeNull().MovedFrom.ShouldBeNull();
         new FlightMoved { From = "SE1", At = DateTimeOffset.UnixEpoch }.Text.ShouldBe("moved from SE1");
 
         var command = Under(FlightMove.Read(Sent().Command("x").Args[0]).ShouldNotBeNull());
@@ -710,7 +710,7 @@ public sealed class FlightMoveTests2 : FlightMoveTestsBase
         // A move by hand is told why, and its failure is a card.
         var hand = await _senderLegs.RunAsync(new CommandRequest { Verb = Verbs.MoveFlight, Target = "flight/TIA900", Who = "tests" }, Ct);
         hand.Error.ShouldBe("TIA900 could not move: no node of the fleet takes it (DE1: in maintenance). Put one out of maintenance and willing (accept-fleet-flights on), or move it again later.");
-        var card = StayedWith(hand.Error!);
+        var card = StayedWith(hand.Error.ShouldNotBeNull());
         _peer.Sent.ShouldBeEmpty();
 
         _peer.Maintenance = false;
@@ -1057,8 +1057,8 @@ public sealed class FlightMoveTests3 : FlightMoveTestsBase
         _workers.Started.Count.ShouldBe(started);
 
         // Not another node's hand-over, nor one of a head this plane lacks.
-        (await Receive(move with { From = "XX1" })).Error.ShouldNotBeNull().ShouldStartWith("TIA900 is already here (flying on DE1)");
-        (await Receive(move with { Head = new string('a', 40) })).Error.ShouldNotBeNull().ShouldStartWith("TIA900 is already here (flying on DE1)");
+        (await Receive(move with { From = "XX1" })).Error.ShouldNotBeNull().ShouldStartWith("TIA900 is already here (layover on DE1)");
+        (await Receive(move with { Head = new string('a', 40) })).Error.ShouldNotBeNull().ShouldStartWith("TIA900 is already here (layover on DE1)");
     }
 
     [Fact]

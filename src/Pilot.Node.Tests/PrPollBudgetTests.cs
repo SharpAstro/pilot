@@ -128,16 +128,16 @@ public sealed class PrPollBudgetTests
             return (await github.MergeStateAsync(repo, number, Ct), await github.ChecksSummaryAsync(repo, number, Ct));
         }
 
-        (await Look(12, RepoA)).Merge!.Kind.ShouldBe(MergeKinds.Pending);
+        (await Look(12, RepoA)).Merge.ShouldNotBeNull().Kind.ShouldBe(MergeKinds.Pending);
 
         rig.GitHub.SummaryOf[12] = GhAnswers.ChecksOf(ChoiceStatus.Failing, 2, 3, "build", "https://github.com/o/r/actions/runs/1");
         var red = await Look(12, RepoA);
-        red.Checks!.Status.ShouldBe(ChoiceStatus.Failing);
-        red.Merge!.Kind.ShouldBe(MergeKinds.Blocked);
+        red.Checks.ShouldNotBeNull().Status.ShouldBe(ChoiceStatus.Failing);
+        red.Merge.ShouldNotBeNull().Kind.ShouldBe(MergeKinds.Blocked);
         red.Merge.FailedName.ShouldBe("build");
 
         rig.GitHub.MergeOf[14] = GhAnswers.MergeState(MergeKinds.Queued, position: 1);
-        (await Look(14, RepoB)).Merge!.Kind.ShouldBe(MergeKinds.Queued);
+        (await Look(14, RepoB)).Merge.ShouldNotBeNull().Kind.ShouldBe(MergeKinds.Queued);
 
         // One batch per look and repo (two looks of repo A, one of B), never one read per question.
         rig.GitHub.Reads[(RepoA, nameof(IGitHub.OpenPullRequestsByHeadAsync))].ShouldBe(2);
@@ -152,21 +152,21 @@ public sealed class PrPollBudgetTests
         var github = LookGitHub.Of(rig.GitHub);
 
         // Outside a look nothing is answered from a snapshot.
-        (await github.PullRequestAsync(RepoA, "flight/pba1", Ct))!.Number.ShouldBe(11);
+        (await github.PullRequestAsync(RepoA, "flight/pba1", Ct)).ShouldNotBeNull().Number.ShouldBe(11);
         rig.GitHub.Reads[(RepoA, nameof(IGitHub.PullRequestAsync))].ShouldBe(1);
         rig.GitHub.Reads.ContainsKey((RepoA, nameof(IGitHub.OpenPullRequestsByHeadAsync))).ShouldBeFalse();
 
         using (LookSnapshot.Begin())
         {
-            (await github.MergeStateAsync(RepoA, 11, Ct))!.Kind.ShouldBe(MergeKinds.Pending);
+            (await github.MergeStateAsync(RepoA, 11, Ct)).ShouldNotBeNull().Kind.ShouldBe(MergeKinds.Pending);
             rig.GitHub.SummaryOf[11] = GhAnswers.ChecksOf(ChoiceStatus.Passing, 3, 3);
             // Still the look's reading ...
-            (await github.ChecksSummaryAsync(RepoA, 11, Ct))!.Status.ShouldBe(ChoiceStatus.Pending);
+            (await github.ChecksSummaryAsync(RepoA, 11, Ct)).ShouldNotBeNull().Status.ShouldBe(ChoiceStatus.Pending);
             // ... until a write to the PR: its next read is GitHub's.
             await github.SetDraftAsync(RepoA, 11, true, Ct);
-            (await github.ChecksSummaryAsync(RepoA, 11, Ct))!.Status.ShouldBe(ChoiceStatus.Passing);
+            (await github.ChecksSummaryAsync(RepoA, 11, Ct)).ShouldNotBeNull().Status.ShouldBe(ChoiceStatus.Passing);
             // Another PR of the repo is still read from the look.
-            (await github.ChecksSummaryAsync(RepoA, 12, Ct))!.Status.ShouldBe(ChoiceStatus.Pending);
+            (await github.ChecksSummaryAsync(RepoA, 12, Ct)).ShouldNotBeNull().Status.ShouldBe(ChoiceStatus.Pending);
         }
         rig.GitHub.Reads[(RepoA, nameof(IGitHub.OpenPullRequestsByHeadAsync))].ShouldBe(1);
     }

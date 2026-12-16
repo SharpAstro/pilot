@@ -22,8 +22,11 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
     /// <summary>Whether the node's snapshot has come (#518): before it, an empty list is not yet read, and the page says it is loading, not "No …".</summary>
     public bool Read { get; init; } = true;
 
+    /// <summary>The landed flights In play left out, as the header counts them; null while nothing is hidden.</summary>
+    public CountMark? HiddenMark { get; init; }
+
     /// <summary>What In play left out, named (<c>29 landed hidden</c>); null while nothing is hidden.</summary>
-    public string? Hidden { get; init; }
+    public string? Hidden => HiddenMark?.Text;
 
     /// <summary>The archived flights of each node shown (archived ones are not in <see cref="Lines"/>); empty when none.</summary>
     public IReadOnlyList<ArchivedNode> Archived { get; init => field = value ?? []; } = [];
@@ -51,45 +54,108 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
     };
 
     /// <summary>
-    /// The count without what is hidden: <c>10 flights · 6 flying · 3 held · 1 on hold</c>. A flight on the owner's hold counts as on
-    /// hold and not as flying (<see cref="FlightCounts"/>), so the header agrees with the rows that say <c>on hold</c>.
+    /// The page's counts without what is hidden, each with its icon: the total, then one count by place (<see cref="FlightPlaceCounts"/>), zero counts left out, and the fix rounds.
+    /// A flight on the owner's hold counts as on hold, once, so the header agrees with the rows and with the Fleet line and Home.
     /// </summary>
-    public string Counts
+    public IReadOnlyList<CountMark> CountMarks
     {
         get
         {
-            var (flying, held, onHold, queued) = FlightCounts.Of(Lines.Select(l => l.Row), Lines.SelectMany(l => l.LegRows));
-            var summary = $"{Lines.Count} {(Lines.Count == 1 ? "flight" : "flights")} · {flying} flying";
-            if (queued > 0)
+            var p = FlightPlaceCounts.Of(Lines.Select(l => l.Row), Lines.SelectMany(l => l.LegRows));
+            List<CountMark> marks = [new(Lines.Count, Lines.Count == 1 ? "flight" : "flights")];
+            marks.AddRange(new CountMark[]
             {
-                summary += $" · {queued} queued";
-            }
-            if (held > 0)
-            {
-                summary += $" · {held} held";
-            }
-            if (onHold > 0)
-            {
-                summary += $" · {onHold} on hold";
-            }
-            return Rounds.Count > 0 ? $"{summary} · {Rounds.Count} fix {(Rounds.Count == 1 ? "round" : "rounds")}" : summary;
+                CountMark.Of(p.Flying, CountIcon.Flying), CountMark.Of(p.InReview, CountIcon.InReview), CountMark.Of(p.AtTheGate, CountIcon.AtTheGate),
+                CountMark.Of(p.Layover, CountIcon.Layover), CountMark.Of(p.Circling, CountIcon.Circling), CountMark.Of(p.OnHold, CountIcon.OnHold),
+                CountMark.Of(Rounds.Count, CountIcon.FixRounds),
+            }.Where(m => m.Count > 0));
+            return marks;
         }
     }
+
+    /// <summary>The counts in words, without what is hidden: <c>10 flights · 6 flying · 3 held · 1 on hold</c>.</summary>
+    public string Counts => string.Join(" · ", CountMarks.Select(m => m.Text));
 
     /// <summary>The header's count, naming what is hidden: <c>10 flights · 6 flying · 4 held · 29 landed hidden</c>.</summary>
     public string Summary => (Hidden is null ? Counts : $"{Counts} · {Hidden}") + (HistoryComing && Lines.Any(l => l.Row.State == FlightState.Landed) ? " · landed flights' sessions are coming" : "");
 
     /// <summary>
-    /// The flights in play: flying and held. The landed go; one a flight shown waits for stands as its ghost on the canvas,
+    /// How many flights are planned (<see cref="PlayRule.IsPlanned"/>), counted from the one count by place (<see cref="FlightPlaceCounts"/>): the
+    /// number on the bar's Planned segment. A page the choice filtered carries the number of the whole page it came from.
+    /// </summary>
+    public int PlannedCount => PlannedTotal ?? PlannedIn(Lines);
+
+    /// <summary>The planned count of the whole page a filter took this one from; null on a page nothing filtered.</summary>
+    public int? PlannedTotal { get; init; }
+
+    /// <summary>The count of flights in play on the whole page a filter took this one from (<see cref="PlayRule.IsInPlay"/>); null on a page nothing filtered.</summary>
+    public int? InPlayTotal { get; init; }
+
+    private static int PlannedIn(IReadOnlyList<FlightLine> lines) =>
+        FlightPlaceCounts.Of(lines.Where(PlayRule.IsPlanned).Select(l => l.Row), lines.Where(PlayRule.IsPlanned).SelectMany(l => l.LegRows)).AtTheGate;
+
+    /// <summary>
+    /// The page for <paramref name="choice"/>: In play, Planned or all of it (#1894).
+    /// </summary>
+    /// <param name="choice">The window's choice.</param>
+    /// <param name="keep">The code of a flight to show whatever its place (a jump to it), which the page says is outside the choice.</param>
+    public FlightsScreen For(PlayChoice choice, string? keep = null) => choice switch
+    {
+        PlayChoice.InPlay => InPlay(keep),
+        PlayChoice.Planned => Planned(keep),
+        _ => this,
+    };
+
+    /// <summary>
+    /// The flights in play: what has left the gate (<see cref="PlayRule.IsInPlay"/>). The landed go, and so do the planned; one a flight shown waits for stands as its ghost on the canvas,
     /// which is drawn for any connected code the page does not have.
     /// </summary>
-    /// <param name="keep">The code of a flight to show whatever its state (a jump to it), which the page says is outside In play.</param>
+    /// <param name="keep">The code of a flight to show whatever its place (a jump to it), which the page says is outside In play.</param>
     public FlightsScreen InPlay(string? keep = null)
     {
-        static bool Moves(FlightLine l) => l.Row.State is FlightState.Flying or FlightState.Held;
-        var kept = Lines.Where(l => Moves(l) || l.Code == keep).ToList();
-        var hidden = Lines.Count - kept.Count;
-        var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Code == keep && !Moves(l));
-        return this with { Lines = kept, Hidden = hidden > 0 ? $"{hidden} landed hidden" : null, Outside = outside is null ? null : $"{outside.Code} is outside In play" };
+        var kept = Lines.Where(l => PlayRule.IsInPlay(l) || l.Code == keep).ToList();
+        var landed = Lines.Count(l => l.Row.State == FlightState.Landed && l.Code != keep);
+        var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Code == keep && !PlayRule.IsInPlay(l));
+        return this with
+        {
+            Lines = kept, HiddenMark = landed > 0 ? CountMark.Of(landed, CountIcon.Landed) : null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(PlayRule.IsInPlay),
+            Outside = outside is null ? null : $"{outside.Code} is outside In play",
+        };
     }
+
+    /// <summary>
+    /// The flights planned: at the gate with no session working on them (<see cref="PlayRule.IsPlanned"/>), in the order admission takes them
+    /// (a flight admission holds, by its place in its node's queue; the others after), each with what it waits for in its own row.
+    /// </summary>
+    /// <param name="keep">The code of a flight to show whatever its place (a jump to it), which the page says is outside Planned.</param>
+    public FlightsScreen Planned(string? keep = null)
+    {
+        var kept = PlayRule.AdmissionOrder(Lines.Where(l => PlayRule.IsPlanned(l) || l.Code == keep));
+        var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Code == keep && !PlayRule.IsPlanned(l));
+        return this with { Lines = kept, HiddenMark = null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(PlayRule.IsInPlay), Outside = outside is null ? null : $"{outside.Code} is outside Planned" };
+    }
+}
+
+/// <summary>
+/// The one rule of what In play and Planned list on the flights (#1894), decided by <see cref="FlightPlaces"/> and nothing of its own: a flight At the
+/// gate with no session working on it is <b>planned</b>; one that has left the gate, or whose planner (or any session) works, is <b>in play</b>; a landed
+/// or moved one is neither. So each flight is listed under exactly one of the two, or under neither once it is done.
+/// </summary>
+internal static class PlayRule
+{
+    /// <summary>Whether the flight is done: landed, or moved to another node.</summary>
+    public static bool IsDone(FlightLine line) => line.Row.State == FlightState.Landed || line.Place is FlightPlace.Landed or FlightPlace.Moved;
+
+    /// <summary>Whether the flight waits at the gate with no session working on it.</summary>
+    public static bool IsPlanned(FlightLine line) => !IsDone(line) && line.Place == FlightPlace.AtTheGate && line.Working.Count == 0;
+
+    /// <summary>Whether the flight has left the gate, or a session works on it, and it is not done.</summary>
+    public static bool IsInPlay(FlightLine line) => !IsDone(line) && !IsPlanned(line);
+
+    /// <summary>
+    /// The flights in the order admission lets them go: those it holds by their place in their node's queue (<see cref="FlightLine.QueuedIndex"/>, nodes
+    /// interleaved at the same place), then the rest as they came. The sort is stable.
+    /// </summary>
+    public static IReadOnlyList<FlightLine> AdmissionOrder(IEnumerable<FlightLine> lines) =>
+        [.. lines.OrderBy(l => l.QueuedEntry is null ? 1 : 0).ThenBy(l => l.QueuedEntry is null ? 0 : l.QueuedIndex)];
 }

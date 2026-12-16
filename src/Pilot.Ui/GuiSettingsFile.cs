@@ -20,6 +20,12 @@ internal sealed record GuiSettings
     /// <summary>What is folded on the Pull requests page: <c>org:name</c> and <c>repo:owner/name</c>, kept for an org or repo no longer listed.</summary>
     public List<string> PullRequestFolds { get; init; } = [];
 
+    /// <summary>
+    /// The groups of the Settings page that are open (their keys), once the person has folded or opened one; null (a file an older build wrote, or nothing chosen)
+    /// leaves the page's default, where only This machine is open. An empty list is a choice too: every group folded.
+    /// </summary>
+    public List<string>? SettingsOpenGroups { get; init; }
+
     /// <summary>Which layers of the Flights page's map are on.</summary>
     public MapLayerSettings? MapLayers { get; init; }
 
@@ -79,6 +85,7 @@ internal sealed class GuiSettingsFile : IDisposable
     private int _dirty;
     private volatile bool _night;
     private ImmutableArray<string> _folds;
+    private string[]? _openGroups;
     private MapLayerSettings? _layers;
     private FlightMapLayerState? _layerState;
     private ImmutableDictionary<string, SavedDesignTarget> _designTargets = ImmutableDictionary<string, SavedDesignTarget>.Empty.WithComparers(StringComparer.Ordinal);
@@ -91,8 +98,9 @@ internal sealed class GuiSettingsFile : IDisposable
     private double? _keepHours;
 
     private GuiSettingsFile(string path, Dictionary<string, Dictionary<string, float>> tables, Dictionary<string, SavedSort> sorts, bool night, MapLayerSettings? layers, List<string> folds, Dictionary<string, SavedDesignTarget> designTargets,
-        Dictionary<string, Dictionary<string, SavedFrameSize>> frameSizes, BarStates barState, BarStates barLastOpen, double? keepHours)
+        Dictionary<string, Dictionary<string, SavedFrameSize>> frameSizes, BarStates barState, BarStates barLastOpen, double? keepHours, string[]? openGroups)
     {
+        _openGroups = openGroups;
         _barLastOpen = (int)barLastOpen;
         _keepHours = keepHours;
         _barState = (int)barState;
@@ -124,6 +132,7 @@ internal sealed class GuiSettingsFile : IDisposable
         var barLastOpen = BarStates.Docked;
         double? keepHours = null;
         var folds = new List<string>();
+        string[]? openGroups = null;
         MapLayerSettings? layers = null;
         var designTargets = new Dictionary<string, SavedDesignTarget>(StringComparer.Ordinal);
         var frameSizes = new Dictionary<string, Dictionary<string, SavedFrameSize>>(StringComparer.Ordinal);
@@ -149,6 +158,7 @@ internal sealed class GuiSettingsFile : IDisposable
                 keepHours = settings.NotificationKeepHours is > 0 and var hours ? hours : null;
                 folds.AddRange(settings.PullRequestFolds?.Where(f => !string.IsNullOrEmpty(f)) ?? []);
                 layers = settings.MapLayers;
+                openGroups = settings.SettingsOpenGroups?.Where(k => !string.IsNullOrEmpty(k)).ToArray();
                 foreach (var (id, saved) in settings.DesignTargets ?? [])
                 {
                     if (saved?.ToChoice() is not null)
@@ -188,11 +198,12 @@ internal sealed class GuiSettingsFile : IDisposable
             barLastOpen = BarStates.Docked;
             keepHours = null;
             folds.Clear();
+            openGroups = null;
             layers = null;
             designTargets.Clear();
             frameSizes.Clear();
         }
-        return new GuiSettingsFile(path, tables, sorts, night, layers, folds, designTargets, frameSizes, barState, barLastOpen, keepHours);
+        return new GuiSettingsFile(path, tables, sorts, night, layers, folds, designTargets, frameSizes, barState, barLastOpen, keepHours, openGroups);
     }
 
     /// <summary>Whether the file says Night is on.</summary>
@@ -268,6 +279,20 @@ internal sealed class GuiSettingsFile : IDisposable
         };
     }
 
+    /// <summary>The open groups of the Settings page the file holds; null when the person has chosen none.</summary>
+    public IReadOnlyList<string>? SettingsOpenGroups => _openGroups;
+
+    /// <summary>Gives <paramref name="page"/> the open groups this file holds, and keeps the file current: a fold or an open writes it, a moment later.</summary>
+    public void Attach<TSurface>(SettingsView<TSurface> page)
+    {
+        page.RestoreOpenGroups(_openGroups);
+        page.OpenGroupsChanged += () =>
+        {
+            _openGroups = [.. page.OpenGroups];
+            Touch();
+        };
+    }
+
     /// <summary>Gives <paramref name="layers"/> the choice this file holds, and keeps the file current: a toggle writes it a moment later.</summary>
     public void Attach(FlightMapLayerState layers)
     {
@@ -324,6 +349,7 @@ internal sealed class GuiSettingsFile : IDisposable
                 Sorts = Volatile.Read(ref _sorts).Count > 0 ? new Dictionary<string, SavedSort>(Volatile.Read(ref _sorts), StringComparer.Ordinal) : null,
                 Night = _night,
                 PullRequestFolds = [.. _folds],
+                SettingsOpenGroups = _openGroups is null ? null : [.. _openGroups],
                 DesignTargets = _designTargets.Count > 0 ? new Dictionary<string, SavedDesignTarget>(_designTargets, StringComparer.Ordinal) : null,
                 FrameSizes = _frameSizes.Count > 0 ? _frameSizes : null,
                 NotificationsBar = NotificationsBarState == BarStates.Docked ? null : NotificationsBarState.ToString().ToLowerInvariant(),
@@ -334,7 +360,7 @@ internal sealed class GuiSettingsFile : IDisposable
 
         try
         {
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
+            Directory.CreateDirectory(PathFolder.Of(Path));
             // Beside it and moved over it, so a window closed mid-write leaves the old file whole.
             var temp = Path + ".tmp";
             File.WriteAllText(temp, json);

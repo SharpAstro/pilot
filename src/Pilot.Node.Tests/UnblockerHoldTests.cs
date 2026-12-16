@@ -54,7 +54,7 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
     public async Task AdmissionAdmitsTheUnblockersWorkerWhileTheHolderIsHeldAndWaitsForIt()
     {
         var models = new RoleModels(null);
-        models.Apply(NodeSettings.With(new NodeSettings(), NodeSettings.OneFlightPerRepoKey, ["on"]).Settings!);
+        models.Apply(NodeSettings.With(new NodeSettings(), NodeSettings.OneFlightPerRepoKey, ["on"]).Settings.ShouldNotBeNull());
         _legs.Models = models;
         await FlyingParser();
         var code = (await Unblocker()).Made.ShouldNotBeNull();

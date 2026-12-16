@@ -93,7 +93,7 @@ public sealed class NodeHarnessStopTests
         services.AddSingleton<IHostedService>(recorder);
         new NodeStopReport().Wrap(services);
         await using var provider = services.BuildServiceProvider();
-        var wrapped = provider.GetServices<IHostedService>().ShouldHaveSingleItem().ShouldBeAssignableTo<IHostedLifecycleService>()!;
+        var wrapped = provider.GetServices<IHostedService>().ShouldHaveSingleItem().ShouldBeAssignableTo<IHostedLifecycleService>().ShouldNotBeNull();
 
         await wrapped.StartingAsync(Ct);
         await wrapped.StartAsync(Ct);

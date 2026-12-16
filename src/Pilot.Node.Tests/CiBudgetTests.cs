@@ -25,7 +25,7 @@ public sealed class CiBudgetTests : ReviewTestsBase
     {
         var (flight, _) = await Passed(issue);
         // The tests count against a budget of 4 runner-hours, set as a node sets it; the default is TheBudgetIsEightRunnerHoursUnlessSet's.
-        _legs.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.FlightCiBudgetKey, ["4"]).Settings!);
+        _legs.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.FlightCiBudgetKey, ["4"]).Settings.ShouldNotBeNull());
         _github.CiRuns[flight.Branch] = runs;
         return flight;
     }
@@ -231,13 +231,13 @@ public sealed class CiBudgetTests : ReviewTestsBase
         (lifted.CappedWhy, lifted.Extra).ShouldBe((null, 1));
         CapCards().ShouldHaveSingleItem().State.ShouldBe(CardState.Closed);
         await checks.LookAtCiAsync(Ct);
-        F(flight.Code).Ci!.CappedWhy.ShouldBeNull();
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull();
         await _legs.PushAsync(F(flight.Code), Ct);
 
         // The next budget's worth is spent: stopped again, with a card of its own.
         _github.CiRuns[flight.Branch] = [CiOf(1, 8.5 * 60)];
         await checks.LookAtCiAsync(Ct);
-        F(flight.Code).Ci!.CappedWhy.ShouldNotBeNull().ShouldContain("past the budget of 8");
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull().ShouldContain("past the budget of 8");
         CapCards().Count(c => c.State == CardState.Open).ShouldBe(1);
         await Should.ThrowAsync<FlightException>(() => _legs.PushAsync(F(flight.Code), Ct));
     }
@@ -251,8 +251,8 @@ public sealed class CiBudgetTests : ReviewTestsBase
 
         (await Run(Verbs.CiBudget, Verbs.FlightTarget(flight.Code), "controller", Verbs.CiLandGreen)).Error.ShouldBeNull();
 
-        F(flight.Code).Ci!.Answer.ShouldBe(Verbs.CiLandGreen);
-        F(flight.Code).Ci!.CappedWhy.ShouldNotBeNull();
+        F(flight.Code).Ci.ShouldNotBeNull().Answer.ShouldBe(Verbs.CiLandGreen);
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull();
         CapCards().ShouldHaveSingleItem().State.ShouldBe(CardState.Closed);
         _state.Cards().ShouldContain(c => c.Kind == CiBudgets.AnsweredKind && c.Title.Contains("land what is green"));
         await Should.ThrowAsync<FlightException>(() => _legs.PushAsync(F(flight.Code), Ct));
@@ -276,7 +276,7 @@ public sealed class CiBudgetTests : ReviewTestsBase
         (await Run(Verbs.CiBudget, target, Reviewer(flight.Code), Verbs.CiContinue)).Error.ShouldNotBeNull().ShouldContain("only the person");
         (await Run(Verbs.CiBudget, target, "node", Verbs.CiContinue)).Error.ShouldNotBeNull().ShouldContain("only the person");
         (await Run(Verbs.CiBudget, target, "controller", "later")).Error.ShouldNotBeNull().ShouldContain("takes continue");
-        F(flight.Code).Ci!.CappedWhy.ShouldNotBeNull();
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull();
     }
 
     [Fact]
@@ -306,12 +306,12 @@ public sealed class CiBudgetTests : ReviewTestsBase
         var flight = await Flying("66", CiOf(1, 5 * 60));
         var checks = Checks();
         await checks.LookAtCiAsync(Ct);
-        F(flight.Code).Ci!.CappedWhy.ShouldNotBeNull();
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull();
 
-        _legs.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.FlightCiBudgetKey, ["6"]).Settings!);
+        _legs.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.FlightCiBudgetKey, ["6"]).Settings.ShouldNotBeNull());
         await checks.LookAtCiAsync(Ct);
 
-        F(flight.Code).Ci!.CappedWhy.ShouldBeNull();
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull();
         CapCards().ShouldHaveSingleItem().State.ShouldBe(CardState.Closed);
     }
 
@@ -331,7 +331,7 @@ public sealed class CiBudgetTests : ReviewTestsBase
         _github.CiRunsFail = "gh: offline";
         var failing = Checks();
         await failing.LookAtCiAsync(Ct);
-        F(flight.Code).Ci!.RunnerMinutes.ShouldBe(60);
+        F(flight.Code).Ci.ShouldNotBeNull().RunnerMinutes.ShouldBe(60);
     }
 
     [Fact]
@@ -428,15 +428,15 @@ public sealed class CiBudgetTests : ReviewTestsBase
         _state.UpdateFlight(flight.Code, f => f with { Queued = "waiting for the repo: held by PIL1" });
 
         await Checks().LookAtCiAsync(Ct);
-        F(flight.Code).Ci!.CappedWhy.ShouldBeNull();
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull();
 
         _state.UpdateFlight(flight.Code, f => f with { Queued = null, AdmittedAt = clock.AddHours(-1) });
         await Checks().LookAtCiAsync(Ct);
-        F(flight.Code).Ci!.CappedWhy.ShouldBeNull("admitted an hour ago: the clock counts from then");
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull("admitted an hour ago: the clock counts from then");
 
         _state.UpdateFlight(flight.Code, f => f with { AdmittedAt = clock.AddHours(-4) });
         await Checks().LookAtCiAsync(Ct);
-        F(flight.Code).Ci!.CappedWhy.ShouldNotBeNull();
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull();
     }
 
     [Fact]
@@ -452,14 +452,14 @@ public sealed class CiBudgetTests : ReviewTestsBase
 
         await Checks().LookAtCiAsync(Ct);
 
-        F(flight.Code).Ci!.CappedWhy.ShouldBeNull();
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull();
         CapCards().ShouldBeEmpty();
 
         _state.CloseCard(card.Id, "answered", "controller");
         await Checks().LookAtCiAsync(Ct);
 
         // Just closed: the clock restarted, so no cap yet.
-        F(flight.Code).Ci!.CappedWhy.ShouldBeNull();
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull();
         CapCards().ShouldBeEmpty();
     }
 
@@ -475,7 +475,7 @@ public sealed class CiBudgetTests : ReviewTestsBase
         flight = F(flight.Code);
         _github.CiRuns[flight.Branch] = [CiOf(1, 20, "failure", completed: DateTimeOffset.UtcNow.AddHours(-30))];
         await Checks().LookAtCiAsync(Ct);
-        F(flight.Code).Ci!.CappedWhy.ShouldNotBeNull();
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull();
         if (dismissed)
         {
             _state.CloseCard(CapCards().ShouldHaveSingleItem().Id, "dismissed", "controller");
@@ -484,7 +484,7 @@ public sealed class CiBudgetTests : ReviewTestsBase
         _state.RaiseCard(CardBin.ForYou, "review-loop", Verbs.FlightTarget(flight.Code), "review loop held", "waiting");
         await Checks().LookAtCiAsync(Ct);
 
-        F(flight.Code).Ci!.CappedWhy.ShouldNotBeNull();
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull();
         CapCards().Single().State.ShouldBe(dismissed ? CardState.Closed : CardState.Open);
     }
 }

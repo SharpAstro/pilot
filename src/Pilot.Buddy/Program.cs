@@ -45,7 +45,7 @@ internal static class Program
                 System.Console.Out.Write(error);
                 return 0;
             }
-            Say(error!);
+            Say(error ?? "the arguments could not be read");
             return 2;
         }
 

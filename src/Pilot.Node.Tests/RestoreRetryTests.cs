@@ -21,7 +21,7 @@ public sealed class RestoreRetryTests : ReviewTestsBase
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         _github.PrFails = "gh: error connecting to api.github.com";
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "fine")).Error.ShouldBeNull();
-        _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         Open().ShouldNotContain(c => c.Kind == LegCommander.PrReady);
         return flight;
     }
@@ -97,7 +97,7 @@ public sealed class RestoreRetryTests : ReviewTestsBase
         Open().Where(c => c.Kind == PrChecks.RestoreFailedKind).ShouldHaveSingleItem();
 
         _github.PrFails = null;
-        _github.Queue = GhAnswers.MergeQueue("queued", F(flight.Code).Review!.ReviewedHead!, 1);
+        _github.Queue = GhAnswers.MergeQueue("queued", F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull(), 1);
         await checks.LookAsync(Ct);
 
         Open().ShouldNotContain(c => c.Kind == PrChecks.RestoreFailedKind);

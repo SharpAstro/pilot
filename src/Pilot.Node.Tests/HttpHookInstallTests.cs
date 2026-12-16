@@ -33,8 +33,8 @@ public sealed class HttpHookInstallTests : IDisposable
         MergeGuard.Install(HookCommands.Install(text, Node, null, port, token), Node, port, token);
 
     private static IEnumerable<JsonObject> Handlers(string text) =>
-        JsonNode.Parse(text)!["hooks"]!.AsObject().SelectMany(e => e.Value!.AsArray())
-            .SelectMany(e => e!["hooks"]!.AsArray()).Select(h => h!.AsObject());
+        JsonNode.Parse(text).ShouldNotBeNull()["hooks"].ShouldNotBeNull().AsObject().SelectMany(e => e.Value.ShouldNotBeNull().AsArray())
+            .SelectMany(e => e.ShouldNotBeNull()["hooks"].ShouldNotBeNull().AsArray()).Select(h => h.ShouldNotBeNull().AsObject());
 
     private static string Url(string route, int port = Port) => $"http://127.0.0.1:{port}{route}";
 
@@ -42,27 +42,27 @@ public sealed class HttpHookInstallTests : IDisposable
     public void AfterAnInstallTheOnlyCommandHandlerIsSessionStartsAndTheRestAreHttpWithTheTokenAndNoAsync()
     {
         var installed = Both(Theirs);
-        var hooks = JsonNode.Parse(installed)!["hooks"]!.AsObject();
+        var hooks = JsonNode.Parse(installed).ShouldNotBeNull()["hooks"].ShouldNotBeNull().AsObject();
 
-        var commands = hooks.SelectMany(e => e.Value!.AsArray().SelectMany(x => x!["hooks"]!.AsArray().Select(h => (Event: e.Key, Handler: h!.AsObject()))))
-            .Where(p => p.Handler["type"]!.GetValue<string>() == "command").ToList();
+        var commands = hooks.SelectMany(e => e.Value.ShouldNotBeNull().AsArray().SelectMany(x => x.ShouldNotBeNull()["hooks"].ShouldNotBeNull().AsArray().Select(h => (Event: e.Key, Handler: h.ShouldNotBeNull().AsObject()))))
+            .Where(p => p.Handler["type"].ShouldNotBeNull().GetValue<string>() == "command").ToList();
         commands.Select(c => c.Event).ShouldBe(["Stop", "SessionStart"], ignoreOrder: true);
-        commands.Single(c => c.Event == "SessionStart").Handler["args"]![0]!.GetValue<string>().ShouldBe("hook");
+        commands.Single(c => c.Event == "SessionStart").Handler["args"].ShouldNotBeNull()[0].ShouldNotBeNull().GetValue<string>().ShouldBe("hook");
 
         foreach (var name in HookCommands.Events.Where(n => n != "SessionStart"))
         {
-            var http = hooks[name]!.AsArray().SelectMany(e => e!["hooks"]!.AsArray()).Select(h => h!.AsObject())
-                .Single(h => h["type"]!.GetValue<string>() == "http" && h["url"]!.GetValue<string>() == Url(NodeWire.HooksRoute));
-            http["headers"]!["Authorization"]!.GetValue<string>().ShouldBe("Bearer " + Token);
-            http["timeout"]!.GetValue<int>().ShouldBe(2);
+            var http = hooks[name].ShouldNotBeNull().AsArray().SelectMany(e => e.ShouldNotBeNull()["hooks"].ShouldNotBeNull().AsArray()).Select(h => h.ShouldNotBeNull().AsObject())
+                .Single(h => h["type"].ShouldNotBeNull().GetValue<string>() == "http" && h["url"].ShouldNotBeNull().GetValue<string>() == Url(NodeWire.HooksRoute));
+            http["headers"].ShouldNotBeNull()["Authorization"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bearer " + Token);
+            http["timeout"].ShouldNotBeNull().GetValue<int>().ShouldBe(2);
             http.ContainsKey("async").ShouldBeFalse();
         }
 
-        var guard = hooks["PreToolUse"]!.AsArray().Single(e => e!["matcher"]!.GetValue<string>() == "Bash|PowerShell")!["hooks"]![0]!.AsObject();
-        guard["url"]!.GetValue<string>().ShouldBe(Url(NodeWire.HooksGuardRoute));
-        guard["headers"]!["X-Pilot-Session"]!.GetValue<string>().ShouldBe("$PILOT_SESSION");
-        guard["allowedEnvVars"]![0]!.GetValue<string>().ShouldBe("PILOT_SESSION");
-        guard["timeout"]!.GetValue<int>().ShouldBe(5);
+        var guard = hooks["PreToolUse"].ShouldNotBeNull().AsArray().Single(e => e.ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>() == "Bash|PowerShell").ShouldNotBeNull()["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull().AsObject();
+        guard["url"].ShouldNotBeNull().GetValue<string>().ShouldBe(Url(NodeWire.HooksGuardRoute));
+        guard["headers"].ShouldNotBeNull()["X-Pilot-Session"].ShouldNotBeNull().GetValue<string>().ShouldBe("$PILOT_SESSION");
+        guard["allowedEnvVars"].ShouldNotBeNull()[0].ShouldNotBeNull().GetValue<string>().ShouldBe("PILOT_SESSION");
+        guard["timeout"].ShouldNotBeNull().GetValue<int>().ShouldBe(5);
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public sealed class HttpHookInstallTests : IDisposable
 
         var updated = Both(older);
 
-        Handlers(updated).Count(h => h["type"]!.GetValue<string>() == "command" && h["command"]!.GetValue<string>() == Node).ShouldBe(1);
+        Handlers(updated).Count(h => h["type"].ShouldNotBeNull().GetValue<string>() == "command" && h["command"].ShouldNotBeNull().GetValue<string>() == Node).ShouldBe(1);
         Handlers(updated).Count(h => h["args"]?[0]?.GetValue<string>() == "merge-guard").ShouldBe(0);
         Both(updated).ShouldBeSameAs(updated);
         HookCommands.Install(updated, Node, null, Port, Token).ShouldBe(updated);
@@ -107,7 +107,7 @@ public sealed class HttpHookInstallTests : IDisposable
     private (NodeSetup Setup, string Settings) Setup(string text, Func<bool>? serving = null)
     {
         var settings = Path.Combine(_root, ".claude", "settings.json");
-        Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(settings).ShouldNotBeNull());
         File.WriteAllText(settings, text);
         var setup = new NodeSetup(new NodeOptions(NodeSocket.Resolve(null), _root, HooksPort: Port), Node, Path.Combine(_root, ".claude"))
         {
@@ -176,11 +176,11 @@ public sealed class HttpHookInstallTests : IDisposable
     [Fact]
     public void TheDesignerSettingsAreAnHttpEntryToTheHooksRoute()
     {
-        var entry = JsonNode.Parse(HookCommands.DesignerSettings(Node, null, Port, Token))!["hooks"]!["PreToolUse"]![0]!;
-        var handler = entry["hooks"]![0]!;
-        handler["type"]!.GetValue<string>().ShouldBe("http");
-        handler["url"]!.GetValue<string>().ShouldBe(Url(NodeWire.HooksRoute));
-        handler["headers"]!["Authorization"]!.GetValue<string>().ShouldBe("Bearer " + Token);
+        var entry = JsonNode.Parse(HookCommands.DesignerSettings(Node, null, Port, Token)).ShouldNotBeNull()["hooks"].ShouldNotBeNull()["PreToolUse"].ShouldNotBeNull()[0].ShouldNotBeNull();
+        var handler = entry["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull();
+        handler["type"].ShouldNotBeNull().GetValue<string>().ShouldBe("http");
+        handler["url"].ShouldNotBeNull().GetValue<string>().ShouldBe(Url(NodeWire.HooksRoute));
+        handler["headers"].ShouldNotBeNull()["Authorization"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bearer " + Token);
         handler.AsObject().ContainsKey("async").ShouldBeFalse();
     }
 }

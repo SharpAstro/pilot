@@ -97,7 +97,7 @@ public sealed class ReviewConvergenceTests
         ReviewRound[] many = [.. Enumerable.Range(1, ReviewConvergence.RunawayRounds).Select(n => Round(n))];
 
         ReviewConvergence.Decide(few, null, null).ShouldBeNull();
-        ReviewConvergence.Decide(many, null, null)!.Kind.ShouldBe(ReviewConvergence.HoldKind.Runaway);
+        ReviewConvergence.Decide(many, null, null).ShouldNotBeNull().Kind.ShouldBe(ReviewConvergence.HoldKind.Runaway);
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public sealed class ReviewConvergenceTests
         ReviewConvergence.Decide(stuck, 4, null).ShouldBeNull();
         // The next round answers it still open: held again.
         ReviewRound[] again = [.. stuck, Round(4, answers: [("R1.1", "not addressed")])];
-        ReviewConvergence.Decide(again, 4, null)!.Kind.ShouldBe(ReviewConvergence.HoldKind.Stuck);
+        ReviewConvergence.Decide(again, 4, null).ShouldNotBeNull().Kind.ShouldBe(ReviewConvergence.HoldKind.Stuck);
         // Or it comes back addressed and the loop goes on.
         ReviewRound[] fixedUp = [.. stuck, Round(4, answers: [("R1.1", "addressed")])];
         ReviewConvergence.Decide(fixedUp, 4, null).ShouldBeNull();
@@ -122,6 +122,6 @@ public sealed class ReviewConvergenceTests
         ReviewRound[] rounds = [.. Enumerable.Range(1, ReviewConvergence.RunawayRounds).Select(n => Round(n))];
 
         ReviewConvergence.Decide(rounds, ReviewConvergence.RunawayRounds + 1, null).ShouldBeNull();
-        ReviewConvergence.Decide([.. rounds, Round(ReviewConvergence.RunawayRounds + 1)], ReviewConvergence.RunawayRounds + 1, null)!.Kind.ShouldBe(ReviewConvergence.HoldKind.Runaway);
+        ReviewConvergence.Decide([.. rounds, Round(ReviewConvergence.RunawayRounds + 1)], ReviewConvergence.RunawayRounds + 1, null).ShouldNotBeNull().Kind.ShouldBe(ReviewConvergence.HoldKind.Runaway);
     }
 }

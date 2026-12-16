@@ -101,16 +101,14 @@ public sealed partial class Watchtower
         // watchtower that is current (the card may wait hours, and the watchtower be replaced meanwhile). A command whose effect the node
         // cannot read has no such button, since a bare "done" is only a claim.
         var reading = RefusedCommand.Read(command);
-        var checkable = reading.Command is { } parsed && RefusedEffects.CanCheck(parsed);
-        var done = checkable
-            ? new CardChoice { Label = DoneCheckedLabel, Verb = Verbs.DoneChecked, Target = Verbs.WatchtowerTarget, Args = RefusedEffects.Encode(reading.Command!) }
+        var done = reading.Command is { } parsed && RefusedEffects.CanCheck(parsed)
+            ? new CardChoice { Label = DoneCheckedLabel, Verb = Verbs.DoneChecked, Target = Verbs.WatchtowerTarget, Args = RefusedEffects.Encode(parsed) }
             : null;
         var body = new System.Text.StringBuilder();
         List<CardChoice> choices = [];
         var unseen = $"The node cannot see pilot {name} done, so there is no button that says it was: dismiss this card once it is.";
-        if (reading.CanPress)
+        if (reading.CanPress && reading.Command is { } run)
         {
-            var run = reading.Command!;
             choices.Add(new CardChoice { Label = $"{RunLabelPrefix}pilot {name}{on.Replace('/', ' ')}", Verb = run.Verb, Target = run.Target, Args = run.Args, Why = run.Why });
             var other = done is null ? $"run it from a terminal. {unseen}" : $"run it from a terminal and press \"{DoneCheckedLabel}\" (the node checks it is done before it closes this card).";
             body.Append($"{WhatToDo}press \"{choices[0].Label}\" to run it as yourself, or {other} It was refused by {reason}, so nothing it was meant to move moves until then.\n\nIt tried, at {at}:\n{command.Trim()}");

@@ -68,8 +68,8 @@ public sealed class StoreRecoveryTests : IDisposable
     private static string RowThatCannotBeWrittenBack(long seq)
     {
         var line = new AdmissionChangedEvent { Seq = seq, At = Now, Admission = new AdmissionRow { OpusCount = 1, OpusCap = 3 } };
-        var json = JsonNode.Parse(JsonSerializer.SerializeToUtf8Bytes<NodeEvent>(line, PilotJsonContext.Default.NodeEvent))!;
-        json["admission"]!.AsObject().Remove("counted").ShouldBeTrue();
+        var json = JsonNode.Parse(JsonSerializer.SerializeToUtf8Bytes<NodeEvent>(line, PilotJsonContext.Default.NodeEvent)).ShouldNotBeNull();
+        json["admission"].ShouldNotBeNull().AsObject().Remove("counted").ShouldBeTrue();
         return json.ToJsonString() + "\n";
     }
 

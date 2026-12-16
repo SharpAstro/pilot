@@ -376,6 +376,10 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
 
     private async Task SweepWorktreeAsync(string repo, string root, WorktreeEntry entry, List<string> kept, List<string> liveCwds, List<(string Name, string Path)> reclaimable, CancellationToken cancellationToken)
     {
+        if (Planes is not { } planes || GitHub is not { } github)
+        {
+            return;
+        }
         if (entry.Branch is not { Length: > 0 } branch || entry.Prunable
             || Path.GetDirectoryName(Norm(entry.Path)) is not { } parent || !Same(parent, root)
             || kept.Any(k => Same(k, entry.Path))
@@ -398,14 +402,14 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
             }
             return;
         }
-        var pr = await GitHub!.PullRequestAsync(repo, branch, cancellationToken);
+        var pr = await github.PullRequestAsync(repo, branch, cancellationToken);
         if (pr is null || !(string.Equals(pr.State, "MERGED", StringComparison.OrdinalIgnoreCase) || string.Equals(pr.State, "CLOSED", StringComparison.OrdinalIgnoreCase)))
         {
             return;
         }
         var name = Path.GetFileName(Norm(entry.Path));
         var size = DiskUsage.UniqueBytes(entry.Path);
-        if (await Planes!.IsDirtyAsync(entry.Path, cancellationToken) is not { } dirty)
+        if (await planes.IsDirtyAsync(entry.Path, cancellationToken) is not { } dirty)
         {
             return;
         }
@@ -425,7 +429,7 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
                 $"{entry.Path} on branch {branch}: PR #{pr.Number} is {pr.State.ToLowerInvariant()}, so the disk sweep would remove it, but it holds changes not committed ({Size(size)} by unique bytes). Commit or discard them by hand and the next sweep removes it.");
             return;
         }
-        var held = await Planes.RemoveAsync(repo, entry.Path, cancellationToken);
+        var held = await planes.RemoveAsync(repo, entry.Path, cancellationToken);
         if (held is not null)
         {
             Queue?.Add(entry.Path, RemovalQueue.PlaneKind, branch, held);
@@ -477,7 +481,7 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
     // Queues a plane that could not be deleted; always false, so the caller reads "still there".
     private bool QueueHeld(FlightRow flight, string why)
     {
-        Queue!.Add(flight.Worktree, RemovalQueue.PlaneKind, flight.Code, why);
+        Queue?.Add(flight.Worktree, RemovalQueue.PlaneKind, flight.Code, why);
         return false;
     }
 

@@ -14,7 +14,8 @@ namespace Pilot.Gui.Tests;
 /// another thread as Program's builder does, then 60 frames of each page at 1400x900 DPI 1 and 500x900 DPI 1.5 timed on the test thread, with a
 /// renderer that paints nothing and answers <c>MeasureText</c> from a table as the window's VkRenderer does. The frames alternate one after a
 /// fresh build (a delta applied first) with one of the same build (what a hover asks). p50, p95 and max of the frame and of each stage go to
-/// PILOT_FRAME_TIMES, else PILOT_JOB_ARTIFACTS/frame-times.txt. Only Stopwatch reads: nothing here waits on the clock.
+/// PILOT_FRAME_TIMES, else PILOT_JOB_ARTIFACTS/frame-times.txt. Only Stopwatch reads: nothing here waits on the clock. The bound is held against the
+/// CPU time of each frame (<see cref="ThreadCpu"/>), not the clock's.
 /// </summary>
 public sealed class RenderThreadFrameTimeTests
 {
@@ -141,7 +142,7 @@ public sealed class RenderThreadFrameTimeTests
         System.Threading.Channels.Channel<bool>? built = null;
         var builderFrames = new FrameWatch(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
         var builder = new PageBuilder<RgbaImage>(here, fleet, builderChrome, builderFrames, clock, "node.sock",
-            canCommand: (_, _) => true, held: () => [], lookAtFleet: () => { }, lightShown: () => null, askFrame: _ => { }, say: line => built!.Writer.TryComplete(new InvalidOperationException(line)),
+            canCommand: (_, _) => true, held: () => [], lookAtFleet: () => { }, lightShown: () => null, askFrame: _ => { }, say: line => built.ShouldNotBeNull().Writer.TryComplete(new InvalidOperationException(line)),
             initialPage: PilotPage.Home, stop: stop.Token);
         built = System.Threading.Channels.Channel.CreateUnbounded<bool>();
         builder.Looked += made => built.Writer.TryWrite(made);
@@ -150,7 +151,7 @@ public sealed class RenderThreadFrameTimeTests
         async Task<(FleetPages Pages, FleetScreen Screen)> Build()
         {
             // Settled looks before this ask are forgotten; the ask is made at once and the fake clock moves past the builder's gap.
-            while (built!.Reader.TryRead(out _))
+            while (built.ShouldNotBeNull().Reader.TryRead(out _))
             {
             }
             builder.Ask(PilotPage.Home);
@@ -165,7 +166,7 @@ public sealed class RenderThreadFrameTimeTests
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
                     deadline.CancelAfter(TimeSpan.FromSeconds(3));
                     // A wait that is cancelled takes nothing off the channel, unlike a read abandoned half way.
-                    while (!settled && await built!.Reader.WaitToReadAsync(deadline.Token))
+                    while (!settled && await built.ShouldNotBeNull().Reader.WaitToReadAsync(deadline.Token))
                     {
                         settled = built.Reader.TryRead(out var made) && made;
                     }
@@ -182,7 +183,7 @@ public sealed class RenderThreadFrameTimeTests
                     throw new TimeoutException($"the builder settled nothing after an ask: fake clock {clock.GetUtcNow():O}, {clock.Armed} timers armed, builds counted {builderFrames.Builds.Count}");
                 }
             }
-            var latest = builder.Latest!;
+            var latest = builder.Latest.ShouldNotBeNull();
             return (latest.Item1, latest.Item2);
         }
         // One delta applied, so the next build is of a changed fleet.
@@ -216,6 +217,7 @@ public sealed class RenderThreadFrameTimeTests
                 var freshBuilds = new List<int>();
                 var stages = new FrameStages();
                 var total = new List<double>(Frames);
+                var cpu = 0d;
                 var perStage = Enumerable.Range(0, FrameStages.Count).Select(_ => new List<double>(Frames)).ToArray();
                 var pages = first;
 
@@ -226,6 +228,7 @@ public sealed class RenderThreadFrameTimeTests
                     try
                     {
                         stages.Clear();
+                        var cpuFrom = ThreadCpu.Used;
                         var started = Stopwatch.GetTimestamp();
                         // Program's pick-up of the newest build.
                         chrome.Flights.Jobs = pages.Pages.JobRows;
@@ -237,6 +240,7 @@ public sealed class RenderThreadFrameTimeTests
                         if (record)
                         {
                             total.Add(took);
+                            cpu = Math.Max(cpu, (ThreadCpu.Used - cpuFrom).TotalMilliseconds);
                             for (var i = 0; i < perStage.Length; i++)
                             {
                                 perStage[i].Add(stages.Took((FrameStage)i).TotalMilliseconds);
@@ -296,10 +300,10 @@ public sealed class RenderThreadFrameTimeTests
                 }
                 var stageText = string.Join("; ", Enumerable.Range(0, perStage.Length).Select(i => $"{(FrameStage)i} {Say(perStage[i])}"));
                 var line = string.Create(CultureInfo.InvariantCulture,
-                    $"{name} | {width}x{height} | DPI {dpi}\tframe {At(total, 0.5):0.##} / {At(total, 0.95):0.##} / {total[^1]:0.##} ms\t{stageText}\tcpu-raster p50 {At(rasterMs, 0.5):0.#} ms\tsessions rows built on a fresh frame, max {(freshBuilds.Count == 0 ? 0 : freshBuilds.Max())}, mean {(freshBuilds.Count == 0 ? 0 : freshBuilds.Average()):0.#}, build time {clock.GetUtcNow():O}");
+                    $"{name} | {width}x{height} | DPI {dpi}\tframe {At(total, 0.5):0.##} / {At(total, 0.95):0.##} / {total[^1]:0.##} ms, max cpu {cpu:0} ms\t{stageText}\tcpu-raster p50 {At(rasterMs, 0.5):0.#} ms\tsessions rows built on a fresh frame, max {(freshBuilds.Count == 0 ? 0 : freshBuilds.Max())}, mean {(freshBuilds.Count == 0 ? 0 : freshBuilds.Average()):0.#}, build time {clock.GetUtcNow():O}");
                 lines.Add(line);
                 TestContext.Current.TestOutputHelper?.WriteLine(line);
-                worst = Math.Max(worst, total[^1]);
+                worst = Math.Max(worst, cpu);
             }
         }
 
@@ -309,7 +313,7 @@ public sealed class RenderThreadFrameTimeTests
         {
             File.AppendAllLines(file, lines);
         }
-        // Generous, as PageFrameTimeTests': a loaded CI runner inflates wall clock, so this catches a frame that turned quadratic, not a budget for the window.
+        // Generous, as PageFrameTimeTests': this catches a frame that turned quadratic, not a budget for the window.
         worst.ShouldBeLessThan(1000d, string.Join('\n', lines));
     }
 }

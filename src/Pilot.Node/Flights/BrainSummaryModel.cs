@@ -47,10 +47,10 @@ public sealed class BrainSummaryModel(IBrain brain, ISummaryModel fallback, Acti
         try
         {
             var reply = await brain.AskAsync("summary", $"{prompt}\n\nAnswer as this JSON object: {AnswerShape}", Timeout, cancellationToken);
-            if (reply.Answer.TryGetProperty("summary", out var text) && text.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(text.GetString()))
+            if (reply.Answer.TryGetProperty("summary", out var text) && text.ValueKind == JsonValueKind.String && text.GetString() is { } summary && !string.IsNullOrWhiteSpace(summary))
             {
                 // Its tokens ride on the brain's own session; no call of its own, so none to count.
-                return new SummaryAnswer(text.GetString()!.Trim(), 0, null);
+                return new SummaryAnswer(summary.Trim(), 0, null);
             }
         }
         catch (BrainDownException ex)

@@ -93,7 +93,7 @@ public sealed class WillStartItselfTests : LegCommanderTestsBase
     public void ANodeInMaintenanceStartsNoLegItself()
     {
         // In maintenance the sweep moves a flight or holds its next leg (InMaintenanceAsync), and starts none.
-        _legs.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, ["on"]).Settings!);
+        _legs.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, ["on"]).Settings.ShouldNotBeNull());
         Fly();
         Legs();
 

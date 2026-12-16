@@ -71,9 +71,11 @@ public sealed class ChipBriefTests
     {
         var brief = Brief(Flight(), Leg("parser", 1, LegState.Done), Leg("chip-briefs", 2, LegState.Flying) with { GoArounds = 1 });
 
-        brief.Length.ShouldBe(3);
+        brief.Length.ShouldBe(4);
         brief[0].ShouldBe("Hover a chip for a brief");
-        brief[1].ShouldBe("PIL258 · flying");
+        brief[1].ShouldStartWith("PIL258 · Flying");
+        // The word says what it means, last, when the brief has the room (#1891).
+        brief[3].ShouldBe(FlightPlaces.Tooltip(FlightPlace.Flying));
         // LegsText already ends with the flying leg, so the brief does not say it a second time.
         brief[2].ShouldBe("2 legs · 1 done · chip-briefs flying (go-around 1)");
         brief[2].Split("chip-briefs").Length.ShouldBe(2);
@@ -84,7 +86,7 @@ public sealed class ChipBriefTests
     {
         var line = FlightLine.From(Flight(), [], At) with { Stale = "DE1" };
 
-        ChipBrief.Flight(line)[1].ShouldBe("PIL258 was flying when DE1 last answered");
+        ChipBrief.Flight(line)[1].ShouldBe("PIL258 was at the gate when DE1 last answered");
     }
 
     [Fact]
@@ -92,7 +94,7 @@ public sealed class ChipBriefTests
     {
         var brief = Brief(Flight(FlightState.Held, connections: "PIL5"), Leg("parser", 1, LegState.Planned));
 
-        brief[1].ShouldBe("PIL258 · held: waiting for PIL5");
+        brief[1].ShouldStartWith("PIL258 · At the gate · parser is next, waiting for PIL5 to land");
         brief[2].ShouldStartWith("leg parser planned");
     }
 
@@ -159,7 +161,7 @@ public sealed class ChipBriefTests
         brief[0].Length.ShouldBeLessThanOrEqualTo(ChipBrief.MaxTitle);
         brief[0].ShouldEndWith("…");
         title.ShouldStartWith(brief[0][..^1]);
-        brief[1].ShouldBe("PIL258 · flying");
+        brief[1].ShouldStartWith("PIL258 · Flying");
     }
 
     [Fact]

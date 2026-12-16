@@ -107,7 +107,7 @@ public sealed class OneWatchtowerTests : IDisposable
         Row(oldId, SessionState.Idle, Start, name: "de1-pil455-pr498-merge-ready", role: SessionRole.AdHoc);
         await _tower.LookAsync(Ct);
         _workers.Started.Count.ShouldBe(1);
-        _tower.Current()!.Id.ShouldBe(oldId);
+        _tower.Current().ShouldNotBeNull().Id.ShouldBe(oldId);
         await _tower.RestartAsync("test", Ct);
         _workers.Started.Count.ShouldBe(2);
         var freshId = _tower.Generations().Last().Job;
@@ -120,7 +120,7 @@ public sealed class OneWatchtowerTests : IDisposable
 
         _workers.Stopped.ShouldContain(oldId);
         _workers.Stopped.ShouldNotContain(freshId);
-        _tower.Current()!.Id.ShouldBe(freshId);
+        _tower.Current().ShouldNotBeNull().Id.ShouldBe(freshId);
         _tower.TellTarget().Target.ShouldBe(Verbs.SessionTarget(freshId));
     }
 

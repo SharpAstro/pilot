@@ -41,8 +41,8 @@ public sealed class UsageTests : IDisposable
 
         var usage = UsageReader.Parse(File).ShouldNotBeNull();
 
-        usage.FiveHour!.ResetsAt.ShouldBe(new DateTimeOffset(2026, 11, 29, 17, 20, 0, TimeSpan.Zero));
-        usage.SevenDay!.ResetsAt.ShouldBe(DateTimeOffset.FromUnixTimeSeconds(1796000400));
+        usage.FiveHour.ShouldNotBeNull().ResetsAt.ShouldBe(new DateTimeOffset(2026, 11, 29, 17, 20, 0, TimeSpan.Zero));
+        usage.SevenDay.ShouldNotBeNull().ResetsAt.ShouldBe(DateTimeOffset.FromUnixTimeSeconds(1796000400));
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class UsageTests : IDisposable
 
         var newest = UsageRow.Newest(held, read);
 
-        newest.FiveHour!.UsedPercent.ShouldBe(47);
+        newest.FiveHour.ShouldNotBeNull().UsedPercent.ShouldBe(47);
         newest.ReadAt.ShouldBe(Now.AddMinutes(2));
         newest.Source.ShouldBe("status line");
     }
@@ -82,13 +82,13 @@ public sealed class UsageTests : IDisposable
         var reader = new UsageReader(_state, File, _time);
         Write(91, Reset);
         reader.Read();
-        _state.Usage()!.FiveHour!.UsedPercent.ShouldBe(91);
+        _state.Usage().ShouldNotBeNull().FiveHour.ShouldNotBeNull().UsedPercent.ShouldBe(91);
 
         _time.Advance(TimeSpan.FromMinutes(1));
         reader.Read(new UsageRow { FiveHour = new UsageWindow { UsedPercent = 15, ResetsAt = Reset }, ReadAt = _time.GetUtcNow(), Source = "server" });
 
         var usage = _state.Usage().ShouldNotBeNull();
-        usage.FiveHour!.UsedPercent.ShouldBe(15);
+        usage.FiveHour.ShouldNotBeNull().UsedPercent.ShouldBe(15);
         usage.Source.ShouldBe("server");
         usage.Line(_time.GetUtcNow(), TimeZoneInfo.Utc).ShouldEndWith(", from the server");
     }
@@ -108,8 +108,8 @@ public sealed class UsageTests : IDisposable
             _time.Advance(TimeSpan.FromMinutes(1));
             Write(91, Reset, writtenAt: _time.GetUtcNow().ToUnixTimeSeconds());
             reader.Read();
-            _state.Usage()!.FiveHour!.UsedPercent.ShouldBe(15);
-            _state.Usage()!.Source.ShouldBe("server");
+            _state.Usage().ShouldNotBeNull().FiveHour.ShouldNotBeNull().UsedPercent.ShouldBe(15);
+            _state.Usage().ShouldNotBeNull().Source.ShouldBe("server");
         }
         _state.Cards().Length.ShouldBe(cards);
 
@@ -117,7 +117,7 @@ public sealed class UsageTests : IDisposable
         _time.Advance(UsageApi.AfterFailure);
         Write(91, Reset, writtenAt: _time.GetUtcNow().ToUnixTimeSeconds());
         reader.Read();
-        _state.Usage()!.FiveHour!.UsedPercent.ShouldBe(91);
+        _state.Usage().ShouldNotBeNull().FiveHour.ShouldNotBeNull().UsedPercent.ShouldBe(91);
     }
 
     [Fact]
@@ -141,8 +141,8 @@ public sealed class UsageTests : IDisposable
         reader.Read();
 
         var usage = _state.Usage().ShouldNotBeNull();
-        usage.FiveHour!.UsedPercent.ShouldBe(5);
-        usage.SevenDay!.UsedPercent.ShouldBe(70);
+        usage.FiveHour.ShouldNotBeNull().UsedPercent.ShouldBe(5);
+        usage.SevenDay.ShouldNotBeNull().UsedPercent.ShouldBe(70);
         usage.Source.ShouldBe("server, status line");
         usage.SourceSay().ShouldBe("the server and the status line");
         var lines = usage.Lines(_time.GetUtcNow(), TimeZoneInfo.Utc);
@@ -154,7 +154,7 @@ public sealed class UsageTests : IDisposable
         _time.Advance(TimeSpan.FromMinutes(1));
         Write(8, newWindow, seven: 72, writtenAt: _time.GetUtcNow().ToUnixTimeSeconds());
         reader.Read();
-        _state.Usage()!.Source.ShouldBe("status line");
+        _state.Usage().ShouldNotBeNull().Source.ShouldBe("status line");
     }
 
     [Fact]
@@ -186,15 +186,15 @@ public sealed class UsageTests : IDisposable
 
         // A read at 94% puts the start gate's hold at once, though no start has asked (a node that restarted, say).
         reader.Read(Row(94, Reset, Now) with { Source = "server" });
-        var hold = _state.Usage()!.Hold.ShouldNotBeNull();
+        var hold = _state.Usage().ShouldNotBeNull().Hold.ShouldNotBeNull();
         hold.Kind.ShouldBe(Flights.StartGate.GateHoldKind);
         hold.Until.ShouldBe(Reset);
 
         // A used reset: the server reads 15% on the same resets_at. That one read ends the hold, again with no start asking.
         _time.Advance(TimeSpan.FromMinutes(1));
         reader.Read(Row(15, Reset, _time.GetUtcNow()) with { Source = "server" });
-        _state.Usage()!.Hold.ShouldBeNull();
-        _state.Usage()!.Lines(_time.GetUtcNow(), TimeZoneInfo.Utc).ShouldContain(("hold", "no hold"));
+        _state.Usage().ShouldNotBeNull().Hold.ShouldBeNull();
+        _state.Usage().ShouldNotBeNull().Lines(_time.GetUtcNow(), TimeZoneInfo.Utc).ShouldContain(("hold", "no hold"));
     }
 
     [Fact]
@@ -204,11 +204,11 @@ public sealed class UsageTests : IDisposable
         _state.HoldSource = gate.CurrentHold;
         var reader = new UsageReader(_state, File, _time);
         reader.Read(Row(94, Reset, Now) with { Source = "server" });
-        _state.Usage()!.Hold.ShouldNotBeNull();
+        _state.Usage().ShouldNotBeNull().Hold.ShouldNotBeNull();
 
         _time.Advance(Flights.StartGate.FreshFor);
         reader.Read();
-        _state.Usage()!.Hold.ShouldBeNull();
+        _state.Usage().ShouldNotBeNull().Hold.ShouldBeNull();
     }
 
     [Fact]
@@ -248,7 +248,7 @@ public sealed class UsageTests : IDisposable
         reader.Read();
 
         _state.Seq.ShouldBe(seq);
-        _state.Usage().ShouldNotBeNull().FiveHour!.UsedPercent.ShouldBe(60);
+        _state.Usage().ShouldNotBeNull().FiveHour.ShouldNotBeNull().UsedPercent.ShouldBe(60);
         _state.Snapshot().Usage.ShouldBe(_state.Usage());
     }
 
@@ -290,20 +290,20 @@ public sealed class UsageTests : IDisposable
         var reader = new UsageReader(_state, File, _time) { AccountFile = Account("""{"oauthAccount":{"emailAddress":"ada@example.org"}}""") };
 
         reader.Read();
-        _state.Usage().ShouldNotBeNull().Account!.Email.ShouldBe("ada@example.org");
-        _state.Usage()!.HasFigures.ShouldBeFalse();
+        _state.Usage().ShouldNotBeNull().Account.ShouldNotBeNull().Email.ShouldBe("ada@example.org");
+        _state.Usage().ShouldNotBeNull().HasFigures.ShouldBeFalse();
 
         Write(42, Reset);
         reader.Read();
-        _state.Usage()!.HasFigures.ShouldBeTrue();
-        _state.Usage()!.Account!.Email.ShouldBe("ada@example.org");
+        _state.Usage().ShouldNotBeNull().HasFigures.ShouldBeTrue();
+        _state.Usage().ShouldNotBeNull().Account.ShouldNotBeNull().Email.ShouldBe("ada@example.org");
 
         // Logged in as someone else: their figures start over rather than merge with the last account's.
         Account("""{"oauthAccount":{"emailAddress":"bo@example.org"}}""");
         Write(5, Reset);
         reader.Read();
-        _state.Usage()!.Account!.Email.ShouldBe("bo@example.org");
-        _state.Usage()!.FiveHour!.UsedPercent.ShouldBe(5);
+        _state.Usage().ShouldNotBeNull().Account.ShouldNotBeNull().Email.ShouldBe("bo@example.org");
+        _state.Usage().ShouldNotBeNull().FiveHour.ShouldNotBeNull().UsedPercent.ShouldBe(5);
     }
 
     [Fact]
@@ -314,20 +314,20 @@ public sealed class UsageTests : IDisposable
         var reader = new UsageReader(_state, File, _time) { AccountFile = Account("""{"oauthAccount":{"emailAddress":"ada@example.org"}}""") };
         Write(80, Reset, seven: 87);
         reader.Read();
-        _state.Usage()!.SevenDay!.UsedPercent.ShouldBe(87);
+        _state.Usage().ShouldNotBeNull().SevenDay.ShouldNotBeNull().UsedPercent.ShouldBe(87);
 
         _time.Advance(TimeSpan.FromMinutes(30));
         Account("""{"oauthAccount":{"emailAddress":"bo@example.org"}}""");
         reader.Read();
         // The new login, with no figures yet: not ada's 87% under bo's name.
-        _state.Usage()!.Account!.Email.ShouldBe("bo@example.org");
-        _state.Usage()!.HasFigures.ShouldBeFalse();
+        _state.Usage().ShouldNotBeNull().Account.ShouldNotBeNull().Email.ShouldBe("bo@example.org");
+        _state.Usage().ShouldNotBeNull().HasFigures.ShouldBeFalse();
 
         // The status line writes bo's: those are put.
         Write(34, Reset, seven: 6, writtenAt: Now.AddMinutes(31).ToUnixTimeSeconds());
         reader.Read();
-        _state.Usage()!.SevenDay!.UsedPercent.ShouldBe(6);
-        _state.Usage()!.Account!.Email.ShouldBe("bo@example.org");
+        _state.Usage().ShouldNotBeNull().SevenDay.ShouldNotBeNull().UsedPercent.ShouldBe(6);
+        _state.Usage().ShouldNotBeNull().Account.ShouldNotBeNull().Email.ShouldBe("bo@example.org");
     }
 
     [Fact]
@@ -379,7 +379,7 @@ public sealed class UsageTests : IDisposable
 
         public bool TryWrite(byte[] json)
         {
-            mirror.Apply(System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.NodeEvent)!);
+            mirror.Apply(System.Text.Json.JsonSerializer.Deserialize(json, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull());
             return true;
         }
 

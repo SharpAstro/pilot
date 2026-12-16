@@ -47,8 +47,8 @@ internal sealed class AttachmentGallery
     public static IReadOnlyList<AttachmentRef> Of(IEnumerable<Artifact>? artifacts, NodeMark? node, string? prefix = null) =>
     [
         .. (artifacts ?? [])
-            .Where(a => a.Attachment is not null && a.AttachmentExt is not null)
-            .Select(a => new AttachmentRef(a.Attachment!, prefix is null ? a.Title : $"{prefix}: {a.Title}", a.AttachmentExt!, node)),
+            .Select(a => a is { Attachment: { } id, AttachmentExt: { } ext } ? new AttachmentRef(id, prefix is null ? a.Title : $"{prefix}: {a.Title}", ext, node) : null)
+            .OfType<AttachmentRef>(),
     ];
 
     // A copy with no id is an image the node holds nothing of (a link out): it has no picture to fetch.

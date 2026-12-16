@@ -155,7 +155,7 @@ public sealed class PackageCachePruneTests : IDisposable
         Package("Solo", "2.0.0", 60);
         var folder = Package("Solo", "0.5.0", 60);
         var dll = Path.Combine(folder, "lib", "net10.0", "solo.dll");
-        Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(dll).ShouldNotBeNull());
         File.WriteAllBytes(dll, new byte[10]);
         File.SetLastWriteTimeUtc(dll, Now.UtcDateTime.AddDays(-60));
         File.SetLastAccessTimeUtc(dll, Now.UtcDateTime.AddDays(-1));

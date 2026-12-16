@@ -142,14 +142,14 @@ public sealed class ReviewCostTests : IDisposable
         node.State.PutSession(Reviewer("PIL1", "cc000001-0000-0000-0000-000000000000", DateTimeOffset.UtcNow.AddHours(-1), spend: 4321));
 
         var sent = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.ReviewCost, Target = Verbs.NodeTarget, Args = ["--repo", "pilot"], Who = "tests" }, Ct);
-        sent.Response!.Ok.ShouldBeTrue(sent.Response.Error);
+        sent.Response.ShouldNotBeNull().Ok.ShouldBeTrue(sent.Response.Error);
         sent.Response.Made.ShouldNotBeNull().ShouldContain("1 flight, 1 reviewer session");
         sent.Response.Made.ShouldContain("weighted 4,321");
 
         var refused = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.ReviewCost, Target = Verbs.FlightTarget("PIL1"), Who = "tests" }, Ct);
-        refused.Response!.Ok.ShouldBeFalse();
+        refused.Response.ShouldNotBeNull().Ok.ShouldBeFalse();
         var bad = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.ReviewCost, Target = Verbs.NodeTarget, Args = ["--since", "soon"], Who = "tests" }, Ct);
-        bad.Response!.Error.ShouldBe("--since takes a date (2026-10-22)");
+        bad.Response.ShouldNotBeNull().Error.ShouldBe("--since takes a date (2026-10-22)");
     }
 
     [Fact]

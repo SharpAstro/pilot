@@ -43,7 +43,7 @@ public sealed class NotesCapPrReadyTests : ReviewTestsBase
     private async Task<string> StartedNotesLeg(FlightRow flight, string leg)
     {
         (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, leg), "controller", "anyway")).Error.ShouldBeNull();
-        var worker = _state.Legs(flight.Code).Single(l => l.Name == leg).Worker!;
+        var worker = _state.Legs(flight.Code).Single(l => l.Name == leg).Worker.ShouldNotBeNull();
         foreach (var step in new[] { "1", "2" })
         {
             (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, leg), worker, step)).Ok.ShouldBeTrue();
@@ -62,7 +62,7 @@ public sealed class NotesCapPrReadyTests : ReviewTestsBase
         }
 
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
-        _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         _github.Merge = GhAnswers.MergeState(MergeKinds.Ready);
         await Checks().LookAsync(Ct);
 
@@ -77,7 +77,7 @@ public sealed class NotesCapPrReadyTests : ReviewTestsBase
     {
         var flight = await OpenedPr("2");
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
-        _github.Pr = _github.Pr! with { Head = F(flight.Code).Review!.ReviewedHead! };
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         var worker = await StartedNotesLeg(flight, LegCommander.ReviewNotesLeg);
         await FinishLeavingTheNoteUnmade(flight, LegCommander.ReviewNotesLeg, worker);
         await Checks().LookAsync(Ct);
@@ -87,8 +87,8 @@ public sealed class NotesCapPrReadyTests : ReviewTestsBase
 
         var worker2 = await StartedNotesLeg(flight, second);
         var head = Git(flight.Worktree, "rev-parse", "HEAD").Trim();
-        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review! with { ReviewedHead = head } });
-        _github.Pr = _github.Pr! with { Head = head };
+        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review.ShouldNotBeNull() with { ReviewedHead = head } });
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = head };
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, second), worker2, "done", Made)).Error.ShouldBeNull();
         await Checks().LookAsync(Ct);
 
@@ -106,8 +106,8 @@ public sealed class NotesCapPrReadyTests : ReviewTestsBase
     {
         var flight = await OpenedPr("3");
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Notes)).Error.ShouldBeNull();
-        var reviewed = F(flight.Code).Review!.ReviewedHead!;
-        _github.Pr = _github.Pr! with { Head = reviewed };
+        var reviewed = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = reviewed };
         var subject = Verbs.FlightTarget(flight.Code);
         // A card an earlier release raised, still in the store after the update.
         _state.RaiseCard(CardBin.ForYou, LegCommander.PrReady, subject, $"{flight.Code} is holding for its review notes", "Holding.",
@@ -121,8 +121,8 @@ public sealed class NotesCapPrReadyTests : ReviewTestsBase
 
         var worker = await StartedNotesLeg(flight, LegCommander.ReviewNotesLeg);
         var head = Git(flight.Worktree, "rev-parse", "HEAD").Trim();
-        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review! with { ReviewedHead = head } });
-        _github.Pr = _github.Pr! with { Head = head };
+        _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review.ShouldNotBeNull() with { ReviewedHead = head } });
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = head };
         (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, LegCommander.ReviewNotesLeg), worker, "done", Made)).Error.ShouldBeNull();
         await Checks().LookAsync(Ct);
 

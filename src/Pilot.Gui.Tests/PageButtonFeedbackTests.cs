@@ -193,8 +193,10 @@ public sealed class PageButtonFeedbackTests
 
     private static FlightsView<RgbaImage> FlightsOf(RgbaImageRenderer renderer, FlightsViewMode mode, LateNode node)
     {
-        var flights = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath }.Flights;
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        var flights = chrome.Flights;
         flights.CanCommand = true;
+        chrome.Play.ShowEverything();
         flights.Mode = mode;
         flights.OnAction = action => node.Ask($"{action.Verb} {action.Target}");
         return flights;
@@ -373,7 +375,7 @@ public sealed class PageButtonFeedbackTests
         view.Tree(screen);
         view.Select(0);
         view.Tree(screen);
-        var target = view.SelectedId!;
+        var target = view.SelectedId.ShouldNotBeNull();
         var name = screen.Lines.Single(l => l.Row.Id == target).Name;
 
         // Enter: said "saying…" at once, the text kept, and a second Enter sends nothing while the node thinks.

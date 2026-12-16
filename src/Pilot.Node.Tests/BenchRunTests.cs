@@ -51,7 +51,7 @@ public sealed class BenchRunTests : JobTestsBase
     {
         var made = await _bench.RunAsync(new CommandRequest { Verb = Verbs.Bench, Target = Verbs.NodeTarget, Args = ["tianwen", .. flags], Who = "controller" }, Ct);
         made.Ok.ShouldBeTrue(made.Error);
-        return made.Made!;
+        return made.Made.ShouldNotBeNull();
     }
 
     private async Task<CardRow> Card()

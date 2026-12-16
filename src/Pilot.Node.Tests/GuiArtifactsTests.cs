@@ -45,10 +45,10 @@ public sealed class GuiArtifactsTests : JobTestsBase
         jobs.DesktopProbe = () => null;
         var cwd = Path.Combine(_root, "tianwen");
         Directory.CreateDirectory(Path.Combine(cwd, ".git"));
-        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [Verbs.GuiArg, cwd, "0", Sleep(30)], Who = "se1-tia1-parser" }).Made!;
+        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [Verbs.GuiArg, cwd, "0", Sleep(30)], Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
         jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
         await Until(id, j => j.State == JobState.Running);
-        var dir = Fake!.Job(id).Launch.Environment.ShouldNotBeNull()[JobRunner.ArtifactsVariable];
+        var dir = Fake.ShouldNotBeNull().Job(id).Launch.Environment.ShouldNotBeNull()[JobRunner.ArtifactsVariable];
         await File.WriteAllBytesAsync(Path.Combine(dir, "main.png"), Png, Ct);
 
         jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "controller" });
@@ -72,10 +72,10 @@ public sealed class GuiArtifactsTests : JobTestsBase
         jobs.ArtifactByteLimit = 1;
         var cwd = Path.Combine(_root, "tianwen");
         Directory.CreateDirectory(Path.Combine(cwd, ".git"));
-        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [Verbs.GuiArg, cwd, "0", Sleep(30)], Who = "se1-tia1-parser" }).Made!;
+        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [Verbs.GuiArg, cwd, "0", Sleep(30)], Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
         jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
         await Until(id, j => j.State == JobState.Running);
-        var dir = Fake!.Job(id).Launch.Environment.ShouldNotBeNull()[JobRunner.ArtifactsVariable];
+        var dir = Fake.ShouldNotBeNull().Job(id).Launch.Environment.ShouldNotBeNull()[JobRunner.ArtifactsVariable];
         await File.WriteAllBytesAsync(Path.Combine(dir, "main.png"), Png, Ct);
         Png.Length.ShouldBeGreaterThan(1);
 

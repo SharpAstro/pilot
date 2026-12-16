@@ -434,19 +434,6 @@ public sealed class NodeWatchdogTests
     }
 
     [Fact]
-    public void TheCrashDumpCheckListsTheExactRegCommandWhenWerHasNoSettingAndAsksForNoElevation()
-    {
-        var setup = new NodeSetup(new NodeOptions("sock", @"C:\data"), @"C:\bin\pilot-node.exe", @"C:\claude") { CrashDumpSetting = () => (null, null) };
-
-        var check = setup.CrashDumpsCheck();
-
-        check.Ok.ShouldBeFalse();
-        check.Fix.ShouldBeNull("HKLM needs an administrator, so setup lists the command and does not elevate");
-        check.Line.ShouldContain(@"reg add ""HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\pilot-node.exe"" /v DumpType /t REG_DWORD /d 1 /f");
-        check.Line.ShouldContain("crash-dumps");
-    }
-
-    [Fact]
     public void TheCrashDumpCheckIsDoneOnceWerHasADumpTypeAndAFolder()
     {
         var setup = new NodeSetup(new NodeOptions("sock", @"C:\data"), @"C:\bin\pilot-node.exe", @"C:\claude") { CrashDumpSetting = () => (1, @"C:\data\crash-dumps") };

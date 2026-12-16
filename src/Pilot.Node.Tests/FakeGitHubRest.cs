@@ -1,3 +1,4 @@
+using Shouldly;
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using Pilot.Contracts;
@@ -112,21 +113,21 @@ internal sealed partial class FakeGitHub
     // The PR as REST says it: the recording of an open PR with the fake's own fields written over it.
     private static string RestPullJson(PullRequest pr)
     {
-        var json = JsonNode.Parse(GhRecordingTests.Recording("rest-pull-request", "open"))!.AsObject();
+        var json = JsonNode.Parse(GhRecordingTests.Recording("rest-pull-request", "open")).ShouldNotBeNull().AsObject();
         var merged = pr.MergedAt is not null;
         json["number"] = pr.Number;
         json["state"] = pr.State.Equals("OPEN", StringComparison.OrdinalIgnoreCase) ? "open" : "closed";
-        json["merged_at"] = merged ? pr.MergedAt!.Value.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture) : null;
+        json["merged_at"] = merged ? pr.MergedAt.ShouldNotBeNull().UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture) : null;
         json["merge_commit_sha"] = merged ? pr.MergeCommit : null;
         json["html_url"] = pr.Url;
         json["title"] = pr.Title;
         json["draft"] = pr.Draft;
         json["mergeable"] = pr.Mergeable == "MERGEABLE" ? true : pr.Mergeable == "CONFLICTING" ? false : null;
         json["mergeable_state"] = pr.Mergeable == "MERGEABLE" ? "clean" : "unknown";
-        json["head"]!["sha"] = pr.Head;
-        json["head"]!["ref"] = pr.HeadRef;
-        json["base"]!["ref"] = pr.Base.Length > 0 ? pr.Base : "main";
-        json["user"]!["login"] = pr.Author;
+        json["head"].ShouldNotBeNull()["sha"] = pr.Head;
+        json["head"].ShouldNotBeNull()["ref"] = pr.HeadRef;
+        json["base"].ShouldNotBeNull()["ref"] = pr.Base.Length > 0 ? pr.Base : "main";
+        json["user"].ShouldNotBeNull()["login"] = pr.Author;
         json["labels"] = new JsonArray([.. (pr.Labels ?? []).Select(l => (JsonNode?)new JsonObject { ["name"] = l })]);
         return json.ToJsonString();
     }

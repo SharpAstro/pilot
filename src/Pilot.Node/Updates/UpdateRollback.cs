@@ -151,7 +151,7 @@ public sealed class UpdateRollback(string install, string dataFolder, string ver
                     continue;
                 }
                 var to = Path.Combine(previous, file);
-                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                Directory.CreateDirectory(PathFolder.Of(to));
                 File.Copy(from, to, overwrite: false);
             }
         }

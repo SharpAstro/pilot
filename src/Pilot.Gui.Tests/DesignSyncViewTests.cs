@@ -20,7 +20,7 @@ public sealed class DesignSyncViewTests
     {
         var sample = PageData.DesignsFor("sample", Now);
         var row = change(sample.Rows[0]);
-        var detail = sample.Open!.Detail with { Row = row, Versions = [.. sample.Open.Detail.Versions.Select(v => versions?.Invoke(v) ?? v)] };
+        var detail = sample.Open.ShouldNotBeNull().Detail with { Row = row, Versions = [.. sample.Open.Detail.Versions.Select(v => versions?.Invoke(v) ?? v)] };
         return sample with { Rows = [row, .. sample.Rows.Skip(1)], Open = sample.Open with { Detail = detail } };
     }
 

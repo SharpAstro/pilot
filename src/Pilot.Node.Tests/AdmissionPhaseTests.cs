@@ -158,7 +158,7 @@ public sealed class AdmissionPhaseTests
     private static FleetFlight Peer(FlightRow flight, SessionRow[]? sessions, LegRow[]? legs)
     {
         var load = new FleetLoad(null, [flight], null, sessions, legs);
-        var view = new FleetAdmission.View(DateTimeOffset.UtcNow, [new FleetAdmission.Reached(null!, "SE1", null!, load)], [], 1);
+        var view = new FleetAdmission.View(DateTimeOffset.UtcNow, [new FleetAdmission.Reached(new LoadOnlyPeer(load), "SE1", LoadOnlyPeer.Info, load)], [], 1);
         return FleetAdmission.FlightsOf(view).Single();
     }
 
@@ -225,5 +225,30 @@ public sealed class AdmissionPhaseTests
     {
         Peer(Flight(), null, null).Phase.ShouldBe(AdmissionPhase.Flying);
         Peer(Flight(review: ReviewState.Reviewing), null, null).Phase.ShouldBe(AdmissionPhase.InReview);
+    }
+
+    /// <summary>A peer that is only the owner of a load already read: a test that hands <see cref="FleetAdmission.Reached"/> its load never calls it.</summary>
+    private sealed class LoadOnlyPeer(FleetLoad load) : IFleetPeer
+    {
+        internal static readonly NodeInfo Info = new()
+        {
+            WireVersion = NodeWire.Version, Version = "0", MachineName = "SE1", MachinePrefix = "SE1", ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch,
+            DataFolder = "/data", SocketPath = "/sock", Stream = "s", Maintenance = false, AcceptsFleetFlights = true,
+        };
+
+        public string Name => "SE1";
+
+        public string Endpoint => "se1.local:47731";
+
+        public bool HasGrant => true;
+
+        public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => Task.FromResult(Info);
+
+        public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => Task.FromResult<RepoInfo[]?>([]);
+
+        public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => Task.FromResult(load);
+
+        public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken) =>
+            throw new NotSupportedException("the test reads a load and sends no command");
     }
 }

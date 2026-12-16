@@ -110,11 +110,11 @@ public sealed class PageRowKeepTests
             var sessions = new SessionsScreen([], "live", At);
             Layout.Node tree = _sample.Page switch
             {
-                PilotPage.Flights => Chrome.Flights.Build(screens.Flights!),
-                PilotPage.Jobs => Chrome.Jobs.Tree(screens.Jobs!),
-                PilotPage.Fleet => Chrome.Fleet.Tree(screens.Fleet!),
-                PilotPage.Repos => Chrome.Repos.Tree(screens.Repos!),
-                _ => Chrome.Home.Tree(new HomeScreen(screens.Flights!, sessions, screens.Jobs!, CardsScreen.Empty, screens.Machines)),
+                PilotPage.Flights => Chrome.Flights.Build(screens.Flights.ShouldNotBeNull()),
+                PilotPage.Jobs => Chrome.Jobs.Tree(screens.Jobs.ShouldNotBeNull()),
+                PilotPage.Fleet => Chrome.Fleet.Tree(screens.Fleet.ShouldNotBeNull()),
+                PilotPage.Repos => Chrome.Repos.Tree(screens.Repos.ShouldNotBeNull()),
+                _ => Chrome.Home.Tree(new HomeScreen(screens.Flights.ShouldNotBeNull(), sessions, screens.Jobs.ShouldNotBeNull(), CardsScreen.Empty, screens.Machines)),
             };
             var ctx = new PixelMeasureContext<RgbaImage>(_renderer, SessionsCapture.FontPath, 1f);
             var arranged = Layout.Engine.Arrange(tree, new Rect<float>(0, 0, 1400, 900), ctx);
@@ -256,6 +256,6 @@ public sealed class PageRowKeepTests
         chrome.Flights.Cards.ShouldBeSameAs(first, "an unchanged frame makes no new screen");
         chrome.Cards.NoteDismissed(cards.Open.First(c => c.Id == "y1"));
         Frame();
-        chrome.Flights.Cards!.Open.Count.ShouldBe(1, "a new dismissal is seen at once");
+        chrome.Flights.Cards.ShouldNotBeNull().Open.Count.ShouldBe(1, "a new dismissal is seen at once");
     }
 }

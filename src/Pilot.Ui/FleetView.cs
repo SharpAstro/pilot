@@ -34,15 +34,8 @@ internal sealed record NodeSummary
 
     public int WaitingOnYou { get; init; }
 
-    public int Flying { get; init; }
-
-    public int Held { get; init; }
-
-    /// <summary>Flights on the owner's hold, counted in no other column (<see cref="FlightCounts"/>).</summary>
-    public int OnHold { get; init; }
-
-    /// <summary>Flights waiting for admission, counted in no other column (<see cref="FlightCounts"/>).</summary>
-    public int Queued { get; init; }
+    /// <summary>The node's flights counted by place (<see cref="FlightPlaceCounts"/>), the one count the Fleet line, the Flights header and Home read.</summary>
+    public FlightPlaceCounts Places { get; init; }
 
     public int JobsRunning { get; init; }
 
@@ -244,7 +237,7 @@ internal sealed record FleetLine
             // A node heard and quiet keeps its last words (dimmed, dated); one never heard has none, and its dashes say so.
             Sessions = !summary.Connected && !lastKnown ? "—" : summary.WaitingOnYou > 0 ? $"{summary.LiveSessions} live · {summary.WaitingOnYou} waiting on you" : $"{summary.LiveSessions} live",
             WaitingOnYou = summary.Connected ? summary.WaitingOnYou : 0,
-            Flights = !summary.Connected && !lastKnown ? "—" : Counted("none in the air", (summary.Flying, "flying"), (summary.Queued, "queued"), (summary.Held, "held"), (summary.OnHold, "on hold")) + (summary.LegWait is { } wait ? $" · {wait}" : ""),
+            Flights = !summary.Connected && !lastKnown ? "—" : (summary.Places.Text() is { Length: > 0 } placed ? placed : "none in the air") + (summary.LegWait is { } wait ? $" · {wait}" : ""),
             Jobs = !summary.Connected && !lastKnown ? "—" : Counted("none", (summary.JobsRunning, "running"), (summary.JobsQueued, "queued")),
             JobHolder = summary.Connected || lastKnown ? summary.JobHolder : null,
             JobFailing = summary.Connected || lastKnown ? summary.JobFailing : null,
@@ -287,11 +280,11 @@ internal sealed record FleetScreen(IReadOnlyList<FleetLine> Lines, DateTimeOffse
             var rows = new List<RoleRow>();
             foreach (var role in roles)
             {
-                var nodes = Lines.Select(l => (Line: l, Range: l.Ranges.FirstOrDefault(r => r.Role == role))).Where(n => n.Range is not null).ToList();
-                var fleet = nodes.Where(n => n.Range!.Source == SettingSources.Fleet).Select(n => n.Range!.Range).FirstOrDefault()
-                    ?? nodes.GroupBy(n => n.Range!.Range).OrderByDescending(g => g.Count()).ThenBy(g => nodes.FindIndex(n => n.Range!.Range == g.Key)).First().Key;
+                var nodes = Lines.SelectMany(l => l.Ranges.Where(r => r.Role == role).Take(1).Select(r => (Line: l, Range: r))).ToList();
+                var fleet = nodes.Where(n => n.Range.Source == SettingSources.Fleet).Select(n => n.Range.Range).FirstOrDefault()
+                    ?? nodes.GroupBy(n => n.Range.Range).OrderByDescending(g => g.Count()).ThenBy(g => nodes.FindIndex(n => n.Range.Range == g.Key)).First().Key;
                 var here = nodes.FirstOrDefault(n => n.Line.Here).Range?.Range;
-                rows.Add(new RoleRow(role, fleet, [.. nodes.Select(n => new RoleNode(n.Line.Machine, n.Range!.Range, n.Range.Source, n.Range.Range != fleet,
+                rows.Add(new RoleRow(role, fleet, [.. nodes.Select(n => new RoleNode(n.Line.Machine, n.Range.Range, n.Range.Source, n.Range.Range != fleet,
                     n.Line.Where, n.Line.Here, here is not null && !n.Line.Here && n.Range.Range != here))]));
             }
             return rows;
@@ -390,8 +383,20 @@ internal sealed class FleetWatch : IAsyncDisposable
     /// <summary>Raised when any node's feed changes (<see cref="NodeFeed.Changed"/>, forwarded) and when a node is known or forgotten: the page builder wakes on it.</summary>
     public event Action? Changed
     {
-        add => System.Collections.Immutable.ImmutableInterlocked.Update(ref _changed, list => list.Add(value!));
-        remove => System.Collections.Immutable.ImmutableInterlocked.Update(ref _changed, list => list.Remove(value!));
+        add
+        {
+            if (value is { } handler)
+            {
+                System.Collections.Immutable.ImmutableInterlocked.Update(ref _changed, list => list.Add(handler));
+            }
+        }
+        remove
+        {
+            if (value is { } handler)
+            {
+                System.Collections.Immutable.ImmutableInterlocked.Update(ref _changed, list => list.Remove(handler));
+            }
+        }
     }
 
     private void Raise()
@@ -759,7 +764,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     public override bool HandleInput(InputEvent evt) => evt is InputEvent.KeyDown key && HandleListKey(key.Key, key.Modifiers);
 
     private Layout.Node Header(FleetScreen screen) =>
-        TopBar.Build(new PageHeader("fleet")
+        TopBar.Build(new PageHeader("Fleet")
         {
             Counts = screen.Summary,
             Source = Said ?? "every node heard on the LAN or granted to you, each on its own account · watching needs no grant, commanding one does",
@@ -941,7 +946,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 Layout.Builder.Text(line.TrafficLines is [_, var children, ..] ? children : "", 11f, Dim).Selectable().RowH(line.TrafficLines.Length > 1 ? 16f : 0f),
                 Layout.Builder.Text(line.TrafficLines is [_, _, var commands, ..] ? commands : "", 11f, Dim).Selectable().RowH(line.TrafficLines.Length > 2 ? 16f : 0f),
                 // The gh window has a row of its own, so it neither displaces the commands line nor runs past the column; the whole line is on hover.
-                line.GhShort is { } ghShort ? Layout.Builder.Text(ghShort, 11f, Dim).Selectable().Whole(line.GhCalls!).RowH(16f) : Layout.Builder.Text("", 11f, Dim).RowH(0f)),
+                line.GhShort is { } ghShort && line.GhCalls is { } ghCalls ? Layout.Builder.Text(ghShort, 11f, Dim).Selectable().Whole(ghCalls).RowH(16f) : Layout.Builder.Text("", 11f, Dim).RowH(0f)),
             Layout.Builder.VStack(
                 Layout.Builder.Text(line.Account, 13f, line.LastKnown ? Dim : Body).Selectable().Whole(line.Account).RowH(22f),
                 line.Maintenance || line.AutopilotWord is not null || line.WatchtowerMark is not null
@@ -963,7 +968,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 Layout.Builder.Text(line.WatchtowerSummary ?? "", 11f, Ringing).Selectable().RowH(line.WatchtowerSummary is null ? 0f : 16f)),
             SessionsCell(line),
             Layout.Builder.VStack(
-                Layout.Builder.Text(line.Flights, 13f, line.LastKnown ? Dim : Body).Selectable().RowH(22f),
+                Layout.Builder.Text(line.Flights, 13f, line.LastKnown ? Dim : Body).Selectable().Whole(line.Flights).RowH(22f),
                 line.JobFailing is { } failing && !line.LastKnown
                     ? Layout.Builder.Text(failing, 11f, Failed).Selectable().RowH(18f)
                     : Layout.Builder.Text(line.JobHolder ?? line.Jobs switch { "—" => "", "none" => "no jobs", var jobs => $"jobs: {jobs}" }, 11f, line.JobHolder is null || line.LastKnown ? Dim : Ringing).Selectable().RowH(18f)),

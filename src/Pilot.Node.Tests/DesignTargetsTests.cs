@@ -14,7 +14,8 @@ public sealed class DesignTargetsTests : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private NodeHarness _node = null!;
+    private NodeHarness? _nodeOrNull;
+    private NodeHarness _node { get => _nodeOrNull ?? throw new InvalidOperationException("_node is not set: InitializeAsync has not run"); set => _nodeOrNull = value; }
 
     public async ValueTask InitializeAsync() => _node = await NodeHarness.StartAsync(Ct);
 
@@ -161,7 +162,7 @@ public sealed class DesignTargetsTests : IAsyncLifetime
         DesignTargets.BuiltIn.Select(t => $"{t.Name} {t.Width}x{t.Height} @{t.Scale}").ShouldBe(
             ["Desktop 1440x900 @1", "Laptop 1280x800 @1.5", "Tablet 820x1180 @2", "Phone 390x844 @3"]);
         DesignTargets.Resolve("phone").ShouldBe(DesignTargets.Phone);
-        DesignTargets.Resolve(null, 500, 700)!.Name.ShouldBe("500x700");
+        DesignTargets.Resolve(null, 500, 700).ShouldNotBeNull().Name.ShouldBe("500x700");
     }
 
     /// <summary>A target name becomes part of a file name: one that could leave the renders folder is refused (the review of #1116).</summary>

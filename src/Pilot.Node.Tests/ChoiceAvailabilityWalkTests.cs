@@ -26,9 +26,12 @@ public sealed class ChoiceAvailabilityWalkTests : IClassFixture<ChoiceAvailabili
     public sealed class Walk : IAsyncLifetime
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "p2w-" + Guid.NewGuid().ToString("N")[..8]);
-        private SeededRepos _repos = null!;
+        private SeededRepos? _reposOrNull;
+        private SeededRepos _repos { get => _reposOrNull ?? throw new InvalidOperationException("_repos is not set: InitializeAsync has not run"); set => _reposOrNull = value; }
 
-        internal NodeHarness Node { get; private set; } = null!;
+        private NodeHarness? _nodeOrNull;
+
+        internal NodeHarness Node { get => _nodeOrNull ?? throw new InvalidOperationException("Node is not set: InitializeAsync has not run"); private set => _nodeOrNull = value; }
 
         internal int Next;
 
@@ -169,9 +172,9 @@ public sealed class ChoiceAvailabilityWalkTests : IClassFixture<ChoiceAvailabili
     {
         var verbs = typeof(Verbs).GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(f => f.IsLiteral && f.FieldType == typeof(string))
-            .ToDictionary(f => f.Name, f => (string)f.GetRawConstantValue()!);
+            .ToDictionary(f => f.Name, f => (string)f.GetRawConstantValue().ShouldNotBeNull());
         var offered = CardKindCatalog.All.Where(k => k.Choices is not null)
-            .SelectMany(k => k.Choices!.Select(name => (k.Kind, Name: name, Verb: verbs.TryGetValue(name, out var v) ? v : name)))
+            .SelectMany(k => k.Choices.ShouldNotBeNull().Select(name => (k.Kind, Name: name, Verb: verbs.TryGetValue(name, out var v) ? v : name)))
             .ToList();
 
         var unknown = offered

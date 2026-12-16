@@ -61,7 +61,7 @@ public sealed class BuddyMcpTests
         line.ShouldNotBeNull();
         using var doc = JsonDocument.Parse(line);
         var result = doc.RootElement.GetProperty("result");
-        return (result.GetProperty("content")[0].GetProperty("text").GetString()!, result.GetProperty("isError").GetBoolean());
+        return (result.GetProperty("content")[0].GetProperty("text").GetString().ShouldNotBeNull(), result.GetProperty("isError").GetBoolean());
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class BuddyMcpTests
     {
         var reply = await _server.HandleAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""", CancellationToken.None);
 
-        using var doc = JsonDocument.Parse(reply!);
+        using var doc = JsonDocument.Parse(reply.ShouldNotBeNull());
         doc.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString())
             .ShouldBe(["buddy_say", "buddy_point", "buddy_state", "buddy_sleep", "buddy_memory"]);
     }
@@ -78,7 +78,7 @@ public sealed class BuddyMcpTests
     public async Task InitializeEchoesTheProtocolAndAnInitializedNotificationIsNotAnswered()
     {
         var reply = await _server.HandleAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}""", CancellationToken.None);
-        using var doc = JsonDocument.Parse(reply!);
+        using var doc = JsonDocument.Parse(reply.ShouldNotBeNull());
         doc.RootElement.GetProperty("result").GetProperty("protocolVersion").GetString().ShouldBe("2025-03-26");
 
         (await _server.HandleAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}""", CancellationToken.None)).ShouldBeNull();
@@ -90,7 +90,7 @@ public sealed class BuddyMcpTests
         Reply(await _server.HandleAsync(Call("buddy_say", """{"text":"PR 7 needs a look"}"""), CancellationToken.None)).IsError.ShouldBeFalse();
 
         _model.Mood.ShouldBe(BuddyMood.Attention);
-        _model.Current!.Body.ShouldBe("PR 7 needs a look");
+        _model.Current.ShouldNotBeNull().Body.ShouldBe("PR 7 needs a look");
 
         await _server.HandleAsync(Call("buddy_say", """{"text":"main is red","urgency":"urgent"}"""), CancellationToken.None);
 
@@ -124,7 +124,7 @@ public sealed class BuddyMcpTests
         state.GetProperty("state").GetString().ShouldBe("awake");
         state.GetProperty("hidden").GetBoolean().ShouldBeTrue();
         state.GetProperty("lastSaid").GetString().ShouldBe("hello");
-        DateTimeOffset.Parse(state.GetProperty("lastSaidAt").GetString()!).ShouldBe(new DateTimeOffset(2026, 11, 26, 9, 0, 0, TimeSpan.Zero));
+        DateTimeOffset.Parse(state.GetProperty("lastSaidAt").GetString().ShouldNotBeNull()).ShouldBe(new DateTimeOffset(2026, 11, 26, 9, 0, 0, TimeSpan.Zero));
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed class BuddyMcpTests
         isError.ShouldBeFalse();
         text.ShouldContain("c42");
         _model.Mood.ShouldBe(BuddyMood.Attention);
-        _model.Current!.Id.ShouldBe(BuddyFeed.CardNoticeId("c42"));
+        _model.Current.ShouldNotBeNull().Id.ShouldBe(BuddyFeed.CardNoticeId("c42"));
     }
 
     [Fact]
@@ -251,7 +251,7 @@ public sealed class BuddyMcpTests
     {
         var reply = await _server.HandleAsync(Call("buddy_dance"), CancellationToken.None);
 
-        using var doc = JsonDocument.Parse(reply!);
+        using var doc = JsonDocument.Parse(reply.ShouldNotBeNull());
         doc.RootElement.GetProperty("error").GetProperty("code").GetInt32().ShouldBe(-32602);
     }
 

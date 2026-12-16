@@ -34,8 +34,8 @@ public sealed class HoldingFlightTests
     {
         var line = FlightLine.Build([Flight(true) with { MergeQueue = "merges once its checks pass" }], [], Live.At).Single();
 
-        (line.State, line.StateDetail).ShouldBe(("flying", "holding: " + Reason));
-        FlightLine.Build([Flight(false)], [], Live.At).Single().StateDetail.ShouldBeNull();
+        (line.State, line.StateDetail).ShouldBe(("At the gate", "its plan is next, holding: " + Reason));
+        FlightLine.Build([Flight(false)], [], Live.At).Single().StateDetail.ShouldBe("its plan is next");
     }
 
     [Fact]
@@ -44,9 +44,9 @@ public sealed class HoldingFlightTests
         const string note = "merges once its checks pass: the merge queue builds it on the latest main";
 
         // Not holding: the note is the detail, whole.
-        FlightLine.Build([Flight(false) with { MergeQueue = note }], [], Live.At).Single().StateDetail.ShouldBe(note);
+        FlightLine.Build([Flight(false) with { MergeQueue = note }], [], Live.At).Single().StateDetail.ShouldBe("its plan is next, " + note);
         // Holding: the holding text first, as with the short note.
-        FlightLine.Build([Flight(true) with { MergeQueue = note }], [], Live.At).Single().StateDetail.ShouldBe("holding: " + Reason);
+        FlightLine.Build([Flight(true) with { MergeQueue = note }], [], Live.At).Single().StateDetail.ShouldBe("its plan is next, holding: " + Reason);
     }
 
     [Theory]
@@ -58,6 +58,7 @@ public sealed class HoldingFlightTests
         var line = FlightLine.Build([Flight(true)], [], Live.At).Single();
         using var vessel = new RgbaImageRenderer((uint)width, 900);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
         var flights = chrome.Flights;
         flights.Mode = FlightsViewMode.List;
         var screen = new FlightsScreen([line], "test", Live.At);
@@ -90,7 +91,7 @@ public sealed class HoldingFlightTests
     {
         var held = Flight(false) with { InvestigatorHold = Looking };
         var line = FlightLine.Build([held], [], Live.At).Single();
-        (line.State, line.StateDetail).ShouldBe(("flying", "held: an investigator is looking at " + Looking));
+        (line.State, line.StateDetail).ShouldBe(("At the gate", "its plan is next, held: an investigator is looking at " + Looking));
         var seen = new Dictionary<string, string>();
         foreach (var (mood, night) in new[] { ("night", true), ("standard", false) })
         foreach (var width in new[] { 700, 1400 })
@@ -98,6 +99,7 @@ public sealed class HoldingFlightTests
             // Both palettes are captured (designed light and dark together); the file name carries the palette it holds.
             using var vessel = new RgbaImageRenderer((uint)width, 900);
             var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+            chrome.Play.ShowEverything();
             // The flights view calls Palette.Use(Night) from the chrome switch, so this is what makes the pass night.
             chrome.Night.On = night;
             var flights = chrome.Flights;

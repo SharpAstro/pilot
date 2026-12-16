@@ -54,7 +54,7 @@ public sealed class SessionLedgerTests : IDisposable
         Launch(AgentRows.SessionA, "PIL5 node", SessionStartReasons.LegLaunch);
         _ledger.Account = () => "b@example.org";
 
-        _ledger.Find([AgentRows.SessionA[..8]])!.Account.ShouldBe("a@example.org");
+        _ledger.Find([AgentRows.SessionA[..8]]).ShouldNotBeNull().Account.ShouldBe("a@example.org");
         var row = new SessionRow
         {
             Id = AgentRows.SessionA[..8], SessionId = AgentRows.SessionA, Name = "PIL5 node", Kind = SessionKind.Background, Cwd = "/r", Role = SessionRole.Worker,
@@ -66,14 +66,14 @@ public sealed class SessionLedgerTests : IDisposable
         _ledger.Adopt(adopted);
         _ledger.Stamp(adopted, null).Account.ShouldBeNull();
         // It survives a restart.
-        new SessionLedger(SessionLedger.FileIn(_folder), _time).Find([AgentRows.SessionA[..8]])!.Account.ShouldBe("a@example.org");
+        new SessionLedger(SessionLedger.FileIn(_folder), _time).Find([AgentRows.SessionA[..8]]).ShouldNotBeNull().Account.ShouldBe("a@example.org");
     }
 
     [Fact]
     public void AResumeRefusedForMissingSavedStateIsRecordedUnderALaterSessionIdAndClearedByAResume()
     {
         Launch(AgentRows.SessionA, "PIL5 node", SessionStartReasons.LegLaunch);
-        _ledger.Find([AgentRows.SessionA[..8]])!.ResumeRefusedAt.ShouldBeNull();
+        _ledger.Find([AgentRows.SessionA[..8]]).ShouldNotBeNull().ResumeRefusedAt.ShouldBeNull();
         _ledger.IsResumeRefused([AgentRows.SessionA[..8]]).ShouldBeFalse();
         // The session continued under a later id (a resume, a compaction); the record is found by either.
         _ledger.Observe(new SessionRow
@@ -85,15 +85,15 @@ public sealed class SessionLedgerTests : IDisposable
         _ledger.ResumeRefused([SessionC], "its saved state is missing");
 
         _ledger.IsResumeRefused([AgentRows.SessionA[..8]]).ShouldBeTrue();
-        _ledger.Find([SessionC])!.ResumeRefusedAt.ShouldBe(Start);
-        _ledger.Find([SessionC])!.ResumeRefusal.ShouldBe("its saved state is missing");
+        _ledger.Find([SessionC]).ShouldNotBeNull().ResumeRefusedAt.ShouldBe(Start);
+        _ledger.Find([SessionC]).ShouldNotBeNull().ResumeRefusal.ShouldBe("its saved state is missing");
         // It survives a restart.
         new SessionLedger(SessionLedger.FileIn(_folder), _time).IsResumeRefused([SessionC]).ShouldBeTrue();
 
         _ledger.Resumed([SessionC], "say");
 
         _ledger.IsResumeRefused([SessionC]).ShouldBeFalse();
-        _ledger.Find([SessionC])!.ResumeRefusal.ShouldBeNull();
+        _ledger.Find([SessionC]).ShouldNotBeNull().ResumeRefusal.ShouldBeNull();
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class SessionLedgerTests : IDisposable
 
         var ledger = new SessionLedger(SessionLedger.FileIn(_folder), _time);
 
-        ledger.Find(["a1b2c3d4"])!.ResumeRefusedAt.ShouldBeNull();
+        ledger.Find(["a1b2c3d4"]).ShouldNotBeNull().ResumeRefusedAt.ShouldBeNull();
         ledger.IsResumeRefused(["a1b2c3d4"]).ShouldBeFalse();
     }
 
@@ -125,7 +125,7 @@ public sealed class SessionLedgerTests : IDisposable
         Row("b2c3d4e5").StartReason.ShouldBe(SessionStartReasons.PrReview);
         Row("c3d4e5f6").StartReason.ShouldBe(SessionStartReasons.WatchtowerRestart);
         Row("a1b2c3d4").EndReason.ShouldBeNull();
-        _ledger.Find(["b2c3d4e5"])!.Pr.ShouldBe(7);
+        _ledger.Find(["b2c3d4e5"]).ShouldNotBeNull().Pr.ShouldBe(7);
     }
 
     [Fact]
@@ -212,7 +212,7 @@ public sealed class SessionLedgerTests : IDisposable
         row.State.ShouldBe(SessionState.Ended);
         row.EndReason.ShouldBe(SessionEndReasons.Landed);
         row.EndedAt.ShouldBe(Start.AddMinutes(20));
-        _ledger.Find(["a1b2c3d4"])!.EndedBy.ShouldBe("land");
+        _ledger.Find(["a1b2c3d4"]).ShouldNotBeNull().EndedBy.ShouldBe("land");
     }
 
     [Fact]
@@ -396,7 +396,7 @@ public sealed class SessionLedgerTests : IDisposable
         Launch(idA, "a", SessionStartReasons.LegLaunch);
         Launch(idB, "b", SessionStartReasons.LegLaunch);
         FindsAsTheScanDid(probes);
-        _ledger.Find([idA.ToUpperInvariant()])!.Name.ShouldBe("a");
+        _ledger.Find([idA.ToUpperInvariant()]).ShouldNotBeNull().Name.ShouldBe("a");
 
         // Observe follows a later session id on the entry; the last entry holding an id wins.
         var row = new SessionRow
@@ -406,31 +406,31 @@ public sealed class SessionLedgerTests : IDisposable
         };
         _ledger.Observe(row, null);
         FindsAsTheScanDid(probes);
-        _ledger.Find([SessionC])!.JobId.ShouldBe(idA[..8]);
+        _ledger.Find([SessionC]).ShouldNotBeNull().JobId.ShouldBe(idA[..8]);
 
         _ledger.Stopped([idB], "stopped", "test");
         FindsAsTheScanDid(probes);
-        _ledger.Find([idB])!.EndReason.ShouldBe("stopped");
+        _ledger.Find([idB]).ShouldNotBeNull().EndReason.ShouldBe("stopped");
 
         _ledger.Compacted([SessionC], Start, "why");
         FindsAsTheScanDid(probes);
-        _ledger.Find([idA])!.CompactedBecause.ShouldBe("why");
+        _ledger.Find([idA]).ShouldNotBeNull().CompactedBecause.ShouldBe("why");
 
         _ledger.Resumed([idA], "say");
         FindsAsTheScanDid(probes);
-        _ledger.Find([idA])!.Resumes.ShouldBe(["say"]);
+        _ledger.Find([idA]).ShouldNotBeNull().Resumes.ShouldBe(["say"]);
 
         // Adopt takes in a row the ledger does not know, and is a no-op for one it does.
         var adopted = row with { Id = "adopted1", SessionId = "adopted1-0000-4000-8000-000000000000", EarlierSessionIds = ["old-session"] };
         _ledger.Adopt(adopted);
         _ledger.Adopt(adopted);
         FindsAsTheScanDid([.. probes, ["adopted1"], [adopted.SessionId], ["old-session"], ["ADOPTED1"]]);
-        _ledger.Find(["old-session"])!.JobId.ShouldBe("adopted1");
+        _ledger.Find(["old-session"]).ShouldNotBeNull().JobId.ShouldBe("adopted1");
 
         // Started again under the same job id replaces the entry.
         Launch(idA, "a2", SessionStartReasons.LegLaunch);
         FindsAsTheScanDid(probes);
-        _ledger.Find([idA])!.Name.ShouldBe("a2");
+        _ledger.Find([idA]).ShouldNotBeNull().Name.ShouldBe("a2");
     }
 
     private const string Probe = "abcdef12-0000-4000-8000-0000000000aa";
@@ -453,7 +453,7 @@ public sealed class SessionLedgerTests : IDisposable
         {
             var found = ledger.Find(ids);
             found.ShouldBe(Linear(all, ids), string.Join(",", ids));
-            found!.JobId.ShouldBe(expectedJob, string.Join(",", ids));
+            found.ShouldNotBeNull().JobId.ShouldBe(expectedJob, string.Join(",", ids));
         }
     }
 
@@ -471,7 +471,7 @@ public sealed class SessionLedgerTests : IDisposable
         var ledger = LedgerOf(("abcdef12", []), ("33333333", [Probe]));
 
         FindsAsTheScanDid(ledger, "33333333", [Probe], [Probe.ToUpperInvariant()]);
-        ledger.Find(["ABCDEF12"])!.JobId.ShouldBe("abcdef12");
+        ledger.Find(["ABCDEF12"]).ShouldNotBeNull().JobId.ShouldBe("abcdef12");
     }
 
     [Fact]
@@ -494,8 +494,8 @@ public sealed class SessionLedgerTests : IDisposable
         ledger.All().Length.ShouldBe(2000);
         ledger.Find(["job00000"]).ShouldBeNull();
         ledger.Find(["job00004"]).ShouldBeNull();
-        ledger.Find(["JOB00005"])!.Name.ShouldBe("n5");
-        ledger.Find(["job02004-extra-long-session-id"])!.Name.ShouldBe("n2004");
+        ledger.Find(["JOB00005"]).ShouldNotBeNull().Name.ShouldBe("n5");
+        ledger.Find(["job02004-extra-long-session-id"]).ShouldNotBeNull().Name.ShouldBe("n2004");
     }
     [Fact]
     public void TheResumeMarkIsSetBeforeAStopAndClearedByTheResumeAFailureOrAStopOnPurpose()
@@ -504,23 +504,23 @@ public sealed class SessionLedgerTests : IDisposable
         var ids = new[] { SessionC[..8] };
 
         _ledger.ResumeBegun(ids, "tests", "the say");
-        var mark = _ledger.Find(ids)!.ResumeMark.ShouldNotBeNull();
+        var mark = _ledger.Find(ids).ShouldNotBeNull().ResumeMark.ShouldNotBeNull();
         mark.Who.ShouldBe("tests");
         mark.Text.ShouldBe("the say");
         mark.At.ShouldBe(Start);
         _ledger.LeftMidResume(ids).ShouldBeTrue();
-        new SessionLedger(SessionLedger.FileIn(_folder), _time).Find(ids)!.ResumeMark.ShouldNotBeNull().Text.ShouldBe("the say");
+        new SessionLedger(SessionLedger.FileIn(_folder), _time).Find(ids).ShouldNotBeNull().ResumeMark.ShouldNotBeNull().Text.ShouldBe("the say");
 
         _ledger.Resumed(ids, "say");
-        _ledger.Find(ids)!.ResumeMark.ShouldBeNull();
+        _ledger.Find(ids).ShouldNotBeNull().ResumeMark.ShouldBeNull();
 
         _ledger.ResumeBegun(ids, "tests", "again");
         _ledger.ResumeAbandoned(ids);
-        _ledger.Find(ids)!.ResumeMark.ShouldBeNull();
+        _ledger.Find(ids).ShouldNotBeNull().ResumeMark.ShouldBeNull();
 
         _ledger.ResumeBegun(ids, "tests", "once more");
         _ledger.Stopped(ids, SessionEndReasons.Finished, "someone");
-        _ledger.Find(ids)!.ResumeMark.ShouldBeNull();
+        _ledger.Find(ids).ShouldNotBeNull().ResumeMark.ShouldBeNull();
         _ledger.LeftMidResume(ids).ShouldBeFalse();
     }
 
@@ -532,9 +532,9 @@ public sealed class SessionLedgerTests : IDisposable
         _ledger.ResumeBegun(ids, "tests", "the say");
         var row = new SessionRow { Id = SessionC[..8], SessionId = SessionC, Name = "mark-worker", Kind = SessionKind.Background, Cwd = "/w", State = SessionState.Ended, StartedAt = Start, Role = SessionRole.Worker, ContextTokens = 0, ContextWindow = 200_000, SpendWeighted = 0 };
 
-        _ledger.Observe(row, Start.AddMinutes(1))!.EndReason.ShouldBeNull();
+        _ledger.Observe(row, Start.AddMinutes(1)).ShouldNotBeNull().EndReason.ShouldBeNull();
 
         _ledger.Resumed(ids, "say");
-        _ledger.Observe(row, Start.AddMinutes(2))!.EndReason.ShouldBe(SessionEndReasons.Finished);
+        _ledger.Observe(row, Start.AddMinutes(2)).ShouldNotBeNull().EndReason.ShouldBe(SessionEndReasons.Finished);
     }
 }

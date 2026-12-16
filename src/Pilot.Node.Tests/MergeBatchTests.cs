@@ -83,7 +83,7 @@ public sealed class MergeBatchTests
         row = shape?.Invoke(row) ?? row;
         node.State.PutFlight(row);
         node.State.PutLeg(new LegRow { Flight = code, Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Done });
-        node.GitHub.Pr = GhAnswers.PullRequestByBranch(number: pr, head: PrHead, url: row.PullRequestUrl!);
+        node.GitHub.Pr = GhAnswers.PullRequestByBranch(number: pr, head: PrHead, url: row.PullRequestUrl.ShouldNotBeNull());
         node.GitHub.PrOf[row.Branch] = node.GitHub.Pr;
         return row;
     }
@@ -155,7 +155,7 @@ public sealed class MergeBatchTests
         var (node, git, release, held, waiting) = await QueueAsync(batch: false, ["TIA1", "TIA2"], "success");
         await using var disposing = node;
         node.App.Services.GetRequiredService<RoleModels>().MergeBatch.ShouldBeFalse();
-        NodeSettings.With(new NodeSettings(), NodeSettings.MergeBatchKey, ["default"]).Settings!.MergeBatch.ShouldBeNull();
+        NodeSettings.With(new NodeSettings(), NodeSettings.MergeBatchKey, ["default"]).Settings.ShouldNotBeNull().MergeBatch.ShouldBeNull();
 
         release.TrySetResult();
         await held;
@@ -453,7 +453,7 @@ public sealed class MergeBatchTests
         await held;
         await Until(node, () => new[] { "TIA1", "TIA2", "TIA3" }.All(code => Entry(node, code).State == MergeEntryState.Batched), "the batch of three waits on its CI");
         await giveUp.CancelAsync();
-        (await Record.ExceptionAsync(() => given!)).ShouldBeAssignableTo<OperationCanceledException>();
+        (await Record.ExceptionAsync(() => given.ShouldNotBeNull())).ShouldBeAssignableTo<OperationCanceledException>();
         // Its CI goes green after TIA2 was given up.
         node.GitHub.Runs[BatchHead] = [GhAnswers.WorkflowRun(1, "CI", "completed", "success", "https://github.com/x/tianwen/actions/runs/1", "push", DateTimeOffset.UtcNow)];
 
@@ -596,7 +596,7 @@ public sealed class MergeBatchTests
         await Until(node, () => new[] { "TIA1", "TIA2", "TIA3" }.All(code => Entry(node, code).State == MergeEntryState.Batched), "the batch of three waits on its CI");
         await giveUp.CancelAsync();
 
-        (await Record.ExceptionAsync(() => leader!)).ShouldBeAssignableTo<OperationCanceledException>();
+        (await Record.ExceptionAsync(() => leader.ShouldNotBeNull())).ShouldBeAssignableTo<OperationCanceledException>();
         // The two left are not Batched waiting on each other for good: each takes its turn and merges on its own (on the in-memory git it
         // may already be Merged by the time of a look, as Merging lasts only as long as the merge takes).
         await Until(node, () => node.GitHub.Merged.Count == 3 && Entry(node, "TIA2").State is MergeEntryState.Merging or MergeEntryState.Merged && Entry(node, "TIA3").State is MergeEntryState.Merging or MergeEntryState.Merged

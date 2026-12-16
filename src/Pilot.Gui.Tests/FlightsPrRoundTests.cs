@@ -67,7 +67,7 @@ public sealed class FlightsPrRoundTests
     {
         var screen = Screen([Review()], Live.Row("s1", Fixer, SessionState.Working));
 
-        screen.Counts.ShouldBe("0 flights · 0 flying · 1 fix round");
+        screen.Counts.ShouldBe("0 flights · 1 fix round");
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class FlightsPrRoundTests
         var sessions = new[] { Live.Row("s1", Fixer, SessionState.Waiting) };
         var screen = new FlightsScreen(FlightLine.Build([flight], sessions, Live.At), "test", Live.At) { Rounds = PrRoundLine.Build([Review()], sessions) };
 
-        screen.Counts.ShouldBe("1 flight · 1 flying · 1 fix round");
+        screen.Counts.ShouldBe("1 flight · 1 at the gate · 1 fix round");
         foreach (var mode in new[] { FlightsViewMode.List, FlightsViewMode.Grid, FlightsViewMode.Canvas })
         {
             var (text, faults) = Render(mode, screen, 1280f);
@@ -232,7 +232,7 @@ public sealed class FlightsPrRoundTests
     {
         var reviews = new[] { TianwenReview(2701, "de1", true), TianwenReview(2702, "de1", false), TianwenReview(2703, "se1", true), TianwenReview(2704, "se1", false) };
         var sessions = reviews.SelectMany(r => new[] { r.Fixer, r.Reviewer }).Where(n => n is not null)
-            .Select((n, i) => Live.Row($"s{i}", n!, i % 2 == 0 ? SessionState.Working : SessionState.Idle)).ToArray();
+            .Select((n, i) => Live.Row($"s{i}", n.ShouldNotBeNull(), i % 2 == 0 ? SessionState.Working : SessionState.Idle)).ToArray();
         var rounds = PrRoundLine.Build(reviews, sessions).Select(r => r with { Node = r.Review.Number < 2703 ? De1 : Se1 }).ToArray();
         return new FlightsScreen(FlightLine.Build([], sessions, Live.At), "test", Live.At) { Rounds = rounds };
     }

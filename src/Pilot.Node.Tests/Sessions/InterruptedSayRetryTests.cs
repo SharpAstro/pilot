@@ -23,9 +23,24 @@ public sealed class InterruptedSayRetryTests : IDisposable
     private readonly FakeClaudeAgents _agents = new FakeClaudeAgents();
     private readonly StringWriter _log = new();
     private readonly NodeState _state = new NodeState(new InMemoryJournal(), TimeProvider.System);
-    private SessionLedger _ledger = null!;
-    private FakeSessionDelivery _delivery = null!;
-    private SessionMessenger _messenger = null!;
+    private SessionLedger? _ledgerOrNull;
+    private SessionLedger _ledger
+    {
+        get => _ledgerOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _ledger is not set yet");
+        set => _ledgerOrNull = value;
+    }
+    private FakeSessionDelivery? _deliveryOrNull;
+    private FakeSessionDelivery _delivery
+    {
+        get => _deliveryOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _delivery is not set yet");
+        set => _deliveryOrNull = value;
+    }
+    private SessionMessenger? _messengerOrNull;
+    private SessionMessenger _messenger
+    {
+        get => _messengerOrNull ?? throw new InvalidOperationException("InitializeAsync has not run: _messenger is not set yet");
+        set => _messengerOrNull = value;
+    }
 
     public void Dispose()
     {
@@ -79,8 +94,8 @@ public sealed class InterruptedSayRetryTests : IDisposable
     /// <summary>Edits the ledger file's one entry, as a stop since the mark would have left it.</summary>
     private void EditEntry(Action<JsonObject> edit)
     {
-        var array = JsonNode.Parse(File.ReadAllText(LedgerFile))!.AsArray();
-        edit(array[0]!.AsObject());
+        var array = JsonNode.Parse(File.ReadAllText(LedgerFile)).ShouldNotBeNull().AsArray();
+        edit(array[0].ShouldNotBeNull().AsObject());
         File.WriteAllText(LedgerFile, array.ToJsonString());
     }
 
@@ -89,7 +104,7 @@ public sealed class InterruptedSayRetryTests : IDisposable
         await _messenger.RetryInterruptedAsync(Ct);
 
         _delivery.Calls.ShouldBeEmpty();
-        _ledger.Find([Worker])!.ResumeMark.ShouldBeNull();
+        _ledger.Find([Worker]).ShouldNotBeNull().ResumeMark.ShouldBeNull();
         var line = _log.ToString().Split('\n').Single(l => l.Contains("not retried", StringComparison.Ordinal));
         line.ShouldContain(reason);
     }
@@ -108,7 +123,7 @@ public sealed class InterruptedSayRetryTests : IDisposable
         text.ShouldBe(NodeVoice.Prefix + "the marker");
         text.Split(NodeVoice.Prefix).Length.ShouldBe(2);
         _log.ToString().ShouldContain("retrying a say the node's stop cut");
-        _ledger.Find([Worker])!.ResumeMark.ShouldBeNull();
+        _ledger.Find([Worker]).ShouldNotBeNull().ResumeMark.ShouldBeNull();
     }
 
     [Fact]
@@ -123,7 +138,7 @@ public sealed class InterruptedSayRetryTests : IDisposable
         _delivery.Calls.ShouldBe([$"resume {AgentRows.SessionB}"]);
         var line = _log.ToString().Split('\n').Single(l => l.Contains("stays stopped", StringComparison.Ordinal));
         line.ShouldContain("the say the node's stop cut");
-        _ledger.Find([Worker])!.ResumeMark.ShouldBeNull();
+        _ledger.Find([Worker]).ShouldNotBeNull().ResumeMark.ShouldBeNull();
     }
 
     [Fact]
@@ -135,7 +150,7 @@ public sealed class InterruptedSayRetryTests : IDisposable
         await _messenger.RetryInterruptedAsync(Ct);
 
         _delivery.Resumes.Single().Text.ShouldBe("please go on");
-        _ledger.Find([Worker])!.ResumeMark.ShouldBeNull();
+        _ledger.Find([Worker]).ShouldNotBeNull().ResumeMark.ShouldBeNull();
     }
 
     [Fact]
@@ -220,7 +235,7 @@ public sealed class InterruptedSayRetryTests : IDisposable
         {
             await cut.Task.WaitAsync(Ct);
 
-            _ledger.Find([Worker])!.ResumeMark.ShouldNotBeNull().SenderRetries.ShouldBeTrue();
+            _ledger.Find([Worker]).ShouldNotBeNull().ResumeMark.ShouldNotBeNull().SenderRetries.ShouldBeTrue();
         }
         finally
         {
@@ -241,6 +256,6 @@ public sealed class InterruptedSayRetryTests : IDisposable
 
         _delivery.Calls.ShouldBe([$"resume {AgentRows.SessionB}"]);
         _delivery.Resumes.Single().Text.ShouldBe(NodeVoice.Prefix + redo);
-        _ledger.Find([Worker])!.ResumeMark.ShouldBeNull();
+        _ledger.Find([Worker]).ShouldNotBeNull().ResumeMark.ShouldBeNull();
     }
 }
