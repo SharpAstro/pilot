@@ -38,6 +38,17 @@ public sealed class HoldingFlightTests
         FlightLine.Build([Flight(false)], [], Live.At).Single().StateDetail.ShouldBeNull();
     }
 
+    [Fact]
+    public void AnArmedFlightOnAMergeQueueBaseShowsTheLongerNoteWholeAndAHoldingTextStillComesFirst()
+    {
+        const string note = "merges once its checks pass: the merge queue builds it on the latest main";
+
+        // Not holding: the note is the detail, whole.
+        FlightLine.Build([Flight(false) with { MergeQueue = note }], [], Live.At).Single().StateDetail.ShouldBe(note);
+        // Holding: the holding text first, as with the short note.
+        FlightLine.Build([Flight(true) with { MergeQueue = note }], [], Live.At).Single().StateDetail.ShouldBe("holding: " + Reason);
+    }
+
     [Theory]
     [InlineData(1400, false)]
     [InlineData(700, false)]

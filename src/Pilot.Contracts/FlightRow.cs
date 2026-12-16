@@ -207,6 +207,8 @@ public sealed record FlightRow
     /// <summary>
     /// Where its PR waits in its base's merge queue while it does (<c>in the merge queue, position 2</c>), as the node last
     /// read it; null while it is in none. A merge through a queue is not a merge yet: it lands once the queue's checks pass.
+    /// It also carries the note of an armed merge that waits for its checks (<c>merges once its checks pass</c>, with <c>: the merge queue
+    /// builds it on the latest main</c> on a base with a merge queue); that note never reads "in the merge queue".
     /// </summary>
     public string? MergeQueue { get; init; }
 
