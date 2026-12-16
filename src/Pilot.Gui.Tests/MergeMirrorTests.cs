@@ -103,19 +103,42 @@ public sealed class MergeMirrorTests
         Actions(arranged).ShouldContain("card:c1:title");
     }
 
-    [Theory]
-    [InlineData(ChoiceStatus.Armed)]
-    [InlineData(ChoiceStatus.Queued)]
-    [InlineData(ChoiceStatus.Blocked)]
-    [InlineData(ChoiceStatus.ChangesRequested)]
-    [InlineData(ChoiceStatus.Merged)]
-    [InlineData(ChoiceStatus.Passing)]
-    [InlineData(ChoiceStatus.Pending)]
-    public void EveryStatesWordsMeetTheContrastFloorOnItsFill(string status)
+    public static TheoryData<string, bool> EveryStatusInBothPalettes()
     {
-        var tint = CardsView<RgbaImage>.StatusTint(status).ShouldNotBeNull();
-        Contrast(CardsView<RgbaImage>.ArmedText, tint.Bg).ShouldBeGreaterThanOrEqualTo(4.5);
-        Contrast(CardsView<RgbaImage>.ArmedText, tint.Hover).ShouldBeGreaterThanOrEqualTo(4.5);
+        var data = new TheoryData<string, bool>();
+        foreach (var status in ChoiceStatus.Rows.Keys)
+        {
+            data.Add(status, false);
+            data.Add(status, true);
+        }
+        return data;
+    }
+
+    // What ChoiceControl draws: the text colour and the background of the arranged pill, not a hard-coded ink.
+    [Theory]
+    [MemberData(nameof(EveryStatusInBothPalettes))]
+    public void EveryStatesWordsMeetTheContrastFloorOnItsFill(string status, bool night)
+    {
+        var was = Palette.Current;
+        try
+        {
+            Palette.Current = night ? Palette.Night : Palette.Standard;
+            using var renderer = new RgbaImageRenderer(1, 1);
+            var pill = CardsView<RgbaImage>.ChoiceControl(Merge(status), null, "card:c1:1", () => { });
+            var arranged = Layout.Engine.Arrange(pill, new Rect<float>(0, 0, 400, 100), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+            var leaf = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text });
+            var ink = ((Layout.Content.Text)((Layout.Node.Leaf)leaf.Node).Content).Color;
+            var fill = leaf.Node.Background.ShouldNotBeNull();
+            Contrast(ink, fill).ShouldBeGreaterThanOrEqualTo(4.5, $"{status} on its fill");
+            if (CardsView<RgbaImage>.StatusTint(status) is { } tint)
+            {
+                Contrast(ink, tint.Hover).ShouldBeGreaterThanOrEqualTo(4.5, $"{status} on its hover fill");
+            }
+        }
+        finally
+        {
+            Palette.Current = was;
+        }
     }
 
     [Fact]

@@ -1942,6 +1942,11 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         if (action is not null)
         {
+            // In Night the pass fill is darker than the card, so a pressable pill takes the edge of the library buttons beside it; a chip has none.
+            if (ReferenceEquals(Palette.Current, Palette.Night) && UiThemes.Current.Controls.Standard.Edge is { } edge)
+            {
+                pill = pill.Border(edge, EdgeWidth, 0f);
+            }
             pill = pill.BgHover(tint?.Hover ?? UiThemes.NeutralNow.Hover).Follows(new HitResult.ButtonHit(action), _ => onClick?.Invoke());
         }
         return tooltip is null ? pill : tipSide is { } side ? pill.WithTooltip(tooltip, side) : pill.WithTooltip(tooltip);
@@ -2063,12 +2068,19 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     };
 
     /// <summary>
+    /// The ink of a choice's pill, the one place that says it: black on the armed fill, else the ink of the library's controls beside it
+    /// (Bright in Standard, pure red in Night), also for a choice with no tone, whose fill is the neutral control fill.
+    /// </summary>
+    internal static RGBAColor32 StatusInk(string? status) =>
+        ChoiceStatus.ToneOf(status) == ChoiceTone.OnItsWay ? ArmedText : UiThemes.Current.Palette.BodyText;
+
+    /// <summary>
     /// A card's choice as a control: a button for what can be pressed, tinted by its status; an armed merge, which is waited
     /// on and not pressed (a second press would only arm it again), a state chip in the same size and place with no hover and
     /// no click. The one place a Merge is drawn, so the card and the flight's page cannot disagree about it.
     /// </summary>
     internal static Layout.Node ChoiceControl(CardChoice choice, string? detail, string action, Action onClick, bool wrap = false) =>
         IsChip(choice.Status)
-            ? ChoicePill(StatusLabel(choice, detail, wrap ? WrappedNoteFits : NoteFits), false, null, null, null, ArmedText, ChipTooltip(choice), Layout.DockSide.Left, wrap, StatusTint(choice.Status)?.Bg)
-            : ChoicePill(StatusLabel(choice, detail, wrap ? WrappedNoteFits : NoteFits), false, action, onClick, StatusTint(choice.Status), Bright, choice.Hint, wrap: wrap);
+            ? ChoicePill(StatusLabel(choice, detail, wrap ? WrappedNoteFits : NoteFits), false, null, null, null, StatusInk(choice.Status), ChipTooltip(choice), Layout.DockSide.Left, wrap, StatusTint(choice.Status)?.Bg)
+            : ChoicePill(StatusLabel(choice, detail, wrap ? WrappedNoteFits : NoteFits), false, action, onClick, StatusTint(choice.Status), StatusInk(choice.Status), choice.Hint, wrap: wrap);
 }
