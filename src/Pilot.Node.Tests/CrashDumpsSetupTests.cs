@@ -54,7 +54,7 @@ public sealed class CrashDumpsSetupTests : IDisposable
         check.Ok.ShouldBeFalse();
         check.Line.ShouldStartWith("Keep a crash dump when pilot-node crashes");
         check.Line.ShouldNotContain("reg add");
-        check.Fix.ShouldBe("Install");
+        check.Fix.ShouldBe("Install it");
         check.Prompts.ShouldBe(true);
         check.ByHand.ShouldNotBeNull().Length.ShouldBe(2);
         check.ByHand.ShouldAllBe(c => c.StartsWith("reg add ", StringComparison.Ordinal));

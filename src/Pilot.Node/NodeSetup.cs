@@ -609,7 +609,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 Said = said,
                 Prompts = canPrompt ? true : null,
                 ByHand = CrashDumpRemoveCommands(),
-                Also = canPrompt ? new SetupAction { Label = "Remove", Key = NoCrashDumpsKey } : null,
+                Also = canPrompt ? new SetupAction { Label = "Remove it", Key = NoCrashDumpsKey } : null,
             };
         }
         return new SetupCheck
@@ -623,7 +623,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 : $"Keep a crash dump when pilot-node crashes: Windows Error Reporting would write one to {CrashDumpFolder()}. This node runs where nobody can answer Windows' administrator prompt, so there is no button: show the commands and run them as an administrator",
             Said = said,
             ByHand = CrashDumpCommands(),
-            Fix = canPrompt ? "Install" : null,
+            Fix = canPrompt ? "Install it" : null,
             Prompts = canPrompt ? true : null,
         };
     }
