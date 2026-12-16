@@ -52,7 +52,30 @@ public static partial class PilotCommand
             var revokeId = Arg("rule-id", "The id of the always-allow rule to drop (pilot chat allowed)");
             var revoke = Action(new Command("revoke", "Drop one of the watchtower's always-allow rules, so the same call asks again") { Arguments = { revokeId } },
                 (p, client, ct) => Send(client, Verbs.RevokeAllow, Verbs.WatchtowerTarget, [p.GetValue(revokeId)!], who, ct));
-            return new Command("chat", "The watchtower's chat") { Subcommands = { now, ask, allowed, revoke } };
+            // chat model: switches the watchtower's model and effort; kept across every resume, applied at its next idle. The person's alone.
+            var modelPair = Arg("pair", "The model and effort, as opus-high, sonnet-medium or a bare model (sonnet, opus); effort max is never allowed");
+            var model = Action(new Command("model", "Switch the watchtower's model and effort (a pair as opus-high, sonnet-medium, or a bare model): saved for every start and resume, and applied at its next idle, never mid-turn") { Arguments = { modelPair } },
+                (p, client, ct) => Send(client, Verbs.WatchtowerModel, Verbs.WatchtowerTarget, [p.GetValue(modelPair)!], who, ct));
+            return new Command("chat", "The watchtower's chat") { Subcommands = { now, ask, allowed, revoke, model } };
+        }
+
+        /// <summary>
+        /// Makes <c>schedule &lt;every&gt; &lt;text&gt;</c>, <c>schedule stop &lt;id&gt;</c> and <c>schedules</c> (#1858): the standing jobs the node keeps, a text said to
+        /// the watchtower every so often when something changed. Beside order, which is a rule and not a repeat.
+        /// </summary>
+        internal (Command Schedule, Command Schedules) ScheduleCommands()
+        {
+            var every = Arg("every", "How often, 10 minutes to 7 days, as 30m, 1h or 1d (a bare number is minutes)");
+            var text = Words("text", "What to say to the watchtower at each run, when something changed since the last said run");
+            var stopId = Arg("id", "The job's id (sj1), from pilot schedules");
+            var stop = Action(new Command("stop", "Stop a standing job for good; its id is not reused") { Arguments = { stopId } },
+                (p, client, ct) => Send(client, Verbs.ScheduleStop, Verbs.NodeTarget, [p.GetValue(stopId)!], who, ct));
+            var schedule = Action(new Command("schedule", "Keep a standing job on the node: say the text to the watchtower every so often, skipped when nothing changed")
+                { Arguments = { every, text }, Subcommands = { stop } },
+                (p, client, ct) => Send(client, Verbs.Schedule, Verbs.NodeTarget, [p.GetValue(every)!, Join(p, text)], who, ct));
+            var schedules = Action(new Command("schedules", "List the standing jobs that stand now: id, every, next run, text"),
+                (_, client, ct) => Send(client, Verbs.Schedules, Verbs.NodeTarget, [], who, ct));
+            return (schedule, schedules);
         }
 
         /// <summary>Makes the say, session end, say-all, compact, note, tell, watchtower, digest and archive: talking to and putting away sessions.</summary>

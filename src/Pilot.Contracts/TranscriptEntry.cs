@@ -65,6 +65,19 @@ public sealed record TranscriptEntry
     /// same id as one row. Optional, so it does not raise <see cref="NodeWire.Version"/>.
     /// </summary>
     public string? SendId { get; init; }
+
+    /// <summary>
+    /// The id of the standing job (<c>sj1</c>, #1858) whose run this entry belongs to: set on the run's message (a note) and on each entry
+    /// of the turn that answers it, up to the next prompt that is not a tool result. Null for any other and from an older node. Optional,
+    /// so it does not raise <see cref="NodeWire.Version"/>.
+    /// </summary>
+    public string? Job { get; init; }
+
+    /// <summary>
+    /// True on the reply of a standing run that said only the quiet marker (nothing needed the person): its <see cref="Text"/> is empty, so a
+    /// client folds the run instead of showing words. Null otherwise, and from an older node. Optional, as <see cref="Job"/> is.
+    /// </summary>
+    public bool? Quiet { get; init; }
 }
 
 /// <summary>

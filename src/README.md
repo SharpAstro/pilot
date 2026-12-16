@@ -551,7 +551,8 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   pushes plain. So PR open, a go-around's finish and the node's own update never push a
   branch behind its base. A go-around's last leg is brought up to date before its check runs: a conflict leaves the leg flying for its
   worker, whose brief says to merge the base in, rerun the check and push plain before it says done.
-- **A merge never goes to the queue behind its base.** `MergeableAsync` (the Merge verb, the node's merge, arming and re-running
+- **A merge never goes to the queue behind its base, unless GitHub's merge queue builds it on the latest base itself.** On a base with a
+  GitHub merge queue the update is skipped on purpose, and the queue builds the PR on the latest base. `MergeableAsync` (the Merge verb, the node's merge, arming and re-running
   checks) fetches and tests `git merge-base --is-ancestor <base> <PR head>` itself, not only GitHub's BEHIND (which needs a "require up
   to date" rule), and GitHub's Behind state is refused the same way. A PR behind is brought up to date by `BringUpToDateAsync` (pushed,
   reviewed afresh), `MergeAsync` is never called, and the command says it is *behind its base* and the merge is offered again once the
@@ -567,7 +568,8 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   a row per entry: flight, PR, repo, place, head, state, why). A Merge (by hand, armed at green, or by the node) adds one entry per
   flight, or gives the one it has the new head and keeps its place; it is no merge on the spot. The node takes a repo's entries in
   order (`MergeAsync`, `WaitTurnAsync`), one at a time per repo (another repo's queue is its own): `waiting` behind others,
-  `updating` (fetch, the base merged in, a plain push: never a rebase, never a force push), `checks` (waiting for green checks, or for a
+  `updating` (shown as *taken*: the entry has its turn and the PR is looked at; the base is merged in and pushed, never a rebase, never a force
+  push, only where the base has no merge queue or GitHub reports a conflict or Behind, and the entry says so then), `checks` (waiting for green checks, or for a
   passed review at its head: `AwaitsReview`, which `LookAtMergesAsync` takes at each look), `merging` (`gh pr merge`, or joining
   GitHub's own queue where the base has one), `merged` (the flight lands) or `dropped` with its why. **A merge needs a passed review at its
   head and green checks.** A head moved by a clean base merge alone, with the plane at the head the review read and nothing taken from the
@@ -575,7 +577,7 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   is raised for it); any other change is reviewed afresh. A conflict or a failed check takes the entry out with its why and sends it on as
   before (the watchtower for a conflict); taking a merge back (#342) removes the entry. Only a flight with a merge command under way holds a repo's turn (`updating`, `merging`, `batched`: a batch holds it while its CI runs), so an
   entry left by a node that went away holds nothing. An entry armed in `checks` (its command ended) leaves the turn on purpose: the next
-  entry is updated and merged, and the armed one is brought up to date again, by the same plain merge, when its checks go green.
+  entry is updated and merged, and the armed one is taken from the queue again when its checks go green: it is brought up to date by the same plain merge only where it is behind and the base has no GitHub merge queue (a base with one builds the PR on the latest base itself, and the entry says so, never "brought up to date").
   **No entry stands open with nothing driving it.** A merge command that ends in an exception (given up, the node stopping) drops its
   entry with why on its way out (`EndUnfinished`), and a batch that ends that way puts its members back to waiting first. At node start
   and at each look `EndLeftMerges` drops every `waiting`, `updating` or `batched` entry whose flight has no merge command under way, and
@@ -1657,6 +1659,7 @@ asks for a read at once); leaving the page stops the reads and coming back resum
   page's are; the node's own notes dim;
 - each tool call as one folded line (check, tool, what it does, when), a click unfolding the command and its output: the
   Sessions page's own rows, through one `TranscriptEntryView` that both pages build their rows from;
+- **links in the watchtower's words** (PIL1860, `ChatLinks`, one pure rewrite of the text before it is parsed): a card (`pilot://card/<id>`, with `?node=` for another node) opens that card in the For you panel, a PR (its GitHub URL or `owner/repo#n`) and any web address open in the browser, and a file (a full path, or a path in a repo, with an optional `:line`) opens in an editor at that line: VS Code's `code --goto` where `code` is on the PATH, else Notepad, `open -t` or `VISUAL`/`EDITOR` (`EditorOpen`). A file is never run and never handed to the shell, so a `.ps1`, `.cmd`, `.bat`, `.exe` or `.sh` opens as text; a relative path is looked for in the distinct repo checkouts of this node's flights and opens only when exactly one holds it, and a file that is missing, on another node's chat, or in several checkouts is said in a toast. What leaves the app reads with the away mark; a card does not, and a fenced block or an existing link is left as it is. The Sessions page's transcript has none of this;
 - **● working…** while the watchtower is on a turn, **● sending…** while a message is on its way; while a turn runs a **Stop** button
   beside the box (its place kept, so the box never moves) and **Esc** in the box stop it as the CLI's Esc does (`session-interrupt`,
   #1848), leaving the box's text; **stopping…** and **stopped by you** are said from the node's page, never from the click, and a
@@ -1833,6 +1836,8 @@ reach it from claude.ai or a phone, in its own folder (`%LOCALAPPDATA%\pilot2\wa
 `PILOT_WATCHTOWER_FOLDER`). It is briefed from the node's state (flights, legs, open cards, what it may and may not do),
 never from an earlier watchtower's conversation, and the node says every Ring and For-you card to it as it opens.
 
+**How the phone reaches it (PIL1861).** The watchtower is a print-mode stream-json process (PIL855), and `claude -p --remote-control` is accepted but does nothing there (probed on Claude Code 2.1.348, `Pilot.Node.Tests/Fixtures/RemoteControl`). So the node asks for Remote Control on the stream itself: once the process is up, before the brief, `StreamSession` writes a `remote_control` control request, and Claude Code answers with the session's link. The link is `SessionRow.RemoteControlUrl` on the watchtower's row, so the GUI's watchtower panel shows it as it shows any session's. A resume after a crash and a restart on a changed setting start a new process and ask again; a compaction is a turn of the same process and keeps the link. A turn the person begins on the phone reaches the session past the node's stdin: the stream session counts it as a turn of its own (`TurnTiming.NotTheNodes`), left out of the chat's answer times since its start is not known, the chat shows the message from the transcript as the person's, and `PersonsWord` reads it as it reads a message typed in the GUI. A refusal (an organisation that turns Remote Control off, no claude.ai login) leaves the row with no link and is logged as `Remote Control was not given`; the pushes then fail as before and the push-unsent card says why.
+
 | When | The node |
 | --- | --- |
 | there is something to watch (a flight not landed, a job running or waiting, a ring open) and none runs, or it ended or failed | starts a fresh one (a Handled line says why) |
@@ -1848,6 +1853,21 @@ legs; the node refuses a merge or a landing from it, a card's included. The CLI 
 session by `CLAUDE_CODE_SESSION_ID` and sends it under that session's name. A session the node resumes keeps Remote
 Control on if it had it.
 
+It runs outside every repo, so it lacks what a dev session gets from its checkout; four gaps are closed (PIL1862):
+
+- **A repo by name.** `--repo` of `issue create` and `flight create` takes a repo's name or `owner/name` as `pilot repos`
+  lists it, on this node and over the LAN. A value that is not rooted and names no folder from the caller's is sent as given, and
+  the node finds the checkout among its own repos (`RepoByName`); an unknown name is refused naming the known ones. A path works as before.
+- **House rules.** The rules' `## Acting in a repo` section tells it to read the repo's CLAUDE.md files (checkout up to the
+  drive root, with their `@` imports) and PILOT.md before it acts there. The text names no repo, so the brief's fingerprint
+  does not move with the repos the node has read.
+- **Memory.** The same section points it at the dev memory of that checkout, `<config dir>/projects/<checkout path with every
+  character that is not an ASCII letter or digit turned into '-'>/memory/MEMORY.md` (`ClaudeProjectFolders`, with the config dir
+  `CLAUDE_CONFIG_DIR` or `~/.claude`), and has it write an owner's standing rule said in the chat there, in that memory's
+  format. The stream watchtower's file tools on such a memory folder are allowed without a prompt, as are those inside its own folder.
+- **Builds and tests.** `pilot run` runs where it is called, the watchtower's folder, so the rules send builds and tests through
+  `mcp__pilot__run` with `--cwd <the plane>`.
+
 ```bash
 pilot tell <text…>                             # to the watchtower, whichever session it is now
 pilot tell --card <id> <text…>                 # the same, about a card: its whole context goes ahead of your words
@@ -1862,6 +1882,19 @@ pilot handled <subject> <line>                 # a Handled line
 ```
 
 `pilot-node --no-watchtower` keeps none.
+
+**The tools it really has** (PIL1862). Claude Code drops a tool that a `permissions.deny` rule of the user's settings names from
+every session, the watchtower's too: SE1's deny list held `mcp__pilot__answer` and `mcp__pilot__flight_merge`, so its presses
+failed with "No such tool available" while its rules told it to press every card with them, and nothing told the person. The
+node now reads each `system/init` line of the watchtower's stream (its `tools` and each MCP server's name and status; nothing
+is stored) and compares the `mcp__pilot__` tools its rules text names with them. With pilot's server `connected` and tools
+listed, one For-you card (`watchtower-tools-missing`, one per node, updated in place, never a new one per restart) names each
+missing tool, says that a deny rule in your Claude Code settings removes it (naming the rule when the node can read the file),
+and offers the choice: remove the deny so the watchtower can press, or keep it and press those cards yourself. A server that
+reads `failed` says it did not connect instead; a `pending` server or an init with no tools says nothing. The card closes when
+a later init lists every tool. The node never removes a deny, and the watchtower is told to leave a press it lacks the tool
+for to you rather than make it another way. `pilot-node setup`'s Claude Code permissions line also names the deny rules that
+shadow a tool the watchtower uses, and its fix never touches them.
 
 **Standing orders** (#782) are what the controller tells the watchtower that must outlast it: a hold on a flight or repo, a
 scope rule. The node keeps each as a note with an id (`order node <text>`, kept like any note, so it survives a node restart),
@@ -1883,6 +1916,69 @@ title, a short quote and the words, for a client to show in the chat.
 **A tell's picture** (`pilot tell --attachment <file> <words…>`, PIL1366, wire 32) sends the watchtower one image. The file is checked (an image, not empty, at most 10 MB) before anything is uploaded; a node on an older wire is refused in words, since it would drop the picture without a word. The upload goes to the node's attachments, and the tell carries its `<id>.<ext>` as `CommandRequest.Attachment`, plain or with `--card`. The node refuses an image it does not hold before anything is told, then tells the words (after the card's context for a card) followed by the picture's absolute path on the node and a line to open it with Read (`TellPictures.Line`; `TellPictures.Split` reads the id and extension back, with either path separator). `TellPicture` (Pilot.Commands) is the one client helper the CLI, the MCP tell tool and the GUI share.
 
 **The node's own MCP endpoint** (#1385). The node serves the same server on loopback HTTP, `http://127.0.0.1:47732/mcp` (`NodeWire.DefaultMcpPort`, `McpRoute`), so a session it starts needs no `pilot mcp` process and no hand-over relay after an update. `McpHttp` answers one JSON-RPC message per POST through `McpEndpointSession` (Pilot.Commands), which wraps the same `McpServer`; there is no GET stream (405), so no notices, and no `Mcp-Session-Id`, so a node that restarted between two calls answers the second as the first. The listener binds 127.0.0.1 only and is skipped, with a warning in the node log, when the port is taken; a `--local-only` node (`PILOT_LOCAL_ONLY=1`) binds no MCP port at all. The gate (`NodeApp.Classify`) lets `/mcp` through on that port from loopback and treats every other path there as this machine's only, so the node's LAN-facing routes are not served unauthenticated on it; the route refuses a non-loopback caller or one with an `Origin` (403) and a call without a valid token (401). A token is the session's name and an HMAC of it under `mcp-secret` in the data folder, so it holds across restarts; the name gives the session's folder and id from the node's state, so calls are that session's as over stdio. A token proves a name, not a session: after a `/rename`, or while two sessions share a name, the newest row of the name answers, and a name with no row runs from the data folder with no session id, so a renamed session loses its plane. The per-session servers are dropped when their session row goes. `mcp-secret` and the `mcp-sessions/` configs are written owner-only (0600) on Linux and macOS. `initialize` over HTTP advertises no list-changed or subscribe (there is no stream back), so a designer session that wants design notices stays on stdio; the commands run in the node process, so they take the session's id and folder from the row, never from the node's own environment or working folder. The setting `mcp-transport` (`stdio` by default, or `http`) is read when a session starts: with `http`, and the endpoint up, `SessionMcpConfig` writes the session its own config under `mcp-sessions/` with `type: http`, the URL and its bearer token. The person's interactive sessions and the watchtower's `pilot-buddy mcp` stay on stdio for now.
+
+### Reach (#1862)
+
+The watchtower's reach against a dev session's, as three lists, each item a line naming its test in `WatchtowerReachTests` (Pilot.Node.Tests). The same list is posted on #1862.
+
+**As a dev session**
+1. File tools in auto permission mode: the stream start has `--permission-mode auto`, no `--disallowedTools`, and a prompt reaches the person over the stream. Test: `Item01_ItReadsAndEditsFilesInAnyPlaneAsADevSessionDoes`.
+2. git and gh: no shell tool is disallowed. Correction to the plan's wording: the merge guard (`MergeGuard`) refuses a merge or a push to a default branch only to a session the node started (a plane's, the watchtower's). The person's own checkout is not guarded, so a dev session there merges as the person says. Test: `Item02_GitAndGhRunAndTheMergeGuardRefusesAMergeToANodeStartedSession`.
+3. dotnet through `mcp__pilot__run`: `TestGuard` refuses a direct `dotnet test` or build and names `pilot run`, and the rules name the tool. Test: `Item03_DotnetGoesThroughThePilotRunTool`.
+4. Issues, flights and a merge at the person's word (the assistant standing) against the lookout on its own, which is refused them. Test: `Item04_AtThePersonsWordItIsTheirAssistantAndOnItsOwnTheLookout`.
+5. Any node by the `node` argument, and a grant's standing may answer, dismiss and tell. Test: `Item05_AnyNodeByTheNodeArgumentAndAGrantMayAnswerAndDismiss`.
+
+**Closed by this flight**
+6. A tool a user-settings deny removed is named with its deny, and never lifted by the node (leg missing-tools). Test: `Item06_AToolAUserDenyRemovedIsNamedWithItsDenyAndNeverLiftedByTheNode`.
+7. A repo by name or owner/name (leg outside-repos). Test: `Item07_ARepoIsNamedByItsNameOrOwnerSlashName`.
+8. A repo's house rules and dev memory are named in the rules, and its memory folder is writable. Test: `Item08_ARepoHouseRulesAndDevMemoryAreNamedAndItsMemoryFolderIsWritable`.
+9. `pilot run` takes the folder the rules name (`--cwd <the plane>`), not the watchtower's. Test: `Item09_PilotRunTakesTheFolderTheRulesNameAndNotTheWatchtowers`.
+
+**The person's, by design**
+10. The your-only verbs on the watchtower's own say-so (settings, setup, grants, update, restart), an override (PIL1229), an ask's answer, the autopilot switch and a ring card's dismissal. Test: `Item10_ThePersonOnlyThingsStayRefusedToTheWatchtowerOnItsOwn`.
+11. Another node's plane is changed only by that node's watchtower. Held by the watchtower's rules only (no code refuses it). Test: `Item11_AnotherNodesPlaneIsChangedOnlyByThatNodesWatchtower`.
+
+### Standing jobs (#1858)
+
+A standing job is a text the node says to the watchtower every so often, for work that repeats (an hourly sweep) and is not a rule
+that outlasts it (an order, above). `pilot schedule <every> <text...>` adds one (`schedule node <every> <text>`) and prints its id
+(`sj1`, `sj2`: never reused, even after the job stopped, and never `s1`, which reads as a chat send id); `pilot schedules` lists
+those that stand, one line each with the id, the interval, the next run and the text; `pilot schedule stop <id>`
+(`schedule-stop node <id>`) stops one for good. The MCP tools follow the command tree (`schedule`, `schedule_stop`, `schedules`).
+
+- **Interval:** 10 minutes to 7 days, as `30m`, `1h` or `1d` (a bare number is minutes). Anything else, an empty text, and a node
+  started with `--no-watchtower` are refused, saying why.
+- **Where it lives:** `standing-jobs.json` in the node's data folder, written whole to a temp file and moved over on each change,
+  and read back on start. Stopped jobs stay in the file, so their ids stay taken. A job or a stop that cannot be written is refused,
+  with the error in the node's log. A file that cannot be opened is never written over (it is tried again at the next use), and one that
+  is not whole is copied to `standing-jobs.json.unreadable-<time>` before anything is written.
+- **When a run is skipped:** a due run compares what the person would care about with what the job's last said run saw: the
+  flights not landed with their state, hold and PR as the node holds them, their legs' states and the open cards outside Handled.
+  Session rows, ages, token counts and Handled lines are not in it, as they move by themselves. Unchanged, the run is skipped
+  (`LastOutcome` reads `skipped: nothing changed`): nothing is said and no tokens are spent. Changed, the job's text is said.
+- **How it is said:** through the watchtower's own say path, as its own message in the node's voice, `[standing job sj1, every 1h]
+  <text>`, once, and only when the watchtower is not on a turn. Runs due together are said one an idle look, the oldest first, so each
+  has a turn, a line in the chat and an outcome of its own. A due run counts as something to say, so it starts or resumes the
+  watchtower as an untold card does, but a job alone does not keep the watchtower live between runs. The run is marked said
+  (`LastAt`, `LastFingerprint`) only once the say went through; until then it waits (`dueAt` in the file, so a
+  restart does not lose it), and a later due run of the same job does not queue a second.
+- **The brief's Standing jobs part:** after '## Standing orders' the watchtower's brief lists each live job (id, interval, next run in the
+  node's local time), says how to add, list and stop one, that a person's "every hour, sweep" is kept with the `schedule` tool (`pilot schedule 1h <text>`) and
+  said back with its id and next run, and the quiet rule. Jobs are not in the brief's fingerprint, as orders are not: adding or
+  stopping one never replaces the live watchtower.
+- **The quiet marker:** every run's message ends with the rule, and the watchtower ends a run that has nothing for the person with only
+  `<nothing-new/>` (`StandingJobs.QuietMarker`; not a `NODE-WORD` brain answer, so `BrainClient` leaves it alone). The transcript reader
+  marks the run (`TranscriptEntry.Job`, below), shows a reply that is only the marker as an entry with no words and `Quiet` set, and
+  cuts the marker out of a reply that has words, which is shown whole as the report. The stream's `Partial` never holds the marker, nor
+  the start of one whose rest has not come yet.
+- **How a run's end is recorded:** the stream session's turn end (the one the node already trusts for a turn's end; `TurnTiming.Quiet`
+  says the turn's words were only the marker; words beside it are a report) sets the job's `LastOutcome`: `reported`, `nothing new`,
+  `no reply` (no words at all), `failed` (an error, or its process went) or `stopped`. A run is `said` from the say until its turn
+  ends, and a skipped run reads `skipped: nothing changed`.
+- **How a restart keeps the next run:** the next run is counted from the job's own start (`At + k * Every`), so a restart does not
+  drift it, and runs missed while the node was down fire once, not once each.
+- **Who may use them:** the person, an assistant and the watchtower. A flight's own planner, worker or reviewer and an
+  investigator may not.
 
 ### The chat (#207)
 
@@ -1910,6 +2006,34 @@ with no history of its own, so the feed is the transcript of every watchtower th
   `node`) begins `[node] ` (`NodeVoice.Prefix`), and a compaction is its `/compact`; both come back as entries with `Note` set
   (the prefix cut off) so a client shows them dim, apart from the person's words. The closing line a relayed message carries
   is cut off every prompt.
+- **A standing run's mark.** The run's message (a note, `[standing job sj1, every 1h] ...`) and each entry of the turn that answers
+  it, up to the next prompt that is not a tool result, carry `TranscriptEntry.Job` (the job id); a reply that is only the quiet
+  marker has no words and `Quiet` set, so a client folds the run. Both are optional, so `NodeWire.Version` did not rise.
+- **`Schedules`** is the standing jobs that stand (`ChatSchedule`: `Id`, `Every`, `Text`, `NextAt`, `LastAt`, `LastOutcome`), oldest
+  first, for a client to show beside the chat with their next runs; null with none, and from an older node.
+- **The strip and the folded run (the GUI and the TUI).** With `Schedules` the chat draws a strip between the header and the feed, a row
+  a job: its id and interval, its text (one line, ending in an ellipsis with the whole text on hover), its next run and its last run with
+  the outcome in this machine's time (the last run is on hover only where the row is too narrow for it), and **Stop**. Every row is one height with its parts on one middle, so a changing word moves nothing;
+  with no jobs nothing is drawn and no room is kept. Stop sends `schedule-stop node <id>` as the person; the row stays with its button
+  reading Stopping until the node's next page no longer carries the job, and a refusal is said in the chat in red as a refused message is.
+  A standing run (the entries carrying `Job`) is folded into one dim line, `sj1 every 1h, ran 08:37, nothing new`, with its tool calls
+  counted and folded under it (a click on the line shows them): a quiet run shows nothing else, a run that reported shows the line and
+  then the report as an ordinary reply, and a run still working says it is running, whatever it has said so far.
+
+- **The model switch and the meter (PIL1859).** Under the box the chat page shows two accent Segmented bars, the watchtower's
+  model (Sonnet, Opus) and its effort (low, medium, high, xhigh), and one meter line. All of it reads the node's page:
+  `WatchtowerSetting` is the chosen pair (never the click) and `WatchtowerChoices` the pairs offered, so the bars show only
+  from a node that has the `watchtower-model` verb. A press sends `watchtower-model <pair>` (`pilot chat model <pair>`),
+  the pressed segment shows working and neither bar takes a press until that node answers, and a refusal is said under the bars; both are kept per node,
+  so another node's watchtower shows neither; the chosen segment changes
+  only from the node's next page. When the page's `SwitchWaits` says the running model is not the pair yet, one dim line
+  (a row kept for it, so nothing moves) says `Switches to Opus at high · its turn ends first`, or the start gate's words.
+  The meter is a thin bar of context used over the window and, beside it, `context 118k of 200k (59%) · compacts at 60% when
+  idle · spend 4.2M over 2 d`, in the Sessions page's figures. At or past the compact share the bar takes the warning colour
+  and the words say `near full`, so colour never says it alone. It wraps to a second row where narrow, and in pilot-tui it is
+  text that wraps to at most three rows. On hover it also says the other rule: the watchtower is compacted after `watchtower-compact-idle`
+  minutes idle with more than `watchtower-compact-above` of context. With no session on the page (an older node, a snapshot file) neither shows; with no switch command only the
+  meter does; a design's chat (`Embedded`) shows neither.
 
 Which watchtowers there have been is kept in `watchtower-sessions` in the node's data folder: a line each (the row it ran as,
 its latest Claude session id, when it began, why), written when the node starts one and kept current as the row's session id
@@ -1941,11 +2065,33 @@ is tried again in 10 min. This replaced the watchtower's keep-warm round every 5
 
 ### Signals
 
-- **Rings reach your phone.** The watchtower pushes a ring card it leaves open with Claude Code's push notification,
-  once; a For-you card is never pushed.
+- **What reaches your phone** is decided by the node, by card kind, in one table (`PhonePush` in Pilot.Contracts, beside
+  `ToastTier`), and told to the watchtower: a card it says has brackets that end in `push` (`[ring, leg-failed, push]`) when the watchtower
+  is to push it, and the watchtower pushes exactly those with Claude Code's push notification. The node keeps per card that it was marked
+  (`watchtower-told` in the data folder), so each is pushed once: a fresh watchtower's brief carries the mark on the cards it
+  lists, a card told before it rang, in a wake, or with no room in the brief is said again, marked, once its push is due, and a restart
+  marks none twice.
+  - *Pushed as soon as the card rings:* a question for you (from For you too: `assistant-ask`, `session-waiting`, `worker-waiting`,
+    `grant-asked`), a ring raised by hand, and a failure only you
+    can decide (`leg-failed`, `conflict-decision`, `go-around-cap`, the review loop and its caps, a refusal, work that would be
+    lost, your machine or money).
+  - *A ring the watchtower raises*, new or on an existing card (`ring card/<id>`), is answered with the word to push it, once per card. While the
+    brain or an investigator still decides whether it rings, the answer says not to push yet, and the card is said marked if it rings. A ring
+    somebody else raises (a flight's session, `pilot ring`) is said to the watchtower, marked.
+  - *Pushed only if still open at its retell (30 minutes on):* a ring the watchtower may settle first, such as `overlap` and
+    the stalls, failures and checks it can answer with a nudge, a go-around, a resume or a re-run.
+  - *Never pushed:* Handled lines, For-you cards (the digest, a release that is out, a ring the brain judged quiet) and whatever the node or the watchtower settles itself.
+  - A watchtower that asks you a question itself (AskUserQuestion) pushes one short line first, since it cannot push while it
+    waits for the answer; its ask card (`watchtower-ask`) is never said to it. A permission prompt comes with no push from the watchtower:
+    its card is on the desktop and in the chat, and rings there after 15 minutes.
+  - *A push Claude Code did not send* is not lost: the node reads each PushNotification result on the watchtower's stream, and
+    when Claude Code says it was not sent ("Mobile push not sent (Remote Control inactive).", "Not sent: this terminal is
+    active ...") it raises one For-you card (`push-unsent`) per reason and fresh watchtower, naming Claude Code's words and the
+    push's message; a repeat updates it, and a push that goes through closes it. Once closed, the same reason raises no second card until a
+    fresh watchtower starts; the node's log has every refusal. The watchtower is not told of it.
 - **The digest**, at 08:00 and 18:00 local time (`pilot digest` for one now): a For-you card of what landed, what the
   node and the watchtower handled, line by line, and what is parked (held flights, failed legs, open cards). A newer
-  digest closes the last; the watchtower pushes it as one short message.
+  digest closes the last. It needs nothing of you, so it is not pushed.
 - **Budgets** are applied by the node: a worker past its leg's budget rings with **Extend** (by half) and **Redo leg**,
   and keeps working until you choose. `pilot leg extend <tokens>` raises it by hand.
 

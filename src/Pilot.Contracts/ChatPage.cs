@@ -97,6 +97,12 @@ public sealed record ChatPage
     public string[]? Running { get; init; }
 
     /// <summary>
+    /// The standing jobs that stand (#1858), oldest first, each with its next run and last outcome, for a client to show beside the chat.
+    /// Null with none, and from an older node.
+    /// </summary>
+    public ChatSchedule[]? Schedules { get; init; }
+
+    /// <summary>
     /// The always-allow rules the node keeps for its watchtower (PIL1857), oldest first; each is answered by the node at once and never shown as an
     /// ask, until <see cref="Verbs.RevokeAllow"/> drops it. Null with none, and from an older node.
     /// </summary>
@@ -113,6 +119,62 @@ public sealed record ChatPage
     /// with its rule, allowed by a kept rule, denied, answered or called off. Null with none, and from an older node.
     /// </summary>
     public ChatAnswer[]? Answered { get; init; }
+
+    /// <summary>
+    /// The current watchtower's session row, what the meter reads: its model, effort, context tokens and window, weighted spend and start. Null
+    /// when there is none, for a design's chat, for a watchtower that is not a stream one, and from an older node. An optional member, so
+    /// it needs no <see cref="NodeWire.Version"/> bump, as the members before it did not.
+    /// </summary>
+    public SessionRow? WatchtowerRow { get; init; }
+
+    /// <summary>
+    /// The pair the node starts and resumes the watchtower on (<c>opus-high</c>, or a bare model), the effort as the node resolves it. Null
+    /// with no model set, for a design's chat, for a watchtower that is not a stream one, and from an older node.
+    /// </summary>
+    public string? WatchtowerSetting { get; init; }
+
+    /// <summary>The pairs a switch offers, weakest first (<c>sonnet-low</c> to <c>opus-xhigh</c>), so a client copies no list. Null where <see cref="WatchtowerSetting"/> is, and from an older node.</summary>
+    public string[]? WatchtowerChoices { get; init; }
+
+    /// <summary>
+    /// Why the running watchtower is not on <see cref="WatchtowerSetting"/> yet: its turn ends first, or the start gate's hold in its words.
+    /// Null when it is on it, and where <see cref="WatchtowerSetting"/> is null.
+    /// </summary>
+    public string? SwitchWaits { get; init; }
+
+    /// <summary>The share of its window, in percent, past which the idle watchtower is compacted. Null where <see cref="WatchtowerSetting"/> is null, and from an older node.</summary>
+    public double? CompactShare { get; init; }
+
+    /// <summary>
+    /// How many minutes the watchtower sits idle before it is compacted under <see cref="CompactShare"/> too, when its context is over
+    /// <see cref="CompactAbove"/>. Null where <see cref="CompactShare"/> is, and from an older node.
+    /// </summary>
+    public int? CompactIdleMinutes { get; init; }
+
+    /// <summary>The context, in tokens, past which an idle watchtower is compacted after <see cref="CompactIdleMinutes"/>. Null where that is.</summary>
+    public long? CompactAbove { get; init; }
+}
+
+/// <summary>One standing job as the chat shows it: what the watchtower is asked to do every so often, and when it next runs.</summary>
+public sealed record ChatSchedule
+{
+    /// <summary><c>sj1</c>: what <see cref="TranscriptEntry.Job"/> names.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>How often, in plain words (<c>1h</c>, <c>30m</c>).</summary>
+    public required string Every { get; init; }
+
+    public required string Text { get; init; }
+
+    /// <summary>When it runs next.</summary>
+    public DateTimeOffset NextAt { get; init; }
+
+    /// <summary>When a run was last said to the watchtower; null before any.</summary>
+    public DateTimeOffset? LastAt { get; init; }
+
+    /// <summary>What the last run came to: <c>reported</c>, <c>nothing new</c>, <c>no reply</c>, <c>failed</c>, <c>stopped</c>, <c>said</c> (not ended yet) or <c>skipped: nothing changed</c>; null before any.</summary>
+    public string? LastOutcome { get; init; }
+
 }
 
 /// <summary>One always-allow rule of the watchtower (<see cref="ChatPage.Allowed"/>).</summary>

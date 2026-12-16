@@ -98,11 +98,13 @@ public sealed class WatchtowerChat
             Queued = queuedLines.Length > 0 ? queuedLines : null,
             QueuedIds = stamps.Queued is { } ids && ids.Any(id => id is not null) ? ids : null,
             // The person's part of the turn as it comes: the brain's answer to the node, and anything after it, is not written in their chat.
-            Partial = stream is { Working: true } && BrainClient.ForPerson(stream.PartialText) is { Length: > 0 } words ? words : null,
+            // The quiet marker of a standing run (#1858) is never shown as words, nor is the start of it while it comes in pieces: a quiet reply has no Partial.
+            Partial = stream is { Working: true } && StandingJobs.PartialWithoutMarker(BrainClient.ForPerson(stream.PartialText)) is { Length: > 0 } words ? words : null,
             Doing = stream is { Working: true } ? stream.Doing : null,
             QueuedBehind = stream is not null && queuedLines.Length > 0 ? BehindOf(midTurn, queuedLines.Length) : null,
             // The person's turns only: a turn that answered the node's brain request (a verdict, a wording, a summary) is not how fast it answers them.
-            Timings = stream?.Timings.Where(t => !t.ForNode).TakeLast(ChatTimings.Kept).Select(TimingOf).ToArray() is { Length: > 0 } timings ? timings : null,
+            // Nor one begun on the phone (#1861): the node sees it from its first output on, so its wait for the first word is not known.
+            Timings = stream?.Timings.Where(t => !t.ForNode && !t.NotTheNodes).TakeLast(ChatTimings.Kept).Select(TimingOf).ToArray() is { Length: > 0 } timings ? timings : null,
             Asks = stream is { Pending.Count: > 0 } ? [.. stream.Pending.Select(a => AskOf(a, tower.AlwaysSays(a)))] : null,
             Allowed = tower.Allowed.Rules is { Count: > 0 } rules ? [.. rules.Select(RuleOf)] : null,
             AllowedKeptIn = tower.AllowedKeptIn,
@@ -111,8 +113,28 @@ public sealed class WatchtowerChat
             // Empty while it works and no call runs, so a client never takes the last unanswered call of an earlier process for the one running now.
             Running = stream is { Working: true } ? [.. stream.Running] : null,
             Stopped = stream?.LastStop is { } stopped ? new ChatStopped { By = stopped.By, At = stopped.At } : null,
+            // What the meter and the switch show, all read from the node's own state; a watchtower that is not a stream one carries none.
+            WatchtowerRow = tower.Streams is null ? null : tower.Current(),
+            WatchtowerSetting = tower.Streams is not null && tower.Models.Model(RoleModels.Watchtower) is { } model
+                ? new ModelPair(model, tower.Models.Effort(RoleModels.Watchtower)).ToString() : null,
+            WatchtowerChoices = tower.Streams is not null && tower.Models.Model(RoleModels.Watchtower) is not null ? [.. RoleRange.Line] : null,
+            SwitchWaits = tower.Streams is null ? null : tower.SwitchWait(),
+            CompactShare = tower.Streams is not null && tower.Models.Model(RoleModels.Watchtower) is not null ? tower.Models.WatchtowerCompactShare : null,
+            CompactIdleMinutes = tower.Streams is not null && tower.Models.Model(RoleModels.Watchtower) is not null ? (int)tower.Models.WatchtowerCompactIdle.TotalMinutes : null,
+            CompactAbove = tower.Streams is not null && tower.Models.Model(RoleModels.Watchtower) is not null ? tower.Models.WatchtowerCompactAbove : null,
+            Schedules = tower.Schedules?.Standing() is { Count: > 0 } jobs ? [.. jobs.Select(ScheduleOf)] : null,
         };
     }
+
+    internal static ChatSchedule ScheduleOf(StandingJob job) => new()
+    {
+        Id = job.Id,
+        Every = NodeSettings.DurationText(job.Every),
+        Text = job.Text,
+        NextAt = job.NextAt,
+        LastAt = job.LastAt,
+        LastOutcome = job.LastOutcome,
+    };
 
     // The sessions with a transcript to read, in the order they began (a watchtower that never got to say anything leaves no trace), how many entries
     // they make together with their dividers, and the last one's window (which holds no entries: what it asks and has queued).

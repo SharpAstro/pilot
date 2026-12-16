@@ -24,7 +24,8 @@ public sealed partial class JobRunner
     public static string HandedStep(string peer, string remoteId) => $"handed to {peer}, which runs it as {remoteId}";
 
     // Mirror rows being ended by RemoteJobs while their last lines are read: the untold sweep leaves them, so each is told once, with those lines.
-    private readonly ConcurrentDictionary<string, byte> _mirrorEnding = new(StringComparer.Ordinal);
+    // Each one's task completes once that end is over, whether it ended the row or was cut, so another end of the same row can wait for it.
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> _mirrorEnding = new(StringComparer.Ordinal);
     // The last lines read for an ended mirror row whose tell did not go yet (an outage, a throw): the sweep that tells it later has them too.
     private readonly ConcurrentDictionary<string, string[]> _mirrorLast = new(StringComparer.Ordinal);
     // Mirror rows whose cancel was sent to their peer and not refused: a landed flight and an ended owner do not send it twice.
@@ -144,16 +145,25 @@ public sealed partial class JobRunner
     /// Puts the end of the mirror row <paramref name="id"/> as its peer reported it (<paramref name="end"/> turns the row as it is now into the ended one) and tells its owner,
     /// once, with the peer's last lines <paramref name="readLast"/> reads first: the row is held from the untold sweep meanwhile, so it is never told without them or twice.
     /// A row that is no longer an open mirror (it ended another way meanwhile) is left. A read that fails tells without the lines; the tell names the command that reads them.
+    /// An end that meets another of the same row under way waits for it and takes the row over if that one was cut: a hand-over stops the peer's stream, with the end it was
+    /// reading, and the fresh stream's one snapshot may come before that end has let go. Leaving the row to it would leave it open for good, its owner never told.
     /// </summary>
     internal async Task EndMirrorAsync(string id, Func<JobRow, JobRow> end, Func<CancellationToken, Task<string[]>> readLast, CancellationToken cancellationToken)
     {
-        if (!_mirrorEnding.TryAdd(id, 0))
+        bool IsOpen() => state.Jobs().FirstOrDefault(j => j.Id == id) is { IsMirror: true, EndedAt: null };
+        var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        while (_mirrorEnding.GetOrAdd(id, mine) is var under && under != mine)
         {
-            return;
+            if (!IsOpen())
+            {
+                // Its end is put and only its tell is under way: nothing is left to take over.
+                return;
+            }
+            await under.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         try
         {
-            if (state.Jobs().FirstOrDefault(j => j.Id == id) is not { IsMirror: true, EndedAt: null })
+            if (!IsOpen())
             {
                 return;
             }
@@ -187,7 +197,9 @@ public sealed partial class JobRunner
         }
         finally
         {
+            // Removed before it is said to be over, so one that waited finds the row free.
             _mirrorEnding.TryRemove(id, out _);
+            mine.TrySetResult();
         }
     }
 

@@ -37,6 +37,20 @@ public sealed class CardNoticeTests
     }
 
     [Fact]
+    public void AMarkedLineCarriesThePushMarkAndAnUnmarkedOneDoesNot()
+    {
+        var card = Card("c7", "Leg failed", "Decide.", "Redo") with { Bin = CardBin.Ring, Kind = "leg-failed" };
+
+        CardNotice.Line(card, push: true).ShouldBe("- c7 [ring, leg-failed, push] about flight/PIL1027: Leg failed (Decide.). Choices: 1 Redo.");
+        CardNotice.Line(card).ShouldBe("- c7 [ring, leg-failed] about flight/PIL1027: Leg failed (Decide.). Choices: 1 Redo.");
+
+        CardNotice.TryParse(CardNotice.Compose([card, card with { Id = "c8" }], c => c.Id == "c7"), out var notice).ShouldBeTrue();
+        notice.Cards.Select(c => (c.Id, c.Kind, c.Push)).ShouldBe([("c7", "leg-failed", true), ("c8", "leg-failed", false)]);
+        notice.Cards[0].Choices.ShouldBe(["Redo"]);
+        notice.Cards[0].Detail.ShouldBe("Decide.");
+    }
+
+    [Fact]
     public void OneCardRoundTrips()
     {
         var notice = Parsed(Card("c21082", "Review failed", "Two findings.", "Redo", "Dismiss"));

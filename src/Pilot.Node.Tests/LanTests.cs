@@ -362,6 +362,8 @@ public sealed class LanTests
         PilotCommand.RepoPath(remote, "/home/sebgod/src/pilot", Path.GetTempPath()).ShouldBe("/home/sebgod/src/pilot");
         Should.Throw<PilotCommand.UsageException>(() => PilotCommand.RepoPath(remote, null, Path.GetTempPath()));
         PilotCommand.RepoPath(local, null, Path.GetTempPath()).ShouldBe(Path.GetFullPath(Path.GetTempPath()));
+        // A repo's name needs no remote path (PIL1862): the node on the LAN finds it among its own repos.
+        PilotCommand.RepoPath(remote, "SharpAstro/pilot", Path.GetTempPath()).ShouldBe("SharpAstro/pilot");
     }
 
     [Theory]

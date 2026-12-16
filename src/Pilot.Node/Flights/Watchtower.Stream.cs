@@ -32,6 +32,23 @@ public sealed partial class Watchtower : IStreamRoute
     /// <summary>What a compaction generation's job is named after its row: <c>&lt;row&gt;.c1</c>, <c>&lt;row&gt;.c2</c>.</summary>
     private const string CompactionMark = ".c";
 
+    // What a row's sessions have spent, and where that is read. One object per row, handed from the entry of one process to the next, so a relaunch
+    // reads only what was added since, and a transcript deleted in between keeps what it had counted.
+    private sealed class SpendBooks
+    {
+        /// <summary>Guards the three books: <see cref="Publish"/> runs on the reader thread and on the look.</summary>
+        public Lock Gate { get; } = new();
+
+        /// <summary>The transcript of each session id of the row, located once and kept, so a refresh reads only what was added.</summary>
+        public Dictionary<string, SessionTranscripts> Transcripts { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>What each session id's transcript last counted: kept when the file is gone, so the spend never falls back to 0.</summary>
+        public Dictionary<string, long> Spent { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>When an earlier session's transcript was looked for and not found (a past one is looked for again only after <see cref="WatchtowerChat.MissingLookAgain"/>).</summary>
+        public Dictionary<string, DateTimeOffset> Missing { get; } = new(StringComparer.Ordinal);
+    }
+
     // One entry per stream session the node has run this start (a replaced one still mid-turn lives beside the current), by row id.
     private sealed class StreamEntry(string rowId, WorkerStart start, DateTimeOffset startedAt)
     {
@@ -76,6 +93,52 @@ public sealed partial class Watchtower : IStreamRoute
         public System.Collections.Concurrent.ConcurrentDictionary<string, byte>? CompactingRows { get; init; }
         public int Compactions { get; set; }
         public bool Counted { get; set; }
+
+        /// <summary>What the row has spent, kept with the row: the entry of a resume takes over the one of the process before it.</summary>
+        public SpendBooks Books { get; init; } = new();
+    }
+
+    /// <summary>
+    /// Where the transcripts of the stream watchtower's sessions are read from, for its row's spend; null (a test's watchtower) counts none.
+    /// The row's spend is what <see cref="SessionTranscripts"/> counts for any session, so the Sessions page, the ledger and the chat meter agree.
+    /// </summary>
+    public ClaudeProfile? Profile { get; set; }
+
+    /// <summary>
+    /// The weighted spend of the row: every message once, subagents included, summed over the current and the earlier session ids. A transcript
+    /// not found leaves what it counted before. Read only at a turn's start and end and at an exit, never on streamed words.
+    /// </summary>
+    private long SpendOf(StreamEntry e, string current, IReadOnlyList<string> earlier)
+    {
+        var books = e.Books;
+        lock (books.Gate)
+        {
+            if (Profile is { } profile)
+            {
+                var now = time.GetUtcNow();
+                foreach (var id in earlier.Append(current).Distinct())
+                {
+                    if (!books.Transcripts.TryGetValue(id, out var transcripts))
+                    {
+                        var past = !string.Equals(id, current, StringComparison.Ordinal);
+                        if (past && books.Missing.TryGetValue(id, out var lookedAt) && now - lookedAt < WatchtowerChat.MissingLookAgain)
+                        {
+                            continue;
+                        }
+                        var fresh = new SessionTranscripts(profile, id);
+                        if (!fresh.Locate())
+                        {
+                            books.Missing[id] = now;
+                            continue;
+                        }
+                        books.Missing.Remove(id);
+                        books.Transcripts[id] = transcripts = fresh;
+                    }
+                    books.Spent[id] = transcripts.Refresh().SpendWeighted;
+                }
+            }
+            return books.Spent.Values.Sum();
+        }
     }
 
     private ChatNudge? _chatNudge;
@@ -140,7 +203,8 @@ public sealed partial class Watchtower : IStreamRoute
     private WorkerStart StreamStartOf(string brief, string reason) =>
         new(Name, options.WatchtowerFolder, null, brief, Model: Models.Model(RoleModels.Watchtower), Effort: Models.Effort(RoleModels.Watchtower),
             // No disallowed tools: with --permission-prompt-tool stdio an AskUserQuestion reaches the chat as a question the person answers.
-            RemoteControl: false, AllowedTools: AllowedTools, Reason: reason);
+            // Remote Control is a control request the stream session writes once it is up (StreamSession.RemoteControlLine), not a flag.
+            RemoteControl: true, AllowedTools: AllowedTools, Reason: reason);
 
     /// <summary>
     /// Starts a fresh stream watchtower with <paramref name="start"/>'s brief as its first message; returns its row id (the first eight
@@ -180,7 +244,7 @@ public sealed partial class Watchtower : IStreamRoute
         }
     }
 
-    private StreamEntry Launch(WorkerStart start, string? resumeId, string? rowId, DateTimeOffset startedAt, IEnumerable<string> earlier)
+    private StreamEntry Launch(WorkerStart start, string? resumeId, string? rowId, DateTimeOffset startedAt, IEnumerable<string> earlier, SpendBooks? books = null)
     {
         // Starting: what is sent to it before the caller has finished its bookkeeping (the row, the ledger) is held, and written by ReadyAsync.
         var session = StreamSession.Start(start, resumeId, Streams ?? throw new InvalidOperationException("no stream launcher"), time, LogStream, starting: true);
@@ -191,6 +255,7 @@ public sealed partial class Watchtower : IStreamRoute
             Earlier = [.. earlier],
             KnownSessionId = session.SessionId,
             CompactingRows = _compactingRows,
+            Books = books ?? new SpendBooks(),
         };
         lock (_streamsLock)
         {
@@ -203,7 +268,8 @@ public sealed partial class Watchtower : IStreamRoute
         LogAllowedProblem();
         session.AutoAnswer = ask =>
         {
-            if (PermissionGate.SafeInPlane(options.WatchtowerFolder, options.WatchtowerFolder, ask.Tool, ask.Input))
+            if (PermissionGate.SafeInPlane(options.WatchtowerFolder, options.WatchtowerFolder, ask.Tool, ask.Input)
+                || PermissionGate.SafeInMemory(options.WatchtowerFolder, ask.Tool, ask.Input))
             {
                 return AskAnswer.Allowed;
             }
@@ -233,6 +299,11 @@ public sealed partial class Watchtower : IStreamRoute
                 e.Earlier = [.. e.Earlier.Append(e.KnownSessionId).Distinct()];
                 e.KnownSessionId = id;
             }
+        }
+        var spend = SpendOf(e, session.SessionId, e.Earlier.ToArray());
+        lock (_streamsLock)
+        {
+            var id = session.SessionId;
             var tokens = session.ContextTokens;
             var code = e.ExitCode;
             // The model it runs on, as Claude Code named it at the start; the alias it was started with until then.
@@ -253,8 +324,9 @@ public sealed partial class Watchtower : IStreamRoute
                 LastResponseAt = e.LastResponseAt,
                 State = code is null ? session.Working ? SessionState.Working : SessionState.Idle
                     : e.StopReason is not null || code == 0 ? SessionState.Ended : SessionState.Failed,
-                SpendWeighted = 0,
+                SpendWeighted = spend,
                 StartedAt = e.StartedAt,
+                RemoteControlUrl = session.RemoteControlUrl,
                 EndedBecause = code is null ? null
                     : e.StopReason ?? $"it exited ({code}){(string.IsNullOrWhiteSpace(e.ExitError) ? "" : ": " + LegCommander.OneLine(e.ExitError))}",
             };
@@ -275,8 +347,12 @@ public sealed partial class Watchtower : IStreamRoute
         }
         switch (change.Kind)
         {
-            case StreamChangeKind.Init or StreamChangeKind.TurnStarted:
+            case StreamChangeKind.Init or StreamChangeKind.TurnStarted or StreamChangeKind.RemoteControl:
                 Publish(e);
+                if (change.Kind == StreamChangeKind.Init)
+                {
+                    CheckTools(e);
+                }
                 break;
             case StreamChangeKind.Asked when change.Ask is { } asked:
                 RaiseAskCard(asked);
@@ -288,10 +364,19 @@ public sealed partial class Watchtower : IStreamRoute
             case StreamChangeKind.Refused when change.Command is { } command:
                 Refused(command, change.Outcome ?? "a permission check");
                 break;
+            case StreamChangeKind.ToolFinished when change.Tool == PushTool:
+                PushFinished(change.Outcome ?? "", change.Command);
+                break;
             case StreamChangeKind.TurnEnded:
                 lock (_streamsLock)
                 {
                     e.LastResponseAt = time.GetUtcNow();
+                }
+                // The stream session's turn end is what the node trusts for a turn's end: the turn that answers a standing run
+                // says what that run came to (#1858, StandingJobs.OutcomeOf).
+                if (!e.Compacting && Interlocked.Exchange(ref _standingAsked, null) is { } standingJob)
+                {
+                    Schedules?.Ended(standingJob, StandingJobs.OutcomeOf(change.Turn));
                 }
                 if (e.Compacting)
                 {
@@ -307,6 +392,11 @@ public sealed partial class Watchtower : IStreamRoute
                     e.ExitError = change.Error;
                     e.EndedAt = time.GetUtcNow();
                     e.Compacting = false;
+                }
+                // Its process went with the run unanswered: the next turn is not the run's.
+                if (Interlocked.Exchange(ref _standingAsked, null) is { } unanswered)
+                {
+                    Schedules?.Ended(unanswered, change.Requested ? StandingJobs.StoppedOutcome : StandingJobs.FailedOutcome);
                 }
                 Publish(e);
                 if (!change.Requested)
@@ -491,7 +581,7 @@ public sealed partial class Watchtower : IStreamRoute
         // The model and effort are the setting's as of now, not those the process ran on: a restart after a changed setting runs on the new ones.
         var wanted = plan.Entry?.Start ?? StreamStartOf("", SessionStartReasons.WatchtowerStart);
         var start = Prepare(Models.Model(RoleModels.Watchtower) is { } model ? wanted with { Model = model, Effort = Models.Effort(RoleModels.Watchtower) } : wanted);
-        var fresh = Launch(start, plan.SessionId, plan.RowId, plan.StartedAt, plan.Earlier);
+        var fresh = Launch(start, plan.SessionId, plan.RowId, plan.StartedAt, plan.Earlier, plan.Entry?.Books);
         if (plan.Entry?.Session is { } old)
         {
             _ = old.DisposeAsync().AsTask();
@@ -524,6 +614,58 @@ public sealed partial class Watchtower : IStreamRoute
         }
     }
 
+    // Who switched the watchtower's model by watchtower-model and has not yet been told it happened: the line written to the relaunched
+    // stream names them, so what it knows of itself is that a person chose it, not that a setting drifted.
+    private string? _switchedBy;
+
+    /// <summary>
+    /// Records that <paramref name="who"/> switched the watchtower to <paramref name="pair"/> (the setting is already saved) and says what it runs on now
+    /// and when it switches: at its next idle (after the running turn, never in it); already on it; or held by the start gate, in the gate's words.
+    /// </summary>
+    public string SwitchWay(ModelPair pair, string who)
+    {
+        var row = Current();
+        var wanted = pair.ToString();
+        if (Streams is null || row is null || !Live(row))
+        {
+            return $"the watchtower is not running a stream session now; the next start or resume runs on {wanted}";
+        }
+        if (StreamSettingDrift(row) is not { } drift)
+        {
+            _switchedBy = null;
+            return $"already on {wanted}: nothing to restart";
+        }
+        _switchedBy = who;
+        var ran = $"{row.Model ?? "its model"}{(row.Effort is null ? "" : "-" + row.Effort)}";
+        var held = SwitchHeld(drift.Model);
+        return held is not null
+            ? $"it runs on {ran} now; the switch to {wanted} is held by the start gate: {held.Say}"
+            : $"it runs on {ran} now and switches to {wanted} at its next idle, on --resume of the same session; never mid-turn";
+    }
+
+    // Why the start gate would hold the relaunch on model, by the rules its Hold asks, read without taking the probe of a turn outage: a page is read every few seconds.
+    private StartHeld? SwitchHeld(string? model) => Gate.CheckLimit(model) ?? Gate.Check(Models.StartLimit) ?? Gate.OutageHold();
+
+    /// <summary>
+    /// Why the running stream watchtower is not on the pair of the settings yet, in plain words: its turn ends first (a switch is never
+    /// mid-turn), or the start gate's hold in its words. Null when it runs on the pair, or is not a live stream session.
+    /// </summary>
+    public string? SwitchWait()
+    {
+        var row = Current();
+        if (Streams is null || row is null || !Live(row) || StreamSettingDrift(row) is not { } drift)
+        {
+            return null;
+        }
+        if (SwitchHeld(drift.Model) is { } held)
+        {
+            return $"held by the start gate: {held.Say}";
+        }
+        return CurrentStream() is { Working: true } or { Pending.Count: > 0 }
+            ? "its turn ends first"
+            : "at its next idle look";
+    }
+
     /// <summary>
     /// Restarts an idle stream watchtower on the model and effort of the settings, on <c>--resume</c> of its own session so the conversation
     /// goes on (a changed setting is no fresh generation). Never mid-turn and never with an ask open; false when it did not, and why in
@@ -552,7 +694,9 @@ public sealed partial class Watchtower : IStreamRoute
             var fresh = await ResumeLockedAsync(new StreamResume(entry.RowId, session.SessionId, entry.StartedAt, [.. entry.Earlier], entry), why, cancellationToken);
             // Its brief names the model it started on ("You run on ..."): say the new one, so what it knows of itself is true.
             Gate.Taken(WatchtowerGateKey);
-            await fresh.Session!.SendAsync($"The node restarted you on {fresh.Start.Model}{(fresh.Start.Effort is null ? "" : " at effort " + fresh.Start.Effort)}, as Settings now say. Carry on; nothing else changed.", cancellationToken);
+            var by = Interlocked.Exchange(ref _switchedBy, null);
+            var because = by is null ? "as Settings now say" : $"because {by} switched your model";
+            await fresh.Session!.SendAsync($"The node restarted you on {fresh.Start.Model}{(fresh.Start.Effort is null ? "" : " at effort " + fresh.Start.Effort)}, {because}. Carry on; nothing else changed.", cancellationToken);
             return true;
         }
         finally

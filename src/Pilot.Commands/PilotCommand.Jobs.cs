@@ -74,10 +74,15 @@ public static partial class PilotCommand
     /// </summary>
     /// <remarks>A why that begins with the state's own word stands in for it: <c>merging #63 (squash)</c>, never <c>merging  · merging #63</c> (#1802).</remarks>
     internal static string MergeLine(MergeRow merge, DateTimeOffset? now = null) =>
-        $"{merge.Flight}  {(merge.Pr is { } pr ? $"#{pr}" : "no PR")}  {merge.Repo}  {(merge.Place is { } place ? place.ToString(CultureInfo.InvariantCulture) : "-")}  {merge.Head[..Math.Min(9, merge.Head.Length)]}  {StateAndWhy(merge.State.ToString().ToLowerInvariant(), merge.Why)}"
+        $"{merge.Flight}  {(merge.Pr is { } pr ? $"#{pr}" : "no PR")}  {merge.Repo}  {(merge.Place is { } place ? place.ToString(CultureInfo.InvariantCulture) : "-")}  {merge.Head[..Math.Min(9, merge.Head.Length)]}  {StateAndWhy(MergeStateWord(merge.State), merge.Why)}"
         + (merge.InQueueSince is { } since
             ? string.Create(CultureInfo.InvariantCulture, $"  · in GitHub's queue {Math.Max(0, (int)((now ?? DateTimeOffset.UtcNow) - since).TotalMinutes)}{(merge.QueueTimeoutMinutes is { } limit ? $" of {limit}" : "")} min")
             : "");
+
+    // The word a line says for a state. A taken entry is looked at and only updated where the node really merges the base in, so
+    // the line says "taken", not "updating"; the enum member and its wire and store name stay.
+    private static string MergeStateWord(MergeEntryState state) =>
+        state == MergeEntryState.Updating ? "taken" : state.ToString().ToLowerInvariant();
 
     // An entry's state, then its why; a why that opens with the state's own word is said alone, so the word is not said twice.
     private static string StateAndWhy(string state, string? why) =>

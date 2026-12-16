@@ -247,6 +247,14 @@ public static class Verbs
     public const string ChatNow = "chat-now";
 
     /// <summary>
+    /// <c>watchtower-model watchtower &lt;pair&gt;</c> (PIL1859): switches the watchtower's model and effort, as <c>opus-high</c>, <c>sonnet-medium</c> or a
+    /// bare model. The node saves this node's own watchtower-range as the pair up to the higher of the pair and the current max, so every start and
+    /// resume reads it; the idle stream watchtower is relaunched on <c>--resume</c> of the same session at its next idle, never mid-turn.
+    /// The answer says what it runs on now and when it switches. Refused, with the reason, for a bad pair, effort max, or a call from a session.
+    /// </summary>
+    public const string WatchtowerModel = "watchtower-model";
+
+    /// <summary>
     /// <c>session-interrupt watchtower</c> or <c>session-interrupt session/&lt;id&gt;</c> (#1848): stops the turn a stream session is on, as the
     /// CLI's Esc does; messages queued behind it stay queued and are read next. Refused, with the reason, when nothing runs, a stop was
     /// written for this turn already, the session has ended or is unknown, or it is not a stream session (a <c>claude --bg</c> session takes no
@@ -744,6 +752,18 @@ public static class Verbs
 
     /// <summary><c>orders node</c>: the live standing orders, one line each as <c>o1  text</c>, in the result's <see cref="CommandResult.Made"/>.</summary>
     public const string Orders = "orders";
+
+    /// <summary>
+    /// <c>schedule node &lt;every&gt; &lt;text&gt;</c>: keeps a standing job (#1858), a text the node says to the watchtower every so often (10 minutes to 7 days)
+    /// when something changed since the last said run; the result's <see cref="CommandResult.Made"/> is its id (<c>sj1</c>).
+    /// </summary>
+    public const string Schedule = "schedule";
+
+    /// <summary><c>schedule-stop node &lt;id&gt;</c>: stops a standing job for good; the result's <see cref="CommandResult.Made"/> is the stopped id.</summary>
+    public const string ScheduleStop = "schedule-stop";
+
+    /// <summary><c>schedules node</c>: the standing jobs that stand, one line each (id, every, next run, text), in the result's <see cref="CommandResult.Made"/>.</summary>
+    public const string Schedules = "schedules";
 
     /// <summary><c>digest node</c>: the digest now, as a For-you card, beside the ones at 08:00 and 18:00.</summary>
     public const string Digest = "digest";

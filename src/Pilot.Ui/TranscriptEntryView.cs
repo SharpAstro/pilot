@@ -29,9 +29,17 @@ internal sealed class TranscriptEntryView
     // design): the night line is that one red (PIL1856). The shape and the words ("running 12s", the hollow circle) say the state, never the colour alone.
     private static bool IsNight => ReferenceEquals(Palette.Current, Palette.Night);
     internal static RGBAColor32 WordsInk => IsNight ? Palette.Current.FailedText : Body;
+    /// <summary>
+    /// The ink of a standing job's dim words (#1858: its folded run line, its strip's status): Dim where Dim reads at 4.5:1 on the page's ground, else
+    /// the body's words. Night's dim reds never do, so night is the one red its text reaches 4.5:1 with.
+    /// </summary>
+    internal static RGBAColor32 StandingInk => IsNight ? Palette.Current.FailedText : Contrast.Ratio(Dim, Palette.Current.Ground) >= 4.5 ? Dim : Body;
     // The strong words beside them (what is asked, a rule): Bright by day; at night the same one red, as Bright is 3.3:1 on a lit ground there.
     internal static RGBAColor32 StrongInk => IsNight ? Palette.Current.FailedText : Bright;
     internal static RGBAColor32 ToolInk => IsNight ? Palette.Current.FailedText : Palette.Current.Link;
+    // A link in the assistant's words is read at 4.5:1 on the chat's ground: LinkSoft does by day, and night's does not (2.4:1), so night takes the one
+    // red that does, the brightest on the page (PIL1860). A link is told from the words around it by that, and by the away mark where it leaves the app.
+    internal static RGBAColor32 LinkInk => IsNight ? Palette.Current.FailedText : Palette.Current.LinkSoft;
     internal static RGBAColor32 RunningInk => IsNight ? Palette.Current.FailedText : Running;
 
     // Unfolded command and output sit in a shaded block, on colours whose contrast against both the block and the pane's
@@ -45,11 +53,11 @@ internal sealed class TranscriptEntryView
     // it is body text a step below them, not furniture: it was the faintest grey, below the tool lines (DE1, 2026-10-25).
     internal static Layout.MarkdownStyle Prose => new()
     {
-        Text = Bright, Strong = Palette.Current.Strong, Emphasis = Body, Link = Palette.Current.LinkSoft, Muted = Body, Code = OutputText, CodeBackground = OutputShade,
+        Text = Bright, Strong = Palette.Current.Strong, Emphasis = Body, Link = LinkInk, Muted = Body, Code = OutputText, CodeBackground = OutputShade,
     };
     internal static Layout.MarkdownStyle Thought => new()
     {
-        Text = Body, Strong = Bright, Emphasis = Body, Code = OutputText, Link = Palette.Current.LinkSoft, Muted = Dim, CodeBackground = OutputShade,
+        Text = Body, Strong = Bright, Emphasis = Body, Code = OutputText, Link = LinkInk, Muted = Dim, CodeBackground = OutputShade,
     };
 
     // The label column: wide enough for a tool's name.
@@ -104,6 +112,25 @@ internal sealed class TranscriptEntryView
     /// <summary>Opens a link in what the assistant wrote. Null leaves links as coloured text.</summary>
     public Action<string>? OpenLink { get; set; }
 
+    /// <summary>
+    /// Opens a <c>pilot:</c> link in what the assistant wrote (a card in the For you panel, a flight, a session); set only by the chat (PIL1860). With it
+    /// the assistant's words go through <see cref="ChatLinks.Rewrite"/> first, so a card, a PR and a web address in them are links. Null (the Sessions
+    /// page's transcript) leaves the words as they are and a <c>pilot:</c> link as coloured text: web links only.
+    /// </summary>
+    public Action<PilotLink>? OpenPilotLink { get; set; }
+
+    /// <summary>
+    /// Opens a file the assistant named (a <c>file:</c> link made by <see cref="ChatLinks"/>) at its line, in an editor: set by the chat's host, which finds the
+    /// file and starts the editor off the render thread. Never the shell's open: a session's words are no reason to run a file on this machine. Null leaves
+    /// a file link doing nothing (the Sessions page's transcript has none).
+    /// </summary>
+    public Action<FileRef>? OpenFile { get; set; }
+
+    // An assistant's Markdown as parsed: with its references made links where the owner opens pilot: links, else as written.
+    private string LinkedWords(string markdown, bool assistant) => assistant && OpenPilotLink is not null ? ChatLinks.Rewrite(markdown) : markdown;
+
+    private Action<string>? OnLink => OpenLink is null && OpenPilotLink is null && OpenFile is null ? null : Follow;
+
     /// <summary>The subagents of the session the entries are from, as its row lists them now; none for a chat.</summary>
     public IReadOnlyList<SubagentRow> Subagents { get; set; } = [];
 
@@ -115,6 +142,56 @@ internal sealed class TranscriptEntryView
 
     /// <summary>The runs of identical errors folded into an entry, by that entry's index; the owner sets it before <see cref="Rows"/>. Null for none.</summary>
     internal IReadOnlyDictionary<int, ErrorRun>? Runs { get; set; }
+
+    /// <summary>
+    /// One run of a standing job (#1858) folded into a line: its job id, how many tool calls it made (folded away under it), whether its reply was the
+    /// quiet marker (nothing new) or words (reported), and its first entry's time.
+    /// </summary>
+    internal sealed record JobRun(string Job, int Calls, bool Quiet, bool Reported, DateTimeOffset? At);
+
+    /// <summary>The standing runs folded into a line, by the index of the run's first entry (its message); the owner sets it before <see cref="Rows"/>. Null for none.</summary>
+    internal IReadOnlyDictionary<int, JobRun>? JobRuns { get; set; }
+
+    /// <summary>The entries folded under a run's line, by index, with that line's index: listed only while the line is open. Null for none.</summary>
+    internal IReadOnlyDictionary<int, int>? JobFolded { get; set; }
+
+    /// <summary>The index of the run that is still working (the one the feed ends on, while the turn runs); null for none.</summary>
+    internal int? JobRunning { get; set; }
+
+    /// <summary>A job's interval in words (<c>1h</c>) as the page's schedules give it now; null where the job stands no more.</summary>
+    internal Func<string, string?>? JobEvery { get; set; }
+
+    // The words of a run's folded line, also its cache key: the job, its interval, when it ran and what it came to. Words win over the quiet
+    // marker, as in the node's own record of the run (StandingJobs.IsQuiet).
+    private string? JobLine(TranscriptEntry entry)
+    {
+        if (JobRuns is not { } runs || !runs.TryGetValue(entry.Index, out var run))
+        {
+            return null;
+        }
+        var every = JobEvery?.Invoke(run.Job);
+        var when = run.At ?? entry.At;
+        var ran = when is { } at ? $" · ran {PageTime.Text(at, "HH:mm")}" : "";
+        var outcome = JobRunning == entry.Index ? "running" : run.Reported ? "reported" : run.Quiet ? "nothing new" : "no reply";
+        var calls = run.Calls > 0 ? $" · {run.Calls} tool {(run.Calls == 1 ? "call" : "calls")}" : "";
+        return $"↻ {run.Job}{(every is null ? "" : $" every {every}")}{ran} · {outcome}{calls}";
+    }
+
+    // The run's line; one with tool calls opens on a click, as a call's own line does, and lists them under it.
+    private Layout.Node JobRow(TranscriptEntry entry, string line)
+    {
+        var calls = JobRuns is { } runs && runs.TryGetValue(entry.Index, out var run) ? run.Calls : 0;
+        var hover = entry.Text.Length > 0 ? $"{line}\n{entry.Text}" : line;
+        // A line that opens is a control, whose label is not selected by a drag; one with no calls is content and is.
+        var words = Cells ? Layout.Builder.Text(line, 12f, StandingInk).Selectable(calls == 0).WStar() : WrappedProse.OneLine(line, 12f, StandingInk, selectable: calls == 0);
+        if (calls > 0)
+        {
+            hover += $"\n(click to {(_expanded.Contains(entry.Index) ? "fold" : "show")} its tool {(calls == 1 ? "call" : "calls")})";
+        }
+        var row = Layout.Builder.HStack(words.WStar(BodyWeight, WordsMin).Whole(hover), Stamp(entry.At).CollapseBelow(TimeMin))
+            .WithGap(6f);
+        return calls == 0 ? row : row.BgHover(RowHover).Follows(new HitResult.ButtonHit($"transcript:job:{entry.Index}"), _ => Toggle(entry.Index));
+    }
 
     private ErrorRun? RunOf(TranscriptEntry entry) => Runs is { } runs && runs.TryGetValue(entry.Index, out var run) ? run : null;
 
@@ -315,7 +392,7 @@ internal sealed class TranscriptEntryView
         var night = ReferenceEquals(Palette.Current, Palette.Night);
         if (_streaming is not { } cached || cached.Text != text || cached.Night != night)
         {
-            _streaming = (text, night, SelectableTree.Of(Layout.Builder.Markdown(text, Prose with { OnLink = OpenLink is null ? null : Follow }), breakLongWords: true));
+            _streaming = (text, night, SelectableTree.Of(Layout.Builder.Markdown(LinkedWords(text, true), Prose with { OnLink = OnLink }), breakLongWords: true));
         }
         var body = Layout.Builder.HStack(
                 _streaming.Value.Node.WStar(),
@@ -342,6 +419,7 @@ internal sealed class TranscriptEntryView
         public required TranscriptEntry Entry;
         public required TranscriptEntry? Answer;
         public required ErrorRun? Run;
+        public string? Job;
         public required bool Open;
         public required int State;
         public required SubagentRow? Link;
@@ -401,7 +479,7 @@ internal sealed class TranscriptEntryView
 
     // What a row's build reads that is not in its entry: the labels, the links' openers and the palette. A change of any of them
     // builds every row again.
-    private (string Prompt, string Assistant, int Lines, Action<string>? OpenLink, Action<SubagentRow>? OpenAgent, Action<string>? Copy, Palette Palette, NodeMark? Node, bool Cells)? _rowsBuiltWith;
+    private (string Prompt, string Assistant, int Lines, Action<string>? OpenLink, Action<PilotLink>? OpenPilotLink, Action<SubagentRow>? OpenAgent, Action<string>? Copy, Palette Palette, NodeMark? Node, bool Cells, Action<FileRef>? OpenFile)? _rowsBuiltWith;
 
     /// <summary>The entry's index of each row the last <see cref="Rows"/> gave, in the rows' order (a result shown under its call has no row of its own).</summary>
     internal List<int> RowIndices { get; } = [];
@@ -421,7 +499,7 @@ internal sealed class TranscriptEntryView
     /// </summary>
     internal List<Layout.Node> Rows(List<TranscriptEntry> entries, bool live, IReadOnlyCollection<string>? running = null)
     {
-        var built = (Prompt: PromptLabel, Assistant: AssistantLabel, Lines: AssistantLines, OpenLink, OpenAgent, Copy: CopyText, Palette: Palette.Current, Node: PictureNode, Cells: Cells);
+        var built = (Prompt: PromptLabel, Assistant: AssistantLabel, Lines: AssistantLines, OpenLink, OpenPilotLink, OpenAgent, Copy: CopyText, Palette: Palette.Current, Node: PictureNode, Cells: Cells, OpenFile: OpenFile);
         if (_rowsBuiltWith != built)
         {
             _rows.Clear();
@@ -457,6 +535,10 @@ internal sealed class TranscriptEntryView
         for (var position = 0; position < entries.Count; position++)
         {
             var entry = entries[position];
+            if (JobFolded is { } folded && folded.TryGetValue(entry.Index, out var line) && !_expanded.Contains(line))
+            {
+                continue;
+            }
             TranscriptEntry? result = null;
             SubagentRow? link = null;
             string? linkLabel = null;
@@ -506,7 +588,8 @@ internal sealed class TranscriptEntryView
             }
             var open = _expanded.Contains(entry.Index);
             var pictures = PictureState(entry);
-            if (_rows.TryGetValue(entry.Index, out var kept) && ReferenceEquals(kept.Entry, entry) && ReferenceEquals(kept.Answer, result) && Equals(kept.Run, RunOf(entry))
+            var jobLine = JobLine(entry);
+            if (_rows.TryGetValue(entry.Index, out var kept) && ReferenceEquals(kept.Entry, entry) && ReferenceEquals(kept.Answer, result) && Equals(kept.Run, RunOf(entry)) && kept.Job == jobLine
                 && kept.Pictures == pictures && kept.Open == open && kept.State == state && Equals(kept.Link, link) && kept.LinkLabel == linkLabel)
             {
                 kept.Pass = pass;
@@ -516,8 +599,8 @@ internal sealed class TranscriptEntryView
                 continue;
             }
             // Stretched here, inside the kept node: the owners add no wrapper of their own, whose reference would change every frame.
-            var node = (entry.Kind == TranscriptKind.ToolUse ? Call(entry, result, state) : entry.Kind == TranscriptKind.Divider ? Divider(entry, OpenDivider?.Invoke(entry)) : Row(entry)).WStar();
-            _rows[entry.Index] = new KeptRow { Entry = entry, Answer = result, Run = RunOf(entry), Open = open, State = state, Link = link, LinkLabel = linkLabel, Node = node, Pictures = pictures, Pass = pass };
+            var node = (jobLine is not null ? JobRow(entry, jobLine) : entry.Kind == TranscriptKind.ToolUse ? Call(entry, result, state) : entry.Kind == TranscriptKind.Divider ? Divider(entry, OpenDivider?.Invoke(entry)) : Row(entry)).WStar();
+            _rows[entry.Index] = new KeptRow { Entry = entry, Answer = result, Run = RunOf(entry), Job = jobLine, Open = open, State = state, Link = link, LinkLabel = linkLabel, Node = node, Pictures = pictures, Pass = pass };
             nodes.Add(node);
             RowIndices.Add(entry.Index);
             seen++;
@@ -809,7 +892,7 @@ internal sealed class TranscriptEntryView
         {
             var source = open || all.Length <= lines ? entry.Text : string.Join("\n", all.Take(lines));
             // A long word of it (a path, a check's name) is cut after its separators: Markdown wraps at white space only (PIL380).
-            _markdown[(entry.Index, open, ReferenceEquals(Palette.Current, Palette.Night))] = document = SelectableTree.Of(Layout.Builder.Markdown(source, style with { OnLink = OpenLink is null ? null : Follow }), breakLongWords: true);
+            _markdown[(entry.Index, open, ReferenceEquals(Palette.Current, Palette.Night))] = document = SelectableTree.Of(Layout.Builder.Markdown(LinkedWords(source, entry.Kind == TranscriptKind.Assistant), style with { OnLink = OnLink }), breakLongWords: true);
         }
         yield return document;
         if (Fold(entry, all.Length, lines) is { } fold)
@@ -831,6 +914,24 @@ internal sealed class TranscriptEntryView
     /// </summary>
     internal void Follow(string url)
     {
+        // A pilot: link goes to its own opener and only there: never to the web opener, which would hand it to the shell.
+        if (url.StartsWith(PilotLink.Scheme + ":", StringComparison.OrdinalIgnoreCase))
+        {
+            if (OpenPilotLink is { } open && PilotLink.TryParse(url, out var link))
+            {
+                open(link);
+            }
+            return;
+        }
+        // A file: link goes to the file opener and only there, for the same reason: it is looked at in an editor, never handed to the shell.
+        if (url.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+        {
+            if (OpenFile is { } openFile && FileRef.TryFromUrl(url, out var file))
+            {
+                openFile(file);
+            }
+            return;
+        }
         if (WebLink(url) is { } web)
         {
             OpenLink?.Invoke(web);

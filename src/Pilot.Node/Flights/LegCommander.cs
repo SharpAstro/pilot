@@ -514,7 +514,7 @@ public sealed partial class LegCommander(
             }
             if (command.Verb == Verbs.Merge)
             {
-                SetEntry(code, MergeEntryState.Updating, $"{error}: brought up to date with its base");
+                SetEntry(code, MergeEntryState.Updating, $"{error}: brought up to date with its base", cardNote: "being brought up to date");
             }
             var (why, kept) = await BringUpToDateKeepingAsync(code, cancellationToken);
             if (why is not null)

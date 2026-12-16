@@ -1,3 +1,4 @@
+using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
@@ -11,6 +12,16 @@ public class WatchtowerBriefTests
     private static string Brief() => string.Join(' ', Briefs.WatchtowerRules("wt", "pilot").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
 
     [Fact]
+    public void ARulesToolItLacksIsLeftToThePersonAndNeverPressedAnotherWay()
+    {
+        var brief = Brief();
+
+        brief.ShouldContain("No such tool available");
+        brief.ShouldContain("is missing on this machine, and the node has a card for it: say so in one line and leave that press to the person");
+        brief.ShouldContain("Never make it another way (a shell pilot command, gh)");
+    }
+
+    [Fact]
     public void ThePressesAreMcpToolsAndShellPilotIsForReading()
     {
         var brief = Brief();
@@ -22,7 +33,7 @@ public class WatchtowerBriefTests
     }
 
     /// <summary>The commands the brief may write as shell `pilot`: the reading ones, which press nothing. Every other MCP tool is a press.</summary>
-    private static readonly HashSet<string> Reading = ["status", "cards", "sessions", "summary", "repos", "nodes", "orders", "ideas", "run"];
+    private static readonly HashSet<string> Reading = ["status", "cards", "sessions", "summary", "repos", "nodes", "orders", "ideas", "run", "schedules"];
 
     /// <summary>Each press, as the shell would spell it (<c>flight_merge</c> is <c>pilot flight merge</c>), from the MCP server's own tool list.</summary>
     internal static IReadOnlyList<string> ShellPresses()
@@ -45,6 +56,39 @@ public class WatchtowerBriefTests
         ShellPressesIn("run `pilot leg go-around --leg A/b x` now").ShouldNotBeEmpty();
         var text = Briefs.WatchtowerRules("wt", "pilot", autopilot: true) + Briefs.Watchtower("wt", [], [], [], "pilot", machine: "DU1");
         ShellPressesIn(text).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void TheRulesSayHowToActInARepoFromOutsideEveryRepo()
+    {
+        var rules = Briefs.WatchtowerRules("wt", "pilot");
+        var section = rules[rules.IndexOf(Briefs.ActingInARepoHeading, StringComparison.Ordinal)..];
+        section = section[..section.IndexOf("## What you may do", StringComparison.Ordinal)];
+        var flat = string.Join(' ', section.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
+
+        flat.ShouldContain("CLAUDE.md files, from its checkout up to the drive root");
+        flat.ShouldContain("what they import with @");
+        flat.ShouldContain("PILOT.md");
+        // The dev memory of that checkout: this machine's projects folder written out, with one example, and the format a new rule is written in.
+        flat.ShouldContain(Path.Combine(Pilot.Node.Flights.ClaudeProjectFolders.ConfigDir(), "projects"));
+        flat.ShouldContain("MEMORY.md");
+        flat.ShouldContain("one fact per file");
+        // Builds and tests run in the plane; a repo is named by its name.
+        flat.ShouldContain("`mcp__pilot__run` with `--cwd <the plane>`");
+        flat.ShouldContain("by its name, as `mcp__pilot__repos` lists it");
+        rules.ShouldNotContain("through `pilot run`");
+        rules.ShouldContain("--repo <the repo's name>");
+        rules.ShouldNotContain("--repo <the checkout>");
+        rules.ShouldNotContain("—");
+    }
+
+    [Fact]
+    public void TheRepoSectionNamesNoRepoSoTheFingerprintDoesNotMoveWithWhatTheNodeHasRead()
+    {
+        var before = Briefs.WatchtowerFingerprint("wt", "pilot", machine: "SE1");
+
+        Briefs.WatchtowerRules("wt", "pilot", machine: "SE1").ShouldBe(Briefs.WatchtowerRules("wt", "pilot", machine: "SE1"));
+        Briefs.WatchtowerFingerprint("wt", "pilot", machine: "SE1").ShouldBe(before);
     }
 
     [Fact]
@@ -132,6 +176,29 @@ public class WatchtowerBriefTests
         rules.ShouldContain("A flight code such as PIL1000 names only a flight, never a PR of the same number");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheReportsRuleSaysShortPlainConsequenceFirstAndHowToWriteACardAPrAndAFile(bool stream)
+    {
+        var rules = string.Join(' ', Briefs.WatchtowerRules("wt", "pilot", stream: stream).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
+
+        // Short and plain, the consequence first, nothing they did not ask for.
+        rules.ShouldContain("a reply is a few short lines in plain words");
+        rules.ShouldContain("Lead with the consequence (what changed for them, what happens next, whether anything waits on them), not the steps you took");
+        rules.ShouldContain("No tables, no headings, no pasted command output, no card ids or flags they did not ask for");
+        // A card: a Markdown link to the card's pilot:// link, its words the title; with the node for another node's card.
+        rules.ShouldContain($"[the card's title]({ToastLink.ForCard("CARDID").Replace("CARDID", "<id>")})");
+        rules.ShouldContain(ToastLink.ForCard("CARDID", "NODENAME").Replace("CARDID", "<id>").Replace("NODENAME", "<name>"));
+        rules.ShouldContain("its words the card's title");
+        // A PR: its GitHub URL or owner/repo#n. A file: its full path, with :<line> when a line matters. Outside any code block.
+        rules.ShouldContain("https://github.com/<owner>/<repo>/pull/<n>");
+        rules.ShouldContain("or as owner/repo#n");
+        rules.ShouldContain("a file as its full path on this machine, with `:<line>` after it when a line matters");
+        rules.ShouldContain("outside any code block");
+        rules.ShouldNotContain("—");
+    }
+
     [Fact]
     public void TheRulesAreInTheFileTheBriefNamesAndNotInTheBrief()
     {
@@ -154,6 +221,46 @@ public class WatchtowerBriefTests
         // A rule changed in the rules file changes the fingerprint, so a fresh watchtower reads it; the machine is a rule of it.
         Briefs.WatchtowerFingerprint("wt", "pilot", machine: "DU1").ShouldNotBe(Briefs.WatchtowerFingerprint("wt", "pilot", machine: "SE1"));
         Briefs.WatchtowerFingerprint("wt", "pilot").ShouldNotBe(Briefs.WatchtowerFingerprint("wt", "other"));
+    }
+
+    [Fact]
+    public void TheStandingJobsAreListedWithTheirNextRunsInLocalTimeAndTheQuietRuleAndHowToKeepOne()
+    {
+        var zone = TimeZoneInfo.CreateCustomTimeZone("plus2", TimeSpan.FromHours(2), "plus2", "plus2");
+        var jobs = new[]
+        {
+            new StandingJob { Id = "sj1", Every = TimeSpan.FromHours(1), Text = "sweep the flights", At = DateTimeOffset.UnixEpoch, NextAt = new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero) },
+            new StandingJob { Id = "sj2", Every = TimeSpan.FromMinutes(30), Text = "Gone already", At = DateTimeOffset.UnixEpoch, NextAt = DateTimeOffset.UnixEpoch, StoppedAt = DateTimeOffset.UnixEpoch },
+        };
+
+        var brief = Briefs.Watchtower("wt", [], [], [], "pilot", jobs: jobs, zone: zone);
+
+        var heading = brief.IndexOf("## Standing jobs", StringComparison.Ordinal);
+        heading.ShouldBeGreaterThan(brief.IndexOf("## Standing orders", StringComparison.Ordinal));
+        heading.ShouldBeLessThan(brief.IndexOf("## Where things stand", StringComparison.Ordinal));
+        brief.ShouldContain("- sj1, every 1h, next 2026-12-16 12:00: sweep the flights");
+        brief.ShouldNotContain("Gone already");
+        brief.ShouldContain("mcp__pilot__schedule <every> <text>");
+        brief.ShouldContain("mcp__pilot__schedule_stop <id>");
+        brief.ShouldContain($"ends your turn with only {StandingJobs.QuietMarker}");
+    }
+
+    [Fact]
+    public void NoStandingJobIsListedWhenNoneStandsButTheRuleStillIs()
+    {
+        var brief = Briefs.Watchtower("wt", [], [], [], "pilot");
+
+        var part = brief[brief.IndexOf("## Standing jobs", StringComparison.Ordinal)..brief.IndexOf("## Where things stand", StringComparison.Ordinal)];
+        part.ShouldContain("None stand now.");
+        part.ShouldNotContain("- sj");
+        part.ShouldContain(StandingJobs.QuietMarker);
+    }
+
+    [Fact]
+    public void TheQuietMarkerIsNotABrainAnswerSoTheBrainsReaderLeavesItAlone()
+    {
+        Pilot.Node.Sessions.BrainClient.IsAnswer(StandingJobs.QuietMarker).ShouldBeFalse();
+        Pilot.Node.Sessions.BrainClient.ForPerson(StandingJobs.QuietMarker).ShouldBe(StandingJobs.QuietMarker);
     }
 
     private static Pilot.Contracts.CardRow Card(string id, Pilot.Contracts.CardBin bin, string title = "a card") =>

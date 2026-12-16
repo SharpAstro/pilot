@@ -326,6 +326,20 @@ chat.OnStopOn = async node =>
     Redraw();
     return refused;
 };
+chat.OnStopSchedule = async id =>
+{
+    var refused = await ChatCommands.StopScheduleAsync(client, id, Who, stop.Token);
+    Redraw();
+    return refused;
+};
+chat.OnStopScheduleOn = async (node, id) =>
+{
+    var refused = clients.For(node) is { } to
+        ? await ChatCommands.StopScheduleAsync(to, id, Who, stop.Token)
+        : FleetClients.WatchOnly(node);
+    Redraw();
+    return refused;
+};
 chat.OnAnswerNow = async sendId =>
 {
     var refused = await ChatCommands.AnswerNowAsync(client, sendId, Who, stop.Token);
@@ -336,6 +350,20 @@ chat.OnAnswerNowOn = async (node, sendId) =>
 {
     var refused = clients.For(node) is { } to
         ? await ChatCommands.AnswerNowAsync(to, sendId, Who, stop.Token)
+        : FleetClients.WatchOnly(node);
+    Redraw();
+    return refused;
+};
+chat.OnSwitchModel = async pair =>
+{
+    var refused = await ChatCommands.SwitchModelAsync(client, pair, Who, stop.Token);
+    Redraw();
+    return refused;
+};
+chat.OnSwitchModelOn = async (node, pair) =>
+{
+    var refused = clients.For(node) is { } to
+        ? await ChatCommands.SwitchModelAsync(to, pair, Who, stop.Token)
         : FleetClients.WatchOnly(node);
     Redraw();
     return refused;
@@ -378,6 +406,19 @@ chat.OnRestart = async () =>
 };
 chat.Changed = Redraw;
 chat.OpenLink = url => DashboardCommands.Open(url);
+// A file the watchtower names opens in an editor at its line, never by the shell; off the render thread, and what did not open is said in a toast (PIL1860).
+chat.OpenFileLink = file =>
+{
+    var request = chrome.FileRequest(file);
+    tracker.Run(async () =>
+    {
+        if (await Task.Run(() => FileOpening.Open(request)) is { } said)
+        {
+            chrome.SayFile(said);
+            Redraw();
+        }
+    }, $"open {file.Path}");
+};
 cards.OnChat = () =>
 {
     chrome.Show(PilotPage.Chat);

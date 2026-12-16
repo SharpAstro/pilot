@@ -766,6 +766,22 @@ if (feed is not null && client is not null && clients is not null)
         Note($"pilot-gui: stop the turn on {node.Name}: {refused ?? "stopping"}");
         return refused;
     };
+    chrome.Chat.OnStopSchedule = async id =>
+    {
+        var refused = await ChatCommands.StopScheduleAsync(client, id, GuiSay.Who, cts.Token);
+        Note($"pilot-gui: stop standing job {id}: {refused ?? "stopped"}");
+        return refused;
+    };
+    chrome.Chat.OnStopScheduleOn = async (node, id) =>
+    {
+        if (clients.For(node) is not { } to)
+        {
+            return FleetClients.WatchOnly(node);
+        }
+        var refused = await ChatCommands.StopScheduleAsync(to, id, GuiSay.Who, cts.Token);
+        Note($"pilot-gui: stop standing job {id} on {node.Name}: {refused ?? "stopped"}");
+        return refused;
+    };
     chrome.Chat.OnAnswerNow = async sendId =>
     {
         var refused = await ChatCommands.AnswerNowAsync(client, sendId, GuiSay.Who, cts.Token);
@@ -780,6 +796,22 @@ if (feed is not null && client is not null && clients is not null)
         }
         var refused = await ChatCommands.AnswerNowAsync(to, sendId, GuiSay.Who, cts.Token);
         Note($"pilot-gui: answer now {sendId} on {node.Name}: {refused ?? "cancelled the turn"}");
+        return refused;
+    };
+    chrome.Chat.OnSwitchModel = async pair =>
+    {
+        var refused = await ChatCommands.SwitchModelAsync(client, pair, GuiSay.Who, cts.Token);
+        Note($"pilot-gui: watchtower model {pair}: {refused ?? "taken"}");
+        return refused;
+    };
+    chrome.Chat.OnSwitchModelOn = async (node, pair) =>
+    {
+        if (clients.For(node) is not { } to)
+        {
+            return FleetClients.WatchOnly(node);
+        }
+        var refused = await ChatCommands.SwitchModelAsync(to, pair, GuiSay.Who, cts.Token);
+        Note($"pilot-gui: watchtower model {pair} on {node.Name}: {refused ?? "taken"}");
         return refused;
     };
     chrome.Chat.OnAnswerAsk = async (requestId, decision, words) =>
@@ -862,6 +894,20 @@ if (feed is not null && client is not null && clients is not null)
     };
     chrome.Chat.Changed = Redraw;
     chrome.Chat.OpenLink = url => OpenAway(url);
+    // A file the watchtower names opens in an editor at its line, never by the shell: the disk and the editor's start are off the render thread, and a
+    // file that is missing, foreign or in several checkouts is said in a toast (PIL1860).
+    chrome.Chat.OpenFileLink = file =>
+    {
+        var request = chrome.FileRequest(file);
+        tracker.Run(async () =>
+        {
+            if (await Task.Run(() => FileOpening.Open(request)) is { } said)
+            {
+                chrome.SayFile(said);
+                Redraw();
+            }
+        }, $"open {file.Path}");
+    };
     chrome.Chat.CopyText = text => SetClipboardText(text);
 
     // The Flights page flies a flight from here alone: its buttons are verbs on the node, and Plan a leg is said in the chat.

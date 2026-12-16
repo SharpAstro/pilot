@@ -84,6 +84,14 @@ internal sealed class Presses
     public void NoteRefused(string key, string? why) =>
         ImmutableInterlocked.Update(ref _refused, d => why is null ? d.Remove(key) : d.SetItem(key, why));
 
+    /// <summary>Drops the refusals of every key that starts with <paramref name="prefix"/>: a new press on one control of a group clears what any of them said.</summary>
+    public void ClearRefusedWith(string prefix) =>
+        ImmutableInterlocked.Update(ref _refused, d => d.RemoveRange(d.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal))));
+
+    /// <summary>The first refusal of a key that starts with <paramref name="prefix"/>, or null when none has one.</summary>
+    public string? RefusedWith(string prefix) =>
+        Volatile.Read(ref _refused).FirstOrDefault(r => r.Key.StartsWith(prefix, StringComparison.Ordinal)).Value;
+
     /// <summary>Marks the press of <paramref name="key"/> as taken now.</summary>
     public void NoteTaken(string key) =>
         ImmutableInterlocked.AddOrUpdate(ref _taken, key, Time.GetTimestamp(), (_, _) => Time.GetTimestamp());

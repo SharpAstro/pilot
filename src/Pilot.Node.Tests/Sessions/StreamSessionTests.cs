@@ -179,6 +179,33 @@ public sealed class StreamSessionTests
     }
 
     [Fact]
+    public async Task TheInitLineKeepsItsToolsAndEachMcpServersNameAndStatus()
+    {
+        await using var rig = new Rig();
+        rig.Session.Tools.ShouldBeNull();
+        rig.Session.McpServers.ShouldBeNull();
+
+        // As Claude Code writes it: the tool names, and each server with its status.
+        rig.Process.Emit("""{"type":"system","subtype":"init","session_id":"11111111-2222-3333-4444-555555555555","model":"claude-sonnet-5-5","tools":["Bash","Read","mcp__pilot__status","mcp__pilot__dismiss"],"mcp_servers":[{"name":"pilot","status":"connected"},{"name":"other"}]}""");
+
+        await Until(() => rig.Kinds.Contains(StreamChangeKind.Init), "init");
+        rig.Session.Tools.ShouldBe(["Bash", "Read", "mcp__pilot__status", "mcp__pilot__dismiss"]);
+        rig.Session.McpServers.ShouldBe([new McpServerStatus("pilot", "connected"), new McpServerStatus("other", null)]);
+    }
+
+    [Fact]
+    public async Task AnInitLineWithNeitherToolsNorServersLeavesBothNull()
+    {
+        await using var rig = new Rig();
+
+        rig.Process.Emit(Init("11111111-2222-3333-4444-555555555555"));
+
+        await Until(() => rig.Kinds.Contains(StreamChangeKind.Init), "init");
+        rig.Session.Tools.ShouldBeNull();
+        rig.Session.McpServers.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task AMessageIsWrittenAtOnceAsAStreamJsonUserLineAndPartialWordsBuildTheTurn()
     {
         await using var rig = new Rig();

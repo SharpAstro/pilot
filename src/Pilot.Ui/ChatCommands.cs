@@ -73,6 +73,16 @@ internal static class ChatCommands
     }
 
     /// <summary>
+    /// Stops a standing job (<c>schedule-stop node &lt;id&gt;</c>, #1858) as the person. Null when the node did it, else its reason for refusing
+    /// (no such job, a node that does not know the verb).
+    /// </summary>
+    public static async Task<string?> StopScheduleAsync(NodeClient client, string id, string who, CancellationToken cancellationToken)
+    {
+        var envelope = await client.SendAsync(new CommandRequest { Verb = Verbs.ScheduleStop, Target = Verbs.NodeTarget, Args = [id], Who = who }, cancellationToken);
+        return envelope.Success && envelope.Response is { Ok: true } ? null : $"refused: {envelope.Response?.Error ?? envelope.Error}";
+    }
+
+    /// <summary>
     /// Answers a permission prompt or a question the watchtower waits on (the node's <c>answer-ask</c>, PIL855): <paramref name="decision"/> is
     /// <c>allow</c>, <c>deny</c> (with a reason in <paramref name="words"/>) or <c>answer</c> (with the JSON of each question's answer). Null when the
     /// node took it, else its reason for refusing it (answered already, called off, no such ask).
@@ -91,6 +101,17 @@ internal static class ChatCommands
     public static async Task<string?> RevokeAllowAsync(NodeClient client, string ruleId, string who, CancellationToken cancellationToken)
     {
         var envelope = await client.SendAsync(new CommandRequest { Verb = Verbs.RevokeAllow, Target = Verbs.WatchtowerTarget, Args = [ruleId], Who = who }, cancellationToken);
+        return envelope.Success && envelope.Response is { Ok: true } ? null : $"refused: {envelope.Response?.Error ?? envelope.Error}";
+    }
+
+    /// <summary>
+    /// Switches the node's watchtower to <paramref name="pair"/> (<c>opus-high</c>, <c>sonnet-medium</c> or a bare model), the node's <c>watchtower-model</c>
+    /// (PIL1859): kept across every resume, applied at the watchtower's next idle. Null when the node took it, else its reason for refusing (a bad pair,
+    /// effort max, a node that does not know the verb).
+    /// </summary>
+    public static async Task<string?> SwitchModelAsync(NodeClient client, string pair, string who, CancellationToken cancellationToken)
+    {
+        var envelope = await client.SendAsync(new CommandRequest { Verb = Verbs.WatchtowerModel, Target = Verbs.WatchtowerTarget, Args = [pair], Who = who }, cancellationToken);
         return envelope.Success && envelope.Response is { Ok: true } ? null : $"refused: {envelope.Response?.Error ?? envelope.Error}";
     }
 

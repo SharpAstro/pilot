@@ -301,6 +301,76 @@ public sealed class ClaudePermissionsTests : IDisposable
         return (setup, settings);
     }
 
+    private static string Deny(params string[] rules) =>
+        new JsonObject { ["permissions"] = new JsonObject { ["deny"] = new JsonArray([.. rules.Select(r => (JsonNode?)JsonValue.Create(r))]) } }.ToJsonString();
+
+    [Fact]
+    public void ShadowedNamesTheDenyRulesThatRemoveAToolTheWatchtowerUses()
+    {
+        var settings = Deny("mcp__pilot__answer", "mcp__pilot__flight_merge", "Bash(rm -rf:*)", "Bash(pilot answer:*)", "PowerShell(& \"C:/bin/pilot.exe\" flight merge:*)",
+            "Bash(pilot update:*)", "mcp__pilot__settings_set", "mcp__pilot2__answer", "Bash(git push:*)", "Bash(pilot flight merge *)");
+
+        var shadowed = ClaudePermissions.Shadowed(settings);
+
+        // update and settings_set are no tool of the watchtower's; rm and git are not pilot's.
+        shadowed.ShouldBe(["mcp__pilot__answer", "mcp__pilot__flight_merge", "Bash(pilot answer:*)", "PowerShell(& \"C:/bin/pilot.exe\" flight merge:*)", "Bash(pilot flight merge *)"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void ShadowedNamesTheWholeServerAndEveryPilotVerb()
+    {
+        ClaudePermissions.Shadowed(Deny("mcp__pilot")).ShouldBe(["mcp__pilot"]);
+        ClaudePermissions.Shadowed(Deny("mcp__pilot__*")).ShouldBe(["mcp__pilot__*"]);
+        ClaudePermissions.Shadowed(Deny("Bash(pilot:*)")).ShouldBe(["Bash(pilot:*)"]);
+    }
+
+    [Fact]
+    public void ShadowedNamesADenyBroaderThanOneVerb()
+    {
+        ClaudePermissions.Shadowed(Deny("Bash(pilot flight:*)")).ShouldBe(["Bash(pilot flight:*)"]);
+        ClaudePermissions.Shadowed(Deny("Bash(pilot leg:*)")).ShouldBe(["Bash(pilot leg:*)"]);
+        ClaudePermissions.Shadowed(Deny("PowerShell(pilot flight *)")).ShouldBe(["PowerShell(pilot flight *)"]);
+        ClaudePermissions.Shadowed(Deny("Bash")).ShouldBe(["Bash"]);
+        ClaudePermissions.Shadowed(Deny("PowerShell")).ShouldBe(["PowerShell"]);
+        ClaudePermissions.Shadowed(Deny("mcp__pilot__flight_*")).ShouldBe(["mcp__pilot__flight_*"]);
+        ClaudePermissions.Shadowed(Deny("mcp__*")).ShouldBe(["mcp__*"]);
+        // A word that only starts a verb's word is no match, nor a glob over no tool of the watchtower's.
+        ClaudePermissions.Shadowed(Deny("Bash(pilot fl:*)", "mcp__pilot__zzz_*", "mcp__pilot2__*", "Read")).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ShadowedIsEmptyForNoDenyAndForADenyOfOtherThings()
+    {
+        ClaudePermissions.Shadowed("").ShouldBeEmpty();
+        ClaudePermissions.Shadowed(Other).ShouldBeEmpty();
+        ClaudePermissions.Shadowed("""{"permissions":{"allow":["Bash"]}}""").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TheCheckNamesAShadowingDenyInItsLineAsAWarningAndItsFixNeverRemovesIt()
+    {
+        var settings = Deny("mcp__pilot__answer", "mcp__pilot__flight_merge");
+        var (setup, path) = Setup(settings);
+
+        var before = PermissionsCheck(setup);
+        before.Line.ShouldContain("Warning: permissions.deny");
+        before.Line.ShouldContain("mcp__pilot__answer, mcp__pilot__flight_merge");
+        before.Line.ShouldContain("pilot never removes a deny");
+
+        // The fix allows what is missing and leaves the person's deny as it was.
+        ClaudePermissions.Missing(File.ReadAllText(path), Rules).ShouldNotBeEmpty();
+        (await setup.FixAsync(NodeSetup.ClaudePermissionsKey, Ct)).ShouldBeNull();
+        var written = File.ReadAllText(path);
+        ClaudePermissions.Shadowed(written).ShouldBe(["mcp__pilot__answer", "mcp__pilot__flight_merge"]);
+        ClaudePermissions.Missing(written, Rules).ShouldBeEmpty();
+
+        // All rules allowed, the warning stands: the line is not ok while the deny removes a tool, and offers no fix.
+        var after = PermissionsCheck(setup);
+        (after.Ok, after.Fix).ShouldBe((false, null));
+        after.Line.ShouldContain("all");
+        after.Line.ShouldContain("Warning: permissions.deny");
+    }
+
     private static SetupCheck PermissionsCheck(NodeSetup setup) => setup.Checks().Single(c => c.Key == NodeSetup.ClaudePermissionsKey);
 
     [Fact]

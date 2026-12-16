@@ -229,12 +229,17 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
     private async Task<(string Name, string Path)> RepoOfAsync(string given, CancellationToken cancellationToken)
     {
         given = given.Trim();
-        if (repos.Repos().FirstOrDefault(r => string.Equals(r.Name, given, StringComparison.OrdinalIgnoreCase)) is { } named)
+        var known = repos.Repos();
+        if (RepoByName.Find(known, given) is { } named)
         {
             return (named.Name, named.Path);
         }
+        if (!System.IO.Path.IsPathRooted(given))
+        {
+            throw new FlightException(RepoByName.Unknown(given, known));
+        }
         var main = await planes.MainCheckoutAsync(given, cancellationToken)
-            ?? throw new FlightException($"{given} is no repo this node lists and no git checkout");
+            ?? throw new FlightException(RepoByName.Unknown(given, known));
         return (System.IO.Path.GetFileName(main.TrimEnd('/', '\\')), main);
     }
 

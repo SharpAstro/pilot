@@ -673,7 +673,7 @@ public sealed partial class WatchtowerChatTests : IDisposable
         // The person's assistant in the window as well as the fleet's lookout, and the node's own messages told from theirs.
         brief.ShouldContain("you are the controller's assistant in the window too");
         brief.ShouldContain("A message that begins `[node]` is the node's");
-        brief.ShouldContain("Answer in plain words");
+        brief.ShouldContain("a reply is a few short lines in plain words");
         // Launching a flight: create-issue, create-flight, plan-flight, said back with links; the planner covers "already flying".
         var issue = brief.IndexOf("`mcp__pilot__issue_create", StringComparison.Ordinal);
         var flight = brief.IndexOf("`mcp__pilot__flight_create <issue number>", StringComparison.Ordinal);

@@ -5,8 +5,9 @@ namespace Pilot.Node.Flights;
 /// <summary>
 /// The node's merge queue (<see cref="MergeRow"/>): one entry per flight, in order per repo. A merge asked for (by hand, armed at
 /// green, or by the node's own rules) adds or refreshes the flight's entry; the entry is taken when no other entry of its repo is being updated
-/// or merged and none that joined before it still waits (one at a time, in order). It is then brought up to date by plain git,
-/// and merges only with a passed review at its head and green checks (<see cref="MergeAsync"/>); an entry whose checks run, or
+/// or merged and none that joined before it still waits (one at a time, in order). It is then looked at, and brought up to date by
+/// plain git only where there is no GitHub merge queue or GitHub reports a conflict or Behind (a queue builds the PR on the latest base itself);
+/// it merges only with a passed review at its head and green checks (<see cref="MergeAsync"/>); an entry whose checks run, or
 /// whose review is fresh, waits in <see cref="MergeEntryState.Checks"/> for the node's look (<see cref="LookAtMergesAsync"/>).
 /// </summary>
 public sealed partial class LegCommander
@@ -134,7 +135,8 @@ public sealed partial class LegCommander
                     return behind is null ? "waiting its turn" : $"waiting its turn behind {behind.Flight}";
                 }
             case MergeEntryState.Updating:
-                return "being brought up to date";
+                // Taken is not updated: the base is merged in only where the node really does it, which says so itself (LegCommander.cs).
+                return "looking at the PR";
             case MergeEntryState.Checks:
                 return "waiting for checks";
             case MergeEntryState.Batched:
@@ -310,7 +312,7 @@ public sealed partial class LegCommander
 
     /// <summary>
     /// Waits, without the lock, for the entry's turn in its repo: none of its repo's other entries under way is being updated or
-    /// merged, and none that joined before it is still waiting. Takes the turn (the entry is then updating) in the same step.
+    /// merged, and none that joined before it is still waiting. Takes the turn (the entry is then taken, stored as updating: the PR is looked at, and no update is claimed) in the same step.
     /// </summary>
     private async Task WaitTurnAsync(string code, string repo, CancellationToken cancellationToken)
     {
@@ -331,7 +333,7 @@ public sealed partial class LegCommander
                 var ahead = mine is not null && others.Any(m => m.State == MergeEntryState.Waiting && (m.AddedAt, m.Flight).CompareTo((mine.AddedAt, mine.Flight)) < 0);
                 if (!running && !ahead)
                 {
-                    SetEntry(code, MergeEntryState.Updating, "taken from the queue: brought up to date, then merged");
+                    SetEntry(code, MergeEntryState.Updating, "taken from the queue: the PR is looked at, then merged");
                     return;
                 }
                 changed = _turnChanged.Task;
