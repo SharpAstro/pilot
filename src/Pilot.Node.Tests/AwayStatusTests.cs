@@ -43,6 +43,12 @@ public sealed class AwayStatusTests
     }
 
     [Fact]
-    public void AnOlderStoreHandsNullAndItReadsAsEmpty() =>
-        System.Text.Json.JsonSerializer.Deserialize("""{"peersAway":null}""", PilotJsonContext.Default.AdmissionRow).ShouldNotBeNull().PeersAway.ShouldBeEmpty();
+    public void AnOlderStoreHandsNullAndItReadsAsEmpty()
+    {
+        // The setter is typed non-null, so the null an older store hands in goes through reflection, as a reader that skips the type would.
+        var row = new AdmissionRow();
+        var property = typeof(AdmissionRow).GetProperty(nameof(AdmissionRow.PeersAway)).ShouldNotBeNull();
+        property.SetValue(row, null);
+        row.PeersAway.ShouldBeEmpty();
+    }
 }
