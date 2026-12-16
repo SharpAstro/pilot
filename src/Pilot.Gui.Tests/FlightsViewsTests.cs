@@ -280,22 +280,28 @@ public sealed class FlightsViewsTests
     [Fact]
     public void TheFlyingFlightsThatRunComeBeforeTheFlyingOnesThatWaitInTheDefaultOrderAndInTheStateSort()
     {
-        var built = FlightLine.Build([Flight("G1", minutes: 5), Flight("Q1", minutes: 1), Flight("G2", minutes: 3), Flight("H", FlightState.Held, 2, "G1")], [], Live.At);
+        var built = FlightLine.Build([Flight("G1", minutes: 5), Flight("Q1", minutes: 1), Flight("O1", minutes: 2), Flight("G2", minutes: 3), Flight("H", FlightState.Held, 2, "G1")], [], Live.At);
         FlightLine Of(string code)
         {
             var line = built.Single(l => l.Code == code);
-            return code == "Q1" ? line with { Queued = "waiting for the repo" } : line;
+            return code switch
+            {
+                "Q1" => line with { Queued = "waiting for the repo" },
+                "O1" => line with { Row = line.Row with { OnHold = new FlightOnHold { Reason = "wait", Since = Live.At, By = "seb" } } },
+                _ => line,
+            };
         }
-        string[] expected = ["G2", "G1", "Q1", "H"];
+        string[] expected = ["G2", "G1", "Q1", "O1", "H"];
 
-        FlightLine.Order(new[] { "Q1", "G1", "H", "G2" }.Select(Of)).Select(l => l.Code).ShouldBe(expected, "newest first within a rank, running before waiting, then held");
+        FlightLine.Order(new[] { "O1", "Q1", "G1", "H", "G2" }.Select(Of)).Select(l => l.Code).ShouldBe(expected, "newest first within a rank, running before waiting (queued or on hold), then held");
 
         using var renderer = new RgbaImageRenderer(1400, 800);
         var view = new FlightsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Mode = FlightsViewMode.List };
-        var screen = new FlightsScreen(new[] { "Q1", "G2", "H", "G1" }.Select(Of).ToList(), "test", Live.At);
+        var screen = new FlightsScreen(new[] { "O1", "Q1", "G2", "H", "G1" }.Select(Of).ToList(), "test", Live.At);
         ClickTitle(view, screen, "State");
         view.Table.Sort.ShouldBe(new ListTable.SortState("State", Descending: false));
-        view.Shown.Select(l => l.Code).ShouldBe(expected);
+        // The sort is (rank, state text), so within the waiting rank the text decides ("on hold" before "queued"), not the age.
+        view.Shown.Select(l => l.Code).ShouldBe(["G2", "G1", "O1", "Q1", "H"]);
     }
 
     [Fact]
