@@ -2017,8 +2017,9 @@ is tried again in 10 min. This replaced the watchtower's keep-warm round every 5
 - **What reaches your phone** is decided by the node, by card kind, in one table (`PhonePush` in Pilot.Contracts, beside
   `ToastTier`), and told to the watchtower: a card it says has brackets that end in `push` (`[ring, leg-failed, push]`) when the watchtower
   is to push it, and the watchtower pushes exactly those with Claude Code's push notification. The node keeps per card that it was marked
-  (`watchtower-told` in the data folder), so each is pushed once: a card told before it rang, in a fresh watchtower's brief or in a wake is
-  said again, marked, once its push is due, and a restart marks none twice.
+  (`watchtower-told` in the data folder), so each is pushed once: a fresh watchtower's brief carries the mark on the cards it
+  lists, a card told before it rang, in a wake, or with no room in the brief is said again, marked, once its push is due, and a restart
+  marks none twice.
   - *Pushed as soon as the card rings:* a question for you (from For you too: `assistant-ask`, `session-waiting`, `worker-waiting`,
     `grant-asked`), a ring raised by hand, and a failure only you
     can decide (`leg-failed`, `conflict-decision`, `go-around-cap`, the review loop and its caps, a refusal, work that would be

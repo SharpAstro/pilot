@@ -23,8 +23,9 @@ public static partial class Briefs
     /// </summary>
     /// <param name="model">The model the watchtower runs on, when the node chose one (#114): said, so a lighter model rings for a judgement rather than makes it.</param>
     /// <param name="machine">Kept for the callers that name it; the machine's rules are in the rules file.</param>
+    /// <param name="push">The cards to mark for the person's phone (#1861), listed first; which of them the brief had room for is <see cref="ListsForPush"/>.</param>
     /// <param name="rulesFile">The path of the rules file the node wrote, named in the brief.</param>
-    public static string Watchtower(string name, IReadOnlyList<FlightRow> flights, IReadOnlyList<LegRow> legs, IReadOnlyList<CardRow> cards, string pilot, string? model = null, string? machine = null, IReadOnlySet<string>? alreadyTold = null, IReadOnlyList<StaleItem>? stale = null, IReadOnlyList<NodeNote>? orders = null, string? rulesFile = null, IReadOnlyList<StandingJob>? jobs = null, TimeZoneInfo? zone = null)
+    public static string Watchtower(string name, IReadOnlyList<FlightRow> flights, IReadOnlyList<LegRow> legs, IReadOnlyList<CardRow> cards, string pilot, string? model = null, string? machine = null, IReadOnlySet<string>? alreadyTold = null, IReadOnlyList<StaleItem>? stale = null, IReadOnlyList<NodeNote>? orders = null, string? rulesFile = null, IReadOnlyList<StandingJob>? jobs = null, TimeZoneInfo? zone = null, IReadOnlySet<string>? push = null)
     {
         var text = new StringBuilder(WatchtowerHead(name, pilot, model, rulesFile ?? WatchtowerRulesFileName));
         // Before everything that changes: an order the controller gave an earlier watchtower (a hold, a scope rule) outlives it (#782).
@@ -113,14 +114,14 @@ public static partial class Briefs
         if (fresh.Count > 0)
         {
             text.AppendLine("Open cards, yours to act on now as if the node had just said them (start with the rings; `pilot cards` has each one whole):");
-            AppendCardLines(text, fresh);
+            AppendCardLines(text, fresh, push);
         }
         if (told.Count > 0)
         {
             // Told to an earlier watchtower and still open: said once here, as a summary, and the node does not say them again one by one.
             text.AppendLine();
             text.AppendLine($"Still open, {told.Count} told to an earlier watchtower (the node says one again only to have you push it; see them through, rings first; `pilot cards` has each one whole):");
-            AppendCardLines(text, told);
+            AppendCardLines(text, told, push);
         }
         return text.ToString();
     }
@@ -159,12 +160,12 @@ public static partial class Briefs
     /// and with every card whole it grew past what Windows starts a process with (32,767 characters). Nine watchtowers in a
     /// row died on ENAMETOOLONG before writing a line, and the node's cards reached nobody (DE1, 2026-10-29).
     /// </summary>
-    private static void AppendCardLines(StringBuilder text, List<CardRow> cards)
+    private static void AppendCardLines(StringBuilder text, List<CardRow> cards, IReadOnlySet<string>? push)
     {
         var listed = 0;
-        foreach (var card in cards.OrderBy(c => c.Bin == CardBin.Ring ? 0 : 1))
+        foreach (var card in cards.OrderBy(c => push?.Contains(c.Id) == true ? 0 : 1).ThenBy(c => c.Bin == CardBin.Ring ? 0 : 1))
         {
-            var line = ShortCardLine(card);
+            var line = ShortCardLine(card, push?.Contains(card.Id) == true);
             // Room is kept for the "and N more" line after them.
             if (listed >= MaxCardsListed || text.Length + line.Length > MaxWatchtowerBrief - 400)
             {
@@ -194,11 +195,14 @@ public static partial class Briefs
         return text.Length > length ? text[..(length - 1)] + "…" : text;
     }
 
-    /// <summary>A card in a line for the watchtower brief: its id, bin, subject and title, cut short; its detail and choices are for <c>pilot cards</c>.</summary>
-    public static string ShortCardLine(CardRow card)
+    /// <summary>Whether <paramref name="brief"/> lists <paramref name="card"/> with the mark to push it: a card it had no room for is still to be said.</summary>
+    public static bool ListsForPush(string brief, CardRow card) => brief.Contains(ShortCardLine(card, push: true), StringComparison.Ordinal);
+
+    /// <summary>A card in a line for the watchtower brief: its id, bin, the mark to push it, subject and title, cut short; its detail and choices are for <c>pilot cards</c>.</summary>
+    public static string ShortCardLine(CardRow card, bool push = false)
     {
         var bin = card.Bin switch { CardBin.Ring => "ring", CardBin.ForYou => "for you", _ => "handled" };
-        return $"- {card.Id} [{bin}] about {card.Subject}: {Short(card.Title, 110)}";
+        return $"- {card.Id} [{bin}{(push ? ", " + CardNotice.PushMark : "")}] about {card.Subject}: {Short(card.Title, 110)}";
     }
 
     /// <summary>

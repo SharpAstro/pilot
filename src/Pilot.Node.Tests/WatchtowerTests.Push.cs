@@ -121,16 +121,37 @@ public sealed partial class WatchtowerTests
     }
 
     [Fact]
-    public async Task AFailureRaisedWithNoWatchtowerRunningIsMarkedOnceAfterTheStart()
+    public async Task FailuresRaisedWithNoWatchtowerRunningAreEachMarkedOnceInTheBriefOrAfterTheStart()
+    {
+        // A card that is not to be pushed does not take the room of one that is.
+        var quiet = _state.RaiseCard(CardBin.Ring, "overlap", "flight/TIA9", "TIA9 overlaps another flight");
+        var failures = Enumerable.Range(1, 8).Select(i => _state.RaiseCard(CardBin.Ring, "leg-failed", $"flight/TIA{i}", $"TIA{i}'s parser leg failed").Id).ToArray();
+        await UpAsync();
+        var brief = _workers.Started.Single().Brief;
+        brief.ShouldNotContain($"- {quiet.Id} [ring, push]");
+        var inBrief = failures.Where(id => brief.Contains($"- {id} [ring, push]", StringComparison.Ordinal)).ToArray();
+        inBrief.Length.ShouldBe(6);
+
+        await _tower.LookAsync(Ct);
+        await _tower.LookAsync(Ct);
+
+        CardNotice.TryParse(_said.Single().Args[0], out var notice).ShouldBeTrue();
+        notice.Cards.ShouldAllBe(c => c.Push);
+        notice.Cards.Select(c => c.Id).Concat(inBrief).ShouldBe(failures, ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task AStartThatFailsLeavesThePushDueForTheNextBrief()
     {
         _state.RaiseCard(CardBin.Ring, "leg-failed", "flight/TIA9", "TIA9's parser leg failed");
-        await UpAsync();
-        _workers.Started.Single().Brief.ShouldContain("TIA9's parser leg failed");
+        _workers.Fail = new FlightException("no claude");
+        await _tower.LookAsync(Ct);
+        _workers.Fail = null;
+        _time.Advance(TimeSpan.FromMinutes(11));
 
         await _tower.LookAsync(Ct);
-        await _tower.LookAsync(Ct);
 
-        Told().ShouldBe([("leg-failed", true)]);
+        _workers.Started[^1].Brief.ShouldContain("[ring, push] about flight/TIA9: TIA9's parser leg failed");
     }
 
     [Fact]

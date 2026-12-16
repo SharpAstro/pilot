@@ -1226,6 +1226,9 @@ public sealed partial class Watchtower(
         var attemptedAt = time.GetUtcNow();
         string fingerprint;
         HashSet<string> alreadyTold;
+        // The open cards as the brief lists them, and those it marks for the phone: claimed until the start is over, as a say's are.
+        var open = state.Cards(openOnly: true);
+        HashSet<string> marked = [];
         // What was counted of unsent pushes was the watchtower's before this one.
         _unsent.Clear();
         try
@@ -1235,11 +1238,14 @@ public sealed partial class Watchtower(
             lock (_tellsLock)
             {
                 alreadyTold = [.. Tells().Keys];
+                var asked = time.GetUtcNow();
+                marked = [.. open.Where(c => Tellable(c) && PushDue(c, asked)).Select(c => c.Id)];
+                _pushing.UnionWith(marked);
             }
             // The fixed rules are a file the brief points to, written fresh on every start so the file is the text the fingerprint covers (PIL855).
             Directory.CreateDirectory(options.WatchtowerFolder);
             File.WriteAllText(RulesFile, Briefs.WatchtowerRules(Name, Pilot, options.Machine, stream: Streams is not null, autopilot: Models.Autopilot));
-            var brief = Briefs.Watchtower(Name, state.Flights(), state.Legs(), state.Cards(openOnly: true), Pilot, Models.Model(RoleModels.Watchtower), options.Machine, alreadyTold, StaleSection.Read(state, time.GetUtcNow(), Models.Stale), state.StandingOrders(), Path.GetFullPath(RulesFile), Schedules?.Standing(), time.LocalTimeZone);
+            var brief = Briefs.Watchtower(Name, state.Flights(), state.Legs(), open, Pilot, Models.Model(RoleModels.Watchtower), options.Machine, alreadyTold, StaleSection.Read(state, time.GetUtcNow(), Models.Stale), state.StandingOrders(), Path.GetFullPath(RulesFile), Schedules?.Standing(), time.LocalTimeZone, marked);
             fingerprint = BriefFingerprint();
             var start = new WorkerStart(Name, folder, null, brief, Model: Models.Model(RoleModels.Watchtower), Effort: Models.Effort(RoleModels.Watchtower),
                 // The bg session takes --remote-control; the stream session, a print-mode process, asks for Remote Control by a control request (PIL1861).
@@ -1251,6 +1257,7 @@ public sealed partial class Watchtower(
                 Reason: replacing is null ? SessionStartReasons.WatchtowerStart : SessionStartReasons.WatchtowerRestart);
             // The stream session is the node's own process: its brief is its first message, and its row is published from the stream.
             _job = Streams is not null ? await StartStreamAsync(start, why, cancellationToken) : await launcher.StartAsync(start, cancellationToken);
+            NoteTold(open.Where(c => marked.Contains(c.Id) && Briefs.ListsForPush(brief, c)), marked);
         }
         catch (Exception ex) when (ex is FlightException or IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -1286,6 +1293,13 @@ public sealed partial class Watchtower(
                     ? $"Press {LegCommander.TrustLabel(folder)} to trust {folder}, or run `claude` once there and answer yes to its prompt: Claude Code starts no background session in a folder it was never shown."
                     : $"{LegCommander.OneLine(ex.Message)}. The node tries again in {RetryAfter.TotalMinutes:0} minutes.");
             return false;
+        }
+        finally
+        {
+            lock (_tellsLock)
+            {
+                _pushing.ExceptWith(marked);
+            }
         }
 
         Error.WriteLine($"watchtower: the role moved to session {_job}{(replacing is null ? "" : $" from {replacing.Id}")}: {why}");
@@ -1545,8 +1559,8 @@ public sealed partial class Watchtower(
 
     /// <summary>
     /// The brief's summary block told a fresh watchtower the cards in <paramref name="listed"/>, promising it would not hear them
-    /// again, so each counts as re-told: no later look says it to the new session as a card that opened, except the one that marks it for the phone
-    /// (<see cref="PushDue"/>), which no earlier watchtower was told to push.
+    /// again, so each counts as re-told: no later look says it to the new session as a card that opened, except one to mark it for the phone
+    /// (<see cref="PushDue"/>) when its push falls due later, or the brief had no room for it.
     /// </summary>
     private void CountSummaryAsRetell(HashSet<string> listed)
     {
@@ -1569,7 +1583,7 @@ public sealed partial class Watchtower(
         }
     }
 
-    /// <summary>Takes every open card as told: a fresh watchtower has them in its brief. None is taken as pushed: the brief carries no mark, so the next look says the ones to push.</summary>
+    /// <summary>Takes every open card as told: a fresh watchtower has them in its brief. None is taken as pushed by that: the ones its brief marked are noted at the start, and the next look says any other to push.</summary>
     private void TellAllOpen()
     {
         var now = time.GetUtcNow();
@@ -1605,7 +1619,7 @@ public sealed partial class Watchtower(
         {
             var tells = Tells();
             return state.Cards(openOnly: true)
-                .Where(c => c.Bin != CardBin.Handled && c.Kind is not (AskKind or PushUnsentKind) && c.Subject != Verbs.WatchtowerTarget && covered?.Contains(c.Id) != true
+                .Where(c => Tellable(c) && covered?.Contains(c.Id) != true
                     && (PushDue(c, now) || c.Kind != RaisedKind
                         && (!tells.TryGetValue(c.Id, out var told) || c.Bin == CardBin.Ring && now - told.At >= RetellAfter && !told.Retold)))
                 .OrderBy(c => c.At)
@@ -1613,10 +1627,14 @@ public sealed partial class Watchtower(
         }
     }
 
+    // Not a Handled line, not about itself, not its own ask nor its unsent push.
+    private static bool Tellable(CardRow card) =>
+        card.Bin != CardBin.Handled && card.Kind is not (AskKind or PushUnsentKind) && card.Subject != Verbs.WatchtowerTarget;
+
     /// <summary>
     /// Whether the watchtower is to be told now to push <paramref name="card"/> to the person's phone (#1861): the phone table says so of the card
     /// as it stands (<see cref="PhonePush.Pushes"/>), or somebody rang it where it is, and nobody told it to push it before. Kept per card
-    /// (<see cref="Tell.Pushed"/>) rather than read from "told before", so a ring first told as a For-you card, in a brief or in a wake still has its
+    /// (<see cref="Tell.Pushed"/>) rather than read from "told before", so a ring first told as a For-you card, in a brief with no room for it or in a wake still has its
     /// push, and none has two. Under <c>_tellsLock</c>.
     /// </summary>
     private bool PushDue(CardRow card, DateTimeOffset now)
@@ -1808,8 +1826,8 @@ public sealed partial class Watchtower(
         return result.Ok;
     }
 
-    // Records a say that went through: each card told (again, once its retell was due), and the marked ones pushed.
-    private void NoteTold(List<CardRow> said, HashSet<string> marked)
+    // Records a say (or a start's brief) that went through: each card told (again, once its retell was due), and the marked ones pushed.
+    private void NoteTold(IEnumerable<CardRow> said, HashSet<string> marked)
     {
         var now = time.GetUtcNow();
         lock (_tellsLock)

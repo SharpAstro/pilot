@@ -175,14 +175,13 @@ public sealed partial class WatchtowerTests : IDisposable
         var start = _workers.Started.ShouldHaveSingleItem();
         (start.Name, start.RepoPath, start.Plane, start.RemoteControl).ShouldBe(("du1-watchtower", _options.WatchtowerFolder, (string?)null, true));
         start.Brief.ShouldContain("You are du1-watchtower");
-        start.Brief.ShouldContain("c1 [ring] about flight/TIA1/parser: TIA1/parser failed");
+        start.Brief.ShouldContain("c1 [ring, push] about flight/TIA1/parser: TIA1/parser failed");
         _state.Cards().Single(c => c.Bin == CardBin.Handled).Title.ShouldBe("Started a fresh watchtower: TIA9 is in the air, and none was running");
 
-        // In its brief already: once it runs the card is said again only to mark it for the phone (PIL1861), once.
+        // In its brief already, marked for the phone (PIL1861): the card is not said to it again once it runs.
         Row("job00001", SessionState.Idle);
         await _tower.LookAsync(Ct);
-        await _tower.LookAsync(Ct);
-        Told().ShouldBe([("leg-failed", true)]);
+        _said.ShouldBeEmpty();
     }
 
     /// <summary>
