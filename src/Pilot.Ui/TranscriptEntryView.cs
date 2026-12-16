@@ -37,6 +37,9 @@ internal sealed class TranscriptEntryView
     // The strong words beside them (what is asked, a rule): Bright by day; at night the same one red, as Bright is 3.3:1 on a lit ground there.
     internal static RGBAColor32 StrongInk => IsNight ? Palette.Current.FailedText : Bright;
     internal static RGBAColor32 ToolInk => IsNight ? Palette.Current.FailedText : Palette.Current.Link;
+    // A link in the assistant's words is read at 4.5:1 on the chat's ground: LinkSoft does by day, and night's does not (2.4:1), so night takes the one
+    // red that does, the brightest on the page (PIL1860). A link is told from the words around it by that, and by the away mark where it leaves the app.
+    internal static RGBAColor32 LinkInk => IsNight ? Palette.Current.FailedText : Palette.Current.LinkSoft;
     internal static RGBAColor32 RunningInk => IsNight ? Palette.Current.FailedText : Running;
 
     // Unfolded command and output sit in a shaded block, on colours whose contrast against both the block and the pane's
@@ -50,11 +53,11 @@ internal sealed class TranscriptEntryView
     // it is body text a step below them, not furniture: it was the faintest grey, below the tool lines (DE1, 2026-10-25).
     internal static Layout.MarkdownStyle Prose => new()
     {
-        Text = Bright, Strong = Palette.Current.Strong, Emphasis = Body, Link = Palette.Current.LinkSoft, Muted = Body, Code = OutputText, CodeBackground = OutputShade,
+        Text = Bright, Strong = Palette.Current.Strong, Emphasis = Body, Link = LinkInk, Muted = Body, Code = OutputText, CodeBackground = OutputShade,
     };
     internal static Layout.MarkdownStyle Thought => new()
     {
-        Text = Body, Strong = Bright, Emphasis = Body, Code = OutputText, Link = Palette.Current.LinkSoft, Muted = Dim, CodeBackground = OutputShade,
+        Text = Body, Strong = Bright, Emphasis = Body, Code = OutputText, Link = LinkInk, Muted = Dim, CodeBackground = OutputShade,
     };
 
     // The label column: wide enough for a tool's name.
@@ -108,6 +111,18 @@ internal sealed class TranscriptEntryView
 
     /// <summary>Opens a link in what the assistant wrote. Null leaves links as coloured text.</summary>
     public Action<string>? OpenLink { get; set; }
+
+    /// <summary>
+    /// Opens a <c>pilot:</c> link in what the assistant wrote (a card in the For you panel, a flight, a session); set only by the chat (PIL1860). With it
+    /// the assistant's words go through <see cref="ChatLinks.Rewrite"/> first, so a card, a PR and a web address in them are links. Null (the Sessions
+    /// page's transcript) leaves the words as they are and a <c>pilot:</c> link as coloured text: web links only.
+    /// </summary>
+    public Action<PilotLink>? OpenPilotLink { get; set; }
+
+    // An assistant's Markdown as parsed: with its references made links where the owner opens pilot: links, else as written.
+    private string LinkedWords(string markdown, bool assistant) => assistant && OpenPilotLink is not null ? ChatLinks.Rewrite(markdown) : markdown;
+
+    private Action<string>? OnLink => OpenLink is null && OpenPilotLink is null ? null : Follow;
 
     /// <summary>The subagents of the session the entries are from, as its row lists them now; none for a chat.</summary>
     public IReadOnlyList<SubagentRow> Subagents { get; set; } = [];
@@ -370,7 +385,7 @@ internal sealed class TranscriptEntryView
         var night = ReferenceEquals(Palette.Current, Palette.Night);
         if (_streaming is not { } cached || cached.Text != text || cached.Night != night)
         {
-            _streaming = (text, night, SelectableTree.Of(Layout.Builder.Markdown(text, Prose with { OnLink = OpenLink is null ? null : Follow }), breakLongWords: true));
+            _streaming = (text, night, SelectableTree.Of(Layout.Builder.Markdown(LinkedWords(text, true), Prose with { OnLink = OnLink }), breakLongWords: true));
         }
         var body = Layout.Builder.HStack(
                 _streaming.Value.Node.WStar(),
@@ -457,7 +472,7 @@ internal sealed class TranscriptEntryView
 
     // What a row's build reads that is not in its entry: the labels, the links' openers and the palette. A change of any of them
     // builds every row again.
-    private (string Prompt, string Assistant, int Lines, Action<string>? OpenLink, Action<SubagentRow>? OpenAgent, Action<string>? Copy, Palette Palette, NodeMark? Node, bool Cells)? _rowsBuiltWith;
+    private (string Prompt, string Assistant, int Lines, Action<string>? OpenLink, Action<PilotLink>? OpenPilotLink, Action<SubagentRow>? OpenAgent, Action<string>? Copy, Palette Palette, NodeMark? Node, bool Cells)? _rowsBuiltWith;
 
     /// <summary>The entry's index of each row the last <see cref="Rows"/> gave, in the rows' order (a result shown under its call has no row of its own).</summary>
     internal List<int> RowIndices { get; } = [];
@@ -477,7 +492,7 @@ internal sealed class TranscriptEntryView
     /// </summary>
     internal List<Layout.Node> Rows(List<TranscriptEntry> entries, bool live, IReadOnlyCollection<string>? running = null)
     {
-        var built = (Prompt: PromptLabel, Assistant: AssistantLabel, Lines: AssistantLines, OpenLink, OpenAgent, Copy: CopyText, Palette: Palette.Current, Node: PictureNode, Cells: Cells);
+        var built = (Prompt: PromptLabel, Assistant: AssistantLabel, Lines: AssistantLines, OpenLink, OpenPilotLink, OpenAgent, Copy: CopyText, Palette: Palette.Current, Node: PictureNode, Cells: Cells);
         if (_rowsBuiltWith != built)
         {
             _rows.Clear();
@@ -870,7 +885,7 @@ internal sealed class TranscriptEntryView
         {
             var source = open || all.Length <= lines ? entry.Text : string.Join("\n", all.Take(lines));
             // A long word of it (a path, a check's name) is cut after its separators: Markdown wraps at white space only (PIL380).
-            _markdown[(entry.Index, open, ReferenceEquals(Palette.Current, Palette.Night))] = document = SelectableTree.Of(Layout.Builder.Markdown(source, style with { OnLink = OpenLink is null ? null : Follow }), breakLongWords: true);
+            _markdown[(entry.Index, open, ReferenceEquals(Palette.Current, Palette.Night))] = document = SelectableTree.Of(Layout.Builder.Markdown(LinkedWords(source, entry.Kind == TranscriptKind.Assistant), style with { OnLink = OnLink }), breakLongWords: true);
         }
         yield return document;
         if (Fold(entry, all.Length, lines) is { } fold)
@@ -892,6 +907,15 @@ internal sealed class TranscriptEntryView
     /// </summary>
     internal void Follow(string url)
     {
+        // A pilot: link goes to its own opener and only there: never to the web opener, which would hand it to the shell.
+        if (url.StartsWith(PilotLink.Scheme + ":", StringComparison.OrdinalIgnoreCase))
+        {
+            if (OpenPilotLink is { } open && PilotLink.TryParse(url, out var link))
+            {
+                open(link);
+            }
+            return;
+        }
         if (WebLink(url) is { } web)
         {
             OpenLink?.Invoke(web);

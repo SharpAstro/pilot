@@ -343,6 +343,9 @@ internal sealed class PilotChrome<TSurface>
         Flights.Summary = Summaries;
         Chat.About = About;
         Chat.Nodes = Nodes;
+        // A card (or flight, or session) link in the watchtower's words opens as every other pilot: link does; a node this window does not know is
+        // said in a toast by OpenLink itself. Set here, not by the host, so the window and the terminal both have it (PIL1860).
+        Chat.OpenPilotLink = link => OpenLink(link);
         Ideas.About = About;
         Ideas.Nodes = Nodes;
         Spend.About = About;

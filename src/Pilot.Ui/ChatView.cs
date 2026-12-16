@@ -591,6 +591,16 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         set => _entries.OpenLink = value;
     }
 
+    /// <summary>
+    /// Opens a <c>pilot:</c> link in a reply (a card in the For you panel): with it the reply's cards, PRs and web addresses are links (PIL1860,
+    /// <see cref="ChatLinks"/>). Null leaves them as the watchtower wrote them.
+    /// </summary>
+    public Action<PilotLink>? OpenPilotLink
+    {
+        get => _entries.OpenPilotLink;
+        set => _entries.OpenPilotLink = value;
+    }
+
     /// <summary>Puts text on the clipboard: a refused command's Copy. Null where the host has no clipboard.</summary>
     public Action<string>? CopyText
     {
