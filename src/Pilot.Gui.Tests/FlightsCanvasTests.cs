@@ -171,7 +171,7 @@ public sealed class FlightsCanvasTests
         targets.ShouldNotBeEmpty();
         targets.ShouldAllBe(r => r.X >= 0 && r.X + r.Width <= width);
         // Each stop is drawn at the fit's scale, never under half: the first airport's square against its design size.
-        var first = targets.Single(r => r.Tooltip.ShouldNotBeNull().StartsWith("F0/leg1:", StringComparison.Ordinal));
+        var first = targets.Single(r => r.Tooltip.ShouldNotBeNull() is var tip && tip.StartsWith("leg1: g\n", StringComparison.Ordinal) && tip.Split('\n')[2].StartsWith("F0 ", StringComparison.Ordinal));
         var scale = first.Width / (2f * FlightMap.AirportRadius);
         scale.ShouldBe(view.Viewport.Scale, 0.03f);
         scale.ShouldBeGreaterThanOrEqualTo(MapViewport.MinScale - 0.01f);
