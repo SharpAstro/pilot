@@ -278,7 +278,7 @@ public sealed class FlightPlaceViewTests
         var arranged = Layout.Engine.Arrange(chrome.Flights.Tree(screen), new Rect<float>(0, 0, width, 1000), new PixelMeasureContext<RgbaImage>(vessel, SessionsCapture.FontPath, 1f));
         var texts = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ToList();
 
-        texts.ShouldContain(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: { } v } } && v.Contains(whole, StringComparison.Ordinal));
+        texts.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Any(t => t.Value.Contains(whole, StringComparison.Ordinal)).ShouldBeTrue();
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
     }
 }
