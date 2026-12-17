@@ -148,6 +148,44 @@ public sealed class RebootMoveTests : FlightMoveTestsBase
         OnSender.MoveUnknown.ShouldNotBeNull().To.ShouldBe("DE1");
         prep.Ready.ShouldBeTrue("the bound covers the move: a silent peer never keeps the machine from being ready");
         prep.Status().ShouldContain("TIA900: stays here, not known whether the other node took it");
+        NothingSaidOfTheMove();
+
+        // DE1 is back and does not hold it: the flight goes on here, as quietly.
+        _peer.BeforeReceive = null;
+        _peer.Reachable = true;
+        _senderLegs.MoveSettle = TimeSpan.Zero;
+        await _senderLegs.AdvanceFlightAsync(Code, Ct);
+
+        OnSender.State.ShouldBe(FlightState.Flying);
+        OnSender.MoveUnknown.ShouldBeNull();
+        NothingSaidOfTheMove();
+    }
+
+    [Fact]
+    public async Task APeerStillSilentOnceTheRequestIsOverIsSaidAsTheFlightIsFlownByNobody()
+    {
+        Fly(LegState.Done);
+        _peer.Reply = Lost.BeforeTaking;
+        _peer.BeforeReceive = () => { _peer.Reachable = false; return Task.CompletedTask; };
+        var prep = Prep();
+        await prep.RequestAsync("seb", "", Ct);
+        _senderLegs.MoveSettle = TimeSpan.Zero;
+        await _senderLegs.AdvanceFlightAsync(Code, Ct);
+        NothingSaidOfTheMove();
+
+        prep.Done("seb").Error.ShouldBeNull();
+        await _senderLegs.AdvanceFlightAsync(Code, Ct);
+
+        OnSender.MoveUnknown.ShouldNotBeNull();
+        var ring = _sender.Cards(openOnly: true).Where(c => c.Kind == LegCommander.MoveFailedKind).ShouldHaveSingleItem();
+        ring.Bin.ShouldBe(CardBin.Ring);
+        ring.Summary.ShouldNotBeNull().ShouldContain("Nobody flies TIA900 until DE1 says");
+    }
+
+    private void NothingSaidOfTheMove()
+    {
+        OnSender.MoveFailure.ShouldBeNull();
+        _sender.Cards().ShouldNotContain(c => c.Kind == LegCommander.MoveFailedKind);
     }
 
     [Fact]

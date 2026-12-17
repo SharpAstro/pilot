@@ -629,6 +629,11 @@ public sealed partial class LegCommander
         // The leg-end mark's leak guard counts from here, not from when the finish began: the leg's own check can outlast it (#564).
         RefreshLegEndChecking(flight.Code);
         state.CloseCardsAbout(Verbs.LegTarget(flight.Code, leg.Name), $"{flight.Code}/{leg.Name} done");
+        // The state its worker saved for a reboot (#916) is spent with the leg: the next leg's worker is not briefed from it.
+        if (RebootFileOf(flight) is { } spent)
+        {
+            RebootPrep.MarkRead(spent.File);
+        }
         // A leg of a holding flight that ends with nothing past the reviewed head leaves the hold as the watchtower's own.
         var behind = await ReviewBehindPlaneAsync(flight, cancellationToken);
         if (!behind)

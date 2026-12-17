@@ -192,6 +192,65 @@ public sealed class RebootResumeTests : LegCommanderTestsBase
         L("parser").GoArounds.ShouldBe(2);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALegWhoseFinishRerunsItsCheckIsFinishedByItNotPlannedAgain(bool madeAgain)
+    {
+        await FlightWithTwoLegs();
+        (await Leg(Verbs.StartLeg, "flight/TIA1/parser")).Ok.ShouldBeTrue();
+        await Leg(Verbs.Check, "flight/TIA1/parser", "1");
+        await Leg(Verbs.Check, "flight/TIA1/parser", "2");
+        var leg = L("parser");
+        Session(leg.WorkerJob.ShouldNotBeNull(), leg.Worker.ShouldNotBeNull(), SessionRole.Worker, "TIA1", SessionStartReasons.LegLaunch, SessionState.Idle);
+        var running = new TaskCompletionSource();
+        var check = new TaskCompletionSource();
+        _checks.OnRun = () => { running.TrySetResult(); return check.Task; };
+        var finish = Leg(Verbs.FinishLeg, "flight/TIA1/parser", "done", "parser in");
+        await running.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        L("parser").Recheck.ShouldNotBeNull().By.ShouldBe("tests");
+
+        var prep = Prep();
+        await prep.RequestAsync("seb", "", Ct);
+        var file = prep.Sessions.Single().File;
+        File.WriteAllText(file, "Waiting on my finish.");
+        await prep.TickAsync(Ct);
+
+        _ended.Count.ShouldBe(1);
+        (L("parser").State, L("parser").WorkerJob).ShouldBe((LegState.Flying, leg.WorkerJob));
+
+        if (madeAgain)
+        {
+            // The finish of the node that went down never ended: the next node runs it, once the request is done.
+            var next = new NodeState(_journal, _clockAt);
+            var hold = new RebootHold();
+            var gate = new StartGate(next, _clockAt) { Reboot = hold };
+            var options = new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1");
+            var legs = new LegCommander(next, _workers, new FakeChecks(), _github, _git, new Planes(_git), new FlightCommander(next, new Planes(_git), _clockAt), options, _clockAt) { Gate = gate };
+            var watch = new LegWatch(next, legs.RunAsync, _clockAt) { Gate = gate };
+            var after = new RebootPrep(next, _clockAt, Folder, hold);
+            LegRow Parser() => next.Legs("TIA1").Single(l => l.Name == "parser");
+            await watch.LookAsync(Ct);
+            Parser().State.ShouldBe(LegState.Flying, "not while the request stands");
+            after.Done("seb").Error.ShouldBeNull();
+            for (var i = 0; i < 500 && Parser().State == LegState.Flying; i++)
+            {
+                await watch.LookAsync(Ct);
+                await Task.Delay(10, Ct);
+            }
+            (Parser().State, Parser().Report).ShouldBe((LegState.Done, "parser in"));
+            // The first node is down: its check never answers it, so its finish writes nothing over what the next node recorded.
+            finish.IsCompleted.ShouldBeFalse();
+        }
+        else
+        {
+            check.TrySetResult();
+            (await finish).Ok.ShouldBeTrue();
+            (L("parser").State, L("parser").Report).ShouldBe((LegState.Done, "parser in"));
+        }
+        RebootPrep.FileFor(Folder, "TIA1").ShouldBeNull("the next leg's worker is not briefed from a spent file");
+    }
+
     [Fact]
     public async Task ASavedValidatorIsAskedAgainAndASavedFlightReviewIsClearedWithItsRoundsKept()
     {

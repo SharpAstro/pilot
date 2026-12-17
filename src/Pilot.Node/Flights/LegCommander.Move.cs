@@ -169,11 +169,15 @@ public sealed partial class LegCommander
             _sweepMoveLooked.TryRemove(flight.Code, out _);
             if (to is null)
             {
-                // A reboot's flight that cannot move stays with its reason on the request: no failure on the flight, no card, no retry. Only a move whose
-                // outcome is not known keeps the settling there is today.
-                if (failure is { } moveFailure && (reboot is null || unknown is not null))
+                // A reboot's flight that cannot move stays with its reason on the request: no failure on the flight, no card, no retry. One whose
+                // outcome is not known is marked so on the flight, which the sweep settles by asking the other node, as quietly.
+                if (reboot is null && failure is { } moveFailure)
                 {
                     RecordMoveFailure(flight, moveFailure, unknown);
+                }
+                else if (unknown is not null)
+                {
+                    Record(flight.Code, f => f with { MoveUnknown = unknown with { Reboot = true } });
                 }
                 return (null, failure);
             }
@@ -375,8 +379,20 @@ public sealed partial class LegCommander
             }
             if (holds == PeerHolds.No && time.GetUtcNow() - unknown.Since >= MoveSettle)
             {
+                if (unknown.Reboot == true)
+                {
+                    // Nobody asked for this move but the reboot: the flight was not taken, so it flies on here and nothing is left to press.
+                    Record(flight.Code, f => f with { MoveUnknown = null });
+                    return (null, false);
+                }
                 RecordMoveFailure(flight, $"{flight.Code} did not move to {unknown.To}: {unknown.To} does not hold it {MoveSettle.TotalMinutes:0} minutes after it was sent, so the flight stays here. Move it again.", null);
                 return (null, false);
+            }
+            if (holds == PeerHolds.Unreachable && unknown.Reboot == true && Gate.Reboot?.Stands != true && time.GetUtcNow() - unknown.Since >= MoveSettle)
+            {
+                // The reboot is over and the other node still does not say: the flight is flown by nobody, so from here it is said as any other such move is.
+                RecordMoveFailure(flight, $"{flight.Code} may have moved to {unknown.To} before the reboot: {unknown.To} does not answer, so {flight.Code} is flown by nobody until it does. Bring {unknown.To} up, or move the flight again.",
+                    unknown with { Reboot = null });
             }
             return (null, true);
         }
@@ -502,7 +518,9 @@ public sealed partial class LegCommander
         }
         else
         {
-            state.RaiseCard(CardBin.Ring, MoveFailedKind, subject, title, detail, retry, flight.PullRequestUrl);
+            // A move whose outcome is not known did not leave the flight flying here, which is what the kind's own words say.
+            state.RaiseCard(CardBin.Ring, MoveFailedKind, subject, title, detail, retry, flight.PullRequestUrl,
+                summary: unknown is null ? null : $"Nobody flies {flight.Code} until {unknown.To} says whether it took it. Bring {unknown.To} up, or try the move again.");
         }
     }
 

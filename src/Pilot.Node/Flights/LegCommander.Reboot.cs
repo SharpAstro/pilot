@@ -30,11 +30,17 @@ public sealed partial class LegCommander
             var name = session.Name;
             foreach (var leg in state.Legs(code))
             {
-                                if (leg.State == LegState.Flying && string.Equals(leg.Worker, name, StringComparison.OrdinalIgnoreCase))
+                if (leg.State == LegState.Flying && string.Equals(leg.Worker, name, StringComparison.OrdinalIgnoreCase))
                 {
+                    if (leg.Recheck is { Outcome: null } || leg.HeldFinish is not null)
+                    {
+                        // Its worker finished and the node holds the finish (its check reruns, or waits for GitHub): the leg stays flying, so the finish
+                        // ends it once the request is done, by this node or by the next one (LegWatch resumes it). A fresh worker would undo that.
+                        continue;
+                    }
                     // Planned with its worker named and a "resumed:" report: the next start flies from what the plane holds. Ticks, artifacts and
                     // the go-around count stay as they are.
-                    state.PutLeg(leg with { State = LegState.Planned, WorkerJob = null, TickerJob = null, Wait = null, Report = $"{RebootedLead}; {name} saved its state in {file}" });
+                    state.PutLeg(leg with { State = LegState.Planned, WorkerJob = null, TickerJob = null, Wait = null, Recheck = null, Report = $"{RebootedLead}; {name} saved its state in {file}" });
                 }
                 else if (leg.Validation == LegValidation.Pending && string.Equals(leg.Validator, name, StringComparison.OrdinalIgnoreCase))
                 {
