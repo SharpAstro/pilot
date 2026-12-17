@@ -201,9 +201,7 @@ public sealed class HandPrConflictFixTests : PrFixTestsBase
         PrOrigins.Git(WidgetClone, "config", "user.email", "t@example.com");
         PrOrigins.Git(WidgetClone, "config", "user.name", "t");
         // A hook that refuses the merge commit: git fails the merge though no file is unmerged.
-        var hook = Path.Combine(WidgetClone, ".git", "hooks", "pre-merge-commit");
-        Directory.CreateDirectory(Path.GetDirectoryName(hook).ShouldNotBeNull());
-        File.WriteAllText(hook, "#!/bin/sh\necho refused >&2\nexit 1\n");
+        TestDirs.WriteHook(Path.Combine(WidgetClone, ".git", "hooks", "pre-merge-commit"), "#!/bin/sh\necho refused >&2\nexit 1\n");
         var head = OwnBranch(sameLine: false);
 
         await PassedAsync();
