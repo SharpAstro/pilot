@@ -53,7 +53,7 @@ public sealed class PrReviewQueueDropTests : PrReviewTestsBase
     private CardRow[] Drops() => [.. _state.Cards(openOnly: false).Where(c => c.Kind == PrReviews.QueueDroppedKind)];
 
     [Fact]
-    public async Task ADropForAConflictRaisesOneCardAtOnceNamingTheReasonWithMergeAndLeave()
+    public async Task ADropForAConflictClearsTheQueueingRaisesNoCardAndEntersTheConflictWait()
     {
         await ReviewedWidget("approve");
         Row("acme/widget", 7).QueuedAt.ShouldNotBeNull();
@@ -61,18 +61,13 @@ public sealed class PrReviewQueueDropTests : PrReviewTestsBase
 
         await _reviews.SweepAsync(Ct);
 
-        var card = Drops().ShouldHaveSingleItem();
-        (card.Kind, card.Bin, card.Subject, card.Title).ShouldBe((PrReviews.QueueDroppedKind, CardBin.ForYou, "pr/acme/widget#7", "acme/widget#7 left the merge queue unmerged: merge conflict"));
-        card.Detail.ShouldNotBeNull().ShouldContain("bring it up to date first");
-        card.Choices.Select(c => (c.Verb, c.Target)).ShouldBe([(Verbs.Merge, "pr/acme/widget#7"), (Verbs.Dismiss, "")]);
-        card.Choices[0].Args.ShouldBe([_widgetHead]);
-        Row("acme/widget", 7).QueueNote.ShouldNotBeNull().ShouldContain("merge conflict");
+        Drops().ShouldBeEmpty("a conflict is the node's to fix now (#1776), not a card at once");
+        var row = Row("acme/widget", 7);
+        row.QueuedAt.ShouldBeNull();
+        row.WaitingFor.ShouldNotBeNull().ShouldStartWith("a push that takes ");
+        row.QueueNote.ShouldNotBeNull();
+        row.ConflictTriedHead.ShouldBe(_widgetHead, "the node tried to take the base in once at this head");
         _github.Merged.Count.ShouldBe(1, "only the first queueing: a conflict is never queued again by the node");
-
-        // Acted on: later sweeps raise nothing more for this drop.
-        _clock.Advance(PrReviews.QueueLookEvery + TimeSpan.FromMinutes(1));
-        await _reviews.SweepAsync(Ct);
-        Drops().ShouldHaveSingleItem();
     }
 
     [Fact]
@@ -95,6 +90,7 @@ public sealed class PrReviewQueueDropTests : PrReviewTestsBase
         await _reviews.SweepAsync(Ct);
 
         var card = Drops().ShouldHaveSingleItem();
+        card.Kind.ShouldBe(PrReviews.QueueDroppedKind);
         card.Title.ShouldBe("acme/widget#7 left the merge queue unmerged: failed checks");
         _github.Merged.Count.ShouldBe(2);
     }

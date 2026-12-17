@@ -215,7 +215,7 @@ public sealed partial class PrReviews
             await RecoverLostReviewsAsync(cancellationToken);
             await RecoverCutPostsAsync(cancellationToken);
             // The reviews and fixers admission holds start by themselves once a slot frees, in the order they asked.
-            foreach (var (pr, fix) in _queued.Values.ToArray())
+            foreach (var (pr, fix, heldConflict) in _queued.Values.ToArray())
             {
                 try
                 {
@@ -223,7 +223,7 @@ public sealed partial class PrReviews
                     {
                         if (Of(pr) is { Fixer: null } waiting)
                         {
-                            await StartFixerAsync(pr, waiting, cancellationToken);
+                            await StartFixerAsync(pr, waiting, cancellationToken, conflict: heldConflict);
                         }
                         else
                         {
@@ -280,8 +280,11 @@ public sealed partial class PrReviews
                 {
                     again = state.UpdatePrReview(review, row => row with { QueueNote = null }) ?? review with { QueueNote = null };
                 }
-                await QueueWhenGreenAsync(again, cancellationToken);
+                StampWaitLook(again);
+                await QueueWhenGreenAsync(again, cancellationToken, mayStart: true);
             }
+            // A decided review whose PR the watch lists at another head is looked at again.
+            await ReopenMovedAsync(cancellationToken);
             // And one the node queued that GitHub's merge queue let go unmerged (#1565).
             await WatchQueuedHandPrsAsync(cancellationToken);
         }

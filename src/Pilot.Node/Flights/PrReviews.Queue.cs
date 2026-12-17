@@ -21,7 +21,7 @@ public sealed partial class PrReviews
     /// ended without a push leaves the PR unqueued with the Merge card for the person. Returns why the PR is held for its fixer (a live fixer, or
     /// fixer work the PR lacks, pilot #1291) so a recheck can say so; null otherwise.
     /// </summary>
-    internal async Task<string?> QueueWhenGreenAsync(PrReviewRow review, CancellationToken cancellationToken)
+    private async Task<string?> DecideQueueAsync(PrReviewRow review, bool mayStart, CancellationToken cancellationToken)
     {
         var subject = Verbs.PrTarget(review.Repo, review.Number);
         PullRequest read;
@@ -71,13 +71,22 @@ public sealed partial class PrReviews
         }
         if (!string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase))
         {
-            state.UpdatePrReview(review, row => row with { QueueNote = $"its head is newer than the review ({CommitRefs.Short(read.Head)} · reviewed {at})" });
-            return null;
+            return await MovedHeadAsync(review, read, mayStart, cancellationToken);
         }
         // No merge while the PR's fixer is live or its worktree holds work the PR lacks (pilot #1291): no note, a later sweep looks again.
         if (!FlightOwns(review) && await FixerHoldAsync(review, read, cancellationToken) is { } held)
         {
             return held;
+        }
+        // A conflicting PR waits for a push, before its checks are read: GitHub often runs no CI on one, so a wait for green would never end and say nothing.
+        if (!FlightOwns(review) && NoteConflict(review, read))
+        {
+            // The node takes the base in itself for the controller's own PR (pilot #1776); outside the sweep (a recheck) the sweep after it does.
+            if (mayStart)
+            {
+                await TakeBaseInAsync(review, read, cancellationToken);
+            }
+            return null;
         }
         var checks = await github.ChecksSummaryAsync(review.ClonePath, review.Number, cancellationToken);
         if (checks?.Status == ChoiceStatus.Failing)
@@ -150,6 +159,14 @@ public sealed partial class PrReviews
         }
         if (outcome.Kind == LandKind.Refused)
         {
+            if (outcome.Answer != MergeAnswerKind.RateLimited && !FlightOwns(review) && WaitOnRefusal(review, read.Base, outcome))
+            {
+                if (mayStart && outcome.Answer is MergeAnswerKind.Conflicts or MergeAnswerKind.Behind)
+                {
+                    await TakeBaseInAsync(review, read, cancellationToken);
+                }
+                return null;
+            }
             var said = outcome.Said ?? "GitHub refused";
             state.UpdatePrReview(review, row => row with { QueueNote = $"GitHub refused to queue it: {said}" });
             state.RaiseCard(CardBin.ForYou, QueueRefusedKind, subject, $"GitHub refused to queue {review.Repo}#{review.Number}: {LegCommander.OneLine(said)}", said,
@@ -206,7 +223,8 @@ public sealed partial class PrReviews
         }
         var queued = outcome.Kind == LandKind.Queued;
         var queuedAt = time.GetUtcNow();
-        state.UpdatePrReview(review, row => row with { QueuedAt = queuedAt });
+        state.UpdatePrReview(review, row => row with { QueuedAt = queuedAt, WaitingFor = null, WaitingSince = null });
+        state.CloseCardsAbout(Verbs.PrTarget(pr.Repo, pr.Number), $"{pr} was queued", [WaitKind]);
         state.RaiseCard(CardBin.Handled, QueuedKind, Verbs.PrTarget(pr.Repo, pr.Number),
             queued ? $"Queued {pr} in {read.Base}'s merge queue" : $"Merged {pr}", $"{command.Who} chose Merge at {CommitRefs.Short(head)}.", link: review.Url);
         if (outcome.Kind == LandKind.Merged)
