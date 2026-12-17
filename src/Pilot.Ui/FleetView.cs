@@ -807,7 +807,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>How many fleet rows were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
     internal int RowBuilds => _kept.Builds;
 
-    private sealed record RowKey(FleetLine Line, int Index, bool Selected, string Columns, Same Palette, Same Theme, int Handlers, string? Pending, (string Hit, bool Refused)? Mark, string? Refusal);
+    private sealed record RowKey(FleetLine Line, int Index, bool Selected, string Columns, Same Palette, Same Theme, int Handlers, string? Pending, (string Hit, bool Refused)? Mark, string? Refusal, bool Confirming);
 
     private Layout.Node Main(FleetScreen screen)
     {
@@ -817,13 +817,13 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var palette = new Same(Palette.Current);
         var theme = new Same(UiThemes.Current);
         var handlers = (OnOpen is not null ? 1 : 0) | (OnChat is not null ? 2 : 0) | (OnConnect is not null ? 4 : 0) | (OnForget is not null ? 8 : 0)
-            | (OnMaintenance is not null ? 16 : 0) | (OnWaiting is not null ? 32 : 0);
+            | (OnMaintenance is not null ? 16 : 0) | (OnWaiting is not null ? 32 : 0) | (OnReboot is not null ? 64 : 0);
         for (var i = 0; i < rows.Length; i++)
         {
             var line = screen.Lines[i];
             // Everything Row reads: the line, its place, the columns, the palette and theme, which buttons the host gave, and the press state of the node's buttons.
             var mark = Presses.MarkOf(line.Where);
-            var key = new RowKey(line, i, i == Selected, shape, palette, theme, handlers, Presses.PendingOf(line.Where), mark is { } m ? (m.Hit, m.Refused) : null, Presses.RefusedOf(line.Where));
+            var key = new RowKey(line, i, i == Selected, shape, palette, theme, handlers, Presses.PendingOf(line.Where), mark is { } m ? (m.Hit, m.Refused) : null, Presses.RefusedOf(line.Where), _confirmingReboot == line.Where);
             var at = i;
             rows[i] = _kept.Row(line.Where, key, _ => Row(line, at));
         }

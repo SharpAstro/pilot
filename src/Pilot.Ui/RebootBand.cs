@@ -53,36 +53,40 @@ internal static class RebootBand
     /// </summary>
     public static Layout.Node Build<TSurface>(RebootRow row, Palette p, Func<string, Task<string?>>? send, string idPrefix = "", Presses? presses = null)
     {
+        // Night draws every word in red on black, and only its FailedText reads at 4.5:1 there (StandingInk's reason), so its ink is that red for all of the band's words.
+        var night = ReferenceEquals(p, Palette.Night);
+        var bright = night ? p.FailedText : p.Bright;
+        var body = night ? p.FailedText : p.Body;
         var stripe = row.Phase == RebootRow.Ready ? p.Ok : p.Held;
         var content = new List<Layout.Node>
         {
-            Layout.Builder.Text(Palette.Glyph("🔧", "!") + " " + PhaseWord(row), 13f, p.Bright).Selectable().RowH(22f),
-            WrappedProse.Of(row.Headline, 13f, p.Body),
+            Layout.Builder.Text(Palette.Glyph("🔧", "!") + " " + PhaseWord(row), 13f, bright).Selectable().RowH(22f),
+            WrappedProse.Of(row.Headline, 13f, body),
         };
         if (row.Why is { Length: > 0 } why || row.By is { Length: > 0 })
         {
             var asked = (row.By is { Length: > 0 } by ? $"Asked by {by}" : "Asked") + (row.Why is { Length: > 0 } reason ? $": {reason}" : "");
-            content.Add(WrappedProse.Of(asked, 12f, p.Dim));
+            content.Add(WrappedProse.Of(asked, 12f, body));
         }
         var sessions = SessionLines(row);
         foreach (var line in sessions.Take(MaxSessions))
         {
-            content.Add(WrappedProse.Of(line, 12f, p.Body));
+            content.Add(WrappedProse.Of(line, 12f, body));
         }
         if (sessions.Count > MaxSessions)
         {
             var more = sessions.Count - MaxSessions;
-            content.Add(WrappedProse.Of($"and {more} more {(more == 1 ? "session" : "sessions")}: see the Sessions page", 12f, p.Dim));
+            content.Add(WrappedProse.Of($"and {more} more {(more == 1 ? "session" : "sessions")}: see the Sessions page", 12f, body));
         }
         var stays = row.Stays ?? [];
         foreach (var stay in stays.Take(MaxStays))
         {
-            content.Add(WrappedProse.Of($"{stay.Flight} stays here{(stay.Unknown == true ? ", not known whether the other node took it" : "")}: {stay.Why}", 12f, p.Body));
+            content.Add(WrappedProse.Of($"{stay.Flight} stays here{(stay.Unknown == true ? ", not known whether the other node took it" : "")}: {stay.Why}", 12f, body));
         }
         if (stays.Length > MaxStays)
         {
             var more = stays.Length - MaxStays;
-            content.Add(WrappedProse.Of($"and {more} more {(more == 1 ? "flight stays" : "flights stay")} here", 12f, p.Dim));
+            content.Add(WrappedProse.Of($"and {more} more {(more == 1 ? "flight stays" : "flights stay")} here", 12f, body));
         }
         var cells = new List<Layout.Node>
         {
