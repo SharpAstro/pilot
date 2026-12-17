@@ -39,6 +39,23 @@ public sealed partial class PrReviews
         {
             return;
         }
+        // The second read's verdict is about to decide or ring: a comment made since the first review's post, while the read ran (or the node was
+        // down), answers the question first (pilot #1855). Never decided against, never rung over.
+        if (asksDesign && review is { DesignReads: 2, DesignAnswer: null } && flight is null)
+        {
+            try
+            {
+                if (await AnswerCommentAsync(pr, review, cancellationToken) is { Length: > 0 } comment)
+                {
+                    await ActOnCommentAnswerAsync(pr, review, comment, cancellationToken);
+                    return;
+                }
+            }
+            catch (FlightException)
+            {
+                // GitHub not answering settles nothing here: the verdict goes on, and the settling sweep looks at the conversation again.
+            }
+        }
         var questions = asksDesign ? review.Findings.Select(DesignQuestion.Parse).OfType<DesignQuestion>().ToList() : [];
         var decided = DesignQuestion.Decide(questions);
         if (asksDesign && decided is null && !review.Raised.Contains(DesignKind))
@@ -72,7 +89,7 @@ public sealed partial class PrReviews
                 await DecideDesignAsync(pr, review, flight, subject, decided, cancellationToken);
                 return;
             }
-            if (await HoldForSecondReadAsync(pr, review, flight))
+            if (await HoldForSecondReadAsync(pr, review, flight, cancellationToken))
             {
                 return;
             }
@@ -332,8 +349,20 @@ public sealed partial class PrReviews
         if (IsSecondReadOpen(review) && !FlightOwns(pr))
         {
             var early = string.Join(' ', command.Args ?? []).Trim();
-            if (early.Length > 0 || await AnswerCommentAsync(pr, review, cancellationToken) is { Length: > 0 })
+            var answered = early.Length > 0 ? early : await AnswerCommentAsync(pr, review, cancellationToken);
+            if (answered is { Length: > 0 })
             {
+                // The answer is checked as the first review's question would be, before anything is dropped or stopped: a refused answer
+                // (a tag the review offers no option for, the watchtower's on another author's PR) leaves the read due or running, and stores nothing.
+                var first = AsFirstReview(review);
+                if (early.Length > 0 && first.Findings.Any(IsDesign))
+                {
+                    answered = DesignQuestion.ExpandTags([.. first.Findings.Select(DesignQuestion.Parse).OfType<DesignQuestion>()], early);
+                }
+                if (command.Autopilot && await WhyNoFixerAsync(pr, first with { DesignAnswer = answered }, cancellationToken) is { } refused)
+                {
+                    throw new FlightException($"not started by the node: {refused}; that is the person's to choose");
+                }
                 review = await DropSecondReadAsync(pr, review, cancellationToken);
             }
         }
@@ -508,7 +537,8 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task<string?> AnswerCommentAsync(PrRef pr, PrReviewRow review, CancellationToken cancellationToken)
     {
-        var since = review.PostingAt ?? review.FinishedAt ?? review.StartedAt;
+        // A question held for a second read is answered by a comment since the FIRST review's post, not the second read's own start or post (pilot #1855).
+        var since = review.DesignAskedAt ?? review.PostingAt ?? review.FinishedAt ?? review.StartedAt;
         var login = await github.LoginAsync(cancellationToken);
         var comments = await github.PrCommentsAsync(TrackedClone(pr) ?? review.ClonePath, pr.Number, cancellationToken);
         return comments

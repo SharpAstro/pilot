@@ -114,7 +114,9 @@ public sealed partial class PrReviews
         var target = Verbs.PrTarget(pr.Repo, pr.Number);
         var flight = FlightOf(pr);
         // A stored answer alone proves nothing: it is stored before the start, so a start that failed leaves it set. Only a fixer on or queued counts.
-        if (flight is null && (review.Fixer is not null || _queued.ContainsKey(target)))
+        // A review waiting for a slot is no fixer: only a queued fixer has taken the answer.
+        var fixerQueued = _queued.TryGetValue(target, out var queued) && queued.Fix;
+        if (flight is null && (review.Fixer is not null || fixerQueued))
         {
             var by = review.Fixer is { } fixer ? $"{fixer} is making the changes the answer calls for" : "the fixer waits for a free Opus slot and starts with the answer";
             // The answer already acted on is the stored one (a card's, say); the comment is the choice only when none is stored.
@@ -141,7 +143,7 @@ public sealed partial class PrReviews
         var now = Of(pr) ?? review;
         var how = flight is not null ? "the flight's last leg goes round with the answer"
             : now.Fixer is { } started ? $"{started} is making the changes the answer calls for"
-            : _queued.ContainsKey(target) ? "the fixer waits for a free Opus slot and starts with the answer"
+            : _queued.TryGetValue(target, out var waiting) && waiting.Fix ? "the fixer waits for a free Opus slot and starts with the answer"
             : null;
         if (how is null) return;
         SettleDesign(pr.Repo, pr.Number, "the PR's conversation answers it", review.Url, how, new DesignChoice(comment, AnswerReason(null, CommentWho, false), CommentWho));
@@ -170,7 +172,7 @@ public sealed partial class PrReviews
     /// <c>DesignReads = 1</c> and the sweep starts a fresh reviewer briefed to settle it once this review has ended. True when the question is held
     /// for that read. Not a fix round: <c>FixRound</c> and <c>FixRoundsAllowed</c> stay as they are.
     /// </summary>
-    private async Task<bool> HoldForSecondReadAsync(PrRef pr, PrReviewRow review, FlightRow? flight)
+    private async Task<bool> HoldForSecondReadAsync(PrRef pr, PrReviewRow review, FlightRow? flight, CancellationToken cancellationToken)
     {
         if (flight is not null || review.DesignAnswer is not null || review.DesignReads == 2)
         {
@@ -178,7 +180,11 @@ public sealed partial class PrReviews
         }
         if (review.DesignReads != 1)
         {
-            state.UpdatePrReview(review, row => row with { DesignReads = 1 });
+            var asked = review.PostingAt ?? review.FinishedAt ?? review.StartedAt;
+            var held = state.UpdatePrReview(review, row => row with { DesignReads = 1, DesignAskedAt = asked }) ?? review with { DesignReads = 1, DesignAskedAt = asked };
+            // The status says so now, not only once the reviewer starts: the verdict's own status (failure, or success for a comment) would stand until then.
+            var (status, description) = StatusOf(held);
+            await SetStatusAsync(held, status, description, review.Url, cancellationToken);
         }
         await Error.WriteLineAsync($"pr reviews: {pr}'s review at {CommitRefs.Short(review.Head)} asks a design question with no single reaching option; a second read settles it before the owner is rung");
         return true;

@@ -38,6 +38,8 @@ public sealed partial class PrReviews
         // open (1), or this is a second read that has given no verdict (still going, or lost in a restart) that a restart or Review again starts over; any other fresh review starts with none, so a
         // new question after a fixer's push gets its own second read.
         int? reads = Of(pr) is { DesignAnswer: null } prior && (prior.DesignReads == 1 || prior is { DesignReads: 2, Verdict: null }) ? 2 : null;
+        // A comment since the first review's post answers the question for as long as its second read is open, a restart of that read included.
+        var askedAt = reads == 2 ? Of(pr)?.DesignAskedAt : null;
 
         // One review of a PR at a time: an earlier one, still on or waiting on its card, ends first.
         var pushedSince = Of(pr) is { } before && !string.Equals(before.Head, read.Head, StringComparison.OrdinalIgnoreCase);
@@ -88,6 +90,7 @@ public sealed partial class PrReviews
             Reviewer = reviewer,
             State = PrReviewState.Reviewing,
             DesignReads = reads,
+            DesignAskedAt = askedAt,
             Fixer = fixNow?.Fixer,
             FixerJob = fixNow?.FixerJob,
             FixWorktree = fixNow?.FixWorktree,

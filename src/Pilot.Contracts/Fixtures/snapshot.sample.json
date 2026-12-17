@@ -480,6 +480,7 @@
       "fixRoundsAllowed": null,
       "designAnswer": null,
       "designReads": null,
+      "designAskedAt": null,
       "rounds": null,
       "followUpIssue": null,
       "followUpPoints": null,

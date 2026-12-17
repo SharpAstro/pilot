@@ -329,9 +329,10 @@ public sealed partial class PrReviews
                 var made = await StartAsync(pr, cancellationToken);
                 await Error.WriteLineAsync($"pr reviews: {pr}'s design question gets a second read: {made}");
             }
-            catch (FlightException ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                await SecondReadStartFailedAsync(pr, ex, cancellationToken);
+                // Anything else (a worktree that could not be made, a session that would not start) is a failed start too: it rings, and the sweep goes on.
+                await SecondReadStartFailedAsync(pr, ex as FlightException ?? new FlightException($"{ex.GetType().Name}: {ex.Message}"), cancellationToken);
             }
         }
     }
@@ -420,11 +421,38 @@ public sealed partial class PrReviews
             await EndAsync(review, "the design question was answered before its second read ended", cancellationToken);
             review = Of(pr) ?? review;
         }
-        var findings = review.Findings.Length > 0 ? review.Findings
-            : ReviewPoints.OpenQuestions(review.Rounds ?? []).Select(p => PrFinding.Parse(p.Text)).OfType<PrFinding>().ToArray();
-        var dropped = review with { DesignReads = null, Findings = findings };
+        var dropped = AsFirstReview(review) with { DesignReads = null };
         state.PutPrReview(dropped);
+        // A second read still waiting for a slot is taken off admission's list with its waiting line, or it would start once the slot frees and ask again.
+        var target = Verbs.PrTarget(pr.Repo, pr.Number);
+        if (_queued.TryGetValue(target, out var queued) && !queued.Fix)
+        {
+            _queued.TryRemove(target, out _);
+            if (_queuedSaid.TryRemove(target, out _))
+            {
+                state.CloseCardsAbout(target, "the design question was answered before its second read started", WaitingKind);
+            }
+        }
         return dropped;
+    }
+
+    /// <summary>
+    /// The row as the first review left it. A second read's row starts with no verdict, report or findings, so those come back from the last stored
+    /// round (the first review's): its verdict, its report before the findings' heading and every finding, so a fixer is briefed with the defects as well
+    /// as the question. A row that has a verdict is returned as it is.
+    /// </summary>
+    internal static PrReviewRow AsFirstReview(PrReviewRow review)
+    {
+        if (review.Verdict is not null || review.Rounds is not { Length: > 0 } rounds)
+        {
+            return review;
+        }
+        var last = rounds.MaxBy(r => r.Round) ?? rounds[^1];
+        var text = last.Findings;
+        var cut = new[] { "\n\n## Blocking\n", "\n\n## Not blocking\n" }.Select(h => text.LastIndexOf(h, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
+        var report = (cut >= 0 ? text[..cut] : text).Trim();
+        var findings = ReviewPoints.Number([last]).Select(p => PrFinding.Parse(p.Text)).OfType<PrFinding>().ToArray();
+        return review with { Verdict = last.Verdict == ReviewState.Changes ? "changes" : "comment", Report = report, Findings = findings };
     }
 
     /// <summary>

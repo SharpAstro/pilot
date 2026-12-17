@@ -818,7 +818,10 @@ review stays listed after it closed.
   detail names both reviews and what each said the options miss.
 - **What ends it early.** An answer given while the second read is due or running (`review fix` with words, or a comment by
   the PR's author or gh's login that the node reads) wins: the due read is dropped, a running reviewer is ended before the
-  fixer starts, and no second read or ring follows. A PR merged or closed meanwhile clears the read and rings nothing. A PR a
+  fixer starts, and no second read or ring follows. A comment made since the first review's post counts, also one made while
+  the second read ran and read once more when its verdict comes. An answer the node refuses (a tag the review offers no option
+  for, the watchtower's answer on another author's PR) leaves the read due or running and stores nothing. The pending status
+  says the second read is due as soon as the question is held. A PR merged or closed meanwhile clears the read and rings nothing. A PR a
   flight took over meanwhile rings as a flight's PR does. A second read that cannot start rings the first
   review's question once, its detail saying the second read could not start and why; a wait that passes by itself (a usage limit,
   GitHub's rate limit, GitHub unreachable) is no failure: the read stays due and the next sweep asks again. A node restart takes up a due read

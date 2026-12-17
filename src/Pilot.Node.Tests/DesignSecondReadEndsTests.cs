@@ -91,6 +91,160 @@ public sealed class DesignSecondReadEndsTests : PrFixTestsBase
         Reviewers.Length.ShouldBe(before);
     }
 
+    private const string Defect = "README.md:2 the greeting is misspelt";
+
+    private void CommentSinceTheFirstReview(string text) =>
+        _github.PrConversation.Enqueue((7, new PrComment("ada", text, Row.DesignAskedAt.GetValueOrDefault() + TimeSpan.FromMilliseconds(1))));
+
+    [Fact]
+    public async Task ACommentWhileTheSecondReadWaitsForASlotIsKeptAndNoReviewStartsWhenTheSlotFrees()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        var before = Reviewers.Length;
+        _reviews.Models = AdmissionHeld.CapOfOne();
+        _state.PutSession(AdmissionHeld.Opus("du1-other-worker"));
+        await _reviews.SweepAsync(Ct);
+        Row.DesignReads.ShouldBe(1);
+        Comment("Keep it a library.");
+
+        await _reviews.SweepAsync(Ct);
+
+        Row.DesignAnswer.ShouldBe("Keep it a library.");
+        Row.DesignReads.ShouldBeNull();
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.WaitingKind && c.State == CardState.Open && c.Title.Contains("review waits"));
+        _reviews.Models = new RoleModels(new NodeSettings());
+        await _reviews.SweepAsync(Ct);
+        Reviewers.Length.ShouldBe(before);
+        Fixers.ShouldHaveSingleItem().Brief.ShouldContain("Keep it a library.");
+        Row.DesignAnswer.ShouldBe("Keep it a library.");
+    }
+
+    [Fact]
+    public async Task AnAnswerWithATagTheReviewOffersNoOptionForIsRefusedAndTheDueReadStaysDue()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+
+        (await Run(Verbs.FixPr, Pr7, "controller", "C")).Error.ShouldNotBeNull();
+
+        Row.DesignReads.ShouldBe(1);
+        Row.DesignAnswer.ShouldBeNull();
+        Fixers.ShouldBeEmpty();
+        await _reviews.SweepAsync(Ct);
+        Row.DesignReads.ShouldBe(2);
+        Row.State.ShouldBe(PrReviewState.Reviewing);
+    }
+
+    [Fact]
+    public async Task AnAnswerWithATagTheReviewOffersNoOptionForIsRefusedAndTheRunningReaderIsNotStopped()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        await _reviews.SweepAsync(Ct);
+        var reviewerJob = Row.ReviewerJob.ShouldNotBeNull();
+
+        (await Run(Verbs.FixPr, Pr7, "controller", "C")).Error.ShouldNotBeNull();
+
+        _workers.Stopped.ShouldNotContain(reviewerJob);
+        Row.State.ShouldBe(PrReviewState.Reviewing);
+        Row.DesignReads.ShouldBe(2);
+        Row.DesignAnswer.ShouldBeNull();
+        Fixers.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheWatchtowersAnswerOnAnotherAuthorsPrIsRefusedAndStoresNothingWhetherTheReadIsDueOrRunning(bool running)
+    {
+        _github.Prs[Pr7] = _github.Prs[Pr7] with { Author = "bob" };
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        if (running)
+        {
+            await _reviews.SweepAsync(Ct);
+        }
+        var reviewerJob = Row.ReviewerJob;
+
+        var result = await _reviews.RunAsync(new CommandRequest { Verb = Verbs.FixPr, Target = $"pr/{Pr7}", Args = ["Keep a library"], Who = "watchtower", Autopilot = true }, Ct);
+
+        result.Error.ShouldNotBeNull().ShouldContain("the person's to choose");
+        Row.DesignAnswer.ShouldBeNull();
+        Row.DesignReads.ShouldBe(running ? 2 : 1);
+        if (running)
+        {
+            _workers.Stopped.ShouldNotContain(reviewerJob.ShouldNotBeNull());
+            Row.State.ShouldBe(PrReviewState.Reviewing);
+        }
+        Fixers.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnAnswerWhileTheSecondReadRunsGivesTheFixerTheFirstReviewsDefectsAndItsAskForChanges()
+    {
+        await FirstRead(Pr7, "changes", Defect, DecidableDesign.NoneReaches);
+        await _reviews.SweepAsync(Ct);
+        Row.Findings.ShouldBeEmpty();
+
+        (await Run(Verbs.FixPr, Pr7, "controller", "Keep a library")).Error.ShouldBeNull();
+
+        Row.Verdict.ShouldBe("changes");
+        var brief = Fixers.ShouldHaveSingleItem().Brief;
+        brief.ShouldContain("the greeting is misspelt");
+        brief.ShouldContain("Keep a library");
+        brief.ShouldNotContain("leaving points. Its report:\n\n");
+    }
+
+    [Fact]
+    public async Task ACommentMadeWhileTheSecondReadRanWinsOverItsVerdictThatDecidesTheOtherWay()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        await _reviews.SweepAsync(Ct);
+        CommentSinceTheFirstReview("Make it a service.");
+
+        await GiveVerdict(Row, Pr7, "changes", [DecidableDesign.OneReaches]);
+
+        Row.DesignAnswer.ShouldBe("Make it a service.");
+        _state.Decisions(kind: DecisionKinds.Design).ShouldNotContain(d => d.ByKind == DecisionByKinds.Node);
+        Fixers.ShouldHaveSingleItem().Brief.ShouldContain("Make it a service.");
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.DesignKind && c.Bin == CardBin.Ring);
+    }
+
+    [Fact]
+    public async Task ACommentMadeWhileTheNodeWasDownAnswersTheQuestionWhenTheSecondReadIsRestarted()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        await _reviews.SweepAsync(Ct);
+        var before = Reviewers.Length;
+        CommentSinceTheFirstReview("Make it a service.");
+
+        await new PrReviews(_state, _workers, _github, _git, new Planes(_git), new RepoCatalog(_state, _options), _options, _clock) { SelfFinishGrace = TimeSpan.FromMilliseconds(1) }.SweepAsync(Ct);
+
+        Row.DesignAnswer.ShouldBe("Make it a service.");
+        Row.DesignReads.ShouldBeNull();
+        Fixers.ShouldHaveSingleItem().Brief.ShouldContain("Make it a service.");
+        Reviewers.Length.ShouldBe(before + 1);
+    }
+
+    [Fact]
+    public async Task TheStatusSaysASecondReadIsDueAsSoonAsTheQuestionIsHeld()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+
+        var last = _github.Statuses.Last();
+        last.State.ShouldBe("pending");
+        last.Description.ShouldContain("second read");
+    }
+
+    [Fact]
+    public async Task ASecondReadThatFailsWithAnythingButAFlightExceptionRingsAndTheSweepGoesOn()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        _workers.Fail = new IOException("the disk is full");
+
+        await _reviews.SweepAsync(Ct);
+
+        _state.Cards().Where(c => c.Kind == PrReviews.DesignKind).ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain("the disk is full");
+        Row.DesignReads.ShouldBe(2);
+    }
+
     [Fact]
     public async Task ThePrIsNotQueuedOrMergedWhileASecondReadIsDueOrRunningEvenWithACommentVerdictAndGreenChecks()
     {
