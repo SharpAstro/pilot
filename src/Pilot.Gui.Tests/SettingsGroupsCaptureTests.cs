@@ -93,6 +93,49 @@ public sealed class SettingsGroupsCaptureTests
         }
     }
 
+    /// <summary>
+    /// PIL986: the Jobs group open, the node's real rows, before (the fixed numbers and the old hints) and after (auto chosen on Jobs at once and Jobs per repo,
+    /// the longer hints and the extra choice), at 760 and 1600 wide in Standard and Night.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheJobsGroupIsCapturedBeforeAndWithAutoChosen(bool auto)
+    {
+        const string oldJobsAtOnce = "How many background tasks run at once; the rest wait their turn";
+        const string oldPerRepo = "The most jobs of one repo that run at once, so two heavy builds or test runs of the same repo never share the machine; jobs of other repos take the other slots beside them. 0 for no limit";
+        const string oldMemory = "The least free memory, in GB, a second job waits for: a floor under the measured need of its kind of command, never a cap; 0 for the measured need alone";
+        var real = SettingsPageCaptureTests.RealPage();
+        var rows = real.Settings.Select(s => s.Key switch
+        {
+            "max-jobs" when auto => s with { Value = "auto", Chosen = "auto", Saved = "auto", Source = SettingSources.File },
+            "jobs-per-repo" when auto => s with { Value = "auto:2", Chosen = "auto:2", Saved = "auto:2", Source = SettingSources.File },
+            "max-jobs" => s with { Detail = oldJobsAtOnce, Choices = ["1", "2", "3", "4"] },
+            "jobs-per-repo" => s with { Detail = oldPerRepo, Choices = ["1", "2", "3", "0"] },
+            "job-memory" when !auto => s with { Detail = oldMemory },
+            _ => s,
+        }).ToArray();
+        var groups = rows.Select(s => s.Group).OfType<string>().Distinct().Select(key => new SettingGroup(key, $"Group {key}", "What the settings of this group decide")).ToArray();
+        var page = real with { Groups = groups, Settings = rows };
+        foreach (var width in new[] { 760, 1600 })
+        {
+            foreach (var night in new[] { false, true })
+            {
+                const int height = 1500;
+                using var renderer = new RgbaImageRenderer((uint)width, height);
+                var chrome = await SettingsPageCaptureTests.Loaded(renderer, page, night, width, height);
+                chrome.Settings.RestoreOpenGroups(["jobs"]);
+                var screen = new SessionsScreen([], "test", Live.At);
+                chrome.Render(screen, new RectF32(0, 0, width, height));
+                chrome.Render(screen, new RectF32(0, 0, width, height));
+                if (Dir() is { } dir)
+                {
+                    File.WriteAllBytes(Path.Combine(dir, $"settings-jobs-{(auto ? "after" : "before")}-{width}-{(night ? "night" : "standard")}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
+                }
+            }
+        }
+    }
+
     [Fact]
     public async Task TheFrameTimeWithEveryGroupOpenAndWithAllFoldedIsRecorded()
     {

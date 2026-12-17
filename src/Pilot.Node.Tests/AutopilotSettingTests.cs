@@ -75,7 +75,7 @@ public sealed class AutopilotSettingTests : IDisposable
 
         read.Autopilot.ShouldBeNull();
         new RoleModels(read).Autopilot.ShouldBeFalse();
-        (read.Lan, read.MaxJobs).ShouldBe((true, (int?)3));
+        (read.Lan, read.MaxJobs).ShouldBe((true, (JobLimit?)3));
     }
 
     [Fact]

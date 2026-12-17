@@ -138,7 +138,9 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         // The job limits apply at once: a restart for them would wait for the very queue they are meant to clear.
         if (key == NodeSettings.JobsPerRepoKey)
         {
-            jobs.JobsPerRepo = updated.JobsPerRepo ?? NodeSettings.JobsPerRepoDefault;
+            var perRepo = updated.JobsPerRepo ?? new JobLimit(NodeSettings.JobsPerRepoDefault);
+            jobs.JobsPerRepo = perRepo.Count;
+            jobs.AutoJobsPerRepo = perRepo.IsAuto;
             jobs.Pump();
             return state.Complete(command, null, setting: Row(key, updated), way: $"{key} saved as {value}, and in force now");
         }
@@ -156,7 +158,9 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         }
         if (key is NodeSettings.MaxJobsKey or NodeSettings.JobMemoryKey)
         {
-            jobs.MaxRunning = updated.MaxJobs ?? options.MaxJobs;
+            var maxJobs = updated.MaxJobs ?? options.Jobs;
+            jobs.MaxRunning = maxJobs.Count;
+            jobs.AutoJobs = maxJobs.IsAuto;
             jobs.MinFreeMemory = (long)((updated.JobMemoryGigabytes ?? options.JobMemoryGigabytes) * (1L << 30));
             jobs.Pump();
             return state.Complete(command, null, setting: Row(key, updated), way: $"{key} saved as {value}, and in force now");
@@ -411,8 +415,8 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         NodeSettings.RepoRootsKey => Join(key, options.RepoRoots),
         NodeSettings.UpdatePolicyKey => options.UpdatePolicy.Name(),
         NodeSettings.UpdateChannelKey => options.UpdateChannel.Name(),
-        NodeSettings.MaxJobsKey => jobs.MaxRunning.ToString(CultureInfo.InvariantCulture),
-        NodeSettings.JobsPerRepoKey => jobs.JobsPerRepo.ToString(CultureInfo.InvariantCulture),
+        NodeSettings.MaxJobsKey => new JobLimit(jobs.MaxRunning, jobs.AutoJobs).Text(JobLimit.MaxJobsAutoCeiling),
+        NodeSettings.JobsPerRepoKey => new JobLimit(jobs.JobsPerRepo, jobs.AutoJobsPerRepo).Text(JobLimit.JobsPerRepoAutoCeiling),
         NodeSettings.GuiSlotsKey => jobs.GuiSlots.ToString(CultureInfo.InvariantCulture),
         NodeSettings.JobPriorityKey => Pilot.Node.Flights.JobPriorities.Name(jobs.Priority),
         NodeSettings.JobPlaneOutputKey => jobs.PlaneOutput ? "on" : "off",
@@ -544,13 +548,13 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
                 () => UpdatePolicy.Auto.Name()),
             Row(NodeSettings.UpdateChannelKey, SettingGroups.Machine, () => ("Update channel", "stable follows the tagged releases; beta follows main's every push (a Debug build, needs the .NET runtime)", [.. UpdateChannels.Names]),
                 () => UpdateChannel.Stable.Name()),
-            Row(NodeSettings.MaxJobsKey, SettingGroups.Jobs, () => ("Jobs at once", "How many background tasks run at once; the rest wait their turn", ["1", "2", "3", "4"]),
+            Row(NodeSettings.MaxJobsKey, SettingGroups.Jobs, () => ("Jobs at once", "How many background tasks run at once; the rest wait their turn. auto starts the next one when what its kind of command needs (memory and cores, from its past runs) fits the free memory and the cores left after a margin, up to 8 at once; auto:<n> sets another ceiling (pilot settings set max-jobs auto:4). Jobs per repo, Job memory and Heavy memory still apply", ["1", "2", "3", "4", "auto"]),
                 () => "1", live: true),
             Row(NodeSettings.GuiSlotsKey, SettingGroups.Jobs, () => ("GUI jobs at once", "How many jobs that open a window (pilot run --gui) run at once on this machine, across repos; they take an ordinary slot too. 0 turns the GUI lane off", ["1", "2", "0"]),
                 () => "1"),
-            Row(NodeSettings.JobsPerRepoKey, SettingGroups.Jobs, () => ("Jobs per repo", "The most jobs of one repo that run at once, so two heavy builds or test runs of the same repo never share the machine; jobs of other repos take the other slots beside them. 0 for no limit", ["1", "2", "3", "0"]),
+            Row(NodeSettings.JobsPerRepoKey, SettingGroups.Jobs, () => ("Jobs per repo", "The most jobs of one repo that run at once, so two heavy builds or test runs of the same repo never share the machine; jobs of other repos take the other slots beside them. 0 for no limit. auto lets a second heavy job of a repo run beside the first when both kinds of command have history and fit the free memory and cores, up to 3 of one repo (auto:<n> for another ceiling); it needs Jobs at once on auto too to start more than the fixed slots", ["1", "2", "3", "0", "auto"]),
                 () => "1", live: true, when: SettingCondition.Not(NodeSettings.MaxJobsKey, "1")),
-            Row(NodeSettings.JobMemoryKey, SettingGroups.Jobs, () => ("Job memory", "The least free memory, in GB, a second job waits for: a floor under the measured need of its kind of command, never a cap; 0 for the measured need alone", ["0", "2", "4", "8"]),
+            Row(NodeSettings.JobMemoryKey, SettingGroups.Jobs, () => ("Job memory", "The least free memory, in GB, a second job waits for: a floor under the measured need of its kind of command, never a cap; 0 for the measured need alone. Under auto it is only the floor for a kind of command with no history yet (8 GB when this is 0); a kind that has run before needs what it measured", ["0", "2", "4", "8"]),
                 () => "0", live: true, when: SettingCondition.Not(NodeSettings.MaxJobsKey, "1")),
             Row(NodeSettings.HeavyMemoryKey, SettingGroups.Jobs, () => ("Heavy memory", "Below this much free memory, in GB, one heavy job (a test run or a solution build) runs on the whole machine, not one per repo. 4 by default; 0 turns it off", ["4", "8", "0"]),
                 () => NodeSettings.HeavyMemoryDefault.ToString(CultureInfo.InvariantCulture), live: true, when: SettingCondition.Not(NodeSettings.MaxJobsKey, "1")),

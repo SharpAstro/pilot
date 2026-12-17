@@ -46,6 +46,13 @@ public static class JobQueue
             return null;
         }
         var running = all.Count(j => j.State == JobState.Running && j.Kept is null);
+        if (queued.Any(j => j.SlotsAuto == true))
+        {
+            // Under auto a count of slots would mislead: what starts is judged by the free memory and cores, and the ceiling is only the most.
+            var autoLine = $"{running} running, auto, at most {slots}";
+            var autoSiblings = queued.Count(j => j.WaitsOnSibling == true);
+            return autoSiblings > 0 ? $"{autoLine}, {autoSiblings} waiting on a sibling hold" : autoLine;
+        }
         var line = $"{running} running of {slots} {(slots == 1 ? "slot" : "slots")}";
         var siblings = queued.Count(j => j.WaitsOnSibling == true);
         var idle = slots - running;
