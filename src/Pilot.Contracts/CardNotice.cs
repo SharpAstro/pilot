@@ -55,7 +55,9 @@ public static partial class CardNotice
         var choices = card.Choices.Length == 0 ? "" : $" Choices: {string.Join(", ", card.Choices.Select((c, i) => $"{i + 1} {Cut(c.Label, 40)}"))}.";
         // What is left of the line once the head, the full stop and the choices are in, less the parentheses and room for any closed by Balanced.
         var room = MaxLine - head.Length - 1 - choices.Length - 3 - 4;
-        var summary = card.Summary is { Length: > 0 } s && s.ReplaceLineEndings(" ").Trim() is { Length: > 0 } said && room >= MinSummary
+        // A card with questions says its options by tag after the question (#953), cut with the rest to the room the line has.
+        var words = card.Summary is { Length: > 0 } ? card.Summary + (card.Questions is { Length: > 0 } qs ? " " + CardAnswers.OptionsLine(qs) : "") : null;
+        var summary = words is { Length: > 0 } s && s.ReplaceLineEndings(" ").Trim() is { Length: > 0 } said && room >= MinSummary
             ? $" ({Balanced(Cut(said, room))})"
             : title.EndsWith(')') ? " ()" : "";
         return $"{head}{summary}.{choices}";

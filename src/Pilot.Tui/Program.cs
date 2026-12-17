@@ -90,7 +90,7 @@ chrome.OnCardsShown = shows =>
 };
 chrome.OnCardsShown(chrome.ClientShowsCards);
 var flights = chrome.Flights;
-chrome.ForTerminal(); // cells cannot draw an arrow or columns of cards: the terminal keeps the lists
+chrome.ForTerminal(); // cells cannot draw an arrow or columns of cards: the terminal keeps the lists, and its choice lists are numbered and have keys
 var jobs = chrome.Jobs;
 var repos = chrome.Repos;
 var pullRequests = chrome.PullRequests;
@@ -220,6 +220,8 @@ async Task CardAsync(string verb, CardRow card, string[] cardArgs)
     Redraw();
 }
 cards.OnAnswer = (card, number) => _ = CardAsync(Verbs.Answer, card, [number.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+// Own words of a list card go the way the window sends them: the choice's number, then the words.
+cards.OnAnswerWords = (card, number, words) => _ = CardAsync(Verbs.Answer, card, [number.ToString(System.Globalization.CultureInfo.InvariantCulture), words]);
 cards.OnDismiss = card => _ = CardAsync(Verbs.Dismiss, card, []);
 cards.CanTell = true;
 cards.OnOpen = url => DashboardCommands.Open(url);
@@ -654,6 +656,8 @@ while (!stop.IsCancellationRequested)
         chrome.Legs = LegBook.For(pages.Flights.Lines, chrome.Legs);
         chrome.ObserveEvents(pages.Jobs, pages.Flights, designReads.Screen(pages.Sessions.Source, now, null), now);
         var cardsOver = bar.Open && (pages.Cards.HasAny || cards.CanTell && !cards.OnChatPage);
+        // A list that is drawn neither in the bar nor on the Notifications page holds no keys.
+        chrome.ShowLists(page, cardsOver);
         bar.RoomUnits = NotificationsHost.TerminalRoom(columns);
         var dockedBar = bar.DockedNow && cardsOver && page != PilotPage.Notifications;
         chat.CellColumns = TerminalFrame.PageColumnsWithBar(columns, bar.DockedNow, dockedBar);

@@ -39,6 +39,7 @@ internal sealed class PageCapture : PixelWidgetBase<RgbaImage>
         if (fontPath is { Length: > 0 })
         {
             widget.FontPath = fontPath;
+            widget.Ui.BoldFontPath = PilotWidgetBase<RgbaImage>.BoldFaceOf(fontPath);
         }
         renderer.FillRectangle(new RectInt(new PointInt(right, bottom), new PointInt(0, 0)), ground);
         widget.PaintLayout(arranged);

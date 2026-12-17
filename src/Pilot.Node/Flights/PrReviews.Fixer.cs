@@ -101,11 +101,11 @@ public sealed partial class PrReviews
             {
                 RaiseOnce(pr, review, CardBin.Ring, DesignKind, subject, $"{pr} ({flight.Code}'s PR): the review asks a question of design",
                     $"{design}{rings}\nNo fixer started: {flight.Code}'s own legs make changes. review fix {pr} <answer> sends its last leg round with the answer, as the card's Answer does.",
-                    choices, DesignSummary(questions));
+                    choices, DesignSummary(questions), DesignQuestions(questions), DesignAnswerAction(true));
                 return;
             }
             RaiseOnce(pr, review, CardBin.Ring, DesignKind, subject, $"{pr}: the review asks a question of design", $"{design}{rings}{reads}\nNo fixer started: this is the author's to decide. An option or Answer in your own words posts the answer on the PR and starts the fixer.",
-                choices, DesignSummary(questions));
+                choices, DesignSummary(questions), DesignQuestions(questions), DesignAnswerAction(false));
             return;
         }
         var rounds = review.FixRound ?? 0;

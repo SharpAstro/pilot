@@ -11,6 +11,24 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
 {
     protected PilotWidgetBase(Renderer<TSurface> renderer) : base(renderer) => ListCursor.Moved += CursorMoved;
 
+    /// <summary>
+    /// The UI face, and the bold one beside it (<see cref="BoldFaceOf"/>) for the runs a page marks bold: without it DIR.Lib draws them in the
+    /// regular face, and a bold label looks like its explanation (#953).
+    /// </summary>
+    public override string FontPath
+    {
+        get => base.FontPath;
+        set
+        {
+            base.FontPath = value;
+            Ui.BoldFontPath = BoldFaceOf(value);
+        }
+    }
+
+    /// <summary>The bold face shipped beside <paramref name="fontPath"/> (<c>DejaVuSans-Bold.ttf</c> beside <c>DejaVuSans.ttf</c>), or null when there is none.</summary>
+    internal static string? BoldFaceOf(string? fontPath) =>
+        fontPath is { Length: > 0 } && Path.ChangeExtension(fontPath, null) + "-Bold" + Path.GetExtension(fontPath) is var bold && File.Exists(bold) ? bold : null;
+
     /// <summary>The lists the page scrolls; a view names them so a cell host can take their scroll bars away.</summary>
     protected virtual IEnumerable<ListScrollController> PageScrolls => [];
 

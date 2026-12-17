@@ -51,7 +51,7 @@ public sealed class CardHoverTests
     }
 
     [Fact]
-    public void ACutOptionButtonEndsInAnEllipsisAndCarriesItsWholeOptionOnHover()
+    public void ALongOptionIsDrawnWholeInItsRowOfTheChoiceList()
     {
         const string whole = "export the variable only when SiblingWatch.ReachedClones(job.Repo) is true, and say so on the job's line in pilot status (jobs in repos with no clones restore packages)";
         var card = Card("the review asks a question of design", "detail") with
@@ -64,9 +64,12 @@ public sealed class CardHoverTests
             ],
         };
 
-        var tips = Tooltips(card);
+        // Two choices of which one is long are a choice list (#953): the whole option is drawn in its row, wrapped and never cut, so it needs no hover.
+        using var renderer = new RgbaImageRenderer(400, 1600);
+        var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
+        var arranged = Layout.Engine.Arrange(view.Tree(CardsScreen.From([card])), new Rect<float>(0, 0, 300, 1600), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
 
-        tips.ShouldContain(whole);
-        tips.ShouldNotContain("Keep a library");
+        ArrangedText.Concat(arranged).ShouldContain(whole);
+        arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldNotContain("Keep a library");
     }
 }

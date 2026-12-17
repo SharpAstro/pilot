@@ -406,7 +406,14 @@ public sealed class ChatCard : BuddyCard
         if (card.State == CardState.Open)
         {
             var asks = false;
-            for (var i = 0; i < card.Choices.Length; i++)
+            var isList = ChoiceListRule.IsList(card);
+            if (isList)
+            {
+                // A list card shows no choice here (ChoiceListRule): one button opens the card, so a stray click on the bubble sends nothing.
+                r.Button(pen, GuiPrefix + card.Id, ChoiceListRule.ChooseLabel, y, w, x);
+                Unit(ButtonHeight + 4);
+            }
+            for (var i = 0; !isList && i < card.Choices.Length; i++)
             {
                 if (card.Choices[i].AsksFor is not null)
                 {
@@ -426,8 +433,11 @@ public sealed class ChatCard : BuddyCard
         {
             Wrapped(card.Outcome is { Length: > 0 } outcome ? $"closed: {outcome}" : "closed", CardTone.Muted, 2, RevealNoteId);
         }
-        r.Link(pen, "Open in the GUI", GuiPrefix + card.Id, y, w, x: x);
-        Unit(lineH);
+        if (card.State != CardState.Open || !ChoiceListRule.IsList(card))
+        {
+            r.Link(pen, "Open in the GUI", GuiPrefix + card.Id, y, w, x: x);
+            Unit(lineH);
+        }
         r.Height = y;
         return r;
     }

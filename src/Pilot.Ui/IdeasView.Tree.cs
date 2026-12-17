@@ -305,6 +305,11 @@ internal sealed partial class IdeasView<TSurface>
         await EditAsync(idea, lines[0], body, _editFrom is { } from ? DateTimeOffset.Parse(from, CultureInfo.InvariantCulture) : null);
     }
 
+    private readonly ChoiceList _askLists = new();
+
+    /// <summary>Whether the page is drawn in a terminal's cells, where its question's rows have no edge (<see cref="ChoiceList.Cells"/>).</summary>
+    public bool Cells { get => _askLists.Cells; set => _askLists.Cells = value; }
+
     // A question the node asked, with its choices as buttons: the first is the node's default, lit.
     private Layout.Node Ask(CardRow card)
     {
@@ -318,9 +323,26 @@ internal sealed partial class IdeasView<TSurface>
             // Both versions, as the node wrote them, one paragraph each line, whole.
             parts.Add(Layout.Builder.VStack([.. card.Detail.ReplaceLineEndings("\n").Split('\n').Select(l => l.Length == 0 ? Layout.Builder.Spacer().RowH(6f) : WrappedProse.Of(l, 12f, P.Body))]).WithGap(2f).WStar());
         }
-        parts.Add(Layout.Builder.WrapH([.. card.Choices.Select((choice, i) =>
-                Layout.Builder.Button(choice.Label, Layout.ButtonKind.Standard, () => OnAnswer?.Invoke(card, i + 1), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:ask:{card.Id}:{i + 1}")))])
-            .WithGap(8f).WithLineGap(4f).WStar());
+        if (ChoiceListRule.IsList(card))
+        {
+            // The shared choice list (no second copy of a radio row): a click picks, the one action sends.
+            var keys = ChoiceList.KeysOf(card);
+            _askLists.Changed = () => Changed?.Invoke();
+            var rows = card.Choices.Select((c, i) => new ListRow(keys[i], c.Label, ChoiceListRule.ExplanationOf(c) is { Length: > 0 } says ? says : null, null, c.Recommended || i == 0, ListRowKind.Option));
+            parts.Add(_askLists.Build(new ChoiceListSpec(card.Id, $"ideas:ask:{card.Id}", [new ListGroup("c", null, ChoiceList.Ordered(rows))])
+            {
+                Ground = P.PanelBg,
+                Button = (picks, label, press) => Layout.Builder.Button(label, Layout.ButtonKind.Standard, press, UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:ask:{card.Id}:{Array.IndexOf(keys, picks[0].Key) + 1}")),
+                Send = picks => OnAnswer?.Invoke(card, Array.IndexOf(keys, picks[0].Key) + 1),
+            }));
+        }
+        else
+        {
+            // Each with what it does under it, on a row of its own, as on the cards panel.
+            parts.Add(Layout.Builder.VStack([.. card.Choices.Select((choice, i) => ChoiceList.Explained(
+                    Layout.Builder.Button(choice.Label, Layout.ButtonKind.Standard, () => OnAnswer?.Invoke(card, i + 1), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:ask:{card.Id}:{i + 1}")), choice, P.PanelBg))])
+                .WithGap(8f).WStar());
+        }
         return Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(P.Held).WFixed(3f).HStar(),
                 Layout.Builder.VStack([.. parts]).WithGap(6f).WStar())

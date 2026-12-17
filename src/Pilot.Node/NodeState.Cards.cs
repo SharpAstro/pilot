@@ -39,7 +39,7 @@ public sealed partial class NodeState
     /// </param>
     /// <param name="process">A busy-process card's process and the ancestors that name its work (PIL1884): the card stores it, and a settled or dismissed card of another process of the same chain holds this raise.</param>
     /// <param name="askedBy">The assistant's session an ask card is about (<see cref="CardKinds.AssistantAsk"/>), and <paramref name="why"/> the message it acted on.</param>
-    public CardRow RaiseCard(CardBin bin, string kind, string subject, string title, string? detail = null, IReadOnlyList<CardChoice>? choices = null, string? link = null, string? askedBy = null, string? why = null, string? summary = null, string? attachment = null, string? attachmentExt = null, string? cause = null, string? aboutCard = null, CardProcess? process = null)
+    public CardRow RaiseCard(CardBin bin, string kind, string subject, string title, string? detail = null, IReadOnlyList<CardChoice>? choices = null, string? link = null, string? askedBy = null, string? why = null, string? summary = null, string? attachment = null, string? attachmentExt = null, string? cause = null, string? aboutCard = null, CardProcess? process = null, CardQuestion[]? questions = null, string? questionsAction = null)
     {
         // PIL1325: a card for a person whose every choice waits on something that clears by itself (a review that starts once the legs
         // land) is a Handled line saying so, not a card to press a refused button on.
@@ -67,7 +67,7 @@ public sealed partial class NodeState
                     {
                         return newest;
                     }
-                    return RaiseCardCore(CardBin.Handled, kind, subject, title, said, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, process: process);
+                    return RaiseCardCore(CardBin.Handled, kind, subject, title, said, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, process: process, questions: questions, questionsAction: questionsAction);
                 }
             }
         }
@@ -79,7 +79,7 @@ public sealed partial class NodeState
         {
             // Filed in Handled, open: no client counts, shows or notifies a Handled card, so a held card is silent until the investigator
             // rings it (PIL1699 cause 3). It is the one open Handled card; UpdateCard moves it to Ring (or leaves it where it is when quieted).
-            var waiting = RaiseCardCore(CardBin.Handled, kind, subject, title, Investigator.HeldLead + detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var made, held: true, process: process);
+            var waiting = RaiseCardCore(CardBin.Handled, kind, subject, title, Investigator.HeldLead + detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var made, held: true, process: process, questions: questions, questionsAction: questionsAction);
             if (made)
             {
                 investigations.Hold(waiting);
@@ -88,9 +88,9 @@ public sealed partial class NodeState
         }
         if (bin != CardBin.Ring || RingJudge is not { CanJudge: true } judge || !RingJudge.Wants(kind, choices) || NodePresses?.Invoke(kind, subject, detail, choices) == true)
         {
-            return RaiseCardCore(bin, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, process: process);
+            return RaiseCardCore(bin, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, process: process, questions: questions, questionsAction: questionsAction);
         }
-        var card = RaiseCardCore(CardBin.ForYou, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var created, process: process);
+        var card = RaiseCardCore(CardBin.ForYou, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var created, process: process, questions: questions, questionsAction: questionsAction);
         // Only a card this call made: an open one of the same kind and subject is returned as it is, and is not judged again.
         if (created)
         {
@@ -117,7 +117,7 @@ public sealed partial class NodeState
     /// </summary>
     public Func<string, string, string?, IReadOnlyList<CardChoice>?, bool>? NodePresses { get; set; }
 
-    private CardRow RaiseCardCore(CardBin bin, string kind, string subject, string title, string? detail, IReadOnlyList<CardChoice>? choices, string? link, string? askedBy, string? why, string? summary, string? attachment, string? attachmentExt, string? cause, string? aboutCard, out bool created, bool held = false, CardProcess? process = null)
+    private CardRow RaiseCardCore(CardBin bin, string kind, string subject, string title, string? detail, IReadOnlyList<CardChoice>? choices, string? link, string? askedBy, string? why, string? summary, string? attachment, string? attachmentExt, string? cause, string? aboutCard, out bool created, bool held = false, CardProcess? process = null, CardQuestion[]? questions = null, string? questionsAction = null)
     {
         created = false;
         // A line is a Handled card born closed; a held card is Handled too but open, and takes the rules of an open card.
@@ -209,6 +209,8 @@ public sealed partial class NodeState
                 Cause = key,
                 AboutCard = aboutCard,
                 Process = process,
+                Questions = questions,
+                QuestionsAction = questions is null ? null : questionsAction,
                 Attachment = attachment,
                 AttachmentExt = attachment is null ? null : attachmentExt,
                 At = now,

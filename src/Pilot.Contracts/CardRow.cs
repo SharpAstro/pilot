@@ -121,6 +121,18 @@ public sealed record CardRow
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CardProcess? Process { get; init; }
 
+    /// <summary>
+    /// The questions the card asks and their options (#953), each recommended first, so a client draws one list per question and sends one
+    /// answer for all of them (<see cref="CardAnswers"/>) through the choice that asks for words. Null on a card that asks none; an older
+    /// client ignores it and keeps the buttons it has.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CardQuestion[]? Questions { get; init; }
+
+    /// <summary>The label of the one action that sends the answer to <see cref="Questions"/> (what the node does with it, in true words); null with no questions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? QuestionsAction { get; init; }
+
     /// <summary>How many characters of a sha the node and its clients show: the node's CommitRefs and the pages cut to this.</summary>
     public const int ShortShaLength = 9;
 }
@@ -219,6 +231,30 @@ public sealed record CardChoice
     /// it when the press brings none of its own. Null for an ordinary button.
     /// </summary>
     public string? Why { get; init; }
+
+    /// <summary>
+    /// What happens next when the choice is pressed, in one or two short plain sentences: what runs, what stops and what the person sees
+    /// next (#953, #955). The node puts it on from one table (<c>ChoiceConsequences</c>) wherever choices are written; a raiser's own wins.
+    /// Null on a record an older release wrote, and left off the wire when unset.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Consequence { get; init; }
+
+    /// <summary>
+    /// What pressing the choice costs, in a sentence of its own (#955): the tokens and dollars of the last run of the leg, else the median of
+    /// the role for a leg of that size, the model in a word, what the flight has used so far, and the state of the week once it is past 90 %.
+    /// Set only on a choice that starts a paid session; it is a field of its own so it can change (a run ended, the week moved) while the
+    /// <see cref="Consequence"/> stays. Null on a record an older release wrote and on a choice that costs nothing, and left off the wire when unset.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Cost { get; init; }
+
+    /// <summary>
+    /// Whether the node recommends this choice (a design option the reviewer marked, #953). Older records read it as false; unset, it is
+    /// left off the wire.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Recommended { get; init; }
 }
 
 /// <summary>Kinds of card a client treats specially, matched by word (<see cref="CardRow.Kind"/>).</summary>

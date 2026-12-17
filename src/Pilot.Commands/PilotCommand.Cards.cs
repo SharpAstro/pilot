@@ -34,6 +34,14 @@ public static partial class PilotCommand
             {
                 text.AppendLine($"      {summary}");
             }
+            // The questions' options by tag (#953), as the row carries them; the numbered choices below stay for pilot answer.
+            if (card.Questions is { Length: > 0 } questions)
+            {
+                foreach (var line in CardAnswers.Lines(questions))
+                {
+                    text.AppendLine($"      {line}");
+                }
+            }
             if (card.Detail is { Length: > 0 } detail)
             {
                 foreach (var line in detail.Split('\n'))
@@ -56,6 +64,16 @@ public static partial class PilotCommand
                 {
                     var status = card.Choices[i].Status is { } s ? $" (checks {s})" : "";
                     text.AppendLine($"      {i + 1}. {card.Choices[i].Label}{status}: pilot answer {card.Id} {i + 1}");
+                    // What the choice does next (#953), on its own line under it.
+                    if (card.Choices[i].Consequence is { Length: > 0 } consequence)
+                    {
+                        text.AppendLine($"         {consequence}");
+                    }
+                    // What it costs (#955), on the line after the consequence.
+                    if (card.Choices[i].Cost is { Length: > 0 } cost)
+                    {
+                        text.AppendLine($"         {cost}");
+                    }
                 }
                 text.AppendLine($"      or: pilot dismiss {card.Id}");
             }

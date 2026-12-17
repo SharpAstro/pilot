@@ -79,7 +79,7 @@ public sealed class DesignAnswerCardTests
                 // A button's label is wrapped in the button when it is long (pilot#677); past its two lines the whole label is on hover.
                 (text.Contains(choice.Label, StringComparison.Ordinal) || arranged.Any(a => a.Node.Tooltip == choice.Label)).ShouldBeTrue(choice.Label);
             }
-            arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.TextInput>().ShouldHaveSingleItem();
+            arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.TextInput>().ShouldBeEmpty("own words open their box in place only once that row is picked (#953)");
             TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
         }
     }

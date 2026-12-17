@@ -250,6 +250,7 @@ internal sealed class PilotChrome<TSurface>
         Notifications.CardButtons = ToastButtons;
         Notifications.CardPage = (card, node) => () => WholeCard(card, node);
         Notifications.EventCard = Cards.EventCard;
+        NotificationsPage.Drawing = Cards.Lists.BeginFrame;
         Cards.PageRepeats = () => Notifications.PageRepeats;
         Cards.PageGrid = () => Notifications.PageGrid;
         Cards.PageNarrow = () => Notifications.PageWidth < NotificationToast.NarrowPage;
@@ -774,11 +775,18 @@ internal sealed class PilotChrome<TSurface>
         || card.Choices.Count(c => c.Status != ChoiceStatus.Unavailable && !ChoiceStatus.IsChip(c.Status)) > shownChoices;
 
     // A staying card's toast keeps its words and carries the card's own plain choices, answered as the panel answers them (Cards.OnAnswer).
+    /// <summary>
+    /// Says where this frame draws the cards' choice lists: in the bar (<paramref name="cardsOver"/>), or on the Notifications <paramref name="page"/>, which draws the
+    /// same cards with the bar collapsed. A list that is drawn in neither holds no keys. pilot-tui calls it every frame.
+    /// </summary>
+    internal void ShowLists(PilotPage page, bool cardsOver) => Cards.Lists.Shown = cardsOver || page == PilotPage.Notifications;
+
     // A toast is a glance: where it leaves part of the card out it says so, with a link to the Notifications page, which lists the whole card
     // (the owner, 2026-11-22: "when in the toaster it should say that some parts are cropped off and provide a link").
     private Func<Layout.Node>? ToastBody(CardRow card, string? node)
     {
-        var plain = card.Choices.Select((choice, i) => (choice, number: i + 1))
+        // A list card shows no choice in a toast: they are in the card the toast leads to (ChoiceListRule).
+        var plain = ChoiceListRule.IsList(card) ? [] : card.Choices.Select((choice, i) => (choice, number: i + 1))
             .Where(c => c.choice.AsksFor is null && c.choice.Status != ChoiceStatus.Unavailable && !ChoiceStatus.IsChip(c.choice.Status)).Take(2).ToArray();
         var cut = ToastCuts(card, plain.Length);
         if (plain.Length == 0 && !cut)
@@ -795,6 +803,13 @@ internal sealed class PilotChrome<TSurface>
     // pressed choice is told by its number. The label is the choice's whole one: the library's button row wraps when the buttons do not fit (DIR.Lib 11.94).
     private Func<IReadOnlyList<Layout.Node>>? ToastButtons(CardRow card, string? node)
     {
+        if (ChoiceListRule.IsList(card))
+        {
+            // One button, which opens the card where its list is: a stray click on a toast never sends a choice of a list.
+            return () => [NotificationsLayout.PrimaryButton(ChoiceListRule.ChooseLabel,
+                card.Bin == CardBin.Ring ? NotificationSeverity.Warn : NotificationSeverity.Info, NotificationsHost.Colors(), NotificationsHost.Style,
+                new HitResult.ButtonHit($"toast:{card.Id}:choose"), () => Show(PilotPage.Notifications))];
+        }
         var plain = card.Choices.Select((choice, i) => (choice, number: i + 1))
             .Where(c => c.choice.AsksFor is null && c.choice.Status != ChoiceStatus.Unavailable && !ChoiceStatus.IsChip(c.choice.Status)).Take(2).ToArray();
         if (plain.Length == 0)
@@ -2169,10 +2184,13 @@ internal sealed class PilotChrome<TSurface>
         Rail.Render(area, cells, active);
     }
 
-    /// <summary>What a terminal cannot draw is turned off: the Flights arrow canvas and the Notifications columns of cards, so both keep their lists. One place for pilot-tui and the terminal sweep.</summary>
+    /// <summary>What a terminal cannot draw is turned off: the Flights arrow canvas and the Notifications columns of cards, so both keep their lists. The
+    /// choice lists say the number of each row, as <c>pilot answer</c> counts them, are chosen by keys, and draw no edge round a row. One place for pilot-tui and the terminal sweep.</summary>
     internal void ForTerminal()
     {
         Flights.CanvasAvailable = false;
         NotificationsPage.GridAvailable = false;
+        Cards.NumberRows = true;
+        Ideas.Cells = true;
     }
 }

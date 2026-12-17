@@ -12,7 +12,7 @@ internal static class WrappedProse
     /// punctuation) with a node of its own, drawn in the word's place: a link in the middle of the sentence. <paramref name="selectable"/>
     /// marks each word's run selectable, for the page whose host offers a selection (a word is a region; the copy joins them as the page reads).
     /// </summary>
-    public static Layout.Node Of(string text, float size, RGBAColor32 color, int maxLines = 0, Func<string, Layout.Node?>? link = null, bool selectable = true, int lineChars = 0, LegText? legs = null, Func<string, LegNamed, Layout.Node?>? legLink = null)
+    public static Layout.Node Of(string text, float size, RGBAColor32 color, int maxLines = 0, Func<string, Layout.Node?>? link = null, bool selectable = true, int lineChars = 0, bool bold = false, LegText? legs = null, Func<string, LegNamed, Layout.Node?>? legLink = null)
     {
         var split = (maxLines > 0 && lineChars > 0 ? Bound(text, maxLines * lineChars) : text).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         // The words that name a leg (#954) carry its tip, each piece of a long one too.
@@ -20,7 +20,7 @@ internal static class WrappedProse
         var words = split
             .SelectMany((word, i) => link?.Invoke(word) is { } linked ? [linked] : named?[i] is { } mentioned && legLink?.Invoke(word, mentioned) is { } own ? [own] : Pieces(word).Select(piece =>
             {
-                var leaf = Layout.Builder.Text(piece, size, color).WAuto().Selectable(selectable);
+                var leaf = (bold ? Layout.Builder.Text(piece, size, color).Bold() : Layout.Builder.Text(piece, size, color)).WAuto().Selectable(selectable);
                 return named?[i] is { } hit && legs is not null ? legs.Tip(leaf, hit, LegWords.Bare(word)) : leaf;
             }))
             .ToArray();

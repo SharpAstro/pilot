@@ -243,17 +243,16 @@ public sealed class ToastPressTests
     }
 
     [Fact]
-    public void ALongLabelIsShownWholeWithNoEllipsis()
+    public void ALongLabelMakesAListCardWhoseToastOffersOneWayToOpenItAndNoChoice()
     {
-        var width = RowWidth;
         using var rig = new Rig(Card(LongLabel));
-        var row = rig.Row(width);
+        var row = rig.Row(RowWidth);
 
-        // The library's button row wraps (DIR.Lib 11.94): the label is the choice's whole one, with no ellipsis and no cut.
-        ArrangedText.Concat(row).ShouldNotContain("…");
-        ArrangedText.Concat(row).Replace(" ", "").ShouldContain(LongLabel.Replace(" ", ""));
-        Actions(row).ShouldContain("toast:c1:1");
-        // Wrapping the buttons inside the toast, and the overlap check over it, are the library layer's: ToastButtonsWrapTests renders the whole toast.
+        // A label past one line makes the card a choice list (ChoiceListRule); a toast then carries one button that opens the card, so a stray click sends nothing (#953).
+        ArrangedText.Concat(row).ShouldContain(ChoiceListRule.ChooseLabel);
+        Actions(row).ShouldContain("toast:c1:choose");
+        Actions(row).ShouldNotContain("toast:c1:1");
+        Actions(row).ShouldNotContain("toast:c1:2");
     }
 
     [Fact]

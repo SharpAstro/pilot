@@ -135,6 +135,8 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>designReads</c> and <c>designAskedAt</c> on a PR review row (pilot #1855): both are nullable, and an older node that drops them when it compacts the snapshot only rings for a design question a round early, without the second read; nothing breaks.
     /// Not bumped for <c>slotsAuto</c> on a queued job row (PIL986): nullable, and an older node that drops it only shows the ceiling of auto as a count of slots until the row is made again; nothing breaks.
     /// Not bumped for <c>coresAverage</c> and <c>coresPeak</c> on a job row (PIL986): both are nullable, and an older node that drops them when it compacts the snapshot only loses the CPU history of past jobs, which the estimate of cores is made from; nothing breaks.
+    /// Not bumped for <c>questions</c> and <c>questionsAction</c> on a card, nor <c>consequence</c>, <c>cost</c> and <c>recommended</c> on its choices (pilot #953, #955): all are nullable or false when missing, and
+    /// an older node that drops them when it compacts the snapshot only shows the card as before (its buttons, no lines under them); the next write of the choices puts the lines on again, and nothing breaks.
     /// Bumped to 17 for <c>node</c> and <c>remoteId</c> on a job row (pilot #229): an older node drops them when it compacts the snapshot, and would then read a mirror row of a job that runs on another node as its own: it would start a queued mirror in the caller's folder, count it in its slots, or end a running one as lost at its next recovery.
     /// </remarks>
     public const int StoreContract = 17;

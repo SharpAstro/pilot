@@ -38,6 +38,9 @@
     <Content Include="Fonts\DejaVuSansMono.ttf" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Fonts\DejaVuSansMono.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Fonts\DejaVuSans.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Its bold face, for the labels a page marks bold (PilotWidgetBase.BoldFaceOf finds it by its name). -->
+    <Content Include="Fonts\DejaVuSans-Bold.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Fonts\DejaVuSans-Bold.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Resources\pilot-256.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Fonts\DejaVuSans.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <!-- What the window shows until it reads a node: the contract's own sample, not a copy of it. -->

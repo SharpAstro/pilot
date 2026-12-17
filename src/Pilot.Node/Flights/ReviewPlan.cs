@@ -64,8 +64,8 @@ public sealed record ReviewPlan(ReviewDepth Depth, string Why)
         return new ReviewPlan(ReviewDepth.Standard, shown);
     }
 
-    /// <summary>A window's used share, or null when the figures are stale, absent, or of a window that has since reset.</summary>
-    private static double? Share(UsageRow? usage, UsageWindow? window, DateTimeOffset now) =>
+    /// <summary>A window's used share, or null when the figures are stale, absent, or of a window that has since reset. Shared with <see cref="ChoiceCosts"/>, so a card reads the week as a review plan does (#955).</summary>
+    internal static double? Share(UsageRow? usage, UsageWindow? window, DateTimeOffset now) =>
         usage is not null && window is not null && now - usage.ReadAt < FreshFor && !(window.ResetsAt is { } resets && resets <= now)
             ? window.UsedPercent
             : null;

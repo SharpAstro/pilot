@@ -134,6 +134,46 @@ public sealed class WaitingOnYouTests
         regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
     }
 
+    /// <summary>pilot-tui draws the question's rows in cells, where an edge would take a row of cells above and below each (#953): a row is as tall as its lines, picked or not.</summary>
+    [Fact]
+    public async Task AQuestionsRowsInTheTerminalAreAsTallAsTheirLinesAndPickingMovesNone()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 800);
+        var chat = Chat(renderer, () => Page(Question(multi: false, lengthen: false)));
+        chat.Cells = true;
+        await Open(chat);
+        (int Y, int Height)[] Rows() => [.. Layout.Engine.Arrange(chat.Tree(), new Rect<int>(0, 0, 160, 160), CellMeasureContext.PixelAuthored)
+            .Where(a => a.Node.Hit is HitResult.ButtonHit { Action: var action } && action.StartsWith("chat:ask:q1:pick:", StringComparison.Ordinal)).Select(a => (a.Bounds.Y, a.Bounds.Height))];
+        var before = Rows();
+        before.Select(r => r.Height).ShouldBe([2, 2, 1], "two options say what they are under their label, the third is its label alone");
+
+        Click(chat, "chat:ask:q1:pick:0:2");
+
+        Rows().ShouldBe(before);
+    }
+
+    /// <summary>The hint under the options goes once one is picked, and the panel stands on the chat's bottom edge: its line stays, so no row moves under the pointer (#953).</summary>
+    [Fact]
+    public async Task PickingAnOptionMovesNoRowInTheWindow()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 800);
+        var chat = Chat(renderer, () => Page(Question(multi: false, lengthen: false)));
+        await Open(chat);
+        (float X, float Y, float Width, float Height)[] Rows()
+        {
+            chat.Render(new RectF32(0, 0, 1280, 800));
+            var regions = new List<ClickableRegion>();
+            chat.CollectPaintedRegions(regions);
+            return [.. regions.Where(r => r.Result is HitResult.ButtonHit { Action: var action } && action.StartsWith("chat:ask:q1:pick:", StringComparison.Ordinal)).Select(r => (r.X, r.Y, r.Width, r.Height))];
+        }
+        var before = Rows();
+        before.Length.ShouldBe(3);
+
+        Click(chat, "chat:ask:q1:pick:0:2");
+
+        Rows().ShouldBe(before);
+    }
+
     [Fact]
     public async Task APromptShowsTheToolAndItsInputWithAllowAndDenyAndAllowAnswersItOnce()
     {
@@ -341,7 +381,7 @@ public sealed class WaitingOnYouTests
         var text = Described(chat);
         text.ShouldContain("Waiting on you");
         text.ShouldContain("Which repo should the flight fly in?");
-        text.ShouldContain("○ tianwen");
+        System.Text.RegularExpressions.Regex.IsMatch(text, @"○\s*tianwen").ShouldBeTrue("an option is a radio row (the shared choice list)");
         text.ShouldContain("Other");
         text.ShouldContain("Choose an option or write your own.");
         // Nothing chosen: no Send answer to press, and Decline is there.
@@ -350,13 +390,13 @@ public sealed class WaitingOnYouTests
         before.ShouldContain("chat:ask:q1:deny");
 
         Click(chat, "chat:ask:q1:pick:0:2");
-        Described(chat).ShouldContain("● pilot");
+        System.Text.RegularExpressions.Regex.IsMatch(Described(chat), @"●\s*pilot").ShouldBeTrue();
         Actions(chat).ShouldContain("chat:ask:q1:answer");
         Click(chat, "chat:ask:q1:pick:0:1");
         // One choice: the other is let go.
         var after = Described(chat);
-        after.ShouldContain("● tianwen");
-        after.ShouldContain("○ pilot");
+        System.Text.RegularExpressions.Regex.IsMatch(after, @"●\s*tianwen").ShouldBeTrue();
+        System.Text.RegularExpressions.Regex.IsMatch(after, @"○\s*pilot").ShouldBeTrue();
 
         Click(chat, "chat:ask:q1:answer");
         await Until(() => answers.Count == 1);
