@@ -22,7 +22,7 @@ public sealed partial class NodeState
     }
 
     /// <summary>
-    /// The jobs of this node's own, newest first: <see cref="Jobs"/> without the mirror rows (<see cref="JobRow.Node"/>) of jobs that run on another node (pilot #229).
+    /// The jobs of this node's own, newest first: <see cref="Jobs"/> without the mirror rows (<see cref="JobRow.Node"/>) of jobs that run on another node (pilot #229) and the rows of checks that run on CI (<see cref="JobRow.Ci"/>, PIL987).
     /// Every path that starts, recovers, counts, holds or kills a job reads this, never <see cref="Jobs"/>: a mirror row has no process, slot or log here. The readers
     /// that ask what a session still waits on read <see cref="Jobs"/>, which keeps the mirror rows. The array is shared and must not be changed.
     /// </summary>
@@ -30,7 +30,7 @@ public sealed partial class NodeState
     {
         lock (_gate)
         {
-            return _localJobsNewestFirst ??= [.. Jobs().Where(j => !j.IsMirror)];
+            return _localJobsNewestFirst ??= [.. Jobs().Where(j => !j.IsMirror && !j.IsOnCi)];
         }
     }
 

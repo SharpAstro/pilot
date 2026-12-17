@@ -467,6 +467,17 @@ public interface IGitHub
     Task CancelRunAsync(string repoPath, long runId, CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>
+    /// Starts workflow file <paramref name="workflow"/> (<c>dotnet.yml</c>) on <paramref name="branch"/> by its <c>workflow_dispatch</c> trigger (PIL987); the run
+    /// is then listed by <see cref="WorkflowRunsAsync"/> for the branch's head. The default refuses: a client that cannot dispatch says so.
+    /// </summary>
+    /// <exception cref="FlightException">GitHub refused it (no such trigger on the branch's workflow, no permission).</exception>
+    Task DispatchWorkflowAsync(string repoPath, string workflow, string branch, CancellationToken cancellationToken) =>
+        throw new FlightException("this GitHub client cannot dispatch a workflow");
+
+    /// <summary>Whether the repo at <paramref name="repoPath"/> is public (hosted runners on a public repo cost nothing); false when it is private or GitHub would not say.</summary>
+    Task<bool> RepoPublicAsync(string repoPath, CancellationToken cancellationToken) => Task.FromResult(false);
+
+    /// <summary>
     /// Runs the failed jobs of workflow run <paramref name="runId"/> again (<c>gh run rerun --failed</c>). The default does nothing, as a gh
     /// that cannot; a failure is a <see cref="FlightException"/>.
     /// </summary>

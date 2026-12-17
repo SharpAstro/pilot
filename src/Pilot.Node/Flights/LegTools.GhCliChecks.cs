@@ -567,6 +567,21 @@ public sealed partial class GhCli
             : [.. output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(r => r.StartsWith("refs/heads/", StringComparison.Ordinal) ? r["refs/heads/".Length..] : r)];
     }
 
+    public async Task DispatchWorkflowAsync(string repoPath, string workflow, string branch, CancellationToken cancellationToken)
+    {
+        var (exit, output, error) = await RunAsync(["workflow", "run", workflow, "--ref", branch], repoPath, cancellationToken);
+        if (exit != 0)
+        {
+            throw new FlightException($"GitHub would not dispatch {workflow} on {branch}: {(error.Trim().Length > 0 ? error : output).Trim()}");
+        }
+    }
+
+    public async Task<bool> RepoPublicAsync(string repoPath, CancellationToken cancellationToken)
+    {
+        var (exit, output, _) = await RunAsync(["api", "repos/{owner}/{repo}", "--jq", ".private"], repoPath, cancellationToken);
+        return exit == 0 && output.Trim() == "false";
+    }
+
     public async Task CancelRunAsync(string repoPath, long runId, CancellationToken cancellationToken)
     {
         var (exit, output, error) = await RunAsync(["api", "-X", "POST", $"repos/{{owner}}/{{repo}}/actions/runs/{runId}/cancel"], repoPath, cancellationToken);
