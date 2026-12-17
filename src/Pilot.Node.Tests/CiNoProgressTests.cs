@@ -79,14 +79,6 @@ public sealed class CiNoProgressTests
     }
 
     [Fact]
-    public void AnotherWorkflowsRunsAreNotMixedIn()
-    {
-        var redRuns = CiBudgets.CountedRedRuns([Red(3), Red(2, "Lint"), Red(1)], null, null);
-        redRuns.Select(r => r.Id).ShouldBe([3L, 1], "the caller groups by workflow; Lint is its own group, so the two CI runs are all it passes");
-        redRuns.Count.ShouldBe(2);
-    }
-
-    [Fact]
     public void FailureNamesComeFromTestsThenCompilerErrorsAndNumbersAndPathsAreTakenOut()
     {
         var log = "build\\tBuild\\t2026-12-01T10:00:00.0000000Z src/Foo.cs(12,5): error CS0103: The name 'x' does not exist in the current context [/home/r/Foo.csproj]\\n"

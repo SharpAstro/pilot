@@ -588,4 +588,61 @@ public sealed class CiBudgetTests : ReviewTestsBase
         F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull();
         CapCards().Single().State.ShouldBe(dismissed ? CardState.Closed : CardState.Open);
     }
+
+    // A git that holds files by "ref:path" and knows the refs named in Refs, as git show and rev-parse answer for them.
+    private sealed class FilesGit(Dictionary<string, string> files, params string[] refs) : IGit
+    {
+        public Task<GitRun> RunAsync(IReadOnlyList<string> args, string cwd, CancellationToken cancellationToken) => Task.FromResult(args switch
+        {
+            ["show", var at] when files.TryGetValue(at, out var text) => new GitRun(0, text, ""),
+            ["rev-parse", .., var reference] when refs.Any(r => reference.StartsWith(r + "^", StringComparison.Ordinal)) => new GitRun(0, "sha", ""),
+            _ => new GitRun(128, "", "fatal: not found"),
+        });
+    }
+
+    private const string Soak = ".github/workflows/soak.yml";
+
+    private async Task<FlightRow> WithSoakRun(string issue, string? baseText)
+    {
+        var flight = await Flying(issue);
+        _github.CiRuns[flight.Branch] = [CiOf(1, 5, "success", "Soak", path: Soak, @event: "pull_request")];
+        var files = new Dictionary<string, string> { [$"{flight.Branch}:{Soak}"] = "on:\n  pull_request:\njobs:\n  a: {}\n" };
+        if (baseText is not null)
+        {
+            files[$"origin/{flight.Base}:{Soak}"] = baseText;
+        }
+        _soakGit = new FilesGit(files, flight.Branch, $"origin/{flight.Base}", flight.Base);
+        return flight;
+    }
+
+    private IGit? _soakGit;
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ARunFromAWorkflowTheFlightsOwnDiffMadeTriggerStopsItAndOneCardNamesTheFile()
+    {
+        var flight = await WithSoakRun("75", "on:\n  workflow_dispatch:\n");
+        var checks = Checks();
+        checks.Git = _soakGit;
+
+        await checks.LookAtCiAsync(Ct);
+
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull().ShouldContain(Soak);
+        CapCards().ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain(Soak);
+        await Should.ThrowAsync<FlightException>(() => _legs.PushAsync(F(flight.Code), Ct));
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task TheSameWorkflowTriggeringAtTheBaseTooDoesNotStopIt()
+    {
+        var flight = await WithSoakRun("76", "on:\n  pull_request:\n");
+        var checks = Checks();
+        checks.Git = _soakGit;
+
+        await checks.LookAtCiAsync(Ct);
+
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull();
+        CapCards().ShouldBeEmpty();
+    }
 }

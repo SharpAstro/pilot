@@ -1671,7 +1671,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 state.PutFlight(current with { Ci = counted });
                 state.CloseCardsAbout(subject, "the CI cap was set again", CiBudgets.CapKind);
                 state.RaiseCard(CardBin.ForYou, CiBudgets.CapKind, subject, $"{flight.Code}: CI stopped, {CiBudgets.Numbers(counted)}",
-                    $"{flight.Code}: {why}. Nothing more is pushed for this flight until you answer: let it go on, or have the controller merge only its passing legs, or break it into smaller flights. {CiBudgets.DismissKeepsStop(flight.Code)}",
+                    $"{flight.Code}: {why}. Nothing more is pushed for this flight until you answer: allow it to continue, or have the controller merge only its passing legs, or break it into smaller flights. {CiBudgets.DismissKeepsStop(flight.Code)}",
                     [
                         new CardChoice { Label = "Let it go on", Verb = Verbs.CiBudget, Target = subject, Args = [Verbs.CiContinue] },
                         new CardChoice { Label = "Land the green legs", Verb = Verbs.CiBudget, Target = subject, Args = [Verbs.CiLandGreen] },

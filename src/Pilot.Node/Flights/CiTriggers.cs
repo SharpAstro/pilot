@@ -167,7 +167,7 @@ public static partial class CiTriggers
         return line.TrimEnd();
     }
 
-    [GeneratedRegex(@"^(?:on|""on"")\s*:(?<rest>.*)$")]
+    [GeneratedRegex(@"^(?:on|""on""|'on')\s*:(?<rest>.*)$")]
     private static partial Regex OnKey();
 
     [GeneratedRegex(@"^\s*(?<key>""[^""]+""|'[^']+'|[A-Za-z0-9_.-]+)\s*:(?<rest>.*)$")]
