@@ -337,7 +337,8 @@ public sealed partial class LegCommander
         }
         if (!push.Ok)
         {
-            if (GitHubReach.IsUnreachable($"{push.Error}\n{push.Output}"))
+            // Git's own lines only: "remote: ..." is a hook's output on the server (or a quoted text), which may name such a word for another cause.
+            if (GitHubReach.IsUnreachable(string.Join('\n', push.Error.Split('\n').Where(l => !l.StartsWith("remote:", StringComparison.Ordinal)))))
             {
                 // The push never reached GitHub (#1934): an outage, asked again, nobody's card.
                 throw new GitHubUnreachableException($"git could not push {flight.Branch}: GitHub cannot be reached, and the node asks again ({push.Why})");

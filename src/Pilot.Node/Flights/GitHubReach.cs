@@ -55,7 +55,7 @@ public sealed partial class GitHubReach(TimeProvider time)
         "error connecting to", "no such host", "could not resolve host", "unable to resolve host", "temporary failure in name resolution",
         "connection refused", "actively refused", "connection reset", "forcibly closed", "unreachable network", "network is unreachable",
         "failed to connect to", "dial tcp", "i/o timeout", "tls handshake timeout", "connectex", "wsarecv", "connection timed out",
-        "a connection attempt failed", "gh timed out",
+        "a connection attempt failed", "gh timed out", "no route to host", "context deadline exceeded", "unexpected eof",
     ];
 
     [GeneratedRegex(@"\bHTTP [1-5]\d\d\b", RegexOptions.IgnoreCase)]

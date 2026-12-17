@@ -218,6 +218,157 @@ public sealed class GitHubUnreachableTests : LegCommanderTestsBase
         _github.Dequeued.ShouldBeEmpty();
     }
 
+    private async Task<FlightRow> OpenPrReadyToPush()
+    {
+        await PrOpenNextLegPlanned();
+        _state.PutLeg(L("render") with { State = LegState.Done });
+        return _state.Flights().Single();
+    }
+
+    // The pushes the node's git was asked for, each answered by <paramref name="answer"/> (null: the model answers).
+    private List<string> Pushes(Func<GitRun>? answer = null)
+    {
+        var pushes = new List<string>();
+        ((TestGit)_git).Intercept = (args, _) =>
+        {
+            if (args is ["push", ..])
+            {
+                pushes.Add(string.Join(' ', args));
+                return answer?.Invoke();
+            }
+            return null;
+        };
+        return pushes;
+    }
+
+    private async Task<CommandResult> OpenPrOfTheFlight(FlightRow flight) => await Leg(Verbs.OpenPr, Verbs.FlightTarget(flight.Code));
+
+    [Fact]
+    public async Task APushWhoseDisarmMeetsTheOutageAnswersWayUnreachableNeverMayBeArmedAndPushesNothing()
+    {
+        var flight = await OpenPrReadyToPush();
+        var pushes = Pushes();
+        _github.AutoMergeArmed.Enqueue((63, PrHead, "squash"));
+        _github.DisarmFailure = Down;
+
+        var result = await OpenPrOfTheFlight(flight);
+
+        result.Way.ShouldBe(RefusalWays.Unreachable);
+        var said = result.Error.ShouldNotBeNull();
+        said.ShouldContain("is not pushed");
+        said.ShouldContain("auto-merge on #63 could not be turned off");
+        said.ShouldContain("GitHub cannot be reached");
+        said.ShouldNotContain("may be armed");
+        said.ShouldNotContain("switch it off");
+        pushes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APushWhosePrReadCameBackEmptyWhileGitHubIsDownIsRefusedAndPushesNothing()
+    {
+        var flight = await OpenPrReadyToPush();
+        var pushes = Pushes();
+        _github.Pr = null;
+        _reach.Saw(1, "error connecting to api.github.com");
+
+        var result = await OpenPrOfTheFlight(flight);
+
+        result.Way.ShouldBe(RefusalWays.Unreachable);
+        result.Error.ShouldNotBeNull().ShouldContain("GitHub cannot be reached");
+        pushes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APushWhoseQueueReadCameBackEmptyWhileGitHubIsDownIsRefusedNotReadAsNotQueuedAndPushesNothing()
+    {
+        var flight = await OpenPrReadyToPush();
+        var pushes = Pushes();
+        _github.Queue = null;
+        _reach.Saw(1, "error connecting to api.github.com");
+
+        var result = await OpenPrOfTheFlight(flight);
+
+        result.Way.ShouldBe(RefusalWays.Unreachable);
+        result.Error.ShouldNotBeNull().ShouldContain("could not be read");
+        _github.Dequeued.ShouldBeEmpty();
+        pushes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APushWhoseArmedReadCameBackUnknownWhileGitHubIsDownIsRefusedAndPushesNothing()
+    {
+        var flight = await OpenPrReadyToPush();
+        var pushes = Pushes();
+        _github.ArmedUnknown = true;
+        _reach.Saw(1, "error connecting to api.github.com");
+
+        var result = await OpenPrOfTheFlight(flight);
+
+        result.Way.ShouldBe(RefusalWays.Unreachable);
+        result.Error.ShouldNotBeNull().ShouldContain("GitHub cannot be reached");
+        pushes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APushThatGitCouldNotSendForWantOfGitHubAnswersWayUnreachableInWordsOfItsOwn()
+    {
+        var flight = await OpenPrReadyToPush();
+        var pushes = Pushes(() => new GitRun(128, "", "fatal: unable to access 'https://github.com/x/tianwen.git/': Could not resolve host: github.com"));
+
+        var result = await OpenPrOfTheFlight(flight);
+
+        result.Way.ShouldBe(RefusalWays.Unreachable);
+        var said = result.Error.ShouldNotBeNull();
+        said.ShouldContain("git could not push");
+        said.ShouldContain("GitHub cannot be reached");
+        said.ShouldContain("asks again");
+        pushes.ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public async Task APushWhoseRemoteHookOutputMerelyQuotesAnUnreachableWordIsAPlainRefusalNeverTheOutage()
+    {
+        var flight = await OpenPrReadyToPush();
+        Pushes(() => new GitRun(1, "", "remote: error: the hook's test said dial tcp 127.0.0.1:5000: connection refused\n ! [remote rejected] HEAD -> flight/x (pre-receive hook declined)\nerror: failed to push some refs"));
+
+        var result = await OpenPrOfTheFlight(flight);
+
+        result.Ok.ShouldBeFalse();
+        result.Way.ShouldNotBe(RefusalWays.Unreachable);
+        result.Error.ShouldNotBeNull().ShouldNotContain("GitHub cannot be reached");
+    }
+
+    [Fact]
+    public async Task ACheckTailThatSaysAnUnreachableWordWithNoGhPrefixIsRefusedAsBeforeNeverAsTheOutage()
+    {
+        await PrOpenNextLegPlanned();
+        _state.PutLeg(L("render") with { State = LegState.Done });
+        var flight = _state.Flights().Single() with { PullRequest = null, PullRequestUrl = null };
+        _state.PutFlight(flight);
+        _github.CreateThrows = new FlightException("the check failed: Failed ClientTests.Connects: dial tcp 127.0.0.1:5000: connectex: connection refused");
+
+        var result = await OpenPrOfTheFlight(flight);
+
+        result.Ok.ShouldBeFalse();
+        result.Way.ShouldNotBe(RefusalWays.Unreachable);
+    }
+
+    [Fact]
+    public async Task AGhFailureWithNoAnswerSaysGitHubCannotBeReachedAndTheNodeAsksAgainKeepingGhsWords()
+    {
+        var ex = await Should.ThrowAsync<GitHubUnreachableException>(() => Gh("error connecting to api.github.com").PullRequestAsync("repo", "flight/x", CancellationToken.None));
+        ex.Message.ShouldContain("error connecting to api.github.com");
+        ex.Message.ShouldContain("GitHub cannot be reached");
+        ex.Message.ShouldContain("asks again");
+        new GitHubUnreachableException("a: GitHub cannot be reached since 04:00Z, and the node asks again").Message.ShouldBe("a: GitHub cannot be reached since 04:00Z, and the node asks again");
+    }
+
+    [Theory]
+    [InlineData("dial tcp 10.0.0.1:443: connect: no route to host")]
+    [InlineData("Post \"https://api.github.com/graphql\": context deadline exceeded")]
+    [InlineData("error: unexpected EOF")]
+    public void TheReaderTakesTheOtherCommonWordsForAnUnreachableGitHub(string said) => GitHubReach.IsUnreachable(said).ShouldBeTrue();
+
     [Fact]
     public void TheWayIsOneTheNodeKeepsOnACommandResult() => RefusalWays.Is(RefusalWays.Unreachable).ShouldBeTrue();
 

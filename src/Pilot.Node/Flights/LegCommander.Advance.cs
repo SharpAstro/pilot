@@ -50,6 +50,8 @@ public sealed partial class LegCommander
     private void Latch(string code, string key)
     {
         _rung[code] = key;
+        // A step latched is no longer waiting for GitHub, whatever an earlier outage stamped.
+        ClearGitHubAway(code);
         var legs = state.Legs(code).Where(l => l.Queued is not null || l.QueuedAt is not null).ToList();
         if (legs.Count == 0 && state.Flights().FirstOrDefault(f => f.Code == code) is not { Queued: not null } and not { QueuedAt: not null })
         {
@@ -257,6 +259,8 @@ public sealed partial class LegCommander
             {
                 HoldReplacesWait(current.Code, StartedLegOf(step), Gate.HeldAnswer(heldBy), review: step.Verb == Verbs.StartReview);
             }
+            // The step is not tried, so it waits for nothing from GitHub: a stamp from an earlier outage would still say so.
+            ClearGitHubAway(current.Code);
             return;
         }
         if (latched)
@@ -272,6 +276,7 @@ public sealed partial class LegCommander
                 {
                     HoldReplacesWait(current.Code, StartedLegOf(step), PauseReason(heldUntil), review: step.Verb == Verbs.StartReview);
                 }
+                ClearGitHubAway(current.Code);
                 return;
             }
         }

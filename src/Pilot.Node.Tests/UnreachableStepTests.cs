@@ -244,6 +244,15 @@ public sealed class UnreachableStepTestsOfOpenPrAndUnreadHead : ReviewTestsBase
         _legs.MissedOnceOf(code).ShouldBeNull();
         F(code).GitHubAwaySince.ShouldNotBeNull();
         F(code).PullRequest.ShouldBeNull();
+        // The open asked by hand: a gh open that cannot connect says that GitHub cannot be reached and the node asks again, with gh's words kept.
+        // GitHub answered a read meanwhile, so the push guard passes and the open itself is what fails.
+        _reach.Saw(0, "");
+        var byHand = await Run(Verbs.OpenPr, Verbs.FlightTarget(code), "controller");
+        byHand.Way.ShouldBe(RefusalWays.Unreachable);
+        var said = byHand.Error.ShouldNotBeNull();
+        said.ShouldContain("error connecting to api.github.com");
+        said.ShouldContain("GitHub cannot be reached");
+        said.ShouldContain("asks again");
 
         _github.CreateThrows = null;
         _reach.Saw(0, "");

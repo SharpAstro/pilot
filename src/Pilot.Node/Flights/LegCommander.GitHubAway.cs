@@ -68,6 +68,11 @@ public sealed partial class LegCommander
             return;
         }
         var waiting = state.Flights().Count(f => f.GitHubAwaySince is not null);
+        // Raised only while a flight waits: a single failed call on a quiet node, with no later gh call, has nobody to tell.
+        if (waiting == 0)
+        {
+            return;
+        }
         var when = down.UtcDateTime.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         state.RaiseCard(CardBin.ForYou, GitHubUnreachableKind, target, $"GitHub cannot be reached since {when}Z",
             $"GitHub unreachable since {down:O}; {waiting} flight(s) wait for it",
