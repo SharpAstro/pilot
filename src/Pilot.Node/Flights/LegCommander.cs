@@ -280,8 +280,7 @@ public sealed partial class LegCommander(
                     removedSubTask = Remove(command);
                     break;
                 case Verbs.StartLeg:
-                    await StartAsync(command, cancellationToken);
-                    LiftLatch(CodeOf(command.Target));
+                    await Lifting(command.Target, StartAsync(command, cancellationToken));
                     break;
                 case Verbs.ValidateLeg:
                     await ValidateAsync(command, cancellationToken);
@@ -314,8 +313,7 @@ public sealed partial class LegCommander(
                     (made, way) = await RerunChecksAsync(command, cancellationToken);
                     break;
                 case Verbs.OpenPr:
-                    await OpenPrAsync(command, cancellationToken);
-                    LiftLatch(CodeOf(command.Target));
+                    await Lifting(command.Target, OpenPrAsync(command, cancellationToken));
                     break;
                 case Verbs.AddArtifact:
                     AddArtifact(command);
@@ -338,13 +336,12 @@ public sealed partial class LegCommander(
                         {
                             break;
                         }
-                        await PushAndReviewAsync(flight, planeHead: null, cancellationToken);
+                        await Lifting(command.Target, PushAndReviewAsync(flight, planeHead: null, cancellationToken));
                     }
                     else
                     {
-                        await StartReviewAsync(FlightOf(command.Target), cancellationToken, who: command.Who);
+                        await Lifting(command.Target, StartReviewAsync(FlightOf(command.Target), cancellationToken, who: command.Who));
                     }
-                    LiftLatch(CodeOf(command.Target));
                     break;
                 case Verbs.AllowRound:
                     made = await AllowRoundAsync(command, cancellationToken);

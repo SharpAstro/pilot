@@ -46,7 +46,7 @@ public sealed partial class LegCommander
         if (toWorker)
         {
             RefuseIfOnHold(flight.Code);
-            if (!MergeMayStand(flight)
+            if (!KnownMerge.MayStand(state, flight)
                 && AdmissionWaits(AdmissionRole.Worker, WorkerModel(leg), flight, leg, leg.Validator is { } validating0 ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { validating0 } : null, look: true))
             {
                 return;
@@ -89,13 +89,6 @@ public sealed partial class LegCommander
         }
         StartWorker(flight, leg, legs);
     }
-
-    /// <summary>Whether anything the node knows says the flight's merge stands: armed on the node, in its merge queue, or armed or queued on the pull requests page.</summary>
-    private bool MergeMayStand(FlightRow flight) =>
-        flight.MergeWhenGreen is not null
-        || state.Merges().Any(m => string.Equals(m.Flight, flight.Code, StringComparison.OrdinalIgnoreCase))
-        || state.PullRequests()?.PullRequests.Any(r => string.Equals(r.Flight, flight.Code, StringComparison.OrdinalIgnoreCase)
-            && (r.AutoMerge || r.Kind is PullRequestKind.Armed or PullRequestKind.InMergeQueue)) == true;
 
     /// <summary>
     /// Whether a start-leg is the person's for the 5-hour start gate (#1505): a command carrying their word

@@ -66,7 +66,14 @@ public sealed partial class LegCommander
         state.UpdateFlight(code, f => f with { Queued = null, QueuedAt = null, QueuedSince = null, QueuedBehind = null });
     }
 
-    /// <summary>A start-leg, start-review or open-pr of the flight that went through (also one that only came to wait for admission) lifts its latch and noted miss: the sweep takes the step once its turn comes.</summary>
+    /// <summary>Awaits a start-leg, start-review or open-pr step; one that went through lifts the flight's latch (an exception skips the lift).</summary>
+    private async Task Lifting(string target, Task step)
+    {
+        await step;
+        LiftLatch(CodeOf(target));
+    }
+
+    /// <summary>A step of the flight that went through (also one that only came to wait for admission) lifts its latch and noted miss: the sweep takes the step once its turn comes.</summary>
     private void LiftLatch(string code)
     {
         _rung.TryRemove(code, out _);
