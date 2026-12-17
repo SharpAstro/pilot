@@ -2121,19 +2121,25 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             return null;
         }
-        // The clones the jobs ahead claim, as StartWhatCan does: a held job claims its own, and a job that would start but shares one
-        // with a held job ahead is passed over and claims its own too, so a job behind it waits for it (PIL762).
+        // The clones the jobs ahead claim, as StartWhatCan does: a held job claims its own, and a job that would start but is passed over
+        // (it shares a clone with a held job ahead, or keeps the session order of one) claims its own too, so a job behind it waits for it (PIL762).
         var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var orders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < at; i++)
         {
             var ahead = _queue[i];
             var theirs = SiblingsFor(ahead);
-            var claims = whys[i] is not null ? !HoldsNothingBehindIt(ahead) : theirs.Any(claimed.Contains);
+            var orderHeld = OrderKey(ahead) is { } key && orders.Contains(key);
+            var claims = whys[i] is not null ? !HoldsNothingBehindIt(ahead) : orderHeld || theirs.Any(claimed.Contains);
             if (!claims)
             {
                 continue;
             }
             claimed.UnionWith(theirs);
+            if (OrderKey(ahead) is { } aheadKey)
+            {
+                orders.Add(aheadKey);
+            }
             var shared = theirs.Where(c => mine.Contains(c, StringComparer.OrdinalIgnoreCase)).Select(Path.GetFileName).ToList();
             if (shared.Count > 0)
             {

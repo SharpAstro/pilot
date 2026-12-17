@@ -260,14 +260,17 @@ public sealed class MergedUnderLegTests : IDisposable
         Git(Repo, "push", "-q", "origin", "main");
 
         // The first open-pr merges the base into the plane, then its push is refused by the remote.
+        // Both sides refuse with the same stderr line, as GitHub does: a bare exit 1 on real git would reach the node as a refusal
+        // with no GH006 text, a different path from the model's (R1.1).
+        const string Refusal = "error: GH006: Protected branch update failed for refs/heads/flight/tia1.";
         var hook = Path.Combine(Origin, "hooks", "pre-receive");
         if (_testGit.Fake is { } model)
         {
-            model.PreReceive = _ => ["error: GH006: Protected branch update failed for refs/heads/flight/tia1."];
+            model.PreReceive = _ => [Refusal];
         }
         else
         {
-            TestDirs.WriteHook(hook, "#!/bin/sh\nexit 1\n");
+            TestDirs.WriteHook(hook, $"#!/bin/sh\necho '{Refusal}' >&2\nexit 1\n");
         }
         var refused = await Send(node, Verbs.OpenPr, Subject);
         refused.Error.ShouldNotBeNull(Said(refused));
