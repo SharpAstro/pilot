@@ -178,7 +178,7 @@ public sealed class RowTextPressTests
 
         window.Send(new InputEvent.MouseDown(id.X + 1f, y));
         window.Send(new InputEvent.MouseMove(id.X + 6f, y));
-        window.Chrome.Jobs.PageSelection.Dragging.ShouldBeTrue();
+        window.Chrome.Jobs.Selection.Dragging.ShouldBeTrue();
         window.Send(new InputEvent.MouseUp(id.X + 6f, y));
     }
 
@@ -193,18 +193,18 @@ public sealed class RowTextPressTests
         var (x, y) = Middle(id);
 
         window.Send(new InputEvent.MouseDown(x, y));
-        window.Chrome.Jobs.PageSelection.Pending.ShouldBeTrue();
+        window.Chrome.Jobs.Selection.Pending.ShouldBeTrue();
         // Leave the page with the button held: the page is left, and the release lands wherever.
         window.Chrome.Show(PilotPage.Home);
         window.Render();
         window.Send(new InputEvent.MouseUp(x + 400f, y));
         window.Chrome.Show(PilotPage.Jobs);
         window.Render();
-        window.Chrome.Jobs.PageSelection.Pending.ShouldBeFalse();
+        window.Chrome.Jobs.Selection.Pending.ShouldBeFalse();
 
         window.Send(new InputEvent.MouseMove(x + 30f, y));
         window.Send(new InputEvent.MouseMove(x + 60f, y));
-        window.Chrome.Jobs.PageSelection.Dragging.ShouldBeFalse();
+        window.Chrome.Jobs.Selection.Dragging.ShouldBeFalse();
         ctrlC();
         copied.ShouldBeEmpty();
     }

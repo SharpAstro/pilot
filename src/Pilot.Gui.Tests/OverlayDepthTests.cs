@@ -164,7 +164,7 @@ public sealed class OverlayDepthTests
                 continue;
             }
             rig.Drag(at.Value, (at.Value.X + 40f, at.Value.Y));
-            view.PageSelection.HasSelection.ShouldBeFalse($"the toast is above the text of {page}");
+            view.Selection.HasSelection.ShouldBeFalse($"the toast is above the text of {page}");
             return;
         }
         throw new Xunit.Sdk.XunitException("no page text lies under the toast on " + string.Join(", ", tried));
@@ -178,7 +178,7 @@ public sealed class OverlayDepthTests
         var at = (X: button.X + button.Width / 2f, Y: button.Y + button.Height / 2f);
         rig.Drag(at, at);
         rig.Answered.ShouldNotBeNull();
-        rig.Chrome.Jobs.PageSelection.HasSelection.ShouldBeFalse();
+        rig.Chrome.Jobs.Selection.HasSelection.ShouldBeFalse();
     }
 
     [Fact]
@@ -202,7 +202,7 @@ public sealed class OverlayDepthTests
         using var rig = new Rig(PilotPage.Jobs, BarStates.Over, CardsScreen.From([Card("c1")]));
         var at = rig.CoveredPageText(rig.Chrome.Jobs);
         rig.Drag(at, (at.X + 40f, at.Y));
-        rig.Chrome.Jobs.PageSelection.HasSelection.ShouldBeFalse("the bar is above the text");
+        rig.Chrome.Jobs.Selection.HasSelection.ShouldBeFalse("the bar is above the text");
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public sealed class OverlayDepthTests
         using var rig = new Rig(PilotPage.Home, BarStates.Collapsed, CardsScreen.Empty);
         var text = rig.Chrome.Home.SelectableTextRegions.ToArray().First(t => t.Text.Trim().Length > 3);
         rig.Drag((text.X + 0.5f, text.Y + text.Height / 2f), (text.X + text.Width - 0.5f, text.Y + text.Height / 2f));
-        rig.Chrome.Home.PageSelection.HasSelection.ShouldBeTrue();
+        rig.Chrome.Home.Selection.HasSelection.ShouldBeTrue();
     }
 
     [Fact]
@@ -221,7 +221,7 @@ public sealed class OverlayDepthTests
         rig.Chrome.ShowsCards.ShouldBeTrue();
         var text = rig.Chrome.Cards.SelectableTextRegions.ToArray().First(t => t.Text.Trim().Length > 3);
         rig.Drag((text.X + 0.5f, text.Y + text.Height / 2f), (text.X + text.Width - 0.5f, text.Y + text.Height / 2f));
-        rig.Chrome.Cards.PageSelection.HasSelection.ShouldBeTrue();
+        rig.Chrome.Cards.Selection.HasSelection.ShouldBeTrue();
     }
 
     [Fact]

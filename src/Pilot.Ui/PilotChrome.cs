@@ -1363,11 +1363,11 @@ internal sealed class PilotChrome<TSurface>
         PilotWidgetBase<TSurface> target = page;
         if (panel is not null)
         {
-            if (page.PageSelection.Dragging || page.PageSelection.Pending)
+            if (page.Selection.Dragging || page.Selection.Pending)
             {
                 target = page;
             }
-            else if (panel.PageSelection.Dragging || panel.PageSelection.Pending)
+            else if (panel.Selection.Dragging || panel.Selection.Pending)
             {
                 target = panel;
             }
@@ -1375,7 +1375,7 @@ internal sealed class PilotChrome<TSurface>
             {
                 target = CardsBounds is { } cardsBounds && Over(cardsBounds, px, py) ? panel : page;
             }
-            else if (!page.PageSelection.HasSelection && panel.PageSelection.HasSelection)
+            else if (!page.Selection.HasSelection && panel.Selection.HasSelection)
             {
                 target = panel;
             }

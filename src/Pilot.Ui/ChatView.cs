@@ -1225,7 +1225,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
 
     internal override Action<string>? SelectionCopy => CopyText;
 
-    internal override RectF32 PageSelectionViewport => _scroll.Viewport;
+    protected override RectF32 SelectionViewport => _scroll.Viewport;
 
     internal override bool SelectionBlocked => base.SelectionBlocked || About is { IsOpen: true };
 

@@ -433,7 +433,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
 
     internal override LinkMenu? SelectionLinks => Transcript.IsOpen ? Transcript.Links : _links;
 
-    internal override RectF32 PageSelectionViewport => Transcript.IsOpen ? Transcript.Viewport : _scroll.Viewport;
+    protected override RectF32 SelectionViewport => Transcript.IsOpen ? Transcript.Viewport : _scroll.Viewport;
 
     internal override bool SelectionBlocked => base.SelectionBlocked || About is { IsOpen: true } || _menu.IsOpen || Transcript.MenuOpen;
 

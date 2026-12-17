@@ -205,7 +205,7 @@ public sealed class StreamingChatTests
         var chat = Chat(renderer, () => Whole(Tail(false) with { Partial = partial, Queued = null, QueuedIds = null, QueuedBehind = null }));
         await Open(chat, 5);
         chat.Render(new RectF32(0, 0, 1280, 800));
-        var list = chat.PageSelectionViewport;
+        var list = chat.ReadSelectionViewport;
         list.Width.ShouldBeGreaterThan(0f, "the list's viewport is known after a frame");
         chat.Pointer = (list.X + list.Width / 2f, list.Y + list.Height / 2f);
         // What the page says, arranged in the pixels of the frame the pointer is in: Described arranges in cells, which would rebind the
@@ -219,7 +219,7 @@ public sealed class StreamingChatTests
         // The read carries the new words; the list, under the pointer, still shows what it showed when the pointer came.
         await Until(() => chat.Partial == partial);
         var held = Shown();
-        held.Contains("good deal more", StringComparison.Ordinal).ShouldBeFalse($"pointer {chat.Pointer}, list {chat.PageSelectionViewport}");
+        held.Contains("good deal more", StringComparison.Ordinal).ShouldBeFalse($"pointer {chat.Pointer}, list {chat.ReadSelectionViewport}");
         held.ShouldContain("PIL855 has two legs");
 
         chat.Pointer = null;

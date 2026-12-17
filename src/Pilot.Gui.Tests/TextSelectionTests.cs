@@ -138,7 +138,7 @@ public sealed class TextSelectionTests
 
         window.Drag(Start(first), End(last));
 
-        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeTrue();
+        window.Chrome.Flights.Selection.HasSelection.ShouldBeTrue();
         window.Chrome.HandleInput(new InputEvent.KeyDown(InputKey.C, InputModifier.Ctrl)).ShouldBeTrue();
         // The findings as the page shows them: the backticks are the code's colour, not characters, and a break where a finding ends.
         window.Copied.Single().ShouldBe("1. CI is red: LayoutDrivenTests rejects JobsView.cs:680.\n2. The gate takes the smaller of the estimate and job-memory");
@@ -155,7 +155,7 @@ public sealed class TextSelectionTests
         var two = window.Renderer.MeasureText("re", word.FontPath, word.FontSize).Width;
         window.Drag((word.X + two, word.Y + word.Height / 2f), End(word));
 
-        window.Chrome.Flights.PageSelection.Text.ShouldBe("jects");
+        window.Chrome.Flights.Selection.Text.ShouldBe("jects");
     }
 
     [Fact]
@@ -195,17 +195,17 @@ public sealed class TextSelectionTests
         var from = Start(regions.First(r => r.Text == "1."));
         var to = End(regions.First(r => r.Text.StartsWith("rejects", StringComparison.Ordinal)));
         window.Drag(from, to);
-        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeTrue();
+        window.Chrome.Flights.Selection.HasSelection.ShouldBeTrue();
 
         // Empty ground, low on the page.
         window.Send(new InputEvent.MouseDown(1000f, 880f));
         window.Send(new InputEvent.MouseUp(1000f, 880f));
-        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
+        window.Chrome.Flights.Selection.HasSelection.ShouldBeFalse();
 
         window.Drag(from, to);
-        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeTrue();
+        window.Chrome.Flights.Selection.HasSelection.ShouldBeTrue();
         window.Chrome.Flights.CloseDetail();
-        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
+        window.Chrome.Flights.Selection.HasSelection.ShouldBeFalse();
     }
 
     [Fact]
@@ -217,7 +217,7 @@ public sealed class TextSelectionTests
         window.Send(new InputEvent.MouseDown(word.X + 2f, word.Y + word.Height / 2f));
         window.Send(new InputEvent.MouseUp(word.X + 2f, word.Y + word.Height / 2f));
 
-        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
+        window.Chrome.Flights.Selection.HasSelection.ShouldBeFalse();
         // And Ctrl+C then is not taken, so it reaches whatever else wants it.
         window.Chrome.HandleInput(new InputEvent.KeyDown(InputKey.C, InputModifier.Ctrl)).ShouldBeFalse();
         window.Copied.ShouldBeEmpty();
@@ -235,12 +235,12 @@ public sealed class TextSelectionTests
         window.Send(new InputEvent.MouseUp(x, y));
 
         window.Opened.ShouldBe(["https://github.com/x/tianwen/pull/7"]);
-        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
-        window.Chrome.Flights.PageSelection.Dragging.ShouldBeFalse();
+        window.Chrome.Flights.Selection.HasSelection.ShouldBeFalse();
+        window.Chrome.Flights.Selection.Dragging.ShouldBeFalse();
         // Dragged from it over the text beside, the link still takes the press: nothing is selected from a button's or a link's press.
         var word = window.Regions.First(r => r.Text.StartsWith("rejects", StringComparison.Ordinal));
         window.Drag((x, y), End(word));
-        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
+        window.Chrome.Flights.Selection.HasSelection.ShouldBeFalse();
     }
 
     // The first run of the review's first finding: its marker "1.", which starts its line.
@@ -257,7 +257,7 @@ public sealed class TextSelectionTests
 
         window.Drag((line.X - left, line.Y + line.Height / 2f), End(word));
 
-        window.Chrome.Flights.PageSelection.Text.ShouldStartWith("1.");
+        window.Chrome.Flights.Selection.Text.ShouldStartWith("1.");
     }
 
     [Fact]
@@ -275,7 +275,7 @@ public sealed class TextSelectionTests
 
         window.Drag(press, End(end));
 
-        window.Chrome.Flights.PageSelection.Text.ShouldStartWith(line.Text.Trim());
+        window.Chrome.Flights.Selection.Text.ShouldStartWith(line.Text.Trim());
     }
 
     [Fact]
@@ -285,11 +285,24 @@ public sealed class TextSelectionTests
         var line = LineStart(window);
         var word = window.Regions.First(r => r.Text.StartsWith("CI", StringComparison.Ordinal));
 
-        // Beyond the slop to the left, and well above the line's leading.
-        window.Drag((line.X - 40f, line.Y + line.Height / 2f), End(word));
-        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
-        window.Drag((line.X + 0.5f, line.Y - 40f), End(word));
-        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
+        // Beyond DIR.Lib's reach to the left (five letters of the line, at least 24 px), and well above the line's leading as well (still left of its reach: 40 px straight above can sit in the leading of another line).
+        window.Drag((line.X - 200f, line.Y + line.Height / 2f), End(word));
+        window.Chrome.Flights.Selection.HasSelection.ShouldBeFalse();
+        window.Drag((line.X - 200f, line.Y - 40f), End(word));
+        window.Chrome.Flights.Selection.HasSelection.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void APressWithinDirLibsReachBesideALineStartsAtItsFirstCharacter()
+    {
+        using var window = new Window();
+        var line = LineStart(window);
+        var word = window.Regions.First(r => r.Text.StartsWith("CI", StringComparison.Ordinal));
+
+        // 24 px is the least of the reach (five letters of the line), so this press is inside it whatever the font.
+        window.Drag((line.X - 22f, line.Y + line.Height / 2f), End(word));
+
+        window.Chrome.Flights.Selection.Text.ShouldStartWith("1.");
     }
 
     [Fact]
@@ -302,7 +315,7 @@ public sealed class TextSelectionTests
         window.Send(new InputEvent.MouseDown(x, y, ClickCount: 2));
         window.Send(new InputEvent.MouseUp(x, y));
 
-        window.Chrome.Flights.PageSelection.Text.ShouldBe("1.");
+        window.Chrome.Flights.Selection.Text.ShouldBe("1.");
     }
 
     [Fact]
@@ -317,23 +330,7 @@ public sealed class TextSelectionTests
         window.Send(new InputEvent.MouseUp(x, y));
 
         window.Opened.ShouldBe(["https://github.com/x/tianwen/pull/7"]);
-        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void ARowArmedPressInTheMarginTakesTheSameMargin()
-    {
-        var text = new Pilot.Ui.TextSelection<RgbaImage>(new RgbaImageRenderer(400, 100));
-        var region = new SelectableTextRegion(100f, 40f, 120f, 20f, "hello world", SessionsCapture.FontPath, 14f, default, TextAlign.Near, TextAlign.Center);
-        text.Frame([region], default);
-
-        // The press is the row's (row returns true): armed in the margin, then the drag takes over once the pointer has moved.
-        text.HandleInput(new InputEvent.MouseDown(90f, 50f), (_, _) => true, (_, _) => true).ShouldBeFalse();
-        text.Pending.ShouldBeTrue();
-        text.HandleInput(new InputEvent.MouseMove(150f, 50f, MouseButton.Left), (_, _) => true, (_, _) => true).ShouldBeTrue();
-        text.Dragging.ShouldBeTrue();
-        text.HasSelection.ShouldBeTrue();
-        text.Text.ShouldStartWith("h");
+        window.Chrome.Flights.Selection.HasSelection.ShouldBeFalse();
     }
 
     [Fact]
@@ -351,7 +348,7 @@ public sealed class TextSelectionTests
         window.Send(new InputEvent.MouseDown(x, y));
         window.Send(new InputEvent.MouseUp(x, y));
 
-        window.Chrome.Flights.PageSelection.HasSelection.ShouldBeFalse();
+        window.Chrome.Flights.Selection.HasSelection.ShouldBeFalse();
         Said().ShouldContain("D1");
     }
 
@@ -432,7 +429,7 @@ public sealed class TextSelectionTests
         var first = regions.First(r => r.Text.StartsWith("CI", StringComparison.Ordinal));
         var last = regions.Last(r => r.Text.Contains("job-memory", StringComparison.Ordinal));
         window.Drag(Start(first), End(last));
-        var selection = window.Chrome.Flights.PageSelection;
+        var selection = window.Chrome.Flights.Selection;
         selection.HasSelection.ShouldBeTrue();
 
         var covered = regions.SkipWhile(r => r != first).TakeWhile(r => r != last).Append(last).ToArray();
@@ -492,13 +489,13 @@ public sealed class TextSelectionTests
         using var window = new Window(report);
         var word = window.Regions.First(r => r.Text.StartsWith("Finding", StringComparison.Ordinal));
         window.Drag(Start(word), End(word));
-        var text = window.Chrome.Flights.PageSelection.Text;
+        var text = window.Chrome.Flights.Selection.Text;
         text.ShouldBe("Finding");
 
         window.Send(new InputEvent.KeyDown(InputKey.Down, InputModifier.None));
 
         // The same words, further up the window: the selection holds the text, not the place.
-        window.Chrome.Flights.PageSelection.Text.ShouldBe("Finding");
+        window.Chrome.Flights.Selection.Text.ShouldBe("Finding");
     }
 
     private static double Contrast(RGBAColor32 a, RGBAColor32 b)
