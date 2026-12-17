@@ -93,7 +93,9 @@ public sealed class JobCpuTests : JobTestsBase
         meter.CoresPeak.ShouldBe(1.0);
     }
 
+    // Slow: it runs a whole job through the runner and waits for its row to be told, which took 15 s on SE1 (the rest of the class is in milliseconds).
     [Fact]
+    [Trait("Category", "Slow")]
     public async Task ARunningJobReadsItsLoadAndTheReadingIsGoneOnceItEnds()
     {
         var clock = new Clock();
@@ -118,8 +120,13 @@ public sealed class JobCpuTests : JobTestsBase
         var id = Hand(jobs, Sleep(30));
         await Until(id, j => j.State == JobState.Running);
         await looks.WaitAsync(WaitCeiling, Ct);
-        clock.Advance(jobs.TreeEvery + S(1));
-        await looks.WaitAsync(WaitCeiling, Ct);
+        // The dispatcher reads the same hook for its idle check, so a read is not always the watch's look: the clock moves past a look
+        // and a read is waited for, three times, and the watch has then looked at least twice with time between.
+        for (var i = 0; i < 3; i++)
+        {
+            clock.Advance(jobs.TreeEvery + S(1));
+            await looks.WaitAsync(WaitCeiling, Ct);
+        }
 
         launcher.Finish(id);
         var ended = await Ended(id);
