@@ -264,17 +264,31 @@ internal sealed record FlightLine
             .ToList();
 
     /// <summary>A flight's legs in a line: how many, how many done, and the one flying or failed.</summary>
-    internal static string LegsText(IReadOnlyList<LegRow> legs)
+    internal static string LegsText(IReadOnlyList<LegRow> legs) => LegsTextOf(legs).Text;
+
+    /// <summary>The tip of the leg <see cref="Legs"/> names (#954); null when it names none.</summary>
+    internal LegTip? LegsTip => LegsLeg(LegRows) is { } leg ? LegTip.Of(leg, this) : null;
+
+    /// <summary>The tip of the leg the state detail calls next (<c>repos-page is next</c>), found by the place line's own <c>Next</c> field, never by the words; null when next is a plan, a PR or a review.</summary>
+    internal LegTip? NextLegTip => PlaceLine?.Next is { } next && LegRows.FirstOrDefault(l => l.Name == next) is { } leg ? LegTip.Of(leg, this) : null;
+
+    /// <summary>The tip of the leg named <paramref name="name"/> of this flight; null when the flight has no such leg.</summary>
+    internal LegTip? TipOf(string name) => LegRows.FirstOrDefault(l => l.Name == name) is { } leg ? LegTip.Of(leg, this) : null;
+
+    /// <summary>The leg <see cref="LegsText"/> names (the failed, else the flying, else the held one), null when it names none: the one place that picks it, so a page never parses the words for it.</summary>
+    internal static LegRow? LegsLeg(IReadOnlyList<LegRow> legs) => LegsTextOf(legs).Leg;
+
+    private static (string Text, LegRow? Leg) LegsTextOf(IReadOnlyList<LegRow> legs)
     {
         if (legs.Count == 0)
         {
-            return "no legs yet";
+            return ("no legs yet", null);
         }
         var text = $"{legs.Count} {(legs.Count == 1 ? "leg" : "legs")} · {legs.Count(l => l.State == LegState.Done)} done";
-        return legs.FirstOrDefault(l => l.State == LegState.Failed) is { } failed ? $"{text} · {failed.Name} failed"
-            : legs.FirstOrDefault(l => l.State == LegState.Flying) is { } flying ? $"{text} · {flying.Name} {(flying.Recheck is { Outcome: null } ? FlightWaiting.LegState(flying) : flying.Wait is { } wait ? FlightWaiting.WaitText(wait) : "flying")}{(flying.GoArounds > 0 ? $" (go-around {flying.GoArounds})" : "")}"
-            : legs.FirstOrDefault(l => l.Hold is not null) is { } held ? $"{text} · {held.Name} {FlightWaiting.LegState(held)}"
-            : text;
+        return legs.FirstOrDefault(l => l.State == LegState.Failed) is { } failed ? ($"{text} · {failed.Name} failed", failed)
+            : legs.FirstOrDefault(l => l.State == LegState.Flying) is { } flying ? ($"{text} · {flying.Name} {(flying.Recheck is { Outcome: null } ? FlightWaiting.LegState(flying) : flying.Wait is { } wait ? FlightWaiting.WaitText(wait) : "flying")}{(flying.GoArounds > 0 ? $" (go-around {flying.GoArounds})" : "")}", flying)
+            : legs.FirstOrDefault(l => l.Hold is not null) is { } held ? ($"{text} · {held.Name} {FlightWaiting.LegState(held)}", held)
+            : (text, null);
     }
 
     public static FlightLine From(FlightRow flight, IReadOnlyList<SessionRow> sessions, DateTimeOffset now) => Make(flight, sessions, now).Placed([], now);

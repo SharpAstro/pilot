@@ -71,7 +71,7 @@ internal sealed record MapRoute(string Flight, string Node, MapGate? Gate, IRead
 /// A row's note, drawn on the code line right of the flight code: <paramref name="Text"/> as drawn (whole up to
 /// <see cref="FlightMap.MaxNoteChars"/>, the continent widened to hold it) and <paramref name="Whole"/> for its hover.
 /// </summary>
-internal sealed record MapRowNote(string Text, string Whole);
+internal sealed record MapRowNote(string Text, string Whole, string? Leg = null);
 
 /// <summary>
 /// A connection from the flight waited for (<paramref name="From"/> on <paramref name="FromNode"/>, its destination) to the one it
@@ -357,7 +357,7 @@ internal sealed class FlightMap
         FlightPhase.Queued or FlightPhase.BetweenLegs or FlightPhase.OnHold when line.Place is not (FlightPlace.Flying or FlightPlace.Landed or FlightPlace.Moved)
             => new(line.StateOneLine, $"{line.StateTip}\n{line.Queued ?? line.StateLine}"),
         FlightPhase.Failed when line.LegRows.Where(l => l.State == LegState.Failed).OrderBy(l => l.Order).FirstOrDefault() is { } leg
-            => new($"leg failed: {leg.Name}", $"Leg {leg.Name} failed; no leg flies. Go around or ground it."),
+            => new($"leg failed: {leg.Name}", $"Leg {leg.Name} failed; no leg flies. Go around or ground it.", leg.Name),
         FlightPhase.Failed => new("a leg failed", "A leg failed; no leg flies."),
         FlightPhase.MakingChanges => new("fixing", "Making the changes or notes the review left: the PR changes again before it merges, and its label reads pilot: fixing."),
         _ => null,

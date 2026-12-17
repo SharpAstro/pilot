@@ -637,7 +637,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
                 var process = i < line.Row.Processes.Length ? line.Row.Processes[i] : null;
                 // A process row is kept while what it reads stands: the process, its owner chip, the columns, the palette and theme, the handlers the host gave.
                 blocks.Add(process is not null
-                    ? _kept.Row($"{line.Node?.Name}|{i}", new ProcessKey(process, screen.OwnerChip(line, process), columns, palette, theme, OnSession is not null, OnJob is not null), _ => ProcessRow(screen, line, process, columns))
+                    ? _kept.Row($"{line.Node?.Name}|{i}", new ProcessKey(process, screen.OwnerChip(line, process), OwnerLeg(screen.OwnerChip(line, process)), columns, palette, theme, OnSession is not null, OnJob is not null), _ => ProcessRow(screen, line, process, columns))
                     : Layout.Builder.Text(i == 0 ? "no process is busy" : "", 12f, Dim).Selectable().RowH(ProcessRowHeight));
             }
             blocks.Add(Layout.Builder.Spacer().RowH(8f));
@@ -652,7 +652,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     /// <summary>How many process rows were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
     internal int RowBuilds => _kept.Builds;
 
-    private sealed record ProcessKey(MachineProcess Process, HomeChip? Owner, ProcessColumns Columns, Same Palette, Same Theme, bool CanOpenSession, bool CanOpenJob);
+    private sealed record ProcessKey(MachineProcess Process, HomeChip? Owner, LegTip? Leg, ProcessColumns Columns, Same Palette, Same Theme, bool CanOpenSession, bool CanOpenJob);
 
     // CPU, GPU or MEM: its label, a bar for how full it is and its figure, each GaugeRow high and centred on the row's middle.
     private static Layout.Node Gauge(MachineGauge gauge) =>
@@ -707,13 +707,18 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         // Centred in the row, the pill one height with the chips of the sections above.
         return Layout.Builder.VStack(
             Layout.Builder.Spacer().HStar(),
-            pill.WithTooltip(chip.Label).RowH(AboutCard.HeaderButton),
+            (OwnerLeg(chip) is { } leg ? pill.WithLegTip(chip.Label, leg) : pill.WithTooltip(chip.Label)).RowH(AboutCard.HeaderButton),
             Layout.Builder.Spacer().HStar()).WFixed(width);
     }
 
     // How much of a label a chip shows before it ends in an ellipsis, so one chip is never wider than a narrow page; the brief on
     // hover has the whole of it.
     private const int ChipFits = 30;
+
+    /// <summary>The legs the window knows (#954), set by the chrome: a session chip, or a process owned by one, named after a leg says what that leg is for.</summary>
+    public LegBook Legs { get; set; } = LegBook.Empty;
+
+    private LegTip? OwnerLeg(HomeChip? chip) => chip is { Session: { } session } ? Legs.Find(session) : null;
 
     private Layout.Node Chip(HomeChip chip)
     {
@@ -734,6 +739,10 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         };
         // The brief opens below the chip, centred, and the tooltip layer keeps it inside the window (flipping above near the bottom).
         var shown = label == chip.Label ? chip.Brief : chip.Brief.Length > 0 ? $"{chip.Label}\n{chip.Brief}" : chip.Label;
+        if (OwnerLeg(chip) is { } leg)
+        {
+            return pill.WithLegTip(shown, leg);
+        }
         return shown.Length > 0 ? pill.WithTooltip(shown) : pill;
     }
 

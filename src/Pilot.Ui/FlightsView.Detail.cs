@@ -165,7 +165,7 @@ internal sealed partial class FlightsView<TSurface>
         }
         // The stale mark is a line of its own below: here it overlapped the title and cut the buttons at a narrow width.
         // The place whole, wrapped and never cut: Layover · repos-page is next, waiting for PIL1856 on SE1 (since 19:55). Its hover says what the word means.
-        head.Add(WrappedProse.Of(line.StateLine, 13f, color, selectable: true).WAuto().WithTooltip(line.StateHover));
+        head.Add(DetailTip(WrappedProse.Of(line.StateLine, 13f, color, selectable: true).WAuto(), line));
         // The buttons wrap onto lines of their own under the title, as Home's chips do: in the head row they took the title's room and
         // the last (a stale flight's dead "Remove render") ran past the page's edge at a narrow width.
         // Retry move is in the red band under the head, not said twice.
@@ -301,19 +301,19 @@ internal sealed partial class FlightsView<TSurface>
         List<Layout.Node> scrolled = [FlowRow.Of(3f, 14f, facts), FlowRow.Of(5f, 10f, WhoWorks(line))];
         scrolled.AddRange(SessionRows(line, detail.Sessions, null));
         // The checklist leads the legs' detail: one line a leg, each opening its block below, then what a person added in the tracker.
-        if (Checklist(line.Code, detail) is { } checklist)
+        if (Checklist(line, detail) is { } checklist)
         {
             scrolled.Add(checklist);
         }
         if (detail.Spend is { } spend)
         {
-            scrolled.Add(SpendBlock(spend));
+            scrolled.Add(SpendBlock(line, spend));
         }
         if (detail.Decisions.Count > 0)
         {
             scrolled.Add(DecisionsBlock(detail.Decisions));
         }
-        if (Gallery.Section($"flight:{line.Code}", detail.Attachments) is { } attachments)
+        if (Gallery.Section($"flight:{line.Code}", detail.Attachments, title => LegOfTitle(line, title)) is { } attachments)
         {
             scrolled.Add(attachments);
         }
@@ -333,6 +333,22 @@ internal sealed partial class FlightsView<TSurface>
             .Stretch();
     }
 
+    // The tip of the leg an attachment's label starts with (#954), the longest leg name that is followed by the label's end or a non-name character.
+    private static LegTip? LegOfTitle(FlightLine line, string title)
+    {
+        LegRow? best = null;
+        foreach (var leg in line.LegRows)
+        {
+            if (title.StartsWith(leg.Name, StringComparison.Ordinal)
+                && (title.Length == leg.Name.Length || !(char.IsLetterOrDigit(title[leg.Name.Length]) || title[leg.Name.Length] == '-'))
+                && (best is null || leg.Name.Length > best.Name.Length))
+            {
+                best = leg;
+            }
+        }
+        return best is null ? null : LegTip.Of(best, line);
+    }
+
     // The decisions made on the flight, oldest first: one wrapped line each, the question on hover.
     private Layout.Node DecisionsBlock(IReadOnlyList<DecisionRow> decisions) =>
         Layout.Builder.VStack(
@@ -341,12 +357,12 @@ internal sealed partial class FlightsView<TSurface>
             .WithGap(4f);
 
     // What the flight has spent so far, said with its timeframe: the total, then each leg and each of its rounds, indented.
-    private Layout.Node SpendBlock(SpendFlightReport spend)
+    private Layout.Node SpendBlock(FlightLine line, SpendFlightReport spend)
     {
         var lines = SpendText.FlightLines(spend);
         return Layout.Builder.VStack(
                 [Label("spend").RowH(20f),
-                .. lines.Select(l => Layout.Builder.Text(l.Text, l.Indent == 0 ? 13f : 12f, l.Indent == 0 ? Bright : Dim).Selectable().Whole(l.Text).RowH(20f).Pad(l.Indent switch { 0 => 0f, 1 => 16f, _ => 32f }, 0f))])
+                .. lines.Select(l => Layout.Builder.Text(l.Text, l.Indent == 0 ? 13f : 12f, l.Indent == 0 ? Bright : Dim).Selectable().Whole(l.Text).WithLegTip(l.Text, l.Leg is { } named ? line.TipOf(named) : null).RowH(20f).Pad(l.Indent switch { 0 => 0f, 1 => 16f, _ => 32f }, 0f))])
             .WithGap(0f);
     }
 
@@ -365,11 +381,21 @@ internal sealed partial class FlightsView<TSurface>
         // Pressed, the node not yet answered: the button reads "…" and takes no second press, as the cards' do.
         // The flight's one main action is Accent: the next leg's Start, Open PR, or Release for a flight on hold (the three are never offered together).
         var kind = action.Verb is Verbs.StartLeg or Verbs.OpenPr or Verbs.Unground ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard;
-        Layout.Node Idle() => whole is null ? Layout.Builder.Button(label, kind, () => Choose(action, line.Code), UiThemes.Current, hit: new HitResult.ButtonHit(id)) : Layout.Builder.Button(label, kind, () => Choose(action, line.Code), UiThemes.Current, hit: new HitResult.ButtonHit(id)).WithTooltip(whole);
+        // The leg the action names (Start, Redo leg, Remove), from its target and not its label (#954): its tip follows the button's own words.
+        var tip = CardLeg.Parse(action.Target) is { } named && named.Code == line.Code ? line.TipOf(named.Leg) : null;
+        Layout.Node Idle()
+        {
+            var button = Layout.Builder.Button(label, kind, () => Choose(action, line.Code), UiThemes.Current, hit: new HitResult.ButtonHit(id));
+            return OwnThenLeg(button, whole, tip);
+        }
         return line.Stale is null
             ? Presses.Button(line.Code, id, Idle, pressed => CardsView<TSurface>.Dead(pressed ? $"{label} …" : label))
-            : CardsView<TSurface>.Dead(label).WithTooltip(whole is null ? StaleWhy(line) : $"{whole}: {StaleWhy(line)}");
+            : OwnThenLeg(CardsView<TSurface>.Dead(label), whole is null ? StaleWhy(line) : $"{whole}: {StaleWhy(line)}", tip);
     }
+
+    // A node's own tooltip words, then the leg's tip under them; either alone when the other is missing.
+    private static Layout.Node OwnThenLeg(Layout.Node node, string? own, LegTip? tip) =>
+        tip is not null ? node.WithLegTip(own, tip) : own is null ? node : node.WithTooltip(own);
 
     private const int ActionFits = 24;
 
@@ -460,7 +486,9 @@ internal sealed partial class FlightsView<TSurface>
                     _ => (session.Leg is { } leg ? $"flying {leg}" : "working", "Worker"),
                 };
                 var color = session.State == SessionState.Waiting ? Held : Flying;
-                yield return WrappedProse.Of($"{doing} · {session.Name} · {session.State.ToString().ToLowerInvariant()}", 12f, color, selectable: true).WAuto();
+                var worked = validated ?? session.Leg;
+                yield return WrappedProse.Of($"{doing} · {session.Name} · {session.State.ToString().ToLowerInvariant()}", 12f, color, selectable: true).WAuto()
+                    .WithLegTip(null, session.Role is SessionRole.Planner or SessionRole.Reviewer || worked is null ? null : line.TipOf(worked));
                 if (OnSession is { } open)
                 {
                     // Named for whose it is: beside two sessions, two "Its transcript" said nothing of which was which.
@@ -518,8 +546,9 @@ internal sealed partial class FlightsView<TSurface>
     /// its steps count, and a link to its sub-task in the tracker when it has one), each line opening its block below through
     /// <see cref="RevealLeg"/>; under it, the tracker's sub-tasks that are no leg's, read-only. Null while there is nothing to list.
     /// </summary>
-    private Layout.Node? Checklist(string code, FlightDetail detail)
+    private Layout.Node? Checklist(FlightLine line, FlightDetail detail)
     {
+        var code = line.Code;
         var lines = detail.Checklist;
         if (lines.Count == 0 && detail.OtherSubTasks.Count == 0)
         {
@@ -531,7 +560,7 @@ internal sealed partial class FlightsView<TSurface>
         if (lines.Count > 0)
         {
             rows.Add(Layout.Builder.Text($"Checklist · {lines.Count(l => l.Done)}/{lines.Count} legs done", 12f, Dim).RowH(ChecklistRowH).Selectable());
-            rows.AddRange(lines.Select(l => ChecklistRow(code, l, detail.Legs.First(d => d.Name == l.Leg).Row, links)));
+            rows.AddRange(lines.Select(l => ChecklistRow(line, l, detail.Legs.First(d => d.Name == l.Leg).Row, links)));
         }
         if (detail.OtherSubTasks.Count > 0)
         {
@@ -546,14 +575,16 @@ internal sealed partial class FlightsView<TSurface>
             .HAuto();
     }
 
-    private Layout.Node ChecklistRow(string code, ChecklistLine line, LegRow leg, bool links)
+    private Layout.Node ChecklistRow(FlightLine flight, ChecklistLine line, LegRow leg, bool links)
     {
+        var code = flight.Code;
+        var tip = LegTip.Of(leg, flight);
         var color = LegColor(leg);
         var cells = new List<Layout.Node>
         {
             Layout.Builder.Text(line.Mark, 12f, color).WFixed(ChecklistMarkWidth),
-            Layout.Builder.Text(line.Title, 13f, Bright).WStar(2f, 0f, ChecklistNameMax).Whole(line.Title),
-            Layout.Builder.Text(line.State, 12f, color).WStar(3f, 0f, ChecklistStateMax).Whole(line.State),
+            Layout.Builder.Text(line.Title, 13f, Bright).WStar(2f, 0f, ChecklistNameMax).WithLegTip(line.Title, tip),
+            Layout.Builder.Text(line.State, 12f, color).WStar(3f, 0f, ChecklistStateMax).WithLegTip(line.State, tip),
             Layout.Builder.Text(line.StepsText ?? "", 12f, Dim).WFixed(ChecklistStepsWidth),
         };
         if (links)
@@ -600,17 +631,18 @@ internal sealed partial class FlightsView<TSurface>
     private Layout.Node SessionLink(FlightLine line, string? leg, LegSessionLine s, bool earlier)
     {
         var text = $"{s.Name} · {s.Model} · {s.Ended ?? s.State}";
+        var tip = leg is null ? null : line.TipOf(leg);
         var hit = leg is null ? $"flight:{line.Code}:flight-session:{s.Row.Id}" : $"flight:{line.Code}:leg:{leg}:session:{s.Row.Id}";
         if (OnSession is not { } open)
         {
-            return Layout.Builder.Text(text, 12f, earlier ? Dim : Body).WAuto().Selectable();
+            return Layout.Builder.Text(text, 12f, earlier ? Dim : Body).WAuto().Selectable().WithLegTip(null, tip);
         }
         var row = s.Row;
         if (line.Stale is not null)
         {
-            return CardsView<TSurface>.Dead(text).WithTooltip(StaleWhy(line));
+            return OwnThenLeg(CardsView<TSurface>.Dead(text), StaleWhy(line), tip);
         }
-        return Layout.Builder.Button(text, Layout.ButtonKind.Standard, () => open(row, line.Node), UiThemes.Current, hit: new HitResult.ButtonHit(hit)).WAuto();
+        return Layout.Builder.Button(text, Layout.ButtonKind.Standard, () => open(row, line.Node), UiThemes.Current, hit: new HitResult.ButtonHit(hit)).WAuto().WithLegTip(null, tip);
     }
 
     // The sessions of a leg (leg set) or of the flight (planner and reviewer), one line each, labelled with the role; the current one first, earlier ones dim.
@@ -656,7 +688,7 @@ internal sealed partial class FlightsView<TSurface>
         var color = LegColor(leg.Row);
         var head = new List<Layout.Node>
         {
-            WrappedProse.Of($"{leg.Order}. {leg.Name}", 15f, Bright, selectable: true).WAuto(),
+            WrappedProse.Of($"{leg.Order}. {leg.Name}", 15f, Bright, selectable: true).WAuto().WithLegTip(null, LegTip.Of(leg.Row, line)),
             Layout.Builder.Text(leg.State, 13f, color).WAuto().Selectable(),
         };
         if (leg.StepsText is { } steps)

@@ -458,6 +458,9 @@ internal sealed class PilotChrome<TSurface>
             field = value;
             Sessions.Legs = value;
             Jobs.Legs = value;
+            Repos.Legs = value;
+            Spend.Legs = value;
+            Home.Legs = value;
         }
     } = LegBook.Empty;
 

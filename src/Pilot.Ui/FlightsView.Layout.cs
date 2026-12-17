@@ -246,7 +246,7 @@ internal sealed partial class FlightsView<TSurface>
             var color = leg.Hold is not null || (leg.Wait is not null && leg.State == LegState.Flying) ? Held : leg.State switch { LegState.Done => Landed, LegState.Flying => Flying, LegState.Failed => Failed, _ => Dim };
             var legState = $"{FlightWaiting.LegState(leg)}{steps}{(leg.GoArounds > 0 ? $" · go-around {leg.GoArounds}" : "")}{(LegDetail.AttemptOf(leg) is { } attempt ? $" · {attempt}" : "")}";
             legs.Add(Layout.Builder.HStack(
-                    Whole(Layout.Builder.Text($"{leg.Order}. {leg.Name}", 13f, Body).WStar(1f, 0f, 150f), $"{leg.Order}. {leg.Name}", 0),
+                    Layout.Builder.Text($"{leg.Order}. {leg.Name}", 13f, Body).WStar(1f, 0f, 150f).WithLegTip($"{leg.Order}. {leg.Name}", LegTip.Of(leg, line)),
                     Whole(Layout.Builder.Text(legState, 12f, color).WStar(), legState, 0))
                 .RowH(20f));
         }
@@ -299,7 +299,7 @@ internal sealed partial class FlightsView<TSurface>
         }
         foreach (var (leg, artifact) in all)
         {
-            artifacts.Add(Link($"{artifact.Title} ({leg})", artifact.Location, $"artifact:{line.Code}:{artifact.Title}"));
+            artifacts.Add(Link($"{artifact.Title} ({leg})", artifact.Location, $"artifact:{line.Code}:{artifact.Title}", line.TipOf(leg)));
         }
         if (all.Count == 0 && flight.PullRequestUrl is null && marks.ReviewUrl is null)
         {
@@ -354,8 +354,9 @@ internal sealed partial class FlightsView<TSurface>
     private static Layout.Node DetailLine(string text, RGBAColor32 color) => Layout.Builder.Text(text, 12f, color).Selectable().WithTooltip(text).RowH(20f);
 
     // A link that leaves the app: a click opens it, a right-click offers Copy URL (over the row's own menu, which stays on the rest of the row).
-    private Layout.Node Link(string text, string location, string action) =>
+    private Layout.Node Link(string text, string location, string action, LegTip? leg = null) =>
         _links.OnLink(Layout.Builder.Text(text + Followable.Away, 12f, P.Link)
+            .WithLegTip(null, leg)
             .BgHover(RowHoverBg)
             .Follows(new HitResult.ButtonHit(action), _ => OnOpen?.Invoke(location))
             .RowH(20f), location);

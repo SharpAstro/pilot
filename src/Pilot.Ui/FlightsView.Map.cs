@@ -521,12 +521,12 @@ internal sealed partial class FlightsView<TSurface>
             {
                 // The note's own hover: its whole words, whatever the zoom or MaxNoteChars cut from it.
                 var (nx, ny, nw, nh) = NoteBox(route);
-                yield return TargetBox(nx, ny, nw, nh, n => Common(n.WithTooltip($"{line.Code}: {note.Whole}\n{brief}"), "note"));
+                yield return TargetBox(nx, ny, nw, nh, n => Common(n.WithTooltip($"{line.Code}: {note.Whole}{(note.Leg is { } failed && line.TipOf(failed) is { } failedTip ? $"\n\n{failedTip.Text}" : "")}\n{brief}"), "note"));
             }
             foreach (var a in route.Airports)
             {
                 var leg = a.Leg;
-                yield return Target(a.X, a.Y, FlightMap.AirportRadius, n => Common(n.WithTooltip($"{line.Code}/{leg}: {StateWord(a.State)}{(a.StepsTotal > 0 ? $", {a.StepsDone}/{a.StepsTotal} steps" : "")}\n{brief}"), "leg:" + leg, () => OpenDetail(line.Code, leg)));
+                yield return Target(a.X, a.Y, FlightMap.AirportRadius, n => Common(n.WithTooltip(line.TipOf(leg) is { } legTip ? $"{legTip.Text}\n{brief}" : $"{line.Code}/{leg}: {StateWord(a.State)}{(a.StepsTotal > 0 ? $", {a.StepsDone}/{a.StepsTotal} steps" : "")}\n{brief}"), "leg:" + leg, () => OpenDetail(line.Code, leg)));
             }
             var d = route.Destination;
             var url = line.Row.PullRequestUrl;

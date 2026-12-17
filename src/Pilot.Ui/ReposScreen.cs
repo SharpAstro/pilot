@@ -63,6 +63,9 @@ internal sealed record WorktreeLine
     /// <summary><c>card waiting: ...</c>, <c>leg parser flying</c>, or <c>nothing</c>.</summary>
     public required string Action { get; init; }
 
+    /// <summary>The leg <see cref="Action"/> says is flying (<c>leg parser flying</c>); null when it says anything else.</summary>
+    public string? ActionLeg { get; init; }
+
     /// <summary>Whether a card waits on the controller for this flight.</summary>
     public bool CardWaiting { get; init; }
 
@@ -302,6 +305,7 @@ internal sealed record RepoLine
             Activity = session?.State switch { SessionState.Working => "working", SessionState.Waiting => "waiting", SessionState.Idle => "idle", _ => "none" },
             LastMessage = session is null || line is null ? "" : session.WaitingFor ?? session.ApiError ?? (line.LastResponse == "none yet" ? "no response yet" : $"last response {line.LastResponse}"),
             Action = card is not null ? $"card waiting: {card.Title}" : leg is not null ? $"leg {leg.Name} flying" : "nothing",
+            ActionLeg = card is null ? leg?.Name : null,
             CardWaiting = card is not null,
             Pull = status.Branch is { } branch ? pulls.FirstOrDefault(p => p.Pr.Head == branch) : null,
         };
