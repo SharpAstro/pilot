@@ -1108,6 +1108,16 @@ changes and commits not on origin are read off the lock and said on the status l
 shared section (`Briefs.AppendReboot`), which moves to `read/` once that session started. When the machine booted after the request the
 request stands as rebooted: nothing is told or ended and the For-you card offers Resume (done).
 
+Ready also needs every move settled and no job running. Once a flight's sessions are saved, `RebootPrep` moves it through `LegCommander.RebootMoveAsync`
+(`MoveAsync` with a `RebootMove`): to any willing node (accept-fleet-flights on, not in maintenance, reachable), one on this node's account too, with
+`FlightMove.RebootFiles` (name and text, cut at `MaxBriefText`); the receiver writes them into its own reboot folder before the flight can start and answers
+that they are in, and the sender moves its copies to `read/` (an older receiver ignores the member, so the sender keeps them and the status line says so).
+A flight that cannot move (no node, a refusal, a node that does not answer within the bound) stays: its reason is on the request's record and one status
+line, with no `MoveFailure`, no card and no retry; a move whose outcome is not known keeps today's settling and is said so. A running job has until the
+bound to end; one past it is stopped through the launcher's tree end and goes back to Queued in its old place (`JobRow.StoppedForRebootAt`), its owner not
+told it failed, its first log kept as `<log>.before-reboot`; a check's waiter stays, so its finish gets the later run's result. A kept job and a benchmark
+go the same way and are named in the status; a job that runs on another node is left alone. The headline counts them: `Ready to reboot: 3 moved to DE1, 4 saved here, 0 running`.
+
 When the node is running but idle it gets disk space back on a schedule. The sweep starts only when the node has been idle for
 `maintenance-idle` (default 15 minutes: no leg flying, no job running or queued, no PR review or fix round live), at most once per
 `maintenance-every` (default 24 hours; `off` turns it away). It runs its steps one at a time; each step's child processes start at

@@ -125,7 +125,9 @@ public sealed class RebootMoveTests : FlightMoveTestsBase
 
         await prep.RequestAsync("seb", "", Ct);
 
-        StayedQuietly();
+        var flight = OnSender;
+        (flight.State, flight.MovedTo, flight.MoveFailure).ShouldBe((FlightState.Flying, null, null));
+        _sender.Cards().ShouldNotContain(c => c.Kind == LegCommander.MoveFailedKind);
         _peer.Sent.Count.ShouldBe(1);
         prep.Status().ShouldContain("stays here (TIA900 could not move to DE1: DE1 refused it");
         prep.Ready.ShouldBeTrue();
@@ -135,8 +137,9 @@ public sealed class RebootMoveTests : FlightMoveTestsBase
     public async Task APeerThatDoesNotAnswerLeavesTheFlightSaidToBeUnknownAndTheMachineStillReady()
     {
         Fly(LegState.Done);
+        // DE1 answers the look, then goes silent: no reply to the hand-over and none to the question after it.
         _peer.Reply = Lost.BeforeTaking;
-        _peer.Reachable = false;
+        _peer.BeforeReceive = () => { _peer.Reachable = false; return Task.CompletedTask; };
         var prep = Prep();
 
         await prep.RequestAsync("seb", "", Ct);
@@ -145,6 +148,20 @@ public sealed class RebootMoveTests : FlightMoveTestsBase
         OnSender.MoveUnknown.ShouldNotBeNull().To.ShouldBe("DE1");
         prep.Ready.ShouldBeTrue("the bound covers the move: a silent peer never keeps the machine from being ready");
         prep.Status().ShouldContain("TIA900: stays here, not known whether the other node took it");
+    }
+
+    [Fact]
+    public async Task AnUnreachableNodeIsNoWillingNodeSoTheFlightStaysWithThatSaid()
+    {
+        Fly(LegState.Done);
+        _peer.Reachable = false;
+        var prep = Prep();
+
+        await prep.RequestAsync("seb", "", Ct);
+
+        StayedQuietly();
+        prep.Status().ShouldContain("TIA900: stays here (TIA900 could not move: no node of the fleet takes it");
+        prep.Ready.ShouldBeTrue();
     }
 
     [Fact]
