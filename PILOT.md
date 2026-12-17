@@ -56,15 +56,12 @@ is neither built nor tested by CI.
   or `pilot session end` from a person or the watchtower. A session that finishes or crashes on its own is out of scope;
   the ledger closes it as finished or crashed. A session never stops another with `claude stop`.
 - A reboot made ready (`pilot node reboot request`, #916) puts the node in maintenance mode and tells every live session it
-  started to save itself: stop where it is, **commit and push** what it can, and write the file it was named, with four parts: where
-  it stopped; what is pushed and what is not; what it waits on; the exact next step. Every session has a file of its own in
-  `<data>/reboot/`: `flight-<code>-reboot-<stamp>.md` for the one at work on the flight, `flight-<code>-<role>-reboot-…` for any other of
-  it (planner, validator, reviewer), `pr-<repo>-<n>-reboot-…` for a PR reviewer or fixer (with its role when both live),
-  `watchtower-reboot-…`. A file counts once it has text and its turn is over; one silent for `reboot-bound` (5 minutes) gets a file
-  the node writes. The node then ends the session without cancelling its jobs and puts back what it held: the leg to Planned
-  (ticks, go-arounds kept), a validation asked again, a flight review cleared, a PR review queued, a fixer to start again, none spending a round.
-  Uncommitted or unpushed work is said on the status line. `done` or `cancel` leaves maintenance mode and the node's sweeps start each
-  session again, briefed from its file (moved to `read/`); a machine that booted after the request shows a Resume (done) card. The node never reboots the machine.
+  started to **commit and push** what it can and write its own file in `<data>/reboot/`: where it stopped; what is pushed and what is
+  not; what it waits on; the exact next step. Names: `flight-<code>-reboot-<stamp>.md` (the one at work on the flight),
+  `flight-<code>-<role>-reboot-…` (its planner, validator, reviewer), `pr-<repo>-<n>-reboot-…`, `watchtower-reboot-…`. A file counts
+  once it has text and its turn is over; a silent session gets one the node writes after `reboot-bound` (5 minutes). The node ends it
+  without cancelling its jobs and puts back what it held (a leg to Planned, a review queued, nothing spent); `done` or `cancel` leaves
+  maintenance mode and the sweeps start each session again, briefed from its file. The node never reboots the machine.
 - With `pilot settings set autopilot on` (the person's, per node, off by default) the watchtower (Sonnet) runs with the standing goal of
   #1285 and an `investigator` session (Opus, `investigator-range`) decides what would ring the person; `src/README.md` has the rest.
 - A watch script has a deadline or an until-condition, never `while true`; check for the old one before re-arming (#870).

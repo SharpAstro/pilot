@@ -122,7 +122,6 @@ public sealed partial class LegCommander
         var baseMergeOnly = false;
         string? model = null;
         var raced = false;
-        var rebootFile = RebootFileOfRole(flight, "reviewer");
         Launching(ReviewKey(flight.Code), $"{reviewer}, to review {flight.Code}", subject,
             new CardChoice { Label = "Start the reviewer again", Verb = Verbs.StartReview, Target = subject },
             async entering =>
@@ -138,7 +137,7 @@ public sealed partial class LegCommander
                 {
                     plan = new ReviewPlan(ReviewDepth.Standard, "a re-review reads only what changed since the last round");
                 }
-                var brief = Briefs.Review(flight, legs, new Briefs.PlaneState(commits.Ok ? commits.Output : "", stat.Ok ? stat.Output : ""), Briefs.Run(Cli, Socket), plan, options.Machine, again, await PilotMdOfAsync(flight), DesignRefOf(flight), BriefedAs(rebootFile));
+                var brief = Briefs.Review(flight, legs, new Briefs.PlaneState(commits.Ok ? commits.Output : "", stat.Ok ? stat.Output : ""), Briefs.Run(Cli, Socket), plan, options.Machine, again, await PilotMdOfAsync(flight), DesignRefOf(flight), BriefedAs(RebootFileOfRole(flight, "reviewer")));
                 // The head the reviewer reads, from the plane it reads: the pilot/review status goes on it, whatever the branch moves to.
                 // GitHub can still report the head before a push for a moment, so it is only the fallback.
                 var planeHead = await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, CancellationToken.None);
@@ -153,7 +152,7 @@ public sealed partial class LegCommander
                 // A re-review reads only what changed, on the leg's model; Opus is for the first review of a large diff (if the setting lets it).
                 model = Models.ReviewerModelFor(plan.Depth, (flight.ReviewRounds?.Length ?? 0) + 1, legs.OrderBy(l => l.Order).LastOrDefault()?.Model);
                 entering();
-                return ReadOnStart(rebootFile, await workers.StartAsync(new WorkerStart(reviewer, flight.RepoPath, PlaneOf(flight), brief, model, Models.ReviewerEffort(plan.Depth), Reason: SessionStartReasons.FlightReview), CancellationToken.None));
+                return ReadOnStart(RebootFileOfRole(flight, "reviewer"), await workers.StartAsync(new WorkerStart(reviewer, flight.RepoPath, PlaneOf(flight), brief, model, Models.ReviewerEffort(plan.Depth), Reason: SessionStartReasons.FlightReview), CancellationToken.None));
             },
             job =>
             {
