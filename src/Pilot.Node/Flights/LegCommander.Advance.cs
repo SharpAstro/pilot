@@ -88,6 +88,9 @@ public sealed partial class LegCommander
     /// <summary>The step key of the flight's noted first miss (see FirstMiss), or null when none is noted: a hold that is a wait leaves it null.</summary>
     internal string? MissedOnceOf(string code) => _missedOnce.TryGetValue(code, out var key) ? key : null;
 
+    /// <summary>The key of the flight's latched step (see <see cref="Latch"/>), or null when none stands.</summary>
+    internal string? LatchedOf(string code) => _rung.TryGetValue(code, out var key) ? key : null;
+
     /// <summary>Where the design of a flight built from one is on this node, and its terminal sizes, for its briefs (PIL1153); null for any other flight.</summary>
     private Briefs.DesignRef? DesignRefOf(FlightRow flight)
     {

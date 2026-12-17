@@ -562,6 +562,12 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   When CI fails for real while a round or a review of the flight is being started (or a leg is no longer done), nothing is sent beside it:
   no second changes review, no ring, and the head is not kept as tried, so the next look asks again. A findings round waiting for admission
   is not a start; the failing lines go into its brief. Findings a leg finished after the verdict already answered are not put in the brief as not yet fixed.
+- A step latched for a real refusal (`LegCommander._rung`, keyed by verb and target) **ends the flight's admission wait** (`Latch`: `StampAdmitted`,
+  then Queued and QueuedAt cleared on its legs and the flight), so the flight is no longer ranked first for its repo and the next flight starts at
+  the following sweep. The start gate's hold writes no wait back for a latched flight. A start-leg, start-review or open-pr that goes through, by
+  whoever asked and also when it only came to wait for admission, lifts the latch and the noted miss. A leg start that admission would make wait
+  asks admission first (`AdmissionGate.Look`, no claim, lease or card) and so reads no GitHub; the merge is taken back first, as before, when the
+  node knows it stands (`MergeWhenGreen`, a merge row, or an armed or queued PR row).
 - A PR that conflicts with its base is the **node's own work, said to no one**: no card of any kind, no ring, no summary line. The node's
   update is `git fetch` + `git merge --no-edit origin/<base>` in the plane, aborted with `git merge --abort` when it conflicts, and then
   `LegCommander.ResolveConflictAsync` (one entry point for the PR sweep, a queue drop, the merge card, a PR recheck, the merge command and a
