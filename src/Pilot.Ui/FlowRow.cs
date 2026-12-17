@@ -57,11 +57,11 @@ internal static class FlowRow
 
     /// <summary>
     /// A <see cref="Cell"/> with <paramref name="item"/> in its middle, for controls of different heights on one line: a Cell stands its item at the row's
-    /// top, so a switch's word stood higher than a button's. The item has a box of its own because DIR.Lib's engine takes a child's height from its full
-    /// form even when it draws its narrow one (SharpAstro/DIR.Lib#422): a pill bar wrapped onto two rows was centred as if it were one, and its second row lay over the next line.
+    /// top, so a switch's word stood higher than a button's. DIR.Lib 12.3 places a child in its narrow form by the height it draws (SharpAstro/DIR.Lib#422),
+    /// so a pill bar wrapped onto two rows is centred by both rows and needs no box of its own.
     /// </summary>
     public static Layout.Node Middle(Layout.Node item, float room) =>
-        Layout.Builder.HStack(Layout.Builder.VStack(item).WAuto().HAuto(), Strut(room)).CrossCenter().WAuto().HAuto();
+        Layout.Builder.HStack(item, Strut(room)).CrossCenter().WAuto().HAuto();
 
     /// <summary>
     /// A row of no width, said as what it is: one <see cref="Line"/> of text and <paramref name="room"/> above and below it, a

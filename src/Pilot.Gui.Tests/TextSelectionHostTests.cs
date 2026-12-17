@@ -92,7 +92,7 @@ public sealed class TextSelectionHostTests
 
         window.Drag(Start(first), End(last));
 
-        window.Chrome.Home.PageSelection.HasSelection.ShouldBeTrue();
+        window.Chrome.Home.Selection.HasSelection.ShouldBeTrue();
         window.CtrlC();
         window.Home.Single().ShouldContain("\n");
         window.Home.Single().ShouldStartWith(first.Text.Trim());
@@ -112,8 +112,8 @@ public sealed class TextSelectionHostTests
 
         window.Drag(Start(first), End(last));
 
-        window.Chrome.Cards.PageSelection.HasSelection.ShouldBeTrue();
-        window.Chrome.Home.PageSelection.HasSelection.ShouldBeFalse();
+        window.Chrome.Cards.Selection.HasSelection.ShouldBeTrue();
+        window.Chrome.Home.Selection.HasSelection.ShouldBeFalse();
         window.CtrlC();
         window.Cards.Single().ShouldContain("Planets draw from the GPU");
         window.Cards.Single().ShouldEndWith("Shader compile is red");
@@ -136,7 +136,7 @@ public sealed class TextSelectionHostTests
 
         window.Drag(Start(first), End(last));
 
-        window.Chrome.Chat.PageSelection.HasSelection.ShouldBeTrue();
+        window.Chrome.Chat.Selection.HasSelection.ShouldBeTrue();
         window.CtrlC();
         var copied = window.Chat.Single();
         copied.ShouldStartWith("Which repo holds the planets?");
@@ -166,7 +166,7 @@ public sealed class TextSelectionHostTests
 
         window.Drag((first.X - 6f, first.Y + first.Height / 2f), End(last));
 
-        window.Chrome.Chat.PageSelection.HasSelection.ShouldBeTrue();
+        window.Chrome.Chat.Selection.HasSelection.ShouldBeTrue();
         window.CtrlC();
         window.Chat.Single().ShouldStartWith("Which repo holds the planets?");
     }
@@ -267,7 +267,7 @@ public sealed class TextSelectionHostTests
         var start = lines[1][0];
         var end = lines[2].First(r => r.Text.Trim().Length >= 5);
         window.Drag((start.X - 6f, start.Y + start.Height / 2f), (end.X + end.Width / 3f, end.Y + end.Height / 2f));
-        window.Chrome.Chat.PageSelection.HasSelection.ShouldBeTrue();
+        window.Chrome.Chat.Selection.HasSelection.ShouldBeTrue();
 
         window.CtrlC();
         var copied = window.Chat.Single();
@@ -297,7 +297,7 @@ public sealed class TextSelectionHostTests
         var last = lines[^1];
         var end = last[last.Length / 2];
         window.Drag((start.X + start.Width / 3f, start.Y + start.Height / 2f), (end.X + end.Width / 3f, end.Y + end.Height / 2f));
-        window.Chrome.Chat.PageSelection.HasSelection.ShouldBeTrue();
+        window.Chrome.Chat.Selection.HasSelection.ShouldBeTrue();
 
         // The regions in the range, in paint order: what the selection covers (whole, but the first and last only in part).
         var from = Array.IndexOf(regions, start);
@@ -333,6 +333,43 @@ public sealed class TextSelectionHostTests
         Write(window, "chat-line-bands.png");
     }
 
+    /// <summary>Pilot routes every selection itself (PilotWidgetBase.HandleSelection), so DIR.Lib's InputRouter must find none of them enabled.</summary>
+    [Fact]
+    public void AfterARenderNoPageNorTheCardsPanelLetsTheInputRouterDriveItsSelection()
+    {
+        using var window = LongChatWindow();
+        // Designs is skipped: DesignsView derives from PilotWidgetBase, so the SelectionRouted override covers it like every page here.
+        foreach (var page in Enum.GetValues<PilotPage>().Where(p => p != PilotPage.Designs))
+        {
+            window.Chrome.Show(page);
+            window.Render();
+            foreach (var widget in window.Chrome.Widgets.OfType<ITextSelectionHost>())
+            {
+                widget.SelectionEnabled.ShouldBeFalse($"{widget.GetType().Name} on {page}");
+            }
+        }
+        ((ITextSelectionHost)window.Chrome.Cards).SelectionEnabled.ShouldBeFalse("the cards panel");
+    }
+
+    [Fact]
+    public void ADragOverTheTranscriptWhileTheChatBoxHoldsTheKeyboardCopiesOnceAndTheBoxKeepsIt()
+    {
+        using var window = ChatWindow();
+        var chat = window.Chrome.Chat;
+        chat.Ui.Focus.Focus(chat.Input);
+        var regions = chat.SelectableTextRegions.ToArray();
+        var first = regions.First(r => r.Text.StartsWith("Which", StringComparison.Ordinal));
+        var last = regions.Last(r => r.Text.Trim() == "it?");
+
+        window.Drag(Start(first), End(last));
+        chat.Selection.HasSelection.ShouldBeTrue();
+        window.CtrlC();
+
+        window.Chat.Count.ShouldBe(1, "one Ctrl+C copies the text once, not once for pilot's routing and again for the router's");
+        window.Chat.Single().ShouldStartWith("Which repo holds the planets?");
+        chat.Ui.Focus.Current.ShouldBe(chat.Input, "the box still has the keyboard");
+    }
+
     [Fact]
     public void APressOnAButtonInThePageOrThePanelIsTheButtonsAndSelectsNothing()
     {
@@ -357,8 +394,8 @@ public sealed class TextSelectionHostTests
             // The chrome's selection leaves the press to the router, which gives it to the button.
             window.Chrome.HandleInput(new InputEvent.MouseDown(button.X + button.Width / 2f, button.Y + button.Height / 2f)).ShouldBeFalse($"{name}'s button");
             window.Send(new InputEvent.MouseUp(button.X + button.Width / 2f, button.Y + button.Height / 2f));
-            window.Chrome.Cards.PageSelection.HasSelection.ShouldBeFalse(name);
-            window.Chrome.Home.PageSelection.HasSelection.ShouldBeFalse(name);
+            window.Chrome.Cards.Selection.HasSelection.ShouldBeFalse(name);
+            window.Chrome.Home.Selection.HasSelection.ShouldBeFalse(name);
         }
     }
 
@@ -370,22 +407,22 @@ public sealed class TextSelectionHostTests
         window.Render();
         var home = window.Chrome.Home.SelectableTextRegions.ToArray().First(r => r.Text.Length > 0);
         window.Drag(Start(home), End(home));
-        window.Chrome.Home.PageSelection.HasSelection.ShouldBeTrue();
+        window.Chrome.Home.Selection.HasSelection.ShouldBeTrue();
 
         window.Chrome.Show(PilotPage.Jobs);
-        window.Chrome.Home.PageSelection.HasSelection.ShouldBeFalse();
+        window.Chrome.Home.Selection.HasSelection.ShouldBeFalse();
 
         window.Chrome.Show(PilotPage.Home);
         window.Render();
         var title = window.Chrome.Cards.SelectableTextRegions.ToArray().First(r => r.Text.Trim() == "Planets");
         window.Drag(Start(title), End(title));
-        window.Chrome.Cards.PageSelection.HasSelection.ShouldBeTrue();
+        window.Chrome.Cards.Selection.HasSelection.ShouldBeTrue();
 
         // The For you bar collapsed to its strip: the panel's text is not there to keep selected. (A narrow window no longer drops the
         // panel: the open bar lies over the page rather than beside it, #1184.)
         window.Chrome.Notifications.Open = false;
         window.Render();
         window.Send(new InputEvent.MouseMove(10, 10));
-        window.Chrome.Cards.PageSelection.HasSelection.ShouldBeFalse();
+        window.Chrome.Cards.Selection.HasSelection.ShouldBeFalse();
     }
 }

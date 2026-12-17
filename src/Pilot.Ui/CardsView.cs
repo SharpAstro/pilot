@@ -662,7 +662,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     internal override LinkMenu? SelectionLinks => _links;
 
-    internal override RectF32 PageSelectionViewport => _scroll.Viewport;
+    protected override RectF32 SelectionViewport => _scroll.Viewport;
 
     public void Render(CardsScreen screen, RectF32 bounds)
     {
