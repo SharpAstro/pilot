@@ -1092,6 +1092,22 @@ designer that is working is never ended, and a designer never stops itself (the 
 
 ## Idle maintenance (#1102)
 
+### Pending reboot (#916)
+
+`pilot node reboot request [why]` turns maintenance mode on, holds every start of the node (`RebootHold`, kept in `<data>/reboot/request.json`
+across a node restart) and tells each live node-started session to commit, push and write its state. Each session has its own file, named
+by `RebootPrep.KeyOf`: `flight-<code>` for the worker at work on a flight, `flight-<code>-<role>` for its planner, validator or reviewer,
+`pr-<repo>-<n>[-<role>]` for a PR reviewer or fixer, `watchtower`, followed by `-reboot-<stamp>.md`; the older `flight-<code>-reboot-…` name is
+read as before. A file is taken as in when it has text and its session's turn is over, or at the bound: the setting `reboot-bound` (default 5
+minutes, 1 minute to 1 hour, group Machine). The node then ends the session with `SessionMessenger.StopAsync` (its queued jobs stay queued), and
+puts back what it held through the owning commander (`LegCommander.RebootSavedAsync`, `PrReviews.RebootSavedAsync`): the leg to Planned with a
+`resumed:` report and its ticks, artifacts and go-around count untouched, a validation to be asked again, a flight whose plan is next, a flight
+review cleared (its round not counted), a PR review queued again, a fixer to start again in its worktree with its round not spent. Uncommitted
+changes and commits not on origin are read off the lock and said on the status line and in the file; they hold nothing up. `done` and
+`cancel` drop the record; the node's own sweeps then start each session again under the ordinary gates, each brief carrying its file in one
+shared section (`Briefs.AppendReboot`), which moves to `read/` once that session started. When the machine booted after the request the
+request stands as rebooted: nothing is told or ended and the For-you card offers Resume (done).
+
 When the node is running but idle it gets disk space back on a schedule. The sweep starts only when the node has been idle for
 `maintenance-idle` (default 15 minutes: no leg flying, no job running or queued, no PR review or fix round live), at most once per
 `maintenance-every` (default 24 hours; `off` turns it away). It runs its steps one at a time; each step's child processes start at

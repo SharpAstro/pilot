@@ -86,6 +86,11 @@ public sealed class RebootPrepTests
     public async Task AFileArrivingEndsItsSessionAndTheReadyCardComesOnlyWhenAllAreIn()
     {
         ThreeSessions();
+        // A file counts once its session's turn is over: each session wrote its file and ended its turn.
+        foreach (var live in _state.Sessions().Where(s => s.State == SessionState.Working))
+        {
+            _state.PutSession(live with { State = SessionState.Idle });
+        }
         var prep = Prep();
         await prep.RequestAsync("seb", "", Ct);
 

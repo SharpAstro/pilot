@@ -247,6 +247,8 @@ public sealed partial class RebootHoldTests : LegCommanderTestsBase
         await first.RequestAsync("seb", "kernel", Ct);
         var file = first.Sessions.Single(s => s.SessionId == "w1").File;
         await File.WriteAllTextAsync(file, "saved", Ct);
+        // Its turn is over, so its file counts.
+        _state.PutSession(_state.Sessions().Single(s => s.Id == "w1") with { State = SessionState.Idle });
         await first.TickAsync(Ct);
         _told.Count.ShouldBe(2);
         File.Exists(first.RequestFile).ShouldBeTrue();
