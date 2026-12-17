@@ -50,8 +50,9 @@ public sealed partial class GhCli
     // A rate limit is the one answer that says when to ask again: it comes back as a RateLimitedException with its reset.
     private async Task RequireAsync(MergeAnswer answer, string what, CancellationToken cancellationToken)
     {
-        if (answer.Kind == MergeAnswerKind.RateLimited)
+        if (answer.Kind == MergeAnswerKind.RateLimited || (answer.Kind == MergeAnswerKind.Transient && GitHubReach.IsUnreachable(answer.Message)))
         {
+            // A rate limit says when to ask again; an unreachable GitHub is asked again too (#1934): both come back as their own exception.
             throw await FailedAsync($"gh could not {what}: {answer.Message}", answer.Message, cancellationToken);
         }
         if (answer.Kind != MergeAnswerKind.Done)

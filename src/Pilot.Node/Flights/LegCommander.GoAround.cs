@@ -88,6 +88,16 @@ public sealed partial class LegCommander
                 }
                 continue;
             }
+            if (!result.Ok && result.Way == RefusalWays.Unreachable)
+            {
+                // GitHub's outage refused the send (#1934): it is put back with its findings, so the next sweep sends it again.
+                _goAroundsWaiting[code] = command;
+                if (changes is not null)
+                {
+                    _findingsRoundsWaiting[code] = changes;
+                }
+                continue;
+            }
             if (!result.Ok)
             {
                 Error.WriteLine($"go-around of {command.Target} that waited for admission refused on the sweep's send: {result.Error}");

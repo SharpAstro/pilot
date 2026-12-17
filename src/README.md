@@ -562,6 +562,12 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   When CI fails for real while a round or a review of the flight is being started (or a leg is no longer done), nothing is sent beside it:
   no second changes review, no ring, and the head is not kept as tried, so the next look asks again. A findings round waiting for admission
   is not a start; the failing lines go into its brief. Findings a leg finished after the verdict already answered are not put in the brief as not yet fixed.
+- A step latched for a real refusal (`LegCommander._rung`, keyed by verb and target) **ends the flight's admission wait** (`Latch`: `StampAdmitted`,
+  then Queued and QueuedAt cleared on its legs and the flight), so the flight is no longer ranked first for its repo and the next flight starts at
+  the following sweep. The start gate's hold writes no wait back for a latched flight. A start-leg, start-review or open-pr that goes through, by
+  whoever asked and also when it only came to wait for admission, lifts the latch and the noted miss. A leg start that admission would make wait
+  asks admission first (`AdmissionGate.Look`, no claim, lease or card) and so reads no GitHub; the merge is taken back first, as before, when the
+  node knows it stands (`MergeWhenGreen`, a merge row, or an armed or queued PR row).
 - A PR that conflicts with its base is the **node's own work, said to no one**: no card of any kind, no ring, no summary line. The node's
   update is `git fetch` + `git merge --no-edit origin/<base>` in the plane, aborted with `git merge --abort` when it conflicts, and then
   `LegCommander.ResolveConflictAsync` (one entry point for the PR sweep, a queue drop, the merge card, a PR recheck, the merge command and a
@@ -726,6 +732,14 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   REST's refusals sort through the same `MergeAnswers` table, and a rate limit is a `RateLimitedException` with its reset. A landed flight's
   issue is closed over REST (a comment, then `state=closed`) when `gh issue close` is rate limited. `FakeGitHub.RefuseGraphQl()` hands a test
   a real `GhCli` whose GraphQL answers the rate limit (`RestMergeTests`).
+- **GitHub unreachable (#1934).** A gh or git failure that only means GitHub cannot be reached (`GitHubReach.IsUnreachable`: no such host,
+  refused or reset connection, `gh timed out`, no HTTP status) is `RefusalWays.Unreachable`, not a refusal. A flight's next step (start-leg,
+  open-pr, start-review) and the review start at an unread head wait: `FlightRow.GitHubAwaySince` is stamped once, no miss is counted, nothing
+  latches and nothing rings, and every sweep asks again. `pilot status` says `waiting for GitHub to be reachable` with since when, for a holding
+  flight too (not for a flying or in-review one); the words clear when the step answers anything else. A step that stays unreachable for
+  `GitHubReach.LongOutage` (15 min) while GitHub answered other calls counts as a miss and rings at the second. When GitHub as a whole has been
+  unreachable that long, one For-you `github-unreachable` card about the node says since when and how many flights wait; they go on by themselves,
+  and the node closes the card once a call is answered after it (never just because a restarted node has seen no answer yet).
 - **Nothing left behind.** Once that card closes (dismissed, or answered), the reviewer is stopped if it still runs and
   the worktree is removed, whatever it holds (a build's output is nobody's work), at once and by a sweep every 30 s
   that a node restart cannot skip. One held open is said on a For-you `pr-review-left` card and tried again. A fresh

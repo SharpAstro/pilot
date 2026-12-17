@@ -298,6 +298,11 @@ public static class FlightPlaces
         {
             return ($"stopped: CI budget ({capped}){(capCard is null ? "" : $", card {capCard}")}: pushes wait for your answer", null);
         }
+        // The next step or the review start found GitHub unreachable (#1934): a wait of its own that the sweep ends by asking again, said before a holding pattern's words.
+        if (flight.GitHubAwaySince is not null && place is not (FlightPlace.Flying or FlightPlace.InReview))
+        {
+            return (GitHubAwayWords, null);
+        }
         if (flight.Holding is { } holding)
         {
             return ($"holding: {holding.Reason}", null);
@@ -332,6 +337,9 @@ public static class FlightPlaces
         }
         return (MergeWait(flight), null);
     }
+
+    /// <summary>What a flight's line says while its next step waits for GitHub to be reachable (<see cref="FlightRow.GitHubAwaySince"/>); the node's own constant is this one.</summary>
+    public const string GitHubAwayWords = "waiting for GitHub to be reachable";
 
     private static string? MergeWait(FlightRow flight) =>
         flight.Review?.LabelOverride is { } over && over.Contains("conflict", StringComparison.OrdinalIgnoreCase) ? "its PR conflicts with its base"
@@ -375,6 +383,10 @@ public static class FlightPlaces
     // Since when: the flight's own wait, else by place: a layover's last finished leg, circling's holding, review or last leg, the gate's release or creation.
     private static DateTimeOffset? Since(FlightRow flight, List<LegRow> own, FlightPlace place)
     {
+        if (flight.GitHubAwaySince is { } away && flight.Ci?.CappedWhy is null && place is not (FlightPlace.Flying or FlightPlace.InReview))
+        {
+            return away;
+        }
         if (flight.Queued is not null && flight.QueuedSince is { } queued)
         {
             return queued;

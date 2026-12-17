@@ -352,10 +352,21 @@ public sealed partial class LegCommander
     /// the queued reason a row carries; no card, no stall, and the sweep asks again. False: it may go, any queued reason cleared;
     /// admitted to break a wait-for cycle, one card says so naming both flights.
     /// </summary>
-    private bool AdmissionWaits(AdmissionRole role, string? model, FlightRow flight, LegRow? leg, IReadOnlySet<string>? replacing = null)
+    private bool AdmissionWaits(AdmissionRole role, string? model, FlightRow flight, LegRow? leg, IReadOnlySet<string>? replacing = null, bool look = false)
     {
         string? why = null;
         string? behind = null;
+        if (look)
+        {
+            // Only looking (no claim, no lease, no card): a wait is recorded as below and ends the start; let by, nothing is written, as the start asks in full.
+            if (Slots.Look(role, model, flight, replacing) is not AdmissionDecision.Wait looked)
+            {
+                return false;
+            }
+            why = looked.Why;
+            behind = looked.Behind;
+        }
+        else
         switch (Slots.Ask(role, model, flight, replacing))
         {
             case AdmissionDecision.Wait wait:
@@ -466,6 +477,9 @@ public sealed partial class LegCommander
     /// <summary>GitHub's budget the prime asks whether a read was answered or refused; the node's shared one, a test gives its own.</summary>
     public GhBudget GhBudget { get; set; } = NodeTraffic.Shared.GhBudget;
 
+    /// <summary>Whether GitHub can be reached (#1934): the guards of a take-back or a push read it after a read that came back empty; the node's shared one, a test gives its own.</summary>
+    public GitHubReach GitHubReach { get; set; } = NodeTraffic.Shared.GitHubReach;
+
     // What each flight's issue was last read for by PrimeAsync: the step (or planner ask) and the issue's UpdatedAt the repo sweep had then.
     // Lock-free: one writer per flight code at a time in practice, and a lost update only costs one extra read.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _primed = new(StringComparer.OrdinalIgnoreCase);
@@ -534,7 +548,8 @@ public sealed partial class LegCommander
                 var labels = await tracker.LabelsAsync(flight.RepoPath, flight.Issue, cancellationToken);
                 // A read made while GitHub refused answered nothing real (no field, no labels): not taken as fresh, so the next sweep reads again,
                 // and the flight's row keeps the last values it had until GitHub answers.
-                if (GhBudget.HeldUntil() is not null)
+                // The same when GitHub could not be reached (#1934): a read with no answer is no labels, and it would be kept for 45 minutes.
+                if (GhBudget.HeldUntil() is not null || GitHubReach.IsDown)
                 {
                     return;
                 }
