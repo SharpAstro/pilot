@@ -208,6 +208,9 @@ public sealed class DoingLines(NodeState state, IDoingModel model, TimeProvider 
     /// <summary>The role the ledger books the calls under, so <c>pilot spend</c> shows what the lines cost.</summary>
     public const string Role = "summary";
 
+    /// <summary>What the line of flight <paramref name="code"/> would be made from now; null when the node has no such flight. The follower reads its fingerprints from it.</summary>
+    public DoingRecords? Records(string code) => DoingRecords.Of(state, code, transcript);
+
     /// <summary>Makes the line of flight <paramref name="code"/>; the row kept, or why there is none.</summary>
     public async Task<(FlightDoing? Doing, string? Error)> MakeAsync(string code, CancellationToken cancellationToken)
     {

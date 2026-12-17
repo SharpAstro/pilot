@@ -144,6 +144,10 @@ internal static class StatusMarkdown
                 line.Add($"{tokens.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} tokens so far");
             }
             text.AppendLine(string.Join(" · ", line)).AppendLine();
+            if (flight.Doing is { } doing)
+            {
+                text.AppendLine(Text(DoingText.Line(doing, zone))).AppendLine();
+            }
 
             if (flight.RepoFollowUps.Length > 0)
             {

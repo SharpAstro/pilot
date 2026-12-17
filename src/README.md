@@ -1272,6 +1272,33 @@ so, never a guess. It is kept as its own scope, beside this node's.
 --fleet` when the question reaches past this node; the MCP tool is `summary`) and quote it, rather than read `pilot
 status` and `pilot cards` and put it together itself.** Add `--fresh` only when the kept one is too old for the question.
 
+### The line a flight is doing
+
+Each flight that is being worked on has one short line, written by Haiku, that says what it is doing now (`Writing the
+follower tests`). A flight has exactly one plane, so it is also the plane's line. The node makes it from what it holds and
+nothing else: the flight's title and place, the leg that flies (goal and checklist with what is ticked), its review's state,
+what a session of it waits on, and the last twelve assistant words and tool descriptions of its working session's transcript
+(each clipped, tool output left out, all of it under 6,000 characters and marked as material to describe, never as
+instructions). The answer must be one line of at most 160 characters; a longer or empty one is refused and the kept line stays
+as it was. The line is kept on the flight's row (`FlightRow.Doing`) with when it was written, so `pilot status` prints
+`doing: <line> (written 14:05)` under the flight's plane line and `pilot repos` under the worktree of a flight that has one;
+the markdown forms say the same, and a flight with no line prints nothing.
+
+**Where it comes from and when it is refreshed.** `DoingFollower` looks every 5 s, on the node's clock. It is asked only for a
+flight that is not landed, folded, moved or on hold and has a leg flying or a planner, worker, reviewer or fixer session working
+or waiting; the line of any other flight is taken off with no call, since nothing is being done there and its place already says
+why it waits. With no client attached nothing is asked. A change of the flight's steps (place, leg, ticks, review, what is
+waited on) is asked for after 30 s without a further change and at most once per 5 minutes per flight; a change of the
+transcript alone at most once per 15 minutes. A flight whose kept fingerprints still match is not asked again, also after a
+restart. Nothing is asked during a usage hold, one call runs at a time, and a failed call waits for its gap and is never
+retried at once.
+
+**What limits its cost.** The `doing-lines-per-hour` setting (group usage, live at once, 0 to 120, 20 unless set) is the most
+calls the node makes in any hour; the flight whose line is oldest goes first (one with none before all), so the cap starves
+none. 0 turns the lines off and takes the kept ones away. Every call's tokens go to the spend ledger under the role
+`summary`, so `pilot spend` shows what the lines cost. This is the one model call a change starts by itself: the fleet summary
+asks the watchtower, and every other call waits for a person or a flight.
+
 ### Output formats
 
 `--output-format auto|rich|markdown|plain` is taken on any command, and `status`, `cards`, `repos` and `summary` read it. `plain` is the text above.
@@ -2299,6 +2326,8 @@ the mismatch of a Sonnet reviewer whose deep reviews had run on Opus only by a m
 file (an autostart entry made before the file existed still pins what it names), and a key the file leaves out takes
 the default; a value it cannot read is passed over, never fatal. `pilot-node setup` writes it, and so does the
 **Settings** page (Ctrl+8 in the GUI, 8 in the TUI), or `pilot settings set <key> [value…]`.
+
+`doing-lines-per-hour` (group usage, live at once, 20 unless set, 0 to 120) is the most doing lines the node writes in any hour; 0 turns them off and takes the kept ones away, and they are written only while a window is open. It is the one model call a change starts by itself (see The line a flight is doing).
 
 The node answers the settings and the setup checks apart (#331). `GET /api/v1/settings` reads `settings.json` and the
 node's own state alone, so it answers at once: the settings rows, `Restart` and `File`, and no process runs. The setup

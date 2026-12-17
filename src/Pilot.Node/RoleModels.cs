@@ -831,6 +831,18 @@ public sealed partial class RoleModels
         }
     }
 
+    /// <summary>The most doing lines the node writes in any hour (<see cref="NodeSettings.DoingLinesPerHourKey"/>); 20 unless the settings say otherwise, 0 for none (pilot #1854).</summary>
+    public int DoingLinesPerHour
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _settings.DoingLinesPerHour ?? 20;
+            }
+        }
+    }
+
     /// <summary>The most Opus sessions the fleet runs at once (<see cref="NodeSettings.OpusCapKey"/>); 3 unless the settings say otherwise, 0 for no cap.</summary>
     public int OpusCap
     {

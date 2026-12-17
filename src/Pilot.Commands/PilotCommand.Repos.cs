@@ -11,7 +11,7 @@ public static partial class PilotCommand
     /// Each tracked repo (every repo with <paramref name="all"/>) a line, its worktrees and open PRs indented under it:
     /// <c>name  branch  clean|dirty  +ahead/-behind (the default branch)  flights</c>.
     /// </summary>
-    internal static string Repos(IReadOnlyList<RepoStatus> rows, bool all)
+    internal static string Repos(IReadOnlyList<RepoStatus> rows, bool all, IReadOnlyList<FlightRow>? flights = null, TimeZoneInfo? zone = null)
     {
         var text = new System.Text.StringBuilder();
         var shown = rows.Where(r => all || r.Tracked).ToList();
@@ -24,6 +24,10 @@ public static partial class PilotCommand
             foreach (var tree in repo.Worktrees)
             {
                 text.AppendLine($"    worktree {tree.Branch ?? "(detached)"}{(tree.Flight is { } f ? $"  {f}" : "")}  {(tree.Dirty ? "dirty" : "clean")}  {tree.Files} {(tree.Files == 1 ? "file" : "files")} +{tree.Added} -{tree.Removed}  {tree.Path}");
+                if (DoingOf(flights, tree.Flight) is { } doing)
+                {
+                    text.AppendLine($"        {DoingText.Line(doing, zone)}");
+                }
             }
             foreach (var pr in repo.PullRequests)
             {
@@ -36,6 +40,10 @@ public static partial class PilotCommand
         }
         return shown.Count == 0 ? (all ? "No repos.\n" : "No tracked repos; --all lists every repo.\n") : text.ToString();
     }
+    /// <summary>The doing line the node's snapshot holds for flight <paramref name="code"/>; null for none or a worktree with no flight.</summary>
+    internal static FlightDoing? DoingOf(IReadOnlyList<FlightRow>? flights, string? code) =>
+        code is null ? null : flights?.FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase))?.Doing;
+
     private sealed partial class BuildContext
     {
         /// <summary>Makes repos and prs: each tracked repo and every open PR, as the node last read them.</summary>
@@ -54,7 +62,9 @@ public static partial class PilotCommand
                         return 1;
                     }
                     var everyRepo = p.GetValue(allRepos);
-                    await WriteAsync(p.GetValue(outputFormat), () => Repos(rows, everyRepo), () => ReposMarkdown.Build(rows, everyRepo));
+                    // A flight's doing line is the node's own read of the flight, so it comes from the snapshot, not from the repo read.
+                    var flights = (await SnapshotAsync(client, ct)).Flights;
+                    await WriteAsync(p.GetValue(outputFormat), () => Repos(rows, everyRepo, flights), () => ReposMarkdown.Build(rows, everyRepo, flights));
                     return 0;
                 });
 
