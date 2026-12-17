@@ -161,12 +161,12 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
         var now = new Dictionary<(string?, string), CardRow>();
         foreach (var card in Open)
         {
-            now[(NodeOf(card)?.Name, card.Id)] = card;
+            now[KeyOf(card)] = card;
         }
         var mergedNow = new Dictionary<(string?, string), CardRow>();
         foreach (var card in Merged)
         {
-            mergedNow[(NodeOf(card)?.Name, card.Id)] = card;
+            mergedNow[KeyOf(card)] = card;
         }
         var nodes = new Dictionary<CardRow, NodeMark>(ReferenceEqualityComparer.Instance);
         var open = new List<CardRow>();
@@ -175,7 +175,7 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
         foreach (var card in held.Open)
         {
             var node = held.NodeOf(card);
-            var key = (node?.Name, card.Id);
+            var key = Key(node, card);
             // Merged now (one of the lingering merged cards), or merged earlier in this hold: the held row is then the merged one, which
             // Steady carries from frame to frame, so the card keeps reading Merged after the linger ends (never back to a dead Merge).
             var mergedInPlace = now.ContainsKey(key) ? null : mergedNow.Remove(key, out var merged) ? merged : ReadsMerged(card) ? card : null;
@@ -191,12 +191,13 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
                 closed.Add(card);
             }
             open.Add(shown);
-            if (node is not null)
+            // The card's mark as it is now, where this panel holds it (its node may be marked only since a second one connected).
+            if ((NodeOf(shown) ?? node) is { } mark)
             {
-                nodes[shown] = node;
+                nodes[shown] = mark;
             }
         }
-        var waiting = Open.Where(c => now.ContainsKey((NodeOf(c)?.Name, c.Id))).ToList();
+        var waiting = Open.Where(c => now.ContainsKey(KeyOf(c))).ToList();
         foreach (var card in waiting.Concat(Handled))
         {
             if (NodeOf(card) is { } node)
@@ -233,8 +234,15 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
     /// </summary>
     internal IReadOnlySet<(string? Node, string Id)> Hidden { get; private init; } = new HashSet<(string?, string)>();
 
-    /// <summary>The key a card is known by on this panel: its node's name (null for this window's alone) and its id, as <see cref="HeldTo"/> keys it.</summary>
-    internal (string? Node, string Id) KeyOf(CardRow card) => (NodeOf(card)?.Name, card.Id);
+    /// <summary>
+    /// The key a card is known by on any panel: its node's name and its id, the name null for this window's own node whether that node is marked or
+    /// not. Its cards carry no mark while it is the only node and its mark once a second one connects: keyed by the mark's name, every held card then
+    /// read closed, its buttons dead, with a dot for its own new row, and a card just dismissed came back.
+    /// </summary>
+    internal static (string? Node, string Id) Key(NodeMark? node, CardRow card) => (node is { Here: false } other ? other.Name : null, card.Id);
+
+    /// <summary>The <see cref="Key"/> of <paramref name="card"/>, a card of this panel.</summary>
+    internal (string? Node, string Id) KeyOf(CardRow card) => Key(NodeOf(card), card);
 
     /// <summary>
     /// This panel without the open cards of <paramref name="keys"/> (cards a person dismissed that the node has not yet closed, by node
@@ -453,6 +461,18 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     /// <summary>The one card a link opened, lit alone (apart from <see cref="Focus"/>, which a page sets for a whole flight); null when none.</summary>
     public string? HighlightedCard { get; private set; }
+
+    /// <summary>
+    /// The card a link just opened (a toast's click), by its <see cref="CardsScreen.KeyOf"/>. It does not wait behind the hold (<see cref="Steady"/>):
+    /// it is what the person came for, and a desktop toast sits at the bottom right, so the click leaves the pointer over this panel as the window
+    /// comes up (SE1, 2026-12-17: the card stood as a dot for about 10 s, until the pointer left). The whole panel catches up with it, the other
+    /// cards raised by then too: the click was on the toast, so no card here is being aimed at. The next frame's panel takes it (null again), so
+    /// nothing raised later passes the hold by it.
+    /// </summary>
+    internal (string? Node, string Id)? Linked { get; set; }
+
+    /// <summary>Whether the panel as last drawn holds <paramref name="id"/> as a card of its own: not waiting as a dot, not only in the counts.</summary>
+    public bool Shows(string id) => _shown.Open.Any(c => c.Id == id) || _shown.Handled.Any(c => c.Id == id);
 
     private DateTimeOffset _highlightUntil;
     private (float X, float Y)? _highlightPointer;
@@ -724,7 +744,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     // The panel as it stood when the pointer came over it, which it keeps to until the pointer leaves; null while it is
     // elsewhere. A card raised meanwhile would push the cards under the pointer down, so the next click lands on another
     // card's button (SE1, 2026-10-25): it waits as a dot on the summary line instead, and a card closed meanwhile stays
-    // where it was, its buttons dead.
+    // where it was, its buttons dead. A link's card (Linked) is the one exception: the panel catches up for it, once.
     private CardsScreen? _held;
     private IReadOnlyList<CardRow> _waiting = [];
     private IReadOnlySet<CardRow> _closed = new HashSet<CardRow>();
@@ -734,6 +754,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     {
         // A card dismissed here is off the panel before the hold reads it: it is then a card closed meanwhile, which Tree takes off the held row.
         screen = Visible(screen);
+        var linked = Linked;
+        Linked = null;
         if (!over)
         {
             (_held, _waiting, _closed) = (null, [], new HashSet<CardRow>());
@@ -741,6 +763,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         _held ??= _shown;
         (var held, _waiting, _closed) = screen.HeldTo(_held);
+        if (linked is { } asked && _waiting.Any(c => screen.KeyOf(c) == asked))
+        {
+            // The panel as it is now, and held to that from here on.
+            (_held, _waiting, _closed) = (screen, [], new HashSet<CardRow>());
+            return screen;
+        }
         // Carried to the next frame: the same order and nodes, each card as it reads now or last read, so a card that read Merged in its
         // place keeps its merged row once the linger ends (#1801, R1.1) instead of falling back to the open row it had when the pointer came.
         _held = held;
@@ -833,13 +861,14 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     // The cards whose Dismiss was clicked and the node has not yet closed, by node and id (a merged panel's nodes may share an id, so an
     // id alone hid another node's card the person never dismissed). The row leaves the panel on the click: a snapshot taken before the
     // node's close still lists the card open, and would bring it back for a moment (PIL853). Swapped whole, as the presses are.
-    // The node of the key is the merged panel's own: null for this window's node while one node is shown, its name once several are
-    // (FleetPages.Mark). A node joining or leaving while a dismiss is pending therefore changes the key, and the card shows again until the
-    // node's close arrives. Known and brief; a stable key would need the window's own node named when it is alone, which the panel does not carry.
+    // The key is CardsScreen.Key's, the same whether one node is shown or several, so a node joining or leaving keeps a pending dismiss hidden.
     private System.Collections.Immutable.ImmutableHashSet<(string? Node, string Id)> _dismissed = System.Collections.Immutable.ImmutableHashSet<(string? Node, string Id)>.Empty;
 
     /// <summary>Whether card <paramref name="cardId"/> of node <paramref name="node"/> (null: this window's) was dismissed here and is hidden until the node closes it or refuses, for a test or a dump.</summary>
-    public bool DismissedPending(string cardId, string? node = null) => Volatile.Read(ref _dismissed).Contains((node, cardId));
+    public bool DismissedPending(string cardId, string? node = null) => DismissedPending((node, cardId));
+
+    /// <summary><see cref="DismissedPending(string, string?)"/> by the card's <see cref="CardsScreen.KeyOf"/>.</summary>
+    internal bool DismissedPending((string? Node, string Id) key) => Volatile.Read(ref _dismissed).Contains(key);
 
     /// <summary>
     /// Hides <paramref name="card"/> from the click of its Dismiss, until the node's close of it is read or <see cref="NoteRefused(string, string?, string?)"/>
@@ -897,12 +926,17 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// back this card alone (<see cref="NoteDismissed"/>), not another node's card of the same id, with the reason on it.
     /// The node is read when the press is sent (<see cref="NodeOf"/>), since the panel drawn by the time the answer comes holds other rows.
     /// </summary>
-    public void NoteRefused(string cardId, string? node, string? why)
+    public void NoteRefused(string cardId, string? node, string? why) => NoteRefused(PressKeyOf(node, cardId), (node, cardId), why);
+
+    /// <summary><see cref="NoteRefused(string, string?, string?)"/> for <paramref name="card"/> of <paramref name="node"/> as it was marked when the press was sent.</summary>
+    internal void NoteRefused(CardRow card, NodeMark? node, string? why) => NoteRefused(PressKeyOf(node?.Name, card.Id), CardsScreen.Key(node, card), why);
+
+    private void NoteRefused(string pressKey, (string? Node, string Id) key, string? why)
     {
-        Presses.NoteRefused(PressKeyOf(node, cardId), why);
+        Presses.NoteRefused(pressKey, why);
         if (why is not null)
         {
-            System.Collections.Immutable.ImmutableInterlocked.Update(ref _dismissed, d => d.Remove((node, cardId)));
+            System.Collections.Immutable.ImmutableInterlocked.Update(ref _dismissed, d => d.Remove(key));
         }
     }
 

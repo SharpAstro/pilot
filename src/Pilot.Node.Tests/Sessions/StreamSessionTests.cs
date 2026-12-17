@@ -113,6 +113,12 @@ public sealed class StreamSessionTests
             }
         }
 
+        /// <summary>
+        /// Waits until the session has raised <paramref name="count"/> changes of <paramref name="kind"/>. It changes its state first and raises what
+        /// changed after, on its reader's task, so a test that has only seen the state may count a change that is still to come (CI, 2026-12-17).
+        /// </summary>
+        public Task Raised(StreamChangeKind kind, int count = 1) => Until(() => Kinds.Count(k => k == kind) >= count, $"{count} {kind}");
+
         public ValueTask DisposeAsync() => Session.DisposeAsync();
     }
 
@@ -226,7 +232,7 @@ public sealed class StreamSessionTests
         rig.Process.Emit(Result(900));
         await Until(() => !rig.Session.Working, "the end of the turn");
         rig.Session.PartialText.ShouldBe("Two flights.");
-        rig.Kinds.ShouldContain(StreamChangeKind.TurnEnded);
+        await rig.Raised(StreamChangeKind.TurnEnded);
         var turn = rig.Session.Timings.ShouldHaveSingleItem();
         turn.ClaudeDuration.ShouldBe(TimeSpan.FromMilliseconds(900));
         turn.IsError.ShouldBeFalse();
@@ -279,6 +285,7 @@ public sealed class StreamSessionTests
 
         rig.Process.Emit(Delta("Done."));
         await Until(() => rig.Session.Doing is null && rig.Session.PartialText == "Done.", "the words");
+        await rig.Raised(StreamChangeKind.Doing, 4);
         rig.Kinds.Count(k => k == StreamChangeKind.Doing).ShouldBe(4);
     }
 
@@ -304,11 +311,12 @@ public sealed class StreamSessionTests
         await Until(() => rig.Session.Running.Count == 2, "both calls to run");
         rig.Session.Running.ShouldBe(["a", "b"]);
 
+        await rig.Raised(StreamChangeKind.Doing);
         var before = rig.Kinds.Count(k => k == StreamChangeKind.Doing);
         rig.Process.Emit(Answer("a"));
         await Until(() => rig.Session.Running.Count == 1, "the first answer");
         rig.Session.Running.ShouldBe(["b"]);
-        rig.Kinds.Count(k => k == StreamChangeKind.Doing).ShouldBeGreaterThan(before);
+        await rig.Raised(StreamChangeKind.Doing, before + 1);
 
         rig.Process.Emit(Answer("b"));
         await Until(() => rig.Session.Running.Count == 0, "the second answer");
@@ -537,6 +545,7 @@ public sealed class StreamSessionTests
         rig.Process.Exit(137, "Killed");
 
         await Until(() => rig.Session.ExitCode == 137, "the exit");
+        await rig.Raised(StreamChangeKind.Exited);
         var exit = rig.Changes.Last();
         exit.Kind.ShouldBe(StreamChangeKind.Exited);
         exit.ExitCode.ShouldBe(137);
@@ -584,7 +593,7 @@ public sealed class StreamSessionTests
         await Until(() => rig.Session.Pending.Count == 1, "the prompt to be listed");
         var ask = rig.Session.Pending.Single();
         (ask.Id, ask.Tool, ask.Summary, ask.IsQuestion, ask.ToolUseId).ShouldBe(("req-1", "Bash", "git push origin main", false, "toolu_1"));
-        rig.Kinds.ShouldContain(StreamChangeKind.Asked);
+        await rig.Raised(StreamChangeKind.Asked);
         // Nothing is written for it until somebody answers.
         rig.Process.Written.Length.ShouldBe(1);
 
@@ -667,6 +676,7 @@ public sealed class StreamSessionTests
 
         rig.Process.Emit(Result(10, isError: true));
         await Until(() => rig.Session.Pending.Count == 0, "the turn's end to leave none");
+        await rig.Raised(StreamChangeKind.Answered, 3);
         rig.Changes.Where(c => c.Kind == StreamChangeKind.Answered).Select(c => (c.Ask.ShouldNotBeNull().Id, c.Outcome)).ShouldBe([("b", "cancelled"), ("a", "cancelled"), ("c", "cancelled")]);
         (await rig.Session.AnswerAsync("a", AskAnswer.Allowed, TestContext.Current.CancellationToken)).ShouldNotBeNull();
 
@@ -675,6 +685,7 @@ public sealed class StreamSessionTests
         rig.Process.Exit(1);
         await Until(() => rig.Session.ExitCode == 1, "the exit");
         rig.Session.Pending.ShouldBeEmpty();
+        await rig.Raised(StreamChangeKind.Answered, 4);
         rig.Changes.Last(c => c.Kind == StreamChangeKind.Answered).Outcome.ShouldBe("cancelled");
         rig.Process.Written.Length.ShouldBe(1);
     }
