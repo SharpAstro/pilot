@@ -12,7 +12,14 @@ namespace Pilot.Ui;
 internal sealed class WaitForPicker<TSurface>
 {
     private const float RowH = 28f;
-    private const float InputH = 32f;
+    private const float InputH = 28f;
+
+    // The room over the search box, between it and the buttons that opened it, and under it, before the rows.
+    private const float BoxGap = 8f;
+
+    // One size for the words of a row, so centred on its middle they stand on one baseline; one for the words beside the box.
+    private const float RowText = 13f;
+    private const float HintText = 12f;
     private const float CodeWidth = 92f;
     private const float PlaceMax = 200f;
     private const float MinSide = 80f;
@@ -155,12 +162,18 @@ internal sealed class WaitForPicker<TSurface>
             _signature = signature;
             _search.Sync();
         }
-        yield return Layout.Builder.HStack(
-                Layout.Builder.Text("Wait for", 12f, Inks(p, false).Place).WAuto(),
-                Layout.Builder.TextInput(Filter, 14f, Palette.Input, focusOnOpen: true).WStar(),
-                Layout.Builder.Text("Enter picks · Esc closes", 11f, Inks(p, false).Place).WAuto())
-            .WithGap(10f)
-            .RowH(InputH);
+        // The gap pads a stack round the row: a fixed height holds its own padding.
+        yield return Layout.Builder.VStack(
+                Layout.Builder.HStack(
+                        Layout.Builder.Text("Wait for", HintText, Inks(p, false).Place).WAuto(),
+                        Layout.Builder.TextInput(Filter, 14f, Palette.Input, focusOnOpen: true).RowH(InputH),
+                        Layout.Builder.Text("Enter picks · Esc closes", HintText, Inks(p, false).Place).WAuto())
+                    .WithGap(10f)
+                    .CrossCenter()
+                    .RowH(InputH))
+            .Pad(0f, BoxGap)
+            .WStar()
+            .HAuto();
         var results = _search.Results;
         if (results.Length == 0)
         {
@@ -178,10 +191,11 @@ internal sealed class WaitForPicker<TSurface>
             // The lit row also has a mark, so the colour does not carry it alone.
             var shownCode = lit ? "▸ " + choice.Code : choice.Code;
             var row = Layout.Builder.HStack(
-                    Layout.Builder.Text(shownCode, 13f, ink.Code).WFixed(CodeWidth).Whole(choice.Code),
-                    Layout.Builder.Text(choice.Title, 13f, ink.Title).WStar().Whole(choice.Title),
-                    Layout.Builder.Text(place, 12f, ink.Place, TextAlign.Far).WStar(1f, 0f, PlaceMax).Whole(place).CollapseBelow(MinSide))
+                    Layout.Builder.Text(shownCode, RowText, ink.Code).WFixed(CodeWidth).Whole(choice.Code),
+                    Layout.Builder.Text(choice.Title, RowText, ink.Title).WStar().Whole(choice.Title),
+                    Layout.Builder.Text(place, RowText, ink.Place, TextAlign.Far).WStar(1f, 0f, PlaceMax).Whole(place).CollapseBelow(MinSide))
                 .WithGap(10f)
+                .CrossCenter()
                 .PadX(6f)
                 .RowH(RowH)
                 .BgHover(p.RowHoverBg)

@@ -321,6 +321,11 @@ public sealed class WaitForPickerTests
             (wait.Y + wait.Height / 2).ShouldBe(hold.Y + hold.Height / 2, 0.5f);
         }
 
+        if (state != Case.Closed)
+        {
+            TheBoxStandsClearOfTheButtonsAndItsWordsOnOneMiddle(page, arranged, wait);
+        }
+
         // Nothing is cut silently: every long title carries the whole of it on hover.
         foreach (var node in arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Where(l => l.Content is Layout.Content.Text { Value: { } v } && v.StartsWith("A very long title", StringComparison.Ordinal)))
         {
@@ -369,6 +374,30 @@ public sealed class WaitForPickerTests
             Directory.CreateDirectory(folder);
             File.WriteAllBytes(Path.Combine(folder, $"wait-for-{width}-{(night ? "night" : "standard")}-{state.ToString().ToLowerInvariant()}.png"),
                 PngWriter.Encode(page.Renderer.Surface.Pixels, width, 900));
+        }
+    }
+
+    private static float Middle(Rect<float> r) => r.Y + r.Height / 2;
+
+    // The box has a gap over it, and each row's words (code, title and place) are one size on the row's middle, so on one baseline.
+    private static void TheBoxStandsClearOfTheButtonsAndItsWordsOnOneMiddle(FlightsPage page, System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> arranged, RectF32 button)
+    {
+        var box = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.TextInput { State: var typed } } && ReferenceEquals(typed, page.View.WaitPicker.Filter)).Bounds;
+        (box.Y - (button.Y + button.Height)).ShouldBeGreaterThanOrEqualTo(6f);
+        foreach (var word in arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "Wait for" or "Enter picks · Esc closes" } }))
+        {
+            Middle(word.Bounds).ShouldBe(Middle(box), 0.5f);
+        }
+
+        foreach (var choice in page.View.WaitPicker.Results)
+        {
+            var hit = WaitForPicker<RgbaImage>.PickHit("PIL1", choice.Code);
+            var row = arranged.First(a => a.Node is Layout.Node.Stack && a.Node.Hit is HitResult.ButtonHit b && b.Action == hit).Bounds;
+            row.Y.ShouldBeGreaterThanOrEqualTo(box.Y + box.Height + 6f);
+            var words = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text } && a.Bounds.Y >= row.Y - 0.5f && a.Bounds.Y < row.Y + row.Height - 0.5f && a.Bounds.Width > 0).ToList();
+            words.Count.ShouldBe(3, choice.Code);
+            words.Select(w => ((Layout.Content.Text)((Layout.Node.Leaf)w.Node).Content).FontSize).Distinct().Count().ShouldBe(1, choice.Code);
+            words.ShouldAllBe(w => Math.Abs(Middle(w.Bounds) - Middle(row)) <= 0.5f, choice.Code);
         }
     }
 
