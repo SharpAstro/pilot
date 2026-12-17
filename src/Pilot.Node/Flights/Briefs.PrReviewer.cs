@@ -47,11 +47,16 @@ public static partial class Briefs
             text.AppendLine("Files:");
             text.AppendLine(plane.DiffStat.Trim());
         }
-        if (earlier is { Count: > 0 } && ReviewPoints.Number(earlier).Count > 0)
+        var secondRead = review.DesignReads == 2 && earlier is { Count: > 0 };
+        if (secondRead && earlier is not null)
+        {
+            AppendSecondRead(text, earlier);
+        }
+        if (earlier is { Count: > 0 } && ReviewPoints.ToAnswer(earlier, secondRead).Count > 0)
         {
             // A re-review after a fixer's push answers the list first (pilot #1107), as a flight's does.
             text.AppendLine();
-            AppendEarlierPoints(text, earlier);
+            AppendEarlierPoints(text, earlier, secondRead);
             AppendAnswerTable(text, new ReReview(earlier.OrderBy(r => r.Round).Last(), new PlaneState("", "")) { Rounds = earlier }, "PR");
             text.AppendLine($"Here the report is the summary argument of `{run} review`: put the `## {ReviewPoints.AnswerHeading}` table at its start, and the new findings");
             text.AppendLine("as `--finding` arguments as usual, with a `path:line` in each. The node refuses the verdict, and asks you again, while a point has no row.");
@@ -79,8 +84,8 @@ public static partial class Briefs
         text.AppendLine("End each option with `misses: <the criteria it fails, or none>`. The criteria are the PR's issue acceptance criteria, the PR's");
         text.AppendLine("description and the repo docs the PR touches (README, CLAUDE.md, PILOT.md, a doc the diff edits). Check each option against them");
         text.AppendLine("before you write it: name the criterion it fails in words the author can look up (the AC, the sentence of the doc), never a");
-        text.AppendLine("vague \"worse\". The node takes the one option that misses none, records the decision and posts it on the PR, and rings the");
-        text.AppendLine("controller only when no option misses none, or when two or more miss none and differ in what the owner gets. So prefer the");
+        text.AppendLine("vague \"worse\". The node takes the one option that misses none, records the decision and posts it on the PR. When no option misses none, or two or more miss none and differ in what the owner gets,");
+        text.AppendLine("a second reviewer reads the question once more, and the controller is rung only if it is still open after that read. So prefer the");
         text.AppendLine("option that makes the code obey a documented rule over the one that rewords the rule, and write `misses: none` on no option");
         text.AppendLine("when the question would change the criteria themselves (a different AC, a rewritten doc): that is the controller's to decide.");
         text.AppendLine("Example: `design: Which ladder does the fallback follow? Option*: follow the documented ladder => the code changes, the doc stays");
@@ -94,5 +99,39 @@ public static partial class Briefs
         text.AppendLine("Give it once. Then end your turn with the same verdict.");
         text.AppendLine(AttachmentRule(run));
         return text.ToString();
+    }
+
+    /// <summary>
+    /// The second read of a design question (pilot #1855): the first read left a question the criteria did not settle, and this reviewer's job is to settle it
+    /// before the owner is rung. It lists each open question with its options and what each misses, and says how to settle it, never by inventing an option.
+    /// </summary>
+    private static void AppendSecondRead(StringBuilder text, IReadOnlyList<ReviewRound> rounds)
+    {
+        var questions = ReviewPoints.OpenQuestions(rounds);
+        text.AppendLine();
+        text.AppendLine("## This is a second read: settle the open design question");
+        text.AppendLine("An earlier review of this PR asked the question(s) of design below and found no single option that reaches the criteria, so it did not decide them.");
+        text.AppendLine("Your job is to settle each one so the owner need not be rung. For each question:");
+        text.AppendLine($"- Check each option's misses against {DesignQuestion.Criteria}: the PR's issue (`gh issue view`), the PR's description, the repo's docs, CLAUDE.md and PILOT.md.");
+        text.AppendLine("- Look for a documented rule, or an answer in the PR's conversation (comments and reviews), that settles it, and offer a better option than those listed if there is one.");
+        text.AppendLine("- Settled: write the design finding again, with exactly one option and `misses: none`. The node then takes it, records and posts the decision and starts the fixer.");
+        text.AppendLine("- No longer a question (the criteria or the code already answer it, or it was never one): leave it out, and say why in the summary line.");
+        text.AppendLine("- Still the owner's to decide: write the design finding again, saying in it what only the owner can decide. The node then rings the owner once.");
+        text.AppendLine("Never invent an option that reaches the criteria just to avoid the ring: a question that only the owner can answer stays a question.");
+        text.AppendLine("The questions, each as the earlier review wrote it:");
+        foreach (var question in questions)
+        {
+            var parsed = PrFinding.Parse(question.Text) is { } finding ? DesignQuestion.Parse(finding) : null;
+            text.AppendLine($"- {question.Text}");
+            if (parsed is null)
+            {
+                continue;
+            }
+            foreach (var option in parsed.Options)
+            {
+                text.AppendLine($"    - option: {option.Text}{(option.Consequence.Length > 0 ? $" => {option.Consequence}" : "")}; misses: {option.Misses ?? "not said"}");
+            }
+        }
+        text.AppendLine("These questions are not points to answer in the table below. Its other points stand at the same head as before and are answered as usual.");
     }
 }

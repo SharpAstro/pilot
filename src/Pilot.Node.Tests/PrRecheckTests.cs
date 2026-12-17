@@ -483,7 +483,16 @@ public sealed class PrRecheckTests1 : PrRecheckTestsBase
         {
             Verb = Verbs.PrVerdict, Target = "pr/acme/widget#7", Who = Review().ShouldNotBeNull().Reviewer, Args = ["comment", "A question.", DecidableDesign.NoneReaches],
         }, Ct)).Error.ShouldBeNull();
-        // The node does not post it here, so the controller does: the post is when the design card is raised.
+        // The node does not post it here, so the controller does: the post is when the design question is held for its second read (pilot #1855).
+        (await _reviews.RunAsync(new CommandRequest { Verb = Verbs.PostReview, Target = "pr/acme/widget#7", Who = "controller" }, Ct)).Error.ShouldBeNull();
+        // The second read leaves it open, and its post raises the design card.
+        // The first sweep ends the posted review; the next starts the second read.
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+        (await _reviews.RunAsync(new CommandRequest
+        {
+            Verb = Verbs.PrVerdict, Target = "pr/acme/widget#7", Who = Review().ShouldNotBeNull().Reviewer, Args = ["comment", "A question.", DecidableDesign.NoneReaches],
+        }, Ct)).Error.ShouldBeNull();
         (await _reviews.RunAsync(new CommandRequest { Verb = Verbs.PostReview, Target = "pr/acme/widget#7", Who = "controller" }, Ct)).Error.ShouldBeNull();
         var ring = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.DesignKind).ShouldHaveSingleItem();
         _github.SetLabels(7, PilotMarks.Recheck);

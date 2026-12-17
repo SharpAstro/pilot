@@ -254,7 +254,7 @@ internal static class CardKindCatalog
         new("pr-review-head-carried", "Handled", [PrReviewsMovedHead], "HandPrMovedHeadTests.TheBaseMergedIntoAPassedPrCarriesThePassSetsTheStatusStartsNoReviewerAndQueuesOnceGreen"),
         new("pr-review-design", "Ring", [PrReviewsFixer], "PrFixTests.ADesignQuestionRingsAndStartsNoFixer", "the reviewer's verdict on the PR names a design question, read from its review", [nameof(Verbs.FixPr)]),
         new("pr-review-design-settled", "Handled", [PrReviewsFixerDesign], "DesignSettledTests.AMergedPrDowngradesItsRingingDesignCardToANoticeNamingIt"),
-        new("pr-review-no-fixer", "Ring", [PrReviewsFixer], "PrRecheckTests.ARecheckOfAChangesReviewWithNoFixerRingsTheOwnerOnceAndADismissalSticksUntilTheHeadMoves", "the review of the PR asks for changes and no fixer can start", [nameof(Verbs.FixPr)]),
+        new("pr-review-no-fixer", "Ring", [PrReviewsFixerDesign], "PrRecheckTests.ARecheckOfAChangesReviewWithNoFixerRingsTheOwnerOnceAndADismissalSticksUntilTheHeadMoves", "the review of the PR asks for changes and no fixer can start", [nameof(Verbs.FixPr)]),
         new("pr-fix-started", "Handled", [PrReviewsFixer], "PrFixTests.AChangesVerdictOnAnOwnPrInATrackedRepoStartsOneFixerOnThePrsBranch"),
         new("pr-fix-offer", "ForYou", [PrReviewsFixer], "PrFixTests.APrByAnotherLoginRaisesAForYouCardWhoseFixItStartsTheSameFixer"),
         new("pr-fix-failed", "ForYou", [PrReviewsFixer, PrReviewsFixerDesign, "Flights/PrReviews.FollowUp.cs"], SourcePinned),

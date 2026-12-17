@@ -189,7 +189,7 @@ internal static class StatusMarkdown
         }
 
         // A review stays listed while its fix is on, even once the review itself closed (#290).
-        var reviews = snapshot.PrReviews.Where(r => r.State != PrReviewState.Closed || r.Fixer is not null).OrderBy(r => r.StartedAt).ToList();
+        var reviews = snapshot.PrReviews.Where(r => r.State != PrReviewState.Closed || r.Fixer is not null || r is { DesignReads: 1, DesignAnswer: null }).OrderBy(r => r.StartedAt).ToList();
         if (reviews.Count > 0)
         {
             text.AppendLine("## PR reviews").AppendLine();

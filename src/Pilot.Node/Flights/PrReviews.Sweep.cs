@@ -243,11 +243,18 @@ public sealed partial class PrReviews
                 catch (FlightException ex)
                 {
                     _queued.TryRemove(Verbs.PrTarget(pr.Repo, pr.Number), out _);
+                    // A second read of a design question that waited for a slot rings the one design card, not this one as well (pilot #1855).
+                    if (await SecondReadStartFailedAsync(pr, ex, cancellationToken))
+                    {
+                        continue;
+                    }
                     state.RaiseCard(CardBin.ForYou, WaitingKind, Verbs.PrTarget(pr.Repo, pr.Number), $"{pr}: the review that waited did not start", ex.Message,
                         [new CardChoice { Label = "Start the review again", Verb = Verbs.ReviewPr, Target = Verbs.PrTarget(pr.Repo, pr.Number) }],
                         summary: $"Start the review of {pr} again: it waited for a free slot and then did not start ({LegCommander.OneLine(ex.Message)}).");
                 }
             }
+            await AnswerSecondReadsEarlyAsync(cancellationToken);
+            await StartSecondReadsAsync(cancellationToken);
             foreach (var fixing in state.PrReviews().Where(r => r.Fixer is not null))
             {
                 await TendFixerAsync(fixing, cancellationToken);
@@ -292,6 +299,160 @@ public sealed partial class PrReviews
         {
             _one.Release();
         }
+    }
+
+    /// <summary>
+    /// Starts the second read of a design question (pilot #1855) for each review that left one open (<see cref="PrReviewRow.DesignReads"/> 1) once it has
+    /// ended. Never from the verdict's own call: <see cref="StartAsync"/> ends the earlier review and stops its reviewer, which must first have had its
+    /// answer and its <see cref="SelfFinishGrace"/>. Admission's wait holds it as any review. A read that cannot start is given up: the question rings
+    /// as it did before, since a wait on it would hold the owner's decision back for good.
+    /// </summary>
+    private async Task StartSecondReadsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var due in state.PrReviews().Where(r => r is { DesignReads: 1, State: PrReviewState.Closed, Fixer: null, DesignAnswer: null }).ToArray())
+        {
+            var subject = Verbs.PrTarget(due.Repo, due.Number);
+            if (PrRef.Parse(subject) is not { } pr || _queued.ContainsKey(subject))
+            {
+                continue;
+            }
+            if (FlightOwns(pr))
+            {
+                // A flight took the PR over meanwhile: its review is the flight's, so the first review's question rings as a flight's PR does.
+                await Error.WriteLineAsync($"pr reviews: {pr} is a flight's PR now, so its design question gets no second read and rings as asked");
+                state.UpdatePrReview(due, row => row with { DesignReads = 2 });
+                await FixAfterPostAsync(pr, cancellationToken);
+                continue;
+            }
+            try
+            {
+                var made = await StartAsync(pr, cancellationToken);
+                await Error.WriteLineAsync($"pr reviews: {pr}'s design question gets a second read: {made}");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                // Anything else (a worktree that could not be made, a session that would not start) is a failed start too: it rings, and the sweep goes on.
+                await SecondReadStartFailedAsync(pr, ex as FlightException ?? new FlightException($"{ex.GetType().Name}: {ex.Message}"), cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A start of the second read of a design question that failed (the sweep's own, or admission's after a wait): true when the PR is one whose review
+    /// has such a read due, so the caller raises nothing of its own. A wait that passes by itself (a rate limit, GitHub unreachable) keeps the read due and
+    /// the next sweep asks again; a PR no longer open clears it and rings nothing; anything else gives the read up and rings the first review's question once,
+    /// saying the read could not start and why (a PR a flight took over meanwhile rings as a flight's PR does).
+    /// </summary>
+    private async Task<bool> SecondReadStartFailedAsync(PrRef pr, FlightException ex, CancellationToken cancellationToken)
+    {
+        if (Of(pr) is not { DesignReads: 1, DesignAnswer: null } due)
+        {
+            return false;
+        }
+        if (ex is RateLimitedException || GhBudget.IsRefusal(ex.Message) || GitHubReach.IsUnreachable(ex.Message))
+        {
+            await Error.WriteLineAsync($"pr reviews: {pr}'s second read of its design question waits ({LegCommander.OneLine(ex.Message)}); the next sweep asks again");
+            return true;
+        }
+        if (ex is PrNotOpenException)
+        {
+            await Error.WriteLineAsync($"pr reviews: {pr}'s second read of its design question is dropped: {ex.Message}");
+            state.UpdatePrReview(due, row => row with { DesignReads = null });
+            return true;
+        }
+        await Error.WriteLineAsync($"pr reviews: {pr}'s second read of its design question could not start ({ex.Message}), so it rings as asked");
+        _secondReadFailed[Verbs.PrTarget(pr.Repo, pr.Number)] = LegCommander.OneLine(ex.Message);
+        try
+        {
+            state.UpdatePrReview(due, row => row with { DesignReads = 2 });
+            await FixAfterPostAsync(pr, cancellationToken);
+        }
+        finally
+        {
+            _secondReadFailed.TryRemove(Verbs.PrTarget(pr.Repo, pr.Number), out _);
+        }
+        return true;
+    }
+
+    /// <summary>Why the second read of a PR could not start, for the sweep call that rings its question: the design card's detail says so.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _secondReadFailed = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A design question answered while its second read is due or running (pilot #1855): a comment on the PR that <see cref="AnswerCommentAsync"/> reads.
+    /// The answer wins: the read is dropped, and a running reviewer ended before the fixer starts, so a fixer and a reviewer never work on one question.
+    /// </summary>
+    private async Task AnswerSecondReadsEarlyAsync(CancellationToken cancellationToken)
+    {
+        foreach (var open in state.PrReviews().Where(IsSecondReadOpen).ToArray())
+        {
+            var subject = Verbs.PrTarget(open.Repo, open.Number);
+            if (PrRef.Parse(subject) is not { } pr || FlightOwns(pr))
+            {
+                continue;
+            }
+            try
+            {
+                if (await AnswerCommentAsync(pr, open, cancellationToken) is not { Length: > 0 } comment)
+                {
+                    continue;
+                }
+                var review = await DropSecondReadAsync(pr, open, cancellationToken);
+                await ActOnCommentAnswerAsync(pr, review, comment, cancellationToken);
+            }
+            catch (FlightException)
+            {
+                // GitHub not answering settles nothing: the next sweep looks again.
+            }
+        }
+    }
+
+    /// <summary>A second read of a design question is due (the first review left it open) or running.</summary>
+    internal static bool IsSecondReadOpen(PrReviewRow review) =>
+        review.DesignAnswer is null && (review.DesignReads == 1 || review is { DesignReads: 2, State: PrReviewState.Reviewing });
+
+    /// <summary>
+    /// Drops the second read of a question that was answered: a running reviewer is ended first, and the row goes on as the first review left it (its
+    /// questions as findings), no read due. The row to answer with.
+    /// </summary>
+    private async Task<PrReviewRow> DropSecondReadAsync(PrRef pr, PrReviewRow review, CancellationToken cancellationToken)
+    {
+        if (review.State == PrReviewState.Reviewing)
+        {
+            await EndAsync(review, "the design question was answered before its second read ended", cancellationToken);
+            review = Of(pr) ?? review;
+        }
+        var dropped = AsFirstReview(review) with { DesignReads = null };
+        state.PutPrReview(dropped);
+        // A second read still waiting for a slot is taken off admission's list with its waiting line, or it would start once the slot frees and ask again.
+        var target = Verbs.PrTarget(pr.Repo, pr.Number);
+        if (_queued.TryGetValue(target, out var queued) && !queued.Fix)
+        {
+            _queued.TryRemove(target, out _);
+            if (_queuedSaid.TryRemove(target, out _))
+            {
+                state.CloseCardsAbout(target, "the design question was answered before its second read started", WaitingKind);
+            }
+        }
+        return dropped;
+    }
+
+    /// <summary>
+    /// The row as the first review left it. A second read's row starts with no verdict, report or findings, so those come back from the last stored
+    /// round (the first review's): its verdict, its report before the findings' heading and every finding, so a fixer is briefed with the defects as well
+    /// as the question. A row that has a verdict is returned as it is.
+    /// </summary>
+    internal static PrReviewRow AsFirstReview(PrReviewRow review)
+    {
+        if (review.Verdict is not null || review.Rounds is not { Length: > 0 } rounds)
+        {
+            return review;
+        }
+        var last = rounds.MaxBy(r => r.Round) ?? rounds[^1];
+        var text = last.Findings;
+        var cut = new[] { "\n\n## Blocking\n", "\n\n## Not blocking\n" }.Select(h => text.LastIndexOf(h, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
+        var report = (cut >= 0 ? text[..cut] : text).Trim();
+        var findings = ReviewPoints.Number([last]).Select(p => PrFinding.Parse(p.Text)).OfType<PrFinding>().ToArray();
+        return review with { Verdict = last.Verdict == ReviewState.Changes ? "changes" : "comment", Report = report, Findings = findings };
     }
 
     /// <summary>

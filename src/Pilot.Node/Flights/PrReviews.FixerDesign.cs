@@ -114,7 +114,9 @@ public sealed partial class PrReviews
         var target = Verbs.PrTarget(pr.Repo, pr.Number);
         var flight = FlightOf(pr);
         // A stored answer alone proves nothing: it is stored before the start, so a start that failed leaves it set. Only a fixer on or queued counts.
-        if (flight is null && (review.Fixer is not null || _queued.ContainsKey(target)))
+        // A review waiting for a slot is no fixer: only a queued fixer has taken the answer.
+        var fixerQueued = _queued.TryGetValue(target, out var queued) && queued.Fix;
+        if (flight is null && (review.Fixer is not null || fixerQueued))
         {
             var by = review.Fixer is { } fixer ? $"{fixer} is making the changes the answer calls for" : "the fixer waits for a free Opus slot and starts with the answer";
             // The answer already acted on is the stored one (a card's, say); the comment is the choice only when none is stored.
@@ -141,7 +143,7 @@ public sealed partial class PrReviews
         var now = Of(pr) ?? review;
         var how = flight is not null ? "the flight's last leg goes round with the answer"
             : now.Fixer is { } started ? $"{started} is making the changes the answer calls for"
-            : _queued.ContainsKey(target) ? "the fixer waits for a free Opus slot and starts with the answer"
+            : _queued.TryGetValue(target, out var waiting) && waiting.Fix ? "the fixer waits for a free Opus slot and starts with the answer"
             : null;
         if (how is null) return;
         SettleDesign(pr.Repo, pr.Number, "the PR's conversation answers it", review.Url, how, new DesignChoice(comment, AnswerReason(null, CommentWho, false), CommentWho));
@@ -164,4 +166,80 @@ public sealed partial class PrReviews
     public const string DesignPrefix = "design:";
 
     private static bool IsDesign(PrFinding finding) => finding.Body.StartsWith(DesignPrefix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A question the criteria do not settle on a PR no flight owns gets one more read before it rings (pilot #1855): the review is marked
+    /// <c>DesignReads = 1</c> and the sweep starts a fresh reviewer briefed to settle it once this review has ended. True when the question is held
+    /// for that read. Not a fix round: <c>FixRound</c> and <c>FixRoundsAllowed</c> stay as they are.
+    /// </summary>
+    private async Task<bool> HoldForSecondReadAsync(PrRef pr, PrReviewRow review, FlightRow? flight, CancellationToken cancellationToken)
+    {
+        if (flight is not null || review.DesignAnswer is not null || review.DesignReads == 2)
+        {
+            return false;
+        }
+        if (review.DesignReads != 1)
+        {
+            var asked = review.PostingAt ?? review.FinishedAt ?? review.StartedAt;
+            var held = state.UpdatePrReview(review, row => row with { DesignReads = 1, DesignAskedAt = asked }) ?? review with { DesignReads = 1, DesignAskedAt = asked };
+            // The status says so now, not only once the reviewer starts: the verdict's own status (failure, or success for a comment) would stand until then.
+            var (status, description) = StatusOf(held);
+            await SetStatusAsync(held, status, description, review.Url, cancellationToken);
+        }
+        await Error.WriteLineAsync($"pr reviews: {pr}'s review at {CommitRefs.Short(review.Head)} asks a design question with no single reaching option; a second read settles it before the owner is rung");
+        return true;
+    }
+
+    /// <summary>
+    /// What the design card says of the two reads of its question (pilot #1855): the second read could not start and why, or that two reviews could not
+    /// settle it, with each option the first review gave and what it missed (the card's lines above are the last review's). Empty for a question that rings after one review.
+    /// </summary>
+    private string SecondReadWords(PrRef pr, PrReviewRow review)
+    {
+        if (_secondReadFailed.TryGetValue(Verbs.PrTarget(pr.Repo, pr.Number), out var why))
+        {
+            return $"\nThe second read of this question could not start ({why}), so it rings on the first review's words alone.";
+        }
+        if (review.DesignReads != 2)
+        {
+            return "";
+        }
+        var rounds = review.Rounds ?? [];
+        var last = rounds.Length == 0 ? 0 : rounds.Max(r => r.Round);
+        var first = ReviewPoints.OpenQuestions([.. rounds.Where(r => r.Round < last)])
+            .Select(p => PrFinding.Parse(p.Text) is { } finding ? DesignQuestion.Parse(finding) : null).OfType<DesignQuestion>().ToList();
+        if (first.Count == 0)
+        {
+            return "\nTwo reviews could not settle this question: the first review asked it, and a second read of it left it open.";
+        }
+        // Only what the first review wrote: a finding written the old way says nothing of what its options miss, and one may give no option at all.
+        var (asked, above) = first.Any(q => q.Options.Any(o => o.Misses is not null)) ? ("The first review's options, with what it said they miss", "The second read's are the options above.")
+            : first.Any(q => q.Options.Count > 0) ? ("The first review's options", "The second read's are the options above.")
+            : ("The first review asked", "The second read's words are above.");
+        return $"\nTwo reviews could not settle this question. {asked}:\n{DesignDetail(first)}\n{above}";
+    }
+
+    /// <summary>The Ring card of a review that asks for changes while no fixer works on the PR: the report, the findings and why none runs (pilot #527).</summary>
+    public const string NoFixerKind = "pr-review-no-fixer";
+
+    /// <summary>
+    /// Rings the owner with the review's report and findings and the reason no fixer runs. Once per review (<see cref="RaiseOnce"/>), so a
+    /// dismissal sticks. It is never closed as handled: it closes only when its cause is gone, saying which (the head moved, a newer
+    /// review, a fixer started), as <see cref="ReviewCardKinds"/> and <c>StartFixerAsync</c> do.
+    /// </summary>
+    public void RingNoFixer(PrRef pr, PrReviewRow review, string why)
+    {
+        // A review that raised its own card for this reason (design, cap, offer, failed start) is not rung a second time; nor is a design
+        // question waiting for its second read (pilot #1855), which rings after it if it is still open.
+        var current = Of(pr) ?? review;
+        if (current is { DesignReads: 1, DesignAnswer: null } || current.Raised.Any(k => k is DesignKind or FixCappedKind or FixOfferKind or FixFailedKind))
+        {
+            return;
+        }
+        RaiseNoFixer(pr, review, Verbs.PrTarget(pr.Repo, pr.Number), why);
+    }
+
+    private void RaiseNoFixer(PrRef pr, PrReviewRow review, string subject, string why) =>
+        RaiseOnce(pr, review, CardBin.Ring, NoFixerKind, subject, review.Verdict == "changes" ? $"{pr}: the review asks for changes, and no fixer works on it" : $"{pr}: the review asks a question, and no fixer works on it",
+            $"No fixer started: {why}.\n{(review.Report ?? "").Trim()}\n{string.Join('\n', review.Findings.Select(f => f.ToString()))}".TrimEnd());
 }

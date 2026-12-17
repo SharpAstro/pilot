@@ -39,6 +39,23 @@ public sealed partial class PrReviews
         {
             return;
         }
+        // The second read's verdict is about to decide or ring: a comment made since the first review's post, while the read ran (or the node was
+        // down), answers the question first (pilot #1855). Never decided against, never rung over.
+        if (asksDesign && review is { DesignReads: 2, DesignAnswer: null } && flight is null)
+        {
+            try
+            {
+                if (await AnswerCommentAsync(pr, review, cancellationToken) is { Length: > 0 } comment)
+                {
+                    await ActOnCommentAnswerAsync(pr, review, comment, cancellationToken);
+                    return;
+                }
+            }
+            catch (FlightException)
+            {
+                // GitHub not answering settles nothing here: the verdict goes on, and the settling sweep looks at the conversation again.
+            }
+        }
         var questions = asksDesign ? review.Findings.Select(DesignQuestion.Parse).OfType<DesignQuestion>().ToList() : [];
         var decided = DesignQuestion.Decide(questions);
         if (asksDesign && decided is null && !review.Raised.Contains(DesignKind))
@@ -72,9 +89,14 @@ public sealed partial class PrReviews
                 await DecideDesignAsync(pr, review, flight, subject, decided, cancellationToken);
                 return;
             }
+            if (await HoldForSecondReadAsync(pr, review, flight, cancellationToken))
+            {
+                return;
+            }
             var design = DesignDetail(questions);
             var choices = DesignChoices(subject, questions);
             var rings = DesignRings(questions);
+            var reads = SecondReadWords(pr, review);
             if (flight is not null)
             {
                 RaiseOnce(pr, review, CardBin.Ring, DesignKind, subject, $"{pr} ({flight.Code}'s PR): the review asks a question of design",
@@ -82,7 +104,7 @@ public sealed partial class PrReviews
                     choices, DesignSummary(questions));
                 return;
             }
-            RaiseOnce(pr, review, CardBin.Ring, DesignKind, subject, $"{pr}: the review asks a question of design", $"{design}{rings}\nNo fixer started: this is the author's to decide. An option or Answer in your own words posts the answer on the PR and starts the fixer.",
+            RaiseOnce(pr, review, CardBin.Ring, DesignKind, subject, $"{pr}: the review asks a question of design", $"{design}{rings}{reads}\nNo fixer started: this is the author's to decide. An option or Answer in your own words posts the answer on the PR and starts the fixer.",
                 choices, DesignSummary(questions));
             return;
         }
@@ -227,28 +249,6 @@ public sealed partial class PrReviews
         return why.Count == 0 ? "" : $"\nIt rings because {string.Join("; ", why)}.";
     }
 
-    /// <summary>The Ring card of a review that asks for changes while no fixer works on the PR: the report, the findings and why none runs (pilot #527).</summary>
-    public const string NoFixerKind = "pr-review-no-fixer";
-
-    /// <summary>
-    /// Rings the owner with the review's report and findings and the reason no fixer runs. Once per review (<see cref="RaiseOnce"/>), so a
-    /// dismissal sticks. It is never closed as handled: it closes only when its cause is gone, saying which (the head moved, a newer
-    /// review, a fixer started), as <see cref="ReviewCardKinds"/> and <c>StartFixerAsync</c> do.
-    /// </summary>
-    public void RingNoFixer(PrRef pr, PrReviewRow review, string why)
-    {
-        // A review that raised its own card for this reason (design, cap, offer, failed start) is not rung a second time.
-        if ((Of(pr) ?? review).Raised.Any(k => k is DesignKind or FixCappedKind or FixOfferKind or FixFailedKind))
-        {
-            return;
-        }
-        RaiseNoFixer(pr, review, Verbs.PrTarget(pr.Repo, pr.Number), why);
-    }
-
-    private void RaiseNoFixer(PrRef pr, PrReviewRow review, string subject, string why) =>
-        RaiseOnce(pr, review, CardBin.Ring, NoFixerKind, subject, review.Verdict == "changes" ? $"{pr}: the review asks for changes, and no fixer works on it" : $"{pr}: the review asks a question, and no fixer works on it",
-            $"No fixer started: {why}.\n{(review.Report ?? "").Trim()}\n{string.Join('\n', review.Findings.Select(f => f.ToString()))}".TrimEnd());
-
     /// <summary>Why the node must not press Fix it on a PR now: the account usage limit, else <see cref="WhyNoFixerAsync"/>.</summary>
     public async Task<string?> WhyNodeNoFixerAsync(PrRef pr, CancellationToken cancellationToken)
     {
@@ -343,6 +343,28 @@ public sealed partial class PrReviews
         {
             var started = await StartAsync(pr, cancellationToken);
             return $"no review of {pr} here, so a review was started first ({started}); its findings are fixed when it asks for changes";
+        }
+        // An answer given while the second read of the question is due or running wins (pilot #1855): the read is dropped, a running reviewer ended
+        // first, and the answer goes the way any answer to the question goes.
+        if (IsSecondReadOpen(review) && !FlightOwns(pr))
+        {
+            var early = string.Join(' ', command.Args ?? []).Trim();
+            var answered = early.Length > 0 ? early : await AnswerCommentAsync(pr, review, cancellationToken);
+            if (answered is { Length: > 0 })
+            {
+                // The answer is checked as the first review's question would be, before anything is dropped or stopped: a refused answer
+                // (a tag the review offers no option for, the watchtower's on another author's PR) leaves the read due or running, and stores nothing.
+                var first = AsFirstReview(review);
+                if (early.Length > 0 && first.Findings.Any(IsDesign))
+                {
+                    answered = DesignQuestion.ExpandTags([.. first.Findings.Select(DesignQuestion.Parse).OfType<DesignQuestion>()], early);
+                }
+                if (command.Autopilot && await WhyNoFixerAsync(pr, first with { DesignAnswer = answered }, cancellationToken) is { } refused)
+                {
+                    throw new FlightException($"not started by the node: {refused}; that is the person's to choose");
+                }
+                review = await DropSecondReadAsync(pr, review, cancellationToken);
+            }
         }
         var asksDesign = review.Findings.Any(IsDesign);
         // A passing review that left points a fixer makes (EnsureFollowUpAsync starts one) is fixed too: the card of a failed or ended start presses this.
@@ -515,7 +537,8 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task<string?> AnswerCommentAsync(PrRef pr, PrReviewRow review, CancellationToken cancellationToken)
     {
-        var since = review.PostingAt ?? review.FinishedAt ?? review.StartedAt;
+        // A question held for a second read is answered by a comment since the FIRST review's post, not the second read's own start or post (pilot #1855).
+        var since = review.DesignAskedAt ?? review.PostingAt ?? review.FinishedAt ?? review.StartedAt;
         var login = await github.LoginAsync(cancellationToken);
         var comments = await github.PrCommentsAsync(TrackedClone(pr) ?? review.ClonePath, pr.Number, cancellationToken);
         return comments
@@ -741,109 +764,5 @@ public sealed partial class PrReviews
             conflict ? $"The review passed, but {read.Base} and the branch conflict. It merges {read.Base} in and resolves the conflict, on branch {branch} in {worktree}; its push is reviewed afresh and queued."
                 : $"It makes the changes the review asked for, on branch {branch} in {worktree}.", link: review.Url);
         return $"started {fixer} at {CommitRefs.Short(read.Head)}";
-    }
-
-    // Another worktree of the clone (not the fix plane's own folder) that has the branch checked out, or null.
-    private async Task<string?> HolderOfBranchAsync(string clone, string fixPlane, string branch, CancellationToken cancellationToken)
-    {
-        if (await planes.WorktreesAsync(clone, cancellationToken) is not { } listed)
-        {
-            return null;
-        }
-        return listed.FirstOrDefault(w => !w.Prunable && w.Branch == branch && !SamePath(w.Path, fixPlane)) is { } w2 ? Path.GetFullPath(w2.Path) : null;
-    }
-
-    // A live session that is not a fixer and works in the worktree: the PR's authoring session, which answers a review itself.
-    private SessionRow? AuthoringSessionIn(string holder) =>
-        state.Sessions().FirstOrDefault(s => s.State != SessionState.Ended && s.State != SessionState.Failed && !s.Archived && !s.Gone
-            && !AdmissionGate.IsFixer(s) && s.Cwd is { Length: > 0 } cwd && SamePath(cwd, holder));
-
-    private static string AuthorHoldsReason(SessionRow author, string holder, string branch) =>
-        $"the session {author.Name} works in {holder}, which holds {branch}, so it answers the review itself and a second fixer would push beside it";
-
-    private static bool SamePath(string a, string b) =>
-        string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-
-    // A holder is borrowed when it is clean, at origin/<branch>, directly under <clone>/.claude/worktrees, and no live session is in it.
-    // Null when the holder may be borrowed; else why not.
-    private async Task<string?> WhyNotBorrowAsync(string clone, string holder, string branch, CancellationToken cancellationToken)
-    {
-        var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(holder)));
-        if (parent is null || !SamePath(parent, Path.Combine(clone, ".claude", "worktrees")))
-        {
-            return "it lies outside <clone>/.claude/worktrees";
-        }
-        if (state.Sessions().Any(s => s.State != SessionState.Ended && s.Cwd is { Length: > 0 } cwd && SamePath(cwd, holder)))
-        {
-            return "a live session works in it";
-        }
-        if (await planes.IsDirtyAsync(holder, cancellationToken) != false)
-        {
-            return "it holds uncommitted changes";
-        }
-        var head = await git.RunAsync(["rev-parse", "HEAD"], holder, cancellationToken);
-        var tip = await git.RunAsync(["rev-parse", $"refs/remotes/origin/{branch}"], clone, cancellationToken);
-        return head.Ok && tip.Ok && string.Equals(head.Output.Trim(), tip.Output.Trim(), StringComparison.OrdinalIgnoreCase)
-            ? null : "it is not at origin's head of the branch";
-    }
-
-    /// <summary>
-    /// Merges the base of <paramref name="pr"/> into its branch (<c>git merge --no-edit</c>) in a throwaway worktree of the clone pilot
-    /// holds and pushes it plainly, a fast-forward of the head read; a recheck of the controller's own PR (#286). Never a rebase and
-    /// never a force push, as with a flight's branch (#395). Null when it is pushed; else why not, and whether the merge conflicted
-    /// (aborted, nothing pushed).
-    /// </summary>
-    public async Task<(bool Conflicts, string Why)?> MergeBaseIntoOwnBranchAsync(PrRef pr, PullRequest read, CancellationToken cancellationToken)
-    {
-        var clone = TrackedClone(pr);
-        if (clone is null)
-        {
-            return (false, $"{pr.Repo} is not a repo the node tracks");
-        }
-        if (read.HeadRef.Length == 0 || read.Base.Length == 0 || read.Fork)
-        {
-            return (false, read.Fork ? "its branch is on a fork" : "gh did not say its branch and base");
-        }
-        if (Of(pr) is { Fixer: not null })
-        {
-            return (false, "a fixer is working on its branch");
-        }
-        var branch = read.HeadRef;
-        var worktree = Path.Combine(clone, ".claude", "worktrees", $"update-{Slug(pr.Name)}-{pr.Number}");
-        try
-        {
-            var fetch = await git.RunAsync(["fetch", "--quiet", "origin", read.Base, $"+refs/heads/{branch}:refs/remotes/origin/{branch}"], clone, cancellationToken);
-            if (!fetch.Ok)
-            {
-                return (false, $"git could not fetch {branch} and {read.Base}: {fetch.Why}");
-            }
-            var tip = await git.RunAsync(["rev-parse", $"refs/remotes/origin/{branch}"], clone, cancellationToken);
-            if (!tip.Ok || !string.Equals(tip.Output.Trim(), read.Head, StringComparison.OrdinalIgnoreCase))
-            {
-                return (false, $"{branch} is not at the head read from GitHub ({CommitRefs.Short(read.Head)}), so it is left alone");
-            }
-            worktree = await planes.PinAsync(clone, worktree, read.Head, cancellationToken);
-            var merge = await git.RunAsync(["merge", "--no-edit", $"origin/{read.Base}"], worktree, cancellationToken);
-            if (!merge.Ok)
-            {
-                // Only unmerged files make a conflict a fixer can resolve; another refusal (no identity, a hook) starts none.
-                var unmerged = await git.RunAsync(["diff", "--name-only", "--diff-filter=U"], worktree, cancellationToken);
-                await git.RunAsync(["merge", "--abort"], worktree, cancellationToken);
-                var conflicts = unmerged.Ok && unmerged.Output.Trim().Length > 0;
-                return (conflicts, $"merging {read.Base} into {branch} {(conflicts ? "conflicts" : "was refused by git")} ({merge.Why})");
-            }
-            // A plain push: the merge sits on the head read, so it is a fast-forward, refused if the branch moved since.
-            var push = await git.RunAsync(["push", "origin", $"HEAD:refs/heads/{branch}"], worktree, cancellationToken);
-            return push.Ok ? null : (false, $"git could not push {branch}: {push.Why}");
-        }
-        catch (FlightException ex)
-        {
-            return (false, ex.Message);
-        }
-        finally
-        {
-            await planes.RemoveAsync(clone, worktree, cancellationToken, force: true);
-        }
     }
 }

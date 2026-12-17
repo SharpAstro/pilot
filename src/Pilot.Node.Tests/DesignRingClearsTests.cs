@@ -125,6 +125,9 @@ public sealed class DesignRingClearsTests : PrFixTestsBase
             await Task.Delay(10, Ct);
         }
 
+        // The newer review holds its question for a second read (pilot #1855): it rings nothing of its own until that read speaks.
+        await SecondRead("acme/widget#7", "comment", DecidableDesign.NoneReaches);
+
         // Still no option reaches the criteria: one ring, the newer review's, and the old card closed for it, not settled.
         var open = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.DesignKind).ShouldHaveSingleItem();
         open.Id.ShouldNotBe(old.Id);

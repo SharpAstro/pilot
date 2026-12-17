@@ -36,7 +36,7 @@ public sealed partial class PrReviews
             throw new FlightException("a verdict needs its report: a summary, then any finding on no line");
         }
         // A re-review answers the list first (pilot #1107): refused before anything is recorded or posted, so the reviewer is asked again.
-        var earlier = ReviewPoints.Number(review.Rounds ?? []);
+        var earlier = ReviewPoints.ToAnswer(review.Rounds ?? [], review.DesignReads == 2);
         ReviewPointAnswer[]? answers = null;
         if (earlier.Count > 0)
         {

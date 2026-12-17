@@ -806,6 +806,35 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
 `pilot status` lists the reviews not over, and under a review whose fixer is on, `fixing, <fixer>, round <n>`; such a
 review stays listed after it closed.
 
+**The two rounds of a design question (#1855).** A PR's review is evaluated in up to two rounds before it rings the person:
+
+- **Round one runs alone.** Its fixable findings go to fix rounds as before (the fix rounds and their cap, #290 and #1371).
+  A finding that is a design question the criteria do not settle (no option misses none, or two do and differ) no longer
+  rings at once: the review is marked `DesignReads` 1 and the sweep starts a second read once the first review has ended.
+- **Round two is a second read.** A fresh reviewer is briefed with the open question, its options and what each misses, and
+  told to settle it, never by inventing an option. One option that misses none is decided by the node as it decides one
+  after a first review (recorded, posted on the PR, a fixer started); a question the criteria already answer is dropped and
+  its verdict goes on as any other; only a question still open after the second read rings, as one `pr-review-design` card whose
+  detail names both reviews and what each said the options miss.
+- **What ends it early.** An answer given while the second read is due or running (`review fix` with words, or a comment by
+  the PR's author or gh's login that the node reads) wins: the due read is dropped, a running reviewer is ended before the
+  fixer starts, and no second read or ring follows. A comment made since the first review's post counts, also one made while
+  the second read ran and read once more when its verdict comes. An answer the node refuses (a tag the review offers no option
+  for, the watchtower's answer on another author's PR) leaves the read due or running and stores nothing. The pending status
+  says the second read is due as soon as the question is held. A PR merged or closed meanwhile clears the read and rings nothing. A PR a
+  flight took over meanwhile rings as a flight's PR does. A second read that cannot start rings the first
+  review's question once, its detail saying the second read could not start and why; a wait that passes by itself (a usage limit,
+  GitHub's rate limit, GitHub unreachable) is no failure: the read stays due and the next sweep asks again. A node restart takes up a due read
+  from the stored row, and restarts a running one as a second read. A second reviewer that stops without a verdict
+  rings through the review-stalled ladder, and its Review again stays a second read.
+- **What it holds.** While a second read is due or running the PR is not queued or merged.
+- **What it does not touch.** A second read is not a fix round: `FixRound` and `FixRoundsAllowed` stay as they are, and the
+  cap is unchanged. A flight's own PR (the flight's review is its own) and a repo the node does not track have no second
+  read and ring as before. With autopilot on, an investigator still takes the card after it rings.
+
+`pilot status` says `a second read of its design question is due` for a closed review that waits for it, and
+`the second read of its design question` for the one that runs.
+
 ### The org's `pilot-review` property: every open PR (#270)
 
 A repo's own say in how much of its PRs the node reviews is the org's custom repository property `pilot-review`, read from

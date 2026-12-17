@@ -143,17 +143,42 @@ public abstract class PrFixTestsBase : IDisposable
 
     /// <summary>The table a re-review opens with, each earlier point of the row answered addressed; empty on a first review.</summary>
     private protected static string AnswersOf(PrReviewRow row) =>
-        ReviewPoints.Number(row.Rounds ?? []) is { Count: > 0 } earlier
+        ReviewPoints.ToAnswer(row.Rounds ?? [], row.DesignReads == 2) is { Count: > 0 } earlier
             ? "## Earlier points\n| Point | Answer | Where or reason |\n|---|---|---|\n" + string.Join("\n", earlier.Select(p => $"| {p.Id} | addressed | README.md:1 |")) + "\n\n"
             : "";
 
-    /// <summary>Reviews <paramref name="pr"/> and gives <paramref name="verdict"/> with these findings; the reviewer's own words.</summary>
+    /// <summary>
+    /// Reviews <paramref name="pr"/> and gives <paramref name="verdict"/> with these findings; the reviewer's own words. A design question with no single
+    /// reaching option is held for a second read before it rings (pilot #1855), so this gives that read too, with the same findings: a test about what
+    /// rings after the question stays open is written as it was. A test about the first read alone calls <see cref="FirstRead"/>.
+    /// </summary>
     private protected async Task<PrReviewRow> Review(string pr, string verdict, params string[] findings)
+    {
+        var first = await FirstRead(pr, verdict, findings);
+        return first.DesignReads == 1 ? await SecondRead(pr, verdict, findings) : first;
+    }
+
+    /// <summary>The second reviewer of a held design question: the sweep starts it once the first review has ended, and it gives <paramref name="verdict"/>.</summary>
+    private protected async Task<PrReviewRow> SecondRead(string pr, string verdict, params string[] findings)
+    {
+        await _reviews.SweepAsync(Ct);
+        var row = _reviews.Of(PrRef.Parse(pr).ShouldNotBeNull()).ShouldNotBeNull();
+        row.DesignReads.ShouldBe(2);
+        row.State.ShouldBe(PrReviewState.Reviewing);
+        return await GiveVerdict(row, pr, verdict, findings);
+    }
+
+    /// <summary>Reviews <paramref name="pr"/> once: the first read, however many reads the question later gets.</summary>
+    private protected async Task<PrReviewRow> FirstRead(string pr, string verdict, params string[] findings)
     {
         (await Run(Verbs.ReviewPr, pr, "controller")).Error.ShouldBeNull();
         var row = _reviews.Of(PrRef.Parse(pr).ShouldNotBeNull()).ShouldNotBeNull();
-        // A re-review answers every earlier point first (pilot #1107): these tests are not about the table, so each is answered addressed.
-        (await Run(Verbs.PrVerdict, pr, row.Reviewer, [verdict, AnswersOf(row) + "Two things are wrong.", .. findings])).Error.ShouldBeNull();
+        return await GiveVerdict(row, pr, verdict, findings);
+    }
+
+    private protected async Task<PrReviewRow> GiveVerdict(PrReviewRow row, string pr, string verdict, string[] findings, string? table = null)
+    {
+        (await Run(Verbs.PrVerdict, pr, row.Reviewer, [verdict, (table ?? AnswersOf(row)) + "Two things are wrong.", .. findings])).Error.ShouldBeNull();
         // A review the node posted ends after the reviewer's grace, not with the verdict's answer: wait it out.
         for (var i = 0; i < 500 && _reviews.Of(PrRef.Parse(pr).ShouldNotBeNull()) is { PostedId: not null, State: not PrReviewState.Closed }; i++)
         {
