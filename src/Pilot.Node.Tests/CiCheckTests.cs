@@ -124,7 +124,7 @@ public sealed class CiCheckTests : IDisposable
         });
 
     private static WorkflowRun RunOf(long id, string status, string? conclusion = null, string @event = "pull_request") =>
-        new(id, "v2 (.NET)", status, conclusion, $"https://github.com/O/r/actions/runs/{id}", @event, null);
+        GhAnswers.WorkflowRun(id, "v2 (.NET)", status, conclusion, $"https://github.com/O/r/actions/runs/{id}", @event);
 
     [Fact]
     public async Task ALongCheckWithRoomGoesToCiAndAGreenRunIsItsResult()

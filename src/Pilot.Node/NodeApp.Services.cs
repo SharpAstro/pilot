@@ -310,15 +310,7 @@ public static partial class NodeApp
         builder.Services.AddSingleton(services => new CiCountReader(services.GetRequiredService<IGitHub>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new CiReservations(services.GetRequiredService<CiCountReader>(), services.GetRequiredService<TimeProvider>(), () => services.GetRequiredService<RoleModels>().FlightCiJobs));
         builder.Services.AddSingleton(services => new CiKeeper(options.Machine, services.GetRequiredService<CiReservations>(), () => services.GetRequiredService<FlightCommander>().Fleet));
-        // A leg's check on CI where it has room (PIL987): the choice of side, the run and its job row; the job runner answers what it would do here.
-        builder.Services.AddSingleton(services =>
-        {
-            var jobs = services.GetRequiredService<JobRunner>();
-            var ci = new CiChecks(services.GetRequiredService<IGitHub>(), services.GetRequiredService<CiKeeper>(), services.GetRequiredService<NodeState>(),
-                services.GetRequiredService<TimeProvider>(), new CiChecks.Host(() => jobs.AutoJobs, (command, cwd) => jobs.CheckLimitFor(command, cwd).Slowest, jobs.WouldWaitHere));
-            jobs.CancelCi = ci.Cancel;
-            return ci;
-        });
+        AddCiChecks(builder);
         builder.Services.AddSingleton(_ => new RoleModels(options.Saved));
         builder.Services.AddSingleton(services => 
         {

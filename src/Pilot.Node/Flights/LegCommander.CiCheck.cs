@@ -55,4 +55,33 @@ public sealed partial class LegCommander
             () => OffLockAsync(flight, () => PushAsync(flight, cancellationToken, brought: true, early: true)));
         return await ci.TryAsync(request, cancellationToken);
     }
+
+    /// <summary>
+    /// Pushes the plane's branch plain after disarming auto-merge, off the lock, so CI and the PR see the work of a finish attempt
+    /// whose check failed. No PR is opened and no review started. Returns a note for the leg's report when the push failed
+    /// (empty otherwise); a failed push never changes the outcome. A plane with no commits past its base has nothing to bring, so
+    /// nothing is pushed.
+    /// </summary>
+    private async Task<string> PushEarlyAsync(FlightRow flight, CancellationToken cancellationToken)
+    {
+        // A finish is let through on the owner's hold (#771), so a running worker can report; its push is an outward step, and is not taken.
+        if (IsOnHold(flight.Code))
+        {
+            return $"\nThe branch was not pushed early: {flight.Code} is on hold.";
+        }
+        try
+        {
+            var ahead = await OffLockAsync(null, () => git.RunAsync(["rev-list", "--count", $"{flight.Base}..HEAD"], flight.Worktree, cancellationToken));
+            if (ahead.Ok && ahead.Output.Trim() == "0")
+            {
+                return "";
+            }
+            await OffLockAsync(flight, () => PushAsync(flight, cancellationToken, brought: true, early: true));
+            return "";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return $"\nThe branch was not pushed early: {ex.Message}";
+        }
+    }
 }
