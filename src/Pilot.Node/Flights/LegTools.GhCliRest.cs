@@ -239,7 +239,9 @@ public sealed partial class GhCli
     private async Task<FlightException> FailedOverRestAsync(string graphQlMessage, string refused, string restMessage, string restSaid, CancellationToken cancellationToken) =>
         GhBudget.IsRefusal(restSaid)
             ? new RateLimitedException(graphQlMessage, await ResetOfAsync(refused, cancellationToken, alsoCore: true))
-            : new FlightException(restMessage);
+            : GitHubReach.IsUnreachable(restSaid)
+                ? new GitHubUnreachableException(restMessage)
+                : new FlightException(restMessage);
 
     /// <summary>
     /// <c>gh pr checks --json &lt;fields&gt;</c>'s answer; while GraphQL is refused, the same answer rebuilt from REST (the PR's head, then its check

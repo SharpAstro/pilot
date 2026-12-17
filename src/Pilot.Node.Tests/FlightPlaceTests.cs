@@ -34,6 +34,24 @@ public class FlightPlaceTests
         new() { State = state, Reviewer = "se1-pil1-review", StartedAt = At(18, 0), FinishedAt = finished };
 
     [Fact]
+    public void AHeldFlightSaysWhyTheFlightItWaitsForIsStopped()
+    {
+        var held = Flight(f => f with { State = FlightState.Held, Connections = ["PIL5"] }, "PIL6");
+        var onHold = Flight(f => f with { OnHold = new FlightOnHold { Reason = "wait", Since = At(9, 0), By = "seb" } }, "PIL5");
+        var failing = Flight(code: "PIL5");
+        var failedLeg = new[] { Leg("parser", 1, LegState.Failed, flight: "PIL5") };
+        var flyingLeg = new[] { Leg("parser", 1, LegState.Flying, flight: "PIL5") };
+
+        FlightPlaces.StateWords(held, [], [], [], Zone, Now, [held, onHold]).ShouldContain("waiting for PIL5 to land; PIL5 is on hold");
+        FlightPlaces.StateWords(held, failedLeg, [], [], Zone, Now, [held, failing]).ShouldContain("waiting for PIL5 to land; PIL5: leg parser failed");
+        var moving = FlightPlaces.StateWords(held, flyingLeg, [], [], Zone, Now, [held, failing]);
+        moving.ShouldContain("waiting for PIL5 to land");
+        moving.ShouldNotContain(";");
+        FlightPlaces.StateWords(held, [], [], [], Zone, Now, [held]).ShouldNotContain(";");
+        FlightPlaces.StateWords(held, [], [], [], Zone, Now).ShouldNotContain(";");
+    }
+
+    [Fact]
     public void LandedAndMovedAndOnHoldComeFirst()
     {
         var legs = new[] { Leg("a", 1, LegState.Flying) };
@@ -396,5 +414,49 @@ public class FlightPlaceTests
             words.ShouldNotContain("queued");
             words.Contains(", Flying").ShouldBe(flight.Code == "FLY");
         }
+    }
+
+    // #1934: the next step waits for GitHub to be reachable, from the row's GitHubAwaySince.
+    private const string AwayWords = "waiting for GitHub to be reachable";
+
+    [Fact]
+    public void APlannedLegWhoseStartMetAnOutageWaitsForGitHubSince()
+    {
+        var flight = Flight(f => f with { GitHubAwaySince = At(19, 30) });
+        var line = FlightPlaces.Describe(flight, [Leg("a", 1, LegState.Done), Leg("b", 2, LegState.Planned)], Zone, Now);
+        (line.WaitsFor, line.Since).ShouldBe((AwayWords, "19:30"));
+    }
+
+    [Fact]
+    public void AHoldingFlightWaitsForGitHubInsteadOfSayingItHolds()
+    {
+        var flight = Flight(f => f with
+        {
+            PullRequest = 3, Review = Review(ReviewState.Passed, At(12, 15)), GitHubAwaySince = At(19, 40),
+            Holding = new FlightHolding { Reason = "the review notes are being made", Since = At(13, 0) },
+        });
+        var line = FlightPlaces.Describe(flight, [Leg("a", 1, LegState.Done)], Zone, Now);
+        (line.WaitsFor, line.Since).ShouldBe((AwayWords, "19:40"));
+    }
+
+    [Fact]
+    public void AnOpenPrAndAnUnreadHeadWaitForGitHubToo()
+    {
+        var legs = new[] { Leg("a", 1, LegState.Done) };
+        var openPr = Flight(f => f with { GitHubAwaySince = At(19, 10) });
+        FlightPlaces.Describe(openPr, legs, Zone, Now).WaitsFor.ShouldBe(AwayWords);
+        var unread = Flight(f => f with { PullRequest = 3, Review = Review(ReviewState.Changes, At(12, 15)), GitHubAwaySince = At(19, 20) });
+        var line = FlightPlaces.Describe(unread, legs, Zone, Now);
+        (line.WaitsFor, line.Since).ShouldBe((AwayWords, "19:20"));
+    }
+
+    [Fact]
+    public void AFlyingOrInReviewFlightSaysNothingOfGitHubAndTheCiCapComesFirst()
+    {
+        FlightPlaces.Describe(Flight(f => f with { GitHubAwaySince = At(19, 0) }), [Leg("a", 1, LegState.Flying)], Zone, Now).WaitsFor.ShouldBeNull();
+        var reviewing = Flight(f => f with { PullRequest = 3, Review = Review(ReviewState.Reviewing), GitHubAwaySince = At(19, 0) });
+        FlightPlaces.Describe(reviewing, [Leg("a", 1, LegState.Done)], Zone, Now).WaitsFor.ShouldBeNull();
+        var capped = Flight(f => f with { GitHubAwaySince = At(19, 0), Ci = new FlightCi { CappedWhy = "8 runs" } });
+        FlightPlaces.Describe(capped, [Leg("a", 1, LegState.Done)], Zone, Now).WaitsFor.ShouldNotBeNull().ShouldStartWith("stopped: CI budget");
     }
 }

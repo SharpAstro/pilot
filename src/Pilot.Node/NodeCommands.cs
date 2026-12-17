@@ -489,7 +489,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 }
                 var subject = card.Subject.Split('/');
                 var flight = subject is ["flight", { } code, ..] ? state.Flights().FirstOrDefault(f => f.Code == code) : null;
-                var message = CardContext.Compose(card, Get<NodeOptions>().Machine, flight is null ? null : Briefs.FlightStatus(flight, state.Legs()), words);
+                var message = CardContext.Compose(card, Get<NodeOptions>().Machine, flight is null ? null : Briefs.FlightStatus(flight, state.Legs(), state.Flights()), words);
                 command = command with { Args = [message] };
             }
             if (heldPicture is not null)

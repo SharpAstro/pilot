@@ -200,7 +200,7 @@ public static class FlightPlaces
     /// <paramref name="planning"/> says a planner is working on a flight with no legs yet. Times are shown in <paramref name="zone"/>, with the date when
     /// not today. Every free text has its brackets turned into commas, so a header's one pair of brackets is never nested.
     /// </summary>
-    public static FlightPlaceLine Describe(FlightRow flight, IEnumerable<LegRow> legs, TimeZoneInfo zone, DateTimeOffset now, string? capCard = null, bool planning = false)
+    public static FlightPlaceLine Describe(FlightRow flight, IEnumerable<LegRow> legs, TimeZoneInfo zone, DateTimeOffset now, string? capCard = null, bool planning = false, IReadOnlyCollection<FlightRow>? known = null)
     {
         var place = Of(flight, legs);
         var own = Own(flight, legs);
@@ -222,7 +222,7 @@ public static class FlightPlaces
             default:
                 var nextLeg = NextLeg(flight, own, place);
                 next = Next(flight, own, place, nextLeg);
-                (waits, whole) = Waits(flight, own, place, nextLeg, capCard, planning);
+                (waits, whole) = Waits(flight, own, place, nextLeg, capCard, planning, known, legs);
                 since = Since(flight, own, place);
                 if (whole is not null)
                 {
@@ -249,7 +249,7 @@ public static class FlightPlaces
     /// (a live planner session of the flight), the CI-cap card from <paramref name="cards"/>. The one place <c>pilot status</c>, its Markdown and the
     /// watchtower's briefs get a flight's words from.
     /// </summary>
-    public static string StateWords(FlightRow flight, IEnumerable<LegRow> legs, IEnumerable<SessionRow> sessions, IEnumerable<CardRow> cards, TimeZoneInfo zone, DateTimeOffset now)
+    public static string StateWords(FlightRow flight, IEnumerable<LegRow> legs, IEnumerable<SessionRow> sessions, IEnumerable<CardRow> cards, TimeZoneInfo zone, DateTimeOffset now, IReadOnlyCollection<FlightRow>? known = null)
     {
         if (flight.State == FlightState.Landed)
         {
@@ -260,7 +260,7 @@ public static class FlightPlaces
             return AdmissionReasons.Unbracket(onHold);
         }
         var planning = sessions.Any(s => s.Flight == flight.Code && s.Role == SessionRole.Planner && s.State is not (SessionState.Ended or SessionState.Failed));
-        return Describe(flight, legs, zone, now, FlightWaiting.CapCardOf(flight, cards), planning).Bracketed();
+        return Describe(flight, legs, zone, now, FlightWaiting.CapCardOf(flight, cards), planning, known).Bracketed();
     }
 
     private static string Time(DateTimeOffset at, TimeZoneInfo zone, DateTimeOffset now)
@@ -292,11 +292,16 @@ public static class FlightPlaces
         }
     }
 
-    private static (string? Waits, string? Whole) Waits(FlightRow flight, List<LegRow> own, FlightPlace place, LegRow? nextLeg, string? capCard, bool planning)
+    private static (string? Waits, string? Whole) Waits(FlightRow flight, List<LegRow> own, FlightPlace place, LegRow? nextLeg, string? capCard, bool planning, IReadOnlyCollection<FlightRow>? known, IEnumerable<LegRow> legs)
     {
         if (flight.Ci?.CappedWhy is { } capped)
         {
             return ($"stopped: CI budget ({capped}){(capCard is null ? "" : $", card {capCard}")}: pushes wait for your answer", null);
+        }
+        // The next step or the review start found GitHub unreachable (#1934): a wait of its own that the sweep ends by asking again, said before a holding pattern's words.
+        if (flight.GitHubAwaySince is not null && place is not (FlightPlace.Flying or FlightPlace.InReview))
+        {
+            return (GitHubAwayWords, null);
         }
         if (flight.Holding is { } holding)
         {
@@ -312,7 +317,7 @@ public static class FlightPlaces
         }
         if (flight.State == FlightState.Held)
         {
-            return (HeldText(flight), null);
+            return (HeldText(flight, known, legs), null);
         }
         if (nextLeg?.Hold is { } packageHold)
         {
@@ -333,6 +338,9 @@ public static class FlightPlaces
         return (MergeWait(flight), null);
     }
 
+    /// <summary>What a flight's line says while its next step waits for GitHub to be reachable (<see cref="FlightRow.GitHubAwaySince"/>); the node's own constant is this one.</summary>
+    public const string GitHubAwayWords = "waiting for GitHub to be reachable";
+
     private static string? MergeWait(FlightRow flight) =>
         flight.Review?.LabelOverride is { } over && over.Contains("conflict", StringComparison.OrdinalIgnoreCase) ? "its PR conflicts with its base"
         : flight.MergeWhenGreen is not null ? "waiting for its checks to pass, then the merge"
@@ -340,18 +348,45 @@ public static class FlightPlaces
         : null;
 
     /// <summary>What a flight in the Held state waits for: <c>waiting for PIL5 to land</c>, a flight of another node, or a package.</summary>
-    private static string HeldText(FlightRow flight)
+    private static string HeldText(FlightRow flight, IReadOnlyCollection<FlightRow>? known, IEnumerable<LegRow> legs)
     {
         var parts = flight.Connections.Where(c => !flight.PackageWaits.Any(w => w.Producer == c)).Select(c => $"{c} to land")
             .Concat(flight.PeerConnections.Select(p => $"{FlightWaiting.Text(p)} to land"))
             .Concat(flight.PackageWaits.Select(FlightWaiting.Text).Distinct(StringComparer.Ordinal))
             .ToArray();
-        return parts.Length == 0 ? "waiting for a connected flight" : $"waiting for {string.Join(", ", parts)}";
+        if (parts.Length == 0)
+        {
+            return "waiting for a connected flight";
+        }
+        var text = $"waiting for {string.Join(", ", parts)}";
+        var stopped = known is null ? [] : flight.Connections.Select(c => StoppedText(known.FirstOrDefault(f => f.Code == c), legs)).OfType<string>().ToArray();
+        return stopped.Length == 0 ? text : $"{text}; {string.Join("; ", stopped)}";
+    }
+
+    /// <summary>Why a flight waited for does not move: <c>PIL5 is on hold</c>, or <c>PIL5: leg parser failed</c> with no leg flying; null when it moves or is not known.</summary>
+    private static string? StoppedText(FlightRow? other, IEnumerable<LegRow> legs)
+    {
+        if (other is null || other.State == FlightState.Landed)
+        {
+            return null;
+        }
+        if (other.OnHold is not null)
+        {
+            return $"{other.Code} is on hold";
+        }
+        var own = Own(other, legs);
+        return !own.Any(l => l.State == LegState.Flying) && own.FirstOrDefault(l => l.State == LegState.Failed) is { } failed
+            ? $"{other.Code}: leg {AdmissionReasons.Unbracket(failed.Name)} failed"
+            : null;
     }
 
     // Since when: the flight's own wait, else by place: a layover's last finished leg, circling's holding, review or last leg, the gate's release or creation.
     private static DateTimeOffset? Since(FlightRow flight, List<LegRow> own, FlightPlace place)
     {
+        if (flight.GitHubAwaySince is { } away && flight.Ci?.CappedWhy is null && place is not (FlightPlace.Flying or FlightPlace.InReview))
+        {
+            return away;
+        }
         if (flight.Queued is not null && flight.QueuedSince is { } queued)
         {
             return queued;

@@ -489,8 +489,9 @@ public sealed class PackageCachePrune : IMaintenanceStep
     /// <summary>
     /// The default <see cref="PinSource"/>: the open PRs listed with <c>gh pr list</c>, each head fetched and its project and props files read with
     /// git show. Every child starts through <paramref name="run"/> (<see cref="MaintenanceProcess"/>: job priority, job object, cancellable).
+    /// What the gh call saw is told to <paramref name="reach"/>, the node's shared <see cref="GitHubReach"/> when null (#1934).
     /// </summary>
-    public static Func<string, CancellationToken, Task<RepoPins>> PinsFromGit(MaintenanceProcess.Runner run) => async (repo, cancellationToken) =>
+    public static Func<string, CancellationToken, Task<RepoPins>> PinsFromGit(MaintenanceProcess.Runner run, GitHubReach? reach = null) => async (repo, cancellationToken) =>
     {
         string[] list = ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,headRefName"];
         // While GitHub refuses, this read waits with every other gh caller (#1403); a refusal it meets holds them too.
@@ -500,6 +501,7 @@ public sealed class PackageCachePrune : IMaintenanceStep
             return new RepoPins(new HashSet<(string, string)>(), new HashSet<string>(), false, $"gh could not list the PRs: {held}");
         }
         var listing = await run("gh", list, repo, cancellationToken);
+        (reach ?? NodeTraffic.Shared.GitHubReach).Saw(listing.ExitCode, listing.Error);
         NodeTraffic.Shared.GhBudget.Saw(list, listing.ExitCode, listing.Error);
         if (listing.ExitCode != 0)
         {

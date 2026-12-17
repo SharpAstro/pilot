@@ -28,6 +28,81 @@ public sealed class WithdrawFlightTests : LegCommanderTestsBase
         return _state.Flights().Single(f => f.Issue == issue);
     }
 
+    private async Task<(FlightRow A, FlightRow B, FlightRow C)> Chain()
+    {
+        var a = await Fresh(1);
+        var b = await Fresh(2);
+        var c = await Fresh(3);
+        _state.PutFlight(b with { State = FlightState.Held, Connections = [a.Code] });
+        _state.PutFlight(c with { State = FlightState.Held, Connections = [b.Code] });
+        return (a, b, c);
+    }
+
+    private FlightRow Row(string code) => _state.Flights().Single(f => f.Code == code);
+
+    [Fact]
+    public async Task WithdrawingTheMiddleOfAChainLeavesTheNextWaitingForTheFirst()
+    {
+        var (a, b, c) = await Chain();
+
+        (await Withdraw(b.Code, "mistake")).Ok.ShouldBeTrue();
+
+        Row(c.Code).Connections.ShouldBe([a.Code]);
+        Row(c.Code).State.ShouldBe(FlightState.Held);
+        var card = _state.Cards().Single(x => x.Kind == FlightCommander.ConnectionWithdrawnKind);
+        card.Bin.ShouldBe(CardBin.Handled);
+        card.Subject.ShouldBe($"flight/{c.Code}");
+        card.Detail.ShouldNotBeNull().ShouldContain($"{b.Code} was withdrawn: {c.Code} waits for {a.Code} now");
+        card.Detail.ShouldNotContain("landed");
+    }
+
+    [Fact]
+    public async Task WithdrawingTheFirstOfAChainLetsTheNextFly()
+    {
+        var (a, b, _) = await Chain();
+
+        (await Withdraw(a.Code, "mistake")).Ok.ShouldBeTrue();
+
+        Row(b.Code).Connections.ShouldBeEmpty();
+        Row(b.Code).State.ShouldBe(FlightState.Flying);
+        var card = _state.Cards().Single(x => x.Kind == FlightCommander.ConnectionWithdrawnKind);
+        card.Detail.ShouldNotBeNull().ShouldContain($"{a.Code} was withdrawn: {b.Code} no longer waits for it and flies now");
+        card.Detail.ShouldNotContain("landed");
+        _state.Cards().ShouldNotContain(x => x.Kind == FlightCommander.ConnectionReleasedKind);
+    }
+
+    [Fact]
+    public async Task TheMiddleFlightsPeerAndPackageWaitsPassToTheNextOneOnce()
+    {
+        var (a, b, c) = await Chain();
+        var peer = new PeerConnection { Code = "DEV9", Node = "DE1", Since = DateTimeOffset.UtcNow };
+        var package = new PackageWait { Id = "Lib.Core", Line = "1.0", Producer = "LIB1", Since = DateTimeOffset.UtcNow };
+        _state.PutFlight(Row(b.Code) with { PeerConnections = [peer], PackageWaits = [package] });
+        _state.PutFlight(Row(c.Code) with { PeerConnections = [peer] });
+
+        (await Withdraw(b.Code, "mistake")).Ok.ShouldBeTrue();
+
+        var next = Row(c.Code);
+        next.Connections.ShouldBe([a.Code]);
+        next.PeerConnections.Count(p => p.Code == "DEV9").ShouldBe(1);
+        next.PackageWaits.Select(w => w.Id).ShouldBe(["Lib.Core"]);
+        next.State.ShouldBe(FlightState.Held);
+    }
+
+    [Fact]
+    public async Task TwoFlightsWaitingForTheWithdrawnOneBothTakeOverItsWaits()
+    {
+        var (a, b, c) = await Chain();
+        var d = await Fresh(4);
+        _state.PutFlight(d with { State = FlightState.Held, Connections = [b.Code] });
+
+        (await Withdraw(b.Code, "mistake")).Ok.ShouldBeTrue();
+
+        Row(c.Code).Connections.ShouldBe([a.Code]);
+        Row(d.Code).Connections.ShouldBe([a.Code]);
+        _state.Cards().Count(x => x.Kind == FlightCommander.ConnectionWithdrawnKind).ShouldBe(2);
+    }
+
     [Fact]
     public async Task AFreshFlightIsWithdrawnItsRowIsGoneItsCodeIsFreeAndAHandledCardSaysWhoAndWhy()
     {

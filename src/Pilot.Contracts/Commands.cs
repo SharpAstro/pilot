@@ -285,7 +285,8 @@ public static class Verbs
 
     /// <summary>
     /// <c>create-flight repo/&lt;path&gt; &lt;issue&gt; [title…]</c>: a flight on that issue of the repo checked out at the
-    /// path, coded by the node, with its plane (worktree and branch) made from the repo's default branch.
+    /// path, coded by the node, with its plane (worktree and branch) made from the repo's default branch. With <see cref="AfterFlag"/> it is made already held on
+    /// another flight, so nothing of it starts until that one has landed.
     /// </summary>
     public const string CreateFlight = "create-flight";
 
@@ -401,6 +402,12 @@ public static class Verbs
     /// Carried as one word, so it is never read as a title word.
     /// </summary>
     public const string UnblocksFlag = "--unblocks";
+
+    /// <summary>
+    /// <c>--after=&lt;code&gt;</c> on <c>create-flight</c> (PIL1853): the new flight is made already held on that flight (of this node or a reachable peer), so nothing
+    /// of it starts, not even its planner, until that flight has landed. A landed flight is nothing to wait for. Carried as one word, so it is never read as a title word.
+    /// </summary>
+    public const string AfterFlag = "--after";
 
     /// <summary>
     /// <c>land flight/&lt;code&gt;</c>: its work is in. Its worktree is removed when it is clean (never when it holds
@@ -1458,6 +1465,9 @@ public static class RefusalWays
     /// <summary>GitHub's rate limit stopped the command: it passes by itself, so a caller waits for the reset and asks again, ringing no one (PIL1390).</summary>
     public const string RateLimited = "rate-limited";
 
+    /// <summary>GitHub could not be reached (a network drop, no answer at all): it passes by itself, so a caller asks again later and rings no one (PIL1934).</summary>
+    public const string Unreachable = "unreachable";
+
     /// <summary>
     /// A <c>card-show</c> whose card this node does not hold, open or closed (PIL1716): the node's own final no about that card, which a window says in its
     /// panel at once. Any other refusal of the verb (an older node that knows no <c>card-show</c>, a handler that threw) carries no way and is no answer
@@ -1466,7 +1476,7 @@ public static class RefusalWays
     public const string NotHere = "not-here";
 
     /// <summary>Whether <paramref name="way"/> is one of these.</summary>
-    public static bool Is(string? way) => way is Busy or ProtectedBranch or HandedOn or RateLimited or NotHere;
+    public static bool Is(string? way) => way is Busy or ProtectedBranch or HandedOn or RateLimited or Unreachable or NotHere;
 }
 
 /// <summary>The ways an <c>edit-idea</c> went (<see cref="CommandResult.Way"/>).</summary>

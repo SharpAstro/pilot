@@ -35,6 +35,24 @@ public sealed partial class LegCommander
             }
         }
 
+        var anyway = (command.Args ?? []).Contains("anyway", StringComparer.OrdinalIgnoreCase);
+        var earlier = legs.Any(l => l.Order < leg.Order);
+        // Admission is asked before GitHub is read (the sweep asked every minute, and TakeMergeBackAsync reads the PR each time), but only on the way
+        // to StartWorker (not to a validator, a package hold or a pending validation), after a held flight is refused, and only when nothing the node
+        // knows says a merge stands. Safe because plan-leg took the merge back when the leg was planned, VerbPreconditions.Merge refuses while a leg is
+        // open, and the take-back below still runs before the worker starts. A wait is recorded on the leg as StartWorker's is and ends the start.
+        var toWorker = (leg.Hold is null || anyway) && !(leg.Validation == LegValidation.Pending && !anyway)
+            && !(earlier && !anyway && leg.Worker is null && leg.Validation != LegValidation.Go);
+        if (toWorker)
+        {
+            RefuseIfOnHold(flight.Code);
+            if (!KnownMerge.MayStand(state, flight)
+                && AdmissionWaits(AdmissionRole.Worker, WorkerModel(leg), flight, leg, leg.Validator is { } validating0 ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { validating0 } : null, look: true))
+            {
+                return;
+            }
+        }
+
         // A new leg on a flight whose merge is armed or queued takes the merge back first, a refusal refusing the start.
         await TakeMergeBackAsync(flight, Verbs.StartLeg, $"{leg.Name} started", cancellationToken);
         // The lock was let go for GitHub: the leg is read again, as it is now, so one that moved meanwhile is refused here.
@@ -44,8 +62,6 @@ public sealed partial class LegCommander
             throw new FlightException($"{flight.Code}/{leg.Name} moved while its merge was taken back ({leg.State.ToString().ToLowerInvariant()}); start it again");
         }
 
-        var anyway = (command.Args ?? []).Contains("anyway", StringComparer.OrdinalIgnoreCase);
-        var earlier = legs.Any(l => l.Order < leg.Order);
         if (leg.Hold is { } hold)
         {
             if (!anyway)

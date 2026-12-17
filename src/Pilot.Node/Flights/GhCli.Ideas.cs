@@ -432,9 +432,11 @@ public sealed partial class GhCli
         var left = overall - TimeProvider.System.GetElapsedTime(startedAt);
         if (!await ProcessContainment.WaitForExitAsync(process, left > TimeSpan.Zero ? left : TimeSpan.Zero, TimeProvider.System, cancellationToken))
         {
+            NodeTraffic.Shared.GitHubReach.Saw(-1, "gh timed out");
             throw new OperationCanceledException(budget.Token);
         }
         var said = await error;
+        NodeTraffic.Shared.GitHubReach.Saw(process.ExitCode, said);
         NodeTraffic.Shared.GhBudget.Saw(args, process.ExitCode, said);
         return (process.ExitCode, output.ToArray(), said);
     }

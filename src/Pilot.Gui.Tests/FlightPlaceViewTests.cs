@@ -255,4 +255,33 @@ public sealed class FlightPlaceViewTests
             tooltips.ShouldContain(t => t != null && t.StartsWith(line.StateTip, StringComparison.Ordinal), code);
         }
     }
+
+    [Fact]
+    public void TheFlightPageShowsWhyTheFlightBeforeIsStoppedWholeAtANarrowWidthWithNoTextOverText()
+    {
+        var before = Flight("PIL5") with { OnHold = new FlightOnHold { Reason = "wait", Since = Live.At.AddHours(1), By = "seb" } };
+        var waiting = Flight("PIL6", FlightState.Held) with { Connections = ["PIL5"] };
+        var legs = new[] { Leg("PIL5", LegState.Done, 1, "place-words"), Leg("PIL6", LegState.Planned, 1, "place-words") };
+        var line = FlightLine.Build([before, waiting], [], Now, legs).Single(l => l.Code == "PIL6");
+        const string whole = "waiting for PIL5 to land; PIL5 is on hold";
+        line.StateLine.ShouldContain(whole);
+
+        const int width = 520;
+        using var vessel = new RgbaImageRenderer(width, 1000);
+        var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
+        var screen = new FlightsScreen([line], "test", Now);
+        chrome.Flights.Mode = FlightsViewMode.List;
+        chrome.Flights.Render(screen, new RectF32(0, 0, width, 1000));
+        chrome.Flights.OpenDetail("PIL6");
+        chrome.Flights.Render(screen, new RectF32(0, 0, width, 1000));
+        var arranged = Layout.Engine.Arrange(chrome.Flights.Tree(screen), new Rect<float>(0, 0, width, 1000), new PixelMeasureContext<RgbaImage>(vessel, SessionsCapture.FontPath, 1f));
+        var texts = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ToList();
+
+        var values = texts.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value).ToList();
+        // The page wraps the line word by word, so the whole line is the words read in order.
+        var read = string.Join(" ", values.SelectMany(v => v.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+        read.ShouldContain(whole);
+        TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+    }
 }

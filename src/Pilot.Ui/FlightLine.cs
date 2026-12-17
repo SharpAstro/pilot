@@ -226,7 +226,7 @@ internal sealed record FlightLine
         flights = flightRows;
         var byFlight = sessions.Where(s => s.Flight is not null).ToLookup(s => s.Flight ?? throw new InvalidOperationException("a session listed without its flight"), StringComparer.Ordinal);
         var legsOf = (legs ?? []).ToLookup(l => l.Flight, StringComparer.Ordinal);
-        return Order(flights.Select(f => (From(f, byFlight[f.Code].ToList(), now).Placed(legsOf[f.Code], now) with { Legs = LegsText([.. legsOf[f.Code].OrderBy(l => l.Order)]), LegRows = [.. legsOf[f.Code].OrderBy(l => l.Order)] }).Admitted(queued.GetValueOrDefault(f.Code), admission, entries.GetValueOrDefault(f.Code))));
+        return Order(flights.Select(f => (From(f, byFlight[f.Code].ToList(), now).Placed(legsOf[f.Code], now, flightRows, legRows) with { Legs = LegsText([.. legsOf[f.Code].OrderBy(l => l.Order)]), LegRows = [.. legsOf[f.Code].OrderBy(l => l.Order)] }).Admitted(queued.GetValueOrDefault(f.Code), admission, entries.GetValueOrDefault(f.Code))));
     }
 
     // What admission says of the flight: why it queues (a flight that is flying and says nothing else), and the priority mark.
@@ -266,11 +266,11 @@ internal sealed record FlightLine
     /// <see cref="FlightPlaces"/>, read off <paramref name="legs"/> (the flight's own; others' are ignored). A landing says when, a move where to, the
     /// owner's hold who and why (the place line has them too, but the detail of these three is what a row says under the word).
     /// </summary>
-    internal FlightLine Placed(IEnumerable<LegRow> legs, DateTimeOffset now)
+    internal FlightLine Placed(IEnumerable<LegRow> legs, DateTimeOffset now, IReadOnlyCollection<FlightRow>? known = null, IReadOnlyCollection<LegRow>? allLegs = null)
     {
         var rows = legs as IReadOnlyCollection<LegRow> ?? [.. legs];
         var planning = AllSessions.Any(s => s.Role == SessionRole.Planner && s.State is not (SessionState.Ended or SessionState.Failed));
-        var place = FlightPlaces.Describe(Row, rows, TimeZoneInfo.Local, now, planning: planning);
+        var place = FlightPlaces.Describe(Row, allLegs ?? rows, TimeZoneInfo.Local, now, planning: planning, known: known);
         return this with
         {
             Place = place.Place,

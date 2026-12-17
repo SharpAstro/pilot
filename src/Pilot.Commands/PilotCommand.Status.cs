@@ -189,7 +189,7 @@ public static partial class PilotCommand
         }
         foreach (var flight in flights)
         {
-            var state = FlightPlaces.StateWords(flight, snapshot.Legs, snapshot.Sessions, snapshot.Cards, zone ?? TimeZoneInfo.Local, now ?? DateTimeOffset.UtcNow);
+            var state = FlightPlaces.StateWords(flight, snapshot.Legs, snapshot.Sessions, snapshot.Cards, zone ?? TimeZoneInfo.Local, now ?? DateTimeOffset.UtcNow, snapshot.Flights);
             var level = flight.HasPriorityField && flight.IssuePriority is { } set ? $", priority {IssuePriorities.Name(set).ToLowerInvariant()}" : "";
             text.AppendLine($"{flight.Code}  {flight.Title ?? flight.Item.Noun}  ({flight.Repo} {flight.Item.Display}, {state}{level})");
             text.AppendLine($"  plane {flight.Worktree} on {flight.Branch}{(flight.PullRequestUrl is { } url ? $", PR {url}" : "")}{(FlightWaiting.BranchText(flight) is { } branchText ? $"; {branchText}" : "")}");

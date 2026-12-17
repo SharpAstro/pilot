@@ -50,6 +50,11 @@ public sealed partial class LegCommander
             // Kept as a rate limit with its reset, so the merge verb's refusal is the passing one the node waits out (PIL1390).
             return new LandOutcome(LandKind.Refused, head, method, ex.Message, MergeAnswerKind.RateLimited, ex.ResetAt);
         }
+        catch (GitHubUnreachableException ex)
+        {
+            // An outage is asked again, nobody's card (#1934): the same RetryLater a transient answer is.
+            return new LandOutcome(LandKind.RetryLater, head, method, ex.Message, MergeAnswerKind.Transient);
+        }
         catch (FlightException ex)
         {
             return new LandOutcome(LandKind.Refused, head, method, ex.Message);
@@ -76,6 +81,10 @@ public sealed partial class LegCommander
                 catch (RateLimitedException ex)
                 {
                     return new LandOutcome(LandKind.Refused, head, other, ex.Message, MergeAnswerKind.RateLimited, ex.ResetAt);
+                }
+                catch (GitHubUnreachableException ex)
+                {
+                    return new LandOutcome(LandKind.RetryLater, head, other, ex.Message, MergeAnswerKind.Transient);
                 }
                 catch (FlightException ex)
                 {

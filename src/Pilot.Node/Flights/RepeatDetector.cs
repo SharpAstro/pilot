@@ -69,7 +69,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
     public static IReadOnlySet<string> RecurringKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         // Scheduled, or once per usage window, limit or update.
-        Digest.Kind, StartGate.WeekKind, TurnOutage.ModelCapCardKind, "account-limit", "turns-outage", "watchtower-stopped", "update",
+        Digest.Kind, StartGate.WeekKind, TurnOutage.ModelCapCardKind, "account-limit", "turns-outage", LegCommander.GitHubUnreachableKind, "watchtower-stopped", "update",
         // A flight's or a PR's lifecycle: each comes again as the flight or the PR moves on. The whole pr-ready kind is one, "Its merge did not
         // go through" included; a repeated merge failure pairs through merge-dropped and queue-dropped.
         LegCommander.PrReady, "planned", "review-notes", "review-changes", "human-verification", "merged-under-leg", "flight-issue-closed", JobRunner.KeptEndedKind,

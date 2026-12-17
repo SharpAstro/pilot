@@ -98,6 +98,13 @@ public sealed partial class FlightCommander
             {
                 continue;
             }
+            // A peer below the wire that takes --after would read it as title words and make a flight that waits for nothing.
+            if (command.Args?.Any(a => a.StartsWith(Verbs.AfterFlag + "=", StringComparison.Ordinal)) == true
+                && verdict.Facts.WireVersion is { } wire && wire < Pilot.Commands.AfterFlagWire.MinWire)
+            {
+                refused.Add($"{verdict.Name}: runs an older pilot (wire {wire}, --after needs {Pilot.Commands.AfterFlagWire.MinWire}) that would take --after as title words and make a flight that waits for nothing: update the node first");
+                continue;
+            }
             CommandResult result;
             try
             {
@@ -139,12 +146,12 @@ public sealed partial class FlightCommander
             name = info.MachinePrefix.Length > 0 ? info.MachinePrefix : peer.Name;
             if (await peer.ReposAsync(cancellationToken) is not { } repos)
             {
-                return (peer, new FleetPeerFacts(name, Reached: true, Granted: false, info.Maintenance, info.AcceptsFleetFlights, null, null, 0));
+                return (peer, new FleetPeerFacts(name, Reached: true, Granted: false, info.Maintenance, info.AcceptsFleetFlights, null, null, 0, WireVersion: info.WireVersion));
             }
             var load = await peer.LoadAsync(cancellationToken);
             var checkout = gitHub is null ? null : repos.FirstOrDefault(r => string.Equals(r.GitHub, gitHub, StringComparison.OrdinalIgnoreCase))?.Path;
             return (peer, new FleetPeerFacts(name, Reached: true, Granted: true, info.Maintenance, info.AcceptsFleetFlights, checkout,
-                FleetChoice.HeadroomOf(load.Usage, now), load.Flights.Count(f => f.State == FlightState.Flying), load.Usage?.Account?.Email));
+                FleetChoice.HeadroomOf(load.Usage, now), load.Flights.Count(f => f.State == FlightState.Flying), load.Usage?.Account?.Email, info.WireVersion));
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or System.Net.WebSockets.WebSocketException)
         {

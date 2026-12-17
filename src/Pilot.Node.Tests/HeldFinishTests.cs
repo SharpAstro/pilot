@@ -273,6 +273,41 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         L("render").State.ShouldBe(LegState.Done);
     }
 
+    /// <summary>#1934: a held finish that meets an outage stays held, nothing said and no card, and runs at the first look GitHub answers.</summary>
+    [Fact]
+    public async Task AFinishRefusedAsGitHubIsUnreachableKeepsTheHoldSaysNothingAndIsTriedAtTheNextLook()
+    {
+        var render = await RenderFlying();
+        Hold(25);
+        (await FinishAs(render.Worker.ShouldNotBeNull())).Ok.ShouldBeTrue();
+        _clock.Advance(TimeSpan.FromMinutes(26));
+        _github.ArmedUnknown = false;
+        var held = L("render").HeldFinish.ShouldNotBeNull();
+        var tries = 0;
+        var watch = WatchAnswering(c => ++tries <= 2 ? _state.Complete(c, "error connecting to api.github.com: GitHub cannot be reached, and the node asks again", RefusalWays.Unreachable) : null);
+
+        for (var look = 1; look <= 2; look++)
+        {
+            await watch.LookAsync(Ct);
+            await watch.WhenHeldFinishesEndAsync();
+
+            tries.ShouldBe(look);
+            L("render").State.ShouldBe(LegState.Flying);
+            L("render").HeldFinish.ShouldBe(held);
+            _state.Cards(openOnly: true).ShouldBeEmpty();
+            lock (_said)
+            {
+                _said.ShouldBeEmpty();
+            }
+        }
+
+        await watch.LookAsync(Ct);
+        await watch.WhenHeldFinishesEndAsync();
+
+        tries.ShouldBe(3);
+        L("render").State.ShouldBe(LegState.Done);
+    }
+
     [Fact]
     public async Task ARateLimitedRefusalTheCommandDidNotHoldIsHeldAgainByTheWatchAtTheNewReset()
     {

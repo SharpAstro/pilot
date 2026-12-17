@@ -280,7 +280,7 @@ public sealed partial class LegCommander(
                     removedSubTask = Remove(command);
                     break;
                 case Verbs.StartLeg:
-                    await StartAsync(command, cancellationToken);
+                    await Lifting(command.Target, StartAsync(command, cancellationToken));
                     break;
                 case Verbs.ValidateLeg:
                     await ValidateAsync(command, cancellationToken);
@@ -313,7 +313,7 @@ public sealed partial class LegCommander(
                     (made, way) = await RerunChecksAsync(command, cancellationToken);
                     break;
                 case Verbs.OpenPr:
-                    await OpenPrAsync(command, cancellationToken);
+                    await Lifting(command.Target, OpenPrAsync(command, cancellationToken));
                     break;
                 case Verbs.AddArtifact:
                     AddArtifact(command);
@@ -336,11 +336,11 @@ public sealed partial class LegCommander(
                         {
                             break;
                         }
-                        await PushAndReviewAsync(flight, planeHead: null, cancellationToken);
+                        await Lifting(command.Target, PushAndReviewAsync(flight, planeHead: null, cancellationToken));
                     }
                     else
                     {
-                        await StartReviewAsync(FlightOf(command.Target), cancellationToken, who: command.Who);
+                        await Lifting(command.Target, StartReviewAsync(FlightOf(command.Target), cancellationToken, who: command.Who));
                     }
                     break;
                 case Verbs.AllowRound:
@@ -398,11 +398,11 @@ public sealed partial class LegCommander(
                 way = RefusalWays.RateLimited;
                 rateLimitResetAt = limited.ResetAt;
             }
+            else if (IsUnreachableRefusal(ex)) way = RefusalWays.Unreachable;
             else if (GhBudget.IsRefusal(ex.Message) && refusal is null && ex.Message.Contains("gh could not", StringComparison.Ordinal))
             {
                 // A refusal that only says GitHub's limit in words (thrown as a plain FlightException) is the pause all the same (#1419).
-                // Only a message a gh helper made ("gh could not ..."): a worker's text (a check's output tail, a validator's reason) can say
-                // "rate limit" for another cause, and must not be held with no card.
+                // Only a message a gh helper made ("gh could not ..."): a worker's text (a check's output tail) can say "rate limit" for another cause, and must not be held with no card.
                 way = RefusalWays.RateLimited;
                 rateLimitResetAt = GhBudget.HeldUntil();
             }

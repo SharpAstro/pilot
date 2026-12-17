@@ -37,7 +37,7 @@ internal sealed class TerminalInput<TSurface>(
             _router = value;
             var widgets = value.Widgets;
             value.Widgets = () => _widgets ??= [.. widgets().Select(w => new ComposerAwareWidget(w, ChatBoxIfShown))];
-            value.ActiveSearch = () => chrome.Page == PilotPage.Flights ? chrome.Flights.Wizard.ActiveSearch : null;
+            value.ActiveSearch = () => chrome.Page == PilotPage.Flights ? chrome.Flights.ActiveSearch : null;
             var unhandled = value.Unhandled;
             value.Unhandled = evt => (unhandled?.Invoke(evt) ?? false) || Fallback(evt);
         }

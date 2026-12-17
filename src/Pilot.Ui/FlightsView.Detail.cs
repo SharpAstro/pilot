@@ -54,6 +54,7 @@ internal sealed partial class FlightsView<TSurface>
     public void OpenDetail(string code)
     {
         Opening?.Invoke();
+        _waitPicker?.Close();
         ClearSelection();
         _openCode = code;
         // Its row is shown whatever In play says while its page is open, and selected once the page is shut.
@@ -66,6 +67,7 @@ internal sealed partial class FlightsView<TSurface>
 
     public void CloseDetail()
     {
+        _waitPicker?.Close();
         _revealLeg = null;
         _selectPinned = _pinned is not null && _pinned == _openCode;
         _openCode = null;
@@ -195,6 +197,11 @@ internal sealed partial class FlightsView<TSurface>
         }
         if (CanCommand)
         {
+            // Beside the Remove wait buttons: a flight at the gate or on layover can be made to wait for another that has not landed.
+            if (WaitForOffered(line))
+            {
+                buttons.Add(WaitPicker.Button(line, (hit, idle) => Presses.Button(line.Code, hit, idle, pressed => CardsView<TSurface>.Dead(pressed ? WaitForPicker<TSurface>.Label + " …" : WaitForPicker<TSurface>.Label))).WAuto());
+            }
             buttons.AddRange(PriorityNodes(line));
         }
         if (AskButton(line) is { } ask)
@@ -245,7 +252,11 @@ internal sealed partial class FlightsView<TSurface>
         {
             page.Add(Layout.Builder.WrapH([.. buttons]).WithGap(10f).WithLineGap(6f).WStar());
         }
-        // What the node said to the last of them, when it refused, and a why asked for, sit under the buttons they were asked by.
+        // The Wait for... box sits under the buttons that opened it; what the node said to the last of them, when it refused, and a why asked for, under it.
+        if (CanCommand && _waitPicker is not null)
+        {
+            page.AddRange(WaitPicker.Panel(line, _allLines, P));
+        }
         page.AddRange(RefusalOf(line));
         page.AddRange(AskRefusalOf(line));
         page.AddRange(PriorityRefusalOf(line));

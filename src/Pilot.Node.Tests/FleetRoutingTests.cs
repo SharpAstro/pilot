@@ -1,3 +1,4 @@
+using Pilot.Commands;
 using System.Diagnostics;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
@@ -237,6 +238,32 @@ public sealed class FleetRoutingTests : IDisposable
         verdicts.ShouldAllBe(v => v.Reason == null);
     }
 
+    [Fact]
+    public async Task ARoutedCreateWithAfterSkipsAPeerBelowTheWireThatTakesItAndNamesItAmongTheRefusals()
+    {
+        var old = Willing("DE1");
+        old.Wire = AfterFlagWire.MinWire - 1;
+        _fleet.Peers.Add(old);
+
+        var result = await Create("1611", "Parser", $"{Verbs.AfterFlag}=PIL6");
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("DE1: runs an older pilot");
+        old.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ARoutedCreateWithAfterGoesToACurrentPeerWithTheFlagKept()
+    {
+        var current = Willing("DE1");
+        current.Wire = AfterFlagWire.MinWire;
+        _fleet.Peers.Add(current);
+
+        (await Create("1611", "Parser", $"{Verbs.AfterFlag}=PIL6")).Ok.ShouldBeTrue();
+
+        current.Sent.ShouldHaveSingleItem().Args.ShouldBe(["#1611", "Parser", $"{Verbs.AfterFlag}=PIL6"]);
+    }
+
     private sealed class FakeFleet : IFleet
     {
         public List<IFleetPeer> Peers { get; } = [];
@@ -272,6 +299,8 @@ public sealed class FleetRoutingTests : IDisposable
 
         public string? Refuse { get; set; }
 
+        public int Wire { get; set; } = NodeWire.Version;
+
         public List<CommandRequest> Sent { get; } = [];
 
         private void Reach()
@@ -287,7 +316,7 @@ public sealed class FleetRoutingTests : IDisposable
             Reach();
             return Task.FromResult(new NodeInfo
             {
-                WireVersion = NodeWire.Version, Version = "0", MachineName = name, MachinePrefix = name, ProcessId = 1, StartedAt = DateTimeOffset.UtcNow,
+                WireVersion = Wire, Version = "0", MachineName = name, MachinePrefix = name, ProcessId = 1, StartedAt = DateTimeOffset.UtcNow,
                 DataFolder = "/data", SocketPath = "/sock", Stream = "s", Maintenance = Maintenance, AcceptsFleetFlights = AcceptsFleetFlights,
             });
         }

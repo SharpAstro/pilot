@@ -251,6 +251,17 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
         return Noted(decision, note, view.NotCountedNames);
     }
 
+    /// <summary>
+    /// An ask that only looks: the decision of <see cref="Admission.Decide"/> on the node's input, as <see cref="Ask"/> reads it, with no Opus claim,
+    /// no lease and no card. A wait it gives is the wait a full ask would give from the same state; an admit is no promise, since the start asks in full.
+    /// </summary>
+    public AdmissionDecision Look(AdmissionRole role, string? model, FlightRow flight, IReadOnlySet<string>? ignoring = null)
+    {
+        var view = Fleet.Current();
+        var decision = Admission.Decide(Input(flight.Code, ignoring, view), new AdmissionRequest(role, model, machine, flight.Code));
+        return Noted(decision, FleetAdmission.Note(view), view.NotCountedNames);
+    }
+
     private static string FirstLine(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "no reason given";
 
     // A wait carries the note only when it is behind a peer the note names (a silent node's lease holds the slot): a wait for a repo a flight here
