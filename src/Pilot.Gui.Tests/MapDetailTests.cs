@@ -120,7 +120,7 @@ public sealed class MapDetailTests
             tips.ShouldContain(t => t.Contains(stem), $"no tooltip holds the whole of '{cut}'");
         }
         // The leg's whole name and steps lead its airport's tooltip, ahead of the brief; a gate's holds the whole wait.
-        tips.ShouldContain(t => t.StartsWith("A/" + LongLeg + ":", StringComparison.Ordinal) && t.Contains("3/5 steps") && t.Contains('\n'));
+        tips.ShouldContain(t => t.StartsWith(LongLeg + ": g\n", StringComparison.Ordinal) && t.Contains("3 of 5 steps") && t.Split('\n')[2].StartsWith("A ", StringComparison.Ordinal));
         tips.ShouldContain(t => t.StartsWith("B is held at its gate: " + LongWait, StringComparison.Ordinal));
     }
 }

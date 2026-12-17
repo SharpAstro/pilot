@@ -521,12 +521,16 @@ internal sealed partial class FlightsView<TSurface>
             {
                 // The note's own hover: its whole words, whatever the zoom or MaxNoteChars cut from it.
                 var (nx, ny, nw, nh) = NoteBox(route);
-                yield return TargetBox(nx, ny, nw, nh, n => Common(n.WithTooltip($"{line.Code}: {note.Whole}\n{brief}"), "note"));
+                yield return TargetBox(nx, ny, nw, nh, n => Common(n.WithTooltip($"{line.Code}: {note.Whole}{(note.Leg is { } failed && line.TipOf(failed) is { } failedTip ? $"\n\n{failedTip.Text}" : "")}\n{brief}"), "note"));
             }
             foreach (var a in route.Airports)
             {
                 var leg = a.Leg;
-                yield return Target(a.X, a.Y, FlightMap.AirportRadius, n => Common(n.WithTooltip($"{line.Code}/{leg}: {StateWord(a.State)}{(a.StepsTotal > 0 ? $", {a.StepsDone}/{a.StepsTotal} steps" : "")}\n{brief}"), "leg:" + leg, () => OpenDetail(line.Code, leg)));
+                var said = line.TipOf(leg) is { } legTip ? $"{legTip.Text}\n{brief}" : $"{line.Code}/{leg}: {StateWord(a.State)}{(a.StepsTotal > 0 ? $", {a.StepsDone}/{a.StepsTotal} steps" : "")}\n{brief}";
+                yield return Target(a.X, a.Y, FlightMap.AirportRadius, n => Common(n.WithTooltip(said), "leg:" + leg, () => OpenDetail(line.Code, leg)));
+                // The name and the state painted under the stop lie outside its square: the words are the leg's target too.
+                yield return TargetBox(a.X - FlightMap.Slot / 2f, a.Y + FlightMap.LabelBandTop, FlightMap.Slot, FlightMap.LabelBandBottom - FlightMap.LabelBandTop,
+                    n => Common(n.WithTooltip(said), "leg-name:" + leg, () => OpenDetail(line.Code, leg)));
             }
             var d = route.Destination;
             var url = line.Row.PullRequestUrl;
@@ -565,8 +569,10 @@ internal sealed partial class FlightsView<TSurface>
             {
                 var line = screen.Lines[index];
                 var leg = p.Leg;
+                // The plane covers its stop and wins the hover, so over a leg it says the leg's tip as the stop does, then the flight's brief.
+                var said = string.Join('\n', new[] { line.StaleMark, leg is null ? null : line.TipOf(leg)?.Text, ChipBrief.Text(ChipBrief.Flight(line)) }.OfType<string>());
                 yield return Target(p.X, p.Y, FlightMap.PlaneRadius, n => n
-                    .WithTooltip(line.StaleMark is { } stale ? stale + "\n" + ChipBrief.Text(ChipBrief.Flight(line)) : ChipBrief.Text(ChipBrief.Flight(line)))
+                    .WithTooltip(said)
                     .Clickable(new HitResult.ButtonHit($"map:{line.Code}:plane"), _ => ListCursor.MoveTo(index))
                     .WithContextMenu(at => OpenMenu(line, index, at))
                     .DoubleClickable(_ =>

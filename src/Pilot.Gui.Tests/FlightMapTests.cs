@@ -392,9 +392,18 @@ public sealed class FlightMapTests
         // A chained route's row is edged (pilot #494): the edge's pixels counted left of the stop and above it, down from 46 px up, which holds
         // the row's top edge (28 map units up, 42 px at the 150% this scene opens at) and stops short of the row above's foot (51 px up);
         // inside the edge, left of the stop on its line, is the land the row's words are read on.
+        // An airport's hover is the leg's tip (#954): "leg: goal", the state, "CODE title", then the brief. "A/one: flying" names flight, leg and state.
+        static bool IsAirportTip(string tip, string stopTip)
+        {
+            var (code, rest) = (stopTip[..stopTip.IndexOf('/')], stopTip[(stopTip.IndexOf('/') + 1)..]);
+            var (leg, state) = (rest[..rest.IndexOf(':')], rest[(rest.IndexOf(':') + 2)..]);
+            var lines = tip.Split('\n');
+            return lines.Length >= 3 && lines[0].StartsWith($"{leg}: ", StringComparison.Ordinal) && lines[1].StartsWith(state, StringComparison.Ordinal) && lines[2].StartsWith(code + " ", StringComparison.Ordinal);
+        }
+
         int Linked(string stopTip)
         {
-            var stop = Regions().Single(r => r.Tooltip is { } t && t.StartsWith(stopTip, StringComparison.Ordinal) && r.Width < 40f);
+            var stop = Regions().Single(r => r.Tooltip is { } t && IsAirportTip(t, stopTip) && r.Width < 40f && r.Result is DIR.Lib.HitResult.ButtonHit { Action: var hit } && hit.Contains(":leg:", StringComparison.Ordinal));
             var (cx, cy) = ((int)(stop.X + stop.Width / 2f), (int)(stop.Y + stop.Height / 2f));
             var (image, c, n) = (renderer.Surface, Palette.Standard.ChainEdge, 0);
             for (var y = cy - 46; y < cy; y++)
@@ -422,7 +431,7 @@ public sealed class FlightMapTests
         Linked("PIL51/one: flying").ShouldBe(0);
 
         // DE1's PIL51 picked: it has no connection, so nothing is lit, SE1's PIL51 and A neither.
-        Regions().Single(r => r.Tooltip is { } t && t.StartsWith("PIL51/one: flying", StringComparison.Ordinal) && r.Width < 40f && r.Result is DIR.Lib.HitResult.ButtonHit { Action: "map:PIL51:leg:one" })
+        Regions().Single(r => r.Tooltip is { } t && IsAirportTip(t, "PIL51/one: flying") && r.Width < 40f && r.Result is DIR.Lib.HitResult.ButtonHit { Action: "map:PIL51:leg:one" })
             .OnClick.ShouldNotBeNull().Invoke(DIR.Lib.InputModifier.None);
         view.Render(screen, bounds);
         view.Selected.ShouldBe(1);

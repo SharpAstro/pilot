@@ -690,8 +690,8 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     internal Layout.Node Build(SessionsScreen screen)
     {
         var page = WhenShort((CanSay
-                ? Layout.Builder.VStack(Header(screen), Page(screen).HStar(), SayBar())
-                : Layout.Builder.VStack(Header(screen), Page(screen).HStar()))
+                ? Layout.Builder.VStack(Header(screen), Page(screen).HStar(), SelectedLegLine(), SayBar())
+                : Layout.Builder.VStack(Header(screen), Page(screen).HStar(), SelectedLegLine()))
             .Bg(Ground)
             .Stretch());
         page = About?.Over(page) ?? page;
@@ -761,6 +761,10 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         _menuAt = new RectF32(at.X, at.Y, 0f, 0f);
         _menu.IsOpen = true;
     }
+
+    // The terminal's detail line (#954): what the selected session's leg is for, its state and its flight, above the say bar; nothing in the window.
+    private Layout.Node SelectedLegLine() =>
+        LegName.DetailLine(Selected >= 0 && Selected < _lines.Count ? Legs.Find(_lines[Selected]) : null, Dim);
 
     // The target sits beside the field, not only in its placeholder: the field holds the keyboard from the first frame,
     // and a focused field hides its placeholder.
@@ -864,13 +868,24 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     // measures only the rows whose key changed. The key holds everything Row reads; the handlers in a row read state when they run.
     private readonly KeptRows<string, RowKey> _kept = new();
 
+    /// <summary>The legs the window knows (<see cref="PilotChrome{TSurface}.Legs"/>): a leg's name on a row says what the leg is for, its state and its flight.</summary>
+    public LegBook Legs
+    {
+        get;
+        set
+        {
+            field = value;
+            Transcript.Legs = value;
+        }
+    } = LegBook.Empty;
+
     /// <summary>How many session rows were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
     internal int RowBuilds => _kept.Builds;
 
     // Known cost, left as is: SessionLine compares its SessionRow's array members (Subagents, EarlierSessionIds, Artifacts) by reference, so a row
     // holding any of them is rebuilt on every new snapshot (a snapshot decodes fresh arrays); rows with none compare equal and are kept.
     private sealed record RowKey(SessionLine Line, int Index, bool Selected, string Columns, Same Palette, Same Theme, bool SubagentsOpen,
-        bool WatchOnly, bool CanOpen, bool CanAct, bool CanCopy, string? Pending, (string Hit, bool Refused)? Mark, bool AnswerFocused);
+        bool WatchOnly, bool CanOpen, bool CanAct, bool CanCopy, string? Pending, (string Hit, bool Refused)? Mark, bool AnswerFocused, LegTip? Leg);
 
     // Whether the focused link is this session's answer field ("session:<key>:answer"), compared in place: a string built per row per frame
     // would cost the allocation the keep exists to save.
@@ -917,8 +932,8 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                 WatchOnly(line) is not null, OnOpen is not null, OnAction is not null, CopyText is not null,
                 selected ? Presses.PendingOf(line.Key) : null,
                 selected && Presses.MarkOf(line.Key) is { } mark ? (mark.Hit, mark.Refused) : null,
-                AnswerFocused(focusedLink, line.Key));
-            rows.Add(_kept.Row(line.Key, key, _ => Row(line, i, columns)));
+                AnswerFocused(focusedLink, line.Key), Legs.Find(line));
+            rows.Add(_kept.Row(line.Key, key, _ => Row(line, i, columns, key.Leg)));
             // An opened session's subagents under it, one row each: not rows of the list the arrows step through, but
             // each a click from its transcript.
             if (line.Row.Subagents is { Length: > 0 } subagents && _subagentsOpen.Contains(line.Key))
@@ -983,7 +998,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
 
     private const string StateTitle = "State";
 
-    private Layout.Node Row(SessionLine line, int index, IReadOnlyList<ListColumn> columns)
+    private Layout.Node Row(SessionLine line, int index, IReadOnlyList<ListColumn> columns, LegTip? leg)
     {
         var live = line.IsLive;
         var text = live ? Bright : Dim;
@@ -992,7 +1007,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
 
         var cells = new List<Layout.Node>
         {
-            Cell(Layout.Builder.Text(line.Role, 15f, text), NameLine(line)),
+            Cell(Layout.Builder.Text(line.Role, 15f, text).WithLegTip(line.ShownName, leg), NameLine(line, leg)),
             Cell(Layout.Builder.Text(line.Model, 14f, body)),
             Metered(line.Context, line.ContextFraction, body),
             Cell(Layout.Builder.Text(line.LastResponse, 14f, body), line.Compacted is { } compacted ? Layout.Builder.Text(compacted, 11f, Dim) : null),
@@ -1040,9 +1055,9 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
 
     // A session's name; for one that started subagents how many, as the toggle that lists them under it; and for one
     // waiting on you that can be answered in the browser, the link that opens it there.
-    private Layout.Node NameLine(SessionLine line)
+    private Layout.Node NameLine(SessionLine line, LegTip? leg)
     {
-        var name = Layout.Builder.Text(line.ShownName, 12f, Dim);
+        var name = Layout.Builder.Text(line.ShownName, 12f, Dim).WithLegTip(line.ShownName, leg);
         var answer = line.AnswerUrl is { } url && OnOpen is { } open
             ? _links.OnLink(Layout.Builder.Button("Answer in the browser" + Followable.Away, Layout.ButtonKind.Standard, () => open(url), UiThemes.Current, hit: new HitResult.ButtonHit($"session:{line.Key}:answer")).WAuto(), url)
             : null;

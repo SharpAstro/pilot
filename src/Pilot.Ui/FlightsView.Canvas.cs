@@ -102,14 +102,14 @@ internal sealed partial class FlightsView<TSurface>
         if (grid && line.ShownDetail is not null)
         {
             rows.Add(Layout.Builder.Text(line.StateHead, 12f, color).RowH(18f).WithTooltip(line.StateHover));
-            rows.Add(Layout.Builder.Text(line.ShownDetail, 12f, line.Stale is null ? Held : Dim).RowH(18f).WithTooltip(line.StateHover));
+            rows.Add(DetailTip(Layout.Builder.Text(line.ShownDetail, 12f, line.Stale is null ? Held : Dim).RowH(18f), line));
         }
         else
         {
             var state = line.StateOneLine;
             rows.Add(Layout.Builder.Text(state, 12f, color).RowH(18f).WithTooltip(line.StateHover));
         }
-        rows.Add(Whole(Layout.Builder.Text(line.Legs, 12f, landed ? Dim : Body).RowH(18f), line.Legs, CardLineFits));
+        rows.Add(LegsText(Layout.Builder.Text(line.Legs, 12f, landed ? Dim : Body).RowH(18f), line, CardLineFits));
         var body = Layout.Builder.VStack([.. rows])
             .Pad(10f, 8f)
             .Stretch();
