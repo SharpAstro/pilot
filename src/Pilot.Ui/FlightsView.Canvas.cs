@@ -68,7 +68,7 @@ internal sealed partial class FlightsView<TSurface>
     // A card's width: its own, or the page's less its gutters where the page is narrower.
     private float CardWidthOnPage() => _viewWidth > 0f ? FlightCanvas.CardWidthIn(_viewWidth, Gutter) : FlightCanvas.CardWidth;
 
-    // One flight's card. The grid's is taller by a line of its own for what a held flight waits for.
+    // One flight's card. The grid's is taller by a line of its own for what a held flight waits for, and one for the doing line.
     private Layout.Node Card(FlightLine line, int index, float height, bool grid)
     {
         var landed = line.Row.State == FlightState.Landed || line.Stale is not null;
@@ -92,6 +92,11 @@ internal sealed partial class FlightsView<TSurface>
             // Body, not Dim, on a failed move's red card: Dim is 4.1:1 on it.
             Layout.Builder.Text(line.Where, 12f, line.MoveMark is not null ? Body : Dim).RowH(18f),
         };
+        // The doing line (#1854) on a line of its own under the title; the grid keeps its room when there is none, so no card changes height as a line comes or goes.
+        if (grid)
+        {
+            rows.Insert(2, DoingNode(line, 12f)?.RowH(18f) ?? Layout.Builder.Spacer().RowH(18f));
+        }
         // The word with its since leads, so a cut never hides the time; the grid's taller card puts next and the wait on a line of its own.
         // Every line carries the word's meaning, then the node's whole reason with its as-of, as its hover.
         if (grid && line.ShownDetail is not null)

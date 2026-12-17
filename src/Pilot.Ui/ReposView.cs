@@ -782,7 +782,12 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                     .WStar()),
             ListTable.Top(Layout.Builder.Text(worktree.DiffStat, 13f, worktree.Status.Dirty ? Waiting : Body).Selectable()),
             session,
-            ListTable.Top(Layout.Builder.Text(worktree.Action, 12f, worktree.CardWaiting ? Waiting : Dim).Selectable()),
+            // What waits on the controller, and under it on the row's second line what the flight is doing (#1854): one line ending in an ellipsis with the whole text on hover.
+            worktree.Doing is { } doing
+                ? Layout.Builder.VStack(
+                    Layout.Builder.Text(worktree.Action, 12f, worktree.CardWaiting ? Waiting : Dim).Selectable().RowH(20f),
+                    Layout.Builder.Text(doing, 11f, Body).RowH(18f).WithTooltip(worktree.DoingTip ?? doing))
+                : ListTable.Top(Layout.Builder.Text(worktree.Action, 12f, worktree.CardWaiting ? Waiting : Dim).Selectable()),
             Layout.Builder.VStack(flight.RowH(20f), pull.RowH(18f)),
         };
         if (_marked)

@@ -56,6 +56,13 @@ internal static class ChipBrief
             var review = FlightMarks.From(flight).Line ?? (flight.Review is { } r ? $"review {PullRequestReview.Word(r.State)}" : "no review yet");
             lines.Add($"PR #{pr} · {review}");
         }
+        // What it is doing now (#1854), right after the title. It takes the room of the place word's meaning below, which the row's own hover still says, so the
+        // brief keeps its four lines at most; a flight already holding four lines of facts gives its last up for it.
+        if (line.Doing is { } doing)
+        {
+            lines.Insert(1, doing);
+            return Cap(lines);
+        }
         // Each place word says what it means (#1891), when the brief has the room: the node's whole reason is on the row's own hover.
         if (line.Stale is null && lines.Count < MaxLines)
         {

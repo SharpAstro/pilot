@@ -151,6 +151,24 @@ internal sealed record FlightLine
             Row.StaleRaises?.LastOrDefault(r => r.Level is not null) is { Level: { } level } ? $"raised to {IssuePriorities.Name(level).ToLowerInvariant()}" : null,
         }.OfType<string>());
 
+    /// <summary>
+    /// The one line Haiku wrote of what the flight is doing now (pilot #1854), one line whatever the node kept; the source every page that lists a flight or its
+    /// plane reads. Null for a landed, folded, moved or on-hold flight (nothing works on it) and for a stale copy of a node that does not answer (the line is
+    /// from before it went quiet), and for a line with no words.
+    /// </summary>
+    public string? Doing => Stale is null && Place is not (FlightPlace.OnHold or FlightPlace.Landed or FlightPlace.Moved) ? DoingOf(Row) : null;
+
+    /// <summary>The whole line, then when it was written as a clock time, <c>written 14:05</c> (not an age, so a row is not rebuilt each minute); null with <see cref="Doing"/>.</summary>
+    public string? DoingTip => Doing is { } text ? TipOf(text, Row) : null;
+
+    /// <summary>The line of a flight's row alone (a worktree of the Repos page has no more): null for a landed, folded, moved or held flight, or one with no words.</summary>
+    internal static string? DoingOf(FlightRow row) =>
+        row is { State: not FlightState.Landed, FoldedInto: null, MovedTo: null, OnHold: null, Doing: { } doing } && doing.Text.ReplaceLineEndings(" ").Trim() is { Length: > 0 } text ? text : null;
+
+    /// <summary><paramref name="text"/> and <c>written 14:05</c> on a line of its own.</summary>
+    internal static string? TipOf(string text, FlightRow row) => row.Doing is { } doing
+        ? $"{text}\nwritten {TimeZoneInfo.ConvertTime(doing.At, TimeZoneInfo.Local).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)}" : null;
+
     /// <summary>The last thing that moved the flight with its local time, <c>last: review passed 12:09</c>; null when the node gave none.</summary>
     public string? LastMoveText => Row is { LastMovedAt: { } at, LastMove: { Length: > 0 } move }
         ? $"last: {move} {at.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)}" : null;
@@ -201,7 +219,7 @@ internal sealed record FlightLine
     /// <summary>The line as a dump writes it.</summary>
     public string ToDumpLine()
     {
-        var line = string.Join(" | ", Code, Title, Where, ShownDetail is null ? State : $"{State} ({ShownDetail})", Legs, Branch, Sessions);
+        var line = string.Join(" | ", new[] { Code, Title, Where, ShownDetail is null ? State : $"{State} ({ShownDetail})", Legs, Branch, Sessions, Doing is { } doing ? $"doing: {doing}" : null }.OfType<string>());
         return Node is { } node ? $"{node.Name} | {line}" : line;
     }
 

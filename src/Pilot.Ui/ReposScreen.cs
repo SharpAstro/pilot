@@ -45,6 +45,12 @@ internal sealed record WorktreeLine
     /// <summary>The code of its flight, also when the feed does not hold the flight row itself.</summary>
     public string? FlightCode => Flight?.Code ?? Status.Flight;
 
+    /// <summary>What its flight is doing now, Haiku's one line (#1854), from the flight's row; null for a worktree of no flight, and for a flight nothing works on.</summary>
+    public string? Doing => Flight is { } flight ? FlightLine.DoingOf(flight) : null;
+
+    /// <summary>The whole line and when it was written, as the row's tooltip.</summary>
+    public string? DoingTip => Doing is { } text && Flight is { } flight ? FlightLine.TipOf(text, flight) : null;
+
     /// <summary>The live session working in it (its folder, or its flight's), the busiest first; null with none.</summary>
     public SessionLine? Session { get; init; }
 
