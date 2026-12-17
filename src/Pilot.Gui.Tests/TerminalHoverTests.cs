@@ -52,8 +52,11 @@ public sealed class TerminalHoverTests
         public CellBuffer Buffer { get; } = new() { ColorMode = ColorMode.TrueColor };
         public ImmutableArray<Layout.ArrangedNode<int>> Arranged { get; private set; }
 
-        public Rig()
+        private readonly Layout.Node? _page;
+
+        public Rig(Layout.Node? page = null)
         {
+            _page = page;
             var sessions = new SessionsView<RgbaImage>(_vessel);
             _chrome = new PilotChrome<RgbaImage>(_vessel, sessions);
             _surface = new CellInputSurface(sessions.Ui);
@@ -70,7 +73,7 @@ public sealed class TerminalHoverTests
         /// <summary>Arranges and paints one frame as Program.cs does: the router's due tooltip goes in, the router settles after.</summary>
         public void Frame()
         {
-            var page = Layout.Builder.Text("elsewhere", 14f, Palette.Current.Bright).WStar().RowH(16f);
+            var page = _page ?? Layout.Builder.Text("elsewhere", 14f, Palette.Current.Bright).WStar().RowH(16f);
             var rail = TerminalRail.Tree(PilotPage.Home, GlyphMode.Emoji, null, null, Live.At, Shown.Add, null, Columns);
             Arranged = TerminalFrame.Build(rail, page, _chrome.Cards.Tree(_cards), Columns, Rows, CellMeasureContext.PixelAuthored, Input.Router.Tooltip);
             TerminalFrame.Paint(() => { }, () => CellLayout.Paint(new BufferedViewport(Buffer, Columns, Rows), Arranged, _surface));
@@ -152,5 +155,115 @@ public sealed class TerminalHoverTests
         var words = string.Join(' ', rig.Arranged.Skip(panelEnd)
             .Select(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } ? t.Value : null).OfType<string>());
         words.ShouldBe(LongTitle);
+    }
+
+    private const string FirstGoal = "Build the shared leg name in Pilot.Ui, 5.48 words wide.";
+    private const string SecondGoal = "Put the tooltip on every leg name of the Flights page.";
+
+    private static FlightRow LegFlight(string code, int issue) => new()
+    {
+        Code = code, Repo = "pilot", RepoPath = "/r", Issue = issue, Title = $"Flight {code}", Branch = $"flight/{code}",
+        Worktree = $"/r/w/{code}", Base = "main", State = FlightState.Flying, CreatedAt = Live.At.AddHours(-issue),
+    };
+
+    private static LegRow LegOf(string flight, string name, string goal, LegState state, string? worker = null) => new()
+    {
+        Flight = flight, Name = name, Order = 1, Goal = $"{goal} Then stop.", DoneWhen = "d", State = state, Worker = worker,
+    };
+
+    private static string Flat(Layout.Node tree, int width = 160) =>
+        TestText.Flat(CellLayout.Describe(Layout.Engine.Arrange(tree, new Rect<int>(0, 0, width, 60), CellMeasureContext.PixelAuthored)));
+
+    [Fact]
+    public void ARestingPointerOnALegNameGetsTheLegTipAsTheWindowShowsIt()
+    {
+        var flight = LegFlight("PIL954", 954);
+        var line = FlightLine.Build([flight], [], Live.At, [LegOf("PIL954", "leg-name", FirstGoal, LegState.Flying)]).Single();
+        var tip = LegBook.For([line], null).Tip("PIL954", "leg-name") ?? throw new InvalidOperationException("the book holds no tip for PIL954/leg-name");
+        using var rig = new Rig(LegName.Text("leg-name", 14f, Palette.Current.Bright, tip).WAuto().RowH(16f));
+        var name = rig.TextOf("leg-name");
+
+        rig.Move(name.Bounds.X + 1, name.Bounds.Y);
+        rig.Frame();
+        rig.Clock.Advance(rig.Input.Router.TooltipDelay + TimeSpan.FromMilliseconds(1));
+        rig.Frame();
+
+        var words = string.Join(' ', rig.Arranged
+            .Select(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } ? t.Value : null).OfType<string>());
+        words.ShouldContain(FirstGoal);
+        words.ShouldContain("flying");
+        words.ShouldContain("PIL954 Flight PIL954");
+    }
+
+    [Fact]
+    public void MovingTheSessionsSelectionChangesTheLegLineAboveTheSayBar()
+    {
+        using var vessel = new RgbaImageRenderer(1, 1);
+        var sessions = new SessionsView<RgbaImage>(vessel);
+        var screen = SessionsCapture.ScreenFor(SessionsCapture.LoadSnapshot(SessionsCapture.SamplePath), "sample");
+        var flights = FlightLine.Build([LegFlight("PIL954", 954)], [],
+            Live.At, [LegOf("PIL954", "leg-name", FirstGoal, LegState.Flying, screen.Lines[0].Name), LegOf("PIL954", "leg-two", SecondGoal, LegState.Planned, screen.Lines[1].Name)]);
+        sessions.Legs = LegBook.For(flights, null);
+
+        sessions.Select(0);
+        Flat(sessions.Tree(screen)).ShouldContain(FirstGoal);
+        sessions.Select(1);
+        var second = Flat(sessions.Tree(screen));
+        second.ShouldContain(SecondGoal);
+        second.ShouldNotContain(FirstGoal);
+    }
+
+    [Fact]
+    public void MovingTheJobsSelectionChangesTheLegLineInTheDetails()
+    {
+        using var vessel = new RgbaImageRenderer(1, 1);
+        var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel));
+        chrome.Play.ShowEverything();
+        chrome.Legs = LegBook.For(FlightLine.Build([LegFlight("PIL954", 954)], [], Live.At,
+            [LegOf("PIL954", "leg-name", FirstGoal, LegState.Flying), LegOf("PIL954", "leg-two", SecondGoal, LegState.Planned)]), null);
+        JobRow Job(string id, string leg) => new()
+        {
+            Id = id, Command = "dotnet build", Cwd = "/r", Flight = "PIL954", Leg = leg, State = JobState.Running, LogPath = $"/l/{id}.log",
+            Timeout = TimeSpan.FromHours(1), StartedAt = Live.At.AddMinutes(-3),
+        };
+        var screen = new JobsScreen(JobLine.Build([Job("j1", "leg-name"), Job("j2", "leg-two")], Live.At), "live", Live.At);
+
+        chrome.Jobs.Select(screen, screen.Lines[0]);
+        Flat(chrome.Jobs.Tree(screen)).ShouldContain(FirstGoal);
+        chrome.Jobs.Select(screen, screen.Lines[1]);
+        var second = Flat(chrome.Jobs.Tree(screen));
+        second.ShouldContain(SecondGoal);
+        second.ShouldNotContain(FirstGoal);
+    }
+
+    [Fact]
+    public void TheFlightsDetailLineShowsTheFlyingLegElseTheFailedElseTheNext()
+    {
+        using var vessel = new RgbaImageRenderer(1, 1);
+        var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel));
+        chrome.Flights.CanvasAvailable = false;
+        var lines = FlightLine.Build([LegFlight("PIL954", 954), LegFlight("PIL955", 955), LegFlight("PIL956", 956)], [], Live.At,
+        [
+            LegOf("PIL954", "done-one", "Finished long ago.", LegState.Done), LegOf("PIL954", "flying-one", FirstGoal, LegState.Flying), LegOf("PIL954", "planned-one", "Planned only.", LegState.Planned),
+            LegOf("PIL955", "failed-one", SecondGoal, LegState.Failed), LegOf("PIL955", "planned-two", "Planned later.", LegState.Planned),
+            LegOf("PIL956", "next-one", "Fly this next.", LegState.Planned),
+        ]);
+        chrome.Legs = LegBook.For(lines, null);
+
+        FlightsView<RgbaImage>.DetailLeg(lines.Single(l => l.Code == "PIL954"))?.Name.ShouldBe("flying-one");
+        FlightsView<RgbaImage>.DetailLeg(lines.Single(l => l.Code == "PIL955"))?.Name.ShouldBe("failed-one");
+        FlightsView<RgbaImage>.DetailLeg(lines.Single(l => l.Code == "PIL956"))?.Name.ShouldBe("next-one");
+
+        var screen = new FlightsScreen(lines, "live", Live.At);
+        chrome.Flights.Tree(screen);
+        chrome.Flights.ListCursor.MoveTo(0);
+        var before = Flat(chrome.Flights.Tree(screen));
+        chrome.Flights.ListCursor.MoveTo(1);
+        var after = Flat(chrome.Flights.Tree(screen));
+
+        string[] tips = [FirstGoal, SecondGoal, "Fly this next."];
+        tips.Count(before.Contains).ShouldBe(1, "one flight is selected, its leg's line is shown");
+        tips.Count(after.Contains).ShouldBe(1);
+        tips.Single(before.Contains).ShouldNotBe(tips.Single(after.Contains), "moving the selection changes the line");
     }
 }

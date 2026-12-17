@@ -240,6 +240,8 @@ internal sealed partial class FlightsView<TSurface>
     {
         var flight = line.Row;
         var legs = new List<Layout.Node> { Label($"{line.Code} · legs").RowH(20f) };
+        // The terminal's detail line (#954): what the flight's flying leg (else its failed one, else its next) is for; nothing in the window, which has the hover.
+        legs.Add(LegName.DetailLine(DetailLeg(line) is { } shown ? Legs.Find(line.Node, line.Code, shown.Name) : null, Dim));
         foreach (var leg in line.LegRows.Take(5))
         {
             var steps = leg.Checklist.Length == 0 ? "" : $" · {leg.Checklist.Count(i => i.Done)}/{leg.Checklist.Length} steps";

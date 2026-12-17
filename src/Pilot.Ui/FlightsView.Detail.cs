@@ -186,8 +186,6 @@ internal sealed partial class FlightsView<TSurface>
         {
             WrappedProse.Of($"{line.Where} · {line.Branch} · {line.Legs}", 12f, Dim, selectable: true).WAuto(),
         };
-        // The terminal's detail line (#954): what the flight's flying leg (else its failed one, else its next) is for; nothing in the window, which has the hover.
-        facts.Add(LegName.DetailLine(DetailLeg(line) is { } shown ? Legs.Find(line.Node, line.Code, shown.Name) : null, Dim));
         if (flight.FromIdea is { Length: > 0 } fromIdea)
         {
             // The idea it was promoted from: the same issue, so its id is the flight's issue number.
