@@ -68,6 +68,8 @@ public sealed partial class FlightCommander
             throw new FlightException($"{Machine} has no checkout of {gitHub}");
         }
 
+        // The flight's reboot files go into this node's reboot folder before the flight can start, so its next session is briefed from them as it was there.
+        var filesIn = TakeRebootFiles(move);
         var plane = await planes.MakeFromBranchAsync(repoPath, code, sent.Branch, sent.Base, cancellationToken);
         var moved = new FlightMoved { From = move.From, AfterLeg = move.AfterLeg, At = time.GetUtcNow() };
         var taken = sent with
@@ -93,7 +95,7 @@ public sealed partial class FlightCommander
         }
         // The item says it flies here too (the sender takes its own label off once it has let go): a refusal is a card, not a lost flight.
         await LabelAsync(repoPath, sent.Item, code, null, cancellationToken, sent.PullRequest);
-        var way = $"{code} {moved.Text}";
+        var way = $"{code} {moved.Text}{(filesIn > 0 ? $"; {RebootFilesWay}: {filesIn}" : "")}";
         state.RaiseCard(CardBin.Handled, ReceivedKind, Verbs.FlightTarget(code), way, $"{move.From} handed {code} over to {Machine}, which made its plane at {plane.Worktree} from {plane.Branch} on origin");
         return (code, way);
     }
@@ -107,4 +109,40 @@ public sealed partial class FlightCommander
         && string.Equals(from.From, move.From, StringComparison.OrdinalIgnoreCase)
         && string.Equals(here.Branch, move.Flight.Branch, StringComparison.Ordinal)
         && (move.Head is not { Length: > 0 } head || await planes.HasCommitAsync(here.Worktree, head, cancellationToken));
+
+    /// <summary>What a receiver adds to its answer when the flight's reboot files are in its reboot folder (<c>; its reboot files are in: 2</c>): the sender keeps its own copies without it.</summary>
+    public const string RebootFilesWay = "its reboot files are in";
+
+    /// <summary>Where this node keeps reboot files (<c>&lt;data&gt;/reboot</c>); null writes none, as a node made without one.</summary>
+    public string? RebootFolder { get; set; }
+
+    // Writes the files a move carries, under their own names (never a path): only a flight-<code> file, which the node's briefs read. Returns how many are in.
+    private int TakeRebootFiles(FlightMove move)
+    {
+        if (RebootFolder is not { Length: > 0 } folder || move.RebootFiles is not { Length: > 0 } files)
+        {
+            return 0;
+        }
+        var count = 0;
+        foreach (var file in files)
+        {
+            var name = Path.GetFileName(file.Name);
+            if (name != file.Name || !name.StartsWith($"flight-{move.Flight.Code}", StringComparison.Ordinal) || !name.EndsWith(".md", StringComparison.Ordinal)
+                || !name.Contains("-reboot-", StringComparison.Ordinal) || file.Text.Trim().Length == 0)
+            {
+                continue;
+            }
+            try
+            {
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(Path.Combine(folder, name), file.Text.Length > RebootPrep.MaxBriefText ? file.Text[..RebootPrep.MaxBriefText] : file.Text);
+                count++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Not in: the sender is told by the answer, which then does not carry the marker, and keeps its copy.
+            }
+        }
+        return count;
+    }
 }

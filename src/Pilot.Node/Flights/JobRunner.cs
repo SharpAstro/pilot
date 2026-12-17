@@ -3365,6 +3365,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             // How it ended is settled once, here; the row it is applied to is read again under _rowLock below (pilot #1175).
             var cancelled = _cancelled.TryRemove(job.Id, out var by);
             var forced = cancelled && _forced.TryRemove(job.Id, out _);
+            // Stopped for a reboot made ready (#916): back to Queued in its old place, its owner told nothing and nothing finished.
+            if (!cancelled && _rebootStopping.TryRemove(job.Id, out _) && !timedOut && ReadExit(exitPath) is null)
+            {
+                RequeueForReboot(job, time.GetUtcNow());
+                process.Child?.Dispose();
+                return;
+            }
             // The slow file reads stay outside the lock: the artifacts directory is the job's own, not part of the row.
             var (artifactFiles, artifactsNote) = JobArtifacts.Collect(ArtifactsOf(job), ArtifactByteLimit);
             var endedAt = time.GetUtcNow();

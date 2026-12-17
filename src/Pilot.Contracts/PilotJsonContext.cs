@@ -153,6 +153,8 @@ namespace Pilot.Contracts;
 [JsonSerializable(typeof(ResponseEnvelope<Dictionary<string, long>>))]
 [JsonSerializable(typeof(SpendSnapshot))]
 [JsonSerializable(typeof(RebootRequestRecord))]
+[JsonSerializable(typeof(RebootMoveRecord))]
+[JsonSerializable(typeof(RebootFileText))]
 [JsonSerializable(typeof(ResponseEnvelope<SettingsPage>))]
 [JsonSerializable(typeof(ResponseEnvelope<SetupChecks>))]
 public sealed partial class PilotJsonContext : JsonSerializerContext;

@@ -21,6 +21,28 @@ public sealed record RebootRequestRecord
 
     /// <summary>Each session told, with its file, when and how it ended.</summary>
     public RebootToldRecord[]? Told { get; init => field = value ?? []; } = [];
+
+    /// <summary>Each flight in the air that was moved or stays, with why (#916).</summary>
+    public RebootMoveRecord[]? Moves { get; init => field = value ?? []; } = [];
+}
+
+/// <summary>What a reboot request did about one flight in the air: moved to a node, or stays here with the reason.</summary>
+public sealed record RebootMoveRecord
+{
+    /// <summary>The flight's code.</summary>
+    public string? Flight { get; init; }
+
+    /// <summary>The node it moved to; null when it stays.</summary>
+    public string? To { get; init; }
+
+    /// <summary>Why it stays; null when it moved.</summary>
+    public string? Stays { get; init; }
+
+    /// <summary>Whether it is not known if the other node took it (the flight stays, flown by nobody, until that is known).</summary>
+    public bool? Unknown { get; init; }
+
+    /// <summary>A note on the reboot files: that the receiver took them, or did not (an older node), so the sender kept its own.</summary>
+    public string? FilesNote { get; init; }
 }
 
 /// <summary>One session a reboot request waits on.</summary>

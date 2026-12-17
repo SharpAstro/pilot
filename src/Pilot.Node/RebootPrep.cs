@@ -92,6 +92,21 @@ public sealed class RebootPrep : BackgroundService
     /// </summary>
     public Func<SessionRow, CancellationToken, Task<string?>>? WorkOf { get; set; }
 
+    /// <summary>
+    /// The jobs of this node running now (a job on another node is not among them); null counts none. A request waits for each to end within
+    /// <see cref="Bound"/>, then stops the rest through <see cref="StopJobs"/>.
+    /// </summary>
+    public Func<IReadOnlyList<JobRow>>? RunningJobs { get; set; }
+
+    /// <summary>Stops the running jobs (their ids) for the reboot: each is queued again in its old place, its owner told nothing. Returns how many.</summary>
+    public Func<IReadOnlyCollection<string>, int>? StopJobs { get; set; }
+
+    /// <summary>
+    /// Moves a flight in the air (its code) to a willing node with its reboot files, bounded; null moves none and every flight stays. Set by the node to
+    /// <c>LegCommander.RebootMoveAsync</c>.
+    /// </summary>
+    public Func<string, RebootMove, CancellationToken, Task<RebootMoveOutcome>>? MoveFlight { get; set; }
+
     /// <summary>When the machine last booted after the given time, or null when it did not (a test sets it; the node reads the event log).</summary>
     public Func<DateTimeOffset, DateTimeOffset?>? BootedAfter { get; set; }
 
@@ -140,6 +155,7 @@ public sealed class RebootPrep : BackgroundService
     private string _by = "";
     private bool _maintenanceWasOn;
     private string? _unreadable;
+    private readonly Dictionary<string, RebootMoveOutcome> _moves = new(StringComparer.Ordinal);
 
     /// <summary>The sessions the request waits on, as they stand; empty with no request.</summary>
     public IReadOnlyList<Expected> Sessions
@@ -172,7 +188,7 @@ public sealed class RebootPrep : BackgroundService
         {
             lock (_gate)
             {
-                return _requestedAt is not null && _expected.All(e => e.Outcome is not null);
+                return _requestedAt is not null && _expected.All(e => e.Outcome is not null) && PendingFlights().Count == 0 && (RunningJobs?.Invoke().Count ?? 0) == 0;
             }
         }
     }
@@ -222,6 +238,7 @@ public sealed class RebootPrep : BackgroundService
             _by = who;
             _maintenanceWasOn = MaintenanceOn?.Invoke() ?? false;
             _expected = [];
+            _moves.Clear();
         }
         hold?.Set(at);
         Save();
@@ -305,7 +322,7 @@ public sealed class RebootPrep : BackgroundService
         }
         if (open.Count == 0)
         {
-            RaiseReady();
+            await AfterSessionsAsync(cancellationToken);
             return;
         }
         var now = time.GetUtcNow();
@@ -364,11 +381,131 @@ public sealed class RebootPrep : BackgroundService
             }
             Save();
         }
+        await AfterSessionsAsync(cancellationToken);
+    }
+
+    // Once a flight's sessions are saved it moves, with its files; a job past the bound is stopped; and ready needs both settled.
+    private async Task AfterSessionsAsync(CancellationToken cancellationToken)
+    {
+        await MoveFlightsAsync(cancellationToken);
+        StopJobsPastBound();
         if (Ready)
         {
             RaiseReady();
         }
     }
+
+    // The flights in the air that no request move has settled yet.
+    private List<string> PendingFlights()
+    {
+        if (MoveFlight is null)
+        {
+            return [];
+        }
+        lock (_gate)
+        {
+            return [.. state.Flights().Where(f => f.State != FlightState.Landed && f.MovedTo is null && !_moves.ContainsKey(f.Code)).Select(f => f.Code)];
+        }
+    }
+
+    private async Task MoveFlightsAsync(CancellationToken cancellationToken)
+    {
+        if (MoveFlight is not { } move)
+        {
+            return;
+        }
+        List<string> due;
+        lock (_gate)
+        {
+            // Nothing of a flight is moved while one of its sessions has not saved: its file is not in, and it may still be at work.
+            due = [.. PendingFlights().Where(code => !_expected.Any(e => e.Flight == code && e.Outcome is null))];
+        }
+        foreach (var code in due)
+        {
+            var reboot = new RebootMove { Files = FilesOf(code), Bound = Bound };
+            RebootMoveOutcome outcome;
+            try
+            {
+                outcome = await move(code, reboot, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                outcome = new RebootMoveOutcome(code, null, $"{code} did not move: {ex.Message}");
+            }
+            lock (_gate)
+            {
+                if (_requestedAt is null)
+                {
+                    return;
+                }
+                _moves[code] = outcome;
+            }
+            if (outcome.MovedTo is not null && outcome.FilesNote is null)
+            {
+                // The other node holds the files: this node's copies are read.
+                foreach (var file in reboot.Files)
+                {
+                    var path = Path.Combine(folder, file.Name);
+                    if (File.Exists(path))
+                    {
+                        MarkRead(path);
+                    }
+                }
+            }
+            Save();
+        }
+    }
+
+    // The saved files of the flight's sessions, as a move carries them.
+    private List<RebootFileText> FilesOf(string code)
+    {
+        List<string> files;
+        lock (_gate)
+        {
+            files = [.. _expected.Where(e => e.Flight == code && e.Outcome is not null).Select(e => e.File)];
+        }
+        var carried = new List<RebootFileText>();
+        foreach (var file in files)
+        {
+            try
+            {
+                if (File.Exists(file) && File.ReadAllText(file) is { Length: > 0 } text && text.Trim().Length > 0)
+                {
+                    carried.Add(new RebootFileText { Name = Path.GetFileName(file), Text = text.Length > MaxBriefText ? text[..MaxBriefText] : text });
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Not read: it stays here and the flight moves without it.
+            }
+        }
+        return carried;
+    }
+
+    // Past the bound a job still running is stopped and queued again; before it, it is let finish.
+    private void StopJobsPastBound()
+    {
+        if (RunningJobs is not { } running || StopJobs is not { } stop)
+        {
+            return;
+        }
+        DateTimeOffset at;
+        lock (_gate)
+        {
+            if (_requestedAt is not { } asked)
+            {
+                return;
+            }
+            at = asked;
+        }
+        if (time.GetUtcNow() - at >= Bound && running() is { Count: > 0 } jobs)
+        {
+            stop([.. jobs.Select(j => j.Id)]);
+        }
+    }
+
+    private static string JobWord(JobRow job) =>
+        job.Kept is not null ? "kept job" : job.Kind == JobKind.Bench ? "benchmark" : job.Kind == JobKind.Check ? $"check of {job.Flight}/{job.Leg}" : "job";
 
     private static bool HasText(string file)
     {
@@ -421,12 +558,32 @@ public sealed class RebootPrep : BackgroundService
                 return "no reboot requested";
             }
             var saved = _expected.Count(e => e.Outcome is not null);
+            var moved = _moves.Values.Where(m => m.MovedTo is not null).GroupBy(m => m.MovedTo, StringComparer.OrdinalIgnoreCase).Select(g => $"{g.Count()} moved to {g.Key}").ToList();
+            var stays = _moves.Values.Where(m => m.Stays is not null).ToList();
+            var pending = PendingFlights().Count;
+            var running = RunningJobs?.Invoke() ?? [];
+            var stopped = state.Jobs().Where(j => j.StoppedForRebootAt is { } stoppedAt && stoppedAt >= at).ToList();
+            var extras = (pending > 0 ? $", {pending} {(pending == 1 ? "flight" : "flights")} to settle" : "") + (running.Count > 0 ? $", {running.Count} running" : "");
             var head = _rebooted
                 ? $"Rebooted: the machine booted after the request ({at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)}); {saved} of {_expected.Count} sessions were saved. pilot node reboot done resumes them"
-                : _expected.All(e => e.Outcome is not null)
-                ? $"Ready to reboot: {saved} {(saved == 1 ? "session" : "sessions")} saved, 0 running"
-                : $"Preparing to reboot (asked {at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)}): {saved} of {_expected.Count} saved";
-            return string.Join('\n', new[] { head }.Concat(_expected.Select(e => $"  {e.Name}: {e.Outcome ?? "told, waiting for its file"}{(e.Work is { Length: > 0 } w ? $" ({w})" : "")} ({e.File})")));
+                : _expected.All(e => e.Outcome is not null) && pending == 0 && running.Count == 0
+                ? (_moves.Count == 0 && stopped.Count == 0
+                    ? $"Ready to reboot: {saved} {(saved == 1 ? "session" : "sessions")} saved, 0 running"
+                    : $"Ready to reboot: {string.Concat(moved.Select(m => m + ", "))}{saved} saved here, {(stays.Count > 0 ? $"{stays.Count} {(stays.Count == 1 ? "stays" : "stay")}, " : "")}"
+                        + $"{(stopped.Count > 0 ? $"{stopped.Count} {(stopped.Count == 1 ? "job" : "jobs")} stopped and queued again, " : "")}0 running")
+                : $"Preparing to reboot (asked {at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)}): {saved} of {_expected.Count} saved{(moved.Count > 0 ? ", " + string.Join(", ", moved) : "")}{extras}";
+            var lines = new List<string> { head };
+            lines.AddRange(_expected.Select(e => $"  {e.Name}: {e.Outcome ?? "told, waiting for its file"}{(e.Work is { Length: > 0 } w ? $" ({w})" : "")} ({e.File})"));
+            lines.AddRange(_moves.Values.OrderBy(m => m.Flight, StringComparer.Ordinal).Select(m => m.MovedTo is { } to
+                ? $"  {m.Flight}: moved to {to}{(m.FilesNote is { } note ? $" ({note})" : "")}"
+                : $"  {m.Flight}: stays here{(m.Unknown ? ", not known whether the other node took it" : "")} ({m.Stays})"));
+            lines.AddRange(running.Select(j => $"  {j.Id} ({JobWord(j)}): running, it ends within {Bound.TotalMinutes:0} minutes of the request or is stopped and queued again"));
+            lines.AddRange(stopped.Select(j => $"  {j.Id} ({JobWord(j)}): stopped for the reboot, queued again, runs after done"));
+            if (_expected.Where(e => e.Outcome == "written by the node").Select(e => Path.GetFileName(e.File)).ToList() is { Count: > 0 } wrote)
+            {
+                lines.Add($"  files the node wrote: {string.Join(", ", wrote)}");
+            }
+            return string.Join('\n', lines);
         }
     }
 
@@ -450,6 +607,7 @@ public sealed class RebootPrep : BackgroundService
             _requestedAt = null;
             _rebooted = false;
             _expected = [];
+            _moves.Clear();
         }
         Forget();
         if (!wasOn)
@@ -467,13 +625,16 @@ public sealed class RebootPrep : BackgroundService
     {
         List<Expected> saved;
         bool wasOn;
+        HashSet<string> movedAway;
         lock (_gate)
         {
+            movedAway = [.. _moves.Values.Where(m => m.MovedTo is not null && m.FilesNote is null).Select(m => m.Flight)];
             saved = [.. _expected];
             wasOn = _requestedAt is not null && _maintenanceWasOn;
             _requestedAt = null;
             _rebooted = false;
             _expected = [];
+            _moves.Clear();
         }
         Forget();
         if (!wasOn)
@@ -484,7 +645,7 @@ public sealed class RebootPrep : BackgroundService
         var files = saved.Count > 0 ? saved : Directory.Exists(folder) ? [.. Directory.EnumerateFiles(folder, "*-reboot-*.md").Select(f => new Expected("", Path.GetFileName(f), FlightOf(f), f, DateTimeOffset.MinValue, "saved"))] : [];
         foreach (var file in files)
         {
-            if (file.Flight is not { } flight)
+            if (file.Flight is not { } flight || movedAway.Contains(flight))
             {
                 continue;
             }
@@ -538,6 +699,14 @@ public sealed class RebootPrep : BackgroundService
                 _by = record.By ?? "";
                 _maintenanceWasOn = record.MaintenanceWasOn ?? false;
                 _expected = [.. (record.Told ?? []).Select(t => new Expected(t.SessionId ?? "", t.Name ?? "", t.Flight, t.File ?? "", t.ToldAt ?? at - Bound, t.Outcome, t.Work))];
+                _moves.Clear();
+                foreach (var m in record.Moves ?? [])
+                {
+                    if (m.Flight is { Length: > 0 } flight)
+                    {
+                        _moves[flight] = new RebootMoveOutcome(flight, m.To, m.Stays ?? (m.To is null ? "it stayed" : null), m.Unknown == true, m.FilesNote);
+                    }
+                }
             }
             hold?.Set(at);
         }
@@ -561,6 +730,7 @@ public sealed class RebootPrep : BackgroundService
             {
                 At = at, By = _by, Why = _why, MaintenanceWasOn = _maintenanceWasOn,
                 Told = [.. _expected.Select(e => new RebootToldRecord { SessionId = e.SessionId, Name = e.Name, Flight = e.Flight, File = e.File, ToldAt = e.ToldAt, Outcome = e.Outcome, Work = e.Work })],
+                Moves = [.. _moves.Values.Select(m => new RebootMoveRecord { Flight = m.Flight, To = m.MovedTo, Stays = m.Stays, Unknown = m.Unknown ? true : null, FilesNote = m.FilesNote })],
             };
         }
         try

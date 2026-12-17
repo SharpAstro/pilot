@@ -241,6 +241,7 @@ public static partial class NodeApp
             var flights = WithWakes(ActivatorUtilities.CreateInstance<FlightCommander>(services), services);
             flights.Models = services.GetRequiredService<RoleModels>();
             flights.Machine = options.Machine;
+            flights.RebootFolder = RebootPrep.FolderIn(options.DataFolder);
             flights.Attachments = services.GetRequiredService<Attachments>();
             flights.Repos = services.GetRequiredService<RepoCatalog>();
             flights.DesignRecord = services.GetRequiredService<Pilot.Node.Designs.DesignRecord>();

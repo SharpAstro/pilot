@@ -26,6 +26,10 @@ public static partial class NodeApp
                     await services.GetRequiredService<LegCommander>().RebootSavedAsync(row, file, ct);
                     await services.GetRequiredService<PrReviews>().RebootSavedAsync(row, file, ct);
                 },
+                // Jobs run here are let finish within the bound, then stopped and queued again; flights in the air move with their reboot files.
+                RunningJobs = () => services.GetRequiredService<JobRunner>().RunningHere(),
+                StopJobs = ids => services.GetRequiredService<JobRunner>().StopForReboot(ids),
+                MoveFlight = (code, move, ct) => services.GetRequiredService<LegCommander>().RebootMoveAsync(code, move, ct),
                 BoundSetting = () => services.GetRequiredService<RoleModels>().RebootBound,
                 // The event log read costs; asked at most every two minutes (a boot after the request is a one-way fact once seen).
                 BootedAfter = CachedBoot(),

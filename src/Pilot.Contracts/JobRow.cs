@@ -237,6 +237,12 @@ public sealed record JobRow
     public KeptJob? Kept { get; init; }
 
     /// <summary>
+    /// When this job was stopped for a reboot made ready (#916) and queued again in its old place; null when it never was. Its owner was not told it failed,
+    /// its first log is kept beside the new one, and it runs again after <c>pilot node reboot done</c>.
+    /// </summary>
+    public DateTimeOffset? StoppedForRebootAt { get; init; }
+
+    /// <summary>
     /// Where a benchmark ran: the Azure VM's size, image, region, price per hour, minutes, cost and evictions, or why it ran on the node's
     /// machine instead. Null for a job that is not a bench, for one still waiting, and on a row from before this. Optional, so
     /// <see cref="NodeWire.Version"/> stays: an older reader skips the field, and an older row reads it as null (#823).
