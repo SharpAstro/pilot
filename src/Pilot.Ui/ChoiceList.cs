@@ -133,9 +133,25 @@ internal sealed class ChoiceList
         ];
     }
 
-    /// <summary>The ground a row is drawn on: plain, hovered, picked, picked and hovered.</summary>
+    /// <summary>
+    /// The ground a row is drawn on: plain, hovered, picked, picked and hovered. A picked row keeps the grounds of the others and is told by its
+    /// filled mark and its edge (Night has no ink that reaches AA on its focus fill, and colour carries nothing alone).
+    /// </summary>
     internal static (RGBAColor32 Plain, RGBAColor32 Hover, RGBAColor32 Picked, RGBAColor32 PickedHover) Grounds(RGBAColor32 card) =>
-        (card, Palette.Current.CardHover, Palette.Current.RowFocusBg, Palette.Current.RowFocusHoverBg);
+        (card, Hovered(card), card, Hovered(card));
+
+    // The card's own ground lifted a step toward the brightest ink: a hover Night's red inks still read on (its CardHover is a cool grey they do not).
+    private static RGBAColor32 Hovered(RGBAColor32 card) => Contrast.Mix(card, Palette.Current.Bright, 0.05);
+
+    /// <summary>
+    /// <paramref name="want"/> where it reads at AA on both grounds, else lightened as little as it takes (toward pure red in Night, which is red-only and
+    /// whose own inks reach 3.3:1 on a card; toward the brightest ink elsewhere): the one place a row's ink is chosen.
+    /// </summary>
+    internal static RGBAColor32 InkOn(RGBAColor32 want, RGBAColor32 plain, RGBAColor32 hover)
+    {
+        var reach = ReferenceEquals(Palette.Current, Palette.Night) ? new RGBAColor32(0xff, 0, 0, 0xff) : Palette.Current.Bright;
+        return Contrast.Readable(Contrast.Readable(want, plain, reach), hover, reach);
+    }
 
     /// <summary>
     /// The rows of one list alone, for a host that keeps its own picks and has its own action (the chat's questions): <paramref name="selected"/> is
@@ -224,7 +240,7 @@ internal sealed class ChoiceList
         var hover = on ? grounds.PickedHover : grounds.Hover;
         var state = row.Kind == ListRowKind.State;
         // Ink measured against the ground it is drawn on, the hover and the picked grounds included (ui-changes.md section 2).
-        RGBAColor32 Ink(RGBAColor32 want) => Contrast.Ratio(want, plain) >= Contrast.AA && Contrast.Ratio(want, hover) >= Contrast.AA ? want : Palette.Current.Bright;
+        RGBAColor32 Ink(RGBAColor32 want) => InkOn(want, plain, hover);
         var labelInk = state ? Ink(Palette.Current.Dim) : Ink(Palette.Current.Bright);
         var bodyInk = state ? Ink(Palette.Current.Dim) : Ink(Palette.Current.Body);
         var markInk = Ink(Palette.Current.Bright);
@@ -238,13 +254,18 @@ internal sealed class ChoiceList
             text.Add(WrappedProse.Of(cost, 11f, bodyInk, selectable: false));
         }
         // The mark says it in a shape, so colour carries nothing alone: a filled dot for the pick, a ring for the rest, a dash for a state.
-        var mark = Layout.Builder.Text(state ? "–" : on ? "●" : "○", 14f, markInk, TextAlign.Center, TextAlign.Near).Selectable(false).WFixed(MarkWidth);
+        var mark = Layout.Builder.Text(state ? "–" : on ? "●" : "○", 13f, markInk, TextAlign.Center, TextAlign.Near).Selectable(false).WFixed(MarkWidth);
         var body = Layout.Builder.HStack(mark, Layout.Builder.VStack([.. text]).WithGap(2f).WStar())
             .WithGap(6f).Pad(RowPadX, RowPadY).WStar().HAuto().Bg(plain);
+        if (on)
+        {
+            // The pick's edge, 3:1 or more against the ground it stands on (a control edge); the filled mark says it too.
+            body = body.Border(Contrast.Readable(Palette.Current.Link, plain, Palette.Current.Bright), 1f, 3f);
+        }
         if (state || dead)
         {
             return body;
         }
-        return body.BgHover(hover).Follows(new HitResult.ButtonHit($"{hitPrefix}:pick:{g}:{r}"), _ => pick(row.Key));
+        return body.BgHover(hover).Follows(new HitResult.ButtonHit($"{hitPrefix}:pick:{g}:{r + 1}"), _ => pick(row.Key));
     }
 }

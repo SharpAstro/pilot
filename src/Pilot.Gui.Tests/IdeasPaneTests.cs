@@ -321,9 +321,14 @@ public sealed class IdeasPaneTests
         spoken.ShouldContain("Show ideas in a rail pane");
 
         var regions = Regions(chrome, screen);
-        Actions(regions).Where(a => a.StartsWith("ideas:ask:c9", StringComparison.Ordinal)).ShouldBe(["ideas:ask:c9:1", "ideas:ask:c9:2", "ideas:ask:c9:3"]);
+        // Three choices are the shared choice list (#953): the merge is preselected, a click on a row only picks it, and the one action sends.
+        Actions(regions).Where(a => a.StartsWith("ideas:ask:c9", StringComparison.Ordinal)).ShouldBe(["ideas:ask:c9:pick:0:1", "ideas:ask:c9:pick:0:2", "ideas:ask:c9:pick:0:3", "ideas:ask:c9:1"]);
         Click(regions, "ideas:ask:c9:1");
         answered.ShouldBe([1]);
+        Click(regions, "ideas:ask:c9:pick:0:3");
+        answered.ShouldBe([1]);
+        Click(Regions(chrome, screen), "ideas:ask:c9:3");
+        answered.ShouldBe([1, 3]);
     }
 
     [Fact]

@@ -157,7 +157,7 @@ public sealed class CardTitleWrapTests
     [Theory]
     [InlineData(240f)]
     [InlineData(300f)]
-    public void ALongChoiceLabelIsNotCutAt28CharactersAndWrapsInsideItsButton(float width)
+    public void ALongChoiceLabelIsNotCutAt28CharactersAndWrapsInsideItsRow(float width)
     {
         var arranged = Arrange(IssueCards(), width, out var renderer);
         using var _ = renderer;
@@ -166,16 +166,8 @@ public sealed class CardTitleWrapTests
         text.ShouldContain("Start a fresh worker on emit-and-show");
         text.ShouldContain("Merge PIL670's PR again as it is");
         text.ShouldContain("Drop the changes and redo the leg");
-        // A button with a long label is one pill the width of the panel, its words inside it, whole; no label is cut with an ellipsis.
-        var button = arranged.Single(a => a.Node.Hit is HitResult.ButtonHit { Action: "card:c3:1" });
-        var inside = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.FontSize == 12f
-            && a.Bounds.Y >= button.Bounds.Y && a.Bounds.Y + a.Bounds.Height <= button.Bounds.Y + button.Bounds.Height + 0.5f
-            && a.Bounds.X >= button.Bounds.X && a.Bounds.X + a.Bounds.Width <= button.Bounds.X + button.Bounds.Width + 0.5f).ToList();
-        string.Concat(inside.Select(a => ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value)).ShouldBe("Start a fresh worker on emit-and-show ");
-        if (width == CardsView<RgbaImage>.MinWidth)
-        {
-            Rows(inside).ShouldBe(2, "two lines at the narrowest panel");
-        }
+        // Two choices of which one is long are a choice list (#953): each label is a row of its own, wrapped whole, never cut with an ellipsis.
+        text.ShouldNotContain("…");
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
     }
 

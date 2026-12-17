@@ -166,7 +166,8 @@ public sealed class CardWholeInNotificationsTests
         row.ShouldNotContain("closed", Case.Sensitive, "an open card is drawn open, though the collapsed bar never drew it");
         var regions = new List<ClickableRegion>();
         w.Chrome.PageWidget.CollectPaintedRegions(regions);
-        regions.ShouldContain(r => r.Result.Equals(new HitResult.ButtonHit("card:c26885:3")), "Pick option C answers from the page");
+        // Four choices are a choice list (#953): a row each, and the one action appears once a row is picked.
+        regions.ShouldContain(r => r.Result.Equals(new HitResult.ButtonHit("card:c26885:pick:0:3")), "Pick option C is a row of the list on the page");
 
         // Each option starts a line of its own, at the summary's left edge, one under the other.
         var leaves = w.Leaves();

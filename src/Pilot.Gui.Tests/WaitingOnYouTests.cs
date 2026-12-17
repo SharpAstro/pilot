@@ -341,7 +341,7 @@ public sealed class WaitingOnYouTests
         var text = Described(chat);
         text.ShouldContain("Waiting on you");
         text.ShouldContain("Which repo should the flight fly in?");
-        text.ShouldContain("○ tianwen");
+        System.Text.RegularExpressions.Regex.IsMatch(text, @"○\s*tianwen").ShouldBeTrue("an option is a radio row (the shared choice list)");
         text.ShouldContain("Other");
         text.ShouldContain("Choose an option or write your own.");
         // Nothing chosen: no Send answer to press, and Decline is there.
@@ -350,13 +350,13 @@ public sealed class WaitingOnYouTests
         before.ShouldContain("chat:ask:q1:deny");
 
         Click(chat, "chat:ask:q1:pick:0:2");
-        Described(chat).ShouldContain("● pilot");
+        System.Text.RegularExpressions.Regex.IsMatch(Described(chat), @"●\s*pilot").ShouldBeTrue();
         Actions(chat).ShouldContain("chat:ask:q1:answer");
         Click(chat, "chat:ask:q1:pick:0:1");
         // One choice: the other is let go.
         var after = Described(chat);
-        after.ShouldContain("● tianwen");
-        after.ShouldContain("○ pilot");
+        System.Text.RegularExpressions.Regex.IsMatch(after, @"●\s*tianwen").ShouldBeTrue();
+        System.Text.RegularExpressions.Regex.IsMatch(after, @"○\s*pilot").ShouldBeTrue();
 
         Click(chat, "chat:ask:q1:answer");
         await Until(() => answers.Count == 1);
