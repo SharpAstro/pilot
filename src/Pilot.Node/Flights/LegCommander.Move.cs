@@ -520,7 +520,7 @@ public sealed partial class LegCommander
         {
             // A move whose outcome is not known did not leave the flight flying here, which is what the kind's own words say.
             state.RaiseCard(CardBin.Ring, MoveFailedKind, subject, title, detail, retry, flight.PullRequestUrl,
-                summary: unknown is null ? null : $"Nobody flies {flight.Code} until {unknown.To} says whether it took it. Bring {unknown.To} up, or try the move again.");
+                summary: unknown is null ? null : $"Nobody flies {flight.Code} until {unknown.To} says whether it took it. Bring {unknown.To} up, and the flight goes on by itself.");
         }
     }
 

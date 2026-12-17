@@ -110,9 +110,18 @@ public sealed partial class PrReviews
             {
                 NoFixerDue(pr);
                 var target = Verbs.PrTarget(pr.Repo, pr.Number);
-                state.RaiseCard(CardBin.ForYou, reviewFirst ? WaitingKind : FixFailedKind, target, $"{pr}: the {(reviewFirst ? "review" : "fixer")} could not start again after the reboot: {LegCommander.OneLine(ex.Message)}", ex.Message,
-                    [new CardChoice { Label = reviewFirst ? "Start the review again" : "Start the fixer again", Verb = reviewFirst ? Verbs.ReviewPr : Verbs.FixPr, Target = target }],
-                    summary: $"The {(reviewFirst ? "review" : "fixer")} of {pr} was saved for a reboot and did not start again. Start it, or leave the PR as it is.");
+                if (reviewFirst)
+                {
+                    state.RaiseCard(CardBin.ForYou, WaitingKind, target, $"{pr}: its review did not start after the reboot: {LegCommander.OneLine(ex.Message)}", ex.Message,
+                        [new CardChoice { Label = "Start the review again", Verb = Verbs.ReviewPr, Target = target }],
+                        summary: $"The fixer of {pr} was saved for a reboot, and the PR changed meanwhile. The new change needs a review first, and that did not start.");
+                }
+                else
+                {
+                    state.RaiseCard(CardBin.ForYou, FixFailedKind, target, $"{pr}: its fixer did not start after the reboot: {LegCommander.OneLine(ex.Message)}", ex.Message,
+                        [new CardChoice { Label = "Start the fixer again", Verb = Verbs.FixPr, Target = target }],
+                        summary: $"The fixer of {pr} was saved for a reboot and did not start again. What it did so far is kept.");
+                }
             }
         }
     }
