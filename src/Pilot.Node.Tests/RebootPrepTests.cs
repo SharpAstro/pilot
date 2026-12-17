@@ -86,6 +86,11 @@ public sealed class RebootPrepTests
     public async Task AFileArrivingEndsItsSessionAndTheReadyCardComesOnlyWhenAllAreIn()
     {
         ThreeSessions();
+        // A file counts once its session's turn is over: each session wrote its file and ended its turn.
+        foreach (var live in _state.Sessions().Where(s => s.State == SessionState.Working))
+        {
+            _state.PutSession(live with { State = SessionState.Idle });
+        }
         var prep = Prep();
         await prep.RequestAsync("seb", "", Ct);
 
@@ -108,7 +113,7 @@ public sealed class RebootPrepTests
         ready.Title.ShouldBe("Ready to reboot: every session's state is saved");
         // The golden card (#797): reboot is the first line's action; the one button is what the node can do, calling it off.
         ready.Summary.ShouldBe("Reboot the machine now; once it is back, run mcp__pilot__node_reboot_done and each flight resumes from its file.");
-        ready.Choices.Select(c => (c.Label, c.Verb)).ShouldBe([("Cancel the reboot", Verbs.Reboot)]);
+        ready.Choices.Select(c => (c.Label, c.Verb)).ShouldBe([("Cancel reboot", Verbs.Reboot)]);
         prep.Status().ShouldStartWith("Ready to reboot: 3 sessions saved, 0 running");
     }
 
@@ -152,6 +157,79 @@ public sealed class RebootPrepTests
         _maintenance.ShouldBe([true, false, true, false]);
         _state.Cards().ShouldContain(c => c.Subject == Verbs.FlightTarget("PIL895") && c.Title.Contains("resumes from its reboot file"));
     }
+
+    [Fact]
+    public async Task ALookInTheMiddleOfTheTellingTellsNobodyTwiceAndLosesNoSession()
+    {
+        ThreeSessions();
+        RebootPrep? prep = null;
+        prep = new RebootPrep(_state, _time, _folder)
+        {
+            Say = async (id, text, ct) =>
+            {
+                _said.Add((id, text));
+                await prep.ShouldNotBeNull().TickAsync(ct);
+                return true;
+            },
+            End = (id, why, _) => { _ended.Add((id, why)); return Task.CompletedTask; },
+        };
+
+        await prep.RequestAsync("seb", "", Ct);
+
+        _said.Select(s => s.Id).Order().ShouldBe(["f1", "t1", "w1"]);
+        prep.Sessions.Select(s => s.SessionId).Order().ShouldBe(["f1", "t1", "w1"]);
+        _ended.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ACancelDuringTheTellingTellsNobodyMoreAndLeavesNoRequest()
+    {
+        ThreeSessions();
+        RebootPrep? prep = null;
+        prep = new RebootPrep(_state, _time, _folder)
+        {
+            Say = (id, text, _) => { _said.Add((id, text)); prep.ShouldNotBeNull().Cancel("seb"); return Task.FromResult(true); },
+            SetMaintenance = _maintenance.Add,
+        };
+
+        await prep.RequestAsync("seb", "", Ct);
+
+        _said.Count.ShouldBe(1);
+        prep.Requested.ShouldBeFalse();
+        _maintenance.ShouldBe([true, false]);
+        new RebootPrep(_state, _time, _folder).Requested.ShouldBeFalse("the record is gone, so the next node finds no request");
+    }
+
+    [Fact]
+    public async Task ACancelWhileSessionsAreBeingEndedEndsNoMoreAndOnlyTheEndedOnesFileIsHandedOn()
+    {
+        ThreeSessions();
+        RebootPrep? prep = null;
+        prep = new RebootPrep(_state, _time, _folder)
+        {
+            Say = (_, _, _) => Task.FromResult(true),
+            End = (id, why, _) => { _ended.Add((id, why)); prep.ShouldNotBeNull().Cancel("seb"); return Task.CompletedTask; },
+        };
+        await prep.RequestAsync("seb", "", Ct);
+        var files = prep.Sessions.ToDictionary(s => s.SessionId, s => s.File);
+        foreach (var live in _state.Sessions().Where(s => s.State == SessionState.Working && files.ContainsKey(s.Id)))
+        {
+            File.WriteAllText(files[live.Id], "# state");
+            _state.PutSession(live with { State = SessionState.Idle });
+        }
+
+        await prep.TickAsync(Ct);
+
+        var ended = _ended.ShouldHaveSingleItem().Id;
+        prep.Requested.ShouldBeFalse();
+        File.Exists(files[ended]).ShouldBeTrue("its next session starts from it");
+        foreach (var (id, file) in files.Where(f => f.Key != ended))
+        {
+            File.Exists(file).ShouldBeFalse($"{id} works on, so its file goes stale");
+            File.Exists(RebootPrep.ReadPathOf(file)).ShouldBeTrue();
+        }
+    }
+
     [Fact]
     public void TheNewestUnreadFileOfAFlightIsHandedOnOnceAndThenMovesToRead()
     {
@@ -184,10 +262,10 @@ public sealed class RebootPrepTests
 
         var brief = Briefs.For(flight, leg, [leg], reboot: ("/data/reboot/read/flight-PIL895-reboot-20261109-1912.md", "Next step: run the guard's tests."));
 
-        brief.ShouldContain("## Resumed after a reboot");
+        brief.ShouldContain("## Resumed after a save for a reboot");
         brief.ShouldContain("Next step: run the guard's tests.");
         brief.ShouldContain("/data/reboot/read/flight-PIL895-reboot-20261109-1912.md");
-        Briefs.For(flight, leg, [leg]).ShouldNotContain("Resumed after a reboot");
+        Briefs.For(flight, leg, [leg]).ShouldNotContain("Resumed after a save for a reboot");
     }
 
     [Fact]

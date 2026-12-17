@@ -1746,6 +1746,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public void Pump() => _signals.Writer.TryWrite(LookAgain.Instance);
 
     /// <summary>
+    /// The reboot request that, while it stands, starts no job (#916): a job or check handed over is accepted and stays queued, its Step saying why,
+    /// and goes once the request is cancelled or done (<see cref="Pump"/>). Jobs already running go on. Null holds nothing on it.
+    /// </summary>
+    public RebootHold? Reboot { get; set; }
+
+    /// <summary>
     /// One signal, on the dispatcher: then every waiting job the machine has room for starts, in order. Internal so a test
     /// can drive the signals in an order the channel only rarely gives.
     /// </summary>
@@ -1839,7 +1845,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var place = why is null ? "" : $" ({why})";
             _queue[i] = job with
             {
-                Step = WithLocalNote(job, i == 0 ? $"next in line: {whys[0]}" : BenchHold(job) is { } held ? $"queued, {i} ahead of it{place}; {held}" : GuiHold(job) is { } guiWait ? $"queued, {i} ahead of it{place}; {guiWait}" : BehindHeld(i, whys) is { } behind ? $"queued, {i} ahead of it{place}; {behind}" : BuildHold(job) is { } building ? $"queued, {i} ahead of it{place}; {building}" : BehindOwn(i, whys) is { } own ? $"queued, {i} ahead of it{place}; {own}" : $"queued, {i} ahead of it{place}; {Needs(job)}"),
+                Step = WithLocalNote(job, Reboot?.Refusal is { } rebooting ? $"queued; {rebooting}" : i == 0 ? $"next in line: {whys[0]}" : BenchHold(job) is { } held ? $"queued, {i} ahead of it{place}; {held}" : GuiHold(job) is { } guiWait ? $"queued, {i} ahead of it{place}; {guiWait}" : BehindHeld(i, whys) is { } behind ? $"queued, {i} ahead of it{place}; {behind}" : BuildHold(job) is { } building ? $"queued, {i} ahead of it{place}; {building}" : BehindOwn(i, whys) is { } own ? $"queued, {i} ahead of it{place}; {own}" : $"queued, {i} ahead of it{place}; {Needs(job)}"),
                 Slots = MaxRunning,
                 WaitsOnSibling = SiblingHold(job) is not null,
                 HoldIdleSince = idleSince,
@@ -2016,6 +2022,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     private void StartWhatCan()
     {
+        // One early answer: nothing starts while a reboot request stands (#916). BehindHeld and the walk below never see it.
+        if (Reboot?.Stands == true)
+        {
+            return;
+        }
         while (_queue.Count > 0)
         {
             var passed = new List<JobRow>();
@@ -3354,6 +3365,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             // How it ended is settled once, here; the row it is applied to is read again under _rowLock below (pilot #1175).
             var cancelled = _cancelled.TryRemove(job.Id, out var by);
             var forced = cancelled && _forced.TryRemove(job.Id, out _);
+            // Stopped for a reboot made ready (#916): back to Queued in its old place, its owner told nothing and nothing finished.
+            if (!cancelled && _rebootStopping.TryRemove(job.Id, out _) && !timedOut && ReadExit(exitPath) is null)
+            {
+                RequeueForReboot(job, time.GetUtcNow());
+                process.Child?.Dispose();
+                return;
+            }
             // The slow file reads stay outside the lock: the artifacts directory is the job's own, not part of the row.
             var (artifactFiles, artifactsNote) = JobArtifacts.Collect(ArtifactsOf(job), ArtifactByteLimit);
             var endedAt = time.GetUtcNow();

@@ -674,6 +674,9 @@ public sealed record FlightMoveUnknown
 
     /// <summary>When the hand-over was sent; the node does not call the flight not taken before the settling time has passed since.</summary>
     public required DateTimeOffset Since { get; init; }
+
+    /// <summary>True when the move was a reboot's (#916): a flight the other node turns out not to hold simply flies on here, with no failure and no card. Null otherwise; optional on the wire.</summary>
+    public bool? Reboot { get; init; }
 }
 
 /// <summary>Where a flight this node handed over went (<see cref="FlightRow.MovedTo"/>).</summary>

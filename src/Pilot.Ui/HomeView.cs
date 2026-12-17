@@ -250,6 +250,12 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     /// <summary>Whether this window's node is in maintenance: the page says so, under the two verdicts. Set by the host from the node's <see cref="NodeInfo.Maintenance"/>.</summary>
     public bool Maintenance { get; set; }
 
+    /// <summary>The reboot being made ready on this window's node (its <see cref="NodeInfo.RebootRequest"/>), or null: the band replaces the maintenance line while it stands. Set by the host from the node's row.</summary>
+    public RebootRow? Reboot { get; set; }
+
+    /// <summary>Asks this window's node <c>reboot node cancel|done</c> and answers its refusal in words, or null when it took it; null draws no button.</summary>
+    public Func<string, Task<string?>>? OnReboot { get; set; }
+
     /// <summary>The header's Autopilot switch, the same on every page.</summary>
     public AutopilotSwitch? Autopilot { get; set; }
     
@@ -364,6 +370,12 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             };
         }
         var blocks = new List<Layout.Node>();
+        // A reboot being made ready: the band, in place of the maintenance line, above everything else.
+        if (Reboot is { } reboot)
+        {
+            blocks.Add(RebootBand.Build<TSurface>(reboot, Palette.Current, OnReboot, "home:", Presses));
+            blocks.Add(Layout.Builder.Spacer().RowH(8f));
+        }
         // The summary of the nodes the window shows comes first: it is what the person came to read.
         if (Summary is { } board && _card.Build(board, board.Shelf.Fleet(Nodes), Palette.Current, screen.Flights.AsOf) is { } card)
         {
@@ -426,7 +438,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             Planned = new PlannedSegment(screen.PlannedCount),
             Source = PageHeader.SourceLine(screen.Flights.Source, screen.Flights.AsOf),
-            Lines = Maintenance ? [Layout.Builder.Text(MaintenanceNotice.LineFor(Palette.Current), 12f, Ring).Selectable().RowH(20f)] : [],
+            Lines = Maintenance && Reboot is null ? [Layout.Builder.Text(MaintenanceNotice.LineFor(Palette.Current), 12f, Ring).Selectable().RowH(20f)] : [],
         }, new TopBarParts(Nodes, Play, Autopilot, About, Night));
 
     private void Section(List<Layout.Node> blocks, string title, IReadOnlyList<HomeChip> chips, string none)

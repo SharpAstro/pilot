@@ -208,6 +208,9 @@ public sealed record NodeSettings
     public static readonly TimeSpan DefaultMaintenanceEvery = TimeSpan.FromHours(24);
     /// <summary>How long the node must be idle before the idle-time disk sweep starts (PIL1102).</summary>
     public const string MaintenanceIdleKey = "maintenance-idle";
+    /// <summary>How long a session told to save itself for a reboot (#916) has to write its file before the node writes it and ends the session.</summary>
+    public const string RebootBoundKey = "reboot-bound";
+    public static readonly TimeSpan DefaultRebootBound = TimeSpan.FromMinutes(5);
     /// <summary>How many days an unused NuGet package version may go unread before the idle-time sweep removes it.</summary>
     public const string PackageAgeDaysKey = "package-age-days";
     public const int DefaultPackageAgeDays = 14;
@@ -248,7 +251,7 @@ public sealed record NodeSettings
 
     /// <summary>Every key, in the order the Settings page shows them: the node's own, then a range per role.</summary>
     public static IReadOnlyList<string> Keys { get; } =
-        [LanKey, MachineKey, RepoRootsKey, UpdateChannelKey, UpdatePolicyKey, MaxJobsKey, JobsPerRepoKey, GuiSlotsKey, JobMemoryKey, HeavyMemoryKey, JobPriorityKey, JobPlaneOutputKey, JobBuildCacheKey, LanPortKey, StartLimitKey, PriorityReposKey, PriorityStartLimitKey, WeekLimitKey, WeekPaceKey, SpendAlertKey, WatchtowerCompactShareKey, WatchtowerChatMessagesKey, WatchtowerCompactIdleKey, WatchtowerCompactAboveKey, MergeMethodKey, ToastsKey, McpTransportKey, MaintenanceKey, AcceptFleetFlightsKey, AutopilotKey, ReviewDeepFirstKey, UserSkillsKey, ShortcutTokenKey, RepoTrackersKey, NoAutoMergeReposKey, OpusCapKey, ReviewLimitKey, DoingLinesPerHourKey, OneFlightPerRepoKey, SubTaskReposKey, MergeBatchKey, PrWatchIdleKey, AdoptAfterKey, ArchiveLandedAfterKey, MaintenanceEveryKey, MaintenanceIdleKey, PackageAgeDaysKey, GitPruneDaysKey, MaintenancePruneHoursKey, DeleteLandedBranchesKey, MaxGoAroundsKey, ScratchDaysKey, DesignerKeepKey, DiskAlertGbKey, FlightCiBudgetKey, AutopilotCiGrantsKey, AutopilotStallMinutesKey, AutopilotInvestigationsKey, StaleFlightHoursKey, StalePrHoursKey, StaleRecheckHoursKey, StaleCardHoursKey, StaleHoldsKey, StaleUnreachableHoursKey,
+        [LanKey, MachineKey, RepoRootsKey, UpdateChannelKey, UpdatePolicyKey, MaxJobsKey, JobsPerRepoKey, GuiSlotsKey, JobMemoryKey, HeavyMemoryKey, JobPriorityKey, JobPlaneOutputKey, JobBuildCacheKey, LanPortKey, StartLimitKey, PriorityReposKey, PriorityStartLimitKey, WeekLimitKey, WeekPaceKey, SpendAlertKey, WatchtowerCompactShareKey, WatchtowerChatMessagesKey, WatchtowerCompactIdleKey, WatchtowerCompactAboveKey, MergeMethodKey, ToastsKey, McpTransportKey, MaintenanceKey, AcceptFleetFlightsKey, AutopilotKey, ReviewDeepFirstKey, UserSkillsKey, ShortcutTokenKey, RepoTrackersKey, NoAutoMergeReposKey, OpusCapKey, ReviewLimitKey, DoingLinesPerHourKey, OneFlightPerRepoKey, SubTaskReposKey, MergeBatchKey, PrWatchIdleKey, AdoptAfterKey, ArchiveLandedAfterKey, MaintenanceEveryKey, MaintenanceIdleKey, RebootBoundKey, PackageAgeDaysKey, GitPruneDaysKey, MaintenancePruneHoursKey, DeleteLandedBranchesKey, MaxGoAroundsKey, ScratchDaysKey, DesignerKeepKey, DiskAlertGbKey, FlightCiBudgetKey, AutopilotCiGrantsKey, AutopilotStallMinutesKey, AutopilotInvestigationsKey, StaleFlightHoursKey, StalePrHoursKey, StaleRecheckHoursKey, StaleCardHoursKey, StaleHoldsKey, StaleUnreachableHoursKey,
          .. BenchKeys, .. RoleModels.Roles.Select(RoleModels.RangeKey), SummaryModelKey, WorkerLadderKey];
 
     /// <summary>Whether <paramref name="key"/> is a role's range (<see cref="RoleModels"/>).</summary>
@@ -445,6 +448,8 @@ public sealed record NodeSettings
     public TimeSpan? MaintenanceEvery { get; init; }
     /// <summary>How long the node is idle before the idle-time disk sweep starts (<see cref="MaintenanceIdleKey"/>); null reads as <see cref="DefaultMaintenanceIdle"/>.</summary>
     public TimeSpan? MaintenanceIdle { get; init; }
+    /// <summary>How long a session told to save itself for a reboot has to write its file (<see cref="RebootBoundKey"/>); null reads as <see cref="DefaultRebootBound"/>.</summary>
+    public TimeSpan? RebootBound { get; init; }
 
     /// <summary>Days a package version may sit unread before the idle-time sweep removes it (<see cref="PackageAgeDaysKey"/>); null reads as <see cref="DefaultPackageAgeDays"/>.</summary>
     public int? PackageAgeDays { get; init; }
@@ -733,6 +738,7 @@ public sealed record NodeSettings
         AdoptAfterKey => AdoptAfter is { } adoptAfter ? [DurationText(adoptAfter)] : null,
         MaintenanceEveryKey => MaintenanceEvery is { } every ? [every == TimeSpan.Zero ? "off" : ArchiveDurationText(every)] : null,
         MaintenanceIdleKey => MaintenanceIdle is { } idle ? [DurationText(idle)] : null,
+        RebootBoundKey => RebootBound is { } rebootBound ? [DurationText(rebootBound)] : null,
         ArchiveLandedAfterKey => ArchiveLandedAfter is { } archiveAfter ? [archiveAfter == TimeSpan.Zero ? "off" : ArchiveDurationText(archiveAfter)] : null,
         WeekPaceKey => WeekPace is { } pace ? [pace.ToString(CultureInfo.InvariantCulture)] : null,
         SpendAlertKey => SpendAlert is { } alert ? [alert.ToString(CultureInfo.InvariantCulture)] : null,
@@ -1221,6 +1227,14 @@ public sealed record NodeSettings
                 return ParseDuration(One()) is { } idleFor && idleFor >= TimeSpan.FromMinutes(1) && idleFor <= TimeSpan.FromDays(1)
                     ? (settings with { MaintenanceIdle = idleFor }, null)
                     : (null, "maintenance-idle takes how long the node must be idle before the idle-time disk sweep starts, 1 minute to 1 day, as 15m or 1h (a bare number is minutes)");
+            case RebootBoundKey:
+                if (clear)
+                {
+                    return (settings with { RebootBound = null }, null);
+                }
+                return ParseDuration(One()) is { } bound && bound >= TimeSpan.FromMinutes(1) && bound <= TimeSpan.FromHours(1)
+                    ? (settings with { RebootBound = bound }, null)
+                    : (null, "reboot-bound takes how long a session told to save itself for a reboot has to write its file before the node writes it, 1 minute to 1 hour, as 5m or 10m (a bare number is minutes)");
             case ArchiveLandedAfterKey:
                 if (clear)
                 {

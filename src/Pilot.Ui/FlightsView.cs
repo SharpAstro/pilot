@@ -248,5 +248,11 @@ internal sealed partial class FlightsView<TSurface>(Renderer<TSurface> renderer)
     /// <summary>Whether this window's node is in maintenance: the header says so. Set by the host from the node's <see cref="NodeInfo.Maintenance"/>.</summary>
     public bool Maintenance { get; set; }
 
+    /// <summary>The reboot being made ready on this window's node (its <see cref="NodeInfo.RebootRequest"/>), or null: the band replaces the maintenance line while it stands. Set by the host from the node's row.</summary>
+    public RebootRow? Reboot { get; set; }
+
+    /// <summary>Asks this window's node <c>reboot node cancel|done</c> and answers its refusal in words, or null when it took it; null draws no button.</summary>
+    public Func<string, Task<string?>>? OnReboot { get; set; }
+
     private const float LanRowHeight = 24f;
 }

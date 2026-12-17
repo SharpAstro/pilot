@@ -11,6 +11,25 @@ namespace Pilot.Node.Flights;
 /// </summary>
 public static partial class Briefs
 {
+    /// <summary>
+    /// The one section every brief of a session started again after a reboot carries (#916): the state its predecessor wrote, and where the file is kept
+    /// (under <c>read/</c>, where it is moved once this session started). Nothing is added when there is no file.
+    /// </summary>
+    internal static void AppendReboot(System.Text.StringBuilder text, (string File, string Text)? reboot)
+    {
+        if (reboot is not { } saved)
+        {
+            return;
+        }
+        text.AppendLine();
+        text.AppendLine("## Resumed after a save for a reboot");
+        text.AppendLine($"The session before you was asked to save its state and was ended, so that the machine could be rebooted. It wrote down where it stopped (kept at {saved.File}):");
+        text.AppendLine();
+        text.AppendLine(saved.Text.Trim());
+        text.AppendLine();
+        text.AppendLine("Check the folder you work in for changes not committed or not pushed first, then carry on from its next step.");
+    }
+
     /// <summary>How a worker runs the CLI: its path, quoted when it holds a space, and the node's socket when it is not the default.</summary>
     public static string Run(string? cli, string? socket)
     {

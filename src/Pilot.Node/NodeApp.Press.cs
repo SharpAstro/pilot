@@ -19,6 +19,7 @@ public static partial class NodeApp
                 (command, cancellationToken) => services.GetRequiredService<NodeCommands>().RunAsync(command, cancellationToken), services.GetRequiredService<TimeProvider>())
             {
                 Trust = services.GetRequiredService<TrustFollowUp>(),
+                Held = () => services.GetRequiredService<RebootHold>().Stands,
                 MayEndStray = key => services.GetService<StraySweep>()?.NodeMayEnd(key) == true,
                 WhyNoFixer = async (pr, cancellationToken) =>
                 {

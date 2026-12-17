@@ -51,6 +51,9 @@ public sealed record NodeInfo
     /// <summary>A reboot being made ready (<c>pilot node reboot request</c>, #916), in a line ("Preparing to reboot: 2 of 5 saved"); null with none.</summary>
     public string? Reboot { get; init; }
 
+    /// <summary>The same request as a row (<see cref="RebootRow"/>), for a window to show; null with none, and from an older node.</summary>
+    public RebootRow? RebootRequest { get; init; }
+
     /// <summary>Whether the autopilot switch is on (<c>pilot settings set autopilot on</c>, PIL1285): the watchtower runs with a standing goal. Off unless the person set it on.</summary>
     public bool Autopilot { get; init; }
 

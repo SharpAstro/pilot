@@ -246,6 +246,7 @@
       "artifacts": null,
       "artifactsNote": null,
       "kept": null,
+      "stoppedForRebootAt": null,
       "benchVm": null,
       "wholeSuite": null
     },
@@ -304,6 +305,7 @@
       "artifacts": null,
       "artifactsNote": null,
       "kept": null,
+      "stoppedForRebootAt": null,
       "benchVm": null,
       "wholeSuite": null
     },
@@ -362,6 +364,7 @@
       "artifacts": null,
       "artifactsNote": null,
       "kept": null,
+      "stoppedForRebootAt": null,
       "benchVm": null,
       "wholeSuite": null
     },
@@ -420,6 +423,7 @@
       "artifacts": null,
       "artifactsNote": null,
       "kept": null,
+      "stoppedForRebootAt": null,
       "benchVm": null,
       "wholeSuite": null
     }
@@ -463,6 +467,9 @@
       "waitingSince": null,
       "conflictTriedHead": null,
       "fixingConflict": null,
+      "fixerDue": null,
+      "fixerDueConflict": null,
+      "fixResumedHead": null,
       "fixer": null,
       "fixerJob": null,
       "fixerResumedJob": null,

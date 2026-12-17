@@ -112,7 +112,8 @@ public sealed partial class LegCommander
         {
             return false;
         }
-        if (current.MoveFailure is not null)
+        // A reboot made ready moves its flights itself, with their reboot files (RebootMoveAsync): the sweep only holds the next leg.
+        if (current.MoveFailure is not null || Gate.Reboot?.Stands == true)
         {
             return Due(current) is { Step.Verb: Verbs.StartLeg };
         }
@@ -137,7 +138,7 @@ public sealed partial class LegCommander
     /// when it is not to move yet (<see cref="NotYetToMove"/>), changing nothing. Returns what moved (<c>TIA1 moved to DE1 after leg parser</c>),
     /// or why the move failed, which is then on the flight and on a card as well: the flight stays here, flown from here alone.
     /// </summary>
-    public async Task<(string? Moved, string? Failure)> MoveAsync(string code, CancellationToken cancellationToken, bool sweep = false)
+    public async Task<(string? Moved, string? Failure)> MoveAsync(string code, CancellationToken cancellationToken, bool sweep = false, RebootMove? reboot = null)
     {
         // A move whose outcome is not known is asked about first: the other node may well have the flight, which is then moved, not moved again.
         if (state.Flights().Any(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase) && f.MoveUnknown is not null)
@@ -157,7 +158,7 @@ public sealed partial class LegCommander
             }
             // From here, under the lock, no session of the flight starts until it is moved or the move has failed.
             moving = _moving.TryAdd(flight.Code, true);
-            var (to, failure, unknown) = await OffLockAsync(null, () => HandOverAsync(flight, sweep, cancellationToken));
+            var (to, failure, unknown) = await OffLockAsync(null, () => HandOverAsync(flight, sweep, reboot, cancellationToken));
             if (to is null && failure is null)
             {
                 // The sweep's own move with no node worth moving to: the flight waits here, held as maintenance holds it, and no one is
@@ -168,9 +169,15 @@ public sealed partial class LegCommander
             _sweepMoveLooked.TryRemove(flight.Code, out _);
             if (to is null)
             {
-                if (failure is { } moveFailure)
+                // A reboot's flight that cannot move stays with its reason on the request: no failure on the flight, no card, no retry. One whose
+                // outcome is not known is marked so on the flight, which the sweep settles by asking the other node, as quietly.
+                if (reboot is null && failure is { } moveFailure)
                 {
                     RecordMoveFailure(flight, moveFailure, unknown);
+                }
+                else if (unknown is not null)
+                {
+                    Record(flight.Code, f => f with { MoveUnknown = unknown with { Reboot = true } });
                 }
                 return (null, failure);
             }
@@ -204,8 +211,12 @@ public sealed partial class LegCommander
     /// (<see cref="FleetChoice"/>), the plane made safe, and the flight sent to each willing node in turn until one takes it. The node
     /// that took it, or null and why not.
     /// </summary>
-    private async Task<(string? To, string? Failure, FlightMoveUnknown? Unknown)> HandOverAsync(FlightRow flight, bool sweep, CancellationToken cancellationToken)
+    private async Task<(string? To, string? Failure, FlightMoveUnknown? Unknown)> HandOverAsync(FlightRow flight, bool sweep, RebootMove? reboot, CancellationToken outer)
     {
+        // A reboot's move is bounded: a peer that does not answer by the bound is a move whose outcome is not known, never a machine that is not ready.
+        using var budget = reboot is { } bounded ? new CancellationTokenSource(bounded.Bound, time) : new CancellationTokenSource();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(outer, budget.Token);
+        var cancellationToken = linked.Token;
         var gitHub = RepoCatalog.GitHubOf(Path.Combine(flight.RepoPath, ".git"));
         var peers = flights.Fleet?.Peers() ?? [];
         var facts = await Task.WhenAll(peers.Select(p => FlightCommander.ReadPeerAsync(p, gitHub, time.GetUtcNow(), cancellationToken)));
@@ -239,7 +250,7 @@ public sealed partial class LegCommander
         var move = FlightMoves.Gather(state, flight.Code, options.Machine);
         // What is the sender's alone does not go: the failure of an earlier try, and its card. The head is what origin was read back to hold.
         var head = await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken);
-        move = move with { Head = head.Ok ? head.Output.Trim() : null, Flight = WaitsFromAfar(move.Flight with { MoveFailure = null, MoveUnknown = null }), Cards = [.. move.Cards.Where(c => c.Kind != MoveFailedKind)] };
+        move = move with { RebootFiles = reboot is { Files.Count: > 0 } carrying ? [.. carrying.Files] : null, Head = head.Ok ? head.Output.Trim() : null, Flight = WaitsFromAfar(move.Flight with { MoveFailure = null, MoveUnknown = null }), Cards = [.. move.Cards.Where(c => c.Kind != MoveFailedKind)] };
         var refused = new List<string>();
         foreach (var verdict in willing)
         {
@@ -251,6 +262,9 @@ public sealed partial class LegCommander
                 var result = await peer.SendAsync(move, $"{options.Machine}/node", cancellationToken);
                 if (result is { Ok: true, Waiting: null })
                 {
+                    reboot?.FilesWere(result.Way?.Contains(FlightCommander.RebootFilesWay, StringComparison.Ordinal) == true
+                        ? null
+                        : $"{verdict.Name} did not say it took the reboot files (an older node ignores them), so they stay here");
                     return (verdict.Name, null, null);
                 }
                 if (!result.Ok)
@@ -275,6 +289,7 @@ public sealed partial class LegCommander
             var unknown = new FlightMoveUnknown { To = verdict.Name, Endpoint = peer.Endpoint, Since = sentAt };
             if (await AskPeerAsync(peer, flight.Code) == PeerHolds.Yes)
             {
+                reboot?.FilesWere($"it is not known whether {verdict.Name} took the reboot files, so they stay here");
                 return (verdict.Name, null, null);
             }
             return (null, $"{flight.Code} may have moved to {verdict.Name}: {lost}. {flight.Code} stays here and is flown by nobody until {verdict.Name} says whether it holds it (asked again every sweep, and settled {MoveSettle.TotalMinutes:0} min after it was sent), or move it again.", unknown);
@@ -364,8 +379,20 @@ public sealed partial class LegCommander
             }
             if (holds == PeerHolds.No && time.GetUtcNow() - unknown.Since >= MoveSettle)
             {
+                if (unknown.Reboot == true)
+                {
+                    // Nobody asked for this move but the reboot: the flight was not taken, so it flies on here and nothing is left to press.
+                    Record(flight.Code, f => f with { MoveUnknown = null });
+                    return (null, false);
+                }
                 RecordMoveFailure(flight, $"{flight.Code} did not move to {unknown.To}: {unknown.To} does not hold it {MoveSettle.TotalMinutes:0} minutes after it was sent, so the flight stays here. Move it again.", null);
                 return (null, false);
+            }
+            if (holds == PeerHolds.Unreachable && unknown.Reboot == true && Gate.Reboot?.Stands != true && time.GetUtcNow() - unknown.Since >= MoveSettle)
+            {
+                // The reboot is over and the other node still does not say: the flight is flown by nobody, so from here it is said as any other such move is.
+                RecordMoveFailure(flight, $"{flight.Code} may have moved to {unknown.To} before the reboot: {unknown.To} does not answer, so {flight.Code} is flown by nobody until it does. Bring {unknown.To} up, or move the flight again.",
+                    unknown with { Reboot = null });
             }
             return (null, true);
         }
@@ -491,7 +518,9 @@ public sealed partial class LegCommander
         }
         else
         {
-            state.RaiseCard(CardBin.Ring, MoveFailedKind, subject, title, detail, retry, flight.PullRequestUrl);
+            // A move whose outcome is not known did not leave the flight flying here, which is what the kind's own words say.
+            state.RaiseCard(CardBin.Ring, MoveFailedKind, subject, title, detail, retry, flight.PullRequestUrl,
+                summary: unknown is null ? null : $"Nobody flies {flight.Code} until {unknown.To} says whether it took it. Bring {unknown.To} up, and the flight goes on by itself.");
         }
     }
 

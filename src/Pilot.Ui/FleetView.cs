@@ -103,6 +103,18 @@ internal sealed record FleetLine
     /// <summary>Whether the row offers Maintenance on / off: a node this user may command (this window's, or a granted one) and that answers now.</summary>
     public bool CanSetMaintenance => CanCommand && Connected;
 
+    /// <summary>The reboot being made ready on this node (its <see cref="NodeInfo.RebootRequest"/>); null with none, and for a node never reached.</summary>
+    public RebootRow? Reboot { get; init; }
+
+    /// <summary>The sessions the node has live: what Prepare to reboot says it saves and ends.</summary>
+    public int LiveSessions { get; init; }
+
+    /// <summary>Whether the row offers Prepare to reboot (or the phase's Cancel / Resume): a node this user may command and that answers now.</summary>
+    public bool CanReboot => CanCommand && Connected;
+
+    /// <summary>What the row says of a reboot being made ready, in a line (the phase and how far), or null with none.</summary>
+    public string? RebootWord => Reboot is { } r ? $"{RebootBand.PhaseWord(r)}: {r.Saved ?? 0} of {r.Told ?? 0} saved" : null;
+
     /// <summary>Whether the node says its autopilot is on (its <see cref="NodeInfo.Autopilot"/>). For a <see cref="LastKnown"/> node it is the last word; false for one never reached.</summary>
     public bool Autopilot { get; init; }
 
@@ -225,6 +237,8 @@ internal sealed record FleetLine
             Held = canCommand && !here,
             Maintenance = (summary.Connected || lastKnown) && summary.Node is { Maintenance: true },
             Autopilot = (summary.Connected || lastKnown) && summary.Node is { Autopilot: true },
+            Reboot = summary.Connected ? summary.Node?.RebootRequest : null,
+            LiveSessions = summary.LiveSessions,
             Watchtower = !summary.Connected ? Pilot.Commands.WatchtowerWords.NotReached : Pilot.Commands.WatchtowerWords.Line(health, now ?? DateTimeOffset.UtcNow),
             WatchtowerChurning = health is { Churning: true },
             WatchtowerStarts = health?.StartsLast24h ?? 0,
@@ -668,6 +682,21 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     public Func<FleetLine, bool, Task<string?>>? OnMaintenance { get; set; }
 
     /// <summary>
+    /// Asks a row's node <c>reboot node request|cancel|done</c> (the verb is <c>request</c>, <c>cancel</c> or <c>done</c>): offered on a node this user may
+    /// command and that answers now, with a confirm step before <c>request</c>. Null (the default) shows no such button.
+    /// </summary>
+    public Func<FleetLine, string, Task<string?>>? OnReboot { get; set; }
+
+    // The row whose Prepare to reboot waits for its confirm (by the row's Where); null with none. Set by a click, never by the node.
+    private string? _confirmingReboot;
+
+    /// <summary>What Prepare to reboot says it does, before it is sent: the sessions saved and ended, nothing new, the machine not rebooted.</summary>
+    public static string RebootConfirm(int sessions) =>
+        $"Prepare to reboot: {sessions} {(sessions == 1 ? "session is" : "sessions are")} saved and ended, nothing new starts, and the node does not reboot the machine.";
+
+    private const float RebootConfirmHeight = 112f;
+
+    /// <summary>
     /// Sets this window's node's <c>&lt;role&gt;-range</c> to another node's: called with that node's line, the role, its range and
     /// whether the range is the fleet layer's (then the set is for the fleet). Only a window that flies its own node sets it; null (the
     /// default) shows no Take button. There is no Push to the other node: a node takes no settings change from the LAN but maintenance.
@@ -778,7 +807,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>How many fleet rows were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
     internal int RowBuilds => _kept.Builds;
 
-    private sealed record RowKey(FleetLine Line, int Index, bool Selected, string Columns, Same Palette, Same Theme, int Handlers, string? Pending, (string Hit, bool Refused)? Mark, string? Refusal);
+    private sealed record RowKey(FleetLine Line, int Index, bool Selected, string Columns, Same Palette, Same Theme, int Handlers, string? Pending, (string Hit, bool Refused)? Mark, string? Refusal, bool Confirming);
 
     private Layout.Node Main(FleetScreen screen)
     {
@@ -788,13 +817,13 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var palette = new Same(Palette.Current);
         var theme = new Same(UiThemes.Current);
         var handlers = (OnOpen is not null ? 1 : 0) | (OnChat is not null ? 2 : 0) | (OnConnect is not null ? 4 : 0) | (OnForget is not null ? 8 : 0)
-            | (OnMaintenance is not null ? 16 : 0) | (OnWaiting is not null ? 32 : 0);
+            | (OnMaintenance is not null ? 16 : 0) | (OnWaiting is not null ? 32 : 0) | (OnReboot is not null ? 64 : 0);
         for (var i = 0; i < rows.Length; i++)
         {
             var line = screen.Lines[i];
             // Everything Row reads: the line, its place, the columns, the palette and theme, which buttons the host gave, and the press state of the node's buttons.
             var mark = Presses.MarkOf(line.Where);
-            var key = new RowKey(line, i, i == Selected, shape, palette, theme, handlers, Presses.PendingOf(line.Where), mark is { } m ? (m.Hit, m.Refused) : null, Presses.RefusedOf(line.Where));
+            var key = new RowKey(line, i, i == Selected, shape, palette, theme, handlers, Presses.PendingOf(line.Where), mark is { } m ? (m.Hit, m.Refused) : null, Presses.RefusedOf(line.Where), _confirmingReboot == line.Where);
             var at = i;
             rows[i] = _kept.Row(line.Where, key, _ => Row(line, at));
         }
@@ -898,10 +927,12 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     private static float LastKnownUsageHeight(FleetLine line) => !line.Connected && line.Usage.Length > 0 ? 16f : 0f;
 
-    private static float RowHeightOf(FleetLine line) =>
-        (line.WatchtowerSummary is null ? RowHeight : SummaryRowHeight)
+    private static float RowHeightOf(FleetLine line, bool confirmingReboot = false) =>
+        (confirmingReboot ? RebootConfirmHeight : 0f)
+        + (line.WatchtowerSummary is null ? RowHeight : SummaryRowHeight)
         + (line.Connected ? 0f : 16f)
         + (line.StateLines.Length > 1 ? 16f : 0f)
+        + (line.Reboot is null ? 0f : 16f)
         + line.TrafficLines.Length * 16f
         + (line.GhShort is null ? 0f : 16f)
         + LastKnownUsageHeight(line);
@@ -935,6 +966,20 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             buttons.Add(NodeButton(line, leaving ? "Take out of maintenance" : "Put into maintenance", "maintenance", leaving ? "taking out…" : "putting into maintenance…",
                 () => Press(line, "maintenance", l => maintenance(l, !leaving))));
         }
+        var confirming = line.CanReboot && OnReboot is not null && line.Reboot is null && _confirmingReboot == line.Where;
+        if (line.CanReboot && OnReboot is { } reboot)
+        {
+            if (line.Reboot is { } request)
+            {
+                var verb = RebootBand.VerbOf(request);
+                var label = RebootBand.LabelOf(request);
+                buttons.Add(NodeButton(line, label, "reboot-" + verb, label + " …", () => Press(line, "reboot-" + verb, l => reboot(l, verb))));
+            }
+            else if (!confirming)
+            {
+                buttons.Add(NodeButton(line, "Prepare to reboot", "reboot-ask", "asking…", () => { _confirmingReboot = line.Where; Presses.Changed?.Invoke(); }));
+            }
+        }
         var where = line.Here ? $"{line.Where} · this window" : line.CanCommand ? line.Where : line.ConnectAgain is { } again ? $"{line.Where} · {again}" : $"{line.Where} · watch only";
         var rings = line.Rings == 0 ? "—" : $"{line.Rings} ringing";
         var cells = new List<Layout.Node>
@@ -964,6 +1009,8 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 Layout.Builder.Text(line.StateLines.Length > 1 ? line.StateLines[1] : "", 11f, Dim).Selectable().RowH(line.StateLines.Length > 1 ? 16f : 0f),
                 // Its own line, so a narrow column clips this one and not the marks above.
                 Layout.Builder.Text(line.Watchtower ?? "", 11f, line.WatchtowerChurning ? Ringing : Dim).Selectable().RowH(16f),
+                // A reboot being made ready says its phase and how far on a line of its own, so it reads in full.
+                Layout.Builder.Text(line.RebootWord ?? "", 11f, Ringing).Selectable().Whole(line.RebootWord ?? "").RowH(line.Reboot is null ? 0f : 16f),
                 // A churning one says why, on a line of its own under the words.
                 Layout.Builder.Text(line.WatchtowerSummary ?? "", 11f, Ringing).Selectable().RowH(line.WatchtowerSummary is null ? 0f : 16f)),
             SessionsCell(line),
@@ -975,15 +1022,34 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             ListTable.Top(Layout.Builder.Text(rings, 13f, line.Rings == 0 || line.LastKnown ? Dim : Ringing).Selectable().Whole(rings)),
             Layout.Builder.VStack(
                 Layout.Builder.HStack([.. buttons, Layout.Builder.Spacer().WStar()]).WithGap(8f),
-                Presses.RefusalLine(line.Where, 11f, Ringing, 3) ?? Layout.Builder.Spacer().RowH(0f)),
+                Presses.RefusalLine(line.Where, 11f, Ringing, 3) ?? Layout.Builder.Spacer().RowH(0f),
+                confirming ? RebootConfirmBlock(line) : Layout.Builder.Spacer().RowH(0f)),
         };
         var row = Table.Row(FitColumns, Layout.Builder.Spacer().Bg(line.Connected ? Live : Away), cells)
-            .RowH(RowHeightOf(line))
+            .RowH(RowHeightOf(line, confirming))
             .BgHover(RowHoverBg)
             .BgFocus(RowFocusBg)
             .BgFocusHover(RowFocusHoverBg)
             .Clickable(new HitResult.ListItemHit(ListId, index), _ => ListCursor.MoveTo(index));
         return index == Selected ? row.Bg(RowFocusBg) : (index & 1) == 1 ? row.Bg(RowAltBg) : row;
+    }
+
+    // The confirm step of Prepare to reboot: what it does in words that wrap, then Prepare (which sends) and Not now.
+    private Layout.Node RebootConfirmBlock(FleetLine line)
+    {
+        return Layout.Builder.VStack(
+            WrappedProse.Of(RebootConfirm(line.LiveSessions), 12f, Body),
+            Layout.Builder.HStack(
+                NodeButton(line, "Prepare", "reboot-request", "asking…", () =>
+                {
+                    _confirmingReboot = null;
+                    if (OnReboot is { } reboot)
+                    {
+                        Press(line, "reboot-request", l => reboot(l, "request"));
+                    }
+                }),
+                Pill("Not now", $"fleet:{line.Where}:reboot-no", () => { _confirmingReboot = null; Presses.Changed?.Invoke(); }),
+                Layout.Builder.Spacer().WStar()).WithGap(8f)).HAuto();
     }
 
     // The live count, and the waiting count after it as a button that opens those sessions (when the host says how).
@@ -1071,5 +1137,28 @@ internal static class FleetCommands
         }
         var reply = await SettingsCommands.SendAsync(client, Verbs.Set, ["maintenance", on ? "on" : "off"], who, cancellationToken);
         return (reply.Kind == ReplyKind.Done ? null : reply.Line, $"{line.Machine}: {reply.Line}");
+    }
+
+    /// <summary>
+    /// <c>reboot node request|cancel|done</c> on <paramref name="line"/>'s node, through the client its grant gives; the node's refusal in its words
+    /// (null when it took it) and what it said.
+    /// </summary>
+    public static async Task<(string? Refused, string Said)> TryRebootAsync(FleetClients clients, FleetLine line, string verb, string who, CancellationToken cancellationToken)
+    {
+        var node = new NodeMark(line.Where, line.Where, line.Machine, line.Here);
+        if (clients.For(node) is not { } client)
+        {
+            var hint = FleetClients.WatchOnly(node);
+            return (hint, hint);
+        }
+        var (refused, said) = await TryRebootAsync(client, verb, who, cancellationToken);
+        return (refused, $"{line.Machine}: {said}");
+    }
+
+    /// <summary>As above, on a client of the node itself: Home's and Flights' band buttons.</summary>
+    public static async Task<(string? Refused, string Said)> TryRebootAsync(NodeClient client, string verb, string who, CancellationToken cancellationToken)
+    {
+        var reply = await SettingsCommands.SendAsync(client, Verbs.Reboot, [verb], who, cancellationToken);
+        return (reply.Kind == ReplyKind.Done ? null : reply.Line, reply.Line);
     }
 }
