@@ -76,10 +76,10 @@ public static class JobFit
         return new Verdict(false, why);
     }
 
-    /// <summary>What a job wants, in words: <c>needs ~3.5 GB and ~6 cores</c>, or for a kind with no history that it has not run before.</summary>
+    /// <summary>What a job wants, in words: <c>needs ~3.5 GB and ~6 cores</c>, or for a kind with no CPU history that it needs the floor.</summary>
     public static string Wants(Need need) => need.HasHistory
         ? $"needs ~{Gigabytes(need.Bytes)}{(need.Cores is { } cores ? $" and ~{Cores(cores)}" : "")}"
-        : $"has not run before, needs the floor of ~{Gigabytes(need.Bytes)}";
+        : $"no CPU history yet, needs the floor of ~{Gigabytes(need.Bytes)}";
 
     private static string Gigabytes(long bytes) => $"{bytes / (double)(1L << 30):0.0} GB";
 

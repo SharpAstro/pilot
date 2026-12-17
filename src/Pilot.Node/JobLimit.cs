@@ -12,7 +12,7 @@ public readonly record struct JobLimit(int Count, bool IsAuto = false)
     /// <summary>The ceiling of a bare <c>max-jobs auto</c>: 8 jobs, as many as an 8-core machine can hold at a margin without every job starving the others.</summary>
     public const int MaxJobsAutoCeiling = 8;
 
-    /// <summary>The ceiling of a bare <c>jobs-per-repo auto</c>: 3 of one repo, the most that share a machine before two heavy runs of one repo fight over its build output.</summary>
+    /// <summary>The ceiling of a bare <c>jobs-per-repo auto</c>: 3 of one repo, the most of one repo that share a machine at a margin. It is no guard for the build output: two jobs building one checkout never run together under auto, the runner holds the second (see <c>JobRunner.HeavyHold</c>), whatever this says.</summary>
     public const int JobsPerRepoAutoCeiling = 3;
 
     /// <summary>The word that makes a limit auto.</summary>

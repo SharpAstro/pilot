@@ -2665,10 +2665,17 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 && string.Equals(SiblingSet.RepoOf(row.Cwd), SiblingSet.RepoOf(job.Cwd), StringComparison.OrdinalIgnoreCase))
             {
                 // PIL986: with auto per repo on, two heavy jobs of a repo run together when the runs of both kinds say what they take
-                // (the fit is judged in WhyWait); a kind with no history keeps the one heavy job per repo.
+                // (the fit is judged in WhyWait); a kind with no history keeps the one heavy job per repo. Never in one checkout when
+                // either builds: two builds of a plane write the same obj and bin, and a build overwrites the DLLs a --no-build test
+                // host holds (MSB3021, CS2012; pilot #737). Another plane of the repo, or two jobs that only consume a build, may run together.
                 if (AutoJobsPerRepo && NeedOf(job).HasHistory && NeedOf(row).HasHistory)
                 {
-                    continue;
+                    var sameCheckout = string.Equals(SiblingSet.CheckoutOf(job.Cwd), SiblingSet.CheckoutOf(row.Cwd), StringComparison.OrdinalIgnoreCase);
+                    if (!sameCheckout || (SiblingSet.OnlyConsumesBuild(job.Command, job.Cwd) && SiblingSet.OnlyConsumesBuild(row.Command, row.Cwd)))
+                    {
+                        continue;
+                    }
+                    return $"one heavy job of a plane at a time: {id} is running a test run or a build in this plane, and one of the two builds it";
                 }
                 return $"one heavy job of a repo at a time: {id} is running a test run or a solution build of it";
             }

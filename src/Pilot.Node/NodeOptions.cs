@@ -30,10 +30,10 @@ public sealed record NodeOptions(
     UpdateChannel UpdateChannel = UpdateChannel.Stable, NodeSettings? Saved = null, IReadOnlySet<string>? CommandLineKeys = null, bool LocalOnly = false, bool LanLoopbackOnly = false, bool MachineSampling = true, int McpPort = 0, int HooksPort = 0)
 {
     /// <summary>The settings file this node reads and the Settings page writes.</summary>
+    public string SettingsFile => NodeSettings.PathIn(DataFolder);
+
     /// <summary>The jobs limit: <see cref="MaxJobs"/>, or 1 when none was given.</summary>
     public JobLimit Jobs => MaxJobs ?? new JobLimit(1);
-
-    public string SettingsFile => NodeSettings.PathIn(DataFolder);
 
     /// <summary>
     /// The folder the watchtower runs in. Claude Code starts no background session in a folder never trusted, so the

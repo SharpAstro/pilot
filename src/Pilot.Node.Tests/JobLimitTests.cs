@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Pilot.Node;
 using Shouldly;
 using Xunit;
@@ -16,6 +17,46 @@ public sealed class JobLimitTests : IDisposable
         {
             TestDirs.DeleteTree(_root);
         }
+    }
+
+    [Fact]
+    public async Task ANodeStartedOnSavedAutoSettingsRunsItsJobsByTheFit()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var node = await NodeHarness.StartAsync(ct, maxJobs: new JobLimit(4, true), saved: new NodeSettings { JobsPerRepo = new JobLimit(3, true) });
+
+        var jobs = node.App.Services.GetRequiredService<Pilot.Node.Flights.JobRunner>();
+        (jobs.MaxRunning, jobs.AutoJobs, jobs.JobsPerRepo, jobs.AutoJobsPerRepo).ShouldBe((4, true, 3, true));
+    }
+
+    [Fact]
+    public async Task ANodeStartedOnNumbersKeepsTheAutoSwitchesOff()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var node = await NodeHarness.StartAsync(ct, maxJobs: new JobLimit(2), saved: new NodeSettings { JobsPerRepo = new JobLimit(1) });
+
+        var jobs = node.App.Services.GetRequiredService<Pilot.Node.Flights.JobRunner>();
+        (jobs.MaxRunning, jobs.AutoJobs, jobs.JobsPerRepo, jobs.AutoJobsPerRepo).ShouldBe((2, false, 1, false));
+    }
+
+    [Theory]
+    [InlineData("auto", 8, true)]
+    [InlineData("auto:4", 4, true)]
+    [InlineData("5", 5, false)]
+    public void TheCommandLineTakesAutoForMaxJobs(string text, int count, bool auto)
+    {
+        var parsed = NodeCommandLine.Build(Stream.Null, TextWriter.Null, TextWriter.Null, "pilot-node").Parse(["--max-jobs", text]);
+
+        parsed.Errors.ShouldBeEmpty();
+        parsed.GetValue<JobLimit>("--max-jobs").ShouldBe(new JobLimit(count, auto));
+    }
+
+    [Fact]
+    public void TheCommandLineRefusesAWrongMaxJobsNamingTheForms()
+    {
+        var parsed = NodeCommandLine.Build(Stream.Null, TextWriter.Null, TextWriter.Null, "pilot-node").Parse(["--max-jobs", "many"]);
+
+        parsed.Errors.Select(e => e.Message).ShouldContain(m => m.Contains("auto:<n>"));
     }
 
     [Theory]
@@ -77,14 +118,6 @@ public sealed class JobLimitTests : IDisposable
         (root["max-jobs"]?.GetValueKind(), root["jobs-per-repo"]?.GetValueKind()).ShouldBe((System.Text.Json.JsonValueKind.Number, System.Text.Json.JsonValueKind.Number));
         read = NodeSettings.Read(file);
         (read.MaxJobs, read.JobsPerRepo).ShouldBe(((JobLimit?)new JobLimit(3), (JobLimit?)new JobLimit(0)));
-    }
-
-    [Fact]
-    public void AnOlderNodeReadsAutoAsNotSetBecauseItsOwnParseIsANumber()
-    {
-        // The release before this one parsed max-jobs and jobs-per-repo as plain numbers: a string that is not one is skipped, so its default stands.
-        int.TryParse("auto:4", System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _).ShouldBeFalse();
-        int.TryParse("auto", System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _).ShouldBeFalse();
     }
 
     [Fact]

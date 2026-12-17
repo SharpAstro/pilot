@@ -116,7 +116,7 @@ public sealed class AutoJobsTests : JobTestsBase
 
         await Until(first, j => j.State == JobState.Running);
         Row(second).State.ShouldBe(JobState.Queued);
-        Row(second).Step.ShouldNotBeNull().ShouldContain("has not run before, needs the floor of ~8.0 GB");
+        Row(second).Step.ShouldNotBeNull().ShouldContain("no CPU history yet, needs the floor of ~8.0 GB");
 
         await gone(first);
     }
@@ -227,6 +227,70 @@ public sealed class AutoJobsTests : JobTestsBase
         Row(second).Step.ShouldNotBeNull().ShouldContain("one heavy job of a repo at a time");
 
         await gone(first);
+    }
+
+    private const string TestThatBuilds = "dotnet test Pilot.Gui.Tests -c Release --filter FullyQualifiedName~JobTests";
+
+    private string Plane(string repo, string code)
+    {
+        var path = Path.Combine(repo, ".claude", "worktrees", code);
+        Directory.CreateDirectory(Path.Combine(path, ".git"));
+        return path;
+    }
+
+    [Fact]
+    public async Task TwoBuildingJobsOfOneCheckoutDoNotRunTogetherWhateverFits()
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 100 * Gb);
+        History(repo, TestThatBuilds, 3 * Gb, 4);
+
+        var first = HandIn(jobs, repo, TestThatBuilds);
+        var second = HandIn(jobs, repo, TestThatBuilds);
+
+        await Until(first, j => j.State == JobState.Running);
+        Row(second).State.ShouldBe(JobState.Queued);
+        Row(second).Step.ShouldNotBeNull().ShouldContain("one heavy job of a plane at a time");
+
+        await gone(first);
+    }
+
+    [Fact]
+    public async Task ABuildWaitsBehindARunningNoBuildTestOfItsCheckout()
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 100 * Gb);
+        History(repo, Test, 3 * Gb, 4);
+        History(repo, Build, 2 * Gb, 4);
+
+        var test = HandIn(jobs, repo, Test);
+        var build = HandIn(jobs, repo, Build);
+
+        await Until(test, j => j.State == JobState.Running);
+        Row(build).State.ShouldBe(JobState.Queued);
+        Row(build).Step.ShouldNotBeNull().ShouldContain("one heavy job of a plane at a time");
+
+        await gone(test);
+    }
+
+    [Fact]
+    public async Task TwoBuildingJobsOfTwoPlanesOfOneRepoRunTogether()
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 100 * Gb);
+        var plane1 = Plane(repo, "pil1");
+        var plane2 = Plane(repo, "pil2");
+        History(plane1, TestThatBuilds, 3 * Gb, 4);
+        History(plane2, TestThatBuilds, 3 * Gb, 4);
+
+        var first = HandIn(jobs, plane1, TestThatBuilds);
+        var second = HandIn(jobs, plane2, TestThatBuilds);
+
+        await Until(first, j => j.State == JobState.Running);
+        await Until(second, j => j.State == JobState.Running);
+
+        await gone(first);
+        await gone(second);
     }
 
     [Fact]

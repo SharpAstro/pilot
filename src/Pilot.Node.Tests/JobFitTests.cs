@@ -79,7 +79,7 @@ public sealed class JobFitTests
         JobFit.Judge(floor, [], 20 * Gb, 4, 3).Fits.ShouldBeTrue();
         var verdict = JobFit.Judge(floor, [], 9 * Gb, 4, 0);
         verdict.Fits.ShouldBeFalse();
-        verdict.Why.ShouldNotBeNull().ShouldStartWith("has not run before, needs the floor of ~8.0 GB");
+        verdict.Why.ShouldNotBeNull().ShouldStartWith("no CPU history yet, needs the floor of ~8.0 GB");
     }
 
     [Fact]
