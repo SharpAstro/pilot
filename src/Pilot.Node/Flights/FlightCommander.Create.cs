@@ -131,7 +131,12 @@ public sealed partial class FlightCommander
         var args = command.Args ?? [];
         var anyway = args.Contains(Verbs.AnywayFlag, StringComparer.Ordinal);
         var unblocks = args.FirstOrDefault(a => a.StartsWith(Verbs.UnblocksFlag + "=", StringComparison.Ordinal))?[(Verbs.UnblocksFlag.Length + 1)..];
-        args = [.. args.Where(a => a != Verbs.AnywayFlag && !a.StartsWith(Verbs.UnblocksFlag + "=", StringComparison.Ordinal))];
+        var after = args.FirstOrDefault(a => a.StartsWith(Verbs.AfterFlag + "=", StringComparison.Ordinal))?[(Verbs.AfterFlag.Length + 1)..].Trim();
+        args = [.. args.Where(a => a != Verbs.AnywayFlag && !a.StartsWith(Verbs.UnblocksFlag + "=", StringComparison.Ordinal) && !a.StartsWith(Verbs.AfterFlag + "=", StringComparison.Ordinal))];
+        if (after is { Length: 0 })
+        {
+            throw new FlightException($"{Verbs.AfterFlag} takes the code of the flight to wait for, as in {Verbs.AfterFlag} PIL6");
+        }
         if (args.Length == 0)
         {
             throw new FlightException("create-flight needs the work item first (an issue number, sc-N or a Shortcut story URL), as in create-flight repo/<path> 1611 [title]");
@@ -161,6 +166,9 @@ public sealed partial class FlightCommander
         var repoPath = await planes.MainCheckoutAsync(path, cancellationToken)
             ?? throw new FlightException($"{path} is no git checkout");
         var repo = Path.GetFileName(repoPath);
+        // --after is resolved before anything is made: an unknown code, or one that would wait for the flight whose leg this one unblocks, makes nothing.
+        // Asking a peer lets the lock go, so the code is taken after it, from the state as it is then.
+        var (afterLocal, afterPeer) = after is null ? (null, null) : await ResolveAfterAsync(repoPath, NextCodeOf(repo, item), after, unblocks, cancellationToken);
         var flights = state.Flights();
         var archived = state.ArchivedFlightRows();
         var prefix = FlightCodes.PrefixFor(repo, flights, archived);
@@ -232,7 +240,8 @@ public sealed partial class FlightCommander
         }
 
         var plane = await planes.MakeAsync(repoPath, code, cancellationToken, item);
-        state.PutFlight(new FlightRow
+        // Born connected and settled in this one write, so no look sees it Flying: Settle holds it while the flight before it has not landed.
+        state.PutFlight(Settle(new FlightRow
         {
             Code = code,
             Repo = repo,
@@ -246,7 +255,9 @@ public sealed partial class FlightCommander
             State = FlightState.Flying,
             CreatedAt = time.GetUtcNow(),
             Unblocks = unblocks,
-        });
+            Connections = afterLocal is null ? [] : [afterLocal],
+            PeerConnections = afterPeer is null ? [] : [afterPeer],
+        }));
         if (unblocks is not null)
         {
             await HoldForUnblockerAsync(code, unblocks, cancellationToken);
@@ -261,6 +272,44 @@ public sealed partial class FlightCommander
         }
         await LabelAsync(repoPath, item, code, otherNode, cancellationToken);
         return (code, null);
+    }
+
+    /// <summary>The code the next flight on <paramref name="item"/> of <paramref name="repo"/> would get, for a message; the flight is coded again when it is made.</summary>
+    private string NextCodeOf(string repo, WorkItem item)
+    {
+        var flights = state.Flights();
+        var archived = state.ArchivedFlightRows();
+        var prefix = FlightCodes.PrefixFor(repo, flights, archived);
+        return FlightCodes.Next(prefix, item.Id, flights, archived) ?? $"{prefix}{item.Id}";
+    }
+
+    /// <summary>
+    /// The flight the new flight <paramref name="code"/> is made to wait for (<c>--after</c>): a flight of this node (its code, live or archived), else one a reachable
+    /// peer flies, found as <c>connect</c> finds it. A flight that has landed is nothing to wait for (both null). Refuses an unknown code, and one that waits for the flight
+    /// whose leg <paramref name="unblocks"/> holds for this one, which would leave neither. Called under the lock, before anything is made.
+    /// </summary>
+    private async Task<(string? Local, PeerConnection? Peer)> ResolveAfterAsync(string repoPath, string code, string after, string? unblocks, CancellationToken cancellationToken)
+    {
+        var held = unblocks is null ? null : unblocks.Split('/', 2)[0];
+        string Cycle(string other) => $"{code} cannot wait for {other}: {Verbs.UnblocksFlag} holds a leg of {held} for {code}, and {other} waits for {held}, so neither would leave";
+        if (state.Flights().FirstOrDefault(f => string.Equals(f.Code, after, StringComparison.OrdinalIgnoreCase)) is { } other)
+        {
+            if (held is not null && (string.Equals(other.Code, held, StringComparison.OrdinalIgnoreCase) || WaitsFor(state, other, held)))
+            {
+                throw new FlightException(Cycle(other.Code));
+            }
+            return other.State == FlightState.Landed && other.MovedTo is null ? (null, null) : (other.Code, null);
+        }
+        if (state.ArchivedRow(after) is { } archived)
+        {
+            if (held is not null && string.Equals(archived.Code, held, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new FlightException(Cycle(archived.Code));
+            }
+            return archived.MovedTo is null ? (null, null) : (archived.Code, null);
+        }
+        var (wait, _) = await ResolvePeerWaitAsync(repoPath, code, after, null, cancellationToken);
+        return (null, wait);
     }
 
     /// <summary>

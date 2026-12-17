@@ -196,40 +196,11 @@ public sealed partial class FlightCommander
     /// </summary>
     private async Task<string?> ConnectPeerAsync(FlightRow flight, string code, string? knownNode, CancellationToken cancellationToken)
     {
-        var (found, why) = await OffLockAsync(() => FindOnPeersAsync(flight.RepoPath, code, cancellationToken));
-        if (found.Count == 0 && knownNode is not null)
-        {
-            // A flight of another repo (a follow-up's) is never in the same-repo lookup: the node that holds it is asked for all its flights.
-            var (named, namedWhy) = await OffLockAsync(() => FindOnNodeAsync(knownNode, code, cancellationToken));
-            found.AddRange(named);
-            why.AddRange(namedWhy);
-        }
+        var (wait, landed) = await ResolvePeerWaitAsync(flight.RepoPath, flight.Code, code, knownNode, cancellationToken);
         flight = Find(Verbs.FlightTarget(flight.Code));
-        PeerConnection wait;
-        if (found.FirstOrDefault() is { } peer)
+        if (wait is null)
         {
-            if (peer.Flight.State == FlightState.Landed)
-            {
-                return $"{peer.Flight.Code} has landed on {peer.Node} already: {flight.Code} has nothing to wait for";
-            }
-            if (peer.Flight.Connections.Contains(flight.Code, StringComparer.OrdinalIgnoreCase))
-            {
-                throw new FlightException($"{flight.Code} cannot wait for {peer.Flight.Code} on {peer.Node}: it already waits for {flight.Code}, so neither would leave");
-            }
-            // The peer's wait for a flight of another node is in its PeerConnections (its Connections hold codes of its own node's flights only).
-            if (peer.Flight.PeerConnections.Any(c => string.Equals(c.Code, flight.Code, StringComparison.OrdinalIgnoreCase)))
-            {
-                throw new FlightException($"{flight.Code} cannot wait for {peer.Flight.Code} on {peer.Node}: it already waits for {flight.Code} on {Machine}, so neither would leave");
-            }
-            wait = new PeerConnection { Code = peer.Flight.Code, Node = peer.Node, Since = time.GetUtcNow(), Branch = peer.Flight.Branch, PullRequest = peer.Flight.PullRequest, Issue = peer.Flight.Issue };
-        }
-        else if (knownNode is not null && why.Count > 0)
-        {
-            wait = new PeerConnection { Code = code, Node = knownNode, Since = time.GetUtcNow(), Branch = Planes.BranchOf(code), Note = $"{knownNode} could not be asked: {string.Join("; ", why)}", UnreachableSince = time.GetUtcNow() };
-        }
-        else
-        {
-            throw new FlightException($"There is no flight {code} on this node{(why.Count > 0 ? $", and a node could not be asked: {string.Join("; ", why)}" : " or on a reachable one")}");
+            return landed;
         }
         if (flight.PeerConnections.Any(c => string.Equals(c.Code, wait.Code, StringComparison.OrdinalIgnoreCase)))
         {
@@ -237,6 +208,45 @@ public sealed partial class FlightCommander
         }
         state.PutFlight(Settle(flight with { PeerConnections = [.. flight.PeerConnections, wait] }));
         return $"{flight.Code} waits for {wait.Code} on {wait.Node}: it flies when that node says it landed";
+    }
+
+    /// <summary>
+    /// Finds the flight <paramref name="code"/> on a reachable peer for the flight <paramref name="selfCode"/> (this node's, or one being made) and says what it
+    /// waits for: the wait to record, or, when that flight has landed already, a line saying there is nothing to wait for. Throws when no peer lists it (see
+    /// <see cref="ConnectPeerAsync"/>) or when it already waits for <paramref name="selfCode"/>. Called under the lock; the lock is let go while peers are asked.
+    /// </summary>
+    private async Task<(PeerConnection? Wait, string? Landed)> ResolvePeerWaitAsync(string repoPath, string selfCode, string code, string? knownNode, CancellationToken cancellationToken)
+    {
+        var (found, why) = await OffLockAsync(() => FindOnPeersAsync(repoPath, code, cancellationToken));
+        if (found.Count == 0 && knownNode is not null)
+        {
+            // A flight of another repo (a follow-up's) is never in the same-repo lookup: the node that holds it is asked for all its flights.
+            var (named, namedWhy) = await OffLockAsync(() => FindOnNodeAsync(knownNode, code, cancellationToken));
+            found.AddRange(named);
+            why.AddRange(namedWhy);
+        }
+        if (found.FirstOrDefault() is { } peer)
+        {
+            if (peer.Flight.State == FlightState.Landed)
+            {
+                return (null, $"{peer.Flight.Code} has landed on {peer.Node} already: {selfCode} has nothing to wait for");
+            }
+            if (peer.Flight.Connections.Contains(selfCode, StringComparer.OrdinalIgnoreCase))
+            {
+                throw new FlightException($"{selfCode} cannot wait for {peer.Flight.Code} on {peer.Node}: it already waits for {selfCode}, so neither would leave");
+            }
+            // The peer's wait for a flight of another node is in its PeerConnections (its Connections hold codes of its own node's flights only).
+            if (peer.Flight.PeerConnections.Any(c => string.Equals(c.Code, selfCode, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new FlightException($"{selfCode} cannot wait for {peer.Flight.Code} on {peer.Node}: it already waits for {selfCode} on {Machine}, so neither would leave");
+            }
+            return (new PeerConnection { Code = peer.Flight.Code, Node = peer.Node, Since = time.GetUtcNow(), Branch = peer.Flight.Branch, PullRequest = peer.Flight.PullRequest, Issue = peer.Flight.Issue }, null);
+        }
+        if (knownNode is not null && why.Count > 0)
+        {
+            return (new PeerConnection { Code = code, Node = knownNode, Since = time.GetUtcNow(), Branch = Planes.BranchOf(code), Note = $"{knownNode} could not be asked: {string.Join("; ", why)}", UnreachableSince = time.GetUtcNow() }, null);
+        }
+        throw new FlightException($"There is no flight {code} on this node{(why.Count > 0 ? $", and a node could not be asked: {string.Join("; ", why)}" : " or on a reachable one")}");
     }
 
     /// <summary>
