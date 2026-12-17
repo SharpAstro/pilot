@@ -1028,6 +1028,11 @@ public sealed partial class Watchtower(
             {
                 return (null, JoinedWay);
             }
+            // Asked for by a person or a card, so it says why it does not go, and touches neither the running watchtower nor its failures (#916).
+            if (Gate.Reboot?.Refusal is { } rebooting)
+            {
+                return ($"the watchtower does not restart: {rebooting}", null);
+            }
             var row = Current();
             ClearFailures();
             return await StartAsync(why, cancellationToken, row is not null && Live(row) ? row : null) ? (null, null) : ("the watchtower did not start; its card says why", null);
@@ -1110,7 +1115,8 @@ public sealed partial class Watchtower(
     /// <summary>Starts a fresh watchtower, stopping <paramref name="replacing"/> first; false, with a ring, when it could not.</summary>
     private async Task<bool> StartAsync(string why, CancellationToken cancellationToken, SessionRow? replacing = null)
     {
-        if (!options.Watchtower)
+        // A reboot request that stands starts no watchtower, whichever look asked, and stops none to replace it (#916).
+        if (!options.Watchtower || Gate.Reboot?.Stands == true)
         {
             return false;
         }
