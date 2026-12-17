@@ -116,7 +116,7 @@ public sealed class SettingsTests : IDisposable
 
         var read = NodeSettings.Read(file);
 
-        (read.Lan, read.Machine, read.MaxJobs, read.UpdateChannel).ShouldBe((true, (string?)null, (int?)null, UpdateChannel.Beta));
+        (read.Lan, read.Machine, read.MaxJobs, read.UpdateChannel).ShouldBe((true, (string?)null, (JobLimit?)null, UpdateChannel.Beta));
         File.WriteAllText(file, "not json");
         NodeSettings.Read(file).ShouldBe(new NodeSettings());
         NodeSettings.Read(Path.Combine(_root, "none.json")).ShouldBe(new NodeSettings());
@@ -431,8 +431,19 @@ public sealed class SettingsTests : IDisposable
         (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == NodeSettings.MaxJobsKey).ShouldSatisfyAllConditions(
             s => s.Value.ShouldBe("3"), s => s.Pending.ShouldBeFalse());
 
+        // auto turns the runner's switches on at once, is saved as a string, and shows on the page; a number turns them off again.
+        var runner = node.App.Services.GetRequiredService<Pilot.Node.Flights.JobRunner>();
+        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["max-jobs", "auto"], Who = "tests" }, Ct)).Response.ShouldNotBeNull().Way.ShouldBe("max-jobs saved as auto, and in force now");
+        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["jobs-per-repo", "auto:2"], Who = "tests" }, Ct)).Response.ShouldNotBeNull().Way.ShouldBe("jobs-per-repo saved as auto:2, and in force now");
+        (runner.AutoJobs, runner.MaxRunning, runner.AutoJobsPerRepo, runner.JobsPerRepo).ShouldBe((true, JobLimit.MaxJobsAutoCeiling, true, 2));
+        var autoPage = (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings;
+        (autoPage.Single(s => s.Key == NodeSettings.MaxJobsKey).Value, autoPage.Single(s => s.Key == NodeSettings.JobsPerRepoKey).Value).ShouldBe(("auto", "auto:2"));
+        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["max-jobs", "2"], Who = "tests" }, Ct)).Response.ShouldNotBeNull().Way.ShouldBe("max-jobs saved as 2, and in force now");
+        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["jobs-per-repo", "1"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
+        (runner.AutoJobs, runner.MaxRunning, runner.AutoJobsPerRepo, runner.JobsPerRepo).ShouldBe((false, 2, false, 1));
+
         var refused = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["max-jobs", "lots"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
-        refused.Error.ShouldBe("max-jobs takes a number, 1 to 64");
+        refused.Error.ShouldBe("max-jobs takes a number, 1 to 64, auto, or auto:<n> for a ceiling of n, 1 to 64");
         // The job priority is in force at once, is read back, is refused when bad, and is on the page with its label and choices.
         var priority = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["job-priority", "idle"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
         priority.Way.ShouldNotBeNull().ShouldStartWith("job-priority saved as idle, and in force now");

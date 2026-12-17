@@ -1867,6 +1867,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 Step = WithLocalNote(job, Reboot?.Refusal is { } rebooting ? $"queued; {rebooting}" : i == 0 ? $"next in line: {whys[0]}" : BenchHold(job) is { } held ? $"queued, {i} ahead of it{place}; {held}" : GuiHold(job) is { } guiWait ? $"queued, {i} ahead of it{place}; {guiWait}" : BehindHeld(i, whys) is { } behind ? $"queued, {i} ahead of it{place}; {behind}" : BuildHold(job) is { } building ? $"queued, {i} ahead of it{place}; {building}" : BehindOwn(i, whys) is { } own ? $"queued, {i} ahead of it{place}; {own}" : $"queued, {i} ahead of it{place}; {Needs(job)}"),
                 Slots = MaxRunning,
+                SlotsAuto = AutoJobs ? true : null,
                 WaitsOnSibling = SiblingHold(job) is not null,
                 HoldIdleSince = idleSince,
             };

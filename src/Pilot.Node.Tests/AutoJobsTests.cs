@@ -228,4 +228,18 @@ public sealed class AutoJobsTests : JobTestsBase
 
         await gone(first);
     }
+
+    [Fact]
+    public void TheSlotsLineUnderAutoNamesTheCeilingAndNoIdleSlots()
+    {
+        var since = new DateTimeOffset(2026, 12, 18, 9, 0, 0, TimeSpan.Zero);
+        JobRow Make(string id, JobState state, bool? sibling = null) => new()
+        {
+            Id = id, Command = Test, Cwd = _root, State = state, LogPath = Path.Combine(_root, id + ".log"), Timeout = TimeSpan.FromMinutes(30), StartedAt = since,
+            Slots = state == JobState.Queued ? 8 : null, SlotsAuto = state == JobState.Queued ? true : null, WaitsOnSibling = sibling, HoldIdleSince = state == JobState.Queued ? since : null,
+        };
+
+        JobQueue.SlotsLine([Make("j1", JobState.Running), Make("j2", JobState.Running), Make("j3", JobState.Queued)]).ShouldBe("2 running, auto, at most 8");
+        JobQueue.SlotsLine([Make("j1", JobState.Running), Make("j3", JobState.Queued, true)]).ShouldBe("1 running, auto, at most 8, 1 waiting on a sibling hold");
+    }
 }

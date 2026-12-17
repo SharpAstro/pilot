@@ -275,10 +275,20 @@ public sealed record NodeSettings
     public int? DoingLinesPerHour { get; init; }
 
     /// <summary>The most jobs of one repo this node runs at once (<see cref="JobsPerRepoKey"/>); 0 for no limit, 1 unless set.</summary>
-    public int? JobsPerRepo { get; init; }
+    public JobLimit? JobsPerRepo { get; init; }
 
     /// <summary>What <see cref="JobsPerRepoKey"/> is when the settings file does not say.</summary>
     public const int JobsPerRepoDefault = 1;
+
+    /// <summary>The range of <see cref="JobsPerRepoKey"/>: 0 for no limit up to 16.</summary>
+    public const int JobsPerRepoMin = 0, JobsPerRepoMax = 16;
+
+    /// <summary>The range of <see cref="MaxJobsKey"/>.</summary>
+    public const int MaxJobsMin = 1, MaxJobsMax = 64;
+
+    /// <summary>A limit as the file holds it: a JSON number for a fixed count, a string (<c>auto</c>, <c>auto:4</c>) for auto, which an older node reads as not set.</summary>
+    private static JsonNode? LimitNode(JobLimit? limit, int autoCeiling) =>
+        limit is not { } l ? null : l.IsAuto ? JsonValue.Create(l.Text(autoCeiling)) : JsonValue.Create(l.Count);
 
     /// <summary>The most GUI jobs (<c>pilot run --gui</c>) this node runs at once (<see cref="GuiSlotsKey"/>); 0 turns the lane off, <see cref="GuiSlotsDefault"/> unless set.</summary>
     public int? GuiSlots { get; init; }
@@ -380,7 +390,7 @@ public sealed record NodeSettings
 
     public UpdateChannel? UpdateChannel { get; init; }
 
-    public int? MaxJobs { get; init; }
+    public JobLimit? MaxJobs { get; init; }
 
     /// <summary>The cap on a leg's go-arounds (<see cref="MaxGoAroundsKey"/>); <see cref="DefaultMaxGoArounds"/> unless set.</summary>
     public int? MaxGoArounds { get; init; }
@@ -619,7 +629,7 @@ public sealed record NodeSettings
                     OpusCapKey => JsonValue.Create(OpusCap),
                     ReviewLimitKey => JsonValue.Create(ReviewLimit),
                     DoingLinesPerHourKey => JsonValue.Create(DoingLinesPerHour),
-                    JobsPerRepoKey => JsonValue.Create(JobsPerRepo),
+                    JobsPerRepoKey => LimitNode(JobsPerRepo, JobLimit.JobsPerRepoAutoCeiling),
                     GuiSlotsKey => JsonValue.Create(GuiSlots),
                     AcceptFleetFlightsKey => JsonValue.Create(AcceptFleetFlights),
                     AutopilotKey => JsonValue.Create(Autopilot),
@@ -632,7 +642,7 @@ public sealed record NodeSettings
                     JobBuildCacheKey => JsonValue.Create(JobBuildCache),
                     BenchCloudKey => JsonValue.Create(BenchCloudOn),
                     LanPortKey => JsonValue.Create(LanPort),
-                    MaxJobsKey => JsonValue.Create(MaxJobs),
+                    MaxJobsKey => LimitNode(MaxJobs, JobLimit.MaxJobsAutoCeiling),
                     MaxGoAroundsKey => JsonValue.Create(MaxGoArounds),
                     ScratchDaysKey => JsonValue.Create(ScratchDays),
                     DesignerKeepKey => JsonValue.Create(DesignerKeep),
@@ -683,7 +693,7 @@ public sealed record NodeSettings
         OpusCapKey => OpusCap is { } cap ? [cap.ToString(CultureInfo.InvariantCulture)] : null,
         ReviewLimitKey => ReviewLimit is { } reviews ? [reviews.ToString(CultureInfo.InvariantCulture)] : null,
         DoingLinesPerHourKey => DoingLinesPerHour is { } doingLines ? [doingLines.ToString(CultureInfo.InvariantCulture)] : null,
-        JobsPerRepoKey => JobsPerRepo is { } perRepo ? [perRepo.ToString(CultureInfo.InvariantCulture)] : null,
+        JobsPerRepoKey => JobsPerRepo is { } perRepo ? [perRepo.Text(JobLimit.JobsPerRepoAutoCeiling)] : null,
         GuiSlotsKey => GuiSlots is { } guiSlotsSet ? [guiSlotsSet.ToString(CultureInfo.InvariantCulture)] : null,
         AcceptFleetFlightsKey => AcceptFleetFlights is { } accept ? [accept ? "on" : "off"] : null,
         AutopilotKey => Autopilot is { } autopilot ? [autopilot ? "on" : "off"] : null,
@@ -712,7 +722,7 @@ public sealed record NodeSettings
         RepoRootsKey => RepoRoots,
         UpdatePolicyKey => UpdatePolicy is { } policy ? [policy.Name()] : null,
         UpdateChannelKey => UpdateChannel is { } channel ? [channel.Name()] : null,
-        MaxJobsKey => MaxJobs is { } jobs ? [jobs.ToString(CultureInfo.InvariantCulture)] : null,
+        MaxJobsKey => MaxJobs is { } jobs ? [jobs.Text(JobLimit.MaxJobsAutoCeiling)] : null,
         MaxGoAroundsKey => MaxGoArounds is { } rounds ? [rounds.ToString(CultureInfo.InvariantCulture)] : null,
         ScratchDaysKey => ScratchDays is { } days ? [days.ToString(CultureInfo.InvariantCulture)] : null,
         DesignerKeepKey => DesignerKeep is { } keep ? [keep.ToString(CultureInfo.InvariantCulture)] : null,
@@ -829,9 +839,9 @@ public sealed record NodeSettings
                 {
                     return (settings with { JobsPerRepo = null }, null);
                 }
-                return int.TryParse(One(), NumberStyles.None, CultureInfo.InvariantCulture, out var perRepoJobs) && perRepoJobs is >= 0 and <= 16
+                return JobLimit.Parse(One(), JobsPerRepoMin, JobsPerRepoMax, JobLimit.JobsPerRepoAutoCeiling) is { } perRepoJobs
                     ? (settings with { JobsPerRepo = perRepoJobs }, null)
-                    : (null, "jobs-per-repo takes the most jobs of one repo the node runs at once, 0 to 16 (0 for no limit)");
+                    : (null, $"jobs-per-repo takes the most jobs of one repo the node runs at once, {JobsPerRepoMin} to {JobsPerRepoMax} (0 for no limit), auto, or auto:<n> for a ceiling of n, 1 to {JobsPerRepoMax}");
             case AcceptFleetFlightsKey:
                 if (clear)
                 {
@@ -1047,9 +1057,9 @@ public sealed record NodeSettings
                 {
                     return (settings with { MaxJobs = null }, null);
                 }
-                return int.TryParse(One(), NumberStyles.None, CultureInfo.InvariantCulture, out var jobs) && jobs is >= 1 and <= 64
+                return JobLimit.Parse(One(), MaxJobsMin, MaxJobsMax, JobLimit.MaxJobsAutoCeiling) is { } jobs
                     ? (settings with { MaxJobs = jobs }, null)
-                    : (null, "max-jobs takes a number, 1 to 64");
+                    : (null, $"max-jobs takes a number, {MaxJobsMin} to {MaxJobsMax}, auto, or auto:<n> for a ceiling of n, 1 to {MaxJobsMax}");
             case MaxGoAroundsKey:
                 if (clear)
                 {

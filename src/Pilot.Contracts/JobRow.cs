@@ -59,6 +59,9 @@ public sealed record JobRow
     /// <summary>The node's job slots (how many jobs may run at once), as last said on a queued row; null on any other row and from an older node.</summary>
     public int? Slots { get; init; }
 
+    /// <summary>True on a queued row when <see cref="Slots"/> is the ceiling of auto (max-jobs auto, PIL986), not a fixed count: the slots line then names no idle slots; null for fixed slots and from an older node.</summary>
+    public bool? SlotsAuto { get; init; }
+
     /// <summary>Whether a queued job waits on a sibling hold, a running job's build of a clone it shares; null elsewhere and from an older node.</summary>
     public bool? WaitsOnSibling { get; init; }
 
