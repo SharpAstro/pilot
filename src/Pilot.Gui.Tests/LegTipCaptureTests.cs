@@ -44,21 +44,34 @@ public sealed class LegTipCaptureTests
                     var chrome = prepared.Chrome;
                     var data = prepared.Data;
                     var window = new RectF32(0, 0, width, height);
-                    chrome.Render(data.Sessions, data.Flights, PageTextOverlapTests.CardsOf(data, page), data.Jobs, data.Fleet, data.Repos, data.PullRequests, window, data.Machines, null, data.Spend, PageTextOverlapTests.DesignsOf(data, page));
-
                     var regions = new List<ClickableRegion>();
-                    if (page == "cards panel")
-                    {
-                        // The panel's own regions: the page beside it names the same legs.
-                        chrome.Cards.CollectPaintedRegions(regions);
-                    }
-                    else
-                    {
-                        chrome.PageWidget.CollectPaintedRegions(regions);
-                    }
-                    // A region in view whose tooltip holds a leg's own three lines, which a row's brief does not.
                     var tips = data.Flights.Lines.Select(l => l.TipOf("overlap-check-with-a-leg-name-that-is-long")?.Text).OfType<string>().ToList();
-                    var at = regions.FindIndex(r => r.Tooltip is { } tip && tips.Any(t => tip.Contains(t, StringComparison.Ordinal)) && r.Width > 0 && r.Y >= 0 && r.Y < height - 40);
+                    // Draws the window and finds a region in view whose tooltip holds a leg's own three lines, which a row's brief does not.
+                    int Find()
+                    {
+                        chrome.Render(data.Sessions, data.Flights, PageTextOverlapTests.CardsOf(data, page), data.Jobs, data.Fleet, data.Repos, data.PullRequests, window, data.Machines, null, data.Spend, PageTextOverlapTests.DesignsOf(data, page));
+                        regions.Clear();
+                        if (page == "cards panel")
+                        {
+                            // A card's own link to its leg: the page beside the panel, and the panel's watchtower line, name the same legs.
+                            chrome.Cards.CollectPaintedRegions(regions);
+                            regions.RemoveAll(r => r.Result is not HitResult.ButtonHit { Action: var action } || !action.StartsWith("card:", StringComparison.Ordinal));
+                        }
+                        else
+                        {
+                            chrome.PageWidget.CollectPaintedRegions(regions);
+                        }
+                        return regions.FindIndex(r => r.Tooltip is { } tip && tips.Any(t => tip.Contains(t, StringComparison.Ordinal)) && r.Width > 0 && r.Y >= 0 && r.Y < height - 40);
+                    }
+
+                    var at = Find();
+                    // The chat opens at its end: turned up, a notch at a time and at most to its start, until a message that names a leg is in view.
+                    for (var notch = 0; notch < 200 && at < 0 && page == "chat"; notch++)
+                    {
+                        var (x, y) = (width / 4f, height / 2f);
+                        chrome.Chat.ScrollTargetAt(x, y).ShouldNotBeNull("the chat's list scrolls under the pointer").HandleInput(new InputEvent.Scroll(1f, x, y));
+                        at = Find();
+                    }
                     at.ShouldBeGreaterThanOrEqualTo(0, $"{page} at {width} wide paints no region with a leg's tip");
                     var region = regions[at];
                     chrome.Tooltips.Render(new TooltipRequest(region.Tooltip ?? "", new RectF32(region.X, region.Y, region.Width, region.Height)) { Side = region.TooltipSide ?? Layout.DockSide.Bottom }, window);
