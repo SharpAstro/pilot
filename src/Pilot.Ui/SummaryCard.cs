@@ -144,7 +144,13 @@ internal sealed class SummaryCard
     private const float PadX = 14f;
     private const float PadY = 10f;
 
-    private (string Source, Palette Palette, Layout.Node Node)? _parsed;
+    private (string Source, Palette Palette, Layout.Node Parsed, Layout.Node Shown, LegBook? Book)? _parsed;
+
+    /// <summary>How many times the kept Markdown was walked for the legs it names (#954): a repeated frame with the same book adds none.</summary>
+    internal int Walks { get; private set; }
+
+    /// <summary>How many times the kept Markdown was parsed.</summary>
+    internal int Parses { get; private set; }
 
     /// <summary>
     /// The Markdown style of a card on <paramref name="p"/>: body in the palette's body colour, headings and strong in its bright,
@@ -212,7 +218,7 @@ internal sealed class SummaryCard
     /// The card for <paramref name="ask"/> on <paramref name="p"/>: null where there is nothing to show and no node to ask (a
     /// snapshot file with no summary), so nothing greyed out forever.
     /// </summary>
-    public Layout.Node? Build(SummaryBoard? board, SummaryAsk ask, Palette p, DateTimeOffset now)
+    public Layout.Node? Build(SummaryBoard? board, SummaryAsk ask, Palette p, DateTimeOffset now, LegBook? legs = null)
     {
         if (board is null)
         {
@@ -245,7 +251,7 @@ internal sealed class SummaryCard
             Layout.Builder.HStack(statusLine.WStar().HStar()).RowH(StatusHeight),
             AtReadingWidth(row is null
                 ? WrappedProse.Of(EmptyText(ask), 13f, p.Body)
-                : Parsed(row.Markdown, p)),
+                : Parsed(row.Markdown, p, legs)),
         };
         return Layout.Builder.VStack([.. rows]).WithGap(Gap).Pad(PadX, PadY).Bg(p.PanelBg).WStar().HAuto();
     }
@@ -259,16 +265,32 @@ internal sealed class SummaryCard
             ? "Nothing made yet. While this window is attached, the watchtower makes the summary of what needs you and where each flight is, and keeps it current. Press Refresh to ask for one now."
             : "Nothing made yet. Press Refresh to ask the watchtower for one now; it is not remade by itself.";
 
-    // The kept Markdown as a tree, parsed once while it stays the same: the page is built every frame, and a node is immutable.
-    private Layout.Node Parsed(string source, Palette p)
+    // The kept Markdown as a tree, parsed once while it stays the same: the page is built every frame, and a node is immutable. The legs it names carry
+    // their tips (#954): the walk is made once for the book it was made with, and never for a summary with no word that could name a leg.
+    internal Layout.Node Parsed(string source, Palette p, LegBook? legs)
     {
+        var names = legs is { Count: > 0 } && LegWords.MayName(source);
         if (_parsed is { } held && held.Source == source && ReferenceEquals(held.Palette, p))
         {
-            return held.Node;
+            if (!names || ReferenceEquals(held.Book, legs))
+            {
+                return held.Shown;
+            }
+            Walks++;
+            var walked = new LegText(legs ?? LegBook.Empty).Walk(held.Parsed);
+            _parsed = held with { Shown = walked, Book = legs };
+            return walked;
         }
+        Parses++;
         var node = Layout.Builder.Markdown(source, Style(p));
-        _parsed = (source, p, node);
-        return node;
+        var shown = node;
+        if (names)
+        {
+            Walks++;
+            shown = new LegText(legs ?? LegBook.Empty).Walk(node);
+        }
+        _parsed = (source, p, node, shown, names ? legs : null);
+        return shown;
     }
 
     private static Layout.Node Button(SummaryBoard board, SummaryAsk ask, SummaryRow? row, bool running, Palette p)

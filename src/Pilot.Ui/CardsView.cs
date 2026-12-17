@@ -908,7 +908,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     }
 
     /// <summary>One line of words in a wrap capped at one line: it ends in an ellipsis where the panel is narrower than the text (even by a cell), whole on hover.</summary>
-    private static Layout.Node NameLine(string text) => WrappedProse.Of(text, 11f, Dim, maxLines: 1).WithTooltip(text, Layout.DockSide.Left);
+    /// <remarks>A session's name in it that is a leg's worker carries the leg's tip (#954), as the same name does on the Sessions page.</remarks>
+    private Layout.Node NameLine(string text) => WrappedProse.Of(text, 11f, Dim, maxLines: 1, legs: new LegText(Legs, null, Layout.DockSide.Left)).WithTooltip(text, Layout.DockSide.Left);
 
     /// <summary>The watchtower's block: who it is, how it is, and its Remote Control link.</summary>
     private List<Layout.Node> Watchtower(SessionRow row)
@@ -1415,37 +1416,16 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     private static Layout.Node Whole(Layout.Node node, string text, bool cut) => cut ? node.WithTooltip(text, Layout.DockSide.Left) : node;
 
-    private static readonly char[] SentencePunctuation = ['\'', '"', '`', '(', ')', ',', '.', ':', ';', '!', '?'];
-
-    /// <summary>
-    /// Whether <paramref name="word"/> names the leg: its <c>code/leg</c>, or its bare name right after the word "leg" ("Redo leg parser").
-    /// A bare name elsewhere is an ordinary word of the sentence ("The review of ..."), which the leg's name only happens to equal.
-    /// </summary>
-    private static bool NamesLeg(string word, string? previous, CardLeg leg)
-    {
-        var bare = word.Trim(SentencePunctuation);
-        return bare == leg.ToString() || (bare == leg.Leg && string.Equals(previous?.Trim(SentencePunctuation), "leg", StringComparison.OrdinalIgnoreCase));
-    }
-
-    /// <summary>Whether the text names the leg in a way <see cref="NamesLeg"/> links.</summary>
-    private static bool LegWord(string text, CardLeg leg)
-    {
-        string? previous = null;
-        foreach (var word in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (NamesLeg(word, previous, leg))
-            {
-                return true;
-            }
-            previous = word;
-        }
-        return false;
-    }
+    /// <summary>The legs the window knows (<see cref="PilotChrome{TSurface}.Legs"/>): a leg named in a card's text says what the leg is for, its state and its flight.</summary>
+    public LegBook Legs { get; set; } = LegBook.Empty;
 
     private Layout.Node LegLink(CardRow card, CardLeg leg, string text, float size) =>
-        Layout.Builder.Text(text, size, Link)
+        LegName.WithLegTip(Layout.Builder.Text(text, size, Link)
             .BgHover(CardHover)
-            .Follows(new HitResult.ButtonHit($"card:{card.Id}:leg"), _ => OnLeg?.Invoke(leg.Code, leg.Leg));
+            .Follows(new HitResult.ButtonHit($"card:{card.Id}:leg"), _ => OnLeg?.Invoke(leg.Code, leg.Leg)), null, Legs.Tip(leg.Code, leg.Leg), Layout.DockSide.Left);
+
+    /// <summary>What a card's words are built with: the legs its text names with their tips, and the link the first mention of its own leg becomes.</summary>
+    private sealed record CardLinks(LegText Legs, Func<float, Func<string, LegNamed, Layout.Node?>> Link);
 
     /// <summary>The card's title as shown: a landed flight's starts with 🛬. The node's title is left as it raised it.</summary>
     internal static string Titled(CardRow card) => card.Kind == "landed" ? Palette.Glyph("🛬", "✈") + " " + card.Title : card.Title;
@@ -1490,25 +1470,20 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var leg = CardLeg.Of(card);
         // The first place the leg's name is in the title or the summary is the link; a later one is plain, so one card has one link to its leg.
         var linked = false;
-        Func<float, Func<string, Layout.Node?>> linker = size =>
+        var legs = new LegText(Legs, leg?.Code, Layout.DockSide.Left, leg is { } own ? new CardLegLookup(Legs, own) : null);
+        var linker = new CardLinks(legs, size => (word, hit) =>
         {
-            string? previous = null;
-            return word =>
-        {
-            var before = previous;
-            previous = word;
-            if (linked || leg is not { } about || !NamesLeg(word, before, about))
+            if (linked || leg is not { } about || hit.Code != about.Code || hit.Leg != about.Leg)
             {
                 return null;
             }
             linked = true;
             // Always read as code/leg: a bare leg name in the node's sentence ("Redo leg parser ...") is shown with its flight, as the TUI has no hover to say which.
             var shown = word.TrimEnd();
-            var bare = shown.Trim('\'', '"', '`', '(', ')', ',', '.', ':', ';', '!', '?');
+            var bare = LegWords.Bare(shown);
             var at = shown.IndexOf(bare, StringComparison.Ordinal);
             return LegLink(card, about, shown[..at] + about + shown[(at + bare.Length)..] + " ", size).WAuto();
-            };
-        };
+        });
         // The page's row is the toast's frame (NotificationToast): its own text sizes, the node and time at its right, and no kind line.
         var titleSize = !full ? 14f : closed ? NotificationToast.ClosedTitleSize : NotificationToast.OpenTitleSize;
         var summarySize = full ? NotificationToast.SummarySize : 12f;
@@ -1545,8 +1520,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             // Drawn whole, each of its lines a paragraph (CardSummaryLines): a design card's question, each option by its tag and why it
             // rings read as a list, never run together and never cut with the rest only on hover (the owner, 2026-11-22).
             lines.Add(toast
-                ? WrappedProse.Of(summary, 12f, Dim, ToastSummaryLines, selectable: false)
-                : Whole(WrappedProse.Lines(CardSummaryLines.Of(WrappedProse.Bound(summary, SummaryChars)), summarySize, closed && !merged ? closedInk : Body, linker(summarySize)), summary, summary.Length > SummaryChars));
+                ? WrappedProse.Of(summary, 12f, Dim, ToastSummaryLines, selectable: false, legs: linker.Legs)
+                : Whole(WrappedProse.Lines(CardSummaryLines.Of(WrappedProse.Bound(summary, SummaryChars)), summarySize, closed && !merged ? closedInk : Body, legs: linker.Legs, legLink: linker.Link(summarySize)), summary, summary.Length > SummaryChars));
         }
         // The leg's name was not in the words above: a small link row of its own, so the leg is one click away all the same.
         if (leg is { } ofLeg && !linked)
@@ -1586,13 +1561,13 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 {
                     // Written as markdown (a review's headings, tables and code), drawn as markdown, not flattened (#1441). Only behind a fold the
                     // person opened, or on the full card: a card with no summary shows its detail at once, and that stays capped prose.
-                    lines.Add(_markdown.Of(detail));
+                    lines.Add(_markdown.Of(detail, legs));
                 }
                 else if (card.Kind == CardKinds.WatchtowerAsk || full)
                 {
                     // An ask's detail is the whole call its Allow runs: drawn whole, uncapped, so the tail of a long command is seen (PIL855).
                     // The full card draws any detail so, each of its lines a paragraph, as the panel's fold would cut it.
-                    lines.Add(full ? WrappedProse.Lines(detail.Split('\n'), NotificationToast.SummarySize, Body) : WrappedProse.Of(detail, 11f, Body));
+                    lines.Add(full ? WrappedProse.Lines(detail.Split('\n'), NotificationToast.SummarySize, Body, legs: legs) : WrappedProse.Of(detail, 11f, Body, legs: legs));
                 }
                 else
                 {
@@ -1603,19 +1578,19 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                     if (summary is not null)
                     {
                         // The person opened the Detail fold to read it: the whole detail at once, a merge card's too (bounded in characters).
-                        lines.Add(Whole(WrappedProse.Lines(WrappedProse.Bound(detail, SummaryChars).Split('\n'), 11f, Body), detail, detail.Length > SummaryChars));
+                        lines.Add(Whole(WrappedProse.Lines(WrappedProse.Bound(detail, SummaryChars).Split('\n'), 11f, Body, legs: legs), detail, detail.Length > SummaryChars));
                     }
                     else if (!cutDetail)
                     {
-                        lines.Add(WrappedProse.Paragraphs(detail, 11f, Body, cap, LineChars));
+                        lines.Add(WrappedProse.Paragraphs(detail, 11f, Body, cap, LineChars, legs));
                     }
                     else if (TextOpenOn(card.Id, "detail"))
                     {
-                        lines.Add(Unfoldable(Whole(WrappedProse.Lines(WrappedProse.Bound(detail, SummaryChars).Split('\n'), 11f, Body), detail, detail.Length > SummaryChars), card.Id, "detail"));
+                        lines.Add(Unfoldable(Whole(WrappedProse.Lines(WrappedProse.Bound(detail, SummaryChars).Split('\n'), 11f, Body, legs: legs), detail, detail.Length > SummaryChars), card.Id, "detail"));
                     }
                     else
                     {
-                        lines.Add(Folded(Whole(WrappedProse.Paragraphs(detail, 11f, Body, cap, LineChars), detail, true), card.Id, "detail",
+                        lines.Add(Folded(Whole(WrappedProse.Paragraphs(detail, 11f, Body, cap, LineChars, legs), detail, true), card.Id, "detail",
                             dropped: detail.Split('\n').Count(l => !string.IsNullOrWhiteSpace(l)) > cap));
                     }
                 }
@@ -1907,12 +1882,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     }
 
     /// <summary>The Notifications page's closed row: one quiet line in the toast's frame toned toward the plain ground (icon, title, the summary in the middle, node and time at the right), with no buttons and no Close.</summary>
-    private Layout.Node ClosedRow(CardRow card, NodeMark? node, NotificationSeverity severity, RGBAColor32 fill, RGBAColor32 ink, Func<float, Func<string, Layout.Node?>> linker,
+    private Layout.Node ClosedRow(CardRow card, NodeMark? node, NotificationSeverity severity, RGBAColor32 fill, RGBAColor32 ink, CardLinks linker,
         float titleSize, float summarySize, string meta, NotificationsColors tokens, string? gridMeta = null)
     {
-        var title = WrappedProse.Of(Titled(card), titleSize, ink, 0, linker(titleSize));
+        var title = WrappedProse.Of(Titled(card), titleSize, ink, 0, legs: linker.Legs, legLink: linker.Link(titleSize));
         var said = string.Join(' ', CardSummaryLines.Of(WrappedProse.Bound(card.Summary ?? "", SummaryChars)));
-        Layout.Node summary = said.Length > 0 ? WrappedProse.Of(said, summarySize, ink) : Layout.Builder.Spacer();
+        Layout.Node summary = said.Length > 0 ? WrappedProse.Of(said, summarySize, ink, legs: linker.Legs, legLink: linker.Link(summarySize)) : Layout.Builder.Spacer();
         // The one image the node keeps for a card (an overlap's screenshot) stays reachable once the card is closed: its thumbnail under the summary.
         if (card.Attachment is { Length: > 0 } image && card.AttachmentExt is { Length: > 0 } imageExt)
         {
@@ -1977,7 +1952,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     internal Layout.Node PanelCard(CardRow card, NodeMark? node, bool closed = false) => Card(card, node, closed, fit: CardFit.Panel);
 
     /// <summary>The card's title, wrapped to <see cref="TitleLines"/> lines, with the whole text on hover where the cap could cut it.</summary>
-    private Layout.Node Title(CardRow card, Func<float, Func<string, Layout.Node?>> linker, RGBAColor32 ink, float size = 14f)
+    private Layout.Node Title(CardRow card, CardLinks linker, RGBAColor32 ink, float size = 14f)
     {
         // The whole title is on hover where the cap (three lines) could cut it.
         var cut = card.Title.Length > TitleFits;
@@ -1999,12 +1974,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         if (!cut)
         {
-            return WrappedProse.Of(Titled(card), size, ink, TitleLines, linker(size), lineChars: LineChars);
+            return WrappedProse.Of(Titled(card), size, ink, TitleLines, legs: linker.Legs, legLink: linker.Link(size), lineChars: LineChars);
         }
         // A cut plain title is read whole in place by a click (the TUI has no hover), and folds again by a second; bounded in characters.
         return TextOpenOn(card.Id, "title")
-            ? Unfoldable(WrappedProse.Of(WrappedProse.Bound(Titled(card), SummaryChars), size, ink, 0, linker(size)), card.Id, "title")
-            : Folded(Whole(WrappedProse.Of(Titled(card), size, ink, TitleLines, linker(size), lineChars: LineChars), card.Title, cut), card.Id, "title");
+            ? Unfoldable(WrappedProse.Of(WrappedProse.Bound(Titled(card), SummaryChars), size, ink, 0, legs: linker.Legs, legLink: linker.Link(size)), card.Id, "title")
+            : Folded(Whole(WrappedProse.Of(Titled(card), size, ink, TitleLines, legs: linker.Legs, legLink: linker.Link(size), lineChars: LineChars), card.Title, cut), card.Id, "title");
     }
 
     /// <summary>

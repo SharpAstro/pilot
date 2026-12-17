@@ -12,10 +12,17 @@ internal static class WrappedProse
     /// punctuation) with a node of its own, drawn in the word's place: a link in the middle of the sentence. <paramref name="selectable"/>
     /// marks each word's run selectable, for the page whose host offers a selection (a word is a region; the copy joins them as the page reads).
     /// </summary>
-    public static Layout.Node Of(string text, float size, RGBAColor32 color, int maxLines = 0, Func<string, Layout.Node?>? link = null, bool selectable = true, int lineChars = 0, bool bold = false)
+    public static Layout.Node Of(string text, float size, RGBAColor32 color, int maxLines = 0, Func<string, Layout.Node?>? link = null, bool selectable = true, int lineChars = 0, bool bold = false, LegText? legs = null, Func<string, LegNamed, Layout.Node?>? legLink = null)
     {
-        var words = (maxLines > 0 && lineChars > 0 ? Bound(text, maxLines * lineChars) : text).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-            .SelectMany(word => link?.Invoke(word) is { } linked ? [linked] : Pieces(word).Select(piece => bold ? Layout.Builder.Text(piece, size, color).Bold().WAuto().Selectable(selectable) : Layout.Builder.Text(piece, size, color).WAuto().Selectable(selectable)))
+        var split = (maxLines > 0 && lineChars > 0 ? Bound(text, maxLines * lineChars) : text).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        // The words that name a leg (#954) carry its tip, each piece of a long one too.
+        var named = legs is { } book && LegWords.MayName(text) ? book.Scan(split) : null;
+        var words = split
+            .SelectMany((word, i) => link?.Invoke(word) is { } linked ? [linked] : named?[i] is { } mentioned && legLink?.Invoke(word, mentioned) is { } own ? [own] : Pieces(word).Select(piece =>
+            {
+                var leaf = (bold ? Layout.Builder.Text(piece, size, color).Bold() : Layout.Builder.Text(piece, size, color)).WAuto().Selectable(selectable);
+                return named?[i] is { } hit && legs is not null ? legs.Tip(leaf, hit, LegWords.Bare(word)) : leaf;
+            }))
             .ToArray();
         var wrap = Layout.Builder.WrapH(words).WithLineGap(size * 0.2f);
         return (maxLines > 0 ? wrap.WithMaxLines(maxLines, ellipsis: true) : wrap).WStar();
@@ -147,10 +154,10 @@ internal static class WrappedProse
     /// Lines of text, each its own wrapped paragraph and none cut: a list read as a list (a design card's options, a whole detail). The
     /// caller bounds the text; <paramref name="link"/> is as in <see cref="Of"/>.
     /// </summary>
-    public static Layout.Node Lines(IEnumerable<string> lines, float size, RGBAColor32 color, Func<string, Layout.Node?>? link = null)
+    public static Layout.Node Lines(IEnumerable<string> lines, float size, RGBAColor32 color, Func<string, Layout.Node?>? link = null, LegText? legs = null, Func<string, LegNamed, Layout.Node?>? legLink = null)
     {
         // Each line a paragraph of its own, uncapped, the gap between them as in Paragraphs. One line is that paragraph alone.
-        var rows = lines.Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => Of(l, size, color, link: link)).ToArray();
+        var rows = lines.Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => Of(l, size, color, link: link, legs: legs, legLink: legLink)).ToArray();
         return rows.Length == 1 ? rows[0] : Layout.Builder.VStack(rows).WithGap(2f).WStar().HAuto();
     }
 
@@ -158,10 +165,10 @@ internal static class WrappedProse
     /// Lines of text, each its own wrapped paragraph (an explicit newline stays a break), together at most
     /// <paramref name="maxLines"/> lines tall: the first paragraph gets what the others leave of the cap, the others one each.
     /// </summary>
-    public static Layout.Node Paragraphs(string text, float size, RGBAColor32 color, int maxLines, int lineChars = 0)
+    public static Layout.Node Paragraphs(string text, float size, RGBAColor32 color, int maxLines, int lineChars = 0, LegText? legs = null)
     {
         var lines = (lineChars > 0 ? Bound(text, maxLines * lineChars * 2) : text).Split('\n').Where(l => !string.IsNullOrWhiteSpace(l)).Take(maxLines).ToArray();
-        var rows = lines.Select((l, i) => Of(l, size, color, i == 0 ? maxLines - (lines.Length - 1) : 1, lineChars: lineChars)).ToArray();
+        var rows = lines.Select((l, i) => Of(l, size, color, i == 0 ? maxLines - (lines.Length - 1) : 1, lineChars: lineChars, legs: legs)).ToArray();
         // Gap of 2 design units between paragraphs, a literal the way the views' other fixed gaps are.
         return Layout.Builder.VStack(rows).WithGap(2f).WStar().HAuto();
     }
