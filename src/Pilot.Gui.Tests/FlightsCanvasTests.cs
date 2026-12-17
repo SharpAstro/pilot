@@ -364,7 +364,7 @@ public sealed class FlightsCanvasTests
     {
         var (renderer, view) = Show(FlightsViewMode.Canvas, 1280, Lines(Flight("A")), v => v.CanCommand = true);
         using var _ = renderer;
-        var airport = Region(view, t => t.StartsWith("A/drawing: flying"));
+        var airport = Region(view, t => t.StartsWith("drawing: g\nflying", StringComparison.Ordinal) && t.Split('\n')[2].StartsWith("A ", StringComparison.Ordinal));
 
         airport.OnContextMenu.ShouldNotBeNull().Invoke(Right(airport));
 
