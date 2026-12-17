@@ -269,7 +269,7 @@ public sealed class ChoiceCostsTests
     [Fact]
     public void TheCostIsLeftOffTheWireWhenUnsetAndRoundTripsWhenSet()
     {
-        CardRow Card(CardChoice choice) => new() { Id = "c1", Bin = CardBin.ForYou, Kind = "worker-ended", Subject = "flight/PIL1/parser", Title = "It ended", At = DateTimeOffset.UnixEpoch, Choices = [choice] };
+        CardRow Card(CardChoice choice) => new() { Id = "c1", Bin = CardBin.ForYou, Kind = "worker-ended", Subject = "flight/PIL1/parser", Title = "It ended", At = DateTimeOffset.UnixEpoch, State = CardState.Open, Choices = [choice] };
         var bare = System.Text.Json.JsonSerializer.Serialize(Card(Redo("PIL1", "parser")), PilotJsonContext.Default.CardRow);
         bare.ShouldNotContain("cost", Case.Insensitive);
         var json = System.Text.Json.JsonSerializer.Serialize(Card(Redo("PIL1", "parser") with { Cost = "About 1k tokens." }), PilotJsonContext.Default.CardRow);
