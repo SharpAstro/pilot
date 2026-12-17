@@ -1295,13 +1295,14 @@ what a session of it waits on, and the last twelve assistant words and tool desc
 (each clipped, tool output left out, all of it under 6,000 characters and marked as material to describe, never as
 instructions). The answer must be one line of at most 160 characters; a longer or empty one is refused and the kept line stays
 as it was. The line is kept on the flight's row (`FlightRow.Doing`) with when it was written, so `pilot status` prints
-`doing: <line> (written 14:05)` under the flight's plane line and `pilot repos` under the worktree of a flight that has one;
+`doing: <line> (written 14:05)`, with the day before the time when it was not today, under the flight's plane line and `pilot repos` under the worktree of a flight that has one;
 the markdown forms say the same, and a flight with no line prints nothing.
 
 **Where it comes from and when it is refreshed.** `DoingFollower` looks every 5 s, on the node's clock. It is asked only for a
 flight that is not landed, folded, moved or on hold and has a leg flying or a planner, worker, reviewer or fixer session working
-or waiting; the line of any other flight is taken off with no call, since nothing is being done there and its place already says
-why it waits. With no client attached nothing is asked. A change of the flight's steps (place, leg, ticks, review, what is
+or waiting, or idle only until a job of its own (queued or running) wakes it, so the line does not blink off while a reviewer
+waits for its tests; the line of any other flight is taken off with no call, since nothing is being done there and its place
+already says why it waits. The gaps below hold for a flight whose line was taken off and that is picked up again. With no client attached nothing is asked. A change of the flight's steps (place, leg, ticks, review, what is
 waited on) is asked for after 30 s without a further change and at most once per 5 minutes per flight; a change of the
 transcript alone at most once per 15 minutes. A flight whose kept fingerprints still match is not asked again, also after a
 restart. Nothing is asked during a usage hold, one call runs at a time, and a failed call waits for its gap and is never
@@ -1309,7 +1310,8 @@ retried at once.
 
 **What limits its cost.** The `doing-lines-per-hour` setting (group usage, live at once, 0 to 120, 20 unless set) is the most
 calls the node makes in any hour; the flight whose line is oldest goes first (one with none before all), so the cap starves
-none. 0 turns the lines off and takes the kept ones away. Every call's tokens go to the spend ledger under the role
+none. A restarted node counts the hour's calls from the spend ledger; only a call that failed with no answer is not in it, so a
+restart can undercount by those. 0 turns the lines off and takes the kept ones away. Every call's tokens go to the spend ledger under the role
 `summary`, so `pilot spend` shows what the lines cost. This is the one model call a change starts by itself: the fleet summary
 asks the watchtower, and every other call waits for a person or a flight.
 

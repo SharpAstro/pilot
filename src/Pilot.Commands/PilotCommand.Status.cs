@@ -195,7 +195,7 @@ public static partial class PilotCommand
             text.AppendLine($"  plane {flight.Worktree} on {flight.Branch}{(flight.PullRequestUrl is { } url ? $", PR {url}" : "")}{(FlightWaiting.BranchText(flight) is { } branchText ? $"; {branchText}" : "")}");
             if (flight.Doing is { } doing)
             {
-                text.AppendLine($"  {DoingText.Line(doing, zone)}");
+                text.AppendLine($"  {DoingText.Line(doing, zone, now)}");
             }
             foreach (var followUp in flight.RepoFollowUps)
             {

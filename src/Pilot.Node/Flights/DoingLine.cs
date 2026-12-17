@@ -200,7 +200,7 @@ public sealed class ClaudeDoingModel(string folder) : IDoingModel
 }
 
 /// <summary>
-/// Makes a flight's doing line and keeps it on <see cref="FlightRow.Doing"/>. Nothing calls it yet: when it is asked for is the next leg's.
+/// Makes a flight's doing line and keeps it on <see cref="FlightRow.Doing"/>. <see cref="DoingFollower"/> says when it is asked for.
 /// A refused answer keeps the line as it was; every call's usage goes to the spend ledger under the role <see cref="Role"/>.
 /// </summary>
 public sealed class DoingLines(NodeState state, IDoingModel model, TimeProvider time, SpendLedger? ledger = null, Func<string, IReadOnlyList<TranscriptEntry>?>? transcript = null)
@@ -243,13 +243,20 @@ public sealed class DoingLines(NodeState state, IDoingModel model, TimeProvider 
         return (doing, null);
     }
 
+    // The ledger's session of a flight's calls: this and the flight's code.
+    private const string BookedAs = "doing-";
+
+    /// <summary>The calls for a doing line the ledger booked after <paramref name="from"/>, the refused answers too; a call that failed with no answer is not booked. Empty with no ledger.</summary>
+    public IReadOnlyList<(string Flight, DateTimeOffset At)> CallsSince(DateTimeOffset from) =>
+        [.. (ledger?.Entries() ?? []).Where(e => e.At > from && e.Flight is not null && e.Session.StartsWith(BookedAs, StringComparison.Ordinal)).Select(e => (e.Flight ?? "", e.At))];
+
     private void Book(string flight, SummaryAnswer answer)
     {
         if (ledger is null)
         {
             return;
         }
-        var id = $"doing-{flight}";
+        var id = BookedAs + flight;
         ledger.Record(id, id, new SessionRoleInfo(SessionRole.AdHoc, flight, null, null), Role, 0,
             [new SpendMessage($"{id}-{Guid.NewGuid():N}", answer.Usage, null, model.Model, null)], time.GetUtcNow());
     }

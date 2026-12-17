@@ -68,6 +68,7 @@ public sealed class DoingFollowerTests
     private readonly GatedModel _model = new();
     private readonly DoingLines _lines;
     private readonly DoingFollower _follower;
+    private readonly SpendLedger _ledger = new();
     private List<TranscriptEntry> _talk = [Say(0, "Reading the code")];
     private int _perHour = 20;
     private bool _held;
@@ -75,7 +76,7 @@ public sealed class DoingFollowerTests
     public DoingFollowerTests()
     {
         _state = new NodeState(new InMemoryJournal(), _time);
-        _lines = new DoingLines(_state, _model, _time, new SpendLedger(), _ => _talk);
+        _lines = new DoingLines(_state, _model, _time, _ledger, _ => _talk);
         _follower = new DoingFollower(_state, _lines, _time) { PerHour = () => _perHour, Held = () => _held };
     }
 
@@ -103,9 +104,22 @@ public sealed class DoingFollowerTests
         Checklist = [new CheckItem { Text = "Read the code", Done = true }, new CheckItem { Text = "Write the tests", Done = tick }],
     });
 
-    private void Work(string code, SessionState state) => _state.PutSession(new SessionRow
+    // A flight with no leg flying: only its reviewer works on it.
+    private void Review(string code)
     {
-        Id = $"s-{code}", SessionId = $"s-{code}-0000", Name = $"se1-{code}-w", Kind = SessionKind.Background, Cwd = "/r", Role = SessionRole.Worker, Flight = code,
+        Fly(code, session: false);
+        _state.PutLeg(new LegRow { Flight = code, Name = "doing-follow", Order = 1, Goal = "Follow", DoneWhen = "x", State = LegState.Done });
+        Work(code, SessionState.Working, SessionRole.Reviewer);
+    }
+
+    private void Job(string owner, JobState state) => _state.PutJob(new JobRow
+    {
+        Id = "j1", Command = "dotnet test", Cwd = "/r", Owner = owner, State = state, LogPath = "/l/j1", Timeout = TimeSpan.FromHours(1), StartedAt = Start,
+    });
+
+    private void Work(string code, SessionState state, SessionRole role = SessionRole.Worker) => _state.PutSession(new SessionRow
+    {
+        Id = $"s-{code}", SessionId = $"s-{code}-0000", Name = $"se1-{code}-w", Kind = SessionKind.Background, Cwd = "/r", Role = role, Flight = code,
         ContextTokens = 0, ContextWindow = 200_000, State = state, SpendWeighted = 0, StartedAt = Start,
     });
 
@@ -323,6 +337,76 @@ public sealed class DoingFollowerTests
         Doing("PIL1").ShouldBeNull();
         await AfterAsync(TimeSpan.FromMinutes(30));
         _model.Calls.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AReviewerThatGoesIdleAndWakesInsideTheGapIsNotAskedForAgain()
+    {
+        using var client = Attach();
+        Review("PIL1");
+        await _follower.StepAsync(Ct);
+        await AfterAsync(TimeSpan.FromSeconds(31));
+        _model.Calls.ShouldBe(1);
+
+        Work("PIL1", SessionState.Idle, SessionRole.Reviewer);
+        await AfterAsync(TimeSpan.FromSeconds(5));
+        Doing("PIL1").ShouldBeNull();
+        Work("PIL1", SessionState.Working, SessionRole.Reviewer);
+        await AfterAsync(TimeSpan.FromSeconds(5));
+        await AfterAsync(TimeSpan.FromSeconds(31));
+        await AfterAsync(TimeSpan.FromMinutes(3));
+        _model.Calls.ShouldBe(1);
+
+        // The gap over, it is asked for: the line was taken off, so there is none to keep.
+        await AfterAsync(TimeSpan.FromMinutes(2));
+        _model.Calls.ShouldBe(2);
+        Doing("PIL1").ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData(JobState.Queued, true)]
+    [InlineData(JobState.Running, true)]
+    [InlineData(JobState.Succeeded, false)]
+    public async Task AnIdleReviewerKeepsItsLineOnlyWhileAJobOfItsOwnIsToWakeIt(JobState job, bool kept)
+    {
+        using var client = Attach();
+        Review("PIL1");
+        (await _lines.MakeAsync("PIL1", Ct)).Error.ShouldBeNull();
+        Work("PIL1", SessionState.Idle, SessionRole.Reviewer);
+        Job("s-PIL1", job);
+        await AfterAsync(TimeSpan.FromSeconds(5));
+        (Doing("PIL1") is not null).ShouldBe(kept);
+
+        Job("s-someone-else", job);
+        await AfterAsync(TimeSpan.FromSeconds(5));
+        Doing("PIL1").ShouldBeNull();
+        _model.Calls.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ARestartCountsTheHoursCallsFromTheLedgerAlsoOfLinesSinceTakenOff()
+    {
+        _perHour = 2;
+        using var client = Attach();
+        Review("PIL1");
+        (await _lines.MakeAsync("PIL1", Ct)).Error.ShouldBeNull();
+        _time.Advance(TimeSpan.FromMinutes(6));
+        (await _lines.MakeAsync("PIL1", Ct)).Error.ShouldBeNull();
+        _state.UpdateFlight("PIL1", f => f with { Doing = null });
+
+        var restarted = new DoingFollower(_state, _lines, _time) { PerHour = () => _perHour };
+        await restarted.StepAsync(Ct);
+        _time.Advance(TimeSpan.FromMinutes(20));
+        await restarted.StepAsync(Ct);
+        await restarted.StepAsync(Ct);
+        _model.Calls.ShouldBe(2);
+
+        // The first of the two leaves the hour.
+        _time.Advance(TimeSpan.FromMinutes(35));
+        await restarted.StepAsync(Ct);
+        _time.Advance(TimeSpan.FromSeconds(31));
+        await restarted.StepAsync(Ct);
+        _model.Calls.ShouldBe(3);
     }
 
     [Fact]

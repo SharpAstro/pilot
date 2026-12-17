@@ -11,7 +11,7 @@ public static partial class PilotCommand
     /// Each tracked repo (every repo with <paramref name="all"/>) a line, its worktrees and open PRs indented under it:
     /// <c>name  branch  clean|dirty  +ahead/-behind (the default branch)  flights</c>.
     /// </summary>
-    internal static string Repos(IReadOnlyList<RepoStatus> rows, bool all, IReadOnlyList<FlightRow>? flights = null, TimeZoneInfo? zone = null)
+    internal static string Repos(IReadOnlyList<RepoStatus> rows, bool all, IReadOnlyList<FlightRow>? flights = null, TimeZoneInfo? zone = null, DateTimeOffset? now = null)
     {
         var text = new System.Text.StringBuilder();
         var shown = rows.Where(r => all || r.Tracked).ToList();
@@ -26,7 +26,7 @@ public static partial class PilotCommand
                 text.AppendLine($"    worktree {tree.Branch ?? "(detached)"}{(tree.Flight is { } f ? $"  {f}" : "")}  {(tree.Dirty ? "dirty" : "clean")}  {tree.Files} {(tree.Files == 1 ? "file" : "files")} +{tree.Added} -{tree.Removed}  {tree.Path}");
                 if (DoingOf(flights, tree.Flight) is { } doing)
                 {
-                    text.AppendLine($"        {DoingText.Line(doing, zone)}");
+                    text.AppendLine($"        {DoingText.Line(doing, zone, now)}");
                 }
             }
             foreach (var pr in repo.PullRequests)

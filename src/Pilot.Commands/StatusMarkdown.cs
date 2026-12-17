@@ -146,7 +146,7 @@ internal static class StatusMarkdown
             text.AppendLine(string.Join(" · ", line)).AppendLine();
             if (flight.Doing is { } doing)
             {
-                text.AppendLine(Text(DoingText.Line(doing, zone))).AppendLine();
+                text.AppendLine(Text(DoingText.Line(doing, zone, now))).AppendLine();
             }
 
             if (flight.RepoFollowUps.Length > 0)

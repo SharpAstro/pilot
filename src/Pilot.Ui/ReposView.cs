@@ -794,10 +794,12 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             cells.Insert(1, ListTable.Top(Layout.Builder.Text("", 12f, Dim)));
         }
+        // The row carries the doing line whole too: a narrow page drops the action column, and the line with it.
         return Table.Row(columns, Layout.Builder.Spacer(), cells, padY: 4f)
             .RowH(WorktreeRowHeight)
             .Bg(WorktreeBg)
-            .BgHover(RowHoverBg);
+            .BgHover(RowHoverBg)
+            .Whole(worktree.DoingTip);
     }
 }
 

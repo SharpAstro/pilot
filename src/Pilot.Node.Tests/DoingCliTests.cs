@@ -34,7 +34,7 @@ public sealed class DoingCliTests
     [Fact]
     public void StatusPrintsTheLineWholeUnderThePlaneLine()
     {
-        var text = PilotCommand.Status(Snapshot(Flight("PIL1", Doing())), zone: TimeZoneInfo.Utc);
+        var text = PilotCommand.Status(Snapshot(Flight("PIL1", Doing())), zone: TimeZoneInfo.Utc, now: At.AddHours(1));
         var lines = text.ReplaceLineEndings("\n").Split('\n').Select(l => l.TrimEnd()).ToList();
         var plane = lines.FindIndex(l => l.StartsWith("  plane /r/w/PIL1", StringComparison.Ordinal));
         plane.ShouldBeGreaterThanOrEqualTo(0);
@@ -42,9 +42,20 @@ public sealed class DoingCliTests
     }
 
     [Fact]
+    public void ALineOfAnEarlierDaySaysTheDay()
+    {
+        var snapshot = Snapshot(Flight("PIL1", Doing()));
+        var next = At.AddHours(12);
+        PilotCommand.Status(snapshot, zone: TimeZoneInfo.Utc, now: next).ShouldContain($"doing: {LongLine} (written Tue 1 Dec 14:05)");
+        StatusMarkdown.Build(snapshot, zone: TimeZoneInfo.Utc, now: next).ShouldContain("(written Tue 1 Dec 14:05)");
+        PilotCommand.Repos([Repo("PIL1")], all: false, snapshot.Flights, TimeZoneInfo.Utc, next).ShouldContain("(written Tue 1 Dec 14:05)");
+        ReposMarkdown.Build([Repo("PIL1")], all: false, snapshot.Flights, TimeZoneInfo.Utc, next).ShouldContain("(written Tue 1 Dec 14:05)");
+    }
+
+    [Fact]
     public void StatusMarkdownSaysTheSameAsALineOfItsOwn()
     {
-        var text = StatusMarkdown.Build(Snapshot(Flight("PIL1", Doing())), zone: TimeZoneInfo.Utc);
+        var text = StatusMarkdown.Build(Snapshot(Flight("PIL1", Doing())), zone: TimeZoneInfo.Utc, now: At.AddHours(1));
         text.ReplaceLineEndings("\n").Split('\n').ShouldContain($"doing: {LongLine} (written 14:05)");
     }
 
@@ -60,7 +71,7 @@ public sealed class DoingCliTests
     public void ReposPrintsTheLineUnderTheWorktreeOfAFlightThatHasOne()
     {
         var flights = new[] { Flight("PIL1", Doing()), Flight("PIL2", null) };
-        var text = PilotCommand.Repos([Repo("PIL1", "PIL2", null)], all: false, flights, TimeZoneInfo.Utc);
+        var text = PilotCommand.Repos([Repo("PIL1", "PIL2", null)], all: false, flights, TimeZoneInfo.Utc, At.AddHours(1));
         var lines = text.ReplaceLineEndings("\n").Split('\n').Select(l => l.TrimEnd()).ToList();
         var first = lines.FindIndex(l => l.Contains("worktree flight/pil1", StringComparison.Ordinal));
         lines[first + 1].ShouldBe($"        doing: {LongLine} (written 14:05)");
@@ -73,7 +84,7 @@ public sealed class DoingCliTests
     public void ReposMarkdownHasADoingColumnWhereAWorktreeFlightHasALine()
     {
         var flights = new[] { Flight("PIL1", Doing()), Flight("PIL2", null) };
-        var text = ReposMarkdown.Build([Repo("PIL1", "PIL2")], all: false, flights, TimeZoneInfo.Utc).ReplaceLineEndings("\n");
+        var text = ReposMarkdown.Build([Repo("PIL1", "PIL2")], all: false, flights, TimeZoneInfo.Utc, At.AddHours(1)).ReplaceLineEndings("\n");
         text.ShouldContain("| Worktree | Flight | Doing | State | Files | Diff | Path |");
         text.ShouldContain($"| PIL1 | {LongLine} (written 14:05) | clean |");
         text.ShouldContain("| PIL2 |  | clean |");

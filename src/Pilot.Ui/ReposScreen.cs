@@ -48,8 +48,8 @@ internal sealed record WorktreeLine
     /// <summary>What its flight is doing now, Haiku's one line (#1854), from the flight's row; null for a worktree of no flight, and for a flight nothing works on.</summary>
     public string? Doing => Flight is { } flight ? FlightLine.DoingOf(flight) : null;
 
-    /// <summary>The whole line and when it was written, as the row's tooltip.</summary>
-    public string? DoingTip => Doing is { } text && Flight is { } flight ? FlightLine.TipOf(text, flight) : null;
+    /// <summary>The whole line and when it was written, as its tooltip; made with the line, so the row changes with it only when the day does.</summary>
+    public string? DoingTip { get; init; }
 
     /// <summary>The live session working in it (its folder, or its flight's), the busiest first; null with none.</summary>
     public SessionLine? Session { get; init; }
@@ -297,6 +297,7 @@ internal sealed record RepoLine
             Branch = status.Branch ?? "detached",
             DiffStat = status is { Files: 0, Added: 0, Removed: 0 } ? "no changes" : $"{status.Files} {(status.Files == 1 ? "file" : "files")} +{status.Added} -{status.Removed}",
             Flight = flight,
+            DoingTip = flight is not null && FlightLine.DoingOf(flight) is { } doing ? FlightLine.TipOf(doing, flight, now) : null,
             Session = line,
             Activity = session?.State switch { SessionState.Working => "working", SessionState.Waiting => "waiting", SessionState.Idle => "idle", _ => "none" },
             LastMessage = session is null || line is null ? "" : session.WaitingFor ?? session.ApiError ?? (line.LastResponse == "none yet" ? "no response yet" : $"last response {line.LastResponse}"),

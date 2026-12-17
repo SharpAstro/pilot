@@ -158,16 +158,16 @@ internal sealed record FlightLine
     /// </summary>
     public string? Doing => Stale is null && Place is not (FlightPlace.OnHold or FlightPlace.Landed or FlightPlace.Moved) ? DoingOf(Row) : null;
 
-    /// <summary>The whole line, then when it was written as a clock time, <c>written 14:05</c> (not an age, so a row is not rebuilt each minute); null with <see cref="Doing"/>.</summary>
-    public string? DoingTip => Doing is { } text ? TipOf(text, Row) : null;
+    /// <summary>The whole line, then when it was written as a clock time, <c>written 14:05</c>, with the day before it when that was not today (not an age, so a row is not rebuilt each minute); null with <see cref="Doing"/>.</summary>
+    public string? DoingTip => Doing is { } text ? TipOf(text, Row, Now) : null;
 
     /// <summary>The line of a flight's row alone (a worktree of the Repos page has no more): null for a landed, folded, moved or held flight, or one with no words.</summary>
     internal static string? DoingOf(FlightRow row) =>
         row is { State: not FlightState.Landed, FoldedInto: null, MovedTo: null, OnHold: null, Doing: { } doing } && doing.Text.ReplaceLineEndings(" ").Trim() is { Length: > 0 } text ? text : null;
 
-    /// <summary><paramref name="text"/> and <c>written 14:05</c> on a line of its own.</summary>
-    internal static string? TipOf(string text, FlightRow row) => row.Doing is { } doing
-        ? $"{text}\nwritten {TimeZoneInfo.ConvertTime(doing.At, TimeZoneInfo.Local).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)}" : null;
+    /// <summary><paramref name="text"/> and <c>written 14:05</c> on a line of its own, with the day when it is not that of <paramref name="now"/> (the time alone when null).</summary>
+    internal static string? TipOf(string text, FlightRow row, DateTimeOffset? now) => row.Doing is { } doing
+        ? $"{text}\nwritten {LocalWhen.Of(doing.At, now ?? doing.At)}" : null;
 
     /// <summary>The last thing that moved the flight with its local time, <c>last: review passed 12:09</c>; null when the node gave none.</summary>
     public string? LastMoveText => Row is { LastMovedAt: { } at, LastMove: { Length: > 0 } move }

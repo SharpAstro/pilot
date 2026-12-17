@@ -178,21 +178,29 @@ public sealed class FlightDoingViewTests
     }
 
     [Fact]
-    public void TheBriefOfTheMapsPlaneAndHomesChipsHasTheLineAfterTheTitleInPlaceOfThePlacesMeaning()
+    public void TheBriefOfTheMapsPlaneAndHomesChipsHasTheLineAfterTheTitleAndKeepsEveryFact()
     {
-        var with = ChipBrief.Flight(FlightDoingWorld.Line(FlightDoingWorld.Flight("DNG001", FlightDoingWorld.Short) with { PullRequest = 7 }));
+        var with = ChipBrief.Flight(FlightDoingWorld.Line(FlightDoingWorld.Flight("DNG001", FlightDoingWorld.Short)));
         with[0].ShouldBe("Flight DNG001 with a title");
         with[1].ShouldBe(FlightDoingWorld.Short);
-        with.Count.ShouldBeLessThanOrEqualTo(ChipBrief.MaxLines);
         with.ShouldNotContain(FlightPlaces.Tooltip(FlightPlace.Flying));
+        with.Count.ShouldBeLessThanOrEqualTo(ChipBrief.MaxLines);
 
         var without = ChipBrief.Flight(FlightDoingWorld.Line(FlightDoingWorld.Flight("DNG003", null)));
         without.ShouldNotContain(FlightDoingWorld.Short);
         without[1].ShouldStartWith("DNG003");
 
-        var long160 = ChipBrief.Flight(FlightDoingWorld.Line(FlightDoingWorld.Flight("DNG002", FlightDoingWorld.Long)));
-        long160[1].ShouldBe(FlightDoingWorld.Long);
-        long160.Count.ShouldBeLessThanOrEqualTo(ChipBrief.MaxLines);
+        // The line is one more, never in a fact's place: with it and without it the brief says the same of the PR, its review and a failed move.
+        const string failure = "DE1 refused DNG002. Turn accept-fleet-flights on at DE1, then Retry move.";
+        var busy = FlightDoingWorld.Flight("DNG002", FlightDoingWorld.Long) with
+        {
+            PullRequest = 7, MoveFailure = failure, Review = new ReviewRow { State = ReviewState.Passed, Reviewer = "se1-dng002-review", StartedAt = Live.At },
+        };
+        var said = ChipBrief.Flight(FlightDoingWorld.Line(busy));
+        said[1].ShouldBe(FlightDoingWorld.Long);
+        said.ShouldContain("PR #7 · review passed");
+        said.ShouldContain(failure);
+        said.Where(l => l != FlightDoingWorld.Long).ShouldBe(ChipBrief.Flight(FlightDoingWorld.Line(busy with { Doing = null })));
     }
 
     [Theory]
@@ -209,7 +217,7 @@ public sealed class FlightDoingViewTests
         var repos = chrome.Repos;
         repos.Tracker = new BackgroundTaskTracker();
         var screen = new ReposScreen(RepoLine.Build(SessionsCapture.LoadRepos(SessionsCapture.ReposSamplePath),
-            [FlightDoingWorld.Flight("ORB204", FlightDoingWorld.Long), FlightDoingWorld.Flight("ORB190", null)], [], [], [], Live.At), "live", Live.At);
+            [FlightDoingWorld.Flight("ORB204", FlightDoingWorld.Long), FlightDoingWorld.Flight("ORB190", null)], [], [], [], FlightDoingWorld.Now), "live", FlightDoingWorld.Now);
         repos.ExpandAll(screen);
         var worktrees = screen.Lines.SelectMany(l => l.Worktrees).ToList();
         var doing = worktrees.Single(w => w.FlightCode == "ORB204");
@@ -223,9 +231,35 @@ public sealed class FlightDoingViewTests
         {
             arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().ShouldContain(t => t.Value.StartsWith(FlightDoingWorld.LongHead, StringComparison.Ordinal));
         }
-        // Its row keeps its height whatever it says: the rows of the other worktrees are the same fixed height.
-        var rows = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.StartsWith("↳ ", StringComparison.Ordinal)).Select(a => a.Bounds.Y).Order().ToList();
-        rows.Count.ShouldBeGreaterThan(1);
+        // The whole line and its time are on hover at every width: on the line itself where its column shows, and on the row where a narrow page drops that column.
+        var tip = $"{FlightDoingWorld.Long}\nwritten {FlightDoingWorld.Written}";
+        doing.DoingTip.ShouldBe(tip);
+        var carriers = arranged.Where(a => a.Node.Tooltip == tip).ToList();
+        carriers.Count.ShouldBe(width >= 1000 ? 2 : 1);
+        var branch = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value == $"↳ {doing.Branch}").Bounds;
+        var row = carriers.MaxBy(a => a.Bounds.Width).Bounds;
+        (row.X <= branch.X && row.Y <= branch.Y && row.X + row.Width >= branch.X + branch.Width && row.Y + row.Height >= branch.Y + branch.Height).ShouldBeTrue("the row's tooltip covers its branch cell");
+
+        // No row moves as a line comes or goes: every worktree sits where it does when no flight has a line.
+        var bare = new ReposScreen(RepoLine.Build(SessionsCapture.LoadRepos(SessionsCapture.ReposSamplePath),
+            [FlightDoingWorld.Flight("ORB204", null), FlightDoingWorld.Flight("ORB190", null)], [], [], [], FlightDoingWorld.Now), "live", FlightDoingWorld.Now);
+        var without = Layout.Engine.Arrange(repos.Tree(bare), new Rect<float>(0, 0, width, 1200), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+        Rows(arranged).Count.ShouldBeGreaterThan(1);
+        Rows(arranged).ShouldBe(Rows(without));
+
+        static List<(string, float, float)> Rows(IEnumerable<Layout.ArrangedNode<float>> page) =>
+            [.. page.Select(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.StartsWith("↳ ", StringComparison.Ordinal) ? (t.Value, a.Bounds.Y, a.Bounds.Height) : default).Where(r => r.Item1 is not null)];
+    }
+
+    [Fact]
+    public void ALineOfAnEarlierDaySaysTheDayOnEveryPage()
+    {
+        var next = FlightDoingWorld.Now.AddDays(1);
+        var dated = $"{FlightDoingWorld.Short}\nwritten {LocalWhen.Of(FlightDoingWorld.Now, next)}";
+        dated.ShouldNotBe($"{FlightDoingWorld.Short}\nwritten {FlightDoingWorld.Written}");
+        var row = FlightDoingWorld.Flight("ORB204", FlightDoingWorld.Short);
+        FlightLine.Build([row], [], next).Single().DoingTip.ShouldBe(dated);
+        RepoLine.Build(SessionsCapture.LoadRepos(SessionsCapture.ReposSamplePath), [row], [], [], [], next).SelectMany(l => l.Worktrees).Single(w => w.FlightCode == "ORB204").DoingTip.ShouldBe(dated);
     }
 
     [Fact]
