@@ -267,7 +267,7 @@ internal sealed class SummaryCard
 
     // The kept Markdown as a tree, parsed once while it stays the same: the page is built every frame, and a node is immutable. The legs it names carry
     // their tips (#954): the walk is made once for the book it was made with, and never for a summary with no word that could name a leg.
-    private Layout.Node Parsed(string source, Palette p, LegBook? legs)
+    internal Layout.Node Parsed(string source, Palette p, LegBook? legs)
     {
         var names = legs is { Count: > 0 } && LegWords.MayName(source);
         if (_parsed is { } held && held.Source == source && ReferenceEquals(held.Palette, p))
