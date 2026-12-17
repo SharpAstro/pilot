@@ -1082,6 +1082,11 @@ designer that is working is never ended, and a designer never stops itself (the 
   The command tree hands pictures to its host through `PictureSink` (null for the CLI, which prints lines and, with
   `--output-format rich`, draws them); `McpServer` collects them into `McpContent` items. `DesignRendersMcpTests` covers the
   in-process server, a granted second node and a real `pilot mcp` process over stdio.
+- **Files as bytes (PIL1164).** The read-only `design-files` verb (`design-files design/<id> [version|draft] [held hash]`) answers with the files of a version
+  (the current one by default) or of the draft as relative paths (with `/`) and bytes, plus one SHA-256 over the sorted paths and bytes, so a window on another
+  machine can play a design it has no folder for; asked with the hash it already holds it answers `Unchanged` with no bytes. Only paths `DesignPaths.IsVersionFile`
+  allows are sent, the draft without renders, and `DesignFileCaps` leaves renders past 64 files or 8 MB out and names them, never the document, prototype or screens.
+  `design-show`'s `Folder` and `DraftFolder` paths are only for a program on that machine.
 - **One shared piece.** `src/Pilot.Ui/PrototypeCells.cs` (namespace `Pilot.Cells`, nothing of Pilot.Ui in it) builds a screen's
   tree with `PrototypeTreeBuilder`, arranges it with Console.Lib's `CellMeasureContext.PixelAuthored` and paints it into a
   `CellBuffer`; it exposes the arranged nodes (for `CellLayout.HitTest` and `TextInputs`), the rows as text, the findings, and
