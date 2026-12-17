@@ -5,8 +5,8 @@ internal static class FlightCanvas
 {
     public const float CardWidth = 232f;
     public const float CardHeight = 112f;
-    /// <summary>The grid's card: one line taller, for what a held flight waits for.</summary>
-    public const float GridCardHeight = 130f;
+    /// <summary>The grid's card: one line taller, for what a held flight waits for, and one more for the doing line (#1854), whose room is kept when there is none.</summary>
+    public const float GridCardHeight = 148f;
     public const float GridGap = 36f;
     public const float GapY = 20f;
 

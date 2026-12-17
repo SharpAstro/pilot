@@ -10,7 +10,7 @@ namespace Pilot.Commands;
 /// </summary>
 internal static class ReposMarkdown
 {
-    internal static string Build(IReadOnlyList<RepoStatus> rows, bool all)
+    internal static string Build(IReadOnlyList<RepoStatus> rows, bool all, IReadOnlyList<FlightRow>? flights = null, TimeZoneInfo? zone = null, DateTimeOffset? now = null)
     {
         var shown = rows.Where(r => all || r.Tracked).ToList();
         if (shown.Count == 0)
@@ -30,11 +30,13 @@ internal static class ReposMarkdown
 
             if (repo.Worktrees.Length > 0)
             {
-                text.AppendLine("| Worktree | Flight | State | Files | Diff | Path |");
-                text.AppendLine("| --- | --- | --- | --- | --- | --- |");
+                // The doing column only where a worktree's flight has a line, so a repo with none keeps its table as it was.
+                var doingColumn = repo.Worktrees.Any(t => PilotCommand.DoingOf(flights, t.Flight) is not null);
+                text.AppendLine(doingColumn ? "| Worktree | Flight | Doing | State | Files | Diff | Path |" : "| Worktree | Flight | State | Files | Diff | Path |");
+                text.AppendLine(doingColumn ? "| --- | --- | --- | --- | --- | --- | --- |" : "| --- | --- | --- | --- | --- | --- |");
                 foreach (var tree in repo.Worktrees)
                 {
-                    text.AppendLine($"| {Markdown.Text(tree.Branch ?? "(detached)")} | {Markdown.Text(tree.Flight ?? "")} | {(tree.Dirty ? "dirty" : "clean")} | {tree.Files} | +{tree.Added} -{tree.Removed} | {Markdown.Text(tree.Path)} |");
+                    text.AppendLine($"| {Markdown.Text(tree.Branch ?? "(detached)")} | {Markdown.Text(tree.Flight ?? "")} | {(doingColumn ? Markdown.Text(PilotCommand.DoingOf(flights, tree.Flight) is { } doing ? DoingText.Said(doing, zone, now) : "") + " | " : "")}{(tree.Dirty ? "dirty" : "clean")} | {tree.Files} | +{tree.Added} -{tree.Removed} | {Markdown.Text(tree.Path)} |");
                 }
                 text.AppendLine();
             }

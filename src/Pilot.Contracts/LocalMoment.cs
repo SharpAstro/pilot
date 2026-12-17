@@ -8,11 +8,11 @@ namespace Pilot.Contracts;
 /// </summary>
 public static class LocalMoment
 {
-    /// <summary><paramref name="at"/> in local time, against <paramref name="now"/> (the moment it is said at, never read from a clock here).</summary>
-    public static string Of(DateTimeOffset at, DateTimeOffset now)
+    /// <summary><paramref name="at"/> in local time, against <paramref name="now"/> (the moment it is said at, never read from a clock here); in <paramref name="zone"/> when one is named.</summary>
+    public static string Of(DateTimeOffset at, DateTimeOffset now, TimeZoneInfo? zone = null)
     {
-        var local = at.ToLocalTime();
-        return local.Date == now.ToLocalTime().Date
+        var local = TimeZoneInfo.ConvertTime(at, zone ?? TimeZoneInfo.Local);
+        return local.Date == TimeZoneInfo.ConvertTime(now, zone ?? TimeZoneInfo.Local).Date
             ? local.ToString("HH:mm", CultureInfo.InvariantCulture)
             : local.ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture);
     }

@@ -715,6 +715,17 @@ public static partial class NodeApp
             Error = logWriter,
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<SummaryFollower>());
+        // A flight's doing line (pilot #1854): Haiku writes it from what the node holds, and the follower keeps it current within doing-lines-per-hour.
+        builder.Services.AddSingleton<IDoingModel>(_ => new ClaudeDoingModel(Path.Combine(options.DataFolder, "doing")));
+        builder.Services.AddSingleton(services => new DoingLines(services.GetRequiredService<NodeState>(), services.GetRequiredService<IDoingModel>(), services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<SpendLedger>(), id => services.GetRequiredService<TranscriptBook>().Read(id, -1)?.Entries));
+        builder.Services.AddSingleton(services => new DoingFollower(services.GetRequiredService<NodeState>(), services.GetRequiredService<DoingLines>(), services.GetRequiredService<TimeProvider>())
+        {
+            PerHour = () => services.GetRequiredService<RoleModels>().DoingLinesPerHour,
+            Held = () => services.GetRequiredService<TurnOutage>().IsOpen,
+            Error = logWriter,
+        });
+        builder.Services.AddHostedService(services => services.GetRequiredService<DoingFollower>());
         builder.Services.AddSingleton(services => new Digest(services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>())
         {
             Bounds = () => services.GetRequiredService<RoleModels>().Stale,

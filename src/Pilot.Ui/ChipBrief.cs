@@ -8,13 +8,14 @@ namespace Pilot.Ui;
 /// Background tasks say the same words wherever the same thing appears.
 /// </summary>
 /// <remarks>
-/// Pure: a line in, lines out. A brief is at most <see cref="MaxLines"/> lines. A long line is left whole for
+/// Pure: a line in, lines out. A brief is at most <see cref="MaxLines"/> lines; only a flight's runs over, where it has more facts than that or a doing line,
+/// since a fact dropped without a sign reads as not there. A long line is left whole for
 /// <see cref="TooltipLayer{TSurface}.Lines"/> to wrap and break; only a title, which has no end of its own, is cut, and ends
 /// in an ellipsis.
 /// </remarks>
 internal static class ChipBrief
 {
-    /// <summary>The most lines a brief has.</summary>
+    /// <summary>The most lines a brief has (a flight's: see <see cref="Flight"/>).</summary>
     public const int MaxLines = 4;
 
     /// <summary>
@@ -28,7 +29,8 @@ internal static class ChipBrief
 
     /// <summary>
     /// A flight: its title (the issue when it has none), where it is (its state and what holds it), the leg flying, held or
-    /// failed, and its PR and review once it has them.
+    /// failed, and its PR and review once it has them. Every one of these is kept: what it is doing now (#1854) is one more line, never in a fact's place, and only
+    /// the place word's meaning gives way to it.
     /// </summary>
     public static IReadOnlyList<string> Flight(FlightLine line)
     {
@@ -56,12 +58,18 @@ internal static class ChipBrief
             var review = FlightMarks.From(flight).Line ?? (flight.Review is { } r ? $"review {PullRequestReview.Word(r.State)}" : "no review yet");
             lines.Add($"PR #{pr} · {review}");
         }
+        // What it is doing now (#1854), right after the title. It takes the room of the place word's meaning below, which the row's own hover still says, and no
+        // fact's: the PR with its review, or what to do about a failed move, matter most while something works on the flight.
+        if (line.Doing is { } doing)
+        {
+            lines.Insert(1, doing);
+        }
         // Each place word says what it means (#1891), when the brief has the room: the node's whole reason is on the row's own hover.
-        if (line.Stale is null && lines.Count < MaxLines)
+        else if (line.Stale is null && lines.Count < MaxLines)
         {
             lines.Add(line.StateTip);
         }
-        return Cap(lines);
+        return [.. lines.Where(l => l.Length > 0)];
     }
 
     // The leg that matters first: a failed one, the flying one, one held for a package, else the first not done.
