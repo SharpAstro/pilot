@@ -927,8 +927,9 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     private static float LastKnownUsageHeight(FleetLine line) => !line.Connected && line.Usage.Length > 0 ? 16f : 0f;
 
-    private static float RowHeightOf(FleetLine line) =>
-        (line.WatchtowerSummary is null ? RowHeight : SummaryRowHeight)
+    private static float RowHeightOf(FleetLine line, bool confirmingReboot = false) =>
+        (confirmingReboot ? RebootConfirmHeight : 0f)
+        + (line.WatchtowerSummary is null ? RowHeight : SummaryRowHeight)
         + (line.Connected ? 0f : 16f)
         + (line.StateLines.Length > 1 ? 16f : 0f)
         + (line.Reboot is null ? 0f : 16f)
@@ -1025,7 +1026,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 confirming ? RebootConfirmBlock(line) : Layout.Builder.Spacer().RowH(0f)),
         };
         var row = Table.Row(FitColumns, Layout.Builder.Spacer().Bg(line.Connected ? Live : Away), cells)
-            .RowH(RowHeightOf(line) + (confirming ? RebootConfirmHeight : 0f))
+            .RowH(RowHeightOf(line, confirming))
             .BgHover(RowHoverBg)
             .BgFocus(RowFocusBg)
             .BgFocusHover(RowFocusHoverBg)

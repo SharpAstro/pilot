@@ -31,8 +31,8 @@ internal static class RebootBand
     /// <summary>The verb a phase's button sends: Cancel before the reboot, Resume (<c>done</c>) after it.</summary>
     public static string VerbOf(RebootRow row) => row.Phase == RebootRow.Rebooted ? "done" : "cancel";
 
-    /// <summary>The label of that button.</summary>
-    public static string LabelOf(RebootRow row) => row.Phase == RebootRow.Rebooted ? "Resume" : "Cancel";
+    /// <summary>The label of that button, the same words as the For-you card's.</summary>
+    public static string LabelOf(RebootRow row) => row.Phase == RebootRow.Rebooted ? "Resume sessions" : "Cancel reboot";
 
     /// <summary>The phase in words: what the band says first, apart from its colour.</summary>
     public static string PhaseWord(RebootRow row) => row.Phase switch

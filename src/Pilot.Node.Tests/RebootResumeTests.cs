@@ -229,7 +229,7 @@ public sealed class RebootResumeTests : LegCommanderTestsBase
         _ended.ShouldBeEmpty();
         prep.Status().ShouldContain("Rebooted");
         var card = _state.Cards(openOnly: true).Single(c => c.Kind == RebootPrep.ReadyKind);
-        card.Choices.ShouldContain(c => c.Label == "Resume" && c.Args != null && c.Args.SequenceEqual(new[] { "done" }));
+        card.Choices.ShouldContain(c => c.Label == "Resume sessions" && c.Args != null && c.Args.SequenceEqual(new[] { "done" }));
 
         prep.Done("seb").Error.ShouldBeNull();
         prep.Requested.ShouldBeFalse();

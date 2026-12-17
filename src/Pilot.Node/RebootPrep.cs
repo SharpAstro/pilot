@@ -809,7 +809,7 @@ public sealed class RebootPrep : BackgroundService
         }
         // In the panel, as the owner asked ("we show a message in the panel that reboot is ready"): nothing to press but the reboot itself.
         state.RaiseCard(CardBin.ForYou, ReadyKind, Verbs.NodeTarget, "Ready to reboot: every session's state is saved", "The Home and Flights pages list the sessions and what stays.",
-            [new CardChoice { Label = "Cancel", Verb = Verbs.Reboot, Target = Verbs.NodeTarget, Args = ["cancel"] }],
+            [new CardChoice { Label = "Cancel reboot", Verb = Verbs.Reboot, Target = Verbs.NodeTarget, Args = ["cancel"] }],
             summary: "Reboot the machine now; once it is back, run mcp__pilot__node_reboot_done and each flight resumes from its file.");
     }
 
@@ -822,7 +822,7 @@ public sealed class RebootPrep : BackgroundService
         state.CloseCardsAbout(Verbs.NodeTarget, "the machine rebooted", ReadyKind);
         // The machine rebooted: the one thing left to press is Resume, which is done.
         state.RaiseCard(CardBin.ForYou, ReadyKind, Verbs.NodeTarget, "The machine rebooted: resume the saved sessions", "The Home and Flights pages say who was saved.",
-            [new CardChoice { Label = "Resume", Verb = Verbs.Reboot, Target = Verbs.NodeTarget, Args = ["done"] }],
+            [new CardChoice { Label = "Resume sessions", Verb = Verbs.Reboot, Target = Verbs.NodeTarget, Args = ["done"] }],
             summary: "The machine booted after the reboot request. Resume leaves maintenance mode, and each saved session starts again from its file.");
     }
 

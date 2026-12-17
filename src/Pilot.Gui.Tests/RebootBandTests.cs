@@ -86,7 +86,7 @@ public sealed class RebootBandTests
         said.ShouldContain("Asked by seb: Windows Update");
         var buttons = arranged.Select(a => a.Node.Hit).OfType<HitResult.ButtonHit>().Select(b => b.Action).ToList();
         buttons.ShouldBe([phase == RebootRow.Rebooted ? "home:reboot:done" : "home:reboot:cancel"]);
-        Texts(arranged).Select(t => t.Text).ShouldContain(phase == RebootRow.Rebooted ? "Resume" : "Cancel");
+        Texts(arranged).Select(t => t.Text).ShouldContain(phase == RebootRow.Rebooted ? "Resume sessions" : "Cancel reboot");
     }
 
     [Fact]
@@ -177,9 +177,9 @@ public sealed class RebootBandTests
     }
 
     [Theory]
-    [InlineData(RebootRow.Preparing, "cancel", "Cancel")]
-    [InlineData(RebootRow.Ready, "cancel", "Cancel")]
-    [InlineData(RebootRow.Rebooted, "done", "Resume")]
+    [InlineData(RebootRow.Preparing, "cancel", "Cancel reboot")]
+    [InlineData(RebootRow.Ready, "cancel", "Cancel reboot")]
+    [InlineData(RebootRow.Rebooted, "done", "Resume sessions")]
     public void TheTerminalShowsTheSameStatesInCellsAndTheButtonSendsItsVerb(string phase, string verb, string label)
     {
         using var renderer = new RgbaImageRenderer(100, 100);
