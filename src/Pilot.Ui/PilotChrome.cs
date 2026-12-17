@@ -680,7 +680,7 @@ internal sealed class PilotChrome<TSurface>
         _visibleScratch.Clear();
         foreach (var card in cards.Open)
         {
-            _visibleScratch.Add(Cards.DismissedPending(card.Id, cards.NodeOf(card)?.Name));
+            _visibleScratch.Add(Cards.DismissedPending(cards.KeyOf(card)));
         }
         if (ReferenceEquals(cards, _visibleFrom) && _visibleMade is { } kept && _visibleScratch.SequenceEqual(_visibleMarks))
         {
@@ -968,7 +968,7 @@ internal sealed class PilotChrome<TSurface>
         var now = _cardsNow;
         if (now.Open.FirstOrDefault(c => c.Id == id) is { } card)
         {
-            Cards.Linked = id;
+            Cards.Linked = now.KeyOf(card);
             if (!OpenCard(card))
             {
                 // The one card is lit, not its flight (#1484): the flight's focus is what a page sets. A collapsed bar opens as the overlay.

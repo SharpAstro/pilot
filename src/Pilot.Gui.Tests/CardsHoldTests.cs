@@ -69,21 +69,49 @@ public sealed class CardsHoldTests
         using var renderer = new RgbaImageRenderer(400, 800);
         var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
         view.Tree(view.Steady(CardsScreen.From([Older, Ringing]), over: false));
-        view.Tree(view.Steady(CardsScreen.From([Older, Ringing, Raised]), over: true));
+        var beside = Card("c5", CardBin.Ring, "PIL444 waits on you", 3);
+        var raised = CardsScreen.From([Older, Ringing, Raised, beside]);
+        view.Tree(view.Steady(raised, over: true));
         view.Shows("c3").ShouldBeFalse("it waits as a dot");
 
-        view.Linked = "c3";
-        var caughtUp = view.Steady(CardsScreen.From([Older, Ringing, Raised]), over: true);
-        Tooltips(view, caughtUp).ShouldNotContain("new: PIL222 could not open its PR");
+        // The click was on the toast, not on a card here: the whole panel catches up, the other card raised by then too.
+        view.Linked = raised.KeyOf(Raised);
+        var caughtUp = view.Steady(raised, over: true);
+        Tooltips(view, caughtUp).ShouldNotContain(t => t.StartsWith("new: ", StringComparison.Ordinal));
         view.Shows("c3").ShouldBeTrue();
-        caughtUp.Open.Select(c => c.Id).ShouldBe(["c3", "c2", "c1"]);
+        caughtUp.Open.Select(c => c.Id).ShouldBe(raised.Open.Select(c => c.Id));
 
         // The hold goes on from what is shown now: the next card waits, and the link's card keeps its live buttons.
         var next = Card("c4", CardBin.Ring, "PIL333 could not start", 4);
-        var held = view.Steady(CardsScreen.From([Older, Ringing, Raised, next]), over: true);
-        held.Open.Select(c => c.Id).ShouldBe(["c3", "c2", "c1"]);
+        var held = view.Steady(CardsScreen.From([Older, Ringing, Raised, beside, next]), over: true);
+        held.Open.Select(c => c.Id).ShouldBe(raised.Open.Select(c => c.Id));
         Tooltips(view, held).ShouldContain("new: PIL333 could not start");
         Hits(Arrange(view, held)).ShouldContain("card:c3:1");
+    }
+
+    [Fact]
+    public void ALinkLetsItsCardPastTheHoldOnceAndNoLaterCardWithTheSameId()
+    {
+        var se1 = new NodeMark("node.sock", "node.sock", "SE1", true);
+        var de1 = new NodeMark("10.0.0.2:47731", "10.0.0.2:47731", "DE1", false);
+        var others = Card("c2", CardBin.Ring, "TIA99 could not start on DE1", 5);
+        using var renderer = new RgbaImageRenderer(400, 800);
+        var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
+        CardsScreen Both(params CardRow[] onDe1) => CardsScreen.Merge([(se1, CardsScreen.From([Older, Ringing])), (de1, CardsScreen.From(onDe1))], null);
+
+        // The link's card is on the panel already when the pointer comes: the link has done its work.
+        view.Linked = Both().KeyOf(Ringing);
+        view.Tree(view.Steady(Both(), over: false));
+        view.Linked.ShouldBeNull();
+
+        // DE1's c2 has the id the link named. It waits, as any card raised under the pointer does.
+        var held = view.Steady(Both(others), over: true);
+        held.Open.Select(c => c.Title).ShouldBe([Ringing.Title, Older.Title]);
+        Tooltips(view, held).ShouldContain("new: TIA99 could not start on DE1");
+
+        // And a link that names SE1's c2 while DE1's waits does not let DE1's through.
+        view.Linked = Both(others).KeyOf(Ringing);
+        view.Steady(Both(others), over: true).Open.Select(c => c.Title).ShouldBe([Ringing.Title, Older.Title]);
     }
 
     [Fact]

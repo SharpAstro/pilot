@@ -342,6 +342,26 @@ public sealed class CardFastPathTests
     }
 
     [Fact]
+    public void AFrameIsAwaitedFromTheLinksOpeningUntilItShowsTheCardOrTheTimeIsUp()
+    {
+        var clock = new StepClock();
+        var shown = new LinkCardFetch(Link(PilotLink.ForCard("c7")), clock);
+        shown.AwaitsShown.ShouldBeFalse("the link has not opened");
+        shown.NoteOpened();
+        shown.AwaitsShown.ShouldBeTrue();
+        shown.ShownLine().ShouldNotBeNull();
+        shown.AwaitsShown.ShouldBeFalse("said once");
+
+        // A window too narrow for the panel draws no card; made wider minutes later, it must not log those minutes as the click's.
+        var never = new LinkCardFetch(Link(PilotLink.ForCard("c7")), clock);
+        never.NoteOpened();
+        clock.Advance(LinkCardFetch.ShownWithin);
+        never.AwaitsShown.ShouldBeTrue();
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        never.AwaitsShown.ShouldBeFalse();
+    }
+
+    [Fact]
     public void TheSnapshotTakesTheCardOverWithTheHighlightKeptWhereverItsRowFalls()
     {
         var fetch = new LinkCardFetch(Link(PilotLink.ForCard("c7")), new StepClock());

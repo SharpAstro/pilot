@@ -255,6 +255,20 @@ public sealed class StaleRowTests
         (button.Y + button.Height).ShouldBeLessThanOrEqualTo(row.Y + row.Height);
     }
 
+    [Fact]
+    public void AStaleRowsTitleBesideTheAskButtonIsWholeOnHoverHoweverShort()
+    {
+        // The title gives up the button's width, so at the narrow end one well under the 40 characters the other rows go by is cut.
+        const string title = "Draw the moons of Jupiter too";
+        using var renderer = new RgbaImageRenderer(1300, 600);
+        var chrome = AskChrome(renderer, 1f);
+        chrome.Render(new SessionsScreen([], "test", Now), new FlightsScreen(FlightLine.Build([Flight() with { Title = title }], [], Now, []), "test", Now), CardsScreen.Empty, new RectF32(0, 0, 1300, 600));
+
+        var nodes = new List<Layout.ArrangedNode<float>>();
+        chrome.Flights.CollectPaintedNodes(nodes);
+        nodes.First(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: title } }).Node.Tooltip.ShouldBe(title);
+    }
+
     private static PilotChrome<RgbaImage> AskChrome(RgbaImageRenderer renderer, float dpi)
     {
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath, DpiScale = dpi, Clock = () => Now };
@@ -284,10 +298,11 @@ public sealed class StaleRowTests
         }
         foreach (var night in new[] { false, true })
         {
-            foreach (var width in new[] { 1900, 2880 })
+            foreach (var width in new[] { 1300, 1900, 2880 })
             {
                 using var renderer = new RgbaImageRenderer((uint)width, 420);
-                var chrome = AskChrome(renderer, 1.5f);
+                // At 150 % a 1300 wide window has no What column, and so no button in the row.
+                var chrome = AskChrome(renderer, width == 1300 ? 1f : 1.5f);
                 chrome.Night.On = night;
                 DrawAsk(chrome, width, 420);
                 File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(capture) ?? ".", $"ask-{(night ? "night" : "standard")}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, 420));

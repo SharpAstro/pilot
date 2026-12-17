@@ -179,6 +179,26 @@ public sealed class DismissHidesCardTests
     }
 
     [Fact]
+    public void ACardDismissedHereStaysHiddenAsASecondNodeConnectsAndItsRefusalStillBringsItBack()
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var (view, _) = Fresh(renderer);
+        var se1 = new NodeMark("node.sock", "node.sock", "SE1", Here: true);
+        var de1 = new NodeMark("de1", "http://de1", "DE1", Here: false);
+        var gone = Card("c2", "SE1 card", CardBin.Ring, 2);
+        // Alone, this window's node is not marked; once DE1 connects its cards are. The node has not closed the dismissed card yet.
+        PageButtonFeedbackTests.Click(view.Tree(CardsScreen.From([gone])), "card:c2:dismiss");
+        var both = CardsScreen.Merge([(se1, CardsScreen.From([gone])), (de1, CardsScreen.From([Card("c2", "DE1 card", CardBin.ForYou, 1)]))], watchtower: null);
+
+        var words = Words(view, both);
+        words.ShouldNotContain("SE1 card");
+        words.ShouldContain("DE1 card");
+
+        view.NoteRefused(gone, se1, "the node refused: card c2 is held");
+        Words(view, both).ShouldContain("SE1 card");
+    }
+
+    [Fact]
     public void APressWorkingOnOrRefusedForOneNodesCardLeavesAnotherNodesCardOfTheSameIdAtRest()
     {
         // #922: the press state was keyed by card id alone, so a working or refused press on SE1's c2 showed on DE1's c2 too.

@@ -20,7 +20,7 @@ internal static class CardCommands
         CancellationToken cancellationToken, Action<ResponseEnvelope<CommandResult>>? answered = null)
     {
         // Read now: by the time the node answers, the panel drawn holds other rows, and the card's node is no longer known by it.
-        var node = cards.NodeOf(card)?.Name;
+        var node = cards.NodeOf(card);
         string? refused;
         try
         {
@@ -48,10 +48,10 @@ internal static class CardCommands
             // Any other exit (an ObjectDisposedException, an InvalidOperationException, the shutdown's cancel, a fault in `answered`) took
             // nothing the person can rely on: said on the card so a Dismiss's card is never left hidden, then thrown on to the host, which
             // logs it (pilot-tui starts this with `_ =`, so the card is the one place it is seen).
-            cards.NoteRefused(card.Id, node, $"the command did not finish: {ex.Message}");
+            cards.NoteRefused(card, node, $"the command did not finish: {ex.Message}");
             throw;
         }
-        cards.NoteRefused(card.Id, node, refused);
+        cards.NoteRefused(card, node, refused);
         return refused;
     }
 }

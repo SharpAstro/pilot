@@ -21,12 +21,19 @@ internal sealed class LinkCardFetch(PilotLink link, TimeProvider clock, string h
     /// </summary>
     public static readonly TimeSpan StandIn = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// The longest after its link opened that a drawn card is the click's answer. A panel that is not drawn (a window too narrow for it) shows the card
+    /// whenever the person next makes room, and a time that long is not how long the click took.
+    /// </summary>
+    public static readonly TimeSpan ShownWithin = TimeSpan.FromSeconds(30);
+
     // From when the process started, when the caller says so (a window's start link), so the logged time is the click-to-card time and not the time
     // since the window came up; from the moment of the fetch otherwise (a hand-off).
     private readonly long _started = startedAt ?? clock.GetTimestamp();
     private CardLookup? _answer;
     private long _answeredAt;
     private bool _logged;
+    private long? _openedAt;
     private int _asked;
 
     // Set once the feed has held the card, or the stand-in ran out: from then on the feed alone says what the card is, and its close takes it off the
@@ -124,6 +131,12 @@ internal sealed class LinkCardFetch(PilotLink link, TimeProvider clock, string h
             ? shown with { Open = [card, .. open] }
             : shown with { Handled = [card, .. handled] };
     }
+
+    /// <summary>Records that the link opened: from here a frame that draws the card is awaited (<see cref="AwaitsShown"/>). Render thread only.</summary>
+    public void NoteOpened() => _openedAt = clock.GetTimestamp();
+
+    /// <summary>Whether the link has opened and no frame has shown its card yet, within <see cref="ShownWithin"/>.</summary>
+    public bool AwaitsShown => !_logged && _openedAt is { } at && clock.GetElapsedTime(at) <= ShownWithin;
 
     /// <summary>
     /// The gui.log line for the frame that showed the card, once: <c>link card &lt;id&gt; shown &lt;n&gt; ms after start</c> (or <c>after hand-off</c>).
