@@ -1471,11 +1471,17 @@ void RenderFrame()
         {
             Say($"pilot-gui: {said}");
         }
-        else if (linkFetch is { } shownFetch && shownFetch.Link == due.Link && shownFetch.ShownLine() is { } shownLine)
+        else if (linkFetch is { } opened && opened.Link == due.Link)
         {
-            Say($"pilot-gui: {shownLine}");
+            opened.NoteOpened();
         }
         Redraw();
+    }
+    // Said on the frame that drew the card, not when the link opened: the panel can hold still under the pointer, and the log then claimed a card
+    // shown that stood as a dot for 10 s more (SE1, 2026-12-17).
+    if (linkFetch is { AwaitsShown: true, CardId: { } awaitedId } awaited && chrome.ShowsLinkedCard(awaitedId) && awaited.ShownLine() is { } shownLine)
+    {
+        Say($"pilot-gui: {shownLine}");
     }
     // The hover text the router says is due, last, over everything.
     chrome.Tooltips.Render(router.Tooltip, new RectF32(0, 0, width, height));

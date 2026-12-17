@@ -256,14 +256,17 @@ internal sealed partial class FlightsView<TSurface>
                         Whole(Layout.Builder.Text(priority, 11f, line.PriorityMark is null ? Dim : Held).RowH(18f), priority, 0))
                     : ListTable.Top(Layout.Builder.Text(line.Code, 15f, text)),
             line.StaleSummary is { } staleSummary
-                // The stale summary and the Ask the watchtower button under the title (#736): the row's 22 line and its 20 line, as the legs cell has.
-                // The doing line (#1854) follows the summary on that same line, so the row keeps its height.
-                ? Layout.Builder.VStack(
-                    Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body).RowH(22f), line.Title, TitleFits),
-                    Layout.Builder.HStack(
-                        [Whole(Layout.Builder.Text(staleSummary, 11f, Held), $"{staleSummary}{(line.StaleRaise is { } raise ? $" ({raise})" : "")}", 0).WStar(),
-                         .. (DoingNode(line, 11f) is { } doingAfter ? new[] { doingAfter.WStar() } : []),
-                         .. (AskButton(line) is { } ask ? new[] { ask } : [])]).WithGap(6f).RowH(20f))
+                // The stale summary under the title (#736), the row's 22 line and its 20 line as the legs cell has, and the Ask the watchtower button
+                // beside the two, on the row's middle: it is 28 high, so on the summary's own 20 line it hung out of the row's foot. The title gives up the
+                // button's width, so it may be cut at any length: always whole on hover.
+                // The doing line (#1854) follows the summary on that same 20 line, so the row keeps its height.
+                ? Layout.Builder.HStack(
+                    [Layout.Builder.VStack(
+                        Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body).RowH(22f), line.Title, 0),
+                        Layout.Builder.HStack(
+                            [Whole(Layout.Builder.Text(staleSummary, 11f, Held), $"{staleSummary}{(line.StaleRaise is { } raise ? $" ({raise})" : "")}", 0).WStar(),
+                             .. (DoingNode(line, 11f) is { } doingAfter ? new[] { doingAfter.WStar() } : [])]).WithGap(6f).RowH(20f)).WStar(),
+                     .. (AskButton(line) is { } ask ? new[] { ask } : [])]).WithGap(6f).CrossCenter()
                 : DoingNode(line, 11f) is { } doing
                     // The line under the title, on the 20 high second line the stale summary uses.
                     ? Layout.Builder.VStack(

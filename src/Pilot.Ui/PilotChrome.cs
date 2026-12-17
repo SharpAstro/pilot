@@ -680,7 +680,7 @@ internal sealed class PilotChrome<TSurface>
         _visibleScratch.Clear();
         foreach (var card in cards.Open)
         {
-            _visibleScratch.Add(Cards.DismissedPending(card.Id, cards.NodeOf(card)?.Name));
+            _visibleScratch.Add(Cards.DismissedPending(cards.KeyOf(card)));
         }
         if (ReferenceEquals(cards, _visibleFrom) && _visibleMade is { } kept && _visibleScratch.SequenceEqual(_visibleMarks))
         {
@@ -968,6 +968,7 @@ internal sealed class PilotChrome<TSurface>
         var now = _cardsNow;
         if (now.Open.FirstOrDefault(c => c.Id == id) is { } card)
         {
+            Cards.Linked = now.KeyOf(card);
             if (!OpenCard(card))
             {
                 // The one card is lit, not its flight (#1484): the flight's focus is what a page sets. A collapsed bar opens as the overlay.
@@ -995,6 +996,12 @@ internal sealed class PilotChrome<TSurface>
             null, Clock?.Invoke() ?? DateTimeOffset.UtcNow);
         return said;
     }
+
+    /// <summary>
+    /// Whether the card a link opened is on screen in the frame last drawn: in the For you panel, or by its row on the Pull requests page it opened.
+    /// A link is opened after a frame is drawn, and the panel may hold still under the pointer, so "opened" is not yet "shown".
+    /// </summary>
+    public bool ShowsLinkedCard(string id) => Page == PilotPage.PullRequests || Cards.Shows(id);
 
     /// <summary>
     /// Opens what any <see cref="PilotLink"/> names (#1381 section 8): a card as <see cref="OpenCardLink"/> does; a flight on the Flights page, its page
@@ -1801,6 +1808,7 @@ internal sealed class PilotChrome<TSurface>
     }
 
     private string? _emojiFont;
+    private (string Text, string Emoji, FontFallbackResolver Fonts)? _flightsFonts;
 
     /// <summary>
     /// The colour emoji face for the rail's glyphs, a landed card's 🛬 and a node's 🔧, none while Night is on: a colour glyph
@@ -1812,6 +1820,13 @@ internal sealed class PilotChrome<TSurface>
         Rail.EmojiFontPath = emoji;
         Cards.EmojiFontPath = emoji;
         Fleet.EmojiFontPath = Home.EmojiFontPath = Flights.EmojiFontPath = emoji;
+        // The Flights page measures a label of an emoji and a word (the Ask button) as it draws it. With the emoji face alone the library draws the
+        // emoji from it and measures the label in the text face, which has none: the emoji took no room and the word ran past the button's edge.
+        if (emoji is not null && (_flightsFonts is not { } made || made.Text != FontPath || made.Emoji != emoji))
+        {
+            _flightsFonts = (FontPath, emoji, FontFallbackResolver.FromRoles(FontPath, emojiFontPath: emoji));
+        }
+        Flights.FontFallback = emoji is null ? null : _flightsFonts?.Fonts;
     }
 
     /// <summary>The pointer, so the rail resolves its own hover.</summary>
