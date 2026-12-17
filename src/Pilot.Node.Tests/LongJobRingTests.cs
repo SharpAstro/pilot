@@ -80,6 +80,7 @@ public sealed class LongJobRingTests : JobTestsBase
         jobs.Dispatch(new JobRunner.Withdrawn(second, "controller"));
         LongCards().ShouldBeEmpty();
         Hand(jobs, Echo("again"));
+        clock.Advance(TimeSpan.FromMinutes(21));
         jobs.Dispatch(JobRunner.LookAgain.Instance);
         LongCards().ShouldBeEmpty();
         LongCards(openOnly: false).ShouldHaveSingleItem();
@@ -125,6 +126,7 @@ public sealed class LongJobRingTests : JobTestsBase
         jobs.Dispatch(new JobRunner.Withdrawn(waiter, "controller"));
         LongCards().ShouldBeEmpty();
         Hand(jobs, Echo("again"));
+        clock.Advance(TimeSpan.FromMinutes(21));
 
         var second = await Restarted(clock);
         second.Dispatch(JobRunner.LookAgain.Instance);
@@ -223,7 +225,7 @@ public sealed class LongJobRingTests : JobTestsBase
 
         second.IsRunning(first).ShouldBeTrue();
         LongCards().ShouldBeEmpty();
-        _state.Cards().Single(c => c.Kind == JobRunner.LongJobKind).Outcome.ShouldNotBeNull().ShouldContain("nothing waits behind it now");
+        _state.Cards().Single(c => c.Kind == JobRunner.LongJobKind).Outcome.ShouldNotBeNull().ShouldContain("no queued job has waited past the long-job window now");
     }
 
     [Fact]
@@ -265,7 +267,7 @@ public sealed class LongJobRingTests : JobTestsBase
 
         second.IsRunning(first).ShouldBeTrue();
         LongCards().ShouldBeEmpty();
-        _state.Cards().Single(c => c.Kind == JobRunner.LongJobKind).Outcome.ShouldNotBeNull().ShouldContain("nothing waits behind it now");
+        _state.Cards().Single(c => c.Kind == JobRunner.LongJobKind).Outcome.ShouldNotBeNull().ShouldContain("no queued job has waited past the long-job window now");
     }
 
     [Fact]
@@ -282,5 +284,240 @@ public sealed class LongJobRingTests : JobTestsBase
         LongCards(openOnly: false).ShouldBeEmpty();
         await gone(first);
         await jobs.StopAsync(CancellationToken.None);
+    }
+
+    // PIL1919: the ring needs a queued job that has itself waited past the window and that the running job holds.
+    private (JobRunner Jobs, Clock Clock) Held(int maxRunning = 1, Func<long?>? freeMemory = null)
+    {
+        UseFake();
+        var (jobs, clock, _, _) = Idle(freeMemory: freeMemory);
+        jobs.MaxRunning = maxRunning;
+        jobs.SiblingsOf = _ => [];
+        return (jobs, clock);
+    }
+
+    private string Repo(string name)
+    {
+        var path = Path.Combine(_root, name);
+        Directory.CreateDirectory(Path.Combine(path, ".git"));
+        return path;
+    }
+
+    private string HandIn(JobRunner jobs, string cwd, string command, bool gui = false, bool alone = false)
+    {
+        var id = jobs.Run(new CommandRequest
+        {
+            Verb = Verbs.Run, Target = "session/a1b2c3d4", Who = "se1-tia1-parser",
+            Args = [.. gui ? new[] { Verbs.GuiArg } : [], .. alone ? new[] { Verbs.AloneArg } : [], cwd, "0", command],
+        }).Made.ShouldNotBeNull();
+        jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
+        return id;
+    }
+
+    private static void Look(JobRunner jobs) => jobs.Dispatch(JobRunner.LookAgain.Instance);
+
+    [Fact]
+    public void AJobFiftyThreeMinutesOldWithASecondQueuedNowRaisesNoCardNorAfterTheSecondStarts()
+    {
+        var (jobs, clock) = Held();
+        var first = Hand(jobs, Sleep(60));
+        clock.Advance(TimeSpan.FromMinutes(53));
+        var second = Hand(jobs, Echo("later"));
+        Look(jobs);
+        LongCards(openOnly: false).ShouldBeEmpty();
+
+        jobs.MaxRunning = 2;
+        Look(jobs);
+        _state.Jobs().Single(j => j.Id == second).State.ShouldNotBe(JobState.Queued);
+        Look(jobs);
+
+        jobs.IsRunning(first).ShouldBeTrue();
+        LongCards(openOnly: false).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AWaiterPastTheWindowGetsOneCardNamingItAndItsWait()
+    {
+        var (jobs, clock) = Held();
+        var first = Hand(jobs, Sleep(60));
+        clock.Advance(TimeSpan.FromMinutes(32));
+        var second = Hand(jobs, Echo("later"));
+        clock.Advance(TimeSpan.FromMinutes(21));
+        Look(jobs);
+        Look(jobs);
+
+        var card = LongCards().ShouldHaveSingleItem();
+        card.Subject.ShouldBe(Verbs.JobTarget(first));
+        card.Title.ShouldContain("53m");
+        card.Title.ShouldContain("21m");
+        (card.Detail ?? "").ShouldContain(second);
+        (card.Detail ?? "").ShouldContain("21m");
+    }
+
+    [Fact]
+    public void AShortWaiterThatComesAndGoesDoesNotUseUpTheRingAndTheLaterOneIsTheOnlyOneNamed()
+    {
+        var (jobs, clock) = Held();
+        var first = Hand(jobs, Sleep(60));
+        clock.Advance(TimeSpan.FromMinutes(30));
+        var short1 = Hand(jobs, Echo("short"));
+        Look(jobs);
+        jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(short1), Who = "controller" });
+        jobs.Dispatch(new JobRunner.Withdrawn(short1, "controller"));
+        LongCards(openOnly: false).ShouldBeEmpty();
+
+        var later = Hand(jobs, Echo("later"));
+        clock.Advance(TimeSpan.FromMinutes(21));
+        Look(jobs);
+
+        var card = LongCards().ShouldHaveSingleItem();
+        card.Subject.ShouldBe(Verbs.JobTarget(first));
+        (card.Detail ?? "").ShouldContain(later);
+        (card.Detail ?? "").ShouldNotContain(short1);
+    }
+
+    [Fact]
+    public void WithTwoWaitersOnlyTheOnePastTheWindowIsNamedAndCounted()
+    {
+        var (jobs, clock) = Held();
+        Hand(jobs, Sleep(60));
+        var old = Hand(jobs, Echo("old"));
+        clock.Advance(TimeSpan.FromMinutes(21));
+        var fresh = Hand(jobs, Echo("fresh"));
+        Look(jobs);
+
+        var card = LongCards().ShouldHaveSingleItem();
+        (card.Detail ?? "").ShouldContain(old);
+        (card.Detail ?? "").ShouldNotContain(fresh);
+        card.Title.ShouldNotContain("2 jobs");
+    }
+
+    [Fact]
+    public void WithTwoWaitersPastTheWindowTheTitleCountsThemAndNamesTheLongestWait()
+    {
+        var (jobs, clock) = Held();
+        Hand(jobs, Sleep(60));
+        var one = Hand(jobs, Echo("one"));
+        clock.Advance(TimeSpan.FromMinutes(5));
+        var two = Hand(jobs, Echo("two"));
+        clock.Advance(TimeSpan.FromMinutes(21));
+        Look(jobs);
+
+        var card = LongCards().ShouldHaveSingleItem();
+        card.Title.ShouldContain("2 jobs");
+        card.Title.ShouldContain("26m");
+        (card.Detail ?? "").ShouldContain(one);
+        (card.Detail ?? "").ShouldContain(two);
+    }
+
+    [Fact]
+    public void AWaiterPastTheWindowThatTheRunningJobDoesNotHoldRaisesNoCardForIt()
+    {
+        var (jobs, clock) = Held(maxRunning: 3);
+        var pilot = Repo("pilot");
+        var lan = Repo("LAN.Lib");
+        var runner = HandIn(jobs, lan, Sleep(60));
+        clock.Advance(TimeSpan.FromMinutes(32));
+        var holder = HandIn(jobs, pilot, Sleep(60));
+        // Waits for the pilot job under jobs-per-repo, not for the LAN.Lib job.
+        HandIn(jobs, pilot, Echo("same repo"));
+        clock.Advance(TimeSpan.FromMinutes(21));
+        Look(jobs);
+
+        LongCards(openOnly: false).Select(c => c.Subject).ShouldBe([Verbs.JobTarget(holder)]);
+        LongCards(openOnly: false).ShouldNotContain(c => c.Subject == Verbs.JobTarget(runner));
+    }
+
+    [Fact]
+    public void AGuiJobWaitingForAnotherGuiJobDoesNotRingTheOrdinaryJobRunningBeside()
+    {
+        var (jobs, clock) = Held(maxRunning: 3);
+        jobs.GuiSlots = 1;
+        jobs.DesktopProbe = () => null;
+        var ordinary = HandIn(jobs, Repo("LAN.Lib"), Sleep(60));
+        clock.Advance(TimeSpan.FromMinutes(32));
+        var gui = HandIn(jobs, Repo("tianwen"), Sleep(60), gui: true);
+        HandIn(jobs, Repo("pilot"), Echo("window"), gui: true);
+        clock.Advance(TimeSpan.FromMinutes(21));
+        Look(jobs);
+
+        LongCards(openOnly: false).Select(c => c.Subject).ShouldBe([Verbs.JobTarget(gui)]);
+        LongCards(openOnly: false).ShouldNotContain(c => c.Subject == Verbs.JobTarget(ordinary));
+    }
+
+    [Fact]
+    public void AWaiterOfAFlightOnHoldAndOneWithMaxJobsZeroRaiseNoCard()
+    {
+        var (jobs, clock) = Held();
+        var first = Hand(jobs, Sleep(60));
+        _state.PutFlight(new FlightRow
+        {
+            Code = "TIA1", Repo = "tianwen", RepoPath = "/r", Issue = 1, Branch = "flight/tia1", Worktree = "/r/TIA1", Base = "main",
+            State = FlightState.Flying, CreatedAt = clock.GetUtcNow(),
+            OnHold = new FlightOnHold { By = "the owner", Reason = "wait", Since = clock.GetUtcNow() },
+        });
+        var held = Hand(jobs, Echo("held flight"));
+        clock.Advance(TimeSpan.FromMinutes(53));
+        Look(jobs);
+        LongCards(openOnly: false).ShouldBeEmpty();
+
+        _state.PutFlight(_state.Flights().Single(f => f.Code == "TIA1") with { OnHold = null });
+        jobs.MaxRunning = 0;
+        Look(jobs);
+
+        jobs.IsRunning(first).ShouldBeTrue();
+        _state.Jobs().Single(j => j.Id == held).State.ShouldBe(JobState.Queued);
+        LongCards(openOnly: false).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AWaiterHeldByMemoryRingsTheRunningJob()
+    {
+        var (jobs, clock) = Held(maxRunning: 2, freeMemory: () => 1);
+        var first = Hand(jobs, Sleep(60));
+        clock.Advance(TimeSpan.FromMinutes(32));
+        var waiter = Hand(jobs, Echo("big"));
+        clock.Advance(TimeSpan.FromMinutes(21));
+        Look(jobs);
+
+        _state.Jobs().Single(j => j.Id == waiter).Step.ShouldNotBeNull().ShouldContain("free memory");
+        LongCards().ShouldHaveSingleItem().Subject.ShouldBe(Verbs.JobTarget(first));
+    }
+
+    [Fact]
+    public void ABenchmarkWaitingToRunAloneRingsTheRunningJob()
+    {
+        var (jobs, clock) = Held();
+        var first = Hand(jobs, Sleep(60));
+        clock.Advance(TimeSpan.FromMinutes(32));
+        var bench = HandIn(jobs, _root, Echo("bench"), alone: true);
+        clock.Advance(TimeSpan.FromMinutes(21));
+        Look(jobs);
+
+        var card = LongCards().ShouldHaveSingleItem();
+        card.Subject.ShouldBe(Verbs.JobTarget(first));
+        (card.Detail ?? "").ShouldContain(bench);
+    }
+
+    [Fact]
+    public void ACardClosesWhenNoQueuedRowHasWaitedPastTheWindowEvenWithAShortWaiterStillQueued()
+    {
+        var (jobs, clock) = Held();
+        Hand(jobs, Sleep(60));
+        var waiter = Hand(jobs, Echo("later"));
+        clock.Advance(TimeSpan.FromMinutes(21));
+        Look(jobs);
+        LongCards().ShouldHaveSingleItem();
+
+        jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(waiter), Who = "controller" });
+        jobs.Dispatch(new JobRunner.Withdrawn(waiter, "controller"));
+        var fresh = Hand(jobs, Echo("fresh"));
+        Look(jobs);
+
+        _state.Jobs().Single(j => j.Id == fresh).State.ShouldBe(JobState.Queued);
+        LongCards().ShouldBeEmpty();
+        var outcome = _state.Cards().Single(c => c.Kind == JobRunner.LongJobKind).Outcome.ShouldNotBeNull();
+        outcome.ShouldContain("no queued job has waited past the long-job window now");
+        outcome.ShouldNotContain("nothing waits");
     }
 }
