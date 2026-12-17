@@ -455,8 +455,10 @@ public sealed class FlyingTests
 
         sent.Select(c => c.Verb).ShouldBe([Verbs.CreateFlight, Verbs.CreateFlight, Verbs.Connect, Verbs.CreateFlight, Verbs.Connect]);
         sent.SelectMany(c => c.Args ?? []).ShouldNotContain(a => a.StartsWith(Verbs.AfterFlag, StringComparison.Ordinal));
-        (sent[2].Target, sent[2].Args).ShouldBe(("flight/TIA1611", ["DIR140"]));
-        (sent[4].Target, sent[4].Args).ShouldBe(("flight/TIA1612", ["TIA1611"]));
+        sent[2].Target.ShouldBe("flight/TIA1611");
+        sent[2].Args.ShouldBe(["DIR140"]);
+        sent[4].Target.ShouldBe("flight/TIA1612");
+        sent[4].Args.ShouldBe(["TIA1611"]);
         line.ShouldStartWith("made DIR140, TIA1611, TIA1612; DIR140's planner is planning the legs; TIA1611 starts once DIR140 has landed");
     }
 
