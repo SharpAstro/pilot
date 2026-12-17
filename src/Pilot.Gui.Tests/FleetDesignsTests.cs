@@ -34,14 +34,12 @@ public sealed class FleetDesignsTests
         public DesignRow[] FarRows = [new() { Id = "DSN-1", Title = "Theirs", At = T0.AddHours(-1) }];
         public Func<CommandRequest, ResponseEnvelope<CommandResult>>? FarAnswer;
         public bool Grant = true;
-        public DesignFileCache? Cache;
 
         public static CommandResult Result(CommandRequest c) => new() { Seq = 1, Verb = c.Verb, Target = c.Target, Who = c.Who ?? "", Ok = true };
 
         public DesignReads Reads() => new(null, "gui", () => Redrawn.Release())
         {
             Filter = Filter,
-            Cache = Cache,
             Time = Clock,
             Send = (c, _) =>
             {
@@ -170,7 +168,7 @@ public sealed class FleetDesignsTests
         await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         reads.Screen("live", T0, null).ShouldNotBeNull().Notes.ShouldHaveSingleItem().Why.ShouldContain("not read yet");
-        never.SetCanceled();
+        never.TrySetCanceled(TestContext.Current.CancellationToken);
     }
 
     [Fact]
