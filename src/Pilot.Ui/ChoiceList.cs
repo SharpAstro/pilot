@@ -84,9 +84,6 @@ internal sealed partial class ChoiceList
     private const float MarkWidth = 20f;
     private const float NumberWidth = 32f;
     private const float RowPadX = 8f;
-
-    // The edge round the picked row.
-    private const float EdgeWidth = 1f;
     private const float RowPadY = 6f;
 
     private readonly Dictionary<(string Card, string Group), string> _picked = [];
@@ -348,15 +345,14 @@ internal sealed partial class ChoiceList
             // The number pilot answer takes, as a label: the plain digits are the page keys of the terminal, so it is never a key here.
             front.Add(Layout.Builder.Text($"{(cursor ? "▸" : " ")}{number}", 12f, markInk, TextAlign.Near, TextAlign.Near).Selectable(false).WFixed(NumberWidth));
         }
-        // The pick's edge takes its room from the row, so a row that has none keeps that room as padding: picking moves no text. A terminal (its rows are
-        // numbered) draws no edge, which would take whole cells round the row: the filled mark, the picked ground and the cursor say it there.
-        var edged = on && row.Number is null;
         var body = Layout.Builder.HStack([.. front, mark, Layout.Builder.VStack([.. text]).WithGap(2f).WStar()])
-            .WithGap(6f).Pad(RowPadX + (edged ? 0f : EdgeWidth), RowPadY + (edged ? 0f : EdgeWidth)).WStar().HAuto().Bg(plain);
-        if (edged)
+            .WithGap(6f).Pad(RowPadX, RowPadY).WStar().HAuto().Bg(plain);
+        if (row.Number is null)
         {
-            // The pick's edge, 3:1 or more against the ground it stands on (a control edge); the filled mark says it too.
-            body = body.Border(Contrast.Readable(Palette.Current.Link, plain, Palette.Current.Bright), EdgeWidth, 3f);
+            // The pick's edge, 3:1 or more against the ground it stands on (a control edge); the filled mark says it too. Every row has the edge, unseen
+            // on the rest, as it takes its room from the row: picking moves no text. A terminal (its rows are numbered) has none, which would take whole
+            // cells round each row: the filled mark, the picked ground and the cursor say it there.
+            body = body.Border(on ? Contrast.Readable(Palette.Current.Link, plain, Palette.Current.Bright) : new RGBAColor32(0, 0, 0, 0), 1f, 3f);
         }
         if (state || dead)
         {
