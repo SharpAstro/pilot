@@ -34,6 +34,24 @@ public class FlightPlaceTests
         new() { State = state, Reviewer = "se1-pil1-review", StartedAt = At(18, 0), FinishedAt = finished };
 
     [Fact]
+    public void AHeldFlightSaysWhyTheFlightItWaitsForIsStopped()
+    {
+        var held = Flight(f => f with { State = FlightState.Held, Connections = ["PIL5"] }, "PIL6");
+        var onHold = Flight(f => f with { OnHold = new FlightOnHold { Reason = "wait", Since = At(9, 0), By = "seb" } }, "PIL5");
+        var failing = Flight(code: "PIL5");
+        var failedLeg = new[] { Leg("parser", 1, LegState.Failed, flight: "PIL5") };
+        var flyingLeg = new[] { Leg("parser", 1, LegState.Flying, flight: "PIL5") };
+
+        FlightPlaces.StateWords(held, [], [], [], Zone, Now, [held, onHold]).ShouldContain("waiting for PIL5 to land; PIL5 is on hold");
+        FlightPlaces.StateWords(held, failedLeg, [], [], Zone, Now, [held, failing]).ShouldContain("waiting for PIL5 to land; PIL5: leg parser failed");
+        var moving = FlightPlaces.StateWords(held, flyingLeg, [], [], Zone, Now, [held, failing]);
+        moving.ShouldContain("waiting for PIL5 to land");
+        moving.ShouldNotContain(";");
+        FlightPlaces.StateWords(held, [], [], [], Zone, Now, [held]).ShouldNotContain(";");
+        FlightPlaces.StateWords(held, [], [], [], Zone, Now).ShouldNotContain(";");
+    }
+
+    [Fact]
     public void LandedAndMovedAndOnHoldComeFirst()
     {
         var legs = new[] { Leg("a", 1, LegState.Flying) };

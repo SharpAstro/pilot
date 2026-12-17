@@ -264,7 +264,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
             }
             foreach (var flight in held)
             {
-                text.AppendLine($"- {flight.Code} {FlightPlaces.StateWords(flight, state.Legs(), [], cards, TimeZoneInfo.Local, DateTimeOffset.UtcNow)}");
+                text.AppendLine($"- {flight.Code} {FlightPlaces.StateWords(flight, state.Legs(), [], cards, TimeZoneInfo.Local, DateTimeOffset.UtcNow, flights)}");
             }
             foreach (var leg in failed)
             {

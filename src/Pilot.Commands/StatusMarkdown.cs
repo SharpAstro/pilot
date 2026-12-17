@@ -121,7 +121,7 @@ internal static class StatusMarkdown
         }
         foreach (var flight in flights)
         {
-            var state = FlightPlaces.StateWords(flight, snapshot.Legs, snapshot.Sessions, snapshot.Cards, zone ?? TimeZoneInfo.Local, now ?? DateTimeOffset.UtcNow);
+            var state = FlightPlaces.StateWords(flight, snapshot.Legs, snapshot.Sessions, snapshot.Cards, zone ?? TimeZoneInfo.Local, now ?? DateTimeOffset.UtcNow, snapshot.Flights);
             text.AppendLine($"### {flight.Code} · {Text(flight.Title ?? flight.Item.Noun)}").AppendLine();
             var issue = $"{flight.Repo} {flight.Item.Display}";
             var line = new List<string>

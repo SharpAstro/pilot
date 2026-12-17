@@ -157,6 +157,42 @@ public sealed partial class FlightCommander
         state.RaiseCard(CardBin.Handled, ConnectionReleasedKind, Verbs.FlightTarget(waiting.Code), $"{landed} landed: {waiting.Code} no longer waits for it", made);
     }
 
+    /// <summary>
+    /// A flight that waited for <paramref name="withdrawn"/> (now gone) drops that code and takes over the waits the withdrawn flight had
+    /// (its connections, peer connections and package waits, none twice and never itself), settles, and gets a Handled card in true words:
+    /// withdrawn, not landed (PIL1853).
+    /// </summary>
+    private void HandWaitsOn(FlightRow waiting, FlightRow withdrawn)
+    {
+        var connections = waiting.Connections.Where(c => c != withdrawn.Code)
+            .Concat(withdrawn.Connections.Where(c => c != waiting.Code)).Distinct(StringComparer.Ordinal).ToArray();
+        var peers = waiting.PeerConnections.ToList();
+        foreach (var peer in withdrawn.PeerConnections.Where(p => p.Code != waiting.Code))
+        {
+            if (!peers.Any(p => p.Code == peer.Code && string.Equals(p.Node, peer.Node, StringComparison.OrdinalIgnoreCase)))
+            {
+                peers.Add(peer);
+            }
+        }
+        var packages = waiting.PackageWaits.ToList();
+        foreach (var wait in withdrawn.PackageWaits.Where(w => w.Producer != waiting.Code))
+        {
+            if (!packages.Any(w => w.Id == wait.Id && w.Producer == wait.Producer))
+            {
+                packages.Add(wait);
+            }
+        }
+        var settled = Settle(waiting with { Connections = connections, PeerConnections = [.. peers], PackageWaits = [.. packages] });
+        state.PutFlight(settled);
+        var made = settled.State == FlightState.Flying
+            ? $"{withdrawn.Code} was withdrawn: {waiting.Code} no longer waits for it and flies now"
+            : $"{withdrawn.Code} was withdrawn: {waiting.Code} waits for {FlightWaiting.For(settled)} now";
+        state.RaiseCard(CardBin.Handled, ConnectionWithdrawnKind, Verbs.FlightTarget(waiting.Code), $"{withdrawn.Code} was withdrawn: {waiting.Code} no longer waits for it", made);
+    }
+
+    /// <summary>The kind of the Handled card raised when the flight a flight waited for was withdrawn.</summary>
+    public const string ConnectionWithdrawnKind = "connection-withdrawn";
+
     /// <summary>The kind of the Handled card raised when a connection to a landed flight is released.</summary>
     public const string ConnectionReleasedKind = "connection-released";
 
