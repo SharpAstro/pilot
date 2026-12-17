@@ -31,8 +31,8 @@ internal sealed record PageHeader(string Title)
     /// <summary>The action id of the <see cref="Hidden"/> clause.</summary>
     public string HiddenAction { get; init; } = "";
 
-    /// <summary>What the page says of the bar's Planned segment (#1894): its count, or on a page with nothing that can be planned the reason it shows In play's content (the segment is then dimmed).</summary>
-    public PlannedSegment Planned { get; init; }
+    /// <summary>The page's Planned segment (#1894), with its count; null on a page with nothing that can be planned, whose bar is In play | Everything.</summary>
+    public PlannedSegment? Planned { get; init; }
 
     /// <summary>The page's own buttons, in the middle of the bar after its counts: Sync, Archive ended, the view switch, New flight.</summary>
     public IReadOnlyList<Layout.Node> Buttons { get; init; } = [];

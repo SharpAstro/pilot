@@ -81,7 +81,7 @@ public sealed partial class InPlayTests
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer));
 
         chrome.Play.InPlay.ShouldBeTrue();
-        chrome.Play.Line().ShouldBe("[In play] Planned Everything");
+        chrome.Play.Line(new PlannedSegment()).ShouldBe("[In play] Planned Everything");
         chrome.Sessions.Play.ShouldBeSameAs(chrome.Play);
         chrome.Flights.Play.ShouldBeSameAs(chrome.Play);
         chrome.Jobs.Play.ShouldBeSameAs(chrome.Play);
@@ -89,7 +89,7 @@ public sealed partial class InPlayTests
         chrome.Repos.ShouldNotBeNull();
 
         chrome.Play.ShowEverything();
-        chrome.Play.Line().ShouldBe("In play Planned [Everything]");
+        chrome.Play.Line(new PlannedSegment()).ShouldBe("In play Planned [Everything]");
     }
 
     [Fact]

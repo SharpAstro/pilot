@@ -224,13 +224,14 @@ public sealed class TopBarTests
             }
 
             // Whatever the page puts in the bar's row is on its one row: the segments' middle is the ?'s middle. The pages with bars
-            // carry All nodes, a and b (3 segments), and Home, Sessions, Flights and Background tasks also In play, Planned and Everything (3 more),
+            // carry All nodes, a and b (3 segments), Home, Flights and Background tasks also In play, Planned and Everything (3 more), and Sessions In play and Everything (2 more),
             // so the loop cannot go empty again unnoticed (it once matched a hit no segment carries).
             var segments = arranged.Where(a => HeaderBar.IsSegment(a.Node)).ToList();
             segments.Count.ShouldBe(page switch
             {
                 "settings" or "chat" => 0,
-                "home" or "sessions" or "flights" or "background tasks" => 6,
+                "home" or "flights" or "background tasks" => 6,
+                "sessions" => 5,
                 _ => 3,
             }, page);
             foreach (var pill in segments)

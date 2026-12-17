@@ -284,7 +284,7 @@ public sealed class PlayChoiceTests
     }
 
     [Fact]
-    public void SessionsAndCardsShowWhatInPlayShowsUnderPlannedAndPlannedIsDimmedWithItsReason()
+    public void SessionsAndCardsShowWhatInPlayShowsUnderPlannedAndSessionsOffersNoPlanned()
     {
         using var renderer = NewRenderer();
         var play = new PlayFilter();
@@ -299,8 +299,18 @@ public sealed class PlayChoiceTests
         planned.ShouldContain("s-working");
         planned.ShouldNotContain("s-ended");
         planned.ShouldContain("1 ended hidden");
-        Layout.Engine.Arrange(sessions.Tree(screen), new Rect<int>(0, 0, 160, 50), CellMeasureContext.PixelAuthored)
-            .Select(n => n.Node.Tooltip).OfType<string>().ShouldContain(t => t.Contains("No sessions are planned here", StringComparison.Ordinal));
+        foreach (var text in new[] { inPlay, planned })
+        {
+            text.ShouldContain("Everything");
+            text.Contains("Planned", StringComparison.Ordinal).ShouldBeFalse("no session is ever planned, so the bar offers no Planned here");
+        }
+        // In play is lit while the window's choice is Planned, as it is what the page shows; the choice stands for the pages that have a Planned.
+        play.Line(null).ShouldBe("[In play] Everything");
+        play.Line(new PlannedSegment(3)).ShouldBe("In play [Planned 3] Everything");
+        play.Choice.ShouldBe(PlayChoice.Planned);
+        Click(sessions.Tree(screen), "play:everything");
+        play.Choice.ShouldBe(PlayChoice.Everything);
+        Describe(sessions.Tree(screen)).ShouldContain("s-ended");
 
         var cards = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Play = play };
         var panel = CardsScreen.From([
@@ -400,7 +410,7 @@ public sealed class PlayChoiceTests
         : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } art ? Directory.CreateDirectory(Path.Combine(art, "play-choice")).FullName
         : null;
 
-    /// <summary>The Flights list and Home under each choice, at 760 and 1600, Standard and Night, and a Sessions page with Planned dimmed. Writes only when a folder is named.</summary>
+    /// <summary>The Flights list and Home under each choice, at 760 and 1600, Standard and Night, and the Sessions page, which has no Planned. Writes only when a folder is named.</summary>
     [Fact]
     public void EachChoiceIsCapturedAtANarrowAndAWideSizeInBothPalettes()
     {
