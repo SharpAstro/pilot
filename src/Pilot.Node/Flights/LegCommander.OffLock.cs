@@ -249,6 +249,7 @@ public sealed partial class LegCommander
         {
             LastMovedAt = null,
             LastMove = null,
+            Doing = null,
             StaleSummary = null,
             StaleCause = null,
             StaleSince = null,

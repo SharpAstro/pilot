@@ -202,6 +202,13 @@ internal sealed partial class FlightsView<TSurface>
 
     private static Layout.Node Whole(Layout.Node node, string text, int fits) => text.Length > fits ? node.WithTooltip(text) : node;
 
+    /// <summary>
+    /// The doing line of a flight (#1854), one line that ends in an ellipsis and carries its whole text and when it was written as its own tooltip (the
+    /// innermost wins over the row's brief); null with none. Body, not Dim: Dim is 4.1:1 on a failed move's red.
+    /// </summary>
+    private Layout.Node? DoingNode(FlightLine line, float size) =>
+        line.Doing is { } text ? Layout.Builder.Text(text, size, Body).WithTooltip(line.DoingTip ?? text) : null;
+
     /// <summary>The colour of a flight's state: dim for a stale row, which no longer says what the flight is doing.</summary>
     private RGBAColor32 StateColor(FlightLine line) =>
         line.Stale is not null ? Dim : line.MoveMark is not null ? P.FailedText : line.Place switch
@@ -252,12 +259,20 @@ internal sealed partial class FlightsView<TSurface>
                 // The stale summary under the title (#736), the row's 22 line and its 20 line as the legs cell has, and the Ask the watchtower button
                 // beside the two, on the row's middle: it is 28 high, so on the summary's own 20 line it hung out of the row's foot. The title gives up the
                 // button's width, so it may be cut at any length: always whole on hover.
+                // The doing line (#1854) follows the summary on that same 20 line, so the row keeps its height.
                 ? Layout.Builder.HStack(
                     [Layout.Builder.VStack(
                         Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body).RowH(22f), line.Title, 0),
-                        Whole(Layout.Builder.Text(staleSummary, 11f, Held).RowH(20f), $"{staleSummary}{(line.StaleRaise is { } raise ? $" ({raise})" : "")}", 0)).WStar(),
+                        Layout.Builder.HStack(
+                            [Whole(Layout.Builder.Text(staleSummary, 11f, Held), $"{staleSummary}{(line.StaleRaise is { } raise ? $" ({raise})" : "")}", 0).WStar(),
+                             .. (DoingNode(line, 11f) is { } doingAfter ? new[] { doingAfter.WStar() } : [])]).WithGap(6f).RowH(20f)).WStar(),
                      .. (AskButton(line) is { } ask ? new[] { ask } : [])]).WithGap(6f).CrossCenter()
-                : ListTable.Top(Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body), line.Title, TitleFits)),
+                : DoingNode(line, 11f) is { } doing
+                    // The line under the title, on the 20 high second line the stale summary uses.
+                    ? Layout.Builder.VStack(
+                        Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body).RowH(22f), line.Title, TitleFits),
+                        doing.RowH(20f))
+                    : ListTable.Top(Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body), line.Title, TitleFits)),
             ListTable.Top(Layout.Builder.Text(line.Where, 13f, dim)),
             Layout.Builder.VStack(
                 // The word with its since on the first line, so a cut never hides the time (PIL1749 R1.3); next and the wait on the second, cut by an ellipsis

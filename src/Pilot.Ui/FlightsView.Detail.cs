@@ -240,6 +240,11 @@ internal sealed partial class FlightsView<TSurface>
         [
             FlowRow.Of(8f, 10f, head),
         ];
+        // What it is doing now (#1854), wrapped in full under the head and selectable, with when it was written (a clock time, so the page is not rebuilt each minute).
+        if (line.Doing is { } doing && line.DoingTip?.Split('\n') is [_, var written])
+        {
+            page.Add(Prose($"{doing} ({written})", 13f, Body));
+        }
         if (MoveFailureBand.Build<TSurface>(line, P, RetryOf(line), presses: Presses) is { } band)
         {
             page.Add(band);

@@ -165,6 +165,8 @@ internal sealed class NodeHarness : IAsyncDisposable
                 builder.Services.AddSingleton(NoBudgetRead);
                 builder.Services.AddSingleton<Pilot.Node.Flights.INuGetFeed>(nuget);
                 builder.Services.AddSingleton<Pilot.Node.Flights.ISummaryModel>(summary);
+                // Nor writes a flight's doing line with Haiku: a test node answers it from a fake, so no node in memory runs claude (pilot #1854).
+                builder.Services.AddSingleton<Pilot.Node.Flights.IDoingModel>(new FakeDoingModel());
                 // A fixed heap reading, so two reads of GET /node of one idle node are equal (the live one moves between calls).
                 builder.Services.AddSingleton<Func<NodeHeapRow>>(() => FixedHeap);
                 // The run record begins with facts the test gives, never the test host's job: a test host in a kill-on-close job (a node check job)
