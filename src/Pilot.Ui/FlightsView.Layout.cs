@@ -225,7 +225,7 @@ internal sealed partial class FlightsView<TSurface>
         if (CanCommand && Said is { Length: > 0 } said)
         {
             // Wrapped, never cut: a refusal's reason is what the person came to read.
-            parts.Add(Prose(said, 11f, Dim).Pad(Gutter, 4f).Bg(HeaderBg).WStar().HAuto());
+            parts.Add(Prose(said, 11f, Dim, new LegText(Legs)).Pad(Gutter, 4f).Bg(HeaderBg).WStar().HAuto());
         }
         var page = WhenShort(Layout.Builder.VStack([.. parts]).Bg(Ground).Stretch());
         // After the page's text and before the menus over it: where the selection is drawn.

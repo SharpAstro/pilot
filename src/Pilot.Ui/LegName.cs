@@ -127,14 +127,16 @@ internal sealed partial class LegBook : ILegLookup
         a.Count == b.Count && a.All(p => b.TryGetValue(p.Key, out var other) && other == p.Value);
 
     // What a word in text asks (ILegLookup), indexed once per book: the legs by name, the flights' codes, the first tip of each (flight, leg) across nodes.
-    private sealed record Index(ILookup<string, string> CodesByLeg, HashSet<string> Codes, Dictionary<(string Code, string Leg), LegTip> Tips);
+    // and the leg of each session by its lower-case name alone (the first node's).
+    private sealed record Index(ILookup<string, string> CodesByLeg, HashSet<string> Codes, Dictionary<(string Code, string Leg), LegTip> Tips, Dictionary<string, (string Code, string Leg)> Sessions);
 
     private Index? _index;
 
     private Index Indexed() => _index ??= new Index(
         _legs.Keys.ToLookup(k => k.Leg, k => k.Code),
         [.. _legs.Keys.Select(k => k.Code)],
-        _legs.GroupBy(p => (p.Key.Code, p.Key.Leg)).ToDictionary(g => g.Key, g => g.First().Value));
+        _legs.GroupBy(p => (p.Key.Code, p.Key.Leg)).ToDictionary(g => g.Key, g => g.First().Value),
+        _workerLegs.GroupBy(p => p.Key.Name).ToDictionary(g => g.Key, g => g.First().Value));
 
     /// <summary>The tip of leg <paramref name="leg"/> of flight <paramref name="code"/> on any node (the first the book holds); null when it holds none.</summary>
     public LegTip? Tip(string code, string leg) => Indexed().Tips.GetValueOrDefault((code, leg));
@@ -164,13 +166,11 @@ internal sealed partial class LegBook : ILegLookup
     public bool Session(string name, out string code, out string leg)
     {
         var bare = name.EndsWith("-validator", StringComparison.Ordinal) ? name[..^"-validator".Length] : name.EndsWith("-ticker", StringComparison.Ordinal) ? name[..^"-ticker".Length] : name;
-        foreach (var (key, found) in _workerLegs)
+        var sessions = Indexed().Sessions;
+        if (sessions.TryGetValue(name, out var found) || sessions.TryGetValue(bare, out found))
         {
-            if (key.Name == name || key.Name == bare)
-            {
-                (code, leg) = found;
-                return true;
-            }
+            (code, leg) = found;
+            return true;
         }
         code = leg = "";
         return false;
@@ -236,7 +236,7 @@ internal static class LegName
     public const int DetailLines = 3;
 
     // The reserved room as one declared size, so no sizing call computes (LayoutDrivenTests).
-    private const float DetailHeight = DetailLines * 16f;
+    internal const float DetailHeight = DetailLines * 16f;
 
     /// <summary>
     /// The terminal's detail line for the selected row (#954): <paramref name="tip"/>'s three lines as one wrapped sentence, in the cell form only

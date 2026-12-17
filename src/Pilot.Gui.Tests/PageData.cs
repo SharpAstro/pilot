@@ -762,7 +762,7 @@ internal sealed partial class PageData
             switch (i % 5)
             {
                 case 0:
-                    entries.Add(new TranscriptEntry { Index = i, Kind = TranscriptKind.Assistant, Text = lengthen ? LongReport + "\n\n- **Rebase:** " + LongTitle + "\n- **Tests:** " + LongPath : $"Tests pass ({i}). Opening the draft PR.", At = at.AddSeconds(i) });
+                    entries.Add(new TranscriptEntry { Index = i, Kind = TranscriptKind.Assistant, Text = lengthen ? LongReport + "\n\n- **Rebase:** " + LongTitle + "\n- **Tests:** " + LongPath + "\n- **Next:** PIL380/overlap-check-with-a-leg-name-that-is-long" : $"Tests pass ({i}). Opening the draft PR.", At = at.AddSeconds(i) });
                     break;
                 case 1:
                     entries.Add(new TranscriptEntry { Index = i, Kind = TranscriptKind.ToolUse, Tool = "Bash", Text = lengthen ? $"git push --set-upstream origin flight/{LongWord}" : "git push", Description = lengthen ? LongTitle : "Push the branch", ToolUseId = $"t{i}", At = at.AddSeconds(i) });

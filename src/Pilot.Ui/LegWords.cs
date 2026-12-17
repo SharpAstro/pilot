@@ -125,17 +125,18 @@ internal sealed class CardLegLookup(ILegLookup book, CardLeg own) : ILegLookup
 {
     public bool Has(string code, string leg) => (code == own.Code && leg == own.Leg) || book.Has(code, leg);
 
+    // The card's own leg counts whether or not the book has it yet: one of that name in another flight is then a second leg, not the only one.
     public bool OnlyOne(string leg, out string code)
     {
-        if (book.OnlyOne(leg, out code))
+        if (leg != own.Leg)
         {
-            return true;
+            return book.OnlyOne(leg, out code);
         }
         code = own.Code;
-        return leg == own.Leg && book.Named(leg) == 0;
+        return Named(leg) == 1;
     }
 
-    public int Named(string leg) => Math.Max(book.Named(leg), leg == own.Leg && !book.Has(own.Code, leg) ? 1 : 0);
+    public int Named(string leg) => book.Named(leg) + (leg == own.Leg && !book.Has(own.Code, leg) ? 1 : 0);
 
     public bool Session(string name, out string code, out string leg) => book.Session(name, out code, out leg);
 

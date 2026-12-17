@@ -836,7 +836,8 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         };
         if (!job.IsMirror)
         {
-            facts.Insert(4, Fact("log", job.LogPath, Dim));
+            // After the detail line, which stays under the "wakes" line it explains.
+            facts.Insert(5, Fact("log", job.LogPath, Dim));
         }
         // A mirror row's job runs on another node: say where and how to read it there.
         if (job.RunsOn is { } runsOn)
@@ -963,13 +964,17 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     /// <summary>
     /// The most the panel takes: what its facts need at a fact row each (a tree row is a little shorter, so it errs roomy) and its
     /// chrome, never below <see cref="DetailHeight"/> nor above <see cref="DetailMaxHeight"/>. The star still gives the table the rest,
-    /// and past the cap the facts scroll inside the panel.
+    /// and past the cap the facts scroll inside the panel. <paramref name="more"/> is what stands among them and is no fact row.
     /// </summary>
-    internal static float PanelHeight(int facts) => Math.Clamp(facts * FactRowHeight + PanelChrome, DetailHeight, DetailMaxHeight);
+    internal static float PanelHeight(int facts, float more = 0f) => Math.Clamp(facts * FactRowHeight + more + PanelChrome, DetailHeight, DetailMaxHeight);
 
     private Layout.Node Panel(List<Layout.Node> facts, JobLine line, List<Layout.Node> buttons)
     {
-        return Layout.Builder.VStack(
+        // The leg's detail line is one of the nodes and no fact row: no height in the window, its own in the terminal.
+        var rows = facts.Count - 1;
+        return Sized(PanelHeight(rows)).OrInCells(Sized(PanelHeight(rows, LegName.DetailHeight)));
+
+        Layout.Node Sized(float most) => Layout.Builder.VStack(
                 Layout.Builder.HStack(
                         // The facts scroll inside the panel's height: a running job's pid, tree and failures are taller than the
                         // panel, and ran under its button bar (owner's screenshot of j4448, 2026-11-10).
@@ -984,7 +989,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             .Pad(Gutter, 8f)
             .Bg(PanelBg)
             .W(Layout.Sizing.Star())
-            .H(Layout.Sizing.Star(DetailWeight, 0f, PanelHeight(facts.Count)))
+            .H(Layout.Sizing.Star(DetailWeight, 0f, most))
             .CollapseBelow(DetailMinHeight);
     }
 

@@ -171,7 +171,7 @@ public sealed class FlightsCanvasTests
         targets.ShouldNotBeEmpty();
         targets.ShouldAllBe(r => r.X >= 0 && r.X + r.Width <= width);
         // Each stop is drawn at the fit's scale, never under half: the first airport's square against its design size.
-        var first = targets.Single(r => r.Tooltip.ShouldNotBeNull() is var tip && tip.StartsWith("leg1: g\n", StringComparison.Ordinal) && tip.Split('\n')[2].StartsWith("F0 ", StringComparison.Ordinal));
+        var first = targets.Single(r => r.Result is HitResult.ButtonHit { Action: "map:F0:leg:leg1" } && r.Tooltip.ShouldNotBeNull() is var tip && tip.StartsWith("leg1: g\n", StringComparison.Ordinal) && tip.Split('\n')[2].StartsWith("F0 ", StringComparison.Ordinal));
         var scale = first.Width / (2f * FlightMap.AirportRadius);
         scale.ShouldBe(view.Viewport.Scale, 0.03f);
         scale.ShouldBeGreaterThanOrEqualTo(MapViewport.MinScale - 0.01f);
@@ -244,19 +244,20 @@ public sealed class FlightsCanvasTests
         var route = view.Map.Route("C", "se1").ShouldNotBeNull();
         var c = view.Map.Continents.Single(c => c.Key == "se1");
         var first = route.Airports[0];
-        var points = new (float X, float Y)[]
+        var points = new (float X, float Y, string Hit)[]
         {
-            (first.X - 20f, route.Destination.Y + FlightMap.CodeTop + 6f),
-            (first.X, first.Y + FlightMap.LabelBandTop + 5f),
-            (c.X + c.Width - 10f, route.Destination.Y),
+            (first.X - 20f, route.Destination.Y + FlightMap.CodeTop + 6f, "map:C:row"),
+            // The words under a stop are the leg's own target (its tip, #954), and a click on them selects the flight as the band does.
+            (first.X, first.Y + FlightMap.LabelBandTop + 5f, $"map:C:leg-name:{first.Leg}"),
+            (c.X + c.Width - 10f, route.Destination.Y, "map:C:row"),
         };
 
-        foreach (var (x, y) in points)
+        foreach (var (x, y, target) in points)
         {
             Press(view, InputKey.Home);
             CodeOf(view).ShouldBe("A");
             var hit = TopAtDesign(view, x, y).ShouldNotBeNull();
-            hit.Result.ShouldBe(new HitResult.ButtonHit("map:C:row"));
+            hit.Result.ShouldBe(new HitResult.ButtonHit(target));
             hit.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
             CodeOf(view).ShouldBe("C");
         }
@@ -333,11 +334,11 @@ public sealed class FlightsCanvasTests
         vp.ViewY(view.Map.RowBand(view.Map.Route("R00").ShouldNotBeNull()).Y).ShouldBeGreaterThanOrEqualTo(0f);
     }
 
-    private static ClickableRegion Region(FlightsView<RgbaImage> view, Func<string, bool> tooltip)
+    private static ClickableRegion Region(FlightsView<RgbaImage> view, Func<string, bool> tooltip, string? hit = null)
     {
         var regions = new List<ClickableRegion>();
         view.CollectPaintedRegions(regions);
-        return regions.Single(r => r.Tooltip is { } t && tooltip(t) && r.Width < 40f);
+        return regions.Single(r => r.Tooltip is { } t && tooltip(t) && r.Width < 40f && (hit is null || r.Result is HitResult.ButtonHit { Action: var a } && a == hit));
     }
 
     private static PointerPress Right(ClickableRegion r) => new(r.X + 2f, r.Y + 2f, MouseButton.Right, InputModifier.None, 1);
@@ -348,7 +349,7 @@ public sealed class FlightsCanvasTests
         var (renderer, view) = Show(FlightsViewMode.Canvas, 1280, Lines(Flight("A"), Flight("B")), v => v.CanCommand = true);
         using var _ = renderer;
         var b = FlightLine.Build([Flight("B")], [], Live.At)[0];
-        var plane = Region(view, t => t == ChipBrief.Text(ChipBrief.Flight(Lines(Flight("B"))[0])));
+        var plane = Region(view, t => t == Lines(Flight("B"))[0].TipOf("drawing").ShouldNotBeNull().Text + "\n" + ChipBrief.Text(ChipBrief.Flight(Lines(Flight("B"))[0])), "map:B:plane");
 
         plane.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         view.Selected.ShouldBe(1);
@@ -364,7 +365,7 @@ public sealed class FlightsCanvasTests
     {
         var (renderer, view) = Show(FlightsViewMode.Canvas, 1280, Lines(Flight("A")), v => v.CanCommand = true);
         using var _ = renderer;
-        var airport = Region(view, t => t.StartsWith("drawing: g\nflying", StringComparison.Ordinal) && t.Split('\n')[2].StartsWith("A ", StringComparison.Ordinal));
+        var airport = Region(view, t => t.StartsWith("drawing: g\nflying", StringComparison.Ordinal) && t.Split('\n')[2].StartsWith("A ", StringComparison.Ordinal), "map:A:leg:drawing");
 
         airport.OnContextMenu.ShouldNotBeNull().Invoke(Right(airport));
 

@@ -23,7 +23,7 @@ public sealed class LegNameSweepTests
     private static readonly int[] Widths = [700, 1900];
 
     /// <summary>The pages that name legs in the sample data: the sweep finds at least one on each of them, or it is not looking.</summary>
-    private static readonly string[] PagesWithLegNames = ["sessions", "jobs", "flights table", MapPage, "flight page", "cards panel", "transcript"];
+    private static readonly string[] PagesWithLegNames = ["sessions", "jobs", "flights table", MapPage, "flight page", "cards panel", "chat", "transcript"];
 
     private const string MapPage = "flights canvas";
 

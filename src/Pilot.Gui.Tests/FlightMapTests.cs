@@ -403,7 +403,7 @@ public sealed class FlightMapTests
 
         int Linked(string stopTip)
         {
-            var stop = Regions().Single(r => r.Tooltip is { } t && IsAirportTip(t, stopTip) && r.Width < 40f);
+            var stop = Regions().Single(r => r.Tooltip is { } t && IsAirportTip(t, stopTip) && r.Width < 40f && r.Result is DIR.Lib.HitResult.ButtonHit { Action: var hit } && hit.Contains(":leg:", StringComparison.Ordinal));
             var (cx, cy) = ((int)(stop.X + stop.Width / 2f), (int)(stop.Y + stop.Height / 2f));
             var (image, c, n) = (renderer.Surface, Palette.Standard.ChainEdge, 0);
             for (var y = cy - 46; y < cy; y++)

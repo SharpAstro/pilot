@@ -1,4 +1,5 @@
 using DIR.Lib;
+using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
 using Pilot.Ui;
 using Shouldly;
@@ -107,6 +108,63 @@ public sealed class LegNameFlightsTests
     }
 
     [Fact]
+    public void OnTheMapThePointerOnALegsNameOrItsStopGetsTheLegTipThePlaneIncluded()
+    {
+        var line = WithLegs();
+        using var renderer = new RgbaImageRenderer(1600, 900);
+        var view = new FlightsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Mode = FlightsViewMode.Canvas };
+        view.Render(new FlightsScreen([line], "test", At), new RectF32(0, 0, 1600, 900));
+        var regions = new List<ClickableRegion>();
+        view.CollectPaintedRegions(regions);
+        // The region on top: painted last of those that hold the point.
+        ClickableRegion On(float x, float y) => regions.Last(r => x >= r.X && x < r.X + r.Width && y >= r.Y && y < r.Y + r.Height);
+
+        foreach (var leg in new[] { "parser", "render" })
+        {
+            var name = view.MapWords.Single(w => w.Text == leg).Box;
+            On(name.X + name.Width / 2f, name.Y + name.Height / 2f).Tooltip.ShouldNotBeNull().ShouldStartWith($"{leg}: {Sentence}");
+            var stop = regions.Single(r => r.Result is HitResult.ButtonHit { Action: var a } && a == $"map:PIL954:leg:{leg}");
+            On(stop.X + stop.Width / 2f, stop.Y + stop.Height / 2f).Tooltip.ShouldNotBeNull().ShouldStartWith($"{leg}: {Sentence}");
+        }
+        // The flying leg's stop is under the plane, which kept the flight's brief after the tip.
+        var plane = regions.Single(r => r.Result is HitResult.ButtonHit { Action: "map:PIL954:plane" });
+        plane.Tooltip.ShouldNotBeNull().ShouldEndWith(ChipBrief.Text(ChipBrief.Flight(line)));
+    }
+
+    [Fact]
+    public void TheFlightPagesOwnSentencesNameTheirLegsWithTheTip()
+    {
+        var flight = Flight() with
+        {
+            PullRequest = 1, PullRequestUrl = "https://github.com/SharpAstro/pilot/pull/1",
+            Doing = new FlightDoing { Text = "Reading leg parser again", At = At, Model = "claude-haiku-5-5", Tokens = 1, Fingerprint = "f" },
+            Review = new ReviewRow { State = ReviewState.Changes, Reviewer = "r", Report = "The leg render has no test.", StartedAt = At },
+        };
+        var line = FlightLine.Build([flight], [], At, [
+            Leg("parser", 1, LegState.Done) with { Report = "Done, leg render is next." },
+            Leg("render", 2, LegState.Flying) with { DoneWhen = "As leg parser did.", ReviewGoArounds = LegRow.MaxReviewGoArounds }]).Single();
+        using var renderer = new RgbaImageRenderer(1600, 900);
+        var view = new FlightsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Legs = LegBook.For([line], null) };
+        view.OpenDetail(line.Code);
+        var arranged = Layout.Engine.Arrange(view.Tree(new FlightsScreen([line], "test", At)), new Rect<float>(0, 0, 1600, 2400), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+        // Each sentence's words in order, with the tooltip of the wrap they stand in where a word has none of its own.
+        string? TipIn(string sentence, string word)
+        {
+            var found = arranged.Where(a => a.Node is Layout.Node.Wrap wrap && string.Concat(wrap.Children.Select(c => c is Layout.Node.Leaf { Content: Layout.Content.Text t } ? t.Value : "")).Trim().StartsWith(sentence, StringComparison.Ordinal)).Select(a => a.Node).OfType<Layout.Node.Wrap>().ToList();
+            found.ShouldNotBeEmpty($"the page says '{sentence}'");
+            var leaf = found[0].Children.First(c => c is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.Trim().TrimEnd('.', ',') == word);
+            return leaf.Tooltip ?? found[0].Tooltip;
+        }
+
+        TipIn(line.Legs, "render").ShouldNotBeNull().ShouldContain($"render: {Sentence}");
+        TipIn("Reading leg parser again", "parser").ShouldNotBeNull().ShouldContain($"parser: {Sentence}");
+        TipIn("The leg render has no test.", "render").ShouldNotBeNull().ShouldContain($"render: {Sentence}");
+        TipIn("render has been sent back", "render").ShouldNotBeNull().ShouldContain($"render: {Sentence}");
+        TipIn("Done, leg render is next.", "render").ShouldNotBeNull().ShouldContain($"render: {Sentence}");
+        TipIn("As leg parser did.", "parser").ShouldNotBeNull().ShouldContain($"parser: {Sentence}");
+    }
+
+    [Fact]
     public void TheFlightPageNamesTheLegOnItsChecklistLineAndLegBlock()
     {
         var line = WithLegs();
@@ -140,10 +198,8 @@ public sealed class LegNameFlightsTests
     {
         var held = FlightLine.Build([Flight() with { State = FlightState.Held }], [], At, [Leg("parser", 1, LegState.Done), Leg("render", 2, LegState.Planned)]).Single();
 
-        if (held.PlaceLine?.Next is { } next)
-        {
-            held.NextLegTip.ShouldNotBeNull().Goal.ShouldStartWith($"{next}: ");
-        }
+        held.PlaceLine.ShouldNotBeNull().Next.ShouldBe("render");
+        held.NextLegTip.ShouldNotBeNull().Goal.ShouldStartWith("render: ");
     }
 
     [Fact]

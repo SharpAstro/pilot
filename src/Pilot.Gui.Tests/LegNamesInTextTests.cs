@@ -91,11 +91,30 @@ public sealed class LegNamesInTextTests
     public void ACardsOwnLegIsNamedByTheSameRuleWithItsFlightAsContext()
     {
         var leg = new CardLeg("PIL954", "parser");
-        CardsView<RgbaImage>.NamesLeg("PIL954/parser,", null, null, leg).ShouldBeTrue();
-        CardsView<RgbaImage>.NamesLeg("parser", "leg", null, leg).ShouldBeTrue();
-        CardsView<RgbaImage>.NamesLeg("parser", null, "leg", leg).ShouldBeTrue();
-        CardsView<RgbaImage>.NamesLeg("parser", "The", "of", leg).ShouldBeFalse();
-        CardsView<RgbaImage>.NamesLeg("PIL955/parser", null, null, leg).ShouldBeFalse();
+        // As a card builds its text: the book may not hold the card's leg yet.
+        var text = new LegText(LegBook.Empty, leg.Code, lookup: new CardLegLookup(LegBook.Empty, leg));
+        LegNamed? Of(string words, int at) => text.Scan(words.Split(' '))[at];
+        var own = new LegNamed("PIL954", "parser");
+        Of("PIL954/parser, failed", 0).ShouldBe(own);
+        Of("Redo leg parser", 2).ShouldBe(own);
+        Of("the parser leg", 1).ShouldBe(own);
+        Of("The parser of it", 1).ShouldBeNull();
+        Of("PIL955/parser", 0).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ACardsOwnLegTheBookDoesNotHoldYetMakesANameOfAnotherFlightAmbiguous()
+    {
+        // The book holds one render-pass, of PIL955; the card is about another flight's, not in the book yet.
+        var lookup = new CardLegLookup(Book(), new CardLeg("PIL999", "render-pass"));
+        lookup.Named("render-pass").ShouldBe(2);
+        lookup.OnlyOne("render-pass", out _).ShouldBeFalse();
+        // After a third flight is named the word could be either, so it names neither.
+        LegWords.Scan(["PIL954", "then", "render-pass"], lookup, "PIL999").ShouldAllBe(n => n == null);
+        // With the book's own the only one, it is the card's.
+        var held = new CardLegLookup(Book(), new CardLeg("PIL955", "render-pass"));
+        held.OnlyOne("render-pass", out var code).ShouldBeTrue();
+        code.ShouldBe("PIL955");
     }
 
     // ---- cards

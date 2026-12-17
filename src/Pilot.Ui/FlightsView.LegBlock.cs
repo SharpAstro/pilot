@@ -66,6 +66,7 @@ internal sealed partial class FlightsView<TSurface>
     {
         var code = line.Code;
         var color = LegColor(leg.Row);
+        var names = NamesOf(line);
         var head = new List<Layout.Node>
         {
             WrappedProse.Of($"{leg.Order}. {leg.Name}", 15f, Bright, selectable: true).WAuto().WithLegTip(null, LegTip.Of(leg.Row, line)),
@@ -93,15 +94,15 @@ internal sealed partial class FlightsView<TSurface>
         {
             rows.Add(FlowRow.Of(6f, 10f, [Layout.Builder.Text("earlier", 11f, Faint).WFixed(DetailLabelWidth), SessionLink(line, leg.Name, old, true)]));
         }
-        rows.Add(Field("Goal", leg.Goal));
-        rows.Add(Field("Done when", leg.DoneWhen));
+        rows.Add(Field("Goal", leg.Goal, names));
+        rows.Add(Field("Done when", leg.DoneWhen, names));
         if (leg.Check is { } check)
         {
-            rows.Add(Field("Check", check, Dim));
+            rows.Add(Field("Check", check, names, Dim));
         }
         foreach (var step in leg.Steps)
         {
-            rows.Add(Labelled(Layout.Builder.Text(step.Done ? "[x]" : "[ ]", 12f, step.Done ? Flying : Dim).Selectable(), 28f, 8f, Prose(step.Text, 12f, step.Done ? Dim : Body)));
+            rows.Add(Labelled(Layout.Builder.Text(step.Done ? "[x]" : "[ ]", 12f, step.Done ? Flying : Dim).Selectable(), 28f, 8f, Prose(step.Text, 12f, step.Done ? Dim : Body, names)));
         }
         if (leg.Waits is { } waits)
         {
@@ -109,14 +110,14 @@ internal sealed partial class FlightsView<TSurface>
         }
         if (leg.Report is { } report)
         {
-            rows.Add(Field(leg.Row.State == LegState.Failed ? "Why it failed" : leg.Row.Hold is not null ? "Holding" : "Report", report, leg.Row.State == LegState.Failed ? Failed : leg.Row.Hold is not null ? Held : Body));
+            rows.Add(Field(leg.Row.State == LegState.Failed ? "Why it failed" : leg.Row.Hold is not null ? "Holding" : "Report", report, names, leg.Row.State == LegState.Failed ? Failed : leg.Row.Hold is not null ? Held : Body));
         }
         foreach (var artifact in leg.Artifacts)
         {
             var links = new List<Layout.Node>
             {
                 Layout.Builder.Text("artifact", 11f, Faint).WFixed(DetailLabelWidth),
-                Link(artifact.Title, artifact.Location, $"artifact:{code}:{leg.Name}:{artifact.Title}").WAuto(),
+                Link(artifact.Title, artifact.Location, $"artifact:{code}:{leg.Name}:{artifact.Title}", LegOfTitle(line, artifact.Title)).WAuto(),
             };
             if (artifact.Folder is { } folder)
             {
@@ -138,8 +139,8 @@ internal sealed partial class FlightsView<TSurface>
 
     private const float DetailLabelWidth = 76f;
 
-    private Layout.Node Field(string label, string text, RGBAColor32? color = null) =>
-        Labelled(Layout.Builder.Text(label, 11f, Faint), DetailLabelWidth, 10f, Prose(text, 13f, color ?? Body));
+    private Layout.Node Field(string label, string text, LegText names, RGBAColor32? color = null) =>
+        Labelled(Layout.Builder.Text(label, 11f, Faint), DetailLabelWidth, 10f, Prose(text, 13f, color ?? Body, names));
 
     /// <summary>
     /// A label beside wrapped text, as a two-column grid with rows as tall as their content: a grid measures each cell at

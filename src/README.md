@@ -2016,7 +2016,7 @@ page is the rail's label; the node is the one chosen on Chat (else `fleet`), or 
 The views moved into `Pilot.Ui` (DIR.Lib only, no SDL) for it: the GUI paints `Render`, the TUI arranges `Tree`, and the
 selected row states itself as a background as well as a focus, since a terminal paints no focus of its own.
 
-The terminal has no hover to rest on a row's leg name for a while, so the selected row on Sessions, Background tasks and Flights also shows its leg's three lines as a detail line (`LegName.DetailLine`, drawn in the cell form only, as the window has the hover): above the say bar for a session, in the job's details for a task, and in the selected flight's details for its flying leg, else its failed one, else its next. It wraps, ends in an ellipsis with the whole on hover, and keeps its room, so the list does not jump as the selection moves. A pointer resting on a leg name in the terminal gets the same tooltip as the window.
+The terminal is driven by the keyboard, which rests on no word, so the selected row on Sessions, Background tasks and Flights also shows its leg's three lines as a detail line (`LegName.DetailLine`, drawn in the cell form only, as the window has the hover): above the say bar for a session, in the job's details for a task, and in the selected flight's details for its flying leg, else its failed one, else its next. It wraps, ends in an ellipsis with the whole on hover, and keeps its room, so the list does not jump as the selection moves. The detail line is for the keyboard; a pointer resting on a leg name in the terminal gets the same tooltip as the window.
 
 ## The watchtower
 

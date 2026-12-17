@@ -1307,20 +1307,6 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>The legs the window knows (<see cref="PilotChrome{TSurface}.Legs"/>): a leg named in a card's text says what the leg is for, its state and its flight.</summary>
     public LegBook Legs { get; set; } = LegBook.Empty;
 
-    /// <summary>
-    /// Whether <paramref name="word"/> names the card's own leg: the one rule for a word in text (<see cref="LegWords"/>) with the card's flight as its context, so its
-    /// <c>code/leg</c>, its name beside the word "leg" ("Redo leg parser") and a dashed name of its own flight name it; a bare name elsewhere is an ordinary word ("The review of ...").
-    /// </summary>
-    internal static bool NamesLeg(string word, string? previous, string? next, CardLeg leg) =>
-        LegWords.Names(word, previous, next, leg.Code, new CardLegLookup(LegBook.Empty, leg)) is { } named && named.Code == leg.Code && named.Leg == leg.Leg;
-
-    /// <summary>Whether the text names the leg in a way <see cref="NamesLeg"/> links.</summary>
-    internal static bool LegWord(string text, CardLeg leg)
-    {
-        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return LegWords.Scan(words, new CardLegLookup(LegBook.Empty, leg), leg.Code).Any(n => n is { } named && named.Code == leg.Code && named.Leg == leg.Leg);
-    }
-
     private Layout.Node LegLink(CardRow card, CardLeg leg, string text, float size) =>
         LegName.WithLegTip(Layout.Builder.Text(text, size, Link)
             .BgHover(CardHover)

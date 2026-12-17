@@ -150,11 +150,13 @@ internal sealed partial class FlightsView<TSurface>
         var line = detail.Line;
         var flight = line.Row;
         var color = StateColor(line);
+        // Every sentence of the page is about this flight, so a leg it names says its tip (#954).
+        var names = NamesOf(line);
         var head = new List<Layout.Node>
         {
             BackRow.Pill("Flights", "flight:back", GoUp),
             Layout.Builder.Text(line.Code, 16f, Bright).WAuto().Selectable(),
-            WrappedProse.Of(line.Title, 14f, Body, selectable: true).WAuto(),
+            WrappedProse.Of(line.Title, 14f, Body, selectable: true, legs: names).WAuto(),
         };
         // The PR is in the header, beside the title, with where it stands: it sat in the facts line below, past a long review chip.
         if (flight.PullRequestUrl is { } url)
@@ -184,7 +186,9 @@ internal sealed partial class FlightsView<TSurface>
 
         var facts = new List<Layout.Node>
         {
-            WrappedProse.Of($"{line.Where} · {line.Branch} · {line.Legs}", 12f, Dim, selectable: true).WAuto(),
+            WrappedProse.Of($"{line.Where} · {line.Branch}", 12f, Dim, selectable: true).WAuto(),
+            // The table's words for its legs, and its tip: the leg they name, by the row and not by the words.
+            WrappedProse.Of(line.Legs, 12f, Dim, selectable: true).WAuto().WithLegTip(null, line.LegsTip),
         };
         if (flight.FromIdea is { Length: > 0 } fromIdea)
         {
@@ -220,7 +224,7 @@ internal sealed partial class FlightsView<TSurface>
         var marks = FlightMarks.From(flight);
         if (marks.Line is { } markLine)
         {
-            facts.Add(WrappedProse.Of(markLine, 12f, MarksColor(flight), selectable: true).WAuto());
+            facts.Add(WrappedProse.Of(markLine, 12f, MarksColor(flight), selectable: true, legs: names).WAuto());
         }
         if (marks.ReviewUrl is { } reviewUrl)
         {
@@ -228,11 +232,11 @@ internal sealed partial class FlightsView<TSurface>
         }
         if (marks.Warning is { } warning)
         {
-            facts.Add(WrappedProse.Of($"⚠ GitHub: {warning}", 12f, Held, selectable: true).WAuto());
+            facts.Add(WrappedProse.Of($"⚠ GitHub: {warning}", 12f, Held, selectable: true, legs: names).WAuto());
         }
         if (marks.Pending is { } pending)
         {
-            facts.Add(WrappedProse.Of(pending, 12f, Held, selectable: true).WAuto());
+            facts.Add(WrappedProse.Of(pending, 12f, Held, selectable: true, legs: names).WAuto());
         }
 
         _legBlocks.Clear();
@@ -252,7 +256,7 @@ internal sealed partial class FlightsView<TSurface>
         // What it is doing now (#1854), wrapped in full under the head and selectable, with when it was written (a clock time, so the page is not rebuilt each minute).
         if (line.Doing is { } doing && line.DoingTip?.Split('\n') is [_, var written])
         {
-            page.Add(Prose($"{doing} ({written})", 13f, Body));
+            page.Add(Prose($"{doing} ({written})", 13f, Body, names));
         }
         if (MoveFailureBand.Build<TSurface>(line, P, RetryOf(line), presses: Presses) is { } band)
         {
@@ -260,7 +264,7 @@ internal sealed partial class FlightsView<TSurface>
         }
         if (line.Provenance is { } provenance)
         {
-            page.Add(Prose(provenance, 12f, Dim));
+            page.Add(Prose(provenance, 12f, Dim, names));
         }
         if (buttons.Count > 0)
         {
@@ -278,15 +282,15 @@ internal sealed partial class FlightsView<TSurface>
         if (line.ActivityText is { } activity)
         {
             // How long ago the flight really moved: here only, so a table row stays clean.
-            page.Add(Prose(activity, 12f, Dim));
+            page.Add(Prose(activity, 12f, Dim, names));
         }
         if (line.StaleSummary is { } staleSummary)
         {
             // What went stale (the timeline and the one-line cause) and the priority raise the node made for it (#736): wrapped, never cut.
-            page.Add(Prose($"stale: {staleSummary}", 12f, Held));
+            page.Add(Prose($"stale: {staleSummary}", 12f, Held, names));
             if (line.StaleRaise is { } raise)
             {
-                page.Add(Prose($"priority {raise}", 12f, Held));
+                page.Add(Prose($"priority {raise}", 12f, Held, names));
             }
         }
         if (line.StaleMark is { } stale)
@@ -320,7 +324,7 @@ internal sealed partial class FlightsView<TSurface>
         }
         if (detail.Decisions.Count > 0)
         {
-            scrolled.Add(DecisionsBlock(detail.Decisions));
+            scrolled.Add(DecisionsBlock(detail.Decisions, names));
         }
         if (Gallery.Section($"flight:{line.Code}", detail.Attachments, title => LegOfTitle(line, title)) is { } attachments)
         {
@@ -359,10 +363,10 @@ internal sealed partial class FlightsView<TSurface>
     }
 
     // The decisions made on the flight, oldest first: one wrapped line each, the question on hover.
-    private Layout.Node DecisionsBlock(IReadOnlyList<DecisionRow> decisions) =>
+    private Layout.Node DecisionsBlock(IReadOnlyList<DecisionRow> decisions, LegText names) =>
         Layout.Builder.VStack(
                 [Label("decisions").RowH(20f),
-                .. decisions.Select(d => Prose(FlightDetail.DecisionText(d), 12f, Dim).WithTooltip(d.Question))])
+                .. decisions.Select(d => Prose(FlightDetail.DecisionText(d), 12f, Dim, names).WithTooltip(d.Question))])
             .WithGap(4f);
 
     // What the flight has spent so far, said with its timeframe: the total, then each leg and each of its rounds, indented.
@@ -661,7 +665,7 @@ internal sealed partial class FlightsView<TSurface>
         var code = detail.Line.Row.Code;
         var open = _reportOpen.Contains(code);
         var (cut, folded) = ReviewReport.Fold(report);
-        yield return ReportMarkdown(open ? report : cut, open, older);
+        yield return ReportMarkdown(open ? report : cut, open, older, code);
         if (folded)
         {
             // Clear of the last finding's line: the pill sat on its marker.
@@ -682,27 +686,31 @@ internal sealed partial class FlightsView<TSurface>
         {
             // The page cannot tell why it was sent back (findings, checks, a conflict), so it names no button: the card has the right one.
             yield return Prose($"{capped.Name} has been sent back {capped.Row.ReviewGoArounds} times, so the next round is yours: "
-                + "send it back once more from its card, or land it with the findings unfixed if what was found should not hold it up.", 12f, Held);
+                + "send it back once more from its card, or land it with the findings unfixed if what was found should not hold it up.", 12f, Held)
+                .WithLegTip(null, LegTip.Of(capped.Row, detail.Line));
         }
     }
 
     // The flights whose review report is opened past each finding's first lines, by code: per flight, as the transcript holds its opened entries.
     private readonly HashSet<string> _reportOpen = [];
 
-    // Each report's tree, parsed once per text, whether it is opened, older than the PR's head and in the night palette: the page builds its rows every frame, and a node is immutable.
-    private readonly Dictionary<(string Text, bool Open, bool Older, bool Night), Layout.Node> _reports = [];
+    // Each report's tree, parsed once per text, whether it is opened, older than the PR's head, in the night palette, and the flight and book its leg names are read with (the book is the same one until a leg changes): the page builds its rows every frame, and a node is immutable.
+    private readonly Dictionary<(string Text, bool Open, bool Older, bool Night, string Code, LegBook? Legs), Layout.Node> _reports = [];
     private const int ReportsKept = 16;
 
-    private Layout.Node ReportMarkdown(string text, bool open, bool older)
+    private Layout.Node ReportMarkdown(string text, bool open, bool older, string code)
     {
-        var key = (text, open, older, NightOrNull is not null);
+        var book = LegWords.MayName(text) ? Legs : null;
+        var key = (text, open, older, NightOrNull is not null, code, book);
         if (!_reports.TryGetValue(key, out var document))
         {
             if (_reports.Count >= ReportsKept)
             {
                 _reports.Clear();
             }
-            _reports[key] = document = SelectableTree.Of(Layout.Builder.Markdown(text, ReportStyle(older) with { OnLink = Follow }), breakLongWords: true);
+            var parsed = Layout.Builder.Markdown(text, ReportStyle(older) with { OnLink = Follow });
+            // The legs first, then the long words cut: the walk reads whole words.
+            _reports[key] = document = SelectableTree.Of(book is null ? parsed : new LegText(book, code).Walk(parsed), breakLongWords: true);
         }
         return document;
     }
@@ -729,5 +737,8 @@ internal sealed partial class FlightsView<TSurface>
         return older ? style with { Text = Dim, Strong = Body, Emphasis = Dim, Code = Body, Link = Dim, Muted = Dim } : style;
     }
 
-    private static Layout.Node Prose(string text, float size, RGBAColor32 color) => WrappedProse.Of(text, size, color, selectable: true);
+    private static Layout.Node Prose(string text, float size, RGBAColor32 color, LegText? legs = null) => WrappedProse.Of(text, size, color, selectable: true, legs: legs);
+
+    // What a sentence about the flight names its legs with: the window's book, the flight in view.
+    private LegText NamesOf(FlightLine line) => new(Legs, line.Code);
 }
