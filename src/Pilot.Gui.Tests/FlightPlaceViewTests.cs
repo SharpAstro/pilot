@@ -278,7 +278,10 @@ public sealed class FlightPlaceViewTests
         var arranged = Layout.Engine.Arrange(chrome.Flights.Tree(screen), new Rect<float>(0, 0, width, 1000), new PixelMeasureContext<RgbaImage>(vessel, SessionsCapture.FontPath, 1f));
         var texts = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ToList();
 
-        texts.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Any(t => t.Value.Contains(whole, StringComparison.Ordinal)).ShouldBeTrue();
+        var values = texts.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value).ToList();
+        // The page wraps the line word by word, so the whole line is the words read in order.
+        var read = string.Join(" ", values.SelectMany(v => v.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+        read.ShouldContain(whole);
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
     }
 }
