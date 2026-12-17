@@ -273,5 +273,11 @@ public sealed class FlightDoingViewTests
             report.Add($"{count} flights {name}: first frame {first.Elapsed.TotalMilliseconds:0.0} ms ({builds} rows built), repeat frame {repeat.Elapsed.TotalMilliseconds:0.0} ms");
         }
         TestContext.Current.SendDiagnosticMessage(string.Join("; ", report));
+        // The numbers go in the report: with a capture folder named they are also written there, since a console run does not show diagnostics.
+        if (Environment.GetEnvironmentVariable("PILOT_DOING_CAPTURES") is { Length: > 0 } folder)
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllLines(Path.Combine(folder, "frame-times.txt"), report);
+        }
     }
 }
