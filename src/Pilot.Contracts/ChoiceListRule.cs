@@ -14,6 +14,12 @@ public static class ChoiceListRule
     /// <summary>The longest explanation with its cost that stays on one line under a button at the narrowest panel.</summary>
     public const int ExplanationLine = 56;
 
+    /// <summary>
+    /// What a small surface (a toast, the desktop cat's bubble) shows of a list card in place of its choices (#953): one way to open the card, so a stray
+    /// click there never sends a choice of a list. Other cards keep their buttons.
+    /// </summary>
+    public const string ChooseLabel = "Choose an answer";
+
     /// <summary>Whether <paramref name="card"/> draws its choices as a list with one action.</summary>
     public static bool IsList(CardRow card)
     {

@@ -126,10 +126,10 @@ public sealed class CardWholeInNotificationsTests
         // The plain choices sit in Dismiss's row as the library's buttons (Notification.Buttons), not in the body.
         // A button label is the choice's whole one.
         var buttons = toast.Buttons.ShouldNotBeNull().Invoke();
-        buttons.Count.ShouldBe(2, "a toast carries two plain choices");
+        buttons.Count.ShouldBe(1, "a list card's toast carries one button, which opens the card (ChoiceListRule)");
         var choices = Squeezed(string.Concat(buttons.SelectMany(Texts)));
-        choices.ShouldContain(Squeezed("Pick option A"));
-        choices.ShouldNotContain(Squeezed("Pick option C"), Case.Sensitive);
+        choices.ShouldContain(Squeezed(ChoiceListRule.ChooseLabel));
+        choices.ShouldNotContain(Squeezed("Pick option A"), Case.Sensitive);
         body.ShouldContain(Squeezed(PilotChrome<RgbaImage>.ToastCutLabel), Case.Sensitive);
         w.Save("card-whole-toast-1920x1080");
 

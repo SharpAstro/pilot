@@ -94,7 +94,7 @@ internal sealed class TerminalInput<TSurface>(
     /// <summary>
     /// The chords that are not a page bar entry's own Ctrl+digit, as zero-size nodes for the page bar's row: the plain digit of every
     /// page and '$' for Spend (a plain key, so a field that has the keyboard types it), Ctrl+S (Sessions and its say box), Ctrl+T
-    /// (Chat and its box), Alt+Left and Alt+Right (history), Backspace (back), q and Ctrl+C (quit). The flight wizard's Ctrl+Enter is
+    /// (Chat and its box), Alt+Down (the next choice list of the cards panel takes the keys), Alt+Left and Alt+Right (history), Backspace (back), q and Ctrl+C (quit). The flight wizard's Ctrl+Enter is
     /// declared on the wizard's own nodes.
     /// </summary>
     public IReadOnlyList<Layout.Node> Chords()
@@ -116,6 +116,8 @@ internal sealed class TerminalInput<TSurface>(
             focus.Focus(sessions.SayInput);
         });
         Declare("chat", InputKey.T, InputModifier.Ctrl, OntoChat);
+        // The cards panel's lists: Alt+Down gives the keys to the next list (the one clicked has them already); Up, Down, Enter and Esc are then its.
+        Declare("card-list", InputKey.Down, InputModifier.Alt, () => chrome.Cards.Lists.TakeNext());
         Declare("back-alt", InputKey.Left, InputModifier.Alt, () => chrome.Back());
         Declare("forward-alt", InputKey.Right, InputModifier.Alt, () => chrome.Forward());
         Declare("back", InputKey.Backspace, InputModifier.None, () => chrome.Back());
@@ -192,6 +194,13 @@ internal sealed class TerminalInput<TSurface>(
         if (evt is InputEvent.MouseMove moved)
         {
             chrome.Notifications.Hover(HitAt((int)moved.X, (int)moved.Y));
+        }
+
+        // The choice list that has the keys (the cards panel's): Up and Down move its cursor, Enter picks a row or sends from the action, Esc lets the keys
+        // go. A text field that has the keyboard keeps it, and a list that is not shown has no keys, so page keys work when no list has them.
+        if (focus.Current is null && evt is InputEvent.KeyDown { Modifiers: InputModifier.None } listKey && chrome.Cards.Lists.HandleKey(listKey.Key, field => focus.Focus(field)))
+        {
+            return;
         }
 
         Router.Handle(evt);

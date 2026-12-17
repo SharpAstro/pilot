@@ -220,7 +220,11 @@ async Task CardAsync(string verb, CardRow card, string[] cardArgs)
     Redraw();
 }
 cards.OnAnswer = (card, number) => _ = CardAsync(Verbs.Answer, card, [number.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+// Own words of a list card go the way the window sends them: the choice's number, then the words.
+cards.OnAnswerWords = (card, number, words) => _ = CardAsync(Verbs.Answer, card, [number.ToString(System.Globalization.CultureInfo.InvariantCulture), words]);
 cards.OnDismiss = card => _ = CardAsync(Verbs.Dismiss, card, []);
+// A choice list says the number of each row, as pilot answer counts them; the lists are chosen by keys here.
+cards.NumberRows = true;
 cards.CanTell = true;
 cards.OnOpen = url => DashboardCommands.Open(url);
 // The Chat page: the node's chat feed with the box that tells the watchtower; the panel's shortcut opens it with the keyboard in the box.
@@ -653,6 +657,8 @@ while (!stop.IsCancellationRequested)
         bar.Sync(pages.Cards.Open, card => cards.NodeOf(card)?.Name, now);
         chrome.ObserveEvents(pages.Jobs, pages.Flights, designReads.Screen(pages.Sessions.Source, now, null), now);
         var cardsOver = bar.Open && (pages.Cards.HasAny || cards.CanTell && !cards.OnChatPage);
+        // A list in a panel that is not drawn holds no keys.
+        cards.Lists.Shown = cardsOver;
         bar.RoomUnits = NotificationsHost.TerminalRoom(columns);
         var dockedBar = bar.DockedNow && cardsOver && page != PilotPage.Notifications;
         chat.CellColumns = TerminalFrame.PageColumnsWithBar(columns, bar.DockedNow, dockedBar);

@@ -20,7 +20,14 @@ internal enum ListRowKind
 /// One row of a choice list. <paramref name="Key"/> is what the choice is (its verb, target and arguments, or an option's tag), never its number,
 /// so a cost or a status that changes does not move the pick.
 /// </summary>
-internal sealed record ListRow(string Key, string Label, string? Explanation, string? Cost, bool Recommended, ListRowKind Kind, string? ActionLabel = null);
+internal sealed record ListRow(string Key, string Label, string? Explanation, string? Cost, bool Recommended, ListRowKind Kind, string? ActionLabel = null)
+{
+    /// <summary>
+    /// What <c>pilot answer</c> calls the row, shown before it where a client draws numbers (the terminal): a choice's number from 1, a question
+    /// option's tag (<c>1A</c>). Null draws none. A label for the eye only: the plain digits stay the page keys, so it is never a key.
+    /// </summary>
+    public string? Number { get; init; }
+}
 
 /// <summary>One list of a card: a question's (its text is the heading) or the card's choices (no heading).</summary>
 internal sealed record ListGroup(string Id, string? Heading, IReadOnlyList<ListRow> Rows);
@@ -60,7 +67,7 @@ internal sealed record ChoiceListSpec(string CardId, string HitPrefix, IReadOnly
 /// the Ideas page's question and the chat's single-choice questions all draw, so there is no second copy of a radio row. The pick is kept per
 /// card across frames by what the choice is (<see cref="ListRow.Key"/>), not by its number.
 /// </summary>
-internal sealed class ChoiceList
+internal sealed partial class ChoiceList
 {
     /// <summary>The label of the own-words row.</summary>
     internal const string WordsLabel = "Answer in your own words";
@@ -69,6 +76,7 @@ internal sealed class ChoiceList
     internal const string SendWordsLabel = "Send your answer";
 
     private const float MarkWidth = 20f;
+    private const float NumberWidth = 32f;
     private const float RowPadX = 8f;
     private const float RowPadY = 6f;
 
@@ -107,6 +115,12 @@ internal sealed class ChoiceList
     internal void Pick(string card, string group, string key)
     {
         _picked[(card, group)] = key;
+        if (_built.TryGetValue(card, out var built))
+        {
+            // A click gives this list the keys, with the cursor on the row clicked.
+            _keysOn = card;
+            _cursor = Math.Max(0, built.Positions.FindIndex(p => p.Group == group && p.Row.Key == key));
+        }
         Changed?.Invoke();
     }
 
@@ -166,6 +180,8 @@ internal sealed class ChoiceList
         var parts = new List<Layout.Node>();
         var picks = new List<ListPick?>();
         var grounds = Grounds(spec.Ground);
+        var cursorAt = CursorOf(spec.CardId, spec.Dead);
+        var position = 0;
         for (var g = 0; g < spec.Groups.Count; g++)
         {
             var group = spec.Groups[g];
@@ -178,7 +194,8 @@ internal sealed class ChoiceList
             foreach (var (row, r) in group.Rows.Select((row, r) => (row, r)))
             {
                 var on = row.Key == selected && row.Kind != ListRowKind.State;
-                parts.Add(Row(spec.HitPrefix, row, g, r, on, spec.Dead, grounds, key => Pick(spec.CardId, group.Id, key)));
+                var cursor = row.Kind != ListRowKind.State && position++ == cursorAt;
+                parts.Add(Row(spec.HitPrefix, row, g, r, on, spec.Dead, grounds, key => Pick(spec.CardId, group.Id, key), cursor));
                 if (on)
                 {
                     var words = row.Kind == ListRowKind.Words ? WordsOf(spec.CardId, group.Id).Text.Trim() : null;
@@ -201,7 +218,14 @@ internal sealed class ChoiceList
         var action = spec.Dead ? CardsView<object>.Dead(label)
             : ready ? Sendable(spec, picks, label)
             : CardsView<object>.Dead(label, WhatToDo(spec, picks));
-        var bottom = new List<Layout.Node> { action };
+        Record(spec, ready ? () => spec.Send([.. picks.Select(p => p ?? throw new InvalidOperationException("a list with no pick was sent"))]) : null);
+        var bottom = new List<Layout.Node>();
+        if (cursorAt == position)
+        {
+            // The keys are on the action: Enter sends from it.
+            bottom.Add(Layout.Builder.Text("▸", 13f, InkOn(Palette.Current.Bright, spec.Ground, Hovered(spec.Ground)), TextAlign.Center, TextAlign.Near).Selectable(false).WFixed(MarkWidth));
+        }
+        bottom.Add(action);
         bottom.AddRange(spec.Beside);
         parts.Add(Layout.Builder.Spacer().RowH(2f));
         parts.Add(Layout.Builder.WrapH([.. bottom]).WithGap(8f).WithLineGap(4f).WStar());
@@ -234,9 +258,10 @@ internal sealed class ChoiceList
             : spec.Groups.Count > 1 ? "Answer each question to continue" : "Choose one to continue";
 
     private static Layout.Node Row(string hitPrefix, ListRow row, int g, int r, bool on, bool dead,
-        (RGBAColor32 Plain, RGBAColor32 Hover, RGBAColor32 Picked, RGBAColor32 PickedHover) grounds, Action<string> pick)
+        (RGBAColor32 Plain, RGBAColor32 Hover, RGBAColor32 Picked, RGBAColor32 PickedHover) grounds, Action<string> pick, bool cursor = false)
     {
-        var plain = on ? grounds.Picked : grounds.Plain;
+        // The row the keys are on is drawn on the hover ground (with a marker before its number), so the cursor never hides the pick's own edge.
+        var plain = cursor ? (on ? grounds.PickedHover : grounds.Hover) : on ? grounds.Picked : grounds.Plain;
         var hover = on ? grounds.PickedHover : grounds.Hover;
         var state = row.Kind == ListRowKind.State;
         // Ink measured against the ground it is drawn on, the hover and the picked grounds included (ui-changes.md section 2).
@@ -255,7 +280,17 @@ internal sealed class ChoiceList
         }
         // The mark says it in a shape, so colour carries nothing alone: a filled dot for the pick, a ring for the rest, a dash for a state.
         var mark = Layout.Builder.Text(state ? "–" : on ? "●" : "○", 13f, markInk, TextAlign.Center, TextAlign.Near).Selectable(false).WFixed(MarkWidth);
-        var body = Layout.Builder.HStack(mark, Layout.Builder.VStack([.. text]).WithGap(2f).WStar())
+        var front = new List<Layout.Node>();
+        if (row.Number is { Length: > 0 } number)
+        {
+            // The number pilot answer takes, as a label: the plain digits are the page keys of the terminal, so it is never a key here.
+            front.Add(Layout.Builder.Text($"{(cursor ? "▸" : " ")}{number}", 12f, markInk, TextAlign.Near, TextAlign.Near).Selectable(false).WFixed(NumberWidth));
+        }
+        else if (cursor)
+        {
+            front.Add(Layout.Builder.Text("▸", 12f, markInk, TextAlign.Near, TextAlign.Near).Selectable(false).WFixed(MarkWidth));
+        }
+        var body = Layout.Builder.HStack([.. front, mark, Layout.Builder.VStack([.. text]).WithGap(2f).WStar()])
             .WithGap(6f).Pad(RowPadX, RowPadY).WStar().HAuto().Bg(plain);
         if (on)
         {

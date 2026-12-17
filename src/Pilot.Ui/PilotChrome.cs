@@ -751,7 +751,8 @@ internal sealed class PilotChrome<TSurface>
     // (the owner, 2026-11-22: "when in the toaster it should say that some parts are cropped off and provide a link").
     private Func<Layout.Node>? ToastBody(CardRow card, string? node)
     {
-        var plain = card.Choices.Select((choice, i) => (choice, number: i + 1))
+        // A list card shows no choice in a toast: they are in the card the toast leads to (ChoiceListRule).
+        var plain = ChoiceListRule.IsList(card) ? [] : card.Choices.Select((choice, i) => (choice, number: i + 1))
             .Where(c => c.choice.AsksFor is null && c.choice.Status != ChoiceStatus.Unavailable && !ChoiceStatus.IsChip(c.choice.Status)).Take(2).ToArray();
         var cut = ToastCuts(card, plain.Length);
         if (plain.Length == 0 && !cut)
@@ -768,6 +769,13 @@ internal sealed class PilotChrome<TSurface>
     // pressed choice is told by its number. The label is the choice's whole one: the library's button row wraps when the buttons do not fit (DIR.Lib 11.94).
     private Func<IReadOnlyList<Layout.Node>>? ToastButtons(CardRow card, string? node)
     {
+        if (ChoiceListRule.IsList(card))
+        {
+            // One button, which opens the card where its list is: a stray click on a toast never sends a choice of a list.
+            return () => [NotificationsLayout.PrimaryButton(ChoiceListRule.ChooseLabel,
+                card.Bin == CardBin.Ring ? NotificationSeverity.Warn : NotificationSeverity.Info, NotificationsHost.Colors(), NotificationsHost.Style,
+                new HitResult.ButtonHit($"toast:{card.Id}:choose"), () => Show(PilotPage.Notifications))];
+        }
         var plain = card.Choices.Select((choice, i) => (choice, number: i + 1))
             .Where(c => c.choice.AsksFor is null && c.choice.Status != ChoiceStatus.Unavailable && !ChoiceStatus.IsChip(c.choice.Status)).Take(2).ToArray();
         if (plain.Length == 0)

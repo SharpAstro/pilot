@@ -275,7 +275,7 @@ public sealed class BuddyChatCardIdTests
 
     private const string Summary = "The PR is green";
 
-    private static CardRow[] WithChoices() => Cards(summary: Summary, choices: 3);
+    private static CardRow[] WithChoices() => Cards(summary: Summary, choices: 2);
 
     private static bool Inside((float X, float Y, float W, float H) area, CardHit h) =>
         h.X >= area.X - 0.5f && h.Y >= area.Y - 0.5f && h.X + h.Width <= area.X + area.W + 0.5f && h.Y + h.Height <= area.Y + area.H + 0.5f;
@@ -296,7 +296,7 @@ public sealed class BuddyChatCardIdTests
         card.RevealedId.ShouldBe(OpenId);
         card.Lines.ShouldContain(l => l.Text.Contains(Summary));
         var choices = card.Hits.Where(h => h.Id.StartsWith("cardchoice:", StringComparison.Ordinal)).ToList();
-        choices.Select(h => h.Id).ShouldBe([$"cardchoice:{OpenId}:1", $"cardchoice:{OpenId}:2", $"cardchoice:{OpenId}:3"]);
+        choices.Select(h => h.Id).ShouldBe([$"cardchoice:{OpenId}:1", $"cardchoice:{OpenId}:2"]);
         var link = card.Hits.Single(h => h.Id == "cardgui:" + OpenId);
         var idNow = card.Hits.Single(h => h.Id == "card:" + OpenId);
         choices.Concat([link]).ShouldAllBe(h => h.Y >= idNow.Y + idNow.Height, "the reveal sits under the id's row");
@@ -309,6 +309,19 @@ public sealed class BuddyChatCardIdTests
         var area = card.AnswerArea.ShouldNotBeNull();
         choices.Concat([link]).ShouldAllBe(h => Inside(area, h), "the reveal sits inside the answer scroll area");
         (card.Height).ShouldBeLessThanOrEqualTo(rig.Desk.Geometry.ShouldNotBeNull().Layout.CatY - rig.Desk.Geometry.Layout.CardY + 0.5f);
+    }
+
+    [Fact]
+    public void ARevealedListCardOffersOneWayToOpenItAndNoChoice()
+    {
+        // Three choices are a list card (ChoiceListRule): the bubble shows none of them, one button opens the card (#953).
+        var rig = new Rig(cards: Cards(summary: Summary, choices: 3), answer: Paragraphs);
+        rig.OpenChat();
+        rig.Click(rig.Hit("card:" + OpenId));
+        var card = rig.Card;
+        card.Hits.ShouldNotContain(h => h.Id.StartsWith("cardchoice:", StringComparison.Ordinal));
+        card.Lines.ShouldContain(l => l.Text == ChoiceListRule.ChooseLabel);
+        card.Hits.Count(h => h.Id == "cardgui:" + OpenId).ShouldBe(1);
     }
 
     // The hits of one id in layout order (the asked line first), so a test names a copy.
@@ -521,9 +534,9 @@ public sealed class BuddyChatCardIdTests
 
     [Theory]
     [MemberData(nameof(Screens))]
-    public async Task TheRevealedCardWithALongTitleAndThreeChoicesFitsTheCardAndTheWindow(bool dark, int screen, int cat10)
+    public async Task TheRevealedCardWithALongTitleAndTwoChoicesFitsTheCardAndTheWindow(bool dark, int screen, int cat10)
     {
-        var cards = Cards(LongTitle, LongTitle, 3);
+        var cards = Cards(LongTitle, LongTitle, 2);
         var feed = FeedOf("s", cards);
         var chat = new BuddyChat(new PageNode(PageOf("What is going on?", Paragraphs)), new FakeGui(), () => null);
         await chat.RefreshAsync(CancellationToken.None);
@@ -551,7 +564,7 @@ public sealed class BuddyChatCardIdTests
         card.Lines.ShouldAllBe(l => l.X >= 0 && l.X + l.Width <= card.Width + 0.5f && l.Y >= 0 && l.Y + l.Height <= card.Height + 0.5f);
 
         var buttons = card.Hits.Where(h => h.Id.StartsWith("cardchoice:", StringComparison.Ordinal)).ToList();
-        buttons.Count.ShouldBe(3);
+        buttons.Count.ShouldBe(2);
         buttons.Select(b => b.Height).Distinct().Count().ShouldBe(1, "the buttons share one height");
         buttons.Select(b => MathF.Round(b.Y + b.Height / 2, 1)).Distinct().Count().ShouldBeLessThanOrEqualTo(buttons.Select(b => MathF.Round(b.Y, 1)).Distinct().Count());
         var area = card.AnswerArea.ShouldNotBeNull();

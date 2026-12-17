@@ -361,6 +361,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     // The choice lists of the open cards: each card's pick and own-words box, kept across frames.
     private readonly ChoiceList _lists = new();
 
+    /// <summary>
+    /// Whether each row of a choice list says its number, the one <c>pilot answer</c> takes (a question's option: its tag, <c>1A</c>): pilot-tui sets it,
+    /// where the list is chosen by keys and a person may answer from another terminal. The window draws no numbers.
+    /// </summary>
+    public bool NumberRows { get; set; }
+
     /// <summary>The choice list of the panel: a test picks a row and types in its box through it.</summary>
     internal ChoiceList Lists => _lists;
 
@@ -370,7 +376,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         _lists.Changed = () => Changed?.Invoke();
         var keys = ChoiceList.KeysOf(card);
         var wordsAt = Array.FindIndex(card.Choices, c => c.AsksFor is not null);
-        ListRow? WordsRow() => wordsAt < 0 ? null : new ListRow(keys[wordsAt], ChoiceList.WordsLabel, null, null, false, ListRowKind.Words, card.Choices[wordsAt].Label);
+        string? Numbered(string number) => NumberRows ? number : null;
+        ListRow? WordsRow() => wordsAt < 0 ? null : new ListRow(keys[wordsAt], ChoiceList.WordsLabel, null, null, false, ListRowKind.Words, card.Choices[wordsAt].Label) { Number = Numbered((wordsAt + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)) };
         var questions = card.Questions is { Length: > 0 } asked && wordsAt >= 0 ? asked : null;
         var groups = new List<ListGroup>();
         if (questions is not null)
@@ -380,19 +387,20 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 var rows = questions[q].Options.Select(o =>
                 {
                     var made = card.Choices.FirstOrDefault(c => c.Args.Length > 0 && c.Args[0] == o.Answer && c.AsksFor is null);
-                    return new ListRow($"tag:{o.Tag}", o.Label, o.Explanation is { Length: > 0 } ? o.Explanation : made?.Consequence, made?.Cost ?? card.Choices[wordsAt].Cost, o.Recommended, ListRowKind.Option);
+                    return new ListRow($"tag:{o.Tag}", o.Label, o.Explanation is { Length: > 0 } ? o.Explanation : made?.Consequence, made?.Cost ?? card.Choices[wordsAt].Cost, o.Recommended, ListRowKind.Option) { Number = Numbered(o.Tag) };
                 }).Append(WordsRow()).OfType<ListRow>();
                 groups.Add(new ListGroup($"q{q}", questions.Length > 1 ? $"{q + 1}. {questions[q].Text}" : null, ChoiceList.Ordered(rows)));
             }
         }
         else
         {
-            var rows = card.Choices.Select((c, i) => IsChip(c.Status) || c.Status == ChoiceStatus.Unavailable
+            var rows = card.Choices.Select((c, i) => (IsChip(c.Status) || c.Status == ChoiceStatus.Unavailable
                     ? new ListRow(keys[i], StatusLabel(c, card.Detail, WrappedNoteFits), c.Status == ChoiceStatus.Unavailable ? c.Note : null, null, false, ListRowKind.State)
                     : c.AsksFor is not null
                         ? new ListRow(keys[i], ChoiceList.WordsLabel, null, null, false, ListRowKind.Words, c.Label)
                         : new ListRow(keys[i], StatusLabel(c, card.Detail, WrappedNoteFits),
-                            string.Join(' ', new[] { c.Hint is { Length: > 0 } hint && hint != c.Label ? hint : null, c.Consequence }.Where(t => !string.IsNullOrWhiteSpace(t))), c.Cost, c.Recommended, ListRowKind.Option));
+                            string.Join(' ', new[] { c.Hint is { Length: > 0 } hint && hint != c.Label ? hint : null, c.Consequence }.Where(t => !string.IsNullOrWhiteSpace(t))), c.Cost, c.Recommended, ListRowKind.Option))
+                with { Number = Numbered((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)) });
             groups.Add(new ListGroup("c", null, ChoiceList.Ordered(rows)));
         }
         var deadPick = answering is null ? null : keys.Where((_, i) => card.Choices[i].Label == answering.Choice).FirstOrDefault();
@@ -862,6 +870,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         // Also after the hold: a held panel keeps the dismissed card's row in its place, which a person who asked for it gone does not want kept.
         screen = Visible(screen);
         _shown = screen;
+        _lists.BeginFrame();
         _frames.Clear();
         _cutWraps.Clear();
         if (_known.Count > KnownCards)
