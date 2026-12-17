@@ -338,6 +338,12 @@ public sealed partial class LegCommander
             }
             return;
         }
+        // The push waits for room in the fleet's CI share (PIL987): the same wait, with no miss, no latch and no ring; the line says it waits for CI.
+        if (result.Way == RefusalWays.WaitsForCi)
+        {
+            WaitsForCi(current, StartedLegOf(step), review: step.Verb == Verbs.StartReview);
+            return;
+        }
         // GitHub could not be reached (#1934): the step waits and the next sweep asks again, with no miss, no latch and no ring.
         if (result.Way == RefusalWays.Unreachable)
         {
@@ -536,6 +542,12 @@ public sealed partial class LegCommander
         {
             var at = time.GetUtcNow();
             _stepHeldUntil[current.Code] = result.RateLimitResetAt is { } reset && reset > at ? reset : at + GhBudget.UnknownReset;
+            return false;
+        }
+        // The review start's push waits for room in CI's share (PIL987): the line reads CiWaitSince, nothing rings.
+        if (result.Way == RefusalWays.WaitsForCi)
+        {
+            WaitsForCi(current, null, review: false, hold: false);
             return false;
         }
         // GitHub could not be reached (#1934): the review start waits and the next sweep asks again, with no miss and no ring. FlightRow.Queued is

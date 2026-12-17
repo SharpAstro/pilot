@@ -398,6 +398,7 @@ public sealed partial class LegCommander(
                 way = RefusalWays.RateLimited;
                 rateLimitResetAt = limited.ResetAt;
             }
+            else if (ex is WaitsForCiException) way = RefusalWays.WaitsForCi;
             else if (IsUnreachableRefusal(ex)) way = RefusalWays.Unreachable;
             else if (GhBudget.IsRefusal(ex.Message) && refusal is null && ex.Message.Contains("gh could not", StringComparison.Ordinal))
             {

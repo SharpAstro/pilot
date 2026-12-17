@@ -375,6 +375,7 @@ public static partial class NodeApp
             legs.DesignFiles = services.GetRequiredService<Pilot.Node.Designs.DesignStore>();
             legs.DropJobs = (owners, why) => services.GetRequiredService<JobRunner>().DropQueuedOf(owners, why);
             legs.CiChecks = services.GetRequiredService<CiChecks>();
+            legs.CiShare = services.GetRequiredService<CiShare>();
             legs.Slots = services.GetRequiredService<AdmissionGate>();
             legs.Attachments = services.GetRequiredService<Attachments>();
             legs.Releases = services.GetRequiredService<PackageReleases>();

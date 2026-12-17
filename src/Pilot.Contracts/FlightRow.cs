@@ -490,6 +490,17 @@ public sealed record FlightRow
     public DateTimeOffset? GitHubAwaySince { get; init; }
 
     /// <summary>
+    /// When a push of this flight first waited for room in the fleet's CI share (PIL987), and why (<see cref="CiWaitWhy"/>: <c>CI full (16 of 16 in use)</c>); null while
+    /// nothing waits. The sweep asks again by itself, counting no miss and ringing no one. Nullable, and an older reader that drops them only loses the line.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? CiWaitSince { get; init; }
+
+    /// <summary>Why the push waits (<see cref="CiWaitSince"/>), in the words the keeper's verdict gave.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CiWaitWhy { get; init; }
+
+    /// <summary>
     /// What the node says went stale about the flight (#736): the timeline since it last moved and the one-line cause, kept
     /// until it moves or its cause changes. Null while nothing is stale. Optional, so the wire version does not move.
     /// </summary>

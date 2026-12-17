@@ -52,7 +52,7 @@ public sealed partial class LegCommander
             : null;
         var request = new CiCheckRequest(flight.Code, leg.Name, check, flight.Worktree, read.Repo, flight.RepoPath, flight.Branch, read.Head,
             read.Pr?.Base is { Length: > 0 } b ? b : BaseBranch(flight), read.Pr is { State: "OPEN" }, notSent,
-            () => OffLockAsync(flight, () => PushAsync(flight, cancellationToken, brought: true, early: true)));
+            () => OffLockAsync(flight, () => PushAsync(flight, cancellationToken, brought: true, early: true, reserved: true)));
         return await ci.TryAsync(request, cancellationToken);
     }
 
@@ -78,6 +78,10 @@ public sealed partial class LegCommander
             }
             await OffLockAsync(flight, () => PushAsync(flight, cancellationToken, brought: true, early: true));
             return "";
+        }
+        catch (WaitsForCiException ex)
+        {
+            return $"\nThe branch was not pushed early: it {CiShare.Line(ex.Why)}, and the finish's outcome is unchanged.";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

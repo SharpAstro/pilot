@@ -297,7 +297,8 @@ public sealed partial class LegCommander
     /// </summary>
     /// <param name="early">A failed finish's push of the plane's commits: the base is not required, the disarm and the never-overwrite check stay.</param>
     /// <param name="brought">The plane was fetched and has its base merged in already (a leg's finish did it before its check ran): not done again.</param>
-    internal async Task PushAsync(FlightRow flight, CancellationToken cancellationToken, bool brought = false, bool early = false)
+    /// <param name="reserved">The caller holds the reservation of the run this push starts (a check on CI took it): none is asked for.</param>
+    internal async Task PushAsync(FlightRow flight, CancellationToken cancellationToken, bool brought = false, bool early = false, bool reserved = false)
     {
         // PIL795: a flight whose CI is stopped (no progress, red too long, a self-made trigger) is not pushed for, whatever the push is; the For-you card lifts it.
         if (CiStop(flight) is { } stopped)
@@ -321,6 +322,11 @@ public sealed partial class LegCommander
             && !(await git.RunAsync(["merge-base", "--is-ancestor", tracking, "HEAD"], flight.Worktree, cancellationToken)).Ok)
         {
             throw new FlightException($"{flight.Branch} is not pushed: origin/{flight.Branch} holds commits its head lacks, and the node never overwrites a pushed branch");
+        }
+        // PIL987: with max-jobs auto a push that starts CI takes room in the fleet's share first, or waits for it (a passing refusal).
+        if (!reserved)
+        {
+            await TakeCiShareAsync(flight, early, cancellationToken);
         }
         var push = await PushRecordedAsync(flight, ["push", "-u", "origin", flight.Branch], cancellationToken);
         // Git's whole text is read: GitHub's GH006 line is not always the first of its stderr.
