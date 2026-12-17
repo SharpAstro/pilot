@@ -107,6 +107,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>fixPushes</c> on a review (PIL1734): nullable, and an older node that drops it when it compacts the snapshot only loses the count of fix rounds that pushed, so the cap card words the rounds with no push count again; nothing breaks.
     /// Not bumped for <c>reviewNotesLegsAtCleanPass</c> on a flight (PIL1560): nullable, and an older node that drops it only counts the flight's review-notes legs for its life again, as before; nothing breaks.
     /// Not bumped for <c>held</c> on a job row (PIL1816): nullable, and an older node that drops it only loses the lines Node.Lib reported held when the job started; nothing breaks.
+    /// Not bumped for <c>githubAwaySince</c> on a flight (PIL1934): nullable, and an older node that drops it only loses the line "waiting for GitHub" until the next sweep stamps it again; nothing breaks.
     /// Not bumped for <c>hasPilotMd</c> on a repo status (PIL543): nullable, and an older node that drops it only loses the flag until its next read of the repo, so Set up is not offered meanwhile; nothing breaks.
     /// Not bumped for <c>queuedAt</c> on a flight and a leg (PIL1749): nullable, and an older node that drops it only loses the as-of time of a queued reason; nothing breaks.
     /// Not bumped for <c>admittedAt</c> on a flight (PIL1321): it is nullable, and an older node that drops it when it compacts the snapshot only loses the

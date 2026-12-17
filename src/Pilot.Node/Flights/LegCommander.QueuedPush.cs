@@ -15,12 +15,32 @@ public sealed partial class LegCommander
     private readonly ConcurrentDictionary<string, (FlightRow Before, FlightRow After)> _queueTurned = new(StringComparer.Ordinal);
 
     /// <summary>Refuses with GitHub's pause when the commander's budget holds: asks nothing more once the pause is seen (PIL1438).</summary>
-    private void PauseCheck(string refused, int? number, DateTimeOffset? resetAt)
+    private void PauseCheck(string refused, int? number, DateTimeOffset? resetAt, bool unread = false)
     {
         if (GhBudget.HeldUntil() is not null)
         {
             throw PausedRefusal(refused, number, resetAt);
         }
+        // Only after a read that came back null (<paramref name="unread"/>): GitHub being down then says why nothing was read. Never before the
+        // first call, or nothing would ever ask again and the outage would never end.
+        if (unread && GitHubReach.IsDown)
+        {
+            throw UnreachableRefusal(refused, number);
+        }
+    }
+
+    /// <summary>The refusal for a guard that GitHub's being unreachable kept from reading or switching off the PR's armed or queued state (#1934): it passes, the node asks again.</summary>
+    private GitHubUnreachableException UnreachableRefusal(string refused, int? number, PausedAction action = PausedAction.Read)
+    {
+        var pr = number is { } n ? $"#{n}" : "the PR";
+        var could = action switch
+        {
+            PausedAction.DisarmAutoMerge => $"GitHub's auto-merge on {pr} could not be turned off",
+            PausedAction.Dequeue => $"{pr} could not be taken out of the merge queue",
+            _ => $"whether {pr} is armed or queued could not be read",
+        };
+        var since = GitHubReach.DownSince is { } at ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $" since {at.UtcDateTime:HH:mm}Z") : "";
+        return new GitHubUnreachableException($"{refused}: GitHub cannot be reached{since}, so {could}, and the node asks again");
     }
 
     /// <summary>The refusal for a guard that GitHub's pause kept from reading whether the PR is armed or queued: a <see cref="RateLimitedException"/> at the pause end.</summary>
@@ -54,7 +74,7 @@ public sealed partial class LegCommander
         var queueRead = await github.MergeQueueAsync(flight.RepoPath, number, cancellationToken);
         if (queueRead is null)
         {
-            PauseCheck(notPushed, number, null);
+            PauseCheck(notPushed, number, null, unread: true);
         }
         if (queueRead is not { State: "OPEN", Queued: true } queued)
         {
@@ -71,6 +91,11 @@ public sealed partial class LegCommander
         {
             _dequeuedByNode.TryRemove(flight.Code, out _);
             throw PausedRefusal(notPushed, number, limited.ResetAt, PausedAction.Dequeue);
+        }
+        catch (GitHubUnreachableException)
+        {
+            _dequeuedByNode.TryRemove(flight.Code, out _);
+            throw UnreachableRefusal(notPushed, number, PausedAction.Dequeue);
         }
         catch (FlightException ex)
         {
@@ -204,4 +229,9 @@ public sealed partial class LegCommander
         _queueTurned.TryGetValue(seen.Code, out var turned)
         && NodeState.SameFlight(Unmarked(seen), Unmarked(turned.Before))
         && NodeState.SameFlight(Unmarked(now), Unmarked(turned.After));
+
+    /// <summary>The outage as a command's refusal: the exception made for it, or one of the many plain throws in GhCli whose "gh could not" message only says GitHub could not be reached (#1934).</summary>
+    private bool IsUnreachableRefusal(FlightException ex) =>
+        ex is GitHubUnreachableException
+        || (GitHubReach.IsUnreachable(ex.Message) && ex.Message.Contains("gh could not", StringComparison.Ordinal));
 }

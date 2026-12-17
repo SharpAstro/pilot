@@ -638,6 +638,12 @@ public sealed partial class LegCommander
             await Error.WriteLineAsync($"review: {flight.Code}'s review-notes leg waits for GitHub's pause: {ex.Message}");
             return (null, true);
         }
+        catch (GitHubUnreachableException ex)
+        {
+            // An outage is a pause, not "no leg could be planned": the sweep asks again once GitHub answers, and nobody is told (#1934).
+            await Error.WriteLineAsync($"review: {flight.Code}'s review-notes leg waits for GitHub to be reachable: {ex.Message}");
+            return (null, true);
+        }
         catch (FlightException ex)
         {
             await Error.WriteLineAsync($"review: {flight.Code}'s review-notes leg was not planned, the watchtower is told instead: {ex.Message}");

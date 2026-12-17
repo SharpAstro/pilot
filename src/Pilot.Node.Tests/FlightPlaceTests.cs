@@ -415,4 +415,48 @@ public class FlightPlaceTests
             words.Contains(", Flying").ShouldBe(flight.Code == "FLY");
         }
     }
+
+    // #1934: the next step waits for GitHub to be reachable, from the row's GitHubAwaySince.
+    private const string AwayWords = "waiting for GitHub to be reachable";
+
+    [Fact]
+    public void APlannedLegWhoseStartMetAnOutageWaitsForGitHubSince()
+    {
+        var flight = Flight(f => f with { GitHubAwaySince = At(19, 30) });
+        var line = FlightPlaces.Describe(flight, [Leg("a", 1, LegState.Done), Leg("b", 2, LegState.Planned)], Zone, Now);
+        (line.WaitsFor, line.Since).ShouldBe((AwayWords, "19:30"));
+    }
+
+    [Fact]
+    public void AHoldingFlightWaitsForGitHubInsteadOfSayingItHolds()
+    {
+        var flight = Flight(f => f with
+        {
+            PullRequest = 3, Review = Review(ReviewState.Passed, At(12, 15)), GitHubAwaySince = At(19, 40),
+            Holding = new FlightHolding { Reason = "the review notes are being made", Since = At(13, 0) },
+        });
+        var line = FlightPlaces.Describe(flight, [Leg("a", 1, LegState.Done)], Zone, Now);
+        (line.WaitsFor, line.Since).ShouldBe((AwayWords, "19:40"));
+    }
+
+    [Fact]
+    public void AnOpenPrAndAnUnreadHeadWaitForGitHubToo()
+    {
+        var legs = new[] { Leg("a", 1, LegState.Done) };
+        var openPr = Flight(f => f with { GitHubAwaySince = At(19, 10) });
+        FlightPlaces.Describe(openPr, legs, Zone, Now).WaitsFor.ShouldBe(AwayWords);
+        var unread = Flight(f => f with { PullRequest = 3, Review = Review(ReviewState.Changes, At(12, 15)), GitHubAwaySince = At(19, 20) });
+        var line = FlightPlaces.Describe(unread, legs, Zone, Now);
+        (line.WaitsFor, line.Since).ShouldBe((AwayWords, "19:20"));
+    }
+
+    [Fact]
+    public void AFlyingOrInReviewFlightSaysNothingOfGitHubAndTheCiCapComesFirst()
+    {
+        FlightPlaces.Describe(Flight(f => f with { GitHubAwaySince = At(19, 0) }), [Leg("a", 1, LegState.Flying)], Zone, Now).WaitsFor.ShouldBeNull();
+        var reviewing = Flight(f => f with { PullRequest = 3, Review = Review(ReviewState.Reviewing), GitHubAwaySince = At(19, 0) });
+        FlightPlaces.Describe(reviewing, [Leg("a", 1, LegState.Done)], Zone, Now).WaitsFor.ShouldBeNull();
+        var capped = Flight(f => f with { GitHubAwaySince = At(19, 0), Ci = new FlightCi { CappedWhy = "8 runs" } });
+        FlightPlaces.Describe(capped, [Leg("a", 1, LegState.Done)], Zone, Now).WaitsFor.ShouldNotBeNull().ShouldStartWith("stopped: CI budget");
+    }
 }

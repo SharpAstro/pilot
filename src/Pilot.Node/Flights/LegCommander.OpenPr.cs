@@ -174,7 +174,7 @@ public sealed partial class LegCommander
         var pr = await github.PullRequestAsync(flight.RepoPath, flight.Branch, cancellationToken);
         if (pr is null)
         {
-            PauseCheck(notPushed, flight.PullRequest, null);
+            PauseCheck(notPushed, flight.PullRequest, null, unread: true);
         }
         if (pr is not { State: "OPEN" })
         {
@@ -190,7 +190,7 @@ public sealed partial class LegCommander
         }
         if (armedSaid is null)
         {
-            PauseCheck(notPushed, pr.Number, null);
+            PauseCheck(notPushed, pr.Number, null, unread: true);
         }
         try
         {
@@ -199,6 +199,10 @@ public sealed partial class LegCommander
         catch (RateLimitedException limited)
         {
             throw PausedRefusal(notPushed, pr.Number, limited.ResetAt, PausedAction.DisarmAutoMerge);
+        }
+        catch (GitHubUnreachableException)
+        {
+            throw UnreachableRefusal(notPushed, pr.Number, PausedAction.DisarmAutoMerge);
         }
         catch (FlightException ex)
         {
@@ -333,6 +337,12 @@ public sealed partial class LegCommander
         }
         if (!push.Ok)
         {
+            // Git's own lines only: "remote: ..." is a hook's output on the server (or a quoted text), which may name such a word for another cause.
+            if (GitHubReach.IsUnreachable(string.Join('\n', push.Error.Split('\n').Where(l => !l.StartsWith("remote:", StringComparison.Ordinal)))))
+            {
+                // The push never reached GitHub (#1934): an outage, asked again, nobody's card.
+                throw new GitHubUnreachableException($"git could not push {flight.Branch}: GitHub cannot be reached, and the node asks again ({push.Why})");
+            }
             throw new FlightException($"git could not push {flight.Branch}: {push.Why}");
         }
         // A push moves the PR's head and starts its CI: its next read is within 30 s, not at the end of a long wait (pilot #1293).

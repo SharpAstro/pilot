@@ -1091,3 +1091,16 @@ public sealed class RateLimitedException(string message, DateTimeOffset? resetAt
     /// <summary>A rate limit on the merge path passes by itself: the node waits for the reset and asks again (<see cref="MergeRefusals.RateLimited"/>).</summary>
     public override MergeRefusal? Refusal => MergeRefusals.RateLimited;
 }
+
+/// <summary>GitHub could not be reached (a network drop, no answer at all): it passes by itself, so the node asks again and rings nobody (#1934).</summary>
+public sealed class GitHubUnreachableException(string message) : FlightException(Said(message))
+{
+    /// <summary>The words every such refusal carries: that GitHub cannot be reached and that the node asks again. gh's own text, which has neither, keeps its words and gets them added.</summary>
+    internal const string Says = "GitHub cannot be reached, and the node asks again";
+
+    private static string Said(string message) =>
+        message.Contains("GitHub cannot be reached", StringComparison.Ordinal) ? message : $"{message} ({Says})";
+
+    /// <summary>An outage on the merge path passes by itself: the node asks again (<see cref="MergeRefusals.Passing"/>).</summary>
+    public override MergeRefusal? Refusal => MergeRefusals.Passing;
+}

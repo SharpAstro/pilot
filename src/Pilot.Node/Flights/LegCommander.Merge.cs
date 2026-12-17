@@ -732,7 +732,7 @@ public sealed partial class LegCommander
             var pr = await github.PullRequestAsync(flight.RepoPath, flight.Branch, cancellationToken);
             if (pr is null)
             {
-                PauseCheck(refused, number, null);
+                PauseCheck(refused, number, null, unread: true);
             }
             // Too late: GitHub merged it already. The new leg's work is not lost: it goes to a new PR from the merged base, and the node rings at once.
             if (pr is { State: "MERGED" } && pr.Number == number)
@@ -743,14 +743,14 @@ public sealed partial class LegCommander
             var queueRead = open ? await github.MergeQueueAsync(flight.RepoPath, number, cancellationToken) : null;
             if (open && queueRead is null)
             {
-                PauseCheck(refused, number, null);
+                PauseCheck(refused, number, null, unread: true);
             }
             var queued = queueRead is { State: "OPEN", Queued: true };
             // Unknown is treated as armed, as EnsureNotArmedAsync does: the disarm is no error when it was not on.
             var armedSaid = open ? await ArmedReadAsync(flight, number, cancellationToken) : false;
             if (armedSaid is null)
             {
-                PauseCheck(refused, number, null);
+                PauseCheck(refused, number, null, unread: true);
             }
             var armedOnGitHub = armedSaid != false;
             var took = new List<string>();
@@ -768,6 +768,10 @@ public sealed partial class LegCommander
                 {
                     // A rate limit is GitHub's pause, not a refusal to switch off: the refusal names it (PIL1390, PIL1438).
                     throw PausedRefusal(refused, number, limited.ResetAt, PausedAction.DisarmAutoMerge);
+                }
+                catch (GitHubUnreachableException)
+                {
+                    throw UnreachableRefusal(refused, number, PausedAction.DisarmAutoMerge);
                 }
                 catch (FlightException ex)
                 {
@@ -788,6 +792,10 @@ public sealed partial class LegCommander
                 {
                     // A rate limit is GitHub's pause, not a refusal to switch off: the refusal names it (PIL1390, PIL1438).
                     throw PausedRefusal(refused, number, limited.ResetAt, PausedAction.Dequeue);
+                }
+                catch (GitHubUnreachableException)
+                {
+                    throw UnreachableRefusal(refused, number, PausedAction.Dequeue);
                 }
                 catch (FlightException ex)
                 {

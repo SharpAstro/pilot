@@ -228,6 +228,11 @@ public sealed class NodeTraffic
     /// <summary>GitHub's GraphQL budget as GitHub last told it, shared by every gh caller (#1403): a refusal holds them all until the reset.</summary>
     public GhBudget GhBudget => _ghBudget ??= new GhBudget(Time);
 
+    private GitHubReach? _gitHubReach;
+
+    /// <summary>Since when GitHub has not been reachable, and when it last answered (#1934), shared by every gh caller.</summary>
+    public GitHubReach GitHubReach => _gitHubReach ??= new GitHubReach(Time);
+
     private CommandCallers? _callers;
 
     /// <summary>

@@ -38,9 +38,12 @@ public sealed partial class GhCli
         var error = process.StandardError.ReadToEndAsync(budget.Token);
         if (!await ProcessContainment.WaitForExitAsync(process, timeout ?? Timeout, TimeProvider.System, cancellationToken))
         {
+            // gh hung with no answer: the node's own "gh timed out" is the outage's word too.
+            NodeTraffic.Shared.GitHubReach.Saw(-1, "gh timed out");
             throw new OperationCanceledException(budget.Token);
         }
         var said = await error;
+        NodeTraffic.Shared.GitHubReach.Saw(process.ExitCode, said);
         if (NodeTraffic.Shared.GhBudget.Saw(args, process.ExitCode, said))
         {
             // When the points come back, from GitHub: the refusal then holds until then, not a guess.

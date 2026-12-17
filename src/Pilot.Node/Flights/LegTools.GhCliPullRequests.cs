@@ -141,13 +141,16 @@ public sealed partial class GhCli
     /// <summary>
     /// The one reader of a failed gh call: GitHub's rate limit (primary or secondary) is a <see cref="RateLimitedException"/> carrying when
     /// it resets, anything else a plain <see cref="FlightException"/>; <paramref name="message"/> is kept whole either way, since callers
-    /// and cards quote its words. Note: the PR reads go through GhAsync, so a gh timeout is a plain FlightException here ("gh timed out", class
-    /// Persons on the merge path), where it used to surface as an OperationCanceledException.
+    /// and cards quote its words. A failure that only means GitHub cannot be reached (<see cref="GitHubReach.IsUnreachable"/>) is a
+    /// <see cref="GitHubUnreachableException"/>. The PR reads go through GhAsync, so a gh timeout is one too ("gh timed out", passing on the
+    /// merge path), where it used to surface as an OperationCanceledException.
     /// </summary>
     private async Task<FlightException> FailedAsync(string message, string said, CancellationToken cancellationToken) =>
         GhBudget.IsRefusal(said)
             ? new RateLimitedException(message, await ResetOfAsync(said, cancellationToken))
-            : new FlightException(message);
+            : GitHubReach.IsUnreachable(said)
+                ? new GitHubUnreachableException(message)
+                : new FlightException(message);
 
     // A secondary limit is a short pause that has nothing to do with the hourly points, so its reset is unknown (the watch then waits
     // GhBudget.UnknownReset); only the primary limit comes back at the hourly reset.
