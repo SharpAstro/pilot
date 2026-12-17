@@ -796,7 +796,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     }
 
     /// <summary>One line of words in a wrap capped at one line: it ends in an ellipsis where the panel is narrower than the text (even by a cell), whole on hover.</summary>
-    private static Layout.Node NameLine(string text) => WrappedProse.Of(text, 11f, Dim, maxLines: 1).WithTooltip(text, Layout.DockSide.Left);
+    /// <remarks>A session's name in it that is a leg's worker carries the leg's tip (#954), as the same name does on the Sessions page.</remarks>
+    private Layout.Node NameLine(string text) => WrappedProse.Of(text, 11f, Dim, maxLines: 1, legs: new LegText(Legs, null, Layout.DockSide.Left)).WithTooltip(text, Layout.DockSide.Left);
 
     /// <summary>The watchtower's block: who it is, how it is, and its Remote Control link.</summary>
     private List<Layout.Node> Watchtower(SessionRow row)

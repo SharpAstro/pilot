@@ -23,6 +23,7 @@ public sealed class GuiInvariantTraitTests
         typeof(EveryTextButtonIsABuilderButtonTests),
         typeof(ButtonWidthIsAnArgumentTests),
         typeof(ButtonFeedbackTests).GetMethod(nameof(ButtonFeedbackTests.EveryNodeBoundButtonOfEveryPageGoesThroughPressesOrIsListedHere)).ShouldNotBeNull(),
+        typeof(LegNameSweepTests).GetMethod(nameof(LegNameSweepTests.EveryKnownLegNameOnEveryPageCarriesItsDescriptionInItsTooltipAtTheNarrowSize)).ShouldNotBeNull(),
     ];
 
     [Fact]

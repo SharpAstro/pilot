@@ -139,6 +139,10 @@ internal sealed partial class LegBook : ILegLookup
     /// <summary>The tip of leg <paramref name="leg"/> of flight <paramref name="code"/> on any node (the first the book holds); null when it holds none.</summary>
     public LegTip? Tip(string code, string leg) => Indexed().Tips.GetValueOrDefault((code, leg));
 
+    /// <summary>The tips of every leg called <paramref name="leg"/>, one per flight that has one (the first node's each); empty when no leg has the name.</summary>
+    public IReadOnlyList<LegTip> TipsNamed(string leg) =>
+        [.. Indexed().CodesByLeg[leg].Distinct().Select(code => Indexed().Tips[(code, leg)])];
+
     /// <inheritdoc />
     public bool Has(string code, string leg) => Indexed().Tips.ContainsKey((code, leg));
 

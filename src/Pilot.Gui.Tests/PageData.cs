@@ -476,7 +476,8 @@ internal sealed partial class PageData
             Checklist = [.. Enumerable.Range(0, lengthen ? 4 : 2).Select(k => new CheckItem { Text = lengthen ? LongTitle : $"Step {k}", Done = k % 2 == 0 })],
             DoneWhen = lengthen ? LongReport : "It passes",
             State = (LegState)(j % 4),
-            Worker = j % 4 == 1 ? sessionRows.ElementAtOrDefault(j)?.Name : null,
+            // No worker here: a session works the one leg its own row names (overlap-check, below), so a session's name finds one leg, not one per flight.
+            Worker = null,
             Report = j % 4 is 2 or 3 ? (lengthen ? LongReport : "Done.") : null,
             StartedAt = now.AddMinutes(-60),
         })).ToList();
@@ -496,7 +497,7 @@ internal sealed partial class PageData
                 DoneWhen = "It passes",
                 State = LegState.Flying,
                 GoArounds = lengthen ? 2 : 0,
-                Worker = null,
+                Worker = sessionRows.FirstOrDefault(x => x.Flight == f.Code)?.Name,
                 StartedAt = now.AddMinutes(-30),
             }));
         }

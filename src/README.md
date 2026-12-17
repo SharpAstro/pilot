@@ -1910,6 +1910,8 @@ say bar and the row menu say *Connect to LE1 to steer*, and a **Connect** pill s
 Background tasks), running the same ask as the Fleet page's. There is no second window per node. The new-flight wizard stays this window's
 node's. pilot-tui shows the same merged pages.
 
+A leg's name says what it is for wherever the window draws it (#954): hovering it shows three lines, the leg's name and the first sentence of its goal, its state (with its steps and go-arounds), and its flight. One component (`LegName`, with `LegText` for a name inside running text and `LegWords` for the rule of which words name a leg) builds every one, so Sessions, Background tasks, Flights, Repos, Spend, Home, the cards and the chat say the same words. `LegNameSweepTests` walks every swept page and fails, naming the page, state, text and leg, when a leg name is drawn without its tip.
+
 ### Controls: the library's, and what pilot still draws itself (PIL1288)
 
 **The rule.** Pilot calls DIR.Lib's controls and draws none of its own: `Builder.Button` (Standard, `Accent` for a view's one main
@@ -2013,6 +2015,8 @@ page is the rail's label; the node is the one chosen on Chat (else `fleet`), or 
 
 The views moved into `Pilot.Ui` (DIR.Lib only, no SDL) for it: the GUI paints `Render`, the TUI arranges `Tree`, and the
 selected row states itself as a background as well as a focus, since a terminal paints no focus of its own.
+
+The terminal has no hover to rest on a row's leg name for a while, so the selected row on Sessions, Background tasks and Flights also shows its leg's three lines as a detail line (`LegName.DetailLine`, drawn in the cell form only, as the window has the hover): above the say bar for a session, in the job's details for a task, and in the selected flight's details for its flying leg, else its failed one, else its next. It wraps, ends in an ellipsis with the whole on hover, and keeps its room, so the list does not jump as the selection moves. A pointer resting on a leg name in the terminal gets the same tooltip as the window.
 
 ## The watchtower
 
