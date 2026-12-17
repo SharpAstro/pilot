@@ -102,8 +102,8 @@ public sealed class HandPrLandingTests : PrReviewTestsBase
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 1, 1);
         await _reviews.SweepAsync(Ct);
 
+        // Not comparable with the review: the node starts the review of the new head, and nothing is queued at the unreviewed one.
         _github.Merged.ShouldBeEmpty();
-        Row("acme/widget", 7).QueueNote.ShouldNotBeNull().ShouldContain("newer than the review");
     }
 
     [Fact]

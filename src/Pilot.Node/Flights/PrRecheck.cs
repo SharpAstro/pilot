@@ -567,8 +567,15 @@ public sealed class PrRecheck : IHostedService
                         }
                         state.CloseCardsAbout(subject, "its base merged in", ConflictKind);
                         return await FinishAsync(entry, pr, $"{pr.Base} merged in, review restarted", PilotMarks.Reviewing, cancellationToken);
-                    case { Why: var why }:
+                    case { Conflicts: var conflicts, Why: var why }:
                         tried = why;
+                        // A passed review of the controller's own PR: a conflict the base merge cannot settle is the node's to fix (pilot #1776), with nobody asked.
+                        if (conflicts && review.State != PrReviewState.Reviewing && review.Verdict is "approve" or "comment"
+                            && await reviews.TakeBaseInAsync(review, pr, cancellationToken, conflictKnown: why) is { } acted)
+                        {
+                            state.CloseCardsAbout(subject, "the node is taking the base in", ConflictKind);
+                            return await FinishAsync(entry, pr, $"{what}, its review passed: {acted}", stands, cancellationToken);
+                        }
                         break;
                 }
             }

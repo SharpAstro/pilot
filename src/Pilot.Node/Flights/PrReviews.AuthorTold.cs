@@ -18,7 +18,7 @@ public sealed partial class PrReviews
     /// The reason no fixer starts while <paramref name="author"/> holds <paramref name="branch"/> in <paramref name="holder"/>: its card raised once per review,
     /// and, with that first raise, the authoring session told what the review asks of it. A say that does not go through is said on stderr, never a refusal.
     /// </summary>
-    private async Task<string> AuthorHoldsAsync(PrRef pr, PrReviewRow review, SessionRow author, string holder, string branch, CancellationToken cancellationToken)
+    private async Task<string> AuthorHoldsAsync(PrRef pr, PrReviewRow review, SessionRow author, string holder, string branch, CancellationToken cancellationToken, string? baseToMergeIn = null)
     {
         var why = AuthorHoldsReason(author, holder, branch);
         if (RaiseOnce(pr, review, CardBin.Handled, FixAuthorHoldsKind, Verbs.PrTarget(pr.Repo, pr.Number), $"{pr}: no fixer started, its authoring session holds the branch", $"No fixer started: {why}.") is null
@@ -29,7 +29,7 @@ public sealed partial class PrReviews
         string? refused;
         try
         {
-            refused = await tell(author.Id, AuthorText(pr, review, holder, branch), cancellationToken);
+            refused = await tell(author.Id, baseToMergeIn is { } mergeIn ? AuthorConflictText(pr, review, holder, branch, mergeIn) : AuthorText(pr, review, holder, branch), cancellationToken);
         }
         catch (FlightException ex)
         {
@@ -46,4 +46,9 @@ public sealed partial class PrReviews
     internal static string AuthorText(PrRef pr, PrReviewRow review, string holder, string branch) =>
         $"pilot's review of {pr} asks for changes at {CommitRefs.Short(review.Head)}{(review.Url is { Length: > 0 } url ? $" ({url})" : "")}. "
         + $"No fixer was started for it, because you hold {branch} in {holder}: answer its findings yourself and push, and the node reviews the new head.";
+
+    /// <summary>What the authoring session is told when the review passed and only the base needs merging in (pilot #1776): not that changes were asked for.</summary>
+    internal static string AuthorConflictText(PrRef pr, PrReviewRow review, string holder, string branch, string baseName) =>
+        $"pilot's review of {pr} passed at {CommitRefs.Short(review.Head)}{(review.Url is { Length: > 0 } url ? $" ({url})" : "")}, but {baseName} has moved and GitHub will not queue it until the base is merged in. "
+        + $"No fixer was started, because you hold {branch} in {holder}: `git fetch origin` and `git merge origin/{baseName}` there, resolve any conflict so both sides stay, build, test and push plainly (never force); the node carries the pass to the new head and queues it.";
 }

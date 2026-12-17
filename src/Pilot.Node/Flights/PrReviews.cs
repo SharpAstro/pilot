@@ -73,7 +73,7 @@ public sealed partial class PrReviews(
     private readonly HashSet<string> _investigated = new(StringComparer.Ordinal);
 
     // The reviews and fixers admission holds, by PR target: the sweep asks again and starts them in turn.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (PrRef Pr, bool Fix)> _queued = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (PrRef Pr, bool Fix, bool Conflict)> _queued = new(StringComparer.Ordinal);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _queuedSaid = new(StringComparer.Ordinal);
 
     /// <summary>The start gate, shared with the legs: its account limit holds a review or fixer start while the account is on its usage limit (pilot #1439).</summary>
@@ -82,7 +82,7 @@ public sealed partial class PrReviews(
     // True when the start waits: said once per reason by a Handled card (no ring), kept for the sweep. False clears any earlier wait.
     // Only the account limit (a hard stop: a session started now would just pause) holds here; the 5-hour start limit is a pacing choice for flights
     // and does not hold a PR reviewer or fixer, which are short and the person asked for.
-    private bool WaitsForSlot(PrRef pr, bool fix, string? model, string? replacing = null)
+    private bool WaitsForSlot(PrRef pr, bool fix, string? model, string? replacing = null, bool conflict = false)
     {
         var target = Verbs.PrTarget(pr.Repo, pr.Number);
         var limit = Gate.CheckLimit(model);
@@ -98,7 +98,8 @@ public sealed partial class PrReviews(
             }
             return false;
         }
-        _queued[target] = (pr, fix);
+        // The kind of start that asked last is the kind that starts: a conflict fixer held for a slot stays one, and a plain fixer asked for later (a recheck) replaces it (pilot #1776).
+        _queued[target] = (pr, fix, conflict);
         if (!_queuedSaid.TryGetValue(target, out var said) || said != wait.Why)
         {
             _queuedSaid[target] = wait.Why;

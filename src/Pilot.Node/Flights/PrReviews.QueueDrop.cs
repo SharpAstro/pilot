@@ -110,10 +110,27 @@ public sealed partial class PrReviews
                 }
             }
         }
+        if (conflict)
+        {
+            // A conflict is a conflict wait of leg 1, fixed the same way (pilot #1776): out of the queue, in the wait, and the node takes the base in
+            // for the controller's own PR. No card rings at once; one rings after 6 h if nothing resolved it.
+            var waiting = state.UpdatePrReview(review, row => row with { QueuedAt = null }) ?? review with { QueuedAt = null };
+            BeginWait(waiting, PushTakingIn(review.Base), $"GitHub's merge queue let it go: {why}");
+            try
+            {
+                var read = await github.PullRequestOfAsync(review.Repo, review.Number, cancellationToken);
+                await TakeBaseInAsync(Of(PrRef.Of(review.Repo, review.Number)) ?? waiting, read, cancellationToken);
+            }
+            catch (FlightException ex)
+            {
+                await Error.WriteLineAsync($"pr reviews: {name} left the merge queue on a conflict and could not be read: {ex.Message}");
+            }
+            return;
+        }
         state.UpdatePrReview(review, row => row with { QueueNote = $"GitHub's merge queue let it go: {why}" });
         state.RaiseCard(CardBin.ForYou, QueueDroppedKind, target, $"{name} left the merge queue unmerged: {LegCommander.OneLine(why)}",
             $"The node queued {name} at {CommitRefs.Short(review.Head)} for its review's verdict ({review.Verdict}), and GitHub took it out of the queue ({why})."
-            + (conflict ? " Its base moved under it: bring it up to date first, or Merge is refused again." : " The PR page says which check failed in the merge group."),
+            + " The PR page says which check failed in the merge group.",
             [
                 new CardChoice { Label = $"Queue {name} again", Note = $"at {CommitRefs.Short(review.Head)}", Verb = Verbs.Merge, Target = target, Args = [review.Head] },
                 new CardChoice { Label = "Leave it unqueued", Verb = Verbs.Dismiss, Target = "" },

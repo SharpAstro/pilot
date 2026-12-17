@@ -5,7 +5,7 @@ namespace Pilot.Node.Flights;
 public sealed partial class PrReviews
 {
     /// <summary>The cards that belong to the review and the head it read; they close when either is overtaken (pilot #527).</summary>
-    private static readonly string[] ReviewCardKinds = [DesignKind, FixCappedKind, FixOfferKind, FixFailedKind, NoFixerKind, ReadyKind];
+    private static readonly string[] ReviewCardKinds = [DesignKind, FixCappedKind, FixOfferKind, FixFailedKind, NoFixerKind, ReadyKind, WaitKind];
 
     /// <summary>The label of the design card's Answer choice.</summary>
     public const string AnswerLabel = "Answer in your own words";
@@ -274,7 +274,7 @@ public sealed partial class PrReviews
         // A stamp outlives its PR's cards when they close any other way (answered, dismissed, the head moved): forget those.
         if (!_mergeRead.IsEmpty)
         {
-            var live = state.Cards(openOnly: true).Where(c => c.Kind == MergeKind).Select(c => c.Subject).ToHashSet(StringComparer.Ordinal);
+            var live = state.Cards(openOnly: true).Where(c => c.Kind is MergeKind or WaitKind).Select(c => c.Subject).ToHashSet(StringComparer.Ordinal);
             foreach (var stamped in _mergeRead.Keys.Where(k => !live.Contains(k)).ToList())
             {
                 _mergeRead.TryRemove(stamped, out _);
@@ -296,7 +296,7 @@ public sealed partial class PrReviews
             var now = time.GetUtcNow();
             // The stamp is of these very cards: a new Merge card is never held off by the stamp of one that closed another way.
             var heldCards = string.Join(',', open.Select(c => c.Id));
-            if (open.All(c => c.Kind == MergeKind) && _mergeRead.TryGetValue(subject, out var last) && last.Cards == heldCards && now - last.At < MergeReadEvery)
+            if (open.All(c => c.Kind is MergeKind or WaitKind) && _mergeRead.TryGetValue(subject, out var last) && last.Cards == heldCards && now - last.At < MergeReadEvery)
             {
                 continue;
             }
@@ -304,7 +304,7 @@ public sealed partial class PrReviews
             {
                 var read = await github.PullRequestOfAsync(review.Repo, review.Number, cancellationToken);
                 // Stamped after the read, so one that fails is tried again at the next sweep.
-                if (open.All(c => c.Kind == MergeKind))
+                if (open.All(c => c.Kind is MergeKind or WaitKind))
                 {
                     _mergeRead[subject] = (heldCards, now);
                 }

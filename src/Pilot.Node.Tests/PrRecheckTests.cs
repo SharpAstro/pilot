@@ -571,20 +571,19 @@ public sealed class PrRecheckTests2 :PrRecheckTestsBase
     }
 
     [Fact]
-    public async Task AReviewedPrOnTheControllersOwnBranchWhoseBaseMergeConflictsGetsTheCardAndTheConflictsLabel()
+    public async Task AReviewedPassedPrOnTheControllersOwnBranchWhoseBaseMergeConflictsStartsOneConflictFixerAndRaisesNoCard()
     {
         var (head, _) = OwnBranch(touchesReadme: true, mainEditsReadme: true);
         await ReviewedAsync();
+        _workers.Started.Clear();
         _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { Mergeable = "CONFLICTING" };
 
         await LookAsync();
 
         PrOrigins.Git(Origin, "rev-parse", "refs/heads/feature/seven").ShouldBe(head);
-        var card = _state.Cards(openOnly: true).Single(c => c.Kind == PrRecheck.ConflictKind);
-        (card.Bin, card.Subject).ShouldBe((CardBin.ForYou, "pr/acme/widget#7"));
-        card.Detail.ShouldNotBeNull().ShouldContain("conflicts");
-        Handled().ShouldHaveSingleItem().ShouldStartWith("recheck of widget#7: conflicts with its base, its base not merged in (merging main into feature/seven conflicts");
-        _github.Labels[7].Keys.ShouldBe([PilotMarks.Conflicts]);
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == PrRecheck.ConflictKind);
+        _workers.Started.ShouldHaveSingleItem().Name.ShouldBe("du1-fix-widget-7");
+        Handled().ShouldHaveSingleItem().ShouldContain("a conflict fixer is on it");
     }
 
     [Fact]
