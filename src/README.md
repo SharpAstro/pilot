@@ -1118,6 +1118,18 @@ bound to end; one past it is stopped through the launcher's tree end and goes ba
 told it failed, its first log kept as `<log>.before-reboot`; a check's waiter stays, so its finish gets the later run's result. A kept job and a benchmark
 go the same way and are named in the status; a job that runs on another node is left alone. The headline counts them: `Ready to reboot: 3 moved to DE1, 4 saved here, 0 running`.
 
+The request is on the wire as a row (`RebootRow`, `NodeRow.Reboot` and `NodeInfo.RebootRequest`; null with none and from an older node): phase (`preparing`,
+`ready`, `rebooted`), when, who and why, told and saved, jobs running and stopped, the flights moved by node, the ones that stay with the reason, and each
+session with its outcome and file. `RebootPrep.Row()` builds it, `NodeRowPublisher` puts it on the stream when it differs (`RebootRow.Same`), and the status line
+the CLI prints is `RebootRow.Headline`, so the windows and the CLI cannot disagree. `RebootBand` (Pilot.Ui) is the one component that shows it, in the GUI and the TUI:
+on **Home** (above the summary) and **Flights** (under the header) it replaces the maintenance line while a request stands, with the phase in words, the headline and its
+counts, who asked and why, five sessions and how many more (the rest are on the Sessions page), the flights that stay and why, and the phase's button: Cancel while
+preparing and when ready, Resume once rebooted, sent as `reboot node cancel|done` through this window's node, working at once and the node's refusal beside it
+(`Presses`). The **Fleet** row of a node this user may command offers **Prepare to reboot** beside Put into maintenance, with a confirm step that says what it does
+(N sessions are saved and ended, nothing new starts, the node does not reboot the machine) before `reboot node request` is sent; a request on another node shows on
+its row with the same Cancel / Resume. The For-you card is only the toast, with the same verbs. The frame fingerprint (`FrameWatch.Header`) counts the band, so a
+change of the request repaints an idle page. `RebootBandTests` holds all of it; captures are in `docs/captures/pil916`.
+
 When the node is running but idle it gets disk space back on a schedule. The sweep starts only when the node has been idle for
 `maintenance-idle` (default 15 minutes: no leg flying, no job running or queued, no PR review or fix round live), at most once per
 `maintenance-every` (default 24 hours; `off` turns it away). It runs its steps one at a time; each step's child processes start at
