@@ -90,7 +90,7 @@ chrome.OnCardsShown = shows =>
 };
 chrome.OnCardsShown(chrome.ClientShowsCards);
 var flights = chrome.Flights;
-chrome.ForTerminal(); // cells cannot draw an arrow or columns of cards: the terminal keeps the lists
+chrome.ForTerminal(); // cells cannot draw an arrow or columns of cards: the terminal keeps the lists, and its choice lists are numbered and have keys
 var jobs = chrome.Jobs;
 var repos = chrome.Repos;
 var pullRequests = chrome.PullRequests;
@@ -223,8 +223,6 @@ cards.OnAnswer = (card, number) => _ = CardAsync(Verbs.Answer, card, [number.ToS
 // Own words of a list card go the way the window sends them: the choice's number, then the words.
 cards.OnAnswerWords = (card, number, words) => _ = CardAsync(Verbs.Answer, card, [number.ToString(System.Globalization.CultureInfo.InvariantCulture), words]);
 cards.OnDismiss = card => _ = CardAsync(Verbs.Dismiss, card, []);
-// A choice list says the number of each row, as pilot answer counts them; the lists are chosen by keys here.
-cards.NumberRows = true;
 cards.CanTell = true;
 cards.OnOpen = url => DashboardCommands.Open(url);
 // The Chat page: the node's chat feed with the box that tells the watchtower; the panel's shortcut opens it with the keyboard in the box.

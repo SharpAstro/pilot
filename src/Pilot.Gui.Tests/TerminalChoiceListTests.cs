@@ -71,7 +71,7 @@ public sealed class TerminalChoiceListTests
         public Rig(CardRow card)
         {
             var screen = CardsScreen.From([card], null, Now);
-            Chrome.Cards.NumberRows = true;
+            Chrome.ForTerminal(); // as pilot-tui sets it: the lists are numbered and have keys
             Chrome.Cards.OnAnswer = (c, n) => Answers.Add((c, n));
             Chrome.Cards.OnAnswerWords = (c, n, w) => Words.Add((c, n, w));
             _inner.PageTree = () => Chrome.Cards.Tree(screen);
@@ -113,6 +113,9 @@ public sealed class TerminalChoiceListTests
             }
             Frame();
         }
+
+        // As Program.cs draws the Ideas page: its own question, with the list that has no numbers.
+        public void ShowIdeasPage(CardRow card) => _inner.PageTree = () => Chrome.Ideas.Tree(new IdeasScreen([], [card], ["pilot"], "live from the node", Now));
 
         public string[] Numbers() => [.. Frame().Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>()
             .Select(t => t.Value.Trim().TrimStart('▸')).Where(v => v is "1" or "2" or "3" or "4" or "1A" or "1B" or "2A" or "2B")];
@@ -215,6 +218,30 @@ public sealed class TerminalChoiceListTests
         rig.Key(InputKey.Enter);
 
         Rows(rig.Frame()).ShouldBe(Rows(before));
+    }
+
+    // Labels alone, so each option is one line and its row is one cell tall.
+    private static CardRow OneLiners(string id, string kind) => Three() with
+    {
+        Id = id, Kind = kind, Choices = [Choice("Keep the merge", "", recommended: true), Choice("Keep mine", ""), Choice("Keep theirs", "")],
+    };
+
+    private static int[] RowHeights(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<int>> arranged) =>
+        [.. arranged.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: var action } && action.Contains(":pick:", StringComparison.Ordinal)).Select(a => a.Bounds.Height)];
+
+    /// <summary>An edge takes whole cells, so a row that had one stood three cells tall with two of them empty (the sweep's EmptyRows), in every list of the terminal.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AOneLineOptionIsOneCellTallPickedOrNot(bool ideasPage)
+    {
+        var card = OneLiners("c1", ideasPage ? CardKinds.IdeaConflict : "worker-idle");
+        using var rig = new Rig(card);
+        if (ideasPage)
+        {
+            rig.ShowIdeasPage(card);
+        }
+        RowHeights(rig.Frame()).ShouldBe([1, 1, 1]);
     }
 
     [Fact]

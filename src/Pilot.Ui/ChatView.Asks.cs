@@ -124,10 +124,11 @@ internal sealed partial class ChatView<TSurface>
                 ? AskButton(key, ask.Id, "answer", "Send answer", () => AnswerAsk(ask.Id, "answer", json.ToJsonString(), $"{key}:answer"))
                 : CardsView<TSurface>.Dead("Send answer"));
             actions.Add(AskButton(key, ask.Id, "deny", "Decline to answer", () => AnswerAsk(ask.Id, "deny", null, $"{key}:deny")));
-            if (!ready)
-            {
-                body.Add(Layout.Builder.Text(questions.Length > 1 ? "Choose an option or write your own for each question." : "Choose an option or write your own.", 11f, WordsInk).Selectable());
-            }
+            // The hint's line stays, blank, once the question has its answer: the panel stands on the chat's bottom edge, so a line less would move the rows
+            // down under the pointer that just picked one.
+            body.Add(ready
+                ? Layout.Builder.Text(" ", 11f, WordsInk)
+                : Layout.Builder.Text(questions.Length > 1 ? "Choose an option or write your own for each question." : "Choose an option or write your own.", 11f, WordsInk).Selectable());
         }
         else
         {
@@ -205,7 +206,7 @@ internal sealed partial class ChatView<TSurface>
         {
             // A single-choice question is the shared choice list's rows (no second copy of a radio row); the panel keeps the pick, and its one Send answer sends.
             var rows = question.Options.Select(o => new ListRow(o.Label, o.Label, o.Description, null, false, ListRowKind.Option)).ToList();
-            yield return ChoiceList.Rows(AskKey(ask.Id), q, rows, picks.FirstOrDefault(), false, Marked, label =>
+            yield return ChoiceList.Rows(AskKey(ask.Id), q, rows, picks.FirstOrDefault(), false, Marked, Cells, label =>
             {
                 picks.Clear();
                 picks.Add(label);

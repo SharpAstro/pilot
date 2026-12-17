@@ -2157,10 +2157,13 @@ internal sealed class PilotChrome<TSurface>
         Rail.Render(area, cells, active);
     }
 
-    /// <summary>What a terminal cannot draw is turned off: the Flights arrow canvas and the Notifications columns of cards, so both keep their lists. One place for pilot-tui and the terminal sweep.</summary>
+    /// <summary>What a terminal cannot draw is turned off: the Flights arrow canvas and the Notifications columns of cards, so both keep their lists. The
+    /// choice lists say the number of each row, as <c>pilot answer</c> counts them, are chosen by keys, and draw no edge round a row. One place for pilot-tui and the terminal sweep.</summary>
     internal void ForTerminal()
     {
         Flights.CanvasAvailable = false;
         NotificationsPage.GridAvailable = false;
+        Cards.NumberRows = true;
+        Ideas.Cells = true;
     }
 }

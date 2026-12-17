@@ -364,8 +364,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>
     /// Whether each row of a choice list says its number, the one <c>pilot answer</c> takes (a question's option: its tag, <c>1A</c>): pilot-tui sets it,
     /// where the list is chosen by keys and a person may answer from another terminal. The window draws no numbers and has no list keys, so it draws no cursor.
+    /// The lists are then drawn for a terminal's cells too (<see cref="ChoiceList.Cells"/>).
     /// </summary>
-    public bool NumberRows { get => _lists.HasKeys; set => _lists.HasKeys = value; }
+    public bool NumberRows { get => _lists.HasKeys; set => _lists.HasKeys = _lists.Cells = value; }
 
     /// <summary>The choice list of the panel: a test picks a row and types in its box through it.</summary>
     internal ChoiceList Lists => _lists;

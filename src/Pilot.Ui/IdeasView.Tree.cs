@@ -307,6 +307,9 @@ internal sealed partial class IdeasView<TSurface>
 
     private readonly ChoiceList _askLists = new();
 
+    /// <summary>Whether the page is drawn in a terminal's cells, where its question's rows have no edge (<see cref="ChoiceList.Cells"/>).</summary>
+    public bool Cells { get => _askLists.Cells; set => _askLists.Cells = value; }
+
     // A question the node asked, with its choices as buttons: the first is the node's default, lit.
     private Layout.Node Ask(CardRow card)
     {

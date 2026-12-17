@@ -95,6 +95,12 @@ internal sealed partial class ChoiceList
     /// <summary>Called when a pick changes, so the host repaints.</summary>
     public Action? Changed { get; set; }
 
+    /// <summary>
+    /// Whether the list is drawn in a terminal's cells (pilot-tui), where a row has no edge: an edge there takes a whole row of cells above and below
+    /// each row, so a one-line option stands three tall. The filled mark, the picked ground and the cursor say the pick there.
+    /// </summary>
+    public bool Cells { get; set; }
+
     // What each choice of a card is, by its verb, target and arguments, never its number or its label (a cost or a status changes those): a pick survives a frame.
     internal static string[] KeysOf(CardRow card)
     {
@@ -216,10 +222,10 @@ internal sealed partial class ChoiceList
 
     /// <summary>
     /// The rows of one list alone, for a host that keeps its own picks and has its own action (the chat's questions): <paramref name="selected"/> is
-    /// the row to show picked, <paramref name="pick"/> is called with the key of the row a click picked.
+    /// the row to show picked, <paramref name="pick"/> is called with the key of the row a click picked, and <paramref name="cells"/> is <see cref="Cells"/>.
     /// </summary>
-    internal static Layout.Node Rows(string hitPrefix, int g, IReadOnlyList<ListRow> rows, string? selected, bool dead, RGBAColor32 ground, Action<string> pick) =>
-        Layout.Builder.VStack([.. rows.Select((row, r) => Row(hitPrefix, row, g, r, row.Key == selected && row.Kind != ListRowKind.State, dead, Grounds(ground), pick))]).WithGap(2f).WStar().HAuto();
+    internal static Layout.Node Rows(string hitPrefix, int g, IReadOnlyList<ListRow> rows, string? selected, bool dead, RGBAColor32 ground, bool cells, Action<string> pick) =>
+        Layout.Builder.VStack([.. rows.Select((row, r) => Row(hitPrefix, row, g, r, row.Key == selected && row.Kind != ListRowKind.State, dead, Grounds(ground), cells, pick))]).WithGap(2f).WStar().HAuto();
 
     /// <summary>The list as a node: its groups, the own-words box where picked, and the action row.</summary>
     internal Layout.Node Build(ChoiceListSpec spec)
@@ -242,7 +248,7 @@ internal sealed partial class ChoiceList
             {
                 var on = row.Key == selected && row.Kind != ListRowKind.State;
                 var cursor = row.Kind != ListRowKind.State && position++ == cursorAt;
-                parts.Add(Row(spec.HitPrefix, row, g, r, on, spec.Dead, grounds, key => Pick(spec.CardId, group.Id, key), cursor));
+                parts.Add(Row(spec.HitPrefix, row, g, r, on, spec.Dead, grounds, Cells, key => Pick(spec.CardId, group.Id, key), cursor));
                 if (on)
                 {
                     var words = row.Kind == ListRowKind.Words ? WordsOf(spec.CardId, group.Id).Text.Trim() : null;
@@ -316,7 +322,7 @@ internal sealed partial class ChoiceList
             : spec.Groups.Count > 1 ? "Answer each question to continue" : "Choose one to continue";
 
     private static Layout.Node Row(string hitPrefix, ListRow row, int g, int r, bool on, bool dead,
-        (RGBAColor32 Plain, RGBAColor32 Hover, RGBAColor32 Picked, RGBAColor32 PickedHover) grounds, Action<string> pick, bool cursor = false)
+        (RGBAColor32 Plain, RGBAColor32 Hover, RGBAColor32 Picked, RGBAColor32 PickedHover) grounds, bool cells, Action<string> pick, bool cursor = false)
     {
         // The row the keys are on is drawn on the hover ground, with a marker in the room its number keeps for it (only a host with list keys has a cursor,
         // and it numbers its rows), so the cursor never hides the pick's own edge and never moves the row's text.
@@ -347,11 +353,10 @@ internal sealed partial class ChoiceList
         }
         var body = Layout.Builder.HStack([.. front, mark, Layout.Builder.VStack([.. text]).WithGap(2f).WStar()])
             .WithGap(6f).Pad(RowPadX, RowPadY).WStar().HAuto().Bg(plain);
-        if (row.Number is null)
+        if (!cells)
         {
             // The pick's edge, 3:1 or more against the ground it stands on (a control edge); the filled mark says it too. Every row has the edge, unseen
-            // on the rest, as it takes its room from the row: picking moves no text. A terminal (its rows are numbered) has none, which would take whole
-            // cells round each row: the filled mark, the picked ground and the cursor say it there.
+            // on the rest, as it takes its room from the row: picking moves no text. A terminal has none (Cells says why).
             body = body.Border(on ? Contrast.Readable(Palette.Current.Link, plain, Palette.Current.Bright) : new RGBAColor32(0, 0, 0, 0), 1f, 3f);
         }
         if (state || dead)
