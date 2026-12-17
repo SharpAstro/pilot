@@ -50,7 +50,7 @@ public sealed partial class InPlayTests
             using var second = NewRenderer();
             var restarted = Chrome(second, file);
             restarted.Play.InPlay.ShouldBeFalse();
-            restarted.Play.Line().ShouldBe("In play Planned [Everything]");
+            restarted.Play.Line(new PlannedSegment()).ShouldBe("In play Planned [Everything]");
             Describe(restarted.Flights.Tree(Flights())).ShouldContain("LAND3");
 
             restarted.Play.ShowInPlay();

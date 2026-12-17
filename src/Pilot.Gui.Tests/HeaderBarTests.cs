@@ -48,7 +48,7 @@ public sealed class HeaderBarTests
     }
 
     private static ImmutableArray<Layout.ArrangedNode<float>> Header(RgbaImageRenderer renderer, NodeFilter nodes, PlayFilter play, NightSwitch? night = null) =>
-        Arrange(renderer, TopBar.Build(new PageHeader("Flights"), Parts(nodes, play, night)));
+        Arrange(renderer, TopBar.Build(new PageHeader("Flights") { Planned = new PlannedSegment() }, Parts(nodes, play, night)));
 
     private static (float Y, float Mid) Row(Rect<float> r) => (r.Y, r.Y + r.Height / 2f);
 
@@ -190,7 +190,7 @@ public sealed class HeaderBarTests
         var rows = Enumerable.Range(0, 3)
             .Select(i => Layout.Builder.Text($"row {i}", 12f).Pad(4f, 4f).Clickable(new HitResult.ListItemHit(listId, i), _ => cursor.MoveTo(i)))
             .ToArray();
-        Layout.Node[] items = withBars ? [.. nodes.Pills(), .. play.Pills(), Layout.Builder.VStack(rows).ListOf(cursor, listId)] : [Layout.Builder.VStack(rows).ListOf(cursor, listId)];
+        Layout.Node[] items = withBars ? [.. nodes.Pills(), .. play.Pills(null, new PlannedSegment()), Layout.Builder.VStack(rows).ListOf(cursor, listId)] : [Layout.Builder.VStack(rows).ListOf(cursor, listId)];
         using var renderer = new RgbaImageRenderer(900u, 240u);
         var widget = new BarWidget(renderer) { FontPath = SessionsCapture.FontPath };
         var router = new InputRouter(widget.Ui, new BackgroundTaskTracker(), static () => { }) { Widgets = () => [widget] };
@@ -244,7 +244,7 @@ public sealed class HeaderBarTests
         var marks = new[] { Se1, De1, Le1 }.Concat(Enumerable.Range(2, 10).Select(i => new NodeMark($"le{i}", $"le{i}", $"LE{i}", false))).ToArray();
         var nodes = Nodes(marks);
         using var renderer = new RgbaImageRenderer((uint)width, 400u);
-        var arranged = Layout.Engine.Arrange(TopBar.Build(new PageHeader("Flights"), Parts(nodes, new PlayFilter())),
+        var arranged = Layout.Engine.Arrange(TopBar.Build(new PageHeader("Flights") { Planned = new PlannedSegment() }, Parts(nodes, new PlayFilter())),
             new Rect<float>(0, 0, width, 400), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
 
         var segments = arranged.Where(a => HeaderBar.IsNodeSegment(a.Node)).Select(a => (Action: ((HitResult.ButtonHit)a.Node.Hit.ShouldNotBeNull()).Action, a.Bounds)).ToList();
