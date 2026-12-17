@@ -118,6 +118,15 @@ internal sealed class TerminalInput<TSurface>(
         Declare("chat", InputKey.T, InputModifier.Ctrl, OntoChat);
         // The cards panel's lists: Alt+Down gives the keys to the next list (the one clicked has them already); Up, Down, Enter and Esc are then its.
         Declare("card-list", InputKey.Down, InputModifier.Alt, () => chrome.Cards.Lists.TakeNext());
+        // While a list has the keys and no field has the keyboard, its four keys are declared too, so they are the list's; with none they are not declared and
+        // the pages' own list keys work. The frame declares them again each time, so a field taking the keyboard or Esc letting go changes them at once.
+        if (focus.Current is null && chrome.Cards.Lists.KeysOn is not null)
+        {
+            foreach (var key in new[] { InputKey.Up, InputKey.Down, InputKey.Enter, InputKey.Escape })
+            {
+                Declare($"card-list-{key}", key, InputModifier.None, () => chrome.Cards.Lists.HandleKey(key, field => focus.Focus(field)));
+            }
+        }
         Declare("back-alt", InputKey.Left, InputModifier.Alt, () => chrome.Back());
         Declare("forward-alt", InputKey.Right, InputModifier.Alt, () => chrome.Forward());
         Declare("back", InputKey.Backspace, InputModifier.None, () => chrome.Back());
@@ -194,13 +203,6 @@ internal sealed class TerminalInput<TSurface>(
         if (evt is InputEvent.MouseMove moved)
         {
             chrome.Notifications.Hover(HitAt((int)moved.X, (int)moved.Y));
-        }
-
-        // The choice list that has the keys (the cards panel's): Up and Down move its cursor, Enter picks a row or sends from the action, Esc lets the keys
-        // go. A text field that has the keyboard keeps it, and a list that is not shown has no keys, so page keys work when no list has them.
-        if (focus.Current is null && evt is InputEvent.KeyDown { Modifiers: InputModifier.None } listKey && chrome.Cards.Lists.HandleKey(listKey.Key, field => focus.Focus(field)))
-        {
-            return;
         }
 
         Router.Handle(evt);

@@ -79,6 +79,14 @@ public sealed class TerminalChoiceListTests
 
         public System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<int>> Frame() => _inner.Frame();
 
+        // The frame after the keys are taken declares the list's keys, as the next paint does in the terminal.
+        public bool TakeKeys()
+        {
+            var took = Lists.TakeNext();
+            Frame();
+            return took;
+        }
+
         public void Key(InputKey key)
         {
             _inner.Key(key);
@@ -118,7 +126,7 @@ public sealed class TerminalChoiceListTests
     public void UpAndDownMoveEnterPicksAndEnterOnTheActionSends()
     {
         using var rig = new Rig(Three());
-        rig.Lists.TakeNext().ShouldBeTrue();
+        rig.TakeKeys().ShouldBeTrue();
         rig.Lists.Cursor.ShouldBe(0, "the recommended row, preselected, is first");
         rig.Key(InputKey.Down);
         rig.Lists.Cursor.ShouldBe(1);
@@ -133,7 +141,7 @@ public sealed class TerminalChoiceListTests
     public void EscLetsTheKeysGoSoPageKeysWork()
     {
         using var rig = new Rig(Three());
-        rig.Lists.TakeNext();
+        rig.TakeKeys();
         rig.Lists.HandleKey(InputKey.Down, _ => { }).ShouldBeTrue();
         rig.Key(InputKey.Escape);
         rig.Lists.KeysOn.ShouldBeNull();
@@ -145,7 +153,7 @@ public sealed class TerminalChoiceListTests
     public void AListThatIsNotShownHoldsNoKeys()
     {
         using var rig = new Rig(Three());
-        rig.Lists.TakeNext();
+        rig.TakeKeys();
         rig.Lists.Shown = false;
         rig.Lists.HandleKey(InputKey.Down, _ => { }).ShouldBeFalse();
     }
@@ -154,7 +162,7 @@ public sealed class TerminalChoiceListTests
     public void OwnWordsAreTypedAndSent()
     {
         using var rig = new Rig(Three());
-        rig.Lists.TakeNext();
+        rig.TakeKeys();
         // Down to the own-words row (the fourth), Enter opens its box with the keyboard in it.
         rig.Key(InputKey.Down);
         rig.Key(InputKey.Down);
@@ -180,7 +188,7 @@ public sealed class TerminalChoiceListTests
     public void EnterWalksOnThroughEveryQuestionBeforeTheAction()
     {
         using var rig = new Rig(Asking());
-        rig.Lists.TakeNext();
+        rig.TakeKeys();
         rig.Key(InputKey.Enter);
         rig.Lists.Cursor.ShouldBe(3, "the first row of the second question");
         rig.Key(InputKey.Down);
