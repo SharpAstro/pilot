@@ -10,7 +10,8 @@ namespace Pilot.Node.Tests;
 /// <summary>
 /// A leg planned or started after GitHub merged the flight's PR is not lost (pilot #342): the node rings at once, the leg's work
 /// goes to a new PR from the merged base, and landing never removes a plane holding legs not done, commits past the merged head
-/// or changes not committed. Git is real (a bare origin and a plane); GitHub is the fake.
+/// or changes not committed. Git is the in-memory <see cref="FakeRepoGit"/> (a repo, a bare origin and a plane), as the overlap classes run
+/// it, and GitHub is the fake; PILOT_TEST_REAL_GIT=1 (CI's Linux Slow job) runs every test here on git itself. See <see cref="TestGit"/>.
 /// </summary>
 [Trait("Category", "Slow")]
 public sealed class MergedUnderLegTests : IDisposable
@@ -22,6 +23,12 @@ public sealed class MergedUnderLegTests : IDisposable
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "p2m-" + Guid.NewGuid().ToString("N")[..8]);
     private string _mergedHead = "";
+    private readonly TestGit _testGit;
+
+    public MergedUnderLegTests()
+    {
+        _testGit = new TestGit(_root, realGit: false, MakeRealRepo, withOrigin: true, withSolution: false);
+    }
 
     private string Repo => Path.Combine(_root, "tianwen");
 
@@ -33,18 +40,40 @@ public sealed class MergedUnderLegTests : IDisposable
     {
         try
         {
-            Git(Repo, "worktree", "prune");
+            if (_testGit.IsReal)
+            {
+                Git(Repo, "worktree", "prune");
+            }
+            _testGit.Release();
             TestDirs.DeleteTree(_root);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             // A temp folder a scanner still holds is the OS's to clear.
         }
+        _testGit.Verify();
     }
 
     private static string Git(string cwd, params string[] args)
     {
+        if (TestGit.Answer(cwd, args) is { } answered)
+        {
+            return answered;
+        }
         return HelperGit.Run(cwd, args);
+    }
+
+    // What the model starts from, made by git itself on real git: the repo with its first commit, the bare origin and the first push.
+    private void MakeRealRepo()
+    {
+        Directory.CreateDirectory(Repo);
+        Git(Repo, "init", "-q", "-b", "main");
+        Git(Repo, "config", "user.email", "t@example.com");
+        Git(Repo, "config", "user.name", "t");
+        Commit(Repo, "README.md", "first");
+        Git(_root, "init", "-q", "--bare", "-b", "main", Origin);
+        Git(Repo, "remote", "add", "origin", Origin);
+        Git(Repo, "push", "-q", "origin", "main");
     }
 
     private void Commit(string cwd, string file, string subject)
@@ -60,14 +89,6 @@ public sealed class MergedUnderLegTests : IDisposable
     /// </summary>
     private CardRow Merged(NodeHarness node)
     {
-        Directory.CreateDirectory(Repo);
-        Git(Repo, "init", "-q", "-b", "main");
-        Git(Repo, "config", "user.email", "t@example.com");
-        Git(Repo, "config", "user.name", "t");
-        Commit(Repo, "README.md", "first");
-        Git(_root, "init", "-q", "--bare", "-b", "main", Origin);
-        Git(Repo, "remote", "add", "origin", Origin);
-        Git(Repo, "push", "-q", "origin", "main");
         Git(Repo, "worktree", "add", "-q", "-b", "flight/tia1", Plane);
         Commit(Plane, "parser.txt", "the parser");
         Git(Plane, "push", "-q", "-u", "origin", "flight/tia1");
@@ -126,7 +147,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task PlanLegAfterTheMergeRingsAtOnceAndTheFlightStaysFlying()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         var ready = Merged(node);
 
         await Accepted(node, Verbs.PlanLeg, Subject, Plan);
@@ -142,7 +163,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task MarkingMergedUnderALegSkipsWriteCardsAndClosingWhenTheRowHoldsAnotherPr()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         var ready = Merged(node);
         var seen = node.State.Flights().Single();
         // The flight moved on to PR #71 after the caller read it at #63.
@@ -166,7 +187,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task MarkingMergedUnderALegSkipsAFlightWithoutAPr()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         Merged(node);
         var noPr = node.State.Flights().Single() with { PullRequest = null, PullRequestUrl = null };
         node.State.PutFlight(noPr);
@@ -184,7 +205,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task StartLegAfterTheMergeRingsAtOnce()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         var ready = Merged(node);
         PlanNext(node);
 
@@ -197,7 +218,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task ADoneLegGoesToANewPrWithTheMergedBaseMergedInAndPushedPlain()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         var ready = Merged(node);
         await Accepted(node, Verbs.PlanLeg, Subject, Plan);
         ShouldHaveRung(node, ready);
@@ -227,7 +248,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task OpenPrRepeatedAfterAPushThatFailedPastTheBaseMergeMergesTheBaseOnce()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         var ready = Merged(node);
         await Accepted(node, Verbs.PlanLeg, Subject, Plan);
         ShouldHaveRung(node, ready);
@@ -240,10 +261,13 @@ public sealed class MergedUnderLegTests : IDisposable
 
         // The first open-pr merges the base into the plane, then its push is refused by the remote.
         var hook = Path.Combine(Origin, "hooks", "pre-receive");
-        File.WriteAllText(hook, "#!/bin/sh\nexit 1\n");
-        if (!OperatingSystem.IsWindows())
+        if (_testGit.Fake is { } model)
         {
-            File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            model.PreReceive = _ => ["error: GH006: Protected branch update failed for refs/heads/flight/tia1."];
+        }
+        else
+        {
+            TestDirs.WriteHook(hook, "#!/bin/sh\nexit 1\n");
         }
         var refused = await Send(node, Verbs.OpenPr, Subject);
         refused.Error.ShouldNotBeNull(Said(refused));
@@ -252,7 +276,14 @@ public sealed class MergedUnderLegTests : IDisposable
         var mergedOnce = Git(Plane, "rev-parse", "HEAD");
         Git(Plane, "merge-base", "--is-ancestor", "main", "HEAD");
 
-        File.Delete(hook);
+        if (_testGit.Fake is { } open)
+        {
+            open.PreReceive = null;
+        }
+        else
+        {
+            File.Delete(hook);
+        }
         await Accepted(node, Verbs.OpenPr, Subject);
 
         var flight = node.State.Flights().Single();
@@ -270,7 +301,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task AMergeSeenWhileALegIsPlannedLandsNothingAndRings()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         var ready = Merged(node);
         PlanNext(node);
 
@@ -285,7 +316,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task AMergeSeenWhileALegFliesLandsNothingAndRings()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         var ready = Merged(node);
         node.State.PutLeg(new LegRow { Flight = "TIA1", Name = "render", Order = 2, Goal = "Draw", DoneWhen = "It draws", State = LegState.Flying });
 
@@ -300,7 +331,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task AMergeSeenWithUncommittedChangesKeepsThePlaneAndRings()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         Merged(node);
         File.WriteAllText(Path.Combine(Plane, "half.txt"), "not done\n");
 
@@ -315,7 +346,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task ALandingRefusedAfterTheMergeSaysTheRealReasonAndOffersLandIt()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         Merged(node);
         File.WriteAllText(Path.Combine(Plane, "half.txt"), "not done\n");
 
@@ -351,7 +382,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task AMergeFailedCardOfAFlightThatLandedCloses()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         var ready = Merged(node);
         // Landed where the node does not look at it (on the node it moved to): the PR-ready card of the flight is still open here.
         node.State.PutFlight(node.State.Flights().Single() with { State = FlightState.Landed, LandedAt = DateTimeOffset.UtcNow, PullRequest = null });
@@ -366,7 +397,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task AMergedFlightPutAfterStartStaysFlyingPastTheLoopsIntervalUntilATestLooks()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         Merged(node);
 
         // The loop keeps the live 30 s interval, on a clock only the test moves: nothing looks until it does.
@@ -389,7 +420,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task AMergeSeenWithCommitsPastTheMergedHeadKeepsThePlaneAndRings()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         Merged(node);
         Commit(Plane, "late.txt", "a late commit");
 
@@ -410,7 +441,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task OnlyTheFlightsOwnCommitThatMissedTheMergeIsNamedAndTheChoiceIsAPrWithIt()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         Merged(node);
         Commit(Repo, "other.txt", "PIL804: another flight's work");
         Git(Repo, "push", "-q", "origin", "main");
@@ -437,7 +468,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task APlaneThatOnlyTookMainAfterTheMergeLands()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         Merged(node);
         Commit(Repo, "other.txt", "PIL804: another flight's work");
         Git(Repo, "push", "-q", "origin", "main");
@@ -454,7 +485,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task TheNodesOwnFirstLookIsOverBeforeStartReturnsSoItNeverLandsAStateTheTestPutsAfter()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
 
         // The background loop looks once at start; the harness waited for that look, so none is left to come.
         node.App.Services.GetRequiredService<PrChecks>().FirstLook.IsCompletedSuccessfully.ShouldBeTrue();
@@ -473,7 +504,7 @@ public sealed class MergedUnderLegTests : IDisposable
     [Trait("Category", "Slow")]
     public async Task AMergeSeenWithNothingLeftStillLandsTheFlight()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, git: _testGit);
         Merged(node);
 
         await Look(node);
