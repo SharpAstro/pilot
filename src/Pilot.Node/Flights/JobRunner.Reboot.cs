@@ -43,7 +43,7 @@ public sealed partial class JobRunner
         {
             if (File.Exists(job.LogPath))
             {
-                File.Move(job.LogPath, $"{job.LogPath}.before-reboot", overwrite: true);
+                AtomicFile.Replace(job.LogPath, $"{job.LogPath}.before-reboot");
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
