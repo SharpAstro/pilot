@@ -161,6 +161,33 @@ public sealed class WaitForPickerTests
     }
 
     [Fact]
+    public void OpeningItForAFlightWithNothingToWaitForDropsTheRowsOfTheLastOne()
+    {
+        // PIL2 waits for PIL1 and PIL3 for PIL2: PIL3 may wait for PIL1, PIL1 for nothing.
+        var one = Line(Row("PIL1"));
+        using var page = FlightsPage.Open([one, Line(Row("PIL2", age: 2, waits: ["PIL1"])), Line(Row("PIL3", age: 3, waits: ["PIL2"]))]);
+        var picker = page.View.WaitPicker;
+        page.Click(WaitForPicker<RgbaImage>.ButtonHit("PIL1"));
+        page.Regions();
+        picker.Results.ShouldBeEmpty();
+        page.Texts().Select(t => t.Text).ShouldContain("no other flight to wait for");
+
+        picker.Close();
+        page.View.OpenDetail("PIL3");
+        page.Click(WaitForPicker<RgbaImage>.ButtonHit("PIL3"));
+        page.Regions();
+        Codes(picker.Results).ShouldBe(["PIL1"]);
+
+        picker.Close();
+        page.View.OpenDetail("PIL1");
+        page.Click(WaitForPicker<RgbaImage>.ButtonHit("PIL1"));
+        picker.Results.ShouldBeEmpty();
+        page.Regions();
+        picker.Results.ShouldBeEmpty();
+        page.Texts().Select(t => t.Text).ShouldContain("no other flight to wait for");
+    }
+
+    [Fact]
     public void EscapeShutsTheBoxAndStaysOnThePage()
     {
         using var page = FlightsPage.Open([Line(Row("PIL1")), Line(Row("PIL2"))]);
@@ -253,12 +280,20 @@ public sealed class WaitForPickerTests
     [Theory]
     [InlineData(1280, false, Case.Closed)]
     [InlineData(1280, false, Case.Open)]
+    [InlineData(1280, false, Case.ManyLong)]
+    [InlineData(1280, false, Case.NoMatch)]
+    [InlineData(1280, true, Case.Closed)]
+    [InlineData(1280, true, Case.Open)]
     [InlineData(1280, true, Case.ManyLong)]
     [InlineData(1280, true, Case.NoMatch)]
+    [InlineData(600, false, Case.Closed)]
+    [InlineData(600, false, Case.Open)]
     [InlineData(600, false, Case.ManyLong)]
     [InlineData(600, false, Case.NoMatch)]
-    [InlineData(600, true, Case.Open)]
     [InlineData(600, true, Case.Closed)]
+    [InlineData(600, true, Case.Open)]
+    [InlineData(600, true, Case.ManyLong)]
+    [InlineData(600, true, Case.NoMatch)]
     public void ThePageDrawsWithNoTextOverTextNothingCutSilentlyAndOneHeightOnTheButtonRow(int width, bool night, Case state)
     {
         var lines = state is Case.ManyLong or Case.NoMatch ? Many() : [Line(Row("PIL1")), Line(Row("PIL2", title: "Render the planets", age: 2)), Line(Row("PIL3", title: "Fix the parser", age: 3))];
@@ -332,7 +367,7 @@ public sealed class WaitForPickerTests
         if (folder is not null)
         {
             Directory.CreateDirectory(folder);
-            File.WriteAllBytes(Path.Combine(folder, $"wait-for-{width}-{(night ? "dark" : "light")}-{state.ToString().ToLowerInvariant()}.png"),
+            File.WriteAllBytes(Path.Combine(folder, $"wait-for-{width}-{(night ? "night" : "standard")}-{state.ToString().ToLowerInvariant()}.png"),
                 PngWriter.Encode(page.Renderer.Surface.Pixels, width, 900));
         }
     }

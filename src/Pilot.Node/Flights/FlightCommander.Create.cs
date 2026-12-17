@@ -240,6 +240,12 @@ public sealed partial class FlightCommander
         }
 
         var plane = await planes.MakeAsync(repoPath, code, cancellationToken, item);
+        // The flight to wait for may have been withdrawn while the plane was made (the lock is let go for git): a code that is gone is nothing to wait for,
+        // else the new flight would stay held on it.
+        if (afterLocal is not null && !state.Flights().Any(f => string.Equals(f.Code, afterLocal, StringComparison.OrdinalIgnoreCase)) && state.ArchivedRow(afterLocal) is null)
+        {
+            afterLocal = null;
+        }
         // Born connected and settled in this one write, so no look sees it Flying: Settle holds it while the flight before it has not landed.
         state.PutFlight(Settle(new FlightRow
         {
@@ -286,7 +292,7 @@ public sealed partial class FlightCommander
     /// <summary>
     /// The flight the new flight <paramref name="code"/> is made to wait for (<c>--after</c>): a flight of this node (its code, live or archived), else one a reachable
     /// peer flies, found as <c>connect</c> finds it. A flight that has landed is nothing to wait for (both null). Refuses an unknown code, and one that waits for the flight
-    /// whose leg <paramref name="unblocks"/> holds for this one, which would leave neither. Called under the lock, before anything is made.
+    /// whose leg <paramref name="unblocks"/> holds for this one, which would leave neither. Called under the create lock only (the commander lock is let go while a peer is asked), before anything is made.
     /// </summary>
     private async Task<(string? Local, PeerConnection? Peer)> ResolveAfterAsync(string repoPath, string code, string after, string? unblocks, CancellationToken cancellationToken)
     {
@@ -297,6 +303,11 @@ public sealed partial class FlightCommander
             if (held is not null && (string.Equals(other.Code, held, StringComparison.OrdinalIgnoreCase) || WaitsFor(state, other, held)))
             {
                 throw new FlightException(Cycle(other.Code));
+            }
+            // A flight folded into another landed, but its work is in the flight it was folded into: wait for that one.
+            if (other.FoldedInto is { Length: > 0 } folded && state.Flights().FirstOrDefault(f => string.Equals(f.Code, folded, StringComparison.OrdinalIgnoreCase)) is { } target)
+            {
+                return target.State == FlightState.Landed && target.MovedTo is null ? (null, null) : (target.Code, null);
             }
             return other.State == FlightState.Landed && other.MovedTo is null ? (null, null) : (other.Code, null);
         }

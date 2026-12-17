@@ -50,7 +50,7 @@ internal sealed class WaitForPicker<TSurface>
     private readonly Search _search;
     private readonly ListScrollController _scroll = new() { Mode = ScrollBarMode.Interactive };
     private IReadOnlyList<FlightLine> _choices = [];
-    private string _signature = "";
+    private string? _signature;
     private FlightLine? _for;
 
     /// <param name="changed">Called when what it shows changes.</param>
@@ -88,7 +88,8 @@ internal sealed class WaitForPicker<TSurface>
     public void Open(FlightLine line)
     {
         _for = line;
-        _signature = "";
+        _signature = null;
+        _choices = [];
         Filter.Text = "";
         Filter.CursorPos = 0;
         _search.Reset();
@@ -149,7 +150,7 @@ internal sealed class WaitForPicker<TSurface>
         }
         _choices = WaitChoices.Of(line, all);
         var signature = string.Join('|', _choices.Select(c => $"{c.Node?.Key}:{c.Code}"));
-        if (signature != _signature)
+        if (!string.Equals(signature, _signature, StringComparison.Ordinal))
         {
             _signature = signature;
             _search.Sync();
@@ -216,6 +217,8 @@ internal sealed class WaitForPicker<TSurface>
         public void Reset()
         {
             LastQuery = "";
+            // The rows of the last flight it was open for are dropped, so the first frame never draws them.
+            Requery("");
             SelectedIndex = -1;
         }
 

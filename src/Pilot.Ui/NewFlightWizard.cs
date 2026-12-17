@@ -663,6 +663,9 @@ internal static class NewFlights
             send(new CommandRequest { Verb = verb, Target = target, Args = args, Who = who }, cancellationToken);
         var codes = new List<string>();
         var routed = new List<string>();
+        // Each flight made with the code before it, where it was chained: the line says which waits for which, and the ones that could not be.
+        var waits = new List<(string Code, string Before)>();
+        string? last = null;
         // Asked only when a second pick needs it: a node that cannot be asked is taken as an old one, so the chain is made as it was (create, then connect).
         var chainedOnCreate = false;
         if (picks.Count > 1)
@@ -680,7 +683,7 @@ internal static class NewFlights
         foreach (var (repo, issue) in picks)
         {
             string[] args = ["#" + issue.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), issue.Title];
-            var before = codes.Count > 0 ? codes[^1] : null;
+            var before = last;
             if (chainedOnCreate && before is not null)
             {
                 args = [.. args, $"{Verbs.AfterFlag}={before}"];
@@ -691,31 +694,55 @@ internal static class NewFlights
                 return $"failed: {repo.Name} #{issue.Number}: {made?.Error ?? "the node did not answer"}"
                     + (codes.Count > 0 ? $" (made {string.Join(", ", codes)} before it)" : "");
             }
+            last = code;
             // Made on another node of the fleet (this one is in maintenance): this node has no flight of that code to connect or plan.
+            // It is chained by --after, which the node forwards; on an older node it cannot be, and the line says so.
             if (made.Way is { Length: > 0 } way)
             {
                 routed.Add(way);
+                if (before is not null)
+                {
+                    if (chainedOnCreate)
+                    {
+                        waits.Add((code, before));
+                    }
+                    else
+                    {
+                        problems.Add($"{code} does not wait for {before}: it was made on another node and this node is too old to chain it as it is made");
+                    }
+                }
                 continue;
             }
-            if (!chainedOnCreate && before is not null)
+            if (before is not null)
             {
-                var connected = await SendAsync(Verbs.Connect, Verbs.FlightTarget(code), [before]);
-                if (connected is not { Ok: true })
+                if (chainedOnCreate)
                 {
-                    problems.Add($"{code} does not wait for {before}: {connected?.Error}");
+                    waits.Add((code, before));
+                }
+                else
+                {
+                    var connected = await SendAsync(Verbs.Connect, Verbs.FlightTarget(code), [before]);
+                    if (connected is { Ok: true })
+                    {
+                        waits.Add((code, before));
+                    }
+                    else
+                    {
+                        problems.Add($"{code} does not wait for {before}: {connected?.Error}");
+                    }
                 }
             }
             codes.Add(code);
         }
         if (codes.Count == 0)
         {
-            return string.Join("; ", routed);
+            return string.Join("; ", routed.Concat(problems));
         }
         // The node starts a flight's planner itself, off the create's reply, unless the flight is held: it starts once the flight before has landed.
         var line = codes.Count == 1
             ? $"made {codes[0]}; its planner is planning the legs"
-            : $"made {string.Join(", ", codes)}; {codes[0]}'s planner is planning the legs"
-                + string.Concat(codes.Skip(1).Select((c, k) => $"; {c} starts once {codes[k]} has landed"));
+            : $"made {string.Join(", ", codes)}; {codes[0]}'s planner is planning the legs";
+        line += string.Concat(waits.Select(w => $"; {w.Code} starts once {w.Before} has landed"));
         if (routed.Count > 0)
         {
             line += $"; {string.Join("; ", routed)}";

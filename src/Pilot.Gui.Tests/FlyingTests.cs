@@ -463,6 +463,39 @@ public sealed class FlyingTests
     }
 
     [Fact]
+    public async Task TheWizardKeepsTheChainWhenAPickIsMadeOnAnotherNodeAndSaysSoWhereItCannotBeChained()
+    {
+        foreach (var wire in new[] { NodeWire.Version, AfterFlagWire.MinWire - 1 })
+        {
+            var sent = new List<CommandRequest>();
+            var codes = new Queue<string>(["DIR140", "TIA1611", "TIA1612"]);
+            var line = await NewFlights.CreateAsync((command, _) =>
+            {
+                sent.Add(command);
+                var code = command.Verb == Verbs.CreateFlight ? codes.Dequeue() : null;
+                return Task.FromResult<CommandResult?>(new CommandResult
+                {
+                    Verb = command.Verb, Target = command.Target, Who = command.Who, Seq = 0, Ok = true, Made = code,
+                    Way = code == "TIA1611" ? "TIA1611 is flying on DE1: SE1 is in maintenance" : null,
+                });
+            }, _ => Task.FromResult(NodeOfWire(wire)), ThreePicks(), "tests", TestContext.Current.CancellationToken);
+
+            if (wire == NodeWire.Version)
+            {
+                sent.Select(c => c.Args ?? []).Last().ShouldBe(["#1612", "Fonts", $"{Verbs.AfterFlag}=TIA1611"]);
+                line.ShouldContain("TIA1611 starts once DIR140 has landed");
+                line.ShouldContain("TIA1612 starts once TIA1611 has landed");
+                line.ShouldContain("TIA1611 is flying on DE1");
+            }
+            else
+            {
+                line.ShouldContain("TIA1611 does not wait for DIR140");
+                line.ShouldNotContain("TIA1611 starts once");
+            }
+        }
+    }
+
+    [Fact]
     public async Task TheWizardsSingleFlightKeepsTheOldLineAndSendsNoAfter()
     {
         var sent = new List<CommandRequest>();
