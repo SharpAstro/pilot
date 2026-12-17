@@ -652,8 +652,15 @@ internal sealed class NewFlightWizard
 internal static class NewFlights
 {
     /// <returns>What became of them, in a line: the codes made, which waits for which, and any step the node refused.</returns>
-    public static async Task<string> CreateAsync(NodeClient client, IReadOnlyList<NewFlightPick> picks, string who, CancellationToken cancellationToken)
+    public static Task<string> CreateAsync(NodeClient client, IReadOnlyList<NewFlightPick> picks, string who, CancellationToken cancellationToken) =>
+        CreateAsync(async (command, token) => (await client.SendAsync(command, token)).Response, client.GetNodeAsync, picks, who, cancellationToken);
+
+    /// <summary>The same, over the node's commands and node info as two functions, so a test answers them with no node.</summary>
+    internal static async Task<string> CreateAsync(Func<CommandRequest, CancellationToken, Task<CommandResult?>> send, Func<CancellationToken, Task<NodeInfo>> nodeInfo,
+        IReadOnlyList<NewFlightPick> picks, string who, CancellationToken cancellationToken)
     {
+        Task<CommandResult?> SendAsync(string verb, string target, string[] args) =>
+            send(new CommandRequest { Verb = verb, Target = target, Args = args, Who = who }, cancellationToken);
         var codes = new List<string>();
         var routed = new List<string>();
         // Asked only when a second pick needs it: a node that cannot be asked is taken as an old one, so the chain is made as it was (create, then connect).
@@ -662,7 +669,7 @@ internal static class NewFlights
         {
             try
             {
-                chainedOnCreate = AfterFlagWire.WireProblem(await client.GetNodeAsync(cancellationToken)) is null;
+                chainedOnCreate = AfterFlagWire.WireProblem(await nodeInfo(cancellationToken)) is null;
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or System.Text.Json.JsonException)
             {
@@ -678,7 +685,7 @@ internal static class NewFlights
             {
                 args = [.. args, $"{Verbs.AfterFlag}={before}"];
             }
-            var made = await SendAsync(client, Verbs.CreateFlight, Verbs.RepoTarget(repo.Path), args, who, cancellationToken);
+            var made = await SendAsync(client, Verbs.CreateFlight, Verbs.RepoTarget(repo.Path), args);
             if (made is not { Ok: true, Made: { } code })
             {
                 return $"failed: {repo.Name} #{issue.Number}: {made?.Error ?? "the node did not answer"}"
@@ -692,7 +699,7 @@ internal static class NewFlights
             }
             if (!chainedOnCreate && before is not null)
             {
-                var connected = await SendAsync(client, Verbs.Connect, Verbs.FlightTarget(code), [before], who, cancellationToken);
+                var connected = await SendAsync(client, Verbs.Connect, Verbs.FlightTarget(code), [before]);
                 if (connected is not { Ok: true })
                 {
                     problems.Add($"{code} does not wait for {before}: {connected?.Error}");
@@ -715,7 +722,4 @@ internal static class NewFlights
         }
         return problems.Count == 0 ? line : $"{line}; but {string.Join("; ", problems)}";
     }
-
-    private static async Task<CommandResult?> SendAsync(NodeClient client, string verb, string target, string[] args, string who, CancellationToken cancellationToken) =>
-        (await client.SendAsync(new CommandRequest { Verb = verb, Target = target, Args = args, Who = who }, cancellationToken)).Response;
 }

@@ -1,4 +1,5 @@
 using DIR.Lib;
+using Pilot.Commands;
 using Pilot.Contracts;
 using Shouldly;
 using Xunit;
@@ -404,6 +405,74 @@ public sealed class FlyingTests
         made.ShouldNotBeNull().Select(p => (p.Repo.Name, p.Issue.Number)).ShouldBe([("DIR.Lib", 140), ("tianwen", 1611)]);
         flights.Wizard.IsOpen.ShouldBeFalse();
         flights.Wizard.Status.ShouldBe("made DIR140, TIA1611");
+    }
+
+    private static NodeInfo NodeOfWire(int wire) => new()
+    {
+        WireVersion = wire, Version = "0", MachineName = "M", MachinePrefix = "M", ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "d", SocketPath = "s", Stream = "x",
+    };
+
+    private static NewFlightPick[] ThreePicks() =>
+    [
+        new(new RepoInfo { Name = "DIR.Lib", Path = @"C:\src\DIR.Lib" }, new IssueInfo { Number = 140, Title = "A compute pass" }),
+        new(new RepoInfo { Name = "tianwen", Path = @"C:\src\tianwen" }, new IssueInfo { Number = 1611, Title = "GPU stacking" }),
+        new(new RepoInfo { Name = "tianwen", Path = @"C:\src\tianwen" }, new IssueInfo { Number = 1612, Title = "Fonts" }),
+    ];
+
+    [Fact]
+    public async Task TheWizardMakesEachLaterPickAfterTheCodeMadeBeforeItWithNoConnectSentAndSaysWhichWaits()
+    {
+        var sent = new List<CommandRequest>();
+        var codes = new Queue<string>(["DIR140", "TIA1611", "TIA1612"]);
+
+        var line = await NewFlights.CreateAsync((command, _) =>
+        {
+            sent.Add(command);
+            return Task.FromResult<CommandResult?>(new CommandResult { Ok = true, Made = codes.Dequeue() });
+        }, _ => Task.FromResult(NodeOfWire(NodeWire.Version)), ThreePicks(), "tests", TestContext.Current.CancellationToken);
+
+        sent.ShouldAllBe(c => c.Verb == Verbs.CreateFlight);
+        sent.Select(c => c.Args ?? []).ShouldBe(
+        [
+            ["#140", "A compute pass"],
+            ["#1611", "GPU stacking", $"{Verbs.AfterFlag}=DIR140"],
+            ["#1612", "Fonts", $"{Verbs.AfterFlag}=TIA1611"],
+        ]);
+        line.ShouldBe("made DIR140, TIA1611, TIA1612; DIR140's planner is planning the legs; TIA1611 starts once DIR140 has landed; TIA1612 starts once TIA1611 has landed");
+    }
+
+    [Fact]
+    public async Task TheWizardAgainstANodeOlderThanTheAfterWireCreatesThenConnectsAsItDid()
+    {
+        var sent = new List<CommandRequest>();
+        var codes = new Queue<string>(["DIR140", "TIA1611", "TIA1612"]);
+
+        var line = await NewFlights.CreateAsync((command, _) =>
+        {
+            sent.Add(command);
+            return Task.FromResult<CommandResult?>(new CommandResult { Ok = true, Made = command.Verb == Verbs.CreateFlight ? codes.Dequeue() : null });
+        }, _ => Task.FromResult(NodeOfWire(AfterFlagWire.MinWire - 1)), ThreePicks(), "tests", TestContext.Current.CancellationToken);
+
+        sent.Select(c => c.Verb).ShouldBe([Verbs.CreateFlight, Verbs.CreateFlight, Verbs.Connect, Verbs.CreateFlight, Verbs.Connect]);
+        sent.SelectMany(c => c.Args ?? []).ShouldNotContain(a => a.StartsWith(Verbs.AfterFlag, StringComparison.Ordinal));
+        (sent[2].Target, sent[2].Args).ShouldBe(("flight/TIA1611", ["DIR140"]));
+        (sent[4].Target, sent[4].Args).ShouldBe(("flight/TIA1612", ["TIA1611"]));
+        line.ShouldStartWith("made DIR140, TIA1611, TIA1612; DIR140's planner is planning the legs; TIA1611 starts once DIR140 has landed");
+    }
+
+    [Fact]
+    public async Task TheWizardsSingleFlightKeepsTheOldLineAndSendsNoAfter()
+    {
+        var sent = new List<CommandRequest>();
+
+        var line = await NewFlights.CreateAsync((command, _) =>
+        {
+            sent.Add(command);
+            return Task.FromResult<CommandResult?>(new CommandResult { Ok = true, Made = "TIA1611" });
+        }, _ => throw new InvalidOperationException("one pick needs no look at the node"), [ThreePicks()[1]], "tests", TestContext.Current.CancellationToken);
+
+        sent.ShouldHaveSingleItem().Args.ShouldBe(["#1611", "GPU stacking"]);
+        line.ShouldBe("made TIA1611; its planner is planning the legs");
     }
 
     [Fact]
