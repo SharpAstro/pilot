@@ -401,4 +401,28 @@ public sealed class SiblingLockTests : JobTestsBase
 
         public int GetHashCode(string value) => StringComparer.OrdinalIgnoreCase.GetHashCode(value);
     }
+
+    // PIL762: a job passed over only because it shares a clone with a held job ahead claims its clones too, so a job behind it
+    // that shares one of them says it waits behind that job, not nothing.
+    [Fact]
+    public async Task AJobBehindOnePassedOverForSharingACloneWithAHeldJobNamesThePassedOverOne()
+    {
+        var jobs = Runner(c => c switch
+        {
+            _ when c.Contains("running") => [Clone("Y")],
+            _ when c.Contains("held") => [Clone("X"), Clone("Y")],
+            _ when c.Contains("passed") => [Clone("X"), Clone("Z")],
+            _ => [Clone("Z")],
+        }, slots: 4);
+        var running = Hand(jobs, "echo 'running'; sleep 20");
+        await Until(running, j => j.State == JobState.Running);
+        var held = Hand(jobs, "echo 'held'; sleep 20");
+        var passed = Hand(jobs, "echo 'passed'; sleep 20");
+        var behind = Hand(jobs, "echo 'behind'; sleep 20");
+
+        Row(held).State.ShouldBe(JobState.Queued);
+        Row(passed).State.ShouldBe(JobState.Queued);
+        Row(behind).State.ShouldBe(JobState.Queued);
+        Row(behind).Step.ShouldNotBeNull().ShouldContain($"waits behind job {passed}, which shares its clone Z");
+    }
 }

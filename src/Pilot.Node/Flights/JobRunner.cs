@@ -873,6 +873,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         await (await RecoverCoreAsync(cancellationToken));
     }
 
+    /// <summary>The queued jobs recovery has handed to the dispatcher so far (a test seam, PIL762).</summary>
+    internal int HandedOverWaiting => _recoveryHandedOver;
+
+    private int _recoveryHandedOver;
+
     private Task? _lostCloud;
 
     /// <summary>The Azure deletes of the cloud benches a lost node left Running, which run beside the dispatcher after <see cref="Recovered"/> (#984); done when there were none.</summary>
@@ -929,6 +934,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             _mine[job.Id] = 0;
             _signals.Writer.TryWrite(new HandedOver(job));
+            Interlocked.Increment(ref _recoveryHandedOver);
         }
         foreach (var (ended, last) in toTell)
         {
@@ -2034,14 +2040,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                     break;
                 }
                 // Held by a running build, or queued behind a held job it shares clones with: passed over, its clones stay claimed.
-                if (why is not null && BenchYields(job))
+                if (why is not null && HoldsNothingBehindIt(job))
                 {
-                    // A benchmark waiting for outside load to pass holds nothing: the jobs behind it start as usual.
-                    continue;
-                }
-                if (why is not null && GuiHold(job) is not null)
-                {
-                    // A GUI job waiting for the window holds nothing: an ordinary job behind it starts as usual.
                     continue;
                 }
                 var siblingOnly = why is null || WaitsOnlyOnAHold(job);
@@ -2079,6 +2079,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
     }
 
+    /// <summary>
+    /// Whether a job that waits holds nothing for the jobs behind it: a benchmark waiting for outside load to pass, or a GUI job waiting
+    /// for the window. <see cref="StartWhatCan"/> walks past it without claiming its clones, and <see cref="BehindHeld"/> skips it, so
+    /// the walk and the words about it cannot drift apart (PIL762).
+    /// </summary>
+    private bool HoldsNothingBehindIt(JobRow job) => BenchYields(job) || GuiHold(job) is not null;
+
     /// <summary>Whose queue order a job keeps: its owner (a check job, which has none, its flight and leg) and the checkout of its Cwd. Null when it has neither.</summary>
     private static string? OrderKey(JobRow job)
     {
@@ -2114,11 +2121,21 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             return null;
         }
+        // The clones the jobs ahead claim, as StartWhatCan does: a held job claims its own, and a job that would start but shares one
+        // with a held job ahead is passed over and claims its own too, so a job behind it waits for it (PIL762).
+        var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < at; i++)
         {
             var ahead = _queue[i];
-            var shared = SiblingsFor(ahead).Where(c => mine.Contains(c, StringComparer.OrdinalIgnoreCase)).Select(Path.GetFileName).ToList();
-            if (shared.Count > 0 && whys[i] is not null)
+            var theirs = SiblingsFor(ahead);
+            var claims = whys[i] is not null ? !HoldsNothingBehindIt(ahead) : theirs.Any(claimed.Contains);
+            if (!claims)
+            {
+                continue;
+            }
+            claimed.UnionWith(theirs);
+            var shared = theirs.Where(c => mine.Contains(c, StringComparer.OrdinalIgnoreCase)).Select(Path.GetFileName).ToList();
+            if (shared.Count > 0)
             {
                 return $"waits behind job {ahead.Id}, which shares its clone{(shared.Count == 1 ? "" : "s")} {string.Join(", ", shared)}";
             }
