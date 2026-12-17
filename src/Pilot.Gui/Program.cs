@@ -1244,6 +1244,8 @@ CardsScreen? cards = snapshot is null ? null : CardsScreen.From(snapshot.Cards);
 Pilot.Ui.PendingLink? pendingLink = Pilot.Ui.PilotLink.TryParse(linkArgument, out var startLink) ? new Pilot.Ui.PendingLink(startLink, TimeProvider.System) : null;
 // The card a start or handed link names, asked of its node at once with card-show, so the panel shows it before the first snapshot (PIL1716).
 Pilot.Ui.LinkCardFetch? linkFetch = null;
+// The opened link's fetch whose card no frame has drawn yet.
+(Pilot.Ui.LinkCardFetch Fetch, string Id)? awaitingShown = null;
 // What a link's fetch asks: this window's own node for a link with no ?node=, else the node the name picks among the nodes the window knows (null
 // while it knows none such: the fetch tries again each frame, and the link's own wait for the snapshot covers the time).
 Pilot.Ui.LinkCardFetch.Send? CardSendFor(string? node)
@@ -1471,11 +1473,21 @@ void RenderFrame()
         {
             Say($"pilot-gui: {said}");
         }
-        else if (linkFetch is { } shownFetch && shownFetch.Link == due.Link && shownFetch.ShownLine() is { } shownLine)
+        else if (linkFetch is { CardId: { } openedId } opened && opened.Link == due.Link)
+        {
+            awaitingShown = (opened, openedId);
+        }
+        Redraw();
+    }
+    // Said on the frame that drew the card, not when the link opened: the panel can hold still under the pointer, and the log then claimed a card
+    // shown that stood as a dot for 10 s more (SE1, 2026-12-17).
+    if (awaitingShown is { } awaited && chrome.ShowsLinkedCard(awaited.Id))
+    {
+        awaitingShown = null;
+        if (awaited.Fetch.ShownLine() is { } shownLine)
         {
             Say($"pilot-gui: {shownLine}");
         }
-        Redraw();
     }
     // The hover text the router says is due, last, over everything.
     chrome.Tooltips.Render(router.Tooltip, new RectF32(0, 0, width, height));

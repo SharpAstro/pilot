@@ -158,15 +158,18 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
     /// </summary>
     internal (CardsScreen Screen, IReadOnlyList<CardRow> Waiting, IReadOnlySet<CardRow> Closed) HeldTo(CardsScreen held)
     {
+        // This window's own node is one key whether it is marked or not: its cards carry no node while it is the only one and its mark once a
+        // second node connects, and keyed by the mark's name every held card then read closed, its buttons dead, with a dot for its own new row.
+        static (string?, string) Key(NodeMark? node, CardRow card) => (node is { Here: false } other ? other.Name : null, card.Id);
         var now = new Dictionary<(string?, string), CardRow>();
         foreach (var card in Open)
         {
-            now[(NodeOf(card)?.Name, card.Id)] = card;
+            now[Key(NodeOf(card), card)] = card;
         }
         var mergedNow = new Dictionary<(string?, string), CardRow>();
         foreach (var card in Merged)
         {
-            mergedNow[(NodeOf(card)?.Name, card.Id)] = card;
+            mergedNow[Key(NodeOf(card), card)] = card;
         }
         var nodes = new Dictionary<CardRow, NodeMark>(ReferenceEqualityComparer.Instance);
         var open = new List<CardRow>();
@@ -175,7 +178,7 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
         foreach (var card in held.Open)
         {
             var node = held.NodeOf(card);
-            var key = (node?.Name, card.Id);
+            var key = Key(node, card);
             // Merged now (one of the lingering merged cards), or merged earlier in this hold: the held row is then the merged one, which
             // Steady carries from frame to frame, so the card keeps reading Merged after the linger ends (never back to a dead Merge).
             var mergedInPlace = now.ContainsKey(key) ? null : mergedNow.Remove(key, out var merged) ? merged : ReadsMerged(card) ? card : null;
@@ -191,12 +194,13 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
                 closed.Add(card);
             }
             open.Add(shown);
-            if (node is not null)
+            // The card's mark as it is now, where this panel holds it (its node may be marked only since a second one connected).
+            if ((NodeOf(shown) ?? node) is { } mark)
             {
-                nodes[shown] = node;
+                nodes[shown] = mark;
             }
         }
-        var waiting = Open.Where(c => now.ContainsKey((NodeOf(c)?.Name, c.Id))).ToList();
+        var waiting = Open.Where(c => now.ContainsKey(Key(NodeOf(c), c))).ToList();
         foreach (var card in waiting.Concat(Handled))
         {
             if (NodeOf(card) is { } node)
@@ -453,6 +457,16 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     /// <summary>The one card a link opened, lit alone (apart from <see cref="Focus"/>, which a page sets for a whole flight); null when none.</summary>
     public string? HighlightedCard { get; private set; }
+
+    /// <summary>
+    /// The card a link opened last (a toast's click). It never waits behind the hold (<see cref="Steady"/>): it is what the person came for, and a
+    /// desktop toast sits at the bottom right, so the click leaves the pointer over this panel as the window comes up (SE1, 2026-12-17: the card
+    /// stood as a dot for about 10 s, until the pointer left).
+    /// </summary>
+    public string? Linked { get; set; }
+
+    /// <summary>Whether the panel as last drawn holds <paramref name="id"/> as a card of its own: not waiting as a dot, not only in the counts.</summary>
+    public bool Shows(string id) => _shown.Open.Any(c => c.Id == id) || _shown.Handled.Any(c => c.Id == id);
 
     private DateTimeOffset _highlightUntil;
     private (float X, float Y)? _highlightPointer;
@@ -724,7 +738,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     // The panel as it stood when the pointer came over it, which it keeps to until the pointer leaves; null while it is
     // elsewhere. A card raised meanwhile would push the cards under the pointer down, so the next click lands on another
     // card's button (SE1, 2026-10-25): it waits as a dot on the summary line instead, and a card closed meanwhile stays
-    // where it was, its buttons dead.
+    // where it was, its buttons dead. The card a link opened (Linked) is the one exception: the panel catches up for it, once.
     private CardsScreen? _held;
     private IReadOnlyList<CardRow> _waiting = [];
     private IReadOnlySet<CardRow> _closed = new HashSet<CardRow>();
@@ -741,6 +755,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         _held ??= _shown;
         (var held, _waiting, _closed) = screen.HeldTo(_held);
+        if (Linked is { } linked && _waiting.Any(c => c.Id == linked))
+        {
+            // The panel as it is now, and held to that from here on.
+            (_held, _waiting, _closed) = (screen, [], new HashSet<CardRow>());
+            return screen;
+        }
         // Carried to the next frame: the same order and nodes, each card as it reads now or last read, so a card that read Merged in its
         // place keeps its merged row once the linger ends (#1801, R1.1) instead of falling back to the open row it had when the pointer came.
         _held = held;

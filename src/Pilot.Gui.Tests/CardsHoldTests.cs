@@ -63,6 +63,51 @@ public sealed class CardsHoldTests
         view.Steady(CardsScreen.From([Older]), over: false).Open.Select(c => c.Id).ShouldBe(["c1"]);
     }
 
+    [Fact]
+    public void TheCardALinkOpenedIsShownUnderThePointerAndThePanelHoldsFromThere()
+    {
+        using var renderer = new RgbaImageRenderer(400, 800);
+        var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
+        view.Tree(view.Steady(CardsScreen.From([Older, Ringing]), over: false));
+        view.Tree(view.Steady(CardsScreen.From([Older, Ringing, Raised]), over: true));
+        view.Shows("c3").ShouldBeFalse("it waits as a dot");
+
+        view.Linked = "c3";
+        var caughtUp = view.Steady(CardsScreen.From([Older, Ringing, Raised]), over: true);
+        Tooltips(view, caughtUp).ShouldNotContain("new: PIL222 could not open its PR");
+        view.Shows("c3").ShouldBeTrue();
+        caughtUp.Open.Select(c => c.Id).ShouldBe(["c3", "c2", "c1"]);
+
+        // The hold goes on from what is shown now: the next card waits, and the link's card keeps its live buttons.
+        var next = Card("c4", CardBin.Ring, "PIL333 could not start", 4);
+        var held = view.Steady(CardsScreen.From([Older, Ringing, Raised, next]), over: true);
+        held.Open.Select(c => c.Id).ShouldBe(["c3", "c2", "c1"]);
+        Tooltips(view, held).ShouldContain("new: PIL333 could not start");
+        Hits(Arrange(view, held)).ShouldContain("card:c3:1");
+    }
+
+    [Fact]
+    public void TheWindowsOwnCardsStayLiveUnderThePointerAsASecondNodeConnects()
+    {
+        // With one node its cards carry no mark; once DE1 is there too they carry SE1's. They are the same cards.
+        var se1 = new NodeMark("node.sock", "node.sock", "SE1", true);
+        var de1 = new NodeMark("10.0.0.2:47731", "10.0.0.2:47731", "DE1", false);
+        var others = Card("c2", CardBin.Ring, "TIA99 could not start on DE1", 5);
+        using var renderer = new RgbaImageRenderer(400, 800);
+        var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
+        view.Tree(view.Steady(CardsScreen.Merge([(null, CardsScreen.From([Older, Ringing]))], null), over: false));
+
+        var held = view.Steady(CardsScreen.Merge([(se1, CardsScreen.From([Older, Ringing])), (de1, CardsScreen.From([others]))], null), over: true);
+
+        held.Open.Select(c => c.Title).ShouldBe([Ringing.Title, Older.Title]);
+        held.Open.Select(c => held.NodeOf(c)?.Name).ShouldBe(["SE1", "SE1"]);
+        var arranged = Arrange(view, held);
+        Texts(arranged).ShouldNotContain(t => t.Contains("closed", StringComparison.Ordinal));
+        Hits(arranged).ShouldContain("card:c2:1");
+        // DE1's card of the same id is another card: it alone waits.
+        Texts(arranged).Count(t => t == "●").ShouldBe(1);
+    }
+
     private static readonly DateTimeOffset MergedAt = DateTimeOffset.UnixEpoch.AddMinutes(10);
 
     private static readonly CardRow Ready = Card("c5", CardBin.ForYou, "CON134's PR #135 is ready to merge", 4) with

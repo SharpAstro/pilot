@@ -249,12 +249,13 @@ internal sealed partial class FlightsView<TSurface>
                         Whole(Layout.Builder.Text(priority, 11f, line.PriorityMark is null ? Dim : Held).RowH(18f), priority, 0))
                     : ListTable.Top(Layout.Builder.Text(line.Code, 15f, text)),
             line.StaleSummary is { } staleSummary
-                // The stale summary and the Ask the watchtower button under the title (#736): the row's 22 line and its 20 line, as the legs cell has.
-                ? Layout.Builder.VStack(
-                    Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body).RowH(22f), line.Title, TitleFits),
-                    Layout.Builder.HStack(
-                        [Whole(Layout.Builder.Text(staleSummary, 11f, Held), $"{staleSummary}{(line.StaleRaise is { } raise ? $" ({raise})" : "")}", 0).WStar(),
-                         .. (AskButton(line) is { } ask ? new[] { ask } : [])]).WithGap(6f).RowH(20f))
+                // The stale summary under the title (#736), the row's 22 line and its 20 line as the legs cell has, and the Ask the watchtower button
+                // beside the two, on the row's middle: it is 28 high, so on the summary's own 20 line it hung out of the row's foot.
+                ? Layout.Builder.HStack(
+                    [Layout.Builder.VStack(
+                        Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body).RowH(22f), line.Title, TitleFits),
+                        Whole(Layout.Builder.Text(staleSummary, 11f, Held).RowH(20f), $"{staleSummary}{(line.StaleRaise is { } raise ? $" ({raise})" : "")}", 0)).WStar(),
+                     .. (AskButton(line) is { } ask ? new[] { ask } : [])]).WithGap(6f).CrossCenter()
                 : ListTable.Top(Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body), line.Title, TitleFits)),
             ListTable.Top(Layout.Builder.Text(line.Where, 13f, dim)),
             Layout.Builder.VStack(

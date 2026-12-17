@@ -224,6 +224,77 @@ public sealed class StaleRowTests
         PageButtonFeedbackTests.Words(view.Tree(screen)).ShouldNotContain("stale");
     }
 
+    [Theory]
+    // From about the narrowest window whose table has the What column (under that the button is on the flight's own page) to a wide one.
+    [InlineData(1300, 1f)]
+    [InlineData(1900, 1.5f)]
+    [InlineData(1900, 1f)]
+    [InlineData(2880, 1.5f)]
+    public void TheAskButtonHoldsItsWholeLabelAndStaysInsideItsRow(int width, float dpi)
+    {
+        // SE1, 2026-12-17: the button was as wide as " Ask" alone (the emoji measured as nothing in the text face), so the word ran past its edge, and it
+        // hung out of the row's foot.
+        using var renderer = new RgbaImageRenderer((uint)width, 600);
+        var chrome = AskChrome(renderer, dpi);
+        DrawAsk(chrome, width);
+
+        var nodes = new List<Layout.ArrangedNode<float>>();
+        chrome.Flights.CollectPaintedNodes(nodes);
+        var hit = FlightsView<RgbaImage>.AskHit("TIA1611");
+        var button = nodes.First(n => n.Node.Hit is HitResult.ButtonHit b && b.Action == hit).Bounds;
+        var label = nodes.Single(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "🗼 Ask" } });
+        var row = nodes.First(n => n.Node.Hit is HitResult.ListItemHit && n.Bounds.Y <= button.Y && n.Bounds.Y + n.Bounds.Height > button.Y).Bounds;
+
+        // As wide as it is drawn: the emoji in the emoji face (where this machine has one) and the word in the text face.
+        var size = ((Layout.Content.Text)((Layout.Node.Leaf)label.Node).Content).FontSize * dpi;
+        var emoji = FontResolver.ResolveEmojiFont();
+        var drawn = (emoji.Length > 0 ? renderer.MeasureText("🗼", emoji, size).Width : 0f) + renderer.MeasureText(" Ask", SessionsCapture.FontPath, size).Width;
+        label.Bounds.Width.ShouldBeGreaterThanOrEqualTo(drawn - 0.5f);
+        (label.Bounds.X + label.Bounds.Width).ShouldBeLessThan(button.X + button.Width);
+        button.Y.ShouldBeGreaterThanOrEqualTo(row.Y);
+        (button.Y + button.Height).ShouldBeLessThanOrEqualTo(row.Y + row.Height);
+    }
+
+    private static PilotChrome<RgbaImage> AskChrome(RgbaImageRenderer renderer, float dpi)
+    {
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath, DpiScale = dpi, Clock = () => Now };
+        chrome.Show(PilotPage.Flights);
+        // A flight with no legs is a planned one, which In play leaves out.
+        chrome.Play.ShowEverything();
+        chrome.Flights.Mode = FlightsViewMode.List;
+        chrome.Flights.CanCommand = true;
+        chrome.Flights.OnAskWatchtower = (_, _) => Task.FromResult<string?>(null);
+        return chrome;
+    }
+
+    private static void DrawAsk(PilotChrome<RgbaImage> chrome, int width, int height = 600)
+    {
+        var moving = Flight(stale: false) with { Code = "TIA1612", Title = "Draw the moons" };
+        var stale = Flight() with { Title = "Chain flights so one starts only when the one before it has landed" };
+        chrome.Render(new SessionsScreen([], "test", Now), new FlightsScreen(FlightLine.Build([stale, moving], [], Now, []), "test", Now), CardsScreen.Empty, new RectF32(0, 0, width, height));
+    }
+
+    /// <summary>With PILOT_TEST_CAPTURE set to a file path, writes the window's Flights page with the Ask button on a stale row beside it, at a narrow and a wide size, Standard and Night.</summary>
+    [Fact]
+    public void CapturesOfTheAskButtonOnAStaleRowInTheWindow()
+    {
+        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } capture)
+        {
+            return;
+        }
+        foreach (var night in new[] { false, true })
+        {
+            foreach (var width in new[] { 1900, 2880 })
+            {
+                using var renderer = new RgbaImageRenderer((uint)width, 420);
+                var chrome = AskChrome(renderer, 1.5f);
+                chrome.Night.On = night;
+                DrawAsk(chrome, width, 420);
+                File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(capture) ?? ".", $"ask-{(night ? "night" : "standard")}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, 420));
+            }
+        }
+    }
+
     [Fact]
     public void ALandedFlightKeepsNoStaleMarkAndNoButtonEvenWithASummaryLeftOnIt()
     {

@@ -127,6 +127,7 @@ internal sealed class LinkCardFetch(PilotLink link, TimeProvider clock, string h
 
     /// <summary>
     /// The gui.log line for the frame that showed the card, once: <c>link card &lt;id&gt; shown &lt;n&gt; ms after start</c> (or <c>after hand-off</c>).
+    /// Asked for only once <c>PilotChrome.ShowsLinkedCard</c> says the card was drawn, so the time is what the person waited, not when the link opened.
     /// Null when already said.
     /// </summary>
     public string? ShownLine()
