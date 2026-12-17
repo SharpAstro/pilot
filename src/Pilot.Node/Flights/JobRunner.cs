@@ -3150,6 +3150,15 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     private readonly ConcurrentDictionary<string, string> _cancelled = new(StringComparer.Ordinal);
 
+    /// <summary>What a running job's tree is using, as of the last look at it: its average cores so far (null before two readings) and the memory it held.</summary>
+    public sealed record JobLoad(double? CoresAverage, long? MemoryHeld);
+
+    // The running jobs' load, written by each job's watch and read by the dispatcher's thread; removed when the job ends. Not a row member and not journalled.
+    private readonly ConcurrentDictionary<string, JobLoad> _load = new(StringComparer.Ordinal);
+
+    /// <summary>The load of a running job at the last look at its tree; null for a job not running or not yet looked at.</summary>
+    public JobLoad? LoadOf(string jobId) => _load.TryGetValue(jobId, out var load) ? load : null;
+
     // The jobs whose cancel was forced, so their row says so.
     private readonly ConcurrentDictionary<string, byte> _forced = new(StringComparer.Ordinal);
 
@@ -3170,6 +3179,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         int? exitCode = null;
         // What the job's process tree held at each look at it: the run's median is its value in the estimate, its peak only shown.
         var memory = new List<long>();
+        // The cores it used between those looks (PIL986), from a tally this watch owns: _cpuTallies is the dispatcher's alone.
+        var cores = new JobCpuMeter();
+        var coresTally = new ProcessTreeCpu.Tally();
+        long? heldNow = null;
         // The looks at the machine's CPU while this job ran, and how many found it above 90%.
         int looks = 0, hot = 0;
 
@@ -3251,7 +3264,15 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                         if (HeldBy(reading.Tree) is > 0 and var held)
                         {
                             memory.Add(held);
+                            heldNow = held;
                         }
+                        // One read of the OS's process table for the CPU, no handle per process, at the look the memory is sampled at.
+                        var lookAt = time.GetUtcNow();
+                        var lookCpu = JobCpu is { } hook ? hook(job.Id) : ProcessTreeCpu.Of(process.Pid, coresTally);
+                        var watched = state.Jobs().FirstOrDefault(j => j.Id == job.Id);
+                        var pausedTotal = watched is null ? TimeSpan.Zero : watched.PausedFor + (watched.PausedAt is { } pausedSince ? lookAt - pausedSince : TimeSpan.Zero);
+                        cores.Look(lookAt, lookCpu, pausedTotal);
+                        _load[job.Id] = new JobLoad(cores.CoresAverage, heldNow);
                         if (job.Kind == JobKind.Check && (MachineCpu is { } cpuNow ? cpuNow() : state.Machine()?.CpuPercent) is { } cpu)
                         {
                             looks++;
@@ -3340,6 +3361,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         // holds its cwd and log after the row says ended (a temp folder could not be deleted on Windows, #721).
         await GoneAsync(process);
         _ending[job.Id] = 0;
+        _load.TryRemove(job.Id, out _);
         // #1833: a job whose process has gone builds nothing more, so its clones are released from here, before its ended row is put:
         // a dispatch that lands between that row and the slot freeing in the finally (the slot stays taken until the row, #985) must not
         // still see SiblingHold or BuildHold naming it, or a job queued on the hold is not looked at again.
@@ -3368,6 +3390,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             // Stopped for a reboot made ready (#916): back to Queued in its old place, its owner told nothing and nothing finished.
             if (!cancelled && _rebootStopping.TryRemove(job.Id, out _) && !timedOut && ReadExit(exitPath) is null)
             {
+                _load.TryRemove(job.Id, out _);
                 RequeueForReboot(job, time.GetUtcNow());
                 process.Child?.Dispose();
                 return;
@@ -3412,6 +3435,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 if (memory.Count > 0)
                 {
                     row = row with { MemoryMedian = JobMemory.Median(memory), MemoryPeak = memory.Max() };
+                }
+                if (cores.CoresAverage is { } coresAverage)
+                {
+                    row = row with { CoresAverage = coresAverage, CoresPeak = cores.CoresPeak };
                 }
                 return row;
             }

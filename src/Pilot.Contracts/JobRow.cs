@@ -125,6 +125,12 @@ public sealed record JobRow
     /// <summary>The highest of those samples, in bytes: shown, never gated on.</summary>
     public long? MemoryPeak { get; init; }
 
+    /// <summary>The cores the job's process tree used on average over its run (all its CPU over all the time seen, not counting time paused), read at the same looks as the memory. Null until it has ended, when fewer than two readings were taken, and on a row from before this.</summary>
+    public double? CoresAverage { get; init; }
+
+    /// <summary>The most cores it used between two looks. Null as <see cref="CoresAverage"/> is.</summary>
+    public double? CoresPeak { get; init; }
+
     /// <summary>How long it may run before the node stops it.</summary>
     public required TimeSpan Timeout { get; init; }
 
