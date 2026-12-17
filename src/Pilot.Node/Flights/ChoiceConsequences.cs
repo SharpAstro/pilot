@@ -83,6 +83,7 @@ public static class ChoiceConsequences
         [Verbs.ArchivedFlight] = "Shows the archived flight; nothing runs.",
         [Verbs.AdmissionClaim] = "Asks the node that holds the count for a slot. You see the answer on the card.",
         [Verbs.AdmissionSync] = "Tells the node that holds the count which sessions run here. You see the slots updated.",
+        [Verbs.CiReserve] = "Asks the node that keeps the CI reservations for room for a run's jobs. You see the answer on the card.",
         [Verbs.AdmissionSetting] = "Sets the shared setting on the node that holds it. You see the new value in settings.",
     };
 
@@ -218,6 +219,7 @@ public static class ChoiceConsequences
         [Verbs.ArchivedFlight] = false,
         [Verbs.AdmissionClaim] = false,
         [Verbs.AdmissionSync] = false,
+        [Verbs.CiReserve] = false,
         [Verbs.AdmissionSetting] = false,
         [Verbs.Dismiss] = false,
         [Verbs.Say] = false,

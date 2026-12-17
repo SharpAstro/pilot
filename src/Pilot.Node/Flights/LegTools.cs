@@ -336,6 +336,18 @@ public interface IGitHub
     Task<CiRun[]> CiRunsAsync(string repoPath, string branch, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The repos of <paramref name="owner"/> (an organization or a user), most recently pushed first, with their default branches: what the CI
+    /// capacity count looks at (PIL987). Null when GitHub would not say, and by default.
+    /// </summary>
+    Task<CiRepo[]?> OwnerReposAsync(string owner, CancellationToken cancellationToken) => Task.FromResult<CiRepo[]?>(null);
+
+    /// <summary>The newest workflow runs of <paramref name="repo"/> (<c>owner/name</c>), any status, in one call; null when GitHub would not say, and by default.</summary>
+    Task<CiCountRun[]?> RepoRunsAsync(string repo, CancellationToken cancellationToken) => Task.FromResult<CiCountRun[]?>(null);
+
+    /// <summary>The jobs of run <paramref name="run"/> of <paramref name="repo"/> (<c>owner/name</c>) as GitHub lists them now; null when GitHub would not say, and by default.</summary>
+    Task<CiCountJob[]?> CiRunJobsAsync(string repo, long run, CancellationToken cancellationToken) => Task.FromResult<CiCountJob[]?>(null);
+
+    /// <summary>
     /// PR <paramref name="number"/>'s checks as <see cref="ChecksAsync"/> reads them, with how many are done of how many, and the
     /// first failed one; null with no checks or when GitHub would not say.
     /// </summary>

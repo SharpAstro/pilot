@@ -735,6 +735,18 @@ public sealed partial class RoleModels
         }
     }
 
+    /// <summary>The CI jobs flights may use at once (<see cref="NodeSettings.FlightCiJobsKey"/>); <see cref="Flights.CiCapacity.DefaultFlightShare"/> unless set.</summary>
+    public int FlightCiJobs
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _settings.FlightCiJobs ?? Flights.CiCapacity.DefaultFlightShare;
+            }
+        }
+    }
+
     /// <summary>CI grants the watchtower may give one flight per local day on autopilot (<see cref="NodeSettings.AutopilotCiGrantsKey"/>); 1 by default.</summary>
     public int AutopilotCiGrants
     {

@@ -88,6 +88,10 @@ public sealed record NodeSettings
     public const int DefaultFlightCiRedRuns = 3;
     public const int MinFlightCiRedRuns = 2;
     public const int MaxFlightCiRedRuns = 20;
+    /// <summary>The share of the fleet's CI job capacity flights may use, in jobs (PIL987); applies only while <see cref="MaxJobsKey"/> is auto.</summary>
+    public const string FlightCiJobsKey = "ci-flight-jobs";
+    public const int MinFlightCiJobs = 1;
+    public const int MaxFlightCiJobs = 20;
     /// <summary>The runner-hour budget setting PIL987 took out: setting it is refused naming <see cref="FlightCiRedRunsKey"/>, and a saved file holding it loads and drops it.</summary>
     public const string RetiredFlightCiBudgetKey = "flight-ci-budget";
     /// <summary>The most CI grants the watchtower may give one flight per local day while autopilot is on; the person is not bound by it.</summary>
@@ -255,7 +259,7 @@ public sealed record NodeSettings
 
     /// <summary>Every key, in the order the Settings page shows them: the node's own, then a range per role.</summary>
     public static IReadOnlyList<string> Keys { get; } =
-        [LanKey, MachineKey, RepoRootsKey, UpdateChannelKey, UpdatePolicyKey, MaxJobsKey, JobsPerRepoKey, GuiSlotsKey, JobMemoryKey, HeavyMemoryKey, JobPriorityKey, JobPlaneOutputKey, JobBuildCacheKey, LanPortKey, StartLimitKey, PriorityReposKey, PriorityStartLimitKey, WeekLimitKey, WeekPaceKey, SpendAlertKey, WatchtowerCompactShareKey, WatchtowerChatMessagesKey, WatchtowerCompactIdleKey, WatchtowerCompactAboveKey, MergeMethodKey, ToastsKey, McpTransportKey, MaintenanceKey, AcceptFleetFlightsKey, AutopilotKey, ReviewDeepFirstKey, UserSkillsKey, ShortcutTokenKey, RepoTrackersKey, NoAutoMergeReposKey, OpusCapKey, ReviewLimitKey, DoingLinesPerHourKey, OneFlightPerRepoKey, SubTaskReposKey, MergeBatchKey, PrWatchIdleKey, AdoptAfterKey, ArchiveLandedAfterKey, MaintenanceEveryKey, MaintenanceIdleKey, RebootBoundKey, PackageAgeDaysKey, GitPruneDaysKey, MaintenancePruneHoursKey, DeleteLandedBranchesKey, MaxGoAroundsKey, ScratchDaysKey, DesignerKeepKey, DiskAlertGbKey, FlightCiRedRunsKey, AutopilotCiGrantsKey, AutopilotStallMinutesKey, AutopilotInvestigationsKey, StaleFlightHoursKey, StalePrHoursKey, StaleRecheckHoursKey, StaleCardHoursKey, StaleHoldsKey, StaleUnreachableHoursKey,
+        [LanKey, MachineKey, RepoRootsKey, UpdateChannelKey, UpdatePolicyKey, MaxJobsKey, JobsPerRepoKey, GuiSlotsKey, JobMemoryKey, HeavyMemoryKey, JobPriorityKey, JobPlaneOutputKey, JobBuildCacheKey, LanPortKey, StartLimitKey, PriorityReposKey, PriorityStartLimitKey, WeekLimitKey, WeekPaceKey, SpendAlertKey, WatchtowerCompactShareKey, WatchtowerChatMessagesKey, WatchtowerCompactIdleKey, WatchtowerCompactAboveKey, MergeMethodKey, ToastsKey, McpTransportKey, MaintenanceKey, AcceptFleetFlightsKey, AutopilotKey, ReviewDeepFirstKey, UserSkillsKey, ShortcutTokenKey, RepoTrackersKey, NoAutoMergeReposKey, OpusCapKey, ReviewLimitKey, DoingLinesPerHourKey, OneFlightPerRepoKey, SubTaskReposKey, MergeBatchKey, PrWatchIdleKey, AdoptAfterKey, ArchiveLandedAfterKey, MaintenanceEveryKey, MaintenanceIdleKey, RebootBoundKey, PackageAgeDaysKey, GitPruneDaysKey, MaintenancePruneHoursKey, DeleteLandedBranchesKey, MaxGoAroundsKey, ScratchDaysKey, DesignerKeepKey, DiskAlertGbKey, FlightCiRedRunsKey, FlightCiJobsKey, AutopilotCiGrantsKey, AutopilotStallMinutesKey, AutopilotInvestigationsKey, StaleFlightHoursKey, StalePrHoursKey, StaleRecheckHoursKey, StaleCardHoursKey, StaleHoldsKey, StaleUnreachableHoursKey,
          .. BenchKeys, .. RoleModels.Roles.Select(RoleModels.RangeKey), SummaryModelKey, WorkerLadderKey];
 
     /// <summary>Whether <paramref name="key"/> is a role's range (<see cref="RoleModels"/>).</summary>
@@ -410,6 +414,9 @@ public sealed record NodeSettings
 
     /// <summary>Red runs in a row with the same failures that stop a flight's pushes (<see cref="FlightCiRedRunsKey"/>); <see cref="DefaultFlightCiRedRuns"/> unless set.</summary>
     public int? FlightCiRedRuns { get; init; }
+
+    /// <summary>The jobs of the fleet's CI that flights may use at once (<see cref="FlightCiJobsKey"/>); <c>CiCapacity.DefaultFlightShare</c> unless set.</summary>
+    public int? FlightCiJobs { get; init; }
 
     /// <summary>CI grants the watchtower may give one flight per local day on autopilot (<see cref="AutopilotCiGrantsKey"/>); <see cref="DefaultAutopilotCiGrants"/> unless set.</summary>
     public int? AutopilotCiGrants { get; init; }
@@ -655,6 +662,7 @@ public sealed record NodeSettings
                     MaintenancePruneHoursKey => JsonValue.Create(MaintenancePruneHours),
                     DiskAlertGbKey => JsonValue.Create(DiskAlertGb),
                     FlightCiRedRunsKey => JsonValue.Create(FlightCiRedRuns),
+                    FlightCiJobsKey => JsonValue.Create(FlightCiJobs),
                     AutopilotCiGrantsKey => JsonValue.Create(AutopilotCiGrants),
                     AutopilotStallMinutesKey => JsonValue.Create(AutopilotStallMinutes),
                     AutopilotInvestigationsKey => JsonValue.Create(AutopilotInvestigations),
@@ -735,6 +743,7 @@ public sealed record NodeSettings
         MaintenancePruneHoursKey => MaintenancePruneHours is { } pruneHours ? [pruneHours] : null,
         DiskAlertGbKey => DiskAlertGb is { } alertGb ? [alertGb.ToString(CultureInfo.InvariantCulture)] : null,
         FlightCiRedRunsKey => FlightCiRedRuns is { } ciBudget ? [ciBudget.ToString(CultureInfo.InvariantCulture)] : null,
+        FlightCiJobsKey => FlightCiJobs is { } ciJobs ? [ciJobs.ToString(CultureInfo.InvariantCulture)] : null,
         AutopilotCiGrantsKey => AutopilotCiGrants is { } ciGrants ? [ciGrants.ToString(CultureInfo.InvariantCulture)] : null,
         AutopilotStallMinutesKey => AutopilotStallMinutes is { } stallMinutes ? [stallMinutes.ToString(CultureInfo.InvariantCulture)] : null,
         AutopilotInvestigationsKey => AutopilotInvestigations is { } investigations ? [investigations.ToString(CultureInfo.InvariantCulture)] : null,
@@ -1143,6 +1152,14 @@ public sealed record NodeSettings
                 return int.TryParse(One(), NumberStyles.None, CultureInfo.InvariantCulture, out var ciRedRuns) && ciRedRuns is >= MinFlightCiRedRuns and <= MaxFlightCiRedRuns
                     ? (settings with { FlightCiRedRuns = ciRedRuns }, null)
                     : (null, $"{FlightCiRedRunsKey} takes a number of runs, {MinFlightCiRedRuns} to {MaxFlightCiRedRuns}");
+            case FlightCiJobsKey:
+                if (clear)
+                {
+                    return (settings with { FlightCiJobs = null }, null);
+                }
+                return int.TryParse(One(), NumberStyles.None, CultureInfo.InvariantCulture, out var ciJobs) && ciJobs is >= MinFlightCiJobs and <= MaxFlightCiJobs
+                    ? (settings with { FlightCiJobs = ciJobs }, null)
+                    : (null, $"{FlightCiJobsKey} takes a number of CI jobs, {MinFlightCiJobs} to {MaxFlightCiJobs}");
             case AutopilotCiGrantsKey:
                 if (clear)
                 {

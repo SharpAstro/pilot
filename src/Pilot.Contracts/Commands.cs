@@ -372,6 +372,12 @@ public static class Verbs
     /// </summary>
     public const string AdmissionSetting = "admission-setting";
 
+    /// <summary>
+    /// <c>ci-reserve node &lt;repo&gt; &lt;branch&gt; &lt;head&gt; &lt;jobs&gt;</c> (PIL987): a node asks the keeper of the fleet's CI reservations for room for the
+    /// jobs of a run about to start. Answered ok when reserved, else refused with the words that say why. Only under a grant.
+    /// </summary>
+    public const string CiReserve = "ci-reserve";
+
     /// <summary>Whether <paramref name="verb"/> is one of the fleet admission verbs.</summary>
     public static bool IsAdmission(string verb) => verb is AdmissionClaim or AdmissionSync or AdmissionSetting;
 
