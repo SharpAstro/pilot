@@ -92,6 +92,8 @@ public sealed partial class PrReviews
             DesignReads = reads,
             DesignAskedAt = askedAt,
             Fixer = fixNow?.Fixer,
+            FixerDue = fixNow?.FixerDue,
+            FixerDueConflict = fixNow?.FixerDueConflict,
             FixerJob = fixNow?.FixerJob,
             FixWorktree = fixNow?.FixWorktree,
             FixRound = fixNow?.FixRound,

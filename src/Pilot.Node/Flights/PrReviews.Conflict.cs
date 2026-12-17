@@ -25,7 +25,7 @@ public sealed partial class PrReviews
         var target = Verbs.PrTarget(review.Repo, review.Number);
         var current = Of(pr) ?? review;
         if (current.Verdict is not ("approve" or "comment") || current.State == PrReviewState.Reviewing || current.QueuedAt is not null
-            || current.Fixer is not null || _queued.ContainsKey(target) || LiveFixersOf(current).Count > 0 || FlightOwns(current)
+            || current.Fixer is not null || current.FixerDue == true || _queued.ContainsKey(target) || LiveFixersOf(current).Count > 0 || FlightOwns(current)
             || read.Fork || read.HeadRef.Length == 0 || read.Base.Length == 0
             || !string.Equals(read.Head, current.Head, StringComparison.OrdinalIgnoreCase)
             || string.Equals(current.ConflictTriedHead, read.Head, StringComparison.OrdinalIgnoreCase)

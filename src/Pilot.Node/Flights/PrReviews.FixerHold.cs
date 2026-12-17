@@ -183,6 +183,10 @@ public sealed partial class PrReviews
         {
             return Held($"{review.Fixer ?? review.FixerJob} is its fixer, and its round is not settled yet");
         }
+        if (review.FixerDue == true)
+        {
+            return Held("its fixer was saved for a reboot and starts again once that is done");
+        }
         var worktree = review.FixLeftWorktree ?? review.FixWorktree ?? Path.Combine(review.ClonePath, ".claude", "worktrees", $"fix-{Slug(pr.Name)}-{pr.Number}");
         // A borrowed folder is read like an owned one once its fixer's work was kept (FixLeftWorktree); without that it is someone else's.
         if (review.FixWorktreeBorrowed == true && review.FixLeftWorktree is null)

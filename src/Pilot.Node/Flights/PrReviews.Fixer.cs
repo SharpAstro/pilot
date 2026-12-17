@@ -255,7 +255,7 @@ public sealed partial class PrReviews
         // The node's own press (pr-fix-ended): no Fix it while the account is on its usage limit, since the fixer would only pause (pilot #1439).
         if (Gate.CheckLimit(Models.Model(RoleModels.Worker)) is { } held)
         {
-            return $"a usage limit holds it until {held.Resets:u}";
+            return held.Reboot ? Gate.HeldAnswer(held) : $"a usage limit holds it until {held.Resets:u}";
         }
         return Of(pr) is { } review ? await WhyNoFixerAsync(pr, review, cancellationToken) : "no review is known here";
     }
@@ -585,7 +585,10 @@ public sealed partial class PrReviews
         }
         var branch = read.HeadRef.Length > 0 ? read.HeadRef : throw new FlightException($"gh did not say {pr}'s branch");
         // The review was of review.Head: a fixer on a head the review did not read answers findings that may no longer hold (tianwen#2480/#2483).
-        if (read.Head.Length > 0 && review.Head.Length > 0 && !string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase))
+        // A fixer saved for a reboot pushed what it had, as it was told to: the head is its own push, and it goes on from there (#916).
+        var due = (Of(pr) ?? review).FixerDue == true;
+        if (read.Head.Length > 0 && review.Head.Length > 0 && !string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase)
+            && !(due && await IsSavedFixersPushAsync(pr, review, read, clone, cancellationToken)))
         {
             throw new FlightException($"{pr}'s head is {CommitRefs.Short(read.Head)} now, not {CommitRefs.Short(review.Head)} its review read: a review of the new head comes first");
         }
@@ -722,7 +725,10 @@ public sealed partial class PrReviews
         var fixing = review with
         {
             Fixer = fixer, FixWorktree = worktree,
-            FixRound = conflict ? review.FixRound : (review.FixRound ?? 0) + 1,
+            FixerDue = null, FixerDueConflict = null,
+            FixResumedHead = due && !string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase) ? read.Head : null,
+            // A fixer saved for a reboot goes on with the round it was on: the reboot spends none.
+            FixRound = conflict ? review.FixRound : due ? Math.Max(1, review.FixRound ?? 1) : (review.FixRound ?? 0) + 1,
             FixPushes = conflict ? review.FixPushes : review.FixPushes ?? (review.FixRound is null or 0 ? 0 : null),
             FixingConflict = conflict ? true : null, ConflictTriedHead = conflict ? read.Head : review.ConflictTriedHead,
             FixWorktreeBorrowed = borrowed ? true : null, FixDetached = detached ? true : null, FixResumedWork = resumedWork, FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null,

@@ -87,7 +87,7 @@ public sealed partial class PrReviews(
         var target = Verbs.PrTarget(pr.Repo, pr.Number);
         var limit = Gate.CheckLimit(model);
         AdmissionDecision.Wait? wait = limit is { } held
-            ? new AdmissionDecision.Wait($"a usage limit holds it until {held.Resets:u}: {held.Say}")
+            ? new AdmissionDecision.Wait(held.Reboot ? Gate.HeldAnswer(held) : $"a usage limit holds it until {held.Resets:u}: {held.Say}")
             : Slots.Ask(fix ? AdmissionRole.Fixer : AdmissionRole.Reviewer, model, null, replacing is null ? null : new HashSet<string>(StringComparer.OrdinalIgnoreCase) { replacing }, subject: target) as AdmissionDecision.Wait;
         if (wait is null)
         {

@@ -16,7 +16,8 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task RecoverLostReviewsAsync(CancellationToken cancellationToken)
     {
-        if (_recovered)
+        // While a reboot request stands nothing starts (#916): the first sweep after it recovers what the request, or the reboot, left without a reviewer.
+        if (_recovered || Gate.Reboot?.Stands == true)
         {
             return;
         }
@@ -214,6 +215,7 @@ public sealed partial class PrReviews
         {
             await RecoverLostReviewsAsync(cancellationToken);
             await RecoverCutPostsAsync(cancellationToken);
+            await StartSavedFixersAsync(cancellationToken);
             // The reviews and fixers admission holds start by themselves once a slot frees, in the order they asked.
             // While a reboot request stands nothing starts; what it saved waits in the queue for the request to be done.
             foreach (var (pr, fix, heldConflict) in Gate.Reboot is { Stands: true } ? [] : _queued.Values.ToArray())
@@ -222,6 +224,11 @@ public sealed partial class PrReviews
                 {
                     if (fix)
                     {
+                        if (Of(pr) is { FixerDue: true })
+                        {
+                            // Saved for a reboot and waiting for a slot: StartSavedFixersAsync asks for it.
+                            continue;
+                        }
                         if (Of(pr) is { Fixer: null } waiting)
                         {
                             await StartFixerAsync(pr, waiting, cancellationToken, conflict: heldConflict);
