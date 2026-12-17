@@ -659,10 +659,13 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private readonly KeptRows<string, RowKey> _kept = new();
     private readonly ColumnsShape _shape = new();
 
+    /// <summary>The legs the window knows (<see cref="PilotChrome{TSurface}.Legs"/>): the leg a job is for says what it is for, its state and its flight.</summary>
+    public LegBook Legs { get; set; } = LegBook.Empty;
+
     /// <summary>How many job rows were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
     internal int RowBuilds => _kept.Builds;
 
-    private sealed record RowKey(JobLine Line, int Index, bool Selected, bool Marked, string Columns, Same Palette, Same Theme, string? Doing, string? Stuck);
+    private sealed record RowKey(JobLine Line, int Index, bool Selected, bool Marked, string Columns, Same Palette, Same Theme, string? Doing, string? Stuck, LegTip? Leg);
 
     private Layout.Node Header(JobsScreen screen) =>
         TopBar.Build(new PageHeader("Background tasks")
@@ -704,9 +707,9 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             var selected = i == Selected;
             // Everything Row reads: the line, its place (parity, selection), the columns, the palette, and the words the view adds to it (what it is
             // doing, the stuck word of the followed log). The handlers read state when they run.
-            var key = new RowKey(line, i, selected, marked, shape, palette, theme, DoingOf(line), line.Row.State == JobState.Running ? StuckOf(line) : null);
+            var key = new RowKey(line, i, selected, marked, shape, palette, theme, DoingOf(line), line.Row.State == JobState.Running ? StuckOf(line) : null, Legs.Find(line));
             var at = i;
-            rows[i] = _kept.Row(line.Key, key, _ => Row(line, at, marked, columns));
+            rows[i] = _kept.Row(line.Key, key, _ => Row(line, at, marked, columns, key.Leg));
         }
         _kept.EndFrame();
 
@@ -767,7 +770,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private static RGBAColor32 ColorOf(JobState state) =>
         state switch { JobState.Running => Running, JobState.Queued => Queued, JobState.Succeeded => Succeeded, JobState.Failed => Failed, _ => Dim };
 
-    private Layout.Node Row(JobLine line, int index, bool marked, IReadOnlyList<ListColumn> columns)
+    private Layout.Node Row(JobLine line, int index, bool marked, IReadOnlyList<ListColumn> columns, LegTip? leg)
     {
         var ended = !line.Live;
         var color = line.Paused ? Queued : ColorOf(line.Row.State);
@@ -783,7 +786,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
                     Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command).RowH(22f),
                     Layout.Builder.Text(runsOn, 11f, Dim).Selectable().WithTooltip($"{runsOn}: pilot job {line.Row.RemoteId} --node {line.Row.Node}").RowH(18f)))
                 : Top(Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command)),
-            Top(Layout.Builder.Text(line.For, 13f, Dim).Selectable()),
+            Top(Layout.Builder.Text(line.For, 13f, Dim).Selectable().WithLegTip(line.For, leg)),
             Layout.Builder.VStack(
                 DoingOf(line) is { } doing
                     ? Layout.Builder.Text(doing, 14f, Queued).Selectable().RowH(22f)
@@ -826,7 +829,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             Label($"{job.Id} · {line.State}").RowH(20f),
             Fact("runs", job.Command, Body),
             Fact("in", job.Cwd, Dim),
-            Fact("wakes", job.Kind == JobKind.Check ? $"nobody: the node's check of {line.For.Replace("'s check", "")}" : job.Owner is null && !line.For.StartsWith("for ", StringComparison.Ordinal) ? "nobody: handed over from a terminal" : $"{line.For}{(job.Told ? ", told" : job.EndedAt is null ? "" : ", not told yet")}", Dim),
+            Fact("wakes", job.Kind == JobKind.Check ? $"nobody: the node's check of {line.For.Replace("'s check", "")}" : job.Owner is null && !line.For.StartsWith("for ", StringComparison.Ordinal) ? "nobody: handed over from a terminal" : $"{line.For}{(job.Told ? ", told" : job.EndedAt is null ? "" : ", not told yet")}", Dim, leg: Legs.Find(line)),
             Fact("timeout", JobLine.Duration(job.Timeout), Dim),
         };
         if (!job.IsMirror)
@@ -1028,10 +1031,11 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private static string Size(long bytes) =>
         bytes >= 1024 * 1024 ? $"{bytes / (1024.0 * 1024.0):0.0} MB" : bytes >= 1024 ? $"{bytes / 1024} KB" : $"{bytes} bytes";
 
-    private static Layout.Node Fact(string label, string text, RGBAColor32 color, bool whole = false) =>
+    private static Layout.Node Fact(string label, string text, RGBAColor32 color, bool whole = false, LegTip? leg = null) =>
         Layout.Builder.HStack(
                 Layout.Builder.Text(label, 12f, Faint).Selectable().WFixed(FactLabel),
-                (whole ? Layout.Builder.Text(text, 12f, color).Selectable().Whole(text).WStar() : Layout.Builder.Text(text, 12f, color).Selectable().WStar()))
+                (leg is not null ? Layout.Builder.Text(text, 12f, color).Selectable().WithLegTip(text, leg).WStar()
+                    : whole ? Layout.Builder.Text(text, 12f, color).Selectable().Whole(text).WStar() : Layout.Builder.Text(text, 12f, color).Selectable().WStar()))
             .RowH(20f);
 
     private static Layout.Node Label(string text) => Layout.Builder.Text(text, 12f, Faint);

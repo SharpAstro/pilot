@@ -85,6 +85,9 @@ internal sealed class TranscriptPane
 
     public bool IsOpen => RowId is not null;
 
+    /// <summary>The legs the window knows (set by the Sessions page): the title says what the open session's leg is for, its state and its flight.</summary>
+    public LegBook Legs { get; set; } = LegBook.Empty;
+
     /// <summary>The open session's <see cref="SessionLine.Key"/>: its row id, with its node's stream for another node's.</summary>
     public string? Key { get; private set; }
 
@@ -281,7 +284,9 @@ internal sealed class TranscriptPane
         {
             BackRow.Pill("Sessions", "transcript:back", GoUp),
             // At most two lines, the whole title on hover: a long session name took the page's height from its entries.
-            WrappedProse.Of(Title ?? "", 16f, Bright, TitleLines).WAuto().WithTooltip(Title ?? ""),
+            (_line is { } open && Legs.Find(open) is { } leg
+                ? WrappedProse.Of(Title ?? "", 16f, Bright, TitleLines).WAuto().WithLegTip(Title, leg)
+                : WrappedProse.Of(Title ?? "", 16f, Bright, TitleLines).WAuto().WithTooltip(Title ?? "")),
             Layout.Builder.Text(live ? "● live" : "session ended", 12f, live ? Ok : Faint).WAuto(),
             WrappedProse.Of(problem is null ? shown : $"{shown} · {problem}", 12f, problem is null ? Dim : Failed).WAuto(),
         };

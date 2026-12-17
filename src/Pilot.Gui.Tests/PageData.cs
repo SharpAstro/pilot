@@ -480,6 +480,26 @@ internal sealed partial class PageData
             Report = j % 4 is 2 or 3 ? (lengthen ? LongReport : "Done.") : null,
             StartedAt = now.AddMinutes(-60),
         })).ToList();
+        // The leg the sessions, jobs and cards above are named after (their Leg), so the pages have a real leg name to resolve (#954): its goal is several
+        // sentences in the long state, with a dot inside a name and a number that must not end the first.
+        if (legs > 0)
+        {
+            legRows.AddRange(flightRows.Select(f => new LegRow
+            {
+                Flight = f.Code,
+                Name = lengthen ? "overlap-check-with-a-leg-name-that-is-long" : "overlap-check",
+                Order = legs,
+                Goal = lengthen
+                    ? "Check that PILOT.md and the 5.48 numbers in the overlap table still agree with what the node reports for every flight that touches the same file. Report each pair that disagrees. Do not change the node's own rules."
+                    : "Check the overlaps.",
+                Checklist = [.. Enumerable.Range(0, 6).Select(k => new CheckItem { Text = $"Step {k}", Done = k < 3 })],
+                DoneWhen = "It passes",
+                State = LegState.Flying,
+                GoArounds = lengthen ? 2 : 0,
+                Worker = null,
+                StartedAt = now.AddMinutes(-30),
+            }));
+        }
         var admission = new AdmissionRow
         {
             OpusCount = 3, OpusCap = 3, OneFlightPerRepo = true, Counted = ["pil380 worker", "pil381 reviewer", "pil383 planner on LE1"],

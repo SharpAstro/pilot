@@ -634,6 +634,7 @@ while (!stop.IsCancellationRequested)
         // (the page is the columns less the bar's), as the pin in its header chooses. The rail's Notifications entry is the one bell. Every open card is a notification in its feed.
         var bar = chrome.Notifications;
         bar.Sync(pages.Cards.Open, card => cards.NodeOf(card)?.Name, now);
+        chrome.Legs = LegBook.For(pages.Flights.Lines, chrome.Legs);
         chrome.ObserveEvents(pages.Jobs, pages.Flights, designReads.Screen(pages.Sessions.Source, now, null), now);
         var cardsOver = bar.Open && (pages.Cards.HasAny || cards.CanTell && !cards.OnChatPage);
         bar.RoomUnits = NotificationsHost.TerminalRoom(columns);
