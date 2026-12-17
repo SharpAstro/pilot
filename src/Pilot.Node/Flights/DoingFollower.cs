@@ -145,25 +145,21 @@ public sealed class DoingFollower(NodeState state, DoingLines lines, TimeProvide
             }
             foreach (var flight in snapshot.Flights.Where(f => Working(f, snapshot.Legs, sessions)))
             {
-                var last = _lastAsk.TryGetValue(flight.Code, out var asked) ? asked : flight.Doing?.At;
-                if (last is { } l && now - l < StepGap)
-                {
-                    continue;
-                }
                 if (lines.Records(flight.Code) is not { } records)
                 {
                     continue;
                 }
+                var last = _lastAsk.TryGetValue(flight.Code, out var asked) ? asked : flight.Doing?.At;
                 var steps = records.StepsFingerprint();
-                bool stepsChanged = flight.Doing?.StepsFingerprint != steps;
-                if (stepsChanged)
+                if (flight.Doing?.StepsFingerprint != steps)
                 {
+                    // The quiet spell is the steps holding still, whatever the gap since the last ask: it starts when they change, not when the gap ends.
                     if (!_stepsSeen.TryGetValue(flight.Code, out var seen) || seen.Steps != steps)
                     {
                         _stepsSeen[flight.Code] = (steps, now);
                         continue;
                     }
-                    if (now - seen.Since < Quiet)
+                    if (now - seen.Since < Quiet || last is { } l && now - l < StepGap)
                     {
                         continue;
                     }
