@@ -1808,7 +1808,6 @@ internal sealed class PilotChrome<TSurface>
     }
 
     private string? _emojiFont;
-    private (string Text, string Emoji, FontFallbackResolver Fonts)? _flightsFonts;
 
     /// <summary>
     /// The colour emoji face for the rail's glyphs, a landed card's 🛬 and a node's 🔧, none while Night is on: a colour glyph
@@ -1820,13 +1819,6 @@ internal sealed class PilotChrome<TSurface>
         Rail.EmojiFontPath = emoji;
         Cards.EmojiFontPath = emoji;
         Fleet.EmojiFontPath = Home.EmojiFontPath = Flights.EmojiFontPath = emoji;
-        // The Flights page measures a label of an emoji and a word (the Ask button) as it draws it. With the emoji face alone the library draws the
-        // emoji from it and measures the label in the text face, which has none: the emoji took no room and the word ran past the button's edge.
-        if (emoji is not null && (_flightsFonts is not { } made || made.Text != FontPath || made.Emoji != emoji))
-        {
-            _flightsFonts = (FontPath, emoji, FontFallbackResolver.FromRoles(FontPath, emojiFontPath: emoji));
-        }
-        Flights.FontFallback = emoji is null ? null : _flightsFonts?.Fonts;
     }
 
     /// <summary>The pointer, so the rail resolves its own hover.</summary>
