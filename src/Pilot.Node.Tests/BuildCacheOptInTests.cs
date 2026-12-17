@@ -23,17 +23,7 @@ public sealed class BuildCacheOptInTests
 
     private static readonly string[] MsBuildExtensions = [".props", ".targets", ".csproj"];
 
-    private static string Src()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "src", "Pilot.slnx")))
-            {
-                return Path.Combine(dir.FullName, "src");
-            }
-        }
-        throw new InvalidOperationException("no folder holding src/Pilot.slnx above the test's directory");
-    }
+    private static string Src() => RepoPaths.Src();
 
     /// <summary>Every item that names a Microsoft.MSBuildCache package: a PackageVersion, PackageReference, GlobalPackageReference.</summary>
     private static List<XElement> CacheItems(XDocument doc) =>
