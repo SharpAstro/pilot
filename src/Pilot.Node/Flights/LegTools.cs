@@ -67,8 +67,9 @@ public sealed record MergeGroupRun(long Id, string Branch, string Status, DateTi
 /// The names of its jobs that failed in their latest attempt, read from the same jobs answer as its runner minutes; null when that answer
 /// could not be read. Pilot #1283 counts a run as an outside review that never reached a model only when every one of them is.
 /// </param>
+/// <param name="WorkflowPath">The workflow file that made the run (<c>.github/workflows/ci.yml</c>), from the <c>path</c> of the Actions answer; null when the answer has none.</param>
 public sealed record CiRun(long Id, string Name, string Status, string? Conclusion, string Event, DateTimeOffset StartedAt, DateTimeOffset? CompletedAt, double RunnerMinutes, int Attempt = 1,
-    IReadOnlyList<string>? FailedJobs = null);
+    IReadOnlyList<string>? FailedJobs = null, string? WorkflowPath = null);
 
 /// <summary>
 /// Where a PR stands in its base's merge queue. <paramref name="State"/> and <paramref name="Head"/> are the PR's own

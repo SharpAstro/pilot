@@ -2422,6 +2422,24 @@ dropped (`NodeTargets.Forget`) and `FleetWatch.Forget` removes and disposes the 
 once and the next 5 s look does not add it back from the grants. A node still heard on the LAN is known again by the
 next look, as a node without a grant; a reached node, or this window's, offers no Forget.
 
+### What stops a flight's pushes (CI)
+
+The node counts each flying flight's PR's CI from the Actions API every couple of minutes and stops pushing for the flight, ringing the owner
+with one For-you card (`ci-cap`: continue, land what is green, or split; `pilot flight ci-budget <flight> <answer>`), in three cases only (PIL987):
+
+- **No progress.** The newest N finished runs of one workflow are all red and every failure of the oldest of the N is still in each later one
+  (N is `flight-ci-red-runs`, 2 to 20, 3 unless set). A run's failures are its failing test names from its log, else its compiler errors, else
+  its failed job names; a run whose log could not be read has no known failures and does not count toward the N. Runs of no-model reviews and
+  runs finished before the owner's last `continue` are left out. Failures that differ because an earlier one was fixed do not stop it. The logs are
+  read once per run and attempt, and only once a workflow has N red runs.
+- **Red for 3 hours** in a row (the clock does not run while the flight waits on a person or in the queue).
+- **A self-made trigger.** A run on the flight's branch came from a workflow file that triggers on `pull_request` or `push` for it at the flight's
+  head while the file at its base has no such trigger (read by `CiTriggers`, plain text, no YAML package).
+
+Runner-hours are counted and shown (`FlightCi`) and stop nothing. The old `flight-ci-budget` setting is gone: setting it is refused naming
+`flight-ci-red-runs`, and a settings file that still holds it loads. `continue` lifts the stop and counts the streak afresh from then; a
+flight an older version stopped for runner-hours alone has its stop and card lifted at the next count.
+
 ### Settings
 
 The node's settings live in `settings.json` in its data folder, read at every start: on the LAN, its machine prefix,
@@ -2525,7 +2543,7 @@ wakes up with the standing goal on after an update. It is in `GET /api/v1/node` 
 prints an `autopilot` line, and a remote node's switch in the GUI shows the state and does not click (the setting is that machine's).
 
 `autopilot-ci-grants` (a number, 0 to 20; 1 unless set) bounds what the watchtower spends on its own while autopilot is on: it may
-grant one flight more CI budget (`pilot flight ci-budget <flight> continue --why <evidence>`) at most that many times per local day.
+let one CI-stopped flight go on (`pilot flight ci-budget <flight> continue --why <evidence>`) at most that many times per local day.
 A further grant that day is refused with a line saying it is the person's, and the watchtower rings them. With autopilot on the lookout
 also runs `create-issue`, `create-flight` and `go-around` on a `--why` that names evidence (a job id, a card id, a commit, a run); each
 leaves a Handled line and a decision with that why. With it off they are refused as before. `rerun-checks` is the exception: the lookout

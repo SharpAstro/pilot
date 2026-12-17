@@ -528,7 +528,7 @@ public static partial class Briefs
         text.AppendLine("   once the cause of what stopped it is gone. Do not press the same thing twice for the same cause.");
         text.AppendLine("2. Pilot's own faults are found and fixed. When a failure repeats, stop pressing: find the cause (measure it) and file or fix it that hour.");
         text.AppendLine("3. Every card the evidence settles is settled by you, and the Handled line names the evidence. Leave a card open only where it needs the person.");
-        text.AppendLine($"4. The person is the last resort. Notify them (`mcp__pilot__ring`) only for: spending past the bound (you grant a flight more CI budget at most");
+        text.AppendLine($"4. The person is the last resort. Notify them (`mcp__pilot__ring`) only for: a CI stop past the bound (you let a stopped flight go on at most");
         text.AppendLine("   `autopilot-ci-grants` times per local day, 1 by default; a further grant is theirs), a product or design choice the acceptance criteria do not");
         text.AppendLine("   settle, or a machine someone must wake. Say what you tried. Overrides of a gate, and an answer to an ask card, stay theirs always.");
         return text.ToString();

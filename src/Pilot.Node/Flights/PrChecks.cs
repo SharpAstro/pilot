@@ -1239,7 +1239,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             _ when flight.Review is null && flight.PullRequest is not null && state.Legs(flight.Code) is { Length: > 0 } all && all.All(l => l.State == LegState.Done)
                 => "the fresh review waits to start (the 5-hour window or a slot holds the reviewer)",
             // The blocker is already an owner's card: the CI budget stop or the review-notes cap (#1468).
-            _ when flight.Ci is { CappedWhy: { Length: > 0 } capped } => $"the CI budget stopped its pushes and the owner is asked ({capped})",
+            _ when flight.Ci is { CappedWhy: { Length: > 0 } capped } => $"the CI stop holds its pushes and the owner is asked ({capped})",
             _ when state.CardsOf(LegCommander.ReviewNotesCapKind, Verbs.FlightTarget(flight.Code)).Any(c => c.State == CardState.Open)
                 => "the review-notes cap card asks the owner",
             _ => null,
@@ -1445,6 +1445,162 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             await reviews.AskRunAsync(flight.RepoPath, run.Id, run.Attempt, run.FailedJobs, cancellationToken) is { Known: true, NoModel: not null };
     }
 
+    /// <summary>PIL987: git, to read a workflow file at a flight's head and at its base (the self-made trigger stop). Null for one built without: that stop is then not judged.</summary>
+    public IGit? Git { get; set; }
+
+    // PIL987: each red run's failures, read once per run and attempt (and only once a streak has N runs), kept in memory as the no-model answers are
+    // and dropped when the run is no longer on its flight's branch. A read that failed is not kept: the next count asks again.
+    private readonly Dictionary<(string Code, long Run, int Attempt), IReadOnlySet<string>> _runFailures = [];
+
+    // PIL987: whether a run's workflow file triggered on the flight's own push (decided once, when the run is first seen), by flight code and run id.
+    private readonly Dictionary<(string Code, long Run), bool> _selfMade = [];
+
+    /// <summary>
+    /// PIL987: the no-progress stop of a flight's CI. Per workflow, its counted red runs (<see cref="CiBudgets.CountedRedRuns"/>) are read for their
+    /// failures only once there are N of them, newest first until N runs with known failures are had (<see cref="RunFailuresAsync"/>), then judged by
+    /// <see cref="CiBudgets.NoProgress"/>. Null while no workflow shows no progress.
+    /// </summary>
+    private async Task<string?> NoProgressAsync(FlightRow flight, CiRun[] runs, IReadOnlySet<long> noModel, int n, CancellationToken cancellationToken)
+    {
+        var since = flight.Ci?.RedAcknowledgedAt;
+        foreach (var workflow in runs.GroupBy(r => r.Name))
+        {
+            var red = CiBudgets.CountedRedRuns(workflow, noModel, since);
+            if (red.Count < n)
+            {
+                continue;
+            }
+            Dictionary<long, IReadOnlySet<string>> failures = [];
+            foreach (var run in red)
+            {
+                if (await RunFailuresAsync(flight, run, cancellationToken) is { Count: > 0 } known)
+                {
+                    failures[run.Id] = known;
+                    if (failures.Count == n)
+                    {
+                        break;
+                    }
+                }
+            }
+            if (CiBudgets.NoProgress(red, n, failures) is { } stop)
+            {
+                return CiBudgets.NoProgressWhy(stop);
+            }
+        }
+        // Runs that left the branch's list take their failures with them.
+        foreach (var key in _runFailures.Keys.Where(k => k.Code == flight.Code && !runs.Any(r => r.Id == k.Run && r.Attempt == k.Attempt)).ToList())
+        {
+            _runFailures.Remove(key);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// A red run's failures: its failing test names from its log, else its compiler errors, else its failed job names. Empty when the log could not be read
+    /// and the run names no failed job; kept in memory per run and attempt only when the log was read.
+    /// </summary>
+    private async Task<IReadOnlySet<string>> RunFailuresAsync(FlightRow flight, CiRun run, CancellationToken cancellationToken)
+    {
+        if (_runFailures.TryGetValue((flight.Code, run.Id, run.Attempt), out var kept))
+        {
+            return kept;
+        }
+        string? log;
+        try
+        {
+            log = await github.RunFailedLogAsync(flight.RepoPath, run.Id, cancellationToken);
+        }
+        catch (Exception ex) when (ex is FlightException or System.ComponentModel.Win32Exception or IOException)
+        {
+            log = null;
+        }
+        if (log is null)
+        {
+            // A log that could not be read says nothing of what failed: no known failures, and asked again at the next count.
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+        IEnumerable<string> names = [.. FailureSignature.Tests(log).Select(t => FailureSignature.NameOf(t.Test))];
+        if (!names.Any())
+        {
+            names = FailureSignature.BuildErrors(log);
+        }
+        if (!names.Any())
+        {
+            names = run.FailedJobs ?? [];
+        }
+        IReadOnlySet<string> failures = new HashSet<string>(names, StringComparer.Ordinal);
+        _runFailures[(flight.Code, run.Id, run.Attempt)] = failures;
+        return failures;
+    }
+
+    /// <summary>
+    /// PIL987: the self-made trigger stop: a run on the flight's branch from a workflow file that triggers on <c>pull_request</c> or <c>push</c> for the
+    /// branch at the flight's head while the file at its base is absent or has no such trigger (<see cref="CiBudgets.TriggersOnItsOwnPush"/>). Decided once
+    /// per run, when it is first seen; a run from before the owner's last <c>continue</c> does not count. Null without git or a workflow path.
+    /// </summary>
+    private async Task<string?> SelfMadeTriggerAsync(FlightRow flight, CiRun[] runs, CancellationToken cancellationToken)
+    {
+        if (Git is null)
+        {
+            return null;
+        }
+        var since = flight.Ci?.RedAcknowledgedAt;
+        Dictionary<string, bool> byPath = new(StringComparer.Ordinal);
+        string? why = null;
+        foreach (var run in runs.OrderByDescending(r => r.Id))
+        {
+            if (run.WorkflowPath is not { Length: > 0 } path || run.Event is not ("push" or "pull_request"))
+            {
+                continue;
+            }
+            if (!_selfMade.TryGetValue((flight.Code, run.Id), out var made))
+            {
+                if (!byPath.TryGetValue(path, out made))
+                {
+                    var head = await FileAtAsync(flight.RepoPath, flight.Branch, path, cancellationToken);
+                    var baseText = head.Known ? await FileAtAsync(flight.RepoPath, $"origin/{flight.Base}", path, cancellationToken) : head;
+                    if (!baseText.Known)
+                    {
+                        baseText = await FileAtAsync(flight.RepoPath, flight.Base, path, cancellationToken);
+                    }
+                    if (!head.Known || !baseText.Known)
+                    {
+                        // Git could not say: not judged now, asked again at the next count.
+                        continue;
+                    }
+                    made = CiBudgets.TriggersOnItsOwnPush(flight.Branch, flight.Base, head.Text, baseText.Text);
+                    byPath[path] = made;
+                }
+                _selfMade[(flight.Code, run.Id)] = made;
+            }
+            if (made && why is null && (since is not { } ack || (run.CompletedAt ?? run.StartedAt) > ack))
+            {
+                why = $"run {run.Id} came from {path}, a workflow whose pull_request or push trigger this flight's own diff added (the file at {flight.Base} has none for {flight.Branch}), so each of its pushes starts it";
+            }
+        }
+        foreach (var key in _selfMade.Keys.Where(k => k.Code == flight.Code && !runs.Any(r => r.Id == k.Run)).ToList())
+        {
+            _selfMade.Remove(key);
+        }
+        return why;
+    }
+
+    // A file's text at a ref: Known when the ref exists (the text is null for a file it lacks), not Known when git could not say.
+    private async Task<(bool Known, string? Text)> FileAtAsync(string repoPath, string reference, string path, CancellationToken cancellationToken)
+    {
+        if (Git is not { } git)
+        {
+            return (false, null);
+        }
+        var shown = await git.RunAsync(["show", $"{reference}:{path}"], repoPath, cancellationToken);
+        if (shown.Ok)
+        {
+            return (true, shown.Output);
+        }
+        var known = await git.RunAsync(["rev-parse", "--verify", "--quiet", $"{reference}^{{commit}}"], repoPath, cancellationToken);
+        return known.Ok ? (true, null) : (false, null);
+    }
+
     /// <summary>How often a flight's CI spend is counted: each count reads the runs of its branch and the jobs of each run still going.</summary>
     public TimeSpan CiInterval { get; init; } = TimeSpan.FromMinutes(2);
 
@@ -1452,10 +1608,11 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
     private readonly Dictionary<string, DateTimeOffset> _ciCounted = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// PIL795: counts each flying flight's PR's CI from GitHub Actions (<see cref="CiBudgets"/>) and puts it on the flight. Past the
-    /// <c>flight-ci-budget</c> or red for more than three hours the flight is capped: its pushes are refused with the numbers, and one
+    /// PIL795: counts each flying flight's PR's CI from GitHub Actions (<see cref="CiBudgets"/>) and puts it on the flight. PIL987: with
+    /// no progress (the last <c>flight-ci-red-runs</c> finished runs of a workflow red with the same failures), red for more than three hours,
+    /// or a run from a workflow the flight's own push made trigger, the flight is capped: its pushes are refused with the reason, and one
     /// For-you card rings the owner with continue, land what is green, or split. The card is raised once for a cap; the owner's
-    /// <c>continue</c> lifts the cap for one more budget, and a budget raised in the settings lifts it by itself. PIL1023: the red
+    /// <c>continue</c> lifts it and the streak counts afresh from then, and a cause that is gone lifts it by itself. PIL1023: the red
     /// bound does not run while the flight waits on a person and restarts when that wait ends (<see cref="CiBudgets.WaitOnPerson"/>); PIL1321: a wait
     /// for admission in the queue counts the same (<see cref="CiBudgets.WaitInQueue"/>); a cap
     /// already set stays until answered, only a new red cap is held back.
@@ -1463,7 +1620,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
     internal async Task LookAtCiAsync(CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var budget = legs?.Models.FlightCiBudget ?? NodeSettings.DefaultFlightCiBudget;
+        var redRuns = legs?.Models.FlightCiRedRuns ?? NodeSettings.DefaultFlightCiRedRuns;
         foreach (var flight in state.Flights().Where(f => f is { State: FlightState.Flying, PullRequest: not null }))
         {
             if (_ciCounted.TryGetValue(flight.Code, out var last) && now - last < CiInterval)
@@ -1503,7 +1660,10 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             var wait = counted.CappedWhy is null
                 ? CiBudgets.Combine(CiBudgets.WaitOnPerson(state.Cards(), flight.Code, counted.RedSince), CiBudgets.WaitInQueue(current, state.Legs(flight.Code), counted.RedSince))
                 : default;
-            var why = CiBudgets.Why(counted, budget, now, wait);
+            // PIL987: the loop guard is "no progress", not runner-hours: N red runs in a row with the same failures, red for hours, or a self-made trigger.
+            var why = CiBudgets.Why(counted, now, wait)
+                ?? await NoProgressAsync(current, runs, noModel, redRuns, cancellationToken)
+                ?? await SelfMadeTriggerAsync(current, runs, cancellationToken);
             var subject = Verbs.FlightTarget(flight.Code);
             if (why is not null && counted.CappedWhy is null)
             {
@@ -1511,20 +1671,20 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 state.PutFlight(current with { Ci = counted });
                 state.CloseCardsAbout(subject, "the CI cap was set again", CiBudgets.CapKind);
                 state.RaiseCard(CardBin.ForYou, CiBudgets.CapKind, subject, $"{flight.Code}: CI stopped, {CiBudgets.Numbers(counted)}",
-                    $"{flight.Code}: {why}. Nothing more is pushed for this flight until you answer: let it spend {budget} more runner-hours, or have the controller merge only its passing legs, or break it into smaller flights. {CiBudgets.DismissKeepsStop(flight.Code)}",
+                    $"{flight.Code}: {why}. Nothing more is pushed for this flight until you answer: let it go on, or have the controller merge only its passing legs, or break it into smaller flights. {CiBudgets.DismissKeepsStop(flight.Code)}",
                     [
-                        new CardChoice { Label = "Allow more CI time", Verb = Verbs.CiBudget, Target = subject, Args = [Verbs.CiContinue] },
+                        new CardChoice { Label = "Let it go on", Verb = Verbs.CiBudget, Target = subject, Args = [Verbs.CiContinue] },
                         new CardChoice { Label = "Land the green legs", Verb = Verbs.CiBudget, Target = subject, Args = [Verbs.CiLandGreen] },
                         new CardChoice { Label = "Break it up", Verb = Verbs.CiBudget, Target = subject, Args = [Verbs.CiSplit] },
                     ], link: flight.PullRequestUrl,
-                    summary: $"The CI of {flight.Code} (PR {flight.PullRequestUrl}) is past its budget: {why}. Pushes are stopped for it; you choose between more CI time, landing only the passing legs, or breaking the flight up.");
+                    summary: $"The CI of {flight.Code} (PR {flight.PullRequestUrl}) is stopped: {why}. Pushes are stopped for it; you choose between letting it go on, landing only the passing legs, or breaking the flight up.");
                 continue;
             }
             if (why is null && counted.CappedWhy is not null)
             {
-                // Back within the budget (the setting was raised): the stop and its card go.
+                // The cause is gone (a stop a previous version set for runner-hours alone, or a streak that moved on): the stop and its card go.
                 counted = counted with { CappedWhy = null, CappedAt = null, Answer = null };
-                state.CloseCardsAbout(subject, "the flight is within its CI budget again", CiBudgets.CapKind);
+                state.CloseCardsAbout(subject, "the flight's CI is no longer stopped", CiBudgets.CapKind);
             }
             else if (why is not null)
             {

@@ -659,8 +659,8 @@ public static class Verbs
     public const string KeepPr = "keep-pr";
 
     /// <summary>
-    /// <c>ci-budget flight/&lt;code&gt; continue|land-green|split</c>: the owner's answer to a flight whose CI spend passed
-    /// <c>flight-ci-budget</c> (PIL795). <c>continue</c> raises the cap by one budget and lets pushes through again; the others are kept
+    /// <c>ci-budget flight/&lt;code&gt; continue|land-green|split</c>: the owner's answer to a flight whose CI was stopped, (PIL795,
+    /// PIL987: no progress over <c>flight-ci-red-runs</c> runs, red for 3 hours, or a self-made trigger). <c>continue</c> lifts the stop and lets pushes through again; the others are kept
     /// on the flight for the controller, and the stop stays.
     /// </summary>
     public const string CiBudget = "ci-budget";

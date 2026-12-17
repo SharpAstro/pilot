@@ -296,7 +296,7 @@ public static class FlightPlaces
     {
         if (flight.Ci?.CappedWhy is { } capped)
         {
-            return ($"stopped: CI budget ({capped}){(capCard is null ? "" : $", card {capCard}")}: pushes wait for your answer", null);
+            return ($"stopped: CI ({capped}){(capCard is null ? "" : $", card {capCard}")}: pushes wait for your answer", null);
         }
         // The next step or the review start found GitHub unreachable (#1934): a wait of its own that the sweep ends by asking again, said before a holding pattern's words.
         if (flight.GitHubAwaySince is not null && place is not (FlightPlace.Flying or FlightPlace.InReview))

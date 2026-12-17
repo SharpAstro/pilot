@@ -452,7 +452,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         await checks.LookAsync(Ct);
 
         Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
-        _state.Cards(openOnly: false).Single(c => c.Id == card.Id).Outcome.ShouldNotBeNull().ShouldContain("CI budget");
+        _state.Cards(openOnly: false).Single(c => c.Id == card.Id).Outcome.ShouldNotBeNull().ShouldContain("CI stop");
     }
 
     [Fact]
