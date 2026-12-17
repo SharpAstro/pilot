@@ -80,18 +80,14 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         // The engine draws a list's scroll bar in the controller's colours, which default to DIR.Lib's blue-greys: every page's bars take the
         // palette in front instead, so Night's are red on black like the rest of it (#406, #1484). Set on each paint, as the Night switch flips live.
         PaintScrollBars(PageScrolls);
-        // The selection's Fill leaf (WithPageSelection) is painted for every page the same way, after the text it covers.
+        // The selection's Fill leaf (WithPageSelection, which lays the base's WithSelection) is painted by PaintLayout itself, after the text it covers.
         // Arrange and paint apart, as the base's RenderLayout does them over one measure context, so the frame's stages can tell them.
         var context = MeasureContext(fontPath, scale);
         var stages = FrameStages.Current;
         var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var arranged = ArrangeLayout(root, bounds, context);
         var t1 = System.Diagnostics.Stopwatch.GetTimestamp();
-        PaintLayout(arranged, context, (fill, rect) =>
-        {
-            drawFill?.Invoke(fill, rect);
-            DrawSelection(fill);
-        });
+        PaintLayout(arranged, context, drawFill);
         stages?.Layout(System.Diagnostics.Stopwatch.GetElapsedTime(t0, t1), System.Diagnostics.Stopwatch.GetElapsedTime(t1));
         Arranged?.Invoke(arranged);
         return arranged;
@@ -114,11 +110,7 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         {
             arranged = ArrangeLayout(settled, bounds, context);
         }
-        PaintLayout(arranged, context, (fill, rect) =>
-        {
-            drawFill?.Invoke(fill, rect);
-            DrawSelection(fill);
-        });
+        PaintLayout(arranged, context, drawFill);
         Arranged?.Invoke(arranged);
         return arranged;
     }
@@ -195,26 +187,27 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
             ? Layout.Builder.VStack(page.HFixed(ShortPageHeight)).WithScroll(_shortScroll).Stretch()
             : page;
 
-    // The text selected on the page (its host has a clipboard to copy it to), made on first use: it measures through the renderer.
-    // PageSelection, PageSelectionKey, PageSelectionViewport and WithPageSelection are pilot's own selection, named apart from
-    // DIR.Lib 11.51's PixelWidgetBase selection (Selection, WithSelection, SelectionViewport), which pilot does not opt into:
-    // never call the base's WithSelection, or its InputRouter would also drive a selection. Adopting DIR.Lib's is a follow-up.
-    private TextSelection<TSurface>? _selection;
+    // The text selected on the page is DIR.Lib's: PixelWidgetBase's Selection, WithSelection, SelectionKey, SelectionViewport and colours.
+    // Pilot opts in (WithPageSelection calls the base's WithSelection) but routes the input itself, so which widget a press belongs to,
+    // the Copied notice, the link menus and the chat box keeping the keyboard stay pilot's (HandleSelection here, PilotChrome.HandleSelection).
 
-    /// <summary>The selection over the page's text; a view has one, as it has one link menu.</summary>
-    internal TextSelection<TSurface> PageSelection => _selection ??= new TextSelection<TSurface>(Renderer);
+    /// <summary>
+    /// Pilot routes a page's selection itself (HandleSelection, ahead of the router: it knows which widget a press belongs to, shows the
+    /// Copied notice through the link menu and leaves the keyboard to the chat's box), so DIR.Lib's InputRouter must never drive it too.
+    /// </summary>
+    protected override bool SelectionRouted => false;
 
-    /// <summary>The Fill leaf laid over a page: painted after its text and before the menus over it, it is where the selection is drawn.</summary>
-    private const string PageSelectionKey = "text-selection";
+    /// <summary>The highlight's colour, read live from the palette in front so Night flips it.</summary>
+    protected override RGBAColor32 SelectionBackground => Palette.Current.SelectionBg;
+
+    /// <summary>The glyph colour drawn on the highlight, read live from the palette in front.</summary>
+    protected override RGBAColor32 SelectionForeground => Palette.Current.SelectionText;
 
     /// <summary>Puts selected text on the clipboard: the view's own CopyText. Null where the host has no clipboard, and the page then selects nothing.</summary>
     internal virtual Action<string>? SelectionCopy => null;
 
     /// <summary>The view's link menu, which shows the "Copied" notice and the right-click Copy; null for a view with none (Ctrl+C then copies without a notice).</summary>
     internal virtual LinkMenu? SelectionLinks => null;
-
-    /// <summary>The rect the page's scrolled part shows through (empty when nothing scrolls), so a selection is cut at its edge.</summary>
-    internal virtual RectF32 PageSelectionViewport => default;
 
     /// <summary>Whether the page has text to select now (a flight's page only while it is open).</summary>
     internal virtual bool SelectionOn => SelectionCopy is not null;
@@ -223,10 +216,10 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
     internal virtual bool SelectionBlocked => SelectionLinks is { MenuItems.Count: > 0 };
 
     /// <summary>Lets go of the selected text: the page or panel it was made on was left.</summary>
-    internal void ClearSelection() => _selection?.Clear();
+    internal void ClearSelection() => Selection.Clear();
 
     /// <summary>Lets go of the selection and of an armed row press (the page was left, or the panel closed).</summary>
-    internal void CancelSelection() => _selection?.Cancel();
+    internal void CancelSelection() => Selection.Cancel();
 
     /// <summary><paramref name="page"/> with the selection's Fill leaf laid over it, where the host has a clipboard to copy to; place it after the page's text and before the menus over it.</summary>
     protected Layout.Node WithPageSelection(Layout.Node page)
@@ -237,22 +230,9 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         }
         if (SelectionLinks is { } links)
         {
-            links.SelectedText ??= () => PageSelection.Text;
+            links.SelectedText ??= () => Selection.Text;
         }
-        return Layout.Builder.Overlay(page, Layout.Builder.Fill(key: PageSelectionKey).Stretch());
-    }
-
-    private void DrawSelection(Layout.Content.Fill fill)
-    {
-        if (fill.Key != PageSelectionKey)
-        {
-            return;
-        }
-        PageSelection.Frame(SelectableTextRegions, PageSelectionViewport);
-        var palette = Palette.Current;
-        PageSelection.Paint(
-            (text, region, x, y, width, height, color) => DrawText(text, region.FontPath, x, y, width, height, region.FontSize, color, TextAlign.Near, region.VerticalAlign),
-            palette.SelectionBg, palette.SelectionText);
+        return base.WithSelection(page);
     }
 
     /// <summary>
@@ -269,10 +249,10 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         var links = SelectionLinks;
         switch (evt)
         {
-            case InputEvent.KeyDown { Key: InputKey.C, Modifiers: InputModifier.Ctrl } when PageSelection.Text is { } text:
+            case InputEvent.KeyDown { Key: InputKey.C, Modifiers: InputModifier.Ctrl } when Selection.Text is { } text:
                 if (links is not null)
                 {
-                    links.Copy(text, PageSelection.Pointer.X, PageSelection.Pointer.Y);
+                    links.Copy(text, Selection.Pointer.X, Selection.Pointer.Y);
                 }
                 else
                 {
@@ -281,7 +261,7 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
                 return true;
             case InputEvent.MouseDown { Button: MouseButton.Right } right:
                 // A link keeps its own menu (Copy URL, and Copy beside it); the selection's is for the text itself.
-                if (links is null || !PageSelection.Contains(right.X, right.Y) || Under(right.X, right.Y, r => r is { OnContextMenu: not null }))
+                if (links is null || !Selection.Contains(right.X, right.Y) || Under(right.X, right.Y, r => r is { OnContextMenu: not null }))
                 {
                     return false;
                 }
@@ -291,7 +271,7 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
                 // A region that only carries a tooltip (plain chrome, no press role) is looked through to the region beneath it, so a
                 // clickable row's own hit decides and the router gets the press (#1221). A region that is not plain chrome, or has
                 // anything to do with a press, is not ours.
-                return PageSelection.HandleInput(evt, (x, y) => !Under(x, y, r => r is not { Result: HitResult.ChromeHit } || TakesPress(r),
+                return Selection.HandleInput(evt, (x, y) => !Under(x, y, r => r is not { Result: HitResult.ChromeHit } || TakesPress(r),
                     lookThrough: r => r is { Result: HitResult.ChromeHit } && !TakesPress(r)),
                     // A clickable list row (the topmost region once tooltip-only ones are looked through): a drag on its text selects the text.
                     (x, y) => Under(x, y, r => r is { Result: HitResult.ListItemHit },

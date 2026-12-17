@@ -92,7 +92,16 @@ public sealed class FakeJobLauncher(TimeProvider time) : IJobLauncher
         return new LaunchedJob(job.Process, Script: null, Shell, job.ExitedTask, Report?.Held, Report?.NotHeld);
     }
 
-    public JobProcess Attach(int pid, DateTimeOffset startedAt) =>
+    /// <summary>Called with the pid each time the runner attaches to a process, before the answer is given (a test hook, PIL762).</summary>
+    public Action<int>? Attached { get; set; }
+
+    public JobProcess Attach(int pid, DateTimeOffset startedAt)
+    {
+        Attached?.Invoke(pid);
+        return Found(pid, startedAt);
+    }
+
+    private JobProcess Found(int pid, DateTimeOffset startedAt) =>
         _table.TryGetValue(pid, out var job) && ProcessIdentity.SameStart(job.StartedAt, startedAt)
             ? job.Process
             : new JobProcess(pid, startedAt) { Probe = GoneProbe.Instance };
