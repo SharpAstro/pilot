@@ -67,11 +67,11 @@ public sealed class CiCapacityTests
     public void TheWordsSayTheRoomOrThatItIsFull()
     {
         var now = T0;
-        CiCapacity.Judge(2, CountOf(2, 5), now, 16, 0).Words.ShouldBe("CI has 9 of 16 free");
+        CiCapacity.Judge(2, CountOf(2, 5), now, 16, 0).Words.ShouldBe("CI has 11 of 16 free");
         var full = CiCapacity.Judge(1, CountOf(0, 16), now, 16, 0);
         full.Fits.ShouldBeFalse();
         full.Words.ShouldBe("CI full (16 of 16 in use)");
-        CiCapacity.Judge(5, CountOf(2, 12), now, 16, 0).Words.ShouldBe("CI has 2 of 16 free, the run needs 5 jobs");
+        CiCapacity.Judge(5, CountOf(5, 12), now, 16, 0).Words.ShouldBe("CI has 3 of 16 free, the run needs 5 jobs");
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class CiCapacityTests
     [Fact]
     public void TheStatusLineSaysTheRoomTheKindsOfJobsAndTheAge()
     {
-        CiCapacity.Line(CountOf(2, 5, 1), T0.AddSeconds(40), 16, 0).ShouldBe("CI has 9 of 16 free: 5 flight, 2 queue and main, 1 other jobs of 20, read 40 s ago");
+        CiCapacity.Line(CountOf(2, 5, 1), T0.AddSeconds(40), 16, 0).ShouldBe("CI has 11 of 16 free: 5 flight, 2 queue and main, 1 other jobs of 20, read 40 s ago");
         CiCapacity.Line(CountOf(2, 5), T0.AddMinutes(5), 16, 0).ShouldStartWith("the CI count could not be read (last read 5 min ago");
     }
 
