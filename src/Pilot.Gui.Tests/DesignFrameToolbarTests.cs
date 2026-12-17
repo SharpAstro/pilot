@@ -218,6 +218,34 @@ public sealed class DesignFrameToolbarTests
         MarksIn(all, point).ShouldContain(Layout.IconKind.Pointer);
     }
 
+    // SharpAstro/DIR.Lib#428 (released in 12.6): a segment's mark and word sit on the middle of its height, not 4 to 5 px above it.
+    [Fact]
+    public void EachControlsMarkAndWordSitOnTheMiddleOfItsHeight()
+    {
+        using var rig = new Rig();
+        var all = rig.Arranged();
+        static float Middle(Layout.ArrangedNode<float> a) => a.Bounds.Y + a.Bounds.Height / 2f;
+        static IEnumerable<Layout.ArrangedNode<float>> Inside(List<Layout.ArrangedNode<float>> nodes, Layout.ArrangedNode<float> control) => nodes
+            .Where(a => a.Bounds.X >= control.Bounds.X - 0.5f && a.Bounds.Y >= control.Bounds.Y - 0.5f && a.Bounds.X + a.Bounds.Width <= control.Bounds.X + control.Bounds.Width + 0.5f
+                && a.Bounds.Y + a.Bounds.Height <= control.Bounds.Y + control.Bounds.Height + 0.5f);
+        var controls = new List<(string Name, Layout.ArrangedNode<float> Node)>();
+        for (var i = 0; i < 5; i++)
+        {
+            controls.Add(($"size {i}", all.Where(a => a.Node.Hit is HitResult.ListItemHit { ListId: "designs:frame-sizes:0:0" } h && h.Index == i).OrderBy(a => a.Bounds.Width * a.Bounds.Height).First()));
+        }
+        controls.Add(("rotate", all.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: "designs:frame-rotate:0:0" }).OrderByDescending(a => a.Bounds.Width * a.Bounds.Height).First()));
+        controls.Add(("point", all.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: "designs:frame-point:0:0" }).OrderByDescending(a => a.Bounds.Width * a.Bounds.Height).First()));
+        foreach (var (name, control) in controls)
+        {
+            var leaves = Inside(all, control).Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Icon or Layout.Content.Text }).ToList();
+            leaves.Count.ShouldBeGreaterThanOrEqualTo(2, $"{name} draws a mark and a word");
+            foreach (var leaf in leaves)
+            {
+                Math.Abs(Middle(leaf) - Middle(control)).ShouldBeLessThanOrEqualTo(1.5f, $"{name}: {leaf.Node} sits on the control's middle");
+            }
+        }
+    }
+
     // A terminal page of one cell with the given frames, arranged at columns x rows in the cell context.
     private static (PilotChrome<RgbaImage> Chrome, List<Layout.ArrangedNode<int>> Arranged, IDisposable Vessel) TerminalPage(int columns, int rows, int frames)
     {
