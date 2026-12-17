@@ -43,4 +43,7 @@ public sealed record RebootToldRecord
 
     /// <summary>How it ended; null while it is open.</summary>
     public string? Outcome { get; init; }
+
+    /// <summary>What the node read of its work when it was saved (<c>2 commits not pushed</c>); null when none was found.</summary>
+    public string? Work { get; init; }
 }

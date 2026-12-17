@@ -62,14 +62,76 @@ public sealed class RebootPrep : BackgroundService
     /// <summary>Called once a request is gone (cancel or done): what a hold kept waiting is looked at again, as the job queue is.</summary>
     public Action? Lifted { get; set; }
 
-    /// <summary>How long a told session has to write its file before the node writes it and ends the session.</summary>
-    public TimeSpan Bound { get; set; } = TimeSpan.FromMinutes(5);
+    private TimeSpan _bound = TimeSpan.FromMinutes(5);
+
+    /// <summary>The setting <c>reboot-bound</c> as it stands now, read at each look (null: <see cref="Bound"/> is what a test or the default says).</summary>
+    public Func<TimeSpan>? BoundSetting { get; set; }
+
+    /// <summary>How long a told session has to write its file before the node writes it and ends the session (the <c>reboot-bound</c> setting, 5 minutes by default).</summary>
+    public TimeSpan Bound
+    {
+        get => BoundSetting?.Invoke() ?? _bound;
+        set => _bound = value;
+    }
+
+    /// <summary>
+    /// Ends a session (its row id) with the reason, <b>without</b> cancelling the jobs it queued: a queued job stays queued for the session that starts
+    /// again. Set by the node to <c>SessionMessenger.StopAsync</c>; <see cref="End"/> is the older seam a test sets.
+    /// </summary>
+    public Func<string, string, CancellationToken, Task>? EndKeepingJobs { get; set; }
+
+    /// <summary>
+    /// Puts back what an ended session held, through the commander that owns the row (leg, validation, plan, flight review, PR review, fixer): called
+    /// as the session ends, with the row as it stood just before. Null: nothing is put back.
+    /// </summary>
+    public Func<SessionRow, string, CancellationToken, Task>? Restore { get; set; }
+
+    /// <summary>
+    /// What the node knows of the work a session left in its folder: "2 commits not pushed, uncommitted changes", or null when none or unread. Read off
+    /// every lock; said on the session's status line and in its file, and holds nothing up.
+    /// </summary>
+    public Func<SessionRow, CancellationToken, Task<string?>>? WorkOf { get; set; }
+
+    /// <summary>When the machine last booted after the given time, or null when it did not (a test sets it; the node reads the event log).</summary>
+    public Func<DateTimeOffset, DateTimeOffset?>? BootedAfter { get; set; }
+
+    /// <summary>Whether the machine booted after the request: the reboot happened, so nothing is told or ended and the request waits for Resume.</summary>
+    public bool Rebooted
+    {
+        get
+        {
+            DateTimeOffset at;
+            lock (_gate)
+            {
+                if (_requestedAt is not { } asked)
+                {
+                    return false;
+                }
+                if (_rebooted)
+                {
+                    return true;
+                }
+                at = asked;
+            }
+            if (BootedAfter?.Invoke(at) is { } booted && booted > at)
+            {
+                lock (_gate)
+                {
+                    _rebooted = true;
+                }
+                return true;
+            }
+            return false;
+        }
+    }
+
+    private bool _rebooted;
 
     /// <summary>How often a request in progress is looked at.</summary>
     public TimeSpan Tick { get; set; } = TimeSpan.FromSeconds(15);
 
     /// <summary>One session a request waits on: where its file goes, when it was told, and how it ended.</summary>
-    public sealed record Expected(string SessionId, string Name, string? Flight, string File, DateTimeOffset ToldAt, string? Outcome = null);
+    public sealed record Expected(string SessionId, string Name, string? Flight, string File, DateTimeOffset ToldAt, string? Outcome = null, string? Work = null);
 
     private readonly object _gate = new();
     private DateTimeOffset? _requestedAt;
@@ -166,9 +228,10 @@ public sealed class RebootPrep : BackgroundService
         SetMaintenance?.Invoke(true);
         Directory.CreateDirectory(folder);
         var told = new List<Expected>();
-        foreach (var row in LiveNodeSessions())
+        var live = LiveNodeSessions().ToList();
+        foreach (var row in live)
         {
-            told.Add(await TellAsync(row, at, why, cancellationToken));
+            told.Add(await TellAsync(row, live, at, why, cancellationToken));
             lock (_gate)
             {
                 _expected = [.. told];
@@ -183,9 +246,9 @@ public sealed class RebootPrep : BackgroundService
     }
 
     // Tells one session to save itself and notes it on the list: its file, when it was told, and (not reached) a time that has the bound run out.
-    private async Task<Expected> TellAsync(SessionRow row, DateTimeOffset at, string why, CancellationToken cancellationToken)
+    private async Task<Expected> TellAsync(SessionRow row, IReadOnlyList<SessionRow> live, DateTimeOffset at, string why, CancellationToken cancellationToken)
     {
-        var file = Path.Combine(folder, FileName(row, Stamp(at)));
+        var file = Path.Combine(folder, FileName(row, Stamp(at), live));
         var reached = false;
         try
         {
@@ -201,6 +264,12 @@ public sealed class RebootPrep : BackgroundService
     /// <summary>One look: a file that is in ends its session, a session past the bound gets the node's file and is ended, and all in is ready.</summary>
     public async Task TickAsync(CancellationToken cancellationToken)
     {
+        if (Rebooted)
+        {
+            // The machine booted after the request: the sessions are gone already, so nothing is told or ended. The card says so, and Resume starts them.
+            RaiseRebooted();
+            return;
+        }
         List<Expected> open;
         DateTimeOffset requestedAt;
         string requestedWhy;
@@ -218,7 +287,7 @@ public sealed class RebootPrep : BackgroundService
         }
         foreach (var row in late)
         {
-            var told = await TellAsync(row, requestedAt, requestedWhy, cancellationToken);
+            var told = await TellAsync(row, [.. LiveNodeSessions()], requestedAt, requestedWhy, cancellationToken);
             lock (_gate)
             {
                 if (_requestedAt is null || _expected.Any(e => e.SessionId == row.Id))
@@ -242,25 +311,43 @@ public sealed class RebootPrep : BackgroundService
         var now = time.GetUtcNow();
         foreach (var expected in open)
         {
+            var row = state.Sessions().FirstOrDefault(s => s.Id == expected.SessionId);
             string? outcome = null;
-            if (File.Exists(expected.File))
+            var pastBound = now - expected.ToldAt >= Bound;
+            // A file is taken as in when it has text and its session's turn is over; one still being written, or empty, waits for the bound.
+            if (HasText(expected.File) && (row is null || row.State != SessionState.Working || pastBound))
             {
                 outcome = "saved";
             }
-            else if (now - expected.ToldAt >= Bound)
+            else if (pastBound)
             {
-                File.WriteAllText(expected.File, NodeWritten(expected, now));
+                var work = await WorkNoteAsync(row, cancellationToken);
+                File.WriteAllText(expected.File, NodeWritten(expected, now, work));
                 outcome = "written by the node";
             }
             if (outcome is null)
             {
                 continue;
             }
+            var workNote = outcome == "saved" ? await WorkNoteAsync(row, cancellationToken) : null;
+            if (workNote is not null)
+            {
+                SayWorkInFile(expected.File, workNote);
+            }
             try
             {
-                if (End is not null)
+                if (row is not null && Restore is not null)
                 {
-                    await End(expected.SessionId, $"{SessionEndReasons.RebootPrep}; its state is in {expected.File}", cancellationToken);
+                    await Restore(row, expected.File, cancellationToken);
+                }
+                var why = $"{SessionEndReasons.RebootPrep}; its state is in {expected.File}";
+                if (EndKeepingJobs is not null)
+                {
+                    await EndKeepingJobs(expected.SessionId, why, cancellationToken);
+                }
+                else if (End is not null)
+                {
+                    await End(expected.SessionId, why, cancellationToken);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -272,7 +359,7 @@ public sealed class RebootPrep : BackgroundService
                 var at = _expected.FindIndex(e => e.SessionId == expected.SessionId);
                 if (at >= 0)
                 {
-                    _expected[at] = _expected[at] with { Outcome = outcome };
+                    _expected[at] = _expected[at] with { Outcome = outcome, Work = workNote ?? _expected[at].Work };
                 }
             }
             Save();
@@ -280,6 +367,47 @@ public sealed class RebootPrep : BackgroundService
         if (Ready)
         {
             RaiseReady();
+        }
+    }
+
+    private static bool HasText(string file)
+    {
+        try
+        {
+            return File.Exists(file) && File.ReadAllText(file).Trim().Length > 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    // What the node reads of the work a session left: uncommitted changes and commits not on origin, off every lock. Never holds anything up.
+    private async Task<string?> WorkNoteAsync(SessionRow? row, CancellationToken cancellationToken)
+    {
+        if (row is null || WorkOf is null)
+        {
+            return null;
+        }
+        try
+        {
+            return await WorkOf(row, cancellationToken) is { Length: > 0 } work ? work : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private static void SayWorkInFile(string file, string work)
+    {
+        try
+        {
+            File.AppendAllText(file, $"{Environment.NewLine}{Environment.NewLine}Node check when the session was saved: {work}.{Environment.NewLine}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The status line still says it.
         }
     }
 
@@ -293,10 +421,12 @@ public sealed class RebootPrep : BackgroundService
                 return "no reboot requested";
             }
             var saved = _expected.Count(e => e.Outcome is not null);
-            var head = _expected.All(e => e.Outcome is not null)
+            var head = _rebooted
+                ? $"Rebooted: the machine booted after the request ({at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)}); {saved} of {_expected.Count} sessions were saved. pilot node reboot done resumes them"
+                : _expected.All(e => e.Outcome is not null)
                 ? $"Ready to reboot: {saved} {(saved == 1 ? "session" : "sessions")} saved, 0 running"
                 : $"Preparing to reboot (asked {at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)}): {saved} of {_expected.Count} saved";
-            return string.Join('\n', new[] { head }.Concat(_expected.Select(e => $"  {e.Name}: {e.Outcome ?? "told, waiting for its file"} ({e.File})")));
+            return string.Join('\n', new[] { head }.Concat(_expected.Select(e => $"  {e.Name}: {e.Outcome ?? "told, waiting for its file"}{(e.Work is { Length: > 0 } w ? $" ({w})" : "")} ({e.File})")));
         }
     }
 
@@ -318,6 +448,7 @@ public sealed class RebootPrep : BackgroundService
             }
             wasOn = _maintenanceWasOn;
             _requestedAt = null;
+            _rebooted = false;
             _expected = [];
         }
         Forget();
@@ -341,6 +472,7 @@ public sealed class RebootPrep : BackgroundService
             saved = [.. _expected];
             wasOn = _requestedAt is not null && _maintenanceWasOn;
             _requestedAt = null;
+            _rebooted = false;
             _expected = [];
         }
         Forget();
@@ -349,7 +481,7 @@ public sealed class RebootPrep : BackgroundService
             SetMaintenance?.Invoke(false);
         }
         state.CloseCardsAbout(Verbs.NodeTarget, $"resumed by {who}", ReadyKind);
-        var files = saved.Count > 0 ? saved : Directory.Exists(folder) ? [.. Directory.EnumerateFiles(folder, "flight-*-reboot-*.md").Select(f => new Expected("", Path.GetFileName(f), FlightOf(f), f, DateTimeOffset.MinValue, "saved"))] : [];
+        var files = saved.Count > 0 ? saved : Directory.Exists(folder) ? [.. Directory.EnumerateFiles(folder, "*-reboot-*.md").Select(f => new Expected("", Path.GetFileName(f), FlightOf(f), f, DateTimeOffset.MinValue, "saved"))] : [];
         foreach (var file in files)
         {
             if (file.Flight is not { } flight)
@@ -405,7 +537,7 @@ public sealed class RebootPrep : BackgroundService
                 _why = record.Why ?? "";
                 _by = record.By ?? "";
                 _maintenanceWasOn = record.MaintenanceWasOn ?? false;
-                _expected = [.. (record.Told ?? []).Select(t => new Expected(t.SessionId ?? "", t.Name ?? "", t.Flight, t.File ?? "", t.ToldAt ?? at - Bound, t.Outcome))];
+                _expected = [.. (record.Told ?? []).Select(t => new Expected(t.SessionId ?? "", t.Name ?? "", t.Flight, t.File ?? "", t.ToldAt ?? at - Bound, t.Outcome, t.Work))];
             }
             hold?.Set(at);
         }
@@ -428,7 +560,7 @@ public sealed class RebootPrep : BackgroundService
             record = new RebootRequestRecord
             {
                 At = at, By = _by, Why = _why, MaintenanceWasOn = _maintenanceWasOn,
-                Told = [.. _expected.Select(e => new RebootToldRecord { SessionId = e.SessionId, Name = e.Name, Flight = e.Flight, File = e.File, ToldAt = e.ToldAt, Outcome = e.Outcome })],
+                Told = [.. _expected.Select(e => new RebootToldRecord { SessionId = e.SessionId, Name = e.Name, Flight = e.Flight, File = e.File, ToldAt = e.ToldAt, Outcome = e.Outcome, Work = e.Work })],
             };
         }
         try
@@ -492,16 +624,75 @@ public sealed class RebootPrep : BackgroundService
             summary: "Reboot the machine now; once it is back, run mcp__pilot__node_reboot_done and each flight resumes from its file.");
     }
 
+    private void RaiseRebooted()
+    {
+        if (state.Cards(openOnly: true).Any(c => c.Kind == ReadyKind && c.Title.StartsWith("The machine rebooted", StringComparison.Ordinal)))
+        {
+            return;
+        }
+        state.CloseCardsAbout(Verbs.NodeTarget, "the machine rebooted", ReadyKind);
+        // The machine rebooted: the one thing left to press is Resume, which is done.
+        state.RaiseCard(CardBin.ForYou, ReadyKind, Verbs.NodeTarget, "The machine rebooted: resume the saved sessions", Status(),
+            [new CardChoice { Label = "Resume (done)", Verb = Verbs.Reboot, Target = Verbs.NodeTarget, Args = ["done"] }],
+            summary: "The machine booted after the reboot request. Resume leaves maintenance mode, and each saved session starts again from its file.");
+    }
+
     // The background sessions the node started that are live now: workers, validators, planners, reviewers, fixers and the watchtower.
     private IEnumerable<SessionRow> LiveNodeSessions() =>
         state.Sessions().Where(s => !s.Archived && s.Kind == SessionKind.Background && s.State is SessionState.Working or SessionState.Waiting or SessionState.Idle
             && (s.Role != SessionRole.AdHoc || s.StartReason is not null));
 
-    /// <summary>The file a session writes: <c>flight-&lt;code&gt;-reboot-&lt;stamp&gt;.md</c>, <c>watchtower-reboot-…</c>, else its name's.</summary>
-    internal static string FileName(SessionRow row, string stamp) =>
-        row.Flight is { Length: > 0 } flight ? $"flight-{flight}-reboot-{stamp}.md"
-        : row.Role == SessionRole.Watchtower ? $"watchtower-reboot-{stamp}.md"
-        : $"{string.Concat(row.Name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '-'))}-reboot-{stamp}.md";
+    /// <summary>
+    /// The file a session writes, <c>&lt;key&gt;-reboot-&lt;stamp&gt;.md</c>, where <see cref="KeyOf"/> gives every live session a key of its own: the session
+    /// at work on a flight keeps the issue's name (<c>flight-&lt;code&gt;-reboot-…</c>), any other of that flight adds its role; a PR's reviewer or fixer
+    /// writes <c>pr-&lt;repo&gt;-&lt;n&gt;-reboot-…</c> (with its role when both live), the watchtower <c>watchtower-reboot-…</c>.
+    /// </summary>
+    internal static string FileName(SessionRow row, string stamp, IReadOnlyList<SessionRow>? live = null) => $"{KeyOf(row, live ?? [row])}-reboot-{stamp}.md";
+
+    private static string Safe(string text) => string.Concat(text.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '-'));
+
+    // What a session is, as its file's key says it: validator, planner, reviewer, fixer, worker, or its role's name.
+    private static string RoleWord(SessionRow row) =>
+        row.StartReason == SessionStartReasons.LegValidator ? "validator"
+        : row.StartReason == SessionStartReasons.LegTicker ? "ticker"
+        : row.StartReason == SessionStartReasons.Planner ? "planner"
+        : row.StartReason == SessionStartReasons.FlightReview ? "reviewer"
+        : row.StartReason == SessionStartReasons.PrReview ? "reviewer"
+        : row.StartReason == SessionStartReasons.PrFix ? "fixer"
+        : row.Role.ToString().ToLowerInvariant();
+
+    private static bool IsWorkerOf(SessionRow row) => row.Role == SessionRole.Worker && row.StartReason != SessionStartReasons.LegValidator && row.StartReason != SessionStartReasons.LegTicker;
+
+    /// <summary>The key a session's file is named by: unique among <paramref name="live"/> (two sessions never share a file, so neither is overwritten).</summary>
+    internal static string KeyOf(SessionRow row, IReadOnlyList<SessionRow> live)
+    {
+        if (row.Role == SessionRole.Watchtower)
+        {
+            return "watchtower";
+        }
+        string key;
+        if (row.Flight is { Length: > 0 } flight)
+        {
+            // The session at work on the flight (its worker, the one that flies a leg) keeps the issue's name; any other adds its role.
+            var primary = live.Where(s => s.Flight == flight && IsWorkerOf(s)).OrderBy(s => s.State == SessionState.Working ? 0 : 1).ThenBy(s => s.Id, StringComparer.Ordinal).FirstOrDefault();
+            key = primary is not null && primary.Id == row.Id ? $"flight-{flight}" : $"flight-{flight}-{RoleWord(row)}";
+        }
+        else if (row.Pr is { } pr && row.Repo is { Length: > 0 } repo)
+        {
+            var both = live.Any(s => s.Id != row.Id && s.Pr == pr && s.Repo == repo);
+            key = $"pr-{Safe(repo)}-{pr.ToString(CultureInfo.InvariantCulture)}{(both ? "-" + RoleWord(row) : "")}";
+        }
+        else
+        {
+            key = Safe(row.Name);
+        }
+        // Still shared (two validators, two names of one role): the row id tells them apart.
+        return live.Any(s => s.Id != row.Id && s.Id.CompareTo(row.Id) < 0 && KeyOfBase(s, live) == key) ? $"{key}-{Safe(row.Id)}" : key;
+    }
+
+    private static string KeyOfBase(SessionRow row, IReadOnlyList<SessionRow> live) => row.Role == SessionRole.Watchtower ? "watchtower" : row.Flight is { Length: > 0 } f
+        ? (live.Where(s => s.Flight == f && IsWorkerOf(s)).OrderBy(s => s.State == SessionState.Working ? 0 : 1).ThenBy(s => s.Id, StringComparer.Ordinal).FirstOrDefault() is { } p && p.Id == row.Id ? $"flight-{f}" : $"flight-{f}-{RoleWord(row)}")
+        : row.Pr is { } pr && row.Repo is { Length: > 0 } repo ? $"pr-{Safe(repo)}-{pr.ToString(CultureInfo.InvariantCulture)}{(live.Any(s => s.Id != row.Id && s.Pr == pr && s.Repo == repo) ? "-" + RoleWord(row) : "")}" : Safe(row.Name);
 
     /// <summary>Where the reboot files are kept: <c>&lt;data&gt;/reboot</c>.</summary>
     public static string FolderIn(string dataFolder) => Path.Combine(dataFolder, "reboot");
@@ -514,7 +705,14 @@ public sealed class RebootPrep : BackgroundService
     /// null when there is none. Its next worker's brief carries the text and names the file, so the session starts where the one before
     /// the reboot stopped (#916); <see cref="MarkRead"/> then moves it to <c>read/</c>, so it is handed on once.
     /// </summary>
-    public static (string File, string Text)? FileFor(string folder, string code)
+    public static (string File, string Text)? FileFor(string folder, string code) => FileForKey(folder, $"flight-{code}");
+
+    /// <summary>
+    /// The newest unread file of the session keyed <paramref name="key"/> (<c>flight-PIL916</c>, <c>flight-PIL916-planner</c>, <c>pr-pilot-12-fixer</c>,
+    /// <c>watchtower</c>), with its text cut at <see cref="MaxBriefText"/>; null when there is none. A file of the old name (<c>flight-&lt;code&gt;-reboot-…</c>)
+    /// is the same key, so a file an older node wrote is still read.
+    /// </summary>
+    public static (string File, string Text)? FileForKey(string folder, string key)
     {
         try
         {
@@ -522,7 +720,7 @@ public sealed class RebootPrep : BackgroundService
             {
                 return null;
             }
-            var newest = Directory.EnumerateFiles(folder, $"flight-{code}-reboot-*.md").Where(f => string.Equals(FlightOf(f), code, StringComparison.OrdinalIgnoreCase))
+            var newest = Directory.EnumerateFiles(folder, $"{key}-reboot-*.md").Where(f => string.Equals(KeyOfFile(f), key, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(f => Path.GetFileName(f), StringComparer.Ordinal).FirstOrDefault();
             if (newest is null)
             {
@@ -537,6 +735,13 @@ public sealed class RebootPrep : BackgroundService
         }
     }
 
+    /// <summary>The keys of the flight's PR sessions are named by the PR: <c>pr-&lt;repo&gt;-&lt;n&gt;</c>, plus the role when both a reviewer and a fixer live.</summary>
+    public static string PrKey(string repo, int number, string? role = null) =>
+        $"pr-{Safe(repo)}-{number.ToString(CultureInfo.InvariantCulture)}{(role is { Length: > 0 } ? "-" + role : "")}";
+
+    /// <summary>The key of a flight's session: no role for the session at work on it, else its role.</summary>
+    public static string FlightKey(string code, string? role = null) => role is { Length: > 0 } ? $"flight-{code}-{role}" : $"flight-{code}";
+
     /// <summary>Where <see cref="MarkRead"/> moves a reboot file: <c>read/</c> beside it.</summary>
     public static string ReadPathOf(string file) => Path.Combine(Path.GetDirectoryName(file) ?? "", "read", Path.GetFileName(file));
 
@@ -548,8 +753,9 @@ public sealed class RebootPrep : BackgroundService
     {
         var folder = Path.GetDirectoryName(file) ?? "";
         var name = Path.GetFileName(file);
-        var older = FlightOf(file) is { } code && Directory.Exists(folder)
-            ? Directory.EnumerateFiles(folder, $"flight-{code}-reboot-*.md").Where(f => string.Equals(FlightOf(f), code, StringComparison.OrdinalIgnoreCase)
+        var key = KeyOfFile(file);
+        var older = key is not null && Directory.Exists(folder)
+            ? Directory.EnumerateFiles(folder, $"{key}-reboot-*.md").Where(f => string.Equals(KeyOfFile(f), key, StringComparison.OrdinalIgnoreCase)
                 && StringComparer.Ordinal.Compare(Path.GetFileName(f), name) < 0).ToList()
             : [];
         foreach (var each in older.Prepend(file))
@@ -573,9 +779,13 @@ public sealed class RebootPrep : BackgroundService
     /// <summary>The request's time as the files name it: <c>20261109-1912</c>, local time.</summary>
     internal static string Stamp(DateTimeOffset at) => at.ToLocalTime().ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture);
 
+    // The key a file name carries: everything before "-reboot-<stamp>.md".
+    private static string? KeyOfFile(string path) =>
+        Path.GetFileName(path) is var name && name.LastIndexOf("-reboot-", StringComparison.Ordinal) is > 0 and var end ? name[..end] : null;
+
+    // The flight a file belongs to: flight-<code>-reboot-… and flight-<code>-<role>-reboot-…; null for any other file.
     private static string? FlightOf(string path) =>
-        Path.GetFileName(path) is var name && name.StartsWith("flight-", StringComparison.Ordinal) && name.IndexOf("-reboot-", StringComparison.Ordinal) is > 7 and var end
-            ? name[7..end] : null;
+        KeyOfFile(path) is { } key && key.StartsWith("flight-", StringComparison.Ordinal) ? key[7..].Split('-')[0] : null;
 
     /// <summary>What a session is told: commit and push first, then the file and what it says, then end the turn.</summary>
     internal static string Tell(DateTimeOffset at, string why, string file) =>
@@ -585,7 +795,7 @@ public sealed class RebootPrep : BackgroundService
         + "what you were waiting on; the exact next step. Then end your turn: the node ends this session once the file is in.";
 
     // The file the node writes for a session that did not answer: what the node itself knows of it.
-    private string NodeWritten(Expected expected, DateTimeOffset now)
+    private string NodeWritten(Expected expected, DateTimeOffset now, string? work)
     {
         var text = new StringBuilder();
         text.AppendLine($"# {expected.Name}: state before the reboot, written by the node");
@@ -606,6 +816,11 @@ public sealed class RebootPrep : BackgroundService
             }
             text.AppendLine();
             text.AppendLine("Next step: the next session of this flight checks the plane for uncommitted or unpushed work first, then carries on the leg that was flying.");
+        }
+        if (work is not null)
+        {
+            text.AppendLine();
+            text.AppendLine($"Node check of the session's folder: {work}.");
         }
         return text.ToString();
     }
