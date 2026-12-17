@@ -55,6 +55,44 @@ public sealed class PlayChoiceTests
 
     private static string Describe(Layout.Node tree) => CellLayout.Describe(Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 160, 50), CellMeasureContext.PixelAuthored));
 
+    private sealed class BarWidget(Renderer<RgbaImage> renderer) : PixelWidgetBase<RgbaImage>(renderer)
+    {
+        public RgbaImage Surface => ((RgbaImageRenderer)Renderer).Surface;
+        public Layout.Node Tree { get; set; } = Layout.Builder.Box(0, 0);
+
+        public void Paint(float width, float height)
+        {
+            BeginFrame();
+            RenderLayout(Tree, new RectF32(0, 0, width, height), FontPath, DesignScale.One);
+        }
+    }
+
+    // Paints the bar the Sessions page builds (no Planned) and reports whether In play carries the chosen fill and Everything does not.
+    private static bool InPlayIsTheChosenFill(PlayFilter play)
+    {
+        const int w = 900, h = 80;
+        var style = UiThemes.For(Palette.Standard).Controls.SegmentedAccentOrDerived;
+        using var bar = new RgbaImageRenderer(w, h);
+        var widget = new BarWidget(bar) { FontPath = SessionsCapture.FontPath };
+        widget.Tree = play.Pills(null, null).Single().Pad(8f, 8f);
+        widget.Surface.Clear(Palette.Standard.HeaderBg);
+        widget.Paint(w, h);
+        var arranged = Layout.Engine.Arrange(widget.Tree, new Rect<float>(0, 0, w, h), new PixelMeasureContext<RgbaImage>(bar, SessionsCapture.FontPath, 1f));
+        bool Seen(string action)
+        {
+            var r = arranged.Single(a => HeaderBar.Is(a.Node, action)).Bounds;
+            var px = bar.Surface.Pixels;
+            for (var y = (int)r.Y; y < (int)(r.Y + r.Height); y++)
+                for (var x = (int)r.X; x < (int)(r.X + r.Width); x++)
+                {
+                    var i = (y * w + x) * 4;
+                    if (px[i] == style.ChosenFill.Red && px[i + 1] == style.ChosenFill.Green && px[i + 2] == style.ChosenFill.Blue) return true;
+                }
+            return false;
+        }
+        return Seen("play:in-play") && !Seen("play:everything");
+    }
+
     private static void Click(Layout.Node tree, string action)
     {
         var arranged = Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 160, 50), CellMeasureContext.PixelAuthored);
@@ -305,6 +343,7 @@ public sealed class PlayChoiceTests
             text.Contains("Planned", StringComparison.Ordinal).ShouldBeFalse("no session is ever planned, so the bar offers no Planned here");
         }
         // In play is lit while the window's choice is Planned, as it is what the page shows; the choice stands for the pages that have a Planned.
+        InPlayIsTheChosenFill(play).ShouldBeTrue("the drawn bar lights In play, not Everything, while the choice is Planned");
         play.Line(null).ShouldBe("[In play] Everything");
         play.Line(new PlannedSegment(3)).ShouldBe("In play [Planned 3] Everything");
         play.Choice.ShouldBe(PlayChoice.Planned);
