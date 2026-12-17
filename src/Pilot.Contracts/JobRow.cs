@@ -59,6 +59,9 @@ public sealed record JobRow
     /// <summary>The node's job slots (how many jobs may run at once), as last said on a queued row; null on any other row and from an older node.</summary>
     public int? Slots { get; init; }
 
+    /// <summary>True on a queued row when <see cref="Slots"/> is the ceiling of auto (max-jobs auto, PIL986), not a fixed count: the slots line then names no idle slots; null for fixed slots and from an older node.</summary>
+    public bool? SlotsAuto { get; init; }
+
     /// <summary>Whether a queued job waits on a sibling hold, a running job's build of a clone it shares; null elsewhere and from an older node.</summary>
     public bool? WaitsOnSibling { get; init; }
 
@@ -124,6 +127,12 @@ public sealed record JobRow
 
     /// <summary>The highest of those samples, in bytes: shown, never gated on.</summary>
     public long? MemoryPeak { get; init; }
+
+    /// <summary>The cores the job's process tree used on average over its run (all its CPU over all the time seen, not counting time paused), read at the same looks as the memory. Null until it has ended, when fewer than two readings were taken, and on a row from before this.</summary>
+    public double? CoresAverage { get; init; }
+
+    /// <summary>The most cores it used between two looks. Null as <see cref="CoresAverage"/> is.</summary>
+    public double? CoresPeak { get; init; }
 
     /// <summary>How long it may run before the node stops it.</summary>
     public required TimeSpan Timeout { get; init; }

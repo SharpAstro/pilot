@@ -124,6 +124,39 @@ public sealed class JobMemoryTests : IDisposable
 
     private const string Test = "dotnet test src/Pilot.Node.Tests -c Release";
 
+    private JobRow WithCores(string id, double? average, double? peak, int endedHoursAgo) =>
+        Run(id, Test, 1 * Gb, 2 * Gb, endedHoursAgo) with { CoresAverage = average, CoresPeak = peak };
+
+    [Fact]
+    public void TheEstimateOfCoresIsTheHighestAverageAndTheHighestPeakOfTheSameRuns()
+    {
+        // A run that shared the CPU reads low (0.5): the median of these would be 2.0, the highest average is what the kind of job can use.
+        JobRow[] runs = [WithCores("j1", 2.0, 3.0, 4), WithCores("j2", 0.5, 1.0, 3), WithCores("j3", 3.5, 6.0, 2), WithCores("j4", 2.0, 4.0, 1)];
+
+        var estimate = JobMemory.Estimate(runs, JobKey.Of(Test, _clone));
+
+        (estimate.Cores, estimate.CoresPeak).ShouldBe((3.5, 6.0));
+    }
+
+    [Fact]
+    public void ARunOutsideTheWindowDoesNotCountForCores()
+    {
+        // Six runs: the oldest (9 cores) is out of the window of five.
+        JobRow[] runs = [WithCores("j0", 9.0, 9.0, 6), .. Enumerable.Range(1, 5).Select(n => WithCores($"j{n}", n, n, 6 - n))];
+
+        JobMemory.Estimate(runs, JobKey.Of(Test, _clone)).Cores.ShouldBe(5.0);
+    }
+
+    [Fact]
+    public void RowsFromBeforeCpuWasRecordedGiveNoCoresAndOthersAreUsedAlone()
+    {
+        JobMemory.Estimate([Run("j1", Test, 1 * Gb, 2 * Gb, 2)], JobKey.Of(Test, _clone)).Cores.ShouldBeNull();
+        JobMemory.Estimate([], JobKey.Of(Test, _clone)).CoresPeak.ShouldBeNull();
+
+        var mixed = JobMemory.Estimate([Run("j1", Test, 1 * Gb, 2 * Gb, 2), WithCores("j2", 1.5, 2.5, 1)], JobKey.Of(Test, _clone));
+        (mixed.Cores, mixed.CoresPeak, mixed.Runs).ShouldBe((1.5, 2.5, 2));
+    }
+
     [Fact]
     public void TheEstimateIsTheMedianOfTheKeysLastFiveRunsMedians()
     {
