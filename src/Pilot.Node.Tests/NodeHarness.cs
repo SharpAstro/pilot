@@ -221,6 +221,10 @@ internal sealed class NodeHarness : IAsyncDisposable
             // So is the flight sweep's: it tells the keeper of the Opus count what this node runs, and would free a slot a test had just taken.
             await app.Services.GetRequiredService<Pilot.Node.Flights.FlightAdvance>().FirstSweep.WaitAsync(cancellationToken);
             Took("flight sweep's first sweep", phase);
+            // So is the repo watch's first pass: it runs on a pool thread and reads every repo the flights' folders lead to, so one after a
+            // test's PutFlight ran worktree list, status and more in the test's own repo while it recorded git runs (#1950).
+            await app.Services.GetRequiredService<Pilot.Node.Flights.RepoWatch>().FirstPass.WaitAsync(cancellationToken);
+            Took("repo watch's first pass", phase);
             return new NodeHarness(app, held, folder, options, agents, delivery) { Workers = workers, Checks = checks, GitHub = github, NuGet = nuget, Summary = summary, Milestoner = milestoner, Splitter = splitter, PrPacing = prPacing, Sent = sent, StopReport = stopReport };
         }
         catch
