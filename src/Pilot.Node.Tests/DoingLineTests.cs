@@ -96,7 +96,7 @@ public sealed class DoingLineTests
         var text = records.Text();
         text.Length.ShouldBeLessThanOrEqualTo(DoingRecords.MaxLength);
         text.ShouldContain("entry-39");
-        text.ShouldNotContain("entry-28 ");
+        text.ShouldNotContain("entry-27 ");
         DoingPrompt.Build(records).ShouldContain("entry-39");
     }
 
