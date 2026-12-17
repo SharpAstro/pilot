@@ -643,8 +643,31 @@ internal sealed partial class PageData
             WizardIssues = wizardIssues,
             Spend = SpendScreen.From(spendData, "today", "test", now),
             FlightSpend = spendData.Flights,
-            Designs = DesignsFor(state, now),
+            Designs = OnNodes(DesignsFor(state, now), [.. Enumerable.Range(0, nodes).Select(i => i == 0 ? Here : new NodeMark($"10.0.0.{i + 8}:47731", $"10.0.0.{i + 8}:47731", $"LE{i}", false))], withNotes: state == "long"),
         };
+    }
+
+    /// <summary>
+    /// The Designs page of a fleet (PIL1164): the designs spread over the nodes, each line carrying its node; with <paramref name="withNotes"/> the second node cannot be read for want of a grant
+    /// and the third is away since a time, its designs as last read. One node leaves the screen as it is.
+    /// </summary>
+    internal static DesignsScreen OnNodes(DesignsScreen screen, IReadOnlyList<NodeMark> nodes, bool withNotes)
+    {
+        if (nodes.Count < 2)
+        {
+            return screen;
+        }
+        var lines = screen.Rows.Select((r, i) => new DesignLine(r, nodes[i % nodes.Count]) { Away = withNotes && nodes.Count > 2 && i % nodes.Count == 2, AwaySince = withNotes && nodes.Count > 2 && i % nodes.Count == 2 ? Now.AddMinutes(-5) : null }).ToArray();
+        List<DesignNodeNote> notes = [];
+        if (withNotes)
+        {
+            notes.Add(new DesignNodeNote(nodes[1], DesignNodeReads.NoGrant(nodes[1])));
+            if (nodes.Count > 2)
+            {
+                notes.Add(new DesignNodeNote(nodes[2], $"{nodes[2].Name} is not answering; its designs are as last read", Now.AddMinutes(-5)));
+            }
+        }
+        return screen with { Lines = lines, Notes = notes };
     }
 
     // The spend pages' data for the flights and legs a state has: a report for each window with a row a flight (and a "-" for what no flight

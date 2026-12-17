@@ -167,7 +167,7 @@ public sealed class FleetDesignsTests
         reads.AskList(force: true);
         await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
-        reads.Screen("live", T0, null).ShouldNotBeNull().Notes.ShouldHaveSingleItem().Why.ShouldContain("not read yet");
+        reads.Screen("live", T0, null).ShouldNotBeNull().Notes.ShouldHaveSingleItem().Why.ShouldContain("not been read");
         never.TrySetCanceled(TestContext.Current.CancellationToken);
     }
 
