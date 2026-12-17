@@ -124,10 +124,11 @@ internal sealed partial class ChatView<TSurface>
                 ? AskButton(key, ask.Id, "answer", "Send answer", () => AnswerAsk(ask.Id, "answer", json.ToJsonString(), $"{key}:answer"))
                 : CardsView<TSurface>.Dead("Send answer"));
             actions.Add(AskButton(key, ask.Id, "deny", "Decline to answer", () => AnswerAsk(ask.Id, "deny", null, $"{key}:deny")));
-            if (!ready)
-            {
-                body.Add(Layout.Builder.Text(questions.Length > 1 ? "Choose an option or write your own for each question." : "Choose an option or write your own.", 11f, WordsInk).Selectable());
-            }
+            // The hint's line stays, blank, once the question has its answer: the panel stands on the chat's bottom edge, so a line less would move the rows
+            // down under the pointer that just picked one.
+            body.Add(ready
+                ? Layout.Builder.Text(" ", 11f, WordsInk)
+                : Layout.Builder.Text(questions.Length > 1 ? "Choose an option or write your own for each question." : "Choose an option or write your own.", 11f, WordsInk).Selectable());
         }
         else
         {
@@ -201,37 +202,42 @@ internal sealed partial class ChatView<TSurface>
         yield return WrappedProse.Of(question.Question, 14f, StrongInk);
         var picks = input.Picks.TryGetValue(q, out var set) ? set : input.Picks[q] = [];
         var other = OtherOf(input, q);
-        for (var i = 0; i < question.Options.Length; i++)
+        if (!question.MultiSelect)
         {
-            var option = question.Options[i];
-            // The mark says whether it is chosen, so colour carries nothing alone: a box for several, a dot for one.
-            var on = picks.Contains(option.Label);
-            var mark = question.MultiSelect ? (on ? "[x] " : "[ ] ") : (on ? "● " : "○ ");
-            var hit = $"{AskKey(ask.Id)}:pick:{q}:{i + 1}";
-            var label = option.Label;
-            // A choice is the library's Chip (on = picked); the mark still says it in words, and a label past the panel ends in an ellipsis with the whole of it on hover.
-            var shown = CardsView<TSurface>.Ellipsize(mark + label, 44);
-            var pill = Layout.Builder.Chip(shown, on, _ =>
+            // A single-choice question is the shared choice list's rows (no second copy of a radio row); the panel keeps the pick, and its one Send answer sends.
+            var rows = question.Options.Select(o => new ListRow(o.Label, o.Label, o.Description, null, false, ListRowKind.Option)).ToList();
+            yield return ChoiceList.Rows(AskKey(ask.Id), q, rows, picks.FirstOrDefault(), false, Marked, Cells, label =>
             {
-                if (question.MultiSelect)
+                picks.Clear();
+                picks.Add(label);
+                // One choice: the words in the Other box would be a second answer, so they go.
+                other.Clear();
+                Changed?.Invoke();
+            });
+        }
+        else
+        {
+            for (var i = 0; i < question.Options.Length; i++)
+            {
+                var option = question.Options[i];
+                var on = picks.Contains(option.Label);
+                var mark = on ? "[x] " : "[ ] ";
+                var hit = $"{AskKey(ask.Id)}:pick:{q}:{i + 1}";
+                var label = option.Label;
+                // A label past the panel ends in an ellipsis with the whole of it on hover.
+                var shown = CardsView<TSurface>.Ellipsize(mark + label, 44);
+                var pill = Layout.Builder.Chip(shown, on, _ =>
                 {
                     if (!picks.Remove(label))
                     {
                         picks.Add(label);
                     }
-                }
-                else
-                {
-                    picks.Clear();
-                    picks.Add(label);
-                    // One choice: the words in the Other box would be a second answer, so they go.
-                    other.Clear();
-                }
-                Changed?.Invoke();
-            }, UiThemes.Current, tooltip: shown == mark + label ? null : label, hit: new HitResult.ButtonHit(hit));
-            yield return option.Description is { Length: > 0 } description
-                ? Layout.Builder.VStack(pill, WrappedProse.Of(description, 12f, WordsInk).Pad(10f, 0f)).WithGap(2f).WStar()
-                : Layout.Builder.VStack(pill).WStar();
+                    Changed?.Invoke();
+                }, UiThemes.Current, tooltip: shown == mark + label ? null : label, hit: new HitResult.ButtonHit(hit));
+                yield return option.Description is { Length: > 0 } description
+                    ? Layout.Builder.VStack(pill, WrappedProse.Of(description, 12f, WordsInk).Pad(10f, 0f)).WithGap(2f).WStar()
+                    : Layout.Builder.VStack(pill).WStar();
+            }
         }
         yield return Layout.Builder.HStack(
                 Layout.Builder.Text("Other", 12f, WordsInk, TextAlign.Near, TextAlign.Center).Selectable().WFixed(56f).HFixed(28f),

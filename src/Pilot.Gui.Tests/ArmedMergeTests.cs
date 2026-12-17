@@ -126,8 +126,8 @@ public sealed class ArmedMergeTests
         var actions = arranged.Select(a => a.Node.Hit).OfType<HitResult.ButtonHit>().Select(b => b.Action).Distinct().ToList();
 
         // The go-around names a leg, so the card also links it (card:c2:leg); its long detail is cut, so a click unfolds it (card:c2:detailtext, PIL191).
-        actions.ShouldBe(["card:c2:title", "card:c2:leg", "card:c2:detailtext", "card:c2:1", "card:c2:2", "card:c2:3", "card:c2:dismiss"], ignoreOrder: true);
-        Words(arranged).ShouldContain("Merge again");
+        actions.ShouldBe(["card:c2:title", "card:c2:leg", "card:c2:detailtext", "card:c2:pick:0:1", "card:c2:pick:0:2", "card:c2:pick:0:3", "Choose one to continue", "card:c2:dismiss"], ignoreOrder: true);
+        string.Join(' ', Words(arranged)).ShouldContain("Merge again");
         // A merge that is not armed any more is a button again: pressing it arms it afresh.
         CardsView<RgbaImage>.StatusLabel(Disarmed().Choices[2]).ShouldBe("Merge again");
     }

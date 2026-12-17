@@ -120,6 +120,7 @@ public sealed partial class Watchtower
                 {
                     Label = o.Label, Verb = Verbs.AnswerAsk, Target = Verbs.WatchtowerTarget,
                     Args = [ask.Id, "answer", new JsonObject { [only.Question] = o.Label }.ToJsonString()],
+                    Consequence = o.Description is { Length: > 0 } d ? (d.EndsWith('.') ? d : d + ".") : null,
                 }));
             }
             choices.Add(new CardChoice { Label = DeclineLabel, Verb = Verbs.AnswerAsk, Target = Verbs.WatchtowerTarget, Args = [ask.Id, "deny"] });

@@ -212,6 +212,8 @@ public sealed class StopGateTests : IDisposable
         (await Decide(Plane, active: true)).ShouldBeNull();
         var choices = Rings().ShouldHaveSingleItem().Choices;
         choices.Select(c => c.Label).ShouldBe(["Tell it to commit", "Tell it to revert them"]);
+        choices[0].Consequence.ShouldNotBeNull().ShouldContain("commit what it left");
+        choices[1].Consequence.ShouldBe(ChoiceConsequences.RevertLine);
         var text = choices[1].Args.ShouldHaveSingleItem();
         choices[1].Verb.ShouldBe(Verbs.Say);
         choices[1].Target.ShouldBe(Verbs.SessionTarget(AgentRows.SessionA));

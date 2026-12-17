@@ -35,6 +35,12 @@ public static class CardContext
             text.AppendLine("detail:");
             Block(text, detail);
         }
+        // The questions and each option by its tag (#953), so a chat about the card answers by tag as the card's own text does.
+        if (card.Questions is { Length: > 0 } questions)
+        {
+            text.AppendLine("questions:");
+            Block(text, string.Join('\n', CardAnswers.Lines(questions)));
+        }
         if (card.Choices.Length > 0)
         {
             text.AppendLine("choices:");
@@ -43,6 +49,16 @@ public static class CardContext
                 var c = card.Choices[i];
                 var command = string.Join(' ', new[] { c.Verb, c.Target }.Concat(c.Args));
                 text.Append(Indent).Append(i + 1).Append(". ").Append(Ascii(OneLine(c.Label))).Append(": ").AppendLine(Ascii(OneLine(command)));
+                // What the choice does next (#953), on its own line under it.
+                if (c.Consequence is { Length: > 0 } consequence)
+                {
+                    text.Append(Indent).Append(Indent).AppendLine(Ascii(OneLine(consequence)));
+                }
+                // What it costs (#955), on the line after the consequence.
+                if (c.Cost is { Length: > 0 } cost)
+                {
+                    text.Append(Indent).Append(Indent).AppendLine(Ascii(OneLine(cost)));
+                }
             }
         }
         if (card.Link is { Length: > 0 } link)

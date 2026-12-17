@@ -66,10 +66,14 @@ internal sealed class NotificationsView<TSurface>(Renderer<TSurface> renderer) :
         RenderLayout(Tree(source, asOf, bounds.Width / Scale.X), bounds, drawFill: Gallery.DrawFill);
     }
 
+    /// <summary>Called before the page draws its cards: the choice lists of the frame before are forgotten, so a card that left holds no keys.</summary>
+    public Action? Drawing { get; set; }
+
     /// <summary>The page as a tree, <paramref name="width"/> design units wide.</summary>
     internal Layout.Node Tree(string source, DateTimeOffset asOf, float width)
     {
         Palette.Use(Night);
+        Drawing?.Invoke();
         var needs = Host.Feed.NeedsYou.Count;
         var history = Host.History.Count;
         var header = TopBar.Build(new PageHeader("Notifications")

@@ -42,6 +42,11 @@ internal static class CardsMarkdown
             {
                 text.AppendLine(Markdown.Text(summary)).AppendLine();
             }
+            // The questions' options by tag (#953), as the row carries them; the numbered choices below stay for pilot answer.
+            if (card.Questions is { Length: > 0 } questions)
+            {
+                text.AppendLine(string.Join("\\\n", CardAnswers.Lines(questions).Select(Markdown.Text))).AppendLine();
+            }
             if (card.Detail is { Length: > 0 } detail)
             {
                 // A hard line break per line, as the plain output keeps the detail's lines.
@@ -62,6 +67,16 @@ internal static class CardsMarkdown
                 {
                     var status = card.Choices[i].Status is { } s ? $" (checks {Markdown.Text(s)})" : "";
                     text.AppendLine($"{i + 1}. {Markdown.Text(card.Choices[i].Label)}{status}: `pilot answer {card.Id} {i + 1}`");
+                    // What the choice does next (#953), indented under its list item.
+                    if (card.Choices[i].Consequence is { Length: > 0 } consequence)
+                    {
+                        text.AppendLine($"   {Markdown.Text(consequence)}");
+                    }
+                    // What it costs (#955), on the line after the consequence.
+                    if (card.Choices[i].Cost is { Length: > 0 } cost)
+                    {
+                        text.AppendLine($"   {Markdown.Text(cost)}");
+                    }
                 }
                 text.AppendLine().AppendLine($"or: `pilot dismiss {card.Id}`").AppendLine();
             }

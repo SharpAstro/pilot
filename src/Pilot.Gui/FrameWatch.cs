@@ -266,6 +266,22 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
                 hash.Add(choice.Verb, StringComparer.Ordinal);
                 hash.Add(choice.Status, StringComparer.Ordinal);
                 hash.Add(choice.Note, StringComparer.Ordinal);
+                hash.Add(choice.Consequence, StringComparer.Ordinal);
+                hash.Add(choice.Cost, StringComparer.Ordinal);
+                hash.Add(choice.Hint, StringComparer.Ordinal);
+                hash.Add(choice.Recommended);
+            }
+            hash.Add(ask.QuestionsAction, StringComparer.Ordinal);
+            foreach (var question in ask.Questions ?? [])
+            {
+                hash.Add(question.Text, StringComparer.Ordinal);
+                foreach (var option in question.Options)
+                {
+                    hash.Add(option.Tag, StringComparer.Ordinal);
+                    hash.Add(option.Label, StringComparer.Ordinal);
+                    hash.Add(option.Explanation, StringComparer.Ordinal);
+                    hash.Add(option.Recommended);
+                }
             }
         }
         foreach (var repo in screen.Repos) hash.Add(repo, StringComparer.Ordinal);
@@ -361,6 +377,22 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
                 hash.Add(choice.Verb, StringComparer.Ordinal);
                 hash.Add(choice.Status, StringComparer.Ordinal);
                 hash.Add(choice.Note, StringComparer.Ordinal);
+                hash.Add(choice.Consequence, StringComparer.Ordinal);
+                hash.Add(choice.Cost, StringComparer.Ordinal);
+                hash.Add(choice.Hint, StringComparer.Ordinal);
+                hash.Add(choice.Recommended);
+            }
+            hash.Add(card.QuestionsAction, StringComparer.Ordinal);
+            foreach (var question in card.Questions ?? [])
+            {
+                hash.Add(question.Text, StringComparer.Ordinal);
+                foreach (var option in question.Options)
+                {
+                    hash.Add(option.Tag, StringComparer.Ordinal);
+                    hash.Add(option.Label, StringComparer.Ordinal);
+                    hash.Add(option.Explanation, StringComparer.Ordinal);
+                    hash.Add(option.Recommended);
+                }
             }
             hash.Add(PullRequestLinks.Of(card) is { } pr && PullRequestLinks.Lists(pullRequests, pr));
             foreach (var link in (ideas ?? IdeasScreen.Empty).LinksIn($"{card.Title}\n{card.Detail}")) hash.Add(link);

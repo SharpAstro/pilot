@@ -126,10 +126,10 @@ public sealed class CardWholeInNotificationsTests
         // The plain choices sit in Dismiss's row as the library's buttons (Notification.Buttons), not in the body.
         // A button label is the choice's whole one.
         var buttons = toast.Buttons.ShouldNotBeNull().Invoke();
-        buttons.Count.ShouldBe(2, "a toast carries two plain choices");
+        buttons.Count.ShouldBe(1, "a list card's toast carries one button, which opens the card (ChoiceListRule)");
         var choices = Squeezed(string.Concat(buttons.SelectMany(Texts)));
-        choices.ShouldContain(Squeezed("Pick option A"));
-        choices.ShouldNotContain(Squeezed("Pick option C"), Case.Sensitive);
+        choices.ShouldContain(Squeezed(ChoiceListRule.ChooseLabel));
+        choices.ShouldNotContain(Squeezed("Pick option A"), Case.Sensitive);
         body.ShouldContain(Squeezed(PilotChrome<RgbaImage>.ToastCutLabel), Case.Sensitive);
         w.Save("card-whole-toast-1920x1080");
 
@@ -166,7 +166,8 @@ public sealed class CardWholeInNotificationsTests
         row.ShouldNotContain("closed", Case.Sensitive, "an open card is drawn open, though the collapsed bar never drew it");
         var regions = new List<ClickableRegion>();
         w.Chrome.PageWidget.CollectPaintedRegions(regions);
-        regions.ShouldContain(r => r.Result.Equals(new HitResult.ButtonHit("card:c26885:3")), "Pick option C answers from the page");
+        // Four choices are a choice list (#953): a row each, and the one action appears once a row is picked.
+        regions.ShouldContain(r => r.Result.Equals(new HitResult.ButtonHit("card:c26885:pick:0:3")), "Pick option C is a row of the list on the page");
 
         // Each option starts a line of its own, at the summary's left edge, one under the other.
         var leaves = w.Leaves();

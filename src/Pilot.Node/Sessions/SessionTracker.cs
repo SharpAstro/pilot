@@ -457,6 +457,7 @@ public sealed class SessionTracker : BackgroundService
             Changed();
         }
         Track(fresh, id, _time.GetUtcNow());
+        RefreshSpentCosts();
         return true;
     }
 
@@ -617,6 +618,8 @@ public sealed class SessionTracker : BackgroundService
                 }
             }
         }
+
+        RefreshSpentCosts();
 
         foreach (var (id, previous) in _rows.ToList())
         {
@@ -831,6 +834,20 @@ public sealed class SessionTracker : BackgroundService
     // Unknown statuses already warned about; read and written under the gate, like the rest of the tracking state.
     private readonly HashSet<string> _unknownStatuses = new(StringComparer.Ordinal);
 
+    // Whether a session tracked since the last RefreshSpentCosts had a new message; under the gate, as the tracking is.
+    private bool _spent;
+
+    // What the choices cost, read again once for a whole look at the sessions and not once a session (each read copies every session's sum): the
+    // open cards are written only where their text moved.
+    private void RefreshSpentCosts()
+    {
+        if (_spent)
+        {
+            _spent = false;
+            _state.RefreshChoiceCosts();
+        }
+    }
+
     private void Track(ClaudeAgentRow agent, string id, DateTimeOffset now)
     {
         if (agent.Pid is not null && agent.Status is { Length: > 0 } status && !SessionStates.IsKnown(status) && _unknownStatuses.Add(status))
@@ -929,7 +946,11 @@ public sealed class SessionTracker : BackgroundService
         {
             // The round is the leg's go-around count when the ledger first sees the session, which is as it starts.
             var round = joined is { Flight: { } code, Leg: { } leg } ? _state.Legs(code).FirstOrDefault(l => l.Name == leg)?.GoArounds ?? 0 : 0;
-            Ledger.Record(agent.SessionId, agent.Name, joined, SpendRoles.Of(agent.Name, joined.Role), round, spend, now);
+            if (Ledger.Record(agent.SessionId, agent.Name, joined, SpendRoles.Of(agent.Name, joined.Role), round, spend, now))
+            {
+                // A message changed what a choice costs (#955): read again once every session of this look is in (RefreshSpentCosts).
+                _spent = true;
+            }
         }
         var built = SessionRowBuilder.Build(agent, facts, record, repo, joined, Hooks.Of(agent.SessionId), Reports.Of(agent.SessionId),
             JobRecordOf(agent),

@@ -94,7 +94,7 @@ internal sealed class TerminalInput<TSurface>(
     /// <summary>
     /// The chords that are not a page bar entry's own Ctrl+digit, as zero-size nodes for the page bar's row: the plain digit of every
     /// page and '$' for Spend (a plain key, so a field that has the keyboard types it), Ctrl+S (Sessions and its say box), Ctrl+T
-    /// (Chat and its box), Alt+Left and Alt+Right (history), Backspace (back), q and Ctrl+C (quit). The flight wizard's Ctrl+Enter is
+    /// (Chat and its box), Alt+Down (the next choice list of the cards panel takes the keys), Alt+Left and Alt+Right (history), Backspace (back), q and Ctrl+C (quit). The flight wizard's Ctrl+Enter is
     /// declared on the wizard's own nodes.
     /// </summary>
     public IReadOnlyList<Layout.Node> Chords()
@@ -116,6 +116,17 @@ internal sealed class TerminalInput<TSurface>(
             focus.Focus(sessions.SayInput);
         });
         Declare("chat", InputKey.T, InputModifier.Ctrl, OntoChat);
+        // The cards panel's lists: Alt+Down gives the keys to the next list (the one clicked has them already); Up, Down, Enter and Esc are then its.
+        Declare("card-list", InputKey.Down, InputModifier.Alt, () => chrome.Cards.Lists.TakeNext());
+        // While a list has the keys and no field has the keyboard, its four keys are declared too, so they are the list's; with none they are not declared and
+        // the pages' own list keys work. The frame declares them again each time, so a field taking the keyboard or Esc letting go changes them at once.
+        if (focus.Current is null && chrome.Cards.Lists.KeysOn is not null)
+        {
+            foreach (var key in new[] { InputKey.Up, InputKey.Down, InputKey.Enter, InputKey.Escape })
+            {
+                Declare($"card-list-{key}", key, InputModifier.None, () => chrome.Cards.Lists.HandleKey(key, field => focus.Focus(field)));
+            }
+        }
         Declare("back-alt", InputKey.Left, InputModifier.Alt, () => chrome.Back());
         Declare("forward-alt", InputKey.Right, InputModifier.Alt, () => chrome.Forward());
         Declare("back", InputKey.Backspace, InputModifier.None, () => chrome.Back());

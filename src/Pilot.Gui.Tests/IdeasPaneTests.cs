@@ -278,7 +278,7 @@ public sealed class IdeasPaneTests
         var card = new CardRow
         {
             Id = "c7", Bin = CardBin.ForYou, Kind = CardKinds.IdeaRepo, Subject = "node", Title = "Where does “Dither the preview” belong?",
-            Choices = [new CardChoice { Label = "File in tianwen", Verb = "x", Target = "x" }, new CardChoice { Label = "File in DIR.Lib", Verb = "x", Target = "x" }],
+            Choices = [new CardChoice { Label = "File in tianwen", Verb = "x", Target = "x", Consequence = "Files it there as an issue." }, new CardChoice { Label = "File in DIR.Lib", Verb = "x", Target = "x" }],
             At = Live.At, State = CardState.Open,
         };
         var answered = new List<(string Id, int Number)>();
@@ -291,6 +291,7 @@ public sealed class IdeasPaneTests
         var spoken = Spoken(renderer, chrome, screen);
         spoken.ShouldContain("File in tianwen");
         spoken.ShouldContain("File in DIR.Lib");
+        spoken.ShouldContain("Files it there as an issue.", Case.Sensitive, "each button says what it does under it, as on the cards panel");
 
         Click(regions, "ideas:ask:c7:2");
         answered.ShouldBe([("c7", 2)]);
@@ -321,9 +322,14 @@ public sealed class IdeasPaneTests
         spoken.ShouldContain("Show ideas in a rail pane");
 
         var regions = Regions(chrome, screen);
-        Actions(regions).Where(a => a.StartsWith("ideas:ask:c9", StringComparison.Ordinal)).ShouldBe(["ideas:ask:c9:1", "ideas:ask:c9:2", "ideas:ask:c9:3"]);
+        // Three choices are the shared choice list (#953): the merge is preselected, a click on a row only picks it, and the one action sends.
+        Actions(regions).Where(a => a.StartsWith("ideas:ask:c9", StringComparison.Ordinal)).ShouldBe(["ideas:ask:c9:pick:0:1", "ideas:ask:c9:pick:0:2", "ideas:ask:c9:pick:0:3", "ideas:ask:c9:1"]);
         Click(regions, "ideas:ask:c9:1");
         answered.ShouldBe([1]);
+        Click(regions, "ideas:ask:c9:pick:0:3");
+        answered.ShouldBe([1]);
+        Click(Regions(chrome, screen), "ideas:ask:c9:3");
+        answered.ShouldBe([1, 3]);
     }
 
     [Fact]

@@ -421,6 +421,9 @@ public sealed class PullRequestActionsTests
         var panel = Layout.Engine.Arrange(chrome.Cards.Build(cards), new Rect<float>(0, 0, CardsView<RgbaImage>.Width, 1400f), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
         Click(panel, "card:c1:1");
         Click(panel, "card:c3:1");
+        // c2 offers two long choices, so it is a list: the first row is picked, then its one action sends it.
+        Click(panel, "card:c2:pick:0:1");
+        panel = Layout.Engine.Arrange(chrome.Cards.Build(cards), new Rect<float>(0, 0, CardsView<RgbaImage>.Width, 1400f), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
         Click(panel, "card:c2:1");
         var fromCards = answered.ToList();
         fromCards.ShouldBe([("c1", 1), ("c3", 1), ("c2", 1)]);

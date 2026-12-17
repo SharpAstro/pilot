@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
 
+using Pilot.Node.Flights;
+
 namespace Pilot.Node.Tests;
 
 /// <summary>
@@ -19,6 +21,11 @@ internal static class CardLint
         public const string ButtonEllipsis = "button ends in an ellipsis";
         public const string ChoiceProse = "choice prose repeats the buttons";
         public const string NoAction = "Ring or ForYou kind with no action";
+        public const string ConsequenceMissing = "choice with no consequence line";
+        public const string ConsequenceLength = "consequence over 160 characters";
+        public const string ConsequenceSentence = "consequence not a full sentence";
+        public const string ConsequenceRepeatsLabel = "consequence says the label again";
+        public const string ConsequenceVague = "consequence names no result";
     }
 
     /// <summary>The longest title a person reads at a glance.</summary>
@@ -74,6 +81,43 @@ internal static class CardLint
 
     /// <summary>What breaks the rules of the first line of a card's body.</summary>
     public static IEnumerable<string> FirstLine(string line) => Words(line);
+
+    /// <summary>The words that promise nothing the person can check (#955): a result they would have to guess.</summary>
+    private static readonly Regex Vague = new(@"\b(?:handles|processes|deals with|takes care of|does the needful|as needed|as appropriate|somehow)\b", RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// What breaks the consequence rules (#953): present, a full sentence (a capital, a full stop), within <see cref="ChoiceConsequences.MaxLength"/>
+    /// characters, not the label said again, no banned or vague word. <paramref name="line"/> null is the missing rule.
+    /// </summary>
+    public static IEnumerable<string> Consequence(string? label, string? line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            yield return Rules.ConsequenceMissing;
+            yield break;
+        }
+        var text = line.Trim();
+        if (text.Length > ChoiceConsequences.MaxLength)
+        {
+            yield return Rules.ConsequenceLength;
+        }
+        if (!char.IsUpper(text[0]) || text[^1] is not ('.' or '!' or '?') || !text.Contains(' '))
+        {
+            yield return Rules.ConsequenceSentence;
+        }
+        if (label is { Length: > 0 } && string.Equals(text.TrimEnd('.', '!'), label.Trim().TrimEnd('.', '!'), StringComparison.OrdinalIgnoreCase))
+        {
+            yield return Rules.ConsequenceRepeatsLabel;
+        }
+        if (Vague.IsMatch(text))
+        {
+            yield return Rules.ConsequenceVague;
+        }
+        foreach (var word in Words(text))
+        {
+            yield return word;
+        }
+    }
 
     /// <summary>What breaks the button rules: two to five words, no ellipsis, no banned word. An interpolated part (<c>§</c>) counts as one word.</summary>
     public static IEnumerable<string> Button(string label)

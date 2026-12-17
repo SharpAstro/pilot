@@ -1,0 +1,833 @@
+# Every card kind of CardKindCatalog with the choices it offers and their consequence lines (#953).
+# Refresh with: PowerShell `$env:PILOT_UPDATE_GOLDEN='1'; dotnet test Pilot.Node.Tests -c Release --filter FullyQualifiedName~ChoiceConsequencesTests` (or set it on a pilot run).
+
+account-limit [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+  lift-limit: Lifts the limit for now so work can go on. It comes back at the next reset.
+
+admission-cycle [Handled]
+  (no choice names a verb in its raising call)
+
+adopt-at-risk [ForYou]
+  ground: Holds the flight: no new leg starts until you let it fly. A leg already flying finishes.
+
+adopt-comment-refused [Handled]
+  (no choice names a verb in its raising call)
+
+adopted [Handled]
+  (no choice names a verb in its raising call)
+
+archive-held [Handled]
+  (no choice names a verb in its raising call)
+
+archive-sweep [Handled]
+  (no choice names a verb in its raising call)
+
+assistant-ask [ForYou]
+  (no choice names a verb in its raising call)
+
+autopilot-merge-refused [Ring|ForYou]
+  rerun-checks: Runs the failed checks again on the same commit. You see them pending, then passing or failing.
+  open-pr: Pushes the flight's branch and opens its pull request if it has none. You see its checks and review on the flight.
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+autopilot-ran [Handled]
+  (no choice names a verb in its raising call)
+
+autopilot-repeat [Handled]
+  (no choice names a verb in its raising call)
+
+bench-result [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+bench-worktrees-left [Handled]
+  (no choice names a verb in its raising call)
+
+branch-kept [ForYou|Handled]
+  branch-retry: Tries the branch delete again at the next sweep. You see the card close once it is gone.
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+branch-sweep [Handled]
+  (no choice names a verb in its raising call)
+
+busy-process [Ring]
+  end-stray: Ends the process with the command shown. It stops at once and you see the card close.
+
+card-resolved [Handled]
+  (no choice names a verb in its raising call)
+
+checks-rerun [Handled]
+  (no choice names a verb in its raising call)
+
+ci-cap [ForYou]
+  ci-budget: Answers the budget question and lets the node act on it. You see the flight push, land or split.
+  "Allow more CI time" (ci-budget continue): Allows one more CI budget and lets the flight push again. You see its checks run.
+  "Land the green legs" (ci-budget land-green): Keeps pushes stopped and tells the watchtower to land only the legs that pass. You see the answer on the flight.
+  "Break it up" (ci-budget split): Keeps pushes stopped and tells the watchtower to split the flight into smaller ones. You see the answer on the flight.
+
+ci-cap-answered [Handled]
+  (no choice names a verb in its raising call)
+
+closed-landed [Handled]
+  (no choice names a verb in its raising call)
+
+closed-with-work [Ring]
+  land: Lands the flight now: its plane is removed and the flight is closed. You see it under landed flights.
+
+conflict-decision [Ring]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+connection-released [Handled]
+  (no choice names a verb in its raising call)
+
+connection-withdrawn [Handled]
+  (no choice names a verb in its raising call)
+
+design-mirror-failed [Handled]
+  (no choice names a verb in its raising call)
+
+design-oversize [ForYou]
+  open-pr: Pushes the flight's branch and opens its pull request if it has none. You see its checks and review on the flight.
+
+designer-say-failed [ForYou]
+  design-say: Sends your words to the design's session, which answers in its chat. You see its reply there.
+
+digest [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+disconnected [Handled]
+  (no choice names a verb in its raising call)
+
+disk-low [ForYou]
+  set: Changes the setting on this node. You see the new value in settings.
+  "Lower the disk alert" (set disk-alert-gb): Changes the free space at which the node warns you. You see the new value in settings.
+
+disk-swept [Handled]
+  (no choice names a verb in its raising call)
+
+done-worker-ended [Handled]
+  (no choice names a verb in its raising call)
+
+drop-unexplained [Handled|Ring]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+duplicate-flights [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+  withdraw-flight: Withdraws the flight and frees its code and folder. You see it gone from the board.
+
+duplicate-planner-ended [Handled]
+  (no choice names a verb in its raising call)
+
+duplicate-worker-ended [Handled]
+  (no choice names a verb in its raising call)
+
+failure-alert [Ring]
+  flight-priority: Sets the flight's priority on its issue. You see the new level on the flight.
+
+failure-investigation [ForYou]
+  (no choice names a verb in its raising call)
+
+failure-released [Handled]
+  (no choice names a verb in its raising call)
+
+failure-retried [Handled]
+  (no choice names a verb in its raising call)
+
+flight-issue-closed [ForYou]
+  unground: Lets the flight fly again. You see its next leg start.
+  withdraw-flight: Withdraws the flight and frees its code and folder. You see it gone from the board.
+
+flight-on-hold [Handled]
+  (no choice names a verb in its raising call)
+
+flown-elsewhere [Handled]
+  (no choice names a verb in its raising call)
+
+folded [Handled]
+  (no choice names a verb in its raising call)
+
+follow-up-no-flight [ForYou]
+  create-flight: Makes a flight for the issue, with its own folder and branch. You see it on the board.
+
+follow-up-pr [Handled]
+  (no choice names a verb in its raising call)
+
+github-unreachable [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+go-around-cap [Ring]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+grant-asked [Ring]
+  answer-grant: Answers the other node's request for access. It gets what you allowed and you see it on the nodes list.
+  "Allow SE2 to run commands" (answer-grant id-1 allow): Lets the other node run commands here until you take that back. You see it on the nodes list.
+  "Refuse SE2" (answer-grant id-1 deny): Refuses the other node's request; it can run nothing here. You see the card close.
+
+grounded-sessions-ended [Handled]
+  (no choice names a verb in its raising call)
+
+holding-cleared [Handled]
+  (no choice names a verb in its raising call)
+
+holding-timeout [Ring]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+  land: Lands the flight now: its plane is removed and the flight is closed. You see it under landed flights.
+  "Clear the hold and merge" (merge abc squash): Ends the flight's hold with its notes not made and queues the merge. You see it merged on the flight, which then lands.
+
+human-verification [ForYou]
+  (no choice names a verb in its raising call)
+
+human-verification-refused [Handled]
+  (no choice names a verb in its raising call)
+
+idea-conflict [ForYou]
+  (no choice names a verb in its raising call)
+
+idea-repo [ForYou]
+  note-idea: Keeps the words as an idea; nothing runs. You see it in the ideas list.
+
+investigation [Handled]
+  (no choice names a verb in its raising call)
+
+investigation-allowance [Handled]
+  (no choice names a verb in its raising call)
+
+investigation-join [Handled]
+  (no choice names a verb in its raising call)
+
+investigation-start [Handled]
+  (no choice names a verb in its raising call)
+
+investigator-bound [Ring]
+  allow-investigations: Allows more investigations today. You see the next one start.
+
+investigator-ring [Ring]
+  tell: Sends your words to the watchtower, which answers in its chat. You see its reply there.
+
+issue-left-open [ForYou]
+  (no choice names a verb in its raising call)
+
+job-bench-busy [Ring]
+  say: Tells the job's owner what holds the processor. You see the job start once it is free.
+
+job-idle [ForYou]
+  cancel-job: Cancels the running job. It stops at once and the next job in the queue starts.
+
+job-kept-ended [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+job-long [Ring]
+  cancel-job: Cancels the running job. It stops at once and the next job in the queue starts.
+
+job-told-unanswered [Ring]
+  say: Tells the job's owner again that the job ended. You see it work on the result, or the card again.
+
+job-untold [Ring]
+  say: Tries to tell the job's owner once more. You see the card close if the words get through.
+
+laid-on-base [Handled]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+landed [Handled]
+  (no choice names a verb in its raising call)
+
+landed-follow-up-no-flight [ForYou]
+  ensure-follow-ups: Makes a flight for each follow-up that has none. You see them on the board.
+
+lay-failed [ForYou]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+leg-cap [ForYou|Handled]
+  remove-leg: Removes the leg from the flight; nothing of it runs. You see the legs after it keep their order.
+
+leg-failed [Ring]
+  hold-for-follow-up: Holds the leg until the follow-up it needs has landed, and stops its worker. You see it waiting on that flight.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+leg-follow-up-landed [Handled]
+  (no choice names a verb in its raising call)
+
+leg-held-for-unblocker [Handled]
+  (no choice names a verb in its raising call)
+
+leg-holding [Handled]
+  (no choice names a verb in its raising call)
+
+leg-no-go [Ring]
+  remove-leg: Removes the leg from the flight; nothing of it runs. You see the legs after it keep their order.
+  plan-flight: Starts a planner for the flight, which breaks the issue into legs. You see the legs when it is done.
+  "Correct parser" (plan-flight correct=parser): Starts a planner that corrects this one leg; the others stay. You see the leg changed when it is done.
+
+leg-removed [Handled]
+  (no choice names a verb in its raising call)
+
+leg-replaced [Handled]
+  (no choice names a verb in its raising call)
+
+leg-retired [Handled]
+  (no choice names a verb in its raising call)
+
+leg-self-finished [Handled]
+  (no choice names a verb in its raising call)
+
+leg-stale [Handled]
+  (no choice names a verb in its raising call)
+
+leg-ticker-started [Handled]
+  (no choice names a verb in its raising call)
+
+leg-validating [Handled]
+  (no choice names a verb in its raising call)
+
+machine-restart [ForYou|Handled]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+maintenance-first-run [ForYou]
+  set: Changes the setting on this node. You see the new value in settings.
+
+maintenance-run [Handled]
+  (no choice names a verb in its raising call)
+
+merge-armed-by-node [Handled]
+  (no choice names a verb in its raising call)
+
+merge-dropped [ForYou]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+merge-taken-back [Handled]
+  (no choice names a verb in its raising call)
+
+merged-hold [Ring]
+  disconnect: Ends the wait on the other flight. The flight flies when nothing else holds it.
+
+merged-under-leg [ForYou]
+  (no choice names a verb in its raising call)
+
+model-cap [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+  lift-limit: Lifts the limit for now so work can go on. It comes back at the next reset.
+
+move-failed [Ring]
+  move-flight: Hands the flight to another node, which flies it from here. You see it there once it has arrived.
+
+moved-away [Handled]
+  (no choice names a verb in its raising call)
+
+next-step [Ring|Handled]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+node-down [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+node-in-job [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+node-label-refused [Handled]
+  (no choice names a verb in its raising call)
+
+node-restart-loop [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+not-landed [Ring]
+  land: Lands the flight now: its plane is removed and the flight is closed. You see it under landed flights.
+  open-pr: Pushes the flight's branch and opens its pull request if it has none. You see its checks and review on the flight.
+
+notes-unmade [Ring]
+  clear: Ends the flight's hold with its notes not made; no session starts. You see its pull request go on to the merge.
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+open-pr-review-failed [ForYou]
+  (no choice names a verb in its raising call)
+
+open-pr-review-started [Handled]
+  (no choice names a verb in its raising call)
+
+open-pr-review-waits [Handled]
+  (no choice names a verb in its raising call)
+
+outside-review-unavailable [Handled]
+  (no choice names a verb in its raising call)
+
+over-budget [Ring]
+  extend-budget: Raises the leg's budget. Its worker never stopped and works on; you see the new budget on the leg.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+  "Raise the budget" (extend-budget 900): Raises the leg's budget. Its worker never stopped and works on; you see the new budget on the leg.
+
+overlap [Ring]
+  fold: Folds this flight into the one it overlaps and retires it. Its branch is kept and you see it closed.
+  connect-overlap: Holds this flight until the one it overlaps has landed. You see it waiting, then flying once that lands.
+  separate: Lets both flights fly in parallel and answers the overlap. You see the card close and both go on.
+
+overlap-connected [Handled]
+  (no choice names a verb in its raising call)
+
+overlap-landed [Handled]
+  (no choice names a verb in its raising call)
+
+overlap-parallel [Handled]
+  (no choice names a verb in its raising call)
+
+owner-decision [ForYou]
+  (no choice names a verb in its raising call)
+
+package-late [Ring]
+  fly-anyway: Stops waiting for the package and flies the flight now. It may fail to build if the package is still missing.
+
+peer-away [Handled]
+  (no choice names a verb in its raising call)
+
+peer-back [Handled]
+  (no choice names a verb in its raising call)
+
+person-session [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+persons-word [Handled]
+  (no choice names a verb in its raising call)
+
+pilot-md-too-long [Ring]
+  plan-flight: Starts a planner for the flight, which breaks the issue into legs. You see the legs when it is done.
+
+plan-stalled [Ring|Handled]
+  plan-flight: Starts a planner for the flight, which breaks the issue into legs. You see the legs when it is done.
+
+plane-left [Handled]
+  (no choice names a verb in its raising call)
+
+planned [ForYou|Handled]
+  (no choice names a verb in its raising call)
+
+planner-ended [Handled]
+  (no choice names a verb in its raising call)
+
+planner-started [Handled]
+  (no choice names a verb in its raising call)
+
+poller-caller [Ring]
+  end-poller: Ends the process that is calling too often. It stops at once and you see the card close.
+
+poller-ended [Handled]
+  (no choice names a verb in its raising call)
+
+pr-checks-failed [Ring]
+  fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+pr-closed-issue [ForYou]
+  close-pr: Closes the pull request unmerged. You see it closed on GitHub, and its work stays on the branch.
+  keep-pr: Keeps the pull request open without changes and stops asking about it. You see the card close.
+
+pr-fix-author-holds [Handled]
+  (no choice names a verb in its raising call)
+
+pr-fix-capped [Ring]
+  allow-round: Starts a fixer for one more round on the pull request. You see its commits, then a new review.
+
+pr-fix-ended [ForYou]
+  fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
+  push-fix: Pushes the fixer's commits to the pull request's branch. You see a new head and a new review.
+  review-pr: Starts a reviewer on the pull request at its current commit. You see its verdict on the card.
+
+pr-fix-failed [ForYou]
+  fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
+  "Start the fixer again" (fix-pr): Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
+  "Redo the last leg" on a flight's PR (fix-pr): Starts the flight's last leg again with the findings and your answer; no fixer starts. You see its worker, then a new review.
+
+pr-fix-follow-up [Handled]
+  (no choice names a verb in its raising call)
+
+pr-fix-follow-up-conflict [ForYou]
+  (no choice names a verb in its raising call)
+
+pr-fix-follow-up-failed [ForYou]
+  (no choice names a verb in its raising call)
+
+pr-fix-follow-up-settled [Handled]
+  (no choice names a verb in its raising call)
+
+pr-fix-head-moved [ForYou]
+  (no choice names a verb in its raising call)
+
+pr-fix-left [Handled]
+  (no choice names a verb in its raising call)
+
+pr-fix-offer [ForYou]
+  fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
+
+pr-fix-pushed-unreviewed [ForYou]
+  review-pr: Starts a reviewer on the pull request at its current commit. You see its verdict on the card.
+
+pr-fix-queued [Handled]
+  (no choice names a verb in its raising call)
+
+pr-fix-started [Handled]
+  (no choice names a verb in its raising call)
+
+pr-fixer-finished [Handled]
+  (no choice names a verb in its raising call)
+
+pr-fixer-work-held [ForYou]
+  keep-fix-patch: Saves the fixer's uncommitted work as a patch file and clears its folder. You see the pull request go on.
+  review-pr: Starts a reviewer on the pull request at its current commit. You see its verdict on the card.
+  "Keep as a patch" (keep-fix-patch): Saves the fixer's uncommitted work as a patch file and clears its folder. You see the pull request go on.
+  "Hand to a new fixer" (keep-fix-patch fix): Saves the last fixer's work as a patch, clears its folder and starts a new fixer with it. You see the new fixer's commits.
+
+pr-fixer-work-patched [Handled]
+  (no choice names a verb in its raising call)
+
+pr-marks-refused [Handled]
+  (no choice names a verb in its raising call)
+
+pr-ready [Ring]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+pr-ready-restore-failed [Ring]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+pr-ready-restored [Handled]
+  (no choice names a verb in its raising call)
+
+pr-recheck [Handled]
+  (no choice names a verb in its raising call)
+
+pr-recheck-conflicts [ForYou]
+  (no choice names a verb in its raising call)
+
+pr-recheck-failed [ForYou]
+  (no choice names a verb in its raising call)
+
+pr-review-design [Ring]
+  fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
+  "Answer in your own words" on a flight's PR (fix-pr): Starts the flight's last leg again with the findings and your answer; no fixer starts. You see its worker, then a new review.
+
+pr-review-design-settled [Handled]
+  (no choice names a verb in its raising call)
+
+pr-review-head-carried [Handled]
+  (no choice names a verb in its raising call)
+
+pr-review-left [Handled]
+  (no choice names a verb in its raising call)
+
+pr-review-lost [ForYou]
+  review-pr: Starts a reviewer on the pull request at its current commit. You see its verdict on the card.
+
+pr-review-merge [ForYou]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+pr-review-no-fixer [Ring]
+  fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
+
+pr-review-posted [Handled]
+  (no choice names a verb in its raising call)
+
+pr-review-queue-dropped [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+pr-review-queue-refused [ForYou]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+pr-review-queued [Handled]
+  (no choice names a verb in its raising call)
+
+pr-review-ready [ForYou]
+  post-review: Posts the review on the pull request as a comment. You see it there, and the fix rounds follow from it.
+
+pr-review-restarted [Handled]
+  (no choice names a verb in its raising call)
+
+pr-review-started [Handled]
+  (no choice names a verb in its raising call)
+
+pr-review-wait [ForYou]
+  fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+pr-review-waiting [Handled|ForYou]
+  review-pr: Starts a reviewer on the pull request at its current commit. You see its verdict on the card.
+
+pr-waits-for-legs [Handled]
+  (no choice names a verb in its raising call)
+
+push-blocked [Ring]
+  finish-leg: Marks the leg finished and runs its check. You see it done, or the check's failure on the card.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+  "Overwrite origin's branch" (finish-leg pushed-with-lease abc): Replaces origin's branch with the plane's: commits only on origin's are lost. Refused if origin has moved since. You see the leg done.
+  "Merge origin's branch in" (finish-leg merged-with-origin): Merges origin's branch into the plane and pushes; nothing is overwritten. A conflict starts the leg again. You see the leg done.
+
+push-diverged [ForYou]
+  open-pr: Pushes the flight's branch and opens its pull request if it has none. You see its checks and review on the flight.
+
+push-unsent [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+queue-dropped [ForYou|Handled]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+queue-runs-cancelled [Handled]
+  (no choice names a verb in its raising call)
+
+queue-timeout-requeued [Handled]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+queued [Handled]
+  (no choice names a verb in its raising call)
+
+ready-to-lay [ForYou]
+  open-pr: Pushes the flight's branch and opens its pull request if it has none. You see its checks and review on the flight.
+
+rebase-only [Handled]
+  (no choice names a verb in its raising call)
+
+rebased-on-base [Handled]
+  (no choice names a verb in its raising call)
+
+reboot [Handled]
+  (no choice names a verb in its raising call)
+
+reboot-ready [ForYou]
+  reboot: Makes the node ready for a reboot: it saves its sessions and holds new work. You see when it is ready.
+  "Cancel reboot" (reboot cancel): Cancels the reboot: the node ends maintenance and starts again the sessions it saved. You see them working.
+  "Resume sessions" (reboot done): Ends maintenance after the reboot and starts again the sessions the node saved. You see them working.
+
+received [Handled]
+  (no choice names a verb in its raising call)
+
+removal-held [Handled]
+  (no choice names a verb in its raising call)
+
+repo-setup [Handled]
+  (no choice names a verb in its raising call)
+
+restart [Handled]
+  (no choice names a verb in its raising call)
+
+review-changes [Ring]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+review-fix-round [Handled]
+  (no choice names a verb in its raising call)
+
+review-fix-round-waiting [Handled]
+  (no choice names a verb in its raising call)
+
+review-kept [Handled]
+  (no choice names a verb in its raising call)
+
+review-loop [Ring]
+  review: Records the verdict on the flight's pull request; no reviewer starts. You see it on the flight.
+  allow-round: Starts a fixer for one more round on the pull request. You see its commits, then a new review.
+  "Pass with notes" (review pass passed with the findings noted): Passes the review over its findings and starts no reviewer. You see the merge offered once the checks pass.
+  "Allow one more round" on a flight's PR (allow-round the watchtower allowed it): Starts the flight's last leg again with the findings and your answer; no fixer starts. You see its worker, then a new review.
+
+review-notes [ForYou|Handled]
+  (no choice names a verb in its raising call)
+
+review-notes-cap [Ring]
+  clear: Ends the flight's hold with its notes not made; no session starts. You see its pull request go on to the merge.
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+  "Land it without the notes" (clear the owner's word): Ends the flight's hold with its notes not made; no session starts. You see its pull request go on to the merge.
+
+review-stalled [Ring|Handled]
+  start-review: Starts a reviewer on the flight's pull request at its current commit. You see its verdict on the flight.
+
+review-start-retried [Handled]
+  (no choice names a verb in its raising call)
+
+routed [Handled]
+  (no choice names a verb in its raising call)
+
+second-flight-made [Handled]
+  (no choice names a verb in its raising call)
+
+session-compacted [Handled]
+  (no choice names a verb in its raising call)
+
+session-waiting [Ring|ForYou]
+  say: Sends your words to the waiting session, which carries on from them. You see the card close once it works again.
+
+sibling-behind [ForYou]
+  sync-repos: Fetches every tracked repository. You see their state on the repos list.
+
+sibling-pulled [Handled]
+  (no choice names a verb in its raising call)
+
+spend-alert [Handled]
+  (no choice names a verb in its raising call)
+
+stale-acted [Handled]
+  (no choice names a verb in its raising call)
+
+start-cause [Ring]
+  start-leg: Starts the leg's worker on the flight's branch. You see it flying and its steps done one by one.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+  plan-flight: Starts a planner for the flight, which breaks the issue into legs. You see the legs when it is done.
+  setup: Runs the setup that fixes this. You see the card close when it holds.
+
+start-failed [Ring|Handled]
+  start-leg: Starts the leg's worker on the flight's branch. You see it flying and its steps done one by one.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+  plan-flight: Starts a planner for the flight, which breaks the issue into legs. You see the legs when it is done.
+
+stop-unconfirmed [Ring]
+  end-session: Ends the session. Its work so far stays; you see it stopped on the list.
+
+stopped-uncommitted [Ring]
+  say: Tells the session to commit what it left. You see the card close once the plane is clean.
+  "Tell it to commit" (say Commit real work): Tells the session to commit what it left. You see the card close once the plane is clean.
+  "Tell it to revert them" (say Revert these scratch edits): Tells the session to revert its edits to those files; the edits are lost. You see the card close once the plane is clean.
+  "Tell it to delete them" (say Delete these untracked files): Tells the session to delete the files it left; they are lost. You see the card close once the plane is clean.
+
+stopped-unpushed [Ring]
+  say: Tells the session to push its commits. You see the card close once they are on the remote.
+
+store [Ring|ForYou]
+  note-idea: Keeps the words as an idea; nothing runs. You see it in the ideas list.
+
+stray-killed [Handled]
+  (no choice names a verb in its raising call)
+
+stray-process [ForYou]
+  end-stray: Ends the process with the command shown. It stops at once and you see the card close.
+
+stray-session [Ring]
+  stop: Ends the session now, and any work it has not saved is lost. You see it gone from the list.
+
+ticker-sent-round [Handled]
+  (no choice names a verb in its raising call)
+
+toasts-broken [ForYou]
+  set: Changes the setting on this node. You see the new value in settings.
+  "Turn toasts off" (set toasts off): Stops the desktop toasts of this node. The cards stay here, and settings turns the toasts on again.
+
+turns-outage [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+unpushed-head [ForYou]
+  open-pr: Pushes the flight's branch and opens its pull request if it has none. You see its checks and review on the flight.
+
+untouched-findings [Handled]
+  (no choice names a verb in its raising call)
+
+update [Ring|ForYou|Handled]
+  update: Installs the new version and restarts the node. Running jobs are kept; you see the new version number.
+  note-idea: Keeps the words as an idea; nothing runs. You see it in the ideas list.
+
+usage-high [Handled]
+  (no choice names a verb in its raising call)
+
+usage-week [ForYou]
+  ground: Holds the flight: no new leg starts until you let it fly. A leg already flying finishes.
+  set: Changes the setting on this node. You see the new value in settings.
+
+validation-stalled [Ring|Handled]
+  start-leg: Starts the leg's worker on the flight's branch. You see it flying and its steps done one by one.
+  remove-leg: Removes the leg from the flight; nothing of it runs. You see the legs after it keep their order.
+  "Start without validation" (start-leg anyway): Starts the leg's worker now, without what it waited for. You see it flying, or failing if that was needed.
+
+wait-followed [Handled]
+  (no choice names a verb in its raising call)
+
+watchtower []
+  (no choice names a verb in its raising call)
+
+watchtower-ask [ForYou]
+  answer-ask: Answers the watchtower's request. You see it go on with the work.
+  "Allow once" (answer-ask id-1 allow): Lets this one call run, and nothing else. You see the watchtower carry on with it.
+  "Always allow" (answer-ask id-1 always): Lets this call run now and keeps a rule so the same kind of call is never asked again. You can revoke the rule in the chat.
+  "Deny it" (answer-ask id-1 deny): Refuses the call or the question; nothing runs. The watchtower is told and works another way.
+
+watchtower-churning [ForYou]
+  (no choice names a verb in its raising call)
+
+watchtower-down [Ring]
+  restart-watchtower: Starts a fresh watchtower and stops the old one. You see it up on the status line.
+  setup: Runs the setup that fixes this. You see the card close when it holds.
+
+watchtower-duplicate [Handled]
+  (no choice names a verb in its raising call)
+
+watchtower-parked [Handled]
+  (no choice names a verb in its raising call)
+
+watchtower-refused [Ring]
+  done-checked: Records the refused command as seen. Nothing is run; you see the card close.
+  allow-round: Starts a fixer for one more round on the pull request. You see its commits, then a new review.
+
+watchtower-resumed [Handled]
+  (no choice names a verb in its raising call)
+
+watchtower-started [Handled]
+  (no choice names a verb in its raising call)
+
+watchtower-still-full [ForYou]
+  restart-watchtower: Starts a fresh watchtower and stops the old one. You see it up on the status line.
+
+watchtower-stopped [Ring|Handled]
+  restart-watchtower: Starts a fresh watchtower and stops the old one. You see it up on the status line.
+
+watchtower-tools-missing [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+watchtower-waits [Handled]
+  (no choice names a verb in its raising call)
+
+withdrawn [Handled]
+  (no choice names a verb in its raising call)
+
+worker-compacted [Handled]
+  (no choice names a verb in its raising call)
+
+worker-ended [Ring]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+worker-ended-restarted [Handled]
+  (no choice names a verb in its raising call)
+
+worker-failed [Ring]
+  say: Tells the failed worker to try again from its last commit. You see it working again, or the card again if it fails.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+worker-idle [Ring]
+  say: Nudges the idle worker with a message. You see it working again, or the card again if it stays quiet.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+worker-limit-wait [Handled]
+  (no choice names a verb in its raising call)
+
+worker-missing [Ring]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+worker-never-turned [Ring|Handled]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+worker-nudged [Handled]
+  (no choice names a verb in its raising call)
+
+worker-replaced [Handled]
+  (no choice names a verb in its raising call)
+
+worker-resumed [Handled]
+  (no choice names a verb in its raising call)
+
+worker-stopped [Ring]
+  say: Tells the worker to carry on from where it stopped. You see it working again, or the card again if it does not.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+worker-told-job [Handled]
+  (no choice names a verb in its raising call)
+
+worker-waiting [Ring]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+worker-waiting-job [Handled]
+  (no choice names a verb in its raising call)
+
+worktree-dirty [Handled]
+  (no choice names a verb in its raising call)
+
+worktree-removed [Handled]
+  (no choice names a verb in its raising call)

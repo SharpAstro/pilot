@@ -69,6 +69,30 @@ public sealed partial class PrReviews
     }
 
     /// <summary>
+    /// The design card's questions as data (#953): each question, its options with the tag the node reads, the label, the explanation, whether
+    /// it is recommended and the answer it sends (<see cref="DesignQuestion.AnswerTo"/>), recommended first. Null when there is no question.
+    /// </summary>
+    internal static CardQuestion[]? DesignQuestions(IReadOnlyList<DesignQuestion> questions) => questions.Count == 0 ? null :
+    [
+        .. questions.Select((q, n) => new CardQuestion
+        {
+            Text = Clean(q.Question, int.MaxValue),
+            AnswerAs = Clean(q.Question, 200),
+            Options = [.. q.RecommendedFirst.Select((o, i) => new CardOption
+            {
+                Tag = OptionTag(questions, n, i),
+                Label = Clean(o.Text, int.MaxValue),
+                Explanation = OptionConsequence(o),
+                Recommended = o.Recommended,
+                Answer = DesignQuestion.AnswerTo(questions, q, o),
+            })],
+        }),
+    ];
+
+    /// <summary>The label of the one action that sends the answer to a design card's questions: what the node does with it, for a PR it fixes and for a flight's.</summary>
+    internal static string DesignAnswerAction(bool flightsPr) => flightsPr ? "Send this answer to the flight's last leg" : "Post this answer on the PR";
+
+    /// <summary>
     /// The design card's choices. A press is one whole decision: it is acted on at once and settles the card (<c>ActOnAnswerAsync</c>), so
     /// a button never answers part of what the card asks.
     /// <list type="bullet">
@@ -103,6 +127,7 @@ public sealed partial class PrReviews
                 return new CardChoice
                 {
                     Label = OwnWordsLabel(o) ?? PickLabel(OptionTag(questions, 0, i)), Verb = Verbs.FixPr, Target = subject, Args = [answer], Hint = answer,
+                    Consequence = OptionConsequence(o), Recommended = o.Recommended,
                 };
             }));
         }
@@ -110,19 +135,30 @@ public sealed partial class PrReviews
         return choices;
     }
 
+    /// <summary>
+    /// What an option's button does, in the reviewer's own words (#953): its consequence, then what it misses; null when the reviewer wrote neither,
+    /// so the table's line for the verb is put on instead.
+    /// </summary>
+    private static string? OptionConsequence(DesignOption option)
+    {
+        var words = DesignOptionWords(option).TrimStart(':', ' ');
+        if (words.Length == 0)
+        {
+            return null;
+        }
+        words = char.ToUpperInvariant(words[0]) + words[1..];
+        return words.EndsWith('.') ? words : words + ".";
+    }
+
     /// <summary>The label of the one button that takes the recommended answer of each of a card's <paramref name="questions"/> questions together.</summary>
     internal static string RecommendedLabel(int questions) => questions == 2 ? "Take both recommended answers" : $"Take all {questions} recommended answers";
 
     /// <summary>
-    /// The design card's body: each question itself (numbered on a card with several), and by its tag the whole words of every option whose
-    /// button could not carry them (<c>A: ... (recommended). B: ...</c>), so the card says what is asked and what each button picks without
-    /// opening its detail (owner, 2026-11-09: "it doesn't even list the question"; the review of #797: an option's words are never only
-    /// behind the detail or a hover). An option whose button says its own words is not said again (#797 rule 5). On a card with several
-    /// questions no option has a button of its own, so every option is said by its tag (<c>1A</c>, <c>2B</c>), the tags own words take. The options are never
-    /// dropped: to stay within what the panel draws (<see cref="PanelSummaryChars"/>, <c>CardsView.SummaryChars</c>) the reason it rings
-    /// goes first, then the questions end with an ellipsis down to <see cref="QuestionFloor"/>; past that the line is longer than the panel
-    /// draws and its whole text is the hover there. Text that <see cref="CardSummaries.Usable"/> would refuse (a path of three segments, a
-    /// drive path, a time) keeps its last segment or loses the time; if the line is still refused it is the plain sentence that points to the detail.
+    /// The design card's summary (#953, #797 rule 5): each question (numbered on a card with several) and, on a card with one, why it rings.
+    /// The options are not said again: the row carries them (<see cref="DesignQuestions"/>) and every text surface prints them by tag from
+    /// there. To stay within what the panel draws (<see cref="PanelSummaryChars"/>) the questions end with an ellipsis down to
+    /// <see cref="QuestionFloor"/>. Text that <see cref="CardSummaries.Usable"/> would refuse (a path of three segments, a drive path, a
+    /// time) keeps its last segment or loses the time; if the line is still refused it is the plain sentence that points to the detail.
     /// </summary>
     internal static string DesignSummary(IReadOnlyList<DesignQuestion> questions)
     {
@@ -148,21 +184,16 @@ public sealed partial class PrReviews
     private static string DesignLine(IReadOnlyList<DesignQuestion> questions, bool plain)
     {
         string Words(string text, int max) => Clean(plain ? WithoutLogLooks(text) : text, max);
-        // Each question's options whose button cannot say them, whole, by their tag: on a card with several, every option.
-        var options = questions.Select((q, n) => string.Concat(q.RecommendedFirst.Select((o, i) => questions.Count > 1 || OwnWordsLabel(o) is null
-            ? $" {OptionTag(questions, n, i)}: {Words(o.Text, int.MaxValue).TrimEnd('.')}{(o.Recommended ? " (recommended)" : "")}."
-            : ""))).ToList();
-        // The question ends a sentence, so the view finds the tags after it and puts each option on a line of its own (CardSummaryLines).
         string Asked(string question) => question.Length > 0 && question[^1] is '.' or '?' or '!' or '…' ? question : question + ".";
-        string Line(int share) => string.Join(' ', questions.Select((q, n) => QuestionNumber(questions, n) + Asked(Words(q.Question, share)) + options[n]));
+        string Line(int share) => string.Join(' ', questions.Select((q, n) => QuestionNumber(questions, n) + Asked(Words(q.Question, share))));
         var why = questions.Count == 1 && questions[0].WhyRings is { } w ? $" It rings because {w}." : "";
         var whole = Line(int.MaxValue);
         if (whole.Length + why.Length <= PanelSummaryChars)
         {
             return whole + why;
         }
-        // The questions share what the numbers, the options and the why leave, each cut with an ellipsis; below the floor the why goes,
-        // and the questions are never cut below it.
+        // The questions share what the numbers and the why leave, each cut with an ellipsis; below the floor the why goes, and the
+        // questions are never cut below it.
         var rest = whole.Length - questions.Sum(q => Words(q.Question, int.MaxValue).Length);
         var withWhy = (PanelSummaryChars - rest - why.Length) / questions.Count;
         if (why.Length > 0 && withWhy >= QuestionFloor)
@@ -217,14 +248,14 @@ public sealed partial class PrReviews
     /// card dismissed is never raised again from the same review and head, by a recheck, a sweep or a node restart. Null when this
     /// review raised the kind already.
     /// </summary>
-    private CardRow? RaiseOnce(PrRef pr, PrReviewRow review, CardBin bin, string kind, string subject, string title, string? detail, IReadOnlyList<CardChoice>? choices = null, string? summary = null)
+    private CardRow? RaiseOnce(PrRef pr, PrReviewRow review, CardBin bin, string kind, string subject, string title, string? detail, IReadOnlyList<CardChoice>? choices = null, string? summary = null, CardQuestion[]? questions = null, string? questionsAction = null)
     {
         var current = Of(pr) ?? review;
         if (current.Raised.Contains(kind))
         {
             return null;
         }
-        var card = state.RaiseCard(bin, kind, subject, title, detail, choices, link: review.Url, summary: summary);
+        var card = state.RaiseCard(bin, kind, subject, title, detail, choices, link: review.Url, summary: summary, questions: questions, questionsAction: questionsAction);
         state.PutPrReview(current with { Raised = [.. current.Raised, kind] });
         return card;
     }

@@ -92,8 +92,9 @@ public sealed class LegFailedCardTests
         }
         // The buttons are there to press, and none carries a word of the worker's report.
         var actions = arranged.Select(a => a.Node.Hit).OfType<HitResult.ButtonHit>().Select(b => b.Action).ToList();
-        actions.ShouldContain("card:c78:1");
-        actions.ShouldContain("card:c78:2");
+        // The two choices are rows of a list (one action, nothing sent by a row).
+        actions.ShouldContain("card:c78:pick:0:1");
+        actions.ShouldContain("card:c78:pick:0:2");
         card.Choices.ShouldAllBe(c => !c.Label.Contains("All 7 steps", StringComparison.Ordinal));
         card.Title.ShouldNotContain("All 7 steps");
         // Nothing past the panel's edge, no text over text.
