@@ -16,6 +16,7 @@ public sealed class InvariantTraitTests
     private static readonly Type[] Guards =
     [
         typeof(CardKindTests),
+        typeof(PackageSourceTests),
         typeof(CardLintTests),
         typeof(SplitFileSizeTests),
         typeof(FixtureTests),
