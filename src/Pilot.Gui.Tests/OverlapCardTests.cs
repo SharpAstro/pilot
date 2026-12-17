@@ -71,11 +71,13 @@ public sealed class OverlapCardTests
         using (renderer)
         {
             var words = Words(arranged);
-            words.ShouldContain("Fold into PIL294");
-            words.ShouldContain("Connect to PIL294");
-            words.ShouldContain("Plan in parallel");
+            // The choices are the rows of a list, their labels drawn word by word.
+            var text = string.Join(' ', words);
+            text.ShouldContain("Fold into PIL294");
+            text.ShouldContain("Connect to PIL294");
+            text.ShouldContain("Plan in parallel");
             words.ShouldNotContain(w => w.Contains("Leave it", StringComparison.OrdinalIgnoreCase));
-            string.Join(' ', words).ShouldContain("Fold PIL365 into PIL294");
+            text.ShouldContain("Fold PIL365 into PIL294");
         }
         arranged = Arrange(Local(fold: false), width, out renderer);
         using (renderer)
