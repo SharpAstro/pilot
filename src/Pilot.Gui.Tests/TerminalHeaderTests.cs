@@ -260,7 +260,9 @@ public sealed class TerminalHeaderTests
             var arranged = Layout.Engine.Arrange(TerminalFrame.Tree(rail, page, null), new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored);
             var expected = new List<string> { "nodes:all" };
             expected.AddRange(keys.Select(k => $"nodes:{k}"));
-            expected.AddRange(["play:in-play", "play:planned", "play:everything"]);
+            // No session is planned, so the Sessions page's bar has no Planned.
+            expected.AddRange(id == PilotPage.Sessions ? ["play:in-play", "play:everything"] : ["play:in-play", "play:planned", "play:everything"]);
+            arranged.Count(a => HeaderBar.IsSegment(a.Node)).ShouldBe(expected.Count, $"{name}: the bars hold these segments and no other");
             var rowsOf = new Dictionary<string, int>();
             foreach (var action in expected)
             {
@@ -332,7 +334,8 @@ public sealed class TerminalHeaderTests
             NodeMark[] marks = [Here, new("b", "b", "LE1", false), new("c", "c", "SE2", false)];
             rig.Chrome.Nodes.Choices = [.. marks.Take(nodes)];
             var arranged = rig.Frame();
-            arranged.Count(a => HeaderBar.IsSegment(a.Node)).ShouldBe(nodes + 1 + 3, $"{page}: the node bar (All nodes and {nodes} nodes) and the In play, Planned and Everything bar are on the frame");
+            var choices = page == "Sessions" ? 2 : 3;
+            arranged.Count(a => HeaderBar.IsSegment(a.Node)).ShouldBe(nodes + 1 + choices, $"{page}: the node bar (All nodes and {nodes} nodes) and the In play, Planned (not on Sessions) and Everything bar are on the frame");
             arranged.Count(a => a.Node.Hit is HitResult.ListItemHit).ShouldBeGreaterThanOrEqualTo(3, $"{page} declares its rows as ListItemHit");
             var first = selected();
 

@@ -201,20 +201,12 @@ internal static class PlayChoices
     public static string Hit(PlayChoice choice) => $"play:{Key(choice)}";
 }
 
-/// <summary>What a page says of the Planned segment: its count (<c>Planned 48</c>) or, for a page with nothing that can be planned, why it shows In play's content.</summary>
+/// <summary>The Planned segment of a page that has things to plan, with their count (<c>Planned 48</c>). A page with nothing that can be planned (Sessions) has none, so its bar offers no Planned.</summary>
 /// <param name="Count">How many are planned; null shows the word alone.</param>
-/// <param name="Reason">Set on a page that has nothing to plan: the segment is dimmed and this is its tooltip.</param>
-internal readonly record struct PlannedSegment(int? Count = null, string? Reason = null)
+internal readonly record struct PlannedSegment(int? Count = null)
 {
     /// <summary>The segment's words: <c>Planned</c>, with the count when there is one.</summary>
-    public string Label => Count is { } n && Reason is null ? $"Planned {n}" : "Planned";
-}
-
-/// <summary>The Planned segment of a page that has nothing to plan.</summary>
-internal static class PlannedSegments
-{
-    /// <summary>Dimmed, with the reason as its tooltip: the page shows what In play does, so switching pages never empties one.</summary>
-    public static PlannedSegment NothingPlanned(string things) => new(null, $"No {things} are planned here: this page shows what In play does.");
+    public string Label => Count is { } n ? $"Planned {n}" : "Planned";
 }
 
 /// <summary>
@@ -335,25 +327,29 @@ internal sealed class PlayFilter
 
     /// <summary>The header's In play | Planned | Everything bar (PIL1713, #1894): one joined accent bar beside the node bar, the shown one chosen. It wraps as the node bar does, so on a page too narrow for the words the rest go to a row of their own, never past the page.</summary>
     /// <param name="night">The palette of a night bar.</param>
-    /// <param name="planned">What the page has to say of Planned: its count on the segment, or, for a page with nothing that can be planned, the reason it shows In play's content.</param>
-    public IEnumerable<Layout.Node> Pills(Palette? night = null, PlannedSegment? planned = null)
+    /// <param name="planned">The page's Planned segment, with its count; null on a page with nothing that can be planned, whose bar is In play | Everything.</param>
+    public IEnumerable<Layout.Node> Pills(Palette? night, PlannedSegment? planned)
     {
-        var segment = planned ?? new PlannedSegment();
         Layout.ButtonGroupOption<PlayChoice>[] options =
         [
             new(PlayChoice.InPlay, "In play") { Hit = new HitResult.ButtonHit(PlayChoices.Hit(PlayChoice.InPlay)), Tooltip = "What has left the gate: flying, in review, on layover, circling or on hold, and a flight whose planner works." },
-            new(PlayChoice.Planned, segment.Label) { Hit = new HitResult.ButtonHit(PlayChoices.Hit(PlayChoice.Planned)), Dim = segment.Reason is not null, Tooltip = segment.Reason ?? "What waits at the gate with no session working on it, in the order admission takes it." },
+            .. planned is { } segment
+                ? (Layout.ButtonGroupOption<PlayChoice>[])[new(PlayChoice.Planned, segment.Label) { Hit = new HitResult.ButtonHit(PlayChoices.Hit(PlayChoice.Planned)), Tooltip = "What waits at the gate with no session working on it, in the order admission takes it." }]
+                : [],
             new(PlayChoice.Everything, "Everything") { Hit = new HitResult.ButtonHit(PlayChoices.Hit(PlayChoice.Everything)), Tooltip = "All of it, what is done too." },
         ];
-        yield return Layout.Builder.Segmented<PlayChoice>(options, Choice, choice => Set(choice), UiThemes.For(night ?? Palette.Current), _cursor, BarListId, SegmentedLook.Accent, wrap: true, fontSize: 12f);
+        yield return Layout.Builder.Segmented<PlayChoice>(options, ShownWith(planned), choice => Set(choice), UiThemes.For(night ?? Palette.Current), _cursor, BarListId, SegmentedLook.Accent, wrap: true, fontSize: 12f);
     }
 
-    /// <summary>The pills in a line, for a dump or a test: <c>[In play] Planned 48 Everything</c>, the shown one bracketed.</summary>
-    public string Line(PlannedSegment? planned = null)
+    // The segment the bar lights: a page with no Planned shows what In play does while the window's choice is Planned, so it is In play that is lit there. The choice itself stands for the pages that have one.
+    private PlayChoice ShownWith(PlannedSegment? planned) => planned is null && Planned ? PlayChoice.InPlay : Choice;
+
+    /// <summary>The pills in a line, for a dump or a test: <c>[In play] Planned 48 Everything</c>, the shown one bracketed; with no <paramref name="planned"/>, <c>[In play] Everything</c>.</summary>
+    public string Line(PlannedSegment? planned)
     {
-        var label = (planned ?? new PlannedSegment()).Label;
-        string Name(PlayChoice c) => c == PlayChoice.Planned ? label : PlayChoices.Label(c);
-        return string.Join(" ", new[] { PlayChoice.InPlay, PlayChoice.Planned, PlayChoice.Everything }.Select(c => c == Choice ? $"[{Name(c)}]" : Name(c)));
+        var shown = ShownWith(planned);
+        string Name(PlayChoice c) => c == PlayChoice.Planned && planned is { } segment ? segment.Label : PlayChoices.Label(c);
+        return string.Join(" ", new[] { PlayChoice.InPlay, PlayChoice.Planned, PlayChoice.Everything }.Where(c => c != PlayChoice.Planned || planned is not null).Select(c => c == shown ? $"[{Name(c)}]" : Name(c)));
     }
 
     /// <summary>The counts' text size in the bar, design units: what <see cref="TopBar"/> puts on the bar's baseline.</summary>

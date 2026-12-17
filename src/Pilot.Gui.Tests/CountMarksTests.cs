@@ -29,7 +29,7 @@ public sealed class CountMarksTests
         Palette.Use(night);
         return TopBar.Build(new PageHeader("Flights")
         {
-            Counts = Words, CountMarks = All, Hidden = Landed.Text, HiddenMark = Landed, HiddenAction = "flights:play-all",
+            Planned = new PlannedSegment(), Counts = Words, CountMarks = All, Hidden = Landed.Text, HiddenMark = Landed, HiddenAction = "flights:play-all",
         }, new TopBarParts(null, play, null, null, night));
     }
 
