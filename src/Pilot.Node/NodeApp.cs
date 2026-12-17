@@ -218,6 +218,7 @@ public static partial class NodeApp
                 Stream = state.Stream,
                 Maintenance = models.Maintenance,
                 Reboot = reboot.Headline,
+                RebootRequest = reboot.Row(),
                 Autopilot = models.Autopilot,
                 AcceptsFleetFlights = models.AcceptsFleetFlights,
                 Account = state.Usage()?.Account,

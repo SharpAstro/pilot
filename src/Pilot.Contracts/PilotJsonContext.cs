@@ -154,6 +154,7 @@ namespace Pilot.Contracts;
 [JsonSerializable(typeof(SpendSnapshot))]
 [JsonSerializable(typeof(RebootRequestRecord))]
 [JsonSerializable(typeof(RebootMoveRecord))]
+[JsonSerializable(typeof(RebootRow))]
 [JsonSerializable(typeof(RebootFileText))]
 [JsonSerializable(typeof(ResponseEnvelope<SettingsPage>))]
 [JsonSerializable(typeof(ResponseEnvelope<SetupChecks>))]

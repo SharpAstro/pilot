@@ -35,12 +35,18 @@ public sealed record NodeRow
     public bool? IdeasRead { get; init; }
 
     /// <summary>
+    /// The reboot being made ready (#916), as a row: its phase, counts, sessions and stays. Null with no request, and from an older node, which a
+    /// client reads as none; a change of it is a change of the row, so every window is told live.
+    /// </summary>
+    public RebootRow? Reboot { get; init; }
+
+    /// <summary>
     /// Whether <paramref name="next"/> says something the held row does not: the watchtower's context size, median lifetime and
     /// summary move with the clock and are left out, so only a state, start, count, churn or end reason is a change.
     /// </summary>
     public static bool Differs(NodeRow held, NodeRow next) =>
         held.Maintenance != next.Maintenance || held.Autopilot != next.Autopilot || held.AcceptsFleetFlights != next.AcceptsFleetFlights
-        || held.Account != next.Account || held.CanRunGui != next.CanRunGui || held.GuiReason != next.GuiReason || held.ArchivedFlights != next.ArchivedFlights || held.IdeasRead != next.IdeasRead || WatchtowerDiffers(held.Watchtower, next.Watchtower);
+        || held.Account != next.Account || held.CanRunGui != next.CanRunGui || held.GuiReason != next.GuiReason || held.ArchivedFlights != next.ArchivedFlights || held.IdeasRead != next.IdeasRead || !RebootRow.Same(held.Reboot, next.Reboot) || WatchtowerDiffers(held.Watchtower, next.Watchtower);
 
     private static bool WatchtowerDiffers(WatchtowerHealth? held, WatchtowerHealth? next) =>
         held is null || next is null

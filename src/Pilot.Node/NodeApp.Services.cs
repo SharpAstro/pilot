@@ -600,6 +600,7 @@ public static partial class NodeApp
                     GuiReason = services.GetRequiredService<JobRunner>().GuiWhy(),
                     ArchivedFlights = state.ArchivedFlightCount(), IdeasRead = state.IdeasRead,
                     Watchtower = watchtower.Health(),
+                    Reboot = services.GetRequiredService<RebootPrep>().Row(),
                 }, services.GetRequiredService<TimeProvider>())
                 {
                     Logger = services.GetService<ILogger<NodeRowPublisher>>(),

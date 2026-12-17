@@ -548,6 +548,35 @@ public sealed class RebootPrep : BackgroundService
         }
     }
 
+    /// <summary>The request as a row for the windows (<see cref="RebootRow"/>); null with no request. Its <see cref="RebootRow.Headline"/> is the status line.</summary>
+    public RebootRow? Row()
+    {
+        lock (_gate)
+        {
+            return _requestedAt is { } at ? BuildRow(at) : null;
+        }
+    }
+
+    // Built under the lock, from the same facts the status lines read.
+    private RebootRow BuildRow(DateTimeOffset at)
+    {
+        var saved = _expected.Count(e => e.Outcome is not null);
+        var pending = PendingFlights().Count;
+        var running = RunningJobs?.Invoke() ?? [];
+        var stopped = state.Jobs().Count(j => j.StoppedForRebootAt is { } stoppedAt && stoppedAt >= at);
+        var phase = _rebooted ? RebootRow.Rebooted
+            : _expected.All(e => e.Outcome is not null) && pending == 0 && running.Count == 0 ? RebootRow.Ready
+            : RebootRow.Preparing;
+        return new RebootRow
+        {
+            Phase = phase, At = at, By = _by.Length > 0 ? _by : null, Why = _why.Length > 0 ? _why : null,
+            Told = _expected.Count, Saved = saved, JobsRunning = running.Count, JobsStopped = stopped, FlightsPending = pending,
+            Moved = [.. _moves.Values.Where(m => m.MovedTo is not null).GroupBy(m => m.MovedTo, StringComparer.OrdinalIgnoreCase).Select(g => new RebootMovedRow { To = g.Key, Count = g.Count() })],
+            Stays = [.. _moves.Values.Where(m => m.Stays is not null).OrderBy(m => m.Flight, StringComparer.Ordinal).Select(m => new RebootStayRow { Flight = m.Flight, Why = m.Stays, Unknown = m.Unknown ? true : null })],
+            Sessions = [.. _expected.Select(e => new RebootSessionRow { Name = e.Name, Flight = e.Flight, Outcome = e.Outcome, File = e.File, Work = e.Work })],
+        };
+    }
+
     /// <summary>Where the request stands, in a line per session; "no reboot requested" with none.</summary>
     public string Status()
     {
@@ -557,21 +586,11 @@ public sealed class RebootPrep : BackgroundService
             {
                 return "no reboot requested";
             }
-            var saved = _expected.Count(e => e.Outcome is not null);
-            var moved = _moves.Values.Where(m => m.MovedTo is not null).GroupBy(m => m.MovedTo, StringComparer.OrdinalIgnoreCase).Select(g => $"{g.Count()} moved to {g.Key}").ToList();
-            var stays = _moves.Values.Where(m => m.Stays is not null).ToList();
-            var pending = PendingFlights().Count;
+            var row = BuildRow(at);
             var running = RunningJobs?.Invoke() ?? [];
             var stopped = state.Jobs().Where(j => j.StoppedForRebootAt is { } stoppedAt && stoppedAt >= at).ToList();
-            var extras = (pending > 0 ? $", {pending} {(pending == 1 ? "flight" : "flights")} to settle" : "") + (running.Count > 0 ? $", {running.Count} running" : "");
-            var head = _rebooted
-                ? $"Rebooted: the machine booted after the request ({at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)}); {saved} of {_expected.Count} sessions were saved. pilot node reboot done resumes them"
-                : _expected.All(e => e.Outcome is not null) && pending == 0 && running.Count == 0
-                ? (_moves.Count == 0 && stopped.Count == 0
-                    ? $"Ready to reboot: {saved} {(saved == 1 ? "session" : "sessions")} saved, 0 running"
-                    : $"Ready to reboot: {string.Concat(moved.Select(m => m + ", "))}{saved} saved here, {(stays.Count > 0 ? $"{stays.Count} {(stays.Count == 1 ? "stays" : "stay")}, " : "")}"
-                        + $"{(stopped.Count > 0 ? $"{stopped.Count} {(stopped.Count == 1 ? "job" : "jobs")} stopped and queued again, " : "")}0 running")
-                : $"Preparing to reboot (asked {at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)}): {saved} of {_expected.Count} saved{(moved.Count > 0 ? ", " + string.Join(", ", moved) : "")}{extras}";
+            var stays = _moves.Values.Where(m => m.Stays is not null).ToList();
+            var head = row.Headline;
             var lines = new List<string> { head };
             lines.AddRange(_expected.Select(e => $"  {e.Name}: {e.Outcome ?? "told, waiting for its file"}{(e.Work is { Length: > 0 } w ? $" ({w})" : "")} ({e.File})"));
             lines.AddRange(_moves.Values.OrderBy(m => m.Flight, StringComparer.Ordinal).Select(m => m.MovedTo is { } to
@@ -944,7 +963,7 @@ public sealed class RebootPrep : BackgroundService
     }
 
     /// <summary>The request's first status line for <c>pilot status</c>; null with no request.</summary>
-    public string? Headline => Requested ? Status().Split('\n')[0] : null;
+    public string? Headline => Row()?.Headline;
 
     /// <summary>The request's time as the files name it: <c>20261109-1912</c>, local time.</summary>
     internal static string Stamp(DateTimeOffset at) => at.ToLocalTime().ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture);
