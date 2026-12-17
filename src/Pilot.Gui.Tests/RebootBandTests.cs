@@ -75,7 +75,10 @@ public sealed class RebootBandTests
         var said = Said(Texts(arranged));
 
         said.ShouldContain(RebootBand.PhaseWord(row));
-        said.ShouldContain(row.Headline);
+        said.ShouldContain(row.Counts);
+        // The phase once, and no CLI command beside the button that does the same.
+        Regex.Count(said, Regex.Escape(RebootBand.PhaseWord(row))).ShouldBe(1);
+        said.ShouldNotContain("pilot node reboot");
         if (phase == RebootRow.Preparing)
         {
             said.ShouldContain("2 of 4 saved");
@@ -83,7 +86,7 @@ public sealed class RebootBandTests
         }
         said.ShouldContain("se1-pil901-leg1: saved");
         said.ShouldContain("TIA1 stays here: no node takes it");
-        said.ShouldContain("Asked by seb: Windows Update");
+        said.ShouldContain($"Asked by seb at {row.AskedAt}: Windows Update");
         var buttons = arranged.Select(a => a.Node.Hit).OfType<HitResult.ButtonHit>().Select(b => b.Action).ToList();
         buttons.ShouldBe([phase == RebootRow.Rebooted ? "home:reboot:done" : "home:reboot:cancel"]);
         Texts(arranged).Select(t => t.Text).ShouldContain(phase == RebootRow.Rebooted ? "Resume sessions" : "Cancel reboot");
@@ -97,7 +100,7 @@ public sealed class RebootBandTests
         RebootBand.PhaseWord(Phased(RebootRow.Rebooted)).ShouldBe("Rebooted, waiting for Resume");
         Phased(RebootRow.Preparing).Headline.ShouldStartWith("Preparing to reboot (asked ");
         Phased(RebootRow.Ready).Headline.ShouldStartWith("Ready to reboot: 2 moved to DE1, 4 saved here, 1 stays");
-        Phased(RebootRow.Rebooted).Headline.ShouldContain("4 of 4 sessions were saved");
+        Phased(RebootRow.Rebooted).Headline.ShouldEndWith("4 of 4 sessions were saved. pilot node reboot done resumes them");
     }
 
     [Theory]
@@ -293,7 +296,6 @@ public sealed class RebootBandTests
     [Fact]
     public void AnOlderNodesRowReadsAsNoRequest()
     {
-        var json = System.Text.Json.JsonSerializer.Serialize(new NodeRow(), PilotJsonContext.Default.NodeRow);
         System.Text.Json.JsonSerializer.Deserialize("{\"maintenance\":true}", PilotJsonContext.Default.NodeRow).ShouldNotBeNull().Reboot.ShouldBeNull();
     }
 
@@ -318,7 +320,7 @@ public sealed class RebootBandTests
         Said(Texts(Arrange(home.Tree(EmptyHome()), renderer, width))).ShouldContain($"and {40 - RebootBand.MaxSessions} more sessions");
     }
 
-    /// <summary>Every state at both widths in the day and the night palette, as the page paints it; kept where the job's artifacts go (or PILOT_TEST_CAPTURE).</summary>
+    /// <summary>Every state at both widths in the standard and the night palette, as the page paints it; kept where the job's artifacts go (or PILOT_TEST_CAPTURE).</summary>
     [Theory]
     [InlineData(760, false)]
     [InlineData(760, true)]
@@ -346,7 +348,7 @@ public sealed class RebootBandTests
                 Night = night ? new NightSwitch { On = true } : null,
             };
             home.Render(EmptyHome(), new RectF32(0, 0, width, 760));
-            File.WriteAllBytes(Path.Combine(dir, $"reboot-{name}-{width}-{(night ? "dark" : "bright")}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, 760));
+            File.WriteAllBytes(Path.Combine(dir, $"reboot-{name}-{width}-{(night ? "night" : "standard")}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, 760));
         }
     }
 }

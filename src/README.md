@@ -1090,9 +1090,7 @@ designer that is working is never ended, and a designer never stops itself (the 
   GUI's fonts (`DejaVuSans.ttf` and `DejaVuSansMono.ttf`, with their licences, from `Pilot.Gui/Fonts`). A project that references
   Console.Lib writes `System.Console` for the console, since the `Console` namespace shadows the type.
 
-## Idle maintenance (#1102)
-
-### Pending reboot (#916)
+## Pending reboot (#916)
 
 `pilot node reboot request [why]` turns maintenance mode on, holds every start of the node (`RebootHold`, kept in `<data>/reboot/request.json`
 across a node restart) and tells each live node-started session to commit, push and write its state. Each session has its own file, named
@@ -1102,9 +1100,12 @@ read as before. A file is taken as in when it has text and its session's turn is
 minutes, 1 minute to 1 hour, group Machine). The node then ends the session with `SessionMessenger.StopAsync` (its queued jobs stay queued), and
 puts back what it held through the owning commander (`LegCommander.RebootSavedAsync`, `PrReviews.RebootSavedAsync`): the leg to Planned with a
 `resumed:` report and its ticks, artifacts and go-around count untouched, a validation to be asked again, a flight whose plan is next, a flight
-review cleared (its round not counted), a PR review queued again, a fixer to start again in its worktree with its round not spent. Uncommitted
+review cleared (its round not counted), a PR review queued again, a fixer due again
+(`PrReviewRow.FixerDue`, on the row, so the node that comes up after the reboot starts it) in its worktree with its round not spent. A fixer that pushed as it was
+told goes on from the head it pushed; a head someone else pushed is reviewed first, with no card. A leg whose finish the node holds (its check reruns) stays
+flying, and the finish ends it after `done`. The telling and each look take turns, and a cancel stops either at its next session. Uncommitted
 changes and commits not on origin are read off the lock and said on the status line and in the file; they hold nothing up. `done` and
-`cancel` drop the record; the node's own sweeps then start each session again under the ordinary gates, each brief carrying its file in one
+`cancel` drop the record (a cancel also moves the file of a session still at work to `read/`, as that session goes on); the node's own sweeps then start each session again under the ordinary gates, each brief carrying its file in one
 shared section (`Briefs.AppendReboot`), which moves to `read/` once that session started. When the machine booted after the request the
 request stands as rebooted: nothing is told or ended and the For-you card offers Resume (done).
 
@@ -1113,7 +1114,7 @@ Ready also needs every move settled and no job running. Once a flight's sessions
 `FlightMove.RebootFiles` (name and text, cut at `MaxBriefText`); the receiver writes them into its own reboot folder before the flight can start and answers
 that they are in, and the sender moves its copies to `read/` (an older receiver ignores the member, so the sender keeps them and the status line says so).
 A flight that cannot move (no node, a refusal, a node that does not answer within the bound) stays: its reason is on the request's record and one status
-line, with no `MoveFailure`, no card and no retry; a move whose outcome is not known keeps today's settling and is said so. A running job has until the
+line, with no `MoveFailure`, no card and no retry; a move whose outcome is not known is marked `MoveUnknown` with no card and said so; the sweep settles it by asking the other node, and rings only when that node still does not answer once the request is over. A running job has until the
 bound to end; one past it is stopped through the launcher's tree end and goes back to Queued in its old place (`JobRow.StoppedForRebootAt`), its owner not
 told it failed, its first log kept as `<log>.before-reboot`; a check's waiter stays, so its finish gets the later run's result. A kept job and a benchmark
 go the same way and are named in the status; a job that runs on another node is left alone. The headline counts them: `Ready to reboot: 3 moved to DE1, 4 saved here, 0 running`.
@@ -1122,13 +1123,15 @@ The request is on the wire as a row (`RebootRow`, `NodeRow.Reboot` and `NodeInfo
 `ready`, `rebooted`), when, who and why, told and saved, jobs running and stopped, the flights moved by node, the ones that stay with the reason, and each
 session with its outcome and file. `RebootPrep.Row()` builds it, `NodeRowPublisher` puts it on the stream when it differs (`RebootRow.Same`), and the status line
 the CLI prints is `RebootRow.Headline`, so the windows and the CLI cannot disagree. `RebootBand` (Pilot.Ui) is the one component that shows it, in the GUI and the TUI:
-on **Home** (above the summary) and **Flights** (under the header) it replaces the maintenance line while a request stands, with the phase in words, the headline and its
-counts, who asked and why, five sessions and how many more (the rest are on the Sessions page), the flights that stay and why, and the phase's button: Cancel while
+on **Home** (above the summary) and **Flights** (under the header) it replaces the maintenance line while a request stands, with the phase in words, its
+counts, who asked, when and why, five sessions and how many more (the rest are on the Sessions page), the flights that stay and why, and the phase's button: Cancel while
 preparing and when ready, Resume once rebooted, sent as `reboot node cancel|done` through this window's node, working at once and the node's refusal beside it
 (`Presses`). The **Fleet** row of a node this user may command offers **Prepare to reboot** beside Put into maintenance, with a confirm step that says what it does
 (N sessions are saved and ended, nothing new starts, the node does not reboot the machine) before `reboot node request` is sent; a request on another node shows on
 its row with the same Cancel / Resume. The For-you card is only the toast, with the same verbs. The frame fingerprint (`FrameWatch.Header`) counts the band, so a
-change of the request repaints an idle page. `RebootBandTests` holds all of it; captures are in `docs/captures/pil916`.
+change of the request repaints an idle page. `RebootBandTests` holds all of it; captures (the standard palette and Night) are in `docs/captures/pil916`.
+
+## Idle maintenance (#1102)
 
 When the node is running but idle it gets disk space back on a schedule. The sweep starts only when the node has been idle for
 `maintenance-idle` (default 15 minutes: no leg flying, no job running or queued, no PR review or fix round live), at most once per

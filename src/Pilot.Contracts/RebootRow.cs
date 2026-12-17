@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace Pilot.Contracts;
 
@@ -53,35 +54,47 @@ public sealed record RebootRow
     /// <summary>Whether <see cref="Phase"/> is <see cref="Preparing"/> (a missing phase reads as preparing).</summary>
     public bool IsPreparing => Phase is null or Preparing;
 
-    /// <summary>The one line of where it stands, from the row alone (also the CLI's first status line).</summary>
-    public string Headline
+    /// <summary>When it was asked, as the line says it: the local time, or "earlier" when the row does not say.</summary>
+    [JsonIgnore]
+    public string AskedAt => At is { } when ? When(when) : "earlier";
+
+    /// <summary>The counts of the line alone, without the phase and the CLI's command: what the band says under its phase.</summary>
+    [JsonIgnore]
+    public string Counts
     {
         get
         {
             var saved = Saved ?? 0;
             var told = Told ?? 0;
-            var at = At is { } when ? When(when) : "earlier";
             var moved = Moved ?? [];
             var stays = Stays ?? [];
             var movedWords = moved.Select(m => $"{m.Count} moved to {m.To}").ToList();
             if (Phase == Rebooted)
             {
-                return $"Rebooted: the machine booted after the request ({at}); {saved} of {told} sessions were saved. pilot node reboot done resumes them";
+                return $"{saved} of {told} sessions were saved";
             }
             if (Phase == Ready)
             {
                 var stopped = JobsStopped ?? 0;
                 return moved.Length == 0 && stays.Length == 0 && stopped == 0
-                    ? $"Ready to reboot: {saved} {(saved == 1 ? "session" : "sessions")} saved, 0 running"
-                    : $"Ready to reboot: {string.Concat(movedWords.Select(m => m + ", "))}{saved} saved here, {(stays.Length > 0 ? $"{stays.Length} {(stays.Length == 1 ? "stays" : "stay")}, " : "")}"
+                    ? $"{saved} {(saved == 1 ? "session" : "sessions")} saved, 0 running"
+                    : $"{string.Concat(movedWords.Select(m => m + ", "))}{saved} saved here, {(stays.Length > 0 ? $"{stays.Length} {(stays.Length == 1 ? "stays" : "stay")}, " : "")}"
                         + $"{(stopped > 0 ? $"{stopped} {(stopped == 1 ? "job" : "jobs")} stopped and queued again, " : "")}0 running";
             }
             var pending = FlightsPending ?? 0;
             var running = JobsRunning ?? 0;
             var extras = (pending > 0 ? $", {pending} {(pending == 1 ? "flight" : "flights")} to settle" : "") + (running > 0 ? $", {running} running" : "");
-            return $"Preparing to reboot (asked {at}): {saved} of {told} saved{(movedWords.Count > 0 ? ", " + string.Join(", ", movedWords) : "")}{extras}";
+            return $"{saved} of {told} saved{(movedWords.Count > 0 ? ", " + string.Join(", ", movedWords) : "")}{extras}";
         }
     }
+
+    /// <summary>The one line of where it stands, from the row alone (also the CLI's first status line).</summary>
+    public string Headline => Phase switch
+    {
+        Rebooted => $"Rebooted: the machine booted after the request ({AskedAt}); {Counts}. pilot node reboot done resumes them",
+        Ready => $"Ready to reboot: {Counts}",
+        _ => $"Preparing to reboot (asked {AskedAt}): {Counts}",
+    };
 
     private static string When(DateTimeOffset at) => at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
 

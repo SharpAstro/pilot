@@ -4,7 +4,7 @@ using Pilot.Contracts;
 namespace Pilot.Ui;
 
 /// <summary>
-/// A reboot being made ready (#916) as a band, in place of the maintenance line while a request stands: the headline and its counts, why it was asked,
+/// A reboot being made ready (#916) as a band, in place of the maintenance line while a request stands: the phase and its counts, why it was asked,
 /// the sessions (a few, then how many more), the flights that stay and why, and the button for the phase (Cancel while preparing and when ready,
 /// Resume once rebooted). One component for Home and Flights in the window and the terminal, so they cannot disagree. Its state is the node's row
 /// (<see cref="RebootRow"/>), never a click, and the phase is said in words: the stripe's colour is only a second signal.
@@ -61,13 +61,10 @@ internal static class RebootBand
         var content = new List<Layout.Node>
         {
             Layout.Builder.Text(Palette.Glyph("🔧", "!") + " " + PhaseWord(row), 13f, bright).Selectable().RowH(22f),
-            WrappedProse.Of(row.Headline, 13f, body),
+            WrappedProse.Of(row.Counts, 13f, body),
         };
-        if (row.Why is { Length: > 0 } why || row.By is { Length: > 0 })
-        {
-            var asked = (row.By is { Length: > 0 } by ? $"Asked by {by}" : "Asked") + (row.Why is { Length: > 0 } reason ? $": {reason}" : "");
-            content.Add(WrappedProse.Of(asked, 12f, body));
-        }
+        var asked = (row.By is { Length: > 0 } by ? $"Asked by {by}" : "Asked") + (row.At is null ? "" : $" at {row.AskedAt}") + (row.Why is { Length: > 0 } reason ? $": {reason}" : "");
+        content.Add(WrappedProse.Of(asked, 12f, body));
         var sessions = SessionLines(row);
         foreach (var line in sessions.Take(MaxSessions))
         {
