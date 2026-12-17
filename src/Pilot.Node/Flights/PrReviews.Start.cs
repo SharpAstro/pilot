@@ -147,9 +147,8 @@ public sealed partial class PrReviews
         // so it keeps ringing until then, not closed here as if nothing were known.
         CloseOvertaken(Verbs.PrTarget(pr.Repo, pr.Number), $"a newer review started at {CommitRefs.Short(read.Head)}{(pushedSince ? ", superseded by the push" : "")}", [.. ReviewCardKinds.Where(k => k != DesignKind), PushedUnreviewedKind]);
         state.RaiseCard(CardBin.Handled, StartedKind, Verbs.PrTarget(pr.Repo, pr.Number),
-            reads == 2 ? $"Started {reviewer} on {pr} at {CommitRefs.Short(read.Head)}, the second read of its design question"
-                : $"Started {reviewer} on {pr} at {CommitRefs.Short(read.Head)}",
-            reads == 2 ? $"in {worktree}. The first review left a design question with no single option that reaches the criteria; this reviewer is briefed to settle it, and the owner is rung only if it is still open." : $"in {worktree}");
+            $"Started {reviewer} on {pr} at {CommitRefs.Short(read.Head)}",
+            reads == 2 ? $"in {worktree}. This is the second read of a design question. The first review left a design question with no single option that reaches the criteria; this reviewer is briefed to settle it, and the owner is rung only if it is still open." : $"in {worktree}");
         await SetStatusAsync(row, "pending", "reviewing", read.Url, cancellationToken);
         if (read.Draft)
         {

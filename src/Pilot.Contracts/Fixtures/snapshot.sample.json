@@ -479,6 +479,7 @@
       "fixPushes": null,
       "fixRoundsAllowed": null,
       "designAnswer": null,
+      "designReads": null,
       "rounds": null,
       "followUpIssue": null,
       "followUpPoints": null,

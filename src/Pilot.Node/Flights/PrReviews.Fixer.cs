@@ -72,15 +72,8 @@ public sealed partial class PrReviews
                 await DecideDesignAsync(pr, review, flight, subject, decided, cancellationToken);
                 return;
             }
-            // A question the criteria do not settle on a PR no flight owns gets one more read before it rings (pilot #1855): the sweep starts a
-            // fresh reviewer briefed to settle it once this review has ended. Not a fix round: FixRound and FixRoundsAllowed stay as they are.
-            if (flight is null && review.DesignAnswer is null && review.DesignReads != 2)
+            if (await HoldForSecondReadAsync(pr, review, flight))
             {
-                if (review.DesignReads != 1)
-                {
-                    state.UpdatePrReview(review, row => row with { DesignReads = 1 });
-                }
-                await Error.WriteLineAsync($"pr reviews: {pr}'s review at {CommitRefs.Short(review.Head)} asks a design question with no single reaching option; a second read settles it before the owner is rung");
                 return;
             }
             var design = DesignDetail(questions);
@@ -237,33 +230,6 @@ public sealed partial class PrReviews
             .Select(q => q.WhyRings is { } rings ? (questions.Count == 1 ? rings : $"{q.Finding.Path}:{q.Finding.Line} {rings}") : null).OfType<string>().ToList();
         return why.Count == 0 ? "" : $"\nIt rings because {string.Join("; ", why)}.";
     }
-
-    /// <summary>The Ring card of a review that asks for changes while no fixer works on the PR: the report, the findings and why none runs (pilot #527).</summary>
-    public const string NoFixerKind = "pr-review-no-fixer";
-
-    /// <summary>
-    /// Rings the owner with the review's report and findings and the reason no fixer runs. Once per review (<see cref="RaiseOnce"/>), so a
-    /// dismissal sticks. It is never closed as handled: it closes only when its cause is gone, saying which (the head moved, a newer
-    /// review, a fixer started), as <see cref="ReviewCardKinds"/> and <c>StartFixerAsync</c> do.
-    /// </summary>
-    public void RingNoFixer(PrRef pr, PrReviewRow review, string why)
-    {
-        // A design question waiting for its second read (pilot #1855) rings after it, if it is still open: not here.
-        if ((Of(pr) ?? review) is { DesignReads: 1, DesignAnswer: null })
-        {
-            return;
-        }
-        // A review that raised its own card for this reason (design, cap, offer, failed start) is not rung a second time.
-        if ((Of(pr) ?? review).Raised.Any(k => k is DesignKind or FixCappedKind or FixOfferKind or FixFailedKind))
-        {
-            return;
-        }
-        RaiseNoFixer(pr, review, Verbs.PrTarget(pr.Repo, pr.Number), why);
-    }
-
-    private void RaiseNoFixer(PrRef pr, PrReviewRow review, string subject, string why) =>
-        RaiseOnce(pr, review, CardBin.Ring, NoFixerKind, subject, review.Verdict == "changes" ? $"{pr}: the review asks for changes, and no fixer works on it" : $"{pr}: the review asks a question, and no fixer works on it",
-            $"No fixer started: {why}.\n{(review.Report ?? "").Trim()}\n{string.Join('\n', review.Findings.Select(f => f.ToString()))}".TrimEnd());
 
     /// <summary>Why the node must not press Fix it on a PR now: the account usage limit, else <see cref="WhyNoFixerAsync"/>.</summary>
     public async Task<string?> WhyNodeNoFixerAsync(PrRef pr, CancellationToken cancellationToken)
