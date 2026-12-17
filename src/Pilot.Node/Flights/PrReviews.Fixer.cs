@@ -827,8 +827,14 @@ public sealed partial class PrReviews
             var merge = await git.RunAsync(["merge", "--no-edit", $"origin/{read.Base}"], worktree, cancellationToken);
             if (!merge.Ok)
             {
+                // Only a merge that left unmerged files is a conflict a fixer can resolve; one git refused for another reason (no
+                // identity to commit with, a hook) is not, and starts no fixer.
+                var unmerged = await git.RunAsync(["diff", "--name-only", "--diff-filter=U"], worktree, cancellationToken);
                 await git.RunAsync(["merge", "--abort"], worktree, cancellationToken);
-                return (true, $"merging {read.Base} into {branch} conflicts ({merge.Why})");
+                var conflicts = unmerged.Ok && unmerged.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length > 0;
+                return conflicts
+                    ? (true, $"merging {read.Base} into {branch} conflicts ({merge.Why})")
+                    : (false, $"git could not merge {read.Base} into {branch}: {merge.Why}");
             }
             // A plain push: the merge sits on the head read, so it is a fast-forward, refused if the branch moved since.
             var push = await git.RunAsync(["push", "origin", $"HEAD:refs/heads/{branch}"], worktree, cancellationToken);

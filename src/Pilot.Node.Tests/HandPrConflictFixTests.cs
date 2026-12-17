@@ -171,6 +171,9 @@ public sealed class HandPrConflictFixTests : PrFixTestsBase
     public async Task ACleanMergeThatTouchesAFileOfThePrItselfIsNotCarriedItsNewHeadIsReviewed()
     {
         RealGit();
+        // The node's merge makes a merge commit, and a CI runner has no identity of its own to make it with.
+        PrOrigins.Git(WidgetClone, "config", "user.email", "t@example.com");
+        PrOrigins.Git(WidgetClone, "config", "user.name", "t");
         var head = OwnBranchWhoseFileTheBaseAlsoEdits();
 
         await PassedAsync();
@@ -188,6 +191,26 @@ public sealed class HandPrConflictFixTests : PrFixTestsBase
         _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.HeadCarriedKind);
         Reviewers().ShouldBe(2, "the base touched the PR's own file, so the new head is reviewed and the pass is not carried");
         _github.Merged.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // real git: a merge git itself refuses
+    public async Task AMergeGitRefusesWithNoUnmergedFileIsNotAConflictAndStartsNoFixer()
+    {
+        RealGit();
+        PrOrigins.Git(WidgetClone, "config", "user.email", "t@example.com");
+        PrOrigins.Git(WidgetClone, "config", "user.name", "t");
+        // A hook that refuses the merge commit: git fails the merge though no file is unmerged.
+        var hook = Path.Combine(WidgetClone, ".git", "hooks", "pre-merge-commit");
+        Directory.CreateDirectory(Path.GetDirectoryName(hook).ShouldNotBeNull());
+        File.WriteAllText(hook, "#!/bin/sh\necho refused >&2\nexit 1\n");
+        var head = OwnBranch(sameLine: false);
+
+        await PassedAsync();
+
+        Fixers.ShouldBeEmpty("a refused merge with no unmerged file is no conflict for a fixer");
+        PrOrigins.Git(Origin, "rev-parse", "refs/heads/feature/seven").ShouldBe(head);
+        Row.WaitingFor.ShouldNotBeNull().ShouldContain("could not be merged in by the node");
     }
 
     [Fact]
