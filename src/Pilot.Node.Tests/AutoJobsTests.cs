@@ -13,7 +13,7 @@ namespace Pilot.Node.Tests;
 public sealed class AutoJobsTests : JobTestsBase
 {
     private const long Gb = 1L << 30;
-    private const string Test = "dotnet test Pilot.Node.Tests -c Release --no-build";
+    private const string Test = "dotnet test Pilot.Node.Tests -c Release --no-build --filter FullyQualifiedName~JobTests";
     private const string Build = "dotnet build Pilot.slnx -c Release";
 
     private double _outside;
@@ -109,10 +109,10 @@ public sealed class AutoJobsTests : JobTestsBase
     {
         var repo = Repo("pilot");
         var (jobs, gone) = Auto(free: 9 * Gb);
-        History(repo, "dotnet test Pilot.Gui.Tests -c Release --no-build", Gb, 1);
+        History(repo, "dotnet test Pilot.Gui.Tests -c Release --no-build --filter FullyQualifiedName~JobTests", Gb, 1);
 
         var first = HandIn(jobs, repo, "tool-a run");
-        var second = HandIn(jobs, repo, "dotnet test Pilot.Node.Tests -c Release --no-build");
+        var second = HandIn(jobs, repo, Test);
 
         await Until(first, j => j.State == JobState.Running);
         Row(second).State.ShouldBe(JobState.Queued);
