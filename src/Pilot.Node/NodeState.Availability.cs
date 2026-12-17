@@ -12,10 +12,11 @@ public sealed partial class NodeState
     /// <paramref name="choices"/> as they read against the flights and sessions the node holds now (<see cref="ChoiceAvailability.Apply"/>):
     /// every write of a card's choices goes through it, so a card raised, turned or refreshed while its flight is held (or its session
     /// gone) says so at once, and a writer that rebuilds its choices from scratch (a merge's checks) never drops the mark. Under the lock.
+    /// Each choice also gets its consequence line from <see cref="ChoiceConsequences"/> (#953), a raiser's own kept.
     /// <paramref name="facts"/> is the pass's own reading when a pass marks many cards; null reads the state now.
     /// </summary>
     private CardChoice[] Available(IReadOnlyList<CardChoice> choices, string? cardKind = null, ChoiceAvailability.Facts? facts = null) =>
-        ChoiceAvailability.Apply(choices, facts ?? AvailabilityFacts(), cardKind);
+        ChoiceConsequences.Put(ChoiceAvailability.Apply(choices, facts ?? AvailabilityFacts(), cardKind), cardKind);
 
     /// <summary>
     /// PIL1325: why a card with these choices needs nothing from a person: every choice is refused by its command for a reason that clears

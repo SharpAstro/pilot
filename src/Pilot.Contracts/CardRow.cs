@@ -219,6 +219,21 @@ public sealed record CardChoice
     /// it when the press brings none of its own. Null for an ordinary button.
     /// </summary>
     public string? Why { get; init; }
+
+    /// <summary>
+    /// What happens next when the choice is pressed, in one or two short plain sentences: what runs, what stops and what the person sees
+    /// next (#953, #955). The node puts it on from one table (<c>ChoiceConsequences</c>) wherever choices are written; a raiser's own wins.
+    /// Null on a record an older release wrote, and left off the wire when unset.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Consequence { get; init; }
+
+    /// <summary>
+    /// Whether the node recommends this choice (a design option the reviewer marked, #953). Older records read it as false; unset, it is
+    /// left off the wire.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Recommended { get; init; }
 }
 
 /// <summary>Kinds of card a client treats specially, matched by word (<see cref="CardRow.Kind"/>).</summary>

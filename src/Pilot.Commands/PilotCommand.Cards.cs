@@ -56,6 +56,11 @@ public static partial class PilotCommand
                 {
                     var status = card.Choices[i].Status is { } s ? $" (checks {s})" : "";
                     text.AppendLine($"      {i + 1}. {card.Choices[i].Label}{status}: pilot answer {card.Id} {i + 1}");
+                    // What the choice does next (#953), on its own line under it.
+                    if (card.Choices[i].Consequence is { Length: > 0 } consequence)
+                    {
+                        text.AppendLine($"         {consequence}");
+                    }
                 }
                 text.AppendLine($"      or: pilot dismiss {card.Id}");
             }

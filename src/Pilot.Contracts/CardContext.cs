@@ -43,6 +43,11 @@ public static class CardContext
                 var c = card.Choices[i];
                 var command = string.Join(' ', new[] { c.Verb, c.Target }.Concat(c.Args));
                 text.Append(Indent).Append(i + 1).Append(". ").Append(Ascii(OneLine(c.Label))).Append(": ").AppendLine(Ascii(OneLine(command)));
+                // What the choice does next (#953), on its own line under it.
+                if (c.Consequence is { Length: > 0 } consequence)
+                {
+                    text.Append(Indent).Append(Indent).AppendLine(Ascii(OneLine(consequence)));
+                }
             }
         }
         if (card.Link is { Length: > 0 } link)

@@ -62,6 +62,11 @@ internal static class CardsMarkdown
                 {
                     var status = card.Choices[i].Status is { } s ? $" (checks {Markdown.Text(s)})" : "";
                     text.AppendLine($"{i + 1}. {Markdown.Text(card.Choices[i].Label)}{status}: `pilot answer {card.Id} {i + 1}`");
+                    // What the choice does next (#953), indented under its list item.
+                    if (card.Choices[i].Consequence is { Length: > 0 } consequence)
+                    {
+                        text.AppendLine($"   {Markdown.Text(consequence)}");
+                    }
                 }
                 text.AppendLine().AppendLine($"or: `pilot dismiss {card.Id}`").AppendLine();
             }

@@ -103,11 +103,27 @@ public sealed partial class PrReviews
                 return new CardChoice
                 {
                     Label = OwnWordsLabel(o) ?? PickLabel(OptionTag(questions, 0, i)), Verb = Verbs.FixPr, Target = subject, Args = [answer], Hint = answer,
+                    Consequence = OptionConsequence(o), Recommended = o.Recommended,
                 };
             }));
         }
         choices.Add(AnswerChoice(subject));
         return choices;
+    }
+
+    /// <summary>
+    /// What an option's button does, in the reviewer's own words (#953): its consequence, then what it misses; null when the reviewer wrote neither,
+    /// so the table's line for the verb is put on instead.
+    /// </summary>
+    private static string? OptionConsequence(DesignOption option)
+    {
+        var words = DesignOptionWords(option).TrimStart(':', ' ');
+        if (words.Length == 0)
+        {
+            return null;
+        }
+        words = char.ToUpperInvariant(words[0]) + words[1..];
+        return words.EndsWith('.') ? words : words + ".";
     }
 
     /// <summary>The label of the one button that takes the recommended answer of each of a card's <paramref name="questions"/> questions together.</summary>
