@@ -3268,10 +3268,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private readonly ConcurrentDictionary<string, JobLoad> _load = new(StringComparer.Ordinal);
 
     /// <summary>The load of a running job at the last look at its tree; null for a job not running or not yet looked at.</summary>
-    public JobLoad? LoadOf(string jobId) => _load.TryGetValue(jobId, out var load) ? load : null;
+    public JobLoad? LoadOf(string jobId) => LoadRead?.Invoke(jobId) is { } said ? said : _load.TryGetValue(jobId, out var load) ? load : null;
 
-    /// <summary>Puts the load a watch would have read for a running job, so a test needs no real process tree to say what one holds and uses.</summary>
-    internal void NoteLoad(string jobId, JobLoad load) => _load[jobId] = load;
+    /// <summary>
+    /// What a running job holds and uses, said by a test in place of its watch's looks, so it needs no real process tree; null for what the
+    /// watch read. A read and not a value put beside the watch's: the job's watch runs on its own task, and its first look would overwrite one.
+    /// </summary>
+    internal Func<string, JobLoad?>? LoadRead { get; set; }
 
     // The jobs whose cancel was forced, so their row says so.
     private readonly ConcurrentDictionary<string, byte> _forced = new(StringComparer.Ordinal);

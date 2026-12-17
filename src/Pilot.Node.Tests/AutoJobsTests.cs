@@ -198,7 +198,7 @@ public sealed class AutoJobsTests : JobTestsBase
         await Until(counted, j => j.State == JobState.Running);
         await Until(kept, j => j.State == JobState.Running);
         _state.PutJob(Row(kept) with { Kept = new KeptJob() });
-        jobs.NoteLoad(kept, new JobRunner.JobLoad(10, 0));
+        jobs.LoadRead = id => id == kept ? new JobRunner.JobLoad(10, 0) : null;
 
         // 16 cores, 2 of margin, 1 claimed by the counted job, 10 used by the kept one: 3 are left for a job that wants 6.
         var next = HandIn(jobs, repo, "tool-b run");
