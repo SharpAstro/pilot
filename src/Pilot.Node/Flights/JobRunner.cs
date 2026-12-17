@@ -1808,9 +1808,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 // Its hand-over is still behind this in the channel: cancel it when it comes.
                 _withdrawnEarly[withdrawn.Id] = (withdrawn.Who, withdrawn.Dropped);
                 break;
-            case Adopted adopted when _queue.FindIndex(j => j.Id == adopted.Id) is var waits and >= 0:
+            case Adopted adopted when _queue.FindIndex(j => j.Id == adopted.Id) is var slot and >= 0:
                 // The waiting copy takes its new owner; the pass below puts it, and the start puts it from this copy.
-                _queue[waits] = adopted.Apply(_queue[waits]);
+                _queue[slot] = adopted.Apply(_queue[slot]);
                 break;
             case Adopted adopted when _running.ContainsKey(adopted.Id):
                 // It started from the copy that still had the predecessor: put the new owner again on the fresh row.
@@ -1838,8 +1838,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var now = time.GetUtcNow();
         // Benchmarks go by their own rule, so only the other jobs ahead count towards a priority reason.
         // Each wait is worked out once per dispatch and shared by the steps and BehindHeld.
-        var waits = _queue.Select(j => WaitOf(j)).ToList();
-        var whys = waits.Select(w => w?.Text).ToList();
+        var holds = _queue.Select(j => WaitOf(j)).ToList();
+        var whys = holds.Select(w => w?.Text).ToList();
         var idleSince = TrackHoldIdle(now);
         var ranks = _queue.Select(j => j.Kind == JobKind.Bench ? (int?)null : JobOrder.RankOf(j, flights, admission, now)).ToList();
         for (var i = 0; i < _queue.Count; i++)
@@ -1861,7 +1861,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
 
         CheckIdle();
-        CheckLongJob(waits);
+        CheckLongJob(holds);
         CheckBenchBusy();
     }
 
