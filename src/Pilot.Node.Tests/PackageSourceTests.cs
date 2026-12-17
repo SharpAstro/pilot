@@ -11,17 +11,9 @@ namespace Pilot.Node.Tests;
 [Trait("Category", InvariantTraitTests.Invariant)]
 public sealed class PackageSourceTests
 {
-    private static string Src()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "src", "Pilot.slnx")))
-            {
-                return Path.Combine(dir.FullName, "src");
-            }
-        }
-        throw new InvalidOperationException("no folder holding src/Pilot.slnx above the test's directory");
-    }
+    private static readonly string[] MsBuildExtensions = [".props", ".targets", ".csproj", ".rsp"];
+
+    private static string Src() => RepoPaths.Src();
 
     [Fact]
     public void NugetConfigClearsTheInheritedSourcesAndNamesOnlyNugetOrg()
@@ -40,9 +32,7 @@ public sealed class PackageSourceTests
     public void NoBuildFileSilencesNU1507()
     {
         var bad = Directory.EnumerateFiles(Src(), "*.*", SearchOption.AllDirectories)
-            .Where(f => f.EndsWith(".props", StringComparison.OrdinalIgnoreCase)
-                     || f.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)
-                     || f.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            .Where(f => MsBuildExtensions.Any(e => f.EndsWith(e, StringComparison.OrdinalIgnoreCase)))
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
             .Where(f => File.ReadAllText(f).Contains("NU1507", StringComparison.Ordinal))
             .Select(f => Path.GetRelativePath(Src(), f))

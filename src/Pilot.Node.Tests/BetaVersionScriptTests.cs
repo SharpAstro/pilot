@@ -20,17 +20,7 @@ public sealed class BetaVersionScriptTests : IDisposable
         }
     }
 
-    private static string Root()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "src", "Pilot.slnx")))
-            {
-                return dir.FullName;
-            }
-        }
-        throw new InvalidOperationException("no folder holding src/Pilot.slnx above the test's directory");
-    }
+    private static string Root() => RepoPaths.Root();
 
     private void Git(params string[] args) => HelperGit.Run(_repo, args);
 
