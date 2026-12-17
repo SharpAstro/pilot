@@ -72,19 +72,20 @@ public sealed class GitHubUnreachableTests : LegCommanderTestsBase
     [Fact]
     public void DownSinceIsTheFirstFailureWithNoAnswerAfterIt()
     {
-        var reach = new GitHubReach(_clock);
+        var clock = new FixedClock(new DateTimeOffset(2026, 12, 17, 4, 0, 0, TimeSpan.Zero));
+        var reach = new GitHubReach(clock);
         reach.DownSince.ShouldBeNull();
         reach.AnsweredAt.ShouldBeNull();
 
         reach.Saw(0, "");
-        var answered = _clock.GetUtcNow();
+        var answered = clock.GetUtcNow();
         reach.AnsweredAt.ShouldBe(answered);
         reach.DownSince.ShouldBeNull();
 
-        _clock.Advance(TimeSpan.FromMinutes(1));
-        var first = _clock.GetUtcNow();
+        clock.Advance(TimeSpan.FromMinutes(1));
+        var first = clock.GetUtcNow();
         reach.Saw(1, "error connecting to api.github.com");
-        _clock.Advance(TimeSpan.FromMinutes(2));
+        clock.Advance(TimeSpan.FromMinutes(2));
         reach.Saw(1, "dial tcp: i/o timeout");
         reach.DownSince.ShouldBe(first);
         reach.AnsweredAt.ShouldBe(answered);
@@ -97,10 +98,10 @@ public sealed class GitHubUnreachableTests : LegCommanderTestsBase
 
         reach.Saw(1, "gh timed out");
         reach.DownSince.ShouldNotBeNull();
-        _clock.Advance(TimeSpan.FromMinutes(3));
+        clock.Advance(TimeSpan.FromMinutes(3));
         reach.Saw(0, "");
         reach.DownSince.ShouldBeNull();
-        reach.AnsweredAt.ShouldBe(_clock.GetUtcNow());
+        reach.AnsweredAt.ShouldBe(clock.GetUtcNow());
     }
 
     [Fact]
@@ -219,4 +220,13 @@ public sealed class GitHubUnreachableTests : LegCommanderTestsBase
 
     [Fact]
     public void TheWayIsOneTheNodeKeepsOnACommandResult() => RefusalWays.Is(RefusalWays.Unreachable).ShouldBeTrue();
+
+    private sealed class FixedClock(DateTimeOffset start) : TimeProvider
+    {
+        private DateTimeOffset _now = start;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
+    }
 }
