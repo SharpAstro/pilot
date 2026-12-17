@@ -494,6 +494,21 @@ fleet.OnMaintenance = (line, on) => Task.Run<string?>(async () =>
     Redraw();
     return refused;
 });
+// Prepare to reboot, Cancel and Resume on a row's node, and the same Cancel and Resume on the band of Home and Flights (this window's node).
+fleet.OnReboot = (line, verb) => Task.Run<string?>(async () =>
+{
+    var (refused, said) = await FleetCommands.TryRebootAsync(clients, line, verb, Who, stop.Token);
+    fleet.Said = said.ReplaceLineEndings(" ").Trim();
+    sessions.SayStatus = fleet.Said;
+    Redraw();
+    return refused;
+});
+home.OnReboot = flights.OnReboot = verb => Task.Run<string?>(async () =>
+{
+    var (refused, _) = await FleetCommands.TryRebootAsync(client, verb, Who, stop.Token);
+    Redraw();
+    return refused;
+});
 // The Settings page: this machine's node only, as its route is.
 if (remote is null)
 {
@@ -595,6 +610,8 @@ while (!stop.IsCancellationRequested)
         var pages = merged = fleetWatch.Pages(nodeWhere, feed, chrome.Nodes, now);
         // This node in maintenance: Home and Flights say so.
         home.Maintenance = flights.Maintenance = feed.Summary(now) is { Connected: true, Node.Maintenance: true };
+        // And a reboot being made ready: the band, from the node's row.
+        home.Reboot = flights.Reboot = feed.Summary(now) is { Connected: true } rebootSummary ? rebootSummary.Node?.RebootRequest : null;
         if (page == PilotPage.Spend)
         {
             spendReads.Ask(chrome.Spend.Window, pages.Sessions.Source);

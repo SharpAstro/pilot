@@ -38,10 +38,13 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
     /// maintenance and autopilot, the update light's release and, while the light shows, its phase (<paramref name="light"/>,
     /// <see cref="Light"/>), and the node pills (each node's name, and when a down one was last heard).
     /// </summary>
-    internal static long Header(bool maintenance, bool autopilot, string? newer, NodeFilter nodes, bool? light = null)
+    internal static long Header(bool maintenance, bool autopilot, string? newer, NodeFilter nodes, bool? light = null, RebootRow? reboot = null)
     {
         var hash = new HashCode();
         hash.Add(maintenance);
+        // The reboot band's words and buttons: any change of the request repaints an idle page.
+        hash.Add(reboot is null ? null : reboot.Headline, StringComparer.Ordinal);
+        hash.Add(reboot is null ? 0 : RebootDigest(reboot));
         hash.Add(autopilot);
         hash.Add(newer, StringComparer.Ordinal);
         hash.Add(light);
@@ -50,6 +53,23 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
         {
             hash.Add(choice);
             hash.Add(nodes.Down.TryGetValue(choice.Key, out var since) ? since ?? DateTimeOffset.MinValue : (DateTimeOffset?)null);
+        }
+        return hash.ToHashCode();
+    }
+
+    // What the band lists beyond its headline: each session's outcome and work, the stays, why and by whom.
+    private static int RebootDigest(RebootRow row)
+    {
+        var hash = new HashCode();
+        hash.Add(row.By, StringComparer.Ordinal);
+        hash.Add(row.Why, StringComparer.Ordinal);
+        foreach (var s in row.Sessions ?? [])
+        {
+            hash.Add(s);
+        }
+        foreach (var s in row.Stays ?? [])
+        {
+            hash.Add(s);
         }
         return hash.ToHashCode();
     }

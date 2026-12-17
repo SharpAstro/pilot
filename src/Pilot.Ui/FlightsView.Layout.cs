@@ -208,6 +208,10 @@ internal sealed partial class FlightsView<TSurface>
         var parts = new List<Layout.Node> { Header(screen) };
         if (!Wizard.IsOpen && open is null && !_archivedOpen)
         {
+            if (Reboot is { } reboot)
+            {
+                parts.Add(Layout.Builder.VStack(RebootBand.Build<TSurface>(reboot, P, OnReboot, "flights:", Presses)).Pad(Gutter, 4f).WStar().HAuto());
+            }
             // Flights whose move failed, in red above the table: what happened, and Retry move. The open flight's page has its own.
             parts.AddRange(MoveFailureBand.All<TSurface>(screen.Lines, P, RetryOf, presses: Presses).Select(band => Layout.Builder.VStack(band).Pad(Gutter, 4f).WStar().HAuto()));
         }

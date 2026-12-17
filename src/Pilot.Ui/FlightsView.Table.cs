@@ -48,7 +48,7 @@ internal sealed partial class FlightsView<TSurface>
         // are not listed here: the node pills above and the Fleet page (with its Connect) show them, and a chip per node here
         // said it twice (SE1, 2026-10-24).
         var lines = new List<Layout.Node>();
-        if (Maintenance)
+        if (Maintenance && Reboot is null)
         {
             lines.Add(Layout.Builder.Text(MaintenanceNotice.LineFor(P), 12f, Held).RowH(20f));
         }
