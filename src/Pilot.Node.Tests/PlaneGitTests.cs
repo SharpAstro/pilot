@@ -349,8 +349,8 @@ public sealed class PlaneGitTests : IAsyncLifetime
         var (exit, output, runs) = await RecordedAfter(() => watch.RefreshAsync(Ct, strict: true), DeepFolder(), "fetch");
 
         exit.ShouldBe(0, output);
-        BackgroundRuns().ShouldContain(r => r.Cwd == Path.GetFullPath(Repo));
         runs.ShouldAllBe(r => r.Cwd == Path.GetFullPath(PlanePath));
+        BackgroundRuns().ShouldContain(r => r.Cwd == Path.GetFullPath(Repo));
         runs.Select(r => r.Args).ShouldContain("fetch origin");
     }
 
