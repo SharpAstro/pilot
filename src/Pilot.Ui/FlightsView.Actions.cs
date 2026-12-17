@@ -28,6 +28,17 @@ internal sealed partial class FlightsView<TSurface>
         }
     }
 
+    /// <summary>Whether <paramref name="line"/> offers Wait for...: commanded here, on a node that answers, and at the gate or on layover.</summary>
+    internal bool WaitForOffered(FlightLine line) => CanCommand && OnAction is not null && WatchOnly(line) is null && WaitChoices.Offered(line);
+
+    /// <summary>
+    /// Makes <paramref name="line"/> wait for <paramref name="pick"/>: connect to the flight's own node with the pick's code, through
+    /// <see cref="Presses"/>, so its buttons read working until the node answers; the new wait then shows from the node's row, and a refusal
+    /// under the buttons (<see cref="RefusalOf"/>).
+    /// </summary>
+    internal Task RunWait(FlightLine line, FlightLine pick) =>
+        Run(new FlightAction($"Wait for {pick.Code}", Verbs.Connect, Verbs.FlightTarget(line.Code), [pick.Code]) { Node = line.Node }, line.Code, WaitForPicker<TSurface>.PickHit(line.Code, pick.Code));
+
     /// <summary>The press key of a flight's priority pick (apart from the flight's own, so the pill reads busy alone).</summary>
     internal static string PriorityKey(string code) => $"{code}:priority";
 
@@ -209,6 +220,10 @@ internal sealed partial class FlightsView<TSurface>
                 items.Add(line.Stale is not null
                     ? DropdownItem<string>.Disabled(label, action.Verb, StaleWhy(line))
                     : new DropdownItem<string>(label, action.Verb) { OnChoose = () => Choose(action, flight.Code) });
+            }
+            if (WaitForOffered(line))
+            {
+                items.Add(new DropdownItem<string>(WaitForPicker<TSurface>.Label, "wait-for") { OnChoose = () => { OpenDetail(flight.Code); WaitPicker.Open(line); }, Tooltip = WaitForPicker<TSurface>.Tooltip });
             }
             // One entry per level, the current one marked: the page's pill says the level, so the menu must too.
             foreach (var (level, action) in FlightAction.PriorityChoices(line))

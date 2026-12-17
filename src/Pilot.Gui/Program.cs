@@ -379,7 +379,7 @@ var router = new InputRouter(view.Ui, tracker, Redraw)
     GetClipboardText = GetClipboardText,
     SetClipboardText = text => SetClipboardText(text),
     // The new-flight wizard's search boxes take Up and Down while they have the keyboard.
-    ActiveSearch = () => chrome.Page == PilotPage.Flights ? chrome.Flights.Wizard.ActiveSearch : null,
+    ActiveSearch = () => chrome.Page == PilotPage.Flights ? chrome.Flights.ActiveSearch : null,
 };
 
 // The platform's text input follows the field that has the keyboard, as tianwen's GUI binds it: once, here.

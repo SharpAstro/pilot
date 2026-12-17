@@ -90,7 +90,7 @@ public static partial class Briefs
             text.AppendLine($"{flying.Count} flight{(flying.Count == 1 ? "" : "s")} not landed ({FlightPlaceCounts.Of(flying, legs).Text()}), {flightLegs.Count} leg{(flightLegs.Count == 1 ? "" : "s")} ({flightLegs.Count(l => l.State == LegState.Flying)} flying, {flightLegs.Count(l => l.Hold is not null)} held for a package). `{pilot} status` lists them.");
             foreach (var flight in held.Take(MaxHeldListed))
             {
-                text.AppendLine($"- {flight.Code}: {Short(flight.Title ?? flight.Item.Noun, 60)} ({flight.Repo} {flight.Item.Display}, {FlightPlaces.StateWords(flight, legs, [], cards, TimeZoneInfo.Local, DateTimeOffset.UtcNow)})");
+                text.AppendLine($"- {flight.Code}: {Short(flight.Title ?? flight.Item.Noun, 60)} ({flight.Repo} {flight.Item.Display}, {FlightPlaces.StateWords(flight, legs, [], cards, TimeZoneInfo.Local, DateTimeOffset.UtcNow, flights)})");
             }
             if (held.Count > MaxHeldListed)
             {
@@ -492,10 +492,10 @@ public static partial class Briefs
     }
 
     /// <summary>A flight's state in lines, as a card's chat says it: the flight, its PR and review, then each leg.</summary>
-    public static string FlightStatus(FlightRow flight, IReadOnlyList<LegRow> legs)
+    public static string FlightStatus(FlightRow flight, IReadOnlyList<LegRow> legs, IReadOnlyCollection<FlightRow>? known = null)
     {
         var text = new StringBuilder();
-        var state = FlightPlaces.StateWords(flight, legs, [], [], TimeZoneInfo.Local, DateTimeOffset.UtcNow);
+        var state = FlightPlaces.StateWords(flight, legs, [], [], TimeZoneInfo.Local, DateTimeOffset.UtcNow, known);
         text.Append($"{flight.Code}: {(flight.Title is { } title ? $"{title} ({flight.Repo} {flight.Item.Display}, {state})" : $"{flight.Item.Noun} ({flight.Repo}, {state})")}");
         text.Append(flight.PullRequestUrl is { } url ? $", PR {url}" : ", no PR yet");
         text.Append(flight.Review is { } review ? $", review {review.State.ToString().ToLowerInvariant()}" : ", no review yet");

@@ -530,6 +530,35 @@ public sealed class CliTests : IAsyncLifetime
         KeptJobWire.WireProblem(node with { WireVersion = 38 }).ShouldBeNull();
     }
 
+    /// <summary>PIL1853: a node below wire 41 would take --after=... for title words, so the CLI refuses it in words before sending.</summary>
+    [Fact]
+    public void AfterIsRefusedAgainstANodeBelowWire41()
+    {
+        var node = new NodeInfo
+        {
+            WireVersion = 40, Version = "2.1.1", MachineName = "M", MachinePrefix = "M", ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "d", SocketPath = "s", Stream = "x",
+        };
+        AfterFlagWire.WireProblem(node).ShouldNotBeNull().ShouldContain("41");
+        AfterFlagWire.WireProblem(node with { WireVersion = 41 }).ShouldBeNull();
+        NodeWire.Version.ShouldBeGreaterThanOrEqualTo(AfterFlagWire.MinWire);
+    }
+
+    /// <summary>PIL1853: flight create --after sends the code among create-flight's args, and the flight is made held on the first.</summary>
+    [Fact]
+    public async Task FlightCreateAfterMakesTheFlightHeldOnTheFirst()
+    {
+        await Ok(Repo, "flight", "create", "1611", "Planets", "on", "the", "GPU");
+        await _node.PlannedAsync();
+        _node.Workers.Started.Clear();
+
+        await Ok(Repo, "flight", "create", "1612", "Fonts", "--after", "TIA1611");
+
+        var second = _node.State.Flights().Single(f => f.Code == "TIA1612");
+        second.State.ShouldBe(FlightState.Held);
+        second.Connections.ShouldBe(["TIA1611"]);
+        second.Title.ShouldBe("Fonts");
+    }
+
     /// <summary>PIL1088 (#1088): --cwd is relative to the caller's folder, and the job's row and 'pilot job' show where it runs.</summary>
     [Fact]
     public async Task PilotRunCwdRunsTheJobInTheNamedSubfolderOfTheCallersFolder()

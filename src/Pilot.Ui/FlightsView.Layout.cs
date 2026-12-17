@@ -152,6 +152,13 @@ internal sealed partial class FlightsView<TSurface>
         {
             return true;
         }
+        // An open Wait for... box takes Escape the same way: it shuts, the page stays.
+        if (evt is InputEvent.KeyDown { Key: InputKey.Escape } && _waitPicker is { OpenFor: not null } picker)
+        {
+            picker.Close();
+            Ui.Focus.BlurIfFocused(picker.Filter);
+            return true;
+        }
         // An open why field takes Escape ahead of the page's own (the field has the keyboard while it is focused; this is for after).
         if (evt is InputEvent.KeyDown { Key: InputKey.Escape } && _asking is not null)
         {
@@ -195,6 +202,7 @@ internal sealed partial class FlightsView<TSurface>
     {
         var selected = Selected >= 0 && Selected < screen.Lines.Count ? screen.Lines[Selected] : null;
         var open = OpenLine(whole ?? screen);
+        _allLines = (whole ?? screen).Lines;
         // The wizard, or an open flight's page, takes the flights' place; the header stays.
         var body = Wizard.IsOpen ? Wizard.Tree() : open is not null ? DetailPage(FlightDetail.From(open, screen.AsOf, Spend.FirstOrDefault(s => s.Flight == open.Code), Decisions.GetValueOrDefault(open.Code), (whole ?? screen).Lines)) : _archivedOpen ? ArchivedBody(screen) : Main(screen);
         var parts = new List<Layout.Node> { Header(screen) };
