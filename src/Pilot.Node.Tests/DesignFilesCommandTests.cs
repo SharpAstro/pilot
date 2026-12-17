@@ -272,6 +272,7 @@ public sealed class DesignFilesCommandTests : IAsyncLifetime
         var card = node.State.Cards(openOnly: true).First(c => c.Kind == NodeLan.AskedKind);
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
         var token = (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token;
-        return token.ShouldNotBeNullOrEmpty();
+        token.ShouldNotBeNullOrEmpty();
+        return token.ShouldNotBeNull();
     }
 }
