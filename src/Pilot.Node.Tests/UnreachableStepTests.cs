@@ -84,7 +84,7 @@ public sealed class UnreachableStepTests : LegCommanderTestsBase
     }
 
     [Fact]
-    public async Task TheLineSaysTheFlightWaitsForGitHubAndSinceWhenAPlannedLegAHoldingFlightAndAnUnreadHeadAreWaiting()
+    public async Task TheLineSaysTheFlightWaitsForGitHubAndSinceWhenForAPlannedLegAndAHoldingFlight()
     {
         await PrOpenNextLegPlanned();
         _reach.Saw(1, Down);
@@ -156,6 +156,17 @@ public sealed class UnreachableStepTests : LegCommanderTestsBase
         await Sweep();
 
         StepCards().ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain("will not try again by itself");
+    }
+
+    [Fact]
+    public async Task ALongOutageNoFlightWaitsForRaisesNoCard()
+    {
+        _reach.Saw(1, Down);
+        _clock.Advance(GitHubReach.LongOutage + TimeSpan.FromMinutes(1));
+
+        await _legs.AdvanceAllAsync(Ct);
+
+        _state.Cards().ShouldBeEmpty();
     }
 
     [Fact]
@@ -293,7 +304,10 @@ public sealed class UnreachableStepTestsOfOpenPrAndUnreadHead : ReviewTestsBase
 
         StepCards().ShouldBeEmpty();
         _legs.MissedOnceOf(code).ShouldBeNull();
-        F(code).GitHubAwaySince.ShouldNotBeNull();
+        var since = F(code).GitHubAwaySince.ShouldNotBeNull();
+        var line = FlightPlaces.Describe(F(code), _state.Legs(code), TimeZoneInfo.Utc, _clock.GetUtcNow());
+        line.WaitsFor.ShouldBe("waiting for GitHub to be reachable");
+        line.Since.ShouldBe(since.UtcDateTime.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
         F(code).Queued.ShouldBe(queued);
         _workers.Started.Count.ShouldBe(started);
         F(code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(read);
@@ -307,5 +321,155 @@ public sealed class UnreachableStepTestsOfOpenPrAndUnreadHead : ReviewTestsBase
         F(code).GitHubAwaySince.ShouldBeNull();
         _workers.Started.Count.ShouldBe(started + 1);
         F(code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(head);
+    }
+
+    private int ArmedReads() => _github.Reads.Where(r => r.Key.Call == nameof(IGitHub.AutoMergeArmedAsync)).Sum(r => r.Value);
+
+    // GitHub is down for the guard that takes the merge back: its armed read, the last of its reads, has no answer.
+    private void GoesDown()
+    {
+        _github.Queue = GhAnswers.MergeQueue("idle", _github.PrOrThrow.Head);
+        _github.ArmedUnknown = true;
+        _reach.Saw(1, Down);
+    }
+
+    private void Answers()
+    {
+        _github.ArmedUnknown = false;
+        _reach.Saw(0, "");
+    }
+
+    [Fact]
+    public async Task AFindingsRoundWhoseSendMeetsTheOutageIsKeptWithItsFindingsAndSentOnceGitHubAnswers()
+    {
+        // One flight per repo: TIA2's flying leg holds it, so the round TIA1's review asks for waits and the sweep sends it.
+        const string findings = "## Blocking\n- the parser drops a token";
+        var settings = NodeSettings.With(new NodeSettings(), "opus-cap", ["0"]).Settings.ShouldNotBeNull();
+        _legs.Models = new RoleModels(NodeSettings.With(settings, "one-flight-per-repo", ["on"]).Settings.ShouldNotBeNull());
+        var flight = await NewFlight("1", "parser");
+        var code = flight.Code;
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(code), "controller")).Error.ShouldBeNull();
+        var other = await NewFlight("2", "other");
+        var holds = _state.Legs(other.Code).Single();
+        _state.PutLeg(holds with { State = LegState.Flying, Worker = "du1-tia2-other", StartedAt = DateTimeOffset.UtcNow });
+        (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "changes", findings)).Error.ShouldBeNull();
+        F(code).Queued.ShouldNotBeNull();
+
+        // TIA2 lands during an outage, so nothing else takes the repo: admission lets the round go, and taking the merge back is what cannot
+        // reach GitHub.
+        _state.PutLeg(holds with { State = LegState.Done });
+        _state.PutFlight(F(other.Code) with { State = FlightState.Landed });
+        GoesDown();
+        var reads = ArmedReads();
+        for (var i = 0; i < 3; i++)
+        {
+            _clock.Advance(TimeSpan.FromMinutes(1));
+            await _legs.AdvanceAllAsync(Ct);
+
+            ArmedReads().ShouldBeGreaterThan(reads, "each sweep sends the round again");
+            reads = ArmedReads();
+            var parser = _state.Legs(code).Single();
+            (parser.State, parser.GoArounds).ShouldBe((LegState.Done, 0));
+            Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewChanges);
+            StepCards().ShouldBeEmpty();
+            _legs.MissedOnceOf(code).ShouldBeNull();
+        }
+
+        Answers();
+        await _legs.AdvanceAllAsync(Ct);
+        await Started(_legs, code);
+
+        _state.Legs(code).Single().State.ShouldBe(LegState.Flying);
+        _state.Legs(code).Single().GoArounds.ShouldBe(1);
+        // Said as a findings round: its findings were kept with the command.
+        _state.Cards().Count(c => c.Kind == LegCommander.NodeFixRoundKind).ShouldBe(1);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewChanges);
+    }
+
+    [Fact]
+    public async Task AReviewNotesPlanThatMeetsTheOutageTellsNobodyAndIsMadeAtTheFirstLookGitHubAnswers()
+    {
+        NodeAdvances();
+        var flight = await NewFlight("501", "parser");
+        var code = flight.Code;
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(code), "controller")).Error.ShouldBeNull();
+        var checks = new PrChecks(_state, _github, _clock, _flights, _legs) { WatchtowerLive = () => true };
+        bool Planned() => _state.Legs(code).Any(l => l.Name.StartsWith(LegCommander.ReviewNotesLeg, StringComparison.Ordinal));
+        GoesDown();
+
+        (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "pass", "Checked.\n\n## Not blocking\n- rename `x` to `count`")).Error.ShouldBeNull();
+        for (var i = 0; i < 3; i++)
+        {
+            Planned().ShouldBeFalse();
+            F(code).Holding.ShouldNotBeNull().By.ShouldBe("node");
+            Open().ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+            StepCards().ShouldBeEmpty();
+            _legs.MissedOnceOf(code).ShouldBeNull();
+            var reads = ArmedReads();
+            _clock.Advance(TimeSpan.FromMinutes(1));
+            await checks.LookAsync(Ct);
+            ArmedReads().ShouldBeGreaterThan(reads, "each look asks for the plan again");
+        }
+
+        Answers();
+        await checks.LookAsync(Ct);
+
+        Planned().ShouldBeTrue();
+        Open().ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
+    }
+
+    // Merges from the given one on cannot reach GitHub.
+    private void MergesUnreachableFrom(int nth)
+    {
+        var merges = 0;
+        _github.OnCall = call => call == nameof(IGitHub.MergeAsync) && ++merges >= nth
+            ? throw new GitHubUnreachableException("gh could not merge the PR: error connecting to api.github.com")
+            : Task.CompletedTask;
+    }
+
+    [Theory]
+    [InlineData(1, "rebase")]
+    [InlineData(2, "squash")]
+    public async Task ALandingThatMeetsTheOutageAtItsMergeOrAtItsSquashInsteadOfARebaseIsAskedAgainNeverRefused(int nth, string method)
+    {
+        if (nth == 2)
+        {
+            _github.MergeScript.Enqueue("GraphQL: This branch can't be rebased (mergePullRequest)");
+        }
+        MergesUnreachableFrom(nth);
+
+        var outcome = await LegCommander.LandPrAsync(_github, "repo", 5, "abc1234", "rebase", Ct);
+
+        outcome.Kind.ShouldBe(LandKind.RetryLater);
+        outcome.Method.ShouldBe(method);
+        outcome.Said.ShouldNotBeNull().ShouldContain("error connecting to api.github.com");
+        _github.Merged.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AMergeThatMeetsTheOutageRaisesNoCardAndLandsAtTheFirstLookGitHubAnswers()
+    {
+        var (flight, _) = await Passed("1");
+        var code = flight.Code;
+        _github.Checks = ChoiceStatus.Passing;
+        MergesUnreachableFrom(1);
+
+        (await Run(Verbs.Merge, Verbs.FlightTarget(code), "controller", _github.PrOrThrow.Head)).Error.ShouldBeNull();
+        var checks = new PrChecks(_state, _github, _clock, _flights, _legs);
+        await checks.LookAsync(Ct);
+
+        _github.Merged.ShouldBeEmpty();
+        F(code).State.ShouldNotBe(FlightState.Landed);
+        F(code).MergeWhenGreen.ShouldNotBeNull();
+        LandingAnswers.NothingAsks(_state);
+        _legs.MissedOnceOf(code).ShouldBeNull();
+
+        _github.OnCall = null;
+        await checks.LookAsync(Ct);
+
+        _github.Merged.ShouldHaveSingleItem();
+        LandingAnswers.NothingAsks(_state);
     }
 }

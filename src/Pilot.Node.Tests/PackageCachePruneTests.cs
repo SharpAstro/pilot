@@ -327,6 +327,20 @@ public sealed class PackageCachePruneTests : IDisposable
     }
 
     [Fact]
+    public async Task ThePrListTellsTheNodeWhetherGitHubCouldBeReached()
+    {
+        // A reach of its own: the shared one would tell every test running beside this one that GitHub is down.
+        var reach = new GitHubReach(_time);
+
+        await PackageCachePrune.PinsFromGit((_, _, _, _) => Task.FromResult(new MaintenanceProcess.Outcome(1, "", "error connecting to api.github.com")), reach)(_repo, Ct);
+        reach.IsDown.ShouldBeTrue();
+
+        await PackageCachePrune.PinsFromGit(new Calls().Run, reach)(_repo, Ct);
+        reach.IsDown.ShouldBeFalse();
+        reach.AnsweredAt.ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task TheLastAccessProbeStartsFsutilThroughTheRunnerOnWindows()
     {
         if (!OperatingSystem.IsWindows())
