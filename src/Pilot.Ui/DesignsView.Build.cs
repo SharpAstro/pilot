@@ -212,6 +212,10 @@ internal sealed partial class DesignsView<TSurface>
             return null;
         }
         var row = page.Detail.Row;
+        if (_awayNode is { } away && _awayId == row.Id)
+        {
+            return Layout.Builder.Button(BuildLabel, Layout.ButtonKind.Standard, static () => { }, UiThemes.Current, disabledReason: $"{away.Name} is away: the build goes to the node the design is on, once it answers").WAuto().HFixed(BackRowH);
+        }
         var target = NeedsRepo(row) ? "in the repo you pick" : NeedsMilestone(row) ? $"its idea {row.Ideas()[0]}, in the milestone you pick" : $"in {row.Repo}";
         return StartPresses.Button(BuildKey, BuildKey,
             () => Layout.Builder.Button(BuildLabel, Layout.ButtonKind.Standard, () => Build(), UiThemes.Current,

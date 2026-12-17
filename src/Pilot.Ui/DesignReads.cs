@@ -129,7 +129,7 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
                 continue;
             }
             var said = _slots.TryGetValue(node.Key, out var slot) ? Volatile.Read(ref slot.Said) : null;
-            said ??= new NodeDesigns(null, $"{node.Name}'s designs are not read yet", null);
+            said ??= new NodeDesigns(null, $"{node.Name}'s designs have not been read since this window opened", null);
             if (filter.Down.TryGetValue(node.Key, out var since))
             {
                 said = said with { Reason = $"{node.Name} is not answering; its designs are as last read", Since = since ?? said.Since };
@@ -437,8 +437,9 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
     {
         var chat = designs.Chat;
         chat.Load = (after, ct) => designs.OpenId is { } id ? ChatAsync(id, after, ct) : throw new InvalidOperationException("no design is open");
-        chat.OnSend = text => designs.OpenId is { } id ? SayAsync(id, text, null, CancellationToken.None) : Task.FromResult<string?>("no design is open");
-        chat.OnSendWithPicture = (text, picture) => designs.OpenId is { } id ? SayAsync(id, text, picture, CancellationToken.None) : Task.FromResult<string?>("no design is open");
+        // A message for a design whose node is away is refused here with the reason, never sent to this node or queued for later.
+        chat.OnSend = text => designs.AwayWhy is { } away ? Task.FromResult<string?>(away) : designs.OpenId is { } id ? SayAsync(id, text, null, CancellationToken.None) : Task.FromResult<string?>("no design is open");
+        chat.OnSendWithPicture = (text, picture) => designs.AwayWhy is { } away ? Task.FromResult<string?>(away) : designs.OpenId is { } id ? SayAsync(id, text, picture, CancellationToken.None) : Task.FromResult<string?>("no design is open");
         chat.Track = track;
         chat.Changed = redraw;
         // Build a version (PIL1153): design-build for it, the answer shown on the page at the next frame.

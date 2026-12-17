@@ -24,7 +24,11 @@ internal sealed record DesignLine(DesignRow Row, NodeMark? Node)
 /// <param name="Node">The node.</param>
 /// <param name="Why">The words: no grant, a refused grant, a node too old to know the verb, never read yet, or not answering.</param>
 /// <param name="Since">Since when it has not answered; null when it never did or the reason is not about answering.</param>
-internal sealed record DesignNodeNote(NodeMark Node, string Why, DateTimeOffset? Since = null);
+internal sealed record DesignNodeNote(NodeMark Node, string Why, DateTimeOffset? Since = null)
+{
+    /// <summary>Whether the cure is a grant: the node is watched, not commanded, or refused the grant it was given. The page then offers Connect.</summary>
+    public bool NeedsGrant => Why == DesignNodeReads.NoGrant(Node) || Why == DesignNodeReads.Refused(Node);
+}
 
 /// <summary>The one key of a design across the fleet.</summary>
 internal static class DesignKeys

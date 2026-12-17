@@ -283,7 +283,7 @@ internal static class SessionsCapture
     internal static string DesignsDump(DesignsScreen designs, string? open) =>
         open is not null && designs.Open is { } page && page.Detail.Row.Id == open
             ? page.ToDump()
-            : string.Join('\n', designs.Rows.Select(r => $"{r.Id} | {r.Title} | {(r.Current is { } v ? "v" + v : "no version")} | {r.Repo}"));
+            : string.Join('\n', designs.Lines.Select(l => $"{(l.Node is { } n ? n.Name + " " : "")}{l.Row.Id} | {l.Row.Title} | {(l.Row.Current is { } v ? "v" + v : "no version")} | {l.Row.Repo}"));
 
     /// <summary>One line per row, in drawing order, the fields as shown.</summary>
     public static string RowsText(SessionsScreen screen)

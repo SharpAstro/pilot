@@ -26,7 +26,7 @@ internal sealed partial class DesignsView<TSurface>
     // Where the page is wide enough (the Build button shares the row, PIL1191) the design's ideas share the first row with its title; a narrower page gives them a row of their own right under it, so neither is squeezed to an ellipsis.
     private bool ForIdeasOnFirstRow => (Terminal is { } cells ? cells.Columns * PrototypeCells.CellWidth : _width) >= 1400f;
 
-    private bool CanLinkIdeas(DesignRow row) => OnLinkIdea is not null && !ReadOnly(row);
+    private bool CanLinkIdeas(DesignRow row) => OnLinkIdea is not null && !Frozen(row);
 
     /// <summary>The design's ideas on its first row (#1185): "For:" and each idea as a linked thing with its remove, then Link an idea; null when there is nothing to show.</summary>
     private Layout.Node? ForIdeasRow(DesignRow row, float height = BackRowH)

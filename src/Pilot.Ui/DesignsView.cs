@@ -902,6 +902,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         NoteBuildTarget(screen);
         NoteTyping();
         var open = OpenId is { } id && screen.Open is { } shown && shown.Is(id) ? shown : null;
+        NoteAway(screen, open);
         if (OpenId is null)
         {
             ClearPlays();
@@ -914,7 +915,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         var header = TopBar.Build(new PageHeader("Designs")
         {
             // An open design's name and buttons are on the back row of its own page (PIL1183), not in the bar.
-            Counts = OpenId is { } ? "" : $"{screen.Rows.Length} {(screen.Rows.Length == 1 ? "design" : "designs")}",
+            Counts = OpenId is { } ? "" : $"{screen.Lines.Count} {(screen.Lines.Count == 1 ? "design" : "designs")}",
             CountsFit = true,
             Source = PageHeader.SourceLine(screen.Source, screen.AsOf),
         }, new TopBarParts(Nodes, null, Autopilot, About, Night));
@@ -939,7 +940,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     private Layout.Node DesignBackRow(DesignPage? page)
     {
         var parts = new List<Layout.Node>();
-        var id = page?.Detail.Row.ShownId ?? (OpenId is { } open ? DesignKeys.IdOf(open) : "");
+        var id = page is not null ? IdText(page.Detail.Row, OwnerOf(page)) : OpenId is { } open ? DesignKeys.IdOf(open) : "";
         if (page is not null)
         {
             var title = TitleOf(page);
@@ -955,7 +956,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             {
                 var shown = BackRow.Middle(WrappedProse.OneLine(line, 14f, Bright, vAlign: TextAlign.Center, cut: true).Whole(line), BackRowH);
                 // A click types the title like any part of the document; a design read from elsewhere or an old version is read only.
-                parts.Add(OnEdit is null || ReadOnly(page.Detail.Row) || !OnCurrent(page)
+                parts.Add(OnEdit is null || Frozen(page.Detail.Row) || !OnCurrent(page)
                     ? shown
                     : shown.BgHover(RowHoverBg).WithTooltip(title.Length > 0 ? $"{line}\nClick to edit the title" : "Click to give the design a title (at most " + DesignTitle.MaxLength.ToString(CultureInfo.InvariantCulture) + " characters)")
                         .Follows(new HitResult.ButtonHit("designs:edit:-1:title"), _ => BeginEdit(-1, "title")));
@@ -973,7 +974,12 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             {
                 parts.Add(forIdeas);
             }
-            if (SyncLine(page.Detail.Row) is { } sync)
+            if (_awayWhy is { } away)
+            {
+                // The owner is away: the page stays as last read and says so, in the colour of a refusal.
+                parts.Add(BackRow.Middle(SyncText(away, Palette.Current.Failed), BackRowH));
+            }
+            else if (SyncLine(page.Detail.Row) is { } sync)
             {
                 parts.Add(BackRow.Middle(sync, BackRowH));
             }
@@ -1014,31 +1020,108 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     private Layout.Node List(DesignsScreen screen)
     {
         var waiting = Waiting(screen);
-        if (screen.Rows.Length == 0 && waiting.Length == 0)
+        var lines = screen.Lines;
+        // What could not be read is said above the list, one line a node; 'No designs yet' only when every shown node answered with none.
+        var notes = screen.Notes.Select(NoteLine).ToArray();
+        if (lines.Count == 0 && waiting.Length == 0)
         {
-            return Layout.Builder.VStack(
-                StartBox(),
-                Layout.Builder.Text("No designs yet. Type what the design is for and press Start a design.", 14f, Dim, TextAlign.Center).Selectable().Stretch()).WithGap(8f).Pad(Gutter, 8f).Stretch();
+            return Layout.Builder.VStack([StartBox(), .. notes,
+                notes.Length > 0 ? Layout.Builder.Spacer().Stretch() : Layout.Builder.Text("No designs yet. Type what the design is for and press Start a design.", 14f, Dim, TextAlign.Center).Selectable().Stretch()]).WithGap(8f).Pad(Gutter, 8f).Stretch();
         }
         List<Layout.Node> items = [];
         if (waiting.Length > 0)
         {
             items.Add(Heading("Ideas waiting for a design"));
             items.AddRange(waiting.Select(WaitingRow));
-            if (screen.Rows.Length > 0)
+            if (lines.Count > 0)
             {
                 items.Add(Heading("Designs"));
             }
         }
-        if (screen.Rows.Length == 0)
+        if (lines.Count == 0 && notes.Length == 0)
         {
             items.Add(Layout.Builder.Text("No designs yet. Start one from an idea above, or type what it is for and press Start a design.", 13f, Dim).Selectable().RowH(24f));
         }
-        // A design with no repo is DSN-<n> on its own node only, so beside another node's mirrored design it says whose it is (#1164 item 2, #1502).
-        var ownNode = screen.Rows.Any(r => r.MadeOn is { Length: > 0 }) ? screen.Source : null;
-        items.AddRange(screen.Rows.Select((row, i) => ListRow(row, i, screen.Flights, ownNode)));
-        return Layout.Builder.VStack(StartBox(), Layout.Builder.VStack([.. items]).WithGap(2f).WithScroll(_listScroll).Stretch()).WithGap(8f).Pad(Gutter, 8f).Stretch();
+        // A design with no repo is DSN-<n> on its own node only, so beside another node's design it says whose it is (#1164 item 2, #1502): the node's name leads its id.
+        var ownNode = lines.Any(l => l.Row.MadeOn is { Length: > 0 }) ? screen.Source : null;
+        items.AddRange(lines.Select((line, i) => ListRow(line, i, screen.Flights, ownNode)));
+        return Layout.Builder.VStack([StartBox(), .. notes, Layout.Builder.VStack([.. items]).WithGap(2f).WithScroll(_listScroll).Stretch()]).WithGap(8f).Pad(Gutter, 8f).Stretch();
     }
+
+    /// <summary>Whether the page shows several nodes' designs: the nodes there are, whichever of them the pick shows.</summary>
+    private bool Several => Nodes?.Choices.Count > 1;
+
+    /// <summary>The node of an open design: its own, else this window's.</summary>
+    private NodeMark? OwnerOf(DesignPage page) => page.Node ?? Nodes?.Choices.FirstOrDefault(c => c.Here);
+
+    /// <summary>The id as shown: with several nodes an id of the node-wide shape (<c>DSN-1</c>) is written with its node first (<c>DE1 DSN-1</c>); a repo-relative one is unique and stays.</summary>
+    private string IdText(DesignRow row, NodeMark? node) => Several && row.RepoId is null && node is not null ? $"{node.Name} {row.ShownId}" : row.ShownId;
+
+    /// <summary>Why the open design cannot be changed now, or null: its node is away, or does not answer.</summary>
+    internal string? AwayWhy => _awayWhy;
+
+    private string? _awayWhy;
+
+    // The name of the node the open design is on while it is another node's: the sync line says where the design is kept.
+    private string? _openOwner;
+
+    private void NoteAway(DesignsScreen screen, DesignPage? open)
+    {
+        _awayId = null;
+        _awayNode = null;
+        _awayWhy = null;
+        _openOwner = open?.Node is { Here: false } owner ? owner.Name : null;
+        if (open?.Node is not { Here: false } node)
+        {
+            return;
+        }
+        DateTimeOffset? since = null;
+        string? why = null;
+        if (Nodes is { } filter && filter.Down.TryGetValue(node.Key, out var down))
+        {
+            since = down;
+            why = $"{node.Name} is away{(down is { } at ? " since " + PageTime.Text(at) : "")}";
+        }
+        else if (screen.Notes.FirstOrDefault(n => n.Node.Key == node.Key) is { } note)
+        {
+            why = note.Why;
+        }
+        if (why is null)
+        {
+            return;
+        }
+        _awayId = open.Detail.Row.Id;
+        _awayNode = node;
+        _awayWhy = $"{why}: this design is as last read, and nothing can be sent to it";
+    }
+
+    // One node that could not be read: what to do, since when, and the Connect button where the cure is a grant. One row height, the text ended in an ellipsis with the whole on hover.
+    private Layout.Node NoteLine(DesignNodeNote note)
+    {
+        var text = $"{note.Why}{(note.Since is { } since ? $" (since {PageTime.Text(since)})" : "")}";
+        var words = WrappedProse.OneLine(text, 12f, Bright, vAlign: TextAlign.Center, selectable: false).WStar().HFixed(26f).Whole(text);
+        if (!note.NeedsGrant || OnConnect is not { } connect)
+        {
+            return Layout.Builder.HStack(words).WithGap(6f).RowH(26f);
+        }
+        var hit = $"designs:connect:{note.Node.Where}";
+        var button = StartPresses.Button($"connect:{note.Node.Where}", hit,
+            () => Layout.Builder.Button("Connect", Layout.ButtonKind.Standard, () => AskGrant(note.Node, hit), UiThemes.Current, tooltip: $"Ask {note.Node.Name} for a grant, as the Fleet page's Connect does", hit: new HitResult.ButtonHit(hit)),
+            _ => CardsView<TSurface>.Dead("asking…"));
+        return Layout.Builder.HStack(words, button.WAuto().HFixed(26f)).WithGap(6f).RowH(26f);
+    }
+
+    /// <summary>Asks <paramref name="node"/> for a grant through <see cref="OnConnect"/>: the button reads "asking…" until the grant answers.</summary>
+    internal void AskGrant(NodeMark node, string hit)
+    {
+        if (OnConnect is { } connect)
+        {
+            _ = StartPresses.PressAsync($"connect:{node.Where}", hit, _ => connect(node));
+        }
+    }
+
+    /// <summary>Asks a node for a grant, as the Fleet page's Connect does (PIL1164): the button on the line of a node that is watched and not commanded.</summary>
+    public Func<NodeMark, Task<string?>>? OnConnect { get; set; }
 
     // One waiting idea (PIL1152): its id and title cut with an ellipsis and whole on hover, and the Start its design button, on one row of one height. A refusal sits under it.
     private Layout.Node WaitingRow(IdeaRow idea)
@@ -1076,24 +1159,31 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             WrappedProse.OneLine(caption, 12f, _startNote is null ? Dim : Bright).RowH(22f).Whole(caption)).WithGap(2f).RowH(50f);
     }
 
-    /// <summary>One design's row: its shown id (<c>TIA-DSN3</c>, else <c>DSN-1</c>) and title, and under them what is known of it. <paramref name="ownNode"/> names this node for a design with no repo when the list holds another node's designs too.</summary>
-    private Layout.Node ListRow(DesignRow row, int index, IReadOnlyList<FlightRow>? flights = null, string? ownNode = null)
+    /// <summary>
+    /// One design's row: its shown id (<c>TIA-DSN3</c>, else <c>DSN-1</c>, with its node first while there are several) and title, and under them what is known of it, the node in
+    /// one place and one wording. <paramref name="ownNode"/> names this node for a design with no repo when one node's list holds a mirror of another's.
+    /// </summary>
+    private Layout.Node ListRow(DesignLine line, int index, IReadOnlyList<FlightRow>? flights = null, string? ownNode = null)
     {
-        var title = DesignTitle.Shown(row.Title) ?? row.ShownId;
+        var row = line.Row;
+        var shownId = IdText(row, line.Node);
+        var title = DesignTitle.Shown(row.Title) ?? shownId;
         var version = row.Current is { } v ? "v" + v.ToString(CultureInfo.InvariantCulture) : "no version";
         var when = row.At is { } at ? PageTime.Text(at) : "";
         var repo = row.Repo ?? "";
         // Which version is built (PIL1185): said where the host has the flights to know, so a page with none does not call every design unbuilt.
         var built = flights is null ? "" : DesignVersionNotice.BuiltText(row, flights);
+        var where = Several && line.Node is { } on ? $"on {on.Name}{(line.Away ? ", as last read" : "")}"
+            : row.MadeOn is { Length: > 0 } node ? $"made on {node}" : row.RepoId is null && ownNode is { Length: > 0 } own ? $"on {own}" : "";
         // Two lines of one string each: columns of a row squeezed each other's ellipses at a narrow window.
-        var detail = string.Join(" · ", new[] { built.StartsWith(version + " ", StringComparison.Ordinal) ? "" : version, built, row.Ideas() is { Length: > 0 } ideas ? "for " + string.Join(", ", ideas.Select(IdeaName)) : "", repo, row.MadeOn is { Length: > 0 } node ? $"made on {node}" : row.RepoId is null && ownNode is { Length: > 0 } own ? $"on {own}" : "", when }.Where(t => t.Length > 0));
-        var line = Layout.Builder.VStack(
-            WrappedProse.OneLine($"{row.ShownId}  {title}", 13f, Bright, selectable: false).RowH(22f).Whole($"{row.ShownId}  {title}"),
+        var detail = string.Join(" · ", new[] { built.StartsWith(version + " ", StringComparison.Ordinal) ? "" : version, built, row.Ideas() is { Length: > 0 } ideas ? "for " + string.Join(", ", ideas.Select(IdeaName)) : "", repo, where, when }.Where(t => t.Length > 0));
+        var line2 = Layout.Builder.VStack(
+            WrappedProse.OneLine($"{shownId}  {title}", 13f, Bright, selectable: false).RowH(22f).Whole($"{shownId}  {title}"),
             WrappedProse.OneLine(detail, 12f, Dim, selectable: false).RowH(20f).Whole(row.At is { } stamp ? $"{detail} · {PageTime.Utc(stamp)}" : detail)).WithGap(0f).Pad(4f, 2f).RowH(RowH);
-        var id = row.Id;
-        return (index % 2 == 1 ? line.Bg(RowAltBg) : line)
+        var key = line.Key;
+        return (index % 2 == 1 ? line2.Bg(RowAltBg) : line2)
             .BgHover(RowHoverBg)
-            .Follows(new HitResult.ButtonHit($"designs:open:{id}"), _ => Open(id));
+            .Follows(new HitResult.ButtonHit($"designs:open:{key}"), _ => Open(key));
     }
     // The room the document has: where the chat stands beside it (a window wide enough), the chat's width; else the document has the page's.
     private bool ChatBeside => Terminal is null && _width >= MinDocumentColumns + ChatWidth + 3f * Gutter;
@@ -1192,7 +1282,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             items.Add(WrappedProse.OneLine(built, 12f, Dim).RowH(22f).Whole(built));
         }
         items.AddRange(LockLines(row));
-        if (OnEdit is not null && !ReadOnly(row) && !OnCurrent(page) && row.Current is { } now)
+        if (OnEdit is not null && !Frozen(row) && !OnCurrent(page) && row.Current is { } now)
         {
             // Typing lands in the current draft by cell number, so an older version is read, not typed into.
             items.Add(WrappedProse.Of($"This is v{page.Version?.ToString(CultureInfo.InvariantCulture)}. Open the current version, v{now.ToString(CultureInfo.InvariantCulture)}, to type a change.", 12f, Dim));
@@ -1202,7 +1292,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         {
             items.Add(Typable(-1, "objective", "Objective of the design", WrappedProse.Of(notebook?.Objective ?? "", 14f, Body)));
         }
-        else if (OnEdit is not null && !ReadOnly(row) && OnCurrent(page))
+        else if (OnEdit is not null && !Frozen(row) && OnCurrent(page))
         {
             // The check asks every design for an objective, so a missing one is offered for typing like a cell's.
             items.Add(Typable(-1, "objective", "", Placeholder(AddObjective)));
@@ -1258,8 +1348,8 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     // The button opens a small field for '<repo>#<n>' that goes through the page's command path (design-issue), as 'pilot design issue' does.
     private Layout.Node KeptHere(DesignRow row)
     {
-        var state = SyncText(DesignSyncText.KeptOnly(StartNode), Dim);
-        if (OnLinkIssue is null || ReadOnly(row))
+        var state = SyncText(DesignSyncText.KeptOnly(_openOwner ?? StartNode), Dim);
+        if (OnLinkIssue is null || Frozen(row))
         {
             return state;
         }
@@ -1355,7 +1445,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         {
             items.Add(Typable(index, "objective", $"Objective of {cell.Heading}", WrappedProse.Of(cell.Objective ?? "", 13f, Body)));
         }
-        else if (OnEdit is not null && !ReadOnly(page.Detail.Row) && OnCurrent(page))
+        else if (OnEdit is not null && !Frozen(page.Detail.Row) && OnCurrent(page))
         {
             // The check refuses a screen with no objective, so a missing one is offered for typing like the notes.
             items.Add(Typable(index, "objective", "", Placeholder(AddObjective)));
@@ -1389,7 +1479,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             items.Add(WrappedProse.OneLine("Notes", 11f, Dim).RowH(18f));
             items.Add(Typable(index, "notes", "", Markdown(cell.Notes)));
         }
-        else if (OnEdit is not null && !ReadOnly(page.Detail.Row) && OnCurrent(page))
+        else if (OnEdit is not null && !Frozen(page.Detail.Row) && OnCurrent(page))
         {
             items.Add(Typable(index, "notes", "", Placeholder(AddNotes)));
         }
