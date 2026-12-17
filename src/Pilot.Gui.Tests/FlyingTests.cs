@@ -428,7 +428,7 @@ public sealed class FlyingTests
         var line = await NewFlights.CreateAsync((command, _) =>
         {
             sent.Add(command);
-            return Task.FromResult<CommandResult?>(new CommandResult { Ok = true, Made = codes.Dequeue() });
+            return Task.FromResult<CommandResult?>(new CommandResult { Who = command.Who, Ok = true, Made = codes.Dequeue() });
         }, _ => Task.FromResult(NodeOfWire(NodeWire.Version)), ThreePicks(), "tests", TestContext.Current.CancellationToken);
 
         sent.ShouldAllBe(c => c.Verb == Verbs.CreateFlight);
@@ -450,7 +450,7 @@ public sealed class FlyingTests
         var line = await NewFlights.CreateAsync((command, _) =>
         {
             sent.Add(command);
-            return Task.FromResult<CommandResult?>(new CommandResult { Ok = true, Made = command.Verb == Verbs.CreateFlight ? codes.Dequeue() : null });
+            return Task.FromResult<CommandResult?>(new CommandResult { Who = command.Who, Ok = true, Made = command.Verb == Verbs.CreateFlight ? codes.Dequeue() : null });
         }, _ => Task.FromResult(NodeOfWire(AfterFlagWire.MinWire - 1)), ThreePicks(), "tests", TestContext.Current.CancellationToken);
 
         sent.Select(c => c.Verb).ShouldBe([Verbs.CreateFlight, Verbs.CreateFlight, Verbs.Connect, Verbs.CreateFlight, Verbs.Connect]);
@@ -468,7 +468,7 @@ public sealed class FlyingTests
         var line = await NewFlights.CreateAsync((command, _) =>
         {
             sent.Add(command);
-            return Task.FromResult<CommandResult?>(new CommandResult { Ok = true, Made = "TIA1611" });
+            return Task.FromResult<CommandResult?>(new CommandResult { Who = command.Who, Ok = true, Made = "TIA1611" });
         }, _ => throw new InvalidOperationException("one pick needs no look at the node"), [ThreePicks()[1]], "tests", TestContext.Current.CancellationToken);
 
         sent.ShouldHaveSingleItem().Args.ShouldBe(["#1611", "GPU stacking"]);
