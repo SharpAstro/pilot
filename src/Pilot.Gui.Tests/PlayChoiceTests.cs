@@ -14,7 +14,7 @@ namespace Pilot.Gui.Tests;
 /// <summary>
 /// #1894 (PIL1891, leg play-filter): the window's choice is In play | Planned | Everything. One flight in each place says which choice lists it
 /// (each is under exactly one of In play and Planned, or neither once done); the saved choice reads an old file's bool; the bar carries Planned's
-/// count and dims it where nothing can be planned; Jobs, Sessions, Cards and Home follow; the empty states say what is true and link to the other
+/// count, and Sessions offers no Planned segment at all (only In play and Everything); Jobs, Sessions, Cards and Home follow; the empty states say what is true and link to the other
 /// choice. The captures and the frame times (200 flights, each choice) go to PILOT_JOB_ARTIFACTS or PILOT_TEST_CAPTURE, never the plane.
 /// </summary>
 public sealed class PlayChoiceTests
