@@ -207,6 +207,20 @@ internal sealed partial class FlightsView<TSurface>(Renderer<TSurface> renderer)
     /// <summary>The new-flight wizard, opened by the header's New flight; the host gives it its callbacks.</summary>
     public NewFlightWizard Wizard { get; } = new();
 
+    private WaitForPicker<TSurface>? _waitPicker;
+
+    /// <summary>The page's Wait for... picker (PIL1853): its search is shared by the window and the terminal.</summary>
+    internal WaitForPicker<TSurface> WaitPicker => _waitPicker ??= new WaitForPicker<TSurface>(() => Presses.Changed?.Invoke(), (line, pick) => _ = RunWait(line, pick))
+    {
+        OnClosed = () => Ui.Focus.BlurIfFocused(WaitPicker.Filter),
+    };
+
+    /// <summary>The search the arrow keys move through now: the wizard's, else the open Wait for... picker's; null when none is open.</summary>
+    public SearchInteraction? ActiveSearch => Wizard.ActiveSearch ?? _waitPicker?.ActiveSearch;
+
+    // Every flight the page has, not only those its filters show: what Wait for... chooses among. Set by each build.
+    private IReadOnlyList<FlightLine> _allLines = [];
+
     /// <summary>The node's jobs, for the selected flight's details; set by the host each frame.</summary>
     public IReadOnlyList<JobRow> Jobs { get; set; } = [];
 
