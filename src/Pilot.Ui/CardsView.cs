@@ -356,7 +356,87 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     }
 
     /// <summary>Whether <paramref name="field"/> is one of the panel's answer fields, so the bar stays open while it has the keyboard.</summary>
-    internal bool HoldsField(object field) => _words.Values.Any(w => ReferenceEquals(w, field));
+    internal bool HoldsField(object field) => _words.Values.Any(w => ReferenceEquals(w, field)) || _lists.HoldsField(field);
+
+    // The choice lists of the open cards: each card's pick and own-words box, kept across frames.
+    private readonly ChoiceList _lists = new();
+
+    /// <summary>The choice list of the panel: a test picks a row and types in its box through it.</summary>
+    internal ChoiceList Lists => _lists;
+
+    // The card's choices as a choice list: one list per question where the card asks questions, else one list of its choices.
+    private Layout.Node ChoiceListOf(CardRow card, bool closed, CardAnswering? answering, string pressKey, RGBAColor32 fill, IReadOnlyList<Layout.Node> beside)
+    {
+        _lists.Changed = () => Changed?.Invoke();
+        var keys = ChoiceList.KeysOf(card);
+        var wordsAt = Array.FindIndex(card.Choices, c => c.AsksFor is not null);
+        ListRow? WordsRow() => wordsAt < 0 ? null : new ListRow(keys[wordsAt], ChoiceList.WordsLabel, null, null, false, ListRowKind.Words, card.Choices[wordsAt].Label);
+        var questions = card.Questions is { Length: > 0 } asked && wordsAt >= 0 ? asked : null;
+        var groups = new List<ListGroup>();
+        if (questions is not null)
+        {
+            for (var q = 0; q < questions.Length; q++)
+            {
+                var rows = questions[q].Options.Select(o =>
+                {
+                    var made = card.Choices.FirstOrDefault(c => c.Args.Length > 0 && c.Args[0] == o.Answer && c.AsksFor is null);
+                    return new ListRow($"tag:{o.Tag}", o.Label, o.Explanation is { Length: > 0 } ? o.Explanation : made?.Consequence, made?.Cost ?? card.Choices[wordsAt].Cost, o.Recommended, ListRowKind.Option);
+                }).Append(WordsRow()).OfType<ListRow>();
+                groups.Add(new ListGroup($"q{q}", questions.Length > 1 ? $"{q + 1}. {questions[q].Text}" : null, ChoiceList.Ordered(rows)));
+            }
+        }
+        else
+        {
+            var rows = card.Choices.Select((c, i) => IsChip(c.Status) || c.Status == ChoiceStatus.Unavailable
+                    ? new ListRow(keys[i], StatusLabel(c, card.Detail, WrappedNoteFits), c.Status == ChoiceStatus.Unavailable ? c.Note : null, null, false, ListRowKind.State)
+                    : c.AsksFor is not null
+                        ? new ListRow(keys[i], ChoiceList.WordsLabel, null, null, false, ListRowKind.Words, c.Label)
+                        : new ListRow(keys[i], StatusLabel(c, card.Detail, WrappedNoteFits),
+                            string.Join(' ', new[] { c.Hint is { Length: > 0 } hint && hint != c.Label ? hint : null, c.Consequence }.Where(t => !string.IsNullOrWhiteSpace(t))), c.Cost, c.Recommended, ListRowKind.Option));
+            groups.Add(new ListGroup("c", null, ChoiceList.Ordered(rows)));
+        }
+        var deadPick = answering is null ? null : keys.Where((_, i) => card.Choices[i].Label == answering.Choice).FirstOrDefault();
+        var spec = new ChoiceListSpec(card.Id, $"card:{card.Id}", groups)
+        {
+            ActionLabel = questions is null ? null : card.QuestionsAction,
+            Dead = closed || answering is not null,
+            DeadPick = deadPick,
+            Beside = beside,
+            Ground = fill,
+            Button = (picks, label, press) =>
+            {
+                var hit = $"card:{card.Id}:{(questions is not null ? wordsAt : Array.IndexOf(keys, picks[0].Key)) + 1}";
+                return Presses.Button(pressKey, hit, () => Layout.Builder.Button(Ellipsize(label, ButtonFits), Layout.ButtonKind.Standard, press, UiThemes.Current, hit: new HitResult.ButtonHit(hit)),
+                    pressed => Dead(pressed ? $"{label} …" : label));
+            },
+            Send = picks =>
+            {
+                if (questions is not null)
+                {
+                    var composed = CardAnswers.Compose(questions, [.. picks.Select(p => (CardPick?)(p.Kind == ListRowKind.Words ? CardPick.Own(p.Words ?? "") : CardPick.Option(p.Key["tag:".Length..])))]);
+                    if (composed is not null)
+                    {
+                        OnAnswerWords?.Invoke(card, wordsAt + 1, composed);
+                    }
+                    return;
+                }
+                var number = Array.IndexOf(keys, picks[0].Key) + 1;
+                if (number == 0)
+                {
+                    return;
+                }
+                if (picks[0].Kind == ListRowKind.Words)
+                {
+                    OnAnswerWords?.Invoke(card, number, picks[0].Words ?? "");
+                }
+                else
+                {
+                    OnAnswer?.Invoke(card, number);
+                }
+            },
+        };
+        return _lists.Build(spec);
+    }
 
     /// <summary>Called with the card when its Dismiss is clicked.</summary>
     public Action<CardRow>? OnDismiss { get; set; }
@@ -1577,7 +1657,13 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
         // The buttons in order, each with whether its label is long enough to be wrapped inside a button of the panel's width, which then has a row of its own.
         var buttons = new List<(Layout.Node Node, bool Full)>();
-        void Put(Layout.Node button, string? label = null) => buttons.Add((button, label is not null && Wraps(label)));
+        void Put(Layout.Node button, string? label = null, bool full = false) => buttons.Add((button, full || (label is not null && Wraps(label))));
+        // One or two short choices keep their buttons, each with what it does and costs in a line under it (#955); the line is never cut.
+        Layout.Node Under(Layout.Node button, CardChoice choice) =>
+            ChoiceListRule.ExplanationOf(choice) is { Length: > 0 } says && !IsChip(choice.Status)
+                ? Layout.Builder.VStack(button, WrappedProse.Of(says, 11f, Contrast.Readable(Dim, fill, Bright), selectable: false)).WithGap(2f).WStar().HAuto()
+                : button;
+        bool Explained(CardChoice choice) => ChoiceListRule.ExplanationOf(choice).Length > 0 && !IsChip(choice.Status);
         // A choice's button as it is dead (the card closed, or a press with the node), the size of the live one: the one pressed says "…".
         static Layout.Node DeadChoice(string label, bool pressed) => ChoicePill(label, pressed, null, null, null, Dim, wrap: true, bg: CardBg);
         // While a press is with the node, the card says so on the button pressed and takes no second press: a Merge on a
@@ -1605,7 +1691,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 }
             }));
         }
-        for (var i = 0; watched is null && i < card.Choices.Length; i++)
+        // Several or long choices are a choice list with one action (ChoiceListRule), drawn once the buttons beside its action are known.
+        var asList = watched is null && !merged && ChoiceListRule.IsList(card);
+        for (var i = 0; watched is null && !asList && i < card.Choices.Length; i++)
         {
             var number = i + 1;
             var choice = card.Choices[i];
@@ -1652,13 +1740,14 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                     }, pressed => DeadChoice(label, pressed)), label);
                 continue;
             }
-            Put(closed
+            var plainButton = closed
                 ? DeadChoice(label, false)
                 : IsChip(choice.Status)
                     ? ChoiceControl(choice, card.Detail, action, () => { }, wrap: true)
                     : answering is not null
                         ? DeadChoice(label, answering.Choice == choice.Label)
-                    : Presses.Button(pressKey, action, () => ChoiceControl(choice, card.Detail, action, () => OnAnswer?.Invoke(card, number), wrap: true), pressed => DeadChoice(label, pressed)), label);
+                    : Presses.Button(pressKey, action, () => ChoiceControl(choice, card.Detail, action, () => OnAnswer?.Invoke(card, number), wrap: true), pressed => DeadChoice(label, pressed));
+            Put(Under(plainButton, choice), label, full: Explained(choice));
         }
         // A waiting session is answered where its Remote Control has it: the card's link, one click away.
         if (card.Kind == CardKinds.SessionWaiting && card.Link is { } answerUrl)
@@ -1708,6 +1797,13 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             // Dismiss (a close x) stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
             Put(NodeButton("Dismiss", DismissHit(card), DismissCard));
+        }
+        if (asList)
+        {
+            // The list owns the action; what else the card has (Chat about this, Dismiss, its links) stands beside it.
+            lines.Add(Layout.Builder.Spacer().RowH(6f));
+            lines.Add(ChoiceListOf(card, closed, answering, pressKey, fill, [.. buttons.Select(b => b.Node)]));
+            buttons.Clear();
         }
         if (full)
         {

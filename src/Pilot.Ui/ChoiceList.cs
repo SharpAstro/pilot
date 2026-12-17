@@ -1,0 +1,250 @@
+using DIR.Lib;
+using Pilot.Contracts;
+
+namespace Pilot.Ui;
+
+/// <summary>What a row of a <see cref="ChoiceList"/> is: an option that is picked, the own-words row, or a state shown with its reason that is not picked.</summary>
+internal enum ListRowKind
+{
+    /// <summary>An option or a choice: a radio mark, picked by a click, sent by the action.</summary>
+    Option,
+
+    /// <summary>"Answer in your own words": picked like an option, and opens its text box in place under the list.</summary>
+    Words,
+
+    /// <summary>A choice with a state of its own (a merge chip, unavailable): drawn with its reason, never picked.</summary>
+    State,
+}
+
+/// <summary>
+/// One row of a choice list. <paramref name="Key"/> is what the choice is (its verb, target and arguments, or an option's tag), never its number,
+/// so a cost or a status that changes does not move the pick.
+/// </summary>
+internal sealed record ListRow(string Key, string Label, string? Explanation, string? Cost, bool Recommended, ListRowKind Kind, string? ActionLabel = null);
+
+/// <summary>One list of a card: a question's (its text is the heading) or the card's choices (no heading).</summary>
+internal sealed record ListGroup(string Id, string? Heading, IReadOnlyList<ListRow> Rows);
+
+/// <summary>What a person picked in one list: the row's key, and the words when the row is the own-words one.</summary>
+internal readonly record struct ListPick(string Key, ListRowKind Kind, string? Words);
+
+/// <summary>Everything <see cref="ChoiceList.Build"/> draws a card's list from.</summary>
+internal sealed record ChoiceListSpec(string CardId, string HitPrefix, IReadOnlyList<ListGroup> Groups)
+{
+    /// <summary>The action's label for the whole card (a question card's: what the node does with the answer); null reads the selected row's.</summary>
+    public string? ActionLabel { get; init; }
+
+    /// <summary>The list is drawn dead, with its pick marked: the card is closed or an answer to it is underway.</summary>
+    public bool Dead { get; init; }
+
+    /// <summary>The nodes beside the action (Dismiss, Chat about this).</summary>
+    public IReadOnlyList<Layout.Node> Beside { get; init; } = [];
+
+    /// <summary>The key of the row to show picked while the list is dead (the choice an underway answer pressed); null keeps the person's pick.</summary>
+    public string? DeadPick { get; init; }
+
+    /// <summary>Makes the one action button from the picks it would send, its label and what pressing it does.</summary>
+    public required Func<IReadOnlyList<ListPick>, string, Action, Layout.Node> Button { get; init; }
+
+    /// <summary>What the action does with the picks of every list, in order; called only when every list has a pick.</summary>
+    public required Action<IReadOnlyList<ListPick>> Send { get; init; }
+
+    /// <summary>The ground the list is drawn on, which its ink is measured against.</summary>
+    public required RGBAColor32 Ground { get; init; }
+}
+
+/// <summary>
+/// The choice list (#953, #955): a row per option (a radio mark, the label in bold with "(recommended)", the whole explanation and its cost
+/// wrapped under it, never cut), the recommended one first and preselected, own words as the last row opening a text box in place, one list per
+/// question, and one action that is the only thing that sends. A click on a row only picks it. The one component the cards panel, the page,
+/// the Ideas page's question and the chat's single-choice questions all draw, so there is no second copy of a radio row. The pick is kept per
+/// card across frames by what the choice is (<see cref="ListRow.Key"/>), not by its number.
+/// </summary>
+internal sealed class ChoiceList
+{
+    /// <summary>The label of the own-words row.</summary>
+    internal const string WordsLabel = "Answer in your own words";
+
+    /// <summary>What the action says where own words are the pick.</summary>
+    internal const string SendWordsLabel = "Send your answer";
+
+    private const float MarkWidth = 20f;
+    private const float RowPadX = 8f;
+    private const float RowPadY = 6f;
+
+    private readonly Dictionary<(string Card, string Group), string> _picked = [];
+    private readonly Dictionary<(string Card, string Group), TextInputState> _words = [];
+
+    /// <summary>Called when a pick changes, so the host repaints.</summary>
+    public Action? Changed { get; set; }
+
+    // What each choice of a card is, by its verb, target and arguments, never its number or its label (a cost or a status changes those): a pick survives a frame.
+    internal static string[] KeysOf(CardRow card)
+    {
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        return [.. card.Choices.Select(c =>
+        {
+            var key = $"{c.Verb}|{c.Target}|{string.Join('\u001f', c.Args)}";
+            seen[key] = seen.GetValueOrDefault(key) + 1;
+            return seen[key] == 1 ? key : $"{key}#{seen[key]}";
+        })];
+    }
+
+    /// <summary>The text box of the own-words row of a list, kept across frames.</summary>
+    internal TextInputState WordsOf(string card, string group)
+    {
+        if (!_words.TryGetValue((card, group), out var input))
+        {
+            _words[(card, group)] = input = new TextInputState { Placeholder = "In your own words" };
+        }
+        return input;
+    }
+
+    /// <summary>Whether <paramref name="field"/> is one of the lists' text boxes.</summary>
+    internal bool HoldsField(object field) => _words.Values.Any(w => ReferenceEquals(w, field));
+
+    /// <summary>Picks the row <paramref name="key"/> of a list, as a click on it does.</summary>
+    internal void Pick(string card, string group, string key)
+    {
+        _picked[(card, group)] = key;
+        Changed?.Invoke();
+    }
+
+    /// <summary>The key of the row picked in a list: the person's pick while its row is still there, else the recommended row; null when none is.</summary>
+    internal string? Selected(string card, ListGroup group)
+    {
+        if (_picked.TryGetValue((card, group.Id), out var key) && group.Rows.Any(r => r.Key == key && r.Kind != ListRowKind.State))
+        {
+            return key;
+        }
+        return group.Rows.FirstOrDefault(r => r is { Recommended: true, Kind: ListRowKind.Option })?.Key;
+    }
+
+    /// <summary>The rows of a list as drawn: the recommended ones first (kept in their order), the rest after them, own words last.</summary>
+    internal static IReadOnlyList<ListRow> Ordered(IEnumerable<ListRow> rows)
+    {
+        var all = rows.ToList();
+        return
+        [
+            .. all.Where(r => r is { Kind: ListRowKind.Option, Recommended: true }),
+            .. all.Where(r => r is { Kind: ListRowKind.Option, Recommended: false }),
+            .. all.Where(r => r.Kind == ListRowKind.State),
+            .. all.Where(r => r.Kind == ListRowKind.Words),
+        ];
+    }
+
+    /// <summary>The ground a row is drawn on: plain, hovered, picked, picked and hovered.</summary>
+    internal static (RGBAColor32 Plain, RGBAColor32 Hover, RGBAColor32 Picked, RGBAColor32 PickedHover) Grounds(RGBAColor32 card) =>
+        (card, Palette.Current.CardHover, Palette.Current.RowFocusBg, Palette.Current.RowFocusHoverBg);
+
+    /// <summary>
+    /// The rows of one list alone, for a host that keeps its own picks and has its own action (the chat's questions): <paramref name="selected"/> is
+    /// the row to show picked, <paramref name="pick"/> is called with the key of the row a click picked.
+    /// </summary>
+    internal static Layout.Node Rows(string hitPrefix, int g, IReadOnlyList<ListRow> rows, string? selected, bool dead, RGBAColor32 ground, Action<string> pick) =>
+        Layout.Builder.VStack([.. rows.Select((row, r) => Row(hitPrefix, row, g, r, row.Key == selected && row.Kind != ListRowKind.State, dead, Grounds(ground), pick))]).WithGap(2f).WStar().HAuto();
+
+    /// <summary>The list as a node: its groups, the own-words box where picked, and the action row.</summary>
+    internal Layout.Node Build(ChoiceListSpec spec)
+    {
+        var parts = new List<Layout.Node>();
+        var picks = new List<ListPick?>();
+        var grounds = Grounds(spec.Ground);
+        for (var g = 0; g < spec.Groups.Count; g++)
+        {
+            var group = spec.Groups[g];
+            if (group.Heading is { Length: > 0 } heading)
+            {
+                parts.Add(WrappedProse.Of(heading, 12f, Palette.Current.Bright, bold: true));
+            }
+            var selected = spec.Dead && spec.DeadPick is { } forced && group.Rows.Any(r => r.Key == forced) ? forced : Selected(spec.CardId, group);
+            ListPick? pick = null;
+            foreach (var (row, r) in group.Rows.Select((row, r) => (row, r)))
+            {
+                var on = row.Key == selected && row.Kind != ListRowKind.State;
+                parts.Add(Row(spec.HitPrefix, row, g, r, on, spec.Dead, grounds, key => Pick(spec.CardId, group.Id, key)));
+                if (on)
+                {
+                    var words = row.Kind == ListRowKind.Words ? WordsOf(spec.CardId, group.Id).Text.Trim() : null;
+                    pick = new ListPick(row.Key, row.Kind, words);
+                }
+            }
+            // Own words open in place under the whole list, so no row above it moves.
+            if (pick is { Kind: ListRowKind.Words } && !spec.Dead)
+            {
+                parts.Add(Layout.Builder.TextInput(WordsOf(spec.CardId, group.Id), 14f, Palette.Input).RowH(28f));
+            }
+            else if (pick is { Kind: ListRowKind.Words, Words: { Length: > 0 } typed })
+            {
+                parts.Add(WrappedProse.Of(typed, 12f, Palette.Current.Body));
+            }
+            picks.Add(pick);
+        }
+        var ready = picks.All(p => p is { } pk && (pk.Kind != ListRowKind.Words || pk.Words is { Length: > 0 }));
+        var label = ActionLabelOf(spec, picks);
+        var action = spec.Dead ? CardsView<object>.Dead(label)
+            : ready ? Sendable(spec, picks, label)
+            : CardsView<object>.Dead(label, WhatToDo(spec, picks));
+        var bottom = new List<Layout.Node> { action };
+        bottom.AddRange(spec.Beside);
+        parts.Add(Layout.Builder.Spacer().RowH(2f));
+        parts.Add(Layout.Builder.WrapH([.. bottom]).WithGap(8f).WithLineGap(4f).WStar());
+        return Layout.Builder.VStack([.. parts]).WithGap(4f).WStar().HAuto();
+    }
+
+    private static Layout.Node Sendable(ChoiceListSpec spec, IReadOnlyList<ListPick?> picks, string label)
+    {
+        IReadOnlyList<ListPick> all = [.. picks.Select(p => p ?? throw new InvalidOperationException("a list with no pick was sent"))];
+        return spec.Button(all, label, () => spec.Send(all));
+    }
+
+    /// <summary>What the action says: the card's own words, else the picked row's, else what to do to enable it.</summary>
+    private static string ActionLabelOf(ChoiceListSpec spec, IReadOnlyList<ListPick?> picks)
+    {
+        if (spec.ActionLabel is { Length: > 0 } fixedLabel && picks.All(p => p is not null))
+        {
+            return fixedLabel;
+        }
+        if (picks is [{ } only])
+        {
+            var row = spec.Groups[0].Rows.First(r => r.Key == only.Key);
+            return row.Kind == ListRowKind.Words ? spec.ActionLabel ?? SendWordsLabel : row.ActionLabel ?? row.Label;
+        }
+        return WhatToDo(spec, picks);
+    }
+
+    private static string WhatToDo(ChoiceListSpec spec, IReadOnlyList<ListPick?> picks) =>
+        picks.Any(p => p is { Kind: ListRowKind.Words, Words: not { Length: > 0 } }) ? "Type your answer to send it"
+            : spec.Groups.Count > 1 ? "Answer each question to continue" : "Choose one to continue";
+
+    private static Layout.Node Row(string hitPrefix, ListRow row, int g, int r, bool on, bool dead,
+        (RGBAColor32 Plain, RGBAColor32 Hover, RGBAColor32 Picked, RGBAColor32 PickedHover) grounds, Action<string> pick)
+    {
+        var plain = on ? grounds.Picked : grounds.Plain;
+        var hover = on ? grounds.PickedHover : grounds.Hover;
+        var state = row.Kind == ListRowKind.State;
+        // Ink measured against the ground it is drawn on, the hover and the picked grounds included (ui-changes.md section 2).
+        RGBAColor32 Ink(RGBAColor32 want) => Contrast.Ratio(want, plain) >= Contrast.AA && Contrast.Ratio(want, hover) >= Contrast.AA ? want : Palette.Current.Bright;
+        var labelInk = state ? Ink(Palette.Current.Dim) : Ink(Palette.Current.Bright);
+        var bodyInk = state ? Ink(Palette.Current.Dim) : Ink(Palette.Current.Body);
+        var markInk = Ink(Palette.Current.Bright);
+        var text = new List<Layout.Node> { WrappedProse.Of(row.Recommended ? $"{row.Label.TrimEnd()} (recommended)" : row.Label, 12f, labelInk, selectable: false, bold: true) };
+        if (row.Explanation is { Length: > 0 } explanation)
+        {
+            text.Add(WrappedProse.Of(explanation, 12f, bodyInk, selectable: false));
+        }
+        if (row.Cost is { Length: > 0 } cost)
+        {
+            text.Add(WrappedProse.Of(cost, 11f, bodyInk, selectable: false));
+        }
+        // The mark says it in a shape, so colour carries nothing alone: a filled dot for the pick, a ring for the rest, a dash for a state.
+        var mark = Layout.Builder.Text(state ? "–" : on ? "●" : "○", 14f, markInk, TextAlign.Center, TextAlign.Near).Selectable(false).WFixed(MarkWidth);
+        var body = Layout.Builder.HStack(mark, Layout.Builder.VStack([.. text]).WithGap(2f).WStar())
+            .WithGap(6f).Pad(RowPadX, RowPadY).WStar().HAuto().Bg(plain);
+        if (state || dead)
+        {
+            return body;
+        }
+        return body.BgHover(hover).Follows(new HitResult.ButtonHit($"{hitPrefix}:pick:{g}:{r}"), _ => pick(row.Key));
+    }
+}
