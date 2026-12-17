@@ -243,6 +243,11 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         }
         // A leg left flying on a landed flight (by a landing of an earlier version, or any path that lands without ending its legs) ends here.
         state.EndFlyingLegsOfLanded();
+        // A reboot request that stands (#916): every ladder below nudges, restarts or rings a session the request just ended, so none runs.
+        if (Gate?.Reboot?.Stands == true)
+        {
+            return;
+        }
         // A grounded flight's sessions are told, then ended past the grace; a released one's are started afresh, before any stall look sees them.
         await LookAtGroundedAsync(sessions, now, cancellationToken);
         sessions = state.Sessions();

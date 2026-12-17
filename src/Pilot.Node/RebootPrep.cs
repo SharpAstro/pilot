@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 
 namespace Pilot.Node;
 
@@ -19,8 +21,26 @@ namespace Pilot.Node;
 /// terminated. once we have all, we show a message in the panel that reboot is ready." SE1 had to reboot for a kernel leak with
 /// fixers, reviewers and workers running, and what was in their heads was saved by hand.
 /// </remarks>
-public sealed class RebootPrep(NodeState state, TimeProvider time, string folder) : BackgroundService
+public sealed class RebootPrep : BackgroundService
 {
+    private readonly NodeState state;
+    private readonly TimeProvider time;
+    private readonly string folder;
+    private readonly RebootHold? hold;
+
+    /// <summary>
+    /// The request is read back from <c>request.json</c> in <paramref name="folder"/> as the node is made (#916), so a restart goes on from it:
+    /// <paramref name="hold"/> (what every start asks) stands again at once.
+    /// </summary>
+    public RebootPrep(NodeState state, TimeProvider time, string folder, RebootHold? hold = null)
+    {
+        this.state = state;
+        this.time = time;
+        this.folder = folder;
+        this.hold = hold;
+        Load();
+    }
+
     /// <summary>The card kind that says the machine can reboot now: every session's file is in.</summary>
     public const string ReadyKind = "reboot-ready";
 
@@ -36,6 +56,12 @@ public sealed class RebootPrep(NodeState state, TimeProvider time, string folder
     /// <summary>Turns maintenance mode on or off, as the setting does.</summary>
     public Action<bool>? SetMaintenance { get; set; }
 
+    /// <summary>Whether maintenance mode is on now; null reads it as off. Asked as a request is made, so cancel and done leave on what was on before it.</summary>
+    public Func<bool>? MaintenanceOn { get; set; }
+
+    /// <summary>Called once a request is gone (cancel or done): what a hold kept waiting is looked at again, as the job queue is.</summary>
+    public Action? Lifted { get; set; }
+
     /// <summary>How long a told session has to write its file before the node writes it and ends the session.</summary>
     public TimeSpan Bound { get; set; } = TimeSpan.FromMinutes(5);
 
@@ -49,6 +75,9 @@ public sealed class RebootPrep(NodeState state, TimeProvider time, string folder
     private DateTimeOffset? _requestedAt;
     private string _why = "";
     private List<Expected> _expected = [];
+    private string _by = "";
+    private bool _maintenanceWasOn;
+    private string? _unreadable;
 
     /// <summary>The sessions the request waits on, as they stand; empty with no request.</summary>
     public IReadOnlyList<Expected> Sessions
@@ -128,30 +157,23 @@ public sealed class RebootPrep(NodeState state, TimeProvider time, string folder
             at = time.GetUtcNow();
             _requestedAt = at;
             _why = why;
+            _by = who;
+            _maintenanceWasOn = MaintenanceOn?.Invoke() ?? false;
             _expected = [];
         }
+        hold?.Set(at);
+        Save();
         SetMaintenance?.Invoke(true);
         Directory.CreateDirectory(folder);
-        var stamp = Stamp(at);
         var told = new List<Expected>();
         foreach (var row in LiveNodeSessions())
         {
-            var file = Path.Combine(folder, FileName(row, stamp));
-            var text = Tell(at, why, file);
-            var reached = false;
-            try
+            told.Add(await TellAsync(row, at, why, cancellationToken));
+            lock (_gate)
             {
-                reached = Say is not null && await Say(row.Id, text, cancellationToken);
+                _expected = [.. told];
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // Not reached: the bound writes its file for it.
-            }
-            told.Add(new Expected(row.Id, row.Name, row.Flight, file, reached ? time.GetUtcNow() : at - Bound));
-        }
-        lock (_gate)
-        {
-            _expected = told;
+            Save();
         }
         state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, $"Preparing to reboot: {told.Count} {(told.Count == 1 ? "session" : "sessions")} told to save their state",
             $"{who}{(why.Length > 0 ? $": {why}" : "")}. Maintenance mode is on: nothing new starts. Each session writes its state to {folder} and is ended once it is in; "
@@ -160,16 +182,56 @@ public sealed class RebootPrep(NodeState state, TimeProvider time, string folder
         return (null, Status());
     }
 
+    // Tells one session to save itself and notes it on the list: its file, when it was told, and (not reached) a time that has the bound run out.
+    private async Task<Expected> TellAsync(SessionRow row, DateTimeOffset at, string why, CancellationToken cancellationToken)
+    {
+        var file = Path.Combine(folder, FileName(row, Stamp(at)));
+        var reached = false;
+        try
+        {
+            reached = Say is not null && await Say(row.Id, Tell(at, why, file), cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Not reached: the bound writes its file for it.
+        }
+        return new Expected(row.Id, row.Name, row.Flight, file, reached ? time.GetUtcNow() : at - Bound);
+    }
+
     /// <summary>One look: a file that is in ends its session, a session past the bound gets the node's file and is ended, and all in is ready.</summary>
     public async Task TickAsync(CancellationToken cancellationToken)
     {
         List<Expected> open;
+        DateTimeOffset requestedAt;
+        string requestedWhy;
+        List<SessionRow> late;
         lock (_gate)
         {
-            if (_requestedAt is null)
+            if (_requestedAt is not { } asked)
             {
                 return;
             }
+            requestedAt = asked;
+            requestedWhy = _why;
+            // A live session the request does not know: its start was out when the request came. Told once; it is then on the list.
+            late = [.. LiveNodeSessions().Where(s => !_expected.Any(e => e.SessionId == s.Id))];
+        }
+        foreach (var row in late)
+        {
+            var told = await TellAsync(row, requestedAt, requestedWhy, cancellationToken);
+            lock (_gate)
+            {
+                if (_requestedAt is null || _expected.Any(e => e.SessionId == row.Id))
+                {
+                    continue;
+                }
+                _expected.Add(told);
+            }
+            state.CloseCardsAbout(Verbs.NodeTarget, $"{row.Name} came up after the request and was told", ReadyKind);
+            Save();
+        }
+        lock (_gate)
+        {
             open = [.. _expected.Where(e => e.Outcome is null)];
         }
         if (open.Count == 0)
@@ -213,6 +275,7 @@ public sealed class RebootPrep(NodeState state, TimeProvider time, string folder
                     _expected[at] = _expected[at] with { Outcome = outcome };
                 }
             }
+            Save();
         }
         if (Ready)
         {
@@ -240,32 +303,51 @@ public sealed class RebootPrep(NodeState state, TimeProvider time, string folder
     /// <summary>Drops the request before the reboot and leaves maintenance mode; nothing new is started by it.</summary>
     public (string? Error, string? Way) Cancel(string who)
     {
+        bool wasOn;
         lock (_gate)
         {
             if (_requestedAt is null)
             {
+                if (File.Exists(RequestFile))
+                {
+                    // A record this node could not read: cancel drops it, as the card about it says.
+                    Forget();
+                    return (null, "the unreadable reboot record is dropped; maintenance mode is as it was");
+                }
                 return ("no reboot was requested", null);
             }
+            wasOn = _maintenanceWasOn;
             _requestedAt = null;
             _expected = [];
         }
-        SetMaintenance?.Invoke(false);
+        Forget();
+        if (!wasOn)
+        {
+            SetMaintenance?.Invoke(false);
+        }
+        var mode = wasOn ? "Maintenance mode stays on, as it was before the request" : "Maintenance mode is off";
         state.CloseCardsAbout(Verbs.NodeTarget, $"the reboot was cancelled by {who}", ReadyKind);
-        state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, $"The reboot was cancelled by {who}", "Maintenance mode is off; the files written so far stay in " + folder + ".");
-        return (null, "the reboot request is cancelled and maintenance mode is off");
+        state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, $"The reboot was cancelled by {who}", $"{mode}; the files written so far stay in " + folder + ".");
+        return (null, wasOn ? "the reboot request is cancelled; maintenance mode stays on, as it was before it" : "the reboot request is cancelled and maintenance mode is off");
     }
 
     /// <summary>After the reboot: leaves maintenance mode and names each saved file on its flight, for its next session to start from.</summary>
     public (string? Error, string? Way) Done(string who)
     {
         List<Expected> saved;
+        bool wasOn;
         lock (_gate)
         {
             saved = [.. _expected];
+            wasOn = _requestedAt is not null && _maintenanceWasOn;
             _requestedAt = null;
             _expected = [];
         }
-        SetMaintenance?.Invoke(false);
+        Forget();
+        if (!wasOn)
+        {
+            SetMaintenance?.Invoke(false);
+        }
         state.CloseCardsAbout(Verbs.NodeTarget, $"resumed by {who}", ReadyKind);
         var files = saved.Count > 0 ? saved : Directory.Exists(folder) ? [.. Directory.EnumerateFiles(folder, "flight-*-reboot-*.md").Select(f => new Expected("", Path.GetFileName(f), FlightOf(f), f, DateTimeOffset.MinValue, "saved"))] : [];
         foreach (var file in files)
@@ -277,12 +359,109 @@ public sealed class RebootPrep(NodeState state, TimeProvider time, string folder
             state.RaiseCard(CardBin.Handled, Kind, Verbs.FlightTarget(flight), $"{file.Flight} resumes from its reboot file",
                 $"Its session's state before the reboot is in {file.File}: the next worker of {file.Flight} is briefed from it, and the file then moves to read/.");
         }
-        state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, $"Resumed after the reboot by {who}", $"Maintenance mode is off; {files.Count} saved {(files.Count == 1 ? "state" : "states")} in {folder}.");
-        return (null, $"maintenance mode is off; {files.Count} saved {(files.Count == 1 ? "state is" : "states are")} named on their flights");
+        state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, $"Resumed after the reboot by {who}", $"{(wasOn ? "Maintenance mode stays on, as it was before the request" : "Maintenance mode is off")}; {files.Count} saved {(files.Count == 1 ? "state" : "states")} in {folder}.");
+        return (null, $"{(wasOn ? "maintenance mode stays on, as it was before the request" : "maintenance mode is off")}; {files.Count} saved {(files.Count == 1 ? "state is" : "states are")} named on their flights");
+    }
+
+    /// <summary>
+    /// As the node starts: a request read back from disk goes on (maintenance mode on, the hold standing, nobody told twice); a record that could
+    /// not be read is said on one card, and ends nothing by itself.
+    /// </summary>
+    public void Resume()
+    {
+        if (_unreadable is { } why)
+        {
+            _unreadable = null;
+            state.RaiseCard(CardBin.ForYou, Kind, Verbs.NodeTarget, "A reboot request could not be read back", $"{RequestFile} was left by a request made before the node restarted, and reads {why}. "
+                + "The node ends nothing by itself: maintenance mode stays as it is. Look at the file, then pilot node reboot cancel or done, or request again.");
+        }
+        if (Requested)
+        {
+            SetMaintenance?.Invoke(true);
+        }
+    }
+
+    /// <summary>Where the request is kept: <c>request.json</c> in the reboot folder.</summary>
+    public string RequestFile => Path.Combine(folder, "request.json");
+
+    // Reads the record a node before this one left: what was asked, when, whom, and how each session stands.
+    private void Load()
+    {
+        try
+        {
+            if (!File.Exists(RequestFile))
+            {
+                return;
+            }
+            var record = JsonSerializer.Deserialize(File.ReadAllText(RequestFile), PilotJsonContext.Default.RebootRequestRecord);
+            if (record?.At is not { } at)
+            {
+                _unreadable = "no time of request";
+                return;
+            }
+            lock (_gate)
+            {
+                _requestedAt = at;
+                _why = record.Why ?? "";
+                _by = record.By ?? "";
+                _maintenanceWasOn = record.MaintenanceWasOn ?? false;
+                _expected = [.. (record.Told ?? []).Select(t => new Expected(t.SessionId ?? "", t.Name ?? "", t.Flight, t.File ?? "", t.ToldAt ?? at - Bound, t.Outcome))];
+            }
+            hold?.Set(at);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            _unreadable = ex.Message.ReplaceLineEndings(" ");
+        }
+    }
+
+    // Writes the request as it stands, whole and atomically, at every change.
+    private void Save()
+    {
+        RebootRequestRecord record;
+        lock (_gate)
+        {
+            if (_requestedAt is not { } at)
+            {
+                return;
+            }
+            record = new RebootRequestRecord
+            {
+                At = at, By = _by, Why = _why, MaintenanceWasOn = _maintenanceWasOn,
+                Told = [.. _expected.Select(e => new RebootToldRecord { SessionId = e.SessionId, Name = e.Name, Flight = e.Flight, File = e.File, ToldAt = e.ToldAt, Outcome = e.Outcome })],
+            };
+        }
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var temp = RequestFile + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(record, PilotJsonContext.Default.RebootRequestRecord));
+            AtomicFile.Replace(temp, RequestFile);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The request stands in memory; the next change writes it again.
+        }
+    }
+
+    // Cancel and done: the record goes, and so does the hold every start asks.
+    private void Forget()
+    {
+        hold?.Set(null);
+        Lifted?.Invoke();
+        try
+        {
+            File.Delete(RequestFile);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Left behind: the next node reads it as a request, so a failed delete is said by the file still being there.
+        }
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        Resume();
         while (!stoppingToken.IsCancellationRequested)
         {
             try

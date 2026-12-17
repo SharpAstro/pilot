@@ -50,9 +50,31 @@ public sealed partial class LegCommander
     /// </summary>
     private void RefuseIfOnHold(string code)
     {
+        RefuseIfRebooting();
         if (state.Flights().FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)) is { } flight && OnHoldRefusal(flight) is { } onHold)
         {
             throw new FlightException(onHold);
+        }
+    }
+
+    /// <summary>A reboot request that stands (#916) starts nothing: the refusal says what it is and how it ends, whoever asks, the person's own verb included.</summary>
+    private void RefuseIfRebooting()
+    {
+        if (Gate.Reboot?.Refusal is { } held)
+        {
+            throw new FlightException(held);
+        }
+    }
+
+    /// <summary>
+    /// The node's own outward steps (a PR opened, a merge asked of GitHub, the autopilot's included) wait while a reboot request stands (#916); a merge the
+    /// person presses (their own client, or their word carried by a session) still goes, as it only asks GitHub.
+    /// </summary>
+    private void RefuseOutwardIfRebooting(CommandRequest command)
+    {
+        if (command.PersonsWord is null && !Sessions.ClaudeCliDelivery.IsOwner(command.Who))
+        {
+            RefuseIfRebooting();
         }
     }
 

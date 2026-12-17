@@ -26,6 +26,7 @@ public sealed partial class LegCommander
         // sweep's own step, so the card is said once per window across both, and `anyway` gets no node session past it. A held start
         // takes no merge back (it sits before TakeMergeBackAsync). The person's start, by hand or at their word, goes on over a spent
         // window, and only the week rings.
+        RefuseIfRebooting();
         Gate.RingWeek(Models.WeekLimit);
         if (!IsPersonsStart(flight, command))
         {

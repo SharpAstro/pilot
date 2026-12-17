@@ -52,7 +52,7 @@ public sealed class StartGate(NodeState state, TimeProvider time)
 
     private static readonly TimeSpan RungKeptFor = TimeSpan.FromDays(8);
 
-    private readonly record struct Said(long Identity, int Rank, DateTimeOffset Ends, bool Outage);
+    private readonly record struct Said(long Identity, int Rank, DateTimeOffset Ends, bool Outage, bool Reboot = false);
     private DateTimeOffset? _weekRung;
 
     /// <summary>Whether sessions take turns at all (PIL791): while an outage is open every start waits but one probe per <see cref="TurnOutage.ProbeEvery"/>. Null holds nothing on it.</summary>
@@ -89,9 +89,17 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         Outage is { LimitUntil: { } until } o && o.LimitSayAt(time.GetUtcNow()) is { } say ? new HoldRow { Kind = TurnOutage.LimitHoldKind, Until = until, Why = say }
         : Check(StatusLimit) is { } five ? new HoldRow { Kind = GateHoldKind, Until = five.Resets, Why = five.Say, Projected = five.Projected ? true : null } : null;
 
+    /// <summary>The reboot request that, while it stands, holds every start (#916); null holds nothing on it.</summary>
+    public RebootHold? Reboot { get; set; }
+
     /// <summary>Why a known account limit (<see cref="TurnOutage.OpenLimit"/>) holds every start until its reset, keyed on that reset so it is said once; null when none is open.</summary>
     public StartHeld? CheckLimit(string? model = null)
     {
+        // A reboot request that stands holds every start, asked first and spending no outage probe (#916).
+        if (Reboot?.Held is { } reboot)
+        {
+            return reboot;
+        }
         if (Outage is { LimitUntil: { } until } o && o.LimitSayAt(time.GetUtcNow()) is { } say)
         {
             return new StartHeld(say, until);
@@ -277,7 +285,7 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         {
             // Nothing known for this hold: read the cards a restart restored. Cards raised before this cause existed carry their title as
             // cause, so each held key raises one more line on the update that brought it.
-            said = new Said(identity, SaidRank(key, kind, subject, identity), outage ? DateTimeOffset.MaxValue : held.Window ?? held.Resets, outage);
+            said = new Said(identity, SaidRank(key, kind, subject, identity), outage || held.Reboot ? DateTimeOffset.MaxValue : held.Window ?? held.Resets, outage, held.Reboot);
         }
         if (rank > said.Rank)
         {
@@ -387,7 +395,7 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     {
         foreach (var (key, said) in _said)
         {
-            if (said.Outage ? Outage?.Since?.ToUnixTimeSeconds() != said.Identity : said.Ends <= now)
+            if (said.Reboot ? Reboot?.Since?.ToUnixTimeSeconds() != said.Identity : said.Outage ? Outage?.Since?.ToUnixTimeSeconds() != said.Identity : said.Ends <= now)
             {
                 _said.TryRemove(new KeyValuePair<string, Said>(key, said));
             }
@@ -408,6 +416,10 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     /// </summary>
     public string HeldAnswer(StartHeld held)
     {
+        if (held.Reboot)
+        {
+            return $"held: {held.Say}";
+        }
         var at = held.Resets.ToLocalTime();
         var when = at.Date == time.GetLocalNow().Date ? at.ToString("HH:mm", CultureInfo.InvariantCulture) : at.ToString("ddd HH:mm", CultureInfo.InvariantCulture);
         return held.Projected ? $"held, at the latest until {when}: {held.Say}" : $"held until {when}: {held.Say}";
@@ -519,6 +531,6 @@ public sealed class StartGate(NodeState state, TimeProvider time)
 /// A start held by the 5-hour window, the 7-day pace or an outage of turns: why, in words, and when it resets (an outage's start).
 /// <paramref name="Projected"/> marks a hold on the 5-hour window's recent pace rather than its figure, which lifts once the pace drops.
 /// <paramref name="Window"/> names the window a hold says itself once per when that is not <paramref name="Resets"/> (the blind hold's Resets is
-/// its own end; the 5-hour window's reset is its identity), and <paramref name="Blind"/> marks the hold for want of a pace.
+/// its own end; the 5-hour window's reset is its identity), and <paramref name="Blind"/> marks the hold for want of a pace. <paramref name="Reboot"/> marks the hold of a standing reboot request (#916), which says no clock time.
 /// </summary>
-public sealed record StartHeld(string Say, DateTimeOffset Resets, bool Projected = false, DateTimeOffset? Window = null, bool Blind = false);
+public sealed record StartHeld(string Say, DateTimeOffset Resets, bool Projected = false, DateTimeOffset? Window = null, bool Blind = false, bool Reboot = false);

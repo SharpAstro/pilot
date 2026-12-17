@@ -40,6 +40,9 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     /// <summary>How a message another node's watchtower passed on begins, its node's name following.</summary>
     public const string FromWatchtowerPrefix = "[From the watchtower of node ";
 
+    /// <summary>The reboot request that, while it stands, lets the node wake no session that is not live (#916); null holds nothing on it.</summary>
+    public Flights.RebootHold? Reboot { get; init; }
+
     /// <summary>
     /// The account's limit (PIL1035). A say or compact refused with the limit's own text opens it; while it is on, the node's own says are held
     /// and delivered once when it ends (a person's or a session's say goes as before). Null: no limit is known.
@@ -632,6 +635,12 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             {
                 // The node's own words never wake a wound-down session, whatever path brought them here (PIL1479). A relay into a live one is not refused.
                 throw new SessionDeliveryException($"{row.Name} ({row.Id}) is wound down ({windDown}); the node does not wake a wound-down session");
+            }
+            if (Reboot?.Stands == true && !ClaudeCliDelivery.IsOwner(command.Who) && row is { Kind: SessionKind.Background, State: SessionState.Ended or SessionState.Failed } && Choose(row) == SayWays.Resumed)
+            {
+                // A reboot request that stands (#916) wakes no session that is not live, for the node's own say, a job's tell or a retried say: its words are refused
+                // with the reason (a retry keeps its mark and asks again once the request ends); the person's own say still goes.
+                throw new SessionDeliveryException($"{row.Name} ({row.Id}) is not live, and {Flights.RebootHold.Words}; its words are kept by the sender and go once the request ends");
             }
             if (Streams?.Invoke() is { } streams && streams.Handles(row))
             {

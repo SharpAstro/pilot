@@ -307,12 +307,14 @@ public sealed partial class LegCommander(
                     made = await HoldForFollowUpAsync(command, cancellationToken);
                     break;
                 case Verbs.Merge:
+                    RefuseOutwardIfRebooting(command);
                     (merged, made, way) = await MergeAsync(command, cancellationToken);
                     break;
                 case Verbs.RerunChecks:
                     (made, way) = await RerunChecksAsync(command, cancellationToken);
                     break;
                 case Verbs.OpenPr:
+                    RefuseOutwardIfRebooting(command);
                     await Lifting(command.Target, OpenPrAsync(command, cancellationToken));
                     break;
                 case Verbs.AddArtifact:

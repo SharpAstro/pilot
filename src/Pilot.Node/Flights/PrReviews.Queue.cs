@@ -23,6 +23,11 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task<string?> DecideQueueAsync(PrReviewRow review, bool mayStart, CancellationToken cancellationToken)
     {
+        // The node's own queueing of a hand PR is an outward step: it waits while a reboot request stands (#916); a later sweep decides it.
+        if (Gate.Reboot?.Stands == true)
+        {
+            return null;
+        }
         var subject = Verbs.PrTarget(review.Repo, review.Number);
         PullRequest read;
         try
@@ -188,6 +193,11 @@ public sealed partial class PrReviews
     /// <summary>The Merge choice of a reviewed PR's card: the PR joins its base's merge queue, or merges, at the head the card named.</summary>
     private async Task MergeAsync(PrRef pr, CommandRequest command, CancellationToken cancellationToken)
     {
+        // The node's or the autopilot's merge waits while a reboot request stands (#916); the person's own press goes.
+        if (Gate.Reboot?.Refusal is { } rebooting && command.PersonsWord is null && !Sessions.ClaudeCliDelivery.IsOwner(command.Who))
+        {
+            throw new FlightException(rebooting);
+        }
         if (Of(pr) is not { } review)
         {
             throw new FlightException($"{pr} has no review; review-pr starts one");

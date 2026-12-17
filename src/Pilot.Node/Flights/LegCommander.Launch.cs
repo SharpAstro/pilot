@@ -157,6 +157,7 @@ public sealed partial class LegCommander
     private void Launching(string key, string what, string subject, CardChoice? again, Func<Action, Task<string>> start, Func<string, string?> record,
         Func<Task>? after = null, bool replacing = false, Func<string, Task>? quietFailure = null, string? model = null)
     {
+        RefuseIfRebooting();
         RefuseIfMoving(key, what);
         var token = new Reservation(time.GetUtcNow(), what, subject, again);
         if (!replacing && IsStarting(key))

@@ -26,11 +26,14 @@ public static partial class NodeApp
         // First, so its start line leads and its stop line (hosts stop in reverse) closes the log of this run.
         builder.Services.AddHostedService(services => new NodeLifecycleLog(options, log, services));
         // A reboot made ready (#916): maintenance mode, every live session told to save its state, the node collecting the files.
+        builder.Services.AddSingleton<RebootHold>();
         builder.Services.AddSingleton(services =>
         {
             var messenger = services.GetRequiredService<SessionMessenger>();
-            return new RebootPrep(services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>(), RebootPrep.FolderIn(options.DataFolder))
+            return new RebootPrep(services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>(), RebootPrep.FolderIn(options.DataFolder), services.GetRequiredService<RebootHold>())
             {
+                MaintenanceOn = () => services.GetRequiredService<RoleModels>().Maintenance,
+                Lifted = () => services.GetRequiredService<JobRunner>().Pump(),
                 Say = async (id, text, ct) => (await messenger.SayAsync(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(id), Args = [text], Who = "node" }, ct)).Ok,
                 End = async (id, why, ct) => await messenger.EndAsync(new CommandRequest { Verb = Verbs.EndSession, Target = Verbs.SessionTarget(id), Args = [why], Who = Flights.LegWatch.Who }, ct),
                 SetMaintenance = on => services.GetRequiredService<NodeSettingsCommands>().Set(new CommandRequest
@@ -305,7 +308,7 @@ public static partial class NodeApp
             services.GetRequiredService<SessionLedger>(), options, services.GetRequiredService<SendTimings>(), ClaudeWorkerLauncher.BriefFolderIn(options.DataFolder),
             services.GetRequiredService<ClaudeJobRemoval>(), services.GetRequiredService<McpHttp>(), () => services.GetRequiredService<RoleModels>().McpTransport));
         builder.Services.AddSingleton(services => new LoggingWorkerLauncher(services.GetRequiredService<ClaudeWorkerLauncher>(), logWriter,
-            services.GetRequiredService<ClaudeJobState>(), services.GetRequiredService<TimeProvider>()));
+            services.GetRequiredService<ClaudeJobState>(), services.GetRequiredService<TimeProvider>()) { Reboot = services.GetRequiredService<RebootHold>() });
         builder.Services.AddSingleton<IWorkerLauncher>(services => services.GetRequiredService<LoggingWorkerLauncher>());
         builder.Services.AddHostedService(services => new StartWatch(services.GetRequiredService<IWorkerLauncher>()));
         builder.Services.AddSingleton<ICheckRunner, JobCheckRunner>();
@@ -315,7 +318,7 @@ public static partial class NodeApp
         {
             var gate = new StartGate(services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>())
             {
-                Outage = services.GetRequiredService<TurnOutage>(),
+                Outage = services.GetRequiredService<TurnOutage>(), Reboot = services.GetRequiredService<RebootHold>(),
                 StatusLimit = services.GetRequiredService<RoleModels>().StartLimit,
                 Machine = options.Machine, StartedAt = services.GetRequiredService<TimeProvider>().GetUtcNow(), PeerAccounts = () => services.GetRequiredService<AdmissionGate>().Fleet.Cached.Peers.Select(p => (p.Name, p.Load.Usage?.Account?.Email)), // StartedAt: the TimeProvider's now as the gate is built, which is as the node starts its sweeps
             };
@@ -647,6 +650,7 @@ public static partial class NodeApp
             var nodeOptions = services.GetRequiredService<NodeOptions>();
             return new JobRunner(services.GetRequiredService<NodeState>(), nodeOptions, services.GetRequiredService<TimeProvider>())
             {
+                Reboot = services.GetRequiredService<RebootHold>(),
                 // The real shell launcher unless a test registered another (an in-memory one, #933).
                 Launcher = services.GetService<IJobLauncher>() ?? RealJobLauncher.Instance,
                 Say = commands.RunAsync, MarkRetried = command => services.GetRequiredService<SessionMessenger>().RetriedBySender(command),
