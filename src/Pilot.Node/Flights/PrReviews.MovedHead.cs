@@ -33,7 +33,8 @@ public sealed partial class PrReviews
             return null;
         }
         // The fixer's push is reviewed by TendFixerAsync: no carry and no start here, and no note, so a later sweep looks again.
-        if (review.Fixer is not null || _queued.ContainsKey(target))
+        // So is the push of one saved for a reboot and due again (StartSavedFixersAsync).
+        if (review.Fixer is not null || review.FixerDue == true || _queued.ContainsKey(target))
         {
             return null;
         }

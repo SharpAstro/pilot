@@ -269,6 +269,13 @@ public sealed partial class PrReviews
             {
                 return;
             }
+            // Started again after a reboot on the head the fixer before it pushed (#916): that push is not this one's, so until its session is listed
+            // it has not finished. Listed and finished, its round ends as any: the head is reviewed, with or without another push.
+            if (string.Equals(review.FixResumedHead, read.Head, StringComparison.OrdinalIgnoreCase) && review.FixerJob is { } resumedJob
+                && !state.Sessions().Any(s => string.Equals(s.Id, resumedJob, StringComparison.Ordinal)))
+            {
+                return;
+            }
             var live = lives.FirstOrDefault();
             // An idle fixer that left work past the PR's head is nudged once; a second look ends it with its worktree kept, and the hold pushes or rings for it.
             if (live is { State: SessionState.Idle } && review.FixerJob is { } idleJob && string.Equals(live.Id, idleJob, StringComparison.Ordinal)
@@ -762,7 +769,7 @@ public sealed partial class PrReviews
         state.CloseCardsAbout(Verbs.PrTarget(review.Repo, review.Number), "the fixer ended", FixLeftKind);
         if (Of(PrRef.Of(review.Repo, review.Number)) is { } latest)
         {
-            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixingConflict = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
+            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixingConflict = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixResumedHead = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
         }
         return true;
     }

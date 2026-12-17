@@ -102,6 +102,18 @@ public sealed record PrReviewRow
     /// <summary>True while the fixer on the row is the conflict fixer (merge the base, resolve the conflict): it spends no fix round and counts no push (pilot #1776). Null otherwise; optional on the wire.</summary>
     public bool? FixingConflict { get; init; }
 
+    /// <summary>
+    /// True while a fixer saved for a reboot (#916) is due to start again: kept on the row, so the node that comes up after the reboot starts it once the
+    /// request is done. <see cref="FixRound"/> still counts the round it was on, which the start goes on with. Null otherwise; optional on the wire.
+    /// </summary>
+    public bool? FixerDue { get; init; }
+
+    /// <summary>True when the fixer that is due (<see cref="FixerDue"/>) is the conflict fixer. Null otherwise; optional on the wire.</summary>
+    public bool? FixerDueConflict { get; init; }
+
+    /// <summary>The head a fixer saved for a reboot (#916) was started again on, when it had pushed past the reviewed one: that push is no sign that the new fixer finished. Null otherwise; optional on the wire.</summary>
+    public string? FixResumedHead { get; init; }
+
     /// <summary>The session fixing what a changes verdict found (#290), <c>&lt;machine&gt;-fix-&lt;repo&gt;-&lt;n&gt;</c>; null while none was started.</summary>
     public string? Fixer { get; init; }
 

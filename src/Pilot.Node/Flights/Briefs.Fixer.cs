@@ -10,7 +10,7 @@ public static partial class Briefs
     /// rules of working on a branch other people read. It starts in a worktree on the PR's own branch.
     /// </summary>
     /// <param name="build">How CI builds the repo; null when no workflow says.</param>
-    public static string FixPr(PrReviewRow review, string branch, CiShape.Build? build)
+    public static string FixPr(PrReviewRow review, string branch, CiShape.Build? build, (string File, string Text)? reboot = null)
     {
         var text = new StringBuilder();
         var pr = $"{review.Repo}#{review.Number}";
@@ -159,6 +159,7 @@ public static partial class Briefs
         text.AppendLine("- If GitHub refuses a push because the PR has merged (or is in a merge queue and is merging), the node follows up a merged PR's commits: commit, say so, and end your turn. Do not dequeue the PR or open a new one yourself.");
         text.AppendLine("- End your turn once the push and the comment are done. A turn never ends with work uncommitted or unpushed unless your PR comment says what stopped it.");
         text.AppendLine("- Ending a turn on a `pilot run` job is fine: the job's end wakes you.");
+        AppendReboot(text, reboot);
         return text.ToString();
     }
 }

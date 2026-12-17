@@ -1150,6 +1150,23 @@ if (feed is not null && client is not null && clients is not null)
         Redraw();
         return refused;
     }, $"maintenance {(on ? "on" : "off")} on {line.Where}");
+    // Prepare to reboot, Cancel and Resume on a row's node, and the same Cancel and Resume on the band of Home and Flights (this window's node).
+    chrome.Fleet.OnReboot = (line, verb) => Tracked(async () =>
+    {
+        var (refused, said) = await FleetCommands.TryRebootAsync(clients, line, verb, GuiSay.Who, cts.Token);
+        chrome.Fleet.Said = said.ReplaceLineEndings(" ").Trim();
+        view.SayStatus = chrome.Fleet.Said;
+        Note($"pilot-gui: reboot {verb} on {line.Where}: {chrome.Fleet.Said}");
+        Redraw();
+        return refused;
+    }, "reboot on a node");
+    chrome.Home.OnReboot = chrome.Flights.OnReboot = verb => Tracked(async () =>
+    {
+        var (refused, said) = await FleetCommands.TryRebootAsync(client, verb, GuiSay.Who, cts.Token);
+        Note($"pilot-gui: reboot {verb}: {said.ReplaceLineEndings(" ").Trim()}");
+        Redraw();
+        return refused;
+    }, "reboot on this node");
     // Take another node's range for a role: this window's own node only, as the Settings page is gated.
     if (remoteEndpoint is null)
     {

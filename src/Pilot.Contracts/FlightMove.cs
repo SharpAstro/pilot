@@ -33,6 +33,13 @@ public sealed record FlightMove
     /// <summary>The cards about the flight that are still open, which the receiver raises again as its own.</summary>
     public CardRow[] Cards { get; init => field = value ?? []; } = [];
 
+    /// <summary>
+    /// The flight's reboot files (#916) when a node made ready to reboot hands it over: each session's saved state, by name and text (cut as
+    /// <c>RebootPrep.MaxBriefText</c> cuts), which the receiver writes into its own reboot folder before the flight can start, so its next session is
+    /// briefed as it would have been here. Null when none; an older receiver ignores the member, which the sender sees by the receiver's answer.
+    /// </summary>
+    public RebootFileText[]? RebootFiles { get; init; }
+
     /// <summary>Whether <paramref name="card"/> is about the flight <paramref name="code"/> (the flight itself or one of its legs).</summary>
     public static bool IsAbout(CardRow card, string code) =>
         string.Equals(card.Subject, Verbs.FlightTarget(code), StringComparison.Ordinal)
@@ -59,4 +66,14 @@ public sealed record FlightMove
             return null;
         }
     }
+}
+
+/// <summary>One reboot file a move carries: its name (<c>flight-TIA1-reboot-20261218-0900.md</c>) and its text.</summary>
+public sealed record RebootFileText
+{
+    /// <summary>The file's name only, never a path.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>What the file says, as the session wrote it.</summary>
+    public required string Text { get; init; }
 }

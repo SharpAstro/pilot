@@ -156,16 +156,7 @@ public static partial class Briefs
             }
         }
 
-        if (reboot is { } saved)
-        {
-            text.AppendLine();
-            text.AppendLine("## Resumed after a reboot");
-            text.AppendLine($"The machine was rebooted while this flight flew. The session before it wrote down where it stopped (kept at {saved.File}):");
-            text.AppendLine();
-            text.AppendLine(saved.Text.Trim());
-            text.AppendLine();
-            text.AppendLine("Check the plane for work not committed or not pushed first, then carry on from its next step.");
-        }
+        AppendReboot(text, reboot);
 
         if (flight.HumanVerification)
         {

@@ -197,6 +197,8 @@ internal sealed class PageBuilder<TSurface>
                     var fleetScreen = _fleetWatch.Screen(_nodeWhere, hereSummary, _canCommand, _held(), now);
                     // This window's node in maintenance: Home and Flights say so (a plain flag, read by the render thread).
                     _chrome.Home.Maintenance = _chrome.Flights.Maintenance = hereSummary is { Connected: true, Node.Maintenance: true };
+                    // And the reboot being made ready, as the node's row says it (the band replaces that line).
+                    _chrome.Home.Reboot = _chrome.Flights.Reboot = hereSummary is { Connected: true } ? hereSummary.Node?.RebootRequest : null;
                     // And its autopilot, in every header's switch.
                     _chrome.Autopilot.On = hereSummary is { Connected: true, Node.Autopilot: true };
                     // The once-a-second look finds nothing new on an idle page, and a node event often changes nothing on the shown
@@ -245,7 +247,7 @@ internal sealed class PageBuilder<TSurface>
         }
     }
 
-    private long Header() => FrameWatch.Header(_chrome.Home.Maintenance, _chrome.Autopilot.On, _feed.NewerInstalled, _chrome.Nodes, FrameWatch.Light(_chrome.About, _lightShown()));
+    private long Header() => FrameWatch.Header(_chrome.Home.Maintenance, _chrome.Autopilot.On, _feed.NewerInstalled, _chrome.Nodes, FrameWatch.Light(_chrome.About, _lightShown()), _chrome.Home.Reboot);
 
     // Sleeps until a signal, or the deadline passes on the builder's clock, or the builder ends; the one token a signal leaves is taken.
     private async Task WaitAsync(DateTimeOffset deadline)

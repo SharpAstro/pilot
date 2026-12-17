@@ -544,6 +544,11 @@ public sealed partial class LegCommander
     /// </summary>
     public async Task LookAtMergesAsync(CancellationToken cancellationToken)
     {
+        // The node's own requeue is an outward step: it waits while a reboot request stands (#916).
+        if (Gate.Reboot?.Stands == true)
+        {
+            return;
+        }
         EndLeftMerges("no merge command drives it any more (given up, or the node went away): merge again");
         foreach (var entry in state.Merges().Where(m => m is { Open: true, State: MergeEntryState.Checks, AwaitsReview: true }))
         {

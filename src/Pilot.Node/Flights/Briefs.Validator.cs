@@ -10,7 +10,7 @@ public static partial class Briefs
     /// names or assumes), after the legs before it, and answers GO unless one is false. It judges no route, only facts, and
     /// changes nothing. A NO-GO names each stale fact with the command that showed it.
     /// </summary>
-    public static string Validate(FlightRow flight, LegRow leg, IReadOnlyList<LegRow> legs, string run, string? machine = null)
+    public static string Validate(FlightRow flight, LegRow leg, IReadOnlyList<LegRow> legs, string run, string? machine = null, (string File, string Text)? reboot = null)
     {
         var text = new StringBuilder();
         var title = flight.Title is { Length: > 0 } t ? $": {t}" : "";
@@ -69,6 +69,7 @@ public static partial class Briefs
         text.AppendLine($"- A fact is false: `{run} leg validate no-go \"<each stale fact, with the command that showed it and what was true instead>\"`.");
         text.AppendLine("Answer GO unless a fact is false. Then end your turn with the same answer.");
         text.AppendLine(AttachmentRule(run));
+        AppendReboot(text, reboot);
         return text.ToString();
     }
 }

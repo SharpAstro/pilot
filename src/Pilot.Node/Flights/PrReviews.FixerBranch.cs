@@ -67,7 +67,7 @@ public sealed partial class PrReviews
         {
             return (false, read.Fork ? "its branch is on a fork" : "gh did not say its branch and base");
         }
-        if (Of(pr) is { Fixer: not null })
+        if (Of(pr) is { Fixer: not null } or { FixerDue: true })
         {
             return (false, "a fixer is working on its branch");
         }

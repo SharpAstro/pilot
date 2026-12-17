@@ -117,6 +117,7 @@ public sealed partial class LegCommander
             }
         }
         var planner = PlannerName(flight);
+        var rebootFile = RebootFileOfRole(flight, "planner");
         // One planner a flight: a second would plan the same legs over the first's. Live by its row, started here so
         // lately that the tracker has not listed it yet (PIL118's plan-flight, sent twice two seconds apart, 2026-10-23), or
         // still being started: its start is out and not recorded yet (PIL338). Before the held wait below: a held flight with a planner
@@ -198,9 +199,9 @@ public sealed partial class LegCommander
                 await planes.EnsureAsync(flight.RepoPath, flight.Worktree, flight.Branch, CancellationToken.None);
                 // A plan is made on the latest base (#892): a flight held for days had its planner read an old main.
                 await planes.CatchUpAsync(flight.Worktree, flight.Base, CancellationToken.None);
-                var brief = Briefs.Plan(flight, state.Legs(flight.Code), Briefs.Run(Cli, Socket), options.Machine, await PilotMdOfAsync(flight), DesignRefOf(flight), toCorrect);
+                var brief = Briefs.Plan(flight, state.Legs(flight.Code), Briefs.Run(Cli, Socket), options.Machine, await PilotMdOfAsync(flight), DesignRefOf(flight), toCorrect, BriefedAs(rebootFile));
                 entering();
-                return await workers.StartAsync(new WorkerStart(planner, flight.RepoPath, PlaneOf(flight), brief, Models.Model(RoleModels.Planner), Models.Effort(RoleModels.Planner), Reason: SessionStartReasons.Planner), CancellationToken.None);
+                return ReadOnStart(rebootFile, await workers.StartAsync(new WorkerStart(planner, flight.RepoPath, PlaneOf(flight), brief, Models.Model(RoleModels.Planner), Models.Effort(RoleModels.Planner), Reason: SessionStartReasons.Planner), CancellationToken.None));
             },
             job =>
             {

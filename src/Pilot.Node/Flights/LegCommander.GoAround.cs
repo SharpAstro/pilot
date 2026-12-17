@@ -142,6 +142,8 @@ public sealed partial class LegCommander
     /// </summary>
     private async Task<string?> GoAroundAsync(CommandRequest command, CancellationToken cancellationToken, bool conflictRound = false, ConflictRung? rung = null)
     {
+        // Before anything is stopped or counted: a reboot request that stands spends no round (#916).
+        RefuseIfRebooting();
         var (flight, leg) = LegOf(command.Target);
         // A done leg goes around too for the node's own reasons it knows here: its flight's conflict with the base, or a PR review's design question answered.
         var doneAllowed = conflictRound
