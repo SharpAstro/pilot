@@ -210,7 +210,8 @@ public sealed class HandPrConflictFixTests : PrFixTestsBase
 
         Fixers.ShouldBeEmpty("a refused merge with no unmerged file is no conflict for a fixer");
         PrOrigins.Git(Origin, "rev-parse", "refs/heads/feature/seven").ShouldBe(head);
-        Row.WaitingFor.ShouldNotBeNull().ShouldContain("could not be merged in by the node");
+        // The wait of the "could not be merged in by the node" path (the note it carries is the reason), not a fixer.
+        Row.WaitingFor.ShouldNotBeNull().ShouldStartWith("a push that takes ");
     }
 
     [Fact]
