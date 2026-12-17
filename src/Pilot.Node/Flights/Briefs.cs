@@ -22,8 +22,8 @@ public static partial class Briefs
             return;
         }
         text.AppendLine();
-        text.AppendLine("## Resumed after a reboot");
-        text.AppendLine($"The machine was rebooted while the session before you worked. It wrote down where it stopped (kept at {saved.File}):");
+        text.AppendLine("## Resumed after a save for a reboot");
+        text.AppendLine($"The session before you was asked to save its state and was ended, so that the machine could be rebooted. It wrote down where it stopped (kept at {saved.File}):");
         text.AppendLine();
         text.AppendLine(saved.Text.Trim());
         text.AppendLine();

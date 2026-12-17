@@ -149,6 +149,17 @@ public sealed class RebootPrep : BackgroundService
     public sealed record Expected(string SessionId, string Name, string? Flight, string File, DateTimeOffset ToldAt, string? Outcome = null, string? Work = null);
 
     private readonly object _gate = new();
+
+    // One telling or one look at a time: a look in the middle of the telling would take the sessions not told yet for late ones, and tell them twice.
+    // Cancel and done do not wait for it (a telling or a move can take minutes): they drop the request, and the telling or the look stops at its next step.
+    private readonly SemaphoreSlim _working = new(1, 1);
+
+    // The record's file is written and deleted under this, so a save begun before a cancel cannot put the record back after it.
+    private readonly object _record = new();
+
+    // The session being put back and ended right now: a cancel leaves its file, which its next session starts from.
+    private string? _saving;
+
     private DateTimeOffset? _requestedAt;
     private string _why = "";
     private List<Expected> _expected = [];
@@ -225,6 +236,32 @@ public sealed class RebootPrep : BackgroundService
     /// <summary>The request: maintenance mode, then every live node-started session told to save itself.</summary>
     public async Task<(string? Error, string? Way)> RequestAsync(string who, string why, CancellationToken cancellationToken)
     {
+        if (Requested)
+        {
+            return (null, Status());
+        }
+        await _working.WaitAsync(cancellationToken);
+        try
+        {
+            return await RequestOneAsync(who, why, cancellationToken);
+        }
+        finally
+        {
+            _working.Release();
+        }
+    }
+
+    // Whether the request made at that time still stands: a cancel, a done or a later request ends what was begun for it.
+    private bool Stands(DateTimeOffset at)
+    {
+        lock (_gate)
+        {
+            return _requestedAt == at;
+        }
+    }
+
+    private async Task<(string? Error, string? Way)> RequestOneAsync(string who, string why, CancellationToken cancellationToken)
+    {
         DateTimeOffset at;
         lock (_gate)
         {
@@ -244,21 +281,34 @@ public sealed class RebootPrep : BackgroundService
         Save();
         SetMaintenance?.Invoke(true);
         Directory.CreateDirectory(folder);
-        var told = new List<Expected>();
+        var count = 0;
         var live = LiveNodeSessions().ToList();
         foreach (var row in live)
         {
-            told.Add(await TellAsync(row, live, at, why, cancellationToken));
+            if (!Stands(at))
+            {
+                break;
+            }
+            var told = await TellAsync(row, live, at, why, cancellationToken);
             lock (_gate)
             {
-                _expected = [.. told];
+                if (_requestedAt != at)
+                {
+                    break;
+                }
+                _expected.Add(told);
             }
+            count++;
             Save();
         }
-        state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, $"Preparing to reboot: {told.Count} {(told.Count == 1 ? "session" : "sessions")} told to save their state",
+        if (!Stands(at))
+        {
+            return (null, "the reboot request was cancelled while its sessions were being told");
+        }
+        state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, $"Preparing to reboot: {count} {(count == 1 ? "session" : "sessions")} told to save their state",
             $"{who}{(why.Length > 0 ? $": {why}" : "")}. Maintenance mode is on: nothing new starts. Each session writes its state to {folder} and is ended once it is in; "
                 + $"one silent for {Bound.TotalMinutes:0} minutes gets a file the node writes from what it knows. pilot node reboot status says how far it is.");
-        await TickAsync(cancellationToken);
+        await LookAsync(cancellationToken);
         return (null, Status());
     }
 
@@ -278,8 +328,27 @@ public sealed class RebootPrep : BackgroundService
         return new Expected(row.Id, row.Name, row.Flight, file, reached ? time.GetUtcNow() : at - Bound);
     }
 
-    /// <summary>One look: a file that is in ends its session, a session past the bound gets the node's file and is ended, and all in is ready.</summary>
+    /// <summary>
+    /// One look: a file that is in ends its session, a session past the bound gets the node's file and is ended, and all in is ready. One that comes
+    /// while the sessions are still being told, or while another look is on, does nothing: the next one sees what it would have.
+    /// </summary>
     public async Task TickAsync(CancellationToken cancellationToken)
+    {
+        if (!await _working.WaitAsync(0, cancellationToken))
+        {
+            return;
+        }
+        try
+        {
+            await LookAsync(cancellationToken);
+        }
+        finally
+        {
+            _working.Release();
+        }
+    }
+
+    private async Task LookAsync(CancellationToken cancellationToken)
     {
         if (Rebooted)
         {
@@ -304,12 +373,16 @@ public sealed class RebootPrep : BackgroundService
         }
         foreach (var row in late)
         {
+            if (!Stands(requestedAt))
+            {
+                return;
+            }
             var told = await TellAsync(row, [.. LiveNodeSessions()], requestedAt, requestedWhy, cancellationToken);
             lock (_gate)
             {
-                if (_requestedAt is null || _expected.Any(e => e.SessionId == row.Id))
+                if (_requestedAt != requestedAt)
                 {
-                    continue;
+                    return;
                 }
                 _expected.Add(told);
             }
@@ -322,7 +395,7 @@ public sealed class RebootPrep : BackgroundService
         }
         if (open.Count == 0)
         {
-            await AfterSessionsAsync(cancellationToken);
+            await AfterSessionsAsync(requestedAt, cancellationToken);
             return;
         }
         var now = time.GetUtcNow();
@@ -330,6 +403,10 @@ public sealed class RebootPrep : BackgroundService
         {
             var row = state.Sessions().FirstOrDefault(s => s.Id == expected.SessionId);
             string? outcome = null;
+            if (!Stands(requestedAt))
+            {
+                return;
+            }
             var pastBound = now - expected.ToldAt >= Bound;
             // A file is taken as in when it has text and its session's turn is over; one still being written, or empty, waits for the bound.
             if (HasText(expected.File) && (row is null || row.State != SessionState.Working || pastBound))
@@ -351,6 +428,15 @@ public sealed class RebootPrep : BackgroundService
             {
                 SayWorkInFile(expected.File, workNote);
             }
+            lock (_gate)
+            {
+                // A cancel that came while the work was read ends nobody more; from here this session is ended, whatever comes meanwhile.
+                if (_requestedAt != requestedAt)
+                {
+                    return;
+                }
+                _saving = expected.SessionId;
+            }
             try
             {
                 if (row is not null && Restore is not null)
@@ -371,8 +457,19 @@ public sealed class RebootPrep : BackgroundService
             {
                 // Gone already: its file is what counts.
             }
+            finally
+            {
+                lock (_gate)
+                {
+                    _saving = null;
+                }
+            }
             lock (_gate)
             {
+                if (_requestedAt != requestedAt)
+                {
+                    return;
+                }
                 var at = _expected.FindIndex(e => e.SessionId == expected.SessionId);
                 if (at >= 0)
                 {
@@ -381,13 +478,17 @@ public sealed class RebootPrep : BackgroundService
             }
             Save();
         }
-        await AfterSessionsAsync(cancellationToken);
+        await AfterSessionsAsync(requestedAt, cancellationToken);
     }
 
     // Once a flight's sessions are saved it moves, with its files; a job past the bound is stopped; and ready needs both settled.
-    private async Task AfterSessionsAsync(CancellationToken cancellationToken)
+    private async Task AfterSessionsAsync(DateTimeOffset requestedAt, CancellationToken cancellationToken)
     {
-        await MoveFlightsAsync(cancellationToken);
+        await MoveFlightsAsync(requestedAt, cancellationToken);
+        if (!Stands(requestedAt))
+        {
+            return;
+        }
         StopJobsPastBound();
         if (Ready)
         {
@@ -408,7 +509,7 @@ public sealed class RebootPrep : BackgroundService
         }
     }
 
-    private async Task MoveFlightsAsync(CancellationToken cancellationToken)
+    private async Task MoveFlightsAsync(DateTimeOffset requestedAt, CancellationToken cancellationToken)
     {
         if (MoveFlight is not { } move)
         {
@@ -422,6 +523,10 @@ public sealed class RebootPrep : BackgroundService
         }
         foreach (var code in due)
         {
+            if (!Stands(requestedAt))
+            {
+                return;
+            }
             var reboot = new RebootMove { Files = FilesOf(code), Bound = Bound };
             RebootMoveOutcome outcome;
             try
@@ -434,11 +539,10 @@ public sealed class RebootPrep : BackgroundService
             }
             lock (_gate)
             {
-                if (_requestedAt is null)
+                if (_requestedAt == requestedAt)
                 {
-                    return;
+                    _moves[code] = outcome;
                 }
-                _moves[code] = outcome;
             }
             if (outcome.MovedTo is not null && outcome.FilesNote is null)
             {
@@ -610,6 +714,7 @@ public sealed class RebootPrep : BackgroundService
     public (string? Error, string? Way) Cancel(string who)
     {
         bool wasOn;
+        List<string> unused;
         lock (_gate)
         {
             if (_requestedAt is null)
@@ -623,10 +728,16 @@ public sealed class RebootPrep : BackgroundService
                 return ("no reboot was requested", null);
             }
             wasOn = _maintenanceWasOn;
+            unused = [.. _expected.Where(e => e.Outcome is null && e.SessionId != _saving).Select(e => e.File)];
             _requestedAt = null;
             _rebooted = false;
             _expected = [];
             _moves.Clear();
+        }
+        // A session that was told and not ended works on: what it wrote goes stale, so no later session is handed it.
+        foreach (var file in unused.Where(File.Exists))
+        {
+            MarkRead(file);
         }
         Forget();
         if (!wasOn)
@@ -635,7 +746,7 @@ public sealed class RebootPrep : BackgroundService
         }
         var mode = wasOn ? "Maintenance mode stays on, as it was before the request" : "Maintenance mode is off";
         state.CloseCardsAbout(Verbs.NodeTarget, $"the reboot was cancelled by {who}", ReadyKind);
-        state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, $"The reboot was cancelled by {who}", $"{mode}; the files written so far stay in " + folder + ".");
+        state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, $"The reboot was cancelled by {who}", $"{mode}; a session that was ended starts again from its file in {folder}, and the file of one still at work is kept in its read folder.");
         return (null, wasOn ? "the reboot request is cancelled; maintenance mode stays on, as it was before it" : "the reboot request is cancelled and maintenance mode is off");
     }
 
@@ -738,6 +849,14 @@ public sealed class RebootPrep : BackgroundService
     // Writes the request as it stands, whole and atomically, at every change.
     private void Save()
     {
+        lock (_record)
+        {
+            SaveOne();
+        }
+    }
+
+    private void SaveOne()
+    {
         RebootRequestRecord record;
         lock (_gate)
         {
@@ -772,7 +891,10 @@ public sealed class RebootPrep : BackgroundService
         Lifted?.Invoke();
         try
         {
-            File.Delete(RequestFile);
+            lock (_record)
+            {
+                File.Delete(RequestFile);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
