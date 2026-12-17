@@ -56,7 +56,7 @@ public sealed class LegNameFlightsTests
 
     private static List<string> Draw(PilotPage page, FlightLine line, Action<PilotChrome<RgbaImage>>? setup = null, int width = 1600, SessionsScreen? sessions = null, SpendScreen? spend = null)
     {
-        using var renderer = new RgbaImageRenderer(width, 900);
+        using var renderer = new RgbaImageRenderer((uint)width, 900);
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
         chrome.Play.ShowEverything();
         chrome.Show(page);
