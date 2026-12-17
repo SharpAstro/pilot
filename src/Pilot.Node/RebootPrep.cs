@@ -372,7 +372,7 @@ public sealed class RebootPrep : BackgroundService
         if (_unreadable is { } why)
         {
             _unreadable = null;
-            state.RaiseCard(CardBin.ForYou, Kind, Verbs.NodeTarget, "A reboot request could not be read back", $"{RequestFile} was left by a request made before the node restarted, and reads {why}. "
+            state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, "A reboot request could not be read back", $"{RequestFile} was left by a request made before the node restarted, and reads {why}. "
                 + "The node ends nothing by itself: maintenance mode stays as it is. Look at the file, then pilot node reboot cancel or done, or request again.");
         }
         if (Requested)
