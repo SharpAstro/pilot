@@ -25,8 +25,36 @@ public sealed class NodeHarnessFirstPassTests : IDisposable
     {
         _repos.Seed("tianwen");
 
-        await using var node = await NodeHarness.StartAsync(Ct, git: _repos.Git, repoRoots: [_root]);
+        // The first git run of the pass is held at a gate that only a later task opens (after a hop off the pass's thread), so a start that
+        // did not wait for FirstPass returns with the gate still shut and the pass unfinished.
+        var gated = new GatedGit(_repos.Git);
 
+        await using var node = await NodeHarness.StartAsync(Ct, git: gated, repoRoots: [_root]);
+
+        gated.Opened.ShouldBeTrue("the start returned while the repo watch's first pass was still held");
         node.App.Services.GetRequiredService<RepoWatch>().FirstPass.IsCompletedSuccessfully.ShouldBeTrue();
+    }
+
+    /// <summary>Holds the first run until a separate task opens the gate; every later run goes straight through.</summary>
+    private sealed class GatedGit(IGit inner) : IGit
+    {
+        private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _first;
+
+        public bool Opened { get; private set; }
+
+        public async Task<GitRun> RunAsync(IReadOnlyList<string> args, string cwd, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Exchange(ref _first, 1) == 0)
+            {
+                _ = Task.Run(() =>
+                {
+                    Opened = true;
+                    _gate.SetResult();
+                }, cancellationToken);
+                await _gate.Task.WaitAsync(cancellationToken);
+            }
+            return await inner.RunAsync(args, cwd, cancellationToken);
+        }
     }
 }

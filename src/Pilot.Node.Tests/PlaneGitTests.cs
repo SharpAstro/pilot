@@ -18,7 +18,8 @@ public sealed class PlaneGitTests : IAsyncLifetime
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "p2g-" + Guid.NewGuid().ToString("N")[..8]);
     private readonly List<(string Cwd, string Args)> _runs = [];
-    // The runs of the node's own background readers (the repo watch) while recording: counted apart so the command's runs stay its own (#1950).
+    // The runs of the node's own background readers (the repo watch) while recording: kept apart so the command's runs stay its own (#1950).
+    // Only the test that drives a watch pass inside the recording reads them, to prove the apart-keeping: that is their one use.
     private readonly List<(string Cwd, string Args)> _backgroundRuns = [];
     private TestGit? _gitModel;
     private NodeHarness? _nodeHarness;
@@ -86,11 +87,12 @@ public sealed class PlaneGitTests : IAsyncLifetime
 
     /// <summary>
     /// Runs pilot git, recording the git runs of the command's own flow (ProcessGate.InForeground), not the node's own: a background
-    /// reader such as the repo watch is kept apart in <c>_backgroundRuns</c>. <paramref name="beforeCommand"/> runs inside the recording first.
+    /// reader such as the repo watch is kept apart in <c>_backgroundRuns</c>.
     /// </summary>
     private async Task<(int Exit, string Output, (string Cwd, string Args)[] Runs)> Recorded(string cwd, params string[] args) =>
         await RecordedAfter(null, cwd, args);
 
+    /// <summary><see cref="Recorded"/> with <paramref name="beforeCommand"/> run inside the recording first, so its git runs are recorded too (as background runs where they are not the command's).</summary>
     private async Task<(int Exit, string Output, (string Cwd, string Args)[] Runs)> RecordedAfter(Func<Task>? beforeCommand, string cwd, params string[] args)
     {
         lock (_runs)
