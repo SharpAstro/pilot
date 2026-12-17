@@ -215,7 +215,8 @@ public sealed partial class PrReviews
             await RecoverLostReviewsAsync(cancellationToken);
             await RecoverCutPostsAsync(cancellationToken);
             // The reviews and fixers admission holds start by themselves once a slot frees, in the order they asked.
-            foreach (var (pr, fix, heldConflict) in _queued.Values.ToArray())
+            // While a reboot request stands nothing starts; what it saved waits in the queue for the request to be done.
+            foreach (var (pr, fix, heldConflict) in Gate.Reboot is { Stands: true } ? [] : _queued.Values.ToArray())
             {
                 try
                 {

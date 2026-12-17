@@ -242,7 +242,8 @@ public sealed partial class LegCommander
         RefuseIfOnHold(flight.Code);
         var validator = ValidatorName(flight, leg);
         var target = Verbs.LegTarget(flight.Code, leg.Name);
-        var brief = Briefs.Validate(flight, leg, legs, Briefs.Run(Cli, Socket), options.Machine);
+        var rebootFile = RebootFileOfRole(flight, "validator");
+        var brief = Briefs.Validate(flight, leg, legs, Briefs.Run(Cli, Socket), options.Machine, BriefedAs(rebootFile));
         var model = Models.Model(RoleModels.Worker);
         Launching(LegsKey(flight.Code), $"{validator}, to check {flight.Code}/{leg.Name} against the tree", target,
             new CardChoice { Label = "Start the leg again", Verb = Verbs.StartLeg, Target = target },
@@ -252,7 +253,7 @@ public sealed partial class LegCommander
                 // The leg is checked against the latest base, as its worker will build on it (#892).
                 await planes.CatchUpAsync(flight.Worktree, flight.Base, CancellationToken.None);
                 entering();
-                return await workers.StartAsync(new WorkerStart(validator, flight.RepoPath, PlaneOf(flight), brief, model, "low", Reason: SessionStartReasons.LegValidator), CancellationToken.None);
+                return ReadOnStart(rebootFile, await workers.StartAsync(new WorkerStart(validator, flight.RepoPath, PlaneOf(flight), brief, model, "low", Reason: SessionStartReasons.LegValidator), CancellationToken.None));
             },
             job =>
             {
@@ -310,6 +311,9 @@ public sealed partial class LegCommander
 
     // The flight's reboot file not yet handed on (#916): its next worker is briefed from it, and it moves to read/ once that worker started.
     private (string File, string Text)? RebootFileOf(FlightRow flight) => RebootPrep.FileFor(RebootPrep.FolderIn(options.DataFolder), flight.Code);
+
+    // The reboot file of another session of the flight (its planner, validator or reviewer), keyed as RebootPrep names it (#916).
+    private (string File, string Text)? RebootFileOfRole(FlightRow flight, string role) => RebootPrep.FileForKey(RebootPrep.FolderIn(options.DataFolder), RebootPrep.FlightKey(flight.Code, role));
 
     // The brief names the file where it will be once read, and carries its text, so the move cannot pull it from under the session.
     private static (string File, string Text)? BriefedAs((string File, string Text)? reboot) => reboot is { } r ? (RebootPrep.ReadPathOf(r.File), r.Text) : null;

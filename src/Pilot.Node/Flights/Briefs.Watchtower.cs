@@ -25,7 +25,7 @@ public static partial class Briefs
     /// <param name="machine">Kept for the callers that name it; the machine's rules are in the rules file.</param>
     /// <param name="push">The cards to mark for the person's phone (#1861), listed first; which of them the brief had room for is <see cref="ListsForPush"/>.</param>
     /// <param name="rulesFile">The path of the rules file the node wrote, named in the brief.</param>
-    public static string Watchtower(string name, IReadOnlyList<FlightRow> flights, IReadOnlyList<LegRow> legs, IReadOnlyList<CardRow> cards, string pilot, string? model = null, string? machine = null, IReadOnlySet<string>? alreadyTold = null, IReadOnlyList<StaleItem>? stale = null, IReadOnlyList<NodeNote>? orders = null, string? rulesFile = null, IReadOnlyList<StandingJob>? jobs = null, TimeZoneInfo? zone = null, IReadOnlySet<string>? push = null)
+    public static string Watchtower(string name, IReadOnlyList<FlightRow> flights, IReadOnlyList<LegRow> legs, IReadOnlyList<CardRow> cards, string pilot, string? model = null, string? machine = null, IReadOnlySet<string>? alreadyTold = null, IReadOnlyList<StaleItem>? stale = null, IReadOnlyList<NodeNote>? orders = null, string? rulesFile = null, IReadOnlyList<StandingJob>? jobs = null, TimeZoneInfo? zone = null, IReadOnlySet<string>? push = null, (string File, string Text)? reboot = null)
     {
         var text = new StringBuilder(WatchtowerHead(name, pilot, model, rulesFile ?? WatchtowerRulesFileName));
         // Before everything that changes: an order the controller gave an earlier watchtower (a hold, a scope rule) outlives it (#782).
@@ -123,6 +123,7 @@ public static partial class Briefs
             text.AppendLine($"Still open, {told.Count} told to an earlier watchtower (the node says one again only to have you push it; see them through, rings first; `pilot cards` has each one whole):");
             AppendCardLines(text, told, push);
         }
+        AppendReboot(text, reboot);
         return text.ToString();
     }
 

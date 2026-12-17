@@ -12,7 +12,7 @@ public static partial class Briefs
     /// </summary>
     /// <param name="earlier">The rounds the PR's earlier reviews gave (pilot #1107); a re-review lists their points and answers them first.</param>
     /// <param name="login">The gh login a review goes out under, when gh said it: on that login's own PR, only a comment.</param>
-    public static string ReviewPr(PrReviewRow review, PlaneState plane, string? login, string run, string? machine = null, IReadOnlyList<ReviewRound>? earlier = null)
+    public static string ReviewPr(PrReviewRow review, PlaneState plane, string? login, string run, string? machine = null, IReadOnlyList<ReviewRound>? earlier = null, (string File, string Text)? reboot = null)
     {
         var text = new StringBuilder();
         var pr = $"{review.Repo}#{review.Number}";
@@ -98,6 +98,7 @@ public static partial class Briefs
         }
         text.AppendLine("Give it once. Then end your turn with the same verdict.");
         text.AppendLine(AttachmentRule(run));
+        AppendReboot(text, reboot);
         return text.ToString();
     }
 

@@ -1244,7 +1244,9 @@ public sealed partial class Watchtower(
             // The fixed rules are a file the brief points to, written fresh on every start so the file is the text the fingerprint covers (PIL855).
             Directory.CreateDirectory(options.WatchtowerFolder);
             File.WriteAllText(RulesFile, Briefs.WatchtowerRules(Name, Pilot, options.Machine, stream: Streams is not null, autopilot: Models.Autopilot));
-            var brief = Briefs.Watchtower(Name, state.Flights(), state.Legs(), open, Pilot, Models.Model(RoleModels.Watchtower), options.Machine, alreadyTold, StaleSection.Read(state, time.GetUtcNow(), Models.Stale), state.StandingOrders(), Path.GetFullPath(RulesFile), Schedules?.Standing(), time.LocalTimeZone, marked);
+            var rebootFile = RebootPrep.FileForKey(RebootPrep.FolderIn(options.DataFolder), "watchtower");
+            var brief = Briefs.Watchtower(Name, state.Flights(), state.Legs(), open, Pilot, Models.Model(RoleModels.Watchtower), options.Machine, alreadyTold, StaleSection.Read(state, time.GetUtcNow(), Models.Stale), state.StandingOrders(), Path.GetFullPath(RulesFile), Schedules?.Standing(), time.LocalTimeZone, marked,
+                reboot: rebootFile is { } saved ? (RebootPrep.ReadPathOf(saved.File), saved.Text) : null);
             fingerprint = BriefFingerprint();
             var start = new WorkerStart(Name, folder, null, brief, Model: Models.Model(RoleModels.Watchtower), Effort: Models.Effort(RoleModels.Watchtower),
                 // The bg session takes --remote-control; the stream session, a print-mode process, asks for Remote Control by a control request (PIL1861).
@@ -1256,6 +1258,10 @@ public sealed partial class Watchtower(
                 Reason: replacing is null ? SessionStartReasons.WatchtowerStart : SessionStartReasons.WatchtowerRestart);
             // The stream session is the node's own process: its brief is its first message, and its row is published from the stream.
             _job = Streams is not null ? await StartStreamAsync(start, why, cancellationToken) : await launcher.StartAsync(start, cancellationToken);
+            if (rebootFile is { } read)
+            {
+                RebootPrep.MarkRead(read.File);
+            }
             NoteTold(open.Where(c => marked.Contains(c.Id) && Briefs.ListsForPush(brief, c)), marked);
         }
         catch (Exception ex) when (ex is FlightException or IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)

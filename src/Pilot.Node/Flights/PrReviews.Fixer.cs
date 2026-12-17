@@ -735,8 +735,10 @@ public sealed partial class PrReviews
         Slots.Begin("fix-pr:" + fixer, counting, fixer, null, AdmissionRole.Fixer, Models.Model(RoleModels.Worker));
         try
         {
-            job = await workers.StartAsync(new WorkerStart(fixer, clone, plane, Briefs.FixPr(fixing, branch, CiShape.Of(worktree)),
-                Models.Model(RoleModels.Worker), Models.Effort(RoleModels.Worker), Reason: SessionStartReasons.PrFix, Pr: pr.Number), cancellationToken);
+            var rebootRead = RebootFileOfPr(fixing, "fixer");
+            job = ReadOnStart(rebootRead, await workers.StartAsync(new WorkerStart(fixer, clone, plane,
+                Briefs.FixPr(fixing, branch, CiShape.Of(worktree), rebootRead is { } rf ? (RebootPrep.ReadPathOf(rf.File), rf.Text) : null),
+                Models.Model(RoleModels.Worker), Models.Effort(RoleModels.Worker), Reason: SessionStartReasons.PrFix, Pr: pr.Number), cancellationToken));
         }
         catch (FlightException)
         {

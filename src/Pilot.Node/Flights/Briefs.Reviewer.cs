@@ -7,7 +7,7 @@ public static partial class Briefs
 {
     /// <param name="plan">The depth the node chose (#74); null reviews at standard depth, said no more than that.</param>
     /// <param name="again">The last round and what changed since its head: a re-review reads only that range; null reads the whole diff.</param>
-    public static string Review(FlightRow flight, IReadOnlyList<LegRow> legs, PlaneState plane, string run, ReviewPlan? plan = null, string? machine = null, ReReview? again = null, string? pilotMd = null, DesignRef? design = null)
+    public static string Review(FlightRow flight, IReadOnlyList<LegRow> legs, PlaneState plane, string run, ReviewPlan? plan = null, string? machine = null, ReReview? again = null, string? pilotMd = null, DesignRef? design = null, (string File, string Text)? reboot = null)
     {
         var depth = plan?.Depth ?? ReviewDepth.Standard;
         var text = new StringBuilder();
@@ -170,6 +170,7 @@ public static partial class Briefs
         text.AppendLine("report and `EOF` and `)\"` on lines of their own; in PowerShell a single-quoted here-string, `@'` and `'@` on lines of");
         text.AppendLine("their own around the report. Never put it between plain double quotes, where a backtick runs or escapes.");
         text.AppendLine("Then end your turn with the same verdict.");
+        AppendReboot(text, reboot);
         return text.ToString();
     }
 
