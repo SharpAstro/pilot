@@ -215,7 +215,7 @@ public sealed partial class PrReviews
             await RecoverLostReviewsAsync(cancellationToken);
             await RecoverCutPostsAsync(cancellationToken);
             // The reviews and fixers admission holds start by themselves once a slot frees, in the order they asked.
-            foreach (var (pr, fix) in _queued.Values.ToArray())
+            foreach (var (pr, fix, heldConflict) in _queued.Values.ToArray())
             {
                 try
                 {
@@ -223,7 +223,7 @@ public sealed partial class PrReviews
                     {
                         if (Of(pr) is { Fixer: null } waiting)
                         {
-                            await StartFixerAsync(pr, waiting, cancellationToken, conflict: waiting.Verdict != "changes" && InConflictWait(waiting));
+                            await StartFixerAsync(pr, waiting, cancellationToken, conflict: heldConflict);
                         }
                         else
                         {

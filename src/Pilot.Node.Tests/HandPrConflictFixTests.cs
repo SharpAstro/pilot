@@ -49,6 +49,37 @@ public sealed class HandPrConflictFixTests : PrFixTestsBase
         return head;
     }
 
+    /// <summary>
+    /// As <see cref="OwnBranch"/> without a conflict, but main and the branch both edit the PR's own file (shared.txt, in different places), so git
+    /// merges cleanly and the merged file is still not what the review read (R1.4). Returns the PR's head.
+    /// </summary>
+    private string OwnBranchWhoseFileTheBaseAlsoEdits()
+    {
+        string[] who = ["-c", "user.email=t@example.com", "-c", "user.name=t"];
+        var work = Path.Combine(_root, "work-own");
+        PrOrigins.Git(_root, "clone", "-q", Origin, work);
+        File.WriteAllText(Path.Combine(work, "shared.txt"), "one\ntwo\nthree\nfour\nfive\nsix\n");
+        PrOrigins.Git(work, "add", ".");
+        PrOrigins.Git(work, [.. who, "commit", "-q", "-m", "shared"]);
+        PrOrigins.Git(work, "push", "-q", "origin", "HEAD:main");
+        PrOrigins.Git(work, "checkout", "-q", "-b", "feature/seven");
+        File.WriteAllText(Path.Combine(work, "shared.txt"), "ONE\ntwo\nthree\nfour\nfive\nsix\n");
+        PrOrigins.Git(work, "add", ".");
+        PrOrigins.Git(work, [.. who, "commit", "-q", "-m", "seven"]);
+        var head = PrOrigins.Git(work, "rev-parse", "HEAD");
+        PrOrigins.Git(work, "push", "-q", "-f", "origin", "HEAD:refs/heads/feature/seven", "HEAD:refs/pull/7/head");
+        PrOrigins.Git(work, "checkout", "-q", "main");
+        File.WriteAllText(Path.Combine(work, "shared.txt"), "one\ntwo\nthree\nfour\nfive\nSIX\n");
+        PrOrigins.Git(work, "add", ".");
+        PrOrigins.Git(work, [.. who, "commit", "-q", "-m", "main moves"]);
+        PrOrigins.Git(work, "push", "-q", "origin", "HEAD:main");
+        _github.Prs[Pr7] = GhAnswers.PullRequestByNumber(number: 7, head: head, url: "https://github.com/acme/widget/pull/7", title: "PR 7", author: "ada", baseBranch: "main", headRef: "feature/seven") with { Mergeable = "CONFLICTING" };
+        _github.Queue = GhAnswers.MergeQueue("idle", head);
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 1, 1);
+        _reviews.Models = NodeModels();
+        return head;
+    }
+
     /// <summary>The PR passed review, and the sweeps that follow have run.</summary>
     private async Task PassedAsync()
     {
@@ -90,6 +121,67 @@ public sealed class HandPrConflictFixTests : PrFixTestsBase
         Reviewers().ShouldBe(1, "the pass is carried, no review of the new head starts");
         Fixers.ShouldBeEmpty();
         _github.Merged.ShouldBe([(7, moved, "squash")]);
+    }
+
+    /// <summary>The account limit opens, so a fixer start is held for a free slot; the returned outage lifts it.</summary>
+    private TurnOutage OpenLimit()
+    {
+        _clock.Freeze();
+        var outage = new TurnOutage(_state);
+        _reviews.Gate = new StartGate(_state, _clock) { Outage = outage };
+        var now = _clock.GetUtcNow();
+        outage.OpenLimit(now.AddHours(1), "usage limit reached", now);
+        return outage;
+    }
+
+    [Fact]
+    public async Task AConflictFixerHeldForASlotWaitsWithoutCarryingAMovedHeadAndStartsAsAConflictFixerOnceTheSlotFrees()
+    {
+        var head = OwnBranch(sameLine: true);
+        await Review(Pr7, "approve");
+        var outage = OpenLimit();
+
+        await _reviews.SweepAsync(Ct);
+        Fixers.ShouldBeEmpty();
+
+        // The head moves while the fixer waits (R1.2): the pass is neither carried nor a review of the new head started.
+        var reviewers = Reviewers();
+        var moved = PrOrigins.Push(Path.Combine(_root, "work-own"), 7, "more code");
+        _github.Prs[Pr7] = _github.Prs[Pr7] with { Head = moved };
+        await _reviews.SweepAsync(Ct);
+        Row.Head.ShouldBe(head);
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.HeadCarriedKind);
+        Reviewers().ShouldBe(reviewers);
+        Fixers.ShouldBeEmpty();
+
+        // The slot frees: the held start is still the conflict fixer it was asked as (R1.1).
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        outage.Lift(_clock.GetUtcNow(), "test", "the limit has passed").ShouldBeTrue();
+        _github.Prs[Pr7] = _github.Prs[Pr7] with { Head = head };
+        await _reviews.SweepAsync(Ct);
+        Fixers.ShouldHaveSingleItem().Brief.ShouldContain("git merge origin/main");
+    }
+
+    [Fact]
+    public async Task ACleanMergeThatTouchesAFileOfThePrItselfIsNotCarriedItsNewHeadIsReviewed()
+    {
+        var head = OwnBranchWhoseFileTheBaseAlsoEdits();
+
+        await PassedAsync();
+
+        Fixers.ShouldBeEmpty();
+        var pushed = PrOrigins.Git(Origin, "rev-parse", "refs/heads/feature/seven");
+        pushed.ShouldNotBe(head, "git merged the base in cleanly");
+        var moved = GitHubFollowsTheBranch();
+        _github.Queue = GhAnswers.MergeQueue("idle", moved);
+        _clock.Freeze();
+        _clock.Advance(PrReviews.QueueLookEvery + TimeSpan.FromSeconds(1));
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.HeadCarriedKind);
+        Reviewers().ShouldBe(2, "the base touched the PR's own file, so the new head is reviewed and the pass is not carried");
+        _github.Merged.ShouldBeEmpty();
     }
 
     [Fact]

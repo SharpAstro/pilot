@@ -546,7 +546,7 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"a flight owns {pr}: its own legs fix it");
         }
-        if (WaitsForSlot(pr, fix: true, Models.Model(RoleModels.Worker)))
+        if (WaitsForSlot(pr, fix: true, Models.Model(RoleModels.Worker), conflict: conflict))
         {
             return $"queued: the fixer of {pr} waits for a free Opus slot";
         }
