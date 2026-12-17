@@ -11,7 +11,9 @@ internal static class PrReviewWords
     /// <summary>The review's own state: <c>reviewing, name</c>, <c>changes, review closed</c>, or the verdict and its card (or what it has instead).</summary>
     internal static string Review(PrReviewRow review) => review.State switch
     {
-        PrReviewState.Reviewing => $"reviewing, {review.Reviewer}",
+        PrReviewState.Reviewing => $"reviewing, {review.Reviewer}{(review.DesignReads == 2 ? ", the second read of its design question" : "")}",
+        // The first review left a design question open (pilot #1855): a second read starts before the owner is rung.
+        PrReviewState.Closed when review is { DesignReads: 1, DesignAnswer: null } => $"{review.Verdict}, review closed, a second read of its design question is due",
         PrReviewState.Closed => $"{review.Verdict}, review closed",
         _ when review.Card is { Length: > 0 } card => $"{review.Verdict}, on card {card}",
         // A review the node posted or merged itself has no card (#1711): say what it has, never 'on card ' and nothing.

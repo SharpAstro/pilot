@@ -48,6 +48,11 @@ public sealed partial class PrReviews
         {
             return null;
         }
+        // The second read of a design question (pilot #1855), due or running, holds the queue as the question does: nothing lands before it is settled.
+        if (IsSecondReadOpen(Of(PrRef.Of(review.Repo, review.Number)) ?? review))
+        {
+            return null;
+        }
         // A question of design holds the queue until its answer has been carried out: a fixer's push moves the head, and the fresh
         // review of that head decides the queue as any review does. No note, so a later sweep looks again.
         if (review.Findings.Any(IsDesign))

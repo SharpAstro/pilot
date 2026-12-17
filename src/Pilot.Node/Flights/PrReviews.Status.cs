@@ -136,6 +136,11 @@ public sealed partial class PrReviews
     internal static (string State, string Description) StatusOf(PrReviewRow review)
     {
         var at = CommitRefs.Short(review.Head);
+        // A design question the first review left open is read once more before it rings (pilot #1855): not yet a failure.
+        if (review is { DesignReads: 1, DesignAnswer: null })
+        {
+            return ("pending", "a second read of its design question is due");
+        }
         return review.Verdict switch
         {
             "changes" => ("failure", Clip($"changes: {PrMarks.FirstFinding(review.Report)}")),

@@ -184,6 +184,29 @@ public sealed partial class PrReviews
         return true;
     }
 
+    /// <summary>
+    /// What the design card says of the two reads of its question (pilot #1855): the second read could not start and why, or that two reviews could not
+    /// settle it, with each option the first review gave and what it missed (the card's lines above are the last review's). Empty for a question that rings after one review.
+    /// </summary>
+    private string SecondReadWords(PrRef pr, PrReviewRow review)
+    {
+        if (_secondReadFailed.TryGetValue(Verbs.PrTarget(pr.Repo, pr.Number), out var why))
+        {
+            return $"\nThe second read of this question could not start ({why}), so it rings on the first review's words alone.";
+        }
+        if (review.DesignReads != 2)
+        {
+            return "";
+        }
+        var rounds = review.Rounds ?? [];
+        var last = rounds.Length == 0 ? 0 : rounds.Max(r => r.Round);
+        var first = ReviewPoints.OpenQuestions([.. rounds.Where(r => r.Round < last)])
+            .Select(p => PrFinding.Parse(p.Text) is { } finding ? DesignQuestion.Parse(finding) : null).OfType<DesignQuestion>().ToList();
+        return first.Count == 0
+            ? "\nTwo reviews could not settle this question: the first review asked it, and a second read of it left it open."
+            : $"\nTwo reviews could not settle this question. The first review's options, each with what it said the option misses:\n{DesignDetail(first)}\nThe second read's are the options above.";
+    }
+
     /// <summary>The Ring card of a review that asks for changes while no fixer works on the PR: the report, the findings and why none runs (pilot #527).</summary>
     public const string NoFixerKind = "pr-review-no-fixer";
 

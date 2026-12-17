@@ -17,7 +17,7 @@ public sealed partial class PrReviews
         var read = await github.PullRequestOfAsync(pr.Repo, pr.Number, cancellationToken);
         if (!string.Equals(read.State, "OPEN", StringComparison.OrdinalIgnoreCase))
         {
-            throw new FlightException($"{pr} is {read.State.ToLowerInvariant()}, not open");
+            throw new PrNotOpenException($"{pr} is {read.State.ToLowerInvariant()}, not open");
         }
         if (read.Head.Length == 0 || read.Base.Length == 0)
         {
@@ -35,9 +35,9 @@ public sealed partial class PrReviews
         }
 
         // The second read of a design question (pilot #1855): read from the row before it, which EndAsync closes below. The first read left the question
-        // open (1), or this is a second read still going that a restart or Review again starts over; any other fresh review starts with none, so a
+        // open (1), or this is a second read that has given no verdict (still going, or lost in a restart) that a restart or Review again starts over; any other fresh review starts with none, so a
         // new question after a fixer's push gets its own second read.
-        int? reads = Of(pr) is { DesignAnswer: null } prior && (prior.DesignReads == 1 || prior is { DesignReads: 2, State: PrReviewState.Reviewing }) ? 2 : null;
+        int? reads = Of(pr) is { DesignAnswer: null } prior && (prior.DesignReads == 1 || prior is { DesignReads: 2, Verdict: null }) ? 2 : null;
 
         // One review of a PR at a time: an earlier one, still on or waiting on its card, ends first.
         var pushedSince = Of(pr) is { } before && !string.Equals(before.Head, read.Head, StringComparison.OrdinalIgnoreCase);
@@ -213,3 +213,6 @@ public sealed partial class PrReviews
     private static string Slug(string name) =>
         new([.. name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-')]);
 }
+
+/// <summary>A review that cannot start because its PR is merged or closed: the second read of a design question tells it from a start that failed for another reason.</summary>
+internal sealed class PrNotOpenException(string message) : FlightException(message);

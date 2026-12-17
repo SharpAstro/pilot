@@ -84,8 +84,8 @@ public static partial class Briefs
         text.AppendLine("End each option with `misses: <the criteria it fails, or none>`. The criteria are the PR's issue acceptance criteria, the PR's");
         text.AppendLine("description and the repo docs the PR touches (README, CLAUDE.md, PILOT.md, a doc the diff edits). Check each option against them");
         text.AppendLine("before you write it: name the criterion it fails in words the author can look up (the AC, the sentence of the doc), never a");
-        text.AppendLine("vague \"worse\". The node takes the one option that misses none, records the decision and posts it on the PR, and rings the");
-        text.AppendLine("controller only when no option misses none, or when two or more miss none and differ in what the owner gets. So prefer the");
+        text.AppendLine("vague \"worse\". The node takes the one option that misses none, records the decision and posts it on the PR. When no option misses none, or two or more miss none and differ in what the owner gets,");
+        text.AppendLine("a second reviewer reads the question once more, and the controller is rung only if it is still open after that read. So prefer the");
         text.AppendLine("option that makes the code obey a documented rule over the one that rewords the rule, and write `misses: none` on no option");
         text.AppendLine("when the question would change the criteria themselves (a different AC, a rewritten doc): that is the controller's to decide.");
         text.AppendLine("Example: `design: Which ladder does the fallback follow? Option*: follow the documented ladder => the code changes, the doc stays");

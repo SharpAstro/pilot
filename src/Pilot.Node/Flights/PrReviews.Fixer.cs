@@ -79,6 +79,7 @@ public sealed partial class PrReviews
             var design = DesignDetail(questions);
             var choices = DesignChoices(subject, questions);
             var rings = DesignRings(questions);
+            var reads = SecondReadWords(pr, review);
             if (flight is not null)
             {
                 RaiseOnce(pr, review, CardBin.Ring, DesignKind, subject, $"{pr} ({flight.Code}'s PR): the review asks a question of design",
@@ -86,7 +87,7 @@ public sealed partial class PrReviews
                     choices, DesignSummary(questions));
                 return;
             }
-            RaiseOnce(pr, review, CardBin.Ring, DesignKind, subject, $"{pr}: the review asks a question of design", $"{design}{rings}\nNo fixer started: this is the author's to decide. An option or Answer in your own words posts the answer on the PR and starts the fixer.",
+            RaiseOnce(pr, review, CardBin.Ring, DesignKind, subject, $"{pr}: the review asks a question of design", $"{design}{rings}{reads}\nNo fixer started: this is the author's to decide. An option or Answer in your own words posts the answer on the PR and starts the fixer.",
                 choices, DesignSummary(questions));
             return;
         }
@@ -325,6 +326,16 @@ public sealed partial class PrReviews
         {
             var started = await StartAsync(pr, cancellationToken);
             return $"no review of {pr} here, so a review was started first ({started}); its findings are fixed when it asks for changes";
+        }
+        // An answer given while the second read of the question is due or running wins (pilot #1855): the read is dropped, a running reviewer ended
+        // first, and the answer goes the way any answer to the question goes.
+        if (IsSecondReadOpen(review) && !FlightOwns(pr))
+        {
+            var early = string.Join(' ', command.Args ?? []).Trim();
+            if (early.Length > 0 || await AnswerCommentAsync(pr, review, cancellationToken) is { Length: > 0 })
+            {
+                review = await DropSecondReadAsync(pr, review, cancellationToken);
+            }
         }
         var asksDesign = review.Findings.Any(IsDesign);
         // A passing review that left points a fixer makes (EnsureFollowUpAsync starts one) is fixed too: the card of a failed or ended start presses this.

@@ -194,4 +194,188 @@ public sealed class DesignSecondReadTests : PrFixTestsBase
         Row.DesignReads.ShouldBe(2);
         OpenDesign().ShouldBeNull();
     }
+
+    private PrReviews FreshReviews() => new(_state, _workers, _github, _git, new Planes(_git), new RepoCatalog(_state, _options), _options, _clock)
+    {
+        SelfFinishGrace = TimeSpan.FromMilliseconds(1),
+    };
+
+    [Fact]
+    public async Task ASecondReadThatCannotStartRingsTheFirstReviewsQuestionOnceSayingItCouldNotStartAndWhy()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        _workers.Fail = new FlightException("claude refused to start the reviewer");
+
+        await _reviews.SweepAsync(Ct);
+
+        var card = _state.Cards().Where(c => c.Kind == PrReviews.DesignKind).ShouldHaveSingleItem();
+        card.Bin.ShouldBe(CardBin.Ring);
+        var detail = card.Detail.ShouldNotBeNull();
+        detail.ShouldContain("could not start");
+        detail.ShouldContain("claude refused to start the reviewer");
+        detail.ShouldContain("should this be a service at all?");
+        // One ring only: no card of the admission path's beside it, and a later sweep rings nothing more.
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.WaitingKind);
+        Row.DesignReads.ShouldBe(2);
+        _workers.Fail = null;
+        await _reviews.SweepAsync(Ct);
+        _state.Cards().Count(c => c.Kind == PrReviews.DesignKind).ShouldBe(1);
+        Reviewers.Length.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ASecondReadWaitingForASlotThatThenFailsRingsTheDesignCardAndNotTheWaitingOne()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        var before = Reviewers.Length;
+        // The admission path: the start waited, then fails when the sweep takes it up.
+        _reviews.Models = AdmissionHeld.CapOfOne();
+        _state.PutSession(AdmissionHeld.Opus("du1-other-worker"));
+        await _reviews.SweepAsync(Ct);
+        Row.DesignReads.ShouldBe(1);
+        Reviewers.Length.ShouldBe(before);
+        _reviews.Models = new RoleModels(new NodeSettings());
+        _workers.Fail = new FlightException("no more room for sessions");
+
+        await _reviews.SweepAsync(Ct);
+
+        _state.Cards().Where(c => c.Kind == PrReviews.DesignKind).ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain("no more room for sessions");
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.WaitingKind && c.Bin == CardBin.ForYou);
+        Reviewers.Length.ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task APrMergedBeforeTheSecondReadStartsClearsItAndRingsNothing()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        _github.Prs[Pr7] = _github.Prs[Pr7] with { State = "MERGED" };
+
+        await _reviews.SweepAsync(Ct);
+
+        Row.DesignReads.ShouldBeNull();
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.DesignKind);
+        Reviewers.Length.ShouldBe(1);
+        Fixers.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APrAFlightTookOverBeforeTheSecondReadRingsAsAFlightsPrDoes()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        _state.PutFlight(new FlightRow
+        {
+            Code = "WID1", Repo = "widget", RepoPath = WidgetClone, Issue = 1, Branch = "feature/seven", Worktree = Path.Combine(_root, "plane-WID1"),
+            Base = "main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UtcNow, PullRequest = 7, PullRequestUrl = "https://github.com/acme/widget/pull/7",
+        });
+
+        await _reviews.SweepAsync(Ct);
+
+        var card = _state.Cards().Where(c => c.Kind == PrReviews.DesignKind).ShouldHaveSingleItem();
+        card.Title.ShouldContain("WID1's PR");
+        Reviewers.Length.ShouldBe(1);
+        Row.DesignReads.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task AWaitThatPassesByItselfKeepsTheSecondReadDueAndTheNextSweepAsksAgain()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        _github.OnPullRequestRead = _ => throw new RateLimitedException("gh: API rate limit exceeded", null);
+
+        await _reviews.SweepAsync(Ct);
+
+        Row.DesignReads.ShouldBe(1);
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.DesignKind);
+        _github.OnPullRequestRead = _ => throw new FlightException("gh: could not resolve host: api.github.com");
+        await _reviews.SweepAsync(Ct);
+        Row.DesignReads.ShouldBe(1);
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.DesignKind);
+
+        _github.OnPullRequestRead = null;
+        await _reviews.SweepAsync(Ct);
+        Row.DesignReads.ShouldBe(2);
+        Row.State.ShouldBe(PrReviewState.Reviewing);
+    }
+
+    [Fact]
+    public async Task ARestartWhileTheSecondReadIsDueStartsItFromTheStoredRowAsASecondRead()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        var before = Reviewers.Length;
+
+        await FreshReviews().SweepAsync(Ct);
+
+        Row.DesignReads.ShouldBe(2);
+        Row.State.ShouldBe(PrReviewState.Reviewing);
+        Reviewers.Length.ShouldBe(before + 1);
+        Reviewers[^1].Brief.ShouldContain("second read");
+    }
+
+    [Fact]
+    public async Task ARestartWhileTheSecondReadRunsRestartsItAsASecondRead()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        await _reviews.SweepAsync(Ct);
+        Row.DesignReads.ShouldBe(2);
+        var before = Reviewers.Length;
+
+        // The node restarts: its sessions are not in the state any more, so the running reviewer is lost.
+        await FreshReviews().SweepAsync(Ct);
+
+        Row.DesignReads.ShouldBe(2);
+        Row.State.ShouldBe(PrReviewState.Reviewing);
+        Reviewers.Length.ShouldBe(before + 1);
+        Reviewers[^1].Brief.ShouldContain("second read");
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.DesignKind);
+    }
+
+    [Fact]
+    public async Task ASecondReviewerLostInARestartThatCannotStartAgainRingsTheLostLadderAndReviewAgainStaysASecondRead()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        await _reviews.SweepAsync(Ct);
+        _workers.Fail = new FlightException("claude would not start");
+
+        await FreshReviews().SweepAsync(Ct);
+
+        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == PrReviews.LostKind);
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.DesignKind);
+        _workers.Fail = null;
+        await Run(Verbs.ReviewPr, Pr7, "controller");
+
+        Row.DesignReads.ShouldBe(2);
+        Row.State.ShouldBe(PrReviewState.Reviewing);
+        Reviewers[^1].Brief.ShouldContain("second read");
+    }
+
+    [Fact]
+    public async Task TheRingAfterTwoReviewsNamesBothAndWhatEachSaidTheOptionsMiss()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        await SecondRead(Pr7, "changes", DecidableDesign.NoneReaches.Replace("the AC that no new process is added", "the AC that nothing new runs"));
+
+        var card = _state.Cards().Where(c => c.Kind == PrReviews.DesignKind).ShouldHaveSingleItem();
+        var detail = card.Detail.ShouldNotBeNull();
+        detail.ShouldContain("Two reviews could not settle this question");
+        detail.ShouldContain("misses: the AC that nothing new runs");
+        detail.ShouldContain("misses: the AC that no new process is added");
+        card.Summary.ShouldNotBeNull().Length.ShouldBeLessThanOrEqualTo(PrReviews.PanelSummaryChars);
+    }
+
+    [Fact]
+    public async Task PilotStatusNamesADueSecondReadAndARunningOne()
+    {
+        await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);
+        PrReviewWordsOf(Row).ShouldContain("a second read of its design question is due");
+        PrReviews.StatusOf(Row).Description.ShouldContain("second read");
+
+        await _reviews.SweepAsync(Ct);
+
+        PrReviewWordsOf(Row).ShouldContain("the second read of its design question");
+    }
+
+    private static string PrReviewWordsOf(PrReviewRow row) => Pilot.Commands.PilotCommand.Status(new SnapshotEvent
+    {
+        Seq = 1, At = DateTimeOffset.UnixEpoch, Stream = "s", Notes = [], Cards = [], Sessions = [], PrReviews = [row],
+    });
 }
