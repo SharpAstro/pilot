@@ -474,7 +474,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         {
             _pinned = null;
         }
-        // Planned has nothing to list on this page (no session is planned): it shows what In play does, and the bar says so.
+        // No session is planned, so the bar has no Planned here; with the window's choice on it, this page shows what In play does and In play is lit.
         if (Play is { Choice: not PlayChoice.Everything })
         {
             screen = screen.InPlay(_pinned);
@@ -800,7 +800,6 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             Counts = screen.Counts + (screen.HistoryComing ? " · ended sessions are coming" : ""),
             Hidden = screen.Hidden,
             HiddenAction = "sessions:play-all",
-            Planned = PlannedSegments.NothingPlanned("sessions"),
             Buttons = [.. HeaderButtons()],
             Source = PageHeader.SourceLine(screen.Source, screen.AsOf,
                 string.Join(" · ", new[] { screen.Account, screen.Usage is { } usage ? $"usage {usage}" : null, screen.Outside }.Where(p => p is not null))

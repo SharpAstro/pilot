@@ -14,7 +14,7 @@ namespace Pilot.Gui.Tests;
 /// <summary>
 /// #1894 (PIL1891, leg play-filter): the window's choice is In play | Planned | Everything. One flight in each place says which choice lists it
 /// (each is under exactly one of In play and Planned, or neither once done); the saved choice reads an old file's bool; the bar carries Planned's
-/// count and dims it where nothing can be planned; Jobs, Sessions, Cards and Home follow; the empty states say what is true and link to the other
+/// count, and Sessions offers no Planned segment at all (only In play and Everything); Jobs, Sessions, Cards and Home follow; the empty states say what is true and link to the other
 /// choice. The captures and the frame times (200 flights, each choice) go to PILOT_JOB_ARTIFACTS or PILOT_TEST_CAPTURE, never the plane.
 /// </summary>
 public sealed class PlayChoiceTests
@@ -54,6 +54,44 @@ public sealed class PlayChoiceTests
     private static RgbaImageRenderer NewRenderer(int width = 1280, int height = 900) => new((uint)width, (uint)height);
 
     private static string Describe(Layout.Node tree) => CellLayout.Describe(Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 160, 50), CellMeasureContext.PixelAuthored));
+
+    private sealed class BarWidget(Renderer<RgbaImage> renderer) : PixelWidgetBase<RgbaImage>(renderer)
+    {
+        public RgbaImage Surface => ((RgbaImageRenderer)Renderer).Surface;
+        public Layout.Node Tree { get; set; } = Layout.Builder.Box(0, 0);
+
+        public void Paint(float width, float height)
+        {
+            BeginFrame();
+            RenderLayout(Tree, new RectF32(0, 0, width, height), FontPath, DesignScale.One);
+        }
+    }
+
+    // Paints the bar the Sessions page builds (no Planned) and reports whether In play carries the chosen fill and Everything does not.
+    private static bool InPlayIsTheChosenFill(PlayFilter play)
+    {
+        const int w = 900, h = 80;
+        var style = UiThemes.For(Palette.Standard).Controls.SegmentedAccentOrDerived;
+        using var bar = new RgbaImageRenderer(w, h);
+        var widget = new BarWidget(bar) { FontPath = SessionsCapture.FontPath };
+        widget.Tree = play.Pills(null, null).Single().Pad(8f, 8f);
+        widget.Surface.Clear(Palette.Standard.HeaderBg);
+        widget.Paint(w, h);
+        var arranged = Layout.Engine.Arrange(widget.Tree, new Rect<float>(0, 0, w, h), new PixelMeasureContext<RgbaImage>(bar, SessionsCapture.FontPath, 1f));
+        bool Seen(string action)
+        {
+            var r = arranged.Single(a => HeaderBar.Is(a.Node, action)).Bounds;
+            var px = bar.Surface.Pixels;
+            for (var y = (int)r.Y; y < (int)(r.Y + r.Height); y++)
+                for (var x = (int)r.X; x < (int)(r.X + r.Width); x++)
+                {
+                    var i = (y * w + x) * 4;
+                    if (px[i] == style.ChosenFill.Red && px[i + 1] == style.ChosenFill.Green && px[i + 2] == style.ChosenFill.Blue) return true;
+                }
+            return false;
+        }
+        return Seen("play:in-play") && !Seen("play:everything");
+    }
 
     private static void Click(Layout.Node tree, string action)
     {
@@ -284,7 +322,7 @@ public sealed class PlayChoiceTests
     }
 
     [Fact]
-    public void SessionsAndCardsShowWhatInPlayShowsUnderPlannedAndPlannedIsDimmedWithItsReason()
+    public void SessionsAndCardsShowWhatInPlayShowsUnderPlannedAndSessionsOffersNoPlanned()
     {
         using var renderer = NewRenderer();
         var play = new PlayFilter();
@@ -299,8 +337,19 @@ public sealed class PlayChoiceTests
         planned.ShouldContain("s-working");
         planned.ShouldNotContain("s-ended");
         planned.ShouldContain("1 ended hidden");
-        Layout.Engine.Arrange(sessions.Tree(screen), new Rect<int>(0, 0, 160, 50), CellMeasureContext.PixelAuthored)
-            .Select(n => n.Node.Tooltip).OfType<string>().ShouldContain(t => t.Contains("No sessions are planned here", StringComparison.Ordinal));
+        foreach (var text in new[] { inPlay, planned })
+        {
+            text.ShouldContain("Everything");
+            text.Contains("Planned", StringComparison.Ordinal).ShouldBeFalse("no session is ever planned, so the bar offers no Planned here");
+        }
+        // In play is lit while the window's choice is Planned, as it is what the page shows; the choice stands for the pages that have a Planned.
+        InPlayIsTheChosenFill(play).ShouldBeTrue("the drawn bar lights In play, not Everything, while the choice is Planned");
+        play.Line(null).ShouldBe("[In play] Everything");
+        play.Line(new PlannedSegment(3)).ShouldBe("In play [Planned 3] Everything");
+        play.Choice.ShouldBe(PlayChoice.Planned);
+        Click(sessions.Tree(screen), "play:everything");
+        play.Choice.ShouldBe(PlayChoice.Everything);
+        Describe(sessions.Tree(screen)).ShouldContain("s-ended");
 
         var cards = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Play = play };
         var panel = CardsScreen.From([
@@ -400,7 +449,7 @@ public sealed class PlayChoiceTests
         : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } art ? Directory.CreateDirectory(Path.Combine(art, "play-choice")).FullName
         : null;
 
-    /// <summary>The Flights list and Home under each choice, at 760 and 1600, Standard and Night, and a Sessions page with Planned dimmed. Writes only when a folder is named.</summary>
+    /// <summary>The Flights list and Home under each choice, at 760 and 1600, Standard and Night, and the Sessions page, which has no Planned. Writes only when a folder is named.</summary>
     [Fact]
     public void EachChoiceIsCapturedAtANarrowAndAWideSizeInBothPalettes()
     {

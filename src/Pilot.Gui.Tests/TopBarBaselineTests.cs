@@ -28,7 +28,7 @@ public sealed class TopBarBaselineTests
         CountMark[] marks = [new(44, "flies"), new(2, "flying", CountIcon.Flying), new(149, "landed hidden", CountIcon.Landed)];
         var bar = TopBar.Build(new PageHeader("Fleet")
         {
-            Counts = "44 flies · 2 held", CountMarks = icons ? marks[..2] : null, Hidden = "149 landed hidden", HiddenMark = icons ? marks[2] : null, HiddenAction = "flights:play-all",
+            Planned = new PlannedSegment(), Counts = "44 flies · 2 held", CountMarks = icons ? marks[..2] : null, Hidden = "149 landed hidden", HiddenMark = icons ? marks[2] : null, HiddenAction = "flights:play-all",
             Buttons = [ViewSwitch.Build<int>([new(0, "view:canvas", "Canvas", AsWord: true), new(1, "view:list", "List", AsWord: true)], 0, _ => { }, Palette.Standard)],
         }, new TopBarParts(new NodeFilter { Choices = Nodes }, new PlayFilter(), new AutopilotSwitch(), new AboutCard(), new NightSwitch()));
         var widget = new BarWidget(renderer) { FontPath = SessionsCapture.FontPath, EmojiFontPath = FontResolver.ResolveEmojiFont() };
