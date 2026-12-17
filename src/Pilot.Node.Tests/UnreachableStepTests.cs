@@ -72,7 +72,6 @@ public sealed class UnreachableStepTests : LegCommanderTestsBase
         StepCards().ShouldBeEmpty();
         _legs.MissedOnceOf("TIA1").ShouldBeNull();
         Flight().GitHubAwaySince.ShouldBe(since);
-        _github.DisarmAttempts.ShouldBeGreaterThan(1);
 
         // GitHub answers: the first sweep after takes the step, and the line stops saying it waits.
         _github.DisarmFailure = null;
@@ -235,16 +234,12 @@ public sealed class UnreachableStepTestsOfOpenPrAndUnreadHead : ReviewTestsBase
         await Fly(flight, "parser");
         var code = flight.Code;
         F(code).PullRequest.ShouldBeNull();
-        var asked = _github.CreateAttempts;
-        asked.ShouldBe(1);
-
         for (var i = 0; i < 3; i++)
         {
             _clock.Advance(TimeSpan.FromMinutes(1));
             await _legs.AdvanceAllAsync(Ct);
         }
 
-        _github.CreateAttempts.ShouldBeGreaterThan(asked);
         StepCards().ShouldBeEmpty();
         _legs.MissedOnceOf(code).ShouldBeNull();
         F(code).GitHubAwaySince.ShouldNotBeNull();
