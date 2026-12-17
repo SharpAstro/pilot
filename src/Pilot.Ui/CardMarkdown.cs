@@ -29,30 +29,58 @@ internal static partial class CardMarkdown
     {
         private const int Kept = 16;
         private const int CellWord = 12;
-        private ImmutableDictionary<string, Layout.Node> _trees = ImmutableDictionary<string, Layout.Node>.Empty;
+        // The parsed tree and the shown one: the shown tree is the parsed one with the leg tips (#954), selectable and broken. A detail that names no leg
+        // is never walked; one that does is walked again only when the book (or the flight the card is about) changed.
+        private sealed record Kept1(Layout.Node Parsed, Layout.Node Shown, LegBook? Book, string? Flight);
 
-        /// <summary>The detail's markdown tree, selectable, long words broken to the width, its web links opened through the view's opener.</summary>
-        public Layout.Node Of(string detail)
+        private ImmutableDictionary<string, Kept1> _trees = ImmutableDictionary<string, Kept1>.Empty;
+
+        /// <summary>How many times a tree was walked for leg tips: a repeated frame with the same book adds none.</summary>
+        public int Walks { get; private set; }
+
+        /// <summary>How many documents were parsed.</summary>
+        public int Parses { get; private set; }
+
+        private Layout.MarkdownStyle Style() => TranscriptEntryView.Prose with
         {
-            if (Volatile.Read(ref _trees).TryGetValue(detail, out var tree))
+            OnLink = url =>
             {
-                return tree;
-            }
-            var style = TranscriptEntryView.Prose with
-            {
-                OnLink = url =>
+                if (TranscriptEntryView.WebLink(url) is { } web)
                 {
-                    if (TranscriptEntryView.WebLink(url) is { } web)
-                    {
-                        open()?.Invoke(web);
-                    }
-                },
-            };
-            // A table's cell in the cards panel holds some fifteen characters: a word of twelve is cut at its separators and humps, where a
-            // page's line cuts one of twenty-four, or a file:line in the last column ran past the card's edge, cut (the 420 px capture).
-            tree = SelectableTree.Of(Layout.Builder.Markdown(detail, style), breakLongWords: true, longWord: CellWord);
-            ImmutableInterlocked.Update(ref _trees, trees => (trees.Count >= Kept ? trees.Clear() : trees).SetItem(detail, tree));
-            return tree;
+                    open()?.Invoke(web);
+                }
+            },
+        };
+
+        // A table's cell in the cards panel holds some fifteen characters: a word of twelve is cut at its separators and humps, where a
+        // page's line cuts one of twenty-four, or a file:line in the last column ran past the card's edge, cut (the 420 px capture).
+        private static Layout.Node Shown(Layout.Node parsed, LegText? legs) => SelectableTree.Of(legs is null ? parsed : legs.Walk(parsed), breakLongWords: true, longWord: CellWord);
+
+        /// <summary>The detail's markdown tree, selectable, long words broken to the width, its web links opened through the view's opener, the legs it names with their tips.</summary>
+        public Layout.Node Of(string detail, LegText? legs = null)
+        {
+            var names = legs is not null && LegWords.MayName(detail);
+            var wanted = names ? legs : null;
+            if (Volatile.Read(ref _trees).TryGetValue(detail, out var held))
+            {
+                if (!names || (ReferenceEquals(held.Book, wanted?.Book) && held.Flight == wanted?.Flight))
+                {
+                    return held.Shown;
+                }
+                Walks++;
+                var again = held with { Shown = Shown(held.Parsed, wanted), Book = wanted?.Book, Flight = wanted?.Flight };
+                ImmutableInterlocked.Update(ref _trees, trees => trees.SetItem(detail, again));
+                return again.Shown;
+            }
+            Parses++;
+            var parsed = Layout.Builder.Markdown(detail, Style());
+            if (names)
+            {
+                Walks++;
+            }
+            var kept = new Kept1(parsed, Shown(parsed, wanted), wanted?.Book, wanted?.Flight);
+            ImmutableInterlocked.Update(ref _trees, trees => (trees.Count >= Kept ? trees.Clear() : trees).SetItem(detail, kept));
+            return kept.Shown;
         }
     }
 

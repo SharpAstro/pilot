@@ -86,7 +86,15 @@ internal sealed class TranscriptPane
     public bool IsOpen => RowId is not null;
 
     /// <summary>The legs the window knows (set by the Sessions page): the title says what the open session's leg is for, its state and its flight.</summary>
-    public LegBook Legs { get; set; } = LegBook.Empty;
+    public LegBook Legs
+    {
+        get;
+        set
+        {
+            field = value;
+            _entries.Legs = value;
+        }
+    } = LegBook.Empty;
 
     /// <summary>The open session's <see cref="SessionLine.Key"/>: its row id, with its node's stream for another node's.</summary>
     public string? Key { get; private set; }

@@ -461,6 +461,9 @@ internal sealed class PilotChrome<TSurface>
             Repos.Legs = value;
             Spend.Legs = value;
             Home.Legs = value;
+            Cards.Legs = value;
+            Chat.Legs = value;
+            Flights.Legs = value;
         }
     } = LegBook.Empty;
 

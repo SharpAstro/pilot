@@ -101,7 +101,64 @@ internal sealed class TranscriptEntryView
     private readonly HashSet<int> _expanded = [];
 
     // Each Markdown entry's tree, by its index and whether it is opened.
-    private readonly Dictionary<(int Index, bool Open, bool Night), Layout.Node> _markdown = [];
+    // The parsed tree and the shown one (parsed, walked for leg tips, selectable, long words broken): the walk is made once for the book it was made with,
+    // and never for an entry that has no word that could name a leg (#954).
+    private sealed class Doc(Layout.Node parsed, Layout.Node shown, LegBook? book)
+    {
+        public Layout.Node Parsed => parsed;
+        public Layout.Node Shown { get; set; } = shown;
+        public LegBook? Book { get; set; } = book;
+    }
+
+    private readonly Dictionary<(int Index, bool Open, bool Night), Doc> _markdown = [];
+
+    private LegBook _legs = LegBook.Empty;
+    private LegText _legText = new(LegBook.Empty);
+
+    /// <summary>The legs the window knows (<see cref="PilotChrome{TSurface}.Legs"/>): a leg's name in a message says what the leg is for, its state and its flight.</summary>
+    public LegBook Legs
+    {
+        get => _legs;
+        set
+        {
+            if (!ReferenceEquals(_legs, value))
+            {
+                _legs = value;
+                _legText = new LegText(value);
+            }
+        }
+    }
+
+    /// <summary>How many walks for leg tips the view has made over Markdown it parsed: a second frame with the same book adds none.</summary>
+    internal int Walks { get; private set; }
+
+    /// <summary>How many Markdown documents the view has parsed.</summary>
+    internal int Parses { get; private set; }
+
+    // The Markdown of an entry as shown: parsed once, walked for the legs it names only if it has a word that could, and again only when the book changed.
+    private Layout.Node Shown(Doc? held, string source, Func<string, Layout.Node> parse, out Doc doc)
+    {
+        var names = LegWords.MayName(source) && _legs.Count > 0;
+        if (held is not null)
+        {
+            doc = held;
+            if (names && !ReferenceEquals(held.Book, _legs))
+            {
+                Walks++;
+                held.Shown = SelectableTree.Of(_legText.Walk(held.Parsed), breakLongWords: true);
+                held.Book = _legs;
+            }
+            return held.Shown;
+        }
+        Parses++;
+        var parsed = parse(source);
+        if (names)
+        {
+            Walks++;
+        }
+        doc = new Doc(parsed, SelectableTree.Of(names ? _legText.Walk(parsed) : parsed, breakLongWords: true), names ? _legs : null);
+        return doc.Shown;
+    }
 
     /// <summary>Called when what a click opened or closed changed: the owner redraws.</summary>
     public Action? Changed { get; set; }
@@ -380,7 +437,7 @@ internal sealed class TranscriptEntryView
     /// <summary>The least height of the reply in progress (<see cref="Streaming"/>): its first lines, so the words arriving never push the rows under it.</summary>
     internal const float StreamingMinHeight = 3 * 20f;
 
-    private (string Text, bool Night, Layout.Node Node)? _streaming;
+    private (string Text, bool Night, Doc Doc)? _streaming;
 
     /// <summary>
     /// The watchtower's reply as it is written (PIL855): the words so far as Markdown in the bubble a finished reply has, its label saying it
@@ -390,12 +447,11 @@ internal sealed class TranscriptEntryView
     internal Layout.Node Streaming(string text)
     {
         var night = ReferenceEquals(Palette.Current, Palette.Night);
-        if (_streaming is not { } cached || cached.Text != text || cached.Night != night)
-        {
-            _streaming = (text, night, SelectableTree.Of(Layout.Builder.Markdown(LinkedWords(text, true), Prose with { OnLink = OnLink }), breakLongWords: true));
-        }
+        Doc? streamed = _streaming is { } cached && cached.Text == text && cached.Night == night ? cached.Doc : null;
+        Shown(streamed, text, words => Layout.Builder.Markdown(LinkedWords(words, true), Prose with { OnLink = OnLink }), out var streamDoc);
+        _streaming = (text, night, streamDoc);
         var body = Layout.Builder.HStack(
-                _streaming.Value.Node.WStar(),
+                streamDoc.Shown.WStar(),
                 Layout.Builder.Spacer().WFixed(0f).HFixed(StreamingMinHeight))
             .WithGap(0f);
         var label = Layout.Builder.VStack(
@@ -426,6 +482,8 @@ internal sealed class TranscriptEntryView
         public required string? LinkLabel;
         public required Layout.Node Node;
         public required string Pictures;
+        // The book the row was built with, null for a row whose words cannot name a leg: it is then never built again for a change of the book.
+        public LegBook? Book;
         public int Pass;
     }
 
@@ -589,8 +647,9 @@ internal sealed class TranscriptEntryView
             var open = _expanded.Contains(entry.Index);
             var pictures = PictureState(entry);
             var jobLine = JobLine(entry);
+            var bookUsed = LegWords.MayName(entry.Text) ? _legs : null;
             if (_rows.TryGetValue(entry.Index, out var kept) && ReferenceEquals(kept.Entry, entry) && ReferenceEquals(kept.Answer, result) && Equals(kept.Run, RunOf(entry)) && kept.Job == jobLine
-                && kept.Pictures == pictures && kept.Open == open && kept.State == state && Equals(kept.Link, link) && kept.LinkLabel == linkLabel)
+                && kept.Pictures == pictures && ReferenceEquals(kept.Book, bookUsed) && kept.Open == open && kept.State == state && Equals(kept.Link, link) && kept.LinkLabel == linkLabel)
             {
                 kept.Pass = pass;
                 nodes.Add(kept.Node);
@@ -600,7 +659,7 @@ internal sealed class TranscriptEntryView
             }
             // Stretched here, inside the kept node: the owners add no wrapper of their own, whose reference would change every frame.
             var node = (jobLine is not null ? JobRow(entry, jobLine) : entry.Kind == TranscriptKind.ToolUse ? Call(entry, result, state) : entry.Kind == TranscriptKind.Divider ? Divider(entry, OpenDivider?.Invoke(entry)) : Row(entry)).WStar();
-            _rows[entry.Index] = new KeptRow { Entry = entry, Answer = result, Run = RunOf(entry), Job = jobLine, Open = open, State = state, Link = link, LinkLabel = linkLabel, Node = node, Pictures = pictures, Pass = pass };
+            _rows[entry.Index] = new KeptRow { Entry = entry, Answer = result, Run = RunOf(entry), Job = jobLine, Open = open, State = state, Link = link, LinkLabel = linkLabel, Node = node, Pictures = pictures, Book = bookUsed, Pass = pass };
             nodes.Add(node);
             RowIndices.Add(entry.Index);
             seen++;
@@ -874,7 +933,7 @@ internal sealed class TranscriptEntryView
         {
             // Wrapped, never cut: a long message (a choice's answer carries its question) ended in an ellipsis (SE1, 2026-10-28).
             var said = i == 0 ? lead + line : lead.Length > 0 ? "  " + line : line;
-            yield return said.Length == 0 ? Layout.Builder.Text(" ", 13f, color).Selectable() : WrappedProse.Of(said, 13f, color, selectable: true);
+            yield return said.Length == 0 ? Layout.Builder.Text(" ", 13f, color).Selectable() : WrappedProse.Of(said, 13f, color, selectable: true, legs: LegWords.MayName(said) ? _legText : null);
         }
         if (Fold(entry, all.Length, lines) is { } fold)
         {
@@ -888,12 +947,11 @@ internal sealed class TranscriptEntryView
         var all = entry.Text.ReplaceLineEndings("\n").Split('\n');
         var open = _expanded.Contains(entry.Index);
         // Parsed once per entry, folded or opened: the tree is rebuilt every frame, and a node is immutable.
-        if (!_markdown.TryGetValue((entry.Index, open, ReferenceEquals(Palette.Current, Palette.Night)), out var document))
-        {
-            var source = open || all.Length <= lines ? entry.Text : string.Join("\n", all.Take(lines));
-            // A long word of it (a path, a check's name) is cut after its separators: Markdown wraps at white space only (PIL380).
-            _markdown[(entry.Index, open, ReferenceEquals(Palette.Current, Palette.Night))] = document = SelectableTree.Of(Layout.Builder.Markdown(LinkedWords(source, entry.Kind == TranscriptKind.Assistant), style with { OnLink = OnLink }), breakLongWords: true);
-        }
+        var key = (entry.Index, open, ReferenceEquals(Palette.Current, Palette.Night));
+        var source = open || all.Length <= lines ? entry.Text : string.Join("\n", all.Take(lines));
+        // A long word of it (a path, a check's name) is cut after its separators: Markdown wraps at white space only (PIL380); the walk for leg tips comes before that cut.
+        var document = Shown(_markdown.GetValueOrDefault(key), source, words => Layout.Builder.Markdown(LinkedWords(words, entry.Kind == TranscriptKind.Assistant), style with { OnLink = OnLink }), out var doc);
+        _markdown[key] = doc;
         yield return document;
         if (Fold(entry, all.Length, lines) is { } fold)
         {

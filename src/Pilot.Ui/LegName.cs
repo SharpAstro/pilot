@@ -54,7 +54,7 @@ internal sealed partial record LegTip(string Goal, string State, string Flight)
 /// <c>-validator</c> or <c>-ticker</c> after it). Built from the Flights page's lines once per change of them, never per frame; the
 /// same code on two nodes stays apart.
 /// </summary>
-internal sealed partial class LegBook
+internal sealed partial class LegBook : ILegLookup
 {
     /// <summary>A book with no leg, what the chrome holds before it has a Flights screen.</summary>
     public static LegBook Empty { get; } = new([], []);
@@ -63,6 +63,8 @@ internal sealed partial class LegBook
     private readonly Dictionary<(string Node, string Code, string Leg), LegTip> _legs;
     // The same by (node key, lower-case session name), for a session that does not name its leg.
     private readonly Dictionary<(string Node, string Name), LegTip> _workers;
+    // The flight and leg of each of those sessions, for a session's name in text.
+    private Dictionary<(string Node, string Name), (string Code, string Leg)> _workerLegs = [];
     // The same by (node name, flight code, leg name), for a mirror row that names the node its work is for.
     private readonly Dictionary<(string Name, string Code, string Leg), LegTip> _byNodeName;
     // The source the book was built from, to know a repeated frame by reference.
@@ -91,6 +93,7 @@ internal sealed partial class LegBook
         var legs = new Dictionary<(string, string, string), LegTip>();
         var workers = new Dictionary<(string, string), LegTip>();
         var byNodeName = new Dictionary<(string, string, string), LegTip>();
+        var workerLegs = new Dictionary<(string, string), (string, string)>();
         foreach (var line in lines)
         {
             var node = NodeKey(line.Node);
@@ -107,6 +110,7 @@ internal sealed partial class LegBook
                     if (name is { Length: > 0 })
                     {
                         workers[(node, name.ToLowerInvariant())] = tip;
+                        workerLegs[(node, name.ToLowerInvariant())] = (line.Code, leg.Name);
                     }
                 }
             }
@@ -116,11 +120,57 @@ internal sealed partial class LegBook
             previous._source = lines;
             return previous;
         }
-        return new LegBook(legs, workers, byNodeName) { _source = lines };
+        return new LegBook(legs, workers, byNodeName) { _source = lines, _workerLegs = workerLegs };
     }
 
     private static bool Same<TKey>(Dictionary<TKey, LegTip> a, Dictionary<TKey, LegTip> b) where TKey : notnull =>
         a.Count == b.Count && a.All(p => b.TryGetValue(p.Key, out var other) && other == p.Value);
+
+    // What a word in text asks (ILegLookup), indexed once per book: the legs by name, the flights' codes, the first tip of each (flight, leg) across nodes.
+    private sealed record Index(ILookup<string, string> CodesByLeg, HashSet<string> Codes, Dictionary<(string Code, string Leg), LegTip> Tips);
+
+    private Index? _index;
+
+    private Index Indexed() => _index ??= new Index(
+        _legs.Keys.ToLookup(k => k.Leg, k => k.Code),
+        [.. _legs.Keys.Select(k => k.Code)],
+        _legs.GroupBy(p => (p.Key.Code, p.Key.Leg)).ToDictionary(g => g.Key, g => g.First().Value));
+
+    /// <summary>The tip of leg <paramref name="leg"/> of flight <paramref name="code"/> on any node (the first the book holds); null when it holds none.</summary>
+    public LegTip? Tip(string code, string leg) => Indexed().Tips.GetValueOrDefault((code, leg));
+
+    /// <inheritdoc />
+    public bool Has(string code, string leg) => Indexed().Tips.ContainsKey((code, leg));
+
+    /// <inheritdoc />
+    public int Named(string leg) => Indexed().CodesByLeg[leg].Count();
+
+    /// <inheritdoc />
+    public bool OnlyOne(string leg, out string code)
+    {
+        var codes = Indexed().CodesByLeg[leg].ToList();
+        code = codes.Count == 1 ? codes[0] : "";
+        return codes.Count == 1;
+    }
+
+    /// <inheritdoc />
+    public bool KnowsFlight(string code) => Indexed().Codes.Contains(code);
+
+    /// <inheritdoc />
+    public bool Session(string name, out string code, out string leg)
+    {
+        var bare = name.EndsWith("-validator", StringComparison.Ordinal) ? name[..^"-validator".Length] : name.EndsWith("-ticker", StringComparison.Ordinal) ? name[..^"-ticker".Length] : name;
+        foreach (var (key, found) in _workerLegs)
+        {
+            if (key.Name == name || key.Name == bare)
+            {
+                (code, leg) = found;
+                return true;
+            }
+        }
+        code = leg = "";
+        return false;
+    }
 
     private static string NodeKey(NodeMark? node) => node is null or { Here: true } ? "" : node.Key;
 

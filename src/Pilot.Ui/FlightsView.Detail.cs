@@ -38,6 +38,9 @@ internal sealed partial class FlightsView<TSurface>
 
     private readonly SummaryCard _summaryCard = new();
 
+    /// <summary>The legs the window knows (<see cref="PilotChrome{TSurface}.Legs"/>): a leg named in the flight's summary says what the leg is for, its state and its flight.</summary>
+    public LegBook Legs { get; set; } = LegBook.Empty;
+
     /// <summary>Runs a card's choice, as the panel's button does, so the card closes once it is done.</summary>
     public Action<CardRow, int>? OnAnswerCard { get; set; }
 
@@ -231,7 +234,7 @@ internal sealed partial class FlightsView<TSurface>
             ? [Layout.Builder.Text(line.Row.OnHold is null && line.Node is null or { Here: true } ? "no legs yet: Plan a leg" : "no legs yet", 13f, Dim).RowH(24f)]
             : detail.Legs.Select(l => LegBlock(line, l)).ToList();
         // The flight's own summary leads what scrolls: the legs are the detail under it.
-        if (Summary is { } board && _summaryCard.Build(board, board.Shelf.Flight(line.Code, line.Node), P, _screen.AsOf) is { } summary)
+        if (Summary is { } board && _summaryCard.Build(board, board.Shelf.Flight(line.Code, line.Node), P, _screen.AsOf, Legs) is { } summary)
         {
             legs.Insert(0, summary);
         }
