@@ -685,7 +685,7 @@ internal static class NewFlights
             {
                 args = [.. args, $"{Verbs.AfterFlag}={before}"];
             }
-            var made = await SendAsync(client, Verbs.CreateFlight, Verbs.RepoTarget(repo.Path), args);
+            var made = await SendAsync(Verbs.CreateFlight, Verbs.RepoTarget(repo.Path), args);
             if (made is not { Ok: true, Made: { } code })
             {
                 return $"failed: {repo.Name} #{issue.Number}: {made?.Error ?? "the node did not answer"}"
@@ -699,7 +699,7 @@ internal static class NewFlights
             }
             if (!chainedOnCreate && before is not null)
             {
-                var connected = await SendAsync(client, Verbs.Connect, Verbs.FlightTarget(code), [before]);
+                var connected = await SendAsync(Verbs.Connect, Verbs.FlightTarget(code), [before]);
                 if (connected is not { Ok: true })
                 {
                     problems.Add($"{code} does not wait for {before}: {connected?.Error}");

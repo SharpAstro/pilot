@@ -210,6 +210,6 @@ public sealed class ChainOnCreateTests : LegHoldTestsBase
         public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => Task.FromResult(new FleetLoad(null, Flights));
 
         public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken) =>
-            Task.FromResult(new CommandResult { Ok = false, Error = "nothing archived here" });
+            Task.FromResult(new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Seq = 0, Ok = false, Error = "nothing archived here" });
     }
 }
