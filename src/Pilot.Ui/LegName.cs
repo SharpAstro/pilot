@@ -235,7 +235,8 @@ internal static class LegName
     /// <summary>The lines a terminal detail line reserves (#954), so the list above it does not jump as the selection moves between legs and rows with none.</summary>
     public const int DetailLines = 3;
 
-    private const float DetailLineHeight = 16f;
+    // The reserved room as one declared size, so no sizing call computes (LayoutDrivenTests).
+    private const float DetailHeight = DetailLines * 16f;
 
     /// <summary>
     /// The terminal's detail line for the selected row (#954): <paramref name="tip"/>'s three lines as one wrapped sentence, in the cell form only
@@ -244,10 +245,10 @@ internal static class LegName
     /// </summary>
     public static Layout.Node DetailLine(LegTip? tip, DIR.Lib.RGBAColor32 color, float size = 11f)
     {
-        var room = Layout.Builder.Spacer().WStar().HFixed(DetailLines * DetailLineHeight);
+        var room = Layout.Builder.Spacer().WStar().HFixed(DetailHeight);
         var cells = tip is null
             ? room
-            : WrappedProse.Of($"{tip.Goal} · {tip.State} · {tip.Flight}", size, color, maxLines: DetailLines).HFixed(DetailLines * DetailLineHeight).WithTooltip(tip.Text);
+            : WrappedProse.Of($"{tip.Goal} · {tip.State} · {tip.Flight}", size, color, maxLines: DetailLines).HFixed(DetailHeight).WithTooltip(tip.Text);
         return Layout.Builder.Spacer().WFixed(0).HFixed(0).OrInCells(cells);
     }
 
