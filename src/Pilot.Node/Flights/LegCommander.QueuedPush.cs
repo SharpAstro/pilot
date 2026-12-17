@@ -229,4 +229,9 @@ public sealed partial class LegCommander
         _queueTurned.TryGetValue(seen.Code, out var turned)
         && NodeState.SameFlight(Unmarked(seen), Unmarked(turned.Before))
         && NodeState.SameFlight(Unmarked(now), Unmarked(turned.After));
+
+    /// <summary>The outage as a command's refusal: the exception made for it, or one of the many plain throws in GhCli whose "gh could not" message only says GitHub could not be reached (#1934).</summary>
+    private bool IsUnreachableRefusal(FlightException ex) =>
+        ex is GitHubUnreachableException
+        || (GitHubReach.IsUnreachable(ex.Message) && ex.Message.Contains("gh could not", StringComparison.Ordinal));
 }
