@@ -466,6 +466,9 @@ public sealed partial class LegCommander
     /// <summary>GitHub's budget the prime asks whether a read was answered or refused; the node's shared one, a test gives its own.</summary>
     public GhBudget GhBudget { get; set; } = NodeTraffic.Shared.GhBudget;
 
+    /// <summary>Whether GitHub can be reached (#1934): the guards of a take-back or a push read it after a read that came back empty; the node's shared one, a test gives its own.</summary>
+    public GitHubReach GitHubReach { get; set; } = NodeTraffic.Shared.GitHubReach;
+
     // What each flight's issue was last read for by PrimeAsync: the step (or planner ask) and the issue's UpdatedAt the repo sweep had then.
     // Lock-free: one writer per flight code at a time in practice, and a lost update only costs one extra read.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _primed = new(StringComparer.OrdinalIgnoreCase);

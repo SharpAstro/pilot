@@ -117,7 +117,7 @@ public static class MergeAnswers
         (MergeAnswerKind.Conflicts, said => Has(said, "merge conflict") || Has(said, "has conflicts") || Has(said, "not mergeable")),
         (MergeAnswerKind.CheckExpected, said => Has(said, "Required status check") && Has(said, "is expected")),
         (MergeAnswerKind.RateLimited, GhBudget.IsRefusal),
-        (MergeAnswerKind.Transient, said => Http5xx.IsMatch(said) || Has(said, "timed out") || Has(said, "timeout") || Has(said, "time-out") || Has(said, "Something went wrong while executing your query")),
+        (MergeAnswerKind.Transient, said => Http5xx.IsMatch(said) || Has(said, "timed out") || Has(said, "timeout") || Has(said, "time-out") || Has(said, "Something went wrong while executing your query") || GitHubReach.IsUnreachable(said)),
     ];
 
     // Leaving the queue when not in it (dequeuePullRequest) is the state wanted. Read only for that call: for a merge, an enqueue or

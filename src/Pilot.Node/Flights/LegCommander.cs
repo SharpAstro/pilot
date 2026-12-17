@@ -398,6 +398,15 @@ public sealed partial class LegCommander(
                 way = RefusalWays.RateLimited;
                 rateLimitResetAt = limited.ResetAt;
             }
+            else if (ex is GitHubUnreachableException)
+            {
+                way = RefusalWays.Unreachable;
+            }
+            else if (GitHubReach.IsUnreachable(ex.Message) && ex.Message.Contains("gh could not", StringComparison.Ordinal))
+            {
+                // The many plain throws in GhCli: a gh helper's message that only says GitHub could not be reached is the same outage (#1934).
+                way = RefusalWays.Unreachable;
+            }
             else if (GhBudget.IsRefusal(ex.Message) && refusal is null && ex.Message.Contains("gh could not", StringComparison.Ordinal))
             {
                 // A refusal that only says GitHub's limit in words (thrown as a plain FlightException) is the pause all the same (#1419).
