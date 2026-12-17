@@ -268,4 +268,27 @@ public sealed class BenchSlotTests : JobTestsBase
 
         await gone(bench);
     }
+
+    // PIL762: a step never names a job that holds nothing. A benchmark yielding to outside load is passed by the walk with its clones
+    // free, so a later job sharing a clone with it waits for the slot, not for the benchmark.
+    [Fact]
+    public async Task AJobBehindAYieldingBenchmarkThatSharesACloneDoesNotNameTheBenchmark()
+    {
+        double? outside = 90;
+        _cpu = 95;
+        var (jobs, _, _, gone) = Idle(() => _cpu, () => outside);
+        jobs.MaxRunning = 1;
+        var dirLib = Path.Combine(Path.GetTempPath(), "org-fake", "DIR.Lib");
+        jobs.SiblingsOf = job => job.Command.Contains("shared") ? [dirLib] : [];
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, "echo 'shared'; sleep 30");
+        Row(bench).Step.ShouldNotBeNull().ShouldContain("waits for a quiet CPU");
+
+        var later = Hand(jobs, "echo 'shared'; sleep 30");
+
+        Row(later).State.ShouldBe(JobState.Queued);
+        Row(later).Step.ShouldNotBeNull().ShouldNotContain($"waits behind job {bench}");
+        await gone(first);
+    }
 }

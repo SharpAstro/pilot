@@ -161,4 +161,24 @@ public sealed class GuiLaneTests : JobTestsBase
         DesktopCapability.WhyWindows(2, "Service-0x0-3e7$").ShouldNotBeNull();
         DesktopCapability.WhyWindows(2, "WinSta0").ShouldBeNull();
     }
+
+    // PIL762: a GUI job waiting for the window holds nothing, so a job behind it that shares a clone names the slot, not that job.
+    [Fact]
+    public async Task AJobBehindAGuiJobWaitingForTheWindowThatSharesACloneDoesNotNameIt()
+    {
+        var (jobs, gone) = LaneAndGone(slots: 1);
+        jobs.MaxRunning = 1;
+        var dirLib = Path.Combine(Path.GetTempPath(), "org-fake", "DIR.Lib");
+        jobs.SiblingsOf = job => job.Command.Contains("shared") ? [dirLib] : [];
+        var first = HandIn(jobs, Repo("tianwen"), Sleep(30), gui: true);
+        await Until(first, j => j.State == JobState.Running);
+        var second = HandIn(jobs, Repo("pilot"), "echo 'shared'; sleep 30", gui: true);
+        Row(second).Step.ShouldNotBeNull().ShouldContain(first);
+
+        var third = HandIn(jobs, Repo("LAN.Lib"), "echo 'shared'; sleep 30", gui: false);
+
+        Row(third).State.ShouldBe(JobState.Queued);
+        Row(third).Step.ShouldNotBeNull().ShouldNotContain($"waits behind job {second}");
+        await gone(first);
+    }
 }

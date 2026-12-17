@@ -9,20 +9,17 @@ namespace Pilot.Node.Tests;
 /// <summary>
 /// A planner finds its flight looks like part of another: one card asks, the answer is kept per pair, and the flight's leg planning waits.
 /// <para>
-/// Where the time goes (#748). Measured 2026-11-06 in one Release run of these classes (j3439, 120 tests, 8 m 26 s) on a
-/// machine that was NOT quiet: a TianWen.Lib.Tests run outside pilot held the CPU near 100% for the whole run, and
-/// <c>pilot run --alone</c> never got its quiet CPU (j3437 queued 17 minutes and was cancelled). So every time here is a
-/// loaded time; no quiet-machine time was measured, and the earlier "2 s alone" was an extrapolation, not a result.
-/// Slowest test and median per class, in seconds: OverlapTests1 max 64 (median 6); OverlapTests2 max 15 (6);
-/// MutualOverlapTests max 6.5 (1.9); LegEndOverlapTests max 105 (14); MergedUnderLegTests max 54 (8);
-/// PrReviewTests1 max 16 (5), 2 max 79 (13), 3 max 70 (4), 4 max 23 (7). The slowest, 105 s, is LegEndOverlapTests
-/// ABaseMergePushRunsTheCheck. Every test is a run of real <c>git</c> processes (the base makes a repo, each flight a
-/// plane, each command a handful more through GitCli), about 10 to 60 starts a test, so wall clock scales with whatever else
-/// holds the CPU. What this leg removed: real-clock polls and caps that failed passing work (<c>Eventually.Holds</c> waits
-/// on the condition with a 5 minute safety cap), the 300 ms "nothing happened" sleeps, and three separate teardown loops
-/// (now <c>TestDirs.DeleteTree</c>). What is NOT explained: why one test took 152 s in #748 against 105 s here; the
-/// process counts per test are from an earlier run and the CPU share of the git children was not measured.
-/// The time guard no longer fails these locally for that (see TestTimeLimitAttribute).
+/// Where the time goes (#748, #762). The classes run on the in-memory <see cref="FakeRepoGit"/> (<see cref="TestGit"/>), so a test is
+/// milliseconds; real git is for a test that is about git itself (<c>RealGit()</c>) and for <c>PILOT_TEST_REAL_GIT=1</c>, the fidelity
+/// check CI's Linux Slow job runs. Measured on a quiet DE1 (2026-12-02, job j11653, 152 tests of these classes in 2 min 15 s), real git
+/// cost 135 of the 152 test-seconds in MergedUnderLegTests alone (median 3.4 s a test, two at 31 to 32 s that no code path explains and
+/// that did not reproduce). On SE1 (2026-12-17, one run each, times rounded to whole seconds on real git) MergedUnderLegTests' 17 tests on
+/// real git (j13121) had a slowest of 5 s, a median of 1 s and a sum of about 29 s; on the model (j13123) the slowest was 0.77 s (the first
+/// test, which pays the JIT), the median 21 ms and the sum about 1.2 s. CI's Windows runner pays about 1 s a test on real git
+/// and Linux 0.1 s (merge group run 50021624359). What this removed: real-clock polls and caps that failed passing work
+/// (<c>Eventually.Holds</c> waits on the condition with a 5 minute safety cap), the 300 ms "nothing happened" sleeps, and three
+/// separate teardown loops (now <c>TestDirs.DeleteTree</c>). The time guard no longer fails these locally for a loaded machine
+/// (see TestTimeLimitAttribute).
 /// </para>
 /// </summary>
 public abstract class OverlapTestsBase : IDisposable

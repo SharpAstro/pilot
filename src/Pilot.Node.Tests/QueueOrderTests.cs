@@ -22,6 +22,7 @@ public sealed class QueueOrderTests : JobTestsBase
     private static string[] Sets(string command) =>
         System.Text.RegularExpressions.Regex.IsMatch(command, @"\bone\b") ? [Clone("pilot")]
         : System.Text.RegularExpressions.Regex.IsMatch(command, @"\btwo\b") ? [Clone("pilot"), Clone("DIR.Lib")]
+        : System.Text.RegularExpressions.Regex.IsMatch(command, @"\bfour\b|\bfive\b") ? [Clone("Z")]
         : [];
 
     private JobRunner Runner()
@@ -78,6 +79,23 @@ public sealed class QueueOrderTests : JobTestsBase
         await Until(test, j => j.State == JobState.Running);
         Row(test).StartedAt.ShouldBeGreaterThanOrEqualTo(Row(held).StartedAt);
         await CancelAll(jobs, held, test);
+    }
+
+    [Fact]
+    public async Task AJobBehindOneKeptBackOnlyForSessionOrderWaitsBehindItWhenTheyShareAClone()
+    {
+        var (jobs, holder, held, planeA, planeB) = await HeldBuild();
+        // "four" is held by no build and no sibling; only its session order keeps it behind the held build, and the walk claims its clone Z.
+        var four = HandIn(jobs, "echo 'four'; sleep 20", planeA, "a1b2c3d4");
+        var five = HandIn(jobs, "echo 'five'; sleep 20", planeB, "99998888");
+
+        Row(four).Step.ShouldNotBeNull().ShouldContain($"queued earlier by this session in this plane");
+        Row(five).State.ShouldBe(JobState.Queued);
+        Row(five).Step.ShouldNotBeNull().ShouldContain($"waits behind job {four}, which shares its clone Z");
+        await CancelAll(jobs, holder);
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+        await Until(held, j => j.State == JobState.Running);
+        await CancelAll(jobs, held);
     }
 
     [Fact]
