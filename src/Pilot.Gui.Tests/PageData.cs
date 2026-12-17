@@ -25,6 +25,8 @@ internal sealed partial class PageData
     internal const string LongTitle = "Every page is checked for text drawn over text, in tests and live, at every width and DPI, with a title that runs on and on past any column it is given";
     internal const string LongPath = @"C:\Users\ada\src\example-org\orbit\.claude\worktrees\ORB204\src\Orbit.Lib.Tests\Fixtures\a-very-long-folder-name-that-has-no-break";
     internal const string LongWord = "Pilot.Ui.PageTextOverlapTests.EveryPageIsHeldApartAtEveryWidthAndDpiWithSampleDataThatIsVeryLong";
+    /// <summary>The rest of a long leg's name: as long as <see cref="LongWord"/>, of the characters a leg's name may have.</summary>
+    internal const string LongLegWords = "page-text-overlap-tests-every-page-is-held-apart-at-every-width-and-dpi-with-very-long-data";
     internal const string LongReport = "The leg is done and every step ticked. I brought the two commits of fix/chat-rows-wrap onto the branch, added the shared check in Pilot.Ui, and ran the whole Pilot.Gui.Tests suite in Release: 2891 passed, 14 skipped. Two cases fail for DIR.Lib's stack measure (SharpAstro/DIR.Lib#169) and are skipped with their fault line. Nothing was pushed; the controller lands the flight.";
 
     public required string State { get; init; }
@@ -356,7 +358,7 @@ internal sealed partial class PageData
     public static PageData At(DateTimeOffset at) =>
         Build("moment", sessions: 6, flights: 3, legs: 3, jobs: 6, cards: 3, repos: 3, chat: 4, transcript: 4, wizard: 0, nodes: 2, lengthen: false, at);
 
-    private static PageData Empty() => EmptyOf(SpendFor("empty", [], [], Now));
+    private static PageData Empty() => EmptyOf(SpendFor("empty", [], _ => [], Now));
 
     private static PageData EmptyOf(SpendSnapshot empty) => new()
     {
@@ -467,19 +469,43 @@ internal sealed partial class PageData
             } : null,
             Overlaps = i % 2 == 1 ? [new OverlapRow { Other = $"PIL{380 + i - 1}", Why = lengthen ? LongReport : "both change TopBar.cs", Answer = OverlapAnswer.Pending, At = now.AddMinutes(-5) }] : [],
         }).ToList();
+        string LegOf(string code, int j) => $"leg-{j}-{code.ToLowerInvariant()}" + (lengthen ? "-" + LongLegWords : "");
         var legRows = flightRows.SelectMany(f => Enumerable.Range(0, legs).Select(j => new LegRow
         {
             Flight = f.Code,
-            Name = lengthen ? $"leg-{j}-{LongWord}" : $"leg-{j}",
+            // A name of its own per flight and one the node takes (lower case, digits, dashes), so a word of text that names it names one leg (#954).
+            Name = LegOf(f.Code, j),
             Order = j,
             Goal = lengthen ? LongReport : $"Goal of leg {j}",
             Checklist = [.. Enumerable.Range(0, lengthen ? 4 : 2).Select(k => new CheckItem { Text = lengthen ? LongTitle : $"Step {k}", Done = k % 2 == 0 })],
-            DoneWhen = lengthen ? LongReport : "It passes",
+            // Names the flight's next leg, as a planner's words do: a leg named in the prose of its flight's page.
+            DoneWhen = (lengthen ? LongReport : "It passes") + $" Then {LegOf(f.Code, (j + 1) % legs)} starts.",
             State = (LegState)(j % 4),
-            Worker = j % 4 == 1 ? sessionRows.ElementAtOrDefault(j)?.Name : null,
+            // No worker here: a session works the one leg its own row names (overlap-check, below), so a session's name finds one leg, not one per flight.
+            Worker = null,
             Report = j % 4 is 2 or 3 ? (lengthen ? LongReport : "Done.") : null,
             StartedAt = now.AddMinutes(-60),
         })).ToList();
+        // The leg the sessions, jobs and cards above are named after (their Leg), so the pages have a real leg name to resolve (#954): its goal is several
+        // sentences in the long state, with a dot inside a name and a number that must not end the first.
+        if (legs > 0)
+        {
+            legRows.AddRange(flightRows.Select(f => new LegRow
+            {
+                Flight = f.Code,
+                Name = lengthen ? "overlap-check-with-a-leg-name-that-is-long" : "overlap-check",
+                Order = legs,
+                Goal = lengthen
+                    ? "Check that PILOT.md and the 5.48 numbers in the overlap table still agree with what the node reports for every flight that touches the same file. Report each pair that disagrees. Do not change the node's own rules."
+                    : "Check the overlaps.",
+                Checklist = [.. Enumerable.Range(0, 6).Select(k => new CheckItem { Text = $"Step {k}", Done = k < 3 })],
+                DoneWhen = "It passes",
+                State = LegState.Flying,
+                GoArounds = lengthen ? 2 : 0,
+                Worker = sessionRows.FirstOrDefault(x => x.Flight == f.Code)?.Name,
+                StartedAt = now.AddMinutes(-30),
+            }));
+        }
         var admission = new AdmissionRow
         {
             OpusCount = 3, OpusCap = 3, OneFlightPerRepo = true, Counted = ["pil380 worker", "pil381 reviewer", "pil383 planner on LE1"],
@@ -572,7 +598,7 @@ internal sealed partial class PageData
             Id = $"c{i}",
             Bin = (CardBin)(i % 3),
             Kind = CardKinds.SessionWaiting,
-            Subject = $"flight/PIL{380 + i % 3}/overlap-check",
+            Subject = $"flight/PIL{380 + i % 3}/{(lengthen ? "overlap-check-with-a-leg-name-that-is-long" : "overlap-check")}",
             Title = lengthen ? $"PIL{380 + i % 3}: {LongTitle}" : $"PIL{380 + i % 3} waits on you",
             Detail = lengthen ? LongReport : "Merge PR #390?",
             Choices = [new CardChoice { Label = lengthen ? "Merge it now with all the checks green" : "Merge", Verb = "merge", Target = "PIL380" }, new CardChoice { Label = "Not yet", Verb = "dismiss", Target = "c" }],
@@ -597,7 +623,7 @@ internal sealed partial class PageData
         var wizardRepos = Enumerable.Range(0, wizard).Select(i => new RepoInfo { Name = lengthen ? $"{LongWord}-{i}" : $"repo-{i}", Path = path + $"\\r{i}", GitHub = $"SharpAstro/repo-{i}", Flights = i }).ToArray();
         var wizardIssues = Enumerable.Range(0, wizard).Select(i => new IssueInfo { Number = 100 + i, Title = lengthen ? $"{LongTitle} {LongTitle}" : $"Issue {i}", Labels = lengthen ? ["enhancement", LongWord] : ["bug"], UpdatedAt = now.AddDays(-i) }).ToArray();
 
-        var spendData = SpendFor(state, flightRows.Select(f => f.Code).ToArray(), legRows.Select(l => l.Name).Distinct().ToArray(), now);
+        var spendData = SpendFor(state, flightRows.Select(f => f.Code).ToArray(), code => [.. legRows.Where(l => l.Flight == code).Select(l => l.Name)], now);
         return new PageData
         {
             State = state,
@@ -623,7 +649,7 @@ internal sealed partial class PageData
 
     // The spend pages' data for the flights and legs a state has: a report for each window with a row a flight (and a "-" for what no flight
     // owns), the four roles, a waste row a flight, and each flight's spend per leg and round. Words are stretched in "long".
-    private static SpendSnapshot SpendFor(string state, string[] flights, string[] legs, DateTimeOffset now)
+    private static SpendSnapshot SpendFor(string state, string[] flights, Func<string, string[]> legs, DateTimeOffset now)
     {
         var lengthen = state == "long";
         var codes = flights.Select(f => lengthen ? $"{f}-{LongWord}" : f).Append("-").ToArray();
@@ -640,7 +666,7 @@ internal sealed partial class PageData
             Kind = i % 2 == 0 ? "round" : "base-merge-review",
             Reason = lengthen ? LongTitle : i % 2 == 0 ? "findings" : "only a base merge changed the head",
             Flight = lengthen ? $"{f}-{LongWord}" : f,
-            Leg = legs.Length > 0 ? (lengthen ? $"{legs[0]}-{LongWord}" : legs[0]) : null,
+            Leg = legs(f).FirstOrDefault(),
             Role = "worker", Model = "claude-opus-5-5", Messages = 5, Tokens = 700_000_000L / (i + 1), Weighted = 90_000_000L / (i + 1), Share = 1.5,
         }).ToArray();
         SpendWasteReport Waste(string window) => new()
@@ -651,9 +677,9 @@ internal sealed partial class PageData
         var perFlight = flights.Select(f => new SpendFlightReport
         {
             Flight = f, From = now.AddHours(-30), To = now, Messages = 100, Tokens = 3_000_000_000L, Weighted = 700_000_000L,
-            Legs = [.. legs.Select(l => new SpendLegRow
+            Legs = [.. legs(f).Select(l => new SpendLegRow
             {
-                Leg = lengthen ? $"{l}-{LongWord}" : l, Messages = 50, Tokens = 1_000_000_000L, Weighted = 300_000_000L,
+                Leg = l, Messages = 50, Tokens = 1_000_000_000L, Weighted = 300_000_000L,
                 Rounds = [new SpendRoundRow { Round = 0, Messages = 30, Tokens = 600_000_000L, Weighted = 150_000_000L }, new SpendRoundRow { Round = 1, Messages = 20, Tokens = 400_000_000L, Weighted = 150_000_000L }],
             })],
         }).ToArray();
@@ -736,7 +762,7 @@ internal sealed partial class PageData
             switch (i % 5)
             {
                 case 0:
-                    entries.Add(new TranscriptEntry { Index = i, Kind = TranscriptKind.Assistant, Text = lengthen ? LongReport + "\n\n- **Rebase:** " + LongTitle + "\n- **Tests:** " + LongPath : $"Tests pass ({i}). Opening the draft PR.", At = at.AddSeconds(i) });
+                    entries.Add(new TranscriptEntry { Index = i, Kind = TranscriptKind.Assistant, Text = lengthen ? LongReport + "\n\n- **Rebase:** " + LongTitle + "\n- **Tests:** " + LongPath + "\n- **Next:** PIL380/overlap-check-with-a-leg-name-that-is-long" : $"Tests pass ({i}). Opening the draft PR.", At = at.AddSeconds(i) });
                     break;
                 case 1:
                     entries.Add(new TranscriptEntry { Index = i, Kind = TranscriptKind.ToolUse, Tool = "Bash", Text = lengthen ? $"git push --set-upstream origin flight/{LongWord}" : "git push", Description = lengthen ? LongTitle : "Push the branch", ToolUseId = $"t{i}", At = at.AddSeconds(i) });

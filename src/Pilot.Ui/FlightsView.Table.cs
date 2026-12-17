@@ -17,20 +17,20 @@ internal sealed partial class FlightsView<TSurface>
     // A line holds lists (legs, sessions) that compare by reference, and a fresh read of the same flight makes new ones. What a row reads of them is the
     // brief its tooltip says (the leg and session words are strings of the line itself), so the key holds the line without them and that brief, made
     // once per line object: the line of an unchanged build is the same object and costs a lookup.
-    private Dictionary<string, (FlightLine Line, FlightLine Stripped, string Brief)> _contentOf = [], _contentNow = [];
+    private Dictionary<string, (FlightLine Line, FlightLine Stripped, string Brief, LegTip? Legs, LegTip? Next)> _contentOf = [], _contentNow = [];
 
-    private (FlightLine Stripped, string Brief) Content(FlightLine line)
+    private (FlightLine Stripped, string Brief, LegTip? Legs, LegTip? Next) Content(FlightLine line)
     {
         var id = line.Code + "|" + (line.Node?.Name ?? "");
         if (!_contentOf.TryGetValue(id, out var known) || !ReferenceEquals(known.Line, line))
         {
-            known = (line, line with { LegRows = [], Working = [], AllSessions = [] }, ChipBrief.Text(ChipBrief.Flight(line)));
+            known = (line, line with { LegRows = [], Working = [], AllSessions = [] }, ChipBrief.Text(ChipBrief.Flight(line)), line.LegsTip, line.NextLegTip);
         }
         _contentNow[id] = known;
-        return (known.Stripped, known.Brief);
+        return (known.Stripped, known.Brief, known.Legs, known.Next);
     }
 
-    private sealed record RowKey(FlightLine Line, string Brief, int Index, bool Selected, bool Marked, string Columns, Same Palette, Same Theme, object? PullRequest, bool CanAsk, string? AskPending);
+    private sealed record RowKey(FlightLine Line, string Brief, LegTip? Legs, LegTip? Next, int Index, bool Selected, bool Marked, string Columns, Same Palette, Same Theme, object? PullRequest, bool CanAsk, string? AskPending);
 
     private Layout.Node Header(FlightsScreen screen)
     {
@@ -128,8 +128,8 @@ internal sealed partial class FlightsView<TSurface>
             // Everything Row reads: the line, its place (parity, selection), the columns, the palette and theme, the PR the chip shows, and the Ask button's
             // state. The handlers read state when they run.
             var asks = CanAsk(line);
-            var (stripped, brief) = Content(line);
-            var key = new RowKey(stripped, brief, i, i == Selected, marked, shape, palette, theme, canOpenPr ? PullRequestLinks.RowOf(PullRequests, line.Row) : null,
+            var (stripped, brief, legsTip, nextTip) = Content(line);
+            var key = new RowKey(stripped, brief, legsTip, nextTip, i, i == Selected, marked, shape, palette, theme, canOpenPr ? PullRequestLinks.RowOf(PullRequests, line.Row) : null,
                 asks, asks ? Presses.PendingOf(AskKey(line.Code)) : null);
             var at = i;
             rows[i] = _kept.Row(line.Code + "|" + (line.Node?.Name ?? ""), key, _ => Row(line, at, marked, columns));
@@ -222,12 +222,20 @@ internal sealed partial class FlightsView<TSurface>
     /// <summary>The stripe at a row's or card's left edge: <see cref="StateColor"/>, except that a failed move's stripe is the red of a failed leg, its words being the lighter red that holds 4.5:1 on the failed ground.</summary>
     private RGBAColor32 StripeColor(FlightLine line) => line.MoveMark is not null ? Failed : StateColor(line);
 
+    // The legs text with the tip of the leg it names after its whole text (#954); without one it keeps the whole-text hover of a cut text.
+    private Layout.Node LegsText(Layout.Node node, FlightLine line, int fits) =>
+        line.LegsTip is { } tip ? node.WithLegTip(line.Legs, tip) : Whole(node, line.Legs, fits);
+
+    // The state's detail line: StateHover as before, and under a blank line the tip of the leg it calls next.
+    private static Layout.Node DetailTip(Layout.Node node, FlightLine line) =>
+        line.NextLegTip is { } tip ? node.WithTooltip($"{line.StateHover}\n\n{tip.Text}") : node.WithTooltip(line.StateHover);
+
     // The legs, and under them the flight's PR chip when it has one: the list's row (54 with its padding) holds the 22 line and the 20 chip exactly, and the chip is the same as everywhere.
     private Layout.Node LegsCell(FlightLine line, bool landed)
     {
         return PullRequestChip(line, PullRequestChipWidth, PullRequestChipHeight) is { } chip
-            ? Layout.Builder.VStack(Layout.Builder.Text(line.Legs, 13f, landed ? Dim : Body).RowH(22f), chip.HFixed(PullRequestChipHeight))
-            : ListTable.Top(Whole(Layout.Builder.Text(line.Legs, 13f, landed ? Dim : Body), line.Legs, LegsFits));
+            ? Layout.Builder.VStack(LegsText(Layout.Builder.Text(line.Legs, 13f, landed ? Dim : Body), line, 0).RowH(22f), chip.HFixed(PullRequestChipHeight))
+            : ListTable.Top(LegsText(Layout.Builder.Text(line.Legs, 13f, landed ? Dim : Body), line, LegsFits));
     }
 
     private Layout.Node Row(FlightLine line, int index, bool marked, IReadOnlyList<ListColumn> columns)
@@ -278,7 +286,7 @@ internal sealed partial class FlightsView<TSurface>
                 // The word with its since on the first line, so a cut never hides the time (PIL1749 R1.3); next and the wait on the second, cut by an ellipsis
                 // with the whole text on hover. Both hovers say the word's meaning first, then the node's whole reason with its as-of.
                 Layout.Builder.Text(line.StateHead, 14f, color).RowH(22f).WithTooltip(line.StateHover),
-                Layout.Builder.Text(line.RowDetail ?? "", 11f, failed ? P.FailedText : line.Place is not (FlightPlace.Flying or FlightPlace.Landed or FlightPlace.Moved) && line.Stale is null ? Body : Dim).RowH(18f).WithTooltip(line.StateHover)),
+                DetailTip(Layout.Builder.Text(line.RowDetail ?? "", 11f, failed ? P.FailedText : line.Place is not (FlightPlace.Flying or FlightPlace.Landed or FlightPlace.Moved) && line.Stale is null ? Body : Dim).RowH(18f), line)),
             LegsCell(line, landed),
             ListTable.Top(Layout.Builder.Text(line.Branch, 12f, dim)),
             line.TokensText is { } spent

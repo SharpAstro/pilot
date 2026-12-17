@@ -439,7 +439,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>How many rows (repo, clone and worktree rows) were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
     internal int RowBuilds => _kept.Builds;
 
-    private sealed record RowKey(object Line, object? Sub, int Index, bool Selected, int Depth, bool Open, bool Marked, int Handlers, long Listed, string Columns, Same Palette, Same Theme, string Setup);
+    private sealed record RowKey(object Line, object? Sub, int Index, bool Selected, int Depth, bool Open, bool Marked, int Handlers, long Listed, string Columns, Same Palette, Same Theme, string Setup, LegTip? Leg, LegTip? Worker);
 
     // One bit per PR (the first 62) that the Pull requests page lists, for the key: what RowRoute reads from PullRequests.
     private long PullBits(string? github, IEnumerable<int> numbers)
@@ -480,7 +480,8 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         long WorktreeListed(RepoLine repo, WorktreeLine w) => w.Pull is { } p ? PullBits(repo.Status.GitHub, [p.Pr.Number]) : 0;
         // Each row is kept by what it reads (see _kept); a worktree or clone row is kept under its repo's key and its own.
         RowKey KeyOf(object line, object? sub, int index, int depth, bool open, long listed) =>
-            new(line, sub, index, index == Selected, depth, open, _marked, handlers, listed, shape, palette, theme, sub is null && depth == 0 && line is RepoLine owner ? SetupState(owner) : "");
+            new(line, sub, index, index == Selected, depth, open, _marked, handlers, listed, shape, palette, theme, sub is null && depth == 0 && line is RepoLine owner ? SetupState(owner) : "",
+                sub is WorktreeLine actioned ? ActionTip(actioned) : null, sub is WorktreeLine worked ? WorkerTip(worked) : null);
         for (var i = 0; i < lines.Count; i++)
         {
             var line = lines[i];
@@ -751,6 +752,14 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     // Chars of a PR line's text that fit its column without a cut at the usual width: longer ones carry the whole text as a tooltip.
     private const int TextFits = 28;
 
+    /// <summary>The legs the window knows (#954), set by the chrome: a worktree's flying leg and its session's leg say what they are for.</summary>
+    public LegBook Legs { get; set; } = LegBook.Empty;
+
+    private LegTip? ActionTip(WorktreeLine worktree) =>
+        worktree.ActionLeg is { } leg && worktree.FlightCode is { } code ? Legs.Find(worktree.Node, code, leg) : null;
+
+    private LegTip? WorkerTip(WorktreeLine worktree) => worktree.Session is { } session ? Legs.Find(session) : null;
+
     // One worktree of a repo, under it: its branch with its flight, the diff against the default branch, its session and what
     // it last said, what waits on the controller, and its PR. Not a row the arrows step through, but every link is a click.
     private Layout.Node WorktreeRow(RepoLine repo, WorktreeLine worktree, IReadOnlyList<ListColumn> columns, int depth)
@@ -761,7 +770,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 Layout.Builder.HStack(
                     Layout.Builder.Text(worktree.Activity, 12f, activityColor).WAuto().Selectable(),
                     Layout.Builder.Text(line.Name, 12f, Link).WStar().BgHover(RowHoverBg)
-                        .Follows(new HitResult.ButtonHit($"repo:{repo.Key}:session:{line.Key}"), _ => OnSession?.Invoke(line))).WithGap(8f).RowH(20f),
+                        .Follows(new HitResult.ButtonHit($"repo:{repo.Key}:session:{line.Key}"), _ => OnSession?.Invoke(line)).WithLegTip(line.Name, WorkerTip(worktree))).WithGap(8f).RowH(20f),
                 Layout.Builder.Text(worktree.LastMessage, 11f, Dim).Selectable().RowH(18f))
             : Layout.Builder.VStack(Layout.Builder.Text(worktree.Activity, 12f, activityColor).Selectable().RowH(20f), Layout.Builder.Spacer().RowH(18f));
         var flight = worktree.FlightCode is { } code
@@ -785,9 +794,9 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             // What waits on the controller, and under it on the row's second line what the flight is doing (#1854): one line ending in an ellipsis with the whole text on hover.
             worktree.Doing is { } doing
                 ? Layout.Builder.VStack(
-                    Layout.Builder.Text(worktree.Action, 12f, worktree.CardWaiting ? Waiting : Dim).Selectable().RowH(20f),
+                    Layout.Builder.Text(worktree.Action, 12f, worktree.CardWaiting ? Waiting : Dim).Selectable().WithLegTip(worktree.Action, ActionTip(worktree)).RowH(20f),
                     Layout.Builder.Text(doing, 11f, Body).RowH(18f).WithTooltip(worktree.DoingTip ?? doing))
-                : ListTable.Top(Layout.Builder.Text(worktree.Action, 12f, worktree.CardWaiting ? Waiting : Dim).Selectable()),
+                : ListTable.Top(Layout.Builder.Text(worktree.Action, 12f, worktree.CardWaiting ? Waiting : Dim).Selectable().WithLegTip(worktree.Action, ActionTip(worktree))),
             Layout.Builder.VStack(flight.RowH(20f), pull.RowH(18f)),
         };
         if (_marked)

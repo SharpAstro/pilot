@@ -51,7 +51,7 @@ public class EveryTextButtonIsABuilderButtonTests
         ("FleetPages.cs", "action", FOLD),
         ("FleetView.cs", "$\"fleet:{line.Where}:waiting\"", LINK),
         ("FlightsView.Archive.cs", "ArchivedHit", LINK),
-        ("FlightsView.Detail.cs", "$\"flight:{line.Code}:wait:{item.Code}\"", LINK),
+        ("FlightsView.LegBlock.cs", "$\"flight:{line.Code}:wait:{item.Code}\"", LINK),
         ("FlightsView.Detail.cs", "$\"subtask:{code}:{leg}\"", LINK),
         ("FlightsView.Layout.cs", "action", LINK),
         ("FlightsView.Map.cs", "\"map:zoom\"", CHIP),

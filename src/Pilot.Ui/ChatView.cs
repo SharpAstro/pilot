@@ -119,6 +119,17 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     private TaskCompletionSource _nudge = NewNudge();
 
     private readonly ListScrollController _scroll = new() { Mode = ScrollBarMode.Interactive, Anchor = ScrollAnchor.Bottom };
+    /// <summary>The legs the window knows (<see cref="PilotChrome{TSurface}.Legs"/>): a leg's name in the chat says what the leg is for, its state and its flight.</summary>
+    public LegBook Legs
+    {
+        get;
+        set
+        {
+            field = value;
+            _entries.Legs = value;
+        }
+    } = LegBook.Empty;
+
     private readonly TranscriptEntryView _entries = new() { PromptLabel = "you", AssistantLabel = "watchtower", AssistantLines = int.MaxValue, Gallery = new() };
     // The Held.Epoch _entries' index-keyed caches were last built under: a render clears them first when the list it draws has another.
     private object _rowsEpoch = Held.Empty.Epoch;

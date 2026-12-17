@@ -225,7 +225,7 @@ internal sealed partial class FlightsView<TSurface>
         if (CanCommand && Said is { Length: > 0 } said)
         {
             // Wrapped, never cut: a refusal's reason is what the person came to read.
-            parts.Add(Prose(said, 11f, Dim).Pad(Gutter, 4f).Bg(HeaderBg).WStar().HAuto());
+            parts.Add(Prose(said, 11f, Dim, new LegText(Legs)).Pad(Gutter, 4f).Bg(HeaderBg).WStar().HAuto());
         }
         var page = WhenShort(Layout.Builder.VStack([.. parts]).Bg(Ground).Stretch());
         // After the page's text and before the menus over it: where the selection is drawn.
@@ -240,13 +240,15 @@ internal sealed partial class FlightsView<TSurface>
     {
         var flight = line.Row;
         var legs = new List<Layout.Node> { Label($"{line.Code} · legs").RowH(20f) };
+        // The terminal's detail line (#954): what the flight's flying leg (else its failed one, else its next) is for; nothing in the window, which has the hover.
+        legs.Add(LegName.DetailLine(DetailLeg(line) is { } shown ? Legs.Find(line.Node, line.Code, shown.Name) : null, Dim));
         foreach (var leg in line.LegRows.Take(5))
         {
             var steps = leg.Checklist.Length == 0 ? "" : $" · {leg.Checklist.Count(i => i.Done)}/{leg.Checklist.Length} steps";
             var color = leg.Hold is not null || (leg.Wait is not null && leg.State == LegState.Flying) ? Held : leg.State switch { LegState.Done => Landed, LegState.Flying => Flying, LegState.Failed => Failed, _ => Dim };
             var legState = $"{FlightWaiting.LegState(leg)}{steps}{(leg.GoArounds > 0 ? $" · go-around {leg.GoArounds}" : "")}{(LegDetail.AttemptOf(leg) is { } attempt ? $" · {attempt}" : "")}";
             legs.Add(Layout.Builder.HStack(
-                    Whole(Layout.Builder.Text($"{leg.Order}. {leg.Name}", 13f, Body).WStar(1f, 0f, 150f), $"{leg.Order}. {leg.Name}", 0),
+                    Layout.Builder.Text($"{leg.Order}. {leg.Name}", 13f, Body).WStar(1f, 0f, 150f).WithLegTip($"{leg.Order}. {leg.Name}", LegTip.Of(leg, line)),
                     Whole(Layout.Builder.Text(legState, 12f, color).WStar(), legState, 0))
                 .RowH(20f));
         }
@@ -299,7 +301,7 @@ internal sealed partial class FlightsView<TSurface>
         }
         foreach (var (leg, artifact) in all)
         {
-            artifacts.Add(Link($"{artifact.Title} ({leg})", artifact.Location, $"artifact:{line.Code}:{artifact.Title}"));
+            artifacts.Add(Link($"{artifact.Title} ({leg})", artifact.Location, $"artifact:{line.Code}:{artifact.Title}", line.TipOf(leg)));
         }
         if (all.Count == 0 && flight.PullRequestUrl is null && marks.ReviewUrl is null)
         {
@@ -354,8 +356,9 @@ internal sealed partial class FlightsView<TSurface>
     private static Layout.Node DetailLine(string text, RGBAColor32 color) => Layout.Builder.Text(text, 12f, color).Selectable().WithTooltip(text).RowH(20f);
 
     // A link that leaves the app: a click opens it, a right-click offers Copy URL (over the row's own menu, which stays on the rest of the row).
-    private Layout.Node Link(string text, string location, string action) =>
+    private Layout.Node Link(string text, string location, string action, LegTip? leg = null) =>
         _links.OnLink(Layout.Builder.Text(text + Followable.Away, 12f, P.Link)
+            .WithLegTip(null, leg)
             .BgHover(RowHoverBg)
             .Follows(new HitResult.ButtonHit(action), _ => OnOpen?.Invoke(location))
             .RowH(20f), location);

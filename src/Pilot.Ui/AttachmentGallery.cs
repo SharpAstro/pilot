@@ -71,7 +71,7 @@ internal sealed class AttachmentGallery
     }
 
     /// <summary>The section, or null with nothing to show: a page without attachments has no heading for them.</summary>
-    public Layout.Node? Section(string owner, IReadOnlyList<AttachmentRef> copies)
+    public Layout.Node? Section(string owner, IReadOnlyList<AttachmentRef> copies, Func<string, LegTip?>? legOf = null)
     {
         if (copies.Count == 0)
         {
@@ -80,7 +80,7 @@ internal sealed class AttachmentGallery
         var thumbs = new List<Layout.Node>();
         for (var i = 0; i < copies.Count; i++)
         {
-            thumbs.Add(Thumb(owner, copies[i], i, Open));
+            thumbs.Add(Thumb(owner, copies[i], i, Open, legOf));
         }
         return Layout.Builder.VStack(
                 Layout.Builder.Text("Attachments", 11f, Faint).RowH(18f),
@@ -90,7 +90,7 @@ internal sealed class AttachmentGallery
             .HAuto();
     }
 
-    private Layout.Node Thumb(string owner, AttachmentRef copy, int index, Action<AttachmentRef> open)
+    private Layout.Node Thumb(string owner, AttachmentRef copy, int index, Action<AttachmentRef> open, Func<string, LegTip?>? legOf = null)
     {
         if (copy.Id.Length > 0)
         {
@@ -101,7 +101,7 @@ internal sealed class AttachmentGallery
                     ? Layout.Builder.Text(copy.Ext.ToUpperInvariant(), 14f, Dim, trim: TextTrim.End)
                     : Layout.Builder.Fill(ThumbWidth, ThumbHeight, ThumbKey + copy.Id)).WFixed(ThumbWidth).HFixed(ThumbHeight).Bg(Well).BgHover(WellHover)
                     .Follows(new HitResult.ButtonHit($"attachment:{owner}:{(copy.Id.Length > 0 ? copy.Id : $"#{index}")}"), _ => open(copy)),
-                Layout.Builder.Text(copy.Title, 11f, Dim, trim: TextTrim.End).RowH(16f))
+                Layout.Builder.Text(copy.Title, 11f, Dim, trim: TextTrim.End).RowH(16f).WithLegTip(copy.Title, legOf?.Invoke(copy.Title)))
             .WithGap(2f)
             .WFixed(ThumbWidth)
             .HAuto();

@@ -342,6 +342,7 @@ internal sealed class PilotChrome<TSurface>
         Home.Nodes = Nodes;
         Home.Summary = Summaries;
         Flights.Summary = Summaries;
+        Legs = LegBook.Empty;
         Chat.About = About;
         Chat.Nodes = Nodes;
         // A card (or flight, or session) link in the watchtower's words opens as every other pilot: link does; a node this window does not know is
@@ -443,6 +444,28 @@ internal sealed class PilotChrome<TSurface>
     /// <see cref="SummaryBoard.Shelf"/> with every build of the pages, and its <see cref="SummaryBoard.Send"/> to ask a node.
     /// </summary>
     public SummaryBoard Summaries { get; } = new();
+
+    /// <summary>
+    /// The legs the window knows, which the Sessions and Background tasks pages read to say what a leg name is for (#954). Set once per change of the
+    /// flights: <see cref="Render(SessionsScreen, FlightsScreen?, CardsScreen?, JobsScreen?, FleetScreen?, ReposScreen?, PullRequestsScreen?, RectF32, IReadOnlyList{MachineLine}?, IdeasScreen?, SpendScreen?, DesignsScreen?)"/>
+    /// does it from the screen it is given, and a host that builds the trees without Render (the terminal) sets it itself.
+    /// </summary>
+    public LegBook Legs
+    {
+        get;
+        set
+        {
+            field = value;
+            Sessions.Legs = value;
+            Jobs.Legs = value;
+            Repos.Legs = value;
+            Spend.Legs = value;
+            Home.Legs = value;
+            Cards.Legs = value;
+            Chat.Legs = value;
+            Flights.Legs = value;
+        }
+    } = LegBook.Empty;
 
     /// <summary>The Home page: what flies, what waits on the controller, and a chip for each thing.</summary>
     public HomeView<TSurface> Home { get; }
@@ -696,6 +719,10 @@ internal sealed class PilotChrome<TSurface>
     {
         PostFileSays(now);
         _flightsNow = flights ?? _flightsNow;
+        if (flights is not null)
+        {
+            Legs = LegBook.For(flights.Lines, Legs);
+        }
         // Kept by the screens it reads: an unchanged build is three reference compares, not a walk over every line (#193).
         if (ReferenceEquals(jobs, _observedJobs) && ReferenceEquals(flights, _observedFlights) && ReferenceEquals(designs, _observedDesigns))
         {

@@ -40,16 +40,16 @@ internal static class SpendText
     public static string Round(int round) => round == 0 ? "first flight" : $"go-around {round}";
 
     /// <summary>A flight's spend as lines: the total with its timeframe, then each leg, then each of its rounds, indented.</summary>
-    public static IReadOnlyList<(int Indent, string Text)> FlightLines(SpendFlightReport report)
+    public static IReadOnlyList<(int Indent, string Text, string? Leg)> FlightLines(SpendFlightReport report)
     {
-        var lines = new List<(int, string)>
+        var lines = new List<(int, string, string?)>
         {
-            (0, $"{Tokens(report.Tokens)} tokens so far, since the flight started ({Span(report.From, report.To)})"),
+            (0, $"{Tokens(report.Tokens)} tokens so far, since the flight started ({Span(report.From, report.To)})", null),
         };
         foreach (var leg in report.Legs)
         {
-            lines.Add((1, $"{(leg.Leg == "-" ? "no leg (planner, watchtower)" : leg.Leg)}: {Tokens(leg.Tokens)} tokens"));
-            lines.AddRange(leg.Rounds.Select(r => (2, $"round {r.Round} ({Round(r.Round)}): {Tokens(r.Tokens)} tokens")));
+            lines.Add((1, $"{(leg.Leg == "-" ? "no leg (planner, watchtower)" : leg.Leg)}: {Tokens(leg.Tokens)} tokens", leg.Leg == "-" ? null : leg.Leg));
+            lines.AddRange(leg.Rounds.Select(r => (2, $"round {r.Round} ({Round(r.Round)}): {Tokens(r.Tokens)} tokens", leg.Leg == "-" ? null : leg.Leg)));
         }
         return lines;
     }
@@ -120,6 +120,9 @@ internal sealed class SpendView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private static RGBAColor32 RowAltBg => Palette.Current.RowAltBg;
 
     private readonly ListScrollController _scroll = new() { Mode = ScrollBarMode.Interactive };
+
+    /// <summary>The legs the window knows (#954), set by the chrome: the where of a waste row names its leg, and says what the leg is for.</summary>
+    public LegBook Legs { get; set; } = LegBook.Empty;
 
 
     /// <summary>The lists this page scrolls, whose scroll bars <see cref="PilotWidgetBase{TSurface}.WithoutScrollBars"/> takes away.</summary>
@@ -222,7 +225,8 @@ internal sealed class SpendView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             for (var i = 0; i < waste.Rows.Length; i++)
             {
                 var row = waste.Rows[i];
-                parts.Add(Line($"{row.Kind}: {row.Reason}", SpendScreen.Where(row), SpendText.Tokens(row.Tokens) + " tokens", SpendText.Share(row.Share), i, Held));
+                parts.Add(Line($"{row.Kind}: {row.Reason}", SpendScreen.Where(row), SpendText.Tokens(row.Tokens) + " tokens", SpendText.Share(row.Share), i, Held,
+                    row.Flight is { } flight && row.Leg is { } leg ? Legs.Find(null, flight, leg) : null));
             }
         }
         return Layout.Builder.VStack([.. parts]).WithGap(2f).WithScroll(_scroll).Pad(Gutter, 8f).Stretch();
@@ -243,12 +247,12 @@ internal sealed class SpendView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
     }
 
-    private static Layout.Node Line(string label, string? where, string tokens, string share, int index, RGBAColor32 color)
+    private static Layout.Node Line(string label, string? where, string tokens, string share, int index, RGBAColor32 color, LegTip? leg = null)
     {
         List<Layout.Node> cells = [Layout.Builder.Text(label, 13f, color).Selectable().WStar(where is null ? 1f : 2f).Whole(label)];
         if (where is not null)
         {
-            cells.Add(Layout.Builder.Text(where, 12f, Dim).Selectable().WStar(2f).Whole(where));
+            cells.Add(Layout.Builder.Text(where, 12f, Dim).Selectable().WStar(2f).Whole(where).WithLegTip(where, leg));
         }
         cells.Add(Layout.Builder.Text(tokens, 13f, Body, TextAlign.Far).Selectable().WFixed(TokensWidth));
         cells.Add(Layout.Builder.Text(share, 13f, Bright, TextAlign.Far).Selectable().WFixed(ShareWidth));
