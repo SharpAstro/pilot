@@ -1,4 +1,5 @@
 using System.Text;
+using Console.Lib;
 using DIR.Lib;
 using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
@@ -79,6 +80,17 @@ public sealed class TerminalChoiceListTests
 
         public System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<int>> Frame() => _inner.Frame();
 
+        // As Program.cs draws the Notifications page: the bar collapsed, so the page alone draws the card.
+        public void ShowNotificationsPage(CardRow card)
+        {
+            Chrome.Notifications.Open = false;
+            Chrome.Show(PilotPage.Notifications);
+            Chrome.Notifications.Sync([card], _ => null, Now);
+            Chrome.ShowLists(PilotPage.Notifications, cardsOver: false);
+            _inner.PageTree = () => Chrome.NotificationsPage.Tree("test", Now, 1000f);
+            Frame();
+        }
+
         // The frame after the keys are taken declares the list's keys, as the next paint does in the terminal.
         public bool TakeKeys()
         {
@@ -156,6 +168,89 @@ public sealed class TerminalChoiceListTests
         rig.TakeKeys();
         rig.Lists.Shown = false;
         rig.Lists.HandleKey(InputKey.Down, _ => { }).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    public void TheListsHaveTheirKeysWhereTheyAreDrawnTheNotificationsPageWithTheBarCollapsedIncluded(bool notificationsPage, bool barOpen, bool keys)
+    {
+        using var rig = new Rig(Three());
+        rig.Chrome.ShowLists(notificationsPage ? PilotPage.Notifications : PilotPage.Jobs, barOpen);
+
+        rig.TakeKeys().ShouldBe(keys);
+        rig.Key(InputKey.Down);
+        rig.Key(InputKey.Enter);
+        rig.Key(InputKey.Enter);
+
+        rig.Answers.Select(a => a.Number).ShouldBe(keys ? [1] : []);
+    }
+
+    [Fact]
+    public void TheNotificationsPageOfTheTerminalAnswersAListByKeysWithTheBarCollapsed()
+    {
+        using var rig = new Rig(Three());
+        rig.ShowNotificationsPage(Three());
+
+        rig.TakeKeys().ShouldBeTrue("the page draws the card's list");
+        rig.Key(InputKey.Down);
+        rig.Key(InputKey.Enter);
+        rig.Key(InputKey.Enter);
+
+        rig.Answers.Select(a => a.Number).ShouldBe([1]);
+    }
+
+    [Fact]
+    public void PickingAnotherRowMovesNoRowAndTheActionOfAnsweredQuestionsSends()
+    {
+        using var rig = new Rig(Asking());
+        rig.TakeKeys();
+        static (string, Rect<int>)[] Rows(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<int>> a) =>
+            [.. a.Where(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: not ("●" or "○") } }).Select(n => (((Layout.Content.Text)((Layout.Node.Leaf)n.Node).Content).Value.Replace('▸', ' '), n.Bounds))];
+        var before = rig.Frame();
+        string.Concat(Rows(before).Select(r => r.Item1)).ShouldContain(ChoiceList.SendAnswersLabel, Case.Sensitive, "both questions have a pick, so there is nothing left to answer");
+
+        rig.Key(InputKey.Down);
+        rig.Key(InputKey.Enter);
+
+        Rows(rig.Frame()).ShouldBe(Rows(before));
+    }
+
+    [Fact]
+    public void TakingTheKeysMovesNoText()
+    {
+        using var rig = new Rig(Three());
+        static (string, Rect<int>)[] Texts(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<int>> a) =>
+            [.. a.Where(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).Select(n => (((Layout.Content.Text)((Layout.Node.Leaf)n.Node).Content).Value.Replace('▸', ' '), n.Bounds))];
+        var before = Texts(rig.Frame());
+
+        rig.TakeKeys();
+
+        Texts(rig.Frame()).ShouldBe(before);
+    }
+
+    [Theory]
+    [InlineData(80)]
+    [InlineData(160)]
+    public void ACaptureOfTheListInTheTerminalWithItsKeysDrawsNothingOverText(int columns)
+    {
+        const int rows = 44;
+        using var rig = new Rig(Asking());
+        rig.TakeKeys();
+        rig.Key(InputKey.Down);
+        // The bar's own width beside a page at 160, the whole screen at 80, as pilot-tui gives it.
+        var tree = rig.Chrome.Cards.Tree(CardsScreen.From([Three(), Asking()], null, Now));
+        var arranged = TerminalFrame.Clip(Layout.Engine.Arrange(tree, new Rect<int>(0, 0, columns, rows), CellMeasureContext.PixelAuthored));
+
+        TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+        if (Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } folder)
+        {
+            var buffer = new CellBuffer { ColorMode = ColorMode.TrueColor };
+            TerminalWireframeSweepTests.Record(arranged, columns, rows, buffer);
+            var lines = Enumerable.Range(0, rows).Select(y => string.Concat(Enumerable.Range(0, columns).Select(x => buffer.BackAt(x, y).Glyph))).ToArray();
+            File.WriteAllBytes(Path.Combine(folder, $"pil953-after-tui-{columns}.png"), DesignsWaitingIdeasTests.Png(lines));
+        }
     }
 
     [Fact]

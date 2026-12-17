@@ -29,6 +29,75 @@ public sealed class ChoiceConsequencesTests
 
     private static CardChoice Probe(string verb) => new() { Label = "Probe", Verb = verb, Target = "" };
 
+    /// <summary>
+    /// The choices whose args, or whose PR's owner, change what their verb does, as their raisers write them: a probe of the verb with no args cannot
+    /// see these. <c>Says</c> is a part of the line that tells this choice from the verb's usual one, <c>Paid</c> whether it starts a paid session.
+    /// </summary>
+    private sealed record RealChoice(string Kind, string Label, string Verb, string[] Args, string Says, bool Paid, bool FlightsPr = false, string? Consequence = null)
+    {
+        public CardChoice Choice => new() { Label = Label, Verb = Verb, Target = FlightsPr ? "pr/SharpAstro/pilot#1" : "flight/PIL1", Args = Args, Consequence = Consequence };
+
+        public string? Line => ChoiceConsequences.Put([Choice], Kind, _ => FlightsPr ? Flight : null)[0].Consequence;
+    }
+
+    private static readonly FlightRow Flight = new()
+    {
+        Code = "PIL1", Repo = "pilot", RepoPath = "/r", Issue = 1, Branch = "flight/PIL1", Worktree = "/r/PIL1", Base = "main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UnixEpoch,
+    };
+
+    private static readonly RealChoice[] Real =
+    [
+        new("review-loop", "Pass with notes", Verbs.Review, ["pass", "passed with the findings noted"], "starts no reviewer", false),
+        new("review-loop", "Allow one more round", Verbs.AllowRound, ["the watchtower allowed it"], "last leg", true, FlightsPr: true),
+        new("review-notes-cap", "Land it without the notes", Verbs.Clear, ["the owner's word"], "no session starts", false),
+        new("reboot-ready", "Cancel reboot", Verbs.Reboot, ["cancel"], "Cancels the reboot", false),
+        new("reboot-ready", "Resume sessions", Verbs.Reboot, ["done"], "after the reboot", false),
+        new("stopped-uncommitted", "Tell it to commit", Verbs.Say, ["Commit real work"], "commit what it left", false),
+        new("stopped-uncommitted", "Tell it to revert them", Verbs.Say, ["Revert these scratch edits"], "revert its edits", false, Consequence: ChoiceConsequences.RevertLine),
+        new("stopped-uncommitted", "Tell it to delete them", Verbs.Say, ["Delete these untracked files"], "delete the files", false, Consequence: ChoiceConsequences.DeleteLine),
+        new("pr-fixer-work-held", "Keep as a patch", Verbs.KeepFixPatch, [], "as a patch file", false),
+        new("pr-fixer-work-held", "Hand to a new fixer", Verbs.KeepFixPatch, [PrReviews.HandOnArg], "starts a new fixer", true),
+        new("pr-fix-failed", "Start the fixer again", Verbs.FixPr, [], "Starts a fixer", true),
+        new("pr-fix-failed", "Redo the last leg", Verbs.FixPr, [], "no fixer starts", true, FlightsPr: true),
+        new("pr-review-design", "Answer in your own words", Verbs.FixPr, [], "no fixer starts", true, FlightsPr: true),
+        new("push-blocked", "Overwrite origin's branch", Verbs.FinishLeg, [LegCommander.PushedWithLease, "abc"], "Replaces origin's branch", false),
+        new("push-blocked", "Merge origin's branch in", Verbs.FinishLeg, [LegCommander.MergedWithOrigin], "nothing is overwritten", false),
+        new("over-budget", "Raise the budget", Verbs.ExtendBudget, ["900"], "never stopped", false),
+        new("holding-timeout", "Clear the hold and merge", Verbs.Merge, ["abc", "squash", LegCommander.MergeAsIs], "Ends the flight's hold", false),
+        new("leg-no-go", "Correct parser", Verbs.PlanFlight, [Verbs.CorrectArg + "parser"], "corrects this one leg", true),
+        new("validation-stalled", "Start without validation", Verbs.StartLeg, ["anyway"], "without what it waited for", true),
+        new("ci-cap", "Allow more CI time", Verbs.CiBudget, [Verbs.CiContinue], "push again", false),
+        new("ci-cap", "Land the green legs", Verbs.CiBudget, [Verbs.CiLandGreen], "only the legs that pass", false),
+        new("ci-cap", "Break it up", Verbs.CiBudget, [Verbs.CiSplit], "split the flight", false),
+        new("watchtower-ask", "Allow once", Verbs.AnswerAsk, ["id-1", "allow"], "this one call", false),
+        new("watchtower-ask", "Always allow", Verbs.AnswerAsk, ["id-1", "always"], "keeps a rule", false),
+        new("watchtower-ask", "Deny it", Verbs.AnswerAsk, ["id-1", "deny"], "nothing runs", false),
+        new("grant-asked", "Allow SE2 to run commands", Verbs.AnswerGrant, ["id-1", "allow"], "run commands here", false),
+        new("grant-asked", "Refuse SE2", Verbs.AnswerGrant, ["id-1", "deny"], "Refuses", false),
+        new("disk-low", "Lower the disk alert", Verbs.Set, [NodeSettings.DiskAlertGbKey], "free space", false),
+        new("toasts-broken", "Turn toasts off", Verbs.Set, [NodeSettings.ToastsKey, "off"], "Stops the desktop toasts", false),
+    ];
+
+    [Fact]
+    public void AChoiceWhoseArgsOrPrChangeWhatItDoesSaysWhatItDoesAndWhetherItStartsAPaidSession()
+    {
+        var wrong = Real.SelectMany(r => new[]
+        {
+            r.Line?.Contains(r.Says, StringComparison.Ordinal) == true ? null : $"{r.Label}: \"{r.Line}\" does not say \"{r.Says}\"",
+            ChoiceConsequences.StartsPaidSession(r.Choice) == r.Paid ? null : $"{r.Label}: starts a paid session reads {!r.Paid}",
+        }.Concat(CardLint.Consequence(r.Label, r.Line).Select(rule => $"{r.Label}: {rule}"))).OfType<string>().ToList();
+        wrong.ShouldBeEmpty(string.Join(Environment.NewLine, wrong));
+        // Two choices of one card never read the same: the person chooses by the line.
+        Real.GroupBy(r => (r.Kind, r.FlightsPr)).SelectMany(g => g.GroupBy(r => r.Line).Where(l => l.Count() > 1)).ShouldBeEmpty();
+    }
+
+    /// <summary>The verbs the source offers on a kind whose catalogue entry names none, read from its raising calls (it may name more than one call offers).</summary>
+    private static readonly Lazy<ILookup<string, string>> Raised = new(() => CardKindTests.Calls.Value
+        .SelectMany(c => (c.ChoiceVerbs ?? []).Select(v => (Kind: CardKindTests.Resolve(c.File, c.KindExpr)?.Value, Verb: typeof(Verbs).GetField(v)?.GetRawConstantValue() as string)))
+        .Where(c => c.Kind is not null && c.Verb is not null && ChoiceConsequences.KnowsVerb(c.Verb))
+        .Distinct()
+        .ToLookup(c => c.Kind ?? "", c => c.Verb ?? "", StringComparer.Ordinal));
+
     /// <summary>Every verb a <c>CardChoice</c> in Pilot.Node's source is built with, as <c>Verbs.X</c> names.</summary>
     private static SortedSet<string> VerbsInSource()
     {
@@ -131,6 +200,10 @@ public sealed class ChoiceConsequencesTests
     }
 
     [Fact]
+    public void EveryRealChoiceNamesACataloguedKindSoTheGoldenFileShowsIt() =>
+        Real.Select(r => r.Kind).Distinct().Except(CardKindCatalog.All.Select(e => e.Kind)).ShouldBeEmpty();
+
+    [Fact]
     public void TheGoldenFileListsEveryKindWithItsChoicesAndLines()
     {
         var text = new StringBuilder();
@@ -142,11 +215,20 @@ public sealed class ChoiceConsequencesTests
             var verbs = Offered(entry).ToList();
             if (verbs.Count == 0)
             {
-                text.AppendLine("  (choices not catalogued: raised with the verbs of its callers)");
+                verbs = [.. Raised.Value[entry.Kind].Order(StringComparer.Ordinal)];
+            }
+            var real = Real.Where(r => r.Kind == entry.Kind).ToList();
+            if (verbs.Count == 0 && real.Count == 0)
+            {
+                text.AppendLine("  (no choice names a verb in its raising call)");
             }
             foreach (var verb in verbs)
             {
                 text.AppendLine($"  {verb}: {ChoiceConsequences.For(Probe(verb), entry.Kind)}");
+            }
+            foreach (var r in real)
+            {
+                text.AppendLine($"  \"{r.Label}\"{(r.FlightsPr ? " on a flight's PR" : "")} ({string.Join(' ', r.Args.Take(2).Prepend(r.Verb))}): {r.Line}");
             }
         }
         var actual = text.ToString().Replace("\r\n", "\n");

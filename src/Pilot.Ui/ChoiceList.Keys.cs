@@ -17,11 +17,14 @@ internal sealed partial class ChoiceList
     private string? _keysOn;
     private int _cursor;
 
+    /// <summary>Whether the host has keys for its lists (pilot-tui): without them a click only picks, and no list takes the keys or draws a cursor.</summary>
+    public bool HasKeys { get; set; }
+
     /// <summary>Whether the lists are on screen; the host sets it each frame, and a list that is not shown holds no keys.</summary>
     public bool Shown { get; set; } = true;
 
     /// <summary>The card whose list has the keys, or null.</summary>
-    internal string? KeysOn => Shown && _keysOn is { } card && _built.TryGetValue(card, out var built) && !built.Dead ? card : null;
+    internal string? KeysOn => HasKeys && Shown && _keysOn is { } card && _built.TryGetValue(card, out var built) && !built.Dead ? card : null;
 
     /// <summary>Where the cursor is in the list that has the keys: a row's position from 0, or the row count for the action.</summary>
     internal int Cursor => _cursor;
@@ -33,7 +36,7 @@ internal sealed partial class ChoiceList
         _order.Clear();
     }
 
-    private int CursorOf(string card, bool dead) => !dead && Shown && _keysOn == card ? _cursor : -1;
+    private int CursorOf(string card, bool dead) => HasKeys && !dead && Shown && _keysOn == card ? _cursor : -1;
 
     private void Record(ChoiceListSpec spec, Action? send)
     {
@@ -48,7 +51,7 @@ internal sealed partial class ChoiceList
     /// <summary>Gives the keys to the next list on screen (the first when none has them), the cursor on its first group's picked row.</summary>
     internal bool TakeNext()
     {
-        var live = !Shown ? [] : _order.Where(c => _built.TryGetValue(c, out var b) && !b.Dead).ToList();
+        var live = !HasKeys || !Shown ? [] : _order.Where(c => _built.TryGetValue(c, out var b) && !b.Dead).ToList();
         if (live.Count == 0)
         {
             return false;
@@ -102,6 +105,7 @@ internal sealed partial class ChoiceList
             case InputKey.Enter:
                 var (group, row) = built.Positions[_cursor];
                 _picked[(card, group)] = row.Key;
+                _sent.Remove(card);
                 if (row.Kind == ListRowKind.Words && WordsOf(card, group).Text.Trim().Length == 0)
                 {
                     // Own words open in place; the keyboard goes to the box until Esc.

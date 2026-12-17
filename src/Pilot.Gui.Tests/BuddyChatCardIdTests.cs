@@ -322,6 +322,11 @@ public sealed class BuddyChatCardIdTests
         card.Hits.ShouldNotContain(h => h.Id.StartsWith("cardchoice:", StringComparison.Ordinal));
         card.Lines.ShouldContain(l => l.Text == ChoiceListRule.ChooseLabel);
         card.Hits.Count(h => h.Id == "cardgui:" + OpenId).ShouldBe(1);
+
+        using var renderer = new RgbaImageRenderer(480, 900);
+        BuddyScene.Draw(renderer, Font, BuddyPalette.For(false), BuddyScene.ViewOf(rig.Model), 1f, false, 0, rig.Desk.CardFactory<RgbaImage>());
+        Directory.CreateDirectory(OutFolder);
+        File.WriteAllBytes(Path.Combine(OutFolder, "pil953-after-cat-bubble.png"), PngWriter.Encode(renderer.Surface.Pixels, 480, 900));
     }
 
     // The hits of one id in layout order (the asked line first), so a test names a copy.

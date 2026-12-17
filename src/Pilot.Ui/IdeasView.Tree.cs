@@ -335,9 +335,10 @@ internal sealed partial class IdeasView<TSurface>
         }
         else
         {
-            parts.Add(Layout.Builder.WrapH([.. card.Choices.Select((choice, i) =>
-                    Layout.Builder.Button(choice.Label, Layout.ButtonKind.Standard, () => OnAnswer?.Invoke(card, i + 1), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:ask:{card.Id}:{i + 1}")))])
-                .WithGap(8f).WithLineGap(4f).WStar());
+            // Each with what it does under it, on a row of its own, as on the cards panel.
+            parts.Add(Layout.Builder.VStack([.. card.Choices.Select((choice, i) => ChoiceList.Explained(
+                    Layout.Builder.Button(choice.Label, Layout.ButtonKind.Standard, () => OnAnswer?.Invoke(card, i + 1), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:ask:{card.Id}:{i + 1}")), choice, P.PanelBg))])
+                .WithGap(8f).WStar());
         }
         return Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(P.Held).WFixed(3f).HStar(),

@@ -47,8 +47,11 @@ internal sealed record ChoiceListSpec(string CardId, string HitPrefix, IReadOnly
     /// <summary>The nodes beside the action (Dismiss, Chat about this).</summary>
     public IReadOnlyList<Layout.Node> Beside { get; init; } = [];
 
-    /// <summary>The key of the row to show picked while the list is dead (the choice an underway answer pressed); null keeps the person's pick.</summary>
-    public string? DeadPick { get; init; }
+    /// <summary>
+    /// The key of the row to show picked in a list while it is dead: what the answer underway, or the one that closed the card, chose. Null
+    /// marks none: a row is never marked as chosen on a guess (the recommended one, a pick that was not sent).
+    /// </summary>
+    public Func<ListGroup, string?>? DeadPick { get; init; }
 
     /// <summary>Makes the one action button from the picks it would send, its label and what pressing it does.</summary>
     public required Func<IReadOnlyList<ListPick>, string, Action, Layout.Node> Button { get; init; }
@@ -75,13 +78,22 @@ internal sealed partial class ChoiceList
     /// <summary>What the action says where own words are the pick.</summary>
     internal const string SendWordsLabel = "Send your answer";
 
+    /// <summary>The action of a list of several questions, each answered, on a card that names no action of its own.</summary>
+    public const string SendAnswersLabel = "Send these answers";
+
     private const float MarkWidth = 20f;
     private const float NumberWidth = 32f;
     private const float RowPadX = 8f;
+
+    // The edge round the picked row.
+    private const float EdgeWidth = 1f;
     private const float RowPadY = 6f;
 
     private readonly Dictionary<(string Card, string Group), string> _picked = [];
     private readonly Dictionary<(string Card, string Group), TextInputState> _words = [];
+
+    // The cards whose picks were sent from here: while their answer is underway the picks are what was answered. A new pick or a refusal ends that.
+    private readonly HashSet<string> _sent = new(StringComparer.Ordinal);
 
     /// <summary>Called when a pick changes, so the host repaints.</summary>
     public Action? Changed { get; set; }
@@ -108,6 +120,43 @@ internal sealed partial class ChoiceList
         return input;
     }
 
+    /// <summary>Whether the picks of <paramref name="card"/> as they stand were sent from here.</summary>
+    internal bool WasSent(string card) => _sent.Contains(card);
+
+    /// <summary>The answer sent for <paramref name="card"/> was refused: its picks are only picks again.</summary>
+    internal void NotSent(string card) => _sent.Remove(card);
+
+    /// <summary>Drops the picks and the typed words of every card but <paramref name="cards"/> (those still shown), so they do not add up while the client runs.</summary>
+    internal void Keep(IEnumerable<string> cards)
+    {
+        if (_picked.Count + _words.Count + _sent.Count == 0)
+        {
+            return;
+        }
+        var kept = cards.ToHashSet(StringComparer.Ordinal);
+        foreach (var gone in _picked.Keys.Where(k => !kept.Contains(k.Card)).ToList())
+        {
+            _picked.Remove(gone);
+        }
+        foreach (var gone in _words.Keys.Where(k => !kept.Contains(k.Card)).ToList())
+        {
+            _words.Remove(gone);
+        }
+        _sent.RemoveWhere(c => !kept.Contains(c));
+    }
+
+    /// <summary>How many picks and boxes are kept, for a test.</summary>
+    internal int Kept => _picked.Count + _words.Count;
+
+    /// <summary>
+    /// <paramref name="button"/> with what its choice does and costs in a line under it, whole (#955): one or two short choices keep their
+    /// buttons, on every page. The button alone where the choice says nothing.
+    /// </summary>
+    internal static Layout.Node Explained(Layout.Node button, CardChoice choice, RGBAColor32 ground) =>
+        ChoiceListRule.ExplanationOf(choice) is { Length: > 0 } says
+            ? Layout.Builder.VStack(button, WrappedProse.Of(says, 11f, Contrast.Readable(Palette.Current.Dim, ground, Palette.Current.Bright), selectable: false)).WithGap(2f).WStar().HAuto()
+            : button;
+
     /// <summary>Whether <paramref name="field"/> is one of the lists' text boxes.</summary>
     internal bool HoldsField(object field) => _words.Values.Any(w => ReferenceEquals(w, field));
 
@@ -115,7 +164,8 @@ internal sealed partial class ChoiceList
     internal void Pick(string card, string group, string key)
     {
         _picked[(card, group)] = key;
-        if (_built.TryGetValue(card, out var built))
+        _sent.Remove(card);
+        if (HasKeys && _built.TryGetValue(card, out var built))
         {
             // A click gives this list the keys, with the cursor on the row clicked.
             _keysOn = card;
@@ -189,7 +239,7 @@ internal sealed partial class ChoiceList
             {
                 parts.Add(WrappedProse.Of(heading, 12f, Palette.Current.Bright, bold: true));
             }
-            var selected = spec.Dead && spec.DeadPick is { } forced && group.Rows.Any(r => r.Key == forced) ? forced : Selected(spec.CardId, group);
+            var selected = spec.Dead ? spec.DeadPick?.Invoke(group) : Selected(spec.CardId, group);
             ListPick? pick = null;
             foreach (var (row, r) in group.Rows.Select((row, r) => (row, r)))
             {
@@ -207,7 +257,7 @@ internal sealed partial class ChoiceList
             {
                 parts.Add(Layout.Builder.TextInput(WordsOf(spec.CardId, group.Id), 14f, Palette.Input).RowH(28f));
             }
-            else if (pick is { Kind: ListRowKind.Words, Words: { Length: > 0 } typed })
+            else if (WasSent(spec.CardId) && pick is { Kind: ListRowKind.Words, Words: { Length: > 0 } typed })
             {
                 parts.Add(WrappedProse.Of(typed, 12f, Palette.Current.Body));
             }
@@ -215,27 +265,37 @@ internal sealed partial class ChoiceList
         }
         var ready = picks.All(p => p is { } pk && (pk.Kind != ListRowKind.Words || pk.Words is { Length: > 0 }));
         var label = ActionLabelOf(spec, picks);
-        var action = spec.Dead ? CardsView<object>.Dead(label)
+        // A dead list that marks no answer has no action to name either.
+        var action = spec.Dead ? picks.All(p => p is not null) ? CardsView<object>.Dead(label) : null
             : ready ? Sendable(spec, picks, label)
             : CardsView<object>.Dead(label, WhatToDo(spec, picks));
-        Record(spec, ready ? () => spec.Send([.. picks.Select(p => p ?? throw new InvalidOperationException("a list with no pick was sent"))]) : null);
+        Record(spec, ready ? () => Send(spec, [.. picks.Select(p => p ?? throw new InvalidOperationException("a list with no pick was sent"))]) : null);
         var bottom = new List<Layout.Node>();
-        if (cursorAt == position)
+        if (HasKeys && action is not null)
         {
-            // The keys are on the action: Enter sends from it.
-            bottom.Add(Layout.Builder.Text("▸", 13f, InkOn(Palette.Current.Bright, spec.Ground, Hovered(spec.Ground)), TextAlign.Center, TextAlign.Near).Selectable(false).WFixed(MarkWidth));
+            // The keys are on the action when it shows the mark: Enter sends from it. Its room is kept, so the action does not move when they arrive.
+            bottom.Add(Layout.Builder.Text(cursorAt == position ? "▸" : " ", 13f, InkOn(Palette.Current.Bright, spec.Ground, Hovered(spec.Ground)), TextAlign.Center, TextAlign.Near).Selectable(false).WFixed(MarkWidth));
         }
-        bottom.Add(action);
+        if (action is not null)
+        {
+            bottom.Add(action);
+        }
         bottom.AddRange(spec.Beside);
         parts.Add(Layout.Builder.Spacer().RowH(2f));
         parts.Add(Layout.Builder.WrapH([.. bottom]).WithGap(8f).WithLineGap(4f).WStar());
         return Layout.Builder.VStack([.. parts]).WithGap(4f).WStar().HAuto();
     }
 
-    private static Layout.Node Sendable(ChoiceListSpec spec, IReadOnlyList<ListPick?> picks, string label)
+    private void Send(ChoiceListSpec spec, IReadOnlyList<ListPick> picks)
+    {
+        _sent.Add(spec.CardId);
+        spec.Send(picks);
+    }
+
+    private Layout.Node Sendable(ChoiceListSpec spec, IReadOnlyList<ListPick?> picks, string label)
     {
         IReadOnlyList<ListPick> all = [.. picks.Select(p => p ?? throw new InvalidOperationException("a list with no pick was sent"))];
-        return spec.Button(all, label, () => spec.Send(all));
+        return spec.Button(all, label, () => Send(spec, all));
     }
 
     /// <summary>What the action says: the card's own words, else the picked row's, else what to do to enable it.</summary>
@@ -250,7 +310,8 @@ internal sealed partial class ChoiceList
             var row = spec.Groups[0].Rows.First(r => r.Key == only.Key);
             return row.Kind == ListRowKind.Words ? spec.ActionLabel ?? SendWordsLabel : row.ActionLabel ?? row.Label;
         }
-        return WhatToDo(spec, picks);
+        // Every question is answered and the card names no action of its own.
+        return picks.All(p => p is not null and not { Kind: ListRowKind.Words, Words: not { Length: > 0 } }) ? SendAnswersLabel : WhatToDo(spec, picks);
     }
 
     private static string WhatToDo(ChoiceListSpec spec, IReadOnlyList<ListPick?> picks) =>
@@ -260,7 +321,8 @@ internal sealed partial class ChoiceList
     private static Layout.Node Row(string hitPrefix, ListRow row, int g, int r, bool on, bool dead,
         (RGBAColor32 Plain, RGBAColor32 Hover, RGBAColor32 Picked, RGBAColor32 PickedHover) grounds, Action<string> pick, bool cursor = false)
     {
-        // The row the keys are on is drawn on the hover ground (with a marker before its number), so the cursor never hides the pick's own edge.
+        // The row the keys are on is drawn on the hover ground, with a marker in the room its number keeps for it (only a host with list keys has a cursor,
+        // and it numbers its rows), so the cursor never hides the pick's own edge and never moves the row's text.
         var plain = cursor ? (on ? grounds.PickedHover : grounds.Hover) : on ? grounds.Picked : grounds.Plain;
         var hover = on ? grounds.PickedHover : grounds.Hover;
         var state = row.Kind == ListRowKind.State;
@@ -286,16 +348,15 @@ internal sealed partial class ChoiceList
             // The number pilot answer takes, as a label: the plain digits are the page keys of the terminal, so it is never a key here.
             front.Add(Layout.Builder.Text($"{(cursor ? "▸" : " ")}{number}", 12f, markInk, TextAlign.Near, TextAlign.Near).Selectable(false).WFixed(NumberWidth));
         }
-        else if (cursor)
-        {
-            front.Add(Layout.Builder.Text("▸", 12f, markInk, TextAlign.Near, TextAlign.Near).Selectable(false).WFixed(MarkWidth));
-        }
+        // The pick's edge takes its room from the row, so a row that has none keeps that room as padding: picking moves no text. A terminal (its rows are
+        // numbered) draws no edge, which would take whole cells round the row: the filled mark, the picked ground and the cursor say it there.
+        var edged = on && row.Number is null;
         var body = Layout.Builder.HStack([.. front, mark, Layout.Builder.VStack([.. text]).WithGap(2f).WStar()])
-            .WithGap(6f).Pad(RowPadX, RowPadY).WStar().HAuto().Bg(plain);
-        if (on)
+            .WithGap(6f).Pad(RowPadX + (edged ? 0f : EdgeWidth), RowPadY + (edged ? 0f : EdgeWidth)).WStar().HAuto().Bg(plain);
+        if (edged)
         {
             // The pick's edge, 3:1 or more against the ground it stands on (a control edge); the filled mark says it too.
-            body = body.Border(Contrast.Readable(Palette.Current.Link, plain, Palette.Current.Bright), 1f, 3f);
+            body = body.Border(Contrast.Readable(Palette.Current.Link, plain, Palette.Current.Bright), EdgeWidth, 3f);
         }
         if (state || dead)
         {

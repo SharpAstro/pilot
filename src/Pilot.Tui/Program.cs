@@ -657,8 +657,8 @@ while (!stop.IsCancellationRequested)
         bar.Sync(pages.Cards.Open, card => cards.NodeOf(card)?.Name, now);
         chrome.ObserveEvents(pages.Jobs, pages.Flights, designReads.Screen(pages.Sessions.Source, now, null), now);
         var cardsOver = bar.Open && (pages.Cards.HasAny || cards.CanTell && !cards.OnChatPage);
-        // A list in a panel that is not drawn holds no keys.
-        cards.Lists.Shown = cardsOver;
+        // A list that is drawn neither in the bar nor on the Notifications page holds no keys.
+        chrome.ShowLists(page, cardsOver);
         bar.RoomUnits = NotificationsHost.TerminalRoom(columns);
         var dockedBar = bar.DockedNow && cardsOver && page != PilotPage.Notifications;
         chat.CellColumns = TerminalFrame.PageColumnsWithBar(columns, bar.DockedNow, dockedBar);

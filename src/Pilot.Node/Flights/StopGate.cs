@@ -127,14 +127,14 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
                 // Space-joined, each path one shell argument, so the instruction pasted literally is a valid command.
                 var named = string.Join(" ", files.Select(Planes.PorcelainPath).Distinct(StringComparer.Ordinal).Select(ShellArg));
                 choices.Add(new CardChoice { Label = "Tell it to revert them", Verb = Verbs.Say, Target = Verbs.SessionTarget(sessionId),
-                    Args = [$"Revert these scratch edits in {flight.Worktree} with git restore --staged --worktree {named}. Then check git status is clean, and say so in your report."] });
+                    Args = [$"Revert these scratch edits in {flight.Worktree} with git restore --staged --worktree {named}. Then check git status is clean, and say so in your report."], Consequence = ChoiceConsequences.RevertLine });
             }
             else if (files.Count > 0 && files.All(l => l.StartsWith("??", StringComparison.Ordinal)))
             {
                 // Paths from the plane's root, so a name that exists in two folders is not ambiguous.
                 var named = string.Join(", ", files.Select(Planes.PorcelainPath).Distinct(StringComparer.Ordinal));
                 choices.Add(new CardChoice { Label = "Tell it to delete them", Verb = Verbs.Say, Target = Verbs.SessionTarget(sessionId),
-                    Args = [$"Delete these untracked files from {flight.Worktree}: {named}. Then check git status is clean, and say so in your report."] });
+                    Args = [$"Delete these untracked files from {flight.Worktree}: {named}. Then check git status is clean, and say so in your report."], Consequence = ChoiceConsequences.DeleteLine });
             }
             state.RaiseCard(CardBin.Ring, Kind, subject, $"{flight.Code}: a session stopped with {uncommitted}", $"it was told once to commit, revert or delete them and stopped again, so the node will not tell it a third time by itself",
                 choices,

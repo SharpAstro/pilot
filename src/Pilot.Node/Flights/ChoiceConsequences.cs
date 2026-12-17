@@ -5,8 +5,9 @@ namespace Pilot.Node.Flights;
 /// <summary>
 /// The one table of what pressing a card's choice does (#953, #955): what runs, what stops and what the person sees next, in plain words.
 /// <see cref="Put"/> is called where every write of a card's choices passes (<c>NodeState.Available</c>), so no raiser is edited one by one;
-/// a <see cref="CardChoice.Consequence"/> a raiser wrote wins. The line is keyed by verb, and by card kind or the choice's args where the verb
-/// alone does not say (<c>say</c>, <c>set</c>, <c>dismiss</c>, <c>go-around</c>, <c>answer-ask</c>). A line is one or two short full sentences,
+/// a <see cref="CardChoice.Consequence"/> a raiser wrote wins. The line is keyed by verb, and by card kind, by the choice's args or by whether its
+/// PR is a flight's where the verb alone does not say (<c>say</c>, <c>set</c>, <c>review pass</c>, <c>reboot cancel</c>, <c>fix-pr</c>): a line a
+/// person reads before pressing must be what this choice does, not what its verb usually does. A line is one or two short full sentences,
 /// within <see cref="MaxLength"/> characters, free of the words the node keeps to itself (<c>CardLint</c> holds the table to that).
 /// </summary>
 public static class ChoiceConsequences
@@ -19,14 +20,14 @@ public static class ChoiceConsequences
     {
         [Verbs.Merge] = "Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.",
         [Verbs.Land] = "Lands the flight now: its plane is removed and the flight is closed. You see it under landed flights.",
-        [Verbs.OpenPr] = "Opens a pull request from the flight's branch. You see its checks and review on the flight.",
+        [Verbs.OpenPr] = "Pushes the flight's branch and opens its pull request if it has none. You see its checks and review on the flight.",
         [Verbs.RerunChecks] = "Runs the failed checks again on the same commit. You see them pending, then passing or failing.",
         [Verbs.FixPr] = "Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.",
         [Verbs.ReviewPr] = "Starts a reviewer on the pull request at its current commit. You see its verdict on the card.",
-        [Verbs.Review] = "Starts a fresh review of the flight's pull request. You see the verdict when it is in.",
+        [Verbs.Review] = "Records the verdict on the flight's pull request; no reviewer starts. You see it on the flight.",
         [Verbs.StartReview] = "Starts a reviewer on the flight's pull request at its current commit. You see its verdict on the flight.",
         [Verbs.PostReview] = "Posts the review on the pull request as a comment. You see it there, and the fix rounds follow from it.",
-        [Verbs.AllowRound] = "Allows one more round of fixes and review. Nothing is lost; you see the next round start.",
+        [Verbs.AllowRound] = "Starts a fixer for one more round on the pull request. You see its commits, then a new review.",
         [Verbs.ClosePr] = "Closes the pull request unmerged. You see it closed on GitHub, and its work stays on the branch.",
         [Verbs.KeepPr] = "Keeps the pull request open without changes and stops asking about it. You see the card close.",
         [Verbs.PushFix] = "Pushes the fixer's commits to the pull request's branch. You see a new head and a new review.",
@@ -49,10 +50,10 @@ public static class ChoiceConsequences
         [Verbs.MoveFlight] = "Hands the flight to another node, which flies it from here. You see it there once it has arrived.",
         [Verbs.Ground] = "Holds the flight: no new leg starts until you let it fly. A leg already flying finishes.",
         [Verbs.Unground] = "Lets the flight fly again. You see its next leg start.",
-        [Verbs.Clear] = "Clears the hold on the flight. You see its next step start.",
+        [Verbs.Clear] = "Ends the flight's hold with its notes not made; no session starts. You see its pull request go on to the merge.",
         [Verbs.NoteEnd] = "Records that the notes have no end for now and lets the flight go on. You see the card close.",
         [Verbs.CiBudget] = "Answers the budget question and lets the node act on it. You see the flight push, land or split.",
-        [Verbs.ExtendBudget] = "Raises the leg's budget so its worker can go on. You see it working again.",
+        [Verbs.ExtendBudget] = "Raises the leg's budget. Its worker never stopped and works on; you see the new budget on the leg.",
         [Verbs.EndSession] = "Ends the session. Its work so far stays; you see it stopped on the list.",
         [Verbs.Stop] = "Ends the session now, and any work it has not saved is lost. You see it gone from the list.",
         [Verbs.EndStray] = "Ends the process with the command shown. It stops at once and you see the card close.",
@@ -99,17 +100,48 @@ public static class ChoiceConsequences
         ["job-untold|" + Verbs.Say] = "Tries to tell the job's owner once more. You see the card close if the words get through.",
     };
 
-    /// <summary>The line for a verb by the first arg of the choice (a setting's key, an ask's answer), where that says what happens.</summary>
+    /// <summary>The line for a verb by the first arg of the choice (a setting's key, a verdict), or the second where the first is an id (<see cref="ArgOf"/>), where that says what happens.</summary>
     private static readonly Dictionary<string, string> ByVerbAndArg = new(StringComparer.Ordinal)
     {
         [Verbs.Set + "|" + NodeSettings.MaintenanceKey] = "Turns on maintenance mode: no new flight or leg starts, and those flying finish. You see it on the status line.",
         [Verbs.Set + "|" + NodeSettings.MaintenanceEveryKey] = "Sets how often idle maintenance runs. You see the new value in settings.",
         [Verbs.Set + "|" + NodeSettings.DiskAlertGbKey] = "Changes the free space at which the node warns you. You see the new value in settings.",
+        [Verbs.Set + "|" + NodeSettings.ToastsKey] = "Stops the desktop toasts of this node. The cards stay here, and settings turns the toasts on again.",
+        [Verbs.Review + "|pass"] = "Passes the review over its findings and starts no reviewer. You see the merge offered once the checks pass.",
+        [Verbs.Reboot + "|cancel"] = "Cancels the reboot: the node ends maintenance and starts again the sessions it saved. You see them working.",
+        [Verbs.Reboot + "|done"] = "Ends maintenance after the reboot and starts again the sessions the node saved. You see them working.",
+        [Verbs.KeepFixPatch + "|" + PrReviews.HandOnArg] = "Saves the last fixer's work as a patch, clears its folder and starts a new fixer with it. You see the new fixer's commits.",
+        [Verbs.FinishLeg + "|" + LegCommander.PushedWithLease] = "Replaces origin's branch with the plane's: commits only on origin's are lost. Refused if origin has moved since. You see the leg done.",
+        [Verbs.FinishLeg + "|" + LegCommander.MergedWithOrigin] = "Merges origin's branch into the plane and pushes; nothing is overwritten. A conflict starts the leg again. You see the leg done.",
+        [Verbs.StartLeg + "|anyway"] = "Starts the leg's worker now, without what it waited for. You see it flying, or failing if that was needed.",
+        [Verbs.Setup + "|trust"] = "Marks the folder as trusted for Claude Code, so sessions can start in it. You see the card close and the start tried again.",
+        [Verbs.CiBudget + "|" + Verbs.CiContinue] = "Allows one more CI budget and lets the flight push again. You see its checks run.",
+        [Verbs.CiBudget + "|" + Verbs.CiLandGreen] = "Keeps pushes stopped and tells the watchtower to land only the legs that pass. You see the answer on the flight.",
+        [Verbs.CiBudget + "|" + Verbs.CiSplit] = "Keeps pushes stopped and tells the watchtower to split the flight into smaller ones. You see the answer on the flight.",
+        [Verbs.AnswerGrant + "|allow"] = "Lets the other node run commands here until you take that back. You see it on the nodes list.",
+        [Verbs.AnswerGrant + "|deny"] = "Refuses the other node's request; it can run nothing here. You see the card close.",
         [Verbs.AnswerAsk + "|allow"] = "Lets this one call run, and nothing else. You see the watchtower carry on with it.",
         [Verbs.AnswerAsk + "|always"] = "Lets this call run now and keeps a rule so the same kind of call is never asked again. You can revoke the rule in the chat.",
         [Verbs.AnswerAsk + "|deny"] = "Refuses the call or the question; nothing runs. The watchtower is told and works another way.",
         [Verbs.AnswerAsk + "|answer"] = "Sends this answer to the watchtower's question. You see it go on with the work.",
     };
+
+    /// <summary>The line for telling a stopped session to throw its edits away: the raiser knows which of its messages says so, and writes it on the choice.</summary>
+    public const string RevertLine = "Tells the session to revert its edits to those files; the edits are lost. You see the card close once the plane is clean.";
+
+    /// <summary>The line for telling a stopped session to delete the files it left, as <see cref="RevertLine"/>.</summary>
+    public const string DeleteLine = "Tells the session to delete the files it left; they are lost. You see the card close once the plane is clean.";
+
+    /// <summary>What <c>fix-pr</c> and <c>allow-round</c> do on a flight's own pull request: no fixer, the flight's last leg flies again.</summary>
+    private const string LastLegLine = "Starts the flight's last leg again with the findings and your answer; no fixer starts. You see its worker, then a new review.";
+
+    private const string CorrectLine = "Starts a planner that corrects this one leg; the others stay. You see the leg changed when it is done.";
+
+    private const string MergeAsIsLine = "Ends the flight's hold with its notes not made and queues the merge. You see it merged on the flight, which then lands.";
+
+    // The arg that says what the choice does: the first, or the second where the first is the id of what is answered.
+    private static string? ArgOf(CardChoice choice) =>
+        choice.Verb is Verbs.AnswerAsk or Verbs.AnswerGrant ? choice.Args.ElementAtOrDefault(1) : choice.Args.ElementAtOrDefault(0);
 
     /// <summary>
     /// Whether the verb starts a paid session (#955): a worker, a planner, a reviewer, a fixer or a watchtower, which spends tokens. The other
@@ -121,7 +153,6 @@ public static class ChoiceConsequences
         // Yes: each starts a session of its own, or lets the node start one at once.
         [Verbs.FixPr] = true,
         [Verbs.ReviewPr] = true,
-        [Verbs.Review] = true,
         [Verbs.StartReview] = true,
         [Verbs.AllowRound] = true,
         [Verbs.PlanFlight] = true,
@@ -131,11 +162,12 @@ public static class ChoiceConsequences
         [Verbs.GoAround] = true,
         [Verbs.FlyAnyway] = true,
         [Verbs.Unground] = true,
-        [Verbs.Clear] = true,
-        [Verbs.ExtendBudget] = true,
         [Verbs.RestartWatchtower] = true,
         // No: it runs in the node, on GitHub or on a session that is already running.
         [Verbs.Merge] = false,
+        [Verbs.Review] = false,
+        [Verbs.Clear] = false,
+        [Verbs.ExtendBudget] = false,
         [Verbs.Land] = false,
         [Verbs.OpenPr] = false,
         [Verbs.RerunChecks] = false,
@@ -193,7 +225,13 @@ public static class ChoiceConsequences
         [Verbs.AnswerAsk] = false,
     };
 
-    /// <summary>Whether pressing a choice of <paramref name="verb"/> starts a paid session, so its card says what that costs (<see cref="ChoiceCosts"/>).</summary>
+    /// <summary>The choices that start a paid session though their verb alone does not: <c>keep-fix-patch fix</c> hands the work to a new fixer.</summary>
+    private static bool PaidByArg(CardChoice choice) => choice.Verb == Verbs.KeepFixPatch && ArgOf(choice) == PrReviews.HandOnArg;
+
+    /// <summary>Whether pressing <paramref name="choice"/> starts a paid session, its args read too, so its card says what that costs (<see cref="ChoiceCosts"/>).</summary>
+    public static bool StartsPaidSession(CardChoice choice) => StartsPaidSession(choice.Verb) || PaidByArg(choice);
+
+    /// <summary>Whether <paramref name="verb"/> by itself starts a paid session; a choice is asked with its args (<see cref="StartsPaidSession(CardChoice)"/>).</summary>
     public static bool StartsPaidSession(string verb) => StartsPaid.TryGetValue(verb, out var paid) && paid;
 
     /// <summary>Every verb the paid-session table answers for, yes or no, which a test holds to the verbs of the consequence table.</summary>
@@ -213,20 +251,27 @@ public static class ChoiceConsequences
 
     /// <summary>
     /// The consequence line for <paramref name="choice"/> on a card of <paramref name="cardKind"/>, or null for a verb the table does not know
-    /// (the guard test fails by name on a verb a catalogued card offers with no line here).
+    /// (the guard test fails by name on a verb a catalogued card offers with no line here). <paramref name="flightsPr"/> says whether the choice's
+    /// target is a flight, or a PR a flight owns: its last leg makes the changes there, never a fixer.
     /// </summary>
-    public static string? For(CardChoice choice, string? cardKind)
+    public static string? For(CardChoice choice, string? cardKind, bool flightsPr = false)
     {
         if (cardKind is not null && ByKindAndVerb.TryGetValue($"{cardKind}|{choice.Verb}", out var byKind))
         {
             return byKind;
         }
-        if (choice.Args.Length > 0 && ByVerbAndArg.TryGetValue($"{choice.Verb}|{choice.Args[0]}", out var byArg))
+        if (ArgOf(choice) is { } arg && ByVerbAndArg.TryGetValue($"{choice.Verb}|{arg}", out var byArg))
         {
             return byArg;
         }
         switch (choice.Verb)
         {
+            case Verbs.FixPr or Verbs.AllowRound when flightsPr:
+                return LastLegLine;
+            case Verbs.PlanFlight when choice.Args.Any(a => a.StartsWith(Verbs.CorrectArg, StringComparison.OrdinalIgnoreCase)):
+                return CorrectLine;
+            case Verbs.Merge when choice.Args.Contains(LegCommander.MergeAsIs):
+                return MergeAsIsLine;
             case Verbs.GoAround:
                 return GoAroundLine;
             case Verbs.Dismiss:
@@ -250,19 +295,20 @@ public static class ChoiceConsequences
     /// <summary>Every line in the table, for the lint over the words.</summary>
     public static IEnumerable<string> AllLines() =>
         ByVerb.Values.Concat(ByKindAndVerb.Values).Concat(ByVerbAndArg.Values)
-            .Concat([GoAroundLine, DismissWithReason, DismissPlain]);
+            .Concat([GoAroundLine, DismissWithReason, DismissPlain, RevertLine, DeleteLine, LastLegLine, CorrectLine, MergeAsIsLine]);
 
     /// <summary>
     /// <paramref name="choices"/> with each one's <see cref="CardChoice.Consequence"/> filled from the table where the raiser wrote none. The
-    /// same array comes back when nothing changed, so a comparison against the stored choices stays stable.
+    /// same array comes back when nothing changed, so a comparison against the stored choices stays stable. <paramref name="flightOf"/> answers the
+    /// flight a target names or the one that owns its PR, null for none.
     /// </summary>
-    public static CardChoice[] Put(CardChoice[] choices, string? cardKind)
+    public static CardChoice[] Put(CardChoice[] choices, string? cardKind, Func<string, FlightRow?>? flightOf = null)
     {
         CardChoice[]? result = null;
         for (var i = 0; i < choices.Length; i++)
         {
             var choice = choices[i];
-            if (choice.Consequence is { Length: > 0 } || ChoiceStatus.IsChip(choice.Status) || For(choice, cardKind) is not { } line)
+            if (choice.Consequence is { Length: > 0 } || ChoiceStatus.IsChip(choice.Status) || For(choice, cardKind, choice.Verb is Verbs.FixPr or Verbs.AllowRound && flightOf?.Invoke(choice.Target) is not null) is not { } line)
             {
                 continue;
             }

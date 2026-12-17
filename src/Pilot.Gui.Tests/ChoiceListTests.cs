@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using DIR.Lib;
 using Layout = DIR.Lib.Layout;
@@ -31,6 +32,12 @@ public sealed class ChoiceListTests(Xunit.ITestOutputHelper output)
             Choice("Start a fresh worker", "The old worker stops and a new one starts the leg again.", "About 80k tokens, $1.40 on Opus.", recommended),
             Choice("Retire the leg", "The leg is dropped and the flight goes on without it."),
         ],
+    };
+
+    private static CardRow TwoButtons() => ThreeOptions() with
+    {
+        Id = "c3", Title = "PIL1/leg is over its budget", Summary = "The worker of PIL1/leg is past its budget and works on.",
+        Choices = [Choice("Raise the budget", "Its worker never stopped."), Choice("Start it again", "A fresh worker flies it.", "About 80k tokens.")],
     };
 
     private static CardRow TwoQuestions() => new()
@@ -89,6 +96,25 @@ public sealed class ChoiceListTests(Xunit.ITestOutputHelper output)
 
         public System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> Arrange() =>
             Layout.Engine.Arrange(View.Tree(Screen), new Rect<float>(0, 0, Width, _renderer.Height), new PixelMeasureContext<RgbaImage>(_renderer, SessionsCapture.FontPath, 1f));
+
+        /// <summary>The panel as the window arranges it (its bold face measured), from a real draw.</summary>
+        public ImmutableArray<Layout.ArrangedNode<float>> Drawn()
+        {
+            var seen = ImmutableArray<Layout.ArrangedNode<float>>.Empty;
+            View.Arranged = nodes => seen = nodes;
+            Draw();
+            return seen;
+        }
+
+        /// <summary><paramref name="card"/> drawn closed, as the panel keeps it while the pointer is over it (the Notifications page draws a closed card as one line, with no list).</summary>
+        public ImmutableArray<Layout.ArrangedNode<float>> Closed(CardRow card) =>
+            Layout.Engine.Arrange(View.PanelCard(card, null, closed: true), new Rect<float>(0, 0, Width, _renderer.Height), new PixelMeasureContext<RgbaImage>(_renderer, SessionsCapture.FontPath, 1f));
+
+        public void Save(string folder, string name)
+        {
+            Draw();
+            File.WriteAllBytes(Path.Combine(folder, name + ".png"), PngWriter.Encode(_renderer.Surface.Pixels, Width, (int)_renderer.Height));
+        }
 
         public void Click(string action) =>
             Draw().First(r => r.Result is HitResult.ButtonHit b && b.Action == action).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
@@ -233,6 +259,118 @@ public sealed class ChoiceListTests(Xunit.ITestOutputHelper output)
 
         Actions(regions).ShouldNotContain(a => a.Contains(":pick:", StringComparison.Ordinal));
         rig.Answers.ShouldBeEmpty();
+        Marked(rig.Drawn()).ShouldBe(["Nudge it to finish"], "what was pressed, not the recommended row");
+    }
+
+    // The first line of each row marked as picked (●), in order.
+    private static string[] Marked(ImmutableArray<Layout.ArrangedNode<float>> arranged)
+    {
+        var texts = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).Select(a => (a.Bounds, ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value)).ToList();
+        return [.. texts.Where(t => t.Value == "●").Select(m => string.Concat(texts.Where(t => t.Bounds.X > m.Bounds.X && MathF.Abs(t.Bounds.Y - m.Bounds.Y) < 4f).OrderBy(t => t.Bounds.X).Select(t => t.Value)).Trim())];
+    }
+
+    private static CardRow Underway(CardRow card, string choice) => card with { Answering = new CardAnswering { Choice = choice, By = "cli", At = Now } };
+
+    [Fact]
+    public void AQuestionCardWhoseAnswerWasSentFromHereKeepsThePersonsPicksMarked()
+    {
+        using var rig = With(TwoQuestions());
+        rig.Click("card:c2:pick:1:2");
+        rig.Click("card:c2:1");
+
+        rig.Screen = CardsScreen.From([Underway(TwoQuestions(), "Answer in your own words")], null, Now);
+
+        Marked(rig.Drawn()).ShouldBe(["remind it first (recommended)", "wait for the review too"]);
+    }
+
+    [Fact]
+    public void AnAnswerComposedInAnotherClientMarksNoRowAndOneOfARealButtonMarksWhatItSends()
+    {
+        using var elsewhere = With(Underway(TwoQuestions(), "Answer in your own words"));
+        Marked(elsewhere.Drawn()).ShouldBeEmpty("which options it answered is not known here");
+
+        var two = TwoQuestions();
+        var pick = new CardChoice { Label = "Pick every recommended option", Verb = Verbs.FixPr, Target = "pr/SharpAstro/pilot#888", Args = [string.Join('\n', (two.Questions ?? []).Select(q => q.Options[0].Answer))] };
+        using var button = With(Underway(two with { Choices = [pick, .. two.Choices] }, pick.Label));
+        Marked(button.Drawn()).ShouldBe(["remind it first (recommended)", "mark it done when its check passes"]);
+    }
+
+    [Fact]
+    public void AClosedCardMarksTheChoiceItsOutcomeNamesAndNothingWhenItDoesNot()
+    {
+        using var rig = With(ThreeOptions());
+        rig.Draw();
+
+        var unanswered = rig.Closed(ThreeOptions() with { State = CardState.Closed, Outcome = "the leg finished" });
+        ArrangedText.Runs(unanswered).Count(t => t == "○").ShouldBe(3, "the list is drawn, each row unmarked");
+        Marked(unanswered).ShouldBeEmpty("nobody chose the recommended row");
+        Marked(rig.Closed(TwoQuestions() with { State = CardState.Closed, Outcome = "the PR merged" })).ShouldBeEmpty();
+        var chosen = rig.Closed(ThreeOptions() with { State = CardState.Closed, Outcome = "Retire the leg" });
+        Marked(chosen).ShouldBe(["Retire the leg"], ArrangedText.Concat(chosen));
+    }
+
+    [Fact]
+    public void AClickInTheWindowPicksTheRowAndMovesNoTextAndDrawsNoKeyCursor()
+    {
+        using var rig = With(ThreeOptions());
+        // Everything above the action, whose own label follows the pick.
+        var actionTop = rig.Draw().First(r => r.Result is HitResult.ButtonHit { Action: "card:c1:2" }).Y;
+        (string, Rect<float>)[] Labels(ImmutableArray<Layout.ArrangedNode<float>> a) =>
+            [.. a.Where(n => n.Bounds.Y < actionTop && n.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: not ("●" or "○") } }).Select(n => (((Layout.Content.Text)((Layout.Node.Leaf)n.Node).Content).Value, n.Bounds))];
+        var before = Labels(rig.Drawn());
+
+        rig.Click("card:c1:pick:0:2");
+
+        var after = rig.Drawn();
+        Labels(after).ShouldBe(before);
+        Marked(after).ShouldBe(["Nudge it to finish"]);
+        ArrangedText.Runs(after).ShouldNotContain(t => t.StartsWith("▸", StringComparison.Ordinal));
+        rig.View.Lists.KeysOn.ShouldBeNull("the window has no list keys");
+    }
+
+    [Fact]
+    public void PicksAndWordsOfACardThatIsGoneAreDropped()
+    {
+        using var rig = With(TwoQuestions());
+        rig.Click("card:c2:pick:0:3");
+        rig.View.Lists.WordsOf("c2", "q0").Text = "my words";
+        rig.Draw();
+        rig.View.Lists.Kept.ShouldBeGreaterThan(0);
+
+        rig.Screen = CardsScreen.From([ThreeOptions()], null, Now);
+        rig.Draw();
+
+        rig.View.Lists.Kept.ShouldBe(0);
+    }
+
+    [Fact]
+    public void AButtonOrARowThatAsksForWordsSaysWhatItDoesAndCosts()
+    {
+        var words = Choice("Answer in your own words", "Starts the last leg again with your answer.", "About 80k tokens.", asksFor: "Your answer");
+        using var button = With(ThreeOptions() with { Choices = [Choice("Retire it", "The leg is dropped."), words] });
+        ArrangedText.Concat(button.Drawn()).ShouldContain("Starts the last leg again with your answer. About 80k tokens.");
+
+        using var row = With(ThreeOptions() with { Choices = [.. ThreeOptions().Choices, words] });
+        ArrangedText.Concat(row.Drawn()).ShouldContain("Starts the last leg again with your answer.");
+
+        var two = TwoQuestions();
+        using var question = With(two with { Choices = [two.Choices[0] with { Consequence = words.Consequence, Cost = words.Cost }] });
+        ArrangedText.Concat(question.Drawn()).ShouldContain("Starts the last leg again with your answer.");
+    }
+
+    [Fact]
+    public void TheLabelsAreDrawnInTheShippedBoldFace()
+    {
+        using var rig = With(ThreeOptions());
+        var bold = PilotWidgetBase<RgbaImage>.BoldFaceOf(SessionsCapture.FontPath).ShouldNotBeNull("the bold face is shipped beside the UI face");
+        rig.View.Ui.BoldFontPath.ShouldBe(bold);
+
+        // Every page of the window has it, from the one face the host sets.
+        var chrome = new PilotChrome<RgbaImage>(new RgbaImageRenderer(1, 1), new SessionsView<RgbaImage>(new RgbaImageRenderer(1, 1))) { FontPath = SessionsCapture.FontPath };
+        chrome.Cards.Ui.BoldFontPath.ShouldBe(bold);
+        chrome.NotificationsPage.Ui.BoldFontPath.ShouldBe(bold);
+        chrome.NotificationsLayer.Ui.BoldFontPath.ShouldBe(bold);
+        chrome.Ideas.Ui.BoldFontPath.ShouldBe(bold);
     }
 
     // ---- looks ----
@@ -318,11 +456,19 @@ public sealed class ChoiceListTests(Xunit.ITestOutputHelper output)
             {
                 foreach (var width in new[] { 420, 900 })
                 {
-                    const int height = 1500;
-                    using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
-                    var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
-                    view.Render(CardsScreen.From([ThreeOptions(), TwoQuestions()], null, Now), new RectF32(0, 0, width, height));
-                    File.WriteAllBytes(Path.Combine(folder, $"choice-list-{(night ? "night" : "day")}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
+                    var tag = $"{(night ? "night" : "day")}-{width}";
+                    using (var rig = new Rig(width, 1300) { Screen = CardsScreen.From([ThreeOptions(), TwoButtons(), TwoQuestions()], null, Now) })
+                    {
+                        rig.Save(folder, $"pil953-after-{tag}");
+                    }
+                    // After a click on another row, with the own-words box of one question open and typed in.
+                    using (var rig = new Rig(width, 1300) { Screen = CardsScreen.From([ThreeOptions(), TwoButtons(), TwoQuestions()], null, Now) })
+                    {
+                        rig.Click("card:c1:pick:0:2");
+                        rig.Click("card:c2:pick:0:3");
+                        rig.View.Lists.WordsOf("c2", "q0").Text = "restart it, but only after the reminder";
+                        rig.Save(folder, $"pil953-after-picked-{tag}");
+                    }
                 }
             }
             finally

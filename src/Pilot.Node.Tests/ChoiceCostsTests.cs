@@ -43,14 +43,23 @@ public sealed class ChoiceCostsTests
             [new SpendMessage(message ?? $"{session}-m", usage, Start, model, "high")], Start);
     }
 
+    // A PR-target's flight: none, unless a test says PIL1 owns PR 7.
+    private FlightRow? FlightOf(string target) => target.StartsWith("flight/", StringComparison.Ordinal) ? Flight(target.Split('/')[1]) : target == _ownedPr ? Flight("PIL1") : null;
+
+    private string? _ownedPr;
+
+    // A session of a role that flies no flight: a PR's reviewer or fixer, a watchtower.
+    private void SpendAlone(string session, string role, long output) =>
+        _ledger.Record(session, session, SessionRoleInfo.AdHoc, role, 0, [new SpendMessage($"{session}-m", new MessageUsage(0, 0, 0, output), Start, Opus, "high")], Start);
+
     private ChoiceCosts.Facts Facts(UsageRow? usage = null) =>
-        new(code => Flight(code), code => [.. _legs.Where(l => l.Flight == code)], usage);
+        new(FlightOf, code => [.. _legs.Where(l => l.Flight == code)], usage);
 
     private static CardChoice Redo(string flight, string leg) => new() { Label = "Redo it", Verb = Verbs.GoAround, Target = Verbs.LegTarget(flight, leg) };
 
     private string? Line(ChoiceCosts costs, CardChoice choice, UsageRow? usage = null)
     {
-        costs.Refresh(code => [.. _legs.Where(l => l.Flight == code)]);
+        costs.Refresh(() => _legs);
         return costs.Line(choice, "worker-ended", Facts(usage));
     }
 
@@ -177,6 +186,65 @@ public sealed class ChoiceCostsTests
         Line(Costs(), merge).ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData(Verbs.ReviewPr, "reviewer", "reviews")]
+    [InlineData(Verbs.FixPr, "fixer", "fixer runs")]
+    [InlineData(Verbs.RestartWatchtower, "watchtower", "watchtower runs")]
+    public void TheMedianOfARoleCountsItsSessionsThatFlyNoFlight(string verb, string role, string words)
+    {
+        SpendAlone("a", role, 100_000);
+        SpendAlone("b", role, 200_000);
+        SpendAlone("c", role, 300_000);
+
+        var line = Line(Costs(), new CardChoice { Label = "Start it", Verb = verb, Target = "pr/SharpAstro/pilot#7" });
+
+        line.ShouldNotBeNull().ShouldStartWith("About 200k tokens (~$");
+        line.ShouldEndWith($"the median of earlier {words}.");
+    }
+
+    [Theory]
+    [InlineData(Verbs.FixPr, "pr/SharpAstro/pilot#7")]
+    [InlineData(Verbs.AllowRound, "flight/PIL1")]
+    public void ARedoOfAFlightsLastLegIsPricedFromThatLegsLastRunWithTheFlightsTotal(string verb, string target)
+    {
+        _ownedPr = "pr/SharpAstro/pilot#7";
+        _legs.Add(Leg("PIL1", "first") with { Order = 1 });
+        _legs.Add(Leg("PIL1", "last", state: LegState.Done) with { Order = 2 });
+        Spend("s0", "PIL1", "first", round: 0, output: 300_000);
+        Spend("s1", "PIL1", "last", round: 0, output: 100_000);
+        SpendAlone("f", "fixer", 900_000);
+
+        var line = Line(Costs(), new CardChoice { Label = "Redo it", Verb = verb, Target = target });
+
+        line.ShouldBe("About 100k tokens (~$2.00) on Opus, like its last run. PIL1 has used $8.00 so far.");
+    }
+
+    [Fact]
+    public void TheChoicesArgsSayWhetherItStartsAPaidSession()
+    {
+        SpendAlone("f", "fixer", 100_000);
+        Spend("r", "PIL1", "a", round: 0, output: 100_000, role: "reviewer");
+        var costs = Costs();
+
+        Line(costs, new CardChoice { Label = "Pass with notes", Verb = Verbs.Review, Target = "flight/PIL1", Args = ["pass"] }).ShouldBeNull();
+        Line(costs, new CardChoice { Label = "Land it without the notes", Verb = Verbs.Clear, Target = "flight/PIL1" }).ShouldBeNull();
+        Line(costs, new CardChoice { Label = "Keep as a patch", Verb = Verbs.KeepFixPatch, Target = "pr/SharpAstro/pilot#7" }).ShouldBeNull();
+        Line(costs, new CardChoice { Label = "Hand to a new fixer", Verb = Verbs.KeepFixPatch, Target = "pr/SharpAstro/pilot#7", Args = [PrReviews.HandOnArg] }).ShouldNotBeNull().ShouldStartWith("About 100k tokens");
+    }
+
+    [Fact]
+    public void TheStateFindsTheFlightThatOwnsThePrSoItsCardSaysTheLastLegFliesAgain()
+    {
+        var state = new NodeState(new InMemoryJournal(), _time);
+        state.PutFlight(Flight("PIL1") with { PullRequest = 7, PullRequestUrl = "https://github.com/SharpAstro/pilot/pull/7" });
+        CardChoice Fix(int pr) => new() { Label = "Redo the last leg", Verb = Verbs.FixPr, Target = Verbs.PrTarget("SharpAstro/pilot", pr) };
+
+        string? Said(int pr) => state.RaiseCard(CardBin.ForYou, "pr-fix-failed", Verbs.PrTarget("SharpAstro/pilot", pr), "It could not start", "detail", [Fix(pr)]).Choices.Single().Consequence;
+
+        Said(7).ShouldNotBeNull().ShouldContain("no fixer starts");
+        Said(77).ShouldNotBeNull().ShouldStartWith("Starts a fixer");
+    }
+
     [Fact]
     public void BeforeTheFirstRefreshThereIsNoLine()
     {
@@ -240,13 +308,13 @@ public sealed class ChoiceCostsTests
         Spend("s0", "PIL1", "parser", round: 0, output: 100_000);
         var costs = Costs();
 
-        costs.Refresh(code => [.. _legs.Where(l => l.Flight == code)]).ShouldBeTrue();
-        costs.Refresh(code => [.. _legs.Where(l => l.Flight == code)]).ShouldBeFalse();
+        costs.Refresh(() => _legs).ShouldBeTrue();
+        costs.Refresh(() => _legs).ShouldBeFalse();
         // The same message again with the same usage is no change; one that grew is.
         Spend("s0", "PIL1", "parser", round: 0, output: 100_000);
-        costs.Refresh(code => [.. _legs.Where(l => l.Flight == code)]).ShouldBeFalse();
+        costs.Refresh(() => _legs).ShouldBeFalse();
         Spend("s0", "PIL1", "parser", round: 0, output: 100_001);
-        costs.Refresh(code => [.. _legs.Where(l => l.Flight == code)]).ShouldBeTrue();
+        costs.Refresh(() => _legs).ShouldBeTrue();
     }
 
     [Fact]

@@ -6,8 +6,8 @@ namespace Pilot.Node.Flights;
 
 /// <summary>
 /// What a choice that starts a paid session costs, in words (#955): the tokens and dollars of the last round of its leg, else the median of the
-/// role's earlier runs on legs of the same size, else no number; the model in a word; what the flight has used so far; and the week once it is
-/// past <see cref="ReviewPlan.LightSevenDayPercent"/> %. Which verbs start a paid session is <see cref="ChoiceConsequences.StartsPaidSession"/>'s.
+/// role's earlier runs on legs of the same size (of every run of the role, a PR's reviewer or fixer and a watchtower included, where there are too few), else no number; the model in a word; what the flight has used so far; and the week once it is
+/// past <see cref="ReviewPlan.LightSevenDayPercent"/> %. Which choices start a paid session is <see cref="ChoiceConsequences"/>'s to say.
 /// <para>
 /// The figures come from <see cref="SpendLedger.Sessions"/>, one sum per session kept as messages arrive, and are worked into an
 /// <see cref="Index"/> by <see cref="Refresh"/>, off the node's lock and only when the ledger's <see cref="SpendLedger.Version"/> moved. A
@@ -17,8 +17,8 @@ namespace Pilot.Node.Flights;
 /// </summary>
 public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvider time)
 {
-    /// <summary>What the line reads of the node besides the index: a flight and its legs, and the account's usage. Given by the caller, which holds the node's lock.</summary>
-    public readonly record struct Facts(Func<string, FlightRow?> Flight, Func<string, IReadOnlyList<LegRow>> Legs, UsageRow? Usage);
+    /// <summary>What the line reads of the node besides the index: the flight a target names or the one that owns its PR, a flight's legs, and the account's usage. Given by the caller, which holds the node's lock.</summary>
+    public readonly record struct Facts(Func<string, FlightRow?> FlightOf, Func<string, IReadOnlyList<LegRow>> Legs, UsageRow? Usage);
 
     /// <summary>One run of a role: a round of a leg's worker, or one session of another role.</summary>
     private sealed record Run(long Tokens, long Twentieths, string? Model, int Round, DateTimeOffset At);
@@ -51,10 +51,10 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
 
     /// <summary>
     /// Works the ledger into the index when it changed since the last time (or there is none yet). Call it off the node's lock: it asks
-    /// <paramref name="legsOf"/> for each flight's legs, which takes it.
+    /// <paramref name="allLegs"/> once for the legs, which takes it.
     /// </summary>
     /// <returns>Whether the index was rebuilt, so the open cards are worth reading again.</returns>
-    public bool Refresh(Func<string, IReadOnlyList<LegRow>> legsOf)
+    public bool Refresh(Func<IReadOnlyList<LegRow>> allLegs)
     {
         var version = ledger.Version;
         if (_index is { } held && held.Version == version)
@@ -62,14 +62,15 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
             return false;
         }
         var sessions = ledger.Sessions();
-        var sizes = new Dictionary<string, Dictionary<string, int>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var flight in sessions.Where(s => s.Flight is not null && s.Leg is not null).Select(s => s.Flight ?? "").Distinct(StringComparer.OrdinalIgnoreCase))
+        var sizes = new Dictionary<(string Flight, string Leg), int>();
+        foreach (var leg in allLegs())
         {
-            sizes[flight] = legsOf(flight).ToDictionary(l => l.Name, l => l.Checklist.Length, StringComparer.Ordinal);
+            sizes[(leg.Flight.ToUpperInvariant(), leg.Name)] = leg.Checklist.Length;
         }
 
-        // A run is a round of a leg's worker (its validator and ticker are other roles), else one session.
-        var runs = sessions.Where(s => s.Tokens > 0 && s.Flight is not null)
+        // A run is a round of a leg's worker (its validator and ticker are other roles), else one session. One of no flight (a PR's reviewer or fixer,
+        // a watchtower) has "" for its flight: it counts in its role's median, and is no flight's last run.
+        var runs = sessions.Where(s => s.Tokens > 0)
             .GroupBy(s => (Flight: (s.Flight ?? "").ToUpperInvariant(), Leg: s.Leg ?? "", s.Role, Which: s.Leg is null ? s.Session : s.Round.ToString(CultureInfo.InvariantCulture)))
             .Select(g =>
             {
@@ -80,7 +81,7 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
             .ToList();
 
         var last = new Dictionary<string, Run>(StringComparer.Ordinal);
-        foreach (var group in runs.GroupBy(r => Key(r.Flight, r.Leg, r.Role)))
+        foreach (var group in runs.Where(r => r.Flight.Length > 0).GroupBy(r => Key(r.Flight, r.Leg, r.Role)))
         {
             // The last round of a leg is the highest; for a role with no leg, the latest session.
             last[group.Key] = group.OrderBy(r => r.Leg.Length > 0 ? r.Run.Round : 0).ThenBy(r => r.Run.At).Last().Run;
@@ -90,8 +91,8 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
         foreach (var role in runs.GroupBy(r => r.Role))
         {
             medians[(role.Key, -1)] = new Median(MedianOf(role.Select(r => r.Run.Tokens)), MedianOf(role.Select(r => r.Run.Twentieths)), BySize: false);
-            var sized = role.Where(r => r.Leg.Length > 0 && sizes.TryGetValue(r.Flight, out var legs) && legs.ContainsKey(r.Leg))
-                .GroupBy(r => Bucket(sizes[r.Flight][r.Leg]));
+            var sized = role.Where(r => r.Leg.Length > 0 && sizes.ContainsKey((r.Flight, r.Leg)))
+                .GroupBy(r => Bucket(sizes[(r.Flight, r.Leg)]));
             foreach (var bucket in sized.Where(b => b.Count() >= MinBucketRuns))
             {
                 medians[(role.Key, bucket.Key)] = new Median(MedianOf(bucket.Select(r => r.Run.Tokens)), MedianOf(bucket.Select(r => r.Run.Twentieths)), BySize: true);
@@ -113,13 +114,17 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
         return sorted.Length == 0 ? 0 : sorted.Length % 2 == 1 ? sorted[sorted.Length / 2] : (sorted[sorted.Length / 2 - 1] + sorted[sorted.Length / 2]) / 2;
     }
 
-    /// <summary>The ledger role of the session a verb starts; null for a verb that starts none.</summary>
-    private static string? RoleOf(string verb) => verb switch
+    // Whether the choice starts the flight's last leg again rather than a session of its own: a fix or one more round on a flight's own PR.
+    private static bool StartsLastLeg(string verb, FlightRow? flight) => flight is not null && (verb is Verbs.FixPr or Verbs.AllowRound);
+
+    /// <summary>The ledger role of the session a verb starts; null for a verb that starts none. <paramref name="flight"/> is the one its target names or that owns its PR.</summary>
+    private static string? RoleOf(string verb, FlightRow? flight) => verb switch
     {
-        Verbs.StartLeg or Verbs.GoAround or Verbs.ExtendBudget or Verbs.FlyAnyway or Verbs.Unground or Verbs.Clear => "worker",
+        _ when StartsLastLeg(verb, flight) => "worker",
+        Verbs.StartLeg or Verbs.GoAround or Verbs.FlyAnyway or Verbs.Unground => "worker",
         Verbs.PlanFlight or Verbs.PlanLeg or Verbs.PlanIdea => "planner",
-        Verbs.Review or Verbs.StartReview or Verbs.ReviewPr => "reviewer",
-        Verbs.FixPr or Verbs.AllowRound => "fixer",
+        Verbs.StartReview or Verbs.ReviewPr => "reviewer",
+        Verbs.FixPr or Verbs.AllowRound or Verbs.KeepFixPatch => "fixer",
         Verbs.RestartWatchtower => "watchtower",
         _ => null,
     };
@@ -168,15 +173,22 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
     /// <summary>The cost line of <paramref name="choice"/>, or null for one that starts no paid session (or before the first <see cref="Refresh"/>).</summary>
     public string? Line(CardChoice choice, string? cardKind, Facts facts)
     {
-        if (_index is not { } index || !ChoiceConsequences.StartsPaidSession(choice.Verb) || ChoiceStatus.IsChip(choice.Status) || RoleOf(choice.Verb) is not { } role)
+        if (_index is not { } index || !ChoiceConsequences.StartsPaidSession(choice) || ChoiceStatus.IsChip(choice.Status))
         {
             return null;
         }
-        var (code, legName) = Parse(choice.Target);
-        var flight = code is null ? null : facts.Flight(code);
+        var (named, legName) = Parse(choice.Target);
+        var flight = facts.FlightOf(choice.Target);
+        if (RoleOf(choice.Verb, flight) is not { } role)
+        {
+            return null;
+        }
+        // A PR's target names no flight; the one that owns it is whose total and last leg count.
+        var code = named ?? flight?.Code;
         IReadOnlyList<LegRow> legs = code is null ? [] : facts.Legs(code);
-        // A leg the target names; for a flight's next step (Fly now, an unground) the first leg still to fly.
+        // A leg the target names; the last leg where that is what flies again; for a flight's next step (Fly now, an unground) the first leg still to fly.
         var leg = role != "worker" ? null
+            : StartsLastLeg(choice.Verb, flight) ? legs.OrderBy(l => l.Order).LastOrDefault()
             : legName is not null ? legs.FirstOrDefault(l => l.Name == legName)
             : legs.OrderBy(l => l.Order).FirstOrDefault(l => l.State is LegState.Planned or LegState.Failed);
         var key = code is null ? null : Key(code, role == "worker" ? leg?.Name ?? "" : "", role);
@@ -186,8 +198,11 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
         {
             "worker" => leg is not null ? models.WorkerFor(leg.Model, leg.Effort, leg.GoArounds + 1).Model : models.Model(RoleModels.Worker),
             "planner" => models.Model(RoleModels.Planner),
+            "reviewer" when code is null => models.Model(RoleModels.Reviewer),
             "reviewer" => models.ReviewerModelFor(ReviewDepth.Standard, (flight?.ReviewRounds?.Length ?? 0) + 1, legs.OrderBy(l => l.Order).LastOrDefault()?.Model),
             "watchtower" => models.Model(RoleModels.Watchtower),
+            // A PR's fixer runs on the worker's model (PrReviews.Fixer).
+            "fixer" => models.Model(RoleModels.Worker),
             _ => null,
         } ?? last?.Model;
 

@@ -363,9 +363,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     /// <summary>
     /// Whether each row of a choice list says its number, the one <c>pilot answer</c> takes (a question's option: its tag, <c>1A</c>): pilot-tui sets it,
-    /// where the list is chosen by keys and a person may answer from another terminal. The window draws no numbers.
+    /// where the list is chosen by keys and a person may answer from another terminal. The window draws no numbers and has no list keys, so it draws no cursor.
     /// </summary>
-    public bool NumberRows { get; set; }
+    public bool NumberRows { get => _lists.HasKeys; set => _lists.HasKeys = value; }
 
     /// <summary>The choice list of the panel: a test picks a row and types in its box through it.</summary>
     internal ChoiceList Lists => _lists;
@@ -377,7 +377,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var keys = ChoiceList.KeysOf(card);
         var wordsAt = Array.FindIndex(card.Choices, c => c.AsksFor is not null);
         string? Numbered(string number) => NumberRows ? number : null;
-        ListRow? WordsRow() => wordsAt < 0 ? null : new ListRow(keys[wordsAt], ChoiceList.WordsLabel, null, null, false, ListRowKind.Words, card.Choices[wordsAt].Label) { Number = Numbered((wordsAt + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)) };
+        ListRow? WordsRow() => wordsAt < 0 ? null : new ListRow(keys[wordsAt], ChoiceList.WordsLabel, card.Choices[wordsAt].Consequence, card.Choices[wordsAt].Cost, false, ListRowKind.Words, card.Choices[wordsAt].Label) { Number = Numbered((wordsAt + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)) };
         var questions = card.Questions is { Length: > 0 } asked && wordsAt >= 0 ? asked : null;
         var groups = new List<ListGroup>();
         if (questions is not null)
@@ -397,18 +397,39 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             var rows = card.Choices.Select((c, i) => (IsChip(c.Status) || c.Status == ChoiceStatus.Unavailable
                     ? new ListRow(keys[i], StatusLabel(c, card.Detail, WrappedNoteFits), c.Status == ChoiceStatus.Unavailable ? c.Note : null, null, false, ListRowKind.State)
                     : c.AsksFor is not null
-                        ? new ListRow(keys[i], ChoiceList.WordsLabel, null, null, false, ListRowKind.Words, c.Label)
+                        ? new ListRow(keys[i], ChoiceList.WordsLabel, c.Consequence, c.Cost, false, ListRowKind.Words, c.Label)
                         : new ListRow(keys[i], StatusLabel(c, card.Detail, WrappedNoteFits),
                             string.Join(' ', new[] { c.Hint is { Length: > 0 } hint && hint != c.Label ? hint : null, c.Consequence }.Where(t => !string.IsNullOrWhiteSpace(t))), c.Cost, c.Recommended, ListRowKind.Option))
                 with { Number = Numbered((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)) });
             groups.Add(new ListGroup("c", null, ChoiceList.Ordered(rows)));
         }
-        var deadPick = answering is null ? null : keys.Where((_, i) => card.Choices[i].Label == answering.Choice).FirstOrDefault();
-        var spec = new ChoiceListSpec(card.Id, $"card:{card.Id}", groups)
+        if (answering is null && Presses.RefusedOf(pressKey) is { Length: > 0 })
+        {
+            _lists.NotSent(pressKey);
+        }
+        // What was answered, by the answer underway or by the outcome the card closed with: the choice of that label, or none.
+        var answered = Array.FindIndex(card.Choices, c => c.Label == (answering?.Choice ?? card.Outcome));
+        string? AnsweredRow(ListGroup group)
+        {
+            if (answered < 0 || questions is null)
+            {
+                return answered < 0 ? null : keys[answered];
+            }
+            if (answered == wordsAt)
+            {
+                // A composed answer goes through the own-words choice, whatever was picked: the picks are known only where they were sent from here.
+                return _lists.WasSent(pressKey) ? _lists.Selected(pressKey, group) : null;
+            }
+            // A button of another client that answers some or all of the questions: each option whose words it sends.
+            var said = (card.Choices[answered].Args.FirstOrDefault() ?? "").Split('\n');
+            return questions.SelectMany(q => q.Options).Where(o => said.Contains(o.Answer, StringComparer.Ordinal)).Select(o => $"tag:{o.Tag}").FirstOrDefault(key => group.Rows.Any(r => r.Key == key));
+        }
+        // Kept by the press key, which names the card's node: two nodes' cards may share an id.
+        var spec = new ChoiceListSpec(pressKey, $"card:{card.Id}", groups)
         {
             ActionLabel = questions is null ? null : card.QuestionsAction,
             Dead = closed || answering is not null,
-            DeadPick = deadPick,
+            DeadPick = AnsweredRow,
             Beside = beside,
             Ground = fill,
             Button = (picks, label, press) =>
@@ -871,6 +892,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         screen = Visible(screen);
         _shown = screen;
         _lists.BeginFrame();
+        _lists.Keep(screen.Open.Concat(screen.Handled).Concat(screen.Merged).Select(PressKey));
         _frames.Clear();
         _cutWraps.Clear();
         if (_known.Count > KnownCards)
@@ -1669,9 +1691,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         void Put(Layout.Node button, string? label = null, bool full = false) => buttons.Add((button, full || (label is not null && Wraps(label))));
         // One or two short choices keep their buttons, each with what it does and costs in a line under it (#955); the line is never cut.
         Layout.Node Under(Layout.Node button, CardChoice choice) =>
-            ChoiceListRule.ExplanationOf(choice) is { Length: > 0 } says && !IsChip(choice.Status)
-                ? Layout.Builder.VStack(button, WrappedProse.Of(says, 11f, Contrast.Readable(Dim, fill, Bright), selectable: false)).WithGap(2f).WStar().HAuto()
-                : button;
+            IsChip(choice.Status) ? button : ChoiceList.Explained(button, choice, fill);
         bool Explained(CardChoice choice) => ChoiceListRule.ExplanationOf(choice).Length > 0 && !IsChip(choice.Status);
         // A choice's button as it is dead (the card closed, or a press with the node), the size of the live one: the one pressed says "…".
         static Layout.Node DeadChoice(string label, bool pressed) => ChoicePill(label, pressed, null, null, null, Dim, wrap: true, bg: CardBg);
@@ -1730,7 +1750,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             {
                 var words = WordsOf(card, choice);
                 lines.Add(Layout.Builder.TextInput(words, 14f, Palette.Input).RowH(28f));
-                Put(closed
+                Put(Under(closed
                     ? DeadChoice(label, false)
                     : answering is not null
                         ? DeadChoice(label, answering.Choice == choice.Label)
@@ -1746,7 +1766,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                             }
                         }, UiThemes.Current, hit: new HitResult.ButtonHit(action));
                         return shown == label ? button : button.WithTooltip(label);
-                    }, pressed => DeadChoice(label, pressed)), label);
+                    }, pressed => DeadChoice(label, pressed)), choice), label, full: Explained(choice));
                 continue;
             }
             var plainButton = closed

@@ -17,9 +17,25 @@ public sealed partial class NodeState
     /// </summary>
     private CardChoice[] Available(IReadOnlyList<CardChoice> choices, string? cardKind = null, ChoiceAvailability.Facts? facts = null)
     {
-        var put = ChoiceConsequences.Put(ChoiceAvailability.Apply(choices, facts ?? AvailabilityFacts(), cardKind), cardKind);
+        var put = ChoiceConsequences.Put(ChoiceAvailability.Apply(choices, facts ?? AvailabilityFacts(), cardKind), cardKind, FlightOfTarget);
         // A choice that starts a paid session also says what that costs (#955): read from the index built off the lock, never from the ledger here.
-        return Costs is { } costs ? costs.Put(put, cardKind, new ChoiceCosts.Facts(code => _flights.GetValueOrDefault(code), code => [.. _legs.Values.Where(l => l.Flight == code)], _usage)) : put;
+        return Costs is { } costs ? costs.Put(put, cardKind, new ChoiceCosts.Facts(FlightOfTarget, code => [.. _legs.Values.Where(l => l.Flight == code)], _usage)) : put;
+    }
+
+    // The flight a choice's target is about: the one it names (flight/CODE, flight/CODE/leg), or the one whose PR it names (pr/owner/repo#n), as
+    // PrReviews reads whose PR it is from the recorded url; null for any other target and a PR no flight owns. Under the lock.
+    private FlightRow? FlightOfTarget(string target)
+    {
+        if (target.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal))
+        {
+            return _flights.GetValueOrDefault(target[Verbs.FlightTargetPrefix.Length..].Split('/')[0]);
+        }
+        if (!target.StartsWith(Verbs.PrTargetPrefix, StringComparison.Ordinal) || target.Split('#') is not [var repo, var number])
+        {
+            return null;
+        }
+        var url = $"/{repo[Verbs.PrTargetPrefix.Length..]}/pull/{number}";
+        return _flights.Values.FirstOrDefault(f => f.PullRequestUrl is { } own && own.TrimEnd('/').EndsWith(url, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>What a choice costs (#955); wired by the node. Null for a state with no ledger, whose choices then carry no cost.</summary>
@@ -27,7 +43,7 @@ public sealed partial class NodeState
 
     /// <summary>
     /// Reads the ledger into the cost index when a message changed it (off the lock), then brings every open card's choices in line under the lock:
-    /// a card is published again only where the rounded cost text changed. Called on a usage read and a spend update, never on a timer.
+    /// a card is published again only where the rounded cost text changed. Called on a usage read and once after a look at the sessions that read new messages, never on a timer.
     /// </summary>
     internal void RefreshChoiceCosts()
     {
@@ -35,7 +51,7 @@ public sealed partial class NodeState
         {
             return;
         }
-        costs.Refresh(code => Legs(code));
+        costs.Refresh(() => Legs());
         lock (_gate)
         {
             SyncChoiceAvailability();

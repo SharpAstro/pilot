@@ -250,6 +250,7 @@ internal sealed class PilotChrome<TSurface>
         Notifications.CardButtons = ToastButtons;
         Notifications.CardPage = (card, node) => () => WholeCard(card, node);
         Notifications.EventCard = Cards.EventCard;
+        NotificationsPage.Drawing = Cards.Lists.BeginFrame;
         Cards.PageRepeats = () => Notifications.PageRepeats;
         Cards.PageGrid = () => Notifications.PageGrid;
         Cards.PageNarrow = () => Notifications.PageWidth < NotificationToast.NarrowPage;
@@ -747,6 +748,12 @@ internal sealed class PilotChrome<TSurface>
         || card.Choices.Count(c => c.Status != ChoiceStatus.Unavailable && !ChoiceStatus.IsChip(c.Status)) > shownChoices;
 
     // A staying card's toast keeps its words and carries the card's own plain choices, answered as the panel answers them (Cards.OnAnswer).
+    /// <summary>
+    /// Says where this frame draws the cards' choice lists: in the bar (<paramref name="cardsOver"/>), or on the Notifications <paramref name="page"/>, which draws the
+    /// same cards with the bar collapsed. A list that is drawn in neither holds no keys. pilot-tui calls it every frame.
+    /// </summary>
+    internal void ShowLists(PilotPage page, bool cardsOver) => Cards.Lists.Shown = cardsOver || page == PilotPage.Notifications;
+
     // A toast is a glance: where it leaves part of the card out it says so, with a link to the Notifications page, which lists the whole card
     // (the owner, 2026-11-22: "when in the toaster it should say that some parts are cropped off and provide a link").
     private Func<Layout.Node>? ToastBody(CardRow card, string? node)
