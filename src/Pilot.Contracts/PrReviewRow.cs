@@ -164,6 +164,13 @@ public sealed record PrReviewRow
     public string? DesignAnswer { get; init; }
 
     /// <summary>
+    /// Where the second read of a design question stands (pilot #1855): 1 means this review left a design question open on a PR no flight
+    /// owns, so one fresh reviewer is due to try to settle it before the owner is rung; 2 means this row is that second read. Null otherwise.
+    /// A second read is not a fix round: <see cref="FixRound"/> and <see cref="FixRoundsAllowed"/> are not touched. Optional on the wire.
+    /// </summary>
+    public int? DesignReads { get; init; }
+
+    /// <summary>
     /// Every earlier round of this PR's review (pilot #1107), oldest first, kept across the fresh review a fixer's push starts: what each
     /// reviewer said, at which head, and its answers to the points before it. Null on a PR's first review and on a row stored before this member.
     /// </summary>
