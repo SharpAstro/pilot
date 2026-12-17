@@ -537,7 +537,8 @@ public sealed partial class LegCommander
                 var labels = await tracker.LabelsAsync(flight.RepoPath, flight.Issue, cancellationToken);
                 // A read made while GitHub refused answered nothing real (no field, no labels): not taken as fresh, so the next sweep reads again,
                 // and the flight's row keeps the last values it had until GitHub answers.
-                if (GhBudget.HeldUntil() is not null)
+                // The same when GitHub could not be reached (#1934): a read with no answer is no labels, and it would be kept for 45 minutes.
+                if (GhBudget.HeldUntil() is not null || GitHubReach.IsDown)
                 {
                     return;
                 }

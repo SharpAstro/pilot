@@ -725,6 +725,14 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   REST's refusals sort through the same `MergeAnswers` table, and a rate limit is a `RateLimitedException` with its reset. A landed flight's
   issue is closed over REST (a comment, then `state=closed`) when `gh issue close` is rate limited. `FakeGitHub.RefuseGraphQl()` hands a test
   a real `GhCli` whose GraphQL answers the rate limit (`RestMergeTests`).
+- **GitHub unreachable (#1934).** A gh or git failure that only means GitHub cannot be reached (`GitHubReach.IsUnreachable`: no such host,
+  refused or reset connection, `gh timed out`, no HTTP status) is `RefusalWays.Unreachable`, not a refusal. A flight's next step (start-leg,
+  open-pr, start-review) and the review start at an unread head wait: `FlightRow.GitHubAwaySince` is stamped once, no miss is counted, nothing
+  latches and nothing rings, and every sweep asks again. `pilot status` says `waiting for GitHub to be reachable` with since when, for a holding
+  flight too (not for a flying or in-review one); the words clear when the step answers anything else. A step that stays unreachable for
+  `GitHubReach.LongOutage` (15 min) while GitHub answered other calls counts as a miss and rings at the second. When GitHub as a whole has been
+  unreachable that long, one For-you `github-unreachable` card about the node says since when and how many flights wait; they go on by themselves,
+  and the node closes the card once a call is answered after it (never just because a restarted node has seen no answer yet).
 - **Nothing left behind.** Once that card closes (dismissed, or answered), the reviewer is stopped if it still runs and
   the worktree is removed, whatever it holds (a build's output is nobody's work), at once and by a sweep every 30 s
   that a node restart cannot skip. One held open is said on a For-you `pr-review-left` card and tried again. A fresh

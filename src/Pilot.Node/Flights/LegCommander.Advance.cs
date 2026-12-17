@@ -94,6 +94,7 @@ public sealed partial class LegCommander
         using var ghScope = GhCallCounter.Scope("LegCommander.AdvanceAll");
         // A landed or archived flight is never primed again: its kept read goes (#1403), so the maps do not grow with every flight ever flown.
         ForgetLandedPrimes();
+        SweepGitHubOutageCard();
         // The peers are read and the node that keeps the Opus count is told what this one runs, so a slot freed anywhere is seen before the starts below ask.
         try
         {
@@ -182,6 +183,7 @@ public sealed partial class LegCommander
         }
         if (Due(current) is not { } due)
         {
+            ClearGitHubAway(current.Code);
             return;
         }
         if (due.Step is not { } step)
@@ -245,6 +247,7 @@ public sealed partial class LegCommander
             _rung.TryRemove(current.Code, out _);
             _missedOnce.TryRemove(current.Code, out _);
             _stepHeldUntil.TryRemove(current.Code, out _);
+            ClearGitHubAway(current.Code);
             if (step.Verb == Verbs.OpenPr)
             {
                 // The PR is open: the start-leg and start-review steps end their own line where their session starts (a later guard may still hold those).
@@ -265,6 +268,7 @@ public sealed partial class LegCommander
         if (state.Flights().FirstOrDefault(f => f.Code == current.Code) is not { State: FlightState.Flying } now
             || Due(now)?.Step is not { } still || still.Verb != step.Verb || still.Target != step.Target)
         {
+            ClearGitHubAway(current.Code);
             return;
         }
         // An open that conflicted was put to a worker already and rings no one: no ring for the owner, and no latch, so the sweep opens the PR
@@ -282,6 +286,18 @@ public sealed partial class LegCommander
                 HoldReplacesWait(current.Code, StartedLegOf(step), PauseReason(_stepHeldUntil[current.Code]), review: step.Verb == Verbs.StartReview);
             }
             return;
+        }
+        // GitHub could not be reached (#1934): the step waits and the next sweep asks again, with no miss, no latch and no ring.
+        if (result.Way == RefusalWays.Unreachable)
+        {
+            if (WaitsForGitHub(current, StartedLegOf(step), review: step.Verb == Verbs.StartReview))
+            {
+                return;
+            }
+        }
+        else
+        {
+            ClearGitHubAway(current.Code);
         }
         // PrimeAsync and the lock wait sit between the gate's ask and StartAsync's, so a reading can land in that gap (#1505): the start the
         // gate now holds is a wait, not a miss, and rings no 'could not start'.
@@ -416,6 +432,7 @@ public sealed partial class LegCommander
     {
         if (current.PullRequest is null || current.Review is not { State: not ReviewState.Reviewing, ReviewedHead: { Length: > 0 } read })
         {
+            ClearGitHubAway(current.Code);
             return false;
         }
         // PIL1478: while the CI budget stop is in force the budget card owns the decision, and a start offered here can only be refused by
@@ -443,6 +460,7 @@ public sealed partial class LegCommander
         var planeHead = head.Ok && head.Output.Trim() is { Length: > 0 } sha ? sha : current.GitHubHead;
         if (string.IsNullOrEmpty(planeHead) || string.Equals(read, planeHead, StringComparison.OrdinalIgnoreCase))
         {
+            ClearGitHubAway(current.Code);
             return false;
         }
         // A plane with changes not committed, or a merge in progress, is somebody's: the next sweep looks again.
@@ -460,6 +478,7 @@ public sealed partial class LegCommander
         {
             _missedOnce.TryRemove(current.Code, out _);
             _stepHeldUntil.TryRemove(current.Code, out _);
+            ClearGitHubAway(current.Code);
             return false;
         }
         if (result.Way == RefusalWays.RateLimited)
@@ -467,6 +486,20 @@ public sealed partial class LegCommander
             var at = time.GetUtcNow();
             _stepHeldUntil[current.Code] = result.RateLimitResetAt is { } reset && reset > at ? reset : at + GhBudget.UnknownReset;
             return false;
+        }
+        // GitHub could not be reached (#1934): the review start waits and the next sweep asks again, with no miss and no ring. FlightRow.Queued is
+        // not written (SendWaitingGoAroundsAsync clears it on a flight whose review is kept and raises its review-changes card); the line reads
+        // GitHubAwaySince.
+        if (result.Way == RefusalWays.Unreachable)
+        {
+            if (WaitsForGitHub(current, null, review: false, hold: false))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            ClearGitHubAway(current.Code);
         }
         // A push that met a merged PR was answered by the push itself: the commits go to a follow-up PR, and a start offered again would
         // meet the same refusal, so nothing rings (PIL836). Decided from what the push did (the result's way), never from the refusal's text.

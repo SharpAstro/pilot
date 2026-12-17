@@ -482,6 +482,14 @@ public sealed record FlightRow
     public string? InvestigatorHold { get; init; }
 
     /// <summary>
+    /// When the sweep first found GitHub unreachable for this flight's next step or review start (#1934); null while it answers. The flight waits and
+    /// the sweep asks again by itself, counting no miss. Nullable, and an older reader that drops it only loses the wait's line, so the store contract
+    /// does not move. Optional, so the wire version does not move.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? GitHubAwaySince { get; init; }
+
+    /// <summary>
     /// What the node says went stale about the flight (#736): the timeline since it last moved and the one-line cause, kept
     /// until it moves or its cause changes. Null while nothing is stale. Optional, so the wire version does not move.
     /// </summary>

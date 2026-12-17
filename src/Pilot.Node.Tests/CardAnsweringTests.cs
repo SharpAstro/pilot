@@ -66,6 +66,7 @@ public sealed class CardAnsweringTests
     [InlineData("digest", "Mark it read")]
     [InlineData("branch-kept", "Mark it read")]
     [InlineData("turns-outage", "Mark it read")]
+    [InlineData("github-unreachable", "Mark it read")]
     [InlineData("account-limit", "Mark it read")]
     [InlineData("model-cap", "Mark it read")]
     [InlineData("store", "I will fix it")]

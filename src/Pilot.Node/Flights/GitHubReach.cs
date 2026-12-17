@@ -10,6 +10,9 @@ namespace Pilot.Node.Flights;
 /// <remarks>The one reader of such a text is <see cref="IsUnreachable"/>; no caller matches those words itself.</remarks>
 public sealed partial class GitHubReach(TimeProvider time)
 {
+    /// <summary>How long a step may come back unreachable while GitHub answers other calls before it counts as a miss, and how long an outage goes on before the node says so on a card (#1934).</summary>
+    public static readonly TimeSpan LongOutage = TimeSpan.FromMinutes(15);
+
     /// <summary>The first failure with no answer after it, else null; and when a gh call last ended with exit 0, null before any.</summary>
     public sealed record Snapshot(DateTimeOffset? DownSince, DateTimeOffset? AnsweredAt);
 
