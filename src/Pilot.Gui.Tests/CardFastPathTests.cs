@@ -83,6 +83,36 @@ public sealed class CardFastPathTests
     }
 
     [Fact]
+    public void TheCardAToastsClickOpenedShowsUnderThePointerThatClickedIt()
+    {
+        // SE1, 2026-12-17: the toast sits at the bottom right, so the click left the pointer over the panel; the panel held still under it, and the card
+        // stood as a dot beside "1 ringing" for about 10 s while the log said it was shown.
+        using var renderer = new RgbaImageRenderer(1280, 700);
+        var chrome = Chrome(renderer);
+        chrome.Notifications.State = BarStates.Docked;
+        var before = CardsScreen.From([Card("h1") with { Bin = CardBin.Handled, State = CardState.Closed }]);
+        Draw(chrome, before, 1280);
+        var bar = chrome.CardsBounds.ShouldNotBeNull();
+        var over = (X: bar.X + bar.Width / 2f, Y: bar.Y + bar.Height - 60f);
+        // As the window's router hands it: the panel reads the pointer itself.
+        chrome.Cards.Pointer = over;
+        Draw(chrome, before, 1280);
+
+        var raised = CardsScreen.From([Card("h1") with { Bin = CardBin.Handled, State = CardState.Closed }, Card("c7")]);
+        Draw(chrome, raised, 1280);
+        chrome.ShowsLinkedCard("c7").ShouldBeFalse("a card nobody asked for waits while the pointer is over the panel");
+
+        chrome.OpenLink(Link(PilotLink.ForCard("c7"))).ShouldBeNull();
+        chrome.ShowsLinkedCard("c7").ShouldBeFalse("opened, and no frame has drawn it yet");
+        // The hand still on the mouse: a pixel's move ends the highlight before the next frame, and the card shows all the same.
+        chrome.Cards.Pointer = (over.X + 1f, over.Y);
+        chrome.HandleInput(new InputEvent.MouseMove(over.X + 1f, over.Y));
+        chrome.Cards.HighlightedCard.ShouldBeNull();
+        Draw(chrome, raised, 1280);
+        chrome.ShowsLinkedCard("c7").ShouldBeTrue();
+    }
+
+    [Fact]
     public void ACardTheFeedHeldThenClosedLeavesThePanelAndNeedYou()
     {
         // SE1, 2026-12-14: PDF613c14, opened by its link, answered at 07:53 and closed, stood open on the panel until 09:42: a closed Ring card is in
@@ -309,6 +339,26 @@ public sealed class CardFastPathTests
         var fetch = new LinkCardFetch(Link(PilotLink.ForCard("c7")), clock, "start", startedAt: 0);
         fetch.Complete(new CardLookup(Card("c7"), null));
         fetch.ShownLine().ShouldBe("link card c7 shown 5000 ms after start");
+    }
+
+    [Fact]
+    public void AFrameIsAwaitedFromTheLinksOpeningUntilItShowsTheCardOrTheTimeIsUp()
+    {
+        var clock = new StepClock();
+        var shown = new LinkCardFetch(Link(PilotLink.ForCard("c7")), clock);
+        shown.AwaitsShown.ShouldBeFalse("the link has not opened");
+        shown.NoteOpened();
+        shown.AwaitsShown.ShouldBeTrue();
+        shown.ShownLine().ShouldNotBeNull();
+        shown.AwaitsShown.ShouldBeFalse("said once");
+
+        // A window too narrow for the panel draws no card; made wider minutes later, it must not log those minutes as the click's.
+        var never = new LinkCardFetch(Link(PilotLink.ForCard("c7")), clock);
+        never.NoteOpened();
+        clock.Advance(LinkCardFetch.ShownWithin);
+        never.AwaitsShown.ShouldBeTrue();
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        never.AwaitsShown.ShouldBeFalse();
     }
 
     [Fact]
