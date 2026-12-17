@@ -74,6 +74,22 @@ public static partial class Briefs
                 text.AppendLine($"- {finding.Path}:{finding.Line} {finding.Body}");
             }
         }
+        if (review.Rounds is { Length: > 1 } rounds && rounds.OrderBy(r => r.Round).Last() is { Answers: { Length: > 0 } answers } latest)
+        {
+            // Earlier points this review answered not addressed are still open and still the fixer's work, whichever round raised them: their text, not only
+            // their ids (a second read's findings hold only its own new ones, pilot #1855).
+            var before = ReviewPoints.WithLeft(rounds.Where(r => r.Round < latest.Round)).ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
+            var open = answers.Where(a => a.Answer == "not addressed" && before.ContainsKey(a.Id)).ToList();
+            if (open.Count > 0)
+            {
+                text.AppendLine();
+                text.AppendLine("Earlier points the review answered not addressed (they are still open: make them too):");
+                foreach (var notDone in open)
+                {
+                    text.AppendLine($"- {notDone.Id}: {before[notDone.Id].Text}{(notDone.Detail.Length > 0 ? $" (the review says: {notDone.Detail})" : "")}");
+                }
+            }
+        }
         if (passed)
         {
             // A passing review's points: the ones the node acts on (ReviewFollowUp.ToMake, the list it records as tried), not those it routed to another repo or a card.

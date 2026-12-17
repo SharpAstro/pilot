@@ -72,6 +72,17 @@ public sealed partial class PrReviews
                 await DecideDesignAsync(pr, review, flight, subject, decided, cancellationToken);
                 return;
             }
+            // A question the criteria do not settle on a PR no flight owns gets one more read before it rings (pilot #1855): the sweep starts a
+            // fresh reviewer briefed to settle it once this review has ended. Not a fix round: FixRound and FixRoundsAllowed stay as they are.
+            if (flight is null && review.DesignAnswer is null && review.DesignReads != 2)
+            {
+                if (review.DesignReads != 1)
+                {
+                    state.UpdatePrReview(review, row => row with { DesignReads = 1 });
+                }
+                await Error.WriteLineAsync($"pr reviews: {pr}'s review at {CommitRefs.Short(review.Head)} asks a design question with no single reaching option; a second read settles it before the owner is rung");
+                return;
+            }
             var design = DesignDetail(questions);
             var choices = DesignChoices(subject, questions);
             var rings = DesignRings(questions);
@@ -237,6 +248,11 @@ public sealed partial class PrReviews
     /// </summary>
     public void RingNoFixer(PrRef pr, PrReviewRow review, string why)
     {
+        // A design question waiting for its second read (pilot #1855) rings after it, if it is still open: not here.
+        if ((Of(pr) ?? review) is { DesignReads: 1, DesignAnswer: null })
+        {
+            return;
+        }
         // A review that raised its own card for this reason (design, cap, offer, failed start) is not rung a second time.
         if ((Of(pr) ?? review).Raised.Any(k => k is DesignKind or FixCappedKind or FixOfferKind or FixFailedKind))
         {

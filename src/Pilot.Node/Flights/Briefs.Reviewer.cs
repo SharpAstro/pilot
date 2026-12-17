@@ -174,16 +174,17 @@ public static partial class Briefs
     }
 
     /// <summary>Every point of every earlier round, numbered, as a flight's and a PR's re-review brief both list them.</summary>
-    internal static void AppendEarlierPoints(StringBuilder text, IReadOnlyList<ReviewRound> rounds)
+    internal static void AppendEarlierPoints(StringBuilder text, IReadOnlyList<ReviewRound> rounds, bool secondRead = false)
     {
-        var points = ReviewPoints.Number(rounds);
+        var points = ReviewPoints.ToAnswer(rounds, secondRead);
+        var lastRound = rounds.Count == 0 ? 0 : rounds.Max(r => r.Round);
         var left = ReviewPoints.LeftPoints(rounds);
         text.AppendLine($"Earlier points, every one of every round ({rounds.Count}), blocking and not blocking:");
         foreach (var round in rounds.OrderBy(r => r.Round))
         {
             var mine = points.Where(p => p.Round == round.Round).ToList();
             text.AppendLine($"Round {round.Round} ({round.Verdict.ToString().ToLowerInvariant()}){(mine.Count == 0 ? ", no points:" : ":")}");
-            if (mine.Count == 0)
+            if (mine.Count == 0 && !(secondRead && round.Round == lastRound))
             {
                 text.AppendLine(round.Findings.Trim());
             }

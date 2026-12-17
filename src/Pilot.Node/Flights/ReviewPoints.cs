@@ -202,6 +202,31 @@ public static partial class ReviewPoints
         return points;
     }
 
+    /// <summary>Whether a point is a question of design (a finding whose body starts <c>design:</c>), as the first read of a PR asks them (pilot #1855).</summary>
+    public static bool IsDesignQuestion(Point point) => DesignQuestionText().IsMatch(point.Text);
+
+    [GeneratedRegex(@"^(?:\S+:\d+:?\s+)?design:", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DesignQuestionText();
+
+    /// <summary>
+    /// The points a PR's review answers: every <see cref="Number"/> point, except that a second read of a design question (pilot #1855) does not
+    /// answer the first read's design questions, which it is briefed to settle and whose card would ring beside the ring.
+    /// </summary>
+    public static IReadOnlyList<Point> ToAnswer(IReadOnlyList<ReviewRound> rounds, bool secondRead)
+    {
+        var points = Number(rounds);
+        if (!secondRead || rounds.Count == 0)
+        {
+            return points;
+        }
+        var last = rounds.Max(r => r.Round);
+        return [.. points.Where(p => !(p.Round == last && IsDesignQuestion(p)))];
+    }
+
+    /// <summary>The first read's design questions a second read settles: the design points of the last round.</summary>
+    public static IReadOnlyList<Point> OpenQuestions(IReadOnlyList<ReviewRound> rounds) =>
+        rounds.Count == 0 ? [] : [.. Number(rounds).Where(p => p.Round == rounds.Max(r => r.Round) && IsDesignQuestion(p))];
+
     /// <summary>Every point a re-review's table can answer: the R points, then the L points the rounds left.</summary>
     public static IReadOnlyList<Point> WithLeft(IEnumerable<ReviewRound> rounds) => [.. Number(rounds), .. LeftPoints(rounds)];
 

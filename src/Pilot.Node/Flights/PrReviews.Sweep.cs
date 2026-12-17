@@ -248,6 +248,7 @@ public sealed partial class PrReviews
                         summary: $"Start the review of {pr} again: it waited for a free slot and then did not start ({LegCommander.OneLine(ex.Message)}).");
                 }
             }
+            await StartSecondReadsAsync(cancellationToken);
             foreach (var fixing in state.PrReviews().Where(r => r.Fixer is not null))
             {
                 await TendFixerAsync(fixing, cancellationToken);
@@ -291,6 +292,35 @@ public sealed partial class PrReviews
         finally
         {
             _one.Release();
+        }
+    }
+
+    /// <summary>
+    /// Starts the second read of a design question (pilot #1855) for each review that left one open (<see cref="PrReviewRow.DesignReads"/> 1) once it has
+    /// ended. Never from the verdict's own call: <see cref="StartAsync"/> ends the earlier review and stops its reviewer, which must first have had its
+    /// answer and its <see cref="SelfFinishGrace"/>. Admission's wait holds it as any review. A read that cannot start is given up: the question rings
+    /// as it did before, since a wait on it would hold the owner's decision back for good.
+    /// </summary>
+    private async Task StartSecondReadsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var due in state.PrReviews().Where(r => r is { DesignReads: 1, State: PrReviewState.Closed, Fixer: null, DesignAnswer: null }).ToArray())
+        {
+            var subject = Verbs.PrTarget(due.Repo, due.Number);
+            if (PrRef.Parse(subject) is not { } pr || _queued.ContainsKey(subject) || FlightOwns(pr))
+            {
+                continue;
+            }
+            try
+            {
+                var made = await StartAsync(pr, cancellationToken);
+                await Error.WriteLineAsync($"pr reviews: {pr}'s design question gets a second read: {made}");
+            }
+            catch (Exception ex) when (ex is FlightException)
+            {
+                await Error.WriteLineAsync($"pr reviews: {pr}'s second read of its design question could not start ({ex.Message}), so it rings as asked");
+                state.UpdatePrReview(due, row => row with { DesignReads = 2 });
+                await FixAfterPostAsync(pr, cancellationToken);
+            }
         }
     }
 
