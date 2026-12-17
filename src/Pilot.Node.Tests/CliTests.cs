@@ -554,7 +554,9 @@ public sealed class CliTests : IAsyncLifetime
         await Ok(Repo, "flight", "create", "1612", "Fonts", "--after", "TIA1611");
 
         var second = _node.State.Flights().Single(f => f.Code == "TIA1612");
-        (second.State, second.Connections, second.Title).ShouldBe((FlightState.Held, ["TIA1611"], "Fonts"));
+        second.State.ShouldBe(FlightState.Held);
+        second.Connections.ShouldBe(["TIA1611"]);
+        second.Title.ShouldBe("Fonts");
     }
 
     /// <summary>PIL1088 (#1088): --cwd is relative to the caller's folder, and the job's row and 'pilot job' show where it runs.</summary>

@@ -215,13 +215,15 @@ public sealed partial class FlightCommander
     /// waits for: the wait to record, or, when that flight has landed already, a line saying there is nothing to wait for. Throws when no peer lists it (see
     /// <see cref="ConnectPeerAsync"/>) or when it already waits for <paramref name="selfCode"/>. Called under the lock; the lock is let go while peers are asked.
     /// </summary>
-    private async Task<(PeerConnection? Wait, string? Landed)> ResolvePeerWaitAsync(string repoPath, string selfCode, string code, string? knownNode, CancellationToken cancellationToken)
+    private async Task<(PeerConnection? Wait, string? Landed)> ResolvePeerWaitAsync(string repoPath, string selfCode, string code, string? knownNode, CancellationToken cancellationToken, bool underLock = true)
     {
-        var (found, why) = await OffLockAsync(() => FindOnPeersAsync(repoPath, code, cancellationToken));
+        // A create holds the one-at-a-time create lock and not the commander's lock, so it has none to let go.
+        Task<T> Ask<T>(Func<Task<T>> call) => underLock ? OffLockAsync(call) : call();
+        var (found, why) = await Ask(() => FindOnPeersAsync(repoPath, code, cancellationToken));
         if (found.Count == 0 && knownNode is not null)
         {
             // A flight of another repo (a follow-up's) is never in the same-repo lookup: the node that holds it is asked for all its flights.
-            var (named, namedWhy) = await OffLockAsync(() => FindOnNodeAsync(knownNode, code, cancellationToken));
+            var (named, namedWhy) = await Ask(() => FindOnNodeAsync(knownNode, code, cancellationToken));
             found.AddRange(named);
             why.AddRange(namedWhy);
         }

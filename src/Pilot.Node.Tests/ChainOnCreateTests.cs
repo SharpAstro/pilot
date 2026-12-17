@@ -50,7 +50,8 @@ public sealed class ChainOnCreateTests : LegHoldTestsBase
         made.Ok.ShouldBeTrue(made.Error);
         made.Made.ShouldBe("TIA2");
         var held = Row("TIA2");
-        (held.State, held.Connections).ShouldBe((FlightState.Held, ["TIA1"]));
+        held.State.ShouldBe(FlightState.Held);
+        held.Connections.ShouldBe(["TIA1"]);
         held.Title.ShouldBe("Work");
         // The flag is no title word, and nothing of the flight starts: its planner is answered in words and waits.
         held.Queued.ShouldBe("TIA2 waits for TIA1: its planner starts when that has landed");
@@ -123,7 +124,9 @@ public sealed class ChainOnCreateTests : LegHoldTestsBase
         (await Create(2, $"{Verbs.AfterFlag}=PIL294")).Ok.ShouldBeTrue();
 
         var row = Row("TIA2");
-        (row.State, row.Connections, row.PeerConnections).ShouldBe((FlightState.Flying, [], []));
+        row.State.ShouldBe(FlightState.Flying);
+        row.Connections.ShouldBeEmpty();
+        row.PeerConnections.ShouldBeEmpty();
         Planning(_workers, "TIA2").ShouldBeTrue();
     }
 
@@ -137,7 +140,8 @@ public sealed class ChainOnCreateTests : LegHoldTestsBase
 
         made.Ok.ShouldBeTrue(made.Error);
         var row = Row("TIA2");
-        (row.State, row.Connections).ShouldBe((FlightState.Flying, []));
+        row.State.ShouldBe(FlightState.Flying);
+        row.Connections.ShouldBeEmpty();
         Planning(_workers, "TIA2").ShouldBeTrue();
         row.Queued.ShouldBeNull();
     }

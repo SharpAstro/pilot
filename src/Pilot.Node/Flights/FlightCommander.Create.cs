@@ -308,7 +308,7 @@ public sealed partial class FlightCommander
             }
             return archived.MovedTo is null ? (null, null) : (archived.Code, null);
         }
-        var (wait, _) = await ResolvePeerWaitAsync(repoPath, code, after, null, cancellationToken);
+        var (wait, _) = await ResolvePeerWaitAsync(repoPath, code, after, null, cancellationToken, underLock: false);
         return (null, wait);
     }
 
