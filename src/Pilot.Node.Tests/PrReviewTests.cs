@@ -214,9 +214,9 @@ public abstract class PrReviewTestsBase : IDisposable
     }
 
     /// <summary>Reviews the widget PR with <paramref name="verdict"/> on a base with a merge queue and checks as <paramref name="checks"/>.</summary>
-    private protected async Task ReviewedWidget(string verdict, string checks = ChoiceStatus.Passing, bool queue = true)
+    private protected async Task ReviewedWidget(string verdict, string checks = ChoiceStatus.Passing, bool queue = true, string login = "ada")
     {
-        _github.Login = "ada";
+        _github.Login = login;
         _github.Queue = queue ? GhAnswers.MergeQueue("idle", _widgetHead) : null;
         _github.Summary = checks == ChoiceStatus.Pending ? GhAnswers.ChecksOf(checks, 0, 1) : GhAnswers.ChecksOf(checks, 1, 1);
         (await Run(Verbs.ReviewPr, "pr/acme/widget#7", "controller")).Error.ShouldBeNull();

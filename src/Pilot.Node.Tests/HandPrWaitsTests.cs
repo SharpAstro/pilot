@@ -25,7 +25,7 @@ public sealed class HandPrWaitsTests : PrReviewTestsBase
         _reviews.Models = NodeModels();
         _github.Queues = true;
         Mergeable("CONFLICTING");
-        await ReviewedWidget("approve");
+        await ReviewedWidget("approve", login: "grace");
 
         _github.Merged.ShouldBeEmpty();
         _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.QueueRefusedKind);
@@ -70,7 +70,7 @@ public sealed class HandPrWaitsTests : PrReviewTestsBase
     {
         _reviews.Models = NodeModels();
         _github.MergeScript.Enqueue("GraphQL: Pull request has merge conflicts");
-        await ReviewedWidget("approve", queue: queue);
+        await ReviewedWidget("approve", queue: queue, login: "grace");
 
         _github.Merged.ShouldBeEmpty();
         _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.QueueRefusedKind);
