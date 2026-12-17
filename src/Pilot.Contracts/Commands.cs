@@ -285,7 +285,8 @@ public static class Verbs
 
     /// <summary>
     /// <c>create-flight repo/&lt;path&gt; &lt;issue&gt; [title…]</c>: a flight on that issue of the repo checked out at the
-    /// path, coded by the node, with its plane (worktree and branch) made from the repo's default branch.
+    /// path, coded by the node, with its plane (worktree and branch) made from the repo's default branch. With <see cref="AfterFlag"/> it is made already held on
+    /// another flight, so nothing of it starts until that one has landed.
     /// </summary>
     public const string CreateFlight = "create-flight";
 
@@ -401,6 +402,12 @@ public static class Verbs
     /// Carried as one word, so it is never read as a title word.
     /// </summary>
     public const string UnblocksFlag = "--unblocks";
+
+    /// <summary>
+    /// <c>--after=&lt;code&gt;</c> on <c>create-flight</c> (PIL1853): the new flight is made already held on that flight (of this node or a reachable peer), so nothing
+    /// of it starts, not even its planner, until that flight has landed. A landed flight is nothing to wait for. Carried as one word, so it is never read as a title word.
+    /// </summary>
+    public const string AfterFlag = "--after";
 
     /// <summary>
     /// <c>land flight/&lt;code&gt;</c>: its work is in. Its worktree is removed when it is clean (never when it holds

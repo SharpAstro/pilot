@@ -31,11 +31,23 @@ public static partial class PilotCommand
             var repo = new Option<string?>("--repo") { Description = RepoOptionDescription };
             var anyway = new Option<bool>(Verbs.AnywayFlag) { Description = "Create it although the issue carries another node's pilot node: label (says so on the issue), or although it already has a live flight (needs --why)" };
             var unblocks = new Option<string?>(Verbs.UnblocksFlag) { Description = "Make the flight to unblock a flying leg of any flight on this node, as PIL9/parser: that leg is held for it (its worker ends, its flight waits for this one) and starts again once this flight has landed" };
+            var after = new Option<string?>(Verbs.AfterFlag) { Description = "Make the flight already held on that flight, as PIL6, of this node or a reachable one: nothing of it starts, not even its planner, until that flight has landed" };
             // --why: --anyway overrides a gate, and the node refuses an override with no why naming the evidence (#926: the gate asked for
             // a --why the command did not take, and a --why typed anyway became title words).
-            var create = Action(new Command("create", "A flight on an issue of this repo, and its plane") { Arguments = { issue, title }, Options = { repo, anyway, unblocks, actingOn } },
-                (p, client, ct) => Send(client, Verbs.CreateFlight, Verbs.RepoTarget(RepoPath(client, p.GetValue(repo), cwd)),
-                    [p.GetRequiredValue(issue), .. p.GetValue(title) ?? [], .. p.GetValue(anyway) ? new[] { Verbs.AnywayFlag } : [], .. p.GetValue(unblocks) is { Length: > 0 } leg ? new[] { $"{Verbs.UnblocksFlag}={leg}" } : []], who, ct, p.GetValue(actingOn)));
+            var create = Action(new Command("create", "A flight on an issue of this repo, and its plane") { Arguments = { issue, title }, Options = { repo, anyway, unblocks, after, actingOn } },
+                async (p, client, ct) =>
+                {
+                    // An older node would read --after=<code> as title words and make a flight that waits for nothing: refused in words first.
+                    if (p.GetValue(after) is { Length: > 0 } && AfterFlagWire.WireProblem(await client.GetNodeAsync(ct)) is { } old)
+                    {
+                        await error.WriteLineAsync($"pilot: {old}");
+                        return 2;
+                    }
+                    return await Send(client, Verbs.CreateFlight, Verbs.RepoTarget(RepoPath(client, p.GetValue(repo), cwd)),
+                        [p.GetRequiredValue(issue), .. p.GetValue(title) ?? [], .. p.GetValue(anyway) ? new[] { Verbs.AnywayFlag } : [],
+                            .. p.GetValue(unblocks) is { Length: > 0 } leg ? new[] { $"{Verbs.UnblocksFlag}={leg}" } : [],
+                            .. p.GetValue(after) is { Length: > 0 } wait ? new[] { $"{Verbs.AfterFlag}={wait}" } : []], who, ct, p.GetValue(actingOn));
+                });
 
             var other = Arg("other", "The flight it waits for");
             var connect = Action(new Command("connect", "The flight holds until the other, a flight of this node or of a reachable one, has landed") { Arguments = { code, other } },
