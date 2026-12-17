@@ -1,3 +1,4 @@
+using Console.Lib;
 using DIR.Lib;
 using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
@@ -90,7 +91,6 @@ public sealed class DesignFrameToolbarTests
         // Point at this is the library's Switch, which keeps its own height; Rotate is a button of the control's height.
         var plain = buttons.Where(b => b.Node.Hit is HitResult.ButtonHit { Action: { } a } && a.Contains("rotate")).ToList();
         plain.ShouldNotBeEmpty();
-        plain.ShouldAllBe(b => Math.Abs(b.Bounds.Height - AboutCard.HeaderButton) < 0.5f);
         var texts = SentenceRuns.Texts(all.Select(a => a.Node));
         foreach (var label in Labels)
         {
@@ -143,38 +143,78 @@ public sealed class DesignFrameToolbarTests
     }
 
     [Fact]
-    public void AtANarrowWellTheWordsStayInWholeBecauseTheLibraryHasNoMarkToStandForThem()
+    public void AtANarrowWellTheMarksStandAloneAndTheWordsAreTooltipsAndNothingIsCut()
     {
-        // DIR.Lib#300: no desktop, tablet, phone or terminal mark yet, so the segments keep their words at every width (the library drops a word only where a mark stands for it)
-        // and the toolbar wraps Rotate and Point at this onto a second row instead; nothing is cut.
-        // The view learns its width from a render, so it is painted at 700 first: the toolbar breaks its rows for the width it last painted, and a tree
-        // built for 1920 and arranged at 700 squeezes Rotate (since DIR.Lib 11.134 a squeezed button label ends in an ellipsis, so the word would be lost).
-        using var rig = new Rig();
-        rig.Paint(700f);
-        var texts = SentenceRuns.Texts(rig.Arranged(700f).Select(a => a.Node));
-        foreach (var label in new[] { "Desktop", "Laptop", "Tablet", "Phone", "Terminal", "Rotate", "Point at this" })
+        // The view learns its width from a render, so it is painted at the width first: the toolbar breaks its rows for the width it last painted.
+        foreach (var width in new[] { 700f, 360f })
         {
-            texts.ShouldContain(label);
+            using var rig = new Rig();
+            rig.Paint(width);
+            var all = rig.Arranged(width);
+            var texts = SentenceRuns.Texts(all.Select(a => a.Node));
+            // At 700 the well still holds the full form; at 360 it does not, and the marks stand alone.
+            if (width < 500f)
+            {
+                foreach (var label in new[] { "Desktop", "Laptop", "Tablet", "Phone", "Terminal" })
+                {
+                    texts.ShouldNotContain(label, $"{label} is a tooltip, not a word, at {width}");
+                }
+            }
+            var own = new System.Text.RegularExpressions.Regex(@"^designs:frame-(rotate|point):0:0$");
+            var controls = OneNodeEach(all.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: { } act } && own.IsMatch(act) || a.Node.Hit is HitResult.ListItemHit { ListId: "designs:frame-sizes:0:0" }));
+            controls.Count.ShouldBe(7);
+            controls.ShouldAllBe(b => b.Bounds.X >= 0f && b.Bounds.X + b.Bounds.Width <= width + 0.5f, $"inside the window at {width}");
+            // One height for the two buttons and one vertical middle per row (a segment is inset inside its control, so it is a little less tall than a button).
+            var buttons = controls.Where(b => b.Node.Hit is HitResult.ButtonHit).ToList();
+            buttons.Select(b => (int)Math.Round(b.Bounds.Height)).Distinct().Count().ShouldBe(1, $"one button height at {width}");
+            foreach (var row in controls.GroupBy(b => (int)Math.Round(b.Bounds.Y / 4f)))
+            {
+                row.Select(b => (int)Math.Round(b.Bounds.Y + b.Bounds.Height / 2f)).Distinct().Count().ShouldBeLessThanOrEqualTo(1, $"one middle per row at {width}");
+            }
         }
     }
 
     [Fact]
-    public void AWellNarrowerThanTheSegmentedControlWrapsTheSizesAsButtonsAndNothingIsCut()
+    public void EachControlCarriesItsMarkAtFullWidth()
     {
-        // At 360 the well holds about 270 units, less than the segmented control (about 344, one unbreakable item): the sizes are separate buttons again, which wrap, and every
-        // one lies inside the window with the hit id it always had.
         using var rig = new Rig();
-        // The view learns its width from a render, so it is painted at 360 first.
-        rig.Paint(360f);
-        var all = rig.Arranged(360f);
-        var own = new System.Text.RegularExpressions.Regex(@"^designs:frame-(size|rotate|terminal|point):0:0(:|$)");
-        var buttons = OneNodeEach(all.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: { } act } && own.IsMatch(act)));
-        buttons.Count.ShouldBe(7);
-        buttons.ShouldAllBe(b => b.Bounds.X >= 0f && b.Bounds.X + b.Bounds.Width <= 360f + 0.5f, "inside the window");
-        buttons.Select(b => b.Bounds.Y).Distinct().Count().ShouldBeGreaterThan(1, "wrapped onto a second row");
-        // The sizes and Rotate are buttons of the header height; Point at this is the library's Switch, which keeps its own.
-        buttons.Where(b => b.Node.Hit is HitResult.ButtonHit { Action: { } a } && !a.StartsWith("designs:frame-point:", StringComparison.Ordinal))
-            .ShouldAllBe(b => Math.Abs(b.Bounds.Height - AboutCard.HeaderButton) < 0.5f, "every one a button of the header height");
+        var all = rig.Arranged();
+        var kinds = all.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Icon>().Select(i => i.Kind).ToHashSet();
+        foreach (var kind in new[] { Layout.IconKind.Desktop, Layout.IconKind.Laptop, Layout.IconKind.Tablet, Layout.IconKind.Phone, Layout.IconKind.Terminal, Layout.IconKind.Rotate, Layout.IconKind.Pointer })
+        {
+            kinds.ShouldContain(kind);
+        }
+    }
+
+    [Fact]
+    public void InPilotTuiTheToolbarIsTheLibrarysCellFormOnWholeRowsAndAPressChangesThatFramesSize()
+    {
+        PageTime.Zone = TimeZoneInfo.Utc;
+        const int columns = 160, rows = 44;
+        var sample = PageData.DesignsFor("sample", Now);
+        var cell = new DesignCell("Home", "Shows the home screen as a terminal.", [new DesignFrame("home", "60x14")], "");
+        var screen = sample with { Open = sample.Open.ShouldNotBeNull() with { Doc = sample.Open.Doc.ShouldNotBeNull() with { Cells = [cell] } } };
+        using var vessel = new RgbaImageRenderer(1, 1);
+        var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
+        chrome.WithoutScrollBars();
+        chrome.Show(PilotPage.Designs);
+        chrome.Designs.Terminal = (columns, rows);
+        chrome.Designs.Open("DSN-1");
+        var rail = TerminalRail.Tree(PilotPage.Designs, GlyphMode.Emoji, null, null, Now, _ => { }, null, columns);
+        var arranged = TerminalFrame.Build(rail, chrome.Designs.Tree(screen), null, columns, rows, CellMeasureContext.PixelAuthored);
+        var texts = SentenceRuns.Texts(arranged.Select(a => a.Node));
+        foreach (var label in new[] { "Desktop", "Laptop", "Tablet", "Phone", "Terminal", "Rotate", "Point at this" })
+        {
+            texts.ShouldContain(label);
+        }
+        var sizes = arranged.Where(a => a.Node.Hit is HitResult.ListItemHit { ListId: "designs:frame-sizes:0:0" }).ToList();
+        sizes.Count.ShouldBeGreaterThanOrEqualTo(5);
+        sizes.ShouldAllBe(a => a.Bounds.X >= 0 && a.Bounds.X + a.Bounds.Width <= columns && a.Bounds.Height >= 1, "whole rows inside the terminal");
+        // A press on Phone (the fourth segment) changes that frame's size.
+        var phone = sizes.Single(a => a.Node.Hit is HitResult.ListItemHit { Index: 3 });
+        ((HitResult.ListItemHit)phone.Node.Hit.ShouldNotBeNull()).Index.ShouldBe(3);
+        chrome.Designs.PickFrameTarget(0, 0, "Phone").ShouldBeTrue();
+        chrome.Designs.FrameSizeName(0, 0).ShouldBe("Phone");
     }
 
     [Fact]

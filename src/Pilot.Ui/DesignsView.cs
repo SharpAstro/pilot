@@ -1463,10 +1463,6 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         return Layout.Builder.VStack(Heading("Chat with the designer"), Chat.Tree().HStar()).WithGap(4f);
     }
 
-    // One size of a frame's toolbar when the segmented control does not fit: a library Chip, on for the size chosen (a choice, not an action).
-    private static Layout.Node SizeChip(string label, string tooltip, string action, Action click, bool chosen) =>
-        Layout.Builder.Chip(label, chosen, _ => click(), UiThemes.Current, tooltip: tooltip, hit: new HitResult.ButtonHit(action));
-
     private const float ToolButtonH = AboutCard.HeaderButton;
     private const float ToolGap = 6f;
 
@@ -1474,32 +1470,46 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     // would (list id designs:frame-sizes:{cell}:{index}, the segment index in order: the sizes, then Terminal).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int Cell, int Frame), ListCursor> _sizeCursors = new();
 
-    // The width the size choice needs as one segmented control, measured from the control itself (the library sizes it to its content), so it follows the library's padding and the
-    // font rather than a guess. Without a font to measure with it falls back to 7 units a letter and 24 round each segment.
-    // Measured once per font and kept, as the toolbar is built on every paint; the measuring control takes a throwaway cursor, so it leaves no entry in _sizeCursors.
-    private (string Font, float Width)? _sizesWidth;
+    // The width a toolbar control needs in its full form (marks beside words), measured from the control itself so it follows the library's padding and the font. Measured once per
+    // font and kept, as the toolbar is built on every paint; the measuring controls take throwaway cursors, so they leave no entry in _sizeCursors. Without a font to measure with
+    // (or in a terminal, whose cells the engine arranges itself) a control reports 0 and the toolbar keeps every control on one row.
+    private (string Font, float Sizes, float Rotate, float Point)? _toolWidths;
 
-    private float SizesWidth()
+    private (float Sizes, float Rotate, float Point) ToolWidths()
     {
-        if (string.IsNullOrEmpty(FontPath))
+        if (Terminal is not null || string.IsNullOrEmpty(FontPath))
         {
-            return (DesignTargets.BuiltIn.Sum(t => t.Name.Length) + "Terminal".Length) * 7f + (DesignTargets.BuiltIn.Count() + 1) * 24f;
+            return (0f, 0f, 0f);
         }
-        if (_sizesWidth is { } cached && cached.Font == FontPath)
+        if (_toolWidths is { } cached && cached.Font == FontPath)
         {
-            return cached.Width;
+            return (cached.Sizes, cached.Rotate, cached.Point);
         }
         var context = new PixelMeasureContext<TSurface>(Renderer, FontPath, 1f);
-        var width = Layout.Engine.Measure(SizeChoice(-1, -1, ""), new Layout.Size<float>(100000f, 100000f), context).Width;
-        _sizesWidth = (FontPath, width);
-        return width;
+        float Measure(Layout.Node node) => Layout.Engine.Measure(node, new Layout.Size<float>(100000f, 100000f), context).Width;
+        var widths = (Sizes: Measure(SizeChoice(-1, -1, "")), Rotate: Measure(RotateButton(-1, -1)), Point: Measure(PointToggle(false, -1, -1)));
+        _toolWidths = (FontPath, widths.Sizes, widths.Rotate, widths.Point);
+        return widths;
     }
 
+    private static readonly Dictionary<string, Layout.IconKind> SizeMarks = new()
+    {
+        ["Desktop"] = Layout.IconKind.Desktop, ["Laptop"] = Layout.IconKind.Laptop, ["Tablet"] = Layout.IconKind.Tablet, ["Phone"] = Layout.IconKind.Phone, ["Terminal"] = Layout.IconKind.Terminal,
+    };
+
+    private Layout.Node RotateButton(int cell, int index) =>
+        Layout.Builder.IconAction(Layout.IconKind.Rotate, () => RotateFrame(cell, index), UiThemes.Current, "Swap this frame's width and height", "Rotate", iconSize: 12f,
+            hit: new HitResult.ButtonHit($"designs:frame-rotate:{cell}:{index}"));
+
+    // The toggle's state is whether Point at this is on for THIS frame, never the click.
+    private Layout.Node PointToggle(bool pointing, int cell, int index) =>
+        Layout.Builder.IconToggle(Layout.IconKind.Pointer, pointing, on => Point(on, cell, index), UiThemes.Current,
+            pointing ? "Pointing: a click on this screen puts that node's key in your message. Click again to play it." : "Click a part of this screen to put its key in your message instead of playing the click",
+            "Point at this", iconSize: 12f, hit: new HitResult.ButtonHit($"designs:frame-point:{cell}:{index}"));
+
     /// <summary>
-    /// The frame's size choice (PIL1232): DIR.Lib's segmented control over the built-in sizes and Terminal, the one-of-few row the owner called pure text. The library has no mark for a
-    /// desktop, tablet, phone or terminal yet (SharpAstro/DIR.Lib#300), so the segments carry words alone and pilot draws no glyph. Each segment is a list item of
-    /// <c>designs:frame-sizes:{cell}:{index}</c>, so Left and Right step the choice (the separate buttons a terminal and a narrow well draw keep
-    /// <c>designs:frame-size:{cell}:{index}:{name}</c> and <c>designs:frame-terminal:{cell}:{index}</c>); the chosen one is the frame's size state, not the click. Alt+1 to Alt+5 pick a
+    /// The frame's size choice (PIL1232): DIR.Lib's segmented control over the built-in sizes and Terminal, the one-of-few row the owner called pure text. Each segment draws DIR.Lib's mark beside its word (marks alone with the word as tooltip when the well is narrow, the cell form in a terminal). Each segment is a list item of
+    /// <c>designs:frame-sizes:{cell}:{index}</c>, so Left and Right step the choice ; the chosen one is the frame's size state, not the click. Alt+1 to Alt+5 pick a
     /// size for the frame Point at this works for (the first until one was pointed at), as one frame's chords are free on the page and every frame's would collide.
     /// </summary>
     private Layout.Node SizeChoice(int cell, int index, string size)
@@ -1509,53 +1519,43 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         foreach (var target in DesignTargets.BuiltIn)
         {
             var name = target.Name;
-            options.Add(new Layout.ButtonGroupOption<string>(name, name)
+            options.Add(new Layout.ButtonGroupOption<string>(name, name, SizeMarks[name])
             {
+                Tooltip = $"Show this frame as a {name.ToLowerInvariant()} ({target.Width} x {target.Height})",
                 Shortcut = shortcuts ? new KeyChord(InputKey.D1 + options.Count, InputModifier.Alt) : null,
             });
         }
-        options.Add(new Layout.ButtonGroupOption<string>("Terminal", "Terminal")
+        options.Add(new Layout.ButtonGroupOption<string>("Terminal", "Terminal", Layout.IconKind.Terminal)
         {
+            Tooltip = $"Show this frame as a terminal ({_terminalSize} cells)",
             Shortcut = shortcuts ? new KeyChord(InputKey.D1 + options.Count, InputModifier.Alt) : null,
         });
         return Layout.Builder.Segmented<string>([.. options], size, name => { if (name == "Terminal") PickFrameTerminal(cell, index); else PickFrameTarget(cell, index, name); },
             UiThemes.Current, cell < 0 ? new ListCursor() : _sizeCursors.GetOrAdd((cell, index), _ => new ListCursor()), $"designs:frame-sizes:{cell}:{index}", 12f).WithCursor(CursorKind.Pointer);
     }
 
-    // The size choice as separate buttons, each with the chosen fill: what a terminal page and a well narrower than the segmented control draw, since the library's control has no cell
-    // form (SharpAstro/DIR.Lib#299) and no icons to narrow to (#300). Each button wraps on its own, as they always did.
-    private IEnumerable<(float Width, Layout.Node Item)> SizeButtons(int cell, int index, string? size)
-    {
-        foreach (var target in DesignTargets.BuiltIn)
-        {
-            var name = target.Name;
-            yield return (name.Length * 7f + 36f, SizeChip(name, $"Show this frame as a {name.ToLowerInvariant()} ({target.Width} x {target.Height})", $"designs:frame-size:{cell}:{index}:{name}", () => PickFrameTarget(cell, index, name), size == name));
-        }
-        yield return ("Terminal".Length * 7f + 36f, SizeChip("Terminal", $"Show this frame as a terminal ({_terminalSize} cells)", $"designs:frame-terminal:{cell}:{index}", () => PickFrameTerminal(cell, index), size == "Terminal"));
-    }
-
-    // The frame's own toolbar, in one place under every frame, inside its well: the size choice (Desktop, Laptop, Tablet, Phone, Terminal), Rotate and Point at this. The size choice is
-    // one segmented control where the well holds it (it cannot break); in a terminal or a narrower well it is the separate buttons. The items wrap onto a second row, never cut.
-    // Returns the toolbar and its height.
+    // The frame's own toolbar, in one place under every frame, inside its well: the size choice (Desktop, Laptop, Tablet, Phone, Terminal), Rotate and Point at this, each the library's
+    // control with its mark beside its word. A control too wide for the well is given the room it has and draws the library's narrow form (marks alone, the word as tooltip); in a
+    // terminal the engine draws the cell form. The controls wrap onto a second row whole, never cut. Returns the toolbar and its height.
     private (Layout.Node Node, float Height) FrameToolbar(FramePlay play, int cell, int index)
     {
         var size = FrameSizeName(cell, index);
         var pointing = _pointing && _pointAt == (cell, index);
         var room = WellInnerWidth();
-        List<(float Width, Layout.Node Item)> items = [];
-        var sizesWidth = Terminal is null ? SizesWidth() : float.MaxValue;
-        if (sizesWidth <= room)
+        var widths = ToolWidths();
+        List<(float Width, Layout.Node Item)> items =
+        [
+            (widths.Sizes, SizeChoice(cell, index, size ?? "")),
+            (widths.Rotate, RotateButton(cell, index)),
+            (widths.Point, PointToggle(pointing, cell, index)),
+        ];
+        for (var i = 0; i < items.Count; i++)
         {
-            items.Add((sizesWidth, SizeChoice(cell, index, size ?? "")));
+            if (items[i].Width > room)
+            {
+                items[i] = (room, items[i].Item.WStar());
+            }
         }
-        else
-        {
-            items.AddRange(SizeButtons(cell, index, size));
-        }
-        items.Add(("Rotate".Length * 7f + 40f, Layout.Builder.Button("Rotate", Layout.ButtonKind.Standard, () => RotateFrame(cell, index), UiThemes.Current, tooltip: "Swap this frame's width and height", hit: new HitResult.ButtonHit($"designs:frame-rotate:{cell}:{index}"))));
-        items.Add(("Point at this".Length * 7f + 70f, Layout.Builder.Switch(pointing, on => Point(on, cell, index), UiThemes.Current, "Point at this",
-            tooltip: pointing ? "Pointing: a click on this screen puts that node's key in your message. Click again to play it." : "Click a part of this screen to put its key in your message instead of playing the click",
-            hit: new HitResult.ButtonHit($"designs:frame-point:{cell}:{index}"))));
         List<Layout.Node> rows = [];
         List<Layout.Node> row = [];
         var used = 0f;

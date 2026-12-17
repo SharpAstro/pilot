@@ -228,4 +228,29 @@ public sealed class BackRowTests
         chrome.Designs.Open("DSN-1");
         File.WriteAllText(Path.Combine(folder, "design-160x44.txt"), Tui(chrome.Designs.Tree(designs)));
     }
+
+    /// <summary>
+    /// PIL1163: a page's back button is BackRow. In the sources of Pilot.Ui a string literal starting with the left arrow occurs only in BackRow.cs and in the archive pager's
+    /// "← Newer" button, so a new page that hand-makes its own back pill fails here.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Invariant")]
+    public void ALeftArrowLabelIsOnlyInBackRowAndTheArchivePagersNewerButton()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Pilot.slnx")))
+        {
+            dir = dir.Parent;
+        }
+        var src = (dir ?? throw new InvalidOperationException("Pilot.slnx was not found above the test's folder")).FullName;
+        var arrow = new System.Text.RegularExpressions.Regex("\\$?@?\"\u2190");
+        var found = Directory.EnumerateFiles(Path.Combine(src, "Pilot.Ui"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+            .SelectMany(f => File.ReadAllLines(f).Select((line, n) => (File: Path.GetFileName(f), Line: line, N: n + 1)))
+            .Where(x => !x.Line.TrimStart().StartsWith("//", StringComparison.Ordinal) && arrow.IsMatch(x.Line))
+            .Where(x => x.File != "BackRow.cs" && !(x.File == "FlightsView.Archive.cs" && x.Line.Contains("\u2190 Newer")))
+            .Select(x => $"{x.File}:{x.N}")
+            .ToList();
+        found.ShouldBeEmpty("a page's back button is BackRow, not a hand-made pill with a left arrow");
+    }
 }

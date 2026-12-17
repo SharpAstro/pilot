@@ -8,9 +8,9 @@ using Xunit;
 namespace Pilot.Gui.Tests;
 
 /// <summary>
-/// PIL1232: captures of the Designs page's frame toolbar (narrow and wide, standard and night palette) and the page's frame time, written only when
+/// PIL1232/PIL1163: captures of the Designs page's frame toolbar (narrow and wide, standard and night palette) and the page's frame time, written only when
 /// PILOT_JOB_ARTIFACTS or PILOT_TEST_CAPTURE names a folder; PILOT_CAPTURE_PHASE (before or after, after by default) names the files
-/// <c>pil1232-design-{phase}-{palette}-{width}.png</c>. Without a folder it only checks the frame time stays far under a frame budget.
+/// <c>pil1163-design-{phase}-{palette}-{width}.png</c>. Without a folder it only checks the frame time stays far under a frame budget.
 /// </summary>
 public sealed class DesignToolbarCaptureTests
 {
@@ -29,7 +29,7 @@ public sealed class DesignToolbarCaptureTests
             foreach (var (name, palette) in new[] { ("standard", Palette.Standard), ("night", Palette.Night) })
             {
                 // The narrow window is tall enough that the page's first frame and its toolbar both show (the chat sits under the document there).
-                foreach (var (width, height) in new[] { (700, 1700), (1920, 1080) })
+                foreach (var (width, height, barOpen) in new[] { (700, 1700, false), (1920, 1080, false), (1920, 1080, true), (2880, 1814, false) })
                 {
                     Palette.Current = palette;
                     using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
@@ -42,7 +42,7 @@ public sealed class DesignToolbarCaptureTests
                     chrome.Designs.Open("DSN-1");
                     var data = PageData.For("sample");
                     var watch = System.Diagnostics.Stopwatch.StartNew();
-                    chrome.Render(data.Sessions, data.Flights, null, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, height), data.Machines, null, data.Spend, screen);
+                    chrome.Render(data.Sessions, data.Flights, barOpen ? data.Cards : null, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, height), data.Machines, null, data.Spend, screen);
                     var first = watch.Elapsed.TotalMilliseconds;
                     var ctx = new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f);
                     var (times, cpu) = (new double[3], new double[3]);
@@ -55,8 +55,8 @@ public sealed class DesignToolbarCaptureTests
                     if (dir is not null)
                     {
                         Directory.CreateDirectory(dir);
-                        File.WriteAllBytes(Path.Combine(dir, $"pil1232-design-{phase}-{name}-{width}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, width, height));
-                        File.AppendAllLines(Path.Combine(dir, $"pil1232-design-{phase}-frame-times.txt"), [line]);
+                        File.WriteAllBytes(Path.Combine(dir, $"pil1163-design-{phase}-{name}-{width}{(barOpen ? "-bar" : "")}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, width, height));
+                        File.AppendAllLines(Path.Combine(dir, $"pil1163-design-{phase}-frame-times.txt"), [line]);
                     }
                     cpu.Skip(1).Max().ShouldBeLessThan(1000d, line);
                 }
