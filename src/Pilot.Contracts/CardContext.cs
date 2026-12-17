@@ -48,6 +48,11 @@ public static class CardContext
                 {
                     text.Append(Indent).Append(Indent).AppendLine(Ascii(OneLine(consequence)));
                 }
+                // What it costs (#955), on the line after the consequence.
+                if (c.Cost is { Length: > 0 } cost)
+                {
+                    text.Append(Indent).Append(Indent).AppendLine(Ascii(OneLine(cost)));
+                }
             }
         }
         if (card.Link is { Length: > 0 } link)

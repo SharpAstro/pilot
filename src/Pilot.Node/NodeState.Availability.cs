@@ -15,8 +15,32 @@ public sealed partial class NodeState
     /// Each choice also gets its consequence line from <see cref="ChoiceConsequences"/> (#953), a raiser's own kept.
     /// <paramref name="facts"/> is the pass's own reading when a pass marks many cards; null reads the state now.
     /// </summary>
-    private CardChoice[] Available(IReadOnlyList<CardChoice> choices, string? cardKind = null, ChoiceAvailability.Facts? facts = null) =>
-        ChoiceConsequences.Put(ChoiceAvailability.Apply(choices, facts ?? AvailabilityFacts(), cardKind), cardKind);
+    private CardChoice[] Available(IReadOnlyList<CardChoice> choices, string? cardKind = null, ChoiceAvailability.Facts? facts = null)
+    {
+        var put = ChoiceConsequences.Put(ChoiceAvailability.Apply(choices, facts ?? AvailabilityFacts(), cardKind), cardKind);
+        // A choice that starts a paid session also says what that costs (#955): read from the index built off the lock, never from the ledger here.
+        return Costs is { } costs ? costs.Put(put, cardKind, new ChoiceCosts.Facts(code => _flights.GetValueOrDefault(code), code => [.. _legs.Values.Where(l => l.Flight == code)], _usage)) : put;
+    }
+
+    /// <summary>What a choice costs (#955); wired by the node. Null for a state with no ledger, whose choices then carry no cost.</summary>
+    internal ChoiceCosts? Costs { get; set; }
+
+    /// <summary>
+    /// Reads the ledger into the cost index when a message changed it (off the lock), then brings every open card's choices in line under the lock:
+    /// a card is published again only where the rounded cost text changed. Called on a usage read and a spend update, never on a timer.
+    /// </summary>
+    internal void RefreshChoiceCosts()
+    {
+        if (Costs is not { } costs)
+        {
+            return;
+        }
+        costs.Refresh(code => Legs(code));
+        lock (_gate)
+        {
+            SyncChoiceAvailability();
+        }
+    }
 
     /// <summary>
     /// PIL1325: why a card with these choices needs nothing from a person: every choice is refused by its command for a reason that clears

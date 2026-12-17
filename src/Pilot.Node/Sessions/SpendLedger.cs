@@ -123,7 +123,8 @@ public sealed partial class SpendLedger
     /// first had, however many go-arounds its leg has had since.
     /// </summary>
     /// <param name="round">The leg's go-around count now; used for a session the ledger has not seen.</param>
-    public void Record(string sessionId, string? name, SessionRoleInfo role, string roleName, int round, IEnumerable<SpendMessage> messages, DateTimeOffset now)
+    /// <returns>Whether any message was new or changed (so <see cref="Version"/> moved).</returns>
+    public bool Record(string sessionId, string? name, SessionRoleInfo role, string roleName, int round, IEnumerable<SpendMessage> messages, DateTimeOffset now)
     {
         var text = new StringBuilder();
         lock (_lock)
@@ -142,12 +143,14 @@ public sealed partial class SpendLedger
                 var entry = new SpendEntry(message.Id, sessionId, name, role.Flight, role.Leg, roleName, message.Model, message.Effort, kept, message.Usage, message.At ?? held?.At ?? now);
                 _entries[message.Id] = entry;
                 _byFlight = null;
+                Account(held, entry);
                 text.Append(Line(entry)).Append('\n');
             }
             if (text.Length > 0)
             {
                 Append(text.ToString());
             }
+            return text.Length > 0;
         }
     }
 
@@ -310,7 +313,9 @@ public sealed partial class SpendLedger
                     }
                     else if (Parse(doc.RootElement) is { } entry)
                     {
+                        _entries.TryGetValue(entry.Id, out var heldBefore);
                         _entries[entry.Id] = entry;
+                        Account(heldBefore, entry);
                         _rounds.TryAdd(entry.Session, entry.Round);
                     }
                 }

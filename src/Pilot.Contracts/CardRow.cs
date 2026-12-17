@@ -229,6 +229,15 @@ public sealed record CardChoice
     public string? Consequence { get; init; }
 
     /// <summary>
+    /// What pressing the choice costs, in a sentence of its own (#955): the tokens and dollars of the last run of the leg, else the median of
+    /// the role for a leg of that size, the model in a word, what the flight has used so far, and the state of the week once it is past 90 %.
+    /// Set only on a choice that starts a paid session; it is a field of its own so it can change (a run ended, the week moved) while the
+    /// <see cref="Consequence"/> stays. Null on a record an older release wrote and on a choice that costs nothing, and left off the wire when unset.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Cost { get; init; }
+
+    /// <summary>
     /// Whether the node recommends this choice (a design option the reviewer marked, #953). Older records read it as false; unset, it is
     /// left off the wire.
     /// </summary>

@@ -67,6 +67,11 @@ internal static class CardsMarkdown
                     {
                         text.AppendLine($"   {Markdown.Text(consequence)}");
                     }
+                    // What it costs (#955), on the line after the consequence.
+                    if (card.Choices[i].Cost is { Length: > 0 } cost)
+                    {
+                        text.AppendLine($"   {Markdown.Text(cost)}");
+                    }
                 }
                 text.AppendLine().AppendLine($"or: `pilot dismiss {card.Id}`").AppendLine();
             }

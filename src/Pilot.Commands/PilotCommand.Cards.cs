@@ -61,6 +61,11 @@ public static partial class PilotCommand
                     {
                         text.AppendLine($"         {consequence}");
                     }
+                    // What it costs (#955), on the line after the consequence.
+                    if (card.Choices[i].Cost is { Length: > 0 } cost)
+                    {
+                        text.AppendLine($"         {cost}");
+                    }
                 }
                 text.AppendLine($"      or: pilot dismiss {card.Id}");
             }

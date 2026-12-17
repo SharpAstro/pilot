@@ -94,7 +94,14 @@ public static partial class NodeApp
         // there to resolve (the card goes to the brain before it rings, which needs the watchtower, which needs the state built just above).
         builder.Services.AddHostedService(services => new StoreRecoveryReport(services.GetRequiredService<StoreRecovery>(), logWriter,
             line => NodeProgram.AppendStartLog(options, $"pilot-node {FileJournal.RunningVersion} {line}")));
-        builder.Services.AddSingleton(services => services.GetRequiredService<StoreRecovery>().State);
+        builder.Services.AddSingleton(services =>
+        {
+            var state = services.GetRequiredService<StoreRecovery>().State;
+            // What a choice that starts a paid session costs (#955): read from the spend ledger, off the state's lock, at start and then on each usage read and spend update.
+            state.Costs = new ChoiceCosts(services.GetRequiredService<SpendLedger>(), services.GetRequiredService<RoleModels>(), services.GetRequiredService<TimeProvider>());
+            state.RefreshChoiceCosts();
+            return state;
+        });
         builder.Services.AddSingleton<PageViews>();
         builder.Services.AddSingleton<EventHub>();
         // The desktop toasts of Ring cards (#1356) and the pilot: scheme their click opens: Windows only.

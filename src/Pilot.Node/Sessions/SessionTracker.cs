@@ -929,7 +929,11 @@ public sealed class SessionTracker : BackgroundService
         {
             // The round is the leg's go-around count when the ledger first sees the session, which is as it starts.
             var round = joined is { Flight: { } code, Leg: { } leg } ? _state.Legs(code).FirstOrDefault(l => l.Name == leg)?.GoArounds ?? 0 : 0;
-            Ledger.Record(agent.SessionId, agent.Name, joined, SpendRoles.Of(agent.Name, joined.Role), round, spend, now);
+            if (Ledger.Record(agent.SessionId, agent.Name, joined, SpendRoles.Of(agent.Name, joined.Role), round, spend, now))
+            {
+                // A message changed what a choice costs (#955): the open cards are read again, and written only where the text moved.
+                _state.RefreshChoiceCosts();
+            }
         }
         var built = SessionRowBuilder.Build(agent, facts, record, repo, joined, Hooks.Of(agent.SessionId), Reports.Of(agent.SessionId),
             JobRecordOf(agent),

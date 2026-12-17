@@ -85,6 +85,33 @@ public sealed class ChoiceConsequencesTests
     }
 
     [Fact]
+    public void EveryVerbOfTheTableIsHeldToAYesOrANoOnStartingAPaidSession()
+    {
+        var lines = ChoiceConsequences.LineVerbs().Order(StringComparer.Ordinal).ToList();
+        var paid = ChoiceConsequences.PaidTableVerbs().Order(StringComparer.Ordinal).ToList();
+        paid.ShouldBe(lines, "the paid-session table must answer yes or no for every verb the consequence table has a line for, and no other");
+    }
+
+    [Theory]
+    [InlineData(Verbs.GoAround, true)]
+    [InlineData(Verbs.StartLeg, true)]
+    [InlineData(Verbs.FlyAnyway, true)]
+    [InlineData(Verbs.PlanFlight, true)]
+    [InlineData(Verbs.PlanLeg, true)]
+    [InlineData(Verbs.StartReview, true)]
+    [InlineData(Verbs.ReviewPr, true)]
+    [InlineData(Verbs.FixPr, true)]
+    [InlineData(Verbs.AllowRound, true)]
+    [InlineData(Verbs.Merge, false)]
+    [InlineData(Verbs.Land, false)]
+    [InlineData(Verbs.Dismiss, false)]
+    [InlineData(Verbs.Say, false)]
+    [InlineData(Verbs.Run, false)]
+    [InlineData("a-verb-nobody-knows", false)]
+    public void TheVerbsThatStartASessionAreThePaidOnes(string verb, bool paid) =>
+        ChoiceConsequences.StartsPaidSession(verb).ShouldBe(paid);
+
+    [Fact]
     public void ARaisersOwnLineWinsAndTheTableFillsTheRest()
     {
         var own = new CardChoice { Label = "Pick A", Verb = Verbs.FixPr, Target = "pr/1", Consequence = "Starts the fixer on option A." };

@@ -111,6 +111,98 @@ public static class ChoiceConsequences
         [Verbs.AnswerAsk + "|answer"] = "Sends this answer to the watchtower's question. You see it go on with the work.",
     };
 
+    /// <summary>
+    /// Whether the verb starts a paid session (#955): a worker, a planner, a reviewer, a fixer or a watchtower, which spends tokens. The other
+    /// half of the table above: every verb it names is here with a yes or a no (a test holds the two to the same set), so a new verb cannot
+    /// be added without saying whether pressing it costs money. <see cref="ChoiceCosts"/> puts a cost line on the yes ones only.
+    /// </summary>
+    private static readonly Dictionary<string, bool> StartsPaid = new(StringComparer.Ordinal)
+    {
+        // Yes: each starts a session of its own, or lets the node start one at once.
+        [Verbs.FixPr] = true,
+        [Verbs.ReviewPr] = true,
+        [Verbs.Review] = true,
+        [Verbs.StartReview] = true,
+        [Verbs.AllowRound] = true,
+        [Verbs.PlanFlight] = true,
+        [Verbs.PlanLeg] = true,
+        [Verbs.PlanIdea] = true,
+        [Verbs.StartLeg] = true,
+        [Verbs.GoAround] = true,
+        [Verbs.FlyAnyway] = true,
+        [Verbs.Unground] = true,
+        [Verbs.Clear] = true,
+        [Verbs.ExtendBudget] = true,
+        [Verbs.RestartWatchtower] = true,
+        // No: it runs in the node, on GitHub or on a session that is already running.
+        [Verbs.Merge] = false,
+        [Verbs.Land] = false,
+        [Verbs.OpenPr] = false,
+        [Verbs.RerunChecks] = false,
+        [Verbs.PostReview] = false,
+        [Verbs.ClosePr] = false,
+        [Verbs.KeepPr] = false,
+        [Verbs.PushFix] = false,
+        [Verbs.KeepFixPatch] = false,
+        [Verbs.FinishLeg] = false,
+        [Verbs.RemoveLeg] = false,
+        [Verbs.HoldForFollowUp] = false,
+        [Verbs.CreateFlight] = false,
+        [Verbs.WithdrawFlight] = false,
+        [Verbs.Connect] = false,
+        [Verbs.ConnectOverlap] = false,
+        [Verbs.Disconnect] = false,
+        [Verbs.Fold] = false,
+        [Verbs.Separate] = false,
+        [Verbs.MoveFlight] = false,
+        [Verbs.Ground] = false,
+        [Verbs.NoteEnd] = false,
+        [Verbs.CiBudget] = false,
+        [Verbs.EndSession] = false,
+        [Verbs.Stop] = false,
+        [Verbs.EndStray] = false,
+        [Verbs.EndPoller] = false,
+        [Verbs.CancelJob] = false,
+        [Verbs.Compact] = false,
+        [Verbs.Tell] = false,
+        [Verbs.Update] = false,
+        [Verbs.Setup] = false,
+        [Verbs.Reboot] = false,
+        [Verbs.LiftLimit] = false,
+        [Verbs.AllowInvestigations] = false,
+        [Verbs.AnswerGrant] = false,
+        [Verbs.NoteIdea] = false,
+        [Verbs.EditIdea] = false,
+        [Verbs.SyncRepos] = false,
+        [Verbs.Records] = false,
+        [Verbs.FlightChanges] = false,
+        [Verbs.FlightPriority] = false,
+        [Verbs.EnsureFollowUps] = false,
+        [Verbs.BranchRetry] = false,
+        [Verbs.DoneChecked] = false,
+        [Verbs.DesignSay] = false,
+        [Verbs.Answer] = false,
+        [Verbs.Run] = false,
+        [Verbs.ArchivedFlight] = false,
+        [Verbs.AdmissionClaim] = false,
+        [Verbs.AdmissionSync] = false,
+        [Verbs.AdmissionSetting] = false,
+        [Verbs.Dismiss] = false,
+        [Verbs.Say] = false,
+        [Verbs.Set] = false,
+        [Verbs.AnswerAsk] = false,
+    };
+
+    /// <summary>Whether pressing a choice of <paramref name="verb"/> starts a paid session, so its card says what that costs (<see cref="ChoiceCosts"/>).</summary>
+    public static bool StartsPaidSession(string verb) => StartsPaid.TryGetValue(verb, out var paid) && paid;
+
+    /// <summary>Every verb the paid-session table answers for, yes or no, which a test holds to the verbs of the consequence table.</summary>
+    public static IEnumerable<string> PaidTableVerbs() => StartsPaid.Keys;
+
+    /// <summary>Every verb the consequence table has a line for, by itself or by kind and arg.</summary>
+    public static IEnumerable<string> LineVerbs() =>
+        ByVerb.Keys.Concat([Verbs.GoAround, Verbs.Dismiss, Verbs.Say, Verbs.Set, Verbs.AnswerAsk]).Distinct(StringComparer.Ordinal);
+
     /// <summary>The line for a go-around: what stops, and what flies next.</summary>
     private const string GoAroundLine = "Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.";
 

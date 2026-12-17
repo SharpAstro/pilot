@@ -130,6 +130,8 @@ public sealed partial class NodeState
         {
             _readingsFile?.Save(p.Account, p.Rows);
         }
+        // The week's share is part of a cost line (#955): the open cards are read again, written only where their text moved.
+        RefreshChoiceCosts();
     }
 
     private (string? Account, FiveHourReading[] Rows)? PutUsageLocked(UsageRow read, bool authoritative)
