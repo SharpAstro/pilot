@@ -901,7 +901,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         Palette.Use(Night);
         NoteBuildTarget(screen);
         NoteTyping();
-        var open = OpenId is { } id && screen.Open is { } shown && shown.Detail.Row.Is(id) ? shown : null;
+        var open = OpenId is { } id && screen.Open is { } shown && shown.Is(id) ? shown : null;
         if (OpenId is null)
         {
             ClearPlays();
@@ -923,7 +923,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             ? List(screen)
             : Layout.Builder.VStack(
                 [DesignBackRow(open), .. IdeaPicker(open),
-                 (open is null ? Layout.Builder.Text($"Reading {OpenId}…", 16f, Dim, TextAlign.Center).Selectable().Stretch() : DesignBody(open)).Stretch()]).Stretch();
+                 (open is null ? Layout.Builder.Text($"Reading {DesignKeys.IdOf(OpenId)}…", 16f, Dim, TextAlign.Center).Selectable().Stretch() : DesignBody(open)).Stretch()]).Stretch();
         if (OpenId is not null && _clearRight > 0f)
         {
             body = Layout.Builder.HStack(body.Stretch(), Layout.Builder.Spacer().WFixed(_clearRight).HStar()).WithGap(0f).Stretch();
@@ -939,7 +939,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     private Layout.Node DesignBackRow(DesignPage? page)
     {
         var parts = new List<Layout.Node>();
-        var id = page?.Detail.Row.ShownId ?? OpenId ?? "";
+        var id = page?.Detail.Row.ShownId ?? (OpenId is { } open ? DesignKeys.IdOf(open) : "");
         if (page is not null)
         {
             var title = TitleOf(page);
