@@ -1,0 +1,231 @@
+using Pilot.Contracts;
+using Pilot.Node.Flights;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>
+/// PIL986: with the auto switches on, the next job starts when what its kind needs (from the rows of its past runs) fits the free memory and the
+/// cores left after the margin. Rows are the history, a MachineRow is the sample, and the jobs start on the fake launcher: no real process, no wall clock.
+/// </summary>
+[Collection(JobsCollection.Name)]
+public sealed class AutoJobsTests : JobTestsBase
+{
+    private const long Gb = 1L << 30;
+    private const string Test = "dotnet test Pilot.Node.Tests -c Release --no-build";
+    private const string Build = "dotnet build Pilot.slnx -c Release";
+
+    private double _outside;
+
+    public AutoJobsTests() : base(fakeLauncher: true)
+    {
+    }
+
+    private string Repo(string name)
+    {
+        var path = Path.Combine(_root, name);
+        Directory.CreateDirectory(Path.Combine(path, ".git"));
+        return path;
+    }
+
+    private (JobRunner Jobs, Func<string, Task> Gone) Auto(long free, int cores = 16, bool perRepo = true, int maxRunning = 4, int jobsPerRepo = 3, bool machine = true)
+    {
+        var (jobs, _, _, gone) = Idle(outsideCpu: () => _outside, freeMemory: () => free);
+        jobs.MaxRunning = maxRunning;
+        jobs.JobsPerRepo = jobsPerRepo;
+        jobs.SiblingsOf = _ => [];
+        jobs.AutoJobs = true;
+        jobs.AutoJobsPerRepo = perRepo;
+        if (machine)
+        {
+            _state.PutMachine(new MachineRow { SampledAt = DateTimeOffset.UtcNow, CpuPercent = 10, Cores = cores, MemoryUsed = 4 * Gb, MemoryTotal = 32 * Gb });
+        }
+        return (jobs, gone);
+    }
+
+    private string HandIn(JobRunner jobs, string cwd, string command)
+    {
+        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [cwd, "0", command], Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
+        jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
+        return id;
+    }
+
+    private static int _n;
+
+    /// <summary>A finished run of a kind in a repo: the memory it took and the cores it averaged.</summary>
+    private void History(string repo, string command, long bytes, double cores)
+    {
+        var id = $"h{Interlocked.Increment(ref _n)}";
+        _state.PutJob(new JobRow
+        {
+            Id = id, Command = command, Cwd = repo, State = JobState.Succeeded, ExitCode = 0, LogPath = Path.Combine(_root, id + ".log"),
+            Timeout = JobRunner.DefaultTimeout, StartedAt = DateTimeOffset.UtcNow.AddHours(-2), EndedAt = DateTimeOffset.UtcNow.AddHours(-1), Told = true,
+            MemoryKey = JobKey.Of(command, repo).ToString(), MemoryMedian = bytes, MemoryPeak = bytes, CoresAverage = cores, CoresPeak = cores,
+        });
+    }
+
+    private JobRow Row(string id) => _state.Jobs().Single(j => j.Id == id);
+
+    [Fact]
+    public async Task TwoHeaviesOfOneRepoWithHistoryRunTogetherAndTheThirdWaitsSayingWhatIsFree()
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 40 * Gb);
+        History(repo, Test, 3 * Gb + Gb / 2, 6);
+
+        var first = HandIn(jobs, repo, Test);
+        var second = HandIn(jobs, repo, Test);
+        var third = HandIn(jobs, repo, Test);
+
+        await Until(first, j => j.State == JobState.Running);
+        await Until(second, j => j.State == JobState.Running);
+        Row(third).State.ShouldBe(JobState.Queued);
+        Row(third).Step.ShouldNotBeNull().ShouldContain("needs ~3.5 GB and ~6 cores, 2 cores free");
+
+        await gone(first);
+        await gone(second);
+    }
+
+    [Fact]
+    public async Task AKindWithNoHistoryTakesTheFloorAndOneHeavyJobPerRepo()
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 40 * Gb);
+        History(repo, Test, 3 * Gb, 6);
+
+        var first = HandIn(jobs, repo, Build);
+        var second = HandIn(jobs, repo, Build);
+
+        await Until(first, j => j.State == JobState.Running);
+        Row(second).State.ShouldBe(JobState.Queued);
+        Row(second).Step.ShouldNotBeNull().ShouldContain("one heavy job of a repo at a time");
+
+        await gone(first);
+    }
+
+    [Fact]
+    public async Task AFilteredRunOfAnotherTargetIsNoHistoryForAWholeSuite()
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 9 * Gb);
+        History(repo, "dotnet test Pilot.Gui.Tests -c Release --no-build", Gb, 1);
+
+        var first = HandIn(jobs, repo, "tool-a run");
+        var second = HandIn(jobs, repo, "dotnet test Pilot.Node.Tests -c Release --no-build");
+
+        await Until(first, j => j.State == JobState.Running);
+        Row(second).State.ShouldBe(JobState.Queued);
+        Row(second).Step.ShouldNotBeNull().ShouldContain("has not run before, needs the floor of ~8.0 GB");
+
+        await gone(first);
+    }
+
+    [Fact]
+    public async Task OutsideLoadHoldsTheSecondJobAndLetsItGoWhenItFalls()
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 40 * Gb);
+        History(repo, Test, 3 * Gb, 6);
+        _outside = 56.25; // 9 of 16 cores
+
+        var first = HandIn(jobs, repo, Test);
+        var second = HandIn(jobs, repo, Test);
+
+        await Until(first, j => j.State == JobState.Running);
+        Row(second).State.ShouldBe(JobState.Queued);
+        Row(second).Step.ShouldNotBeNull().ShouldContain("outside pilot");
+
+        _outside = 0;
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+
+        await Until(second, j => j.State == JobState.Running);
+        await gone(first);
+        await gone(second);
+    }
+
+    [Fact]
+    public async Task TwoJobsHandedOverTogetherDoNotShareTheSameFreeMemory()
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 10 * Gb);
+        History(repo, "tool-a run", 6 * Gb, 1);
+        History(repo, "tool-b run", 6 * Gb, 1);
+
+        var first = HandIn(jobs, repo, "tool-a run");
+        var second = HandIn(jobs, repo, "tool-b run");
+
+        await Until(first, j => j.State == JobState.Running);
+        Row(second).State.ShouldBe(JobState.Queued);
+        Row(second).Step.ShouldNotBeNull().ShouldContain("needs ~6.0 GB");
+
+        await gone(first);
+    }
+
+    [Fact]
+    public async Task TheCeilingsHoldWhateverFits()
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 200 * Gb, maxRunning: 2, jobsPerRepo: 2);
+        History(repo, "tool-a run", Gb, 1);
+
+        var first = HandIn(jobs, repo, "tool-a run");
+        var second = HandIn(jobs, repo, "tool-a run");
+        var third = HandIn(jobs, Repo("other"), "tool-a run");
+
+        await Until(first, j => j.State == JobState.Running);
+        await Until(second, j => j.State == JobState.Running);
+        Row(third).State.ShouldBe(JobState.Queued);
+        Row(third).Step.ShouldNotBeNull().ShouldContain("2 at a time");
+
+        var perRepo = HandIn(jobs, repo, "tool-a run");
+        Row(perRepo).State.ShouldBe(JobState.Queued);
+
+        await gone(first);
+        await gone(second);
+    }
+
+    [Fact]
+    public async Task ARunningKeptJobsAverageCoresCountAsUsed()
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 100 * Gb);
+        History(repo, "tool-a run", Gb, 1);
+        History(repo, "tool-b run", Gb, 6);
+
+        var counted = HandIn(jobs, repo, "tool-a run");
+        var kept = HandIn(jobs, repo, "tool-c run");
+        await Until(counted, j => j.State == JobState.Running);
+        await Until(kept, j => j.State == JobState.Running);
+        _state.PutJob(Row(kept) with { Kept = new KeptJob() });
+        jobs.NoteLoad(kept, new JobRunner.JobLoad(10, 0));
+
+        // 16 cores, 2 of margin, 1 claimed by the counted job, 10 used by the kept one: 3 are left for a job that wants 6.
+        var next = HandIn(jobs, repo, "tool-b run");
+
+        Row(next).State.ShouldBe(JobState.Queued);
+        Row(next).Step.ShouldNotBeNull().ShouldContain("3 cores free");
+
+        await gone(counted);
+        await gone(kept);
+    }
+
+    [Fact]
+    public async Task WithTheSwitchesOffTheFixedNumbersDecide()
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 40 * Gb);
+        jobs.AutoJobs = false;
+        jobs.AutoJobsPerRepo = false;
+        History(repo, Test, 3 * Gb, 6);
+
+        var first = HandIn(jobs, repo, Test);
+        var second = HandIn(jobs, repo, Test);
+
+        await Until(first, j => j.State == JobState.Running);
+        Row(second).State.ShouldBe(JobState.Queued);
+        Row(second).Step.ShouldNotBeNull().ShouldContain("one heavy job of a repo at a time");
+
+        await gone(first);
+    }
+}

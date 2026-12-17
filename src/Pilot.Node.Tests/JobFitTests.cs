@@ -1,0 +1,90 @@
+using Pilot.Node.Flights;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>PIL986: the pure judgement of whether a job fits beside the running ones, with no state, clock or process.</summary>
+public sealed class JobFitTests
+{
+    private const long Gb = 1L << 30;
+
+    private static JobFit.Need Heavy => new(3 * Gb + Gb / 2, 6, true);
+
+    [Fact]
+    public void AJobFitsAnEmptyMachineWithTheMarginLeft()
+    {
+        // 16 cores less the 2 of margin leave 14; 20 GB less the 1.5 GB margin leave 18.5.
+        JobFit.Judge(Heavy, [], 20 * Gb, 16, 0).Fits.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void TheClaimsOfRunningJobsAreTakenOffTheFreeMemoryAndTheCores()
+    {
+        JobFit.Claim[] claims = [new(3 * Gb + Gb / 2, 6), new(3 * Gb + Gb / 2, 6)];
+
+        var verdict = JobFit.Judge(Heavy, claims, 20 * Gb, 16, 0);
+
+        verdict.Fits.ShouldBeFalse();
+        verdict.Why.ShouldBe("needs ~3.5 GB and ~6 cores, 2 cores free");
+    }
+
+    [Fact]
+    public void ShortMemoryIsNamedWithTheMemoryThatIsLeft()
+    {
+        var verdict = JobFit.Judge(Heavy, [], 4 * Gb, 16, 0);
+
+        verdict.Fits.ShouldBeFalse();
+        verdict.Why.ShouldBe("needs ~3.5 GB and ~6 cores, 2.5 GB free");
+    }
+
+    [Fact]
+    public void MemoryTheJobsHaveYetToTakeIsNotFreeForAnother()
+    {
+        // 10 GB free, but a running job still claims 6 GB: 10 - 6 - 1.5 = 2.5 GB is all there is.
+        JobFit.Judge(new JobFit.Need(4 * Gb, 1, true), [new JobFit.Claim(6 * Gb, 1)], 10 * Gb, 16, 0).Fits.ShouldBeFalse();
+        JobFit.Judge(new JobFit.Need(2 * Gb, 1, true), [new JobFit.Claim(6 * Gb, 1)], 10 * Gb, 16, 0).Fits.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void WorkOutsidePilotThatIsTheCauseIsNamed()
+    {
+        var verdict = JobFit.Judge(Heavy, [new JobFit.Claim(Gb, 6)], 40 * Gb, 16, 9);
+
+        verdict.Fits.ShouldBeFalse();
+        verdict.Why.ShouldNotBeNull().ShouldContain("outside pilot");
+    }
+
+    [Fact]
+    public void WorkOutsidePilotIsNotNamedWhenTheJobsOfPilotAloneTakeTheCores()
+    {
+        var verdict = JobFit.Judge(Heavy, [new JobFit.Claim(Gb, 12)], 40 * Gb, 16, 1);
+
+        verdict.Fits.ShouldBeFalse();
+        verdict.Why.ShouldNotBeNull().ShouldNotContain("outside pilot");
+    }
+
+    [Fact]
+    public void ACoreMarginIsKeptFree()
+    {
+        JobFit.Judge(new JobFit.Need(Gb, 14, true), [], 40 * Gb, 16, 0).Fits.ShouldBeTrue();
+        JobFit.Judge(new JobFit.Need(Gb, 15, true), [], 40 * Gb, 16, 0).Fits.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AKindWithNoHistoryIsJudgedOnMemoryAloneAndSaysItHasNotRunBefore()
+    {
+        var floor = new JobFit.Need(8 * Gb, null, false);
+
+        JobFit.Judge(floor, [], 20 * Gb, 4, 3).Fits.ShouldBeTrue();
+        var verdict = JobFit.Judge(floor, [], 9 * Gb, 4, 0);
+        verdict.Fits.ShouldBeFalse();
+        verdict.Why.ShouldNotBeNull().ShouldStartWith("has not run before, needs the floor of ~8.0 GB");
+    }
+
+    [Fact]
+    public void WhatCannotBeReadHoldsNothingBack()
+    {
+        JobFit.Judge(Heavy, [new JobFit.Claim(Gb, 6)], null, null, 0).Fits.ShouldBeTrue();
+    }
+}
