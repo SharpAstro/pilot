@@ -38,6 +38,12 @@ internal sealed partial class FlightsView<TSurface>
 
     private readonly SummaryCard _summaryCard = new();
 
+    /// <summary>The leg whose tip the terminal's detail line shows for <paramref name="line"/>'s flight: its flying leg, else its failed one, else the next planned; null with none.</summary>
+    internal static LegRow? DetailLeg(FlightLine line) =>
+        line.LegRows.FirstOrDefault(l => l.State == LegState.Flying)
+        ?? line.LegRows.FirstOrDefault(l => l.State == LegState.Failed)
+        ?? line.LegRows.FirstOrDefault(l => l.State == LegState.Planned);
+
     /// <summary>The legs the window knows (<see cref="PilotChrome{TSurface}.Legs"/>): a leg named in the flight's summary says what the leg is for, its state and its flight.</summary>
     public LegBook Legs { get; set; } = LegBook.Empty;
 
@@ -180,6 +186,8 @@ internal sealed partial class FlightsView<TSurface>
         {
             WrappedProse.Of($"{line.Where} · {line.Branch} · {line.Legs}", 12f, Dim, selectable: true).WAuto(),
         };
+        // The terminal's detail line (#954): what the flight's flying leg (else its failed one, else its next) is for; nothing in the window, which has the hover.
+        facts.Add(LegName.DetailLine(DetailLeg(line) is { } shown ? Legs.Find(line.Node, line.Code, shown.Name) : null, Dim));
         if (flight.FromIdea is { Length: > 0 } fromIdea)
         {
             // The idea it was promoted from: the same issue, so its id is the flight's issue number.

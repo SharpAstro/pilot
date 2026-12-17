@@ -228,6 +228,25 @@ internal static class LegName
     public static Layout.Node Text(string text, float size, DIR.Lib.RGBAColor32 color, LegTip? tip, Layout.DockSide? side = null) =>
         Layout.Builder.Text(text, size, color).WithLegTip(text, tip, side);
 
+    /// <summary>The lines a terminal detail line reserves (#954), so the list above it does not jump as the selection moves between legs and rows with none.</summary>
+    public const int DetailLines = 3;
+
+    private const float DetailLineHeight = 16f;
+
+    /// <summary>
+    /// The terminal's detail line for the selected row (#954): <paramref name="tip"/>'s three lines as one wrapped sentence, in the cell form only
+    /// (<c>OrInCells</c>, as <see cref="PressBar"/> does), because the window has the hover and says nothing twice. Its room is reserved whether or not the row
+    /// has a leg, ends in an ellipsis with the whole on hover when the terminal is too narrow, and draws nothing in the window's own pixel form.
+    /// </summary>
+    public static Layout.Node DetailLine(LegTip? tip, DIR.Lib.RGBAColor32 color, float size = 11f)
+    {
+        var room = Layout.Builder.Spacer().WStar().HFixed(DetailLines * DetailLineHeight);
+        var cells = tip is null
+            ? room
+            : WrappedProse.Of($"{tip.Goal} · {tip.State} · {tip.Flight}", size, color, maxLines: DetailLines).HFixed(DetailLines * DetailLineHeight).WithTooltip(tip.Text);
+        return Layout.Builder.Spacer().WFixed(0).HFixed(0).OrInCells(cells);
+    }
+
     /// <summary>
     /// <paramref name="leaf"/> with <paramref name="tip"/> as its tooltip, led by <paramref name="whole"/>, the whole text of a leaf its column may cut
     /// (the innermost tooltip hides the row's brief, which carried it). With no tip the leaf is left as it is: a leg the book does not hold gets no

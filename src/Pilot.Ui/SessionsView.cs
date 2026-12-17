@@ -690,8 +690,8 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     internal Layout.Node Build(SessionsScreen screen)
     {
         var page = WhenShort((CanSay
-                ? Layout.Builder.VStack(Header(screen), Page(screen).HStar(), SayBar())
-                : Layout.Builder.VStack(Header(screen), Page(screen).HStar()))
+                ? Layout.Builder.VStack(Header(screen), Page(screen).HStar(), SelectedLegLine(), SayBar())
+                : Layout.Builder.VStack(Header(screen), Page(screen).HStar(), SelectedLegLine()))
             .Bg(Ground)
             .Stretch());
         page = About?.Over(page) ?? page;
@@ -761,6 +761,10 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         _menuAt = new RectF32(at.X, at.Y, 0f, 0f);
         _menu.IsOpen = true;
     }
+
+    // The terminal's detail line (#954): what the selected session's leg is for, its state and its flight, above the say bar; nothing in the window.
+    private Layout.Node SelectedLegLine() =>
+        LegName.DetailLine(Selected >= 0 && Selected < _lines.Count ? Legs.Find(_lines[Selected]) : null, Dim);
 
     // The target sits beside the field, not only in its placeholder: the field holds the keyboard from the first frame,
     // and a focused field hides its placeholder.

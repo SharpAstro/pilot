@@ -830,6 +830,8 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             Fact("runs", job.Command, Body),
             Fact("in", job.Cwd, Dim),
             Fact("wakes", job.Kind == JobKind.Check ? $"nobody: the node's check of {line.For.Replace("'s check", "")}" : job.Owner is null && !line.For.StartsWith("for ", StringComparison.Ordinal) ? "nobody: handed over from a terminal" : $"{line.For}{(job.Told ? ", told" : job.EndedAt is null ? "" : ", not told yet")}", Dim, leg: Legs.Find(line)),
+            // The terminal's detail line (#954): what the job's leg is for, its state and its flight; nothing in the window, which has the hover.
+            LegName.DetailLine(Legs.Find(line), Dim),
             Fact("timeout", JobLine.Duration(job.Timeout), Dim),
         };
         if (!job.IsMirror)
