@@ -1563,14 +1563,14 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         {
             if (row.Count > 0 && used + ToolGap + width > room)
             {
-                rows.Add(Layout.Builder.HStack([.. row]).WithGap(ToolGap).HFixed(ToolButtonH));
+                rows.Add(Layout.Builder.HStack([.. row]).WithGap(ToolGap).CrossCenter().HFixed(ToolButtonH));
                 row = [];
                 used = 0f;
             }
             used += (row.Count > 0 ? ToolGap : 0f) + width;
             row.Add(item);
         }
-        rows.Add(Layout.Builder.HStack([.. row]).WithGap(ToolGap).HFixed(ToolButtonH));
+        rows.Add(Layout.Builder.HStack([.. row]).WithGap(ToolGap).CrossCenter().HFixed(ToolButtonH));
         var height = rows.Count * ToolButtonH + (rows.Count - 1) * ToolGap;
         return (Layout.Builder.VStack([.. rows]).WithGap(ToolGap).WStar().HFixed(height), height);
     }
