@@ -352,10 +352,21 @@ public sealed partial class LegCommander
     /// the queued reason a row carries; no card, no stall, and the sweep asks again. False: it may go, any queued reason cleared;
     /// admitted to break a wait-for cycle, one card says so naming both flights.
     /// </summary>
-    private bool AdmissionWaits(AdmissionRole role, string? model, FlightRow flight, LegRow? leg, IReadOnlySet<string>? replacing = null)
+    private bool AdmissionWaits(AdmissionRole role, string? model, FlightRow flight, LegRow? leg, IReadOnlySet<string>? replacing = null, bool look = false)
     {
         string? why = null;
         string? behind = null;
+        if (look)
+        {
+            // Only looking (no claim, no lease, no card): a wait is recorded as below and ends the start; let by, nothing is written, as the start asks in full.
+            if (Slots.Look(role, model, flight, replacing) is not AdmissionDecision.Wait looked)
+            {
+                return false;
+            }
+            why = looked.Why;
+            behind = looked.Behind;
+        }
+        else
         switch (Slots.Ask(role, model, flight, replacing))
         {
             case AdmissionDecision.Wait wait:

@@ -281,6 +281,7 @@ public sealed partial class LegCommander(
                     break;
                 case Verbs.StartLeg:
                     await StartAsync(command, cancellationToken);
+                    LiftLatch(CodeOf(command.Target));
                     break;
                 case Verbs.ValidateLeg:
                     await ValidateAsync(command, cancellationToken);
@@ -314,6 +315,7 @@ public sealed partial class LegCommander(
                     break;
                 case Verbs.OpenPr:
                     await OpenPrAsync(command, cancellationToken);
+                    LiftLatch(CodeOf(command.Target));
                     break;
                 case Verbs.AddArtifact:
                     AddArtifact(command);
@@ -342,6 +344,7 @@ public sealed partial class LegCommander(
                     {
                         await StartReviewAsync(FlightOf(command.Target), cancellationToken, who: command.Who);
                     }
+                    LiftLatch(CodeOf(command.Target));
                     break;
                 case Verbs.AllowRound:
                     made = await AllowRoundAsync(command, cancellationToken);

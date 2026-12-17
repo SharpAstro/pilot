@@ -39,6 +39,40 @@ public sealed partial class LegCommander
     // When each flight's next step may be asked again after GitHub's rate limit refused it (the limit's reset, or UnknownReset past then when unknown).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _stepHeldUntil = new(StringComparer.Ordinal);
 
+    /// <summary>The latch's key for a step: the verb as well as the target, as open-pr and start-review share flight/&lt;code&gt;, so a latched one opened by hand does not skip the other.</summary>
+    private static string LatchKey(CommandRequest step) => $"failed {step.Verb} {step.Target}";
+
+    /// <summary>
+    /// Latches the flight's next step (<see cref="_rung"/>) and ends its admission wait: a latched flight is no longer waiting for the repo, so admission
+    /// stops ranking it first (AdmissionPhases reads a Queued flight as Ready) and its peers stop waiting behind a step the sweep skips at every look
+    /// (39 flights waited behind PIL1776). Stamped admitted first, as <see cref="AdmissionWaits"/> does, then the leg's and the flight's wait rows cleared.
+    /// </summary>
+    private void Latch(string code, string key)
+    {
+        _rung[code] = key;
+        var legs = state.Legs(code).Where(l => l.Queued is not null || l.QueuedAt is not null).ToList();
+        if (legs.Count == 0 && state.Flights().FirstOrDefault(f => f.Code == code) is not { Queued: not null } and not { QueuedAt: not null })
+        {
+            return;
+        }
+        StampAdmitted(code);
+        foreach (var leg in legs)
+        {
+            if (state.Legs(code).FirstOrDefault(l => l.Name == leg.Name) is { } now)
+            {
+                state.PutLeg(now with { Queued = null, QueuedAt = null });
+            }
+        }
+        state.UpdateFlight(code, f => f with { Queued = null, QueuedAt = null, QueuedSince = null, QueuedBehind = null });
+    }
+
+    /// <summary>A start-leg, start-review or open-pr of the flight that went through (also one that only came to wait for admission) lifts its latch and noted miss: the sweep takes the step once its turn comes.</summary>
+    private void LiftLatch(string code)
+    {
+        _rung.TryRemove(code, out _);
+        _missedOnce.TryRemove(code, out _);
+    }
+
     /// <summary>True when this refusal of <paramref name="key"/> is the flight's first (it is noted and nothing rings); false on the second in a row, which rings.</summary>
     private bool FirstMiss(string code, string key)
     {
@@ -205,15 +239,17 @@ public sealed partial class LegCommander
         }
         var label =step.Verb == Verbs.StartLeg ? $"start {step.Target.Split('/')[^1]}" : step.Verb == Verbs.StartReview ? "start its reviewer" : "open its PR";
         var stepModel = StepModel(current, step);
+        // A latched step writes no wait: nothing puts back what Latch ended.
+        var latched = _rung.TryGetValue(current.Code, out var latchedKey) && latchedKey == LatchKey(step);
         if (Gate.HoldBecause($"{step.Verb} {step.Target}", Models.StartLimitFor(current.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} waits to {label}", Models.WeekPaceFor(current.Repo), stepModel) is { } heldBy)
         {
-            if (step.Verb is Verbs.StartLeg or Verbs.StartReview)
+            if (!latched && step.Verb is Verbs.StartLeg or Verbs.StartReview)
             {
                 HoldReplacesWait(current.Code, StartedLegOf(step), Gate.HeldAnswer(heldBy), review: step.Verb == Verbs.StartReview);
             }
             return;
         }
-        if (_rung.TryGetValue(current.Code, out var failed) && failed == $"failed {step.Target}")
+        if (latched)
         {
             return;
         }
@@ -310,7 +346,7 @@ public sealed partial class LegCommander
         {
             return;
         }
-        _rung[current.Code] = $"failed {step.Target}";
+        Latch(current.Code, LatchKey(step));
         // Needs someone: the node tried the step itself and was refused, and says it once; asking again is the choice.
         var reason = result.Error is { Length: > 0 } refused ? refused : "no reason given";
         // The reason is the detail's, not the title's, where it was cut.
@@ -511,7 +547,7 @@ public sealed partial class LegCommander
         // it): one card says so and what to do, with no reviewer start to offer, and the sweep stops asking.
         if (result.Way == RefusalWays.ProtectedBranch)
         {
-            _rung[current.Code] = key;
+            Latch(current.Code, key);
             var locked = result.Error is { Length: > 0 } text ? text : "no reason given";
             state.RaiseCard(CardBin.Ring, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code}'s new head cannot be pushed: GitHub locks {current.Branch}",
                 $"GitHub refused the push of {current.Branch} as a protected branch (GH006) and the node could not clear it: the PR was not in the merge queue, or it was taken out and the branch stayed locked, or a ruleset protects the branch. The node will not try again by itself. On GitHub, take the PR out of the queue or lift what protects the branch, then start the reviewer again: {locked}");
@@ -522,7 +558,7 @@ public sealed partial class LegCommander
         {
             return false;
         }
-        _rung[current.Code] = key;
+        Latch(current.Code, key);
         var refusedBy = result.Error is { Length: > 0 } why ? why : "no reason given";
         state.RaiseCard(CardBin.Ring, NextStepKind, Verbs.FlightTarget(current.Code), $"{current.Code} could not start its reviewer at its new head",
             $"The node tried to start a reviewer at the head it has not reviewed and was refused, and it will not try again by itself: {refusedBy}",
