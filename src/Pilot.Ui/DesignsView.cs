@@ -1,3 +1,4 @@
+using Console.Lib;
 using System.Globalization;
 using DIR.Lib;
 using DIR.Lib.Prototyping;
@@ -1472,12 +1473,25 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
 
     // The width a toolbar control needs in its full form (marks beside words), measured from the control itself so it follows the library's padding and the font. Measured once per
     // font and kept, as the toolbar is built on every paint; the measuring controls take throwaway cursors, so they leave no entry in _sizeCursors. Without a font to measure with
-    // (or in a terminal, whose cells the engine arranges itself) a control reports 0 and the toolbar keeps every control on one row.
+    // a control reports 0 and the toolbar keeps every control on one row.
     private (string Font, float Sizes, float Rotate, float Point)? _toolWidths;
 
     private (float Sizes, float Rotate, float Point) ToolWidths()
     {
-        if (Terminal is not null || string.IsNullOrEmpty(FontPath))
+        if (Terminal is not null)
+        {
+            // A terminal measures in cells (the library's cell form, as the page is arranged); a cell is PrototypeCells.CellWidth design units, so the same wrapping loop
+            // as the window's works in one unit.
+            if (_cellToolWidths is { } cellCached)
+            {
+                return cellCached;
+            }
+            float MeasureCells(Layout.Node node) => Layout.Engine.Measure(node, new Layout.Size<int>(10000, 10000), CellMeasureContext.PixelAuthored).Width * PrototypeCells.CellWidth;
+            var inCells = (Sizes: MeasureCells(SizeChoice(-1, -1, "")), Rotate: MeasureCells(RotateButton(-1, -1)), Point: MeasureCells(PointToggle(false, -1, -1)));
+            _cellToolWidths = inCells;
+            return inCells;
+        }
+        if (string.IsNullOrEmpty(FontPath))
         {
             return (0f, 0f, 0f);
         }
@@ -1491,6 +1505,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         _toolWidths = (FontPath, widths.Sizes, widths.Rotate, widths.Point);
         return widths;
     }
+    private (float Sizes, float Rotate, float Point)? _cellToolWidths;
 
     private static readonly Dictionary<string, Layout.IconKind> SizeMarks = new()
     {
@@ -1509,7 +1524,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
 
     /// <summary>
     /// The frame's size choice (PIL1232): DIR.Lib's segmented control over the built-in sizes and Terminal, the one-of-few row the owner called pure text. Each segment draws DIR.Lib's mark beside its word (marks alone with the word as tooltip when the well is narrow, the cell form in a terminal). Each segment is a list item of
-    /// <c>designs:frame-sizes:{cell}:{index}</c>, so Left and Right step the choice ; the chosen one is the frame's size state, not the click. Alt+1 to Alt+5 pick a
+    /// <c>designs:frame-sizes:{cell}:{index}</c>, so Left and Right step the choice; the chosen one is the frame's size state, not the click. Alt+1 to Alt+5 pick a
     /// size for the frame Point at this works for (the first until one was pointed at), as one frame's chords are free on the page and every frame's would collide.
     /// </summary>
     private Layout.Node SizeChoice(int cell, int index, string size)
