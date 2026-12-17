@@ -1939,8 +1939,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var owner = job.OwnerName ?? job.Owner ?? "the node";
             var longest = counted.Max(q => JobOrder.Waited(q, now));
             var title = counted.Count == 1
-                ? $"job {id} of {owner} has run {Took(now - job.StartedAt)}; a job behind it has waited {Took(longest)}"
-                : $"job {id} of {owner} has run {Took(now - job.StartedAt)}; {counted.Count} jobs wait behind it, longest {Took(longest)}";
+                ? $"job {id} of {owner} ran {Took(now - job.StartedAt)}; a job behind it waited {Took(longest)}"
+                : $"job {id} of {owner} ran {Took(now - job.StartedAt)}; {counted.Count} jobs wait, longest {Took(longest)}";
             var waiting = string.Join(", ", counted.Select(q => $"{q.Id} ({q.OwnerName ?? q.Owner ?? "the node"}, waited {Took(JobOrder.Waited(q, now))})"));
             state.RaiseCard(CardBin.Ring, LongJobKind, Verbs.JobTarget(id), title,
                 $"`{job.Command}` is run by {owner}; {counted.Count} waiting past the window are held by it: {waiting}.",
