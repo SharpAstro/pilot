@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
@@ -17,6 +18,8 @@ public sealed class PlaneGitTests : IAsyncLifetime
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "p2g-" + Guid.NewGuid().ToString("N")[..8]);
     private readonly List<(string Cwd, string Args)> _runs = [];
+    // The runs of the node's own background readers (the repo watch) while recording: counted apart so the command's runs stay its own (#1950).
+    private readonly List<(string Cwd, string Args)> _backgroundRuns = [];
     private TestGit? _gitModel;
     private NodeHarness? _nodeHarness;
     private Plane? _planeMade;
@@ -39,9 +42,11 @@ public sealed class PlaneGitTests : IAsyncLifetime
         {
             if (_recording)
             {
-                lock (_runs)
+                // Only the command's own flow (NodeCommands marks it foreground; the background readers clear the mark) is its run.
+                var list = ProcessGate.InForeground ? _runs : _backgroundRuns;
+                lock (list)
                 {
-                    _runs.Add((Path.GetFullPath(cwd), string.Join(' ', args)));
+                    list.Add((Path.GetFullPath(cwd), string.Join(' ', args)));
                 }
             }
             // The model has no detached HEAD for a plane to be on: git prints HEAD for one, exit 0.
@@ -79,14 +84,28 @@ public sealed class PlaneGitTests : IAsyncLifetime
         return (exit, output.ToString());
     }
 
-    /// <summary>Runs pilot git, recording every git run the node makes meanwhile.</summary>
-    private async Task<(int Exit, string Output, (string Cwd, string Args)[] Runs)> Recorded(string cwd, params string[] args)
+    /// <summary>
+    /// Runs pilot git, recording the git runs of the command's own flow (ProcessGate.InForeground), not the node's own: a background
+    /// reader such as the repo watch is kept apart in <c>_backgroundRuns</c>. <paramref name="beforeCommand"/> runs inside the recording first.
+    /// </summary>
+    private async Task<(int Exit, string Output, (string Cwd, string Args)[] Runs)> Recorded(string cwd, params string[] args) =>
+        await RecordedAfter(null, cwd, args);
+
+    private async Task<(int Exit, string Output, (string Cwd, string Args)[] Runs)> RecordedAfter(Func<Task>? beforeCommand, string cwd, params string[] args)
     {
         lock (_runs)
         {
             _runs.Clear();
         }
+        lock (_backgroundRuns)
+        {
+            _backgroundRuns.Clear();
+        }
         _recording = true;
+        if (beforeCommand is not null)
+        {
+            await beforeCommand();
+        }
         var (exit, output) = await Pilot(cwd, args);
         _recording = false;
         lock (_runs)
@@ -318,6 +337,29 @@ public sealed class PlaneGitTests : IAsyncLifetime
         runs.ShouldAllBe(r => r.Cwd == Path.GetFullPath(PlanePath));
         Git(PlanePath, "rev-parse", "origin/main").ShouldBe(tip);
         Main().ShouldBe(before);
+    }
+
+    // #1950: the repo watch's pass ran worktree list, status and more in the main checkout while a test recorded; none of that is the command's.
+    [Fact]
+    public async Task ARepoWatchPassInsideTheRecordingRunsGitInTheMainCheckoutAndIsNotTheCommandsRun()
+    {
+        OriginMoves("from-origin.txt", "o\n", "origin moves");
+        var watch = _node.App.Services.GetRequiredService<RepoWatch>();
+
+        var (exit, output, runs) = await RecordedAfter(() => watch.RefreshAsync(Ct, strict: true), DeepFolder(), "fetch");
+
+        exit.ShouldBe(0, output);
+        BackgroundRuns().ShouldContain(r => r.Cwd == Path.GetFullPath(Repo));
+        runs.ShouldAllBe(r => r.Cwd == Path.GetFullPath(PlanePath));
+        runs.Select(r => r.Args).ShouldContain("fetch origin");
+    }
+
+    private (string Cwd, string Args)[] BackgroundRuns()
+    {
+        lock (_backgroundRuns)
+        {
+            return [.. _backgroundRuns];
+        }
     }
 
     [Fact]
