@@ -101,14 +101,6 @@ public sealed class DesignFilesCommandTests : IAsyncLifetime
         return response.Error.ShouldNotBeNull();
     }
 
-    private static void SetNormal(string folder)
-    {
-        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
-        {
-            File.SetAttributes(file, FileAttributes.Normal);
-        }
-    }
-
     [Fact]
     public async Task AVersionsWholeSetComesBackWithTheBytesAsWritten()
     {
@@ -139,10 +131,10 @@ public sealed class DesignFilesCommandTests : IAsyncLifetime
     {
         await Made();
         var folder = Path.Combine(DesignFolder, "versions", "v1");
-        SetNormal(folder);
-        File.Delete(Version("DESIGN.md"));
-        File.Delete(Version("NOTES.md"));
-        Directory.Delete(Version("renders"), recursive: true);
+        var prototype = await File.ReadAllBytesAsync(Version("prototype.json"), Ct);
+        TestDirs.DeleteTree(folder);
+        Directory.CreateDirectory(folder);
+        await File.WriteAllBytesAsync(Version("prototype.json"), prototype, Ct);
 
         var set = await Ask("v1", "");
 
