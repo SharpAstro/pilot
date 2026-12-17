@@ -1,5 +1,6 @@
 using DIR.Lib;
 using Layout = DIR.Lib.Layout;
+using Pilot.Contracts;
 using Pilot.Ui;
 using Shouldly;
 using Xunit;
@@ -11,6 +12,8 @@ namespace Pilot.Gui.Tests;
 /// sweep arranges it. A text leaf that names a leg of the page's book, by the rule the component itself uses (<see cref="LegWords"/>, the pieces of a broken
 /// word joined up to the space that ends it), carries the leg's first goal sentence in its own tooltip or in its innermost ancestor's. A failure names the page,
 /// the state, the text and the leg; there is no allow-list: the page is fixed. It must also find leg names on the pages that have them, so it cannot pass empty.
+/// The flight page's text is read with its flight in view, as the page itself reads it. The map paints its names in one leaf, so it is held by what the pointer
+/// meets: at the middle of each painted name and of each leg's stop, the topmost region is the one whose tooltip must hold the leg's tip.
 /// </summary>
 public sealed class LegNameSweepTests
 {
@@ -20,7 +23,9 @@ public sealed class LegNameSweepTests
     private static readonly int[] Widths = [700, 1900];
 
     /// <summary>The pages that name legs in the sample data: the sweep finds at least one on each of them, or it is not looking.</summary>
-    private static readonly string[] PagesWithLegNames = ["sessions", "jobs", "flights table", "flight page", "cards panel", "transcript"];
+    private static readonly string[] PagesWithLegNames = ["sessions", "jobs", "flights table", MapPage, "flight page", "cards panel", "transcript"];
+
+    private const string MapPage = "flights canvas";
 
     /// <summary>
     /// The narrow size alone, every page and state: about 5 s, so it rides along with a leg's filtered check as an Invariant (the full sweep takes
@@ -69,6 +74,12 @@ public sealed class LegNameSweepTests
     {
         using var prepared = await PageTextOverlapTests.Prepare(page, state, width, 1f);
         var book = prepared.Chrome.Legs;
+        if (page == MapPage)
+        {
+            return OnTheMap(prepared, width);
+        }
+        // The flight the whole page is about: its own page's words name its legs without saying the flight.
+        var about = page == "flight page" ? prepared.Chrome.Flights.OpenCode : null;
         var ctx = new PixelMeasureContext<RgbaImage>(prepared.Renderer, SessionsCapture.FontPath, 1f);
         var arranged = Layout.Engine.Arrange(prepared.Tree, prepared.Rect, ctx);
 
@@ -85,7 +96,8 @@ public sealed class LegNameSweepTests
             }
             var own = entry.Node.Tooltip ?? (tooltips.Count > 0 ? tooltips[^1] : null);
             tooltips.Add(own);
-            wraps.Add(entry.Node is Layout.Node.Wrap ? entry.Node : wraps.Count > 0 ? wraps[^1] : null);
+            // A wrap with a gap is a row of separate parts (FlowRow), not the words of one sentence: a text leaf in it is a paragraph of its own.
+            wraps.Add(entry.Node is Layout.Node.Wrap flow ? (flow.Gap > 0f ? null : entry.Node) : wraps.Count > 0 ? wraps[^1] : null);
             if (entry.Node is not Layout.Node.Leaf { Content: Layout.Content.Text text })
             {
                 continue;
@@ -138,14 +150,15 @@ public sealed class LegNameSweepTests
                 words.Add(open);
                 tips.Add(openTips);
             }
-            var named = LegWords.Scan(words, book);
+            var named = LegWords.Scan(words, book, about);
             for (var i = 0; i < words.Count; i++)
             {
                 // A leaf that is a leg's name and nothing else (a label on a flight's panel, a row of its legs) names the leg of whichever flight the panel is
                 // about, which the leaf itself does not say: it carries the tip of a flight that has a leg of that name.
                 // "2. leg-name" (a flight page's leg heading) is the same: the ordinal is no word of the sentence.
                 var ordinal = words.Count == 2 && i == 1 && words[0].Length > 1 && words[0][^1] == '.' && words[0][..^1].All(char.IsAsciiDigit);
-                if (named[i] is null && (words.Count == 1 || ordinal) && LegWords.Bare(words[i]) is { Length: > 0 } alone && book.TipsNamed(alone) is { Count: > 0 } any)
+                if (named[i] is null && (words.Count == 1 || ordinal) && LegWords.Bare(words[i]) is { Length: > 0 } alone
+                    && (about is not null && book.Tip(about, alone) is { } ours ? [ours] : book.TipsNamed(alone)) is { Count: > 0 } any)
                 {
                     var tooltip = tips[i].FirstOrDefault(t => t is null || !any.Any(a => t.Contains(a.Goal, StringComparison.Ordinal))) ?? tips[i].FirstOrDefault();
                     var held = any.FirstOrDefault(a => tooltip?.Contains(a.Goal, StringComparison.Ordinal) == true) ?? any[0];
@@ -158,6 +171,50 @@ public sealed class LegNameSweepTests
                     var tooltip = tips[i].FirstOrDefault(t => t is null || !t.Contains(tip.Goal, StringComparison.Ordinal)) ?? tips[i].FirstOrDefault();
                     result.Add(new FoundHit(words[i], leg, tooltip, tip.Goal));
                 }
+            }
+        }
+        return result;
+    }
+
+    // The map as the window paints it: each name it wrote (cut ones by their start) and each leg's stop, against the region on top there.
+    private static List<FoundHit> OnTheMap(PageTextOverlapTests.Prepared prepared, int width)
+    {
+        var (chrome, data) = (prepared.Chrome, prepared.Data);
+        chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, 900), data.Machines, null, data.Spend, data.Designs);
+        var regions = new List<ClickableRegion>();
+        chrome.PageWidget.CollectPaintedRegions(regions);
+        var result = new List<FoundHit>();
+        if (chrome.Flights.MapBody is not { } body)
+        {
+            return result;
+        }
+
+        // What the pointer meets at a point: a later region is painted over an earlier one.
+        string? TopAt(float x, float y) => regions.LastOrDefault(r => x >= r.X && x < r.X + r.Width && y >= r.Y && y < r.Y + r.Height).Tooltip;
+        void Check(string text, float x, float y, IReadOnlyList<(string Code, LegRow Leg)> named)
+        {
+            if (named.Count == 0 || !body.Contains(x, y))
+            {
+                return;
+            }
+            // A cut name may be the start of several legs' names: the tip is one of theirs.
+            var tooltip = TopAt(x, y);
+            var goals = named.Select(n => chrome.Legs.Tip(n.Code, n.Leg.Name).ShouldNotBeNull().Goal).ToList();
+            result.Add(new FoundHit(text, new LegNamed(named[0].Code, named[0].Leg.Name), tooltip, goals.FirstOrDefault(g => tooltip?.Contains(g, StringComparison.Ordinal) == true) ?? goals[0]));
+        }
+
+        var legs = data.Flights.Lines.SelectMany(l => l.LegRows.Select(leg => (l.Code, Leg: leg))).ToList();
+        foreach (var (text, box) in chrome.Flights.MapWords)
+        {
+            var stem = text.EndsWith('…') ? text[..^1] : null;
+            Check(text, box.X + box.Width / 2f, box.Y + box.Height / 2f,
+                [.. legs.Where(l => stem is null ? l.Leg.Name == text : stem.Length > 3 && l.Leg.Name.StartsWith(stem, StringComparison.Ordinal))]);
+        }
+        foreach (var region in regions)
+        {
+            if (region.Result is HitResult.ButtonHit { Action: var action } && action.Split(':') is ["map", var code, "leg", var leg])
+            {
+                Check($"the stop of {leg}", region.X + region.Width / 2f, region.Y + region.Height / 2f, [.. legs.Where(l => l.Code == code && l.Leg.Name == leg)]);
             }
         }
         return result;
