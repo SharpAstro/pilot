@@ -223,7 +223,7 @@ public sealed partial class PrReviews
                     {
                         if (Of(pr) is { Fixer: null } waiting)
                         {
-                            await StartFixerAsync(pr, waiting, cancellationToken);
+                            await StartFixerAsync(pr, waiting, cancellationToken, conflict: waiting.Verdict != "changes" && InConflictWait(waiting));
                         }
                         else
                         {

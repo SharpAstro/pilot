@@ -223,7 +223,7 @@ public sealed partial class PrReviews
                     patchWords = $"Whatever it committed or left uncommitted is kept{(kept ? "" : " in its worktree")} for the hold to push or ring about{(notSaved is null ? "" : $" (no patch could be saved: {LegCommander.OneLine(notSaved)})")}.";
                 }
                 var roundWords = "";
-                if (review.FixRound is { } stoppedRound and > 0)
+                if (review.FixRound is { } stoppedRound and > 0 && review.FixingConflict != true)
                 {
                     // The counts change once the fixer is really ended (the row no longer names it): a folder that could not be removed keeps the fixer on
                     // the row, the next sweep enters this path again and would count the same stop twice.
@@ -306,7 +306,7 @@ public sealed partial class PrReviews
                 return;
             }
             // Counted once the fixer is ended (the row no longer names it), so a folder held open and tried again next sweep is not counted twice (pilot #1734).
-            if (Of(pr) is { FixPushes: { } pushedSoFar } pushedRow)
+            if (review.FixingConflict != true && Of(pr) is { FixPushes: { } pushedSoFar } pushedRow)
             {
                 state.PutPrReview(pushedRow with { FixPushes = pushedSoFar + 1 });
             }
@@ -356,7 +356,7 @@ public sealed partial class PrReviews
             }
             // An idle fixer of an approved review with nothing left has done its part (its push was reviewed and passed): ended quietly, no card, since it did
             // not end 'without a push'. Idle with the head unmoved on a changes verdict, or with work left, takes the path of an ended one (pilot #1327).
-            if (left is null && string.Equals(review.Verdict, "approve", StringComparison.OrdinalIgnoreCase) && sessions.All(s => s.State == SessionState.Idle))
+            if (left is null && review.FixingConflict != true && string.Equals(review.Verdict, "approve", StringComparison.OrdinalIgnoreCase) && sessions.All(s => s.State == SessionState.Idle))
             {
                 if (await EndFixerAsync(review, cancellationToken))
                 {
@@ -411,6 +411,12 @@ public sealed partial class PrReviews
                 return;
             }
             await RelabelAfterFixerAsync(pr, cancellationToken);
+            if (left is null && review.FixingConflict == true)
+            {
+                // The conflict fixer ended without a push after its one resume: the wait card rings at once (it is not 'pushed and approved'), and no fixer starts by itself at this head.
+                RaiseConflictFixerEnded(pr, review, read, subject);
+                return;
+            }
             if (left is null && review.DesignAnswer is { Length: > 0 })
             {
                 RaiseDesignFixMissingCard(review, subject, $"{pr}");
@@ -840,7 +846,7 @@ public sealed partial class PrReviews
         state.CloseCardsAbout(Verbs.PrTarget(review.Repo, review.Number), "the fixer ended", FixLeftKind);
         if (Of(PrRef.Of(review.Repo, review.Number)) is { } latest)
         {
-            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
+            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixingConflict = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
         }
         return true;
     }

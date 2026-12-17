@@ -96,6 +96,12 @@ public sealed record PrReviewRow
     /// <summary>When the wait began; kept while it goes on at the same head, so the node rings once after a long one. Null with <see cref="WaitingFor"/>. Optional on the wire.</summary>
     public DateTimeOffset? WaitingSince { get; init; }
 
+    /// <summary>The head at which the node tried to take the base into a passed hand PR's branch (merge it, or start the conflict fixer); tried once per head, so a restart does not try again (pilot #1776). Null while none was tried. Optional on the wire.</summary>
+    public string? ConflictTriedHead { get; init; }
+
+    /// <summary>True while the fixer on the row is the conflict fixer (merge the base, resolve the conflict): it spends no fix round and counts no push (pilot #1776). Null otherwise; optional on the wire.</summary>
+    public bool? FixingConflict { get; init; }
+
     /// <summary>The session fixing what a changes verdict found (#290), <c>&lt;machine&gt;-fix-&lt;repo&gt;-&lt;n&gt;</c>; null while none was started.</summary>
     public string? Fixer { get; init; }
 

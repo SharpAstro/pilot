@@ -81,6 +81,11 @@ public sealed partial class PrReviews
         // A conflicting PR waits for a push, before its checks are read: GitHub often runs no CI on one, so a wait for green would never end and say nothing.
         if (!FlightOwns(review) && NoteConflict(review, read))
         {
+            // The node takes the base in itself for the controller's own PR (pilot #1776); outside the sweep (a recheck) the sweep after it does.
+            if (mayStart)
+            {
+                await TakeBaseInAsync(review, read, cancellationToken);
+            }
             return null;
         }
         var checks = await github.ChecksSummaryAsync(review.ClonePath, review.Number, cancellationToken);
@@ -156,6 +161,10 @@ public sealed partial class PrReviews
         {
             if (outcome.Answer != MergeAnswerKind.RateLimited && !FlightOwns(review) && WaitOnRefusal(review, read.Base, outcome))
             {
+                if (mayStart && outcome.Answer is MergeAnswerKind.Conflicts or MergeAnswerKind.Behind)
+                {
+                    await TakeBaseInAsync(review, read, cancellationToken);
+                }
                 return null;
             }
             var said = outcome.Said ?? "GitHub refused";

@@ -39,9 +39,20 @@ public static partial class Briefs
             text.AppendLine($"Work in this folder ({review.FixWorktree}), a worktree on the PR's own branch `{branch}`. A reviewer read the PR at");
         }
         var passed = !string.Equals(review.Verdict, "changes", StringComparison.OrdinalIgnoreCase);
-        text.AppendLine($"{shortHead} and {(passed ? "passed it, leaving points" : "asked for changes")}. Its report:");
+        var conflict = review.FixingConflict == true;
+        text.AppendLine($"{shortHead} and {(conflict ? "passed it" : passed ? "passed it, leaving points" : "asked for changes")}. Its report:");
         text.AppendLine();
         text.AppendLine((review.Report ?? "").Trim());
+        if (conflict)
+        {
+            // The conflict fixer (pilot #1776): the review passed, so there is nothing to answer except the base.
+            text.AppendLine();
+            text.AppendLine($"## The conflict");
+            text.AppendLine($"The review passed, and the PR now conflicts with its base `{review.Base}` (or is behind it), so GitHub will not queue it. Your job is to take the base in:");
+            text.AppendLine($"`git fetch origin` then `git merge origin/{review.Base}`; resolve every conflict so that what both sides do stays, then build and test and push plainly (a fast-forward, never force).");
+            text.AppendLine("Keep the PR's own change and the base's change both. If the two sides cannot both stay (they contradict each other, or keeping both needs a design choice), push nothing: abort the merge, say so in your PR comment with the files and what each side does, and end your turn; the node then asks the owner.");
+            text.AppendLine("Do not change anything else: the review passed the PR as it is, so no other edit is wanted unless the points listed below ask for it.");
+        }
         if (review.FixResumedWork is { Length: > 0 } resumed)
         {
             text.AppendLine();

@@ -346,6 +346,12 @@ public sealed partial class PrReviews
         }
         var asksDesign = review.Findings.Any(IsDesign);
         // A passing review that left points a fixer makes (EnsureFollowUpAsync starts one) is fixed too: the card of a failed or ended start presses this.
+        var conflictWait = !asksDesign && review.Verdict != "changes" && InConflictWait(review);
+        if (conflictWait)
+        {
+            // A passed review in the conflict wait: the fixer that merges the base in and resolves the conflict (pilot #1776). The press is the person's word, so it is not held by the once-per-head rule.
+            return await StartFixerAsync(pr, review, cancellationToken, conflict: true);
+        }
         if (review.Verdict != "changes" && !asksDesign && ReviewFollowUp.ToMake(review).Count == 0)
         {
             throw new FlightException($"{pr}'s review did not ask for changes and left no points to make, so there is nothing to fix");
@@ -524,9 +530,10 @@ public sealed partial class PrReviews
     /// Starts the one fixer of a PR: its branch fetched, a worktree <c>&lt;clone&gt;/.claude/worktrees/fix-&lt;repo&gt;-&lt;n&gt;</c> on it,
     /// a session briefed with the review. Refused for a repo the node does not track, a PR a flight owns, one that is not
     /// open, and one that has a fixer already. The design question it answers is settled with <paramref name="chose"/> (the choice and why),
-    /// or with the stored answer as its recorded decision has it when the start was held for a slot and comes later.
+    /// or with the stored answer as its recorded decision has it when the start was held for a slot and comes later. A <paramref name="conflict"/> fixer
+    /// (pilot #1776) merges the base into a passed PR's branch and resolves the conflict: it spends no fix round and counts no push, so the cap does not stop it.
     /// </summary>
-    private async Task<string> StartFixerAsync(PrRef pr, PrReviewRow review, CancellationToken cancellationToken, DesignChoice? chose = null)
+    private async Task<string> StartFixerAsync(PrRef pr, PrReviewRow review, CancellationToken cancellationToken, DesignChoice? chose = null, bool conflict = false)
     {
         // The row as it is now, not as the caller read it: two paths of one sweep (an ended fixer's restart and the left points') each held a row read
         // before the other started its fixer, so both started one (tianwen#2435 had three fixers for one answer; pilot #1247).
@@ -691,8 +698,10 @@ public sealed partial class PrReviews
         var fixer = $"{options.Machine.ToLowerInvariant()}-fix-{name}-{pr.Number}";
         var fixing = review with
         {
-            Fixer = fixer, FixWorktree = worktree, FixRound = (review.FixRound ?? 0) + 1,
-            FixPushes = review.FixPushes ?? (review.FixRound is null or 0 ? 0 : null),
+            Fixer = fixer, FixWorktree = worktree,
+            FixRound = conflict ? review.FixRound : (review.FixRound ?? 0) + 1,
+            FixPushes = conflict ? review.FixPushes : review.FixPushes ?? (review.FixRound is null or 0 ? 0 : null),
+            FixingConflict = conflict ? true : null, ConflictTriedHead = conflict ? read.Head : review.ConflictTriedHead,
             FixWorktreeBorrowed = borrowed ? true : null, FixDetached = detached ? true : null, FixResumedWork = resumedWork, FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null,
             // An earlier fixer's patch (pilot #1513) goes into this fixer's brief and is cleared with it, so no later fixer is told of it again.
             FixCarriedPatch = (Of(pr) ?? review) is { FixCarriedPatch: { } carried } && File.Exists(carried) ? carried : null,
@@ -715,7 +724,8 @@ public sealed partial class PrReviews
         {
             Slots.End("fix-pr:" + fixer, counting);
         }
-        var started = fixing with { FixerJob = job, FixCarriedPatch = null, FixCarriedPatchBase = null };
+        // The conflict fixer's wait card (it could not resolve it) rings again if this one ends without a push too.
+        var started = fixing with { FixerJob = job, FixCarriedPatch = null, FixCarriedPatchBase = null, Raised = conflict ? [.. fixing.Raised.Where(k => k != WaitKind)] : fixing.Raised };
         state.PutPrReview(started);
         if (review.Verdict != "changes")
         {
@@ -725,9 +735,11 @@ public sealed partial class PrReviews
         }
         var answered = chose ?? StoredChoice(review);
         SettleDesign(pr.Repo, pr.Number, AnsweredCause(answered, "the fixer started on it"), review.Url, $"{fixer} is making the changes the answer calls for", answered);
-        state.CloseCardsAbout(Verbs.PrTarget(pr.Repo, pr.Number), "a fixer started", FixOfferKind, NoFixerKind, DesignKind, FixCappedKind, FixFailedKind, FixEndedKind);
+        state.CloseCardsAbout(Verbs.PrTarget(pr.Repo, pr.Number), "a fixer started", FixOfferKind, NoFixerKind, DesignKind, FixCappedKind, FixFailedKind, FixEndedKind, conflict ? WaitKind : FixEndedKind);
         state.RaiseCard(CardBin.Handled, FixStartedKind, Verbs.PrTarget(pr.Repo, pr.Number),
-            $"Started {fixer} on {pr}'s branch", $"It makes the changes the review asked for, on branch {branch} in {worktree}.", link: review.Url);
+            conflict ? $"Started {fixer} on {pr}'s branch to resolve its conflict with {read.Base}" : $"Started {fixer} on {pr}'s branch",
+            conflict ? $"The review passed, but {read.Base} and the branch conflict. It merges {read.Base} in and resolves the conflict, on branch {branch} in {worktree}; its push is reviewed afresh and queued."
+                : $"It makes the changes the review asked for, on branch {branch} in {worktree}.", link: review.Url);
         return $"started {fixer} at {CommitRefs.Short(read.Head)}";
     }
 

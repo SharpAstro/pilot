@@ -88,6 +88,8 @@ public sealed partial class PrReviews
             FixRound = fixNow?.FixRound,
             FixPushes = fixNow?.FixPushes,
             FixRoundsAllowed = fixNow?.FixRoundsAllowed,
+            ConflictTriedHead = fixNow?.ConflictTriedHead,
+            FixingConflict = fixNow?.FixingConflict,
             FixWorktreeBorrowed = fixNow?.FixWorktreeBorrowed,
             FixDetached = fixNow?.FixDetached,
             FixLeftWorktree = fixNow?.FixLeftWorktree,
