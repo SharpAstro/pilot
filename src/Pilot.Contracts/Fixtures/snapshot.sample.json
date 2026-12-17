@@ -461,6 +461,8 @@
       "queueNote": null,
       "waitingFor": null,
       "waitingSince": null,
+      "conflictTriedHead": null,
+      "fixingConflict": null,
       "fixer": null,
       "fixerJob": null,
       "fixerResumedJob": null,
