@@ -99,4 +99,20 @@ public sealed class CiTriggersTests
         CiBudgets.TriggersOnItsOwnPush("flight/PIL1", "main", manual, null).ShouldBeFalse();
         CiBudgets.TriggersOnItsOwnPush("flight/PIL1", "main", null, soak).ShouldBeFalse("the file is gone at the head");
     }
+
+    [Fact]
+    public void ThisReposWorkflowTakesWorkflowDispatchAndAGroupPerDispatchedBranch()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir is not null && !File.Exists(Path.Combine(dir, ".github", "workflows", "dotnet.yml")))
+        {
+            dir = Path.GetDirectoryName(dir);
+        }
+        var text = File.ReadAllText(Path.Combine(dir ?? throw new InvalidOperationException("the repo root with .github/workflows/dotnet.yml was not found above the tests"), ".github", "workflows", "dotnet.yml"));
+        CiTriggers.Read(text).Select(t => t.Event).ShouldContain("workflow_dispatch");
+        // A newer dispatch of a branch cancels the older one, and the beta jobs stay on a push to main.
+        text.ShouldContain("github.event_name == 'workflow_dispatch' && github.ref_name");
+        text.ShouldContain("cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}");
+        text.ShouldContain("if: github.event_name == 'push' && github.ref == 'refs/heads/main'");
+    }
 }

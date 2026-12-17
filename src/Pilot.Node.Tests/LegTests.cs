@@ -1288,7 +1288,7 @@ internal sealed partial class FakeGitHub : IGitHub
     public string? RunsFail { get; set; }
 
     public Task<WorkflowRun[]> WorkflowRunsAsync(string repoPath, string commit, CancellationToken cancellationToken) =>
-        RunsFail is { } why ? Task.FromException<WorkflowRun[]>(new FlightException(why)) : Task.FromResult(Runs.TryGetValue(commit, out var runs) ? runs : []);
+        RunsFail is { } why ? Task.FromException<WorkflowRun[]>(new FlightException(why)) : Task.FromResult(RunsHook?.Invoke(commit) ?? (Runs.TryGetValue(commit, out var runs) ? runs : []));
 
     /// <summary>The CI runs of each branch with their runner time, by branch name; a branch with none listed has none (PIL795).</summary>
     public Dictionary<string, CiRun[]> CiRuns { get; } = new(StringComparer.OrdinalIgnoreCase);
