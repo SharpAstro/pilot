@@ -1,0 +1,792 @@
+# Every card kind of CardKindCatalog with the choices it offers and their consequence lines (#953).
+# Refresh with: PowerShell `$env:PILOT_UPDATE_GOLDEN='1'; dotnet test Pilot.Node.Tests -c Release --filter FullyQualifiedName~ChoiceConsequencesTests` (or set it on a pilot run).
+
+account-limit [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+admission-cycle [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+adopt-at-risk [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+adopt-comment-refused [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+adopted [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+archive-held [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+archive-sweep [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+assistant-ask [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+autopilot-merge-refused [Ring|ForYou]
+  rerun-checks: Runs the failed checks again on the same commit. You see them pending, then passing or failing.
+  open-pr: Opens a pull request from the flight's branch. You see its checks and review on the flight.
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+autopilot-ran [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+autopilot-repeat [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+bench-result [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+bench-worktrees-left [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+branch-kept [ForYou|Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+branch-sweep [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+busy-process [Ring]
+  end-stray: Ends the process with the command shown. It stops at once and you see the card close.
+
+card-resolved [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+checks-rerun [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+ci-cap [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+ci-cap-answered [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+closed-landed [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+closed-with-work [Ring]
+  land: Lands the flight now: its plane is removed and the flight is closed. You see it under landed flights.
+
+conflict-decision [Ring]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+connection-released [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+connection-withdrawn [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+design-mirror-failed [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+design-oversize [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+designer-say-failed [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+digest [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+disconnected [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+disk-low [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+disk-swept [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+done-worker-ended [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+drop-unexplained [Handled|Ring]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+duplicate-flights [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+duplicate-planner-ended [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+duplicate-worker-ended [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+failure-alert [Ring]
+  flight-priority: Sets the flight's priority on its issue. You see the new level on the flight.
+
+failure-investigation [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+failure-released [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+failure-retried [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+flight-issue-closed [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+flight-on-hold [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+flown-elsewhere [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+folded [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+follow-up-no-flight [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+follow-up-pr [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+github-unreachable [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+go-around-cap [Ring]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+grant-asked [Ring]
+  answer-grant: Answers the other node's request for access. It gets what you allowed and you see it on the nodes list.
+
+grounded-sessions-ended [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+holding-cleared [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+holding-timeout [Ring]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+  land: Lands the flight now: its plane is removed and the flight is closed. You see it under landed flights.
+
+human-verification [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+human-verification-refused [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+idea-conflict [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+idea-repo [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+investigation [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+investigation-allowance [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+investigation-join [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+investigation-start [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+investigator-bound [Ring]
+  allow-investigations: Allows more investigations today. You see the next one start.
+
+investigator-ring [Ring]
+  tell: Sends your words to the watchtower, which answers in its chat. You see its reply there.
+
+issue-left-open [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+job-bench-busy [Ring]
+  say: Tells the job's owner what holds the processor. You see the job start once it is free.
+
+job-idle [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+job-kept-ended [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+job-long [Ring]
+  cancel-job: Cancels the running job. It stops at once and the next job in the queue starts.
+
+job-told-unanswered [Ring]
+  say: Tells the job's owner again that the job ended. You see it work on the result, or the card again.
+
+job-untold [Ring]
+  say: Tries to tell the job's owner once more. You see the card close if the words get through.
+
+laid-on-base [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+landed [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+landed-follow-up-no-flight [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+lay-failed [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+leg-cap [ForYou|Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+leg-failed [Ring]
+  hold-for-follow-up: Holds the leg until the follow-up it needs has landed, and stops its worker. You see it waiting on that flight.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+leg-follow-up-landed [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+leg-held-for-unblocker [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+leg-holding [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+leg-no-go [Ring]
+  remove-leg: Removes the leg from the flight; nothing of it runs. You see the legs after it keep their order.
+  plan-flight: Starts a planner for the flight, which breaks the issue into legs. You see the legs when it is done.
+
+leg-removed [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+leg-replaced [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+leg-retired [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+leg-self-finished [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+leg-stale [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+leg-ticker-started [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+leg-validating [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+machine-restart [ForYou|Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+maintenance-first-run [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+maintenance-run [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+merge-armed-by-node [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+merge-dropped [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+merge-taken-back [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+merged-hold [Ring]
+  disconnect: Ends the wait on the other flight. The flight flies when nothing else holds it.
+
+merged-under-leg [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+model-cap [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+move-failed [Ring]
+  move-flight: Hands the flight to another node, which flies it from here. You see it there once it has arrived.
+
+moved-away [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+next-step [Ring|Handled]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+node-down [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+node-in-job [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+node-label-refused [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+node-restart-loop [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+not-landed [Ring]
+  land: Lands the flight now: its plane is removed and the flight is closed. You see it under landed flights.
+  open-pr: Opens a pull request from the flight's branch. You see its checks and review on the flight.
+
+notes-unmade [Ring]
+  clear: Clears the hold on the flight. You see its next step start.
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+open-pr-review-failed [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+open-pr-review-started [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+open-pr-review-waits [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+outside-review-unavailable [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+over-budget [Ring]
+  extend-budget: Raises the leg's budget so its worker can go on. You see it working again.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+overlap [Ring]
+  fold: Folds this flight into the one it overlaps and retires it. Its branch is kept and you see it closed.
+  connect-overlap: Holds this flight until the one it overlaps has landed. You see it waiting, then flying once that lands.
+  separate: Lets both flights fly in parallel and answers the overlap. You see the card close and both go on.
+
+overlap-connected [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+overlap-landed [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+overlap-parallel [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+owner-decision [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+package-late [Ring]
+  fly-anyway: Stops waiting for the package and flies the flight now. It may fail to build if the package is still missing.
+
+peer-away [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+peer-back [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+person-session [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+persons-word [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pilot-md-too-long [Ring]
+  plan-flight: Starts a planner for the flight, which breaks the issue into legs. You see the legs when it is done.
+
+plan-stalled [Ring|Handled]
+  plan-flight: Starts a planner for the flight, which breaks the issue into legs. You see the legs when it is done.
+
+plane-left [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+planned [ForYou|Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+planner-ended [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+planner-started [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+poller-caller [Ring]
+  end-poller: Ends the process that is calling too often. It stops at once and you see the card close.
+
+poller-ended [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-checks-failed [Ring]
+  fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+pr-closed-issue [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fix-author-holds [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fix-capped [Ring]
+  allow-round: Allows one more round of fixes and review. Nothing is lost; you see the next round start.
+
+pr-fix-ended [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fix-failed [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fix-follow-up [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fix-follow-up-conflict [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fix-follow-up-failed [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fix-follow-up-settled [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fix-head-moved [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fix-left [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fix-offer [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fix-pushed-unreviewed [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fix-queued [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fix-started [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fixer-finished [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fixer-work-held [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-fixer-work-patched [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-marks-refused [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-ready [Ring]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+
+pr-ready-restore-failed [Ring]
+  merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+pr-ready-restored [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-recheck [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-recheck-conflicts [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-recheck-failed [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-review-design [Ring]
+  fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
+
+pr-review-design-settled [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-review-head-carried [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-review-left [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-review-lost [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-review-merge [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-review-no-fixer [Ring]
+  fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
+
+pr-review-posted [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-review-queue-dropped [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-review-queue-refused [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-review-queued [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-review-ready [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-review-restarted [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-review-started [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-review-wait [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-review-waiting [Handled|ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+pr-waits-for-legs [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+push-blocked [Ring]
+  finish-leg: Marks the leg finished and runs its check. You see it done, or the check's failure on the card.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+push-diverged [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+push-unsent [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+queue-dropped [ForYou|Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+queue-runs-cancelled [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+queue-timeout-requeued [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+queued [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+ready-to-lay [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+rebase-only [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+rebased-on-base [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+reboot [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+reboot-ready [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+received [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+removal-held [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+repo-setup [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+restart [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+review-changes [Ring]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+review-fix-round [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+review-fix-round-waiting [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+review-kept [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+review-loop [Ring]
+  review: Starts a fresh review of the flight's pull request. You see the verdict when it is in.
+  allow-round: Allows one more round of fixes and review. Nothing is lost; you see the next round start.
+
+review-notes [ForYou|Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+review-notes-cap [Ring]
+  clear: Clears the hold on the flight. You see its next step start.
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
+review-stalled [Ring|Handled]
+  start-review: Starts a reviewer on the flight's pull request at its current commit. You see its verdict on the flight.
+
+review-start-retried [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+routed [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+second-flight-made [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+session-compacted [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+session-waiting [Ring|ForYou]
+  say: Sends your words to the waiting session, which carries on from them. You see the card close once it works again.
+
+sibling-behind [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+sibling-pulled [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+spend-alert [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+stale-acted [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+start-cause [Ring]
+  start-leg: Starts the leg's worker on the flight's branch. You see it flying and its steps done one by one.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+  plan-flight: Starts a planner for the flight, which breaks the issue into legs. You see the legs when it is done.
+  setup: Runs the setup that fixes this. You see the card close when it holds.
+
+start-failed [Ring|Handled]
+  start-leg: Starts the leg's worker on the flight's branch. You see it flying and its steps done one by one.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+  plan-flight: Starts a planner for the flight, which breaks the issue into legs. You see the legs when it is done.
+
+stop-unconfirmed [Ring]
+  end-session: Ends the session. Its work so far stays; you see it stopped on the list.
+
+stopped-uncommitted [Ring]
+  say: Tells the session to commit what it left. You see the card close once the plane is clean.
+
+stopped-unpushed [Ring]
+  say: Tells the session to push its commits. You see the card close once they are on the remote.
+
+store [Ring|ForYou]
+  note-idea: Keeps the words as an idea; nothing runs. You see it in the ideas list.
+
+stray-killed [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+stray-process [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+stray-session [Ring]
+  stop: Ends the session now, and any work it has not saved is lost. You see it gone from the list.
+
+ticker-sent-round [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+toasts-broken [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+turns-outage [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+unpushed-head [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+untouched-findings [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+update [Ring|ForYou|Handled]
+  update: Installs the new version and restarts the node. Running jobs are kept; you see the new version number.
+  note-idea: Keeps the words as an idea; nothing runs. You see it in the ideas list.
+
+usage-high [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+usage-week [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+validation-stalled [Ring|Handled]
+  start-leg: Starts the leg's worker on the flight's branch. You see it flying and its steps done one by one.
+  remove-leg: Removes the leg from the flight; nothing of it runs. You see the legs after it keep their order.
+
+wait-followed [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+watchtower []
+  (choices not catalogued: raised with the verbs of its callers)
+
+watchtower-ask [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+watchtower-churning [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+watchtower-down [Ring]
+  restart-watchtower: Starts a fresh watchtower and stops the old one. You see it up on the status line.
+  setup: Runs the setup that fixes this. You see the card close when it holds.
+
+watchtower-duplicate [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+watchtower-parked [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+watchtower-refused [Ring]
+  done-checked: Records the refused command as seen. Nothing is run; you see the card close.
+  allow-round: Allows one more round of fixes and review. Nothing is lost; you see the next round start.
+
+watchtower-resumed [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+watchtower-started [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+watchtower-still-full [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+watchtower-stopped [Ring|Handled]
+  restart-watchtower: Starts a fresh watchtower and stops the old one. You see it up on the status line.
+
+watchtower-tools-missing [ForYou]
+  (choices not catalogued: raised with the verbs of its callers)
+
+watchtower-waits [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+withdrawn [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+worker-compacted [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+worker-ended [Ring]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+worker-ended-restarted [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+worker-failed [Ring]
+  say: Tells the failed worker to try again from its last commit. You see it working again, or the card again if it fails.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+worker-idle [Ring]
+  say: Nudges the idle worker with a message. You see it working again, or the card again if it stays quiet.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+worker-limit-wait [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+worker-missing [Ring]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+worker-never-turned [Ring|Handled]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+worker-nudged [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+worker-replaced [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+worker-resumed [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+worker-stopped [Ring]
+  say: Tells the worker to carry on from where it stopped. You see it working again, or the card again if it does not.
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+worker-told-job [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+worker-waiting [Ring]
+  go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
+
+worker-waiting-job [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+worktree-dirty [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
+
+worktree-removed [Handled]
+  (choices not catalogued: raised with the verbs of its callers)
