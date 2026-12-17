@@ -33,7 +33,7 @@ public sealed class DesignCardWordsTests
 
     private CardRow Raise(params DesignQuestion[] questions) =>
         _state.RaiseCard(CardBin.Ring, PrReviews.DesignKind, Subject, Title, "detail", PrReviews.DesignChoices(Subject, questions),
-            summary: PrReviews.DesignSummary(questions));
+            summary: PrReviews.DesignSummary(questions), questions: PrReviews.DesignQuestions(questions), questionsAction: PrReviews.DesignAnswerAction(false));
 
     private static void ItIsTheQuestionsOwnWords(string summary, string startsWith)
     {
@@ -79,9 +79,14 @@ public sealed class DesignCardWordsTests
         var card = Raise(C3483);
 
         card.Choices.Select(c => c.Label).ShouldBe(["Pick option A", "Pick option B", PrReviews.AnswerLabel]);
-        card.Summary.ShouldBe("Which share of clear frames counts as a good night?"
-            + " A: measure the share of clear frames of the archive nebula-fields over the whole session."
-            + " B: measure it per field and keep the worst of the nebula-fields.");
+        // The summary is the question; the options are on the row by their tag, whole, not said again (#797 rule 5, #953).
+        card.Summary.ShouldBe("Which share of clear frames counts as a good night? It rings because no option reaches the criteria.");
+        var options = card.Questions.ShouldNotBeNull().Single().Options;
+        options.Select(o => o.Tag).ShouldBe(["A", "B"]);
+        options[0].Label.ShouldBe("measure the share of clear frames of the archive nebula-fields over the whole session");
+        options[1].Label.ShouldBe("measure it per field and keep the worst of the nebula-fields");
+        options[0].Answer.ShouldBe(card.Choices[0].Args.Single());
+        card.QuestionsAction.ShouldBe("Post this answer on the PR");
         card.Choices[0].Args.ShouldBe(["measure the share of clear frames of the archive nebula-fields over the whole session"]);
         card.Choices[1].Hint.ShouldBe("measure it per field and keep the worst of the nebula-fields");
         CardsPanelFixture.ShouldMatch("c3483", card, title: false);
@@ -98,8 +103,9 @@ public sealed class DesignCardWordsTests
         var card = Raise(C3479);
 
         card.Choices.Select(c => c.Label).ShouldBe(["Take both recommended answers", PrReviews.AnswerLabel]);
-        card.Summary.ShouldBe("1. Should a stalled worker be restarted or reminded first? 1A: remind it first (recommended). 1B: restart it at once."
-            + " 2. Is a leg done when its check passes? 2A: mark it done when its check passes (recommended). 2B: wait for the review too.");
+        card.Summary.ShouldBe("1. Should a stalled worker be restarted or reminded first? 2. Is a leg done when its check passes?");
+        card.Questions.ShouldNotBeNull().SelectMany(q => q.Options).Select(o => o.Tag).ShouldBe(["1A", "1B", "2A", "2B"]);
+        card.Questions.SelectMany(q => q.Options).Where(o => o.Recommended).Select(o => o.Tag).ShouldBe(["1A", "2A"]);
         // One answer for both questions, each line naming the question it answers; the hover says the same.
         card.Choices[0].Args.ShouldBe(["Should a stalled worker be restarted or reminded first? => remind it first (restart it only if the reminder does nothing)\n"
             + "Is a leg done when its check passes? => mark it done when its check passes (the review comes after)"]);
@@ -109,40 +115,34 @@ public sealed class DesignCardWordsTests
     }
 
     /// <summary>
-    /// A view reads a design card's summary as a list (CardSummaryLines): the question, each option by its tag and why it rings, each on a
-    /// line of its own, not one wall of text (the owner on tianwen#2435's card, 2026-11-22). The summary stays one line on the wire.
+    /// The summary is each question and why it rings, never the options again (#797 rule 5, #953); a text surface prints the options by
+    /// tag from the row's Questions, recommended first.
     /// </summary>
     [Fact]
-    public void TheSummaryReadsAsTheQuestionThenEachOptionOnALineOfItsOwn()
+    public void TheSummaryIsTheQuestionsAndTheOptionsAreTheRowsByTag()
     {
-        // Each from its own summary: a second raise on the same subject is the first card again.
-        var c3483 = CardSummaryLines.Of(PrReviews.DesignSummary([C3483]));
-        c3483.ShouldBe(
-        [
-            "Which share of clear frames counts as a good night?",
-            "A: measure the share of clear frames of the archive nebula-fields over the whole session.",
-            "B: measure it per field and keep the worst of the nebula-fields.",
-        ]);
+        CardSummaryLines.Of(PrReviews.DesignSummary([C3483])).ShouldBe(["Which share of clear frames counts as a good night?", "It rings because no option reaches the criteria."]);
         CardSummaryLines.Of(PrReviews.DesignSummary(C3479)).ShouldBe(
         [
             "1. Should a stalled worker be restarted or reminded first?",
-            "1A: remind it first (recommended).",
+            "2. Is a leg done when its check passes?",
+        ]);
+        CardAnswers.Lines(PrReviews.DesignQuestions(C3479).ShouldNotBeNull()).ShouldBe(
+        [
+            "1. Should a stalled worker be restarted or reminded first?",
+            "1A (recommended): remind it first. Restart it only if the reminder does nothing.",
             "1B: restart it at once.",
             "2. Is a leg done when its check passes?",
-            "2A: mark it done when its check passes (recommended).",
+            "2A (recommended): mark it done when its check passes. The review comes after.",
             "2B: wait for the review too.",
         ]);
     }
 
-    /// <summary>A question the reviewer did not end with a stop gets one, so its first option still starts a line of its own.</summary>
+    /// <summary>A question the reviewer did not end with a stop gets one.</summary>
     [Fact]
-    public void AQuestionWithNoStopGetsOneSoItsFirstOptionStartsALine()
+    public void AQuestionWithNoStopGetsOne()
     {
-        var summary = Raise(new DesignQuestion(AFinding, "which share counts as a good night", C3483.Options)).Summary.ShouldNotBeNull();
-
-        summary.ShouldStartWith("which share counts as a good night. A: ");
-        CardSummaryLines.Of(summary)[0].ShouldBe("which share counts as a good night.");
-        CardSummaryLines.Of(summary).Skip(1).Take(2).ShouldAllBe(line => line.StartsWith("A: ") || line.StartsWith("B: "));
+        Raise(new DesignQuestion(AFinding, "which share counts as a good night", C3483.Options)).Summary.ShouldBe("which share counts as a good night. It rings because no option reaches the criteria.");
     }
 
     /// <summary>Plain prose is one line: a capital letter and a colon break only after a sentence's end.</summary>
@@ -162,7 +162,7 @@ public sealed class DesignCardWordsTests
         var card = Raise(C3479[0], noneRecommended);
 
         card.Choices.Select(c => c.Label).ShouldBe([PrReviews.AnswerLabel]);
-        card.Summary.ShouldNotBeNull().ShouldContain("2A: keep it. 2B: rename it.");
+        card.Questions.ShouldNotBeNull()[1].Options.Select(o => $"{o.Tag}: {o.Label}").ShouldBe(["2A: keep it", "2B: rename it"]);
     }
 
     /// <summary>Questions with no option take no tag, so the box of a card of several gives no tag as its example (the review of #949).</summary>
@@ -183,7 +183,7 @@ public sealed class DesignCardWordsTests
         var card = Raise(new DesignQuestion(AFinding, "and the name?", [new DesignOption(words, "", false), new DesignOption("keep the old name", "", false)]));
 
         card.Choices.Select(c => c.Label).ShouldBe(["Pick option A", "Keep the old name", PrReviews.AnswerLabel]);
-        card.Summary.ShouldNotBeNull().ShouldContain($"A: {words.TrimEnd('.')}.");
+        card.Questions.ShouldNotBeNull().Single().Options[0].Label.ShouldBe(words);
         card.Choices.SelectMany(c => CardLint.Button(c.Label)).ShouldBeEmpty();
     }
 
@@ -231,23 +231,23 @@ public sealed class DesignCardWordsTests
         summary.ShouldContain("...");
     }
 
-    /// <summary>
-    /// Three long questions with options: no option has a button of its own, so each is in the line whole by its tag, and the questions
-    /// are cut to the floor with an ellipsis to make room. Past the bound the panel ends the line in an ellipsis with the whole on hover.
-    /// </summary>
+    /// <summary>Three long questions with options: the questions are cut with an ellipsis to the bound, and every option is whole on the row by its tag.</summary>
     [Fact]
-    public void ThreeQuestionsWithOptionsKeepEveryOptionWholeByItsTagAndCutTheQuestions()
+    public void ThreeQuestionsWithOptionsCutTheQuestionsAndKeepEveryOptionWholeOnTheRow()
     {
-        var summary = Raise(Asked(LongQuestion), Asked(LongQuestion.Replace("SiblingSource", "SiblingSink")), Asked("should the third be asked too?")).Summary.ShouldNotBeNull();
+        var card = Raise(Asked(LongQuestion), Asked(LongQuestion.Replace("SiblingSource", "SiblingSink")), Asked("should the third be asked too?"));
 
+        var summary = card.Summary.ShouldNotBeNull();
         summary.ShouldStartWith("1. SiblingSource(job)");
         summary.ShouldNotContain("\n");
+        summary.ShouldNotContain("1A");
+        summary.ShouldContain("...");
+        card.Questions.ShouldNotBeNull()[0].Text.ShouldBe(LongQuestion);
         foreach (var n in new[] { 1, 2, 3 })
         {
-            summary.ShouldContain($"{n}A: export where clones are (recommended). {n}B: always export it.");
+            card.Questions[n - 1].Options.Select(o => o.Tag).ShouldBe([$"{n}A", $"{n}B"]);
+            card.Questions[n - 1].Options.Select(o => o.Label).ShouldBe(["export where clones are", "always export it"]);
         }
-        summary.ShouldContain("... 1A:");
-        summary.ShouldContain("... 2A:");
     }
 
     [Theory]

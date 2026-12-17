@@ -121,6 +121,18 @@ public sealed record CardRow
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CardProcess? Process { get; init; }
 
+    /// <summary>
+    /// The questions the card asks and their options (#953), each recommended first, so a client draws one list per question and sends one
+    /// answer for all of them (<see cref="CardAnswers"/>) through the choice that asks for words. Null on a card that asks none; an older
+    /// client ignores it and keeps the buttons it has.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CardQuestion[]? Questions { get; init; }
+
+    /// <summary>The label of the one action that sends the answer to <see cref="Questions"/> (what the node does with it, in true words); null with no questions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? QuestionsAction { get; init; }
+
     /// <summary>How many characters of a sha the node and its clients show: the node's CommitRefs and the pages cut to this.</summary>
     public const int ShortShaLength = 9;
 }

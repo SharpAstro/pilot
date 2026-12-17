@@ -35,6 +35,12 @@ public static class CardContext
             text.AppendLine("detail:");
             Block(text, detail);
         }
+        // The questions and each option by its tag (#953), so a chat about the card answers by tag as the card's own text does.
+        if (card.Questions is { Length: > 0 } questions)
+        {
+            text.AppendLine("questions:");
+            Block(text, string.Join('\n', CardAnswers.Lines(questions)));
+        }
         if (card.Choices.Length > 0)
         {
             text.AppendLine("choices:");

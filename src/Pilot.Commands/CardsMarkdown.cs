@@ -42,6 +42,11 @@ internal static class CardsMarkdown
             {
                 text.AppendLine(Markdown.Text(summary)).AppendLine();
             }
+            // The questions' options by tag (#953), as the row carries them; the numbered choices below stay for pilot answer.
+            if (card.Questions is { Length: > 0 } questions)
+            {
+                text.AppendLine(string.Join("\\\n", CardAnswers.Lines(questions).Select(Markdown.Text))).AppendLine();
+            }
             if (card.Detail is { Length: > 0 } detail)
             {
                 // A hard line break per line, as the plain output keeps the detail's lines.

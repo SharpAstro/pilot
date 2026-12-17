@@ -34,6 +34,14 @@ public static partial class PilotCommand
             {
                 text.AppendLine($"      {summary}");
             }
+            // The questions' options by tag (#953), as the row carries them; the numbered choices below stay for pilot answer.
+            if (card.Questions is { Length: > 0 } questions)
+            {
+                foreach (var line in CardAnswers.Lines(questions))
+                {
+                    text.AppendLine($"      {line}");
+                }
+            }
             if (card.Detail is { Length: > 0 } detail)
             {
                 foreach (var line in detail.Split('\n'))
