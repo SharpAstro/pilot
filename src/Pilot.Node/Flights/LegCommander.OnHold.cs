@@ -70,17 +70,16 @@ public sealed partial class LegCommander
     /// The node's own outward steps (a PR opened, a merge asked of GitHub, the autopilot's included) wait while a reboot request stands (#916); a merge the
     /// person presses (their own client, or their word carried by a session) still goes, as it only asks GitHub.
     /// </summary>
-    private void RefuseOutwardIfRebooting(CommandRequest command)
-    {
-        if (command.PersonsWord is null && !Sessions.ClaudeCliDelivery.IsOwner(command.Who))
-        {
-            RefuseIfRebooting();
-        }
-    }
+    private string? RebootRefusalFor(CommandRequest command) =>
+        command.Verb is Verbs.Merge or Verbs.OpenPr && command.PersonsWord is null && !Sessions.ClaudeCliDelivery.IsOwner(command.Who) ? Gate.Reboot?.Refusal : null;
 
     /// <summary>The refusal for <paramref name="command"/> when its flight is on hold and its verb is not one a held flight takes; null otherwise.</summary>
     private string? OnHoldRefusalFor(CommandRequest command)
     {
+        if (RebootRefusalFor(command) is { } rebooting)
+        {
+            return rebooting;
+        }
         if (TakenOnHold(command.Verb, command.Args) || !command.Target.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal))
         {
             return null;
