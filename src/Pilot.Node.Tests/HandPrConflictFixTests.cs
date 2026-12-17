@@ -138,8 +138,12 @@ public sealed class HandPrConflictFixTests : PrFixTestsBase
     public async Task AConflictFixerHeldForASlotWaitsWithoutCarryingAMovedHeadAndStartsAsAConflictFixerOnceTheSlotFrees()
     {
         var head = OwnBranch(sameLine: true);
-        await Review(Pr7, "approve");
+        // The limit opens between the review's start and its verdict, so the verdict's own sweep finds the conflict fixer held for a slot.
+        (await Run(Verbs.ReviewPr, Pr7, "controller")).Error.ShouldBeNull();
+        var reviewer = _reviews.Of(PrRef.Parse(Pr7).ShouldNotBeNull()).ShouldNotBeNull().Reviewer;
         var outage = OpenLimit();
+        (await Run(Verbs.PrVerdict, Pr7, reviewer, ["approve", "Looks right."])).Error.ShouldBeNull();
+        await _reviews.GraceDone.WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
         await _reviews.SweepAsync(Ct);
         Fixers.ShouldBeEmpty();
@@ -163,8 +167,10 @@ public sealed class HandPrConflictFixTests : PrFixTestsBase
     }
 
     [Fact]
+    [Trait("Category", "Slow")] // real git: the in-memory git merges per file, so only git itself merges two edits of one file cleanly
     public async Task ACleanMergeThatTouchesAFileOfThePrItselfIsNotCarriedItsNewHeadIsReviewed()
     {
+        RealGit();
         var head = OwnBranchWhoseFileTheBaseAlsoEdits();
 
         await PassedAsync();
