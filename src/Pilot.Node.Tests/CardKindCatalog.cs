@@ -218,6 +218,7 @@ internal static class CardKindCatalog
         new("branch-kept", "ForYou|Handled", [FlightCommanderLand, "Flights/LandedBranchSweep.cs"], "LandingBranchTests.ALandedFlightWhoseLocalBranchIsOneCommitPastTheMergedHeadKeepsItAndRaisesOneCardNamingTheCommit"),
         new("folded", "Handled", [FlightCommanderLand], "OverlapTests.FoldRetiresTheAskingFlightLandedAndMarkedFoldedWithNoLegsAndItsPlaneGoneButItsBranchKept"),
         new("routed", "Handled", [FlightCommanderRoute], "FleetRoutingTests.ARoutedFlightIsMadeOnTheWillingPeerWithItsOwnCheckoutAndSaysWhere"),
+        new("connection-withdrawn", "Handled", [FlightCommanderConnect], "WithdrawFlightTests.WithdrawingTheMiddleOfAChainLeavesTheNextWaitingForTheFirst"),
         new("connection-released", "Handled", [FlightCommanderConnect], "ConnectReleaseTests.ALandWithoutAPrReleasesTheWaiterFromThatFlightOnly"),
         new("archive-held", "Handled", ["Flights/FlightArchiveSweep.cs"], "FlightArchiveSweepTests.AFlightWhoseWorktreeExistsOrWhichHasAnOpenCardIsHeldBackAndTheLineSaysWhyExactlyOnce"),
         new("archive-sweep", "Handled", ["Flights/FlightArchiveSweep.cs"], "FlightArchiveSweepTests.AMixedSweepRaisesOneSummaryWithTheCountsByReason"),

@@ -117,7 +117,7 @@ public static class SummaryRecords
     private static string StateWords(SnapshotEvent snapshot, FlightRow flight) =>
         flight.State == FlightState.Landed || flight.OnHold is not null
             ? FlightPlaces.Lower(FlightPlaces.Of(flight, snapshot.Legs))
-            : FlightPlaces.StateWords(flight, snapshot.Legs, snapshot.Sessions, snapshot.Cards, TimeZoneInfo.Local, DateTimeOffset.UtcNow);
+            : FlightPlaces.StateWords(flight, snapshot.Legs, snapshot.Sessions, snapshot.Cards, TimeZoneInfo.Local, DateTimeOffset.UtcNow, snapshot.Flights);
 
     private static void Flight(StringBuilder text, SnapshotEvent held, FlightRow flight, bool detail)
     {

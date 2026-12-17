@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using DIR.Lib;
+using Pilot.Commands;
 using Pilot.Contracts;
 
 namespace Pilot.Ui;
@@ -645,54 +646,107 @@ internal sealed class NewFlightWizard
 
 /// <summary>
 /// What the wizard's Create does on the node, for either host: a flight per pick (<c>create-flight</c>, titled from its
-/// issue), each after the first waiting for the one before (<c>connect</c>), then a planner on each (<c>plan-flight</c>).
+/// issue), each after the first made already waiting for the one before (<c>--after</c>, so nothing of it starts, not even its planner, until that one has landed).
+/// The node starts a planner on each flight it makes. Against a node older than <see cref="AfterFlagWire.MinWire"/> each is made, then connected.
 /// </summary>
 internal static class NewFlights
 {
-    /// <returns>What became of them, in a line: the codes made, and any step the node refused.</returns>
-    public static async Task<string> CreateAsync(NodeClient client, IReadOnlyList<NewFlightPick> picks, string who, CancellationToken cancellationToken)
+    /// <returns>What became of them, in a line: the codes made, which waits for which, and any step the node refused.</returns>
+    public static Task<string> CreateAsync(NodeClient client, IReadOnlyList<NewFlightPick> picks, string who, CancellationToken cancellationToken) =>
+        CreateAsync(async (command, token) => (await client.SendAsync(command, token)).Response, client.GetNodeAsync, picks, who, cancellationToken);
+
+    /// <summary>The same, over the node's commands and node info as two functions, so a test answers them with no node.</summary>
+    internal static async Task<string> CreateAsync(Func<CommandRequest, CancellationToken, Task<CommandResult?>> send, Func<CancellationToken, Task<NodeInfo>> nodeInfo,
+        IReadOnlyList<NewFlightPick> picks, string who, CancellationToken cancellationToken)
     {
+        Task<CommandResult?> SendAsync(string verb, string target, string[] args) =>
+            send(new CommandRequest { Verb = verb, Target = target, Args = args, Who = who }, cancellationToken);
         var codes = new List<string>();
         var routed = new List<string>();
+        // Each flight made with the code before it, where it was chained: the line says which waits for which, and the ones that could not be.
+        var waits = new List<(string Code, string Before)>();
+        string? last = null;
+        // Asked only when a second pick needs it: a node that cannot be asked is taken as an old one, so the chain is made as it was (create, then connect).
+        var chainedOnCreate = false;
+        if (picks.Count > 1)
+        {
+            try
+            {
+                chainedOnCreate = AfterFlagWire.WireProblem(await nodeInfo(cancellationToken)) is null;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or System.Text.Json.JsonException)
+            {
+                chainedOnCreate = false;
+            }
+        }
+        var problems = new List<string>();
         foreach (var (repo, issue) in picks)
         {
-            var made = await SendAsync(client, Verbs.CreateFlight, Verbs.RepoTarget(repo.Path),
-                ["#" + issue.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), issue.Title], who, cancellationToken);
+            string[] args = ["#" + issue.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), issue.Title];
+            var before = last;
+            if (chainedOnCreate && before is not null)
+            {
+                args = [.. args, $"{Verbs.AfterFlag}={before}"];
+            }
+            var made = await SendAsync(Verbs.CreateFlight, Verbs.RepoTarget(repo.Path), args);
             if (made is not { Ok: true, Made: { } code })
             {
                 return $"failed: {repo.Name} #{issue.Number}: {made?.Error ?? "the node did not answer"}"
                     + (codes.Count > 0 ? $" (made {string.Join(", ", codes)} before it)" : "");
             }
+            last = code;
             // Made on another node of the fleet (this one is in maintenance): this node has no flight of that code to connect or plan.
+            // It is chained by --after, which the node forwards; on an older node it cannot be, and the line says so.
             if (made.Way is { Length: > 0 } way)
             {
                 routed.Add(way);
+                if (before is not null)
+                {
+                    if (chainedOnCreate)
+                    {
+                        waits.Add((code, before));
+                    }
+                    else
+                    {
+                        problems.Add($"{code} does not wait for {before}: it was made on another node and this node is too old to chain it as it is made");
+                    }
+                }
                 continue;
+            }
+            if (before is not null)
+            {
+                if (chainedOnCreate)
+                {
+                    waits.Add((code, before));
+                }
+                else
+                {
+                    var connected = await SendAsync(Verbs.Connect, Verbs.FlightTarget(code), [before]);
+                    if (connected is { Ok: true })
+                    {
+                        waits.Add((code, before));
+                    }
+                    else
+                    {
+                        problems.Add($"{code} does not wait for {before}: {connected?.Error}");
+                    }
+                }
             }
             codes.Add(code);
         }
         if (codes.Count == 0)
         {
-            return string.Join("; ", routed);
+            return string.Join("; ", routed.Concat(problems));
         }
-        var problems = new List<string>();
-        for (var i = 1; i < codes.Count; i++)
-        {
-            var connected = await SendAsync(client, Verbs.Connect, Verbs.FlightTarget(codes[i]), [codes[i - 1]], who, cancellationToken);
-            if (connected is not { Ok: true })
-            {
-                problems.Add($"{codes[i]} does not wait for {codes[i - 1]}: {connected?.Error}");
-            }
-        }
-        // The node starts each new flight's planner itself, off the create's reply; a refusal raises a card there.
-        var line = $"made {string.Join(", ", codes)}; {(codes.Count == 1 ? "its planner is" : "their planners are")} planning the legs";
+        // The node starts a flight's planner itself, off the create's reply, unless the flight is held: it starts once the flight before has landed.
+        var line = codes.Count == 1
+            ? $"made {codes[0]}; its planner is planning the legs"
+            : $"made {string.Join(", ", codes)}; {codes[0]}'s planner is planning the legs";
+        line += string.Concat(waits.Select(w => $"; {w.Code} starts once {w.Before} has landed"));
         if (routed.Count > 0)
         {
             line += $"; {string.Join("; ", routed)}";
         }
         return problems.Count == 0 ? line : $"{line}; but {string.Join("; ", problems)}";
     }
-
-    private static async Task<CommandResult?> SendAsync(NodeClient client, string verb, string target, string[] args, string who, CancellationToken cancellationToken) =>
-        (await client.SendAsync(new CommandRequest { Verb = verb, Target = target, Args = args, Who = who }, cancellationToken)).Response;
 }
