@@ -1227,6 +1227,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
 
     protected override RectF32 SelectionViewport => _scroll.Viewport;
 
+    /// <summary>The rect the transcript's list shows through, read by StreamingChatTests (Pilot.Gui.Tests sees internals).</summary>
+    internal RectF32 ListViewport => _scroll.Viewport;
+
     internal override bool SelectionBlocked => base.SelectionBlocked || About is { IsOpen: true };
 
     public void Render(RectF32 bounds)

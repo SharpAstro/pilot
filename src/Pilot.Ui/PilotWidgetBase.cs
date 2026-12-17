@@ -197,9 +197,6 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
     /// </summary>
     protected override bool SelectionRouted => false;
 
-    /// <summary>The rect the page's scrolled part shows through, for a test to read the base's protected <c>SelectionViewport</c>.</summary>
-    internal RectF32 ReadSelectionViewport => SelectionViewport;
-
     /// <summary>The highlight's colour, read live from the palette in front so Night flips it.</summary>
     protected override RGBAColor32 SelectionBackground => Palette.Current.SelectionBg;
 

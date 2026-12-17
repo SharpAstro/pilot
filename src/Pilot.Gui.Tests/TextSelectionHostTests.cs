@@ -338,6 +338,7 @@ public sealed class TextSelectionHostTests
     public void AfterARenderNoPageNorTheCardsPanelLetsTheInputRouterDriveItsSelection()
     {
         using var window = LongChatWindow();
+        // Designs is skipped: DesignsView derives from PilotWidgetBase, so the SelectionRouted override covers it like every page here.
         foreach (var page in Enum.GetValues<PilotPage>().Where(p => p != PilotPage.Designs))
         {
             window.Chrome.Show(page);
