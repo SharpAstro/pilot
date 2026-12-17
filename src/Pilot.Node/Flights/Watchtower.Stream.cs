@@ -214,6 +214,11 @@ public sealed partial class Watchtower : IStreamRoute
     /// </summary>
     private async Task<string> StartStreamAsync(WorkerStart start, string why, CancellationToken cancellationToken)
     {
+        // The stream session does not go through the launcher, whose backstop this is for it: while a reboot request stands none starts (#916).
+        if (Gate.Reboot?.Refusal is { } rebooting)
+        {
+            throw new FlightException(rebooting);
+        }
         await _streamGate.WaitAsync(cancellationToken);
         try
         {

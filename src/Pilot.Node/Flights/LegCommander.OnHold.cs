@@ -50,15 +50,36 @@ public sealed partial class LegCommander
     /// </summary>
     private void RefuseIfOnHold(string code)
     {
+        RefuseIfRebooting();
         if (state.Flights().FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)) is { } flight && OnHoldRefusal(flight) is { } onHold)
         {
             throw new FlightException(onHold);
         }
     }
 
+    /// <summary>A reboot request that stands (#916) starts nothing: the refusal says what it is and how it ends, whoever asks, the person's own verb included.</summary>
+    private void RefuseIfRebooting()
+    {
+        if (Gate.Reboot?.Refusal is { } held)
+        {
+            throw new FlightException(held);
+        }
+    }
+
+    /// <summary>
+    /// The node's own outward steps (a PR opened, a merge asked of GitHub, the autopilot's included) wait while a reboot request stands (#916); a merge the
+    /// person presses (their own client, or their word carried by a session) still goes, as it only asks GitHub.
+    /// </summary>
+    private string? RebootRefusalFor(CommandRequest command) =>
+        command.Verb is Verbs.Merge or Verbs.OpenPr && command.PersonsWord is null && !Sessions.ClaudeCliDelivery.IsOwner(command.Who) ? Gate.Reboot?.Refusal : null;
+
     /// <summary>The refusal for <paramref name="command"/> when its flight is on hold and its verb is not one a held flight takes; null otherwise.</summary>
     private string? OnHoldRefusalFor(CommandRequest command)
     {
+        if (RebootRefusalFor(command) is { } rebooting)
+        {
+            return rebooting;
+        }
         if (TakenOnHold(command.Verb, command.Args) || !command.Target.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal))
         {
             return null;

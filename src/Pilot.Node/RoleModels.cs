@@ -197,6 +197,18 @@ public sealed partial class RoleModels
         }
     }
 
+    /// <summary>How long a session told to save itself for a reboot has to write its file (<see cref="NodeSettings.RebootBoundKey"/>); 5 minutes unless set.</summary>
+    public TimeSpan RebootBound
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _settings.RebootBound ?? NodeSettings.DefaultRebootBound;
+            }
+        }
+    }
+
     /// <summary>How long the node must be idle before the idle-time disk sweep starts (<see cref="NodeSettings.MaintenanceIdleKey"/>); 15 minutes unless set.</summary>
     public TimeSpan MaintenanceIdle
     {

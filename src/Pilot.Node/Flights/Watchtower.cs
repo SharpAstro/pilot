@@ -1028,6 +1028,11 @@ public sealed partial class Watchtower(
             {
                 return (null, JoinedWay);
             }
+            // Asked for by a person or a card, so it says why it does not go, and touches neither the running watchtower nor its failures (#916).
+            if (Gate.Reboot?.Refusal is { } rebooting)
+            {
+                return ($"the watchtower does not restart: {rebooting}", null);
+            }
             var row = Current();
             ClearFailures();
             return await StartAsync(why, cancellationToken, row is not null && Live(row) ? row : null) ? (null, null) : ("the watchtower did not start; its card says why", null);
@@ -1110,7 +1115,8 @@ public sealed partial class Watchtower(
     /// <summary>Starts a fresh watchtower, stopping <paramref name="replacing"/> first; false, with a ring, when it could not.</summary>
     private async Task<bool> StartAsync(string why, CancellationToken cancellationToken, SessionRow? replacing = null)
     {
-        if (!options.Watchtower)
+        // A reboot request that stands starts no watchtower, whichever look asked, and stops none to replace it (#916).
+        if (!options.Watchtower || Gate.Reboot?.Stands == true)
         {
             return false;
         }
@@ -1244,7 +1250,9 @@ public sealed partial class Watchtower(
             // The fixed rules are a file the brief points to, written fresh on every start so the file is the text the fingerprint covers (PIL855).
             Directory.CreateDirectory(options.WatchtowerFolder);
             File.WriteAllText(RulesFile, Briefs.WatchtowerRules(Name, Pilot, options.Machine, stream: Streams is not null, autopilot: Models.Autopilot));
-            var brief = Briefs.Watchtower(Name, state.Flights(), state.Legs(), open, Pilot, Models.Model(RoleModels.Watchtower), options.Machine, alreadyTold, StaleSection.Read(state, time.GetUtcNow(), Models.Stale), state.StandingOrders(), Path.GetFullPath(RulesFile), Schedules?.Standing(), time.LocalTimeZone, marked);
+            var rebootFile = RebootPrep.FileForKey(RebootPrep.FolderIn(options.DataFolder), "watchtower");
+            var brief = Briefs.Watchtower(Name, state.Flights(), state.Legs(), open, Pilot, Models.Model(RoleModels.Watchtower), options.Machine, alreadyTold, StaleSection.Read(state, time.GetUtcNow(), Models.Stale), state.StandingOrders(), Path.GetFullPath(RulesFile), Schedules?.Standing(), time.LocalTimeZone, marked,
+                reboot: rebootFile is { } saved ? (RebootPrep.ReadPathOf(saved.File), saved.Text) : null);
             fingerprint = BriefFingerprint();
             var start = new WorkerStart(Name, folder, null, brief, Model: Models.Model(RoleModels.Watchtower), Effort: Models.Effort(RoleModels.Watchtower),
                 // The bg session takes --remote-control; the stream session, a print-mode process, asks for Remote Control by a control request (PIL1861).
@@ -1256,6 +1264,10 @@ public sealed partial class Watchtower(
                 Reason: replacing is null ? SessionStartReasons.WatchtowerStart : SessionStartReasons.WatchtowerRestart);
             // The stream session is the node's own process: its brief is its first message, and its row is published from the stream.
             _job = Streams is not null ? await StartStreamAsync(start, why, cancellationToken) : await launcher.StartAsync(start, cancellationToken);
+            if (rebootFile is { } read)
+            {
+                RebootPrep.MarkRead(read.File);
+            }
             NoteTold(open.Where(c => marked.Contains(c.Id) && Briefs.ListsForPush(brief, c)), marked);
         }
         catch (Exception ex) when (ex is FlightException or IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)

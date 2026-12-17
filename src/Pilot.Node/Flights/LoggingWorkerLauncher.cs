@@ -18,12 +18,22 @@ public sealed class LoggingWorkerLauncher(IWorkerLauncher inner, TextWriter log,
 
     private readonly ConcurrentDictionary<string, ClaudeJobRecord> _failed = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The backstop of a reboot request (#916): while one stands this launcher starts nothing, whichever path asked, and says why with a
+    /// <see cref="FlightException"/>. The gate and each caller hold their starts before this, so none spends an attempt or a round.
+    /// </summary>
+    public RebootHold? Reboot { get; set; }
+
     public async Task<string> StartAsync(WorkerStart start, CancellationToken cancellationToken)
     {
         var role = Role(start.Name);
         string job;
         try
         {
+            if (Reboot?.Refusal is { } held)
+            {
+                throw new FlightException(held);
+            }
             job = await inner.StartAsync(start, cancellationToken);
         }
         catch (FlightException ex)

@@ -92,6 +92,8 @@ public sealed partial class PrReviews
             DesignReads = reads,
             DesignAskedAt = askedAt,
             Fixer = fixNow?.Fixer,
+            FixerDue = fixNow?.FixerDue,
+            FixerDueConflict = fixNow?.FixerDueConflict,
             FixerJob = fixNow?.FixerJob,
             FixWorktree = fixNow?.FixWorktree,
             FixRound = fixNow?.FixRound,
@@ -117,13 +119,15 @@ public sealed partial class PrReviews
         var commits = await git.RunAsync(["log", "--oneline", $"origin/{read.Base}..HEAD"], worktree, cancellationToken);
         var stat = await git.RunAsync(["diff", "--stat", $"origin/{read.Base}...HEAD"], worktree, cancellationToken);
         var brief = Briefs.ReviewPr(row, new Briefs.PlaneState(commits.Ok ? commits.Output : "", stat.Ok ? stat.Output : ""),
-            await github.LoginAsync(cancellationToken), Briefs.Run(Cli, Socket), options.Machine, row.Rounds);
+            await github.LoginAsync(cancellationToken), Briefs.Run(Cli, Socket), options.Machine, row.Rounds,
+            RebootFileOfPr(row, "reviewer") is { } rebootFile ? (RebootPrep.ReadPathOf(rebootFile.File), rebootFile.Text) : null);
+        var rebootRead = RebootFileOfPr(row, "reviewer");
         string job;
         var counting = new object();
         Slots.Begin("review-pr:" + reviewer, counting, reviewer, null, AdmissionRole.Reviewer, Models.Model(RoleModels.Reviewer));
         try
         {
-            job = await workers.StartAsync(new WorkerStart(reviewer, clone, plane, brief, Models.Model(RoleModels.Reviewer), Models.Effort(RoleModels.Reviewer), Reason: SessionStartReasons.PrReview, Pr: pr.Number), cancellationToken);
+            job = ReadOnStart(rebootRead, await workers.StartAsync(new WorkerStart(reviewer, clone, plane, brief, Models.Model(RoleModels.Reviewer), Models.Effort(RoleModels.Reviewer), Reason: SessionStartReasons.PrReview, Pr: pr.Number), cancellationToken));
         }
         catch (OperationCanceledException)
         {
