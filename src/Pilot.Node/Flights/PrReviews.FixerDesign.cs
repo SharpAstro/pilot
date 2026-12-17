@@ -208,9 +208,15 @@ public sealed partial class PrReviews
         var last = rounds.Length == 0 ? 0 : rounds.Max(r => r.Round);
         var first = ReviewPoints.OpenQuestions([.. rounds.Where(r => r.Round < last)])
             .Select(p => PrFinding.Parse(p.Text) is { } finding ? DesignQuestion.Parse(finding) : null).OfType<DesignQuestion>().ToList();
-        return first.Count == 0
-            ? "\nTwo reviews could not settle this question: the first review asked it, and a second read of it left it open."
-            : $"\nTwo reviews could not settle this question. The first review's options, each with what it said the option misses:\n{DesignDetail(first)}\nThe second read's are the options above.";
+        if (first.Count == 0)
+        {
+            return "\nTwo reviews could not settle this question: the first review asked it, and a second read of it left it open.";
+        }
+        // Only what the first review wrote: a finding written the old way says nothing of what its options miss, and one may give no option at all.
+        var (asked, above) = first.Any(q => q.Options.Any(o => o.Misses is not null)) ? ("The first review's options, with what it said they miss", "The second read's are the options above.")
+            : first.Any(q => q.Options.Count > 0) ? ("The first review's options", "The second read's are the options above.")
+            : ("The first review asked", "The second read's words are above.");
+        return $"\nTwo reviews could not settle this question. {asked}:\n{DesignDetail(first)}\n{above}";
     }
 
     /// <summary>The Ring card of a review that asks for changes while no fixer works on the PR: the report, the findings and why none runs (pilot #527).</summary>

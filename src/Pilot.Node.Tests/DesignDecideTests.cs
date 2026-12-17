@@ -129,6 +129,7 @@ public sealed class DesignDecideTests : PrFixTestsBase
         card.Bin.ShouldBe(CardBin.Ring);
         var detail = card.Detail.ShouldNotBeNull();
         detail.ShouldContain("A. Keep a library: no new process; misses: the sentence of the README that says it runs as a service (recommended)");
+        detail.ShouldContain("The first review's options, with what it said they miss:");
         detail.ShouldContain("B. Make it a service: more to run; misses: the AC that no new process is added");
         detail.ShouldContain("It rings because no option reaches the criteria.");
         // The body is the question in the reviewer's own words and why it rings, within what the panel draws, not the kind's fixed words.
@@ -185,6 +186,9 @@ public sealed class DesignDecideTests : PrFixTestsBase
         var detail = card.Detail.ShouldNotBeNull();
         detail.ShouldContain("Make it a service: more to run");
         detail.ShouldNotContain("misses");
+        // Both reads wrote it the old way: the ring names the two reviews and claims nothing of what the options miss (pilot #1855).
+        detail.ShouldContain("Two reviews could not settle this question. The first review's options:");
+        detail.ShouldNotContain("they miss");
         detail.ShouldNotContain("It rings because");
         // Each short option is its own button, its words the answer the button sends (#797).
         card.Choices.Select(c => c.Label).ShouldBe(["Keep a library (recommended)", "Make it a service", PrReviews.AnswerLabel]);
@@ -198,7 +202,9 @@ public sealed class DesignDecideTests : PrFixTestsBase
         await Review("acme/widget#7", "changes", "README.md:1 design: should this be a service at all?");
 
         Fixers.ShouldBeEmpty();
-        OpenDesign().ShouldNotBeNull().Choices.ShouldHaveSingleItem().Label.ShouldBe(PrReviews.AnswerLabel);
+        var card = OpenDesign().ShouldNotBeNull();
+        card.Choices.ShouldHaveSingleItem().Label.ShouldBe(PrReviews.AnswerLabel);
+        card.Detail.ShouldNotBeNull().ShouldContain("Two reviews could not settle this question. The first review asked:");
         _state.Decisions(kind: DecisionKinds.Design).ShouldBeEmpty();
     }
 
