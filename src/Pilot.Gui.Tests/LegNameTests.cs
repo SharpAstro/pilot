@@ -3,6 +3,7 @@ using Pilot.Contracts;
 using Pilot.Ui;
 using Shouldly;
 using Xunit;
+using Layout = DIR.Lib.Layout;
 
 namespace Pilot.Gui.Tests;
 
@@ -104,11 +105,11 @@ public sealed class LegNameTests
         book.Find(null, "PIL954", "leg-name").ShouldNotBeNull().Goal.ShouldBe($"leg-name: {FirstSentence}");
         foreach (var name in new[] { "se1-pil954-leg-name", "se1-pil954-leg-name-validator", "se1-pil954-leg-name-ticker", "SE1-PIL954-Leg-Name" })
         {
-            book.Find(Session(name, null, null)).ShouldNotBeNull($"the session {name}");
+            book.Find(SessionLine.From(Session(name, null, null), At)).ShouldNotBeNull($"the session {name}");
         }
-        book.Find(Session("se1-pil954-planner", null, null)).ShouldBeNull();
+        book.Find(SessionLine.From(Session("se1-pil954-planner", null, null), At)).ShouldBeNull();
         // A session that names its flight and leg needs no name to match.
-        book.Find(Session("anything", "PIL954", "leg-name")).ShouldNotBeNull();
+        book.Find(SessionLine.From(Session("anything", "PIL954", "leg-name"), At)).ShouldNotBeNull();
     }
 
     [Fact]
@@ -203,7 +204,7 @@ public sealed class LegNameTests
         var planner = sessions.Lines.Single(l => l.Row.Leg is null);
 
         // The role line and the name under it: the whole shown name first, then the leg's three lines.
-        var tips = regions.Select(r => r.Tooltip).Where(t => t is not null && t.Contains(FirstSentence, StringComparison.Ordinal)).ToList();
+        var tips = regions.Select(r => r.Tooltip).OfType<string>().Where(t => t.Contains(FirstSentence, StringComparison.Ordinal)).ToList();
         tips.ShouldNotBeEmpty();
         tips.ShouldAllBe(t => t.StartsWith(worker.ShownName, StringComparison.Ordinal) && t.Contains("flying, 3 of 6 steps") && t.Contains("PIL954 Say what a leg is"));
         // The row elsewhere has its brief, and the session with no leg has no leg tip.
@@ -222,7 +223,7 @@ public sealed class LegNameTests
         var job = jobs.Lines.Single();
 
         job.For.ShouldContain("PIL954/leg-name");
-        var tips = regions.Select(r => r.Tooltip).Where(t => t is not null && t.Contains(FirstSentence, StringComparison.Ordinal)).ToList();
+        var tips = regions.Select(r => r.Tooltip).OfType<string>().Where(t => t.Contains(FirstSentence, StringComparison.Ordinal)).ToList();
         tips.ShouldNotBeEmpty();
         tips.ShouldAllBe(t => t.StartsWith(job.For, StringComparison.Ordinal) && t.Contains("flying, 3 of 6 steps"));
         regions.Where(r => r is { Result: HitResult.ListItemHit }).Select(r => r.Tooltip).ShouldContain(ChipBrief.Text(ChipBrief.Job(job)));
