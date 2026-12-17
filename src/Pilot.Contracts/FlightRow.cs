@@ -504,6 +504,13 @@ public sealed record FlightRow
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? LastMovedAt { get; init; }
 
+    /// <summary>
+    /// The short line Haiku wrote about what the flight is doing now (pilot #1854), with when and from what; null before the first. The node's own
+    /// read, like <see cref="LastMovedAt"/>: a flight handed to another node starts with none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FlightDoing? Doing { get; init; }
+
     /// <summary>The words of the event at <see cref="LastMovedAt"/> (<c>review passed</c>, <c>leg parser finished</c>); null with it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LastMove { get; init; }

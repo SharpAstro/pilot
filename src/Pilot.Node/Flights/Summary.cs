@@ -407,6 +407,9 @@ public static class SummaryPrompt
 /// <param name="Cost">US dollars, as Claude Code reported it; null when it did not.</param>
 public sealed record SummaryAnswer(string Text, long Tokens, double? Cost)
 {
+    /// <summary>The four token counts the answer's JSON gave (<see cref="Tokens"/> is their sum), kept so a caller that books them need not parse it again.</summary>
+    public MessageUsage Usage { get; init; }
+
     /// <summary>
     /// Reads <c>claude -p --output-format json</c>'s one result object. Throws <see cref="InvalidOperationException"/>, saying why, when
     /// it is not one, or when it says it failed or answered nothing.
@@ -438,18 +441,21 @@ public sealed record SummaryAnswer(string Text, long Tokens, double? Cost)
         }
 
         long tokens = 0;
+        var counts = new long[4];
         if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
         {
-            foreach (var key in new[] { "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens" })
+            var keys = new[] { "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens" };
+            for (var i = 0; i < keys.Length; i++)
             {
-                if (usage.TryGetProperty(key, out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt64(out var count))
+                if (usage.TryGetProperty(keys[i], out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt64(out var count))
                 {
+                    counts[i] = count;
                     tokens += count;
                 }
             }
         }
         double? cost = root.TryGetProperty("total_cost_usd", out var c) && c.ValueKind == JsonValueKind.Number && c.TryGetDouble(out var usd) ? usd : null;
-        return new SummaryAnswer(result.Trim(), tokens, cost);
+        return new SummaryAnswer(result.Trim(), tokens, cost) { Usage = new MessageUsage(counts[0], counts[1], counts[2], counts[3]) };
     }
 
     private static string Clip(string text) => text.Trim() is { Length: > 300 } long300 ? long300[..300] + " …" : text.Trim();
