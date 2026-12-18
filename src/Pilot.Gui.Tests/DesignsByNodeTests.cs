@@ -99,10 +99,12 @@ public sealed class DesignsByNodeTests
         w.Chrome.ObserveEvents(null, null, Mirror(3), Now.AddSeconds(5));
         w.Fading().Count.ShouldBe(2, "the hidden key's old version raises nothing");
         // DE1 comes back at v4, already announced while the mirror lagged at v3: nothing. Then v5 is one more toast.
-        w.Chrome.ObserveEvents(null, null, Maker(4), Now.AddSeconds(6));
-        w.Fading().Count.ShouldBe(2, "a version already announced is not announced again when the maker comes back");
-        w.Chrome.ObserveEvents(null, null, Maker(5), Now.AddSeconds(7));
-        w.Fading().Count.ShouldBe(3);
+        // Told by title, not by count: the first (v3) toast fades by the time v5 is published.
+        w.Chrome.ObserveEvents(null, null, Maker(4), Now.AddSeconds(5.5));
+        w.Fading().Count(t => t.Title.Contains("v4")).ShouldBe(1, "a version already announced is not announced again when the maker comes back");
+        w.Chrome.ObserveEvents(null, null, Maker(5), Now.AddSeconds(6));
+        w.Fading().Count(t => t.Title.Contains("v4")).ShouldBe(1, "v4 is still announced once");
+        w.Fading().Count(t => t.Title.Contains("v5")).ShouldBe(1);
     }
 
     [Fact]
