@@ -199,6 +199,11 @@ internal sealed partial class McpServer
             {
                 return;
             }
+            if (_subscribed.Count == 0)
+            {
+                // A stream opened by a session that subscribed to nothing has nothing to poll: no loop, until a subscribe starts one.
+                return;
+            }
             _notices = Task.Run(() => NoticesAsync(output, run.Token), run.Token);
         }
     }
