@@ -113,7 +113,7 @@ internal sealed partial class IdeasView<TSurface>
             {
                 parts.Add(WrappedProse.Of("No open issues", 12f, P.Dim).Pad(10f, 4f).WStar());
             }
-            parts.AddRange(section.Items.Select(item => ItemRow(item, section, compact: true)));
+            parts.AddRange(section.Items.Select(item => ItemRow(item, section, CanvasRows, compact: true)));
             columns.Add(Layout.Builder.VStack([.. parts]).WithGap(RowGap).WFixed(width).HAuto());
         }
 
@@ -177,7 +177,7 @@ internal sealed partial class IdeasView<TSurface>
         var detail = new List<Layout.Node>();
         if (_selected is { } key && _board.Find(key) is { } picked && _board.SectionOf(key) is { } pickedSection)
         {
-            detail.Add(ItemRow(picked, pickedSection));
+            detail.Add(ItemRow(picked, pickedSection, DetailRows));
         }
         else
         {
@@ -192,7 +192,7 @@ internal sealed partial class IdeasView<TSurface>
 
     // One row: the drag handle, the id and the title (ending in an ellipsis with the whole title on hover where it is cut), then the kind, what
     // the node found of its readiness in words, the flight that flies it and its age. A press picks it.
-    private Layout.Node TreeRow(BoardItem item, IReadOnlyList<ListColumn> columns, int index)
+    private Layout.Node BuildTreeRow(BoardItem item, IReadOnlyList<ListColumn> columns, int index)
     {
         var readiness = ReadinessOf(item);
         var title = new List<Layout.Node>();

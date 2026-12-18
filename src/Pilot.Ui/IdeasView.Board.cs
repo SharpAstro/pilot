@@ -277,7 +277,7 @@ internal sealed partial class IdeasView<TSurface>
 
     // ---- Items ----
 
-    private Layout.Node ItemRow(BoardItem item, BoardSection section, bool compact = false)
+    private Layout.Node BuildItemRow(BoardItem item, BoardSection section, bool compact)
     {
         var idea = item.Idea;
         var parts = new List<Layout.Node> { ItemHead(item, compact) };
@@ -345,8 +345,10 @@ internal sealed partial class IdeasView<TSurface>
     }
 
     // The handle an item is dragged by, in every view; none where nothing can be moved (a read-only window, or no milestone to drop on).
+    private bool GripShown => Send is not null && _board.Rest.Any(s => s.Accepts);
+
     private Layout.Node? Grip(BoardItem item, string hit = "ideas:drag:") =>
-        Send is not null && _board.Rest.Any(s => s.Accepts)
+        GripShown
             ? Layout.Builder.Text("≡", 15f, P.Dim, TextAlign.Center).Pad(4f, 0f).WAuto().BgHover(Tint.Hover)
                 .WithTooltip("Drag onto a milestone to move it there")
                 .Pressable(new HitResult.ButtonHit(hit + item.Key), press => BeginDrag(item, press), CursorKind.Move)

@@ -186,6 +186,9 @@ internal sealed partial class IdeasView<TSurface>
         }
         var whole = Layout.Builder.VStack(top, body.HStar()).Bg(P.Ground).Stretch();
         whole = WithPageSelection(whole);
+        // Once a frame, whichever view built it: a row not asked for in it is let go.
+        _keptItems.EndFrame();
+        _keptTree.EndFrame();
         return About?.Over(whole, NightOrNull) ?? whole;
     }
 
@@ -247,7 +250,7 @@ internal sealed partial class IdeasView<TSurface>
         {
             rows.Add(empty);
         }
-        rows.AddRange(board.Unsorted.Items.Select(item => ItemRow(item, board.Unsorted)));
+        rows.AddRange(board.Unsorted.Items.Select(item => ItemRow(item, board.Unsorted, ListRows)));
 
         // Under the handle: No milestone, then every milestone, then the planned and dropped.
         var below = new List<Layout.Node>();
@@ -256,7 +259,7 @@ internal sealed partial class IdeasView<TSurface>
             below.AddRange(SectionHead(section, collapsible: true, target: true, hint: true));
             if (!_collapsed.Contains(section.Key))
             {
-                below.AddRange(section.Items.Select(item => ItemRow(item, section)));
+                below.AddRange(section.Items.Select(item => ItemRow(item, section, ListRows)));
             }
         }
         below.AddRange(FoldedRows(folded));

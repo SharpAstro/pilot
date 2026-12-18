@@ -12,7 +12,7 @@ internal sealed partial class IdeasView<TSurface>
 
     // The handle's press: the item is lifted (its row dims), the section under the pointer lights as it passes, and letting go on a
     // milestone asks the node. Letting go anywhere else, or on the section it is in, asks nothing.
-    private DragCapture? BeginDrag(BoardItem item, PointerPress press)
+    internal DragCapture? BeginDrag(BoardItem item, PointerPress press)
     {
         if (press.Button != MouseButton.Left || Send is null)
         {
