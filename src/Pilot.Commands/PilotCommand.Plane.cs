@@ -48,9 +48,7 @@ public static partial class PilotCommand
         private async Task<int> PlaneAsync(NodeClient client, string verb, string[] words, CancellationToken ct)
         {
             // The owner to wake, as pilot run resolves it: the Claude session running this, by its row on the node; from a terminal, none.
-            var owner = sessionId is { Length: > 0 } mine
-                ? (await SnapshotAsync(client, ct)).Sessions.FirstOrDefault(s => string.Equals(s.SessionId, mine, StringComparison.OrdinalIgnoreCase))
-                : null;
+            var owner = sessionId is { Length: > 0 } ? OwnRow(await SnapshotAsync(client, ct), sessionId) : null;
             var sent = await SendCommandAsync(client, new CommandRequest
             {
                 Verb = verb,
