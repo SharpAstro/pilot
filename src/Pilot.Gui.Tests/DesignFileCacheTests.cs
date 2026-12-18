@@ -10,7 +10,7 @@ namespace Pilot.Gui.Tests;
 /// PIL1164: another node's design opens from files that node sent (<c>design-files</c>) into a cache, by node, design and version, and never from a path the node named.
 /// The nodes are fakes behind the <see cref="DesignReads.SenderFor"/> seam; the cache is a temp folder and its clock a fake.
 /// </summary>
-public sealed class DesignFileCacheTests
+public sealed class DesignFileCacheTests : IDisposable
 {
     private static readonly NodeMark Se1 = new("node.sock", "node.sock", "SE1", true);
     private static readonly NodeMark De1 = new("10.0.0.9:47731", "10.0.0.9:47731", "DE1", Here: false);
@@ -26,7 +26,34 @@ public sealed class DesignFileCacheTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static string Temp() => Directory.CreateTempSubdirectory("pilot-design-cache-").FullName;
+    private readonly System.Collections.Concurrent.ConcurrentBag<string> _folders = [];
+
+    private string Temp()
+    {
+        var folder = Directory.CreateTempSubdirectory("pilot-design-cache-").FullName;
+        _folders.Add(folder);
+        return folder;
+    }
+
+    public void Dispose()
+    {
+        foreach (var folder in _folders)
+        {
+            try
+            {
+                if (Directory.Exists(folder))
+                {
+                    Directory.Delete(folder, recursive: true);
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+    }
 
     private sealed class FarNode(string folderItNames)
     {

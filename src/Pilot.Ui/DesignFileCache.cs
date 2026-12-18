@@ -111,9 +111,14 @@ internal sealed class DesignFileCache(string root, TimeProvider? time = null)
         var draft = Path.Combine(folder, "draft");
         var hashFile = Path.Combine(folder, DraftHashFile);
         var held = Directory.Exists(draft) ? DesignPaths.ReadText(hashFile)?.Trim() : null;
-        var (set, _) = await fetch(["draft", held ?? ""], cancellationToken).ConfigureAwait(false);
+        var (set, error) = await fetch(["draft", held ?? ""], cancellationToken).ConfigureAwait(false);
         if (set is null)
         {
+            // Only the node's word that there is no draft takes the cached one away; any other refusal (a transient error) keeps what was last read until the next ask.
+            if (error is { Length: > 0 } && !error.Contains("has no draft", StringComparison.Ordinal))
+            {
+                return;
+            }
             // The node has no draft (or did not say): none is shown.
             Delete(draft);
             Delete(hashFile);

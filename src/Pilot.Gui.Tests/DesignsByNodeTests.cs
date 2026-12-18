@@ -93,6 +93,11 @@ public sealed class DesignsByNodeTests
         // DE1 comes back with the same version: nothing again.
         w.Chrome.ObserveEvents(null, null, Maker(3), Now.AddSeconds(3));
         w.Fading().Count.ShouldBe(1);
+        // DE1 publishes v4 while listed by its maker: one more toast. Then it goes away again: the mirror's row is still at v3, and that is no second v4 toast.
+        w.Chrome.ObserveEvents(null, null, Maker(4), Now.AddSeconds(4));
+        w.Fading().Count.ShouldBe(2);
+        w.Chrome.ObserveEvents(null, null, Mirror(3), Now.AddSeconds(5));
+        w.Fading().Count.ShouldBe(2, "the hidden key's old version raises nothing");
     }
 
     [Fact]

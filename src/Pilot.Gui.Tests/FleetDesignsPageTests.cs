@@ -190,7 +190,7 @@ public sealed class FleetDesignsPageTests
         DesignNodeNote[] notes = [new(De1, "DE1 is not answering; its designs are as last read", Now.AddMinutes(-7))];
         var said = Said(host.Nodes(chrome, TwoNodes(notes, away: true)));
         said.ShouldContain(t => t.Contains("DE1 is not answering", StringComparison.Ordinal) && t.Contains("since " + PageTime.Text(Now.AddMinutes(-7)), StringComparison.Ordinal));
-        said.ShouldContain(t => t.Contains("Theirs", StringComparison.Ordinal) && true || t.Contains("DE1 DSN-1", StringComparison.Ordinal));
+        said.ShouldContain(t => t.Contains("Theirs", StringComparison.Ordinal) || t.Contains("DE1 DSN-1", StringComparison.Ordinal));
         said.ShouldContain(t => t.Contains("as last read", StringComparison.Ordinal) && t.Contains("on DE1", StringComparison.Ordinal));
         said.ShouldNotContain(t => t.Contains("No designs yet", StringComparison.Ordinal));
 
@@ -319,6 +319,13 @@ public sealed class FleetDesignsPageTests
         var text = CellLayout.Describe(cells) + "\n" + string.Join("\n", Said(cells.Select(a => a.Node)));
         text.ShouldContain("DE1 DSN-1");
         Keep($"fleet-designs-list-pilot-tui-{columns}x{rows}.txt", System.Text.Encoding.UTF8.GetBytes(text));
+
+        // Another node's design, open (the Done-when of the designs page): kept beside the list.
+        var page = PageData.DesignsFor("sample", Now).Open.ShouldNotBeNull() with { Node = De1 };
+        var openCells = host.Cells(chrome, TwoNodes(open: page));
+        var openText = CellLayout.Describe(openCells) + "\n" + string.Join("\n", Said(openCells.Select(a => a.Node)));
+        openText.ShouldContain("Home");
+        Keep($"fleet-designs-open-pilot-tui-{columns}x{rows}.txt", System.Text.Encoding.UTF8.GetBytes(openText));
     }
 
     /// <summary>Two fake nodes answering through the Send seams, on the real clock, with no socket.</summary>

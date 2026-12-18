@@ -1101,7 +1101,7 @@ designer that is working is never ended, and a designer never stops itself (the 
 - **Files as bytes (PIL1164).** The read-only `design-files` verb (`design-files design/<id> [version|draft] [held hash]`) answers with the files of a version
   (the current one by default) or of the draft as relative paths (with `/`) and bytes, plus one SHA-256 over the sorted paths and bytes, so a window on another
   machine can play a design it has no folder for; asked with the hash it already holds it answers `Unchanged` with no bytes. Only paths `DesignPaths.IsVersionFile`
-  allows are sent, the draft without renders, and `DesignFileCaps` leaves renders past 64 files or 8 MB out and names them, never the document, prototype or screens.
+  allows are sent, the draft without renders, and `DesignFileCaps` leaves renders past 64 files or 8 MB out and names them, never the document, prototype or screens. Renders left out are not asked for again: a version is fetched once and kept 30 days, so those renders stay missing in another node's copy.
   `design-show`'s `Folder` and `DraftFolder` paths are only for a program on that machine.
 - **One shared piece.** `src/Pilot.Ui/PrototypeCells.cs` (namespace `Pilot.Cells`, nothing of Pilot.Ui in it) builds a screen's
   tree with `PrototypeTreeBuilder`, arranges it with Console.Lib's `CellMeasureContext.PixelAuthored` and paints it into a

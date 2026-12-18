@@ -285,7 +285,7 @@ internal static class SessionsCapture
 
     /// <summary>The Designs page's rows: a line a design, or the open design's page as it dumps.</summary>
     internal static string DesignsDump(DesignsScreen designs, string? open) =>
-        open is not null && designs.Open is { } page && page.Detail.Row.Id == open
+        open is not null && designs.Open is { } page && page.Is(open)
             ? page.ToDump()
             : string.Join('\n', designs.Lines.Select(l => $"{(l.Node is { } n ? n.Name + " " : "")}{l.Row.Id} | {l.Row.Title} | {(l.Row.Current is { } v ? "v" + v : "no version")} | {l.Row.Repo}"));
 
