@@ -121,6 +121,48 @@ public sealed class NotesLegReportTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task AFinishDoneDeferringToARepoNotClonedIsRefusedNamingItAndOneNamingAClonedRepoIsDone()
+    {
+        var (flight, leg, worker) = await NotesLegFlying("8");
+        _github.UnclonedRepos.Add("Jpeg2000");
+
+        var refused = await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, leg.Name), worker, "done",
+            RowsOf("| R1.1 | deferred: another repo | SharpAstro/Jpeg2000: the predicate is not public |"));
+        refused.Error.ShouldNotBeNull().ShouldContain("R1.1");
+        refused.Error.ShouldContain("SharpAstro/Jpeg2000");
+        refused.Error.ShouldContain("not cloned");
+        refused.Error.ShouldContain("pilot follow-up <owner/name> --point R1.1 --issue <n>");
+        _state.Legs(flight.Code).Single(l => l.Name == leg.Name).State.ShouldBe(LegState.Flying);
+
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, leg.Name), worker, "done",
+            RowsOf("| R1.1 | deferred: another repo | SharpAstro/Codecs: the predicate is not public |"))).Error.ShouldBeNull();
+        _state.Legs(flight.Code).Single(l => l.Name == leg.Name).State.ShouldBe(LegState.Done);
+    }
+
+    [Fact]
+    public async Task AFinishDoneDeferringToNoRepoIsRefusedAsNamingNone()
+    {
+        var (flight, leg, worker) = await NotesLegFlying("9");
+
+        var refused = await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, leg.Name), worker, "done", RowsOf("| R1.1 | deferred: another repo | it belongs elsewhere |"));
+
+        refused.Error.ShouldNotBeNull().ShouldContain("R1.1 is deferred to another repo but names none");
+        _state.Legs(flight.Code).Single(l => l.Name == leg.Name).State.ShouldBe(LegState.Flying);
+    }
+
+    [Fact]
+    public async Task AFinishDoneDeferringToANotClonedRepoTheFlightRecordedForThePointIsDone()
+    {
+        var (flight, leg, worker) = await NotesLegFlying("10");
+        _github.UnclonedRepos.Add("Jpeg2000");
+        _state.PutFlight(F(flight.Code) with { RepoFollowUps = [new CrossRepoFollowUp { Repo = "SharpAstro/Jpeg2000", Issue = 12, Title = "t", Point = "R1.1" }] });
+
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, leg.Name), worker, "done",
+            RowsOf("| R1.1 | deferred: another repo | SharpAstro/Jpeg2000: the predicate is not public |"))).Error.ShouldBeNull();
+        _state.Legs(flight.Code).Single(l => l.Name == leg.Name).State.ShouldBe(LegState.Done);
+    }
+
+    [Fact]
     public async Task TheDeferredRowsTheNodeWritesAreEndsTheParserReads()
     {
         var (flight, leg, worker) = await NotesLegFlying("6");

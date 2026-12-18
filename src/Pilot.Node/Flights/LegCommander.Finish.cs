@@ -107,6 +107,7 @@ public sealed partial class LegCommander
                 }
                 if (await UntouchedRefusalAsync(flight, leg, report, cancellationToken) is { } untouchedWhy) { throw new FlightException(untouchedWhy); }
                 if (NotesLegRefusal(flight, leg, report) is { } notesWhy) { throw new FlightException(notesWhy); }
+                if (DeferredRowsRefusal(flight, leg, report) is { } deferredWhy) { throw new FlightException(deferredWhy); }
                 // A conflict worker that says it is done while a test merge of the base still conflicts has not resolved it: that counts as
                 // failed and the next rung starts (PIL846), where the bring-up below would only refuse it and leave the same worker flying.
                 if (await ConflictStillAsync(flight, leg, cancellationToken)

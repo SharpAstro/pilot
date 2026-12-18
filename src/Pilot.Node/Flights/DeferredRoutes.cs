@@ -92,6 +92,55 @@ internal static class DeferredRoutes
             $@"(?<![\w.-]){System.Text.RegularExpressions.Regex.Escape(name)}#{r.Issue.ToString(CultureInfo.InvariantCulture)}\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase))?.Issue;
     }
 
+    /// <summary>
+    /// Where one point deferred to another repo goes (pilot #1976): the repo it names (null when it names none), the issue already recorded there for it,
+    /// and the clone the issue is filed through. <see cref="Refusal"/> says why it cannot be routed; null when it can. One answer for the merge
+    /// (<see cref="RouteAsync"/>) and for a leg's finish, so a worker corrects a row when it writes it and not at the merge.
+    /// </summary>
+    internal sealed record Resolution(ReviewFollowUp.Item Item, string? Repo, int? Filed, string? Path, string? Refusal);
+
+    /// <summary>The words for a repo the node cannot locate; <paramref name="keys"/> are the points deferred to it.</summary>
+    internal static string NotCloned(Context c, IEnumerable<string> keys, string repo) =>
+        $"{string.Join(", ", keys)} is deferred to {repo}, which is not cloned on this machine (looked {RepoCatalog.LookedIn(c.RepoPath, c.Catalog)}): clone it under a repo root, or name another repo in the answer, so the issue is filed there";
+
+    /// <summary>The words for a point that names no repo.</summary>
+    internal static string NamesNone(string key) =>
+        $"{key} is deferred to another repo but names none: name the repo (owner/name) in its answer, so the issue is filed there";
+
+    /// <summary>Resolves one deferred-to-another-repo point: its repo, a follow-up the flight recorded for it, else the clone, else why not.</summary>
+    internal static Resolution Resolve(Context c, ReviewFollowUp.Item item, IReadOnlyList<CrossRepoFollowUp>? recorded)
+    {
+        var org = System.IO.Path.GetDirectoryName(System.IO.Path.TrimEndingDirectorySeparator(c.RepoPath)) ?? "";
+        if (ReviewFollowUp.TargetRepo(item, name => name.Length > 0 && Directory.Exists(System.IO.Path.Combine(org, name))) is not { } repo)
+        {
+            return new Resolution(item, null, null, null, NamesNone(item.Key));
+        }
+        var name = repo[(repo.LastIndexOf('/') + 1)..];
+        if (FiledAs(recorded, name, item) is { } filed)
+        {
+            return new Resolution(item, repo, filed, null, null);
+        }
+        return RepoCatalog.Locate(c.Github, c.Catalog, c.RepoPath, repo) is { } path
+            ? new Resolution(item, repo, null, path, null)
+            : new Resolution(item, repo, null, null, NotCloned(c, [item.Key], repo));
+    }
+
+    /// <summary>
+    /// The refusal for the first of <paramref name="items"/> (those deferred to another repo) that cannot be routed, naming the point and the repo and
+    /// what to do about it; null when every one can. A leg's finish asks this of its report's rows (pilot #1976, PDF662 named a repo that does not exist).
+    /// </summary>
+    internal static string? Unroutable(Context c, IEnumerable<ReviewFollowUp.Item> items, IReadOnlyList<CrossRepoFollowUp>? recorded)
+    {
+        foreach (var item in items.Where(i => i.Kind == ReviewPoints.DeferReason.OtherRepo))
+        {
+            if (Resolve(c, item, recorded).Refusal is { } why)
+            {
+                return $"{why}. Name the repo the change belongs in as owner/name, or tie the point to an issue open there with `pilot follow-up <owner/name> --point {item.Key} --issue <n>`";
+            }
+        }
+        return null;
+    }
+
     private static string Short(string text)
     {
         var one = text.ReplaceLineEndings(" ").Trim();
@@ -116,35 +165,37 @@ internal static class DeferredRoutes
             record(lines);
         }
 
-        var org = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(c.RepoPath)) ?? "";
-        var byRepo = new Dictionary<string, List<ReviewFollowUp.Item>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in items.Where(i => i.Kind == ReviewPoints.DeferReason.OtherRepo))
+        var resolved = items.Where(i => i.Kind == ReviewPoints.DeferReason.OtherRepo).Select(i => Resolve(c, i, recorded)).ToList();
+        // Every point must name a repo before any is filed; a repo not cloned is said once for all the points deferred to it.
+        if (resolved.FirstOrDefault(r => r.Repo is null) is { } none)
         {
-            var repo = ReviewFollowUp.TargetRepo(item, name => name.Length > 0 && Directory.Exists(Path.Combine(org, name)))
-                ?? throw new FlightException($"{item.Key} is deferred to another repo but names none: name the repo (owner/name) in its answer, so the issue is filed there");
-            if (!byRepo.TryGetValue(repo, out var list))
+            throw new FlightException(none.Refusal ?? NamesNone(none.Item.Key));
+        }
+        var byRepo = new Dictionary<string, List<Resolution>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in resolved)
+        {
+            if (!byRepo.TryGetValue(r.Repo ?? "", out var group))
             {
-                byRepo[repo] = list = [];
+                byRepo[r.Repo ?? ""] = group = [];
             }
-            list.Add(item);
+            group.Add(r);
         }
         foreach (var (repo, deferred) in byRepo)
         {
-            var name = repo[(repo.LastIndexOf('/') + 1)..];
             // A point the flight already filed there with `pilot follow-up` is that issue, not filed again (pilot #1507: TIA2580's R1.6 was filed by its
             // sessions as Node.Lib#6 and #7, and its merge filed it a third time as #8).
-            var linked = deferred.SelectMany(i => FiledAs(recorded, name, i) is { } filed ? new[] { (Item: i, Issue: filed) } : []).ToList();
+            var linked = deferred.Where(r => r.Filed is not null).ToList();
             if (linked.Count > 0)
             {
-                Add([.. linked.Select(x => Line(OwnReason, repo, x.Issue, x.Item.Key))]);
+                Add([.. linked.Select(x => Line(OwnReason, repo, x.Filed ?? 0, x.Item.Key))]);
             }
-            var list = deferred.Where(i => linked.All(x => x.Item != i)).ToList();
+            var list = deferred.Where(r => r.Filed is null).Select(r => r.Item).ToList();
             if (list.Count == 0)
             {
                 continue;
             }
-            var path = RepoCatalog.Locate(c.Github, c.Catalog, c.RepoPath, repo)
-                ?? throw new FlightException($"{string.Join(", ", list.Select(i => i.Key))} is deferred to {repo}, which is not cloned on this machine (looked {RepoCatalog.LookedIn(c.RepoPath, c.Catalog)}): clone it under a repo root, or name another repo in the answer, so the issue is filed there");
+            var path = deferred.Select(r => r.Path).FirstOrDefault(p => p is not null)
+                ?? throw new FlightException(NotCloned(c, list.Select(i => i.Key), repo));
             var keys = list.Select(i => i.Key).ToArray();
             var existing = Filed(all.ToArray(), OwnReason, repo);
             int number;
