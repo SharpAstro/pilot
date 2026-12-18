@@ -82,8 +82,8 @@ public sealed class RepoWatchTests : IDisposable
             await Pass();
         }
         // Pass 0 reads (nothing kept), then the repo is read on its own phase of the cycle (#1503); the rest keep the last read.
-        var phase = RepoWatch.PhaseOf("SharpAstro/tianwen", RepoWatch.QuietPasses);
-        var reads = Enumerable.Range(0, 6).Count(i => i == 0 || i % RepoWatch.QuietPasses == phase);
+        var phase = RepoWatch.PhaseOf("SharpAstro/tianwen", watch.QuietPasses);
+        var reads = Enumerable.Range(0, 6).Count(i => i == 0 || i % watch.QuietPasses == phase);
         github.OpenPrCalls.ShouldBe(reads, "pass 1 reads GitHub, then the passes on the repo's phase; the others keep the last read");
 
         await watch.RefreshAsync(Ct, strict: true);
@@ -252,7 +252,7 @@ public sealed class RepoWatchTests : IDisposable
             clock.Advance(watch.Interval);
         }
         // The first pass reads (nothing kept); the repo is read again on its own phase of the cycle (#1503), pass 0 when that is the phase.
-        var phase = RepoWatch.PhaseOf("SharpAstro/tianwen", RepoWatch.QuietPasses);
+        var phase = RepoWatch.PhaseOf("SharpAstro/tianwen", watch.QuietPasses);
         var calls = phase == 0 ? 1 : 2;
         github.OpenPrCalls.ShouldBe(calls);
 
