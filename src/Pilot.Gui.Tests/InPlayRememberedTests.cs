@@ -211,7 +211,7 @@ public sealed partial class InPlayTests
         var text = Describe(chrome.Jobs.Tree(Jobs()));
         text.ShouldContain("jold is outside In play");
         text.ShouldContain("dotnet test jold");
-        text.ShouldContain("1 finished hidden");
+        HeaderBar.HiddenSaid(chrome.Jobs.Tree(Jobs()), "jobs:play-all").ShouldBe("1 finished hidden: click to show everything");
         chrome.Jobs.Selected.ShouldBeGreaterThanOrEqualTo(0);
 
         // Once the selection moves off it, it stops being forced.
@@ -219,6 +219,6 @@ public sealed partial class InPlayTests
         var moved = Describe(chrome.Jobs.Tree(Jobs()));
         moved.ShouldNotContain("outside In play");
         moved.ShouldNotContain("dotnet test jold");
-        moved.ShouldContain("2 finished hidden");
+        HeaderBar.HiddenSaid(chrome.Jobs.Tree(Jobs()), "jobs:play-all").ShouldBe("2 finished hidden: click to show everything");
     }
 }
