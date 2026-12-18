@@ -119,6 +119,20 @@ public sealed class DeferredPointTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task APointDeferredInTheBriefsOwnOwnerNameWhyFormIsFiledInThatRepo()
+    {
+        var code = await PassedWith("| R1.3 | addressed | fix.txt:1 |\n| R1.4 | deferred: another repo | SharpAstro/widget: the rename belongs there |\n");
+
+        (await Merge(code)).Error.ShouldBeNull();
+
+        var issue = _github.IssuesCreated.ShouldHaveSingleItem();
+        issue.Repo.ShouldEndWith("widget");
+        var number = _github.IssueRepos.Single(r => r.Value == issue.Repo).Key;
+        _github.IssueLabels[number].Keys.ShouldContain(DeferredRoutes.FrameworkLabel);
+        _github.Merged.ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task AnAnotherRepoPointTheFlightAlreadyFiledThereIsLinkedNotFiledAgain()
     {
         var code = await SecondRound();
