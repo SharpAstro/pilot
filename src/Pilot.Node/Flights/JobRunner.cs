@@ -2439,7 +2439,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         if (Auto)
         {
-            return FitWhy(job);
+            return FitWhy(job) is { } fit ? new Hold(fit, counted) : null;
         }
         var estimate = EstimateOf(job);
         var need = Math.Max(estimate.Bytes, MinFreeMemory);
