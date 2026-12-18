@@ -110,8 +110,8 @@ public static partial class SessionMcpConfig
         {
             // With http the node serves the cat's tools itself (PIL1385) under the same name, so the tools stay mcp__buddy__buddy_*; with stdio, or for an
             // entry with no buddy route, it is still pilot-buddy mcp.
-            servers[BuddyServerName] = http is { BuddyUrl: { Length: > 0 } buddyUrl } endpoint
-                ? new JsonObject { ["type"] = "http", ["url"] = buddyUrl, ["headers"] = new JsonObject { ["Authorization"] = $"Bearer {endpoint.Token}" } }
+            servers[BuddyServerName] = http is { BuddyUrl: { Length: > 0 } buddyUrl } buddyEntry
+                ? new JsonObject { ["type"] = "http", ["url"] = buddyUrl, ["headers"] = new JsonObject { ["Authorization"] = $"Bearer {buddyEntry.Token}" } }
                 : new JsonObject { ["command"] = buddyExe, ["args"] = new JsonArray("mcp") };
         }
         var declared = Declared(repoPath);
