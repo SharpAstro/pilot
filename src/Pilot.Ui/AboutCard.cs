@@ -137,7 +137,7 @@ internal sealed class AboutCard
     /// </summary>
     public static readonly (string Mark, string What) AwayMark = (Followable.Away.Trim(), "a link that opens elsewhere (the browser, a folder)");
 
-    /// <summary>What the icons of the Flights header's counts mean, then those of the Background tasks header, each in its order: a terminal has no hover to say it.</summary>
+    /// <summary>What the icons of the Flights header's counts mean, then those of the Background tasks header, each in its order: a terminal has no hover to say it. The marks are the colour emoji in both palettes (at night the renderer recolours them into the night reds).</summary>
     public static IReadOnlyList<(string Marks, string What)> CountMarks => [.. CountMarkRows(CountIcon.Flights, ""), .. CountMarkRows(CountIcon.Jobs, JobMarksLead)];
 
     /// <summary>What the Background tasks rows start with: 🔄 is a running job there and a circling flight on Flights, so its row says whose icons they are.</summary>
@@ -153,12 +153,12 @@ internal sealed class AboutCard
         {
             if (row.Count > 0 && What(row.Append(icon)).Length > TerminalLineChars)
             {
-                rows.Add((string.Join(" ", row.Select(i => i.Glyph)), What(row)));
+                rows.Add((string.Join(" ", row.Select(i => i.Emoji)), What(row)));
                 row = [];
             }
             row.Add(icon);
         }
-        rows.Add((string.Join(" ", row.Select(i => i.Glyph)), What(row)));
+        rows.Add((string.Join(" ", row.Select(i => i.Emoji)), What(row)));
         return rows;
     }
 

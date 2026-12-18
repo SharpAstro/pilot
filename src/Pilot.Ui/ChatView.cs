@@ -1245,7 +1245,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
 
     public void Render(RectF32 bounds)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         BeginFrame();
         NoteHeight(bounds);
         RenderLayout(Tree(), bounds, drawFill: Gallery.DrawFill);
@@ -1261,7 +1261,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     /// <summary>The page as a tree: what <see cref="Render"/> paints, and what pilot-tui arranges in cells.</summary>
     internal Layout.Node Tree()
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         var held = Volatile.Read(ref _held);
         _composer.Input.OnCommit = _ => SendAsync();
         _composer.Input.Placeholder = ScreenTitle is { } aboutScreen ? $"About \"{aboutScreen}\": what should change?" : Embedded ? $"Message the {Who}" : Node is { } to ? $"Message {to.Name}'s watchtower" : "Message the fleet chat";

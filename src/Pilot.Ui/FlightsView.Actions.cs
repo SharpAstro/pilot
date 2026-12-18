@@ -139,7 +139,7 @@ internal sealed partial class FlightsView<TSurface>
             return null;
         }
         var hit = AskHit(line.Code);
-        var label = Palette.Glyph("🗼 Ask", "Ask");
+        var label = "🗼 Ask";
         return Presses.Button(AskKey(line.Code), hit,
                 () => Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => AskWatchtower(line, hit), UiThemes.Current, hit: new HitResult.ButtonHit(hit)).WithTooltip("Ask the watchtower: why is this not moving, and what moves it?"),
                 _ => CardsView<TSurface>.Dead("…"))

@@ -9,7 +9,13 @@ namespace Pilot.Ui;
 /// </summary>
 internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
 {
-    protected PilotWidgetBase(Renderer<TSurface> renderer) : base(renderer) => ListCursor.Moved += CursorMoved;
+    protected PilotWidgetBase(Renderer<TSurface> renderer) : base(renderer)
+    {
+        ListCursor.Moved += CursorMoved;
+    }
+
+    /// <summary>Picks the window's palette for the frame or tree about to be built, and sets this renderer's colour glyph tint with it (<see cref="Palette.Use{T}(NightSwitch?, Renderer{T})"/>), so a view drawn alone at night draws as in the window.</summary>
+    protected void UsePalette(NightSwitch? night) => Palette.Use(night, Renderer);
 
     /// <summary>
     /// The UI face, and the bold one beside it (<see cref="BoldFaceOf"/>) for the runs a page marks bold: without it DIR.Lib draws them in the

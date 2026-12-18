@@ -42,7 +42,7 @@ public sealed class FlightMapCaptureTests
     private static (RgbaImageRenderer Renderer, FlightsView<RgbaImage> View) Capture(FlightLine[] lines, int width, int height, bool night)
     {
         var renderer = new RgbaImageRenderer((uint)width, (uint)height);
-        var view = new FlightsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, EmojiFontPath = night ? null : FontResolver.ResolveEmojiFont(), Mode = FlightsViewMode.Canvas, Night = new NightSwitch { On = night } };
+        var view = new FlightsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, EmojiFontPath = FontResolver.ResolveEmojiFont(), Mode = FlightsViewMode.Canvas, Night = new NightSwitch { On = night } };
         view.Render(new FlightsScreen(lines, "test", Live.At), new RectF32(0, 0, width, height));
         return (renderer, view);
     }

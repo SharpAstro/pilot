@@ -2035,8 +2035,8 @@ everything that happened, newest first. `--node host:port` flies a node on the L
 A **page bar** (`TerminalRail`, built from `PilotChrome.Pages`, so a page added there shows here with no second list) runs
 along the top: one entry per page (13 of them), each 8 cells wide, its glyph and its key, the open page on the selected-row background, and a
 click on an entry shows the page. The glyph is the page's emoji where the terminal draws it two cells wide, and the page's
-initials otherwise (**B!** for a failed job, **I3** for three noted ideas, **Fl** and **Se** for Flights and Settings, which the
-GUI's night rail draws as the plane and the cog). `--glyphs auto|emoji|initials`, or `PILOT_TUI_GLYPHS`, picks the mode; auto
+initials otherwise (**B!** for a failed job, **I3** for three noted ideas, **Fl** and **Se** for Flights and Settings; the initials are the terminal's own, the
+GUI's rail draws every page's glyph in both palettes, recoloured into the night reds at night). `--glyphs auto|emoji|initials`, or `PILOT_TUI_GLYPHS`, picks the mode; auto
 chooses emoji under Windows Terminal (`WT_SESSION`), VS Code, WezTerm, iTerm2 and kitty, and initials elsewhere. An entry whose emoji
 changes is drawn blank for one frame, because Console.Lib's cell buffer would flush only the changed half of two emoji sharing
 a high surrogate (SharpAstro/Console.Lib#47).
