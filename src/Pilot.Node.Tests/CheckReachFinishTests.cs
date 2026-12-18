@@ -14,9 +14,7 @@ public sealed class CheckReachFinishTests : LegCommanderTestsBase
         File.WriteAllText(path, text);
     }
 
-    // Slow: the flight's diff is read from a real git plane, which the in-memory model of these tests does not hold files for.
     [Fact]
-    [Trait("Category", "Slow")]
     public async Task AFinishRunsAndStoresTheCheckWidenedToTheTestClassesTheChangeReaches()
     {
         (await _flights.RunAsync(new CommandRequest { Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(Repo), Args = ["1", "Planets"], Who = "tests" }, Ct)).Ok.ShouldBeTrue();
@@ -45,9 +43,7 @@ public sealed class CheckReachFinishTests : LegCommanderTestsBase
         L("phases").Check.ShouldBe(ran);
     }
 
-    // Slow: as above, a real git plane.
     [Fact]
-    [Trait("Category", "Slow")]
     public async Task AFinishRunsTheSlowClassOfTheVerbTheChangeHandlesWithItsSlowTests()
     {
         (await _flights.RunAsync(new CommandRequest { Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(Repo), Args = ["2", "Verbs"], Who = "tests" }, Ct)).Ok.ShouldBeTrue();

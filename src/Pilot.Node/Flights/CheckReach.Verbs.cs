@@ -304,7 +304,8 @@ public static partial class CheckReach
         return (match.Groups[1].Value, headerLine + h.AsSpan(0, match.Index).Count('\n'));
     }
 
-    private static string ClassName(FilterTerms.TypeInfo t) => (t.Ns.Length == 0 ? "" : t.Ns + ".") + t.Chain.Replace('+', '.');
+    // The class as VSTest's FullyQualifiedName writes it: a nested type joined with '+', as FilterTerms.Forms gives it first.
+    private static string ClassName(FilterTerms.TypeInfo t) => (t.Ns.Length == 0 ? "" : t.Ns + ".") + t.Chain;
 
     // How often the token occurs in the text: a class dense in a changed method's words is about it, a long one holding them once is not.
     private static int Occurrences(string text, string token)

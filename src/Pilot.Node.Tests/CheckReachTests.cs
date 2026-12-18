@@ -76,7 +76,6 @@ public sealed class CheckReachTests : IDisposable
         const string deletion = "+++ b/src/Contracts/FlightPhases.cs\n@@ -5 +4,0 @@\n-    gone\n";
         const string elsewhereInOther = "+++ b/src/Contracts/FlightPhases.cs\n@@ -7 +7 @@\n";
 
-        Fixture();
         CheckReach.Of(_plane, deletion).Single().Classes.Count.ShouldBe(3);
         // Line 7 is the Other type: no test reads it.
         CheckReach.Of(_plane, elsewhereInOther).ShouldBeEmpty();
@@ -109,20 +108,90 @@ public sealed class CheckReachTests : IDisposable
         widened.Check.ShouldBe(Check + " && dotnet test Guard.Tests -c Release --filter 'Category=Invariant'");
     }
 
+    // PIL1190's shape: one file changes a record read by many classes and the static class the change is for, read by two.
+    private const string FlightRow = "namespace C;\npublic sealed record FlightRow(string Code)\n{\n    public string? QueuedSince { get; init; }\n}\npublic static class FlightPhases\n{\n    public static string QueuedText(FlightRow f) => f.QueuedSince ?? \"\";\n}\n";
+
+    private const string RowDiff = "+++ b/src/Contracts/FlightRow.cs\n@@ -4 +4 @@\n@@ -8 +8 @@\n";
+
+    private const int RowReaders = CheckReach.MaxClassesPerProject + 3;
+
+    private void RowFixture()
+    {
+        Project("Contracts");
+        Write("src/Contracts/FlightRow.cs", FlightRow);
+        Project("Gui.Tests", "Contracts");
+        for (var i = 0; i < RowReaders; i++)
+        {
+            TestClass("Gui.Tests", "Row" + i.ToString("00") + "Tests", "_ = new C.FlightRow(\"x\");");
+        }
+        TestClass("Gui.Tests", "FlightPhaseTests", "_ = C.FlightPhases.QueuedText(new C.FlightRow(\"x\"));");
+        TestClass("Gui.Tests", "FlightMapStateTests", "_ = C.FlightPhases.QueuedText(new C.FlightRow(\"y\"));");
+        TestClass("Gui.Tests", "GuardTests", "_ = 1;", "[Trait(\"Category\", \"Invariant\")]");
+        Project("Other.Tests");
+        TestClass("Other.Tests", "OtherTests");
+    }
+
     [Fact]
-    public void PastThePerProjectCapOnlyTheInvariantsRunAndTheCountIsLeftToCiSaid()
+    public void PastThePerProjectCapTheClassesReadingTheRarestChangedTypeAreTakenAndTheRestSaidAsLeftToCi()
+    {
+        RowFixture();
+
+        var reached = CheckReach.Of(_plane, RowDiff).Single();
+        var widened = CheckReach.Widen(Check, _plane, RowDiff);
+
+        // FlightPhases is read by two classes and FlightRow by thirty: the two come first, the cap is filled from the rest.
+        reached.Classes.Count.ShouldBe(CheckReach.MaxClassesPerProject);
+        reached.Classes.ShouldContain("Gui.Tests.FlightPhaseTests");
+        reached.Classes.ShouldContain("Gui.Tests.FlightMapStateTests");
+        reached.ClassesLeft.ShouldBe(RowReaders + 2 - CheckReach.MaxClassesPerProject);
+        widened.Check.ShouldContain("FullyQualifiedName~Gui.Tests.FlightPhaseTests.");
+        widened.Check.ShouldContain("FullyQualifiedName~Gui.Tests.FlightMapStateTests.");
+        widened.Check.ShouldEndWith("&Category!=Slow)|Category=Invariant'");
+        widened.LeftToCi.ShouldHaveSingleItem().ShouldBe(
+            $"Gui.Tests: {RowReaders + 2} test classes read a changed type, over the cap of {CheckReach.MaxClassesPerProject}, so the check runs the {CheckReach.MaxClassesPerProject} reading its rarest changed types and CI runs the other {RowReaders + 2 - CheckReach.MaxClassesPerProject}");
+    }
+
+    [Fact]
+    public void AProjectTheCheckRunsWholeLeavesNothingToCiPastTheCap()
+    {
+        RowFixture();
+        var whole = Check + " && dotnet test Gui.Tests -c Release --no-build";
+
+        var widened = CheckReach.Widen(whole, _plane, RowDiff);
+
+        widened.Check.ShouldBe(whole);
+        widened.LeftToCi.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AnAppendedSegmentSkipsTheBuildWhenTheChecksSolutionHoldsTheProject()
     {
         Fixture();
-        for (var i = 0; i < CheckReach.MaxClassesPerProject; i++)
-        {
-            TestClass("Gui.Tests", "Extra" + i + "Tests", "_ = C.FlightPhases.A;");
-        }
-        TestClass("Gui.Tests", "GuardTests", "_ = 1;", "[Trait(\"Category\", \"Invariant\")]");
+        Write("src/Pilot.slnx", "<Solution>\n  <Project Path=\"Gui.Tests/Gui.Tests.csproj\" />\n</Solution>\n");
 
-        var widened = CheckReach.Widen(Check, _plane, Diff);
+        CheckReach.Widen(Check, _plane, Diff).Check.ShouldBe(Check + Appended.Replace("-c Release --filter", "-c Release --no-build --filter"));
+    }
 
-        widened.Check.ShouldBe(Check + " && dotnet test Gui.Tests -c Release --filter 'Category=Invariant'");
-        widened.LeftToCi.ShouldHaveSingleItem().ShouldContain($"{CheckReach.MaxClassesPerProject + 3} test classes");
+    [Fact]
+    public void ANestedReadingClassIsNamedAsVsTestNamesIt()
+    {
+        Fixture();
+        Write("src/Gui.Tests/Outer.cs", "namespace Gui.Tests;\npublic class Outer\n{\n    public class InnerTests\n    {\n        [Fact] public void Runs() { _ = C.FlightPhases.A; }\n    }\n}\n");
+
+        CheckReach.Of(_plane, Diff).Single(r => r.Folder.EndsWith("Gui.Tests", StringComparison.Ordinal)).Classes.ShouldContain("Gui.Tests.Outer+InnerTests");
+    }
+
+    [Fact]
+    public void AStoredReachTermWhoseClassIsGoneIsDroppedAtTheNextWidening()
+    {
+        Fixture();
+        var stored = CheckReach.Widen(Check, _plane, Diff).Check;
+        File.Delete(Path.Combine(_plane, "src", "Gui.Tests", "FlightMapStateTests.cs"));
+
+        CheckReach.Widen(stored, _plane, Diff).Check.ShouldBe(Check + Appended.Replace("FullyQualifiedName~Gui.Tests.FlightMapStateTests.|", ""));
+        // A group left empty goes with its '|'; the worker's own terms stay.
+        const string running = "cd src && dotnet test Gui.Tests -c Release --filter '(FullyQualifiedName~FlightPhaseTests)|((FullyQualifiedName~Gui.Tests.GoneTests.)&Category!=Slow)|(FullyQualifiedName~Gui.Tests.AlsoGone.)'";
+        CheckReach.Prune(running, _plane).ShouldBe("cd src && dotnet test Gui.Tests -c Release --filter '(FullyQualifiedName~FlightPhaseTests)'");
     }
 
     [Fact]

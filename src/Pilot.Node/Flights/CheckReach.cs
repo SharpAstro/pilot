@@ -15,9 +15,10 @@ namespace Pilot.Node.Flights;
 public static partial class CheckReach
 {
     /// <summary>
-    /// The most reading classes one test project is widened by. Past it the project gets the invariants alone and CI runs the rest: the
-    /// measurement comment on pilot #1635 found the whole-project fallback too slow for a finish (a Pilot.Gui.Tests page sweep runs minutes),
-    /// while a few dozen classes stay in the range of the invariants.
+    /// The most reading classes one test project is widened by. Past it the classes reading the rarest changed types are taken and CI runs the
+    /// rest: the measurement comment on pilot #1635 found the whole-project fallback too slow for a finish (a Pilot.Gui.Tests page sweep runs
+    /// minutes), while a few dozen classes stay in the range of the invariants. PIL1190 changed FlightRow (read by 73 classes) beside
+    /// FlightPhases (read by 2), so dropping every reader past the cap lost the two that mattered.
     /// </summary>
     public const int MaxClassesPerProject = 25;
 
@@ -27,7 +28,7 @@ public static partial class CheckReach
     private sealed record Span(string Name, int From, int To);
 
     /// <summary>The test projects a diff reaches and the classes in each that read a changed type, as the unit tests pin them.</summary>
-    public sealed record Reached(string Folder, List<string> Classes, bool HasInvariants, List<string>? SlowClasses = null, int SlowLeft = 0);
+    public sealed record Reached(string Folder, List<string> Classes, bool HasInvariants, List<string>? SlowClasses = null, int SlowLeft = 0, int ClassesLeft = 0);
 
     /// <summary>Widens <paramref name="check"/> by the tests the <paramref name="diff"/> (<c>git diff -U0</c> text) reaches in <paramref name="plane"/>.</summary>
     public static Result Widen(string check, string plane, string diff)
@@ -39,6 +40,9 @@ public static partial class CheckReach
         }
         try
         {
+            // A reach term an earlier widening stored whose class is gone since (renamed or deleted) would fail the check with "no test matched".
+            check = Prune(check, plane);
+            none = new Result(check, []);
             var targets = FilterTerms.Targets(check, plane);
             // Only a check with at least one filtered VSTest dotnet test is widened.
             if (!targets.Any(t => Filters(t).Count > 0))
@@ -52,7 +56,8 @@ public static partial class CheckReach
             }
             return Apply(check, plane, targets, reached);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        // A widening never costs a finish: whatever the heuristic reader trips on in an odd source, the check runs as it was.
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return none;
         }
@@ -104,25 +109,37 @@ public static partial class CheckReach
                 continue;
             }
             var byName = project.Types.ToLookup(t => t.Simple, StringComparer.Ordinal);
-            var classes = new List<string>();
-            if (types.Count > 0)
-            {
-                var words = new Regex(@"\b(?:" + string.Join('|', types.Select(Regex.Escape)) + @")\b", RegexOptions.CultureInvariant);
-                classes = project.Types
-                    .Where(t => !t.Abstract && FilterTerms.Inherited(t, byName, []).Count > 0
-                        && project.Files.FirstOrDefault(f => f.Path == t.File) is { } file && words.IsMatch(file.Text))
-                    .Select(t => ClassName(t))
-                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-            }
             var (slow, slowLeft) = SlowClassesOf(project, byName, hits);
-            classes.RemoveAll(slow.Contains);
+            var (classes, classesLeft) = types.Count > 0 ? ReadersOf(project, byName, types, slow) : ([], 0);
             var invariants = project.Files.Any(f => InvariantTrait().IsMatch(f.Text));
             if (classes.Count > 0 || invariants || slow.Count > 0)
             {
-                reached.Add(new Reached(folder, classes, invariants, slow, slowLeft));
+                reached.Add(new Reached(folder, classes, invariants, slow, slowLeft, classesLeft));
             }
         }
         return reached;
+    }
+
+    // The test classes whose file names a changed type (a Slow class the verb reach takes already left out), at most MaxClassesPerProject, and how
+    // many were left. Past the cap a class is ranked by the types it reads, each weighted by how few classes read it: a type read by two classes
+    // says what the change is about, one read by seventy says little, so PIL1190's FlightPhases readers come before FlightRow's.
+    private static (List<string> Classes, int Left) ReadersOf(FilterTerms.Project project, ILookup<string, FilterTerms.TypeInfo> byName, List<string> types, List<string> slow)
+    {
+        var words = types.ToDictionary(t => t, t => new Regex(@"\b" + Regex.Escape(t) + @"\b", RegexOptions.CultureInvariant), StringComparer.Ordinal);
+        var reads = project.Types
+            .Where(t => !t.Abstract && FilterTerms.Inherited(t, byName, []).Count > 0)
+            .Select(t => (Name: ClassName(t), Text: project.Files.FirstOrDefault(f => f.Path == t.File).Text ?? ""))
+            .Where(c => !slow.Contains(c.Name))
+            .GroupBy(c => c.Name, StringComparer.Ordinal).Select(g => g.First())
+            .Select(c => (c.Name, Types: types.Where(t => words[t].IsMatch(c.Text)).ToList()))
+            .Where(c => c.Types.Count > 0)
+            .ToList();
+        var readers = types.ToDictionary(t => t, t => reads.Count(r => r.Types.Contains(t)), StringComparer.Ordinal);
+        var ranked = reads
+            .Select(r => (r.Name, Score: r.Types.Sum(t => 1.0 / readers[t])))
+            .OrderByDescending(r => r.Score).ThenBy(r => r.Name, StringComparer.Ordinal)
+            .ToList();
+        return ([.. ranked.Take(MaxClassesPerProject).Select(r => r.Name).Order(StringComparer.Ordinal)], Math.Max(0, ranked.Count - MaxClassesPerProject));
     }
 
     [GeneratedRegex(@"Trait\s*\([^)]*Invariant")]
@@ -442,14 +459,17 @@ public static partial class CheckReach
             var name = Path.GetFileName(key);
             var classes = r.Classes;
             var slow = r.SlowClasses ?? [];
-            if (r.SlowLeft > 0)
+            // What the caps left to CI, said only where the check runs the project with the taken classes: one it runs whole leaves nothing out.
+            void SayLeft()
             {
-                leftToCi.Add($"{name}: {slow.Count + r.SlowLeft} Slow test classes exercise the verbs the change handles, over the cap of {MaxSlowClassesPerProject}, so the check runs the {slow.Count} naming most of the change's identifiers and CI runs the other {r.SlowLeft}");
-            }
-            if (classes.Count > MaxClassesPerProject)
-            {
-                leftToCi.Add($"{name}: {classes.Count} test classes read a changed type, over the cap of {MaxClassesPerProject}, so the check runs its invariants alone and CI runs the {classes.Count} classes");
-                classes = [];
+                if (r.ClassesLeft > 0)
+                {
+                    leftToCi.Add($"{name}: {classes.Count + r.ClassesLeft} test classes read a changed type, over the cap of {MaxClassesPerProject}, so the check runs the {classes.Count} reading its rarest changed types and CI runs the other {r.ClassesLeft}");
+                }
+                if (r.SlowLeft > 0)
+                {
+                    leftToCi.Add($"{name}: {slow.Count + r.SlowLeft} Slow test classes exercise the verbs the change handles, over the cap of {MaxSlowClassesPerProject}, so the check runs the {slow.Count} naming most of the change's identifiers and CI runs the other {r.SlowLeft}");
+                }
             }
             if (running.Count > 0)
             {
@@ -458,9 +478,11 @@ public static partial class CheckReach
                 {
                     continue;
                 }
+                SayLeft();
                 var segment = running.First(t => Filters(t).Count > 0);
                 var terms = segment.Terms.Where(t => t.Op == "~" && t.Property == "fullyqualifiedname").Select(t => t.Value).ToList();
-                bool Lacks(string c) => !terms.Any(t => (c + ".").Contains(t, StringComparison.OrdinalIgnoreCase));
+                // A worker's term may name a nested class in either form (Outer.Inner or Outer+Inner).
+                bool Lacks(string c) => !terms.Any(t => (c + ".").Contains(t, StringComparison.OrdinalIgnoreCase) || (c.Replace('+', '.') + ".").Contains(t, StringComparison.OrdinalIgnoreCase));
                 var lacking = classes.Where(Lacks).ToList();
                 var lackingSlow = slow.Where(Lacks).ToList();
                 if (lacking.Count + lackingSlow.Count == 0)
@@ -483,6 +505,7 @@ public static partial class CheckReach
             }
             if (classes.Count > 0 || slow.Count > 0)
             {
+                SayLeft();
                 var parts = new[] { classes.Count > 0 ? ClassTerm(classes) : null, slow.Count > 0 ? SlowTerm(slow) : null, "Category=" + InvariantChecks.Category };
                 extra.Add((r.Folder, string.Join('|', parts.OfType<string>())));
             }
@@ -495,6 +518,7 @@ public static partial class CheckReach
         {
             var cwd = FinalFolder(check, plane);
             var configuration = Configuration(check);
+            var built = BuiltSolutions(check, plane);
             var sb = new StringBuilder(widened);
             foreach (var (folder, filter) in extra)
             {
@@ -503,6 +527,11 @@ public static partial class CheckReach
                 if (configuration is not null)
                 {
                     sb.Append(" -c ").Append(configuration);
+                }
+                // A check that builds a solution holding the project has built it already, as the check's own test segments say with --no-build.
+                if (built.Any(b => Holds(b, folder)))
+                {
+                    sb.Append(" --no-build");
                 }
                 sb.Append(" --filter '").Append(filter).Append('\'');
             }
@@ -535,6 +564,107 @@ public static partial class CheckReach
             }
         }
         return here ?? Path.GetFullPath(plane);
+    }
+
+    // The solution files a dotnet build segment of the check builds, followed through cd as FinalFolder does; only those that exist.
+    private static List<string> BuiltSolutions(string check, string plane)
+    {
+        var built = new List<string>();
+        string? here = Path.TrimEndingDirectorySeparator(Path.GetFullPath(plane));
+        foreach (var segment in CheckPaths.Segments(check))
+        {
+            var tokens = CheckPaths.Tokenize(segment);
+            if (tokens.Count > 0 && CheckPaths.IsCd(tokens))
+            {
+                here = CheckPaths.CdTarget(tokens) is { } target ? CheckPaths.Follow(here, target) : here;
+                if (here is null)
+                {
+                    return built;
+                }
+                continue;
+            }
+            var start = tokens.Count > 0 && tokens[0].Value == "&" ? 1 : 0;
+            if (tokens.Count < start + 3 || tokens[start].Value != "dotnet" || tokens[start + 1].Value != "build")
+            {
+                continue;
+            }
+            foreach (var token in tokens.Skip(start + 2))
+            {
+                if ((token.Value.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) || token.Value.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase))
+                    && Path.GetFullPath(token.Value, here) is var solution && File.Exists(solution))
+                {
+                    built.Add(solution);
+                }
+            }
+        }
+        return built;
+    }
+
+    // Whether the solution lists the project in the folder (by its csproj file name, as .sln and .slnx both write it).
+    private static bool Holds(string solution, string folder)
+    {
+        var text = File.ReadAllText(solution);
+        return Directory.GetFiles(folder, "*.csproj").Any(p => text.Contains(Path.GetFileName(p), StringComparison.OrdinalIgnoreCase));
+    }
+
+    // ---- stale reach terms ----
+
+    // A reach group as Apply writes it: whole classes with their Slow tests left out, or whole classes with them.
+    [GeneratedRegex(@"\(\((?<m>FullyQualifiedName~[^()|&'\s]+\.(?:\|FullyQualifiedName~[^()|&'\s]+\.)*)\)&Category!=Slow\)|(?<!\()\((?<m>FullyQualifiedName~[^()|&'\s]+\.(?:\|FullyQualifiedName~[^()|&'\s]+\.)*)\)(?!&)")]
+    private static partial Regex ReachGroup();
+
+    /// <summary>
+    /// The check with the reach terms dropped whose class no test project of the plane declares any more: a later go-around that renamed or
+    /// deleted a class an earlier widening stored would otherwise fail its check on a term the worker never wrote. A group left empty goes
+    /// with its <c>|</c>.
+    /// </summary>
+    internal static string Prune(string check, string plane)
+    {
+        var groups = ReachGroup().Matches(check);
+        if (groups.Count == 0)
+        {
+            return check;
+        }
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var test in Graph(plane).Keys.Where(FilterTerms.IsTestProject))
+        {
+            if (FilterTerms.Load([PathFolder.Of(test)], plane) is { } project)
+            {
+                known.UnionWith(project.ClassNames);
+            }
+        }
+        bool Exists(string member)
+        {
+            var name = member["FullyQualifiedName~".Length..].TrimEnd('.');
+            return known.Contains(name) || known.Any(k => k.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase));
+        }
+        var result = check;
+        foreach (var group in groups.Reverse())
+        {
+            var inner = group.Groups["m"];
+            var members = inner.Value.Split('|');
+            var kept = members.Where(Exists).ToList();
+            if (kept.Count == members.Length)
+            {
+                continue;
+            }
+            if (kept.Count > 0)
+            {
+                result = result[..inner.Index] + string.Join('|', kept) + result[(inner.Index + inner.Length)..];
+                continue;
+            }
+            var (from, to) = (group.Index, group.Index + group.Length);
+            if (from > 0 && result[from - 1] == '|')
+            {
+                from--;
+            }
+            else if (to < result.Length && result[to] == '|')
+            {
+                to++;
+            }
+            result = result[..from] + result[to..];
+        }
+        return result;
     }
 
     // The -c value of the check's dotnet segments (the first one that has it), null when none does.
