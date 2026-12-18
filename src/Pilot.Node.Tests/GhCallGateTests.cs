@@ -123,7 +123,7 @@ public sealed class GhCallGateTests
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var waiter = ProcessGate.Run(() => runs.RunAsync(gate, 1, Spending, cancel.Token));
         waiter.IsCompleted.ShouldBeFalse();
-        await cancel.CancelAsync();
+        cancel.Cancel();
         await Should.ThrowAsync<OperationCanceledException>(() => waiter.WaitAsync(Ct));
         runs.Entered.ContainsKey(1).ShouldBeFalse();
         gate.Free.ShouldBe(0);
