@@ -90,22 +90,8 @@ internal sealed class PilotChrome<TSurface>
     internal static string ChordText(KeyChord chord) =>
         $"Ctrl{((chord.Modifiers & InputModifier.Shift) != 0 ? "+Shift" : "")}+{(chord.Key is >= InputKey.D0 and <= InputKey.D9 ? (chord.Key - InputKey.D0).ToString() : chord.Key.ToString())}";
 
-    /// <summary>What a tab draws at night: its initial where the colour emoji is not drawn (the Background tasks tab adds ! for a failed job, ~ for a running one, … for a waiting one), the glyph itself where the UI face has it (the plane and the cog).</summary>
-    internal static string NightGlyph(PilotPage page, string glyph) => page != PilotPage.Jobs ? NightGlyphs.GetValueOrDefault(page, glyph)
-        : glyph == JobFailedGlyph ? "B!" : glyph == CountIcon.Running.Emoji ? "B~" : glyph == CountIcon.Queued.Emoji ? "B…" : "B";
-
     /// <summary>The Background tasks tab's glyph while a job failed in play.</summary>
-    private const string JobFailedGlyph = "🔴";
-
-    /// <summary>The night rail's Notifications entry: N, then the count (99+ past two digits), with ! while a card rings.</summary>
-    internal static string NightBell(BellState? bell) =>
-        $"N{(bell is { Ringing: true } ? "!" : "")}{(bell is { Count: > 0 } b ? (b.Count > 99 ? "99+" : b.Count) : "")}";
-
-    private static readonly Dictionary<PilotPage, string> NightGlyphs = new()
-    {
-        [PilotPage.Home] = "H", [PilotPage.Chat] = "C", [PilotPage.Sessions] = "S", [PilotPage.Repos] = "R",
-        [PilotPage.Jobs] = "B", [PilotPage.Fleet] = "F", [PilotPage.PullRequests] = "P", [PilotPage.Ideas] = "I", [PilotPage.Spend] = "$", [PilotPage.Designs] = "D", [PilotPage.Notifications] = "N",
-    };
+    internal const string JobFailedGlyph = "🔴";
 
     /// <summary>
     /// The Background tasks page's glyph on the rail, and what it says on hover: a job that failed in play (the last
@@ -1867,15 +1853,18 @@ internal sealed class PilotChrome<TSurface>
     private string? _emojiFont;
 
     /// <summary>
-    /// The colour emoji face for the rail's glyphs, a landed card's 🛬 and a node's 🔧, none while Night is on: a colour glyph
-    /// cannot be painted red, so night draws them in the UI face, in the page's own ink.
+    /// The colour emoji face for every view the chrome holds: the rail's glyphs, the count icons of the Flights and Background tasks headers, a landed
+    /// card's 🛬, a node's 🔧 and the ? card's marks. It is the same in both palettes: a colour glyph is recoloured at night into the night reds
+    /// (<see cref="Palette.ColorGlyphTint"/>, set on the renderer by <see cref="Palette.Use{T}(NightSwitch?, Renderer{T})"/>), not left out.
     /// </summary>
     private void ApplyEmojiFont()
     {
-        var emoji = Night.On ? null : _emojiFont;
+        var emoji = _emojiFont;
         Rail.EmojiFontPath = emoji;
         Cards.EmojiFontPath = emoji;
-        Fleet.EmojiFontPath = Home.EmojiFontPath = Flights.EmojiFontPath = emoji;
+        Sessions.EmojiFontPath = Home.EmojiFontPath = Flights.EmojiFontPath = Repos.EmojiFontPath = PullRequests.EmojiFontPath = emoji;
+        Jobs.EmojiFontPath = Fleet.EmojiFontPath = Settings.EmojiFontPath = Chat.EmojiFontPath = Ideas.EmojiFontPath = emoji;
+        Spend.EmojiFontPath = NotificationsPage.EmojiFontPath = Designs.EmojiFontPath = More.EmojiFontPath = emoji;
     }
 
     /// <summary>The pointer, so the rail resolves its own hover.</summary>
@@ -1912,7 +1901,7 @@ internal sealed class PilotChrome<TSurface>
     /// <param name="spend">The Spend page's screen; null shows it as before the node's first answer, as a snapshot file without spend does.</param>
     public void Render(SessionsScreen screen, FlightsScreen? flights, CardsScreen? cards, JobsScreen? jobs, FleetScreen? fleet, ReposScreen? repos, PullRequestsScreen? pullRequests, RectF32 bounds, IReadOnlyList<MachineLine>? machines = null, IdeasScreen? ideas = null, SpendScreen? spend = null, DesignsScreen? designs = null)
     {
-        Palette.Use(Night);
+        Palette.Use(Night, _renderer);
         ApplyEmojiFont();
         _window = bounds;
         _flightsNow = flights ?? _flightsNow;
@@ -1962,8 +1951,7 @@ internal sealed class PilotChrome<TSurface>
         foreach (var (page, icon, label, shortcut, locked) in Pages)
         {
             var (glyph, said) = page == PilotPage.Jobs ? tasks : page == PilotPage.Ideas ? IdeasGlyph(ideas) : page == PilotPage.Notifications ? NotificationsGlyph(Notifications.Bell) : (icon, null);
-            // Night has no colour emoji face, and the UI face has none of these: the page's initial, in the rail's ink.
-            glyph = Night.On ? (page == PilotPage.Notifications ? NightBell(Notifications.Bell) : NightGlyph(page, glyph)) : glyph;
+            // The rail shows each page's glyph in both palettes; at night the emoji face is recoloured by the frame's tint.
             _items.Add(new TabItem<PilotPage>(label, page)
             {
                 Icon = glyph,

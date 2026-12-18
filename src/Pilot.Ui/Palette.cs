@@ -1,4 +1,5 @@
 using DIR.Lib;
+using SharpAstro.Fonts.Rendering;
 
 namespace Pilot.Ui;
 
@@ -107,11 +108,24 @@ internal sealed record Palette(
     /// <summary>Makes the page about to be built paint with the window's palette: night while the switch is on, else the standard one.</summary>
     public static void Use(NightSwitch? night) => _current.Value = night?.Palette ?? Standard;
 
+    /// <summary>
+    /// Makes the page about to be built paint with the window's palette (<see cref="Use(NightSwitch?)"/>) and sets the renderer's
+    /// <see cref="Renderer{TSurface}.ColorGlyphTint"/> to this palette's, so a colour emoji is recoloured wherever a frame picks night. Setting it each frame is cheap.
+    /// </summary>
+    public static void Use<TSurface>(NightSwitch? night, Renderer<TSurface> renderer)
+    {
+        Use(night);
+        renderer.ColorGlyphTint = Current.ColorGlyphTint;
+    }
+
     /// <summary>The colours a text input paints with while Night is on, else null so the input keeps its own defaults.</summary>
     public static TextInputColors? Input => ReferenceEquals(Current, Night) ? _nightInput ??= NightInputColors() : null;
 
-    /// <summary>A colour emoji while the standard palette is on, else a mark the UI face draws: a colour glyph cannot be painted red, and the UI face has no emoji.</summary>
-    public static string Glyph(string emoji, string plain) => ReferenceEquals(Current, Night) ? plain : emoji;
+    // The night view's colour emoji: recoloured between its darkest and brightest reds, written once here as every other night colour is.
+    private static readonly GlyphTint NightGlyphTint = new(new RGBAColor32(0x40, 0x00, 0x00, 0xff), new RGBAColor32(0xf0, 0x00, 0x00, 0xff));
+
+    /// <summary>What a colour glyph (an emoji) is recoloured between while this palette paints: the night reds, null in the standard palette, which draws it in its own colours.</summary>
+    public GlyphTint? ColorGlyphTint => ReferenceEquals(this, Night) ? NightGlyphTint : null;
 
     private static TextInputColors? _nightInput;
 

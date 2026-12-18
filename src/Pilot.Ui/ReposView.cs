@@ -294,7 +294,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     public void Render(ReposScreen screen, RectF32 bounds)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         BeginFrame();
         Table.PageWidth = Scale.ToDesignX(bounds.Width);
         RenderLayout(Tree(screen), bounds);
@@ -303,7 +303,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>The page as a tree: what <see cref="Render"/> paints, and what pilot-tui arranges in cells.</summary>
     internal Layout.Node Tree(ReposScreen screen)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         var shown = ShowAll ? screen.Lines : [.. screen.Lines.Where(l => l.Status.Tracked)];
         // A clicked title's order (the screen's own order breaks ties); the repo selected before it is found again by its key,
         // wherever the sort puts it. Its worktree sub-rows are drawn under it, so they follow.

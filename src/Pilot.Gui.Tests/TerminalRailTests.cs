@@ -38,6 +38,17 @@ public sealed class TerminalRailTests
     private static Layout.ArrangedNode<int> EntryOf(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<int>> arranged, PilotPage page) =>
         arranged.First(a => a.Node.Hit is HitResult.ButtonHit hit && hit.Action == TerminalRail.Action(page));
 
+    [Theory]
+    [InlineData(JobState.Failed, "B!")]
+    [InlineData(JobState.Running, "B~")]
+    [InlineData(JobState.Queued, "B…")]
+    public void TheInitialsOfTheJobsEntryKeepAMarkForWhatItsJobsAreDoing(JobState state, string initials) =>
+        TerminalRail.Glyph(PilotPage.Jobs, GlyphMode.Initials, JobsOf(state), null, Now).ShouldBe(initials);
+
+    [Fact]
+    public void TheInitialsOfTheJobsEntryAreBAloneWhenNothingRuns() =>
+        TerminalRail.Glyph(PilotPage.Jobs, GlyphMode.Initials, JobsOf(), null, Now).ShouldBe("B");
+
     [Fact]
     public void TheBarFollowsTheGuisRailOrderWithItsCtrlDigitsAsKeysAndSpendHasADollar()
     {

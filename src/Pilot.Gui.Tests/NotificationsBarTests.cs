@@ -181,7 +181,7 @@ public sealed class NotificationsBarTests
         PilotChrome<RgbaImage>.NotificationsGlyph(new BellState(3, false)).ShouldBe(("\U0001F5143", "3 need you"));
         PilotChrome<RgbaImage>.NotificationsGlyph(new BellState(120, false)).Glyph.ShouldBe("\U0001F51499+");
         PilotChrome<RgbaImage>.NotificationsGlyph(null).ShouldBe(("\U0001F514", null));
-        PilotChrome<RgbaImage>.NightBell(new BellState(3, true)).ShouldBe("N!3");
+        TerminalRail.BellInitials(new BellState(3, true)).ShouldBe("N!3");
 
         LayerRegions(chrome).Any(r => r.Result is NotificationHit { Part: NotificationPart.Bell }).ShouldBeFalse();
         Enumerable.Range(0, 1080).Select(y => chrome.NotificationsLayer.HitTest(1919f, y)).Any(h => h is NotificationHit { Part: NotificationPart.Bell }).ShouldBeFalse();

@@ -150,7 +150,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
 
     public void Render(DateTimeOffset now, RectF32 bounds)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         BeginFrame();
         PageWidth = Scale.ToDesignX(bounds.Width);
         var arranged = RenderLayout(Tree(now), bounds);
@@ -171,7 +171,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     /// <summary>The page as a tree: what <see cref="Render"/> paints, and what pilot-tui arranges in cells.</summary>
     internal Layout.Node Tree(DateTimeOffset now, float? width = null)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         // The wall clock, not `now`: _drawnAt only feeds the poll loop's liveness check against DateTimeOffset.UtcNow,
         // so an injected (pinned) clock in the past must not make the page look unseen and stop reading.
         _drawnAt = DateTimeOffset.UtcNow;

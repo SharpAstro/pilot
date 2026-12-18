@@ -38,7 +38,7 @@ internal sealed partial class IdeasView<TSurface>
 
     public void Render(IdeasScreen screen, RectF32 bounds)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         BeginFrame();
         _pageHeight = bounds.Height;
         PageWidth = Scale.ToDesignX(bounds.Width);

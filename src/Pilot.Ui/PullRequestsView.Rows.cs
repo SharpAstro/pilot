@@ -9,7 +9,7 @@ internal sealed partial class PullRequestsView<TSurface>
 {
     public void Render(PullRequestsScreen screen, RectF32 bounds)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         BeginFrame();
         RenderLayout(Tree(screen, bounds.Width / Scale.X), bounds);
         // A jump to a row on a page never laid out waits for this first layout, which tells the list its viewport: the next frame scrolls.
@@ -25,7 +25,7 @@ internal sealed partial class PullRequestsView<TSurface>
     /// </summary>
     internal Layout.Node Tree(PullRequestsScreen screen, float width = WideEnough)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         _now = screen.AsOf;
         _screen = screen;
         _cards = screen.OpenCards;

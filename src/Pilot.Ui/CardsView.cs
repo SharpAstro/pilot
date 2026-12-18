@@ -1444,7 +1444,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private sealed record CardLinks(LegText Legs, Func<float, Func<string, LegNamed, Layout.Node?>> Link);
 
     /// <summary>The card's title as shown: a landed flight's starts with 🛬. The node's title is left as it raised it.</summary>
-    internal static string Titled(CardRow card) => card.Kind == "landed" ? Palette.Glyph("🛬", "✈") + " " + card.Title : card.Title;
+    internal static string Titled(CardRow card) => card.Kind == "landed" ? $"🛬 {card.Title}" : card.Title;
 
     /// <summary>How far a closed card's fill, edge and an event's head are toned toward the plain raised ground and the dim ink: History reads as past, its hue kept.</summary>
     internal const double ClosedTone = 0.5;

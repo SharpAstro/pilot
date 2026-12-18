@@ -61,7 +61,7 @@ internal sealed class NotificationsView<TSurface>(Renderer<TSurface> renderer) :
 
     public void Render(RectF32 bounds, string source, DateTimeOffset asOf)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         BeginFrame();
         RenderLayout(Tree(source, asOf, bounds.Width / Scale.X), bounds, drawFill: Gallery.DrawFill);
     }
@@ -72,7 +72,7 @@ internal sealed class NotificationsView<TSurface>(Renderer<TSurface> renderer) :
     /// <summary>The page as a tree, <paramref name="width"/> design units wide.</summary>
     internal Layout.Node Tree(string source, DateTimeOffset asOf, float width)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         Drawing?.Invoke();
         var needs = Host.Feed.NeedsYou.Count;
         var history = Host.History.Count;

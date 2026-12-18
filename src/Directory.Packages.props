@@ -89,7 +89,7 @@
     <!-- SharpAstro.Console 6.6.3831 (from 6.0.3641; both twins together): 6.5 fixed Console.Lib #78 and #108 (EmptyRows and SolidStrip skip scroll
          viewports and what a viewport cuts), and 6.6 draws triangles and the text cursor in characters every terminal font has (#103).
          CellLayout.Paint and CellInputSurface clip to a scroll viewport themselves, so TerminalFrame.Clip keeps a cut node's arranged bounds. -->
-    <!-- DIR 14.0.15771, Console 7.0.3871 and SdlVulkan 9.0.6991 (from 12.6, 6.6 and 8.0; all twins together, since a 12.x-built Console or SdlVulkan does not load beside DIR 13 or 14;
+    <!-- DIR 14.1.15821, Console 7.0.3871 and SdlVulkan 9.1.7101 (from 12.6, 6.6 and 8.0; all twins together, since a 12.x-built Console or SdlVulkan does not load beside DIR 13 or 14;
          PIL1961): 13.0 moved RgbaImage, RGBAColor32 and the glyph types to SharpAstro.Raster and SharpAstro.Fonts with no type forwarding, so each project
          naming one carries a Using of SharpAstro.Raster; 13.1 (SharpAstro/DIR.Lib#435) starts a selection only on a press inside the node WithSelection laid;
          12.7 (SharpAstro/DIR.Lib#430) is the Night Segmented ink; 14.0 takes Codecs 4.0 and Fonts 3.0 (no API change for pilot). Console 7.0 is built on
@@ -99,6 +99,7 @@
          fading toast or a pulse repaints only that rectangle; a cause that states none stays a full frame. -->
     <PackageVersion Include="SharpAstro.Console" Version="7.0.3871" />
     <PackageVersion Include="SharpAstro.Console.Debug" Version="7.0.3871" />
+    <!-- DIR 14.1 and SdlVulkan 9.1 bring Renderer.ColorGlyphTint (SharpAstro/.github#33, DIR.Lib#437, SdlVulkan.Renderer#245): a colour emoji recoloured at night. SharpAstro.Fonts 3.1.1741 (GlyphTint) comes in through DIR 14.1, so pilot still pins no Fonts. -->
     <PackageVersion Include="SharpAstro.DIR" Version="14.1.15821" />
     <PackageVersion Include="SharpAstro.DIR.Debug" Version="14.1.15821" />
     <!-- Pilot.Contracts takes it (PIL1703): HtmlPrototype, a design written in HTML and CSS. -->
