@@ -40,7 +40,7 @@ public sealed class GhBudgetTests
 
         budget.HeldUntil().ShouldBe(T0.AddMinutes(20));
         budget.Holds(["issue", "view", "7"]).ShouldNotBeNull().ShouldContain("rate limit");
-        budget.Holds(["api", "rate_limit"]).ShouldBeNull("the rate-limit read costs nothing and says when it resets");
+        budget.Holds(GhBudget.ProbeArgs).ShouldBeNull("the probe says when it resets and a refused call costs no point");
 
         clock.Now = T0.AddMinutes(21);
         budget.Holds(["issue", "view", "7"]).ShouldBeNull();
@@ -123,6 +123,8 @@ public sealed class GhBudgetTests
         budget.Saw(["pr", "view", "1"], 1, "GraphQL: API rate limit already exceeded for user ID 1.").ShouldBeTrue();
         budget.HeldUntil().ShouldNotBeNull();
 
+        // Past the pause a refusal with points left holds for (UnknownReset), GitHub's word that the points are back lifts it.
+        clock.Now = T0 + GhBudget.UnknownReset + TimeSpan.FromSeconds(1);
         budget.Observe(5000, 5000, T0.AddMinutes(60));
         budget.HeldUntil().ShouldBeNull();
     }
@@ -166,8 +168,8 @@ public sealed class GhBudgetTests
         budget.Observe(0, 5000, T0.AddMinutes(30));
         budget.HeldUntil().ShouldNotBeNull();
         budget.Stretch(wait).ShouldBe(wait * 4, "exhausted: held");
-        // The free read that says when the points come back is never held, even then.
-        budget.Holds(["api", "rate_limit"]).ShouldBeNull();
+        // The probe that says when the points come back is never held, even then.
+        budget.Holds(GhBudget.ProbeArgs).ShouldBeNull();
         budget.Holds(["pr", "list"]).ShouldNotBeNull();
     }
 

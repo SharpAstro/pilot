@@ -53,18 +53,25 @@ public sealed partial class GhCli
     }
 
     /// <summary>
-    /// Asks GitHub what is left of the GraphQL budget and when it resets (<c>gh api rate_limit</c>, which costs no point) and writes it to
-    /// <see cref="NodeTraffic.GhBudget"/>; false when gh could not say, a gh that timed out included (#1403).
+    /// Asks GitHub what is left of the GraphQL budget and when it resets, from the bucket it enforces: a GraphQL probe (<see cref="GhBudget.ProbeArgs"/>)
+    /// whose response headers (or <c>rateLimit</c> field) are written to <see cref="NodeTraffic.GhBudget"/>; never <c>gh api rate_limit</c>, whose
+    /// graphql figure is another bucket (#1305). It costs 1 point when answered, none when refused, and is never held by the budget. A refused probe
+    /// with headers writes Observe(0, limit, reset); one with none on stdout leaves the hold as the refusal set it. False when gh could not say (#1403).
     /// </summary>
-    internal static async Task<bool> ReadBudgetAsync(CancellationToken cancellationToken)
+    internal static Task<bool> ReadBudgetAsync(CancellationToken cancellationToken) =>
+        ReadBudgetAsync((args, cwd, token) => RunAsync(args, cwd, token), NodeTraffic.Shared.GhBudget, cancellationToken);
+
+    /// <summary>The probe read through <paramref name="run"/> and written to <paramref name="budget"/>; tests give a scripted runner and a budget of their own.</summary>
+    internal static async Task<bool> ReadBudgetAsync(
+        Func<IReadOnlyList<string>, string, CancellationToken, Task<(int Exit, string Output, string Error)>> run, GhBudget budget, CancellationToken cancellationToken)
     {
         try
         {
-            var (exit, output, _) = await RunAsync(["api", "rate_limit", "--jq", ".resources.graphql | [.remaining, .limit, .reset] | @tsv"], AppContext.BaseDirectory, cancellationToken);
-            if (exit == 0 && output.Trim().Split('\t') is [var left, var limit, var reset]
-                && int.TryParse(left, out var remaining) && int.TryParse(limit, out var of) && long.TryParse(reset, out var epoch))
+            // Stdout is read whatever the exit code: a refusal carries the headers too.
+            var (_, output, _) = await run(GhBudget.ProbeArgs, AppContext.BaseDirectory, cancellationToken);
+            if (GhBudget.ParseProbe(output) is { } reading)
             {
-                NodeTraffic.Shared.GhBudget.Observe(remaining, of, DateTimeOffset.FromUnixTimeSeconds(epoch));
+                budget.Observe(reading.Remaining, reading.Limit, reading.ResetAt);
                 return true;
             }
         }

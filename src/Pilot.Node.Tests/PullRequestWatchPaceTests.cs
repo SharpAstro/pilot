@@ -68,7 +68,7 @@ public sealed class PullRequestWatchPaceTests : IDisposable
 
             _budget.ShouldNotBeNull().HeldUntil().ShouldBe(reset);
             _budget.Holds(["pr", "view", "1"]).ShouldNotBeNull().ShouldContain("rate limit");
-            _budget.Holds(["api", "rate_limit"]).ShouldBeNull("the free rate_limit read is never held");
+            _budget.Holds(GhBudget.ProbeArgs).ShouldBeNull("the budget probe is never held");
 
             // GitHub answers again once its window resets, as it does: left refusing, the watch's own next search after the advance can be
             // refused before the line below reads the budget, and holds it anew for UnknownReset from then (12:26 on two main pushes,
