@@ -11,7 +11,9 @@ public static partial class NodeApp
         builder.Services.AddSingleton<RepoCatalog>();
         builder.Services.AddSingleton(services => new RepoWatch(
             services.GetRequiredService<NodeState>(), services.GetRequiredService<RepoCatalog>(), services.GetRequiredService<Planes>(),
-            services.GetRequiredService<IGitHub>(), services.GetRequiredService<TimeProvider>()) { Machine = options.Machine, IssuesOff = services.GetRequiredService<IssuesOff>(), Error = logWriter });
+            services.GetRequiredService<IGitHub>(), services.GetRequiredService<TimeProvider>()) { Machine = options.Machine, IssuesOff = services.GetRequiredService<IssuesOff>(), Error = logWriter,
+            // The peers' reads of a repo's GitHub half, taken when a peer is its reader (#1503); the fleet is looked up when a pass asks, as the commander is built after this watch.
+            Fleet = () => services.GetRequiredService<FlightCommander>().Fleet, Held = services.GetRequiredService<PeerPullRequests>() });
         builder.Services.AddHostedService(services => services.GetRequiredService<RepoWatch>());
         builder.Services.AddSingleton(services =>
         {

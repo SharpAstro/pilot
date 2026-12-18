@@ -53,6 +53,21 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     /// <summary>The most a kept GitHub read ages, as a multiple of <see cref="QuietPasses"/> intervals.</summary>
     internal const int KeptLongest = 2;
 
+    /// <summary>
+    /// The fleet, to ask the chosen reader of a repo for its last whole GitHub read instead of reading the repo here (#1503, <see cref="RepoReadShare"/>);
+    /// null: no peer, every repo is read here. A function, as the commander that holds the fleet is built after this watch.
+    /// </summary>
+    public Func<IFleet?>? Fleet { get; init; }
+
+    /// <summary>The peers' PR rows, which say which of them track a repo and fly in it, so which one reads it; null: none is asked.</summary>
+    public PeerPullRequests? Held { get; init; }
+
+    /// <summary>How long a peer is given to answer a pass's ask before its repos are read here.</summary>
+    public TimeSpan AskBudget { get; init; } = HeldTokenFleet.ReadBudget;
+
+    // The reads taken from peers for the pass running, by GitHub name: each is read at most once, by the repo's own read.
+    private IReadOnlyDictionary<string, (RepoGitHubRead Read, string Peer)> _taken = new Dictionary<string, (RepoGitHubRead, string)>();
+
     // Each repo's last whole GitHub read: when, and the PRs and ideas it gave, kept for the passes between (#1503).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, KeptHalf> _gitHubHalf = new(StringComparer.OrdinalIgnoreCase);
 
@@ -102,6 +117,10 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         OpenIssues = m.OpenIssues,
         ClosedIssues = m.ClosedIssues,
     };
+
+    private static MilestoneIssue Unwire(RepoGitHubIssue i) => new(i.Number, i.Title, i.Body, i.Open, i.Milestone, i.CreatedAt, i.UpdatedAt, i.Author, i.Url, i.Labels, i.Priority);
+
+    private static Milestone Unwire(RepoGitHubMilestone m) => new(m.Number, m.Title, m.DueOn, m.Description, m.OpenIssues, m.ClosedIssues);
 
     private static string IssuesKey(string repoPath) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(repoPath));
 
@@ -292,6 +311,8 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             _pass = _runningStrict ? _pass : _pass + 1;
             _flyingRepos = PullRequestWatch.FlyingRepos(flights);
             var statuses = new RepoStatus[catalog.Length];
+            // The asks come first and never inside the loop: one per peer for all the repos left to it, in parallel (#1503).
+            _taken = await AskPeersAsync(catalog, flights, tracked, now);
             await Parallel.ForEachAsync(Enumerable.Range(0, catalog.Length),
                 new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Parallelism), CancellationToken = _stopping },
                 async (i, token) => statuses[i] = await ReadAsync(catalog[i], flights, now, tracked.Contains(catalog[i].Path), token));
@@ -316,6 +337,65 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             }
             NoteReadEveryRepo();
         }
+    }
+
+    // The repo's kept GitHub half when this pass leaves it unread (null: it is due, or has none to keep).
+    private KeptHalf? KeptHalfOf(RepoInfo repo, FlightRow[] flights, bool catalogTracked, DateTimeOffset now) =>
+        repo.GitHub is { } gitHubName && catalogTracked && !_runningStrict && QuietPasses > 1
+            && !flights.Any(f => f.State != FlightState.Landed)
+            && _pass % QuietPasses != PhaseOf(gitHubName, QuietPasses)
+            && _gitHubHalf.TryGetValue(repo.Path, out var kept) && now - kept.At < Interval * QuietPasses * KeptLongest
+            ? kept
+            : null;
+
+    /// <summary>
+    /// For each repo due on GitHub this pass whose chosen reader is a peer (<see cref="RepoReadShare"/>), that peer's last whole read of it when it can stand in
+    /// for this node's own (<see cref="RepoReadShare.Usable"/>). Each peer is asked once for all its repos, in parallel, within <see cref="AskBudget"/>; one that
+    /// fails or is slow is skipped with a line on <see cref="Error"/>, and an explicit refresh asks none.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, (RepoGitHubRead Read, string Peer)>> AskPeersAsync(RepoInfo[] catalog, FlightRow[] flights, HashSet<string> tracked, DateTimeOffset now)
+    {
+        var taken = new System.Collections.Concurrent.ConcurrentDictionary<string, (RepoGitHubRead Read, string Peer)>(StringComparer.OrdinalIgnoreCase);
+        if (_runningStrict || Held is null || Fleet?.Invoke() is not { } fleet)
+        {
+            return taken;
+        }
+        var due = catalog.Where(r => r.GitHub is not null && tracked.Contains(r.Path) && KeptHalfOf(r, [.. flights.Where(f => SamePath(f.RepoPath, r.Path))], true, now) is null)
+            .ToDictionary(r => r.GitHub ?? throw new InvalidOperationException("a due repo has no GitHub name"), StringComparer.OrdinalIgnoreCase);
+        var granted = fleet.Peers().Where(p => p.HasGrant).ToList();
+        var rows = granted.Select(p => Held.RowOf(p.Name) is { } row ? new PrReadPeer(p.Name, row, [.. row.RepoReads.Where(s => s.Flying).Select(s => s.Repo)]) : null).OfType<PrReadPeer>().ToList();
+        if (due.Count == 0 || rows.Count == 0)
+        {
+            return taken;
+        }
+        var asks = RepoReadShare.Plan(Machine, due.Keys, _flyingRepos, rows).OfType<RepoReadPlan.Ask>().GroupBy(a => a.Peer, StringComparer.OrdinalIgnoreCase).ToList();
+        await Task.WhenAll(asks.Select(async group =>
+        {
+            if (granted.FirstOrDefault(p => string.Equals(p.Name, group.Key, StringComparison.OrdinalIgnoreCase)) is not { } peer)
+            {
+                return;
+            }
+            try
+            {
+                using var budget = new CancellationTokenSource(AskBudget, time);
+                using var asking = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, _stopping);
+                var answer = await peer.RepoGitHubReadsAsync([.. group.Select(a => a.Repo)], asking.Token).WaitAsync(asking.Token);
+                foreach (var read in answer ?? [])
+                {
+                    if (due.TryGetValue(read.Repo, out var repo) && group.Any(a => string.Equals(a.Repo, read.Repo, StringComparison.OrdinalIgnoreCase))
+                        && RepoReadShare.Usable(read, read.Repo, now, HeldPullRequests.Bound(_flyingRepos.Contains(read.Repo, StringComparer.OrdinalIgnoreCase), Interval, QuietPasses),
+                            _rawReads.TryGetValue(read.Repo, out var own) ? own.ReadAt : null, GhCli.Priorities.LastDropAt(repo.Path)))
+                    {
+                        taken[read.Repo] = (read, peer.Name);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException && !_stopping.IsCancellationRequested)
+            {
+                await Error.WriteLineAsync($"repo watch: peer {peer.Name} did not give its GitHub reads of {group.Count()} repos, reading them here: {ex.Message}");
+            }
+        }));
+        return taken;
     }
 
     /// <summary>Puts each tracked repo's PRs and ideas from the restored row into the kept reads, aged from when GitHub was last read (never the row's own time).</summary>
@@ -383,12 +463,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         // read's PRs and ideas and leaves the issue, milestone and idea rows as they are; an explicit refresh reads it.
         // Each repo has its own phase in the cycle of QuietPasses passes (PhaseOf), so a pass reads about a third of them and not every repo at
         // once, and a repo is read earlier only when it has no kept read (never read, or a read that failed) or the kept one is past its cap.
-        var keptHalf = repo.GitHub is { } gitHubName && catalogTracked && !_runningStrict && QuietPasses > 1
-            && !flights.Any(f => f.State != FlightState.Landed)
-            && _pass % QuietPasses != PhaseOf(gitHubName, QuietPasses)
-            && _gitHubHalf.TryGetValue(repo.Path, out var kept) && now - kept.At < Interval * QuietPasses * KeptLongest
-            ? kept
-            : null;
+        var keptHalf = KeptHalfOf(repo, flights, catalogTracked, now);
         var quiet = keptHalf is not null;
         DateTimeOffset? gitHubReadAt = keptHalf?.At;
         if (keptHalf is { } half)
@@ -444,8 +519,17 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                 }
             }
 
+            // A peer's read of the repo that stands in for this node's own (#1503): its lists are used exactly as if read here, with no gh call for them.
+            // Not when this node already knows the repo has issues off: it reads nothing then, as before.
+            (RepoGitHubRead Read, string Peer)? fromPeer = !issuesOff && _taken.TryGetValue(repo.GitHub, out var peerRead) ? peerRead : null;
+            if (fromPeer is { Read.IssuesOff: true } && IssuesOff.Noted(repo.GitHub, "has disabled issues"))
+            {
+                issuesOff = true;
+                await Error.WriteLineAsync($"repo watch: {fromPeer.Value.Peer} says {repo.GitHub} has issues disabled, so its issues are not read again for {IssuesOff.For.TotalHours:0} h");
+            }
+
             // Its Ideas milestone, as the issues are read: a read that fails leaves the node's rows of the repo as they were.
-            var ideasRead = await IssueRef("ideas", async () => await github.MilestoneIssuesAsync(repo.Path, IdeaIds.Milestone, cancellationToken));
+            var ideasRead = fromPeer is { Read.IssuesOff: false } ? fromPeer.Value.Read.Ideas.Select(Unwire).ToArray() : await IssueRef("ideas", async () => await github.MilestoneIssuesAsync(repo.Path, IdeaIds.Milestone, cancellationToken));
             if (ideasRead is { } milestone)
             {
                 ideas.AddRange(IdeaRows.Of(repo.Name, milestone, allFlights, now));
@@ -454,17 +538,19 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
 
             // Beside it, the repo's open milestones and open issues (the ones with no milestone too), each read on its own, so one that
             // fails leaves its own rows as they were.
-            var milestonesRead = await IssueRef("milestones", async () => await github.MilestonesAsync(repo.Path, cancellationToken));
+            var milestonesRead = fromPeer is { Read.IssuesOff: false } ? fromPeer.Value.Read.Milestones.Select(Unwire).ToArray() : await IssueRef("milestones", async () => await github.MilestonesAsync(repo.Path, cancellationToken));
             if (milestonesRead is { } openMilestones)
             {
                 state.PutMilestones(repo.Name, IssueRows.OfMilestones(repo.Name, openMilestones));
             }
-            var openIssues = await IssueRef("open issues with their milestones", async () => await github.OpenMilestoneIssuesAsync(repo.Path, cancellationToken));
-            var issuesReadAt = time.GetUtcNow();
+            var openIssues = fromPeer is { Read.IssuesOff: false } ? fromPeer.Value.Read.Issues.Select(Unwire).ToArray() : await IssueRef("open issues with their milestones", async () => await github.OpenMilestoneIssuesAsync(repo.Path, cancellationToken));
+            // A taken read is as old as its reader made it, never fresher.
+            var issuesReadAt = fromPeer is { Read.IssuesOff: false } ? fromPeer.Value.Read.PrioritiesReadAt ?? fromPeer.Value.Read.ReadAt : time.GetUtcNow();
+            var openIssuesAt = fromPeer is { Read.IssuesOff: false } ? fromPeer.Value.Read.ReadAt : time.GetUtcNow();
             if (openIssues is not null)
             {
                 state.PutIssues(repo.Name, IssueRows.OfIssues(repo.Name, openIssues, allFlights, now));
-                _openIssues[IssuesKey(repo.Path)] = (time.GetUtcNow(), openIssues);
+                _openIssues[IssuesKey(repo.Path)] = (openIssuesAt, openIssues);
             }
             else if (issuesOff)
             {
@@ -528,10 +614,16 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             // Kept for the quiet passes only when whole: a read that failed is made again next pass, never stood in for by empty lists.
             if (errors.Count == errorsBefore)
             {
-                _gitHubHalf[repo.Path] = new KeptHalf(now, [.. prs], [.. ideas]);
-                gitHubReadAt = now;
+                var heldAt = fromPeer is { } fp ? fp.Read.ReadAt : now;
+                _gitHubHalf[repo.Path] = new KeptHalf(heldAt, [.. prs], [.. ideas]);
+                gitHubReadAt = heldAt;
                 // The raw read for a granted peer (#1503): whole only with each list read, or GitHub saying issues are off.
-                if (issuesOff || ideasRead is not null && milestonesRead is not null && openIssues is not null)
+                if (fromPeer is { Read.IssuesOff: false } taken)
+                {
+                    // Kept as it came, with its reader and times, so the route answers it as the reader's read and never as a fresher one.
+                    _rawReads[repo.GitHub] = taken.Read with { Machine = taken.Read.Machine ?? taken.Peer };
+                }
+                else if (issuesOff || ideasRead is not null && milestonesRead is not null && openIssues is not null)
                 {
                     _rawReads[repo.GitHub] = new RepoGitHubRead
                     {
