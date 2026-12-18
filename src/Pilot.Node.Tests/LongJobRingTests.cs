@@ -389,7 +389,8 @@ public sealed class LongJobRingTests : JobTestsBase
         var card = LongCards().ShouldHaveSingleItem();
         (card.Detail ?? "").ShouldContain(old);
         (card.Detail ?? "").ShouldNotContain(fresh);
-        card.Title.ShouldNotContain("2 jobs");
+        card.Title.ShouldContain("a job behind it waited");
+        (card.Detail ?? "").ShouldContain("1 waiting past the window");
     }
 
     [Fact]
@@ -446,7 +447,7 @@ public sealed class LongJobRingTests : JobTestsBase
     }
 
     [Fact]
-    public void AWaiterOfAFlightOnHoldAndOneWithMaxJobsZeroRaiseNoCard()
+    public void AWaiterOfAFlightOnHoldRaisesNoCard()
     {
         var (jobs, clock) = Held();
         var first = Hand(jobs, Sleep(60));
@@ -459,12 +460,23 @@ public sealed class LongJobRingTests : JobTestsBase
         var held = Hand(jobs, Echo("held flight"));
         clock.Advance(TimeSpan.FromMinutes(53));
         Look(jobs);
-        LongCards(openOnly: false).ShouldBeEmpty();
 
-        _state.PutFlight(_state.Flights().Single(f => f.Code == "TIA1") with { OnHold = null });
+        _state.Jobs().Single(j => j.Id == held).Step.ShouldNotBeNull().ShouldContain("hold");
+        jobs.IsRunning(first).ShouldBeTrue();
+        LongCards(openOnly: false).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AWaiterWithMaxJobsZeroRaisesNoCard()
+    {
+        var (jobs, clock) = Held();
+        var first = Hand(jobs, Sleep(60));
+        var held = Hand(jobs, Echo("held flight"));
+        clock.Advance(TimeSpan.FromMinutes(53));
         jobs.MaxRunning = 0;
         Look(jobs);
 
+        _state.Jobs().Single(j => j.Id == held).Step.ShouldNotBeNull();
         jobs.IsRunning(first).ShouldBeTrue();
         _state.Jobs().Single(j => j.Id == held).State.ShouldBe(JobState.Queued);
         LongCards(openOnly: false).ShouldBeEmpty();
@@ -497,6 +509,66 @@ public sealed class LongJobRingTests : JobTestsBase
         var card = LongCards().ShouldHaveSingleItem();
         card.Subject.ShouldBe(Verbs.JobTarget(first));
         (card.Detail ?? "").ShouldContain(bench);
+    }
+
+    // Clones by the marker in the command: A is the running job's and the head's, B the head's and the later job's.
+    private static string[] ClonesByMarker(JobRow job)
+    {
+        var set = new List<string>();
+        if (job.Command.Contains("cloneA"))
+        {
+            set.Add(Path.Combine(Path.GetTempPath(), "org-fake", "cloneA"));
+        }
+        if (job.Command.Contains("cloneB"))
+        {
+            set.Add(Path.Combine(Path.GetTempPath(), "org-fake", "cloneB"));
+        }
+        return [.. set];
+    }
+
+    [Fact]
+    public void AWaiterBehindAHeadThatTheRunningJobHoldsRingsTheRunningJobAndNamesOnlyTheLaterWaiter()
+    {
+        var (jobs, clock) = Held(maxRunning: 3);
+        jobs.SiblingsOf = ClonesByMarker;
+        var first = HandIn(jobs, _root, Sleep(60) + " # cloneA");
+        clock.Advance(TimeSpan.FromMinutes(32));
+        var head = HandIn(jobs, _root, Echo("head") + " # cloneA cloneB");
+        var later = HandIn(jobs, _root, Echo("later") + " # cloneB");
+        clock.Advance(TimeSpan.FromMinutes(21));
+        Look(jobs);
+
+        // The head waits for the running job's clone; the later job has no reason of its own and waits behind the head.
+        _state.Jobs().Single(j => j.Id == head).State.ShouldBe(JobState.Queued);
+        _state.Jobs().Single(j => j.Id == later).State.ShouldBe(JobState.Queued);
+        var card = LongCards().ShouldHaveSingleItem();
+        card.Subject.ShouldBe(Verbs.JobTarget(first));
+        (card.Detail ?? "").ShouldContain(later);
+    }
+
+    [Fact]
+    public void AWaiterBehindAHeadThatSomethingElseHoldsDoesNotRingTheRunningJobNorUseUpItsRing()
+    {
+        var (jobs, clock) = Held(maxRunning: 3);
+        jobs.SiblingsOf = ClonesByMarker;
+        var first = HandIn(jobs, _root, Sleep(60) + " # cloneA");
+        _state.PutFlight(new FlightRow
+        {
+            Code = "TIA1", Repo = "tianwen", RepoPath = "/r", Issue = 1, Branch = "flight/tia1", Worktree = "/r/TIA1", Base = "main",
+            State = FlightState.Flying, CreatedAt = clock.GetUtcNow(),
+            OnHold = new FlightOnHold { By = "the owner", Reason = "wait", Since = clock.GetUtcNow() },
+        });
+        clock.Advance(TimeSpan.FromMinutes(32));
+        // The head's flight is on hold: no running job holds it, and the later job waits behind it.
+        var head = Hand(jobs, Echo("head") + " # cloneB");
+        var later = HandIn(jobs, _root, Echo("later") + " # cloneB");
+        clock.Advance(TimeSpan.FromMinutes(21));
+        Look(jobs);
+
+        _state.Jobs().Single(j => j.Id == head).Step.ShouldNotBeNull();
+        _state.Jobs().Single(j => j.Id == later).State.ShouldBe(JobState.Queued);
+        LongCards(openOnly: false).ShouldBeEmpty();
+        jobs.IsRunning(first).ShouldBeTrue();
     }
 
     [Fact]
