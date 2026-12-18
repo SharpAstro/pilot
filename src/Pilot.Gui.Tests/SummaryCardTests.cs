@@ -11,7 +11,7 @@ namespace Pilot.Gui.Tests;
 /// <summary>
 /// The Summary card (PIL221): Needs you and Where it is as the node kept them, at the top of Home and on a flight's page, with
 /// when it was made and that it follows changes (or why it does not), an empty state, and a Refresh button that sends
-/// <c>summarise</c> and shows it running until the node answers, and names a price only while the watchtower is down.
+/// <c>summarise</c> and shows it running until the node answers, and names the price of a press (one summary call) on every row that has one.
 /// PILOT_TEST_CAPTURE keeps the frames.
 /// </summary>
 public sealed class SummaryCardTests
@@ -172,7 +172,7 @@ public sealed class SummaryCardTests
     }
 
     [Fact]
-    public void WithTheWatchtowerUpItSaysWhenItWasMadeAndThatItFollowsChangesAndNamesNoCostOrButtonWithAPrice()
+    public void WithNoFailedCallItSaysWhenItWasMadeAndThatItFollowsChangesAndNamesThePriceOfAPress()
     {
         using var window = new Window(1280, 2400);
         window.Chrome.Summaries.Shelf = Shelf([Here], (Here, Row(SummaryRow.FleetScope)));
@@ -181,16 +181,15 @@ public sealed class SummaryCardTests
         var words = window.Words(window.Chrome.Home.Tree(Home()));
 
         words.ShouldContain("made 12m ago · follows changes");
-        words.ShouldContain("Refresh");
+        words.ShouldContain("Refresh · ~$0.0041");
         words.ShouldNotContain("Summarise");
-        words.ShouldNotContain("tokens");
-        words.ShouldNotContain("$");
         words.ShouldNotContain("Haiku");
-        // The tooltips say the watchtower makes it, and name no price either.
+        words.ShouldNotContain(w => w.Contains("watchtower", StringComparison.OrdinalIgnoreCase));
+        // The tooltip says a press makes one summary call and that the node remakes the fleet summary after changes; none names the watchtower.
         var tips = window.Arrange(window.Chrome.Home.Tree(Home())).Select(a => a.Node.Tooltip).OfType<string>().ToList();
         tips.ShouldNotBeEmpty();
-        tips.ShouldAllBe(t => !t.Contains('$') && !t.Contains("Haiku") && !t.Contains("tokens"));
-        tips.ShouldContain(t => t.Contains("Asks the watchtower", StringComparison.Ordinal));
+        tips.ShouldAllBe(t => !t.Contains("watchtower", StringComparison.OrdinalIgnoreCase));
+        tips.ShouldContain(t => t.Contains("A press makes one summary call", StringComparison.Ordinal) && t.Contains("remakes it by itself after changes", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -219,11 +218,11 @@ public sealed class SummaryCardTests
     }
 
     [Fact]
-    public void AFreshRowTheFallbackMadeWhileTheWatchtowerIsDownKeepsTheStatusAndThePriceOnRefresh()
+    public void AFreshRowWithAFailedFollowerCallKeepsTheStatusAndThePriceOnRefresh()
     {
         using var window = new Window(1280, 2400);
-        const string why = "the watchtower is down (it is starting)";
-        // Made just now by the old one-off call, as the node keeps it: it carries the reason, so Refresh names the price on the very next frame.
+        const string why = "the follower's summary call failed (it timed out)";
+        // Made just now, as the node keeps it after a failed follower call: it carries the reason, so Refresh names the price on the very next frame.
         var row = Row(SummaryRow.FleetScope, minutes: 0, tokens: 900, cost: 0.002, notFollowing: why);
         window.Chrome.Summaries.Shelf = Shelf([Here], (Here, row));
         window.Draw();
@@ -236,10 +235,10 @@ public sealed class SummaryCardTests
     }
 
     [Fact]
-    public void WithTheWatchtowerDownTheStatusSaysFromWhenAndWhyAndRefreshNamesThePrice()
+    public void WithAFailedFollowerCallTheStatusSaysFromWhenAndWhyAndRefreshNamesThePrice()
     {
         using var window = new Window(1280, 2400);
-        const string why = "the watchtower is down (no running process)";
+        const string why = "the follower's summary call failed (no answer)";
         var row = Row(SummaryRow.FleetScope, minutes: 29, notFollowing: why);
         window.Chrome.Summaries.Shelf = Shelf([Here], (Here, row));
         window.Draw();
@@ -251,7 +250,7 @@ public sealed class SummaryCardTests
         words.ShouldContain("Refresh · ~$0.0041");
         words.ShouldNotContain("Summarise");
         window.Arrange(window.Chrome.Home.Tree(Home())).Select(a => a.Node.Tooltip).OfType<string>()
-            .ShouldContain(t => t.Contains("The watchtower is down, so a press makes one summary call", StringComparison.Ordinal) && t.Contains("8.21k tokens · $0.0041", StringComparison.Ordinal));
+            .ShouldContain(t => t.Contains("A press makes one summary call", StringComparison.Ordinal) && t.Contains("8.21k tokens · $0.0041", StringComparison.Ordinal));
         SummaryCard.Used(Row("*", cost: null, tokens: 8213)).ShouldBe("8.21k tokens");
         SummaryCard.Used(Row("*", tokens: 0, cost: null)).ShouldBe("no call made");
     }
@@ -265,7 +264,7 @@ public sealed class SummaryCardTests
 
         words.ShouldContain("none yet");
         words.ShouldContain("Press Refresh to ask for one now");
-        words.ShouldContain("the watchtower makes the summary");
+        words.ShouldContain("the node makes the summary");
         words.ShouldNotContain("Summarise");
         words.ShouldNotContain("Haiku");
         words.ShouldNotContain("Where it is");
@@ -275,12 +274,18 @@ public sealed class SummaryCardTests
     [InlineData(8213L, 0.0041, " · ~$0.0041")]
     [InlineData(8213L, 0.1234, " · ~$0.12")]
     [InlineData(8213L, null, " · ~8.21k tokens")]
-    [InlineData(0L, null, " · one summary call")]
-    public void OnlyWhileTheWatchtowerIsDownTheButtonSaysWhatThePressCostsFromTheLastRun(long tokens, double? cost, string label)
+    public void TheButtonSaysWhatThePressCostsFromTheLastRunOnEveryRowThatHasAPrice(long tokens, double? cost, string label)
     {
-        SummaryCard.CostLabel(Row("*", tokens: tokens, cost: cost, notFollowing: "the watchtower is down (x)")).ShouldBe(label);
-        // Following, or nothing kept yet: the watchtower makes it, and a press costs no call.
-        SummaryCard.CostLabel(Row("*", tokens: tokens, cost: cost)).ShouldBe("");
+        SummaryCard.CostLabel(Row("*", tokens: tokens, cost: cost, notFollowing: "the follower's summary call failed (x)")).ShouldBe(label);
+        SummaryCard.CostLabel(Row("*", tokens: tokens, cost: cost)).ShouldBe(label);
+        SummaryCard.CostLabel(Row("TIA1611", tokens: tokens, cost: cost)).ShouldBe(label);
+    }
+
+    [Fact]
+    public void ARowWithNoCallMadeAndNoRowNameNoPrice()
+    {
+        SummaryCard.CostLabel(Row("*", tokens: 0, cost: null)).ShouldBe("");
+        SummaryCard.CostLabel(Row("*", tokens: 0, cost: null, notFollowing: "x")).ShouldBe("");
         SummaryCard.CostLabel(null).ShouldBe("");
     }
 
@@ -527,8 +532,8 @@ public sealed class SummaryCardTests
     [Theory]
     [InlineData(1280u, null)]
     [InlineData(520u, null)]
-    [InlineData(520u, "the watchtower is down (no running process)")]
-    [InlineData(1280u, "the watchtower is down (the watchtower did not answer within 3 minutes, and it has been quiet since 09:12 this morning)")]
+    [InlineData(520u, "the follower's summary call failed (no answer)")]
+    [InlineData(1280u, "the follower's summary call failed (the summary model did not answer within 3 minutes, and it has been quiet since 09:12 this morning)")]
     public void TheRefreshButtonKeepsItsFixedWidthAndOneMiddleWithAndWithoutAPriceAndTheStatusStaysWithinTheWindow(uint width, string? notFollowing)
     {
         using var window = new Window(width, 1600);

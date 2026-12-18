@@ -103,7 +103,7 @@ public sealed class ButtonWidthCaptureTests
             TaskCompletionSource<string?>? pending = null;
             chrome.Summaries.Send = _ => (pending = new TaskCompletionSource<string?>()).Task;
             chrome.Summaries.Track = (run, why) => _ = run();
-            var down = "the watchtower is down (no running process)";
+            var down = "the follower's summary call failed (no answer)";
             var node = Here;
             chrome.Summaries.Shelf = state switch
             {
