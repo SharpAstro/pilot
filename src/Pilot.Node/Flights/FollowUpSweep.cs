@@ -63,8 +63,8 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
     public Func<IReadOnlyCollection<string>>? TrackedRepos { get; init; }
 
     /// <summary>
-    /// What the first sweep waits for after <see cref="StartDelay"/>: the repo watch's first pass (<see cref="RepoWatch.FirstPass"/>), so
-    /// its read of each repo stands for the sweep's lists; null waits for nothing.
+    /// What the first sweep waits for after <see cref="StartDelay"/>: until the repo watch has read every tracked repo once (<see cref="RepoWatch.ReadEveryRepo"/>, at most its QuietPasses passes), so
+    /// its read of each repo stands for the sweep's lists and the sweep never lists a repo the watch is about to read; null waits for nothing.
     /// </summary>
     public Func<Task>? WatchRead { get; init; }
 

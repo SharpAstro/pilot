@@ -220,6 +220,10 @@ public sealed class NodeClient : IDisposable
         return GetEnvelopeAsync(NodeWire.JobLogRoute(jobId) + query, PilotJsonContext.Default.ResponseEnvelopeJobLog, cancellationToken);
     }
 
+    /// <summary><c>GET /api/v1/repos/github</c>: the node's last whole GitHub read of <paramref name="repos"/> (<c>owner/name</c>), those it has one of (#1503).</summary>
+    public Task<ResponseEnvelope<RepoGitHubRead[]>> GetRepoGitHubReadsAsync(IEnumerable<string> repos, CancellationToken cancellationToken) =>
+        GetEnvelopeAsync($"{NodeWire.RepoGitHubReadsRoute}?repos={Uri.EscapeDataString(string.Join(',', repos))}", PilotJsonContext.Default.ResponseEnvelopeRepoGitHubReadArray, cancellationToken);
+
     /// <summary><c>GET /api/v1/settings</c>: the node's settings, from its file alone; this machine only.</summary>
     public Task<ResponseEnvelope<SettingsPage>> GetSettingsAsync(CancellationToken cancellationToken) =>
         GetEnvelopeAsync(NodeWire.SettingsRoute, PilotJsonContext.Default.ResponseEnvelopeSettingsPage, cancellationToken);

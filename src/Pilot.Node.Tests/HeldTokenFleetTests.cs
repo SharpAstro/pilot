@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using LAN.Lib;
+using Microsoft.Extensions.DependencyInjection;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
@@ -123,5 +124,69 @@ public sealed class HeldTokenFleetTests : IDisposable
         var (_, facts) = await FlightCommander.ReadPeerAsync(peer, null, DateTimeOffset.UtcNow, Ct);
         FleetChoice.Reason(facts, null).ShouldBe("SE7 refused the held grant: Connect again");
         FleetChoice.Judge([facts], null).Single().Said.ShouldBe("SE7 refused the held grant: Connect again");
+    }
+
+    /// <summary>
+    /// The repo GitHub read route end to end (#1503): a granted peer's whole read of a repo crosses the wire through PilotJsonContext and comes
+    /// back as the node kept it; a refused held token and an older node's 404 (it has no such route) read as none, so the asker reads the repo itself.
+    /// </summary>
+    [Fact]
+    public async Task ARepoGitHubReadCrossesTheWireAndARefusalOrAnOlderNodesNotFoundReadAsNone()
+    {
+        var root = Path.Combine(_folder, "repos");
+        using var repos = new SeededRepos(root);
+        repos.Seed("alpha", remoteUrl: "https://github.com/SharpAstro/alpha.git", files: new Dictionary<string, string> { [RepoCatalog.MarkerFile] = "# PILOT.md\n" });
+        var port = FreePort();
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: port, machine: "SE7", repoRoots: [root], git: repos.Git);
+        node.GitHub.AddIssue(Path.Combine(root, "alpha"), "Open one", null);
+        var watch = node.App.Services.GetRequiredService<RepoWatch>();
+        await watch.RefreshAsync(Ct, strict: true);
+        var kept = watch.RawReadsOf(["SharpAstro/alpha"]).ShouldHaveSingleItem();
+        var token = await GrantTokenAsync(node, port);
+        new HeldGrantFile(Tokens).Update(e =>
+        {
+            e.Add(new HeldGrant("SE7", $"127.0.0.1:{port}", token));
+            e.Add(new HeldGrant("DE7", $"127.0.0.1:{port}", "not-the-token"));
+            return true;
+        });
+        var peers = new HeldTokenFleet(Tokens, () => []).Peers();
+
+        var read = (await peers.Single(p => p.Name == "SE7").RepoGitHubReadsAsync(["SharpAstro/alpha", "SharpAstro/nowhere"], Ct)).ShouldNotBeNull().ShouldHaveSingleItem();
+        (read.Repo, read.Machine, read.ReadAt, read.PrioritiesReadAt, read.IssuesOff).ShouldBe((kept.Repo, kept.Machine, kept.ReadAt, kept.PrioritiesReadAt, false));
+        read.Issues.Select(i => i.Title).ShouldBe(["Open one"]);
+
+        (await peers.Single(p => p.Name == "DE7").RepoGitHubReadsAsync(["SharpAstro/alpha"], Ct)).ShouldBeNull("a refused token reads as none");
+
+        // An older node: every route it lacks is a 404 with no body.
+        await AnsweredWithAsync("OL7", "404 Not Found", "an older node's 404 reads as none");
+        // A node that knows the token but forbids the read (a 403) reads as none too, as Fleet's mapping of 401, 403 and 404 says.
+        await AnsweredWithAsync("FB7", "403 Forbidden", "a 403 reads as none");
+    }
+
+    /// <summary>
+    /// Holds <paramref name="machine"/> at a loopback listener that answers its one request with <paramref name="status"/> and no body,
+    /// and asks it for a repo GitHub read through the held-token fleet: none, with <paramref name="why"/> said if not.
+    /// </summary>
+    private async Task AnsweredWithAsync(string machine, string status, string why)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var answer = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync(Ct);
+            using var stream = client.GetStream();
+            using var reader = new StreamReader(stream);
+            while (await reader.ReadLineAsync(Ct) is { Length: > 0 })
+            {
+                // The request's lines up to the blank one; each read awaits the socket, bounded by the test's token.
+            }
+            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), Ct);
+        }, Ct);
+        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant(machine, $"127.0.0.1:{port}", "held")); return true; });
+        var peer = new HeldTokenFleet(Tokens, () => []).Peers().Single(p => p.Name == machine);
+
+        (await peer.RepoGitHubReadsAsync(["SharpAstro/alpha"], Ct)).ShouldBeNull(why);
+        await answer.WaitAsync(TimeSpan.FromSeconds(5), Ct);
     }
 }

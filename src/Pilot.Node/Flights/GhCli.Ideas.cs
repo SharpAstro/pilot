@@ -406,8 +406,11 @@ public sealed partial class GhCli
             start.ArgumentList.Add(arg);
         }
         start.Environment["GH_PROMPT_DISABLED"] = "1";
-        // While GitHub refuses, a call that spends points is answered as refused here, with no gh started (#1403).
-        if (NodeTraffic.Shared.GhBudget.Holds(args) is { } held)
+        // While GitHub refuses, a call that spends points is answered as refused here, with no gh started (#1403). A background call
+        // that spends points holds a slot for the whole run, so GitHub's secondary limit never sees a burst (#1503); the gate asks the
+        // budget again once the slot is had, so a call that waited behind the cap never starts through a hold set meanwhile.
+        using var slot = await NodeTraffic.Shared.GhGate.EnterAsync(args, NodeTraffic.Shared.GhBudget, cancellationToken);
+        if (slot.Held is { } held)
         {
             NodeTraffic.Shared.GhCalls.RecordRefused(args, $"GhCli.{caller}");
             return (1, [], held);
