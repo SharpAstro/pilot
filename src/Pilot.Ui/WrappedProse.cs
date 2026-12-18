@@ -62,7 +62,8 @@ internal static class WrappedProse
         {
             TextAlign.Center => Layout.Builder.HStack(Layout.Builder.Spacer().WStar().HAuto(), wrap.WAuto(), Layout.Builder.Spacer().WStar().HAuto()),
             TextAlign.Far => Layout.Builder.HStack(Layout.Builder.Spacer().WStar().HAuto(), wrap.WAuto()),
-            _ => Layout.Builder.HStack(wrap),
+            // WAuto, so a caller that sizes the cell WAuto (a chip) keeps the line's content width, and a WStar cell still holds it to its width.
+            _ => Layout.Builder.HStack(wrap.WAuto()),
         };
         return cell.Align(cross).WStar();
     }
