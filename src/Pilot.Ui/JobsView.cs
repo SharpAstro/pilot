@@ -14,6 +14,9 @@ internal sealed record JobLine
     /// <summary>What it runs: <c>dotnet test src/TianWen.Lib.Tests</c>.</summary>
     public required string Command { get; init; }
 
+    /// <summary>The side a check was put on and why (<see cref="CheckSides"/>), in the words the node wrote; null for a job that is no check and under a fixed max-jobs.</summary>
+    public string? Side { get; init; }
+
     /// <summary>Whom it wakes: the flight and leg its worker flies (<c>TIA1611/parser</c>), the session's name, or a terminal.</summary>
     public required string For { get; init; }
 
@@ -55,11 +58,15 @@ internal sealed record JobLine
         {
             shown = $"{shown} ({detail})";
         }
-        return (Node is { } node ? $"{node.Name} | " : "") + string.Join(" | ", Id, Command, Row.RunsOn is { } runsOn ? $"{For} ({runsOn})" : For, shown, Started, Took.Length == 0 ? "-" : Took) + (Untold ? " | owner not told" : "");
+        return (Node is { } node ? $"{node.Name} | " : "") + string.Join(" | ", Id, Command, Row.RunsOn is { } runsOn ? $"{For} ({runsOn})" : For, shown, Started, Took.Length == 0 ? "-" : Took) + (Side is { } side ? $" | {side}" : "") + (Untold ? " | owner not told" : "");
     }
 
     /// <summary>The jobs in drawing order: running, then queued in the order they wait, then the ended, last ended first.</summary>
-    public static IReadOnlyList<JobLine> Build(IEnumerable<JobRow> jobs, DateTimeOffset now) => Order(jobs.Select(j => From(j, now)));
+    public static IReadOnlyList<JobLine> Build(IEnumerable<JobRow> jobs, DateTimeOffset now, IEnumerable<LegRow>? legs = null)
+    {
+        var known = legs as IReadOnlyCollection<LegRow> ?? [.. legs ?? []];
+        return Order(jobs.Select(j => From(j, now) with { Side = known.Count == 0 && j.Side is null ? null : CheckSides.Words(j, known) }));
+    }
 
     /// <summary>Lines in drawing order (<see cref="Build"/>'s), several nodes' merged.</summary>
     public static IReadOnlyList<JobLine> Order(IEnumerable<JobLine> lines) =>
@@ -849,6 +856,11 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             facts.Insert(2, Fact("shell", shell, Dim, whole: true));
         }
+        // PIL987: the side the check was put on and why, wrapped whole, from the words the node chose.
+        if (line.Side is { } side)
+        {
+            facts.Add(Fact("side", side, Body, whole: true));
+        }
         if (job.State == JobState.Queued && job.Step is { } waits)
         {
             facts.Add(Fact("waits", waits, Queued));
@@ -906,6 +918,11 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             {
                 buttons.Add(Layout.Builder.Button("Force cancel…", Layout.ButtonKind.Standard, () => { _confirmCancel = null; _confirmForce = line.Key; }, UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:force")));
             }
+        }
+        // The CI run is a link that leaves the app, as a PR's is.
+        if (CheckSides.RunUrl(job) is { } runUrl && OnOpen is { } openRun)
+        {
+            buttons.Add(Layout.Builder.Button($"CI run{Followable.Away}", Layout.ButtonKind.Standard, () => openRun(runUrl), UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:ci-run")));
         }
         if (job.Owner is not null && OnSession is { } session)
         {

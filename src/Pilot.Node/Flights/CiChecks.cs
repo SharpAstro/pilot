@@ -27,6 +27,8 @@ public sealed record CiCheckRequest(string Flight, string Leg, string Command, s
 public sealed record CiCheckOutcome(CheckSide.Choice Choice, CheckRun? Run, string? FellBack)
 {
     /// <summary>The words a local run's tail starts with so the leg's report says why it ran here.</summary>
+    public string Words => FellBack is { } why ? $"here: the check was sent to CI and ran here instead: {why}" : Choice.Words;
+
     public string? Note => FellBack is { } why ? $"the check was sent to CI and ran here instead: {why}" : null;
 }
 
@@ -57,6 +59,8 @@ public sealed class CiChecks(IGitHub github, CiKeeper keeper, NodeState state, T
     private readonly ConcurrentBag<Task> _background = [];
 
     /// <summary>The open check rows that run on CI, for a status line.</summary>
+    public bool Auto => host.Auto();
+
     public IReadOnlyList<JobRow> Open() => [.. state.Jobs().Where(j => j is { IsOnCi: true, EndedAt: null })];
 
     /// <summary>
@@ -103,7 +107,7 @@ public sealed class CiChecks(IGitHub github, CiKeeper keeper, NodeState state, T
         {
             await CancelRowAsync(older, "a newer finish of the leg", cancellationToken);
         }
-        var row = existing ?? Begin(request);
+        var row = existing ?? Begin(request, choice);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _live[row.Id] = cancel;
         try
@@ -242,7 +246,7 @@ public sealed class CiChecks(IGitHub github, CiKeeper keeper, NodeState state, T
         }
     }
 
-    private JobRow Begin(CiCheckRequest request)
+    private JobRow Begin(CiCheckRequest request, CheckSide.Choice choice)
     {
         var now = time.GetUtcNow();
         var row = new JobRow
@@ -259,6 +263,7 @@ public sealed class CiChecks(IGitHub github, CiKeeper keeper, NodeState state, T
             Timeout = EndWithin,
             StartedAt = now,
             Ci = new JobCi { Repo = request.Repo, Head = request.Head, RunState = "waiting for a run" },
+            Side = choice.Words,
         };
         state.PutJob(row);
         return row;
@@ -274,6 +279,11 @@ public sealed class CiChecks(IGitHub github, CiKeeper keeper, NodeState state, T
             return;
         }
         var next = ci with { RunId = run?.Id ?? ci.RunId, Url = run?.Url ?? ci.Url, RunState = runState, JobsDone = done, JobsTotal = total };
+        if (next.Url is { } url && ci.Url != url && current.Flight is { } flight && state.Legs(flight).FirstOrDefault(l => l.Name == current.Leg) is { } leg)
+        {
+            // The leg carries the run's page too, for the flight's page, which reads legs and no jobs.
+            state.PutLeg(leg with { CheckUrl = url });
+        }
         var counts = done is { } d && total is { } t ? string.Create(CultureInfo.InvariantCulture, $", {d} of {t} jobs done") : "";
         state.PutJob(current with { Ci = next, Step = $"on CI: {runState}{counts}" });
     }

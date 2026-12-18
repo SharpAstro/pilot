@@ -100,6 +100,15 @@ internal sealed partial class FlightsView<TSurface>
         {
             rows.Add(Field("Check", check, names, Dim));
         }
+        // PIL987: which side the check ran on and why, in the node's words, wrapped whole; the CI run is a link that leaves the app.
+        if (leg.Side is { } side)
+        {
+            rows.Add(Field("Check side", side, names, Dim));
+            if (leg.SideUrl is { } runUrl)
+            {
+                rows.Add(FlowRow.Of(2f, 10f, [Layout.Builder.Text("CI run", 11f, Faint).WFixed(DetailLabelWidth), Link("CI run", runUrl, $"check-run:{code}:{leg.Name}").WAuto()]));
+            }
+        }
         foreach (var step in leg.Steps)
         {
             rows.Add(Labelled(Layout.Builder.Text(step.Done ? "[x]" : "[ ]", 12f, step.Done ? Flying : Dim).Selectable(), 28f, 8f, Prose(step.Text, 12f, step.Done ? Dim : Body, names)));

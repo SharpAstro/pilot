@@ -548,6 +548,13 @@ public sealed partial class LegCommander
                 // PIL987: with max-jobs auto a long check, or one that would wait here, may run on CI when it has room; its result is the check's.
                 // A check that stays here, or falls back, runs below as before and says why.
                 var onCi = await OnCiAsync(flight, leg, check, cancellationToken);
+                // PIL987: the side and why, in the words the one function chose, kept on the rerun and the leg for every view; nothing under a fixed max-jobs.
+                if (onCi is not null && CiChecks is { Auto: true })
+                {
+                    leg = leg with { CheckSide = onCi.Words, Recheck = leg.Recheck is { } rerun ? rerun with { Side = onCi.Words } : null };
+                    state.PutLeg(leg);
+                    seen = leg;
+                }
                 if (onCi?.Run is { } ciRun)
                 {
                     run = ciRun;

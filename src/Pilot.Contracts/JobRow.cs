@@ -252,6 +252,13 @@ public sealed record JobRow
     /// </summary>
     public JobCi? Ci { get; init; }
 
+    /// <summary>
+    /// The side a leg's check was put on and why, in the words <see cref="CheckSides"/> shows everywhere (<c>on CI: CI has 9 of 16 free (its slowest pass took 14 min)</c>); null for a job
+    /// that is no check, under a fixed max-jobs, and on a row from before this. Set on the row of a check that runs on CI; a check run here has it on its leg.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Side { get; init; }
+
     /// <summary>Whether this row is a check that runs on CI (<see cref="Ci"/>), and so is none of this node's to start, recover, count, hold or kill.</summary>
     [JsonIgnore]
     public bool IsOnCi => Ci is not null;

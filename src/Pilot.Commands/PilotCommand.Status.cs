@@ -210,6 +210,10 @@ public static partial class PilotCommand
                 var steps = leg.Checklist.Length == 0 ? "" : $", {leg.Checklist.Count(i => i.Done)}/{leg.Checklist.Length} steps";
                 var goArounds = (leg.GoArounds > 0 ? $", go-around {leg.GoArounds}" : "") + (Verbs.AttemptOf(leg) is { } attempt ? $", {attempt}" : "");
                 text.AppendLine($"  {leg.Order}. {leg.Name}: {FlightWaiting.LegState(leg)}{steps}{goArounds}{(leg.Worker is { } w && leg.State == LegState.Flying ? $", worker {w}" : "")}");
+                if (CheckSides.Words(leg) is { } side)
+                {
+                    text.AppendLine($"     check side: {side}{(leg.CheckUrl is { } runUrl ? $" {runUrl}" : "")}");
+                }
                 foreach (var artifact in leg.Artifacts)
                 {
                     text.AppendLine($"     artifact {artifact.Title}: {artifact.Location}");
