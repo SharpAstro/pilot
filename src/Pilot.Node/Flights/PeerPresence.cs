@@ -216,6 +216,8 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
 
         public Task<JobRow?> FindJobAsync(string remoteId, CancellationToken cancellationToken) => CallAsync(() => peer.FindJobAsync(remoteId, cancellationToken), cancellationToken);
 
+        public Task<RepoGitHubRead[]?> RepoGitHubReadsAsync(IReadOnlyCollection<string> repos, CancellationToken cancellationToken) => CallAsync(() => peer.RepoGitHubReadsAsync(repos, cancellationToken), cancellationToken);
+
         public Task<CommandResult> CancelJobAsync(string remoteId, string who, CancellationToken cancellationToken) => CallAsync(() => peer.CancelJobAsync(remoteId, who, cancellationToken), cancellationToken);
 
         private void Guard()

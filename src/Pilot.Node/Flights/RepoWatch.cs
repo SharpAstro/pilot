@@ -68,6 +68,41 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     public (DateTimeOffset At, MilestoneIssue[] Issues)? OpenIssuesOf(string repoPath) =>
         _openIssues.TryGetValue(IssuesKey(repoPath), out var read) ? read : null;
 
+    // Each repo's last whole GitHub read as GitHub gave it, by its owner/name: what a granted peer is answered from (#1503). One immutable record, written whole.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, RepoGitHubRead> _rawReads = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// This watch's last whole GitHub read of each of <paramref name="repos"/> (<c>owner/name</c>); a repo it has no whole read of (never read, a read
+    /// that failed, or not tracked) is left out. It reads nothing and changes nothing: a granted peer takes it instead of reading the repo again (#1503).
+    /// </summary>
+    public RepoGitHubRead[] RawReadsOf(IEnumerable<string> repos) =>
+        [.. repos.Select(r => r.Trim()).Where(r => r.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Select(r => _rawReads.TryGetValue(r, out var read) ? read : null).OfType<RepoGitHubRead>()];
+
+    private static RepoGitHubIssue Wire(MilestoneIssue i) => new()
+    {
+        Number = i.Number,
+        Title = i.Title,
+        Body = i.Body,
+        Open = i.Open,
+        Milestone = i.Milestone,
+        CreatedAt = i.CreatedAt,
+        UpdatedAt = i.UpdatedAt,
+        Author = i.Author,
+        Url = i.Url,
+        Labels = i.Labels ?? [],
+        Priority = i.Priority,
+    };
+
+    private static RepoGitHubMilestone Wire(Milestone m) => new()
+    {
+        Number = m.Number,
+        Title = m.Title,
+        DueOn = m.DueOn,
+        Description = m.Description,
+        OpenIssues = m.OpenIssues,
+        ClosedIssues = m.ClosedIssues,
+    };
+
     private static string IssuesKey(string repoPath) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(repoPath));
 
     private readonly TaskCompletionSource _firstPass = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -373,6 +408,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             state.PutIssues(repo.Name, []);
             _gitHubHalf.TryRemove(repo.Path, out _);
             _openIssues.TryRemove(IssuesKey(repo.Path), out _);
+            _rawReads.TryRemove(repo.GitHub, out _);
         }
         if (repo.GitHub is not null && catalogTracked && !quiet)
         {
@@ -409,7 +445,8 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             }
 
             // Its Ideas milestone, as the issues are read: a read that fails leaves the node's rows of the repo as they were.
-            if (await IssueRef("ideas", async () => await github.MilestoneIssuesAsync(repo.Path, IdeaIds.Milestone, cancellationToken)) is { } milestone)
+            var ideasRead = await IssueRef("ideas", async () => await github.MilestoneIssuesAsync(repo.Path, IdeaIds.Milestone, cancellationToken));
+            if (ideasRead is { } milestone)
             {
                 ideas.AddRange(IdeaRows.Of(repo.Name, milestone, allFlights, now));
                 state.PutIdeas(repo.Name, ideas);
@@ -417,11 +454,13 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
 
             // Beside it, the repo's open milestones and open issues (the ones with no milestone too), each read on its own, so one that
             // fails leaves its own rows as they were.
-            if (await IssueRef("milestones", async () => await github.MilestonesAsync(repo.Path, cancellationToken)) is { } openMilestones)
+            var milestonesRead = await IssueRef("milestones", async () => await github.MilestonesAsync(repo.Path, cancellationToken));
+            if (milestonesRead is { } openMilestones)
             {
                 state.PutMilestones(repo.Name, IssueRows.OfMilestones(repo.Name, openMilestones));
             }
             var openIssues = await IssueRef("open issues with their milestones", async () => await github.OpenMilestoneIssuesAsync(repo.Path, cancellationToken));
+            var issuesReadAt = time.GetUtcNow();
             if (openIssues is not null)
             {
                 state.PutIssues(repo.Name, IssueRows.OfIssues(repo.Name, openIssues, allFlights, now));
@@ -491,10 +530,30 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             {
                 _gitHubHalf[repo.Path] = new KeptHalf(now, [.. prs], [.. ideas]);
                 gitHubReadAt = now;
+                // The raw read for a granted peer (#1503): whole only with each list read, or GitHub saying issues are off.
+                if (issuesOff || ideasRead is not null && milestonesRead is not null && openIssues is not null)
+                {
+                    _rawReads[repo.GitHub] = new RepoGitHubRead
+                    {
+                        Repo = repo.GitHub,
+                        Issues = [.. (openIssues ?? []).Select(Wire)],
+                        Milestones = [.. (milestonesRead ?? []).Select(Wire)],
+                        Ideas = [.. (ideasRead ?? []).Select(Wire)],
+                        IssuesOff = issuesOff,
+                        ReadAt = now,
+                        PrioritiesReadAt = issuesOff ? null : issuesReadAt,
+                        Machine = Machine.Length > 0 ? Machine : null,
+                    };
+                }
+                else
+                {
+                    _rawReads.TryRemove(repo.GitHub, out _);
+                }
             }
             else
             {
                 _gitHubHalf.TryRemove(repo.Path, out _);
+                _rawReads.TryRemove(repo.GitHub, out _);
             }
         }
 
