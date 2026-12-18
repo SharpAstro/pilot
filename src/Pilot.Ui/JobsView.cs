@@ -121,8 +121,11 @@ internal sealed record JobsScreen(IReadOnlyList<JobLine> Lines, string Source, D
     /// <summary>Whether the node's snapshot has come (#518): before it, an empty list is not yet read, and the page says it is loading, not "No …".</summary>
     public bool Read { get; init; } = true;
 
+    /// <summary>The finished jobs In play left out, as the header counts them; null while nothing is hidden.</summary>
+    public CountMark? HiddenMark { get; init; }
+
     /// <summary>What In play left out, named (<c>12 finished hidden</c>); null while nothing is hidden.</summary>
-    public string? Hidden { get; init; }
+    public string? Hidden => HiddenMark?.Text;
 
     /// <summary>True while the node is sending the history an in-play snapshot left out, so the page says so in words (no spinner).</summary>
     public bool HistoryComing { get; init; }
@@ -130,19 +133,25 @@ internal sealed record JobsScreen(IReadOnlyList<JobLine> Lines, string Source, D
     /// <summary>The job a jump opened that In play would have left out, named; null while there is none.</summary>
     public string? Outside { get; init; }
 
-    /// <summary>The count without what is hidden: <c>3 jobs · 1 running · 1 queued</c>.</summary>
-    public string Counts
+    /// <summary>
+    /// The page's counts without what is hidden, each with its icon: the total, then the running (a paused job is not counted running), the paused
+    /// and the queued, zero counts left out, as the Flights header leaves them out.
+    /// </summary>
+    public IReadOnlyList<CountMark> CountMarks
     {
         get
         {
             var paused = Lines.Count(l => l.Paused);
             var running = Lines.Count(l => l.Row.State == JobState.Running) - paused;
             var queued = Lines.Count(l => l.Row.State == JobState.Queued);
-            var summary = $"{Lines.Count} {(Lines.Count == 1 ? "job" : "jobs")} · {running} running";
-            summary = paused > 0 ? $"{summary} · {paused} paused" : summary;
-            return queued > 0 ? $"{summary} · {queued} queued" : summary;
+            List<CountMark> marks = [new(Lines.Count, Lines.Count == 1 ? "job" : "jobs")];
+            marks.AddRange(new[] { CountMark.Of(running, CountIcon.Running), CountMark.Of(paused, CountIcon.Paused), CountMark.Of(queued, CountIcon.Queued) }.Where(m => m.Count > 0));
+            return marks;
         }
     }
+
+    /// <summary>The counts in words, without what is hidden: <c>3 jobs · 1 running · 1 queued</c>.</summary>
+    public string Counts => string.Join(" · ", CountMarks.Select(m => m.Text));
 
     /// <summary>
     /// Who holds the queue and for how long, one line per node with a queue (<see cref="JobQueue.HolderLine"/>, the node's name
@@ -200,7 +209,8 @@ internal sealed record JobsScreen(IReadOnlyList<JobLine> Lines, string Source, D
         var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Key == keep && !Moves(l));
         return this with
         {
-            Lines = kept, Hidden = hidden > 0 ? $"{hidden} finished hidden{SoFar}" : null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(Moves),
+            Lines = kept, HiddenMark = hidden > 0 ? new CountMark(hidden, CountMark.WordsOf(CountIcon.Finished, hidden) + SoFar, CountIcon.Finished) : null,
+            PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(Moves),
             Outside = outside is null ? null : $"{outside.Id} is outside In play",
         };
     }
@@ -213,7 +223,7 @@ internal sealed record JobsScreen(IReadOnlyList<JobLine> Lines, string Source, D
         var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Key == keep && !Queued(l));
         return this with
         {
-            Lines = kept, Hidden = null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(l => !Queued(l) && (l.Live || Recent(l))),
+            Lines = kept, HiddenMark = null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(l => !Queued(l) && (l.Live || Recent(l))),
             Outside = outside is null ? null : $"{outside.Id} is outside Planned",
         };
     }
@@ -679,15 +689,21 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
 
     private sealed record RowKey(JobLine Line, int Index, bool Selected, bool Marked, string Columns, Same Palette, Same Theme, string? Doing, string? Stuck, LegTip? Leg);
 
+    // The counts are icons as the Flights header's are (#1922); that the finished jobs are still coming is said in words on the source line, which
+    // an icon cannot say.
     private Layout.Node Header(JobsScreen screen) =>
         TopBar.Build(new PageHeader("Background tasks")
         {
-            Counts = screen.Counts + (screen.HistoryComing ? " · finished jobs are coming" : ""),
+            Counts = screen.Counts,
+            CountMarks = screen.CountMarks,
             Hidden = screen.Hidden,
+            HiddenMark = screen.HiddenMark,
             HiddenAction = "jobs:play-all",
             Planned = new PlannedSegment(screen.PlannedCount),
-            Source = PageHeader.SourceLine(screen.Source, screen.AsOf, screen.Outside),
+            Source = PageHeader.SourceLine(screen.Source, screen.AsOf, Joined(screen.Outside, screen.HistoryComing ? "finished jobs are coming" : null)),
         }, new TopBarParts(Nodes, Play, Autopilot, About, Night));
+
+    private static string? Joined(params string?[] parts) => parts.OfType<string>().ToList() is { Count: > 0 } said ? string.Join(" · ", said) : null;
 
     private Layout.Node Main(JobsScreen screen)
     {

@@ -137,24 +137,28 @@ internal sealed class AboutCard
     /// </summary>
     public static readonly (string Mark, string What) AwayMark = (Followable.Away.Trim(), "a link that opens elsewhere (the browser, a folder)");
 
-    /// <summary>What the icons of the Flights header's counts mean, in its order: a terminal has no hover to say it.</summary>
-    public static IReadOnlyList<(string Marks, string What)> CountMarks => CountMarkRows();
+    /// <summary>What the icons of the Flights header's counts mean, then those of the Background tasks header, each in its order: a terminal has no hover to say it.</summary>
+    public static IReadOnlyList<(string Marks, string What)> CountMarks => [.. CountMarkRows(CountIcon.Flights, ""), .. CountMarkRows(CountIcon.Jobs, JobMarksLead)];
 
-    /// <summary>The icons in rows whose words fit <see cref="TerminalLineChars"/>, as many to a row as fit, in the header's order.</summary>
-    private static List<(string Marks, string What)> CountMarkRows()
+    /// <summary>What the Background tasks rows start with: 🔄 is a running job there and a circling flight on Flights, so its row says whose icons they are.</summary>
+    public const string JobMarksLead = "jobs: ";
+
+    /// <summary>The icons in rows whose words, after <paramref name="lead"/>, fit <see cref="TerminalLineChars"/>, as many to a row as fit, in the header's order.</summary>
+    private static List<(string Marks, string What)> CountMarkRows(IReadOnlyList<CountIcon> icons, string lead)
     {
         List<(string Marks, string What)> rows = [];
         List<CountIcon> row = [];
-        foreach (var icon in CountIcon.Flights)
+        string What(IEnumerable<CountIcon> some) => lead + string.Join(", ", some.Select(i => i.Word));
+        foreach (var icon in icons)
         {
-            if (row.Count > 0 && string.Join(", ", row.Append(icon).Select(i => i.Word)).Length > TerminalLineChars)
+            if (row.Count > 0 && What(row.Append(icon)).Length > TerminalLineChars)
             {
-                rows.Add((string.Join(" ", row.Select(i => i.Glyph)), string.Join(", ", row.Select(i => i.Word))));
+                rows.Add((string.Join(" ", row.Select(i => i.Glyph)), What(row)));
                 row = [];
             }
             row.Add(icon);
         }
-        rows.Add((string.Join(" ", row.Select(i => i.Glyph)), string.Join(", ", row.Select(i => i.Word))));
+        rows.Add((string.Join(" ", row.Select(i => i.Glyph)), What(row)));
         return rows;
     }
 
