@@ -62,7 +62,7 @@ checks-rerun [Handled]
 
 ci-cap [ForYou]
   ci-budget: Answers the budget question and lets the node act on it. You see the flight push, land or split.
-  "Allow more CI time" (ci-budget continue): Allows one more CI budget and lets the flight push again. You see its checks run.
+  "Let it go on" (ci-budget continue): Lifts the CI stop and lets the flight push again; its red runs count afresh. You see its checks run.
   "Land the green legs" (ci-budget land-green): Keeps pushes stopped and tells the watchtower to land only the legs that pass. You see the answer on the flight.
   "Break it up" (ci-budget split): Keeps pushes stopped and tells the watchtower to split the flight into smaller ones. You see the answer on the flight.
 

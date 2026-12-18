@@ -1501,6 +1501,19 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>The limit a check of <paramref name="command"/> in <paramref name="cwd"/> gets, from this node's job rows.</summary>
     public CheckLimit CheckLimitFor(string command, string cwd) => CheckLimit.For(state.LocalJobs(), command, cwd);
 
+    /// <summary>
+    /// Why a check of <paramref name="command"/> in <paramref name="cwd"/> would wait here if it were queued now (a hold, the job slots, the free
+    /// memory or cores), or null when it would start at once. Asked without queueing anything (PIL987: whether the check is better run on CI).
+    /// </summary>
+    public string? WouldWaitHere(string command, string cwd) => WhyWait(new JobRow
+    {
+        Id = "probe", Command = command, Cwd = cwd, Kind = JobKind.Check, State = JobState.Queued, LogPath = "", Timeout = TimeSpan.Zero,
+        StartedAt = time.GetUtcNow(), MemoryKey = JobKey.Of(command, cwd).ToString(),
+    });
+
+    /// <summary>Cancels the run of a check that runs on CI (a row marked <see cref="JobRow.Ci"/>): (job id, who) to null when it did, else why not; set by the node where CI checks are wired.</summary>
+    public Func<string, string, string?>? CancelCi { get; set; }
+
     /// <summary>As above, with the limit and where it came from, so a stop can say both.</summary>
     public Task<CheckRun> RunCheckAsync(string flight, string leg, string command, string cwd, CheckLimit limit, CancellationToken cancellationToken,
         IReadOnlyDictionary<string, string>? environment = null)
@@ -3033,6 +3046,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 return state.Complete(command, $"There is no job {id}");
             }
+            if (row.IsOnCi)
+            {
+                return state.Complete(command, $"job {id} runs on CI: this node holds no process of it to {(pause ? "pause" : "resume")}");
+            }
             if (row.IsMirror)
             {
                 return state.Complete(command, $"job {id} runs on {row.Node} (as {row.RemoteId} there): this node holds no process of it to {(pause ? "pause" : "resume")}. Do it on {row.Node}: pilot job {row.RemoteId} {(pause ? "pause" : "resume")} --node {row.Node}");
@@ -3166,6 +3183,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>Stops a running job or takes a queued one out; null when it did, else why not.</summary>
     private string? CancelJob(string id, string who, bool force)
     {
+        // A check on CI (PIL987) holds no process, slot or queue place here: its cancel is the run's.
+        if (state.Jobs().FirstOrDefault(j => j.Id == id) is { IsOnCi: true })
+        {
+            return CancelCi?.Invoke(id, who) ?? $"job {id} runs on CI, which this node cannot cancel here";
+        }
         // A mirror row (pilot #229) holds no process here: its cancel goes to its peer (CancelAsync), never to a process or a queue of this node.
         if (state.Jobs().FirstOrDefault(j => j.Id == id) is { IsMirror: true } mirror)
         {

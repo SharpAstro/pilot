@@ -588,7 +588,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 // Done (the finish ends the worker as any finish does), or the leg ended or went round meanwhile: nothing more.
                 return;
             }
-            if (result.Ok || result.Way is RefusalWays.Busy or RefusalWays.Unreachable)
+            if (result.Ok || result.Way is RefusalWays.Busy or RefusalWays.Unreachable or RefusalWays.WaitsForCi)
             {
                 // Ok with the leg still flying is a finish held again (by the command, at the new reset); busy, and GitHub being unreachable
                 // (#1934), stay held and are tried at the next look.

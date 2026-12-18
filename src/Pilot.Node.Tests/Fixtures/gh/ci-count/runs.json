@@ -1,0 +1,41 @@
+{
+ "total_count": 4482,
+ "workflow_runs": [
+  {
+   "id": 50171345998,
+   "name": "v2 (.NET)",
+   "workflow_id": 388325954,
+   "event": "push",
+   "head_branch": "main",
+   "head_sha": "47c33caa48077c5543816ed9fbbd10d3674863d8",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "path": ".github/workflows/dotnet.yml"
+  },
+  {
+   "id": 50168580634,
+   "name": "v2 (.NET)",
+   "workflow_id": 388325954,
+   "event": "merge_group",
+   "head_branch": "gh-readonly-queue/main/pr-1949-31c136ae86426e3bdbba01b99673979299127d0e",
+   "head_sha": "47c33caa48077c5543816ed9fbbd10d3674863d8",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "path": ".github/workflows/dotnet.yml"
+  },
+  {
+   "id": 50165685206,
+   "name": "v2 (.NET)",
+   "workflow_id": 388325954,
+   "event": "pull_request",
+   "head_branch": "flight/pil1163",
+   "head_sha": "2f199a130fb617df9a051d52a1a9328312e7071c",
+   "status": "completed",
+   "conclusion": "success",
+   "run_attempt": 1,
+   "path": ".github/workflows/dotnet.yml"
+  }
+ ]
+}

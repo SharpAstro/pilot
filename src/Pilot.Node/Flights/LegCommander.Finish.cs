@@ -319,35 +319,6 @@ public sealed partial class LegCommander
 
     private static string RoundKey(FlightRow flight, LegRow leg) => $"{flight.Code}/{leg.Name}/{leg.GoArounds}";
 
-    /// <summary>
-    /// Pushes the plane's branch plain after disarming auto-merge, off the lock, so CI and the PR see the work of a finish attempt
-    /// whose check failed. No PR is opened and no review started. Returns a note for the leg's report when the push failed
-    /// (empty otherwise); a failed push never changes the outcome. A plane with no commits past its base has nothing to bring, so
-    /// nothing is pushed.
-    /// </summary>
-    private async Task<string> PushEarlyAsync(FlightRow flight, CancellationToken cancellationToken)
-    {
-        // A finish is let through on the owner's hold (#771), so a running worker can report; its push is an outward step, and is not taken.
-        if (IsOnHold(flight.Code))
-        {
-            return $"\nThe branch was not pushed early: {flight.Code} is on hold.";
-        }
-        try
-        {
-            var ahead = await OffLockAsync(null, () => git.RunAsync(["rev-list", "--count", $"{flight.Base}..HEAD"], flight.Worktree, cancellationToken));
-            if (ahead.Ok && ahead.Output.Trim() == "0")
-            {
-                return "";
-            }
-            await OffLockAsync(flight, () => PushAsync(flight, cancellationToken, brought: true, early: true));
-            return "";
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return $"\nThe branch was not pushed early: {ex.Message}";
-        }
-    }
-
     // The legs whose first failed report naming a sibling's stale restore was refused.
     private readonly ConcurrentDictionary<string, byte> _siblingRefused = new(StringComparer.Ordinal);
 
@@ -574,22 +545,43 @@ public sealed partial class LegCommander
             HoldForLeg(flight.Code, leg.Name, $"the {leg.Name} leg's check is rerunning since {since.ToLocalTime():HH:mm}");
             try
             {
-                run = await RerunStaleAsync(await OffLockAsync(null, () => checks.RunAsync(check, flight.Worktree, cancellationToken, flight.Code, leg.Name)), check, flight, leg, cancellationToken);
-                if (run.StoppedSaturated)
+                // PIL987: with max-jobs auto a long check, or one that would wait here, may run on CI when it has room; its result is the check's.
+                // A check that stays here, or falls back, runs below as before and says why.
+                var onCi = await OnCiAsync(flight, leg, check, cancellationToken);
+                // PIL987: the side and why, in the words the one function chose, kept on the rerun and the leg for every view; nothing under a fixed max-jobs.
+                if (onCi is not null && CiChecks is { Auto: true })
                 {
-                    // Stopped by its budget on a machine that was saturated for most of the run: run once more, as a fresh job.
-                    var again = await OffLockAsync(null, () => checks.RunAsync(check, flight.Worktree, cancellationToken, flight.Code, leg.Name));
-                    run = again.StoppedByBudget
-                        ? again with { Tail = $"stopped by its budget twice; the machine was saturated the first time, so it was retried once\n{again.Tail}" }
-                        : again;
+                    leg = leg with { CheckSide = onCi.Words, Recheck = leg.Recheck is { } rerun ? rerun with { Side = onCi.Words } : null };
+                    state.PutLeg(leg);
+                    seen = leg;
                 }
-                else if (run.TestHostNeverLaunched)
+                if (onCi?.Run is { } ciRun)
                 {
-                    // The test host never answered its launch (#861): one more try, as a fresh job, and at most one per recheck.
-                    var again = await OffLockAsync(null, () => checks.RunAsync(check, flight.Worktree, cancellationToken, flight.Code, leg.Name));
-                    run = again.TestHostNeverLaunched
-                        ? again with { Tail = $"the test host never answered its launch, twice; the check was retried once\n{again.Tail}" }
-                        : again;
+                    run = ciRun;
+                }
+                else
+                {
+                    run = await RerunStaleAsync(await OffLockAsync(null, () => checks.RunAsync(check, flight.Worktree, cancellationToken, flight.Code, leg.Name)), check, flight, leg, cancellationToken);
+                    if (onCi?.Note is { } why)
+                    {
+                        run = run with { Tail = $"{why}\n{run.Tail}" };
+                    }
+                    if (run.StoppedSaturated)
+                    {
+                        // Stopped by its budget on a machine that was saturated for most of the run: run once more, as a fresh job.
+                        var again = await OffLockAsync(null, () => checks.RunAsync(check, flight.Worktree, cancellationToken, flight.Code, leg.Name));
+                        run = again.StoppedByBudget
+                            ? again with { Tail = $"stopped by its budget twice; the machine was saturated the first time, so it was retried once\n{again.Tail}" }
+                            : again;
+                    }
+                    else if (run.TestHostNeverLaunched)
+                    {
+                        // The test host never answered its launch (#861): one more try, as a fresh job, and at most one per recheck.
+                        var again = await OffLockAsync(null, () => checks.RunAsync(check, flight.Worktree, cancellationToken, flight.Code, leg.Name));
+                        run = again.TestHostNeverLaunched
+                            ? again with { Tail = $"the test host never answered its launch, twice; the check was retried once\n{again.Tail}" }
+                            : again;
+                    }
                 }
             }
             catch (OperationCanceledException) when (checks.NodeStopping)

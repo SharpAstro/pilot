@@ -348,6 +348,13 @@ public static partial class FailureSignature
     /// <summary>Whether the log's error is the compiler's or MSBuild's: a build the PR itself breaks, never a failure to look into.</summary>
     public static bool IsBuildError(string log) => log.Split('\n').Select(Clean).Any(l => BuildError().IsMatch(l));
 
+    /// <summary>
+    /// PIL987: every compiler or MSBuild error of <paramref name="log"/>, once each, as <c>error CS0103: the name does not exist</c> with its paths, numbers and
+    /// shas taken out (<see cref="Normalise"/>), so the same error at another line of another checkout reads the same. Empty when the log has none.
+    /// </summary>
+    public static IReadOnlyList<string> BuildErrors(string log) =>
+        [.. log.Split('\n').Select(Clean).Where(l => BuildError().IsMatch(l)).Select(l => BuildError().Match(l) is { } m ? Normalise(l[m.Index..]) : "").Where(t => t.Length > 0).Distinct(StringComparer.Ordinal)];
+
     /// <summary>A line with GitHub's log prefix (job, step, timestamp), ANSI colours (as ESC or gh's <c>^[</c>) and a trailing carriage return taken off.</summary>
     internal static string Clean(string raw)
     {

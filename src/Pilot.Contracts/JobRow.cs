@@ -246,6 +246,24 @@ public sealed record JobRow
     public KeptJob? Kept { get; init; }
 
     /// <summary>
+    /// Set on a leg's check that runs on GitHub's CI instead of here (PIL987): the run, its page and how far it is. The node shows the row and runs
+    /// nothing for it: no slot, memory, core, process or log here, and it is in no estimate or limit history. <c>pilot job cancel</c> cancels the
+    /// run. Null for every job that runs here and on a row from before this; an older node drops it (<c>FileJournal.StoreContract</c> says what then happens).
+    /// </summary>
+    public JobCi? Ci { get; init; }
+
+    /// <summary>
+    /// The side a leg's check was put on and why, in the words <see cref="CheckSides"/> shows everywhere (<c>on CI: CI has 9 of 16 free (its slowest pass took 14 min)</c>); null for a job
+    /// that is no check, under a fixed max-jobs, and on a row from before this. Set on the row of a check that runs on CI; a check run here has it on its leg.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Side { get; init; }
+
+    /// <summary>Whether this row is a check that runs on CI (<see cref="Ci"/>), and so is none of this node's to start, recover, count, hold or kill.</summary>
+    [JsonIgnore]
+    public bool IsOnCi => Ci is not null;
+
+    /// <summary>
     /// When this job was stopped for a reboot made ready (#916) and queued again in its old place; null when it never was. Its owner was not told it failed,
     /// its first log is kept beside the new one, and it runs again after <c>pilot node reboot done</c>.
     /// </summary>
@@ -491,4 +509,29 @@ public sealed record JobArtifact
     public required string Name { get; init; }
 
     public long Bytes { get; init; }
+}
+
+/// <summary>Where a check that runs on CI is (PIL987): the run and its progress. The counts are nullable: a run not yet listed has none.</summary>
+public sealed record JobCi
+{
+    /// <summary><c>owner/name</c> of the repo the run is in.</summary>
+    public required string Repo { get; init; }
+
+    /// <summary>The commit the run is for: what a later finish finds the run by.</summary>
+    public required string Head { get; init; }
+
+    /// <summary>The run's id; null until it is found or dispatched.</summary>
+    public long? RunId { get; init; }
+
+    /// <summary>The run's page on GitHub; null until it is found.</summary>
+    public string? Url { get; init; }
+
+    /// <summary>The run's state in words (<c>waiting for a run</c>, <c>queued</c>, <c>in progress</c>, <c>completed</c>).</summary>
+    public string? RunState { get; init; }
+
+    /// <summary>Jobs of the run that are done; null when not read.</summary>
+    public int? JobsDone { get; init; }
+
+    /// <summary>Jobs the run has; null when not read.</summary>
+    public int? JobsTotal { get; init; }
 }

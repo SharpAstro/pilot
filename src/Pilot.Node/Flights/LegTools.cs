@@ -67,8 +67,9 @@ public sealed record MergeGroupRun(long Id, string Branch, string Status, DateTi
 /// The names of its jobs that failed in their latest attempt, read from the same jobs answer as its runner minutes; null when that answer
 /// could not be read. Pilot #1283 counts a run as an outside review that never reached a model only when every one of them is.
 /// </param>
+/// <param name="WorkflowPath">The workflow file that made the run (<c>.github/workflows/ci.yml</c>), from the <c>path</c> of the Actions answer; null when the answer has none.</param>
 public sealed record CiRun(long Id, string Name, string Status, string? Conclusion, string Event, DateTimeOffset StartedAt, DateTimeOffset? CompletedAt, double RunnerMinutes, int Attempt = 1,
-    IReadOnlyList<string>? FailedJobs = null);
+    IReadOnlyList<string>? FailedJobs = null, string? WorkflowPath = null);
 
 /// <summary>
 /// Where a PR stands in its base's merge queue. <paramref name="State"/> and <paramref name="Head"/> are the PR's own
@@ -335,6 +336,18 @@ public interface IGitHub
     Task<CiRun[]> CiRunsAsync(string repoPath, string branch, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The repos of <paramref name="owner"/> (an organization or a user), most recently pushed first, with their default branches: what the CI
+    /// capacity count looks at (PIL987). Null when GitHub would not say, and by default.
+    /// </summary>
+    Task<CiRepo[]?> OwnerReposAsync(string owner, CancellationToken cancellationToken) => Task.FromResult<CiRepo[]?>(null);
+
+    /// <summary>The newest workflow runs of <paramref name="repo"/> (<c>owner/name</c>), any status, in one call; null when GitHub would not say, and by default.</summary>
+    Task<CiCountRun[]?> RepoRunsAsync(string repo, CancellationToken cancellationToken) => Task.FromResult<CiCountRun[]?>(null);
+
+    /// <summary>The jobs of run <paramref name="run"/> of <paramref name="repo"/> (<c>owner/name</c>) as GitHub lists them now; null when GitHub would not say, and by default.</summary>
+    Task<CiCountJob[]?> CiRunJobsAsync(string repo, long run, CancellationToken cancellationToken) => Task.FromResult<CiCountJob[]?>(null);
+
+    /// <summary>
     /// PR <paramref name="number"/>'s checks as <see cref="ChecksAsync"/> reads them, with how many are done of how many, and the
     /// first failed one; null with no checks or when GitHub would not say.
     /// </summary>
@@ -452,6 +465,17 @@ public interface IGitHub
 
     /// <summary>Cancels workflow run <paramref name="runId"/>; a <see cref="FlightException"/> with GitHub's words when it refuses.</summary>
     Task CancelRunAsync(string repoPath, long runId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
+    /// Starts workflow file <paramref name="workflow"/> (<c>dotnet.yml</c>) on <paramref name="branch"/> by its <c>workflow_dispatch</c> trigger (PIL987); the run
+    /// is then listed by <see cref="WorkflowRunsAsync"/> for the branch's head. The default refuses: a client that cannot dispatch says so.
+    /// </summary>
+    /// <exception cref="FlightException">GitHub refused it (no such trigger on the branch's workflow, no permission).</exception>
+    Task DispatchWorkflowAsync(string repoPath, string workflow, string branch, CancellationToken cancellationToken) =>
+        throw new FlightException("this GitHub client cannot dispatch a workflow");
+
+    /// <summary>Whether the repo at <paramref name="repoPath"/> is public (hosted runners on a public repo cost nothing); false when it is private or GitHub would not say.</summary>
+    Task<bool> RepoPublicAsync(string repoPath, CancellationToken cancellationToken) => Task.FromResult(false);
 
     /// <summary>
     /// Runs the failed jobs of workflow run <paramref name="runId"/> again (<c>gh run rerun --failed</c>). The default does nothing, as a gh

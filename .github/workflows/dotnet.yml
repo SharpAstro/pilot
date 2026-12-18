@@ -13,14 +13,19 @@ on:
   pull_request:
     branches: [ main ]
   merge_group:
+  # PIL987: the node dispatches this on a flight's branch to run a leg's check on CI when no PR is open yet. The changes job
+  # builds on any event but a pull_request, the build, slow and gate jobs run, and the beta jobs (push to main only) do not,
+  # so nothing is published from a dispatch.
+  workflow_dispatch:
 
 # A PR's run is cancelled by the next push to its branch: only the head's checks count, and a superseded run held runners
 # the head's run waited for (18 of 69 PR runs on 2026-11-29/30 went on after a newer push, 87 run-minutes; #1522 had three
 # at once). A push to main and a merge queue's group each get a group of their own, so a beta publish or a queue run is
 # never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A dispatched run takes its branch as its group, so a newer dispatch of the branch cancels the older one.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || github.event_name == 'workflow_dispatch' && github.ref_name || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
 
 env:
   # Patch component is github.run_number. The MAJOR.MINOR lives in src/Directory.Build.props (VersionMajorMinor)

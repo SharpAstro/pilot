@@ -376,6 +376,12 @@ public static class Verbs
     /// </summary>
     public const string AdmissionSetting = "admission-setting";
 
+    /// <summary>
+    /// <c>ci-reserve node &lt;repo&gt; &lt;branch&gt; &lt;head&gt; &lt;jobs&gt;</c> (PIL987): a node asks the keeper of the fleet's CI reservations for room for the
+    /// jobs of a run about to start. Answered ok when reserved, else refused with the words that say why. Only under a grant.
+    /// </summary>
+    public const string CiReserve = "ci-reserve";
+
     /// <summary>Whether <paramref name="verb"/> is one of the fleet admission verbs.</summary>
     public static bool IsAdmission(string verb) => verb is AdmissionClaim or AdmissionSync or AdmissionSetting;
 
@@ -663,8 +669,8 @@ public static class Verbs
     public const string KeepPr = "keep-pr";
 
     /// <summary>
-    /// <c>ci-budget flight/&lt;code&gt; continue|land-green|split</c>: the owner's answer to a flight whose CI spend passed
-    /// <c>flight-ci-budget</c> (PIL795). <c>continue</c> raises the cap by one budget and lets pushes through again; the others are kept
+    /// <c>ci-budget flight/&lt;code&gt; continue|land-green|split</c>: the owner's answer to a flight whose CI was stopped, (PIL795,
+    /// PIL987: no progress over <c>flight-ci-red-runs</c> runs, red for 3 hours, or a self-made trigger). <c>continue</c> lifts the stop and lets pushes through again; the others are kept
     /// on the flight for the controller, and the stop stays.
     /// </summary>
     public const string CiBudget = "ci-budget";
@@ -1479,6 +1485,9 @@ public static class RefusalWays
     /// <summary>GitHub could not be reached (a network drop, no answer at all): it passes by itself, so a caller asks again later and rings no one (PIL1934).</summary>
     public const string Unreachable = "unreachable";
 
+    /// <summary>A push that waits for room in the fleet's CI share (PIL987): it passes by itself, so a caller asks again at the next sweep and rings no one.</summary>
+    public const string WaitsForCi = "waits-for-ci";
+
     /// <summary>
     /// A <c>card-show</c> whose card this node does not hold, open or closed (PIL1716): the node's own final no about that card, which a window says in its
     /// panel at once. Any other refusal of the verb (an older node that knows no <c>card-show</c>, a handler that threw) carries no way and is no answer
@@ -1487,7 +1496,7 @@ public static class RefusalWays
     public const string NotHere = "not-here";
 
     /// <summary>Whether <paramref name="way"/> is one of these.</summary>
-    public static bool Is(string? way) => way is Busy or ProtectedBranch or HandedOn or RateLimited or Unreachable or NotHere;
+    public static bool Is(string? way) => way is Busy or ProtectedBranch or HandedOn or RateLimited or Unreachable or WaitsForCi or NotHere;
 }
 
 /// <summary>The ways an <c>edit-idea</c> went (<see cref="CommandResult.Way"/>).</summary>

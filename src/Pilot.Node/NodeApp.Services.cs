@@ -306,6 +306,11 @@ public static partial class NodeApp
         builder.Services.AddHostedService(services => new StartWatch(services.GetRequiredService<IWorkerLauncher>()));
         builder.Services.AddSingleton<ICheckRunner, JobCheckRunner>();
         builder.Services.AddSingleton<IGitHub, GhCli>();
+        // The CI capacity (PIL987): the count read from GitHub when asked, the reservations this node keeps for the fleet, and who the keeper is.
+        builder.Services.AddSingleton(services => new CiCountReader(services.GetRequiredService<IGitHub>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new CiReservations(services.GetRequiredService<CiCountReader>(), services.GetRequiredService<TimeProvider>(), () => services.GetRequiredService<RoleModels>().FlightCiJobs));
+        builder.Services.AddSingleton(services => new CiKeeper(options.Machine, services.GetRequiredService<CiReservations>(), () => services.GetRequiredService<FlightCommander>().Fleet));
+        AddCiChecks(builder);
         builder.Services.AddSingleton(_ => new RoleModels(options.Saved));
         builder.Services.AddSingleton(services => 
         {
@@ -369,6 +374,8 @@ public static partial class NodeApp
             legs.DesignRecord = services.GetRequiredService<Pilot.Node.Designs.DesignRecord>();
             legs.DesignFiles = services.GetRequiredService<Pilot.Node.Designs.DesignStore>();
             legs.DropJobs = (owners, why) => services.GetRequiredService<JobRunner>().DropQueuedOf(owners, why);
+            legs.CiChecks = services.GetRequiredService<CiChecks>();
+            legs.CiShare = services.GetRequiredService<CiShare>();
             legs.Slots = services.GetRequiredService<AdmissionGate>();
             legs.Attachments = services.GetRequiredService<Attachments>();
             legs.Releases = services.GetRequiredService<PackageReleases>();

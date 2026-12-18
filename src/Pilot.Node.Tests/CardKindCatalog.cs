@@ -184,7 +184,7 @@ internal static class CardKindCatalog
         new("failure-retried", "Handled", ["Flights/FailureAlerts.cs"], "RetryAndHoldTests.AFirstUntouchedQueueRemovalIsQueuedAgainOnceAtTheSameHeadWithALineNamingTheInvestigation"),
         new("failure-released", "Handled", ["Flights/FailureAlerts.cs"], "RetryAndHoldTests.AFailureInALegCheckOfASecondFlightHoldsItAndLandingTheInvestigationReleasesEveryHoldAndDoesWhatEachWasHeldFrom"),
         new("checks-rerun", "Handled", [Checks], "ReviewTests.FailedChecksRunAgainOnceAHeadBeforeTheLegIsSentRound"),
-        new("ci-cap", "ForYou", [Checks], "CiBudgetTests.PastTheBudgetThePushIsRefusedWithTheNumbersAndOneForYouCardOffersTheThreeAnswersOnce"),
+        new("ci-cap", "ForYou", [Checks], "CiBudgetTests.ThreeRedRunsWithTheSameFailingTestStopThePushWithTheFailuresAndOneForYouCardOffersTheThreeAnswersOnce"),
         new("ci-cap-answered", "Handled", ["Flights/LegCommander.CiBudget.cs"], "CiBudgetTests.LandWhatIsGreenAndSplitAreRecordedForTheControllerAndTheStopStays"),
         new("merge-dropped", "ForYou", [Checks], "LegTests.AWaitingMergeWhoseChecksFailIsDroppedOnACardThatOffersItAgain"),
         new("autopilot-merge-refused", "Ring|ForYou", [Checks], "AutopilotMergeRefusalTests.AFailedRequiredCheckRingsWithReRunTheFailedCheckAndNoMergeAgain", "the PR's state on GitHub is still open (not merged) and the refusal's class is a person's (or a passing one that failed its third try), with the one action to take", [nameof(Verbs.RerunChecks), nameof(Verbs.OpenPr), nameof(Verbs.Dismiss), nameof(Verbs.Merge)]),

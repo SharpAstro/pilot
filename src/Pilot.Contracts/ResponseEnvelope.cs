@@ -93,6 +93,9 @@ public sealed record NodeInfo
     /// <summary>The gh calls of the last closed 15-minute window by kind and caller, with their GraphQL points, as one line (#1293); null when it counted none or an older node did not say.</summary>
     public string? GhCalls { get; init; }
 
+    /// <summary>The CI capacity line (PIL987): the room flights have in GitHub's 20 CI jobs from the node's last count, with its age; null on a node whose <c>max-jobs</c> is not auto, before a first count, or on an older node.</summary>
+    public string? CiCapacity { get; init; }
+
     /// <summary>Median and slowest of the node's session starts, resumes and relays over the last hour (PIL584); null when an older node did not say or none happened.</summary>
     public SendTimingRow[]? SendTimings { get; init; }
 
