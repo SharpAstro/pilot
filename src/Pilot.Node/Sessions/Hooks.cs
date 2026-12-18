@@ -8,9 +8,10 @@ namespace Pilot.Node.Sessions;
 /// What a session's latest hook said: the state it puts the session in, what it waits on, the API error that stopped
 /// it, and when. Null fields say nothing, and leave the row to what the agents listing and transcripts say. <c>Asking</c> is the call a
 /// permission prompt asks leave for, as <see cref="Pilot.Contracts.SessionRow.Asking"/> says it (<c>Bash: git push origin main</c>), kept from
-/// the PermissionRequest hook's tool name and input so the words exist before the transcript is read.
+/// the PermissionRequest hook's tool name and input so the words exist before the transcript is read. <c>NodeVoiced</c> is set on a
+/// UserPromptSubmit: true when its prompt begins <see cref="NodeVoice.Prefix"/> (the node's own say), false for a person's. In memory only.
 /// </summary>
-public sealed record HookState(string Event, DateTimeOffset At, SessionState? State, string? WaitingFor, string? ApiError, string? EndReason = null, string? Asking = null, bool? StopHeld = null, string? StopHeldReason = null);
+public sealed record HookState(string Event, DateTimeOffset At, SessionState? State, string? WaitingFor, string? ApiError, string? EndReason = null, string? Asking = null, bool? StopHeld = null, string? StopHeldReason = null, bool? NodeVoiced = null);
 
 /// <summary>
 /// The hooks Claude Code posts to the node (<c>POST /api/v1/hooks</c>, by <c>pilot-node hook</c>), per session. A hook
@@ -26,7 +27,7 @@ public sealed class HookBook
 {
     private readonly ConcurrentDictionary<string, HookState> _bySession = new(StringComparer.Ordinal);
 
-    /// <summary>The sessions' own reports, told of each hook so a blocked one goes once work is taken up again; null tells none.</summary>
+    /// <summary>The sessions' own reports, told of each hook so a blocked one goes once a person's prompt or an end comes (a node-voiced prompt keeps it); null tells none.</summary>
     public ReportBook? Reports { get; init; }
 
     /// <summary>Records that the node held the session's latest Stop and why ("files not committed" when null, "commits not pushed"), so a turn end later read from a failed job says so.</summary>
@@ -69,7 +70,9 @@ public sealed class HookBook
             // node before its SessionStart. A start says idle only of a session no hook has spoken for yet, or of one a
             // hook said ended: a session resumed in place starts again under the same id.
             "SessionStart" => previous is null or { State: SessionState.Ended } ? new HookState(name, at, SessionState.Idle, null, null) : null,
-            "UserPromptSubmit" or "PreToolUse" or "PostToolUse" or "PostToolUseFailure" or "SubagentStart"
+            "UserPromptSubmit" => new HookState(name, at, SessionState.Working, null, null,
+                NodeVoiced: ClaudeAgentsJson.Text(hook, "prompt") is { } prompt && prompt.StartsWith(NodeVoice.Prefix, StringComparison.Ordinal)),
+            "PreToolUse" or "PostToolUse" or "PostToolUseFailure" or "SubagentStart"
                 => new HookState(name, at, SessionState.Working, null, null),
             "PermissionRequest" => allowed ? new HookState(name, at, SessionState.Working, null, null) : PermissionRequest(hook, name, at),
             "Notification" => FromNotification(hook, name, at, previous),

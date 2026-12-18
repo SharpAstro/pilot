@@ -38,6 +38,17 @@ public sealed class HookBookTests
         After(Hook(name)).ShouldNotBeNull().State.ShouldBe(state);
 
     [Fact]
+    public void APromptBeginningTheNodeVoiceIsMarkedAsTheNodesAndAnyOtherAsAPersons()
+    {
+        string Prompt(string text) => $",\"prompt\":\"{text}\"";
+
+        After(Hook("UserPromptSubmit", Prompt(NodeVoice.Prefix + "Your leg is not finished yet."))).ShouldNotBeNull().NodeVoiced.ShouldBe(true);
+        After(Hook("UserPromptSubmit", Prompt("please carry on"))).ShouldNotBeNull().NodeVoiced.ShouldBe(false);
+        After(Hook("UserPromptSubmit")).ShouldNotBeNull().NodeVoiced.ShouldBe(false);
+        After(Hook("Stop")).ShouldNotBeNull().NodeVoiced.ShouldBeNull();
+    }
+
+    [Fact]
     public void AStartThatArrivesLateDoesNotUndoTheTurnAfterIt()
     {
         // As a background session's async hooks reached a live node: the prompt first, then the start.
