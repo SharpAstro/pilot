@@ -255,7 +255,7 @@ public sealed record NodeSettings
     public static IReadOnlyList<string> ToastModes { get; } = ["all", "urgent", "off"];
 
     /// <summary>The values of <see cref="McpTransportKey"/>; the first is the default.</summary>
-    public static IReadOnlyList<string> McpTransports { get; } = ["stdio", "http"];
+    public static IReadOnlyList<string> McpTransports { get; } = ["http", "stdio"];
 
     /// <summary>Every key, in the order the Settings page shows them: the node's own, then a range per role.</summary>
     public static IReadOnlyList<string> Keys { get; } =
@@ -449,7 +449,7 @@ public sealed record NodeSettings
     /// <summary>Which Ring cards toast (<see cref="ToastsKey"/>); all unless set, also when the stored member is null.</summary>
     public string? Toasts { get; init; }
 
-    /// <summary>How the node's sessions reach pilot's MCP server (<see cref="McpTransportKey"/>); stdio unless set.</summary>
+    /// <summary>How the node's sessions reach pilot's MCP server (<see cref="McpTransportKey"/>); http unless set (stdio when the node serves no endpoint).</summary>
     public string? McpTransport { get; init; }
 
     public double? StartLimit { get; init; }

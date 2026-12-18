@@ -146,6 +146,12 @@ public static class NodeWire
 
     /// <summary>The route of that MCP server: Streamable HTTP, one JSON-RPC message per POST.</summary>
     public const string McpRoute = "/mcp";
+
+    /// <summary>
+    /// The route of the desktop cat's tools (buddy_say and the rest), served by the node beside <see cref="McpRoute"/> and passed on to the running cat
+    /// over its named pipe. Only the watchtower's token is served there.
+    /// </summary>
+    public const string McpBuddyRoute = "/mcp/buddy";
 }
 
 /// <summary>How a node process ends, for whoever started it: a keeper must not restart a node that found another running.</summary>

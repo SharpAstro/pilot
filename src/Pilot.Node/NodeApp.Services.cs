@@ -192,6 +192,7 @@ public static partial class NodeApp
             services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>())
         {
             ScratchDays = () => services.GetRequiredService<RoleModels>().ScratchDays,
+            McpSessionsFolder = Path.Combine(options.DataFolder, SessionMcpConfig.SessionsFolder), PruneMcpStreams = names => services.GetRequiredService<McpHttp>().PruneStreams(names),
             LastMaintenance = () => services.GetRequiredService<IdleMaintenance>().Last,
             DiskAlertGb = () => services.GetRequiredService<RoleModels>().DiskAlertGb,
             Planes = services.GetRequiredService<Planes>(),
@@ -793,6 +794,7 @@ public static partial class NodeApp
             ShortcutToken = () => Flights.ShortcutTracker.TokenFrom(services.GetRequiredService<RoleModels>().ShortcutToken),
             HooksServing = () => services.GetRequiredService<HookHttp>().Serving,
             HooksToken = () => services.GetRequiredService<HookHttp>().Token,
+            McpEndpoint = () => services.GetRequiredService<McpHttp>() is { Serving: true } http && services.GetRequiredService<RoleModels>().McpTransport == "http" ? (http.Url, http.PersonToken) : null,
             ToastHealth = services.GetService<Pilot.Node.Toasts.ToastHealth>(),
             Toaster = services.GetService<Pilot.Node.Toasts.Toaster>(),
             // A tracked repo's checkout, or the repo of a flight: the folders the node starts sessions in beside the watchtower's and the clone cache.
@@ -837,7 +839,10 @@ public static partial class NodeApp
         builder.Services.AddHostedService(services => services.GetRequiredService<SessionTracker>());
         // The relay's throwaway session runs in a folder of the node's own, as v1's runs in its state folder.
         builder.Services.AddSingleton<ISessionDelivery>(services => new ClaudeCliDelivery(
-            services.GetRequiredService<IClaudeAgents>(), relayFolder, services.GetRequiredService<SessionTrackerOptions>().Profile) { RosterFile = SessionRoster.FileIn(options.DataFolder) });
+            services.GetRequiredService<IClaudeAgents>(), relayFolder, services.GetRequiredService<SessionTrackerOptions>().Profile) {
+            RosterFile = SessionRoster.FileIn(options.DataFolder),
+            RestoreMcpConfig = (name, cwd, path) => services.GetRequiredService<ClaudeWorkerLauncher>().RestoreMcpConfig(name, cwd, path),
+        });
         AddSessionMessenger(builder, logWriter);
     }
 

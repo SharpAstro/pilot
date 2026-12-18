@@ -171,7 +171,7 @@ public static partial class NodeApp
         }
         if (mcpPort > 0 && localPort == mcpPort)
         {
-            return path == NodeWire.McpRoute && remote is not null && System.Net.IPAddress.IsLoopback(remote) ? NodeRouteAccess.Open : NodeRouteAccess.ThisMachineOnly;
+            return path is NodeWire.McpRoute or NodeWire.McpBuddyRoute && remote is not null && System.Net.IPAddress.IsLoopback(remote) ? NodeRouteAccess.Open : NodeRouteAccess.ThisMachineOnly;
         }
         var get = HttpMethods.IsGet(method);
         var post = HttpMethods.IsPost(method);
@@ -192,9 +192,16 @@ public static partial class NodeApp
 
     private static void MapRoutes(WebApplication app)
     {
-        // pilot's MCP server for the sessions the node starts (#1385): one JSON-RPC message a POST; no GET stream, so a GET is 405.
+        // pilot's MCP server for the sessions the node starts (#1385): one JSON-RPC message a POST; a GET is the session's notice stream, held open until the client goes or the node stops.
         app.MapPost(NodeWire.McpRoute, (HttpContext context, McpHttp mcp) => mcp.AnswerAsync(context, context.RequestAborted));
-        app.MapGet(NodeWire.McpRoute, (HttpContext context) => McpHttp.NoStream(context));
+        app.MapGet(NodeWire.McpRoute, async (HttpContext context, McpHttp mcp, IHostApplicationLifetime lifetime) =>
+        {
+            using var ends = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
+            return await mcp.StreamAsync(context, ends.Token);
+        });
+
+        // The desktop cat's tools for the watchtower (PIL1385): one JSON-RPC message a POST, served to the watchtower's token alone; a GET is refused (405), the cat's tools send no notices.
+        app.MapPost(NodeWire.McpBuddyRoute, (HttpContext context, McpHttp mcp) => mcp.AnswerBuddyAsync(context, context.RequestAborted));
 
         // A hook's stdin, forwarded by `pilot-node hook` over the socket, or posted by Claude Code's HTTP hook on the hooks port (#1811).
         app.MapPost(NodeWire.HooksRoute, (HttpContext context, HookHttp hooks) => hooks.AnswerAsync(context, context.RequestAborted));

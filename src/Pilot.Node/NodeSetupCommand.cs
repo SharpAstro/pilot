@@ -22,17 +22,23 @@ public static class NodeSetupCommand
         : $"\nsetup: {left} left for you, above; the Settings page (Ctrl+8) has a button for those the node can fix.";
 
     /// <summary>
-    /// Runs setup, or with <paramref name="checkOnly"/> only prints the checklist. <paramref name="setupFor"/> makes the
+    /// Runs setup, or with <paramref name="checkOnly"/> only prints the checklist. <paramref name="setupFor"/> (given the options and the endpoint the running node serves) makes the
     /// <see cref="NodeSetup"/> over the settings' options; null makes the real one, whose checks run netsh, pwsh, gh and dotnet.
     /// A test gives its own, on fakes, so it starts no process.
     /// </summary>
     public static async Task<int> RunAsync(string socketPath, string dataFolder, string? machine, string[]? repoRoots, string? channel, bool firewall,
-        string nodePath, TextWriter output, TextWriter error, CancellationToken cancellationToken, bool checkOnly = false, Func<NodeOptions, NodeSetup>? setupFor = null)
+        string nodePath, TextWriter output, TextWriter error, CancellationToken cancellationToken, bool checkOnly = false, Func<NodeOptions, Func<(string Url, string Token)?>, NodeSetup>? setupFor = null,
+        Func<string, string, CancellationToken, Task<bool>>? servesEndpoint = null)
     {
-        setupFor ??= options => new NodeSetup(options, nodePath, SessionTrackerOptions.FromEnvironment().Profile.Root);
+        // The node's endpoint as the user-level entry names it: asked of the running node once (below), so the checklist and the fix agree with the node's own check.
+        (string Url, string Token)? endpoint = null;
+        setupFor ??= (options, mcpEndpoint) => new NodeSetup(options, nodePath, SessionTrackerOptions.FromEnvironment().Profile.Root) { McpEndpoint = mcpEndpoint };
+        servesEndpoint ??= ServesAsync;
         if (checkOnly)
         {
-            return await CheckAsync(socketPath, dataFolder, setupFor, output);
+            var saved = NodeSettings.Read(NodeSettings.PathIn(dataFolder));
+            endpoint = await EndpointAsync(saved, dataFolder, servesEndpoint, cancellationToken);
+            return await CheckAsync(socketPath, dataFolder, setupFor, () => endpoint, output);
         }
         var file = NodeSettings.PathIn(dataFolder);
         var settings = NodeSettings.Read(file) with { Lan = true };
@@ -59,7 +65,7 @@ public static class NodeSetupCommand
         await output.WriteLineAsync($"setup: saved {file}: {string.Join(", ", NodeSettings.Keys.Select(k => settings.Get(k) is { } value ? $"{k} {string.Join(' ', value)}" : null).OfType<string>())}");
 
         var options = settings.Over(new NodeOptions(socketPath, dataFolder, UpdatePolicy: UpdatePolicy.Auto, HooksPort: NodeWire.DefaultHooksPort), new HashSet<string>());
-        var setup = setupFor(options);
+        var setup = setupFor(options, () => endpoint);
 
         await Step(NodeSetup.HooksKey, "hooks installed");
         await Step(NodeSetup.MergeGuardKey, "merge guard installed");
@@ -78,6 +84,10 @@ public static class NodeSetupCommand
             var envelope = await client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [NodeSettings.LanKey, "on"], Who = "setup" }, cancellationToken);
             await output.WriteLineAsync($"setup: the running node: {envelope.Response?.Way ?? envelope.Response?.Error ?? envelope.Error}");
         }
+        // After the node is up: the user-level Claude Code entry goes to http while it serves the endpoint (stdio otherwise), and a session the person
+        // starts then has no pilot mcp process of its own.
+        endpoint = await EndpointAsync(settings, dataFolder, servesEndpoint, cancellationToken);
+        await Step(NodeSetup.McpKey, endpoint is null ? "Claude Code's pilot entry is the stdio one (the node serves no endpoint, or mcp-transport is stdio)" : "Claude Code's pilot entry reaches the node over http");
         if (firewall && OperatingSystem.IsWindows())
         {
             if (setup.FirewallScript() is not { } script)
@@ -107,6 +117,44 @@ public static class NodeSetupCommand
         }
     }
 
+    /// <summary>
+    /// The endpoint the user-level entry should name: its URL and the person's token, or null when <c>mcp-transport</c> is stdio, the node has kept no
+    /// secret in <paramref name="dataFolder"/>, or <paramref name="serves"/> says the node does not answer there (<c>--local-only</c>, port taken, node down).
+    /// </summary>
+    internal static async Task<(string Url, string Token)?> EndpointAsync(NodeSettings settings, string dataFolder, Func<string, string, CancellationToken, Task<bool>> serves, CancellationToken cancellationToken)
+    {
+        if (settings.McpTransport is { } transport && !transport.Equals("http", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        if (McpHttp.PersonTokenIn(dataFolder) is not { } token)
+        {
+            return null;
+        }
+        var url = McpHttp.UrlFor(NodeWire.DefaultMcpPort);
+        return await serves(url, token, cancellationToken) ? (url, token) : null;
+    }
+
+    /// <summary>
+    /// Whether the node answers on <paramref name="url"/> to the person's token: a GET that does not ask for an event stream gets 405 only after the
+    /// token passed the gate (401 or 403 before), and opens no connection on the node.
+    /// </summary>
+    private static async Task<bool> ServesAsync(string url, string token, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            return response.StatusCode == System.Net.HttpStatusCode.MethodNotAllowed;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>The checklist, one line each; how many are left for a person.</summary>
     private static async Task<int> PrintChecklistAsync(NodeSetup setup, TextWriter output)
     {
@@ -120,11 +168,11 @@ public static class NodeSetupCommand
     }
 
     /// <summary><c>setup --check</c>: the checklist over the saved settings, changing nothing and asking for no elevation.</summary>
-    private static async Task<int> CheckAsync(string socketPath, string dataFolder, Func<NodeOptions, NodeSetup> setupFor, TextWriter output)
+    private static async Task<int> CheckAsync(string socketPath, string dataFolder, Func<NodeOptions, Func<(string Url, string Token)?>, NodeSetup> setupFor, Func<(string Url, string Token)?> endpoint, TextWriter output)
     {
         var settings = NodeSettings.Read(NodeSettings.PathIn(dataFolder));
         var options = settings.Over(new NodeOptions(socketPath, dataFolder, UpdatePolicy: UpdatePolicy.Auto, HooksPort: NodeWire.DefaultHooksPort), new HashSet<string>());
-        var setup = setupFor(options);
+        var setup = setupFor(options, endpoint);
         await output.WriteLineAsync($"setup --check: the checklist as it stands, nothing changed ({NodeSettings.PathIn(dataFolder)})");
         await PrintChecklistAsync(setup, output);
         return 0;

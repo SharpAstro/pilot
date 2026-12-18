@@ -300,7 +300,7 @@ public sealed partial class RoleModels
         }
     }
 
-    /// <summary>How the next session the node starts reaches pilot's MCP server (<see cref="NodeSettings.McpTransportKey"/>, #1385): stdio unless the settings say http.</summary>
+    /// <summary>How the next session the node starts reaches pilot's MCP server (<see cref="NodeSettings.McpTransportKey"/>, #1385): http unless the settings say stdio.</summary>
     public string McpTransport
     {
         get
