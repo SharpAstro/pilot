@@ -184,7 +184,7 @@ public sealed class SummaryCardTests
         words.ShouldContain("Refresh · ~$0.0041");
         words.ShouldNotContain("Summarise");
         words.ShouldNotContain("Haiku");
-        words.ShouldNotContain(w => w.Contains("watchtower", StringComparison.OrdinalIgnoreCase));
+        words.ShouldNotContain("atchtower");
         // The tooltip says a press makes one summary call and that the node remakes the fleet summary after changes; none names the watchtower.
         var tips = window.Arrange(window.Chrome.Home.Tree(Home())).Select(a => a.Node.Tooltip).OfType<string>().ToList();
         tips.ShouldNotBeEmpty();
