@@ -11,7 +11,7 @@ namespace Pilot.Gui.Tests;
 /// <summary>
 /// Every pilot-tui page, built as Program.cs builds its frame (<see cref="TerminalFrame.Build"/>), painted into a cell buffer through Console.Lib's
 /// <see cref="CellWireframe"/> and judged by <see cref="CellWireframe.CheckCells"/> at 80x24, 100x30, 160x44 and 250x60, over PageData's "long" and
-/// "many" states. Cases: each page, the help card open, an open card (shown beside the page from 120 columns), and Chat with a long transcript
+/// "many" states. Cases: each page, the help card open, an open card (the For you bar open over the page), and Chat with a long transcript
 /// and a typed multi-line message.
 /// <para>The findings on main are the <see cref="Baseline"/>: a case fails on a finding that is not listed and on a listed entry that no longer
 /// occurs, so the list can only shrink.</para>
@@ -85,21 +85,17 @@ public static class TerminalWireframeSweepTests
         setup?.Invoke(chrome);
         var cards = name == "open card" ? data.CardsWithDetail : data.Cards;
         chrome.Cards.OnChatPage = page == PilotPage.Chat;
-        var cardsBeside = columns >= TerminalFrame.CardsPanelColumns && (cards.HasAny || chrome.Cards.CanTell && !chrome.Cards.OnChatPage);
-        var barShown = docked && page != PilotPage.Notifications && (cards.HasAny || chrome.Cards.CanTell && !chrome.Cards.OnChatPage);
-        if (docked)
-        {
-            // The bar pinned: as Program.cs, the page has the columns less the bar's, unless the window is too narrow and the bar opens over it.
-            chrome.Notifications.State = BarStates.Docked;
-            chrome.Notifications.RoomUnits = NotificationsHost.TerminalRoom(columns);
-            cardsBeside = false;
-        }
+        // The For you bar as pilot-tui frames every page (Program.cs): collapsed to its edge strip, open over the page for an open card and a tooltip, docked in the docked sweep
+        // (where a window too narrow to leave the page its least opens it over the page instead).
+        chrome.Notifications.State = docked ? BarStates.Docked : name is "open card" or "tooltip open" ? BarStates.Over : BarStates.Collapsed;
+        chrome.Notifications.RoomUnits = NotificationsHost.TerminalRoom(columns);
+        var barShown = chrome.Notifications.Open && page != PilotPage.Notifications && (cards.HasAny || chrome.Cards.CanTell && !chrome.Cards.OnChatPage);
         var dockedBar = barShown && chrome.Notifications.DockedNow;
-        var pageColumns = docked ? TerminalFrame.PageColumnsWithBar(columns, dockedBar) : TerminalFrame.PageColumns(columns, cardsBeside);
+        var pageColumns = TerminalFrame.PageColumnsWithBar(columns, chrome.Notifications.DockedNow, dockedBar);
         chrome.Chat.CellColumns = pageColumns;
         if (page == PilotPage.Designs)
         {
-            // pilot-tui plays the prototype in its own cells: the page embeds its tree, arranged in the room the page has (the cards panel beside it takes its columns), as Program.cs sets it.
+            // pilot-tui plays the prototype in its own cells: the page embeds its tree, arranged in the room the page has (the strip's columns, or a docked bar's, are not the page's), as Program.cs sets it.
             chrome.Designs.Terminal = (pageColumns, rows);
             if (name is "design page" or PageTextOverlapTests.DesignPageNoVersion)
             {
@@ -108,13 +104,12 @@ public static class TerminalWireframeSweepTests
                 await PageData.OpenDesignChat(chrome.Designs, PageTextOverlapTests.DesignsOf(data, name).Open.ShouldNotBeNull().Detail.Row.Id, PageData.DesignChatPage(lengthen: state is "long" or "many"));
             }
         }
-        var width = docked ? pageColumns * 8f : columns * 8f;
+        var width = pageColumns * 8f;
         if (page == PilotPage.Notifications)
         {
             // As Program.cs has it: the page with the For you bar's edge strip, the state's open cards under Needs you and its events in the history.
             PageData.PostEvents(chrome.Notifications, state);
             chrome.Notifications.Sync(cards.Open, c => chrome.Cards.NodeOf(c)?.Name, PageData.Now);
-            width = TerminalFrame.PageColumnsWithBar(columns) * 8f;
         }
         if (name == "help card")
         {
@@ -139,7 +134,7 @@ public static class TerminalWireframeSweepTests
             case PilotPage.Flights: tree = chrome.Flights.Tree(data.Flights); break;
             case PilotPage.Repos: chrome.Repos.ExpandAll(data.Repos); tree = chrome.Repos.Tree(data.Repos); break;
             case PilotPage.PullRequests: tree = chrome.PullRequests.Tree(data.PullRequests, width); break;
-            case PilotPage.Jobs: tree = chrome.Jobs.Tree(data.Jobs); break;
+            case PilotPage.Jobs: tree = chrome.Jobs.Tree(data.Jobs, width); break;
             case PilotPage.Fleet: tree = chrome.Fleet.Tree(data.Fleet); break;
             case PilotPage.Ideas: tree = chrome.Ideas.Tree(ideas ?? PageTextOverlapTests.IdeasFor(state)); break;
             case PilotPage.Spend: tree = chrome.Spend.Tree(data.Spend); break;
@@ -163,20 +158,25 @@ public static class TerminalWireframeSweepTests
             default: tree = chrome.Home.Tree(new HomeScreen(data.Flights, data.Sessions, data.Jobs, cards, data.Machines)); break;
         }
         var rail = TerminalRail.Tree(page, GlyphMode.Emoji, data.Jobs, null, PageData.Now, _ => { }, null, columns);
-        // The Notifications page is framed as pilot-tui frames every page now: with the For you bar's edge strip, with no bar over it (the page is the list).
-        // The other cases still lay the cards panel beside the page, as the terminal did before the bar (#1184's follow-up brings them over).
-        var bar = page == PilotPage.Notifications || docked ? (chrome.Notifications, page) : ((NotificationsHost, PilotPage)?)null;
-        var cardsTree = docked ? (barShown ? chrome.Cards.Tree(cards) : null) : cardsBeside && bar is null ? chrome.Cards.Tree(cards) : null;
+        // Every case is framed through NotificationsHost.Frame with the bar's state above: the cards tree is the bar's panel, given only while the bar is shown.
+        (NotificationsHost, PilotPage)? bar = (chrome.Notifications, page);
+        var cardsTree = barShown ? chrome.Cards.Tree(cards) : null;
         var arranged = TerminalFrame.Build(rail, tree, cardsTree, columns, rows, CellMeasureContext.PixelAuthored, null, bar);
+        if (!docked && name is "open card" or "tooltip open")
+        {
+            // The bar is really open over the page: its press-outside layer is in the frame, and it is not docked beside the page, so the case cannot fall back to a collapsed strip unseen.
+            chrome.Notifications.State.ShouldBe(BarStates.Over, $"{name} | {columns}x{rows}");
+            arranged.Any(a => a.Node.Hit is HitResult.ButtonHit { Action: NotificationsHost.OutsideAction })
+                .ShouldBeTrue($"{name} | {columns}x{rows}: the For you bar is not open over the page");
+        }
         if (name == "tooltip open")
         {
-            // A hovered node's tooltip is due: the first node that carries one (a cut card title when the panel stands beside the page,
-            // else a rail or page node), anchored on its cells as CellInputRouter anchors it.
+            // A hovered node's tooltip is due: the first node that carries one (a rail node, the page's, or the edge strip's), anchored on its cells as CellInputRouter anchors it.
             var hovered = arranged.FirstOrDefault(a => a.Node.Tooltip is { Length: > 0 });
             hovered.Node.ShouldNotBeNull($"{name} | {columns}x{rows}: no node carries a tooltip, so no tooltip was opened");
             var b = hovered.Bounds;
             arranged = TerminalFrame.Build(rail, tree, cardsTree, columns, rows, CellMeasureContext.PixelAuthored,
-                new TooltipRequest(hovered.Node.Tooltip.ShouldNotBeNull(), new RectF32(b.X, b.Y, b.Width, b.Height)));
+                new TooltipRequest(hovered.Node.Tooltip.ShouldNotBeNull(), new RectF32(b.X, b.Y, b.Width, b.Height)), bar);
         }
         return Record(arranged, columns, rows, into);
     }
@@ -239,7 +239,7 @@ public static class TerminalWireframeSweepTests
     /// The page drawn with the For you bar docked, as a window opens it (PIL1205): the page has the columns the bar leaves, and a terminal too narrow for that
     /// opens the bar over the page. A finding fails the case unless the baseline already owns its cause on this page: the same page and rule
     /// and the same message with its numbers (rows, cells, which differ at another size) left out, so a docked size the baseline never drew
-    /// is held to the issues the baseline names (Console.Lib #78, #108) and nothing new passes.
+    /// is held to the baseline's causes and nothing new passes.
     /// </summary>
     internal static async Task RunDocked(string page, string state, int columns, int rows)
     {
@@ -295,27 +295,14 @@ public static class TerminalWireframeSweepTests
     }
 
     /// <summary>
-    /// The findings on main when the sweep was written, grouped by cause: the case, the rule, and a part of the finding's message.
-    /// Later legs empty this list, and add to it only a finding their change moves or raises that is the rule's fault rather than the page's,
-    /// with a comment saying why (PIL1191's moved design-page entry, PIL1292's clipped notification card). Console.Lib 5.22's EmptyRows and
-    /// SolidStrip raised the entries below (PIL1075), each tagged with the issue that owns it: Console.Lib #78 (EmptyRows on a scroll viewport), #108 (SolidStrip on a scrolled column's last card clipped to one row). Console.Lib 5.42 ended #77's
-    /// (SolidStrip on an empty TextInput): a leaf that paints its own content on its fill holds what it shows (pilot #1071). pilot #1077's
-    /// 42 entries (the Pull requests page's rows two cells tall) ended when its rows were declared as a line and its padding.
+    /// The findings on main, grouped by cause: the case, the rule, and a part of the finding's message. It is empty: Console.Lib 6.5 fixed #78 (EmptyRows
+    /// on a scroll viewport) and #108 (SolidStrip on what a viewport cuts), which owned every entry it held, and pilot #1262's framing and the clip kept
+    /// whole ended the rest. Add to it only a finding that is the rule's fault rather than the page's, with a comment saying why; a real fault in pilot's own page is fixed, not listed.
+    /// A listed entry that no longer occurs fails its case, so the list can only shrink.
     /// </summary>
     internal static readonly (string Case, string Rule, string What)[] Baseline =
     [
-        // PIL1191: Build this version moved from a Build part of the document to the first row, so the document is shorter and the scroll viewport's clip falls on the played frame's well in the long state at 100x30 (the two many-state entries #1185 added no longer occur).
-        ("design page | long | 100x30", "EmptyRows", "a filled container is arranged 2 rows tall but its content sits on row 16 only; 1 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // Console.Lib #78
-        // PIL1292: the Notifications page's cards are the one card component in a scrolled column; at 250x60 (the two entries below) the viewport's clip leaves the last card's frame one row tall (the same clip the design page entry above names). Added because it is a false positive of the rule (a frame cut by the clip, not a bar), filed as Console.Lib #108.
-        // PIL1699: an open card in Handled is a hold for an investigator and no longer shows, so the sample's Needs you list is shorter: the clip above
-        // no longer falls on a card at 250x60 (its two entries went) and falls on the last card at 160x44 in the many state instead. Same cause, Console.Lib #108.
-        ("notifications | many | 160x44", "SolidStrip", "a filled node one row tall and 153 cells wide holds nothing and is painted solid; a rule should be a thin line, not a bar"), // Console.Lib #108: the List's last card cut to one row by the viewport clip, at row 43 of 44
-        ("jobs | long | 100x30", "EmptyRows", "a filled container is arranged 18 rows tall but its content sits on row 12 only; 17 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // Console.Lib #78
-        ("jobs | many | 250x60", "EmptyRows", "a filled container is arranged 18 rows tall but its content sits on row 42 only; 17 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // Console.Lib #78
-        ("jobs | long | 160x44", "EmptyRows", "a filled container is arranged 18 rows tall but its content sits on row 26 only; 17 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // Console.Lib #78
-        ("jobs | long | 250x60", "EmptyRows", "a filled container is arranged 18 rows tall but its content sits on row 42 only; 17 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // Console.Lib #78
-        ("jobs | many | 160x44", "EmptyRows", "a filled container is arranged 18 rows tall but its content sits on row 26 only; 17 row(s) are empty inside its fill (own vertical padding 0 row(s), visible border 0 row(s))"), // Console.Lib #78
-    ];
+];
 }
 
 // One class a size and state, so xunit runs them in parallel.
