@@ -130,6 +130,17 @@ public sealed record LegRow
     public LegRecheck? Recheck { get; init; }
 
     /// <summary>
+    /// The side the leg's last check ran on and why (<see cref="CheckSides"/>), kept on the finished leg so a view can say it after the rerun is gone; null under a fixed
+    /// max-jobs, before any check, and on a leg from before this.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CheckSide { get; init; }
+
+    /// <summary>The page of the CI run the leg's last check ran on, once it is found; null when the check ran here, under a fixed max-jobs, and before the run is listed. A view shows it as a link that leaves the app.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CheckUrl { get; init; }
+
+    /// <summary>
     /// The line the last check rerun left for this leg's done report when failed tests (a CI round's, or a stored check's misplaced ones) were
     /// left out of the check because no project it runs defines them (#1767), naming each with its defining project. Kept on the leg, so a
     /// node restart between the rerun and the finish does not lose it, and per leg, not per flight. Null when none were left out.
@@ -195,6 +206,10 @@ public sealed record LegRecheck
     /// Null while the rerun runs.
     /// </summary>
     public string? Outcome { get; init; }
+
+    /// <summary>The side the rerun's check was put on and why (<see cref="CheckSides"/>); null under a fixed max-jobs, and before the side is chosen.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Side { get; init; }
 
     /// <summary>
     /// What the worker said when it asked for the finish (the words after <c>done</c>), kept so the node can run that same finish

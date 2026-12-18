@@ -34,6 +34,7 @@ public static partial class NodeApp
             checks.Investigations = services.GetRequiredService<FailureInvestigations>();
             checks.Alerts = services.GetRequiredService<FailureAlerts>();
             checks.Error = logWriter;
+            checks.Git = services.GetRequiredService<IGit>();
             return checks;
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<PrChecks>());

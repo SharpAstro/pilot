@@ -83,6 +83,7 @@ public static class ChoiceConsequences
         [Verbs.ArchivedFlight] = "Shows the archived flight; nothing runs.",
         [Verbs.AdmissionClaim] = "Asks the node that holds the count for a slot. You see the answer on the card.",
         [Verbs.AdmissionSync] = "Tells the node that holds the count which sessions run here. You see the slots updated.",
+        [Verbs.CiReserve] = "Asks the node that keeps the CI reservations for room for a run's jobs. You see the answer on the card.",
         [Verbs.AdmissionSetting] = "Sets the shared setting on the node that holds it. You see the new value in settings.",
     };
 
@@ -115,7 +116,7 @@ public static class ChoiceConsequences
         [Verbs.FinishLeg + "|" + LegCommander.MergedWithOrigin] = "Merges origin's branch into the plane and pushes; nothing is overwritten. A conflict starts the leg again. You see the leg done.",
         [Verbs.StartLeg + "|anyway"] = "Starts the leg's worker now, without what it waited for. You see it flying, or failing if that was needed.",
         [Verbs.Setup + "|trust"] = "Marks the folder as trusted for Claude Code, so sessions can start in it. You see the card close and the start tried again.",
-        [Verbs.CiBudget + "|" + Verbs.CiContinue] = "Allows one more CI budget and lets the flight push again. You see its checks run.",
+        [Verbs.CiBudget + "|" + Verbs.CiContinue] = "Lifts the CI stop and lets the flight push again; its red runs count afresh. You see its checks run.",
         [Verbs.CiBudget + "|" + Verbs.CiLandGreen] = "Keeps pushes stopped and tells the watchtower to land only the legs that pass. You see the answer on the flight.",
         [Verbs.CiBudget + "|" + Verbs.CiSplit] = "Keeps pushes stopped and tells the watchtower to split the flight into smaller ones. You see the answer on the flight.",
         [Verbs.AnswerGrant + "|allow"] = "Lets the other node run commands here until you take that back. You see it on the nodes list.",
@@ -218,6 +219,7 @@ public static class ChoiceConsequences
         [Verbs.ArchivedFlight] = false,
         [Verbs.AdmissionClaim] = false,
         [Verbs.AdmissionSync] = false,
+        [Verbs.CiReserve] = false,
         [Verbs.AdmissionSetting] = false,
         [Verbs.Dismiss] = false,
         [Verbs.Say] = false,

@@ -66,7 +66,7 @@ public sealed class ChoiceConsequencesTests
         new("holding-timeout", "Clear the hold and merge", Verbs.Merge, ["abc", "squash", LegCommander.MergeAsIs], "Ends the flight's hold", false),
         new("leg-no-go", "Correct parser", Verbs.PlanFlight, [Verbs.CorrectArg + "parser"], "corrects this one leg", true),
         new("validation-stalled", "Start without validation", Verbs.StartLeg, ["anyway"], "without what it waited for", true),
-        new("ci-cap", "Allow more CI time", Verbs.CiBudget, [Verbs.CiContinue], "push again", false),
+        new("ci-cap", "Let it go on", Verbs.CiBudget, [Verbs.CiContinue], "push again", false),
         new("ci-cap", "Land the green legs", Verbs.CiBudget, [Verbs.CiLandGreen], "only the legs that pass", false),
         new("ci-cap", "Break it up", Verbs.CiBudget, [Verbs.CiSplit], "split the flight", false),
         new("watchtower-ask", "Allow once", Verbs.AnswerAsk, ["id-1", "allow"], "this one call", false),

@@ -111,9 +111,9 @@ public static partial class PilotCommand
             var branchRetry = Action(new Command("branch-retry", "Let the node push the delete of a landed flight's branch again after origin refused it (the next sweep tries once more)") { Arguments = { code, retryMore } },
                 (p, client, ct) => Send(client, Verbs.BranchRetry, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(retryMore) ?? [], who, ct));
 
-            var ciAnswer = new Argument<string>("answer") { Description = "continue (raise the cap by one budget), land-green (land what is green) or split (split the flight)" };
+            var ciAnswer = new Argument<string>("answer") { Description = "continue (lift the stop; the red runs count afresh), land-green (land what is green) or split (split the flight)" };
             ciAnswer.AcceptOnlyFromAmong(Verbs.CiContinue, Verbs.CiLandGreen, Verbs.CiSplit);
-            var ciBudget = Action(new Command("ci-budget", "Answer a flight whose CI spend passed flight-ci-budget: continue, land what is green, or split") { Arguments = { code, ciAnswer }, Options = { actingOn } },
+            var ciBudget = Action(new Command("ci-budget", "Answer a flight whose CI was stopped (no progress over flight-ci-red-runs runs, red for 3 hours, or a self-made trigger): continue, land what is green, or split") { Arguments = { code, ciAnswer }, Options = { actingOn } },
                 (p, client, ct) => Send(client, Verbs.CiBudget, Verbs.FlightTarget(p.GetRequiredValue(code)), [p.GetRequiredValue(ciAnswer)], who, ct, p.GetValue(actingOn)));
 
             var clearWhy = Words("why", "Why the flight is cleared to land", required: false);
