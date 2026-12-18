@@ -152,6 +152,36 @@ public sealed class FleetDesignsTests
         far.Row.Title.ShouldBe("Theirs");
     }
 
+    // PIL1998 R1.2: a read is over before its redraw runs, so a forced ask made from inside the redraw is never skipped as busy.
+    [Fact]
+    public async Task AForcedAskFromInsideARedrawIsNotSkippedAsBusy()
+    {
+        var fleet = new Fleet();
+        var sent = new SemaphoreSlim(0);
+        DesignReads? reads = null;
+        var asked = 0;
+        reads = new DesignReads(null, "gui", () =>
+        {
+            if (Interlocked.Increment(ref asked) == 1)
+            {
+                reads?.AskList(force: true);
+            }
+        })
+        {
+            Filter = new NodeFilter { Choices = [Se1] },
+            Time = fleet.Clock,
+            Send = (c, _) =>
+            {
+                sent.Release();
+                return Task.FromResult(ResponseEnvelope<CommandResult>.Ok(Fleet.Result(c) with { Designs = new DesignList { Rows = fleet.HereRows } }));
+            },
+        };
+
+        reads.AskList(force: true);
+        (await sent.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeTrue("the first read was sent");
+        (await sent.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeTrue("the forced ask from inside the redraw was sent, not skipped as busy");
+    }
+
     [Fact]
     public async Task ANodeNeverReadSaysSo()
     {
