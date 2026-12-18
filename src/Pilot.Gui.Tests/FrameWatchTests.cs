@@ -439,7 +439,7 @@ public partial class FrameWatchTests
     {
         public List<string> Texts { get; } = [];
 
-        public override void DrawText(ReadOnlySpan<char> text, string fontFamily, float fontSize, DIR.Lib.RGBAColor32 fontColor, in DIR.Lib.RectInt layout,
+        public override void DrawText(ReadOnlySpan<char> text, string fontFamily, float fontSize, RGBAColor32 fontColor, in DIR.Lib.RectInt layout,
             DIR.Lib.TextAlign horizAlignment = DIR.Lib.TextAlign.Center, DIR.Lib.TextAlign vertAlignment = DIR.Lib.TextAlign.Near) => Texts.Add(text.ToString());
     }
 
@@ -519,7 +519,7 @@ public partial class FrameWatchTests
         var pages = new FleetPages(data.Sessions, data.Flights, data.Jobs, [.. data.Jobs.Lines.Select(l => l.Row)], data.Cards, data.Repos, summaries, data.Machines, data.PullRequests, ideas);
 
         using var renderer = new DrawnText(1600, 900);
-        var chrome = new PilotChrome<DIR.Lib.RgbaImage>(renderer, new SessionsView<DIR.Lib.RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
         chrome.Play.ShowEverything();
         chrome.Nodes.Choices = data.Nodes;
         chrome.Summaries.Shelf = summaries;

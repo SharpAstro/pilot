@@ -4,9 +4,9 @@
     <!-- The SharpAstro stack floats within a minor, as tianwen pins it: CI publishes each run as a new patch. -->
     <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
     <!-- One variable for the Codecs repo's packages (Png, Jpeg, Webp), which are published together. CI passes the exact version
-         build/codecs_version.py chose (-p:SharpAstroCodecsVersion=3.45.2521, say), the newest one nuget.org serves complete, so a half-served
+         build/codecs_version.py chose (-p:SharpAstroCodecsVersion=4.1.2671, say), the newest one nuget.org serves complete, so a half-served
          push never reaches a restore (pilot #1813); a local build floats on this wildcard. -->
-    <SharpAstroCodecsVersion>3.45.*</SharpAstroCodecsVersion>
+    <SharpAstroCodecsVersion>4.1.*</SharpAstroCodecsVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
@@ -89,15 +89,20 @@
     <!-- SharpAstro.Console 6.6.3831 (from 6.0.3641; both twins together): 6.5 fixed Console.Lib #78 and #108 (EmptyRows and SolidStrip skip scroll
          viewports and what a viewport cuts), and 6.6 draws triangles and the text cursor in characters every terminal font has (#103).
          CellLayout.Paint and CellInputSurface clip to a scroll viewport themselves, so TerminalFrame.Clip keeps a cut node's arranged bounds. -->
-    <PackageVersion Include="SharpAstro.Console" Version="6.6.3831" />
-    <PackageVersion Include="SharpAstro.Console.Debug" Version="6.6.3831" />
-    <PackageVersion Include="SharpAstro.DIR" Version="12.6.15461" />
-    <PackageVersion Include="SharpAstro.DIR.Debug" Version="12.6.15461" />
+    <!-- DIR 14.0.15771, Console 7.0.3871 and SdlVulkan 9.0.6991 (from 12.6, 6.6 and 8.0; all twins together, since a 12.x-built Console or SdlVulkan does not load beside DIR 13 or 14;
+         PIL1961): 13.0 moved RgbaImage, RGBAColor32 and the glyph types to SharpAstro.Raster and SharpAstro.Fonts with no type forwarding, so each project
+         naming one carries a Using of SharpAstro.Raster; 13.1 (SharpAstro/DIR.Lib#435) starts a selection only on a press inside the node WithSelection laid;
+         12.7 (SharpAstro/DIR.Lib#430) is the Night Segmented ink; 14.0 takes Codecs 4.0 and Fonts 3.0 (no API change for pilot). Console 7.0 is built on
+         Codecs 4.1.2671, which SharpAstroCodecsVersion follows. The older notes stay as history. -->
+    <PackageVersion Include="SharpAstro.Console" Version="7.0.3871" />
+    <PackageVersion Include="SharpAstro.Console.Debug" Version="7.0.3871" />
+    <PackageVersion Include="SharpAstro.DIR" Version="14.0.15771" />
+    <PackageVersion Include="SharpAstro.DIR.Debug" Version="14.0.15771" />
     <!-- Pilot.Contracts takes it (PIL1703): HtmlPrototype, a design written in HTML and CSS. -->
-    <PackageVersion Include="SharpAstro.DIR.Html" Version="12.6.15461" />
+    <PackageVersion Include="SharpAstro.DIR.Html" Version="14.0.15771" />
     <!-- Pilot.Gui.Tests takes it (PIL1735): HandMadeTextButtonScan, the shared scan of EveryTextButtonIsABuilderButtonTests (SharpAstro/DIR.Lib#395).
          It rides the DIR.Lib pin above (same version, 11.139). -->
-    <PackageVersion Include="SharpAstro.DIR.Testing" Version="12.6.15461" />
+    <PackageVersion Include="SharpAstro.DIR.Testing" Version="14.0.15771" />
     <PackageVersion Include="SharpAstro.LAN" Version="3.0.*" />
     <!-- SharpAstro.Node and SharpAstro.Node.Hosting are Node.Lib and Node.Lib.Hosting under the org prefix (SharpAstro/.github#20): 2.0 is
          1.6 under the new ids, nothing else changed (the assemblies and the Node.Lib namespaces are the same). LAN.Lib is
@@ -105,8 +110,8 @@
          Pinned to 2.1.441 (NuGet resolves a range to its lowest version, so this does not float); it carries 2.1's OwnProcess.JobObject() and OwnProcess.Cgroup(), the node's own job and cgroup reads (SharpAstro/.github#19), and 1.6.411's DetachedOptions, DetachedProcess.TryEndGroup, DetachedReport and ProcessIoAccounting (SharpAstro/Node.Lib#18). 1.5.341 brought 1.5's ProcessLimits.Idle and ContainedLimit.Idle (SharpAstro/Node.Lib#13, PR SharpAstro/Node.Lib#14): on Windows the idle class through the job's priority-class limit, set while the child is still suspended, plus low memory priority; Linux nice 19 and ionice -c3; macOS taskpolicy -b; a process is never raised and the class is read back, so the report says Applied only when it held. 1.4 and earlier brought: ContainedProcess.Exited and WaitForExitAsync wait on the launch's one exit task (SharpAstro/Node.Lib#11), which pilot's ProcessContainment waits go through. It keeps the ended-after-exit read stream (1.3.231) and the process-creation-lock fix NOD7 of 1.3.261. The per-user node's socket location, lock, Kestrel hosting, event queue and ring buffer (SharpAstro/Node.Lib), shared with tianwen. -->
     <PackageVersion Include="SharpAstro.Node" Version="[2.1.441,2.2)" />
     <PackageVersion Include="SharpAstro.Node.Hosting" Version="[2.1.441,2.2)" />
-    <PackageVersion Include="SharpAstro.SdlVulkan" Version="8.0.6651" />
-    <PackageVersion Include="SharpAstro.SdlVulkan.Debug" Version="8.0.6651" />
+    <PackageVersion Include="SharpAstro.SdlVulkan" Version="9.0.6991" />
+    <PackageVersion Include="SharpAstro.SdlVulkan.Debug" Version="9.0.6991" />
     <!-- 1.9.491 (from 1.9.471): SharpAstro.Console 6.0.3641 depends on it, and an exact pin below a dependency's floor fails restore with
          NU1605. 1.9.471 (from 1.9.431) brought DesktopAccent, DesktopAppearance (light/dark) and DesktopTextScale, live and read through one
          DesktopSettings (SharpAstro/AppShell#14, #15), which Pilot.Gui's SystemAccent and Pilot.Buddy's BuddyTheme use instead of reading the
