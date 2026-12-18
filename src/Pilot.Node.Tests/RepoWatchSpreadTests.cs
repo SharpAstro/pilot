@@ -197,7 +197,7 @@ public sealed class RepoWatchSpreadTests : IDisposable
             Repos = [.. names.Select(n => new RepoStatus
             {
                 Name = n, Path = PathOf(n), GitHub = $"SharpAstro/{n}", Tracked = true, UpdatedAt = now,
-                PullRequests = [new PullRequestStatus { Number = 7, Title = $"restored {n}", Head = "feat/r" }],
+                PullRequests = [GhAnswers.OpenPullRequest(number: 7, title: $"restored {n}", head: "feat/r")],
                 GitHubReadAt = n == stale ? now - interval * 7 : n == oldRow ? null : now - TimeSpan.FromMinutes(10),
             })],
         });
