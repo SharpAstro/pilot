@@ -283,7 +283,7 @@ internal sealed partial class IdeasView<TSurface>
         var parts = new List<Layout.Node> { ItemHead(item, compact) };
         if (idea is not null)
         {
-            parts.AddRange(IdeaDesignMark<TSurface>.Links(idea, "ideas:design", P, Link, Tint.Hover, OnDesign, Send is null ? null : link => Run(() => UnlinkDesignAsync(idea, link.Id), $"unlink {link.Id} from {idea.Id}")));
+            parts.AddRange(IdeaDesignMark<TSurface>.Links(idea, "ideas:design", P, Link, Tint.Hover, DesignOpener, Send is null ? null : link => Run(() => UnlinkDesignAsync(idea, link.Id), $"unlink {link.Id} from {idea.Id}")));
             parts.AddRange(DesignNotices(idea));
         }
         var meta = string.Join(" · ", new[] { item.Repo.Length > 0 ? item.Repo : null, item.Age.Length > 0 ? $"{item.Age} ago" : null, item.Who.Length > 0 ? $"by {item.Who}" : null }.OfType<string>());
@@ -327,7 +327,7 @@ internal sealed partial class IdeasView<TSurface>
         {
             parts.Add(Layout.Builder.Text(PriorityChip(level), 12f, PriorityColour(level)).Selectable().WAuto().WithTooltip("The issue's Priority field on GitHub"));
         }
-        if (item.Idea is { } marked && IdeaDesignMark<TSurface>.Chip(marked, "ideas:design", P, Link, Tint.Hover, OnDesign, designs: false) is { } mark)
+        if (item.Idea is { } marked && IdeaDesignMark<TSurface>.Chip(marked, "ideas:design", P, Link, Tint.Hover, DesignOpener, designs: false) is { } mark)
         {
             parts.Add(mark);
         }
@@ -363,9 +363,10 @@ internal sealed partial class IdeasView<TSurface>
         var idea = item.Idea;
         var flown = FlightCodeOf(item) is not null;
         var ready = !flown && ReadinessOf(item) is { Ready: true };
-        if (OnChatAbout is { } chat)
+        if (OnChatAbout is not null)
         {
-            yield return Layout.Builder.Button(CardsView<TSurface>.ChatAboutLabel, Layout.ButtonKind.Standard, () => chat(ChatAboutText(item)), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:chat:{item.Key}"));
+            // Read when pressed, not captured: a kept row outlives the delegate the host gave at the frame it was built.
+            yield return Layout.Builder.Button(CardsView<TSurface>.ChatAboutLabel, Layout.ButtonKind.Standard, () => OnChatAbout?.Invoke(ChatAboutText(item)), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:chat:{item.Key}"));
         }
         if (idea is not null)
         {

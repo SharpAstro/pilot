@@ -60,6 +60,9 @@ internal sealed partial class IdeasView<TSurface>
     private sealed record TreeKey(ItemContent Item, bool Odd, bool Selected, bool Dragging, bool Grip, string Columns, string? Flight, IssueReadiness? Readiness, int Handlers,
         Same Palette, Same Current, Same Theme);
 
+    // The host's design opener as a handler that reads OnDesign when it runs: a kept row must not hold the delegate of the frame it was built in.
+    private Action<string>? DesignOpener => OnDesign is null ? null : id => OnDesign?.Invoke(id);
+
     private int HandlersOf() =>
         (Send is not null ? 1 : 0) | (OnChatAbout is not null ? 2 : 0) | (OnDesign is not null ? 4 : 0) | (OnFlight is not null ? 8 : 0) | (OnOpen is not null ? 16 : 0) | (Cells ? 32 : 0);
 

@@ -201,7 +201,7 @@ internal sealed partial class IdeasView<TSurface>
             title.Add(grip);
         }
         title.Add(Layout.Builder.Text(Marked(item), 12f, Link).Selectable().WAuto());
-        if (item.Idea is { } marked && IdeaDesignMark<TSurface>.Chip(marked, "ideas:tree-design", P, Link, Tint.Hover, OnDesign) is { } mark)
+        if (item.Idea is { } marked && IdeaDesignMark<TSurface>.Chip(marked, "ideas:tree-design", P, Link, Tint.Hover, DesignOpener) is { } mark)
         {
             title.Add(mark);
         }
