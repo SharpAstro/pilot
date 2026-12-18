@@ -127,7 +127,7 @@ public sealed class SummaryFollower(NodeState state, Summaries summaries, TimePr
             await Error.WriteLineAsync($"summary follower: the summary call did not make one: {error}");
             if (state.Summaries().FirstOrDefault(s => s.Scope == SummaryRow.FleetScope) is { } fleet)
             {
-                state.PutSummary(fleet with { NotFollowing = $"the summary call failed: {error.StartsWith(Summaries.FailurePrefix, StringComparison.Ordinal) ? error[Summaries.FailurePrefix.Length..] : error}" });
+                state.PutSummary(fleet with { NotFollowing = $"the summary call failed: {(error.StartsWith(Summaries.FailurePrefix, StringComparison.Ordinal) ? error[Summaries.FailurePrefix.Length..] : error)}" });
             }
         }
     }
