@@ -311,7 +311,7 @@ public sealed class FleetDesignsPageTests
     [Theory]
     [InlineData(100, 30)]
     [InlineData(160, 44)]
-    public void CapturesOfTheFleetListInPilotTui(int columns, int rows)
+    public async Task CapturesOfTheFleetListInPilotTui(int columns, int rows)
     {
         using var host = new Host(true, columns, rows);
         var chrome = host.Make();
@@ -322,6 +322,7 @@ public sealed class FleetDesignsPageTests
 
         // Another node's design, open (the Done-when of the designs page): kept beside the list.
         var page = PageData.DesignsFor("sample", Now).Open.ShouldNotBeNull() with { Node = De1 };
+        await PageData.OpenDesignChat(chrome.Designs, $"{De1.Key}/DSN-1", PageData.DesignChatPage());
         var openCells = host.Cells(chrome, TwoNodes(open: page));
         var openText = CellLayout.Describe(openCells) + "\n" + string.Join("\n", Said(openCells.Select(a => a.Node)));
         openText.ShouldContain("Home");
