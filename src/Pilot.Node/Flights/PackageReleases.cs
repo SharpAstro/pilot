@@ -22,7 +22,10 @@ public sealed partial class PackageReleases(IGit git, INuGetFeed feed, TimeProvi
 
     /// <summary>
     /// Whether <paramref name="consumer"/> waits for the package <paramref name="id"/> that <paramref name="producer"/> releases:
-    /// it flies in another repo, whose projects or central package versions name the package (as <c>Include</c> or <c>Update</c>).
+    /// it flies in another repo, whose projects or central package versions name the package as the <c>Include</c> or <c>Update</c>
+    /// of a <c>PackageReference</c> or <c>PackageVersion</c> (name and attribute in any case; a value is a <c>;</c> list). A
+    /// <c>SiblingReference</c>'s <c>Repo</c> or <c>Project</c>, a property value, a comment or a file that is no XML never counts
+    /// (pilot #1958: DIR.Lib passed as used through <c>Repo="DIR.Lib"</c>). A grep for the id in quotes is only the cheap filter.
     /// </summary>
     public async Task<bool> ConsumesAsync(FlightRow consumer, FlightRow producer, string id, CancellationToken cancellationToken)
     {
@@ -32,7 +35,38 @@ public sealed partial class PackageReleases(IGit git, INuGetFeed feed, TimeProvi
         }
         var cwd = Directory.Exists(consumer.Worktree) ? consumer.Worktree : consumer.RepoPath;
         var found = await git.RunAsync(["grep", "-l", "-i", "-F", "-e", $"\"{id}\"", "-e", $"'{id}'", "HEAD", "--", "*.csproj", "*.props", "*.targets"], cwd, cancellationToken);
-        return found.Ok && found.Output.Trim().Length > 0;
+        if (!found.Ok)
+        {
+            return false;
+        }
+        foreach (var line in found.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var path = line.StartsWith("HEAD:", StringComparison.Ordinal) ? line["HEAD:".Length..] : line;
+            if (await ShowAsync(cwd, "HEAD", path, cancellationToken) is { } text && ReferencesPackage(text, id))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Whether <paramref name="xml"/> has a PackageReference or PackageVersion whose Include or Update names <paramref name="id"/>.</summary>
+    internal static bool ReferencesPackage(string xml, string id)
+    {
+        XDocument doc;
+        try
+        {
+            doc = XDocument.Parse(xml);
+        }
+        catch (System.Xml.XmlException)
+        {
+            return false;
+        }
+        return doc.Descendants().Any(e =>
+            (string.Equals(e.Name.LocalName, "PackageReference", StringComparison.OrdinalIgnoreCase) || string.Equals(e.Name.LocalName, "PackageVersion", StringComparison.OrdinalIgnoreCase))
+            && e.Attributes().Any(a =>
+                (string.Equals(a.Name.LocalName, "Include", StringComparison.OrdinalIgnoreCase) || string.Equals(a.Name.LocalName, "Update", StringComparison.OrdinalIgnoreCase))
+                && a.Value.Split(';', StringSplitOptions.TrimEntries).Contains(id, StringComparer.OrdinalIgnoreCase)));
     }
 
     private static bool SameRepo(FlightRow a, FlightRow b) =>

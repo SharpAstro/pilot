@@ -214,6 +214,127 @@ public sealed class PackageReleasedTests : PackageWaitTestsBase
         PackageReleases.TwinsOf("<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup Condition=\"'$(DebugTwin)' == 'true'\"><PackageId>A.Debug</PackageId></PropertyGroup></Project>").ShouldBeEmpty();
     }
 
+    // #1958: pilot's own projects name DIR.Lib as <SiblingReference Include="SharpAstro.DIR" Repo="DIR.Lib" />, so "DIR.Lib" in quotes is no reference.
+    [Fact]
+    public async Task AConsumerThatNamesTheProducersIdOnlyAsASiblingReferenceRepoWaitsForNothing()
+    {
+        MakeRepoAReleaser();
+        File.WriteAllText(Path.Combine(Consumer, "src", "App", "App.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><SiblingReference Include=\"Other.Id\" Repo=\"Drawboard.Core\" /></ItemGroup></Project>\n");
+        Commit(Consumer, "names the producer only as a repo");
+        _feed.Publish("Drawboard.Core", "1.2.5");
+        var node = NewRig();
+        await TwoConnectedFlights(node);
+
+        await LandProducer(node);
+
+        var consumer = Flight(node, "SDL2");
+        consumer.PackageWaits.ShouldBeEmpty();
+        consumer.State.ShouldNotBe(FlightState.Held);
+    }
+
+    [Fact]
+    public async Task APackageNamedOnlyInACommentOrAPropertyOrAnotherElementIsNoReference()
+    {
+        MakeRepoAReleaser();
+        File.WriteAllText(Path.Combine(Consumer, "src", "App", "App.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><!-- <PackageReference Include=\"Drawboard.Core\" /> --><PropertyGroup><Used>\"Drawboard.Core\"</Used></PropertyGroup>"
+            + "<ItemGroup><Compile Include=\"Drawboard.Core\" /><PackageReference Include=\"Other.Id\" Version=\"Drawboard.Core\" /></ItemGroup></Project>\n");
+        Commit(Consumer, "mentions it, references it not");
+        _feed.Publish("Drawboard.Core", "1.2.5");
+        var node = NewRig();
+        await TwoConnectedFlights(node);
+
+        await LandProducer(node);
+
+        Flight(node, "SDL2").PackageWaits.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnUpdateItemOrASemicolonListInAnyCaseIsAReference()
+    {
+        MakeRepoAReleaser();
+        File.WriteAllText(Path.Combine(Consumer, "src", "App", "App.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><packagereference UPDATE=\" Other.Id ; drawboard.core \" /></ItemGroup></Project>\n");
+        Commit(Consumer, "updates it");
+        _feed.Publish("Drawboard.Core", "1.2.5");
+        var node = NewRig();
+        await TwoConnectedFlights(node);
+
+        await LandProducer(node);
+
+        Flight(node, "SDL2").PackageWaits.ShouldHaveSingleItem().Id.ShouldBe("Drawboard.Core");
+    }
+
+    // The issue's Done-when: DIR.Lib on line 12.5 (PackageID, a DebugTwin group, the twin's pack step), a consumer shaped as pilot.
+    [Fact]
+    public async Task ADirLibShapedProducerGivesAPilotShapedConsumerWaitsForBothSharpAstroIdsAndItFliesOnceBothAreUp()
+    {
+        MakeRepoAReleaser("12.5");
+        Directory.CreateDirectory(Path.Combine(Repo, "src", "DIR.Lib"));
+        File.WriteAllText(Path.Combine(Repo, "src", "DIR.Lib", "DIR.Lib.csproj"), $"<Project Sdk=\"Microsoft.NET.Sdk\">{DirLibMain}{DirLibTwin}</Project>\n");
+        WriteWorkflow(Repo, PublishWorkflow.Replace("    - run: dotnet nuget push",
+            "    - run: dotnet pack src/DIR.Lib/DIR.Lib.csproj -c Debug -p:DebugTwin=true -p:GeneratePackageOnBuild=false -o artifacts/debug-twin\n    - run: dotnet nuget push"));
+        Commit(Repo, "DIR.Lib shaped");
+        File.Delete(Path.Combine(Consumer, "src", "App", "App.csproj"));
+        File.WriteAllText(Path.Combine(Consumer, "Directory.Packages.props"),
+            "<Project><ItemGroup><PackageVersion Include=\"SharpAstro.DIR\" Version=\"12.4.1\" /><PackageVersion Include=\"SharpAstro.DIR.Debug\" Version=\"12.4.1\" /></ItemGroup></Project>\n");
+        Directory.CreateDirectory(Path.Combine(Consumer, "src", "Pilot"));
+        File.WriteAllText(Path.Combine(Consumer, "src", "Pilot", "Pilot.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><SiblingReference Include=\"SharpAstro.DIR\" Repo=\"DIR.Lib\" /></ItemGroup></Project>\n");
+        Commit(Consumer, "pilot shaped");
+        _feed.Publish("DIR.Lib", "11.140.14801");
+        _feed.Publish("SharpAstro.DIR", "12.4.14000");
+        _feed.Publish("SharpAstro.DIR.Debug", "12.4.14000");
+        var node = NewRig();
+        await TwoConnectedFlights(node);
+
+        await LandProducer(node);
+
+        var waiting = Flight(node, "SDL2");
+        waiting.State.ShouldBe(FlightState.Held);
+        waiting.PackageWaits.Select(w => (w.Id, w.Line)).Order().ShouldBe([("SharpAstro.DIR", "12.5"), ("SharpAstro.DIR.Debug", "12.5")]);
+        waiting.PackageWaits.ShouldNotContain(w => w.Id == "DIR.Lib");
+
+        _feed.Publish("SharpAstro.DIR", "12.5.15371");
+        _feed.Publish("SharpAstro.DIR.Debug", "12.5.15371");
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await node.Watch.LookAsync(Ct);
+
+        var flying = Flight(node, "SDL2");
+        flying.State.ShouldBe(FlightState.Flying);
+        flying.PackageWaits.ShouldBeEmpty();
+        flying.PackagePins.Select(p => (p.Id, p.Version)).Order().ShouldBe([("SharpAstro.DIR", "12.5.15371"), ("SharpAstro.DIR.Debug", "12.5.15371")]);
+    }
+
+    // PIL863: DIR.Lib's wait for 12.5 while nuget.org had only 11.140 of the id; its run succeeded and the wait was ended by hand at 27 min.
+    [Fact]
+    public async Task AWaitForAnIdNuGetHasOnlyInAnOlderLineRingsNoCardAt27MinutesAfterTheRunAndOneCardPastTheGrace()
+    {
+        MakeRepoAReleaser("12.5");
+        _feed.Publish("Drawboard.Core", "11.140.14801");
+        var node = NewRig();
+        await TwoConnectedFlights(node);
+        await LandProducer(node);
+        var completed = Start.AddMinutes(1);
+        _github.Runs[MergeCommit] = [RunOf("success", completed)];
+
+        // 27 minutes after the run concluded: inside PublishGrace (30 min), no card.
+        _time.Advance(completed.AddMinutes(27) - _time.GetUtcNow());
+        await node.Watch.LookAsync(Ct);
+        node.State.Cards().ShouldNotContain(c => c.Kind == PackageWatch.LateKind);
+
+        // Past it, after the look backoff (1 min doubling to 10 min): exactly one card, saying nothing of the line is published.
+        for (var i = 0; i < 3; i++)
+        {
+            _time.Advance(TimeSpan.FromMinutes(11));
+            await node.Watch.LookAsync(Ct);
+        }
+        var card = node.State.Cards().Where(c => c.Kind == PackageWatch.LateKind).ShouldHaveSingleItem();
+        card.Detail.ShouldNotBeNull().ShouldContain("concluded success");
+        card.Detail.ShouldContain("latest published: none of 12.5");
+    }
+
     [Fact]
     public void WhatEachPackStepSetsToTrueIsCarriedForItsProjects()
     {
