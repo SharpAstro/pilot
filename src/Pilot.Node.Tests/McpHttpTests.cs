@@ -242,6 +242,8 @@ public sealed class McpHttpTests : IDisposable
         var callers = new CommandCallers(new FakeProcessTable(), TimeProvider.System);
         var time = new TimerTime(DateTimeOffset.UnixEpoch);
         var http = new McpHttp(new NodeOptions(Path.Combine(_folder.FullName, "node.sock"), _folder.FullName, McpPort: NodeWire.DefaultMcpPort), _state, NullLogger<McpHttp>.Instance) { Time = time };
+        // A session that has initialized: its stream starts with no tools/list_changed, as the node has not changed.
+        await PostAsync(http, Initialize, http.TokenFor("se1-x"));
         using var open = new Open(http, "se1-x", callers);
 
         (await open.NextAsync()).ShouldBe(": open\n\n");
@@ -260,6 +262,7 @@ public sealed class McpHttpTests : IDisposable
     [Fact]
     public async Task ASecondGetForTheSameSessionReplacesTheFirstAndOnlyTheNewestIsHeldOpen()
     {
+        await AnswerAsync(Request(Initialize, _http.TokenFor("se1-x")));
         using var first = new Open(_http, "se1-x");
         await first.NextAsync();
         using var second = new Open(_http, "se1-x");
@@ -338,6 +341,8 @@ public sealed class McpHttpTests : IDisposable
         JsonDocument.Parse(subscribed).RootElement.TryGetProperty("result", out _).ShouldBeTrue(subscribed);
 
         // The notice goes to the session that subscribed and to no other one that has a stream open.
+        await PostAsync(http, Initialize, token);
+        await PostAsync(http, Initialize, http.TokenFor("se1-b"));
         using var a = new Open(http, "se1-a");
         using var b = new Open(http, "se1-b");
         await a.NextAsync();
