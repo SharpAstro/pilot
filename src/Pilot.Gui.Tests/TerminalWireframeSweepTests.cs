@@ -381,9 +381,7 @@ public static class TerminalWireframeSweepTests
     /// whole ended the rest. Add to it only a finding that is the rule's fault rather than the page's, with a comment saying why; a real fault in pilot's own page is fixed, not listed.
     /// A listed entry that no longer occurs fails its case, so the list can only shrink.
     /// </summary>
-    internal static readonly (string Case, string Rule, string What)[] Baseline =
-    [
-];
+    internal static readonly (string Case, string Rule, string What)[] Baseline = [];
 }
 
 // One class a size and state, so xunit runs them in parallel.
@@ -518,6 +516,40 @@ public sealed class TerminalWireframeRegressionTests
         var clear = JudgeBar(BarStates.Over, pageFaultOnRight: false, panelFault: false);
         TerminalWireframeSweepTests.OpenBar(clear.Frame).ShouldNotBeNull(_tree);
         Doubled(clear.Judged).Any(f => f.Where.Y >= 4 && f.Where.X < 30).ShouldBeTrue(Describe(clear.Judged));
+    }
+
+    // A page whose fault (Faulty, 160 units wide) starts at the given cell column, four rows below the bar's top.
+    private static Layout.Node PageWithFaultAt(int column) => Layout.Builder.VStack(
+        Layout.Builder.Text("A page title", 14f, Palette.Current.Bright).WStar().RowH(16f),
+        Layout.Builder.Spacer().HFixed(64f),
+        Layout.Builder.HStack(Layout.Builder.Spacer().WFixed(column * 8f).HStar(), Faulty(160f), Layout.Builder.Spacer().WStar().HStar()).WStar().HAuto(),
+        Layout.Builder.Spacer().HStar()).Bg(Palette.Current.Ground).WStar().HStar();
+
+    private static CellWireframeResult JudgeBarWith(Layout.Node page, out CellWireframeFrame frame)
+    {
+        var host = new NotificationsHost { State = BarStates.Over };
+        var arranged = TerminalFrame.Build(Entries().RowH(16f).Bg(Palette.Current.Ground), page, Layout.Builder.VStack(Layout.Builder.Text("Nothing for you", 14f, Palette.Current.Bright).WStar().RowH(16f), Layout.Builder.Spacer().HStar()).WStar().HStar(), 80, 24, CellMeasureContext.PixelAuthored, null, (host, PilotPage.Home));
+        _tree = string.Join('\n', arranged.Select(a => $"{new string(' ', a.Depth)}{a.Bounds.X},{a.Bounds.Y} {a.Bounds.Width}x{a.Bounds.Height} {((a.Node as Layout.Node.Leaf)?.Content as Layout.Content.Text)?.Value}"));
+        frame = TerminalWireframeSweepTests.Record(arranged, 80, 24);
+        return TerminalWireframeSweepTests.Check(frame);
+    }
+
+    [Fact]
+    public void TheCoverRuleAtTheBarsEdgeHidesAFaultThatReachesUnderItAndKeepsOneThatEndsAtIt()
+    {
+        JudgeBarWith(PageWithFaultAt(0), out var probe);
+        var barX = (int)(TerminalWireframeSweepTests.OpenBar(probe) ?? throw new InvalidOperationException("the open bar was not found")).Rect.X;
+        // The fault's own width in cells, as the raw check finds it (not assumed from the units).
+        var width = (int)Doubled(CellWireframe.CheckCells(probe)).First(f => f.Where.Y >= 4).Where.Width;
+        barX.ShouldBeGreaterThan(width, "the bar leaves room for the fault left of it: " + _tree);
+
+        // Ends exactly at the bar's left edge: nothing of it is under the bar, so the rule must not hide it.
+        var flush = JudgeBarWith(PageWithFaultAt(barX - width), out _);
+        Doubled(flush).Any(f => f.Where.Y >= 4).ShouldBeTrue("a fault ending at the bar's edge stays judged: " + Describe(flush));
+
+        // Reaches one cell under the bar: its bounds overlap the bar, so the rule hides it (coarse by design: the fact is the page's, laid before the bar).
+        var under = JudgeBarWith(PageWithFaultAt(barX - width + 1), out _);
+        Doubled(under).Any(f => f.Where.Y >= 4).ShouldBeFalse("a fault reaching under the bar is covered: " + Describe(under));
     }
 
     [Fact]
