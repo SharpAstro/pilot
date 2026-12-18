@@ -300,7 +300,7 @@ public static partial class CardSummaries
             StartGate.WeekKind => "The 7-day usage window is largely spent. Pause flights by hand if the week should last; nothing is stopped by itself.",
             RemovalQueueStart.Kind => "Folders of landed flights or closed reviews are still held open by Windows. The node removes them once they are let go; close whatever holds them.",
             JobRunner.IdleKind => "A job holds the machine's slot but uses almost no CPU. Cancel it if it is only waiting; its owner can wait with pilot leg wait.",
-            JobRunner.LongJobKind => "A job has held the machine's slot for over 20 minutes while others wait. The card's choice cancels it; leave it if the run is worth the wait.",
+            JobRunner.LongJobKind => "A job has held the machine's slot for over 20 minutes while a job it holds back has waited over 20 minutes. The card's choice cancels it; leave it if the run is worth the wait.",
             BenchRun.CardKind => "A benchmark ended and its tables are on the card, per ref. Read them, then dismiss it; nothing is waiting on you.",
             BenchRun.LeftBehindKind => "A benchmark ended but git could not remove some of its worktrees, each named on the card with why. Held ones are in the node's removal queue, which tries again at its next start. Nothing to do.",
             JobRunner.BenchBusyKind => "A queued benchmark has waited over half an hour for a quiet CPU. The card names what holds it; cancel the job or let it keep waiting.",

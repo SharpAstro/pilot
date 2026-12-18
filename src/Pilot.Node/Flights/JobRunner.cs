@@ -86,10 +86,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>How long a queued benchmark waits for a quiet CPU before its owner is rung and told why the CPU is busy.</summary>
     public TimeSpan BenchQuietWait { get; set; } = TimeSpan.FromMinutes(30);
 
-    /// <summary>The Ring card for a running job that has held its slot past <see cref="LongJobWindow"/> while others wait behind it (#895).</summary>
+    /// <summary>The Ring card for a running job that has held its slot past <see cref="LongJobWindow"/> while a queued job that waited past the window is held by it (#895, #1919).</summary>
     public const string LongJobKind = "job-long";
 
-    /// <summary>How long a running job (not a benchmark) may hold its slot while another waits before one Ring card offers to cancel it.</summary>
+    /// <summary>
+    /// How long a running job (not a benchmark) may hold its slot, and how long a queued job it holds may wait (counted from its QueuedAt),
+    /// before one Ring card offers to cancel the running job. Both must pass: a waiter that starts sooner raises nothing.
+    /// </summary>
     public TimeSpan LongJobWindow { get; set; } = TimeSpan.FromMinutes(20);
 
     // Jobs a long-job card was raised for: once per job, across restarts (seeded from the stored cards at recovery, PIL1907).
@@ -1420,7 +1423,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public string? GuiWhy() => GuiSlots <= 0 ? "the GUI lane is off (gui-slots is 0)" : DesktopProbe();
 
     /// <summary>Why a GUI job waits for the GUI slot, naming the GUI jobs ahead of it; null for an ordinary job or when a slot is free.</summary>
-    private string? GuiHold(JobRow job)
+    private string? GuiHold(JobRow job) => GuiWait(job)?.Text;
+
+    private Hold? GuiWait(JobRow job)
     {
         if (job.Gui != true)
         {
@@ -1432,7 +1437,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             return null;
         }
         var ahead = string.Join(", ", running.Select(j => j.Owner is { Length: > 0 } ? $"{j.Id} ({j.OwnerName ?? j.Owner})" : j.Id));
-        return $"waiting for the GUI slot: GUI job {ahead} has the window; other jobs run meanwhile";
+        return new Hold($"waiting for the GUI slot: GUI job {ahead} has the window; other jobs run meanwhile", [.. running.Select(j => j.Id)]);
     }
 
     /// <summary>The git a refusal's suggested filter reads the flight's changes through; a test puts its own.</summary>
@@ -1836,9 +1841,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 // Its hand-over is still behind this in the channel: cancel it when it comes.
                 _withdrawnEarly[withdrawn.Id] = (withdrawn.Who, withdrawn.Dropped);
                 break;
-            case Adopted adopted when _queue.FindIndex(j => j.Id == adopted.Id) is var waits and >= 0:
+            case Adopted adopted when _queue.FindIndex(j => j.Id == adopted.Id) is var slot and >= 0:
                 // The waiting copy takes its new owner; the pass below puts it, and the start puts it from this copy.
-                _queue[waits] = adopted.Apply(_queue[waits]);
+                _queue[slot] = adopted.Apply(_queue[slot]);
                 break;
             case Adopted adopted when _running.ContainsKey(adopted.Id):
                 // It started from the copy that still had the predecessor: put the new owner again on the fresh row.
@@ -1866,7 +1871,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var now = time.GetUtcNow();
         // Benchmarks go by their own rule, so only the other jobs ahead count towards a priority reason.
         // Each wait is worked out once per dispatch and shared by the steps and BehindHeld.
-        var whys = _queue.Select(j => WhyWait(j)).ToList();
+        var holds = _queue.Select(j => WaitOf(j)).ToList();
+        var whys = holds.Select(w => w?.Text).ToList();
         var idleSince = TrackHoldIdle(now);
         var ranks = _queue.Select(j => j.Kind == JobKind.Bench ? (int?)null : JobOrder.RankOf(j, flights, admission, now)).ToList();
         for (var i = 0; i < _queue.Count; i++)
@@ -1889,7 +1895,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
 
         CheckIdle();
-        CheckLongJob();
+        CheckLongJob(holds);
         CheckBenchBusy();
     }
 
@@ -1918,11 +1924,15 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         && WhyWait(job, ignoreSibling: true, ignoreBuild: true, ignoreHolds: true) is null;
 
     /// <summary>
-    /// A running job (not a benchmark) that has held its slot past <see cref="LongJobWindow"/> while another job is queued raises one
-    /// Ring card, once per job, whose choice cancels it. The card closes when the job ends or the queue empties. Once per job holds
-    /// across a node restart: recovery seeds the set from the stored cards.
+    /// A running job (not a benchmark) that has held its slot past <see cref="LongJobWindow"/> raises one Ring card, once per job, whose
+    /// choice cancels it, when a queued job has itself waited past the window (counted from its QueuedAt) and the running job is part of
+    /// what holds that waiter (<see cref="Holds"/>). The card says how long the longest such waiter has waited and names only those
+    /// waiters. A short waiter, or one the job does not hold, raises nothing and does not use up the job's one ring. The card closes
+    /// when the job ends, or when no queued row has waited past the window, judged by time alone on the state's local rows (a restarted
+    /// node looks before the carried rows are handed over, and a hold can change from look to look while a closed card never rings
+    /// again). Once per job holds across a node restart: recovery seeds the set from the stored cards.
     /// </summary>
-    private void CheckLongJob()
+    private void CheckLongJob(List<Hold?> waits)
     {
         var now = time.GetUtcNow();
         foreach (var told in _longJobTold.Keys.Where(id => !_running.ContainsKey(id)).ToList())
@@ -1930,22 +1940,20 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             _longJobTold.TryRemove(told, out _);
             state.CloseCardsAbout(Verbs.JobTarget(told), "the job ended", LongJobKind);
         }
-        // A look can reach the dispatcher before a carried job's HandedOver, when _queue is empty though a row waits: that is no
-        // reason to close a card that would then never ring again.
-        if (_queue.Count == 0)
+        if (!_longJobTold.IsEmpty && !state.LocalJobs().Any(j => j.State == JobState.Queued && JobOrder.Waited(j, now) >= LongJobWindow))
         {
-            if (_longJobTold.IsEmpty)
-            {
-                return;
-            }
-            if (state.LocalJobs().Any(j => j.State == JobState.Queued))
-            {
-                return;
-            }
             foreach (var told in _longJobTold.Keys)
             {
-                state.CloseCardsAbout(Verbs.JobTarget(told), "nothing waits behind it now", LongJobKind);
+                state.CloseCardsAbout(Verbs.JobTarget(told), "no queued job has waited past the long-job window now", LongJobKind);
             }
+        }
+        if (_queue.Count == 0)
+        {
+            return;
+        }
+        var late = Enumerable.Range(0, _queue.Count).Where(i => JobOrder.Waited(_queue[i], now) >= LongJobWindow).ToList();
+        if (late.Count == 0)
+        {
             return;
         }
         foreach (var id in _running.Keys)
@@ -1953,16 +1961,47 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             if (state.Jobs().FirstOrDefault(j => j.Id == id) is not { State: JobState.Running, Kind: not JobKind.Bench, PausedAt: null, Kept: null } job
                 || now - job.StartedAt < LongJobWindow
                 || OfLandedFlight(job)
-                || !_longJobTold.TryAdd(id, 0))
+                || _longJobTold.ContainsKey(id))
+            {
+                continue;
+            }
+            var counted = late.Where(i => Holds(id, i, waits, [])).Select(i => _queue[i]).ToList();
+            if (counted.Count == 0 || !_longJobTold.TryAdd(id, 0))
             {
                 continue;
             }
             var owner = job.OwnerName ?? job.Owner ?? "the node";
-            var waiting = string.Join(", ", _queue.Select(q => $"{q.Id} ({q.OwnerName ?? q.Owner ?? "the node"})"));
-            state.RaiseCard(CardBin.Ring, LongJobKind, Verbs.JobTarget(id), $"job {id} of {owner} has held the slot for {Took(now - job.StartedAt)} while {_queue.Count} wait",
-                $"`{job.Command}` is run by {owner}; {_queue.Count} wait behind it: {waiting}.",
+            var longest = counted.Max(q => JobOrder.Waited(q, now));
+            var title = counted.Count == 1
+                ? $"job {id} of {owner} has run {Took(now - job.StartedAt)}; a job behind it waited {Took(longest)}"
+                : $"job {id} of {owner} has run {Took(now - job.StartedAt)}; {counted.Count} jobs wait, longest {Took(longest)}";
+            var waiting = string.Join(", ", counted.Select(q => $"{q.Id} ({q.OwnerName ?? q.Owner ?? "the node"}, waited {Took(JobOrder.Waited(q, now))})"));
+            state.RaiseCard(CardBin.Ring, LongJobKind, Verbs.JobTarget(id), title,
+                $"`{job.Command}` is run by {owner}; {counted.Count} waiting past the window are held by it: {waiting}.",
                 [new CardChoice { Label = $"Cancel job {id}", Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id) }]);
         }
+    }
+
+    /// <summary>
+    /// Whether the running job <paramref name="running"/> holds the queued job at <paramref name="at"/>: it is among the jobs that wait
+    /// names, or one of those is a queued job ahead that itself waits for it. A job with no reason of its own waits behind the line, so
+    /// it counts when any job ahead does. Being one of several holders is enough.
+    /// </summary>
+    private bool Holds(string running, int at, List<Hold?> waits, HashSet<int> seen)
+    {
+        if (!seen.Add(at))
+        {
+            return false;
+        }
+        if (waits[at] is not { } wait)
+        {
+            return Enumerable.Range(0, at).Any(i => Holds(running, i, waits, seen));
+        }
+        if (wait.Ids.Contains(running, StringComparer.Ordinal))
+        {
+            return true;
+        }
+        return Enumerable.Range(0, at).Any(i => wait.Ids.Contains(_queue[i].Id, StringComparer.Ordinal) && Holds(running, i, waits, seen));
     }
 
     /// <summary>
@@ -2320,13 +2359,20 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// the only memory it could wait for is what its own queue's jobs hold, and a head that waits for memory nothing will
     /// free is a queue that never moves. Otherwise it starts when the machine has free what its kind of command needs.
     /// </summary>
-    private string? WhyWait(JobRow job, bool ignoreSibling = false, bool ignoreBuild = false, bool ignoreHolds = false)
+    private string? WhyWait(JobRow job, bool ignoreSibling = false, bool ignoreBuild = false, bool ignoreHolds = false) =>
+        WaitOf(job, ignoreSibling, ignoreBuild, ignoreHolds)?.Text;
+
+    /// <summary>A reason a job waits, with the ids of the jobs it waits for (none for a flight on hold, max-jobs 0 or a benchmark waiting for load outside pilot).</summary>
+    private sealed record Hold(string Text, IReadOnlyList<string> Ids);
+
+    /// <summary>The one place that decides why a job waits: <see cref="WhyWait"/> is its text, the long-job ring reads the ids.</summary>
+    private Hold? WaitOf(JobRow job, bool ignoreSibling = false, bool ignoreBuild = false, bool ignoreHolds = false)
     {
         if (job.Kept is not null)
         {
             // A kept job (PIL653) takes none of the load rules' places and starts whatever the free memory: only a benchmark's hold and the
             // sibling and build holds, which are about files and not load, apply to it as to any job.
-            return BenchHold(job) ?? (!ignoreSibling ? SiblingHold(job) : null) ?? (!ignoreBuild ? BuildHold(job) : null);
+            return BenchWait(job) ?? (!ignoreSibling ? SiblingWait(job) : null) ?? (!ignoreBuild ? BuildWait(job) : null);
         }
         if (job.Kind == JobKind.Bench)
         {
@@ -2336,46 +2382,46 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 var names = state.Machine()?.OutsideProcesses.Where(p => p.CpuPercent >= 1).Take(MachineRow.OutsideNamed).Select(p => p.Name).ToArray() ?? [];
                 var now = cpuNow is { } c ? $"{c:0}% now, " : "";
                 var who = names.Length > 0 ? ": " + string.Join(", ", names) : "";
-                return $"a benchmark waits for a quiet CPU ({now}{outside:0}% outside pilot{who}; {BenchQuietCpu:0}% at most); other jobs run meanwhile";
+                return new Hold($"a benchmark waits for a quiet CPU ({now}{outside:0}% outside pilot{who}; {BenchQuietCpu:0}% at most); other jobs run meanwhile", []);
             }
             if (!_running.IsEmpty)
             {
                 // Named, not "another job" (PIL759's review, #762): a benchmark behind a benchmark says which one it waits for.
                 var ids = _running.Keys.Order(StringComparer.Ordinal).ToList();
-                return state.Jobs().FirstOrDefault(j => j.Kind == JobKind.Bench && ids.Contains(j.Id)) is { } bench
+                return new Hold(state.Jobs().FirstOrDefault(j => j.Kind == JobKind.Bench && ids.Contains(j.Id)) is { } bench
                     ? $"a benchmark runs alone: benchmark {bench.Id} is running"
                     : ids.Count == 1 ? $"a benchmark runs alone: job {ids[0]} is running"
-                    : $"a benchmark runs alone: {ids.Count} jobs are running ({string.Join(", ", ids.Take(3))}{(ids.Count > 3 ? " and more" : "")})";
+                    : $"a benchmark runs alone: {ids.Count} jobs are running ({string.Join(", ", ids.Take(3))}{(ids.Count > 3 ? " and more" : "")})", ids);
             }
             return cpuNow is { } cpu && cpu > BenchQuietCpu
-                ? $"a benchmark waits for a quiet CPU ({cpu:0}% now, {BenchQuietCpu:0}% at most)"
+                ? new Hold($"a benchmark waits for a quiet CPU ({cpu:0}% now, {BenchQuietCpu:0}% at most)", [])
                 : null;
         }
-        if (BenchHold(job) is { } holds)
+        if (BenchWait(job) is { } holds)
         {
             return holds;
         }
-        if (GuiHold(job) is { } guiHeld)
+        if (GuiWait(job) is { } guiHeld)
         {
             return guiHeld;
         }
-        if (!ignoreHolds && FlightHold(job) is { } flightHeld)
+        if (!ignoreHolds && FlightWait(job) is { } flightHeld)
         {
             return flightHeld;
         }
-        if (!ignoreHolds && RepoHold(job) is { } repoHeld)
+        if (!ignoreHolds && RepoWait(job) is { } repoHeld)
         {
             return repoHeld;
         }
-        if (!ignoreHolds && HeavyHold(job) is { } heavyHeld)
+        if (!ignoreHolds && HeavyWait(job) is { } heavyHeld)
         {
             return heavyHeld;
         }
-        if (!ignoreSibling && SiblingHold(job) is { } shared)
+        if (!ignoreSibling && SiblingWait(job) is { } shared)
         {
             return shared;
         }
-        if (!ignoreBuild && BuildHold(job) is { } building)
+        if (!ignoreBuild && BuildWait(job) is { } building)
         {
             return building;
         }
@@ -2384,20 +2430,22 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         if (counted.Count >= MaxRunning)
         {
             var slots = MaxRunning == 1 ? "another job is running" : $"{counted.Count} jobs are running, {MaxRunning} at a time";
-            return $"{slots}; {Needs(job)}";
+            // max-jobs 0 is no job's doing: no running job holds the waiter.
+            return new Hold($"{slots}; {Needs(job)}", MaxRunning <= 0 ? [] : counted);
         }
         if (counted.Count == 0)
         {
             return null;
         }
+        // Deliberate: for memory every counted running job is a holder, even when the free memory went to a process outside pilot.
         if (Auto)
         {
-            return FitWhy(job);
+            return FitWhy(job) is { } fit ? new Hold(fit, counted) : null;
         }
         var estimate = EstimateOf(job);
         var need = Math.Max(estimate.Bytes, MinFreeMemory);
         return FreeMemory() is { } free && free < need
-            ? $"waiting for {MemoryEstimate.Gigabytes(need)} of free memory ({Basis(estimate, need)}; {MemoryEstimate.Gigabytes(free)} now)"
+            ? new Hold($"waiting for {MemoryEstimate.Gigabytes(need)} of free memory ({Basis(estimate, need)}; {MemoryEstimate.Gigabytes(free)} now)", counted)
             : null;
     }
 
@@ -2562,7 +2610,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     }
 
     /// <summary>Why a job may not start beside the running ones: its build shares a sibling clone with one of them. Null when it shares none.</summary>
-    private string? SiblingHold(JobRow job)
+    private string? SiblingHold(JobRow job) => SiblingWait(job)?.Text;
+
+    private Hold? SiblingWait(JobRow job)
     {
         if (_running.IsEmpty || SiblingsFor(job) is not { Count: > 0 } mine)
         {
@@ -2581,7 +2631,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             if (shared.Count > 0)
             {
                 var owner = holder is { } row ? row.OwnerName ?? row.Owner ?? "the node" : "the node";
-                return $"waiting for job {id}'s build of the sibling clone{(shared.Count == 1 ? "" : "s")} {string.Join(", ", shared)} ({owner}){RemainingOf(holder)}";
+                return new Hold($"waiting for job {id}'s build of the sibling clone{(shared.Count == 1 ? "" : "s")} {string.Join(", ", shared)} ({owner}){RemainingOf(holder)}", [id]);
             }
         }
         return null;
@@ -2592,7 +2642,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// is running in its checkout, or is queued ahead of it there, by any owner. Null for any other job or when no build is pending.
     /// A running build whose job has no sibling set is never marked past its build, so it holds until the whole job ends (the safe side).
     /// </summary>
-    private string? BuildHold(JobRow job)
+    private string? BuildHold(JobRow job) => BuildWait(job)?.Text;
+
+    private Hold? BuildWait(JobRow job)
     {
         if (job.Kind == JobKind.Bench || !SiblingSet.OnlyConsumesBuild(job.Command, job.Cwd))
         {
@@ -2607,7 +2659,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             // A job past its build has let go of it.
             if (!_released.ContainsKey(id) && state.Jobs().FirstOrDefault(j => j.Id == id) is { } row && BuildsHere(row))
             {
-                return $"waits for {id}, the build of this plane";
+                return new Hold($"waits for {id}, the build of this plane", [id]);
             }
         }
         foreach (var ahead in _queue)
@@ -2618,7 +2670,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
             if (BuildsHere(ahead))
             {
-                return $"waits for {ahead.Id}, the build of this plane";
+                return new Hold($"waits for {ahead.Id}, the build of this plane", [ahead.Id]);
             }
         }
         return null;
@@ -2629,7 +2681,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// repos. Two Pilot.Node.Tests runs of two pilot flights ran at once with max-jobs 2 and took the machine (SE1, 2026-11-09);
     /// the owner: "having 2 jobs didn't mean two jobs of the same PIL/TIA can run". Null when no job of its repo is running.
     /// </summary>
-    private string? RepoHold(JobRow job)
+    private string? RepoHold(JobRow job) => RepoWait(job)?.Text;
+
+    private Hold? RepoWait(JobRow job)
     {
         if (JobsPerRepo <= 0 || job.Kept is not null || SiblingSet.RepoOf(job.Cwd) is not { } repo)
         {
@@ -2640,7 +2694,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 && string.Equals(SiblingSet.RepoOf(row.Cwd), repo, StringComparison.OrdinalIgnoreCase))
             .ToList();
         return same.Count >= JobsPerRepo
-            ? $"{(JobsPerRepo == 1 ? "one job" : $"{JobsPerRepo} jobs")} per repo: {string.Join(", ", same)} of {Path.GetFileName(repo)} {(same.Count == 1 ? "is" : "are")} running"
+            ? new Hold($"{(JobsPerRepo == 1 ? "one job" : $"{JobsPerRepo} jobs")} per repo: {string.Join(", ", same)} of {Path.GetFileName(repo)} {(same.Count == 1 ? "is" : "are")} running", same)
             : null;
     }
 
@@ -2648,15 +2702,19 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// Why a job of a flight on hold may not start: a held flight loads the machine no more (the owner's "hold all flights" left PIL895's
     /// whole-suite run going, 2026-11-09). A leg's check waits as any job does; the release lets it start. Null for a flight not held.
     /// </summary>
-    private string? FlightHold(JobRow job) =>
+    private string? FlightHold(JobRow job) => FlightWait(job)?.Text;
+
+    private Hold? FlightWait(JobRow job) =>
         job.Flight is { } code && state.Flights().FirstOrDefault(f => f.Code == code) is { OnHold: { } hold }
-            ? $"its flight {code} is on hold ({hold.Reason})" : null;
+            ? new Hold($"its flight {code} is on hold ({hold.Reason})", []) : null;
 
     /// <summary>
     /// Why a heavy job (a test run, or a build of a solution or a test project) may not start while another heavy job runs on this
     /// machine, of any repo: max-jobs 2 means two jobs, never two heavy suites (the owner, 2026-11-09). Light jobs run beside one.
     /// </summary>
-    private string? HeavyHold(JobRow job)
+    private string? HeavyHold(JobRow job) => HeavyWait(job)?.Text;
+
+    private Hold? HeavyWait(JobRow job)
     {
         if (!OneHeavyAtATime || job.Kept is not null || !IsHeavy(job.Command))
         {
@@ -2670,7 +2728,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             if (id != job.Id && free is { } lowFree && lowFree < HeavyMemoryFloor
                 && state.Jobs().FirstOrDefault(j => j.Id == id) is { } other && IsHeavy(other.Command))
             {
-                return $"one heavy job on the machine while memory is low: {id} is running a test run or a solution build, {MemoryEstimate.Gigabytes(lowFree)} free is under heavy-memory {MemoryEstimate.Gigabytes(HeavyMemoryFloor)}";
+                return new Hold($"one heavy job on the machine while memory is low: {id} is running a test run or a solution build, {MemoryEstimate.Gigabytes(lowFree)} free is under heavy-memory {MemoryEstimate.Gigabytes(HeavyMemoryFloor)}", [id]);
             }
             // Per repo only: another repo's heavy job runs beside it (owner, 2026-11-10: "we can run 4 jobs of diff repos in parallel, the
             // rule was only that it shouldn't run 4 pilot heavies or 4 tianwen heavies"); one pilot build held nine jobs of three repos.
@@ -2688,9 +2746,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                     {
                         continue;
                     }
-                    return $"one heavy job of a plane at a time: {id} is running a test run or a build in this plane, and one of the two builds it";
+                    return new Hold($"one heavy job of a plane at a time: {id} is running a test run or a build in this plane, and one of the two builds it", [id]);
                 }
-                return $"one heavy job of a repo at a time: {id} is running a test run or a solution build of it";
+                return new Hold($"one heavy job of a repo at a time: {id} is running a test run or a solution build of it", [id]);
             }
         }
         return null;
@@ -2766,7 +2824,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     }
 
     /// <summary>Why a job other than a benchmark may not start: a benchmark runs, or heads the queue waiting for quiet. Null when none does.</summary>
-    private string? BenchHold(JobRow job)
+    private string? BenchHold(JobRow job) => BenchWait(job)?.Text;
+
+    private Hold? BenchWait(JobRow job)
     {
         if (job.Kind == JobKind.Bench)
         {
@@ -2774,7 +2834,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         var bench = state.Jobs().FirstOrDefault(j => j.Kind == JobKind.Bench && j.State == JobState.Running && _running.ContainsKey(j.Id))
             ?? (_queue.Count > 0 && _queue[0].Kind == JobKind.Bench && !BenchYields(_queue[0]) ? _queue[0] : null);
-        return bench is null ? null : $"a benchmark ({bench.Id}) holds the node";
+        return bench is null ? null : new Hold($"a benchmark ({bench.Id}) holds the node", [bench.Id]);
     }
 
     /// <summary>The CPU share not pilot's: the test hook, else the node's machine sample; null when not read.</summary>
