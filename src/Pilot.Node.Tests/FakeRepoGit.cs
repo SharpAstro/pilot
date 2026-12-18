@@ -1731,6 +1731,8 @@ internal sealed class FakeRepoGit : IGit
         var numstat = a.Remove("--numstat");
         var stat = a.Remove("--stat");
         var quiet = a.Remove("--quiet");
+        // -U0: line-precise hunks with no context, as the reach widening reads them (#1635).
+        var noContext = a.Remove("-U0");
         // -z with --name-only: NUL-terminated names, never quoted.
         var nul = a.Remove("-z");
         var unmerged = a.Remove("--diff-filter=U");
@@ -1797,7 +1799,7 @@ internal sealed class FakeRepoGit : IGit
             {
                 return Ok(string.Concat(changes.Select(c => { var (add, del) = Count(c); return $"{add}\t{del}\t{c.Path}\n"; })));
             }
-            return Ok(stat ? Stat(changes) : Patch(changes));
+            return Ok(stat ? Stat(changes) : noContext ? PatchU0(changes) : Patch(changes));
         }
         catch (FakeGitFailure ex)
         {
@@ -1901,6 +1903,80 @@ internal sealed class FakeRepoGit : IGit
             foreach (var line in now)
             {
                 text.Append('+').Append(line).Append('\n');
+            }
+        }
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// <c>git diff -U0</c>: one hunk per run of changed lines, found as the longest common subsequence of the lines says. A hunk header follows git's
+    /// rule: a count of 1 is left out, and a side with no lines names the line before the position (0 for the top of the file).
+    /// </summary>
+    private static string PatchU0(List<Change> changes)
+    {
+        var text = new StringBuilder();
+        foreach (var c in changes)
+        {
+            var old = Lines(c.Old);
+            var now = Lines(c.New);
+            text.Append($"diff --git a/{c.Path} b/{c.Path}\n");
+            if (c.Old is null)
+            {
+                text.Append("new file mode 100644\n");
+            }
+            else if (c.New is null)
+            {
+                text.Append("deleted file mode 100644\n");
+            }
+            text.Append("index 0000000..1111111").Append(c.Old is not null && c.New is not null ? " 100644" : "").Append('\n');
+            text.Append(c.Old is null ? "--- /dev/null\n" : $"--- a/{c.Path}\n").Append(c.New is null ? "+++ /dev/null\n" : $"+++ b/{c.Path}\n");
+            var table = new int[old.Length + 1, now.Length + 1];
+            if ((long)old.Length * now.Length <= 4_000_000)
+            {
+                for (var i = old.Length - 1; i >= 0; i--)
+                {
+                    for (var j = now.Length - 1; j >= 0; j--)
+                    {
+                        table[i, j] = old[i] == now[j] ? table[i + 1, j + 1] + 1 : Math.Max(table[i + 1, j], table[i, j + 1]);
+                    }
+                }
+            }
+            string Side(int start, int count) => count == 0 ? $"{start},0" : count == 1 ? $"{start + 1}" : $"{start + 1},{count}";
+            int x = 0, y = 0;
+            while (x < old.Length || y < now.Length)
+            {
+                if (x < old.Length && y < now.Length && old[x] == now[y] && table[x, y] == table[x + 1, y + 1] + 1)
+                {
+                    x++;
+                    y++;
+                    continue;
+                }
+                var (startOld, startNew) = (x, y);
+                // A run of changes: deletions first, then insertions, until the lines agree again.
+                while (x < old.Length || y < now.Length)
+                {
+                    if (x < old.Length && y < now.Length && old[x] == now[y] && table[x, y] == table[x + 1, y + 1] + 1)
+                    {
+                        break;
+                    }
+                    if (x < old.Length && (y >= now.Length || table[x + 1, y] >= table[x, y + 1]))
+                    {
+                        x++;
+                    }
+                    else
+                    {
+                        y++;
+                    }
+                }
+                text.Append($"@@ -{Side(startOld, x - startOld)} +{Side(startNew, y - startNew)} @@\n");
+                for (var k = startOld; k < x; k++)
+                {
+                    text.Append('-').Append(old[k]).Append('\n');
+                }
+                for (var k = startNew; k < y; k++)
+                {
+                    text.Append('+').Append(now[k]).Append('\n');
+                }
             }
         }
         return text.ToString();

@@ -237,7 +237,7 @@ public static partial class FilterTerms
         return found;
     }
 
-    private static bool IsTestProject(string csproj)
+    internal static bool IsTestProject(string csproj)
     {
         var name = Path.GetFileNameWithoutExtension(csproj);
         if (name.EndsWith("Tests", StringComparison.OrdinalIgnoreCase) || name.EndsWith("Test", StringComparison.OrdinalIgnoreCase))
