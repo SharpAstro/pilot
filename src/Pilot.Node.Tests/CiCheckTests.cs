@@ -95,6 +95,7 @@ public sealed class CiCheckTests : IDisposable
     private bool _auto = true;
     private TimeSpan? _slowest = TimeSpan.FromMinutes(15);
     private string? _waits;
+    private bool _stopping;
 
     public CiCheckTests()
     {
@@ -114,7 +115,7 @@ public sealed class CiCheckTests : IDisposable
         }
     }
 
-    private CiChecks Checks() => new(_github, _keeper, _state, _time, new CiChecks.Host(() => _auto, (_, _) => _slowest, (_, _) => _waits));
+    private CiChecks Checks() => new(_github, _keeper, _state, _time, new CiChecks.Host(() => _auto, (_, _) => _slowest, (_, _) => _waits, () => _stopping));
 
     private CiCheckRequest Request(string head = Head, string check = Check, bool prOpen = true, string? notSent = null) =>
         new("PIL987", "ci-checks", check, _plane, "O/r", _plane, "flight/pil987", head, "main", prOpen, notSent, () =>
@@ -357,6 +358,89 @@ public sealed class CiCheckTests : IDisposable
         outcome.Run.ShouldBeNull();
         outcome.FellBack.ShouldNotBeNull().ShouldContain("cancelled by pilot job cancel");
         _state.Jobs().Single().State.ShouldBe(JobState.Cancelled);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFinishCancelledWhileTheNodeRunsEndsItsRowAndCancelsTheRunButAStoppingNodeLeavesThemForTheNext(bool stopping)
+    {
+        _stopping = stopping;
+        using var finish = new CancellationTokenSource();
+        _github.RunsHook = _ =>
+        {
+            finish.Cancel();
+            return [RunOf(7, "in_progress")];
+        };
+
+        await Should.ThrowAsync<OperationCanceledException>(() => Checks().TryAsync(Request(), finish.Token));
+
+        var row = _state.Jobs().ShouldHaveSingleItem();
+        if (stopping)
+        {
+            (row.State, row.EndedAt).ShouldBe((JobState.Running, null), "the next node takes the run up by its head");
+            _github.CancelledRuns.ShouldNotContain(7);
+        }
+        else
+        {
+            row.State.ShouldBe(JobState.Cancelled);
+            row.Step.ShouldNotBeNull().ShouldContain("the finish that waited on it was cancelled");
+            _github.CancelledRuns.ShouldContain(7);
+        }
+    }
+
+    private static FlightRow FlightRowOf(FlightState state) => new()
+    {
+        Code = "PIL987", Repo = "pilot", RepoPath = "/r/pilot", Issue = 987, Branch = "flight/pil987", Worktree = "/w/PIL987", Base = "main", State = state,
+        CreatedAt = T0,
+    };
+
+    private static LegRow LegOf(LegState state, bool rechecking) => new()
+    {
+        Flight = "PIL987", Name = "ci-checks", Order = 1, Goal = "g", DoneWhen = "d", State = state,
+        Recheck = rechecking ? new LegRecheck { Check = Check, Since = T0 } : null,
+    };
+
+    private void OpenCiRow(string id, long run) => _state.PutJob(new JobRow
+    {
+        Id = id, Command = Check, Cwd = _plane, Kind = JobKind.Check, Flight = "PIL987", Leg = "ci-checks", State = JobState.Running, LogPath = "",
+        Timeout = TimeSpan.FromMinutes(60), StartedAt = T0, Ci = new JobCi { Repo = "O/r", Head = Head, RunId = run },
+    });
+
+    [Theory]
+    [InlineData("landed", "PIL987 landed")]
+    [InlineData("withdrawn", "its flight is gone")]
+    [InlineData("leg done", "PIL987/ci-checks is done")]
+    [InlineData("finish over", "PIL987/ci-checks's finish no longer waits on it")]
+    public async Task TheSweepEndsACiRowNoFinishWaitsOnAndCancelsItsRun(string how, string why)
+    {
+        if (how != "withdrawn")
+        {
+            _state.PutFlight(FlightRowOf(how == "landed" ? FlightState.Landed : FlightState.Flying));
+            _state.PutLeg(LegOf(how == "leg done" ? LegState.Done : LegState.Flying, rechecking: how != "finish over"));
+        }
+        OpenCiRow("j1", 7);
+
+        await Checks().EndOrphansAsync(CancellationToken.None);
+
+        var row = _state.Jobs().ShouldHaveSingleItem();
+        row.State.ShouldBe(JobState.Cancelled);
+        row.Step.ShouldBe($"cancelled: {why}");
+        row.EndedAt.ShouldNotBeNull();
+        _github.CancelledRuns.ShouldContain(7);
+    }
+
+    [Fact]
+    public async Task TheSweepLeavesARowWhoseLegsFinishStillWaitsOnIt()
+    {
+        _state.PutFlight(FlightRowOf(FlightState.Flying));
+        _state.PutLeg(LegOf(LegState.Flying, rechecking: true));
+        OpenCiRow("j1", 7);
+
+        await Checks().EndOrphansAsync(CancellationToken.None);
+
+        _state.Jobs().ShouldHaveSingleItem().EndedAt.ShouldBeNull();
+        _github.CancelledRuns.ShouldBeEmpty();
     }
 
     [Theory]

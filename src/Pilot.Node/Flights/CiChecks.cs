@@ -43,7 +43,8 @@ public sealed class CiChecks(IGitHub github, CiKeeper keeper, NodeState state, T
     /// <param name="Auto">max-jobs is auto.</param>
     /// <param name="Slowest">The slowest past pass of the command in the folder (<see cref="CheckLimit.Slowest"/>); null with none.</param>
     /// <param name="WaitsHere">Why the check would wait here, asked of the job runner without queueing it; null when it would start at once.</param>
-    public sealed record Host(Func<bool> Auto, Func<string, string, TimeSpan?> Slowest, Func<string, string, string?> WaitsHere);
+    /// <param name="Stopping">Whether the node is stopping (an update, a restart): a run whose finish is cancelled then is left for the next node, which takes it up by its head; null for never.</param>
+    public sealed record Host(Func<bool> Auto, Func<string, string, TimeSpan?> Slowest, Func<string, string, string?> WaitsHere, Func<bool>? Stopping = null);
 
     /// <summary>How often a run's state is read.</summary>
     public static readonly TimeSpan Poll = TimeSpan.FromSeconds(30);
@@ -132,6 +133,14 @@ public sealed class CiChecks(IGitHub github, CiKeeper keeper, NodeState state, T
             await CancelRunOfAsync(request.RepoPath, Current(row));
             End(row, JobState.Cancelled, $"cancelled by {who}");
             return new CiCheckOutcome(choice, null, $"the CI run was cancelled by {who}");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && host.Stopping?.Invoke() != true)
+        {
+            // The finish itself was cancelled while the node keeps running: nothing will wait on this run, so it is cancelled and its row ends,
+            // and the finish records its threw outcome as before. A node that is stopping leaves both for the next node instead.
+            await CancelRunOfAsync(request.RepoPath, Current(row));
+            End(row, JobState.Cancelled, "cancelled: the finish that waited on it was cancelled");
+            throw;
         }
         finally
         {
@@ -358,6 +367,51 @@ public sealed class CiChecks(IGitHub github, CiKeeper keeper, NodeState state, T
         }));
         return null;
     }
+
+    /// <summary>
+    /// Ends each open CI check row no finish waits on any longer, and cancels its run: its flight landed or is gone (withdrawn), its leg is gone or no longer flying (done, failed, sent round), or the leg has no recheck (its finish ended). A row this node's loop
+    /// waits on is left to that loop. Run at each look, so a row never stays "running" in <c>pilot jobs</c> after its flight or finish is over.
+    /// </summary>
+    public async Task EndOrphansAsync(CancellationToken cancellationToken)
+    {
+        foreach (var row in state.Jobs().Where(j => j is { IsOnCi: true, EndedAt: null }).ToList())
+        {
+            if (_live.ContainsKey(row.Id) || OrphanWhy(row) is not { } why)
+            {
+                continue;
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            await CancelRunOfAsync(RepoPathOf(row), row);
+            End(row, JobState.Cancelled, $"cancelled: {why}");
+        }
+    }
+
+    // Why no finish waits on a CI row any more; null while its leg's recheck is open.
+    private string? OrphanWhy(JobRow row)
+    {
+        if (row.Flight is not { } code || state.Flights().FirstOrDefault(f => f.Code == code) is not { } flight)
+        {
+            return "its flight is gone";
+        }
+        if (flight.State == FlightState.Landed)
+        {
+            return $"{code} landed";
+        }
+        if (state.Legs(code).FirstOrDefault(l => l.Name == row.Leg) is not { } leg)
+        {
+            return $"{code}/{row.Leg} is gone";
+        }
+        if (leg.State != LegState.Flying)
+        {
+            return $"{code}/{leg.Name} is {leg.State.ToString().ToLowerInvariant()}";
+        }
+        // A recheck with an outcome (the node restarted under it) still waits: the worker's next finish takes the run up by its head, or cancels it for a newer one.
+        return leg.Recheck is null ? $"{code}/{leg.Name}'s finish no longer waits on it" : null;
+    }
+
+    // Where gh runs for a row's repo: the flight's clone when known, else the plane the row names.
+    private string RepoPathOf(JobRow row) =>
+        row.Flight is { } code && state.Flights().FirstOrDefault(f => f.Code == code) is { } flight ? flight.RepoPath : row.Cwd;
 
     private static string Short(string head) => head.Length > 8 ? head[..8] : head;
 }

@@ -10,8 +10,8 @@ public sealed partial class LegCommander
 
     /// <summary>
     /// Before a push that starts CI runs, with max-jobs auto: the reservation of those runs' jobs, or a <see cref="WaitsForCiException"/> while CI has no room.
-    /// Nothing is asked for a push that starts no run (no workflow triggers on it, or the head is on origin already), nor of one whose caller holds
-    /// its reservation. Reads the plane's workflows and git, so never under the lock.
+    /// Nothing is asked for a push that starts no run (no workflow triggers on it, or the head is on origin already and no PR opens), nor of one whose caller
+    /// holds its reservation. A push that opens the PR over a head already on origin reserves the PR's runs. Reads the plane's workflows and git, so never under the lock.
     /// </summary>
     private async Task TakeCiShareAsync(FlightRow flight, bool early, CancellationToken cancellationToken)
     {
@@ -26,12 +26,15 @@ public sealed partial class LegCommander
             return;
         }
         var pushed = await git.RunAsync(["rev-parse", "--verify", "--quiet", $"refs/remotes/origin/{flight.Branch}"], flight.Worktree, cancellationToken);
-        if (pushed.Ok && string.Equals(pushed.Output.Trim(), head.Output.Trim(), StringComparison.OrdinalIgnoreCase))
+        var opensPr = flight.PullRequest is null && !early;
+        var onOrigin = pushed.Ok && string.Equals(pushed.Output.Trim(), head.Output.Trim(), StringComparison.OrdinalIgnoreCase);
+        if (onOrigin && !opensPr)
         {
             share.Done(flight.Code);
             return;
         }
-        var jobs = CiShare.JobsStarted(flight.Worktree, flight.Branch, BaseBranch(flight), prOpening: flight.PullRequest is not null || !early);
+        // A head an early push already put on origin starts no push run, but the PR this push opens starts its pull_request runs: those are reserved.
+        var jobs = CiShare.JobsStarted(flight.Worktree, flight.Branch, BaseBranch(flight), prOpening: flight.PullRequest is not null || !early, pushes: !onOrigin);
         var rank = IssuePriorities.Rank(Slots?.LevelOf(flight));
         await share.TakeAsync(flight.Code, rank, $"{m.Groups[1].Value}/{m.Groups[2].Value}", flight.Branch, head.Output.Trim(), jobs, cancellationToken);
     }

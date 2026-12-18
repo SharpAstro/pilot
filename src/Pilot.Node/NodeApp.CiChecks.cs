@@ -13,7 +13,8 @@ public static partial class NodeApp
         {
             var jobs = services.GetRequiredService<JobRunner>();
             var ci = new CiChecks(services.GetRequiredService<IGitHub>(), services.GetRequiredService<CiKeeper>(), services.GetRequiredService<NodeState>(),
-                services.GetRequiredService<TimeProvider>(), new CiChecks.Host(() => jobs.AutoJobs, (command, cwd) => jobs.CheckLimitFor(command, cwd).Slowest, jobs.WouldWaitHere));
+                services.GetRequiredService<TimeProvider>(), new CiChecks.Host(() => jobs.AutoJobs, (command, cwd) => jobs.CheckLimitFor(command, cwd).Slowest, jobs.WouldWaitHere,
+                () => jobs.NodeStopping));
             jobs.CancelCi = ci.Cancel;
             return ci;
         });

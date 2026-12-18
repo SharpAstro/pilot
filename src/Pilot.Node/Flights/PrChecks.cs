@@ -1747,6 +1747,11 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         await LookAtMarksAsync(cancellationToken);
         await SendRedCiRoundsAsync(armedAtStart, cancellationToken);
         await LookAtCiAsync(cancellationToken);
+        if (legs?.CiChecks is { } ciChecks)
+        {
+            // PIL987: a CI check row whose flight landed, was withdrawn or whose finish ended without its loop ends, and its run is cancelled.
+            await ciChecks.EndOrphansAsync(cancellationToken);
+        }
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind is LegCommander.PrReady or LegCommander.MergeFailed))
         {
             var code = Verbs.FlightCodeOf(card.Subject);

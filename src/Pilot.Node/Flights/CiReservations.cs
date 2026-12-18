@@ -13,6 +13,9 @@ public sealed record CiReservation(string Repo, string Branch, string Head, int 
 /// </summary>
 public sealed class CiReservations(CiCountReader reader, TimeProvider time, Func<int> share)
 {
+    /// <summary>The clock the reservations run on, which the keeper's own bounds share.</summary>
+    internal TimeProvider Time => time;
+
     private readonly SemaphoreSlim _writer = new(1, 1);
     private ImmutableArray<CiReservation> _held = [];
 
@@ -68,13 +71,22 @@ public sealed class CiKeeper(string self, CiReservations local, Func<IFleet?> fl
     /// <summary>What a keeper's refusal starts with, so a refusal is told from a node that does not know the verb.</summary>
     public const string Marker = "ci-keeper: ";
 
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _noVerb = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// How long a peer that refused without the <see cref="Marker"/> is passed over. An older node refuses so for good, but so does a peer whose handler
+    /// threw or that holds no grant from this node; those come back, so the passing over ends and the peer is asked again.
+    /// </summary>
+    public static readonly TimeSpan PassedOverFor = TimeSpan.FromMinutes(30);
 
-    /// <summary>The name of the keeper now, as this node sees it: the lowest of itself and the peers with a grant that are not known to lack the verb.</summary>
+    // The peers passed over, and when: one is asked again once PassedOverFor has gone by.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _noVerb = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The name of the keeper now, as this node sees it: the lowest of itself and the peers with a grant that are not passed over for a refusal without the marker.</summary>
     public string KeeperName() => Candidates().Select(c => c.Name).First();
 
+    private bool PassedOver(string name) => _noVerb.TryGetValue(name, out var since) && local.Time.GetUtcNow() - since < PassedOverFor;
+
     private IEnumerable<(string Name, IFleetPeer? Peer)> Candidates() =>
-        (fleet()?.Peers() ?? []).Where(p => p.HasGrant && !_noVerb.ContainsKey(p.Name)).Select(p => (p.Name, (IFleetPeer?)p))
+        (fleet()?.Peers() ?? []).Where(p => p.HasGrant && !PassedOver(p.Name)).Select(p => (p.Name, (IFleetPeer?)p))
             .Append((self, null)).OrderBy(c => c.Item1, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Asks the keeper to reserve <paramref name="jobs"/>; its verdict, or a no that says the keeper could not be asked.</summary>
@@ -101,8 +113,8 @@ public sealed class CiKeeper(string self, CiReservations local, Func<IFleet?> fl
                 {
                     return new CiCapacity.Verdict(false, error[Marker.Length..]);
                 }
-                // It answered but does not keep reservations (an older node): not a keeper, the next one is.
-                _noVerb[name] = 0;
+                // It answered but not as a keeper (an older node, a handler that threw, no grant from this node): passed over for a while, the next one is asked.
+                _noVerb[name] = local.Time.GetUtcNow();
             }
             catch (PeerAwayException)
             {

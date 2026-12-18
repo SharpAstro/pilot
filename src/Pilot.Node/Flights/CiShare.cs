@@ -48,8 +48,11 @@ public sealed class CiShare(CiKeeper keeper, TimeProvider time, Func<bool> auto)
     public IReadOnlyList<string> Queue() =>
         [.. _waiting.Where(w => time.GetUtcNow() - w.Value.Asked < Fresh).OrderBy(w => w.Value.Rank).ThenBy(w => w.Value.Since).ThenBy(w => w.Key, StringComparer.Ordinal).Select(w => w.Key)];
 
-    /// <summary>The jobs of the workflows a push of <paramref name="branch"/> starts in <paramref name="plane"/>: on <c>push</c>, and on <c>pull_request</c> when a PR is open or about to be; 0 when none runs.</summary>
-    public static int JobsStarted(string plane, string branch, string? baseBranch, bool prOpening)
+    /// <summary>
+    /// The jobs of the workflows a push of <paramref name="branch"/> starts in <paramref name="plane"/>: on <c>push</c> (unless <paramref name="pushes"/> is off,
+    /// for a head already on origin), and on <c>pull_request</c> when a PR is open or about to be; 0 when none runs.
+    /// </summary>
+    public static int JobsStarted(string plane, string branch, string? baseBranch, bool prOpening, bool pushes = true)
     {
         var folder = Path.Combine(plane, ".github", "workflows");
         if (!Directory.Exists(folder))
@@ -68,7 +71,7 @@ public sealed class CiShare(CiKeeper keeper, TimeProvider time, Func<bool> auto)
             {
                 continue;
             }
-            if (CiTriggers.Read(text).Any(t => (t.Event == "push" && CiTriggers.Passes(t, branch)) || (prOpening && t.Event == "pull_request" && CiTriggers.Passes(t, baseBranch ?? branch))))
+            if (CiTriggers.Read(text).Any(t => (pushes && t.Event == "push" && CiTriggers.Passes(t, branch)) || (prOpening && t.Event == "pull_request" && CiTriggers.Passes(t, baseBranch ?? branch))))
             {
                 total += CiCovers.JobsOf(plane, Path.GetFileName(file));
             }

@@ -75,6 +75,16 @@ public sealed class CiCapacityTests
     }
 
     [Fact]
+    public void FullSaysWhichBoundIsFullTheFlightsShareOrGitHubs()
+    {
+        CiCapacity.Judge(1, CountOf(0, 12), T0, 16, 4).Words.ShouldBe("CI full (16 of 16 in use)", "the flights' jobs and the reserved fill the share");
+        var github = CiCapacity.Judge(1, CountOf(queue: 4, flights: 6, other: 10), T0, 16, 0);
+        github.Fits.ShouldBeFalse();
+        github.Words.ShouldBe("CI full (20 of 20 jobs in use, 6 of them flights')");
+        CiCapacity.Line(CountOf(4, 6, 10), T0, 16, 0).ShouldStartWith("CI full (20 of 20 jobs in use, 6 of them flights'): 6 flight");
+    }
+
+    [Fact]
     public void ACountThatIsMissingOrOlderThanTwoMinutesIsNoCount()
     {
         CiCapacity.Judge(1, null, T0, 16, 0).ShouldBe(new CiCapacity.Verdict(false, "the CI count could not be read"));

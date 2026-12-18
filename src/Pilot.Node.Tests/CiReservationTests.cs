@@ -165,6 +165,22 @@ public sealed class CiReservationTests
     }
 
     [Fact]
+    public async Task APeerPassedOverForARefusalWithoutTheMarkerIsAskedAgainAfterHalfAnHour()
+    {
+        // A handler that threw, or no grant from this node: no marker, so passed over, but not for the node's whole life.
+        var (reservations, _, time) = Setup();
+        var flaky = new Peer("AA1") { Answer = c => Result(c, false, "ci-reserve is taken from another node of the fleet, under its grant") };
+        var keeper = new CiKeeper("SE1", reservations, () => new FakeFleet(flaky));
+        (await keeper.ReserveAsync("O/r", "flight/A1", "h1", 4, CancellationToken.None)).Fits.ShouldBeTrue();
+        keeper.KeeperName().ShouldBe("SE1");
+
+        time.Now += CiKeeper.PassedOverFor - TimeSpan.FromMinutes(1);
+        keeper.KeeperName().ShouldBe("SE1");
+        time.Now += TimeSpan.FromMinutes(1);
+        keeper.KeeperName().ShouldBe("AA1", "the pass-over ended, so the lowest node is asked again");
+    }
+
+    [Fact]
     public async Task ANodeThatCannotAskTheKeeperGetsANoThatSaysSo()
     {
         var down = new Peer("AA1") { Answer = _ => throw new HttpRequestException("connection refused") };

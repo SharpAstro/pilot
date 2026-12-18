@@ -515,8 +515,8 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         _following = null;
         Volatile.Write(ref _followed, new Followed(key, null, null));
         _logScroll.ScrollToEnd();
-        // A mirror row's log is on its peer: nothing here to read or follow.
-        if (line is { Row.IsMirror: false } && LoadLog is { } load)
+        // A mirror row's log is on its peer, and a check on CI has none (PIL987): nothing here to read or follow.
+        if (line is { Row.IsMirror: false, Row.IsOnCi: false } && LoadLog is { } load)
         {
             var following = _following = new CancellationTokenSource();
             // Started on the pool: Follow runs from Tree, on the render thread, and the first read found the node's client there.
@@ -841,9 +841,9 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             LegName.DetailLine(Legs.Find(line), Dim),
             Fact("timeout", JobLine.Duration(job.Timeout), Dim),
         };
-        if (!job.IsMirror)
+        if (!job.IsMirror && !job.IsOnCi)
         {
-            // After the detail line, which stays under the "wakes" line it explains.
+            // After the detail line, which stays under the "wakes" line it explains. A check on CI has no log here (PIL987).
             facts.Insert(5, Fact("log", job.LogPath, Dim));
         }
         // A mirror row's job runs on another node: say where and how to read it there.
@@ -856,10 +856,10 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             facts.Insert(2, Fact("shell", shell, Dim, whole: true));
         }
-        // PIL987: the side the check was put on and why, wrapped whole, from the words the node chose.
+        // PIL987: the side the check was put on and why, wrapped (never cut: the reason is what the person came to read), from the words the node chose.
         if (line.Side is { } side)
         {
-            facts.Add(Fact("side", side, Body, whole: true));
+            facts.Add(WrappedFact("side", side, Body));
         }
         if (job.State == JobState.Queued && job.Step is { } waits)
         {
@@ -929,7 +929,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             buttons.Add(Layout.Builder.Button("Its session", Layout.ButtonKind.Standard, () => session(job), UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:session")));
         }
         // The log's path is on the job's own machine, so there is nothing to open for a job on another node.
-        if (OnOpen is { } open && IsHere(line) && !job.IsMirror)
+        if (OnOpen is { } open && IsHere(line) && !job.IsMirror && !job.IsOnCi)
         {
             // Open log stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
             buttons.Add(Layout.Builder.Button("Open log", Layout.ButtonKind.Standard, () => open(job.LogPath), UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:log")));
@@ -1030,6 +1030,12 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             var where = $"runs {job.RunsOn}: read its output there with pilot job {job.RemoteId} log --node {job.Node}";
             lines.Add(WrappedProse.Of(where, 11f, Dim).WithTooltip(where).HAuto());
         }
+        else if (job.Ci is { } ci)
+        {
+            // PIL987: a check on CI has no log here; its output is on the run's page, which the CI run button opens.
+            var where = ci.Url is { } url ? $"runs on CI: its output is on the CI run, {url}" : "runs on CI: its output will be on the CI run, once GitHub lists it";
+            lines.Add(WrappedProse.Of(where, 11f, Dim).WithTooltip(where).HAuto());
+        }
         else if (log is null)
         {
             var hint = LoadLog is null ? "its output is in its log, on the node's machine" : "reading…";
@@ -1061,6 +1067,13 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
                 (leg is not null ? Layout.Builder.Text(text, 12f, color).Selectable().WithLegTip(text, leg).WStar()
                     : whole ? Layout.Builder.Text(text, 12f, color).Selectable().Whole(text).WStar() : Layout.Builder.Text(text, 12f, color).Selectable().WStar()))
             .RowH(20f);
+
+    /// <summary>A fact whose text wraps onto as many lines as it needs, beside the same label column as <see cref="Fact"/>.</summary>
+    private static Layout.Node WrappedFact(string label, string text, RGBAColor32 color) =>
+        Layout.Builder.HStack(
+                Layout.Builder.Text(label, 12f, Faint).Selectable().WFixed(FactLabel).RowH(20f),
+                WrappedProse.Of(text, 12f, color).WStar())
+            .HAuto();
 
     private static Layout.Node Label(string text) => Layout.Builder.Text(text, 12f, Faint);
 

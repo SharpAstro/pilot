@@ -178,4 +178,15 @@ public sealed class CiShareTests : IDisposable
         CiShare.JobsStarted(_plane, "flight/pil1", "release", prOpening: true).ShouldBe(0);
         CiShare.JobsStarted(Path.Combine(_plane, "nothing"), "flight/pil1", "main", prOpening: true).ShouldBe(0);
     }
+
+    [Fact]
+    public void APrOpenedOverAHeadAlreadyOnOriginCountsItsPullRequestRunsAlone()
+    {
+        Directory.CreateDirectory(Path.Combine(_plane, ".github", "workflows"));
+        File.WriteAllText(Path.Combine(_plane, ".github", "workflows", "ci.yml"), Workflow);
+        File.WriteAllText(Path.Combine(_plane, ".github", "workflows", "lint.yml"), "on:\n  push:\n    branches: [ 'flight/**' ]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n");
+        CiShare.JobsStarted(_plane, "flight/pil1", "main", prOpening: true).ShouldBe(4, "the push starts lint, the PR starts ci");
+        CiShare.JobsStarted(_plane, "flight/pil1", "main", prOpening: true, pushes: false).ShouldBe(3, "an early push started lint already; the PR's opening starts ci");
+        CiShare.JobsStarted(_plane, "flight/pil1", "main", prOpening: false, pushes: false).ShouldBe(0);
+    }
 }

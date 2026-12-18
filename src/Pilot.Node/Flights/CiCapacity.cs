@@ -96,7 +96,7 @@ public static class CiCapacity
         }
         var free = Free(count, share, reserved);
         var fits = need > share ? count.Flights == 0 && reserved == 0 : need <= free;
-        return new Verdict(fits, fits ? Has(free, share) : free == 0 ? Full(share - free, share) : $"{Has(free, share)}, the run needs {Jobs(need)}");
+        return new Verdict(fits, fits ? Has(free, share) : free == 0 ? FullOf(count, share, reserved) : $"{Has(free, share)}, the run needs {Jobs(need)}");
     }
 
     /// <summary>The words for room: <c>CI has 9 of 16 free</c>.</summary>
@@ -105,12 +105,25 @@ public static class CiCapacity
     /// <summary>The words for none: <c>CI full (16 of 16 in use)</c>.</summary>
     public static string Full(int inUse, int share) => string.Create(CultureInfo.InvariantCulture, $"CI full ({inUse} of {share} in use)");
 
+    /// <summary>
+    /// The words for no room, naming the bound that is full: the flights' share (<c>CI full (16 of 16 in use)</c>) when the flights' jobs and the
+    /// reserved fill it, else GitHub's own (<c>CI full (20 of 20 jobs in use, 6 of them flights')</c>), as when the queue, main and others fill it with
+    /// the flights well inside their share.
+    /// </summary>
+    public static string FullOf(Count count, int share, int reserved)
+    {
+        var flights = count.Flights + reserved;
+        return flights >= share
+            ? Full(share, share)
+            : string.Create(CultureInfo.InvariantCulture, $"CI full ({GitHubJobs} of {GitHubJobs} jobs in use, {flights} of them flights')");
+    }
+
     /// <summary>The line of a count for <c>pilot status</c>: the room in the same words, the three kinds of jobs and the count's age.</summary>
     public static string Line(Count count, DateTimeOffset now, int share, int reserved)
     {
         var free = Free(count, share, reserved);
         var age = now - count.At;
-        var words = free == 0 ? Full(share - free, share) : Has(free, share);
+        var words = free == 0 ? FullOf(count, share, reserved) : Has(free, share);
         return Stale(count, now)
             ? $"{Unreadable} (last read {Age(age)} ago: {words})"
             : string.Create(CultureInfo.InvariantCulture, $"{words}: {count.Flights} flight, {count.QueueAndMain} queue and main, {count.Other} other jobs of {GitHubJobs}{(reserved > 0 ? $", {reserved} reserved" : "")}, read {Age(age)} ago");
