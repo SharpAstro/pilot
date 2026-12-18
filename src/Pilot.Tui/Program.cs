@@ -679,7 +679,7 @@ while (!stop.IsCancellationRequested)
             PilotPage.Flights => flights.WithDesigns(designReads.Screen(pages.Sessions.Source, now, null)?.Rows).Tree(pages.Flights),
             PilotPage.Repos => repos.Tree(pages.Repos ?? new ReposScreen([], pages.Sessions.Source, now)),
             PilotPage.PullRequests => pullRequests.Tree(pages.PullRequests ?? new PullRequestsScreen(null, pages.Sessions.Source, now), pageWidth),
-            PilotPage.Jobs => jobs.Tree(pages.Jobs),
+            PilotPage.Jobs => jobs.Tree(pages.Jobs, pageWidth),
             PilotPage.Fleet => fleet.Tree(fleetWatch.Screen(nodeWhere, feed.Summary(now), CanCommand, held.Entries, now)),
             PilotPage.Ideas => chrome.Ideas.WithDesigns(designReads.Screen(pages.Sessions.Source, now, null)?.Rows).Tree(pages.Ideas ?? new IdeasScreen([], [], [], pages.Sessions.Source, now)),
             PilotPage.Spend => chrome.Spend.Tree(spendReads.Screen ?? new SpendScreen(chrome.Spend.Window, null, null, pages.Sessions.Source, now)),
@@ -699,7 +699,7 @@ while (!stop.IsCancellationRequested)
         terminal.Title = TerminalTitle.Of(page, TerminalTitle.NodeName(page, chat.Node, chrome.Nodes), TerminalTitle.Waiting(cards.Visible(cardsScreen)));
         flights.Jobs = pages.JobRows;
         // The cards panel stands beside the page when there is room beside a usable page, and something to show.
-        // Arranged and cropped to each scroll container and page rect (Console.Lib's painter has no clip); the hit test reads the same tree.
+        // Arranged and cropped to the page and panel rects, and cut nodes of a scroll container kept whole (Console.Lib's painter and input surface clip to the viewport); the hit test reads the same tree.
         // No clear: the cell buffer diffs each frame against the last, and the tree's backgrounds cover every cell.
         arranged = TerminalFrame.Build(railTree, pageTree, cardsOver ? cards.Tree(cardsScreen) : null, columns, rows, CellMeasureContext.PixelAuthored, input.Router.Tooltip, (bar, page), chrome.Gallery.Viewer());
         TerminalFrame.Paint(terminal.HideCaret, () => CellLayout.Paint(terminal, arranged, surface));
