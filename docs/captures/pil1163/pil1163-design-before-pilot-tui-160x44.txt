@@ -1,0 +1,44 @@
+ 🏠   1  🗼   2  💬   3  ✈️   4  📁   5  🔀   9  📋   6  🌐   7  ⚙️   8  💡   0  🪙   $  🎨   d  🔔   n                                                         
+ Designs                                                                                                                             Night       Autopilot   ?  
+ test · as of 2026-11-16 09:00:00                                                                                                                               
+   ← Designs    DSN-1 · Design 0                                                                                             v2 of 2 ▾     Build this version   
+                                                                                                                                                                
+ For: I381 Ideas pane · noted                                                      I383 Night mode for the rail · noted                                         
+ Let the owner see the home screen and change a setting.                                                                                                        
+                                                                                                                                                                
+  1  Home  published in v2                                                                                                                                      
+ Shows the home screen as a terminal and as a wider one.                                                                                                        
+  Proposed design · Home · Terminal 60 x 14                                     Proposed design · Home · Terminal 120 x 14                                      
+  ┌────────────────────────────────────────────────────────────────────────┐    ┌────────────────────────────────────────────────────────────────────────┐      
+  │                                                                        │    │                                                                        │      
+  │ Fleet                                                                  │    │ Fleet                                                                  │      
+  │                                                                        │    │                                                                        │      
+  │               Flights                             Jobs                 │    │               Flights                             Jobs                 │      
+  │                                                                        │    │                                                                        │      
+  │ Open settings                                                          │    │ Open settings                                                          │      
+  │                                                                        │    │                                                                        │      
+  │                                                                        │    │                                                                        │      
+  │                                                                        │    │                                                                        │      
+  │                                                                        │    │                                                                        │      
+  │                                                                        │    │                                                                        │      
+  │                                                                        │    │                                                                        │      
+  │                                                                        │    │                                                                        │      
+  │                                                                        │    │                                                                        │      
+  └────────────────────────────────────────────────────────────────────────┘    └────────────────────────────────────────────────────────────────────────┘      
+    Desktop     Laptop     Tablet     Phone    Terminal    Rotate                 Desktop     Laptop     Tablet     Phone    Terminal    Rotate                 
+        Point at this                                                                 Point at this                                                             
+                                                                                                                                                                
+ Notes                                                                                                                                                          
+ Each frame keeps its own size.                                                                                                                                 
+                                                                                                                                                                
+                                                                                                                                                                
+ Chat with the designer                                                                                                                                         
+ not live                                                                                                                                                       
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+ The chat is read from a live node.                                                                                                                             
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
+                                                                                                                                                                
