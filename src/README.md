@@ -1219,6 +1219,8 @@ A repo is **tracked** when a flight has flown in it (landed ones included) or it
 every other repo under the roots is kept with `Tracked: false`, so a client shows either. A git or gh call that fails
 leaves its part empty and adds a note to the repo's `Errors`; the rest of the status stands.
 
+Background gh calls that spend GraphQL points run at most two at a time (`GhCallGate`, #1503): GitHub's secondary limit punishes concurrency, and refused the node with thousands of points left. A slot is held for the whole gh run; a command's own call is never held behind the cap, and neither is the budget probe.
+
 The cache is read every three minutes once something has asked (a node nobody asks of reads no repo) and on demand with
 `?refresh=true`; one refresh runs at a time, and one asked for while another runs gets that one's result. No model is used.
 

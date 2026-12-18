@@ -412,6 +412,8 @@ public sealed partial class GhCli
             NodeTraffic.Shared.GhCalls.RecordRefused(args, $"GhCli.{caller}");
             return (1, [], held);
         }
+        // A background call that spends points holds a slot for the whole run (#1503).
+        using var slot = await NodeTraffic.Shared.GhGate.EnterAsync(args, cancellationToken);
         var (process, counted) = await NodeTraffic.Shared.StartAsync("gh", start, cancellationToken: cancellationToken, caller: $"GhCli.{caller}");
         using var _ = process;
         using var __ = counted;
