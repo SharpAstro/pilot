@@ -118,9 +118,9 @@ internal sealed class SummaryBoard
 
 /// <summary>
 /// The Summary card: Needs you, then Where it is, as the node kept it (Markdown, drawn by DIR.Lib's document), when it was made
-/// and that it follows changes (the watchtower remakes it while a client is attached), or why it does not, and a Refresh button
-/// that asks at once. A press names a price only when the row says the watchtower is down, as the node then makes the one-off
-/// summary call (the summary model, sonnet by default; the last run's figures). Home shows one for the nodes in view and each flight's page one for the flight; both build
+/// and that it follows changes (the node remakes the fleet summary while a client is attached), or why it does not (the
+/// follower's call failed), and a Refresh button that asks at once. Every summary is one call of the summary model, so a press
+/// names its price on every row that has one (the last run's figures). Home shows one for the nodes in view and each flight's page one for the flight; both build
 /// it here, so there is one card. It holds the Markdown it parsed, so the page builds it every frame without parsing again.
 /// </summary>
 internal sealed class SummaryCard
@@ -162,20 +162,19 @@ internal sealed class SummaryCard
     };
 
     /// <summary>
-    /// What a press costs, said in the button's label, only while the watchtower is down (the press then makes the one-off summary call):
-    /// the last run's dollars, else its tokens, else a call's worth. Empty while the watchtower makes the summary, which costs no call.
+    /// What a press costs, said in the button's label: every press is one summary call, so the last run's dollars, else its
+    /// tokens, on any row that has either. Empty with no row, or a row with no call made (a fleet with nothing in play).
     /// </summary>
     internal static string CostLabel(SummaryRow? row) => row switch
     {
-        null or { NotFollowing: null } => "",
         { Cost: { } usd } => $" · ~${Money(usd)}",
         { Tokens: > 0 and var tokens } => $" · ~{SessionLine.Tokens(tokens)} tokens",
-        _ => " · one summary call",
+        _ => "",
     };
 
     private static string Money(double usd) => usd.ToString(usd < 0.01 ? "0.0000" : "0.00", CultureInfo.InvariantCulture);
 
-    /// <summary>What a row used, as the Refresh tooltip says it while the watchtower is down: <c>8.21k tokens · $0.0041</c>; <c>no call made</c> for a fleet with nothing in play.</summary>
+    /// <summary>What a row used, as the Refresh tooltip says it: <c>8.21k tokens · $0.0041</c>; <c>no call made</c> for a fleet with nothing in play.</summary>
     internal static string Used(SummaryRow row) =>
         row.Tokens == 0 && row.Cost is null
             ? "no call made"
@@ -183,7 +182,7 @@ internal sealed class SummaryCard
 
     /// <summary>
     /// The line under the header: running, refused, when the kept one was made and that it follows changes, or, when the row says it
-    /// does not, <c>from 09:12; the watchtower is down (...)</c>; or none yet.
+    /// does not (the follower's call failed), <c>from 09:12; &lt;why&gt;</c>; or none yet.
     /// </summary>
     internal static (string Text, string? Full, StatusKind Kind) Status(SummaryRow? row, bool running, string? refused, DateTimeOffset now)
     {
@@ -257,13 +256,13 @@ internal sealed class SummaryCard
     }
 
     /// <summary>
-    /// What the card says with no summary kept. Only the node's fleet summary is made and kept current by the watchtower while a window is
+    /// What the card says with no summary kept. Only the node's fleet summary is made and kept current by the node while a window is
     /// attached; a flight's or all-nodes summary is made only when asked for, so its text promises nothing more.
     /// </summary>
     internal static string EmptyText(SummaryAsk ask) =>
         ask.Scope == SummaryRow.FleetScope
-            ? "Nothing made yet. While this window is attached, the watchtower makes the summary of what needs you and where each flight is, and keeps it current. Press Refresh to ask for one now."
-            : "Nothing made yet. Press Refresh to ask the watchtower for one now; it is not remade by itself.";
+            ? "Nothing made yet. While this window is attached, the node makes the summary of what needs you and where each flight is, and keeps it current. Press Refresh to ask for one now."
+            : "Nothing made yet. Press Refresh to make one now; it is not remade by itself.";
 
     // The kept Markdown as a tree, parsed once while it stays the same: the page is built every frame, and a node is immutable. The legs it names carry
     // their tips (#954): the walk is made once for the book it was made with, and never for a summary with no word that could name a leg.
@@ -303,9 +302,9 @@ internal sealed class SummaryCard
                 ? "A summary is being made; the card shows it when the node has it."
                 : row switch
                 {
-                    { NotFollowing: not null } => $"The watchtower is down, so a press makes one summary call over what the node holds. The last one used {Used(row)}. It replaces this summary for everyone.",
-                    { Scope: SummaryRow.FleetScope } => "Asks the watchtower for a new summary now, which replaces this one for everyone. The node also remakes it by itself after changes while a window is attached.",
-                    _ => "Asks the watchtower for a new summary now, which replaces this one for everyone. This one is not remade by itself.",
+                    { Scope: SummaryRow.FleetScope } => $"A press makes one summary call over what the node holds and replaces this summary for everyone. The last one used {Used(row)}. The node also remakes it by itself after changes while a window is attached.",
+                    not null => $"A press makes one summary call over what the node holds and replaces this summary for everyone. The last one used {Used(row)}. This one is not remade by itself.",
+                    _ => "A press makes one summary call over what the node holds and replaces this summary for everyone.",
                 };
         var enabled = steerable && !running;
         // A button that cannot be pressed now is the library's disabled one: no hit, no hover, no hand, the reason its tooltip.

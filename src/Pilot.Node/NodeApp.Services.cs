@@ -701,10 +701,8 @@ public static partial class NodeApp
     /// <summary>The summaries and the digest.</summary>
     private static void AddSummaries(WebApplicationBuilder builder, NodeOptions options, LogWriter logWriter)
     {
-        // The brain answers a summary; the one-off call of the summary model (sonnet by default) is what runs when it is down (PIL855).
-        builder.Services.AddSingleton<ISummaryModel>(services => new BrainSummaryModel(services.GetRequiredService<IBrain>(),
-            new ClaudeSummaryModel(Path.Combine(options.DataFolder, "summary"), services.GetRequiredService<RoleModels>()),
-            line => logWriter.WriteLine(line)));
+        // Every summary is the one-off no-tools call of the summary model, never an ask of the watchtower, whose context it filled (#1412).
+        builder.Services.AddSingleton<ISummaryModel>(services => new ClaudeSummaryModel(Path.Combine(options.DataFolder, "summary"), services.GetRequiredService<RoleModels>()));
         builder.Services.AddSingleton(services => new Summaries(services.GetRequiredService<NodeState>(), services.GetRequiredService<ISummaryModel>(), services.GetRequiredService<TimeProvider>())
         {
             Machine = options.Machine,
@@ -713,11 +711,13 @@ public static partial class NodeApp
             GitHub = services.GetRequiredService<IGitHub>(),
             // The nodes this user's grants reach, the same a create-flight in maintenance may route to.
             Fleet = services.GetRequiredService<FlightCommander>().Fleet,
+            Ledger = services.GetRequiredService<SpendLedger>(),
         });
-        // The fleet summary follows changes through the watchtower while a client is attached (PIL903).
+        // The fleet summary follows changes with the one-off call while a client is attached, and none during a usage hold (#1412).
         builder.Services.AddSingleton(services => new SummaryFollower(services.GetRequiredService<NodeState>(), services.GetRequiredService<Summaries>(), services.GetRequiredService<TimeProvider>())
         {
             Bounds = () => services.GetRequiredService<RoleModels>().Stale,
+            Held = () => services.GetRequiredService<TurnOutage>().IsOpen,
             Error = logWriter,
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<SummaryFollower>());

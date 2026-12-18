@@ -1277,7 +1277,7 @@ pilot say-all <text…> [--all] [--role worker|planner|reviewer|fixer|pilot|adHo
 pilot compact <session> [focus…]               # an idle background session's /compact, as its next turn (see Compaction)
 pilot note <text…>
 pilot summary [<code>] [--fresh] [--fleet]     # the kept summary (Needs you, Where it is) with its age, tokens and cost; made when none or --fresh (see The summary)
-pilot summarise [<code>]                       # asks the watchtower now for a new summary of the flights in play (or one flight), one summary call only when it is down; keeps and prints the answer
+pilot summarise [<code>]                       # makes a new summary of the flights in play (or one flight) now, with one call of the summary model, never the watchtower; keeps and prints the answer
 pilot review-cost [--since <date>] [--until <date>] [--repo <repo>]   # per landed flight: its reviewer sessions (round, model, head) and their tokens, with totals and an average; pilot-node review-cost reads the data folder with no node
 pilot update [--check] [--adopt]               # the latest release, installed where the node runs from (see Install and update)
 pilot node restart [why…]                      # the node restarts in place: its successor starts, jobs carry on and are counted in the answer
@@ -1379,14 +1379,16 @@ word *Nothing*) and `## Where it is`. The node makes it from what it holds, as p
 state, checklist and go-arounds, its PR and review, its open cards, the sessions on it) and keeps the latest per scope
 with when it was made, its tokens and its cost, on the feed for every client.
 
-**How it is kept current.** While a client is attached (a window, a TUI, a stream), the node asks the watchtower to
-remake the fleet summary after the fleet changes, and keeps the answer; the watchtower's work is part of its own
-session, so it adds no summary call. With no client attached nothing is asked and nothing is spent. A person can ask at
-once: the **Refresh** button on the Summary panel and `pilot summarise` both ask the watchtower now and replace the kept
-summary for everyone. Only when the watchtower is down does the node make it itself, with one call of the summary model
-(sonnet unless `set node summary-model` says otherwise; no tools, no MCP, no saved session); the row then says why it is
-not following (`SummaryRow.NotFollowing`), the panel reads `from 09:12; the watchtower is down`, and Refresh names the
-price of the press. The panel otherwise reads `made 3 min ago · follows changes` and shows no cost.
+**How it is kept current.** While a client is attached (a window, a TUI, a stream), the node remakes the fleet
+summary after the fleet changes (30 seconds without a further change, at most one ask in 3 minutes, none during a usage
+hold), and keeps the answer. Every summary is one call of the summary model (sonnet unless `set node summary-model` says
+otherwise; no tools, no MCP, no saved session), never an ask of the watchtower: summary asks were 96% of what the
+watchtower read (400 asks of a median 18k to 19k characters in 26 h, a compaction every 43 minutes; #1412), so none stays
+in its long-lived context. With no client attached nothing is asked and nothing is spent. A person can ask at once: the
+**Refresh** button on the Summary panel and `pilot summarise` both make one now and replace the kept summary for everyone.
+Each call's usage is booked in the spend ledger under the role `summary-call`, so `pilot spend` shows what it costs. When
+a call fails, the kept fleet row says so (`SummaryRow.NotFollowing`, `the summary call failed: <why>`) until the next
+made summary replaces it.
 
 So `pilot summary` costs nothing when a summary is kept: it prints that one and says its age (`made 5 min ago
 (2026-10-28 09:00 UTC) · 1,234 tokens · $0.0021`), and it makes one, as `pilot summarise` does, when there is none yet

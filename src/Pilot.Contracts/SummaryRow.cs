@@ -34,9 +34,9 @@ public sealed record SummaryRow
     public double? Cost { get; init; }
 
     /// <summary>
-    /// Why this summary is not following the node's changes: the watchtower is down. The node sets it on every look while a client is
-    /// attached (a change waiting or not), and a summary the paid fallback made while it was down carries it; null when the watchtower
-    /// is up. The Refresh button names the old call's price exactly while this is set.
+    /// Why the last ask of the one-off summary call failed (<c>the summary call failed: &lt;why&gt;</c>), set by the node on the kept fleet
+    /// row; a made summary carries none, so the next one clears it. An older node set it to say the watchtower was down, and this one
+    /// clears that at its first look. Null when the last ask made one.
     /// </summary>
     public string? NotFollowing { get; init; }
 }
