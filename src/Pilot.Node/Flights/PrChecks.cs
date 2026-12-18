@@ -1536,17 +1536,21 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
     /// <summary>
     /// PIL987: the self-made trigger stop: a run on the flight's branch from a workflow file that triggers on <c>pull_request</c> or <c>push</c> for the
     /// branch at the flight's head while the file at its base is absent or has no such trigger (<see cref="CiBudgets.TriggersOnItsOwnPush"/>). Decided once
-    /// per run, when it is first seen; a run from before the owner's last <c>continue</c> does not count. Null without git or a workflow path.
+    /// per run, when it is first seen; a run from before the owner's last <c>continue</c> does not count, and neither does a run of a file the owner allowed
+    /// with it (<see cref="FlightCi.TriggersAllowed"/>), so the next push after the answer does not stop the flight again. The why and the files that
+    /// stop it; a null why without git or a workflow path.
     /// </summary>
-    private async Task<string?> SelfMadeTriggerAsync(FlightRow flight, CiRun[] runs, CancellationToken cancellationToken)
+    private async Task<(string? Why, string[] Paths)> SelfMadeTriggerAsync(FlightRow flight, CiRun[] runs, CancellationToken cancellationToken)
     {
         if (Git is null)
         {
-            return null;
+            return (null, []);
         }
         var since = flight.Ci?.RedAcknowledgedAt;
+        var allowed = new HashSet<string>(flight.Ci?.TriggersAllowed ?? [], StringComparer.Ordinal);
         Dictionary<string, bool> byPath = new(StringComparer.Ordinal);
         string? why = null;
+        var paths = new List<string>();
         foreach (var run in runs.OrderByDescending(r => r.Id))
         {
             if (run.WorkflowPath is not { Length: > 0 } path || run.Event is not ("push" or "pull_request"))
@@ -1573,16 +1577,20 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 }
                 _selfMade[(flight.Code, run.Id)] = made;
             }
-            if (made && why is null && (since is not { } ack || (run.CompletedAt ?? run.StartedAt) > ack))
+            if (made && !allowed.Contains(path) && (since is not { } ack || (run.CompletedAt ?? run.StartedAt) > ack))
             {
-                why = $"run {run.Id} came from {path}, a workflow whose pull_request or push trigger this flight's own diff added (the file at {flight.Base} has none for {flight.Branch}), so each of its pushes starts it";
+                if (!paths.Contains(path))
+                {
+                    paths.Add(path);
+                }
+                why ??= $"run {run.Id} came from {path}, a workflow whose pull_request or push trigger this flight's own diff added (the file at {flight.Base} has none for {flight.Branch}), so each of its pushes starts it";
             }
         }
         foreach (var key in _selfMade.Keys.Where(k => k.Code == flight.Code && !runs.Any(r => r.Id == k.Run)).ToList())
         {
             _selfMade.Remove(key);
         }
-        return why;
+        return (why, [.. paths]);
     }
 
     // A file's text at a ref: Known when the ref exists (the text is null for a file it lacks), not Known when git could not say.
@@ -1662,12 +1670,17 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 : default;
             // PIL987: the loop guard is "no progress", not runner-hours: N red runs in a row with the same failures, red for hours, or a self-made trigger.
             var why = CiBudgets.Why(counted, now, wait)
-                ?? await NoProgressAsync(current, runs, noModel, redRuns, cancellationToken)
-                ?? await SelfMadeTriggerAsync(current, runs, cancellationToken);
+                ?? await NoProgressAsync(current, runs, noModel, redRuns, cancellationToken);
+            string[]? triggers = null;
+            if (why is null)
+            {
+                (why, var paths) = await SelfMadeTriggerAsync(current, runs, cancellationToken);
+                triggers = why is null ? null : paths;
+            }
             var subject = Verbs.FlightTarget(flight.Code);
             if (why is not null && counted.CappedWhy is null)
             {
-                counted = counted with { CappedWhy = why, CappedAt = now, Answer = null };
+                counted = counted with { CappedWhy = why, CappedAt = now, Answer = null, TriggersStopped = triggers };
                 state.PutFlight(current with { Ci = counted });
                 state.CloseCardsAbout(subject, "the CI cap was set again", CiBudgets.CapKind);
                 state.RaiseCard(CardBin.ForYou, CiBudgets.CapKind, subject, $"{flight.Code}: CI stopped, {CiBudgets.Numbers(counted)}",
@@ -1683,13 +1696,13 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             if (why is null && counted.CappedWhy is not null)
             {
                 // The cause is gone (a stop a previous version set for runner-hours alone, or a streak that moved on): the stop and its card go.
-                counted = counted with { CappedWhy = null, CappedAt = null, Answer = null };
+                counted = counted with { CappedWhy = null, CappedAt = null, Answer = null, TriggersStopped = null };
                 state.CloseCardsAbout(subject, "the flight's CI is no longer stopped", CiBudgets.CapKind);
             }
             else if (why is not null)
             {
                 // Capped already: the numbers move on, the stop and its card stay as they were raised.
-                counted = counted with { CappedWhy = why };
+                counted = counted with { CappedWhy = why, TriggersStopped = triggers };
             }
             // Written only when a number moved, so a look that finds the same spend does not stir every client's snapshot.
             if (current.Ci is not { } before || counted with { CountedAt = before.CountedAt } != before)

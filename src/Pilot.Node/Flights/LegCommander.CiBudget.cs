@@ -47,6 +47,9 @@ public sealed partial class LegCommander
                 Record(flight.Code, f => f with { Ci = ci with
                 {
                     Extra = ci.Extra + 1, CappedWhy = null, CappedAt = null, Answer = null, RedAcknowledgedAt = time.GetUtcNow(),
+                    // A self-made trigger's files are allowed from now: their runs start on every push, which the owner just let go on (PIL987).
+                    TriggersAllowed = ci.TriggersStopped is { Length: > 0 } stopped ? [.. (ci.TriggersAllowed ?? []).Union(stopped, StringComparer.Ordinal)] : ci.TriggersAllowed,
+                    TriggersStopped = null,
                     AutoGrantDay = byAutopilot ? today : ci.AutoGrantDay, AutoGrants = byAutopilot ? grantedToday + 1 : ci.AutoGrants,
                 } });
                 made = $"{flight.Code} may push again: its CI runs count afresh from now, and {Models.FlightCiRedRuns} red runs in a row with the same failures stop it again";

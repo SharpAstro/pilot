@@ -591,6 +591,20 @@ public sealed record FlightCi
     /// <summary>The owner's answer to the cap that was not <c>continue</c>: <c>land-green</c> or <c>split</c>, kept for the controller; null otherwise.</summary>
     public string? Answer { get; init; }
 
+    /// <summary>
+    /// The workflow files (repo-relative paths) whose self-made trigger set the stop now standing (PIL987); null when the stop is for something else or none stands.
+    /// <c>continue</c> moves them to <see cref="TriggersAllowed"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? TriggersStopped { get; init; }
+
+    /// <summary>
+    /// The workflow files whose self-made trigger the owner allowed with <c>continue</c> (PIL987): their runs no longer stop the flight, so a flight that
+    /// adds a <c>pull_request</c> workflow can push again after one answer. A file not in it still stops it. Null before any such answer.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? TriggersAllowed { get; init; }
+
     /// <summary>Runner-hours as a person reads them: <c>1.5</c>.</summary>
     [JsonIgnore]
     public double RunnerHours => RunnerMinutes / 60;

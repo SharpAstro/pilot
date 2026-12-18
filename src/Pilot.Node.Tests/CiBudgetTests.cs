@@ -634,6 +634,46 @@ public sealed class CiBudgetTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task ContinueOnASelfMadeTriggerAllowsItsFileSoTheNextPushesRunsDoNotStopItAgainButAnotherFileDoes()
+    {
+        var flight = await WithSoakRun("77", "on:\n  workflow_dispatch:\n");
+        var checks = Checks();
+        checks.Git = _soakGit;
+        await checks.LookAtCiAsync(Ct);
+        F(flight.Code).Ci.ShouldNotBeNull().TriggersStopped.ShouldBe([Soak]);
+
+        (await Run(Verbs.CiBudget, Verbs.FlightTarget(flight.Code), "controller", Verbs.CiContinue)).Error.ShouldBeNull();
+        var allowed = F(flight.Code).Ci.ShouldNotBeNull();
+        (allowed.CappedWhy, allowed.TriggersStopped).ShouldBe((null, null));
+        allowed.TriggersAllowed.ShouldBe([Soak]);
+        await _legs.PushAsync(F(flight.Code), Ct);
+
+        // The push started the workflow again, after the answer: its file is allowed, so the flight goes on.
+        var later = DateTimeOffset.UtcNow.AddMinutes(5);
+        _github.CiRuns[flight.Branch] = [CiOf(2, 5, "success", "Soak", completed: later, path: Soak, @event: "pull_request"), .. _github.CiRuns[flight.Branch]];
+        await checks.LookAtCiAsync(Ct);
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull("the owner allowed soak.yml's trigger");
+        CapCards().Count(c => c.State == CardState.Open).ShouldBe(0);
+        await _legs.PushAsync(F(flight.Code), Ct);
+
+        // A second workflow the diff makes trigger on its own pushes was not allowed: it stops the flight.
+        const string Nightly = ".github/workflows/nightly.yml";
+        var files = new Dictionary<string, string>
+        {
+            [$"{flight.Branch}:{Soak}"] = "on:\n  pull_request:\njobs:\n  a: {}\n",
+            [$"origin/{flight.Base}:{Soak}"] = "on:\n  workflow_dispatch:\n",
+            [$"{flight.Branch}:{Nightly}"] = "on:\n  pull_request:\njobs:\n  a: {}\n",
+        };
+        checks.Git = new FilesGit(files, flight.Branch, $"origin/{flight.Base}", flight.Base);
+        _github.CiRuns[flight.Branch] = [CiOf(3, 5, "success", "Nightly", completed: later.AddMinutes(1), path: Nightly, @event: "pull_request"), .. _github.CiRuns[flight.Branch]];
+        await checks.LookAtCiAsync(Ct);
+        var stopped = F(flight.Code).Ci.ShouldNotBeNull();
+        stopped.CappedWhy.ShouldNotBeNull().ShouldContain(Nightly);
+        stopped.TriggersStopped.ShouldBe([Nightly]);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task TheSameWorkflowTriggeringAtTheBaseTooDoesNotStopIt()
     {
         var flight = await WithSoakRun("76", "on:\n  pull_request:\n");
