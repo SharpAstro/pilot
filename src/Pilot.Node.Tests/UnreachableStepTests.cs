@@ -95,7 +95,10 @@ public sealed class UnreachableStepTests : LegCommanderTestsBase
         var legs = _state.Legs("TIA1");
         var line = FlightPlaces.Describe(Flight(), legs, TimeZoneInfo.Utc, _clock.GetUtcNow());
         line.WaitsFor.ShouldBe("waiting for GitHub to be reachable");
-        line.Since.ShouldBe(since.UtcDateTime.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+        // The clock is real time shifted, so a run near midnight UTC crosses into the next day and the line then
+        // carries the date too (FlightPlaces.Time); expect the form it picks.
+        var sinceFormat = since.UtcDateTime.Date == _clock.GetUtcNow().UtcDateTime.Date ? "HH:mm" : "yyyy-MM-dd HH:mm";
+        line.Since.ShouldBe(since.UtcDateTime.ToString(sinceFormat, System.Globalization.CultureInfo.InvariantCulture));
 
         // In a holding pattern too (PIL1776's case): the wait for GitHub is said, not the holding.
         var holding = Flight() with { Holding = new FlightHolding { Reason = "the review notes are being made", Since = since.AddMinutes(-5) } };
@@ -307,7 +310,10 @@ public sealed class UnreachableStepTestsOfOpenPrAndUnreadHead : ReviewTestsBase
         var since = F(code).GitHubAwaySince.ShouldNotBeNull();
         var line = FlightPlaces.Describe(F(code), _state.Legs(code), TimeZoneInfo.Utc, _clock.GetUtcNow());
         line.WaitsFor.ShouldBe("waiting for GitHub to be reachable");
-        line.Since.ShouldBe(since.UtcDateTime.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+        // The clock is real time shifted, so a run near midnight UTC crosses into the next day and the line then
+        // carries the date too (FlightPlaces.Time); expect the form it picks.
+        var sinceFormat = since.UtcDateTime.Date == _clock.GetUtcNow().UtcDateTime.Date ? "HH:mm" : "yyyy-MM-dd HH:mm";
+        line.Since.ShouldBe(since.UtcDateTime.ToString(sinceFormat, System.Globalization.CultureInfo.InvariantCulture));
         F(code).Queued.ShouldBe(queued);
         _workers.Started.Count.ShouldBe(started);
         F(code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(read);

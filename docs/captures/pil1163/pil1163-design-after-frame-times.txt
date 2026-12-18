@@ -1,0 +1,8 @@
+designs page | sample | standard | 700 wide	setup+first frame 324.9 ms	arrange 2.0 / 1.1 / 1.1 ms
+designs page | sample | standard | 1920 wide	setup+first frame 49.4 ms	arrange 1.0 / 4.4 / 0.9 ms
+designs page | sample | standard | 1920 wide	setup+first frame 75.6 ms	arrange 1.0 / 0.9 / 0.9 ms
+designs page | sample | standard | 2880 wide	setup+first frame 82.7 ms	arrange 2.8 / 1.8 / 1.7 ms
+designs page | sample | night | 700 wide	setup+first frame 14.6 ms	arrange 6.1 / 1.5 / 1.3 ms
+designs page | sample | night | 1920 wide	setup+first frame 12.7 ms	arrange 1.4 / 3.8 / 1.1 ms
+designs page | sample | night | 1920 wide	setup+first frame 14.6 ms	arrange 3.0 / 1.0 / 1.0 ms
+designs page | sample | night | 2880 wide	setup+first frame 12.5 ms	arrange 1.3 / 1.0 / 8.2 ms

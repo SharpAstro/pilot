@@ -124,6 +124,8 @@ internal sealed class AboutCard
         ([Layout.IconKind.Grid, Layout.IconKind.List], "the Flights page's Grid and List views (Canvas is a word; Night is the header's own switch)"),
         ([Layout.IconKind.Plus], "New flight, in the Flights header"),
         ([Layout.IconKind.CaretRight, Layout.IconKind.CaretDown], "unfold and fold a row's details"),
+        ([Layout.IconKind.Desktop, Layout.IconKind.Laptop, Layout.IconKind.Tablet, Layout.IconKind.Phone, Layout.IconKind.Terminal], "a design frame's size"),
+        ([Layout.IconKind.Rotate, Layout.IconKind.Pointer], "Rotate a frame, and Point at this"),
     ];
 
     /// <summary>The heading over <see cref="IconButtons"/>.</summary>
