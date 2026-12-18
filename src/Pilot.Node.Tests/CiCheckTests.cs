@@ -166,6 +166,29 @@ public sealed class CiCheckTests : IDisposable
     }
 
     [Fact]
+    public async Task TheCiRowCarriesTheWordsTheChoiceSaidAndAFallbackSaysItRanHere()
+    {
+        _github.RunsHook = _ => [RunOf(7, "completed", "success")];
+        var outcome = await Checks().TryAsync(Request(), CancellationToken.None);
+        outcome.Words.ShouldBe(outcome.Choice.Words);
+        _state.Jobs().Single().Side.ShouldBe(outcome.Choice.Words);
+        outcome.Words.ShouldStartWith("on CI: ");
+
+        var fell = new CiCheckOutcome(outcome.Choice, null, "the CI run was cancelled");
+        fell.Words.ShouldBe("here: the check was sent to CI and ran here instead: the CI run was cancelled");
+    }
+
+    [Fact]
+    public async Task UnderAFixedMaxJobsTheRowAndTheOutcomeCarryNoSide()
+    {
+        _auto = false;
+        var checks = Checks();
+        checks.Auto.ShouldBeFalse();
+        (await checks.TryAsync(Request(), CancellationToken.None)).Choice.OnCi.ShouldBeFalse();
+        _state.Jobs().ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task ACheckWithNoPrDispatchesTheWorkflowOnTheBranchOnce()
     {
         var polls = 0;
