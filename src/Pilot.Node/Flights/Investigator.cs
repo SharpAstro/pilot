@@ -727,7 +727,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         }
         if (leg.WorkerJob is { } workerJob
             && state.Sessions().FirstOrDefault(s => s.Id == workerJob) is { } workerRow && SessionPick.IsLive(workerRow)
-            && workerRow.State == SessionState.Working && !string.Equals(workerRow.Reported, ReportBook.Blocked, StringComparison.OrdinalIgnoreCase))
+            && workerRow.State == SessionState.Working && !string.Equals(workerRow.Reported, Pilot.Node.Sessions.ReportBook.Blocked, StringComparison.OrdinalIgnoreCase))
         {
             return $"Did not hold {target} for {unblocker.Code}: its worker is working";
         }
