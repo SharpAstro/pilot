@@ -1,4 +1,5 @@
 using System.Net;
+using Node.Lib.Hosting;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
