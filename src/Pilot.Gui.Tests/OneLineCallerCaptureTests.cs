@@ -28,13 +28,13 @@ public sealed class OneLineCallerCaptureTests
     private const string Long = "SharpAstro/pilot-flight-planner and 14 other repos: 85 open pull requests, 12 waiting on review, 9 failing checks, 3 held by the merge queue";
     private const string LongTitle = "Wrapped prose ignores its vertical alignment on a line over eighty characters, so an org's long count sits above the name's middle";
 
-    private sealed record Caller(string Name, Func<Palette, Layout.Node> Build, string Whole, float Height);
+    private sealed record Caller(string Name, Func<Palette, Layout.Node> Build, string Whole, float Height, TextAlign V = TextAlign.Center, TextAlign H = TextAlign.Near);
 
     private static readonly Caller[] Callers =
     [
-        new("topbar-counts", p => TopBar.Build(new PageHeader("Pull requests") { Counts = Long, CountsFit = true, CountsCut = false }, new TopBarParts(null, null, null, null)), Long, 80f),
-        new("topbar-counts-cut", p => TopBar.Build(new PageHeader("Pull requests") { Counts = Long, CountsFit = true, CountsCut = true }, new TopBarParts(null, null, null, null)), Long, 80f),
-        new("emptystate-choice", p => EmptyState.Choice(Long, "Show all", "flights:play-all", () => { }, p), Long, 100f),
+        new("topbar-counts", p => TopBar.Build(new PageHeader("Pull requests") { Counts = Long, CountsFit = true, CountsCut = false }, new TopBarParts(null, null, null, null)), Long, 80f, TextAlign.Far, TextAlign.Far),
+        new("topbar-counts-cut", p => TopBar.Build(new PageHeader("Pull requests") { Counts = Long, CountsFit = true, CountsCut = true }, new TopBarParts(null, null, null, null)), Long, 80f, TextAlign.Far, TextAlign.Far),
+        new("emptystate-choice", p => EmptyState.Choice(Long, "Show all", "flights:play-all", () => { }, p), Long, 100f, TextAlign.Center, TextAlign.Center),
         new("linkedthing-chip", p => LinkedThing.Chip("design-link", "DSN-12", LongTitle, "planned", p.Bright, p.RowHoverBg, p.Dim, "Open", _ => { }, wide: false), $"DSN-12 {LongTitle} · planned", 30f),
         new("linkedthing-chip-wide", p => LinkedThing.Chip("design-link", "DSN-12", LongTitle, "planned", p.Bright, p.RowHoverBg, p.Dim, "Open", _ => { }, () => { }, "Unlink"), $"DSN-12 {LongTitle} · planned", 30f),
         // PullRequestsView.Drawing.cs:376 OrgRow: fold mark, org name, then the org's counts, in one HStack.
@@ -92,6 +92,7 @@ public sealed class OneLineCallerCaptureTests
                         widget.Paint(Layout.Builder.HStack(tree).WStar().Bg(palette.HeaderBg), width, height);
                         var arranged = Layout.Engine.Arrange(tree, new Rect<float>(0, 0, width, height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
                         arranged.Select(n => n.Node.Tooltip).OfType<string>().ShouldContain(t => t.StartsWith(caller.Whole, StringComparison.Ordinal), $"{caller.Name} {paletteName} {width}: the whole text is on hover");
+                        AssertPlaced(caller, arranged, $"{caller.Name} {paletteName} {width}");
                         if (dir is not null)
                         {
                             File.WriteAllBytes(Path.Combine(dir, $"{phase}-{caller.Name}-{paletteName}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
@@ -103,6 +104,38 @@ public sealed class OneLineCallerCaptureTests
         finally
         {
             Palette.Use(null);
+        }
+    }
+
+    // PIL1696: the words sit where the caller asks: the middle, bottom or right of the cell OneLine made (the stack that holds its wrap), within 1 px.
+    // A caller whose cell is no taller or wider than the line (the cut or a full-width line) is held to the same edge, which then is its own.
+    private static void AssertPlaced(Caller caller, IReadOnlyList<Layout.ArrangedNode<float>> arranged, string label)
+    {
+        var wrapped = arranged.Where(a => a.Node is Layout.Node.Wrap { MaxLines: 1 } && a.Node.Tooltip is { } t && t.StartsWith(caller.Whole[..20], StringComparison.Ordinal)).ToList();
+        wrapped.ShouldNotBeEmpty($"{label}: the words form is drawn");
+        foreach (var wrap in wrapped)
+        {
+            var cell = arranged.Where(a => a.Node is Layout.Node.Stack s && s.Children.Any(c => ReferenceEquals(c, wrap.Node))).Select(a => a.Bounds).ToList();
+            cell.Count.ShouldBe(1, $"{label}: the wrap sits in OneLine's cell");
+            var (w, c) = (wrap.Bounds, cell[0]);
+            switch (caller.V)
+            {
+                case TextAlign.Center:
+                    (w.Y + w.Height / 2f).ShouldBe(c.Y + c.Height / 2f, 1f, $"{label}: the line is on the cell's middle");
+                    break;
+                case TextAlign.Far:
+                    (w.Y + w.Height).ShouldBe(c.Y + c.Height, 1f, $"{label}: the line is on the cell's bottom");
+                    break;
+            }
+            switch (caller.H)
+            {
+                case TextAlign.Center when w.Width < c.Width - 1f:
+                    (w.X + w.Width / 2f).ShouldBe(c.X + c.Width / 2f, 1f, $"{label}: the line is on the cell's middle");
+                    break;
+                case TextAlign.Far when w.Width < c.Width - 1f:
+                    (w.X + w.Width).ShouldBe(c.X + c.Width, 1f, $"{label}: the line is on the cell's right");
+                    break;
+            }
         }
     }
 

@@ -261,7 +261,7 @@ public sealed class PullRequestsPageTests
         var (_, page) = Chrome(renderer);
         var arranged = Arrange(renderer, page, Screen(), 2000f);
 
-        var counts = arranged.Single(a => a.Node.Tooltip == Screen().Counts);
+        var counts = arranged.Single(a => a.Node.Tooltip == Screen().Counts && (a.Node is Layout.Node.Leaf or Layout.Node.Wrap));
         var (measured, _) = renderer.MeasureText(Screen().Counts, SessionsCapture.FontPath, 15f);
         counts.Bounds.Width.ShouldBeGreaterThanOrEqualTo(measured);
     }
@@ -600,6 +600,33 @@ public sealed class PullRequestsPageTests
         var squeezed = NameLeaf(narrow, "SharpAstro/pilot").Width;
         squeezed.ShouldBeGreaterThan(0f);
         squeezed.ShouldBeLessThanOrEqualTo(Button(narrow, "prs:group:SharpAstro/pilot").Width);
+    }
+
+    /// <summary>
+    /// PIL1696: an org's count line sits on the org name's middle whether it is one text leaf (sebgod's "1 open") or, over 80 characters, words in a
+    /// one-line wrap (SharpAstro's 85-plus-character line), at a wide and a narrow window.
+    /// </summary>
+    [Theory]
+    [InlineData(1280f)]
+    [InlineData(500f)]
+    public void EachOrgsCountLineSitsOnTheOrgNamesMiddleWhateverItsLength(float width)
+    {
+        using var renderer = new RgbaImageRenderer((uint)width, 900);
+        var (_, page) = Chrome(renderer);
+        var row = Row();
+        var counts = row.OrgGroups().ToDictionary(o => o.Org, o => o.Counts);
+        counts["SharpAstro"].Length.ShouldBeGreaterThan(80);
+        counts["sebgod"].Length.ShouldBeLessThanOrEqualTo(80);
+        var arranged = Arrange(renderer, page, Screen(row), width);
+
+        foreach (var org in new[] { "SharpAstro", "sebgod" })
+        {
+            var line = arranged.Single(a => a.Node.Tooltip == counts[org] && (a.Node is Layout.Node.Leaf or Layout.Node.Wrap)).Bounds;
+            var lineMiddle = line.Y + line.Height / 2f;
+            // The org's name leaf on the line's own row (an author column may spell the same word on other rows).
+            var name = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: var v } } && v == org && a.Bounds.X < line.X && a.Bounds.Y <= lineMiddle && lineMiddle <= a.Bounds.Y + a.Bounds.Height).Bounds;
+            (line.Y + line.Height / 2f).ShouldBe(name.Y + name.Height / 2f, 1f, $"{org}'s count line sits on the org name's middle at {width}");
+        }
     }
 
     // The arranged bounds of a repo header's name text: the leaf whose text is exactly the repo's name.

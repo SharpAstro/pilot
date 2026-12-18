@@ -34,11 +34,38 @@ internal static class WrappedProse
     /// (SharpAstro/DIR.Lib#275), not only a wrap that drops a child. For a line that keeps its own line (a command's or its output's, a message
     /// typed as lines) where <see cref="Of"/>'s words would reflow it. <paramref name="cut"/> takes the words form whatever the length: a line of
     /// at most 80 characters is otherwise one text leaf, whole in a copy and in a test (#1160, the design page's title line).
+    /// <para>
+    /// The words form places its one line as <paramref name="vAlign"/> and <paramref name="hAlign"/> say, as the text leaf does (PIL1696): Near and
+    /// Near is the bare capped wrap; otherwise the wrap (Auto height) is the one child of an HStack whose cross placement is vAlign's, and for a
+    /// Center or Far hAlign the wrap is WAuto between star spacers (still ending in an ellipsis where the cell is narrower). The node returned is
+    /// the cell the caller sizes, WStar unless the caller says otherwise.
+    /// </para>
     /// </summary>
-    public static Layout.Node OneLine(string text, float size, RGBAColor32 color, TextAlign hAlign = TextAlign.Near, TextAlign vAlign = TextAlign.Near, bool selectable = true, bool cut = false) =>
-        !cut && text.Length <= OneLineChars
-            ? Layout.Builder.Text(text, size, color, hAlign, vAlign).Selectable(selectable).WStar()
-            : Of(text, size, color, maxLines: 1, selectable: selectable).WithTooltip(text);
+    public static Layout.Node OneLine(string text, float size, RGBAColor32 color, TextAlign hAlign = TextAlign.Near, TextAlign vAlign = TextAlign.Near, bool selectable = true, bool cut = false)
+    {
+        if (!cut && text.Length <= OneLineChars)
+        {
+            return Layout.Builder.Text(text, size, color, hAlign, vAlign).Selectable(selectable).WStar();
+        }
+        var wrap = Of(text, size, color, maxLines: 1, selectable: selectable).WithTooltip(text);
+        if (hAlign == TextAlign.Near && vAlign == TextAlign.Near)
+        {
+            return wrap;
+        }
+        var cross = vAlign switch
+        {
+            TextAlign.Center => Layout.CrossAlign.Center,
+            TextAlign.Far => Layout.CrossAlign.End,
+            _ => Layout.CrossAlign.Start,
+        };
+        var cell = hAlign switch
+        {
+            TextAlign.Center => Layout.Builder.HStack(Layout.Builder.Spacer().WStar().HAuto(), wrap.WAuto(), Layout.Builder.Spacer().WStar().HAuto()),
+            TextAlign.Far => Layout.Builder.HStack(Layout.Builder.Spacer().WStar().HAuto(), wrap.WAuto()),
+            _ => Layout.Builder.HStack(wrap),
+        };
+        return cell.Align(cross).WStar();
+    }
 
     /// <summary>A line this short stays one text leaf (a command, a path: whole in a copy and in a test); a longer one is words, so it can end in an ellipsis.</summary>
     private const int OneLineChars = 80;
