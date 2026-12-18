@@ -22,6 +22,7 @@ public sealed class InvariantBriefTests
         brief.ShouldContain("|Category=Invariant");
         brief.ShouldContain("runs none");
         brief.ShouldContain("test classes that read the types the flight changed");
+        brief.ShouldContain("Slow classes that call the verbs");
     }
 
     [Fact]

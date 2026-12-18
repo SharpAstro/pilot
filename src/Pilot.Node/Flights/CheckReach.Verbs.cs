@@ -227,7 +227,7 @@ public static partial class CheckReach
 
     private static IEnumerable<string> SourceFiles(string folder) =>
         Directory.EnumerateFiles(folder, "*.cs", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
-            .Where(f => !f.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(p => p is "bin" or "obj" || p.StartsWith('.') && p.Length > 1))
+            .Where(f => !Path.GetRelativePath(folder, f).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(p => p is "bin" or "obj" || p.StartsWith('.') && p.Length > 1))
             .Order(StringComparer.Ordinal);
 
     // The methods (declaration line to closing brace, body text) of a blanked source; a type or namespace is a container, a method is a
