@@ -400,7 +400,7 @@ internal sealed class PlayFilter
             return selectable ? leaf.Selectable() : leaf;
         }
         return mark.Icon is { } icon
-            ? Layout.Builder.HStack(Said(icon.Glyph, TextAlign.Center).WFixed(IconWidth), Said(mark.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), TextAlign.Far).WAuto()).WithGap(IconGap)
+            ? Layout.Builder.HStack(Said(icon.Emoji, TextAlign.Center).WFixed(IconWidth), Said(mark.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), TextAlign.Far).WAuto()).WithGap(IconGap)
             : Said(mark.Text, TextAlign.Far).WAuto();
     }
 

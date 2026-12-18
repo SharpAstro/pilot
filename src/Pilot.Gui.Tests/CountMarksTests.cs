@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Console.Lib;
 using DIR.Lib;
 using Pilot.Contracts;
 using SharpAstro.Png;
@@ -121,7 +122,7 @@ public sealed class CountMarksTests
         var jobRows = AboutCard.CountMarks.Where(r => r.What.StartsWith(AboutCard.JobMarksLead, StringComparison.Ordinal)).ToList();
         string.Join(", ", AboutCard.CountMarks.Except(jobRows).Select(r => r.What)).ShouldBe("flying, in review, at the gate, on layover, circling, on hold, fix rounds, landed");
         jobRows.ShouldHaveSingleItem().What.ShouldBe("jobs: running, paused, queued, finished");
-        jobRows[0].Marks.ShouldBe(string.Join(" ", CountIcon.Jobs.Select(i => i.Glyph)));
+        jobRows[0].Marks.ShouldBe(string.Join(" ", CountIcon.Jobs.Select(i => i.Emoji)));
         AboutCard.CountMarks.ShouldAllBe(r => r.What.Length <= AboutCard.TerminalLineChars);
 
         var jobs = new JobsScreen([], "test", Live.At);
@@ -252,7 +253,7 @@ public sealed class CountMarksTests
             var leaves = Leaves(arranged, box).ToList();
             var text = string.Join(' ', TextIn(arranged, box));
             Inked(leaves[1].Bounds).ShouldBeGreaterThan(8, $"{text}: the number");
-            if (emoji is not null)
+            if (emoji.Length > 0)
             {
                 Inked(leaves[0].Bounds).ShouldBeGreaterThan(8, $"{text}: the icon");
             }
@@ -330,7 +331,8 @@ public sealed class CountMarksTests
     [InlineData(true)]
     public void AtNightTheIconsAreTheEmojiRecolouredIntoRedsOnly(bool jobs)
     {
-        if (FontResolver.ResolveEmojiFont() is not { } emoji)
+        // ResolveEmojiFont answers "" (never null) where the machine has no emoji face: nothing to recolour then.
+        if (FontResolver.ResolveEmojiFont() is not { Length: > 0 } emoji)
         {
             return;
         }
@@ -349,13 +351,39 @@ public sealed class CountMarksTests
     }
 
     /// <summary>
+    /// The ? card's rows of marks at night (pilot #1967): the same colour emoji as in the standard palette, not a plain night mark, and the words under them.
+    /// </summary>
+    [Fact]
+    public void TheHelpCardListsTheSameEmojiAtNightAsByDay()
+    {
+        string[] RowsOf(Palette? night)
+        {
+            using var vessel = new RgbaImageRenderer(1, 1);
+            var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel));
+            chrome.About.Toggle();
+            var arranged = Layout.Engine.Arrange(chrome.About.Over(Layout.Builder.Spacer().WStar().HStar(), night), new Rect<int>(0, 0, 160, 80), CellMeasureContext.PixelAuthored);
+            return [.. arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value)];
+        }
+
+        var day = RowsOf(null);
+        var dark = RowsOf(Palette.Night);
+        foreach (var (marks, what) in AboutCard.CountMarks)
+        {
+            dark.ShouldContain(marks, $"the ? card's marks for {what} at night");
+            dark.ShouldContain(what);
+            day.ShouldContain(marks);
+        }
+        AboutCard.CountMarks.ShouldAllBe(r => r.Marks.Split(' ').All(m => m.Length > 0 && m[0] > 0x7f), "every mark is a non-ASCII emoji, not a plain letter");
+    }
+
+    /// <summary>
     /// The Background tasks page drawn through the chrome at night, with no emoji face handed to any view by the test: the chrome hands it, so the
     /// header's icons are drawn, red only.
     /// </summary>
     [Fact]
     public void TheChromeDrawsTheJobsHeaderIconsAtNightRedOnly()
     {
-        if (FontResolver.ResolveEmojiFont() is null)
+        if (FontResolver.ResolveEmojiFont() is not { Length: > 0 })
         {
             return;
         }

@@ -28,9 +28,6 @@ internal sealed record CountMark(int Count, string Words, CountIcon? Icon = null
 /// <param name="Hidden">Whether it counts what In play leaves out, a click that shows everything: its words say <c>hidden</c>.</param>
 internal sealed record CountIcon(string Emoji, string Word, bool Hidden = false)
 {
-    /// <summary>The icon as it is drawn, in either palette: its emoji.</summary>
-    public string Glyph => Emoji;
-
     public static readonly CountIcon Flying = new("✈", "flying");
     public static readonly CountIcon InReview = new("🔎", "in review");
     public static readonly CountIcon AtTheGate = new("🕒", "at the gate");

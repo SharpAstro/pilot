@@ -153,12 +153,12 @@ internal sealed class AboutCard
         {
             if (row.Count > 0 && What(row.Append(icon)).Length > TerminalLineChars)
             {
-                rows.Add((string.Join(" ", row.Select(i => i.Glyph)), What(row)));
+                rows.Add((string.Join(" ", row.Select(i => i.Emoji)), What(row)));
                 row = [];
             }
             row.Add(icon);
         }
-        rows.Add((string.Join(" ", row.Select(i => i.Glyph)), What(row)));
+        rows.Add((string.Join(" ", row.Select(i => i.Emoji)), What(row)));
         return rows;
     }
 
