@@ -145,6 +145,23 @@ public sealed partial class LegCommander
     internal static string LegHoldingReason(string leg) => $"the {leg} leg is making the review's fixes";
 
     /// <summary>
+    /// The hold's reason for <paramref name="leg"/> of <paramref name="code"/>, read from the leg (#1939): a planned leg held for an unblocker
+    /// flight that has not landed waits for that flight, so the words name it; any other leg is making the review's fixes.
+    /// </summary>
+    internal string HoldReasonOfLeg(string code, string leg)
+    {
+        if (state.Legs(code).FirstOrDefault(l => l.Name == leg) is { State: LegState.Planned, Report: { } report } && report.StartsWith(HeldForUnblockerLead, StringComparison.Ordinal))
+        {
+            var unblocker = new string([.. report[HeldForUnblockerLead.Length..].TakeWhile(char.IsLetterOrDigit)]);
+            if (unblocker.Length > 0 && state.Flights().FirstOrDefault(f => string.Equals(f.Code, unblocker, StringComparison.OrdinalIgnoreCase)) is { State: not FlightState.Landed } other)
+            {
+                return $"the {leg} leg waits for {other.Code} to land before it makes the review's fixes";
+            }
+        }
+        return LegHoldingReason(leg);
+    }
+
+    /// <summary>
     /// A leg started on a flight in a holding pattern is what the hold waits on: its reason and its <c>By</c> name the leg, so the
     /// hold says what it really waits on, and its watch covers the wait (no timeout card rings while it flies).
     /// </summary>
@@ -152,12 +169,13 @@ public sealed partial class LegCommander
     {
         if (FlightOf(Verbs.FlightTarget(code)).Holding is { } hold)
         {
+            reason ??= HoldReasonOfLeg(code, leg);
             // A review-notes leg on its way answers the cards that asked for one (#1435: c32402 stayed open with the leg planned).
             if (leg.StartsWith(ReviewNotesLeg, StringComparison.Ordinal))
             {
                 state.CloseCardsAbout(Verbs.FlightTarget(code), $"{leg} is planned for the notes", NotesUnmadeKind, ReviewNotesCapKind);
             }
-            var held = Record(code, f => f with { Holding = hold with { Reason = reason ?? LegHoldingReason(leg), By = leg } });
+            var held = Record(code, f => f with { Holding = hold with { Reason = reason, By = leg } });
             // A holding flight has no PR-ready card to close for the wait (#1400): a Handled line says the PR merges once the leg lands.
             if (held is { PullRequest: not null } && state.OpenLegs(code).Count > 0)
             {
