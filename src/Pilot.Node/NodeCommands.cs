@@ -589,6 +589,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             var args = command.Args ?? [];
             return state.Complete(command, args.Length == 0 ? "revoke-grant takes the grant's id (pilot grants lists them)" : await Get<NodeLan>().RevokeAsync(args[0], cancellationToken));
         }
+        NoteWork(command);
         if (command.Verb == Verbs.Run)
         {
             // A session's run for another node (pilot #229): handed to that node, with a mirror row kept here. Awaited, never the synchronous Run.
@@ -860,6 +861,31 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             return await AnswerAsync(command, cancellationToken);
         }
         return state.Execute(command);
+    }
+
+    /// <summary>
+    /// A session's own work through the node ends the wait it reported blocked (<see cref="ReportBook.Worked"/>): a plane-git commit (not
+    /// status, diff, log or fetch), plane-test, plane-build, or a run (one for another node included). The session is the command's own,
+    /// else the <c>session/&lt;id&gt;</c> target's.
+    /// </summary>
+    private void NoteWork(CommandRequest command)
+    {
+        var works = command.Verb switch
+        {
+            Verbs.PlaneTest or Verbs.PlaneBuild or Verbs.Run => true,
+            Verbs.PlaneGit => command.Args is [_, "commit", ..],
+            _ => false,
+        };
+        var wanted = command.SessionId is { Length: > 0 } own ? own
+            : command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.SessionTargetPrefix.Length..] : null;
+        if (!works || wanted is not { Length: > 0 })
+        {
+            return;
+        }
+        var row = state.Sessions().FirstOrDefault(s => string.Equals(s.Id, wanted, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(s.SessionId, wanted, StringComparison.OrdinalIgnoreCase)
+            || s.EarlierSessionIds?.Contains(wanted, StringComparer.OrdinalIgnoreCase) == true);
+        Get<ReportBook>().Worked(row?.SessionId ?? wanted, Get<TimeProvider>().GetUtcNow());
     }
 
     /// <summary><c>card-show</c> (PIL1716): the card the target names, from the card state under its lock; no snapshot is built.</summary>

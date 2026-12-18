@@ -95,7 +95,9 @@ public static class SessionRowBuilder
         var endOfTurn = hook is { State: SessionState.Idle, ApiError: null, Event: "Stop" or "Notification" };
         if (report is not null && agent.Pid is not null
             && (hook is null || report.At > hook.At || (report.State == ReportBook.Blocked && endOfTurn))
-            && report.State is ReportBook.Idle or ReportBook.Working or ReportBook.Blocked)
+            && report.State is ReportBook.Idle or ReportBook.Working or ReportBook.Blocked
+            // A person answered after the report (while the node was down, so no hook dropped it): the wait is over.
+            && !(report.State == ReportBook.Blocked && transcripts.PersonPromptAt is { } prompted && prompted > report.At))
         {
             reported = report;
             hookAsking = null;

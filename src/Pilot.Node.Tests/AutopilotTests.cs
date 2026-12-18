@@ -1,6 +1,8 @@
+using Microsoft.Extensions.DependencyInjection;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -97,6 +99,23 @@ public sealed class AutopilotTests
         node.State.Cards(openOnly: true).ShouldHaveSingleItem();
     }
 
+    /// <summary>The asker's own blocked report, seeded before the answer, so the answer's end of that wait can be read after it (PIL1981).</summary>
+    private static (ReportBook Book, string SessionId, DateTimeOffset At) Blocked(NodeHarness node, string name = Assistant)
+    {
+        var book = node.App.Services.GetRequiredService<ReportBook>();
+        var session = node.State.Sessions().Single(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)).SessionId;
+        var at = DateTimeOffset.UtcNow.AddMinutes(-5);
+        book.Accept(session, ReportBook.Blocked, "may I merge #63?", null, at).ShouldBeTrue();
+        return (book, session, at);
+    }
+
+    /// <summary>The answer relayed to the asker ended its wait: its blocked report is gone and the book says when the wait ended.</summary>
+    private static void WaitEnded((ReportBook Book, string SessionId, DateTimeOffset At) blocked)
+    {
+        blocked.Book.Of(blocked.SessionId).ShouldBeNull();
+        blocked.Book.WaitEndedAt(blocked.SessionId).ShouldNotBeNull().ShouldBeGreaterThan(blocked.At);
+    }
+
     [Fact]
     public async Task AllowFromTheGuiMergesAsThePersonAndTheAskingSessionIsToldTheOutcome()
     {
@@ -106,6 +125,7 @@ public sealed class AutopilotTests
         await ListAssistantAsync(node);
         await Send(node, Command(Verbs.Merge, "flight/TIA1", Assistant, agent: true, Why, Head));
         var card = Ask(node);
+        var blocked = Blocked(node);
 
         var allowed = await Send(node, Command(Verbs.Answer, Verbs.CardTarget(card.Id), "gui", args: "Allow it"));
 
@@ -120,6 +140,7 @@ public sealed class AutopilotTests
         told.Text.ShouldContain("done");
         // The merge ran as the person's, not as the assistant: nothing of it is marked as the node's.
         BlackBox(node).Single(l => l.Verb == Verbs.Merge && l.Ok).ShouldSatisfyAllConditions(l => l.Who.ShouldBe("gui"), l => l.Autopilot.ShouldBeFalse());
+        WaitEnded(blocked);
     }
 
     [Fact]
@@ -131,9 +152,11 @@ public sealed class AutopilotTests
         await ListAssistantAsync(node);
         await Send(node, Command(Verbs.Merge, "flight/TIA1", Assistant, agent: true, Why, Head));
         var card = Ask(node);
+        var blocked = Blocked(node);
 
         (await Send(node, Command(Verbs.Answer, Verbs.CardTarget(card.Id), "gui", args: "Deny it"))).Error.ShouldBeNull();
 
+        WaitEnded(blocked);
         node.GitHub.Merged.ShouldBeEmpty();
         node.State.Flights().Single().State.ShouldBe(FlightState.Flying);
         var closed = node.State.Cards().Single(c => c.Id == card.Id);

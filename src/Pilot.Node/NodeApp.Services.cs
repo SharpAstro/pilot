@@ -102,7 +102,7 @@ public static partial class NodeApp
         builder.Services.AddSingleton<IClaudeAgents, ClaudeCliAgents>();
         var relayFolder = RelayFolder(options);
         builder.Services.AddSingleton(SessionTrackerOptions.FromEnvironment() with { HiddenFolders = [relayFolder] });
-        builder.Services.AddSingleton<ReportBook>();
+        builder.Services.AddSingleton(_ => new ReportBook(ReportBook.FileIn(options.DataFolder)));
         builder.Services.AddSingleton(services => new HookBook { Reports = services.GetRequiredService<ReportBook>() });
         builder.Services.AddSingleton(services => new TranscriptBook(services.GetRequiredService<SessionTrackerOptions>().Profile));
         builder.Services.AddSingleton(services => new ClaudeJobState(Path.Combine(services.GetRequiredService<SessionTrackerOptions>().Profile.Root, "jobs")));
@@ -459,7 +459,7 @@ public static partial class NodeApp
                 Pilot = Briefs.Run(legs.Cli, legs.Socket),
                 Models = services.GetRequiredService<RoleModels>(),
                 Background = services.GetRequiredService<BackgroundTaskBook>(),
-                Ledger = services.GetRequiredService<SessionLedger>(),
+                Ledger = services.GetRequiredService<SessionLedger>(), Reports = services.GetRequiredService<ReportBook>(),
                 Gate = services.GetRequiredService<StartGate>(),
                 Outage = services.GetRequiredService<TurnOutage>(),
                 Error = logWriter,

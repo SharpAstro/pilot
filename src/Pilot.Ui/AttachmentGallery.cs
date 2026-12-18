@@ -54,6 +54,20 @@ internal sealed class AttachmentGallery
     // A copy with no id is an image the node holds nothing of (a link out): it has no picture to fetch.
     private bool IsFailed(AttachmentRef copy) => copy.Id.Length == 0 || Failed?.Invoke(copy) == true;
 
+    /// <summary>
+    /// What <see cref="Section"/> reads of the host for these copies, one letter each: failed (shown as its extension), picture (decoded) or still coming. A row that
+    /// holds a section is kept while this is the same string.
+    /// </summary>
+    public string StateOf(IReadOnlyList<AttachmentRef> copies)
+    {
+        var state = new char[copies.Count];
+        for (var i = 0; i < state.Length; i++)
+        {
+            state[i] = IsFailed(copies[i]) ? 'f' : Lookup?.Invoke(copies[i]) is not null ? 'p' : 'w';
+        }
+        return new string(state);
+    }
+
     /// <summary>Opens <paramref name="copy"/> in the window's viewer, which the chrome paints over everything (<see cref="Viewer"/>).</summary>
     public void Open(AttachmentRef copy) => Viewing = copy;
 

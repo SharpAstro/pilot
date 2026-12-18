@@ -121,7 +121,7 @@ internal sealed partial class IdeasView<TSurface>
 
     private readonly HashSet<string> _priorityOpen = [];
 
-    private void TogglePriority(string key)
+    internal void TogglePriority(string key)
     {
         if (!_priorityOpen.Remove(key))
         {

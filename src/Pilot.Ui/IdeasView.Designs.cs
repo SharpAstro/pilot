@@ -7,14 +7,20 @@ namespace Pilot.Ui;
 internal sealed partial class IdeasView<TSurface>
 {
     // One notice a design of the idea's flight that has a newer version; none for an idea with no flight, or one that has landed.
+    private (FlightRow Flight, IReadOnlyList<DesignVersionNotice.Newer> Newer)? NoticesOf(IdeaRow idea) =>
+        IdeaIds.FlightOf(_screen.Flights, _screen.Moves, idea.Repo, idea.Number) is { } code
+            && _screen.Flights.FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)) is { } flight
+            ? (flight, DesignVersionNotice.For(flight, Designs))
+            : null;
+
     private IEnumerable<Layout.Node> DesignNotices(IdeaRow idea)
     {
-        if (IdeaIds.FlightOf(_screen.Flights, _screen.Moves, idea.Repo, idea.Number) is not { } code
-            || _screen.Flights.FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)) is not { } flight)
+        if (NoticesOf(idea) is not { } found)
         {
             yield break;
         }
-        foreach (var newer in DesignVersionNotice.For(flight, Designs))
+        var flight = found.Flight;
+        foreach (var newer in found.Newer)
         {
             var n = newer;
             Layout.Node? button = Send is null
