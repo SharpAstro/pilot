@@ -430,6 +430,18 @@ public sealed class ReviewFollowUpTests : ReviewTestsBase
         ReviewFollowUp.NodesOwn([rounds[0]], ["## Earlier points\n| R1.3 | node's own | set the label |\n"]).ShouldHaveSingleItem().Key.ShouldBe("R1.3");
     }
 
+    [Fact]
+    public void ALaterRoundsNodesOwnAnswerSurvivesALegReportsNodesOwnForTheSamePoint()
+    {
+        ReviewRound[] rounds =
+        [
+            new() { Round = 1, Verdict = ReviewState.Passed, Findings = "## Not blocking\n- a in A.cs:1\n" },
+            new() { Round = 2, Verdict = ReviewState.Passed, Findings = "x", Answers = [new("R1.1", "node's own", "set the label")] },
+        ];
+
+        ReviewFollowUp.NodesOwn(rounds, ["## Earlier points\n| R1.1 | node's own | set the label |\n"]).ShouldHaveSingleItem().Key.ShouldBe("R1.1");
+    }
+
     [Theory]
     [InlineData("deferred, another repo: read/write widths in px/em", "src/Pilot.Node of DIR.Lib", "DIR.Lib")]
     [InlineData("deferred, another repo: the fix belongs in src/Pilot.Node", "", null)]

@@ -135,7 +135,7 @@ internal static class DeferredRoutes
         {
             if (Resolve(c, item, recorded).Refusal is { } why)
             {
-                return $"{why}. Name the repo the change belongs in as owner/name, or tie the point to an issue open there with `pilot follow-up <owner/name> --point {item.Key} --issue <n>`";
+                return $"{why}; or tie the point to an issue already open there with `pilot follow-up <owner/name> --point {item.Key} --issue <n>`";
             }
         }
         return null;

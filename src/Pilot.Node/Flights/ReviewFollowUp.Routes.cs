@@ -34,6 +34,11 @@ public static partial class ReviewFollowUp
         }
         foreach (var reply in (legReports ?? []).OfType<string>().Where(r => !string.IsNullOrWhiteSpace(r)).SelectMany(r => ReviewPoints.ParseAnswers(r)))
         {
+            // A later round's own "node's own" answer is what the first loop kept: a leg reply must not remove it.
+            if (points.TryGetValue(reply.Id, out var later) && LaterAnswer(rounds, later) is "node's own")
+            {
+                continue;
+            }
             if (reply.Answer == ReviewPoints.Answer.NodesOwn && !(points.TryGetValue(reply.Id, out var own) && EndedByLaterRound(rounds, own)))
             {
                 latest[reply.Id] = reply.Detail ?? "";
@@ -83,6 +88,10 @@ public static partial class ReviewFollowUp
     /// is <see cref="Read"/>'s item, not an end.
     /// </summary>
     private static bool EndedByLaterRound(IReadOnlyList<ReviewRound> rounds, ReviewPoints.Point point)
+        => LaterAnswer(rounds, point) is "addressed" or "not work" or "node's own";
+
+    /// <summary>The latest answer a round after the point's own gave it, or null.</summary>
+    private static string? LaterAnswer(IReadOnlyList<ReviewRound> rounds, ReviewPoints.Point point)
     {
         string? latest = null;
         foreach (var answer in rounds.Where(r => r.Round > point.Round).OrderBy(r => r.Round).SelectMany(r => r.Answers ?? []))
@@ -92,7 +101,7 @@ public static partial class ReviewFollowUp
                 latest = answer.Answer;
             }
         }
-        return latest is "addressed" or "not work" or "node's own";
+        return latest;
     }
 
     /// <summary>

@@ -243,7 +243,8 @@ public sealed partial class LegCommander
     /// <summary>
     /// Null when a leg's finish done may go on past its `deferred: another repo` rows (pilot #1976, PDF662): each row for a point of the flight's
     /// reviews must be one the merge can route, by the same helper (<see cref="DeferredRoutes.Unroutable"/>), so a repo that does not exist is
-    /// corrected by the worker now and not found at the merge.
+    /// corrected by the worker now and not found at the merge. It asks on every done finish, including a leg that finished before the last
+    /// passed review's verdict, whose report the merge would never read: that is intended (the issue's Done-when), a row is corrected when written.
     /// </summary>
     private string? DeferredRowsRefusal(FlightRow flight, LegRow leg, string report)
     {
