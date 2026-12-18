@@ -347,6 +347,8 @@ public sealed class McpHttpTests : IDisposable
         using var b = new Open(http, "se1-b");
         await a.NextAsync();
         await b.NextAsync();
+        // The first round after a stream opens only sets what later changes are compared with; the one after the change tells it.
+        await Tick();
         await Pilot("design", "say", "DSN-1", "--", "wider please");
         await Tick();
         JsonDocument.Parse(DataOf(await a.NextAsync())).RootElement.GetProperty("params").GetProperty("uri").GetString().ShouldBe("pilot://designs/DSN-1/chat");
