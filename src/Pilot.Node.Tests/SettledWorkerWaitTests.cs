@@ -157,4 +157,33 @@ public sealed class SettledWorkerWaitTests : LegHoldTestsBase
 
         WaitCards().Count.ShouldBe(2);
     }
+
+    [Fact]
+    public async Task ASettledBlockedWaitReadBackAfterARestartIsNeitherNudgedNorRungNorInvestigatedAgain()
+    {
+        await FlyingParser();
+        _workerId = L("parser").WorkerJob.ShouldNotBeNull();
+        var since = _time.GetUtcNow() - TimeSpan.FromMinutes(30);
+        PutWorker(SessionState.Waiting, Question, since);
+        await _legWatch.LookAsync(Ct);
+        var card = WaitCards().ShouldHaveSingleItem();
+        var run = _investigator.Runs.ShouldHaveSingleItem();
+        _investigator.Outcome(run.Name, run.Key, Investigator.ActionOutcome, $"answered it, job j962, card {card.Id}: the pin").ShouldBeNull();
+        var started = _workers.Started.Count;
+        var cards = _state.Cards().Count();
+
+        // A restart: a fresh LegWatch over the same state, the worker row as the restored blocked report builds it (same WaitingSince and WaitingFor).
+        var restarted = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Pilot = "pilot" };
+        PutWorker(SessionState.Waiting, Question, since);
+        for (var i = 0; i < 3; i++)
+        {
+            _time.Advance(restarted.IdleGrace + TimeSpan.FromMinutes(20));
+            await restarted.LookAsync(Ct);
+        }
+
+        _workers.Started.Count.ShouldBe(started);
+        _state.Cards().Count().ShouldBe(cards);
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == LegWatch.Waiting || c.Kind == "worker-nudged" || c.Kind == "worker-idle");
+        _investigator.Runs.ShouldBeEmpty();
+    }
 }

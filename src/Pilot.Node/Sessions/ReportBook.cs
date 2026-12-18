@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
+using Pilot.Contracts;
 
 namespace Pilot.Node.Sessions;
 
@@ -12,7 +14,7 @@ public sealed record SessionReport(string State, string? Message, long Seq, Date
 /// The latest accepted report per session (by full session id). A report is accepted only when its seq is above the last
 /// accepted one, as in herdr, so a late or replayed report cannot undo a newer one.
 /// </summary>
-public sealed class ReportBook
+public sealed class ReportBook(string? file = null)
 {
     public const string Idle = "idle";
 
@@ -20,28 +22,56 @@ public sealed class ReportBook
 
     public const string Blocked = "blocked";
 
+    /// <summary>The most blocked reports kept in the file; the oldest go first.</summary>
+    private const int Capacity = 200;
+
     public static bool IsState(string? state) => state is Idle or Working or Blocked;
 
+    /// <summary>The book's file, in <paramref name="dataFolder"/>.</summary>
+    public static string FileIn(string dataFolder) => Path.Combine(dataFolder, "session-reports.json");
+
     private readonly ConcurrentDictionary<string, SessionReport> _bySession = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _lock = new();
+    private bool _loaded;
+
+    /// <summary>Where this says what it would have said on stderr; nothing for one built without.</summary>
+    public TextWriter Error { get; set; } = TextWriter.Null;
 
     /// <summary>The latest accepted report of <paramref name="sessionId"/>, or null when it made none.</summary>
-    public SessionReport? Of(string sessionId) => _bySession.GetValueOrDefault(sessionId);
+    public SessionReport? Of(string sessionId)
+    {
+        lock (_lock)
+        {
+            Load();
+            return _bySession.GetValueOrDefault(sessionId);
+        }
+    }
 
     /// <summary>Stores the report when <paramref name="seq"/> is above the last accepted one (default: <paramref name="at"/> in ms); false when ignored.</summary>
     public bool Accept(string sessionId, string state, string? message, long? seq, DateTimeOffset at)
     {
-        var next = new SessionReport(state, message is { Length: > 0 } ? message : null, seq ?? at.ToUnixTimeMilliseconds(), at);
-        var accepted = false;
-        _bySession.AddOrUpdate(sessionId, _ =>
+        lock (_lock)
         {
-            accepted = true;
-            return next;
-        }, (_, last) =>
-        {
-            accepted = next.Seq > last.Seq;
-            return accepted ? next : last;
-        });
-        return accepted;
+            Load();
+            var next = new SessionReport(state, message is { Length: > 0 } ? message : null, seq ?? at.ToUnixTimeMilliseconds(), at);
+            var hadBlocked = false;
+            var accepted = false;
+            _bySession.AddOrUpdate(sessionId, _ =>
+            {
+                accepted = true;
+                return next;
+            }, (_, last) =>
+            {
+                accepted = next.Seq > last.Seq;
+                hadBlocked = last.State == Blocked;
+                return accepted ? next : last;
+            });
+            if (accepted && (state == Blocked || hadBlocked))
+            {
+                Save();
+            }
+            return accepted;
+        }
     }
 
     /// <summary>
@@ -50,13 +80,99 @@ public sealed class ReportBook
     /// </summary>
     public void Heard(string sessionId, HookState hook)
     {
-        if (hook.Event is "UserPromptSubmit" or "SessionEnd"
-            && _bySession.TryGetValue(sessionId, out var last) && last.State == Blocked && last.At <= hook.At)
+        if (hook.Event is not ("UserPromptSubmit" or "SessionEnd"))
         {
-            _bySession.TryRemove(new KeyValuePair<string, SessionReport>(sessionId, last));
+            return;
+        }
+        lock (_lock)
+        {
+            Load();
+            if (_bySession.TryGetValue(sessionId, out var last) && last.State == Blocked && last.At <= hook.At
+                && _bySession.TryRemove(new KeyValuePair<string, SessionReport>(sessionId, last)))
+            {
+                Save();
+            }
         }
     }
 
     /// <summary>Forgets what <paramref name="sessionId"/> reported: its row is archived.</summary>
-    public void Forget(string sessionId) => _bySession.TryRemove(sessionId, out _);
+    public void Forget(string sessionId)
+    {
+        lock (_lock)
+        {
+            Load();
+            if (_bySession.TryRemove(sessionId, out var last) && last.State == Blocked)
+            {
+                Save();
+            }
+        }
+    }
+
+    /// <summary>Reads the file once: only blocked reports are restored (a working or idle one is outranked by hooks a restart loses too).</summary>
+    private void Load()
+    {
+        if (_loaded)
+        {
+            return;
+        }
+        _loaded = true;
+        try
+        {
+            if (file is not null && File.Exists(file))
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllBytes(file));
+                foreach (var item in doc.RootElement.EnumerateArray())
+                {
+                    if (item.TryGetProperty("session", out var id) && id.GetString() is { Length: > 0 } session
+                        && item.TryGetProperty("state", out var state) && state.GetString() == Blocked
+                        && item.TryGetProperty("seq", out var seq) && seq.TryGetInt64(out var s)
+                        && item.TryGetProperty("at", out var at) && at.TryGetDateTimeOffset(out var a))
+                    {
+                        var message = item.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
+                        _bySession[session] = new SessionReport(Blocked, message is { Length: > 0 } ? message : null, s, a);
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            // A broken or unreadable file is an empty book: it is written afresh by the next blocked report.
+            _bySession.Clear();
+        }
+    }
+
+    private void Save()
+    {
+        if (file is null)
+        {
+            return;
+        }
+        try
+        {
+            var blocked = _bySession.Where(p => p.Value.State == Blocked).OrderBy(p => p.Value.At).TakeLast(Capacity).ToList();
+            Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(file)));
+            var temp = file + ".tmp";
+            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+            {
+                json.WriteStartArray();
+                foreach (var (session, r) in blocked)
+                {
+                    json.WriteStartObject();
+                    json.WriteString("session", session);
+                    json.WriteString("state", r.State);
+                    json.WriteString("message", r.Message);
+                    json.WriteNumber("seq", r.Seq);
+                    json.WriteString("at", r.At);
+                    json.WriteEndObject();
+                }
+                json.WriteEndArray();
+            }
+            AtomicFile.Replace(temp, file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Error.WriteLine($"session reports: could not write {file}: {ex.Message}");
+        }
+    }
 }

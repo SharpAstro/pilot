@@ -206,4 +206,30 @@ public sealed class SessionReportTests
         other.Error.ShouldNotBeNull().ShouldContain("own state");
         (await Send(Verbs.SessionTarget(AgentRows.SessionA[..8]), ["working"], null)).Ok.ShouldBeTrue();
     }
+
+    [Fact]
+    public void ARestoredBlockedReportWithNoHookBuildsAWaitingRowSinceItsAt()
+    {
+        var book = new ReportBook();
+        book.Accept("s", ReportBook.Blocked, "needs the VPN", 3, T0);
+        var restored = book.Of("s").ShouldNotBeNull();
+
+        var row = Build(Agent(4343, status: "idle"), report: restored);
+
+        row.State.ShouldBe(SessionState.Waiting);
+        row.WaitingSince.ShouldBe(T0);
+        row.WaitingFor.ShouldBe("needs the VPN");
+    }
+
+    [Fact]
+    public void ABlockedReportOlderThanThePersonsPromptIsNotApplied()
+    {
+        var agent = Agent(4343, status: "idle");
+        var answered = TranscriptFacts.None with { PersonPromptAt = T0.AddMinutes(5) };
+        var before = TranscriptFacts.None with { PersonPromptAt = T0.AddMinutes(-5) };
+
+        SessionRowBuilder.Build(agent, answered, null, null, SessionRoleInfo.AdHoc, null, Blocked()).State.ShouldNotBe(SessionState.Waiting);
+        SessionRowBuilder.Build(agent, answered, null, null, SessionRoleInfo.AdHoc, null, Blocked()).Reported.ShouldBeNull();
+        SessionRowBuilder.Build(agent, before, null, null, SessionRoleInfo.AdHoc, null, Blocked()).State.ShouldBe(SessionState.Waiting);
+    }
 }
