@@ -296,12 +296,17 @@ public static class FlightPlaces
     {
         if (flight.Ci?.CappedWhy is { } capped)
         {
-            return ($"stopped: CI budget ({capped}){(capCard is null ? "" : $", card {capCard}")}: pushes wait for your answer", null);
+            return ($"stopped: CI ({capped}){(capCard is null ? "" : $", card {capCard}")}: pushes wait for your answer", null);
         }
         // The next step or the review start found GitHub unreachable (#1934): a wait of its own that the sweep ends by asking again, said before a holding pattern's words.
         if (flight.GitHubAwaySince is not null && place is not (FlightPlace.Flying or FlightPlace.InReview))
         {
             return (GitHubAwayWords, null);
+        }
+        // A push waits for room in the fleet's CI share (PIL987): said in the keeper's words (the node adds since when once it has waited an hour).
+        if (flight.CiWaitSince is not null && flight.CiWaitWhy is { Length: > 0 } ciWhy && place is not (FlightPlace.Flying or FlightPlace.InReview))
+        {
+            return ($"{CiWaitsWords}{ciWhy}", null);
         }
         if (flight.Holding is { } holding)
         {
@@ -340,6 +345,9 @@ public static class FlightPlaces
 
     /// <summary>What a flight's line says while its next step waits for GitHub to be reachable (<see cref="FlightRow.GitHubAwaySince"/>); the node's own constant is this one.</summary>
     public const string GitHubAwayWords = "waiting for GitHub to be reachable";
+
+    /// <summary>What a flight's line starts with while a push waits for room in the fleet's CI share (<see cref="FlightRow.CiWaitWhy"/> follows).</summary>
+    public const string CiWaitsWords = "waits for CI: ";
 
     private static string? MergeWait(FlightRow flight) =>
         flight.Review?.LabelOverride is { } over && over.Contains("conflict", StringComparison.OrdinalIgnoreCase) ? "its PR conflicts with its base"
@@ -383,6 +391,10 @@ public static class FlightPlaces
     // Since when: the flight's own wait, else by place: a layover's last finished leg, circling's holding, review or last leg, the gate's release or creation.
     private static DateTimeOffset? Since(FlightRow flight, List<LegRow> own, FlightPlace place)
     {
+        if (flight.CiWaitSince is { } ciWaiting && flight.CiWaitWhy is { Length: > 0 } && flight.Ci?.CappedWhy is null && place is not (FlightPlace.Flying or FlightPlace.InReview))
+        {
+            return ciWaiting;
+        }
         if (flight.GitHubAwaySince is { } away && flight.Ci?.CappedWhy is null && place is not (FlightPlace.Flying or FlightPlace.InReview))
         {
             return away;

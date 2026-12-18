@@ -192,6 +192,7 @@ public static partial class NodeApp
             services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>())
         {
             ScratchDays = () => services.GetRequiredService<RoleModels>().ScratchDays,
+            McpSessionsFolder = Path.Combine(options.DataFolder, SessionMcpConfig.SessionsFolder), PruneMcpStreams = names => services.GetRequiredService<McpHttp>().PruneStreams(names),
             LastMaintenance = () => services.GetRequiredService<IdleMaintenance>().Last,
             DiskAlertGb = () => services.GetRequiredService<RoleModels>().DiskAlertGb,
             Planes = services.GetRequiredService<Planes>(),
@@ -306,6 +307,11 @@ public static partial class NodeApp
         builder.Services.AddHostedService(services => new StartWatch(services.GetRequiredService<IWorkerLauncher>()));
         builder.Services.AddSingleton<ICheckRunner, JobCheckRunner>();
         builder.Services.AddSingleton<IGitHub, GhCli>();
+        // The CI capacity (PIL987): the count read from GitHub when asked, the reservations this node keeps for the fleet, and who the keeper is.
+        builder.Services.AddSingleton(services => new CiCountReader(services.GetRequiredService<IGitHub>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new CiReservations(services.GetRequiredService<CiCountReader>(), services.GetRequiredService<TimeProvider>(), () => services.GetRequiredService<RoleModels>().FlightCiJobs));
+        builder.Services.AddSingleton(services => new CiKeeper(options.Machine, services.GetRequiredService<CiReservations>(), () => services.GetRequiredService<FlightCommander>().Fleet));
+        AddCiChecks(builder);
         builder.Services.AddSingleton(_ => new RoleModels(options.Saved));
         builder.Services.AddSingleton(services => 
         {
@@ -369,6 +375,8 @@ public static partial class NodeApp
             legs.DesignRecord = services.GetRequiredService<Pilot.Node.Designs.DesignRecord>();
             legs.DesignFiles = services.GetRequiredService<Pilot.Node.Designs.DesignStore>();
             legs.DropJobs = (owners, why) => services.GetRequiredService<JobRunner>().DropQueuedOf(owners, why);
+            legs.CiChecks = services.GetRequiredService<CiChecks>();
+            legs.CiShare = services.GetRequiredService<CiShare>();
             legs.Slots = services.GetRequiredService<AdmissionGate>();
             legs.Attachments = services.GetRequiredService<Attachments>();
             legs.Releases = services.GetRequiredService<PackageReleases>();
@@ -652,8 +660,8 @@ public static partial class NodeApp
                 Log = services.GetRequiredService<LogWriter>(),
                 Ledger = services.GetRequiredService<SessionLedger>(),
                 Fleet = () => services.GetRequiredService<FlightCommander>().Fleet,
-                MaxRunning = Math.Max(1, nodeOptions.MaxJobs),
-                JobsPerRepo = nodeOptions.Saved?.JobsPerRepo ?? NodeSettings.JobsPerRepoDefault,
+                MaxRunning = Math.Max(1, nodeOptions.Jobs.Count), AutoJobs = nodeOptions.Jobs.IsAuto,
+                JobsPerRepo = nodeOptions.Saved?.JobsPerRepo?.Count ?? NodeSettings.JobsPerRepoDefault, AutoJobsPerRepo = nodeOptions.Saved?.JobsPerRepo?.IsAuto == true,
                 GuiSlots = nodeOptions.Saved?.GuiSlots ?? NodeSettings.GuiSlotsDefault,
                 DesktopProbe = services.GetService<IDesktopProbe>() is { } probe ? probe.Why : DesktopCapability.Why,
                 MinFreeMemory = (long)(Math.Max(0, nodeOptions.JobMemoryGigabytes) * (1L << 30)), HeavyMemoryFloor = (long)((nodeOptions.Saved?.HeavyMemoryGigabytes ?? NodeSettings.HeavyMemoryDefault) * (1L << 30)),
@@ -693,10 +701,8 @@ public static partial class NodeApp
     /// <summary>The summaries and the digest.</summary>
     private static void AddSummaries(WebApplicationBuilder builder, NodeOptions options, LogWriter logWriter)
     {
-        // The brain answers a summary; the one-off call of the summary model (sonnet by default) is what runs when it is down (PIL855).
-        builder.Services.AddSingleton<ISummaryModel>(services => new BrainSummaryModel(services.GetRequiredService<IBrain>(),
-            new ClaudeSummaryModel(Path.Combine(options.DataFolder, "summary"), services.GetRequiredService<RoleModels>()),
-            line => logWriter.WriteLine(line)));
+        // Every summary is the one-off no-tools call of the summary model, never an ask of the watchtower, whose context it filled (#1412).
+        builder.Services.AddSingleton<ISummaryModel>(services => new ClaudeSummaryModel(Path.Combine(options.DataFolder, "summary"), services.GetRequiredService<RoleModels>()));
         builder.Services.AddSingleton(services => new Summaries(services.GetRequiredService<NodeState>(), services.GetRequiredService<ISummaryModel>(), services.GetRequiredService<TimeProvider>())
         {
             Machine = options.Machine,
@@ -705,11 +711,13 @@ public static partial class NodeApp
             GitHub = services.GetRequiredService<IGitHub>(),
             // The nodes this user's grants reach, the same a create-flight in maintenance may route to.
             Fleet = services.GetRequiredService<FlightCommander>().Fleet,
+            Ledger = services.GetRequiredService<SpendLedger>(),
         });
-        // The fleet summary follows changes through the watchtower while a client is attached (PIL903).
+        // The fleet summary follows changes with the one-off call while a client is attached, and none during a usage hold (#1412).
         builder.Services.AddSingleton(services => new SummaryFollower(services.GetRequiredService<NodeState>(), services.GetRequiredService<Summaries>(), services.GetRequiredService<TimeProvider>())
         {
             Bounds = () => services.GetRequiredService<RoleModels>().Stale,
+            Held = () => services.GetRequiredService<TurnOutage>().IsOpen,
             Error = logWriter,
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<SummaryFollower>());
@@ -785,6 +793,7 @@ public static partial class NodeApp
             ShortcutToken = () => Flights.ShortcutTracker.TokenFrom(services.GetRequiredService<RoleModels>().ShortcutToken),
             HooksServing = () => services.GetRequiredService<HookHttp>().Serving,
             HooksToken = () => services.GetRequiredService<HookHttp>().Token,
+            McpEndpoint = () => services.GetRequiredService<McpHttp>() is { Serving: true } http && services.GetRequiredService<RoleModels>().McpTransport == "http" ? (http.Url, http.PersonToken) : null,
             ToastHealth = services.GetService<Pilot.Node.Toasts.ToastHealth>(),
             Toaster = services.GetService<Pilot.Node.Toasts.Toaster>(),
             // A tracked repo's checkout, or the repo of a flight: the folders the node starts sessions in beside the watchtower's and the clone cache.
@@ -829,7 +838,10 @@ public static partial class NodeApp
         builder.Services.AddHostedService(services => services.GetRequiredService<SessionTracker>());
         // The relay's throwaway session runs in a folder of the node's own, as v1's runs in its state folder.
         builder.Services.AddSingleton<ISessionDelivery>(services => new ClaudeCliDelivery(
-            services.GetRequiredService<IClaudeAgents>(), relayFolder, services.GetRequiredService<SessionTrackerOptions>().Profile) { RosterFile = SessionRoster.FileIn(options.DataFolder) });
+            services.GetRequiredService<IClaudeAgents>(), relayFolder, services.GetRequiredService<SessionTrackerOptions>().Profile) {
+            RosterFile = SessionRoster.FileIn(options.DataFolder),
+            RestoreMcpConfig = (name, cwd, path) => services.GetRequiredService<ClaudeWorkerLauncher>().RestoreMcpConfig(name, cwd, path),
+        });
         AddSessionMessenger(builder, logWriter);
     }
 

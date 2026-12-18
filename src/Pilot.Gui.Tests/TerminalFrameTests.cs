@@ -207,11 +207,68 @@ public sealed class TerminalFrameTests
         }
         differ.ShouldBeEmpty($"{size}: {differ.Count} cells outside the list changed with a transcript, first: {string.Join(' ', differ.Take(8))}");
 
-        // What a click reads is what was painted: no node under the list reaches outside the list's rect (the bar, the header, the panel).
+        // What a click reads: through the input surface pilot-tui uses (CellInputSurface, which clips to the viewport itself; CellLayout.HitTest does not),
+        // no cell outside the list hits a node of the list. The frame with the transcript hits what the frame without it hits at every such cell.
+        using var vessel = new RgbaImageRenderer(1, 1);
         var pl = painted.First(a => a.Node.Scroll is { Mode: ScrollBarMode.Interactive });
-        painted.Where(a => IsUnder(painted, a, pl) && (a.Bounds.Y < pl.Bounds.Y || a.Bounds.X < pl.Bounds.X
-                || a.Bounds.Y + a.Bounds.Height > pl.Bounds.Y + pl.Bounds.Height || a.Bounds.X + a.Bounds.Width > pl.Bounds.X + pl.Bounds.Width))
-            .ShouldBeEmpty($"{size}: a node under the list reaches outside the list's rect");
+        var withSurface = SurfaceOf(vessel, painted, columns, rows);
+        var withoutSurface = SurfaceOf(vessel, TerminalFrame.Clip(without), columns, rows);
+        var hits = new List<string>();
+        for (var y = 0; y < rows; y++)
+        {
+            for (var x = 0; x < columns; x++)
+            {
+                var inside = x >= pl.Bounds.X && x < pl.Bounds.X + pl.Bounds.Width && y >= pl.Bounds.Y && y < pl.Bounds.Y + pl.Bounds.Height;
+                if (!inside && !Equals(withSurface.HitTest(x + 0.5f, y + 0.5f), withoutSurface.HitTest(x + 0.5f, y + 0.5f)))
+                {
+                    hits.Add($"({x},{y})");
+                }
+            }
+        }
+        hits.ShouldBeEmpty($"{size}: {hits.Count} cells outside the list hit a node of the list, first: {string.Join(' ', hits.Take(8))}");
+    }
+
+    // The frame painted through a CellInputSurface, which registers what the cells hit, as pilot-tui paints it.
+    private static CellInputSurface SurfaceOf(RgbaImageRenderer vessel, System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<int>> arranged, int columns, int rows)
+    {
+        var surface = new CellInputSurface(new SessionsView<RgbaImage>(vessel).Ui);
+        var buffer = new CellBuffer { ColorMode = ColorMode.TrueColor };
+        buffer.Resize(columns, rows);
+        CellLayout.Paint(new BufferedViewport(buffer, columns, rows), arranged, surface);
+        return surface;
+    }
+
+    /// <summary>
+    /// A card a scroll viewport cuts at its bottom edge runs on past the edge: the clip keeps its arranged bounds, so Console.Lib clips the paint to the
+    /// viewport and no bottom border is drawn over the content at the cut, and a click on its visible part still reaches the card.
+    /// </summary>
+    [Fact]
+    public void ACardCutByItsViewportHasNoBottomBorderAtTheCutAndStillTakesAClick()
+    {
+        const int columns = 60, rows = 24;
+        using var vessel = new RgbaImageRenderer(1, 1);
+        var lines = Enumerable.Range(0, 8).Select(i => Layout.Builder.Text($"Card line {i}", 14f, Palette.Current.Bright).WStar().RowH(16f)).ToArray();
+        var card = Layout.Builder.VStack(lines).Bg(Palette.Current.Faint).Border(Palette.Current.Bright, 1f, 0f).WStar()
+            .Clickable(new HitResult.ButtonHit("card"), _ => { });
+        var list = Layout.Builder.VStack(card).WithScroll(new ListScrollController { Mode = ScrollBarMode.Interactive }).WStar().HFixed(100f);
+        var page = Layout.Builder.VStack(Layout.Builder.Text("A page title", 14f, Palette.Current.Bright).WStar().RowH(16f), list,
+            Layout.Builder.Text("A footer", 14f, Palette.Current.Bright).WStar().RowH(16f)).Bg(Palette.Current.Ground).WStar().HStar();
+        var rail = Layout.Builder.Text("Home", 14f, Palette.Current.Bright).WStar().RowH(16f);
+
+        var arranged = TerminalFrame.Build(rail, page, null, columns, rows, CellMeasureContext.PixelAuthored);
+        var viewport = arranged.First(a => a.Node.Scroll is not null);
+        var cut = arranged.First(a => ReferenceEquals(a.Node, card));
+        var viewportBottom = viewport.Bounds.Y + viewport.Bounds.Height;
+        (cut.Bounds.Y + cut.Bounds.Height).ShouldBeGreaterThan(viewportBottom, "the card is taller than its viewport, so the cut leaves its arranged bounds past the edge");
+
+        var buffer = new CellBuffer { ColorMode = ColorMode.TrueColor };
+        buffer.Resize(columns, rows);
+        var surface = new CellInputSurface(new SessionsView<RgbaImage>(vessel).Ui);
+        CellLayout.Paint(new BufferedViewport(buffer, columns, rows), arranged, surface);
+
+        var lastRow = string.Concat(Enumerable.Range(cut.Bounds.X + 1, Math.Max(0, cut.Bounds.Width - 2)).Select(x => buffer.BackAt(x, viewportBottom - 1).Glyph));
+        lastRow.Any(ch => ch is >= '\u2500' and <= '\u257F').ShouldBeFalse($"the last visible row holds a border drawn at the cut: '{lastRow}'");
+        surface.HitTest(cut.Bounds.X + 3.5f, viewportBottom - 1 + 0.5f).ShouldBeOfType<HitResult.ButtonHit>().Action.ShouldBe("card");
     }
 
     // PIL1043: the composer (the editor's placeholder and the 'Enter sends' hint) is always on the page, whatever the transcript.

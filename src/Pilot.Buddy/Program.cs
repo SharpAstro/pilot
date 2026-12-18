@@ -14,6 +14,8 @@ internal static class Program
 
     private static int Main(string[] args)
     {
+        // pilot-buddy mcp: kept for a watchtower resumed on a config written before PIL1385 (it records its --mcp-config); nothing new names it. The node
+        // serves the same five tools itself on /mcp/buddy and relays them to this cat over the same pipe.
         if (args.Length > 0 && args[0] == "mcp")
         {
             var server = new BuddyMcpServer(new PipeBuddyLink(BuddyPipeName.Current, CallDeadline, TimeProvider.System));

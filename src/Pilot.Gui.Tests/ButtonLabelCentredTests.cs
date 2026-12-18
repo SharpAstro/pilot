@@ -110,7 +110,7 @@ public sealed class ButtonLabelCentredTests
         PageTime.Zone = TimeZoneInfo.Utc;
         using var renderer = new RgbaImageRenderer(Width, Height);
         var chrome = NewChrome(renderer);
-        var down = "the watchtower is down (no running process)";
+        var down = "the follower's summary call failed (no answer)";
         chrome.Summaries.Send = _ => new TaskCompletionSource<string?>().Task;
         chrome.Summaries.Track = (run, why) => _ = run();
         chrome.Summaries.Shelf = state switch

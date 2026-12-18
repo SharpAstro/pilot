@@ -10,7 +10,7 @@ namespace Pilot.Node.Designs;
 public sealed class DesignCommands(NodeState state, DesignStore store, Designers? designers = null, DesignChat? chat = null, DesignSync? sync = null, DesignLock? locks = null)
 {
     /// <summary>Whether <paramref name="verb"/> is one of these.</summary>
-    public static bool Handles(string verb) => verb is Verbs.DesignNew or Verbs.DesignBrief or Verbs.DesignSay or Verbs.DesignChat or Verbs.DesignDraft or Verbs.DesignShow or Verbs.DesignRenders or Verbs.Designs
+    public static bool Handles(string verb) => verb is Verbs.DesignNew or Verbs.DesignBrief or Verbs.DesignSay or Verbs.DesignChat or Verbs.DesignDraft or Verbs.DesignShow or Verbs.DesignRenders or Verbs.DesignFiles or Verbs.Designs
         or Verbs.DesignTerminals or Verbs.DesignCheck or Verbs.DesignRender or Verbs.DesignPublish or Verbs.DesignEdit or Verbs.DesignSetTitle or Verbs.DesignDiscard or Verbs.DesignIssue or Verbs.DesignGitHub or Verbs.DesignLink or Verbs.DesignUnlink;
 
     public CommandResult Run(CommandRequest command)
@@ -115,6 +115,20 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
                     }
                     var renders = DesignRenderReader.Read(store, IdOf(command), asked, args.Length > 1 && args[1] == "draft", args.Length > 2 ? args[2] : null, args.Length > 3 ? args[3] : null);
                     return state.Complete(command, null) with { DesignRenders = renders };
+                case Verbs.DesignFiles:
+                    // args: a version number (empty for the current one) or "draft", then the hash the caller holds.
+                    int? fileVersion = null;
+                    var wantDraft = args.Length > 0 && args[0] == "draft";
+                    if (args.Length > 0 && args[0].Length > 0 && !wantDraft)
+                    {
+                        if (!int.TryParse(args[0].TrimStart('v', 'V'), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var fileParsed))
+                        {
+                            throw new DesignException($"'{args[0]}' is not a version number");
+                        }
+                        fileVersion = fileParsed;
+                    }
+                    var fileSet = DesignFilesReader.Read(store, IdOf(command), fileVersion, wantDraft, args.Length > 1 ? args[1] : null);
+                    return state.Complete(command, null) with { DesignFiles = fileSet };
                 case Verbs.DesignShow:
                     return state.Complete(command, null) with { Design = store.Detail(IdOf(command)) };
                 default:

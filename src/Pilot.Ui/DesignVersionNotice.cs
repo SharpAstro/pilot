@@ -16,15 +16,21 @@ internal static class DesignVersionNotice
     internal readonly record struct Newer(string Design, int Now, int Built);
 
     /// <summary>The designs of <paramref name="flight"/> with a newer published version among <paramref name="designs"/>, in the flight's order. A landed flight has none: it is not re-planned.</summary>
-    internal static IReadOnlyList<Newer> For(FlightRow flight, IEnumerable<DesignRow>? designs)
+    internal static IReadOnlyList<Newer> For(FlightRow flight, IEnumerable<DesignRow>? designs) =>
+        designs is null ? [] : For(flight, DesignMatch.Here(designs), null);
+
+    /// <summary>
+    /// The same, among the lines of every node's designs: a flight of <paramref name="node"/> (null: this window's) is compared with its own node's design where it names it by the local
+    /// key, with any node's where it names it by the repo-relative id (<see cref="DesignMatch"/>).
+    /// </summary>
+    internal static IReadOnlyList<Newer> For(FlightRow flight, IReadOnlyList<DesignLine>? designs, NodeMark? node)
     {
         if (flight.State == FlightState.Landed || designs is null)
         {
             return [];
         }
-        var list = designs as IReadOnlyCollection<DesignRow> ?? [.. designs];
         return [.. flight.Designs
-            .Select(d => list.FirstOrDefault(r => r.Is(d.Id)) is { Current: { } now } row && now > d.Version
+            .Select(d => DesignMatch.Find(designs, d.Id, node)?.Row is { Current: { } now } row && now > d.Version
                 ? new Newer(row.ShownId, now, d.Version)
                 : (Newer?)null)
             .OfType<Newer>()];
@@ -65,14 +71,21 @@ internal static class DesignVersionNotice
     /// is newer than that (or no version is built at all). Empty for a design with no published version. The flights come from the snapshot, the design's own build record fills in
     /// a flight the snapshot no longer holds.
     /// </summary>
-    internal static string BuiltText(DesignRow row, IEnumerable<FlightRow>? flights)
+    internal static string BuiltText(DesignRow row, IEnumerable<FlightRow>? flights) => BuiltText(new DesignLine(row, null), flights);
+
+    /// <summary>
+    /// The same for a line of any node. The flights are this window's node's (the snapshot's), so a design of another node is built in a flight only where the flight names it by its
+    /// repo-relative id; a local DSN-1 there is not the flight's DSN-1. The design's own build record is its node's and always counts.
+    /// </summary>
+    internal static string BuiltText(DesignLine line, IEnumerable<FlightRow>? flights)
     {
+        var row = line.Row;
         if (row.Current is not { } current)
         {
             return "";
         }
-        var carried = (flights ?? []).Where(f => f.Designs.Any(d => row.Is(d.Id)))
-            .Select(f => (Version: f.Designs.First(d => row.Is(d.Id)).Version, Flight: f.Code, At: f.CreatedAt));
+        var carried = (flights ?? []).Where(f => f.Designs.Any(d => DesignMatch.Names(line, d.Id, null)))
+            .Select(f => (Version: f.Designs.First(d => DesignMatch.Names(line, d.Id, null)).Version, Flight: f.Code, At: f.CreatedAt));
         var recorded = row.Builds.Where(b => b.Flight is { Length: > 0 }).Select(b => (b.Version, Flight: b.Flight ?? throw new InvalidOperationException("a build kept without its flight"), At: b.At ?? DateTimeOffset.MinValue));
         var best = carried.Concat(recorded).OrderByDescending(b => b.Version).ThenByDescending(b => b.At).Cast<(int Version, string Flight, DateTimeOffset At)?>().FirstOrDefault();
         var now = current.ToString(CultureInfo.InvariantCulture);

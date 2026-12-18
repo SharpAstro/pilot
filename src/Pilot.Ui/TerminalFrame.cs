@@ -84,16 +84,17 @@ internal static class TerminalFrame
 
     /// <summary>
     /// The arranged tree with every node cropped, or dropped, to the rect it belongs in: a node under a scroll container stays inside the
-    /// container's bounds, and the page and the cards panel stay inside their own (the frame's children, depth 2). Console.Lib's
-    /// CellLayout.Paint has no clip, so a transcript taller than its list painted over the bar, the page's header and the cards panel
-    /// (#1036). A node wholly outside its clip is dropped with its subtree; a text leaf only partly inside is dropped too, as cropping
-    /// its rect would wrap it again; anything else is cropped. The result is what both the painter and the hit test read, so a click on
-    /// a cell hits what is painted there. A clip in Console.Lib itself is a follow-up in that sibling.
+    /// container's bounds, and the page and the cards panel stay inside their own (the frame's children, depth 2). A node wholly outside
+    /// its clip is dropped with its subtree; a text leaf only partly inside is dropped too, as cropping its rect would wrap it again.
+    /// A node only partly inside a Scroll container's clip keeps its arranged bounds: Console.Lib's CellLayout.Paint and CellInputSurface
+    /// clip to the viewport themselves, so a cut card runs on past the edge and is not closed with a border at the cut, and Console.Lib's
+    /// rules see the cut. Anything only partly inside the page's or panel's clip (not a Scroll) is still cropped. The intersection is what
+    /// the children are clipped against either way.
     /// </summary>
     public static ImmutableArray<Layout.ArrangedNode<int>> Clip(ImmutableArray<Layout.ArrangedNode<int>> arranged)
     {
         var result = ImmutableArray.CreateBuilder<Layout.ArrangedNode<int>>(arranged.Length);
-        var clips = new Stack<(int Depth, Rect<int> Clip)>();
+        var clips = new Stack<(int Depth, Rect<int> Clip, bool Scroll)>();
         var droppedAt = int.MaxValue;
         foreach (var a in arranged)
         {
@@ -107,9 +108,11 @@ internal static class TerminalFrame
                 clips.Pop();
             }
             var b = a.Bounds;
+            // What this node's children are clipped against: its bounds cut to the clip; the arranged bounds are what it keeps under a Scroll clip.
+            var clipped = b;
             if (clips.Count > 0)
             {
-                var c = clips.Peek().Clip;
+                var (_, c, fromScroll) = clips.Peek();
                 var x0 = Math.Max(b.X, c.X);
                 var y0 = Math.Max(b.Y, c.Y);
                 var x1 = Math.Min(b.X + b.Width, c.X + c.Width);
@@ -123,13 +126,17 @@ internal static class TerminalFrame
                 }
                 if (cropped)
                 {
-                    b = new Rect<int>(x0, y0, x1 - x0, y1 - y0);
+                    clipped = new Rect<int>(x0, y0, x1 - x0, y1 - y0);
+                    if (!fromScroll)
+                    {
+                        b = clipped;
+                    }
                 }
             }
             result.Add(a with { Bounds = b });
             if (a.Node.Scroll is not null || a.Depth == 2)
             {
-                clips.Push((a.Depth, b));
+                clips.Push((a.Depth, clipped, a.Node.Scroll is not null));
             }
         }
         return result.ToImmutable();

@@ -28,7 +28,7 @@ internal sealed class PilotEventWatch
 {
     private readonly Dictionary<(string? Node, string Id), JobState> _jobs = [];
     private readonly Dictionary<(string? Node, string Code), FlightState> _flights = [];
-    private readonly Dictionary<string, int> _designs = [];
+    private readonly Dictionary<object, int> _designs = [];
     private bool _jobsKnown, _flightsKnown, _designsKnown;
 
     /// <summary>The events since the last call; a page that is null (not read yet) is skipped and keeps what was known.</summary>
@@ -92,14 +92,22 @@ internal sealed class PilotEventWatch
 
     private void ObserveDesigns(DesignsScreen designs, List<PilotEvent> events)
     {
-        foreach (var row in designs.Rows)
+        // Keyed by the design's issue when it has one, else by the line's key (PIL1164): DSN-1 of two nodes are two designs, and a design listed by its maker and by a mirror is one row of the merged list, so one toast.
+        // A key first seen (a node answering for the first time or coming back) only learns the version. The highest version seen is kept: a design's versions only rise,
+        // so a lagging mirror's row, shown while the maker is away, never lowers it, and the maker coming back at a version already announced raises nothing.
+        foreach (var line in designs.Lines)
         {
+            var row = line.Row;
             var versions = row.Versions ?? 0;
-            var known = _designs.TryGetValue(row.Id, out var before);
-            _designs[row.Id] = versions;
+            // A design with an issue is remembered by its issue (as DesignFleet.Merge groups it), so a row switching between its maker's and a mirror's keeps what was announced; one with none, by its line key.
+            object seen = row is { IssueRepo.Length: > 0, IssueNumber: { } number } ? (row.IssueRepo.ToLowerInvariant(), number) : line.Key;
+            var key = line.Key;
+            var known = _designs.TryGetValue(seen, out var before);
+            _designs[seen] = known ? Math.Max(before, versions) : versions;
             if (_designsKnown && known && versions > before)
             {
-                events.Add(new PilotEvent(PilotEventKind.DesignPublished, row.Id, $"{row.ShownId} v{versions} published", row.Title ?? row.Why ?? "", NotificationSeverity.Info, null));
+                // The subject is the line's key, which a click opens (PilotChrome.OpenerOf); the node is the toast's source, as the job and flight events carry theirs.
+                events.Add(new PilotEvent(PilotEventKind.DesignPublished, key, $"{row.ShownId} v{versions} published", row.Title ?? row.Why ?? "", NotificationSeverity.Info, line.Node?.Name));
             }
         }
         _designsKnown = true;

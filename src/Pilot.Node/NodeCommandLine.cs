@@ -63,7 +63,20 @@ public static class NodeCommandLine
         var machine = new Option<string?>("--machine") { Description = "The machine's prefix in session names, two letters and a number (DU1); else PILOT_MACHINE, else from its name" };
         var noWatchtower = new Option<bool>("--no-watchtower") { Description = "Keep no watchtower session" };
         var lan = new Option<bool>("--lan") { Description = "Listen on the LAN too, and announce it: anyone there may watch, a command needs a grant this machine's person allows" };
-        var maxJobs = new Option<int>("--max-jobs") { Description = "How many jobs (pilot run) run at once, from every flight; the rest wait their turn. 1 by default", DefaultValueFactory = _ => 1 };
+        var maxJobs = new Option<JobLimit>("--max-jobs")
+        {
+            Description = "How many jobs (pilot run) run at once, from every flight; the rest wait their turn. 1 by default; auto (at most 8) or auto:<n> starts them by the free CPU and memory",
+            DefaultValueFactory = _ => new JobLimit(1),
+            CustomParser = result =>
+            {
+                if (result.Tokens.Count == 1 && JobLimit.Parse(result.Tokens[0].Value, NodeSettings.MaxJobsMin, NodeSettings.MaxJobsMax, JobLimit.MaxJobsAutoCeiling) is { } limit)
+                {
+                    return limit;
+                }
+                result.AddError($"--max-jobs takes a number, {NodeSettings.MaxJobsMin} to {NodeSettings.MaxJobsMax}, auto, or auto:<n>");
+                return new JobLimit(1);
+            },
+        };
         var jobMemory = new Option<double>("--job-memory")
         {
             Description = "The least free memory, in GB, a second job waits for before it starts: a floor under its kind's measured need; 0 by default, the measured need alone",

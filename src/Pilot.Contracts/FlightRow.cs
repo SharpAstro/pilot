@@ -490,6 +490,17 @@ public sealed record FlightRow
     public DateTimeOffset? GitHubAwaySince { get; init; }
 
     /// <summary>
+    /// When a push of this flight first waited for room in the fleet's CI share (PIL987), and why (<see cref="CiWaitWhy"/>: <c>CI full (16 of 16 in use)</c>); null while
+    /// nothing waits. The sweep asks again by itself, counting no miss and ringing no one. Nullable, and an older reader that drops them only loses the line.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? CiWaitSince { get; init; }
+
+    /// <summary>Why the push waits (<see cref="CiWaitSince"/>), in the words the keeper's verdict gave.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CiWaitWhy { get; init; }
+
+    /// <summary>
     /// What the node says went stale about the flight (#736): the timeline since it last moved and the one-line cause, kept
     /// until it moves or its cause changes. Null while nothing is stale. Optional, so the wire version does not move.
     /// </summary>
@@ -536,7 +547,7 @@ public sealed record FlightRow
     public FlightCi? Ci { get; init; }
 }
 
-/// <summary>A flight's CI spend (<see cref="FlightRow.Ci"/>) and the stop the node puts on its pushes past the budget.</summary>
+/// <summary>A flight's CI as the node counts it (<see cref="FlightRow.Ci"/>): runs and runner-hours are information, and the stop the node puts on its pushes (PIL987: no progress, red too long, a self-made trigger).</summary>
 public sealed record FlightCi
 {
     /// <summary>Runner-minutes the runs of its branch used, summed over their jobs (every attempt).</summary>
@@ -557,10 +568,10 @@ public sealed record FlightCi
     /// <summary>When the node last counted.</summary>
     public DateTimeOffset CountedAt { get; init; }
 
-    /// <summary>How many extra budgets the owner granted with <c>continue</c>: the cap is (1 + this) budgets.</summary>
+    /// <summary>How many times the owner said <c>continue</c>. Before PIL987 it counted extra runner-hour budgets; a store written then reads the same.</summary>
     public int Extra { get; init; }
 
-    /// <summary>Set while the node has stopped pushing for the flight: why, in numbers (<c>4.3 runner-hours of 4, 31 runs, 9 failed</c>). Null while it may push.</summary>
+    /// <summary>Set while the node has stopped pushing for the flight: why (the runs that made no progress and their failures, the red hours, the self-made trigger). Null while it may push.</summary>
     public string? CappedWhy { get; init; }
 
     /// <summary>When the owner last said <c>continue</c>: a red stop counts from the latest of this, <see cref="RedSince"/> and the end of the flight's last wait on a person (PIL1023) or for admission in the queue (PIL1321).</summary>
@@ -579,6 +590,20 @@ public sealed record FlightCi
 
     /// <summary>The owner's answer to the cap that was not <c>continue</c>: <c>land-green</c> or <c>split</c>, kept for the controller; null otherwise.</summary>
     public string? Answer { get; init; }
+
+    /// <summary>
+    /// The workflow files (repo-relative paths) whose self-made trigger set the stop now standing (PIL987); null when the stop is for something else or none stands.
+    /// <c>continue</c> moves them to <see cref="TriggersAllowed"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? TriggersStopped { get; init; }
+
+    /// <summary>
+    /// The workflow files whose self-made trigger the owner allowed with <c>continue</c> (PIL987): their runs no longer stop the flight, so a flight that
+    /// adds a <c>pull_request</c> workflow can push again after one answer. A file not in it still stops it. Null before any such answer.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? TriggersAllowed { get; init; }
 
     /// <summary>Runner-hours as a person reads them: <c>1.5</c>.</summary>
     [JsonIgnore]
@@ -996,12 +1021,12 @@ public static class FlightWaiting
 
     /// <summary>
     /// What a flight in a holding pattern says in place of its merge stage (<c>holding: the watchtower is making the review's small fixes</c>); null
-    /// when it is not holding. A flight whose CI budget stopped its pushes says that first, naming its card (<paramref name="capCard"/>) where the
+    /// when it is not holding. A flight whose CI stop (no progress, red too long, a self-made trigger) stopped its pushes says that first, naming its card (<paramref name="capCard"/>) where the
     /// caller has it (#1529: TIA2576 read "holding: the review-notes-2 leg is making the review's fixes" for a done leg while its pushes waited on
     /// TIA2576c7, and a watcher took it for a stuck flight).
     /// </summary>
     public static string? HoldingText(FlightRow flight, string? capCard = null) =>
-        flight.Ci?.CappedWhy is { } capped ? $"stopped: CI budget ({capped}){(capCard is null ? "" : $", card {capCard}")}: pushes wait for your answer"
+        flight.Ci?.CappedWhy is { } capped ? $"stopped: CI ({capped}){(capCard is null ? "" : $", card {capCard}")}: pushes wait for your answer"
         : flight.Holding is { } holding ? $"holding: {holding.Reason}"
         : flight.InvestigatorHold is { Length: > 0 } looking ? $"held: an investigator is looking at {looking}"
         : null;

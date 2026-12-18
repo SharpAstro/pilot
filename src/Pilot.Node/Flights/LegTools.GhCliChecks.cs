@@ -88,10 +88,10 @@ public sealed partial class GhCli
     internal static string CiRunsEndpoint(string branch) => $"repos/{{owner}}/{{repo}}/actions/runs?branch={Uri.EscapeDataString(branch)}&per_page=100";
 
     /// <summary>The keys of each entry of <c>workflow_runs</c> that <see cref="ParseCiRuns"/> reads; a recording of the answer carries at least these.</summary>
-    internal const string CiRunKeys = "id,name,status,conclusion,event,run_started_at,created_at,updated_at,run_attempt";
+    internal const string CiRunKeys = "id,name,status,conclusion,event,run_started_at,created_at,updated_at,run_attempt,path";
 
     /// <summary>One run of <see cref="ParseCiRuns"/> before its runner minutes are known.</summary>
-    internal sealed record CiRunRow(long Id, string Name, string Status, string? Conclusion, string Event, DateTimeOffset StartedAt, DateTimeOffset Updated, int Attempt = 1)
+    internal sealed record CiRunRow(long Id, string Name, string Status, string? Conclusion, string Event, DateTimeOffset StartedAt, DateTimeOffset Updated, int Attempt = 1, string? Path = null)
     {
         public bool Completed => Status == "completed";
     }
@@ -114,14 +114,14 @@ public sealed partial class GhCli
             var started = StampOf(r, "run_started_at") ?? StampOf(r, "created_at") ?? now;
             rows.Add(new CiRunRow(id, TextOf(r, "name") ?? "", TextOf(r, "status") ?? "", TextOf(r, "conclusion") is { Length: > 0 } conclusion ? conclusion : null,
                 TextOf(r, "event") ?? "", started, StampOf(r, "updated_at") ?? started,
-                r.TryGetProperty("run_attempt", out var attempt) && attempt.TryGetInt32(out var a) && a > 0 ? a : 1));
+                r.TryGetProperty("run_attempt", out var attempt) && attempt.TryGetInt32(out var a) && a > 0 ? a : 1, TextOf(r, "path") is { Length: > 0 } path ? path : null));
         }
         return rows;
     }
 
     /// <summary>A parsed run with its runner minutes and failed jobs: a completed run carries when it ended, one still going does not.</summary>
     internal static CiRun CiRunOf(CiRunRow r, double minutes, string[]? failedJobs = null) =>
-        new(r.Id, r.Name, r.Status, r.Conclusion, r.Event, r.StartedAt, r.Completed ? r.Updated : null, minutes, r.Attempt, failedJobs);
+        new(r.Id, r.Name, r.Status, r.Conclusion, r.Event, r.StartedAt, r.Completed ? r.Updated : null, minutes, r.Attempt, failedJobs, r.Path);
 
     public async Task<CiRun[]> CiRunsAsync(string repoPath, string branch, CancellationToken cancellationToken)
     {
@@ -565,6 +565,21 @@ public sealed partial class GhCli
         var (exit, output, _) = await RunAsync(["api", "repos/{owner}/{repo}/git/matching-refs/heads/" + MergeGroupRun.BranchPrefix, "--jq", ".[].ref"], repoPath, cancellationToken);
         return exit != 0 ? null
             : [.. output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(r => r.StartsWith("refs/heads/", StringComparison.Ordinal) ? r["refs/heads/".Length..] : r)];
+    }
+
+    public async Task DispatchWorkflowAsync(string repoPath, string workflow, string branch, CancellationToken cancellationToken)
+    {
+        var (exit, output, error) = await RunAsync(["workflow", "run", workflow, "--ref", branch], repoPath, cancellationToken);
+        if (exit != 0)
+        {
+            throw new FlightException($"GitHub would not dispatch {workflow} on {branch}: {(error.Trim().Length > 0 ? error : output).Trim()}");
+        }
+    }
+
+    public async Task<bool> RepoPublicAsync(string repoPath, CancellationToken cancellationToken)
+    {
+        var (exit, output, _) = await RunAsync(["api", "repos/{owner}/{repo}", "--jq", ".private"], repoPath, cancellationToken);
+        return exit == 0 && output.Trim() == "false";
     }
 
     public async Task CancelRunAsync(string repoPath, long runId, CancellationToken cancellationToken)

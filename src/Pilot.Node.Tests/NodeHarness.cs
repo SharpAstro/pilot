@@ -98,7 +98,7 @@ internal sealed class NodeHarness : IAsyncDisposable
     /// <param name="journal">The node's store in place of its files in the data folder: one the test can make fail.</param>
     /// <param name="git">The git the node runs in place of git itself: the in-memory model for a test that is about what the node decides (#952).</param>
     /// <param name="jobLauncher">What starts the node's jobs in place of real shells: an in-memory <c>FakeJobLauncher</c> (#933).</param>
-    public static async Task<NodeHarness> StartAsync(CancellationToken cancellationToken, int retainedDeltas = NodeState.DefaultRetainedDeltas, bool holdFirstListing = false, bool watchtower = false, int? lanPort = null, bool localOnly = false, string? folder = null, NodeTraffic? traffic = null, string? machine = null, INodeJournal? journal = null, Pilot.Node.Flights.IJobLauncher? jobLauncher = null, Pilot.Node.Flights.IGit? git = null, Pilot.Node.Flights.JobPriority? jobPriority = null, int? olderWire = null, IReadOnlyList<string>? repoRoots = null)
+    public static async Task<NodeHarness> StartAsync(CancellationToken cancellationToken, int retainedDeltas = NodeState.DefaultRetainedDeltas, bool holdFirstListing = false, bool watchtower = false, int? lanPort = null, bool localOnly = false, string? folder = null, NodeTraffic? traffic = null, string? machine = null, INodeJournal? journal = null, Pilot.Node.Flights.IJobLauncher? jobLauncher = null, Pilot.Node.Flights.IGit? git = null, Pilot.Node.Flights.JobPriority? jobPriority = null, int? olderWire = null, IReadOnlyList<string>? repoRoots = null, NodeSettings? saved = null, JobLimit? maxJobs = null)
     {
         // Short: a socket path must fit in 107 bytes, and the temp folder on Windows is already long.
         // An existing folder is a restart: the node starts on the data an earlier one left (see StopKeepingFolderAsync).
@@ -112,7 +112,7 @@ internal sealed class NodeHarness : IAsyncDisposable
         var owner = TestEnvironment.CurrentTest();
         var options = new NodeOptions(Path.Combine(folder, NodeSocket.DefaultFileName), Path.Combine(folder, "data"), retainedDeltas, MachinePrefix: machine, Watchtower: watchtower,
             Lan: lanPort is not null, LanPort: lanPort ?? NodeWire.DefaultLanPort, LanAnnounce: false, LocalOnly: localOnly, LanLoopbackOnly: lanPort is not null, MachineSampling: false, JobPriority: jobPriority ?? Pilot.Node.Flights.JobPriority.BelowNormal,
-            RepoRootsGiven: repoRoots, Saved: null);
+            RepoRootsGiven: repoRoots, Saved: saved, MaxJobs: maxJobs);
         if (!NodeSocket.TryValidate(options.SocketPath, out var tooLong))
         {
             throw new InvalidOperationException(tooLong);
@@ -221,6 +221,10 @@ internal sealed class NodeHarness : IAsyncDisposable
             // So is the flight sweep's: it tells the keeper of the Opus count what this node runs, and would free a slot a test had just taken.
             await app.Services.GetRequiredService<Pilot.Node.Flights.FlightAdvance>().FirstSweep.WaitAsync(cancellationToken);
             Took("flight sweep's first sweep", phase);
+            // So is the repo watch's first pass: it runs on a pool thread and reads every repo the flights' folders lead to, so one after a
+            // test's PutFlight ran worktree list, status and more in the test's own repo while it recorded git runs (#1950).
+            await app.Services.GetRequiredService<Pilot.Node.Flights.RepoWatch>().FirstPass.WaitAsync(cancellationToken);
+            Took("repo watch's first pass", phase);
             return new NodeHarness(app, held, folder, options, agents, delivery) { Workers = workers, Checks = checks, GitHub = github, NuGet = nuget, Summary = summary, Milestoner = milestoner, Splitter = splitter, PrPacing = prPacing, Sent = sent, StopReport = stopReport };
         }
         catch

@@ -94,6 +94,12 @@ internal sealed record LegDetail
     /// <summary>What a failed leg waits for (pilot #1718): each --package and chained follow-up of its flight in chain order, with a live state; null when the leg waits for nothing.</summary>
     public LegWaitsFor? Waits { get; init; }
 
+    /// <summary>The side the leg's check ran on and why (<see cref="CheckSides"/>); null under a fixed max-jobs and before a check.</summary>
+    public string? Side => CheckSides.Words(Row);
+
+    /// <summary>The CI run's page when the check ran on CI and the run is found.</summary>
+    public string? SideUrl => Row.CheckUrl;
+
     /// <summary>The redo (go-arounds) its current worker is on, and the model and effort of the current worker, as recorded on the row; null when none is.</summary>
     public static string? AttemptOf(LegRow leg) =>
         Verbs.AttemptOf(leg);
@@ -247,6 +253,10 @@ internal sealed record FlightDetail
             lines.Add($"{leg.Order}. {leg.Name} | {string.Join(" · ", new[] { leg.State, leg.StepsText, leg.GoArounds, leg.Attempt }.OfType<string>())}");
             lines.Add($"   goal: {leg.Goal}");
             lines.Add($"   done when: {leg.DoneWhen}");
+            if (leg.Side is { } side)
+            {
+                lines.Add($"   check side: {side}{(leg.SideUrl is { } runUrl ? $" | {runUrl}" : "")}");
+            }
             lines.AddRange(leg.Steps.Select(s => $"   [{(s.Done ? "x" : " ")}] {s.Text}"));
             if (leg.Session is { } current)
             {

@@ -282,7 +282,7 @@ public static partial class PilotCommand
         /// <summary>Makes the mcp command: these same commands as an MCP server's tools, over this process's standard streams.</summary>
         internal Command McpCommand()
         {
-            var mcp = new Command("mcp", "Serve these commands as MCP tools, and the node's flights, legs, cards and sessions as resources, over stdio: claude mcp add pilot -- pilot mcp");
+            var mcp = new Command("mcp", "Serve these commands as MCP tools, and the node's flights, legs, cards and sessions as resources, over stdio. A client that speaks HTTP uses the node's own endpoint instead (pilot-node setup registers it); stdio is for a client that cannot, and for another node on the LAN: claude mcp add pilot -- pilot mcp");
             var handedOver = new Option<bool>("--handed-over") { Hidden = true, Description = "Started by another pilot mcp's hand-over: never hands over itself" };
             mcp.Options.Add(handedOver);
             mcp.SetAction(async (parseResult, ct) =>

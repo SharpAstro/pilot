@@ -102,7 +102,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         }
         // A role's range is read when a session of it starts: in force for the next one, no restart.
         if (NodeSettings.IsLayeredKey(key) || key is NodeSettings.MergeMethodKey or NodeSettings.ToastsKey or NodeSettings.McpTransportKey or NodeSettings.StartLimitKey or NodeSettings.PriorityStartLimitKey or NodeSettings.PriorityReposKey or NodeSettings.WeekLimitKey or NodeSettings.WeekPaceKey or NodeSettings.SpendAlertKey or NodeSettings.WatchtowerCompactShareKey or NodeSettings.WatchtowerChatMessagesKey or NodeSettings.WatchtowerCompactIdleKey or NodeSettings.WatchtowerCompactAboveKey
-            or NodeSettings.MaintenanceKey or NodeSettings.AcceptFleetFlightsKey or NodeSettings.AutopilotKey or NodeSettings.ReviewDeepFirstKey or NodeSettings.DeleteLandedBranchesKey or NodeSettings.RepoTrackersKey or NodeSettings.NoAutoMergeReposKey or NodeSettings.SubTaskReposKey or NodeSettings.MergeBatchKey or NodeSettings.WorkerLadderKey or NodeSettings.OpusCapKey or NodeSettings.ReviewLimitKey or NodeSettings.DoingLinesPerHourKey or NodeSettings.OneFlightPerRepoKey or NodeSettings.PrWatchIdleKey or NodeSettings.AdoptAfterKey or NodeSettings.ArchiveLandedAfterKey or NodeSettings.MaintenanceEveryKey or NodeSettings.MaintenanceIdleKey or NodeSettings.RebootBoundKey or NodeSettings.PackageAgeDaysKey or NodeSettings.GitPruneDaysKey or NodeSettings.MaintenancePruneHoursKey or NodeSettings.MaxGoAroundsKey or NodeSettings.ScratchDaysKey or NodeSettings.DesignerKeepKey or NodeSettings.DiskAlertGbKey or NodeSettings.FlightCiBudgetKey or NodeSettings.AutopilotCiGrantsKey or NodeSettings.AutopilotStallMinutesKey or NodeSettings.AutopilotInvestigationsKey || NodeSettings.StaleKeys.Contains(key))
+            or NodeSettings.MaintenanceKey or NodeSettings.AcceptFleetFlightsKey or NodeSettings.AutopilotKey or NodeSettings.ReviewDeepFirstKey or NodeSettings.DeleteLandedBranchesKey or NodeSettings.RepoTrackersKey or NodeSettings.NoAutoMergeReposKey or NodeSettings.SubTaskReposKey or NodeSettings.MergeBatchKey or NodeSettings.WorkerLadderKey or NodeSettings.OpusCapKey or NodeSettings.ReviewLimitKey or NodeSettings.DoingLinesPerHourKey or NodeSettings.OneFlightPerRepoKey or NodeSettings.PrWatchIdleKey or NodeSettings.AdoptAfterKey or NodeSettings.ArchiveLandedAfterKey or NodeSettings.MaintenanceEveryKey or NodeSettings.MaintenanceIdleKey or NodeSettings.RebootBoundKey or NodeSettings.PackageAgeDaysKey or NodeSettings.GitPruneDaysKey or NodeSettings.MaintenancePruneHoursKey or NodeSettings.MaxGoAroundsKey or NodeSettings.ScratchDaysKey or NodeSettings.DesignerKeepKey or NodeSettings.DiskAlertGbKey or NodeSettings.FlightCiRedRunsKey or NodeSettings.FlightCiJobsKey or NodeSettings.AutopilotCiGrantsKey or NodeSettings.AutopilotStallMinutesKey or NodeSettings.AutopilotInvestigationsKey || NodeSettings.StaleKeys.Contains(key))
         {
             roles.Apply(updated);
             // The cap and the repo mode are one value for the fleet, held by the node that keeps the Opus count: a set here goes there too (one sent from there is not sent back).
@@ -114,7 +114,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
             return state.Complete(command, null, setting: Row(key, updated), way: key == NodeSettings.MergeMethodKey ? $"{key} saved as {value}; the next merge uses it"
                 : key == NodeSettings.ToastsKey ? $"{key} saved as {value}, and in force now; a toast already shown stays until it is dismissed or its card closes"
                 : key == NodeSettings.SummaryModelKey ? $"{key} saved as {value}, and in force now; the next summary runs on it"
-                : key is NodeSettings.RepoTrackersKey or NodeSettings.NoAutoMergeReposKey or NodeSettings.SubTaskReposKey or NodeSettings.PrWatchIdleKey or NodeSettings.AdoptAfterKey or NodeSettings.ArchiveLandedAfterKey or NodeSettings.MaintenanceEveryKey or NodeSettings.MaintenanceIdleKey or NodeSettings.RebootBoundKey or NodeSettings.PackageAgeDaysKey or NodeSettings.GitPruneDaysKey or NodeSettings.MaintenancePruneHoursKey or NodeSettings.MaxGoAroundsKey or NodeSettings.ScratchDaysKey or NodeSettings.DesignerKeepKey or NodeSettings.DiskAlertGbKey or NodeSettings.FlightCiBudgetKey or NodeSettings.AutopilotCiGrantsKey or NodeSettings.AutopilotStallMinutesKey or NodeSettings.AutopilotInvestigationsKey || NodeSettings.StaleKeys.Contains(key) ? $"{key} saved as {value}, and in force now"
+                : key is NodeSettings.RepoTrackersKey or NodeSettings.NoAutoMergeReposKey or NodeSettings.SubTaskReposKey or NodeSettings.PrWatchIdleKey or NodeSettings.AdoptAfterKey or NodeSettings.ArchiveLandedAfterKey or NodeSettings.MaintenanceEveryKey or NodeSettings.MaintenanceIdleKey or NodeSettings.RebootBoundKey or NodeSettings.PackageAgeDaysKey or NodeSettings.GitPruneDaysKey or NodeSettings.MaintenancePruneHoursKey or NodeSettings.MaxGoAroundsKey or NodeSettings.ScratchDaysKey or NodeSettings.DesignerKeepKey or NodeSettings.DiskAlertGbKey or NodeSettings.FlightCiRedRunsKey or NodeSettings.FlightCiJobsKey or NodeSettings.AutopilotCiGrantsKey or NodeSettings.AutopilotStallMinutesKey or NodeSettings.AutopilotInvestigationsKey || NodeSettings.StaleKeys.Contains(key) ? $"{key} saved as {value}, and in force now"
                 : key is NodeSettings.MaintenanceKey or NodeSettings.AcceptFleetFlightsKey or NodeSettings.AutopilotKey or NodeSettings.ReviewDeepFirstKey or NodeSettings.DeleteLandedBranchesKey or NodeSettings.MergeBatchKey or NodeSettings.WorkerLadderKey or NodeSettings.OpusCapKey or NodeSettings.ReviewLimitKey or NodeSettings.DoingLinesPerHourKey or NodeSettings.OneFlightPerRepoKey ? $"{key} saved as {value}, and in force now"
                 : key is NodeSettings.StartLimitKey or NodeSettings.PriorityStartLimitKey or NodeSettings.PriorityReposKey or NodeSettings.WeekLimitKey or NodeSettings.WeekPaceKey or NodeSettings.SpendAlertKey ? $"{key} saved as {value}; the next start the node makes by itself weighs it"
                 : $"{key} saved as {value}; the next session of that kind starts with it");
@@ -138,7 +138,9 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         // The job limits apply at once: a restart for them would wait for the very queue they are meant to clear.
         if (key == NodeSettings.JobsPerRepoKey)
         {
-            jobs.JobsPerRepo = updated.JobsPerRepo ?? NodeSettings.JobsPerRepoDefault;
+            var perRepo = updated.JobsPerRepo ?? new JobLimit(NodeSettings.JobsPerRepoDefault);
+            jobs.JobsPerRepo = perRepo.Count;
+            jobs.AutoJobsPerRepo = perRepo.IsAuto;
             jobs.Pump();
             return state.Complete(command, null, setting: Row(key, updated), way: $"{key} saved as {value}, and in force now");
         }
@@ -156,7 +158,9 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         }
         if (key is NodeSettings.MaxJobsKey or NodeSettings.JobMemoryKey)
         {
-            jobs.MaxRunning = updated.MaxJobs ?? options.MaxJobs;
+            var maxJobs = updated.MaxJobs ?? options.Jobs;
+            jobs.MaxRunning = maxJobs.Count;
+            jobs.AutoJobs = maxJobs.IsAuto;
             jobs.MinFreeMemory = (long)((updated.JobMemoryGigabytes ?? options.JobMemoryGigabytes) * (1L << 30));
             jobs.Pump();
             return state.Complete(command, null, setting: Row(key, updated), way: $"{key} saved as {value}, and in force now");
@@ -411,8 +415,8 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         NodeSettings.RepoRootsKey => Join(key, options.RepoRoots),
         NodeSettings.UpdatePolicyKey => options.UpdatePolicy.Name(),
         NodeSettings.UpdateChannelKey => options.UpdateChannel.Name(),
-        NodeSettings.MaxJobsKey => jobs.MaxRunning.ToString(CultureInfo.InvariantCulture),
-        NodeSettings.JobsPerRepoKey => jobs.JobsPerRepo.ToString(CultureInfo.InvariantCulture),
+        NodeSettings.MaxJobsKey => new JobLimit(jobs.MaxRunning, jobs.AutoJobs).Text(JobLimit.MaxJobsAutoCeiling),
+        NodeSettings.JobsPerRepoKey => new JobLimit(jobs.JobsPerRepo, jobs.AutoJobsPerRepo).Text(JobLimit.JobsPerRepoAutoCeiling),
         NodeSettings.GuiSlotsKey => jobs.GuiSlots.ToString(CultureInfo.InvariantCulture),
         NodeSettings.JobPriorityKey => Pilot.Node.Flights.JobPriorities.Name(jobs.Priority),
         NodeSettings.JobPlaneOutputKey => jobs.PlaneOutput ? "on" : "off",
@@ -435,7 +439,8 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         NodeSettings.GitPruneDaysKey => roles.GitPruneDays.ToString(CultureInfo.InvariantCulture),
         NodeSettings.MaintenancePruneHoursKey => roles.MaintenancePruneHours ?? "",
         NodeSettings.DiskAlertGbKey => roles.DiskAlertGb.ToString(CultureInfo.InvariantCulture),
-        NodeSettings.FlightCiBudgetKey => roles.FlightCiBudget.ToString(CultureInfo.InvariantCulture),
+        NodeSettings.FlightCiRedRunsKey => roles.FlightCiRedRuns.ToString(CultureInfo.InvariantCulture),
+        NodeSettings.FlightCiJobsKey => roles.FlightCiJobs.ToString(CultureInfo.InvariantCulture),
         NodeSettings.AutopilotCiGrantsKey => roles.AutopilotCiGrants.ToString(CultureInfo.InvariantCulture),
         NodeSettings.AutopilotStallMinutesKey => roles.AutopilotStallMinutes.ToString(CultureInfo.InvariantCulture),
         NodeSettings.AutopilotInvestigationsKey => roles.AutopilotInvestigations.ToString(CultureInfo.InvariantCulture),
@@ -544,13 +549,13 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
                 () => UpdatePolicy.Auto.Name()),
             Row(NodeSettings.UpdateChannelKey, SettingGroups.Machine, () => ("Update channel", "stable follows the tagged releases; beta follows main's every push (a Debug build, needs the .NET runtime)", [.. UpdateChannels.Names]),
                 () => UpdateChannel.Stable.Name()),
-            Row(NodeSettings.MaxJobsKey, SettingGroups.Jobs, () => ("Jobs at once", "How many background tasks run at once; the rest wait their turn", ["1", "2", "3", "4"]),
+            Row(NodeSettings.MaxJobsKey, SettingGroups.Jobs, () => ("Jobs at once", "How many background tasks run at once; the rest wait their turn. auto starts the next one when what its kind of command needs (memory and cores, from its past runs) fits the free memory and the cores left after a margin, up to 8 at once; auto:<n> sets another ceiling (pilot settings set max-jobs auto:4). Jobs per repo, Job memory and Heavy memory still apply", ["1", "2", "3", "4", "auto"]),
                 () => "1", live: true),
             Row(NodeSettings.GuiSlotsKey, SettingGroups.Jobs, () => ("GUI jobs at once", "How many jobs that open a window (pilot run --gui) run at once on this machine, across repos; they take an ordinary slot too. 0 turns the GUI lane off", ["1", "2", "0"]),
                 () => "1"),
-            Row(NodeSettings.JobsPerRepoKey, SettingGroups.Jobs, () => ("Jobs per repo", "The most jobs of one repo that run at once, so two heavy builds or test runs of the same repo never share the machine; jobs of other repos take the other slots beside them. 0 for no limit", ["1", "2", "3", "0"]),
+            Row(NodeSettings.JobsPerRepoKey, SettingGroups.Jobs, () => ("Jobs per repo", "The most jobs of one repo that run at once, so two heavy builds or test runs of the same repo never share the machine; jobs of other repos take the other slots beside them. 0 for no limit. auto lets a second heavy job of a repo run beside the first when both kinds of command have history and fit the free memory and cores, up to 3 of one repo (auto:<n> for another ceiling); it needs Jobs at once on auto too to start more than the fixed slots", ["1", "2", "3", "0", "auto"]),
                 () => "1", live: true, when: SettingCondition.Not(NodeSettings.MaxJobsKey, "1")),
-            Row(NodeSettings.JobMemoryKey, SettingGroups.Jobs, () => ("Job memory", "The least free memory, in GB, a second job waits for: a floor under the measured need of its kind of command, never a cap; 0 for the measured need alone", ["0", "2", "4", "8"]),
+            Row(NodeSettings.JobMemoryKey, SettingGroups.Jobs, () => ("Job memory", "The least free memory, in GB, a second job waits for: a floor under the measured need of its kind of command, never a cap; 0 for the measured need alone. Under auto it is only the floor for a kind of command with no history yet (8 GB when this is 0); a kind that has run before needs what it measured", ["0", "2", "4", "8"]),
                 () => "0", live: true, when: SettingCondition.Not(NodeSettings.MaxJobsKey, "1")),
             Row(NodeSettings.HeavyMemoryKey, SettingGroups.Jobs, () => ("Heavy memory", "Below this much free memory, in GB, one heavy job (a test run or a solution build) runs on the whole machine, not one per repo. 4 by default; 0 turns it off", ["4", "8", "0"]),
                 () => NodeSettings.HeavyMemoryDefault.ToString(CultureInfo.InvariantCulture), live: true, when: SettingCondition.Not(NodeSettings.MaxJobsKey, "1")),
@@ -590,9 +595,11 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
                 () => NodeSettings.DefaultMaxGoArounds.ToString(CultureInfo.InvariantCulture), live: true),
             Row(NodeSettings.DiskAlertGbKey, SettingGroups.CleanUp, () => ("Disk alert", "Free gigabytes on the repos' drive below which the node rings, naming the biggest reclaimable items by unique bytes", ["10", "20", "50"]),
                 () => NodeSettings.DefaultDiskAlertGb.ToString(CultureInfo.InvariantCulture), live: true),
-            Row(NodeSettings.FlightCiBudgetKey, SettingGroups.Jobs, () => ("Flight CI budget", "Runner-hours of CI a flight's PR may spend (counted from GitHub Actions across every run on its branch) before the node stops pushing for that flight and rings you with the numbers: continue, land what is green, or split. A PR red for more than 3 hours in a row stops it too", ["2", "4", "8", "16"]),
-                () => NodeSettings.DefaultFlightCiBudget.ToString(CultureInfo.InvariantCulture), live: true),
-            Row(NodeSettings.AutopilotCiGrantsKey, SettingGroups.Autopilot, () => ("Autopilot CI grants", "How many times a day (local time) the watchtower may grant one flight more CI budget on its own while autopilot is on; it must name the evidence. A further grant that day is yours and rings you. 0 leaves every grant to you", ["0", "1", "2"]),
+            Row(NodeSettings.FlightCiRedRunsKey, SettingGroups.Jobs, () => ("Flight CI red runs", "How many finished runs of one workflow in a row, all red with the same failing tests, stop a flight's pushes: the node rings you with the failures and the runs (continue, land what is green, or split). A PR red for more than 3 hours in a row stops it too. Runner-hours are shown and stop nothing", ["2", "3", "5", "8"]),
+                () => NodeSettings.DefaultFlightCiRedRuns.ToString(CultureInfo.InvariantCulture), live: true),
+            Row(NodeSettings.FlightCiJobsKey, SettingGroups.Jobs, () => ("Flight CI jobs", "How many of GitHub's 20 CI jobs at once (for the whole owner, shared by every PR, main's pushes and the merge queue) flights may use. The rest stays for the merge queue and main. A flight's push that starts CI (an open PR's push, a new PR, a go-around, a review-notes leg) and a leg's check sent to CI take room from it first, and with none left wait for it by themselves, in priority order, saying so on the flight's line. Applies only while Jobs at once is auto", ["8", "12", "16", "20"]),
+                () => Flights.CiCapacity.DefaultFlightShare.ToString(CultureInfo.InvariantCulture), live: true, when: SettingCondition.On(NodeSettings.MaxJobsKey, "auto")),
+            Row(NodeSettings.AutopilotCiGrantsKey, SettingGroups.Autopilot, () => ("Autopilot CI grants", "How many times a day (local time) the watchtower may let one CI-stopped flight go on on its own while autopilot is on; it must name the evidence. A further grant that day is yours and rings you. 0 leaves every grant to you", ["0", "1", "2"]),
                 () => NodeSettings.DefaultAutopilotCiGrants.ToString(CultureInfo.InvariantCulture), live: true, when: SettingCondition.On(NodeSettings.AutopilotKey, "on")),
             Row(NodeSettings.AutopilotStallMinutesKey, SettingGroups.Autopilot, () => ("Autopilot stall minutes", "Minutes a flight in the air may show no progress (no leg, job, PR or state change) before the watchtower is woken for it while autopilot is on. Woken once per stall", ["30", "60", "120"]),
                 () => NodeSettings.DefaultAutopilotStallMinutes.ToString(CultureInfo.InvariantCulture), live: true, when: SettingCondition.On(NodeSettings.AutopilotKey, "on")),
@@ -636,7 +643,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
                 () => "rebase", live: true),
             Row(NodeSettings.ToastsKey, SettingGroups.Machine, () => ("Desktop toasts", "Which Ring cards show a Windows toast: all of them, only the urgent ones (burning, losing work, pilot blind), or none. While the desktop cat (or the GUI) shows the cards, normal toasts are skipped and the cat shows them; urgent ones still toast. A sleeping or hidden cat shows nothing, so toasts come back", [.. NodeSettings.ToastModes]),
                 () => NodeSettings.ToastModes[0], live: true),
-            Row(NodeSettings.McpTransportKey, SettingGroups.Machine, () => ("MCP transport", "How the sessions the node starts reach pilot's tools: stdio starts a pilot mcp process for each session; http has them call the node's own loopback endpoint (no process per session). Read when a session starts, so a session already running keeps what it had", [.. NodeSettings.McpTransports]),
+            Row(NodeSettings.McpTransportKey, SettingGroups.Machine, () => ("MCP transport", "How the sessions the node starts reach pilot's tools: http (the default) has them call the node's own loopback endpoint (no process per session; stdio when the node serves none); stdio starts a pilot mcp process for each session. Read when a session starts, so a session already running keeps what it had", [.. NodeSettings.McpTransports]),
                 () => NodeSettings.McpTransports[0], live: true),
             Row(NodeSettings.SummaryModelKey, SettingGroups.Models, () => ("Summary model", $"The model of the one call that writes the summary (pilot summary, the Summary card), read at each call. Sonnet, opus or haiku, or a full model id; set for the fleet with --fleet, and this node's own value wins. Built in: {RoleModels.BuiltInSummaryModel}, {RoleModels.SummaryModelWhy}", ["sonnet", "opus", "haiku"]),
                 () => RoleModels.BuiltInSummaryModel),

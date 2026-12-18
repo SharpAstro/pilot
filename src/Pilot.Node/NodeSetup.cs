@@ -963,8 +963,18 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
 
     private static string Quoted(string arg) => arg.Contains(' ') ? $"\"{arg}\"" : arg;
 
-    /// <summary>The claude command that registers pilot's server, as a person would type it.</summary>
-    private string McpAddByHand() => $"claude mcp add --scope user {SessionMcpConfig.ServerName} -- {string.Join(' ', new[] { McpCli() }.Concat(McpArgs()).Select(Quoted))}";
+    /// <summary>
+    /// The node's endpoint as the user-level entry names it (PIL1385): its URL and the person's token. Null (the default) when the node serves
+    /// none (<c>--local-only</c>, port taken) or <c>mcp-transport</c> is stdio, and the entry is then the stdio one.
+    /// </summary>
+    public Func<(string Url, string Token)?>? McpEndpoint { get; init; }
+
+    private (string Url, string Token)? HttpEndpoint => McpEndpoint?.Invoke();
+
+    /// <summary>The claude command that registers pilot's server, as a person would type it. Never carries the token: setup is the way to http.</summary>
+    private string McpAddByHand() => HttpEndpoint is null
+        ? $"claude mcp add --scope user {SessionMcpConfig.ServerName} -- {string.Join(' ', new[] { McpCli() }.Concat(McpArgs()).Select(Quoted))}"
+        : "pilot-node setup (it registers the entry with the node's own token, which is not printed)";
 
     private string McpRemoveByHand() => $"claude mcp remove --scope user {SessionMcpConfig.ServerName}";
 
@@ -991,6 +1001,12 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         if (type is { Length: > 0 } && !type.Equals("stdio", StringComparison.OrdinalIgnoreCase))
         {
             var url = entry["url"] is JsonValue u && u.TryGetValue<string>(out var us) ? us : null;
+            var authorization = entry["headers"] is JsonObject headers && headers["Authorization"] is JsonValue a && a.TryGetValue<string>(out var given) ? given : null;
+            if (HttpEndpoint is { } wanted && type.Equals("http", StringComparison.OrdinalIgnoreCase) && url == wanted.Url && authorization == $"Bearer {wanted.Token}")
+            {
+                return (McpState.Right, "");
+            }
+            // Never the header: the line names the server, not what it is signed with.
             return (McpState.Other, url is { Length: > 0 } ? $"a {type} server at {url}" : $"a {type} server");
         }
         var command = entry["command"] is JsonValue c && c.TryGetValue<string>(out var cs) ? cs : null;
@@ -999,7 +1015,8 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         {
             return (McpState.Other, "an entry with no command");
         }
-        var right = SamePath(command, McpCli()) && args.SequenceEqual(McpArgs(), StringComparer.Ordinal);
+        // While the node serves the endpoint and mcp-transport is http, a stdio entry is the one to replace.
+        var right = HttpEndpoint is null && SamePath(command, McpCli()) && args.SequenceEqual(McpArgs(), StringComparer.Ordinal);
         return right ? (McpState.Right, "") : (McpState.Other, string.Join(' ', new[] { command }.Concat(args).Select(Quoted)));
     }
 
@@ -1012,7 +1029,9 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
     {
         const string Title = "Claude Code MCP server";
         var file = ClaudeAccount.FileFor(profileRoot);
-        var wanted = string.Join(' ', new[] { McpCli() }.Concat(McpArgs()).Select(Quoted));
+        var wanted = HttpEndpoint is { } endpoint
+            ? $"an http server at {endpoint.Url}"
+            : string.Join(' ', new[] { McpCli() }.Concat(McpArgs()).Select(Quoted));
         try
         {
             var (state, described) = ReadMcp(file);
@@ -1051,12 +1070,15 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             return null;
         }
         var cli = McpCli();
-        if (!ProgramExists(cli))
+        var endpoint = HttpEndpoint;
+        if (endpoint is null && !ProgramExists(cli))
         {
             return $"no pilot binary beside the node ({cli}), so there is nothing to register; once it is there run: {McpAddByHand()}";
         }
         var budget = TimeSpan.FromSeconds(60);
-        var notOnPath = $"claude is not on PATH; run: {(state == McpState.Other ? McpRemoveByHand() + " && " : "")}{McpAddByHand()}";
+        var notOnPath = endpoint is null
+            ? $"claude is not on PATH; run: {(state == McpState.Other ? McpRemoveByHand() + " && " : "")}{McpAddByHand()}"
+            : "claude is not on PATH; put it there, then run pilot-node setup again (the entry carries the node's token, which is not printed)";
         var removed = false;
         if (state == McpState.Other)
         {
@@ -1071,7 +1093,11 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             }
             removed = true;
         }
-        var (addExit, addOutput) = Run("claude", ["mcp", "add", "--scope", "user", SessionMcpConfig.ServerName, "--", cli, .. McpArgs()], budget);
+        var (addExit, addOutput) = Run("claude", endpoint is { } e
+            ? ["mcp", "add", "--transport", "http", "--scope", "user", SessionMcpConfig.ServerName, e.Url, "--header", $"Authorization: Bearer {e.Token}"]
+            : ["mcp", "add", "--scope", "user", SessionMcpConfig.ServerName, "--", cli, .. McpArgs()], budget);
+        // Whatever claude echoed, the token is never passed on.
+        addOutput = endpoint is { } t ? addOutput.Replace(t.Token, "<token>", StringComparison.Ordinal) : addOutput;
         if (addExit == -1)
         {
             return notOnPath;

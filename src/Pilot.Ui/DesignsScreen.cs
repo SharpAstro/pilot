@@ -16,6 +16,15 @@ internal sealed record DesignRender(string Screen, string Title, string? File, I
 /// <param name="Document">The version's prototype; null while there is no version, or when its file did not load (<see cref="Problem"/> says why).</param>
 internal sealed record DesignPage(DesignDetail Detail, int? Version, PrototypeDocument? Document, string? Notes, IReadOnlyList<DesignRender> Renders, string? Problem = null)
 {
+    /// <summary>The node the design belongs to (PIL1164); null for this window's own. A remote design's files are the cache's, never a path the node named.</summary>
+    public NodeMark? Node { get; init; }
+
+    /// <summary>The key the design is opened, chatted with and commanded by: <see cref="DesignKeys.Of"/> of its node and id.</summary>
+    public string Key => DesignKeys.Of(Node, Detail.Row.Id);
+
+    /// <summary>Whether <paramref name="key"/> names this page: its key for another node's design, any shape of its id (<see cref="DesignRow.Is"/>) for this window's own.</summary>
+    public bool Is(string? key) => Node is { Here: false } ? string.Equals(key, Key, StringComparison.Ordinal) : Detail.Row.Is(key);
+
     /// <summary>The version's DESIGN.md as read (PIL1171): the title, the design's objective and one cell per screen. Null for a version with none, which <see cref="Notebook"/> then makes up.</summary>
     public DesignDocument? Doc { get; init; }
 
@@ -77,6 +86,15 @@ internal sealed record DesignsScreen(DesignRow[] Rows, string Source, DateTimeOf
 
     /// <summary>The repos the node tracks, by folder name (PIL1153): the choices when a design with no repo is built. Null where the host has none.</summary>
     public IReadOnlyList<string>? Repos { get; init; }
+
+    /// <summary>
+    /// Every node's designs as one list (PIL1164), newest first, each with its node. The page still draws <see cref="Rows"/>, this window's node's, until it is changed to draw these.
+    /// Falls back to <see cref="Rows"/> as this node's lines where the host reads one node.
+    /// </summary>
+    public IReadOnlyList<DesignLine> Lines { get => field ??= [.. Rows.Select(r => new DesignLine(r, null))]; init; }
+
+    /// <summary>The nodes whose designs could not be read now, each with why: no grant, a refused grant, a node too old, never read, not answering.</summary>
+    public IReadOnlyList<DesignNodeNote> Notes { get; init => field = value ?? []; } = [];
 
     public static DesignsScreen Empty(string source, DateTimeOffset at) => new([], source, at);
 }

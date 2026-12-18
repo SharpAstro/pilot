@@ -260,7 +260,7 @@ public sealed record CardChoice
 /// <summary>Kinds of card a client treats specially, matched by word (<see cref="CardRow.Kind"/>).</summary>
 public static class CardKinds
 {
-    /// <summary>The ring of a flight whose CI spend passed its budget or stayed red too long, which stops its pushes until the owner answers; a client names it beside the flight (#1529).</summary>
+    /// <summary>The ring of a flight whose CI stopped (no progress, red too long, a self-made trigger), which stops its pushes until the owner answers; a client names it beside the flight (#1529).</summary>
     public const string CiCap = "ci-cap";
 
     /// <summary>

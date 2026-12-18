@@ -1,3 +1,4 @@
+using Console.Lib;
 using System.Globalization;
 using DIR.Lib;
 using DIR.Lib.Prototyping;
@@ -454,7 +455,8 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         }
     }
 
-    // The window's choice of target per design (PIL1097): kept in gui-settings.json by the host, never sent to the node.
+    // The window's choice of target per design (PIL1097): kept in gui-settings.json by the host, never sent to the node. Keyed by the line's key (PIL1164,
+    // DesignKeys.Of): DSN-1 of one node and DSN-1 of another are two designs. The key is the bare id for this window's node, so a file saved before the page read the fleet keeps its meaning.
     private readonly Dictionary<string, DesignTargetChoice> _choices = new(StringComparer.Ordinal);
     private string? _customProblem;
 
@@ -901,7 +903,8 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         Palette.Use(Night);
         NoteBuildTarget(screen);
         NoteTyping();
-        var open = OpenId is { } id && screen.Open is { } shown && shown.Detail.Row.Is(id) ? shown : null;
+        var open = OpenId is { } id && screen.Open is { } shown && shown.Is(id) ? shown : null;
+        NoteAway(screen, open);
         if (OpenId is null)
         {
             ClearPlays();
@@ -914,7 +917,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         var header = TopBar.Build(new PageHeader("Designs")
         {
             // An open design's name and buttons are on the back row of its own page (PIL1183), not in the bar.
-            Counts = OpenId is { } ? "" : $"{screen.Rows.Length} {(screen.Rows.Length == 1 ? "design" : "designs")}",
+            Counts = OpenId is { } ? "" : $"{screen.Lines.Count} {(screen.Lines.Count == 1 ? "design" : "designs")}",
             CountsFit = true,
             Source = PageHeader.SourceLine(screen.Source, screen.AsOf),
         }, new TopBarParts(Nodes, null, Autopilot, About, Night));
@@ -923,7 +926,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             ? List(screen)
             : Layout.Builder.VStack(
                 [DesignBackRow(open), .. IdeaPicker(open),
-                 (open is null ? Layout.Builder.Text($"Reading {OpenId}…", 16f, Dim, TextAlign.Center).Selectable().Stretch() : DesignBody(open)).Stretch()]).Stretch();
+                 (open is null ? Layout.Builder.Text($"Reading {DesignKeys.IdOf(OpenId)}…", 16f, Dim, TextAlign.Center).Selectable().Stretch() : DesignBody(open)).Stretch()]).Stretch();
         if (OpenId is not null && _clearRight > 0f)
         {
             body = Layout.Builder.HStack(body.Stretch(), Layout.Builder.Spacer().WFixed(_clearRight).HStar()).WithGap(0f).Stretch();
@@ -939,7 +942,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     private Layout.Node DesignBackRow(DesignPage? page)
     {
         var parts = new List<Layout.Node>();
-        var id = page?.Detail.Row.ShownId ?? OpenId ?? "";
+        var id = page is not null ? IdText(page.Detail.Row, OwnerOf(page)) : OpenId is { } open ? DesignKeys.IdOf(open) : "";
         if (page is not null)
         {
             var title = TitleOf(page);
@@ -955,7 +958,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             {
                 var shown = BackRow.Middle(WrappedProse.OneLine(line, 14f, Bright, vAlign: TextAlign.Center, cut: true).Whole(line), BackRowH);
                 // A click types the title like any part of the document; a design read from elsewhere or an old version is read only.
-                parts.Add(OnEdit is null || ReadOnly(page.Detail.Row) || !OnCurrent(page)
+                parts.Add(OnEdit is null || Frozen(page.Detail.Row) || !OnCurrent(page)
                     ? shown
                     : shown.BgHover(RowHoverBg).WithTooltip(title.Length > 0 ? $"{line}\nClick to edit the title" : "Click to give the design a title (at most " + DesignTitle.MaxLength.ToString(CultureInfo.InvariantCulture) + " characters)")
                         .Follows(new HitResult.ButtonHit("designs:edit:-1:title"), _ => BeginEdit(-1, "title")));
@@ -973,7 +976,12 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             {
                 parts.Add(forIdeas);
             }
-            if (SyncLine(page.Detail.Row) is { } sync)
+            if (_awayWhy is { } away)
+            {
+                // The owner is away: the page stays as last read and says so, in the colour of a refusal.
+                parts.Add(BackRow.Middle(SyncText(away, Palette.Current.Failed), BackRowH));
+            }
+            else if (SyncLine(page.Detail.Row) is { } sync)
             {
                 parts.Add(BackRow.Middle(sync, BackRowH));
             }
@@ -1014,31 +1022,108 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     private Layout.Node List(DesignsScreen screen)
     {
         var waiting = Waiting(screen);
-        if (screen.Rows.Length == 0 && waiting.Length == 0)
+        var lines = screen.Lines;
+        // What could not be read is said above the list, one line a node; 'No designs yet' only when every shown node answered with none.
+        var notes = screen.Notes.Select(NoteLine).ToArray();
+        if (lines.Count == 0 && waiting.Length == 0)
         {
-            return Layout.Builder.VStack(
-                StartBox(),
-                Layout.Builder.Text("No designs yet. Type what the design is for and press Start a design.", 14f, Dim, TextAlign.Center).Selectable().Stretch()).WithGap(8f).Pad(Gutter, 8f).Stretch();
+            return Layout.Builder.VStack([StartBox(), .. notes,
+                notes.Length > 0 ? Layout.Builder.Spacer().Stretch() : Layout.Builder.Text("No designs yet. Type what the design is for and press Start a design.", 14f, Dim, TextAlign.Center).Selectable().Stretch()]).WithGap(8f).Pad(Gutter, 8f).Stretch();
         }
         List<Layout.Node> items = [];
         if (waiting.Length > 0)
         {
             items.Add(Heading("Ideas waiting for a design"));
             items.AddRange(waiting.Select(WaitingRow));
-            if (screen.Rows.Length > 0)
+            if (lines.Count > 0)
             {
                 items.Add(Heading("Designs"));
             }
         }
-        if (screen.Rows.Length == 0)
+        if (lines.Count == 0 && notes.Length == 0)
         {
             items.Add(Layout.Builder.Text("No designs yet. Start one from an idea above, or type what it is for and press Start a design.", 13f, Dim).Selectable().RowH(24f));
         }
-        // A design with no repo is DSN-<n> on its own node only, so beside another node's mirrored design it says whose it is (#1164 item 2, #1502).
-        var ownNode = screen.Rows.Any(r => r.MadeOn is { Length: > 0 }) ? screen.Source : null;
-        items.AddRange(screen.Rows.Select((row, i) => ListRow(row, i, screen.Flights, ownNode)));
-        return Layout.Builder.VStack(StartBox(), Layout.Builder.VStack([.. items]).WithGap(2f).WithScroll(_listScroll).Stretch()).WithGap(8f).Pad(Gutter, 8f).Stretch();
+        // A design with no repo is DSN-<n> on its own node only, so beside another node's design it says whose it is (#1164 item 2, #1502): the node's name leads its id.
+        var ownNode = lines.Any(l => l.Row.MadeOn is { Length: > 0 }) ? screen.Source : null;
+        items.AddRange(lines.Select((line, i) => ListRow(line, i, screen.Flights, ownNode)));
+        return Layout.Builder.VStack([StartBox(), .. notes, Layout.Builder.VStack([.. items]).WithGap(2f).WithScroll(_listScroll).Stretch()]).WithGap(8f).Pad(Gutter, 8f).Stretch();
     }
+
+    /// <summary>Whether the page shows several nodes' designs: the nodes there are, whichever of them the pick shows.</summary>
+    private bool Several => Nodes?.Choices.Count > 1;
+
+    /// <summary>The node of an open design: its own, else this window's.</summary>
+    private NodeMark? OwnerOf(DesignPage page) => page.Node ?? Nodes?.Choices.FirstOrDefault(c => c.Here);
+
+    /// <summary>The id as shown: with several nodes an id of the node-wide shape (<c>DSN-1</c>) is written with its node first (<c>DE1 DSN-1</c>); a repo-relative one is unique and stays.</summary>
+    private string IdText(DesignRow row, NodeMark? node) => Several && row.RepoId is null && node is not null ? $"{node.Name} {row.ShownId}" : row.ShownId;
+
+    /// <summary>Why the open design cannot be changed now, or null: its node is away, or does not answer.</summary>
+    internal string? AwayWhy => _awayWhy;
+
+    private string? _awayWhy;
+
+    // The name of the node the open design is on while it is another node's: the sync line says where the design is kept.
+    private string? _openOwner;
+
+    private void NoteAway(DesignsScreen screen, DesignPage? open)
+    {
+        _awayId = null;
+        _awayNode = null;
+        _awayWhy = null;
+        _openOwner = open?.Node is { Here: false } owner ? owner.Name : null;
+        if (open?.Node is not { Here: false } node)
+        {
+            return;
+        }
+        DateTimeOffset? since = null;
+        string? why = null;
+        if (Nodes is { } filter && filter.Down.TryGetValue(node.Key, out var down))
+        {
+            since = down;
+            why = $"{node.Name} is away{(down is { } at ? " since " + PageTime.Text(at) : "")}";
+        }
+        else if (screen.Notes.FirstOrDefault(n => n.Node.Key == node.Key) is { } note)
+        {
+            why = note.Why;
+        }
+        if (why is null)
+        {
+            return;
+        }
+        _awayId = open.Detail.Row.Id;
+        _awayNode = node;
+        _awayWhy = $"{why}: this design is as last read, and nothing can be sent to it";
+    }
+
+    // One node that could not be read: what to do, since when, and the Connect button where the cure is a grant. One row height, the text ended in an ellipsis with the whole on hover.
+    private Layout.Node NoteLine(DesignNodeNote note)
+    {
+        var text = $"{note.Why}{(note.Since is { } since ? $" (since {PageTime.Text(since)})" : "")}";
+        var words = WrappedProse.OneLine(text, 12f, Bright, vAlign: TextAlign.Center, selectable: false).WStar().HFixed(26f).Whole(text);
+        if (!note.NeedsGrant || OnConnect is not { } connect)
+        {
+            return Layout.Builder.HStack(words).WithGap(6f).RowH(26f);
+        }
+        var hit = $"designs:connect:{note.Node.Where}";
+        var button = StartPresses.Button($"connect:{note.Node.Where}", hit,
+            () => Layout.Builder.Button("Connect", Layout.ButtonKind.Standard, () => AskGrant(note.Node, hit), UiThemes.Current, tooltip: $"Ask {note.Node.Name} for a grant, as the Fleet page's Connect does", hit: new HitResult.ButtonHit(hit)),
+            _ => CardsView<TSurface>.Dead("asking…"));
+        return Layout.Builder.HStack(words, button.WAuto().HFixed(26f)).WithGap(6f).RowH(26f);
+    }
+
+    /// <summary>Asks <paramref name="node"/> for a grant through <see cref="OnConnect"/>: the button reads "asking…" until the grant answers.</summary>
+    internal void AskGrant(NodeMark node, string hit)
+    {
+        if (OnConnect is { } connect)
+        {
+            _ = StartPresses.PressAsync($"connect:{node.Where}", hit, _ => connect(node));
+        }
+    }
+
+    /// <summary>Asks a node for a grant, as the Fleet page's Connect does (PIL1164): the button on the line of a node that is watched and not commanded.</summary>
+    public Func<NodeMark, Task<string?>>? OnConnect { get; set; }
 
     // One waiting idea (PIL1152): its id and title cut with an ellipsis and whole on hover, and the Start its design button, on one row of one height. A refusal sits under it.
     private Layout.Node WaitingRow(IdeaRow idea)
@@ -1076,24 +1161,31 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             WrappedProse.OneLine(caption, 12f, _startNote is null ? Dim : Bright).RowH(22f).Whole(caption)).WithGap(2f).RowH(50f);
     }
 
-    /// <summary>One design's row: its shown id (<c>TIA-DSN3</c>, else <c>DSN-1</c>) and title, and under them what is known of it. <paramref name="ownNode"/> names this node for a design with no repo when the list holds another node's designs too.</summary>
-    private Layout.Node ListRow(DesignRow row, int index, IReadOnlyList<FlightRow>? flights = null, string? ownNode = null)
+    /// <summary>
+    /// One design's row: its shown id (<c>TIA-DSN3</c>, else <c>DSN-1</c>, with its node first while there are several) and title, and under them what is known of it, the node in
+    /// one place and one wording. <paramref name="ownNode"/> names this node for a design with no repo when one node's list holds a mirror of another's.
+    /// </summary>
+    private Layout.Node ListRow(DesignLine line, int index, IReadOnlyList<FlightRow>? flights = null, string? ownNode = null)
     {
-        var title = DesignTitle.Shown(row.Title) ?? row.ShownId;
+        var row = line.Row;
+        var shownId = IdText(row, line.Node);
+        var title = DesignTitle.Shown(row.Title) ?? shownId;
         var version = row.Current is { } v ? "v" + v.ToString(CultureInfo.InvariantCulture) : "no version";
         var when = row.At is { } at ? PageTime.Text(at) : "";
         var repo = row.Repo ?? "";
         // Which version is built (PIL1185): said where the host has the flights to know, so a page with none does not call every design unbuilt.
-        var built = flights is null ? "" : DesignVersionNotice.BuiltText(row, flights);
+        var built = flights is null ? "" : DesignVersionNotice.BuiltText(line, flights);
+        var where = Several && line.Node is { } on ? $"on {on.Name}{(line.Away ? ", as last read" : "")}"
+            : row.MadeOn is { Length: > 0 } node ? $"made on {node}" : row.RepoId is null && ownNode is { Length: > 0 } own ? $"on {own}" : "";
         // Two lines of one string each: columns of a row squeezed each other's ellipses at a narrow window.
-        var detail = string.Join(" · ", new[] { built.StartsWith(version + " ", StringComparison.Ordinal) ? "" : version, built, row.Ideas() is { Length: > 0 } ideas ? "for " + string.Join(", ", ideas.Select(IdeaName)) : "", repo, row.MadeOn is { Length: > 0 } node ? $"made on {node}" : row.RepoId is null && ownNode is { Length: > 0 } own ? $"on {own}" : "", when }.Where(t => t.Length > 0));
-        var line = Layout.Builder.VStack(
-            WrappedProse.OneLine($"{row.ShownId}  {title}", 13f, Bright, selectable: false).RowH(22f).Whole($"{row.ShownId}  {title}"),
+        var detail = string.Join(" · ", new[] { built.StartsWith(version + " ", StringComparison.Ordinal) ? "" : version, built, row.Ideas() is { Length: > 0 } ideas ? "for " + string.Join(", ", ideas.Select(IdeaName)) : "", repo, where, when }.Where(t => t.Length > 0));
+        var line2 = Layout.Builder.VStack(
+            WrappedProse.OneLine($"{shownId}  {title}", 13f, Bright, selectable: false).RowH(22f).Whole($"{shownId}  {title}"),
             WrappedProse.OneLine(detail, 12f, Dim, selectable: false).RowH(20f).Whole(row.At is { } stamp ? $"{detail} · {PageTime.Utc(stamp)}" : detail)).WithGap(0f).Pad(4f, 2f).RowH(RowH);
-        var id = row.Id;
-        return (index % 2 == 1 ? line.Bg(RowAltBg) : line)
+        var key = line.Key;
+        return (index % 2 == 1 ? line2.Bg(RowAltBg) : line2)
             .BgHover(RowHoverBg)
-            .Follows(new HitResult.ButtonHit($"designs:open:{id}"), _ => Open(id));
+            .Follows(new HitResult.ButtonHit($"designs:open:{key}"), _ => Open(key));
     }
     // The room the document has: where the chat stands beside it (a window wide enough), the chat's width; else the document has the page's.
     private bool ChatBeside => Terminal is null && _width >= MinDocumentColumns + ChatWidth + 3f * Gutter;
@@ -1192,7 +1284,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             items.Add(WrappedProse.OneLine(built, 12f, Dim).RowH(22f).Whole(built));
         }
         items.AddRange(LockLines(row));
-        if (OnEdit is not null && !ReadOnly(row) && !OnCurrent(page) && row.Current is { } now)
+        if (OnEdit is not null && !Frozen(row) && !OnCurrent(page) && row.Current is { } now)
         {
             // Typing lands in the current draft by cell number, so an older version is read, not typed into.
             items.Add(WrappedProse.Of($"This is v{page.Version?.ToString(CultureInfo.InvariantCulture)}. Open the current version, v{now.ToString(CultureInfo.InvariantCulture)}, to type a change.", 12f, Dim));
@@ -1202,7 +1294,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         {
             items.Add(Typable(-1, "objective", "Objective of the design", WrappedProse.Of(notebook?.Objective ?? "", 14f, Body)));
         }
-        else if (OnEdit is not null && !ReadOnly(row) && OnCurrent(page))
+        else if (OnEdit is not null && !Frozen(row) && OnCurrent(page))
         {
             // The check asks every design for an objective, so a missing one is offered for typing like a cell's.
             items.Add(Typable(-1, "objective", "", Placeholder(AddObjective)));
@@ -1258,8 +1350,8 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     // The button opens a small field for '<repo>#<n>' that goes through the page's command path (design-issue), as 'pilot design issue' does.
     private Layout.Node KeptHere(DesignRow row)
     {
-        var state = SyncText(DesignSyncText.KeptOnly(StartNode), Dim);
-        if (OnLinkIssue is null || ReadOnly(row))
+        var state = SyncText(DesignSyncText.KeptOnly(_openOwner ?? StartNode), Dim);
+        if (OnLinkIssue is null || Frozen(row))
         {
             return state;
         }
@@ -1355,7 +1447,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         {
             items.Add(Typable(index, "objective", $"Objective of {cell.Heading}", WrappedProse.Of(cell.Objective ?? "", 13f, Body)));
         }
-        else if (OnEdit is not null && !ReadOnly(page.Detail.Row) && OnCurrent(page))
+        else if (OnEdit is not null && !Frozen(page.Detail.Row) && OnCurrent(page))
         {
             // The check refuses a screen with no objective, so a missing one is offered for typing like the notes.
             items.Add(Typable(index, "objective", "", Placeholder(AddObjective)));
@@ -1389,7 +1481,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             items.Add(WrappedProse.OneLine("Notes", 11f, Dim).RowH(18f));
             items.Add(Typable(index, "notes", "", Markdown(cell.Notes)));
         }
-        else if (OnEdit is not null && !ReadOnly(page.Detail.Row) && OnCurrent(page))
+        else if (OnEdit is not null && !Frozen(page.Detail.Row) && OnCurrent(page))
         {
             items.Add(Typable(index, "notes", "", Placeholder(AddNotes)));
         }
@@ -1463,10 +1555,6 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         return Layout.Builder.VStack(Heading("Chat with the designer"), Chat.Tree().HStar()).WithGap(4f);
     }
 
-    // One size of a frame's toolbar when the segmented control does not fit: a library Chip, on for the size chosen (a choice, not an action).
-    private static Layout.Node SizeChip(string label, string tooltip, string action, Action click, bool chosen) =>
-        Layout.Builder.Chip(label, chosen, _ => click(), UiThemes.Current, tooltip: tooltip, hit: new HitResult.ButtonHit(action));
-
     private const float ToolButtonH = AboutCard.HeaderButton;
     private const float ToolGap = 6f;
 
@@ -1474,32 +1562,60 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     // would (list id designs:frame-sizes:{cell}:{index}, the segment index in order: the sizes, then Terminal).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int Cell, int Frame), ListCursor> _sizeCursors = new();
 
-    // The width the size choice needs as one segmented control, measured from the control itself (the library sizes it to its content), so it follows the library's padding and the
-    // font rather than a guess. Without a font to measure with it falls back to 7 units a letter and 24 round each segment.
-    // Measured once per font and kept, as the toolbar is built on every paint; the measuring control takes a throwaway cursor, so it leaves no entry in _sizeCursors.
-    private (string Font, float Width)? _sizesWidth;
+    // The width a toolbar control needs in its full form (marks beside words), measured from the control itself so it follows the library's padding and the font. Measured once per
+    // font and kept, as the toolbar is built on every paint; the measuring controls take throwaway cursors, so they leave no entry in _sizeCursors. Without a font to measure with
+    // a control reports 0 and the toolbar keeps every control on one row.
+    private (string Font, float Sizes, float Rotate, float Point)? _toolWidths;
 
-    private float SizesWidth()
+    private (float Sizes, float Rotate, float Point) ToolWidths()
     {
+        if (Terminal is not null)
+        {
+            // A terminal measures in cells (the library's cell form, as the page is arranged); a cell is PrototypeCells.CellWidth design units, so the same wrapping loop
+            // as the window's works in one unit.
+            if (_cellToolWidths is { } cellCached)
+            {
+                return cellCached;
+            }
+            float MeasureCells(Layout.Node node) => Layout.Engine.Measure(node, new Layout.Size<int>(10000, 10000), CellMeasureContext.PixelAuthored).Width * PrototypeCells.CellWidth;
+            var inCells = (Sizes: MeasureCells(SizeChoice(-1, -1, "")), Rotate: MeasureCells(RotateButton(-1, -1)), Point: MeasureCells(PointToggle(false, -1, -1)));
+            _cellToolWidths = inCells;
+            return inCells;
+        }
         if (string.IsNullOrEmpty(FontPath))
         {
-            return (DesignTargets.BuiltIn.Sum(t => t.Name.Length) + "Terminal".Length) * 7f + (DesignTargets.BuiltIn.Count() + 1) * 24f;
+            return (0f, 0f, 0f);
         }
-        if (_sizesWidth is { } cached && cached.Font == FontPath)
+        if (_toolWidths is { } cached && cached.Font == FontPath)
         {
-            return cached.Width;
+            return (cached.Sizes, cached.Rotate, cached.Point);
         }
         var context = new PixelMeasureContext<TSurface>(Renderer, FontPath, 1f);
-        var width = Layout.Engine.Measure(SizeChoice(-1, -1, ""), new Layout.Size<float>(100000f, 100000f), context).Width;
-        _sizesWidth = (FontPath, width);
-        return width;
+        float Measure(Layout.Node node) => Layout.Engine.Measure(node, new Layout.Size<float>(100000f, 100000f), context).Width;
+        var widths = (Sizes: Measure(SizeChoice(-1, -1, "")), Rotate: Measure(RotateButton(-1, -1)), Point: Measure(PointToggle(false, -1, -1)));
+        _toolWidths = (FontPath, widths.Sizes, widths.Rotate, widths.Point);
+        return widths;
     }
+    private (float Sizes, float Rotate, float Point)? _cellToolWidths;
+
+    private static readonly Dictionary<string, Layout.IconKind> SizeMarks = new()
+    {
+        ["Desktop"] = Layout.IconKind.Desktop, ["Laptop"] = Layout.IconKind.Laptop, ["Tablet"] = Layout.IconKind.Tablet, ["Phone"] = Layout.IconKind.Phone, ["Terminal"] = Layout.IconKind.Terminal,
+    };
+
+    private Layout.Node RotateButton(int cell, int index) =>
+        Layout.Builder.IconAction(Layout.IconKind.Rotate, () => RotateFrame(cell, index), UiThemes.Current, "Swap this frame's width and height", "Rotate", iconSize: 12f,
+            hit: new HitResult.ButtonHit($"designs:frame-rotate:{cell}:{index}"));
+
+    // The toggle's state is whether Point at this is on for THIS frame, never the click.
+    private Layout.Node PointToggle(bool pointing, int cell, int index) =>
+        Layout.Builder.IconToggle(Layout.IconKind.Pointer, pointing, on => Point(on, cell, index), UiThemes.Current,
+            pointing ? "Pointing: a click on this screen puts that node's key in your message. Click again to play it." : "Click a part of this screen to put its key in your message instead of playing the click",
+            "Point at this", iconSize: 12f, hit: new HitResult.ButtonHit($"designs:frame-point:{cell}:{index}"));
 
     /// <summary>
-    /// The frame's size choice (PIL1232): DIR.Lib's segmented control over the built-in sizes and Terminal, the one-of-few row the owner called pure text. The library has no mark for a
-    /// desktop, tablet, phone or terminal yet (SharpAstro/DIR.Lib#300), so the segments carry words alone and pilot draws no glyph. Each segment is a list item of
-    /// <c>designs:frame-sizes:{cell}:{index}</c>, so Left and Right step the choice (the separate buttons a terminal and a narrow well draw keep
-    /// <c>designs:frame-size:{cell}:{index}:{name}</c> and <c>designs:frame-terminal:{cell}:{index}</c>); the chosen one is the frame's size state, not the click. Alt+1 to Alt+5 pick a
+    /// The frame's size choice (PIL1232): DIR.Lib's segmented control over the built-in sizes and Terminal, the one-of-few row the owner called pure text. Each segment draws DIR.Lib's mark beside its word (marks alone with the word as tooltip when the well is narrow, the cell form in a terminal). Each segment is a list item of
+    /// <c>designs:frame-sizes:{cell}:{index}</c>, so Left and Right step the choice; the chosen one is the frame's size state, not the click. Alt+1 to Alt+5 pick a
     /// size for the frame Point at this works for (the first until one was pointed at), as one frame's chords are free on the page and every frame's would collide.
     /// </summary>
     private Layout.Node SizeChoice(int cell, int index, string size)
@@ -1509,53 +1625,43 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         foreach (var target in DesignTargets.BuiltIn)
         {
             var name = target.Name;
-            options.Add(new Layout.ButtonGroupOption<string>(name, name)
+            options.Add(new Layout.ButtonGroupOption<string>(name, name, SizeMarks[name])
             {
+                Tooltip = $"Show this frame as a {name.ToLowerInvariant()} ({target.Width} x {target.Height})",
                 Shortcut = shortcuts ? new KeyChord(InputKey.D1 + options.Count, InputModifier.Alt) : null,
             });
         }
-        options.Add(new Layout.ButtonGroupOption<string>("Terminal", "Terminal")
+        options.Add(new Layout.ButtonGroupOption<string>("Terminal", "Terminal", Layout.IconKind.Terminal)
         {
+            Tooltip = $"Show this frame as a terminal ({_terminalSize} cells)",
             Shortcut = shortcuts ? new KeyChord(InputKey.D1 + options.Count, InputModifier.Alt) : null,
         });
         return Layout.Builder.Segmented<string>([.. options], size, name => { if (name == "Terminal") PickFrameTerminal(cell, index); else PickFrameTarget(cell, index, name); },
             UiThemes.Current, cell < 0 ? new ListCursor() : _sizeCursors.GetOrAdd((cell, index), _ => new ListCursor()), $"designs:frame-sizes:{cell}:{index}", 12f).WithCursor(CursorKind.Pointer);
     }
 
-    // The size choice as separate buttons, each with the chosen fill: what a terminal page and a well narrower than the segmented control draw, since the library's control has no cell
-    // form (SharpAstro/DIR.Lib#299) and no icons to narrow to (#300). Each button wraps on its own, as they always did.
-    private IEnumerable<(float Width, Layout.Node Item)> SizeButtons(int cell, int index, string? size)
-    {
-        foreach (var target in DesignTargets.BuiltIn)
-        {
-            var name = target.Name;
-            yield return (name.Length * 7f + 36f, SizeChip(name, $"Show this frame as a {name.ToLowerInvariant()} ({target.Width} x {target.Height})", $"designs:frame-size:{cell}:{index}:{name}", () => PickFrameTarget(cell, index, name), size == name));
-        }
-        yield return ("Terminal".Length * 7f + 36f, SizeChip("Terminal", $"Show this frame as a terminal ({_terminalSize} cells)", $"designs:frame-terminal:{cell}:{index}", () => PickFrameTerminal(cell, index), size == "Terminal"));
-    }
-
-    // The frame's own toolbar, in one place under every frame, inside its well: the size choice (Desktop, Laptop, Tablet, Phone, Terminal), Rotate and Point at this. The size choice is
-    // one segmented control where the well holds it (it cannot break); in a terminal or a narrower well it is the separate buttons. The items wrap onto a second row, never cut.
-    // Returns the toolbar and its height.
+    // The frame's own toolbar, in one place under every frame, inside its well: the size choice (Desktop, Laptop, Tablet, Phone, Terminal), Rotate and Point at this, each the library's
+    // control with its mark beside its word. A control too wide for the well is given the room it has and draws the library's narrow form (marks alone, the word as tooltip); in a
+    // terminal the engine draws the cell form. The controls wrap onto a second row whole, never cut. Returns the toolbar and its height.
     private (Layout.Node Node, float Height) FrameToolbar(FramePlay play, int cell, int index)
     {
         var size = FrameSizeName(cell, index);
         var pointing = _pointing && _pointAt == (cell, index);
         var room = WellInnerWidth();
-        List<(float Width, Layout.Node Item)> items = [];
-        var sizesWidth = Terminal is null ? SizesWidth() : float.MaxValue;
-        if (sizesWidth <= room)
+        var widths = ToolWidths();
+        List<(float Width, Layout.Node Item)> items =
+        [
+            (widths.Sizes, SizeChoice(cell, index, size ?? "")),
+            (widths.Rotate, RotateButton(cell, index)),
+            (widths.Point, PointToggle(pointing, cell, index)),
+        ];
+        for (var i = 0; i < items.Count; i++)
         {
-            items.Add((sizesWidth, SizeChoice(cell, index, size ?? "")));
+            if (items[i].Width > room)
+            {
+                items[i] = (room, items[i].Item.WStar());
+            }
         }
-        else
-        {
-            items.AddRange(SizeButtons(cell, index, size));
-        }
-        items.Add(("Rotate".Length * 7f + 40f, Layout.Builder.Button("Rotate", Layout.ButtonKind.Standard, () => RotateFrame(cell, index), UiThemes.Current, tooltip: "Swap this frame's width and height", hit: new HitResult.ButtonHit($"designs:frame-rotate:{cell}:{index}"))));
-        items.Add(("Point at this".Length * 7f + 70f, Layout.Builder.Switch(pointing, on => Point(on, cell, index), UiThemes.Current, "Point at this",
-            tooltip: pointing ? "Pointing: a click on this screen puts that node's key in your message. Click again to play it." : "Click a part of this screen to put its key in your message instead of playing the click",
-            hit: new HitResult.ButtonHit($"designs:frame-point:{cell}:{index}"))));
         List<Layout.Node> rows = [];
         List<Layout.Node> row = [];
         var used = 0f;
@@ -1563,14 +1669,14 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         {
             if (row.Count > 0 && used + ToolGap + width > room)
             {
-                rows.Add(Layout.Builder.HStack([.. row]).WithGap(ToolGap).HFixed(ToolButtonH));
+                rows.Add(Layout.Builder.HStack([.. row]).WithGap(ToolGap).CrossCenter().HFixed(ToolButtonH));
                 row = [];
                 used = 0f;
             }
             used += (row.Count > 0 ? ToolGap : 0f) + width;
             row.Add(item);
         }
-        rows.Add(Layout.Builder.HStack([.. row]).WithGap(ToolGap).HFixed(ToolButtonH));
+        rows.Add(Layout.Builder.HStack([.. row]).WithGap(ToolGap).CrossCenter().HFixed(ToolButtonH));
         var height = rows.Count * ToolButtonH + (rows.Count - 1) * ToolGap;
         return (Layout.Builder.VStack([.. rows]).WithGap(ToolGap).WStar().HFixed(height), height);
     }

@@ -1,0 +1,8 @@
+HTTP/2.0 200 OK
+X-Ratelimit-Limit: 5000
+X-Ratelimit-Remaining: 3944
+X-Ratelimit-Reset: 1797564261
+X-Ratelimit-Resource: graphql
+X-Ratelimit-Used: 1056
+
+{"data":{"rateLimit":{"limit":5000,"cost":1,"remaining":3944,"used":1056,"resetAt":"2026-12-18T03:24:21Z"}}}

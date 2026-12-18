@@ -34,7 +34,7 @@ public static partial class PilotCommand
     }
 
     /// <summary>A job in a line: <c>j3  running  dotnet test  (se1-tia1-parser, 4m)  [pwsh]</c>, the shell that ran it, then its step or how it ended.</summary>
-    internal static string JobLine(JobRow job)
+    internal static string JobLine(JobRow job, IEnumerable<LegRow>? legs = null)
     {
         var state = job.State.ToString().ToLowerInvariant();
         if (job.Kind == JobKind.Bench)
@@ -64,7 +64,7 @@ public static partial class PilotCommand
         var told = job.EndedAt is not null && job.Owner is not null && !job.Told ? ", owner not told" : "";
         var vm = job.Kind == JobKind.Bench && BenchText.Vm(job.BenchVm) is { } where ? $"  · {where}" : "";
         var onNode = job.RunsOn is { } runsOn ? $"  {runsOn}" : "";
-        return $"{job.Id}{onNode}  {state}{end}  {job.Command}  ({job.OwnerName ?? "terminal"}, {(int)took.TotalMinutes}m{told}){(job.Shell is { Length: > 0 } shell ? $"  [{shell}]" : "")}{(job.Step is { } step ? $"  · {step}" : "")}{vm}";
+        return $"{job.Id}{onNode}  {state}{end}  {job.Command}  ({job.OwnerName ?? "terminal"}, {(int)took.TotalMinutes}m{told}){(job.Shell is { Length: > 0 } shell ? $"  [{shell}]" : "")}{(job.Step is { } step ? $"  · {step}" : "")}{vm}{(CheckSides.Words(job, legs ?? []) is { } side ? $"  · {side}" : "")}{(CheckSides.RunUrl(job) is { } runUrl ? $"  {runUrl}" : "")}";
     }
 
     /// <summary>
@@ -332,10 +332,11 @@ public static partial class PilotCommand
             var jobsCommand = Action(new Command("jobs", "The node's jobs, running first"), async (_, client, ct) =>
             {
                 // The list shows the finished jobs too (the newest 20), so the history is asked for.
-                var all = (await SnapshotAsync(client, ct, history: true)).Jobs;
+                var listed = await SnapshotAsync(client, ct, history: true);
+                var all = listed.Jobs;
                 var jobs = all.OrderBy(j => j.State switch { JobState.Running => 0, JobState.Queued => 1, _ => 2 })
                 .ThenByDescending(j => j.StartedAt).Take(20).ToList();
-                await output.WriteAsync(jobs.Count == 0 ? "No jobs.\n" : string.Concat(jobs.Select(j => JobLine(j) + "\n")));
+                await output.WriteAsync(jobs.Count == 0 ? "No jobs.\n" : string.Concat(jobs.Select(j => JobLine(j, listed.Legs) + "\n")));
                 if (JobQueue.HolderLine(all, DateTimeOffset.UtcNow) is { } holder)
                 {
                     await output.WriteLineAsync(holder);
@@ -465,12 +466,13 @@ public static partial class PilotCommand
             {
                 // A job still running or ended within the hour is in the in-play snapshot; one ended longer ago is history, asked for only then.
                 var wanted = p.GetValue(jobId);
-                if ((await SnapshotAsync(client, ct, historyIf: s => s.Jobs.All(j => j.Id != wanted))).Jobs.FirstOrDefault(j => j.Id == wanted) is not { } job)
+                var asked = await SnapshotAsync(client, ct, historyIf: s => s.Jobs.All(j => j.Id != wanted));
+                if (asked.Jobs.FirstOrDefault(j => j.Id == wanted) is not { } job)
                 {
                     await output.WriteLineAsync($"refused: there is no job {p.GetValue(jobId)}");
                     return 1;
                 }
-                await output.WriteLineAsync(JobLine(job));
+                await output.WriteLineAsync(JobLine(job, asked.Legs));
                 if (job.IsMirror)
                 {
                     // A mirror row holds no log or process here: say where the job is and how to read it there, and stop.

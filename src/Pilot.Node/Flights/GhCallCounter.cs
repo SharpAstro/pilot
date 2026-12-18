@@ -206,7 +206,7 @@ public sealed class GhCallCounter(TimeProvider time)
 
 /// <summary>
 /// How <see cref="GhCallLog"/> asks GitHub what is left of the budget, when one is registered: a test node registers one that never starts gh,
-/// and a node registers none and reads with <see cref="GhCli.ReadBudgetAsync"/> (<c>gh api rate_limit</c>). A test node read GitHub's budget with
+/// and a node registers none and reads with <see cref="GhCli.ReadBudgetAsync(CancellationToken)"/> (the GraphQL probe, <see cref="GhBudget.ProbeArgs"/>). A test node read GitHub's budget with
 /// real gh at each quarter-hour edge: one whose test ran across an edge started gh outside Category=Slow, and the process-start guard failed
 /// pilot #1575's merge group.
 /// </summary>
@@ -214,9 +214,9 @@ public sealed record GhBudgetReader(Func<CancellationToken, Task<bool>> Read);
 
 /// <summary>Writes the gh call counter's line to node.log (<paramref name="write"/>) once per 15-minute window, a second past its edge.</summary>
 /// <remarks>
-/// Beside it, what GitHub itself says is left (#1403): <paramref name="readBudget"/> (<c>gh api rate_limit</c>, REST, no GraphQL point; true when
+/// Beside it, what GitHub itself says is left (#1403): <paramref name="readBudget"/> (the GraphQL probe: 1 point when answered, 4 reads an hour at the quarter edges plus one per refusal, which costs none; true when
 /// GitHub answered) writes into <paramref name="budget"/> just past each edge, before the window rolls, so the window's line carries GitHub's
-/// remaining and, when no reset fell inside the window, the points GitHub counted spent by every spender against the node's own. The difference
+/// remaining and, when no reset fell inside the window, the points GitHub counted spent by every spender (the enforced bucket of the whole account: every node, session and the owner's gh) against the node's own. The difference
 /// is what sessions, workers and the owner's own gh spent.
 /// </remarks>
 public sealed class GhCallLog(GhCallCounter counter, Action<string> write, TimeProvider time, Func<CancellationToken, Task<bool>>? readBudget = null, GhBudget? budget = null) : BackgroundService

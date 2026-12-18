@@ -219,6 +219,23 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>The most jobs of one repo that run at once (<see cref="NodeSettings.JobsPerRepoKey"/>); 0 for no limit. Live.</summary>
     public int JobsPerRepo { get; set; } = NodeSettings.JobsPerRepoDefault;
 
+    /// <summary>
+    /// Whether the next job starts when what its kind needs (memory and cores, from its past runs) fits what the running jobs leave of the
+    /// machine, beside <see cref="MaxRunning"/> and <see cref="JobsPerRepo"/> as hard ceilings (PIL986). Off by default: a node runs on its fixed numbers.
+    /// </summary>
+    public bool AutoJobs { get; set; }
+
+    /// <summary>
+    /// Whether a second heavy job of a repo may run beside the first when both kinds have history (PIL986); the fit is judged as with
+    /// <see cref="AutoJobs"/>. <see cref="JobsPerRepo"/> still caps the jobs of a repo. Off by default.
+    /// </summary>
+    public bool AutoJobsPerRepo { get; set; }
+
+    private bool Auto => AutoJobs || AutoJobsPerRepo;
+
+    /// <summary>What a kind with no history is taken to need when job-memory is 0: the 8 GB a whole test run was seen to take.</summary>
+    public const long NoHistoryFloor = 8L << 30;
+
     /// <summary>The priority every job's process tree runs at, so builds and tests yield the CPU to other work (#629); Normal keeps the node's own.</summary>
     public JobPriority Priority { get; set; } = JobPriority.BelowNormal;
 
@@ -1489,6 +1506,19 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>The limit a check of <paramref name="command"/> in <paramref name="cwd"/> gets, from this node's job rows.</summary>
     public CheckLimit CheckLimitFor(string command, string cwd) => CheckLimit.For(state.LocalJobs(), command, cwd);
 
+    /// <summary>
+    /// Why a check of <paramref name="command"/> in <paramref name="cwd"/> would wait here if it were queued now (a hold, the job slots, the free
+    /// memory or cores), or null when it would start at once. Asked without queueing anything (PIL987: whether the check is better run on CI).
+    /// </summary>
+    public string? WouldWaitHere(string command, string cwd) => WhyWait(new JobRow
+    {
+        Id = "probe", Command = command, Cwd = cwd, Kind = JobKind.Check, State = JobState.Queued, LogPath = "", Timeout = TimeSpan.Zero,
+        StartedAt = time.GetUtcNow(), MemoryKey = JobKey.Of(command, cwd).ToString(),
+    });
+
+    /// <summary>Cancels the run of a check that runs on CI (a row marked <see cref="JobRow.Ci"/>): (job id, who) to null when it did, else why not; set by the node where CI checks are wired.</summary>
+    public Func<string, string, string?>? CancelCi { get; set; }
+
     /// <summary>As above, with the limit and where it came from, so a stop can say both.</summary>
     public Task<CheckRun> RunCheckAsync(string flight, string leg, string command, string cwd, CheckLimit limit, CancellationToken cancellationToken,
         IReadOnlyDictionary<string, string>? environment = null)
@@ -1762,6 +1792,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     internal void Dispatch(Signal signal)
     {
+        // The estimates read every job row: worked out once per dispatch and kind, not per call.
+        _estimates.Clear();
+        _judgeable = null;
         if (signal is HandedOver early && _adoptedEarly.Remove(early.Job.Id, out var adoptedFirst))
         {
             signal = early with { Job = adoptedFirst.Apply(early.Job) };
@@ -1853,6 +1886,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 Step = WithLocalNote(job, Reboot?.Refusal is { } rebooting ? $"queued; {rebooting}" : i == 0 ? $"next in line: {whys[0]}" : BenchHold(job) is { } held ? $"queued, {i} ahead of it{place}; {held}" : GuiHold(job) is { } guiWait ? $"queued, {i} ahead of it{place}; {guiWait}" : BehindHeld(i, whys) is { } behind ? $"queued, {i} ahead of it{place}; {behind}" : BuildHold(job) is { } building ? $"queued, {i} ahead of it{place}; {building}" : BehindOwn(i, whys) is { } own ? $"queued, {i} ahead of it{place}; {own}" : $"queued, {i} ahead of it{place}; {Needs(job)}"),
                 Slots = MaxRunning,
+                SlotsAuto = AutoJobs ? true : null,
                 WaitsOnSibling = SiblingHold(job) is not null,
                 HoldIdleSince = idleSince,
             };
@@ -2403,6 +2437,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             return null;
         }
+        if (Auto)
+        {
+            return FitWhy(job);
+        }
         var estimate = EstimateOf(job);
         var need = Math.Max(estimate.Bytes, MinFreeMemory);
         return FreeMemory() is { } free && free < need
@@ -2696,6 +2734,19 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             if (id != job.Id && state.Jobs().FirstOrDefault(j => j.Id == id) is { } row && IsHeavy(row.Command)
                 && string.Equals(SiblingSet.RepoOf(row.Cwd), SiblingSet.RepoOf(job.Cwd), StringComparison.OrdinalIgnoreCase))
             {
+                // PIL986: with auto per repo on, two heavy jobs of a repo run together when the runs of both kinds say what they take
+                // (the fit is judged in WhyWait); a kind with no history keeps the one heavy job per repo. Never in one checkout when
+                // either builds: two builds of a plane write the same obj and bin, and a build overwrites the DLLs a --no-build test
+                // host holds (MSB3021, CS2012; pilot #737). Another plane of the repo, or two jobs that only consume a build, may run together.
+                if (AutoJobsPerRepo && NeedOf(job).HasHistory && NeedOf(row).HasHistory)
+                {
+                    var sameCheckout = string.Equals(SiblingSet.CheckoutOf(job.Cwd), SiblingSet.CheckoutOf(row.Cwd), StringComparison.OrdinalIgnoreCase);
+                    if (!sameCheckout || (SiblingSet.OnlyConsumesBuild(job.Command, job.Cwd) && SiblingSet.OnlyConsumesBuild(row.Command, row.Cwd)))
+                    {
+                        continue;
+                    }
+                    return new Hold($"one heavy job of a plane at a time: {id} is running a test run or a build in this plane, and one of the two builds it", [id]);
+                }
                 return new Hold($"one heavy job of a repo at a time: {id} is running a test run or a solution build of it", [id]);
             }
         }
@@ -2794,7 +2845,76 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     private bool BenchYields(JobRow job) => job.Kind == JobKind.Bench && OutsideCpu() is { } outside && outside > BenchQuietCpu;
 
-    private MemoryEstimate EstimateOf(JobRow job) => JobMemory.Estimate(state.LocalJobs(), JobKey.Parse(job.MemoryKey) ?? JobKey.Of(job.Command, job.Cwd));
+    // Worked out once per dispatch and kind: an estimate reads every job row. Cleared at the start of each dispatch, which is one thread.
+    private readonly Dictionary<string, MemoryEstimate> _estimates = new(StringComparer.Ordinal);
+
+    private MemoryEstimate EstimateOf(JobRow job)
+    {
+        var key = JobKey.Parse(job.MemoryKey) ?? JobKey.Of(job.Command, job.Cwd);
+        var text = key.ToString();
+        if (!_estimates.TryGetValue(text, out var estimate))
+        {
+            _estimates[text] = estimate = JobMemory.Estimate(state.LocalJobs(), key);
+        }
+        return estimate;
+    }
+
+    // Whether the machine can be judged now (a machine sample and a readable free memory), read once per dispatch; null until read.
+    private bool? _judgeable;
+
+    /// <summary>With no machine sample yet, or memory that cannot be read, every job is judged as one with no history rather than guessed at.</summary>
+    private bool Judgeable() => _judgeable ??= state.Machine() is not null && FreeMemory() is not null;
+
+    /// <summary>
+    /// What a job needs under auto: with history (the estimate rests on its own key and carries cores) the estimate's memory, not raised to
+    /// job-memory, and its cores; else the floor (job-memory, or <see cref="NoHistoryFloor"/>; a wider estimate when that is more), no cores.
+    /// A fallback to another target or verb is no history: a whole suite must not be judged by a filtered run.
+    /// </summary>
+    private JobFit.Need NeedOf(JobRow job)
+    {
+        var estimate = EstimateOf(job);
+        if (Judgeable() && estimate is { Basis: MemoryBasis.Key, Cores: { } cores })
+        {
+            return new JobFit.Need(estimate.Bytes, cores, true);
+        }
+        return new JobFit.Need(Math.Max(MinFreeMemory > 0 ? MinFreeMemory : NoHistoryFloor, estimate.Bytes), null, false);
+    }
+
+    /// <summary>
+    /// Why the job does not fit beside the running jobs, or null when it does. A running job claims its need less what its tree holds now
+    /// (never below 0), so jobs started in one dispatch cannot all take the same free memory; for cores, the more of its need and its average so far.
+    /// A running kept job claims no place, but its average cores count as used.
+    /// </summary>
+    private string? FitWhy(JobRow job)
+    {
+        // Without a machine sample or readable memory NeedOf gives the no-history need and Judge holds back nothing it cannot read.
+        var cores = state.Machine()?.Cores;
+        var outsideCores = cores is { } all && OutsideCpu() is { } percent ? percent / 100 * all : 0;
+        return JobFit.Judge(NeedOf(job), ClaimsOf(job), FreeMemory(), cores, outsideCores).Why;
+    }
+
+    private List<JobFit.Claim> ClaimsOf(JobRow? except)
+    {
+        var rows = state.Jobs().ToDictionary(j => j.Id, StringComparer.Ordinal);
+        var claims = new List<JobFit.Claim>();
+        foreach (var id in _running.Keys.Order(StringComparer.Ordinal))
+        {
+            if (id == except?.Id || !rows.TryGetValue(id, out var row))
+            {
+                continue;
+            }
+            var load = LoadOf(id);
+            var average = load?.CoresAverage ?? 0;
+            if (row.Kept is not null)
+            {
+                claims.Add(new JobFit.Claim(0, average));
+                continue;
+            }
+            var need = NeedOf(row);
+            claims.Add(new JobFit.Claim(Math.Max(0, need.Bytes - (load?.MemoryHeld ?? 0)), need.Cores is { } cores ? Math.Max(cores, average) : average));
+        }
+        return claims;
+    }
 
     /// <summary>What the estimate rests on; when job-memory raises it, that too.</summary>
     private static string Basis(MemoryEstimate estimate, long need) =>
@@ -2803,6 +2923,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>What a waiting job needs, as its step says it: the estimate with its median and peak, and the memory free now.</summary>
     private string Needs(JobRow job)
     {
+        if (Auto)
+        {
+            return FitWhy(job) ?? JobFit.Wants(NeedOf(job));
+        }
         var estimate = EstimateOf(job);
         var need = Math.Max(estimate.Bytes, MinFreeMemory);
         var now = FreeMemory() is { } free ? $", {MemoryEstimate.Gigabytes(free)} free now" : "";
@@ -2981,6 +3105,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 return state.Complete(command, $"There is no job {id}");
             }
+            if (row.IsOnCi)
+            {
+                return state.Complete(command, $"job {id} runs on CI: this node holds no process of it to {(pause ? "pause" : "resume")}");
+            }
             if (row.IsMirror)
             {
                 return state.Complete(command, $"job {id} runs on {row.Node} (as {row.RemoteId} there): this node holds no process of it to {(pause ? "pause" : "resume")}. Do it on {row.Node}: pilot job {row.RemoteId} {(pause ? "pause" : "resume")} --node {row.Node}");
@@ -3114,6 +3242,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>Stops a running job or takes a queued one out; null when it did, else why not.</summary>
     private string? CancelJob(string id, string who, bool force)
     {
+        // A check on CI (PIL987) holds no process, slot or queue place here: its cancel is the run's.
+        if (state.Jobs().FirstOrDefault(j => j.Id == id) is { IsOnCi: true })
+        {
+            return CancelCi?.Invoke(id, who) ?? $"job {id} runs on CI, which this node cannot cancel here";
+        }
         // A mirror row (pilot #229) holds no process here: its cancel goes to its peer (CancelAsync), never to a process or a queue of this node.
         if (state.Jobs().FirstOrDefault(j => j.Id == id) is { IsMirror: true } mirror)
         {
@@ -3209,6 +3342,21 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     private readonly ConcurrentDictionary<string, string> _cancelled = new(StringComparer.Ordinal);
 
+    /// <summary>What a running job's tree is using, as of the last look at it: its average cores so far (null before two readings) and the memory it held.</summary>
+    public sealed record JobLoad(double? CoresAverage, long? MemoryHeld);
+
+    // The running jobs' load, written by each job's watch and read by the dispatcher's thread; removed when the job ends. Not a row member and not journalled.
+    private readonly ConcurrentDictionary<string, JobLoad> _load = new(StringComparer.Ordinal);
+
+    /// <summary>The load of a running job at the last look at its tree; null for a job not running or not yet looked at.</summary>
+    public JobLoad? LoadOf(string jobId) => LoadRead?.Invoke(jobId) is { } said ? said : _load.TryGetValue(jobId, out var load) ? load : null;
+
+    /// <summary>
+    /// What a running job holds and uses, said by a test in place of its watch's looks, so it needs no real process tree; null for what the
+    /// watch read. A read and not a value put beside the watch's: the job's watch runs on its own task, and its first look would overwrite one.
+    /// </summary>
+    internal Func<string, JobLoad?>? LoadRead { get; set; }
+
     // The jobs whose cancel was forced, so their row says so.
     private readonly ConcurrentDictionary<string, byte> _forced = new(StringComparer.Ordinal);
 
@@ -3229,6 +3377,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         int? exitCode = null;
         // What the job's process tree held at each look at it: the run's median is its value in the estimate, its peak only shown.
         var memory = new List<long>();
+        // The cores it used between those looks (PIL986), from a tally this watch owns: _cpuTallies is the dispatcher's alone.
+        var cores = new JobCpuMeter();
+        var coresTally = new ProcessTreeCpu.Tally();
+        long? heldNow = null;
         // The looks at the machine's CPU while this job ran, and how many found it above 90%.
         int looks = 0, hot = 0;
 
@@ -3310,7 +3462,15 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                         if (HeldBy(reading.Tree) is > 0 and var held)
                         {
                             memory.Add(held);
+                            heldNow = held;
                         }
+                        // One read of the OS's process table for the CPU, no handle per process, at the look the memory is sampled at.
+                        var lookAt = time.GetUtcNow();
+                        var lookCpu = JobCpu is { } hook ? hook(job.Id) : ProcessTreeCpu.Of(process.Pid, coresTally);
+                        var watched = state.Jobs().FirstOrDefault(j => j.Id == job.Id);
+                        var pausedTotal = watched is null ? TimeSpan.Zero : watched.PausedFor + (watched.PausedAt is { } pausedSince ? lookAt - pausedSince : TimeSpan.Zero);
+                        cores.Look(lookAt, lookCpu, pausedTotal);
+                        _load[job.Id] = new JobLoad(cores.CoresAverage, heldNow);
                         if (job.Kind == JobKind.Check && (MachineCpu is { } cpuNow ? cpuNow() : state.Machine()?.CpuPercent) is { } cpu)
                         {
                             looks++;
@@ -3399,6 +3559,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         // holds its cwd and log after the row says ended (a temp folder could not be deleted on Windows, #721).
         await GoneAsync(process);
         _ending[job.Id] = 0;
+        _load.TryRemove(job.Id, out _);
         // #1833: a job whose process has gone builds nothing more, so its clones are released from here, before its ended row is put:
         // a dispatch that lands between that row and the slot freeing in the finally (the slot stays taken until the row, #985) must not
         // still see SiblingHold or BuildHold naming it, or a job queued on the hold is not looked at again.
@@ -3427,6 +3588,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             // Stopped for a reboot made ready (#916): back to Queued in its old place, its owner told nothing and nothing finished.
             if (!cancelled && _rebootStopping.TryRemove(job.Id, out _) && !timedOut && ReadExit(exitPath) is null)
             {
+                _load.TryRemove(job.Id, out _);
                 RequeueForReboot(job, time.GetUtcNow());
                 process.Child?.Dispose();
                 return;
@@ -3471,6 +3633,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 if (memory.Count > 0)
                 {
                     row = row with { MemoryMedian = JobMemory.Median(memory), MemoryPeak = memory.Max() };
+                }
+                if (cores.CoresAverage is { } coresAverage)
+                {
+                    row = row with { CoresAverage = coresAverage, CoresPeak = cores.CoresPeak };
                 }
                 return row;
             }

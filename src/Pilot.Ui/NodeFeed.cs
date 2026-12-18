@@ -361,7 +361,7 @@ internal sealed class NodeFeed : IAsyncDisposable
         var view = Volatile.Read(ref _view);
         var status = view.Status + UpdateNoteOf(view);
         var coming = HistoryComing;
-        return _keptJobs.Get(now, [view.Jobs, status, view.Read, coming], () => new JobsScreen(JobLine.Build(view.Jobs, now), status, now) { Read = view.Read, HistoryComing = coming });
+        return _keptJobs.Get(now, [view.Jobs, view.Legs, status, view.Read, coming], () => new JobsScreen(JobLine.Build(view.Jobs, now, view.Legs), status, now) { Read = view.Read, HistoryComing = coming });
     }
 
     /// <summary>The summaries the node has kept, one per scope (<see cref="SummaryRow.Scope"/>).</summary>

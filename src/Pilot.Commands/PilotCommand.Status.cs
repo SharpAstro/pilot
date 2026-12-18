@@ -95,7 +95,7 @@ public static partial class PilotCommand
     /// The flights and their legs, a line each, and the live sessions. Landed flights are left out unless <paramref name="all"/>,
     /// with a line saying how many; a flight asked for by <paramref name="code"/>, or the newest, shows whatever its state.
     /// </summary>
-    internal static string Status(SnapshotEvent snapshot, bool newestOnly = false, string? code = null, bool maintenance = false, bool? autopilot = null, bool all = false, IReadOnlyCollection<SendTimingRow>? sendTimings = null, IReadOnlyCollection<CommandTimingRow>? commandTimings = null, NodeHeapRow? heap = null, string? reboot = null, string? thisNode = null, bool? canRunGui = null, string? guiReason = null, DateTimeOffset? now = null, TimeZoneInfo? zone = null, string? ghCalls = null)
+    internal static string Status(SnapshotEvent snapshot, bool newestOnly = false, string? code = null, bool maintenance = false, bool? autopilot = null, bool all = false, IReadOnlyCollection<SendTimingRow>? sendTimings = null, IReadOnlyCollection<CommandTimingRow>? commandTimings = null, NodeHeapRow? heap = null, string? reboot = null, string? thisNode = null, bool? canRunGui = null, string? guiReason = null, DateTimeOffset? now = null, TimeZoneInfo? zone = null, string? ghCalls = null, string? ciCapacity = null)
     {
         var text = new System.Text.StringBuilder();
         if (!newestOnly && code is null && canRunGui is { } gui)
@@ -142,6 +142,10 @@ public static partial class PilotCommand
         if (!newestOnly && code is null && !string.IsNullOrEmpty(ghCalls))
         {
             text.AppendLine($"gh  {ghCalls}");
+        }
+        if (!newestOnly && code is null && !string.IsNullOrEmpty(ciCapacity))
+        {
+            text.AppendLine($"ci  {ciCapacity}");
         }
         if (!newestOnly && code is null && snapshot.Usage?.Account is { } account)
         {
@@ -206,6 +210,10 @@ public static partial class PilotCommand
                 var steps = leg.Checklist.Length == 0 ? "" : $", {leg.Checklist.Count(i => i.Done)}/{leg.Checklist.Length} steps";
                 var goArounds = (leg.GoArounds > 0 ? $", go-around {leg.GoArounds}" : "") + (Verbs.AttemptOf(leg) is { } attempt ? $", {attempt}" : "");
                 text.AppendLine($"  {leg.Order}. {leg.Name}: {FlightWaiting.LegState(leg)}{steps}{goArounds}{(leg.Worker is { } w && leg.State == LegState.Flying ? $", worker {w}" : "")}");
+                if (CheckSides.Words(leg) is { } side)
+                {
+                    text.AppendLine($"     check side: {side}{(leg.CheckUrl is { } runUrl ? $" {runUrl}" : "")}");
+                }
                 foreach (var artifact in leg.Artifacts)
                 {
                     text.AppendLine($"     artifact {artifact.Title}: {artifact.Location}");
@@ -337,6 +345,7 @@ public static partial class PilotCommand
                 CommandTimingRow[]? commandTimings = null;
                 NodeHeapRow? heap = null;
                 string? ghCalls = null;
+                string? ciCapacity = null;
                 try
                 {
                     var info = await client.GetNodeAsync(ct);
@@ -344,6 +353,7 @@ public static partial class PilotCommand
                     commandTimings = info.CommandTimings ?? [];
                     heap = info.Heap;
                     ghCalls = info.GhCalls;
+                    ciCapacity = info.CiCapacity;
                     maintenance = info.Maintenance;
                     reboot = info.Reboot;
                     autopilot = info.Autopilot;
@@ -359,8 +369,8 @@ public static partial class PilotCommand
                 var everyFlight = parseResult.GetValue(allFlights);
                 var format = parseResult.GetValue(outputFormat);
                 var copies = format is "plain" or "text" ? new Dictionary<string, string>() : await AttachmentCopies.ResolveAsync(AttachmentCopies.Of(snapshot), client, dataFolder, ct);
-                await WriteAsync(format, () => Status(snapshot, code: asked, maintenance: maintenance, autopilot: autopilot, all: everyFlight, sendTimings: timings, commandTimings: commandTimings, heap: heap, reboot: reboot, thisNode: thisNode, canRunGui: canRunGui, guiReason: guiReason, ghCalls: ghCalls),
-                    links => StatusMarkdown.Build(snapshot, maintenance, autopilot, everyFlight, copies, timings, commandTimings, heap, reboot, thisNode, asked, ghCalls: ghCalls, links: links, node: OtherNode(parseResult)));
+                await WriteAsync(format, () => Status(snapshot, code: asked, maintenance: maintenance, autopilot: autopilot, all: everyFlight, sendTimings: timings, commandTimings: commandTimings, heap: heap, reboot: reboot, thisNode: thisNode, canRunGui: canRunGui, guiReason: guiReason, ghCalls: ghCalls, ciCapacity: ciCapacity),
+                    links => StatusMarkdown.Build(snapshot, maintenance, autopilot, everyFlight, copies, timings, commandTimings, heap, reboot, thisNode, asked, ghCalls: ghCalls, ciCapacity: ciCapacity, links: links, node: OtherNode(parseResult)));
                 return 0;
             });
             var attachmentsOwner = new Argument<string?>("flight-or-session") { Description = "A flight's code or a session's name; none lists every one", Arity = ArgumentArity.ZeroOrOne };
@@ -395,9 +405,9 @@ public static partial class PilotCommand
         /// <summary>Makes the summarise, review-cost and summary: the kept summary and what reviews cost.</summary>
         internal (Command, Command, Command) SummaryCommands()
         {
-            // summarise: the watchtower makes it from what the node holds (the one-off summary call only when it is down), kept on the node for every client.
+            // summarise: the one-off summary call makes it from what the node holds (never the watchtower), kept on the node for every client.
             var summariseFlight = new Argument<string?>("flight") { Description = "The flight's code; leave it out for every flight in play", Arity = ArgumentArity.ZeroOrOne };
-            var summarise = Action(new Command("summarise", "Summarise the flights in play (or one flight) now, through the watchtower (one summary call only when it is down): what needs you, where it is") { Arguments = { summariseFlight } },
+            var summarise = Action(new Command("summarise", "Summarise the flights in play (or one flight) now, with one summary call (never the watchtower): what needs you, where it is") { Arguments = { summariseFlight } },
                 (p, client, ct) => Send(client, Verbs.Summarise, p.GetValue(summariseFlight) is { Length: > 0 } code ? Verbs.FlightTarget(code) : Verbs.NodeTarget, [], who, ct));
             // review-cost: what reviews cost per landed flight, from the reviewer transcripts; a read, nothing is changed.
             var costSince = new Option<string?>("--since") { Description = "Flights landed on or after this date (2026-10-22)" };
@@ -419,7 +429,7 @@ public static partial class PilotCommand
                 });
             // summary: the kept summary, or one made when there is none or --fresh asks; the fleet's records are the node's to gather.
             var summaryOf = new Argument<string?>("flight") { Description = "The flight's code; leave it out for every flight in play on this node", Arity = ArgumentArity.ZeroOrOne };
-            var summaryFresh = new Option<bool>("--fresh") { Description = "Make a new one now (the watchtower, one summary call only when it is down) instead of showing the kept one" };
+            var summaryFresh = new Option<bool>("--fresh") { Description = "Make a new one now (one summary call, never the watchtower) instead of showing the kept one" };
             var summaryFleet = new Option<bool>("--fleet") { Description = "Every node this machine holds a grant for, not only this node: their records are fetched from each node" };
             var summary = Action(new Command("summary", "The kept summary (needs you, where it is) with its age, tokens and cost; made now when there is none or with --fresh. Use it to answer 'where are we'")
                 { Arguments = { summaryOf }, Options = { summaryFresh, summaryFleet } },

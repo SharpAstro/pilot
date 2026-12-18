@@ -213,7 +213,7 @@ public class FlightPlaceTests
     {
         var legs = new[] { Leg("a", 1, LegState.Done, l => l with { FinishedAt = At(10, 0) }), Leg("b", 2, LegState.Planned) };
         FlightPlaces.Describe(Flight(f => f with { Ci = new FlightCi { CappedWhy = "30 h used" } }), legs, Zone, Now, capCard: "c12").WaitsFor
-            .ShouldBe("stopped: CI budget, 30 h used, card c12: pushes wait for your answer");
+            .ShouldBe("stopped: CI, 30 h used, card c12: pushes wait for your answer");
         FlightPlaces.Describe(Flight(f => f with { InvestigatorHold = "a red build" }), legs, Zone, Now).WaitsFor.ShouldBe("held: an investigator is looking at a red build");
         FlightPlaces.Describe(Flight(), [Leg("a", 1, LegState.Failed), Leg("b", 2, LegState.Planned)], Zone, Now).WaitsFor.ShouldBe("leg a failed");
         FlightPlaces.Describe(Flight(), [Leg("a", 1, LegState.Done), Leg("b", 2, LegState.Planned, l => l with { Hold = new PackageWait { Id = "Pkg", Line = "1.2", Wanted = "1.2.7", Producer = "X", Since = At(9, 0) } })], Zone, Now).WaitsFor
@@ -457,6 +457,6 @@ public class FlightPlaceTests
         var reviewing = Flight(f => f with { PullRequest = 3, Review = Review(ReviewState.Reviewing), GitHubAwaySince = At(19, 0) });
         FlightPlaces.Describe(reviewing, [Leg("a", 1, LegState.Done)], Zone, Now).WaitsFor.ShouldBeNull();
         var capped = Flight(f => f with { GitHubAwaySince = At(19, 0), Ci = new FlightCi { CappedWhy = "8 runs" } });
-        FlightPlaces.Describe(capped, [Leg("a", 1, LegState.Done)], Zone, Now).WaitsFor.ShouldNotBeNull().ShouldStartWith("stopped: CI budget");
+        FlightPlaces.Describe(capped, [Leg("a", 1, LegState.Done)], Zone, Now).WaitsFor.ShouldNotBeNull().ShouldStartWith("stopped: CI");
     }
 }

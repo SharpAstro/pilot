@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -175,6 +176,44 @@ public sealed class SummaryTests
         // A card about no flight is not left out of what needs the person.
         records.ShouldContain("Open cards about no flight in play:");
         records.ShouldContain("The store could not write its snapshot");
+    }
+
+    [Fact]
+    public void AReReviewReportOpeningWithTheEarlierPointsTableGivesAVerdictLineThatIsNotEarlierPoints()
+    {
+        Fill();
+        const string report = "## Earlier points\n| Point | Answer |\n|---|---|\n| R1.1 | addressed |\n\n### Blocking\nThe fetch is dropped in Parser.cs.";
+        _state.UpdateFlight("TIA1611", f => f with { Review = f.Review.ShouldNotBeNull() with { Report = report } });
+
+        var fleet = SummaryRecords.Fleet(_state, Start).ShouldNotBeNull();
+
+        fleet.ShouldContain("Review verdict: The fetch is dropped in Parser.cs.");
+        fleet.ShouldNotContain("Earlier points");
+        fleet.ShouldNotContain("R1.1");
+
+        // With no prose line at all the line is left out: the review's state and label already say passed or changes.
+        _state.UpdateFlight("TIA1611", f => f with { Review = f.Review.ShouldNotBeNull() with { Report = "## Earlier points\n| Point | Answer |\n|---|---|\n| R1.1 | addressed |\n\n## Blocking\n## Not blocking" } });
+        SummaryRecords.Fleet(_state, Start).ShouldNotBeNull().ShouldNotContain("Review verdict");
+    }
+
+    [Fact]
+    public async Task AMadeSummaryIsBookedInTheLedgerAndAFailedOneIsNot()
+    {
+        Fill();
+        var ledger = new Pilot.Node.Sessions.SpendLedger();
+        _summaries.Ledger = ledger;
+        _model.Answer = new SummaryAnswer("## Needs you\nNothing.\n\n## Where it is\nFine.", 42, null) { Usage = new MessageUsage(40, 0, 0, 2) };
+
+        (await _summaries.MakeAsync(SummaryRow.FleetScope, Ct)).Error.ShouldBeNull();
+
+        var entries = ledger.Entries();
+        entries.Count.ShouldBe(1);
+        entries[0].Role.ShouldBe(Summaries.Role);
+        entries[0].Tokens.ShouldBe(42);
+
+        _model.Fails = new InvalidOperationException("claude printed nothing");
+        (await _summaries.MakeAsync(SummaryRow.FleetScope, Ct)).Error.ShouldNotBeNull();
+        ledger.Entries().Count.ShouldBe(1);
     }
 
     /// <summary>
@@ -538,7 +577,7 @@ public sealed class SummaryTests
         var (row, error) = await _summaries.MakeAsync(SummaryRow.FleetScope, Ct);
 
         row.ShouldBeNull();
-        error.ShouldBe("The summary could not be made: claude exited 1: not logged in");
+        error.ShouldBe(Summaries.FailurePrefix + "claude exited 1: not logged in");
         _state.Summaries().ShouldBeEmpty();
 
         // And it can be asked again: a failure does not leave the scope marked as busy.

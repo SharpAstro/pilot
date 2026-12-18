@@ -82,19 +82,22 @@
          change so no graph holds an old id beside a new one: SharpAstro.Console 6.0.3641 is Console.Lib 5.54, SharpAstro.DIR
          12.0.14821 (with .Debug, .Html and .Testing) DIR.Lib 11.140, and SharpAstro.SdlVulkan 8.0.6651 SdlVulkan.Renderer
          7.129. The notes above name them by their old ids and versions; the assemblies and namespaces keep their names.
-         SharpAstro.DIR (with .Debug, .Html and .Testing) is 12.5.15371 now: TextSelection takes the selection behaviour pilot kept its own copy for (one band per line, a
+         SharpAstro.DIR (with .Debug, .Html and .Testing) is 12.6.15461 now (12.6 centres a Segmented segment's mark and word on the middle of its height, SharpAstro/DIR.Lib#428); 12.5 had: TextSelection takes the selection behaviour pilot kept its own copy for (one band per line, a
          press in the leading, row drags, SelectionRouted; SharpAstro/DIR.Lib#426), a bare web address in Markdown is a link (12.2, #419), a text field
          without the keyboard cuts with an ellipsis (12.3, #421), a child in its narrow form is placed by the height it draws (12.3, #422) and a label
          with an emoji is measured as wide as it draws (12.4, #424). -->
-    <PackageVersion Include="SharpAstro.Console" Version="6.0.3641" />
-    <PackageVersion Include="SharpAstro.Console.Debug" Version="6.0.3641" />
-    <PackageVersion Include="SharpAstro.DIR" Version="12.5.15371" />
-    <PackageVersion Include="SharpAstro.DIR.Debug" Version="12.5.15371" />
+    <!-- SharpAstro.Console 6.6.3831 (from 6.0.3641; both twins together): 6.5 fixed Console.Lib #78 and #108 (EmptyRows and SolidStrip skip scroll
+         viewports and what a viewport cuts), and 6.6 draws triangles and the text cursor in characters every terminal font has (#103).
+         CellLayout.Paint and CellInputSurface clip to a scroll viewport themselves, so TerminalFrame.Clip keeps a cut node's arranged bounds. -->
+    <PackageVersion Include="SharpAstro.Console" Version="6.6.3831" />
+    <PackageVersion Include="SharpAstro.Console.Debug" Version="6.6.3831" />
+    <PackageVersion Include="SharpAstro.DIR" Version="12.6.15461" />
+    <PackageVersion Include="SharpAstro.DIR.Debug" Version="12.6.15461" />
     <!-- Pilot.Contracts takes it (PIL1703): HtmlPrototype, a design written in HTML and CSS. -->
-    <PackageVersion Include="SharpAstro.DIR.Html" Version="12.5.15371" />
+    <PackageVersion Include="SharpAstro.DIR.Html" Version="12.6.15461" />
     <!-- Pilot.Gui.Tests takes it (PIL1735): HandMadeTextButtonScan, the shared scan of EveryTextButtonIsABuilderButtonTests (SharpAstro/DIR.Lib#395).
          It rides the DIR.Lib pin above (same version, 11.139). -->
-    <PackageVersion Include="SharpAstro.DIR.Testing" Version="12.5.15371" />
+    <PackageVersion Include="SharpAstro.DIR.Testing" Version="12.6.15461" />
     <PackageVersion Include="SharpAstro.LAN" Version="3.0.*" />
     <!-- SharpAstro.Node and SharpAstro.Node.Hosting are Node.Lib and Node.Lib.Hosting under the org prefix (SharpAstro/.github#20): 2.0 is
          1.6 under the new ids, nothing else changed (the assemblies and the Node.Lib namespaces are the same). LAN.Lib is

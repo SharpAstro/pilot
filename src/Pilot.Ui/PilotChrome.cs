@@ -91,9 +91,11 @@ internal sealed class PilotChrome<TSurface>
         $"Ctrl{((chord.Modifiers & InputModifier.Shift) != 0 ? "+Shift" : "")}+{(chord.Key is >= InputKey.D0 and <= InputKey.D9 ? (chord.Key - InputKey.D0).ToString() : chord.Key.ToString())}";
 
     /// <summary>What a tab draws at night: its initial where the colour emoji is not drawn (the Background tasks tab adds ! for a failed job, ~ for a running one, … for a waiting one), the glyph itself where the UI face has it (the plane and the cog).</summary>
-    internal static string NightGlyph(PilotPage page, string glyph) => page == PilotPage.Jobs
-        ? glyph switch { "🔴" => "B!", "🔄" => "B~", "🕓" => "B…", _ => "B" }
-        : NightGlyphs.GetValueOrDefault(page, glyph);
+    internal static string NightGlyph(PilotPage page, string glyph) => page != PilotPage.Jobs ? NightGlyphs.GetValueOrDefault(page, glyph)
+        : glyph == JobFailedGlyph ? "B!" : glyph == CountIcon.Running.Emoji ? "B~" : glyph == CountIcon.Queued.Emoji ? "B…" : "B";
+
+    /// <summary>The Background tasks tab's glyph while a job failed in play.</summary>
+    private const string JobFailedGlyph = "🔴";
 
     /// <summary>The night rail's Notifications entry: N, then the count (99+ past two digits), with ! while a card rings.</summary>
     internal static string NightBell(BellState? bell) =>
@@ -120,7 +122,8 @@ internal sealed class PilotChrome<TSurface>
         var failed = rows.Count(r => r.State == JobState.Failed && r.EndedAt is { } ended && now - ended <= PlayFilter.JobsFinished);
         var parts = new[] { running > 0 ? $"{running} running" : null, waiting > 0 ? $"{waiting} waiting" : null, failed > 0 ? $"{failed} failed just now" : null }
             .OfType<string>().ToList();
-        var glyph = failed > 0 ? "🔴" : running > 0 ? "🔄" : waiting > 0 ? "🕓" : "📋";
+        // Running and waiting are the Background tasks header's own icons (CountIcon), so the tab and the header say a job's state the same way.
+        var glyph = failed > 0 ? JobFailedGlyph : running > 0 ? CountIcon.Running.Emoji : waiting > 0 ? CountIcon.Queued.Emoji : "📋";
         return (glyph, parts.Count == 0 ? null : string.Join(", ", parts));
     }
 
@@ -736,7 +739,8 @@ internal sealed class PilotChrome<TSurface>
         }
     }
 
-    // What a click on an event's toast opens: the flight, the job's page, the design.
+    // What a click on an event's toast opens: the flight, the job's page, the design. A design's subject is its line's key (the node's key and the id, bare for this
+    // window's node), so a click opens the design of the node the toast names, not a DSN-1 of another.
     private Action OpenerOf(PilotEvent e) => e.Kind switch
     {
         PilotEventKind.FlightLanded => () => { Show(PilotPage.Flights); Flights.OpenDetail(e.Subject); },
@@ -2058,6 +2062,7 @@ internal sealed class PilotChrome<TSurface>
                     Chat.Render(rect);
                     break;
                 case PageKey when Page == PilotPage.Ideas:
+                    // This window's node's rows only (PIL1164): the ideas and Link a design are this node's, and design-link goes to the node that holds the design.
                     Ideas.Designs = designs?.Rows ?? [];
                     Ideas.Render(ideas ?? IdeasScreen.Empty, rect);
                     break;
@@ -2089,7 +2094,7 @@ internal sealed class PilotChrome<TSurface>
                     PullRequests.Render((pullRequests ?? new PullRequestsScreen(null, screen.Source, screen.AsOf)) with { OpenCards = cards?.Open ?? [] }, rect);
                     break;
                 case PageKey when Page == PilotPage.Flights:
-                    Flights.Designs = designs?.Rows ?? [];
+                    Flights.DesignLines = designs?.Lines ?? [];
                     Flights.Render(flights ?? new FlightsScreen([], screen.Source, screen.AsOf), rect);
                     break;
                 case PageKey when Page == PilotPage.Sessions:

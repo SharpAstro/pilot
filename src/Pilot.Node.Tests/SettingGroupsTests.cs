@@ -155,12 +155,29 @@ public sealed class SettingGroupsTests
     [InlineData("maintenance-prune-hours", "git-prune-days", "7")]
     [InlineData("priority-start-limit", "priority-repos", "tianwen")]
     [InlineData("jobs-per-repo", "max-jobs", "2")]
+    // PIL986: with Jobs at once on auto (or auto with a ceiling) the three still apply.
+    [InlineData("jobs-per-repo", "max-jobs", "auto")]
+    [InlineData("job-memory", "max-jobs", "auto")]
+    [InlineData("heavy-memory", "max-jobs", "auto")]
+    [InlineData("heavy-memory", "max-jobs", "auto:4")]
     public async Task TheSameSettingAppliesOnceTheOtherHasADifferentValue(string key, string other, string value)
     {
         var rows = (await DefaultPageAsync()).Settings;
         var shown = With(other == "bench-auth" ? With(rows, "bench-cloud", "on") : rows, other, value);
 
         SettingApplies.Why(shown, key).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task TheJobsRowsOfferAutoAndTheirHintsSayWhatAutoDoes()
+    {
+        var rows = (await DefaultPageAsync()).Settings.ToDictionary(r => r.Key);
+
+        rows["max-jobs"].Choices.ShouldContain("auto");
+        rows["jobs-per-repo"].Choices.ShouldContain("auto");
+        rows["max-jobs"].Detail.ShouldContain("auto:<n>");
+        rows["jobs-per-repo"].Detail.ShouldContain("Jobs at once");
+        rows["job-memory"].Detail.ShouldContain("auto");
     }
 
     [Fact]

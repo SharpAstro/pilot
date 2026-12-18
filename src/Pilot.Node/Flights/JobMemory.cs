@@ -304,7 +304,9 @@ public sealed record JobKey(string Repo, string ToolVerb, string Target, string 
 /// <param name="Peak">The highest peak of those runs; shown, never gated on. Null when nothing is known.</param>
 /// <param name="Runs">How many runs the estimate rests on; 0 for the guess.</param>
 /// <param name="Basis">Which of the fallbacks was used.</param>
-public sealed record MemoryEstimate(long Bytes, long? Peak, int Runs, MemoryBasis Basis)
+/// <param name="Cores">The cores a run of this kind uses: the highest average of those runs, not the median. A run that shared the CPU with another reads low, and a median of such runs would let in more jobs each time. Null when none of the runs recorded CPU (rows from before PIL986).</param>
+/// <param name="CoresPeak">The highest peak cores of those runs; null as <paramref name="Cores"/> is.</param>
+public sealed record MemoryEstimate(long Bytes, long? Peak, int Runs, MemoryBasis Basis, double? Cores = null, double? CoresPeak = null)
 {
     public static string Gigabytes(long bytes) => $"{bytes / (double)(1L << 30):0.0} GB";
 
@@ -376,7 +378,11 @@ public static class JobMemory
             {
                 // The latest is first: one that is above the median raises the estimate to itself at once.
                 var bytes = Math.Max(Median(medians), last[0].MemoryMedian ?? medians[0]);
-                return new MemoryEstimate(bytes, last.Max(j => j.MemoryPeak ?? j.MemoryMedian), last.Count, basis);
+                // Cores is the highest average, not the median: a run that shared the CPU reads low, and a median of such runs would admit more each time.
+                var averages = last.Select(j => j.CoresAverage).OfType<double>().ToArray();
+                var peaks = last.Select(j => j.CoresPeak).OfType<double>().ToArray();
+                return new MemoryEstimate(bytes, last.Max(j => j.MemoryPeak ?? j.MemoryMedian), last.Count, basis,
+                    averages.Length > 0 ? averages.Max() : null, peaks.Length > 0 ? peaks.Max() : null);
             }
         }
         return new MemoryEstimate(Guess, null, 0, MemoryBasis.Guess);

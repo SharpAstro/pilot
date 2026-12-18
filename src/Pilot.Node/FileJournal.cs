@@ -133,11 +133,21 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>waitingFor</c> and <c>waitingSince</c> on a PR review row (pilot #1776): both are nullable, and an older node that drops them only forgets a wait, which its next sweep sees again (the six hours start over).
     /// Not bumped for <c>conflictTriedHead</c> and <c>fixingConflict</c> on a PR review row (pilot #1776): both are nullable too, and an older node that drops them only forgets that the merge of the base was tried at that head or that a conflict fixer was started, so its next sweep tries the merge again or starts a fixer once more; nothing breaks.
     /// Not bumped for <c>designReads</c> and <c>designAskedAt</c> on a PR review row (pilot #1855): both are nullable, and an older node that drops them when it compacts the snapshot only rings for a design question a round early, without the second read; nothing breaks.
+    /// Not bumped for <c>slotsAuto</c> on a queued job row (PIL986): nullable, and an older node that drops it only shows the ceiling of auto as a count of slots until the row is made again; nothing breaks.
+    /// Not bumped for <c>coresAverage</c> and <c>coresPeak</c> on a job row (PIL986): both are nullable, and an older node that drops them when it compacts the snapshot only loses the CPU history of past jobs, which the estimate of cores is made from; nothing breaks.
     /// Not bumped for <c>questions</c> and <c>questionsAction</c> on a card, nor <c>consequence</c>, <c>cost</c> and <c>recommended</c> on its choices (pilot #953, #955): all are nullable or false when missing, and
     /// an older node that drops them when it compacts the snapshot only shows the card as before (its buttons, no lines under them); the next write of the choices puts the lines on again, and nothing breaks.
     /// Bumped to 17 for <c>node</c> and <c>remoteId</c> on a job row (pilot #229): an older node drops them when it compacts the snapshot, and would then read a mirror row of a job that runs on another node as its own: it would start a queued mirror in the caller's folder, count it in its slots, or end a running one as lost at its next recovery.
+    /// Bumped to 18 for <c>ci</c> on a job row (PIL987): a leg's check that runs on GitHub's CI is a row with no process, no log and no slot here. An older node drops
+    /// <c>ci</c> when it compacts the snapshot, and would then read the row as a running local check: it would count it in its slots, show it as a local job, and end
+    /// it as lost at its next recovery while the run goes on, with nothing to cancel it.
+    /// Not bumped for <c>side</c> on a job row, <c>checkSide</c> and <c>checkUrl</c> on a leg, nor <c>side</c> on a leg's recheck (PIL987): all nullable, and an older node
+    /// that drops them only loses the words of which side a check ran on and why, and the link to its CI run; nothing breaks.
+    /// Not bumped for <c>ciWaitSince</c> and <c>ciWaitWhy</c> on a flight (PIL987): nullable, and an older node that drops them only loses the line "waits for CI" until
+    /// the next sweep stamps it again; it pushes without the share, as it always did.
+    /// Not bumped for <c>triggersStopped</c> and <c>triggersAllowed</c> on a flight's CI (PIL987): nullable, and an older node has no self-made trigger stop to read them.
     /// </remarks>
-    public const int StoreContract = 17;
+    public const int StoreContract = 18;
 
     private static readonly byte[] NewLine = "\n"u8.ToArray();
 

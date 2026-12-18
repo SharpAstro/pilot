@@ -291,7 +291,10 @@ var spendReads = new SpendReads(client, Redraw);
 chrome.Spend.OnWindow = window => spendReads.Ask(window, feed.Screen(DateTimeOffset.UtcNow).Source, force: true);
 // The Designs page: the list and an open design read through the node's designs and design-show commands, as the GUI reads them. Its prototype is played in
 // this terminal's own cells (a node of the page's tree), so there are no renders to decode.
-var designReads = new DesignReads(client, Who, Redraw);
+// Every node's designs, each read on its own; another node's design opens from files it sends into tui-designs (PIL1164).
+var designCache = new DesignFileCache(Path.Combine(NodeSocket.DefaultDataFolder, "tui-designs"));
+_ = Task.Run(designCache.Sweep);
+var designReads = new DesignReads(client, Who, Redraw) { Filter = chrome.Nodes, Clients = clients, Cache = designCache };
 chrome.Designs.OnOpen = id => designReads.AskDesign(id, null, force: true);
 chrome.Designs.OnVersion = (id, number) => designReads.AskDesign(id, number, force: true);
 // The chat with the designer under the cell view: the open design's chat feed followed while the page is open, what is typed sent as design-say. A terminal has no picture to paste.
@@ -468,6 +471,7 @@ sessions.OnConnect = node => Connect(node.Where, node.Name);
 jobs.OnConnect = node => Connect(node.Where, node.Name);
 flights.OnConnect = node => Connect(node.Where, node.Name);
 cards.OnConnect = node => Connect(node.Where, node.Name);
+chrome.Designs.OnConnect = node => Connect(node.Where, node.Name);
 // Forget, from the Settings page's held grant or an unreached Fleet row alike: the token is dropped and the fleet stops
 // watching that endpoint (a node still heard on the LAN is known again at the next look). Its rows turn watch-only on
 // the next draw: the steerable set is read again at once, not at the 5 s look.
@@ -625,7 +629,7 @@ while (!stop.IsCancellationRequested)
         {
             if (chrome.Designs.OpenId is { } openDesign)
             {
-                designReads.AskDesign(openDesign, designReads.Page?.Detail.Row.Id == openDesign ? designReads.Page.Version : null);
+                designReads.AskDesign(openDesign, designReads.Page is { } shownPage && shownPage.Is(openDesign) ? shownPage.Version : null);
             }
         }
         if (page == PilotPage.Flights && chrome.Flights.OpenCode is { } openCode)
@@ -675,7 +679,7 @@ while (!stop.IsCancellationRequested)
             PilotPage.Flights => flights.WithDesigns(designReads.Screen(pages.Sessions.Source, now, null)?.Rows).Tree(pages.Flights),
             PilotPage.Repos => repos.Tree(pages.Repos ?? new ReposScreen([], pages.Sessions.Source, now)),
             PilotPage.PullRequests => pullRequests.Tree(pages.PullRequests ?? new PullRequestsScreen(null, pages.Sessions.Source, now), pageWidth),
-            PilotPage.Jobs => jobs.Tree(pages.Jobs),
+            PilotPage.Jobs => jobs.Tree(pages.Jobs, pageWidth),
             PilotPage.Fleet => fleet.Tree(fleetWatch.Screen(nodeWhere, feed.Summary(now), CanCommand, held.Entries, now)),
             PilotPage.Ideas => chrome.Ideas.WithDesigns(designReads.Screen(pages.Sessions.Source, now, null)?.Rows).Tree(pages.Ideas ?? new IdeasScreen([], [], [], pages.Sessions.Source, now)),
             PilotPage.Spend => chrome.Spend.Tree(spendReads.Screen ?? new SpendScreen(chrome.Spend.Window, null, null, pages.Sessions.Source, now)),
@@ -695,7 +699,7 @@ while (!stop.IsCancellationRequested)
         terminal.Title = TerminalTitle.Of(page, TerminalTitle.NodeName(page, chat.Node, chrome.Nodes), TerminalTitle.Waiting(cards.Visible(cardsScreen)));
         flights.Jobs = pages.JobRows;
         // The cards panel stands beside the page when there is room beside a usable page, and something to show.
-        // Arranged and cropped to each scroll container and page rect (Console.Lib's painter has no clip); the hit test reads the same tree.
+        // Arranged and cropped to the page and panel rects, and cut nodes of a scroll container kept whole (Console.Lib's painter and input surface clip to the viewport); the hit test reads the same tree.
         // No clear: the cell buffer diffs each frame against the last, and the tree's backgrounds cover every cell.
         arranged = TerminalFrame.Build(railTree, pageTree, cardsOver ? cards.Tree(cardsScreen) : null, columns, rows, CellMeasureContext.PixelAuthored, input.Router.Tooltip, (bar, page), chrome.Gallery.Viewer());
         TerminalFrame.Paint(terminal.HideCaret, () => CellLayout.Paint(terminal, arranged, surface));

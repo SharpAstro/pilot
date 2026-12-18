@@ -116,7 +116,7 @@ public sealed class SettingsTests : IDisposable
 
         var read = NodeSettings.Read(file);
 
-        (read.Lan, read.Machine, read.MaxJobs, read.UpdateChannel).ShouldBe((true, (string?)null, (int?)null, UpdateChannel.Beta));
+        (read.Lan, read.Machine, read.MaxJobs, read.UpdateChannel).ShouldBe((true, (string?)null, (JobLimit?)null, UpdateChannel.Beta));
         File.WriteAllText(file, "not json");
         NodeSettings.Read(file).ShouldBe(new NodeSettings());
         NodeSettings.Read(Path.Combine(_root, "none.json")).ShouldBe(new NodeSettings());
@@ -140,8 +140,8 @@ public sealed class SettingsTests : IDisposable
     [InlineData("lan", "maybe", "lan takes on or off")]
     [InlineData("machine", "DESKTOP", "machine takes two letters and a number, as in DE1")]
     [InlineData("update-channel", "nightly", "update-channel takes stable or beta")]
-    [InlineData("max-jobs", "0", "max-jobs takes a number, 1 to 64")]
-    [InlineData("colour", "blue", "there is no setting colour; there are lan, machine, repo-roots, update-channel, update-policy, max-jobs, jobs-per-repo, gui-slots, job-memory, heavy-memory, job-priority, job-plane-output, job-build-cache, lan-port, start-limit, priority-repos, priority-start-limit, week-limit, week-pace, spend-alert, watchtower-compact-share, watchtower-chat-messages, watchtower-compact-idle, watchtower-compact-above, merge-method, toasts, mcp-transport, maintenance, accept-fleet-flights, autopilot, review-deep-first, user-skills, shortcut-token, repo-trackers, no-auto-merge-repos, opus-cap, review-limit, doing-lines-per-hour, one-flight-per-repo, sub-task-repos, merge-batch, pr-watch-idle, adopt-after, archive-landed-after, maintenance-every, maintenance-idle, reboot-bound, package-age-days, git-prune-days, maintenance-prune-hours, delete-landed-branches, max-go-arounds, scratch-days, designer-keep, disk-alert-gb, flight-ci-budget, autopilot-ci-grants, autopilot-stall-minutes, autopilot-investigations, stale-flight-hours, stale-pr-hours, stale-recheck-hours, stale-card-hours, stale-holds, stale-unreachable-hours, bench-cloud, bench-subscription, bench-resource-group, bench-region, bench-vm-size, bench-image, bench-spot-price, bench-monthly-cap, bench-auth, bench-sp-app-id, bench-sp-tenant, bench-sp-secret, watchtower-range, worker-range, planner-range, reviewer-range, designer-range, investigator-range, summary-model, worker-ladder")]
+    [InlineData("max-jobs", "0", "max-jobs takes a number, 1 to 64, auto, or auto:<n> for a ceiling of n, 1 to 64")]
+    [InlineData("colour", "blue", "there is no setting colour; there are lan, machine, repo-roots, update-channel, update-policy, max-jobs, jobs-per-repo, gui-slots, job-memory, heavy-memory, job-priority, job-plane-output, job-build-cache, lan-port, start-limit, priority-repos, priority-start-limit, week-limit, week-pace, spend-alert, watchtower-compact-share, watchtower-chat-messages, watchtower-compact-idle, watchtower-compact-above, merge-method, toasts, mcp-transport, maintenance, accept-fleet-flights, autopilot, review-deep-first, user-skills, shortcut-token, repo-trackers, no-auto-merge-repos, opus-cap, review-limit, doing-lines-per-hour, one-flight-per-repo, sub-task-repos, merge-batch, pr-watch-idle, adopt-after, archive-landed-after, maintenance-every, maintenance-idle, reboot-bound, package-age-days, git-prune-days, maintenance-prune-hours, delete-landed-branches, max-go-arounds, scratch-days, designer-keep, disk-alert-gb, flight-ci-red-runs, ci-flight-jobs, autopilot-ci-grants, autopilot-stall-minutes, autopilot-investigations, stale-flight-hours, stale-pr-hours, stale-recheck-hours, stale-card-hours, stale-holds, stale-unreachable-hours, bench-cloud, bench-subscription, bench-resource-group, bench-region, bench-vm-size, bench-image, bench-spot-price, bench-monthly-cap, bench-auth, bench-sp-app-id, bench-sp-tenant, bench-sp-secret, watchtower-range, worker-range, planner-range, reviewer-range, designer-range, investigator-range, summary-model, worker-ladder")]
     // Invariant: the "colour" case spells out every key, so a filtered check that adds a setting runs it too.
     [Trait("Category", InvariantTraitTests.Invariant)]
     public void ASettingRefusesWhatItDoesNotTake(string key, string value, string error)
@@ -431,8 +431,19 @@ public sealed class SettingsTests : IDisposable
         (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == NodeSettings.MaxJobsKey).ShouldSatisfyAllConditions(
             s => s.Value.ShouldBe("3"), s => s.Pending.ShouldBeFalse());
 
+        // auto turns the runner's switches on at once, is saved as a string, and shows on the page; a number turns them off again.
+        var runner = node.App.Services.GetRequiredService<Pilot.Node.Flights.JobRunner>();
+        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["max-jobs", "auto"], Who = "tests" }, Ct)).Response.ShouldNotBeNull().Way.ShouldBe("max-jobs saved as auto, and in force now");
+        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["jobs-per-repo", "auto:2"], Who = "tests" }, Ct)).Response.ShouldNotBeNull().Way.ShouldBe("jobs-per-repo saved as auto:2, and in force now");
+        (runner.AutoJobs, runner.MaxRunning, runner.AutoJobsPerRepo, runner.JobsPerRepo).ShouldBe((true, JobLimit.MaxJobsAutoCeiling, true, 2));
+        var autoPage = (await node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings;
+        (autoPage.Single(s => s.Key == NodeSettings.MaxJobsKey).Value, autoPage.Single(s => s.Key == NodeSettings.JobsPerRepoKey).Value).ShouldBe(("auto", "auto:2"));
+        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["max-jobs", "2"], Who = "tests" }, Ct)).Response.ShouldNotBeNull().Way.ShouldBe("max-jobs saved as 2, and in force now");
+        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["jobs-per-repo", "1"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
+        (runner.AutoJobs, runner.MaxRunning, runner.AutoJobsPerRepo, runner.JobsPerRepo).ShouldBe((false, 2, false, 1));
+
         var refused = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["max-jobs", "lots"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
-        refused.Error.ShouldBe("max-jobs takes a number, 1 to 64");
+        refused.Error.ShouldBe("max-jobs takes a number, 1 to 64, auto, or auto:<n> for a ceiling of n, 1 to 64");
         // The job priority is in force at once, is read back, is refused when bad, and is on the page with its label and choices.
         var priority = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["job-priority", "idle"], Who = "tests" }, Ct)).Response.ShouldNotBeNull();
         priority.Way.ShouldNotBeNull().ShouldStartWith("job-priority saved as idle, and in force now");
@@ -786,7 +797,7 @@ public sealed class SettingsTests : IDisposable
 
         var output = new StringWriter();
         var code = await NodeSetupCommand.RunAsync(Path.Combine(_root, "n.sock"), data, null, null, null, true, Path.Combine(_root, "pilot-node.exe"),
-            output, TextWriter.Null, Ct, checkOnly: true, setupFor: SetupFor);
+            output, TextWriter.Null, Ct, checkOnly: true, setupFor: (options, _) => SetupFor(options));
 
         code.ShouldBe(0);
         made.ShouldNotBeNull("--check reads the checklist through the setup it was given");
@@ -841,7 +852,7 @@ public sealed class SettingsTests : IDisposable
         };
 
         var code = await NodeSetupCommand.RunAsync(Path.Combine(_root, "n.sock"), data, null, null, null, true, Path.Combine(_root, "pilot-node.exe"),
-            new StringWriter(), TextWriter.Null, Ct, setupFor: SetupFor);
+            new StringWriter(), TextWriter.Null, Ct, setupFor: (options, _) => SetupFor(options));
 
         code.ShouldBe(0);
         string.Join(", ", runs.Values.Keys).ShouldBe(Autostart.Name, "the start at logon went to the fake Run values, and only the node's");

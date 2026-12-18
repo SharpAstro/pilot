@@ -698,6 +698,13 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return Get<SessionTracker>().Archive(command);
         }
+        if (command.Verb == Verbs.CiReserve)
+        {
+            // Another node asks this one, as keeper of the CI reservations, for room: only under a grant.
+            return command.Grant is null
+                ? state.Complete(command, $"{command.Verb} is taken from another node of the fleet, under its grant")
+                : await Get<CiKeeper>().HandleAsync(command, (error, way) => state.Complete(command, error, way), cancellationToken);
+        }
         if (Verbs.IsAdmission(command.Verb))
         {
             // Another node's claim for an Opus slot, its list of sessions, or a setting held here for the fleet: only under a grant.

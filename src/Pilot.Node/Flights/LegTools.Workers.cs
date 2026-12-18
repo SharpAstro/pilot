@@ -50,7 +50,7 @@ public sealed partial class ClaudeWorkerLauncher(
 
     /// <summary>The endpoint entry for <paramref name="name"/>: only when the node serves one and the setting says http.</summary>
     internal static McpHttpEntry? HttpFor(McpHttp? http, string? transport, string name) =>
-        http is { Serving: true } && transport == "http" ? new McpHttpEntry(http.Url, name, http.TokenFor(name)) : null;
+        http is { Serving: true } && transport == "http" ? new McpHttpEntry(http.Url, name, http.TokenFor(name), http.BuddyUrl) : null;
 
     /// <summary>The start with its MCP config file written and named (pilot's server, and the repo's declared extras); unchanged when the node has no options (a test's launcher).</summary>
     public WorkerStart WithMcp(WorkerStart start) =>
@@ -63,6 +63,20 @@ public sealed partial class ClaudeWorkerLauncher(
                     buddyExe: start.Reason is SessionStartReasons.WatchtowerStart or SessionStartReasons.WatchtowerRestart ? SessionMcpConfig.BuddyBeside(AppContext.BaseDirectory) : null,
                     http: HttpFor(start.Name)),
             };
+
+    /// <summary>
+    /// Writes again the MCP config a resumed session's recorded <c>--mcp-config</c> names when the file is gone (the sweep prunes
+    /// the token files of sessions with no row left), at that exact path, for <paramref name="name"/> in <paramref name="cwd"/>.
+    /// </summary>
+    public void RestoreMcpConfig(string name, string cwd, string path)
+    {
+        if (options is null || File.Exists(path))
+        {
+            return;
+        }
+        var buddy = Path.GetFileName(path).EndsWith("-buddy.json", StringComparison.OrdinalIgnoreCase) ? SessionMcpConfig.BuddyBeside(AppContext.BaseDirectory) : null;
+        SessionMcpConfig.Restore(path, Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "pilot.exe" : "pilot"), options.SocketPath, cwd, buddy, HttpFor(name));
+    }
 
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
 

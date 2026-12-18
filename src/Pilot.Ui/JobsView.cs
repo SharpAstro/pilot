@@ -14,6 +14,9 @@ internal sealed record JobLine
     /// <summary>What it runs: <c>dotnet test src/TianWen.Lib.Tests</c>.</summary>
     public required string Command { get; init; }
 
+    /// <summary>The side a check was put on and why (<see cref="CheckSides"/>), in the words the node wrote; null for a job that is no check and under a fixed max-jobs.</summary>
+    public string? Side { get; init; }
+
     /// <summary>Whom it wakes: the flight and leg its worker flies (<c>TIA1611/parser</c>), the session's name, or a terminal.</summary>
     public required string For { get; init; }
 
@@ -55,11 +58,15 @@ internal sealed record JobLine
         {
             shown = $"{shown} ({detail})";
         }
-        return (Node is { } node ? $"{node.Name} | " : "") + string.Join(" | ", Id, Command, Row.RunsOn is { } runsOn ? $"{For} ({runsOn})" : For, shown, Started, Took.Length == 0 ? "-" : Took) + (Untold ? " | owner not told" : "");
+        return (Node is { } node ? $"{node.Name} | " : "") + string.Join(" | ", Id, Command, Row.RunsOn is { } runsOn ? $"{For} ({runsOn})" : For, shown, Started, Took.Length == 0 ? "-" : Took) + (Side is { } side ? $" | {side}" : "") + (Untold ? " | owner not told" : "");
     }
 
     /// <summary>The jobs in drawing order: running, then queued in the order they wait, then the ended, last ended first.</summary>
-    public static IReadOnlyList<JobLine> Build(IEnumerable<JobRow> jobs, DateTimeOffset now) => Order(jobs.Select(j => From(j, now)));
+    public static IReadOnlyList<JobLine> Build(IEnumerable<JobRow> jobs, DateTimeOffset now, IEnumerable<LegRow>? legs = null)
+    {
+        var known = legs as IReadOnlyCollection<LegRow> ?? [.. legs ?? []];
+        return Order(jobs.Select(j => From(j, now) with { Side = known.Count == 0 && j.Side is null ? null : CheckSides.Words(j, known) }));
+    }
 
     /// <summary>Lines in drawing order (<see cref="Build"/>'s), several nodes' merged.</summary>
     public static IReadOnlyList<JobLine> Order(IEnumerable<JobLine> lines) =>
@@ -114,8 +121,11 @@ internal sealed record JobsScreen(IReadOnlyList<JobLine> Lines, string Source, D
     /// <summary>Whether the node's snapshot has come (#518): before it, an empty list is not yet read, and the page says it is loading, not "No …".</summary>
     public bool Read { get; init; } = true;
 
+    /// <summary>The finished jobs In play left out, as the header counts them; null while nothing is hidden.</summary>
+    public CountMark? HiddenMark { get; init; }
+
     /// <summary>What In play left out, named (<c>12 finished hidden</c>); null while nothing is hidden.</summary>
-    public string? Hidden { get; init; }
+    public string? Hidden => HiddenMark?.Text;
 
     /// <summary>True while the node is sending the history an in-play snapshot left out, so the page says so in words (no spinner).</summary>
     public bool HistoryComing { get; init; }
@@ -123,19 +133,25 @@ internal sealed record JobsScreen(IReadOnlyList<JobLine> Lines, string Source, D
     /// <summary>The job a jump opened that In play would have left out, named; null while there is none.</summary>
     public string? Outside { get; init; }
 
-    /// <summary>The count without what is hidden: <c>3 jobs · 1 running · 1 queued</c>.</summary>
-    public string Counts
+    /// <summary>
+    /// The page's counts without what is hidden, each with its icon: the total, then the running (a paused job is not counted running), the paused
+    /// and the queued, zero counts left out, as the Flights header leaves them out.
+    /// </summary>
+    public IReadOnlyList<CountMark> CountMarks
     {
         get
         {
             var paused = Lines.Count(l => l.Paused);
             var running = Lines.Count(l => l.Row.State == JobState.Running) - paused;
             var queued = Lines.Count(l => l.Row.State == JobState.Queued);
-            var summary = $"{Lines.Count} {(Lines.Count == 1 ? "job" : "jobs")} · {running} running";
-            summary = paused > 0 ? $"{summary} · {paused} paused" : summary;
-            return queued > 0 ? $"{summary} · {queued} queued" : summary;
+            List<CountMark> marks = [new(Lines.Count, Lines.Count == 1 ? "job" : "jobs")];
+            marks.AddRange(new[] { CountMark.Of(running, CountIcon.Running), CountMark.Of(paused, CountIcon.Paused), CountMark.Of(queued, CountIcon.Queued) }.Where(m => m.Count > 0));
+            return marks;
         }
     }
+
+    /// <summary>The counts in words, without what is hidden: <c>3 jobs · 1 running · 1 queued</c>.</summary>
+    public string Counts => string.Join(" · ", CountMarks.Select(m => m.Text));
 
     /// <summary>
     /// Who holds the queue and for how long, one line per node with a queue (<see cref="JobQueue.HolderLine"/>, the node's name
@@ -193,7 +209,8 @@ internal sealed record JobsScreen(IReadOnlyList<JobLine> Lines, string Source, D
         var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Key == keep && !Moves(l));
         return this with
         {
-            Lines = kept, Hidden = hidden > 0 ? $"{hidden} finished hidden{SoFar}" : null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(Moves),
+            Lines = kept, HiddenMark = hidden > 0 ? new CountMark(hidden, CountMark.WordsOf(CountIcon.Finished, hidden) + SoFar, CountIcon.Finished) : null,
+            PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(Moves),
             Outside = outside is null ? null : $"{outside.Id} is outside In play",
         };
     }
@@ -206,7 +223,7 @@ internal sealed record JobsScreen(IReadOnlyList<JobLine> Lines, string Source, D
         var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Key == keep && !Queued(l));
         return this with
         {
-            Lines = kept, Hidden = null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(l => !Queued(l) && (l.Live || Recent(l))),
+            Lines = kept, HiddenMark = null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(l => !Queued(l) && (l.Live || Recent(l))),
             Outside = outside is null ? null : $"{outside.Id} is outside Planned",
         };
     }
@@ -460,8 +477,13 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     /// The page as a tree: what <see cref="Render"/> paints on pixels, and what pilot-tui arranges in terminal cells (the
     /// selection, the buttons and their callbacks the same).
     /// </summary>
-    internal Layout.Node Tree(JobsScreen screen)
+    internal Layout.Node Tree(JobsScreen screen, float? width = null)
     {
+        // pilot-tui gives the page's width in design units (Render sets it from its bounds), so the table is fitted to the page and not run past its edge, where the State column fell off the page when the For you bar was docked beside it (PIL1262).
+        if (width is { } room)
+        {
+            Table.PageWidth = room;
+        }
         Palette.Use(Night);
         if (_pinned is not null && !(Selected >= 0 && Selected < _shown.Count && _shown[Selected] == _pinned))
         {
@@ -508,8 +530,8 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         _following = null;
         Volatile.Write(ref _followed, new Followed(key, null, null));
         _logScroll.ScrollToEnd();
-        // A mirror row's log is on its peer: nothing here to read or follow.
-        if (line is { Row.IsMirror: false } && LoadLog is { } load)
+        // A mirror row's log is on its peer, and a check on CI has none (PIL987): nothing here to read or follow.
+        if (line is { Row.IsMirror: false, Row.IsOnCi: false } && LoadLog is { } load)
         {
             var following = _following = new CancellationTokenSource();
             // Started on the pool: Follow runs from Tree, on the render thread, and the first read found the node's client there.
@@ -667,15 +689,21 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
 
     private sealed record RowKey(JobLine Line, int Index, bool Selected, bool Marked, string Columns, Same Palette, Same Theme, string? Doing, string? Stuck, LegTip? Leg);
 
+    // The counts are icons as the Flights header's are (#1922); that the finished jobs are still coming is said in words on the source line, which
+    // an icon cannot say.
     private Layout.Node Header(JobsScreen screen) =>
         TopBar.Build(new PageHeader("Background tasks")
         {
-            Counts = screen.Counts + (screen.HistoryComing ? " · finished jobs are coming" : ""),
+            Counts = screen.Counts,
+            CountMarks = screen.CountMarks,
             Hidden = screen.Hidden,
+            HiddenMark = screen.HiddenMark,
             HiddenAction = "jobs:play-all",
             Planned = new PlannedSegment(screen.PlannedCount),
-            Source = PageHeader.SourceLine(screen.Source, screen.AsOf, screen.Outside),
+            Source = PageHeader.SourceLine(screen.Source, screen.AsOf, Joined(screen.Outside, screen.HistoryComing ? "finished jobs are coming" : null)),
         }, new TopBarParts(Nodes, Play, Autopilot, About, Night));
+
+    private static string? Joined(params string?[] parts) => parts.OfType<string>().ToList() is { Count: > 0 } said ? string.Join(" · ", said) : null;
 
     private Layout.Node Main(JobsScreen screen)
     {
@@ -834,9 +862,9 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             LegName.DetailLine(Legs.Find(line), Dim),
             Fact("timeout", JobLine.Duration(job.Timeout), Dim),
         };
-        if (!job.IsMirror)
+        if (!job.IsMirror && !job.IsOnCi)
         {
-            // After the detail line, which stays under the "wakes" line it explains.
+            // After the detail line, which stays under the "wakes" line it explains. A check on CI has no log here (PIL987).
             facts.Insert(5, Fact("log", job.LogPath, Dim));
         }
         // A mirror row's job runs on another node: say where and how to read it there.
@@ -848,6 +876,11 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         if (job.Shell is { Length: > 0 } shell)
         {
             facts.Insert(2, Fact("shell", shell, Dim, whole: true));
+        }
+        // PIL987: the side the check was put on and why, wrapped (never cut: the reason is what the person came to read), from the words the node chose.
+        if (line.Side is { } side)
+        {
+            facts.Add(WrappedFact("side", side, Body));
         }
         if (job.State == JobState.Queued && job.Step is { } waits)
         {
@@ -907,12 +940,17 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
                 buttons.Add(Layout.Builder.Button("Force cancel…", Layout.ButtonKind.Standard, () => { _confirmCancel = null; _confirmForce = line.Key; }, UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:force")));
             }
         }
+        // The CI run is a link that leaves the app, as a PR's is.
+        if (CheckSides.RunUrl(job) is { } runUrl && OnOpen is { } openRun)
+        {
+            buttons.Add(Layout.Builder.Button($"CI run{Followable.Away}", Layout.ButtonKind.Standard, () => openRun(runUrl), UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:ci-run")));
+        }
         if (job.Owner is not null && OnSession is { } session)
         {
             buttons.Add(Layout.Builder.Button("Its session", Layout.ButtonKind.Standard, () => session(job), UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:session")));
         }
         // The log's path is on the job's own machine, so there is nothing to open for a job on another node.
-        if (OnOpen is { } open && IsHere(line) && !job.IsMirror)
+        if (OnOpen is { } open && IsHere(line) && !job.IsMirror && !job.IsOnCi)
         {
             // Open log stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
             buttons.Add(Layout.Builder.Button("Open log", Layout.ButtonKind.Standard, () => open(job.LogPath), UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:log")));
@@ -1013,6 +1051,12 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             var where = $"runs {job.RunsOn}: read its output there with pilot job {job.RemoteId} log --node {job.Node}";
             lines.Add(WrappedProse.Of(where, 11f, Dim).WithTooltip(where).HAuto());
         }
+        else if (job.Ci is { } ci)
+        {
+            // PIL987: a check on CI has no log here; its output is on the run's page, which the CI run button opens.
+            var where = ci.Url is { } url ? $"runs on CI: its output is on the CI run, {url}" : "runs on CI: its output will be on the CI run, once GitHub lists it";
+            lines.Add(WrappedProse.Of(where, 11f, Dim).WithTooltip(where).HAuto());
+        }
         else if (log is null)
         {
             var hint = LoadLog is null ? "its output is in its log, on the node's machine" : "reading…";
@@ -1044,6 +1088,16 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
                 (leg is not null ? Layout.Builder.Text(text, 12f, color).Selectable().WithLegTip(text, leg).WStar()
                     : whole ? Layout.Builder.Text(text, 12f, color).Selectable().Whole(text).WStar() : Layout.Builder.Text(text, 12f, color).Selectable().WStar()))
             .RowH(20f);
+
+    /// <summary>
+    /// A fact whose text wraps onto as many lines as it needs: its label on a line of its own, as <see cref="Fact"/> labels it, and the text under it across
+    /// the panel's width (a wrapped text beside the label column is measured before it has a width, and breaks at every word).
+    /// </summary>
+    private static Layout.Node WrappedFact(string label, string text, RGBAColor32 color) =>
+        Layout.Builder.VStack(
+                Layout.Builder.Text(label, 12f, Faint).Selectable().RowH(20f),
+                WrappedProse.Of(text, 12f, color).HAuto())
+            .HAuto();
 
     private static Layout.Node Label(string text) => Layout.Builder.Text(text, 12f, Faint);
 

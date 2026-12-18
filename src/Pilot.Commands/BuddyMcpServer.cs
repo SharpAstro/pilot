@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Pilot.Buddy;
 
 /// <summary>
-/// <c>pilot-buddy mcp</c>: a stdio MCP server with five tools, <c>buddy_say(text, urgency)</c>, <c>buddy_point(card)</c>, <c>buddy_state()</c>,
+/// The cat's MCP tools (PIL1385: served by the node on <c>/mcp/buddy</c>; <c>pilot-buddy mcp</c> is the stdio form, kept for a config written before): a server with five tools, <c>buddy_say(text, urgency)</c>, <c>buddy_point(card)</c>, <c>buddy_state()</c>,
 /// <c>buddy_sleep()</c> and <c>buddy_memory()</c>, each relayed over an <see cref="IBuddyLink"/> to the buddy on this desktop. It holds none of the node's state; with no buddy
 /// every tool answers "no buddy on this desktop" at once. (Pilot.Commands' McpServer is the pilot CLI's proxy to the node and internal to it, with
 /// a tool table made from the command tree; the JSON-RPC framing here is the few lines this server needs, written the same way, by hand.)
