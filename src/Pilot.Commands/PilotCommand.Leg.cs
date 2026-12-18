@@ -146,7 +146,7 @@ public static partial class PilotCommand
                         var inPlane = snapshot.Flights.Any(f => f.State != FlightState.Landed
                             && here.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(f.Worktree)) + Path.DirectorySeparatorChar, comparison));
                         if (!inPlane && sessionId is { Length: > 0 }
-                            && snapshot.Sessions.FirstOrDefault(s => string.Equals(s.SessionId, sessionId, StringComparison.OrdinalIgnoreCase)) is { } session)
+                            && OwnRow(snapshot, sessionId) is { } session)
                         {
                             return await Send(client, Verbs.AddArtifact, Verbs.SessionTarget(session.Id), [full, .. p.GetValue(artifactTitle) ?? []], who, ct);
                         }

@@ -597,6 +597,43 @@ public sealed class CliTests : IAsyncLifetime
         job.Owner.ShouldBe("c3d4e5f6");
     }
 
+    /// <summary>
+    /// pilot #1996: a resume moved the row to a new session id while its process ran on under the old one, which its tools still carry. Its
+    /// <c>pilot run</c> is still its own: the job is owned by the row, not made "for a terminal", and its end is told to the row.
+    /// </summary>
+    [Fact]
+    public async Task PilotRunUnderTheIdAResumeLeftBehindIsOwnedByTheRowAndItsEndToldToIt()
+    {
+        var runner = _node.App.Services.GetRequiredService<Pilot.Node.Flights.JobRunner>();
+        FakeJobs(runner);
+        await runner.Recovered.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var told = new System.Collections.Concurrent.ConcurrentQueue<CommandRequest>();
+        runner.Say = (command, _) =>
+        {
+            told.Enqueue(command);
+            return Task.FromResult(_node.State.Complete(command, null, way: SayWays.Relayed));
+        };
+        const string old = "01866cc0-1613-42e3-821c-eedbb68fd3df";
+        _node.State.PutSession(new SessionRow
+        {
+            Id = "01866cc0", SessionId = "6c851eae-eda5-4539-ba8e-7ac08e6ff24c", EarlierSessionIds = [old], Name = "de1-con154-edge-mix", Kind = SessionKind.Background,
+            Cwd = _root, Role = SessionRole.AdHoc, ContextTokens = 0, ContextWindow = 200_000, State = SessionState.Idle, SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow,
+        });
+        var output = new StringWriter();
+
+        var exit = await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, "run", "--", "echo resumed"], _root, output, new StringWriter(), Ct, sessionId: old);
+
+        exit.ShouldBe(0, output.ToString());
+        var job = await TheJobUntil(j => j.EndedAt is not null, "the job did not end");
+        job.Owner.ShouldBe("01866cc0", "the row whose earlier id the caller runs under owns the job");
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10);
+        while (told.IsEmpty && DateTimeOffset.UtcNow < deadline)
+        {
+            await Task.Delay(50, Ct);
+        }
+        told.ShouldContain(c => c.Target == Verbs.SessionTarget("01866cc0"), "the job's end is told to the row");
+    }
+
     [Fact]
     public async Task PilotRunCwdOfAMissingFolderIsRefusedNamingTheResolvedPathAndQueuesNothing()
     {
