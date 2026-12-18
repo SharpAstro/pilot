@@ -87,6 +87,28 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
     }
 
     [Fact]
+    public async Task AHoldingFlightWhoseLegIsHeldForAnUnblockerSaysWhatItWaitsForAndSaysMakingFixesAgainOnceTheLegStarts()
+    {
+        _legs.Models = new RoleModels(null);
+        await FlyingParser();
+        _state.PutFlight(Holder with { Holding = new FlightHolding { Reason = LegCommander.LegHoldingReason("parser"), Since = DateTimeOffset.UnixEpoch, By = "parser" } });
+
+        var code = (await Unblocker()).Made.ShouldNotBeNull();
+
+        var reason = Holder.Holding.ShouldNotBeNull().Reason;
+        reason.ShouldContain(code);
+        reason.ShouldNotContain("making the review's fixes");
+        FlightWaiting.HoldingText(Holder).ShouldBe($"holding: {reason}");
+
+        _state.PutFlight(_state.Flights().Single(f => f.Code == code) with { State = FlightState.Landed });
+        await _flights.ReleaseLandedConnectionsAsync(Ct);
+        await _legs.AdvanceAllAsync(Ct);
+
+        L("parser").State.ShouldBe(LegState.Flying);
+        Holder.Holding.ShouldNotBeNull().Reason.ShouldBe(LegCommander.LegHoldingReason("parser"));
+    }
+
+    [Fact]
     public async Task AnUnblockerThatAlreadyWaitsForTheHolderIsRefusedBeforeAnythingChanges()
     {
         await FlyingParser();
