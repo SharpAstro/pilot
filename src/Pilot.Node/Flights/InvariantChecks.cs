@@ -223,7 +223,7 @@ public static class InvariantChecks
     }
 
     // Each dotnet test segment of the check, given the term termFor says for it (none: left alone).
-    private static string Rewrite(string check, Func<string, string?> termFor, bool platformTrait)
+    internal static string Rewrite(string check, Func<string, string?> termFor, bool platformTrait)
     {
         var result = check;
         var cursor = 0;

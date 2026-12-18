@@ -647,6 +647,14 @@ public sealed class FakeRepoGitTests : IDisposable
         Ask("plane", "diff", "--name-only", "--diff-filter=U"),
         Do("plane", "merge", "--abort"),
         Ask("plane", "status", "--porcelain"),
+        // diff -U0 (#1635): line-precise hunks for a change, an insert and a deletion, the reach widening's reading of a diff.
+        Write("plane", "d.txt", "a\nb\nc\nd\ne\n"),
+        Do("plane", "add", "."),
+        Save("plane", "commit", "-q", "-m", "add d"),
+        Write("plane", "d.txt", "a\nB\nc\nx\nd\n"),
+        Save("plane", "commit", "-q", "-a", "-m", "change d"),
+        Ask("plane", "diff", "-U0", "--no-color", "HEAD~1...HEAD"),
+        Ask("plane", "diff", "-U0", "HEAD~2...HEAD~1"),
         Do("plane", "push", "-u", "origin", "flight/x"),
         Ask("plane", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/flight/x"),
         Ask("plane", "ls-remote", "origin", "flight/x"),
@@ -675,6 +683,10 @@ public sealed class FakeRepoGitTests : IDisposable
             text = text.Replace(root.Replace('\\', '/'), "<root>", StringComparison.OrdinalIgnoreCase);
         }
         text = Regex.Replace(text, "[0-9a-f]{40}", "<sha>");
+        // A diff's index line carries blob ids the model does not make.
+        text = Regex.Replace(text, @"(?m)^index [0-9a-f]+\.\.[0-9a-f]+", "index <ids>");
+        // Real git trails a hunk header with the nearest function-looking line above it; the model leaves that text out.
+        text = Regex.Replace(text, @"(?m)^(@@ [-+0-9, ]+ @@).*$", "$1");
         // The PR commits' files are named by a guid, which differs between the two runs.
         text = Regex.Replace(text, @"[0-9a-f]{32}\.txt", "<guid>.txt");
         text = Regex.Replace(text, @"(?m)^[0-9a-f]{7} ", "<h> ");
