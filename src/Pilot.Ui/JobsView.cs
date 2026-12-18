@@ -466,7 +466,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
 
     public void Render(JobsScreen screen, RectF32 bounds)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         BeginFrame();
         Table.PageWidth = Scale.ToDesignX(bounds.Width);
         NoteHeight(bounds);
@@ -484,7 +484,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             Table.PageWidth = room;
         }
-        Palette.Use(Night);
+        UsePalette(Night);
         if (_pinned is not null && !(Selected >= 0 && Selected < _shown.Count && _shown[Selected] == _pinned))
         {
             _pinned = null;

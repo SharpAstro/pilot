@@ -732,7 +732,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     public void Render(FleetScreen screen, RectF32 bounds)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         BeginFrame();
         Table.PageWidth = Scale.ToDesignX(bounds.Width);
         RenderLayout(Tree(screen), bounds);
@@ -741,7 +741,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>The page as a tree: what <see cref="Render"/> paints, and what pilot-tui arranges in cells.</summary>
     internal Layout.Node Tree(FleetScreen screen)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         // The node selection holds here as on every page; the pills above bring the others back.
         if (Nodes is { All: false } nodes)
         {
@@ -997,7 +997,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 line.Maintenance || line.AutopilotWord is not null || line.WatchtowerMark is not null
                     ? Layout.Builder.HStack([
                             .. (line.Maintenance ? [Layout.Builder.HStack(
-                                Layout.Builder.Text(Palette.Glyph(FleetLine.MaintenanceIcon, "!"), 11f, Ringing).Selectable().WFixed(MarkIconWidth),
+                                Layout.Builder.Text(FleetLine.MaintenanceIcon, 11f, Ringing).Selectable().WFixed(MarkIconWidth),
                                 Layout.Builder.Text(FleetLine.MaintenanceWord + (line.AsOf is { } asOf ? " " + asOf : ""), 11f, Ringing).Selectable().WAuto()).WAuto()] : (Layout.Node[])[]),
                             .. (line.WatchtowerMark is { } towerMark ? [Layout.Builder.Text(towerMark, 11f, Ringing).Selectable().WAuto()] : (Layout.Node[])[]),
                             .. (line.AutopilotWord is { } autopilot ? [Layout.Builder.Text(autopilot, 11f, line.Autopilot && !line.LastKnown ? Live : Dim).Selectable().WAuto()] : (Layout.Node[])[]),
@@ -1076,9 +1076,6 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 /// <summary>What the Home and Flights pages say when this window's node is in maintenance.</summary>
 internal static class MaintenanceNotice
 {
-    /// <summary>The notice with its spanner swapped for a mark the UI face draws while Night is on.</summary>
-    public static string LineFor(Palette palette) => ReferenceEquals(palette, Palette.Night) ? "! " + Line[3..] : Line;
-
     public const string Line = "🔧 This node is in maintenance: it takes no new flights (a new flight goes to a willing node of the fleet); flights in the air carry on";
 }
 

@@ -49,7 +49,7 @@ public sealed class FlightDoingCaptureTests
         }
         var renderer = new RgbaImageRenderer((uint)width, (uint)height);
         using var _r = renderer;
-        var view = new FlightsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, EmojiFontPath = night ? null : FontResolver.ResolveEmojiFont(), Mode = page == "grid" ? FlightsViewMode.Grid : FlightsViewMode.List, Night = new NightSwitch { On = night } };
+        var view = new FlightsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, EmojiFontPath = FontResolver.ResolveEmojiFont(), Mode = page == "grid" ? FlightsViewMode.Grid : FlightsViewMode.List, Night = new NightSwitch { On = night } };
         var screen = new FlightsScreen(lines, "test", FlightDoingWorld.Now);
         var rect = new RectF32(0, 0, width, height);
         view.Render(screen, rect);

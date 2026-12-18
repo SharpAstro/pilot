@@ -342,7 +342,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
 
     public void Render(HomeScreen screen, RectF32 bounds)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         BeginFrame();
         RenderLayout(Tree(screen), bounds);
     }
@@ -350,7 +350,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     /// <summary>The page as a tree: what <see cref="Render"/> paints, and what pilot-tui arranges in cells.</summary>
     internal Layout.Node Tree(HomeScreen screen)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         ResetTextWidth();
         // The flights follow the window's In play / Planned / Everything choice, which the bar above sets.
         if (Play is { } window && screen.Choice != window.Choice)
@@ -438,7 +438,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             Planned = new PlannedSegment(screen.PlannedCount),
             Source = PageHeader.SourceLine(screen.Flights.Source, screen.Flights.AsOf),
-            Lines = Maintenance && Reboot is null ? [Layout.Builder.Text(MaintenanceNotice.LineFor(Palette.Current), 12f, Ring).Selectable().RowH(20f)] : [],
+            Lines = Maintenance && Reboot is null ? [Layout.Builder.Text(MaintenanceNotice.Line, 12f, Ring).Selectable().RowH(20f)] : [],
         }, new TopBarParts(Nodes, Play, Autopilot, About, Night));
 
     private void Section(List<Layout.Node> blocks, string title, IReadOnlyList<HomeChip> chips, string none)

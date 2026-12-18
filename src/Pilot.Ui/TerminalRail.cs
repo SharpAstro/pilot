@@ -109,8 +109,7 @@ internal static class TerminalRail
     /// <summary>
     /// The glyph an entry shows. Emoji mode is the page's emoji (the Background tasks one following its jobs, Ideas with its
     /// count); a one-char symbol (the plane, the cog) gets U+FE0F, which asks for the two-wide emoji form. Initials mode is the
-    /// GUI night rail's letters, with ASCII ones of the terminal's own for Flights and Settings, whose night glyphs are the
-    /// plane and the cog.
+    /// terminal's own letters (see <see cref="Initial"/>), with Fl and Se for Flights and Settings.
     /// </summary>
     public static string Glyph(PilotPage page, GlyphMode mode, JobsScreen? jobs, IdeasScreen? ideas, DateTimeOffset now, BellState? bell = null)
     {
@@ -131,10 +130,24 @@ internal static class TerminalRail
             PilotPage.Flights => "Fl",
             PilotPage.Settings => "Se",
             PilotPage.Ideas => (ideas?.Noted ?? 0) is > 0 and var n ? $"I{(n > 99 ? "99+" : n)}" : "I",
-            PilotPage.Notifications => PilotChrome<RgbaImage>.NightBell(bell),
-            _ => PilotChrome<RgbaImage>.NightGlyph(page, glyph),
+            PilotPage.Notifications => BellInitials(bell),
+            _ => Initial(page, glyph),
         };
     }
+
+    /// <summary>The terminal's initials mode letter for a page: its initial (the Background tasks one adds ! for a failed job, ~ for a running one, … for a waiting one).</summary>
+    internal static string Initial(PilotPage page, string glyph) => page != PilotPage.Jobs ? Initials.GetValueOrDefault(page, glyph)
+        : glyph == PilotChrome<RgbaImage>.JobFailedGlyph ? "B!" : glyph == CountIcon.Running.Emoji ? "B~" : glyph == CountIcon.Queued.Emoji ? "B…" : "B";
+
+    /// <summary>The Notifications entry's initials: N, then the count (99+ past two digits), with ! while a card rings.</summary>
+    internal static string BellInitials(BellState? bell) =>
+        $"N{(bell is { Ringing: true } ? "!" : "")}{(bell is { Count: > 0 } b ? (b.Count > 99 ? "99+" : b.Count) : "")}";
+
+    private static readonly Dictionary<PilotPage, string> Initials = new()
+    {
+        [PilotPage.Home] = "H", [PilotPage.Chat] = "C", [PilotPage.Sessions] = "S", [PilotPage.Repos] = "R",
+        [PilotPage.Jobs] = "B", [PilotPage.Fleet] = "F", [PilotPage.PullRequests] = "P", [PilotPage.Ideas] = "I", [PilotPage.Spend] = "$", [PilotPage.Designs] = "D", [PilotPage.Notifications] = "N",
+    };
 
     /// <summary>An entry's text, <see cref="EntryCells"/> chars (one cell each, as a cell holds one UTF-16 char).</summary>
     public static string EntryText(PilotPage page, GlyphMode mode, JobsScreen? jobs, IdeasScreen? ideas, DateTimeOffset now, bool narrow = false, BellState? bell = null)

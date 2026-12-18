@@ -806,7 +806,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     }
     public void Render(DesignsScreen screen, RectF32 bounds)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         BeginFrame();
         _frameRects.Clear();
         NoteHeight(bounds);
@@ -900,7 +900,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     internal Layout.Node Tree(DesignsScreen screen)
     {
         ApplyStartAnswer();
-        Palette.Use(Night);
+        UsePalette(Night);
         NoteBuildTarget(screen);
         NoteTyping();
         var open = OpenId is { } id && screen.Open is { } shown && shown.Is(id) ? shown : null;

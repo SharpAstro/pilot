@@ -50,7 +50,7 @@ internal sealed partial class FlightsView<TSurface>
         var lines = new List<Layout.Node>();
         if (Maintenance && Reboot is null)
         {
-            lines.Add(Layout.Builder.Text(MaintenanceNotice.LineFor(P), 12f, Held).RowH(20f));
+            lines.Add(Layout.Builder.Text(MaintenanceNotice.Line, 12f, Held).RowH(20f));
         }
         if (Lan is { Quiet: false } lan)
         {

@@ -19,16 +19,6 @@ public sealed class NightInputsTests
         new() { Index = 1, Kind = TranscriptKind.Assistant, Text = "Started **PIL12** with *care* for [issue 12](https://example.org/12) and `pilot flight new`.", At = At.AddSeconds(9) },
     ];
 
-    [Theory]
-    [InlineData("🔴", "B!")]
-    [InlineData("🔄", "B~")]
-    [InlineData("🕓", "B…")]
-    [InlineData("📋", "B")]
-    public void TheJobsTabAtNightKeepsAMarkForWhatItsJobsAreDoing(string standard, string night)
-    {
-        PilotChrome<RgbaImage>.NightGlyph(PilotPage.Jobs, standard).ShouldBe(night);
-    }
-
     [Fact]
     public async Task ANightPageBuiltInAnotherFlowLeavesThisFlowsPaletteAlone()
     {
@@ -189,14 +179,78 @@ public sealed class NightInputsTests
         AssertRedOnBlack(renderer, "the wizard's repo filter", "night-wizard-1280.png");
     }
 
-    [Fact]
-    public void EveryRailTabDrawsAGlyphTheUiFaceHasAtNight()
+    private static JobRow RailJob(string id, JobState state) => new()
     {
-        foreach (var (page, icon, label, _, _) in PilotChrome<RgbaImage>.Pages)
+        Id = id, Command = "dotnet test", Cwd = "/r/orbit", State = state, LogPath = $"/data/jobs/{id}.log", Timeout = TimeSpan.FromHours(1),
+        StartedAt = At.AddMinutes(-5), EndedAt = state == JobState.Failed ? At.AddMinutes(-1) : null,
+    };
+
+    /// <summary>Renders the sample page with the rail and returns, per rail entry in <see cref="PilotChrome{TSurface}.Pages"/> order, the entry's pixels' count of inked cells and its off-red count.</summary>
+    private static List<(PilotPage Page, int Inked, int NotRed)> RailInk(bool night, JobRow? job, int ideas, bool bell)
+    {
+        var (renderer, chrome) = Make();
+        using var _ = renderer;
+        chrome.Night.On = night;
+        var data = PageData.For("sample");
+        var cards = bell ? CardsScreen.From([new CardRow { Id = "c1", Bin = CardBin.Ring, Kind = "pr-ready", Subject = "flight/ORB1", Title = "ringing", Summary = "s", At = At, State = CardState.Open }]) : data.Cards;
+        JobsScreen jobs = job is null ? data.Jobs : new(JobLine.Build([job], At), "test", At);
+        var idea = new IdeasScreen([.. Enumerable.Range(1, ideas).Select(i => new IdeaRow { Id = $"I{i}", Repo = "pilot", Title = $"idea {i}", State = IdeaState.Noted })], [], [], "t", At);
+        chrome.Render(data.Sessions, data.Flights, cards, jobs, data.Fleet, data.Repos, new RectF32(0, 0, 1280, 800), data.Machines, idea);
+        var regions = new List<ClickableRegion>();
+        chrome.Rail.CollectPaintedRegions(regions);
+        var entries = regions.Where(r => r.Result is HitResult.ListItemHit).ToList();
+        entries.Count.ShouldBe(PilotChrome<RgbaImage>.Pages.Count);
+        var image = renderer.Surface;
+        var rows = new List<(PilotPage, int, int)>();
+        for (var e = 0; e < entries.Count; e++)
         {
-            var glyph = PilotChrome<RgbaImage>.NightGlyph(page, icon);
-            // The colour emoji are astral; the plane and the cog are in the face, and the rest become a letter (Spend a dollar sign, ASCII, Designs a D, Notifications an N).
-            glyph.ShouldBeOneOf(["H", "C", "S", "R", "B", "F", "P", "I", "$", "D", "N", "✈", "⚙"], label);
+            var r = entries[e];
+            int inked = 0, notRed = 0;
+            for (var y = Math.Max(0, (int)r.Y); y < Math.Min(image.Height, (int)Math.Ceiling(r.Y + r.Height)); y++)
+            {
+                for (var x = Math.Max(0, (int)r.X); x < Math.Min(image.Width, (int)Math.Ceiling(r.X + r.Width)); x++)
+                {
+                    var i = (y * image.Width + x) * 4;
+                    if (image.Pixels[i] == 0 && image.Pixels[i + 1] == 0 && image.Pixels[i + 2] == 0)
+                    {
+                        continue;
+                    }
+                    inked++;
+                    if (image.Pixels[i + 1] != 0 || image.Pixels[i + 2] != 0)
+                    {
+                        notRed++;
+                    }
+                }
+            }
+            rows.Add((PilotChrome<RgbaImage>.Pages[e].Page, inked, notRed));
+        }
+        return rows;
+    }
+
+    [Theory]
+    [InlineData(JobState.Failed)]
+    [InlineData(JobState.Running)]
+    [InlineData(JobState.Queued)]
+    public void EveryRailEntryDrawsItsOwnGlyphAtNightInRedOnly(JobState state)
+    {
+        var night = RailInk(true, RailJob("j1", state), 3, true);
+        var standard = RailInk(false, RailJob("j1", state), 3, true);
+        var hasEmoji = FontResolver.ResolveEmojiFont() is { Length: > 0 };
+        foreach (var (page, inked, notRed) in night)
+        {
+            var label = page.ToString();
+            notRed.ShouldBe(0, $"{label}: every inked pixel is red only");
+            // The night rail's own ink is red on black, so every entry's cell holds a mark, a letter or an emoji alike.
+            inked.ShouldBeGreaterThan(8, label);
+        }
+        if (hasEmoji)
+        {
+            foreach (var (page, inked, _) in night)
+            {
+                var same = standard.Single(s => s.Page == page).Inked;
+                // The recoloured emoji covers about what the colour one does: not a one-letter cell.
+                inked.ShouldBeInRange((int)(same * 0.5), (int)(same * 1.5) + 8, $"{page}: the entry is its emoji at night");
+            }
         }
     }
 }

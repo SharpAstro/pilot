@@ -41,7 +41,7 @@ internal sealed partial class FlightsView<TSurface>
 
     public void Render(FlightsScreen screen, RectF32 bounds)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         BeginFrame();
         _mapBodySeen = null;
         PageWidth = Table.PageWidth = Scale.ToDesignX(bounds.Width);
@@ -67,7 +67,7 @@ internal sealed partial class FlightsView<TSurface>
     /// </summary>
     internal Layout.Node Tree(FlightsScreen screen)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         // In play, the landed and the planned are left out of the table, and Planned lists the planned alone; an open flight's page still finds its flight among them.
         var whole = screen;
         // A flight a jump opened is shown too, until its page is shut and the selection has moved off it.
