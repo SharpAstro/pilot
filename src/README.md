@@ -36,8 +36,8 @@ package id; `Repo="Codecs"` when the clone is not named as the id; `Project=` ov
 packages (the inspector's types) are taken only by programs and test projects, which list the ids in
 `SiblingDebugTwinIds`; a library such as `Pilot.Ui` takes the plain packages.
 
-The Codecs packages (SharpAstro.Png, Jpeg, Webp) ride one variable, `SharpAstroCodecsVersion` (a `4.1.*` wildcard, since Console 7.0 is built on Codecs 4.1 and a 3.x Png or Raster beside Codecs.Abstractions 4.x declares RGBAColor32 twice, in
-`src/Directory.Packages.props`), which a local build floats. CI restores one version instead: `build/codecs_version.py` picks
+The Codecs packages (SharpAstro.Png, Jpeg, Webp) ride one variable, `SharpAstroCodecsVersion` (a `4.1.*` wildcard in `src/Directory.Packages.props`: Console 7.0 is built on Codecs 4.1, and a 3.x Png or Raster beside
+Codecs.Abstractions 4.x declares RGBAColor32 twice), which a local build floats. CI restores one version instead: `build/codecs_version.py` picks
 the newest nuget.org serves complete, every `SharpAstro.*` dependency included (pilot #1813), each `dotnet` command passes it as
 `-p:SharpAstroCodecsVersion=<V>`, and `check-assets` checks that the restore held it. A release made by hand does the same, from the repo root:
 
