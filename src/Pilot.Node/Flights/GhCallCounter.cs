@@ -206,7 +206,7 @@ public sealed class GhCallCounter(TimeProvider time)
 
 /// <summary>
 /// How <see cref="GhCallLog"/> asks GitHub what is left of the budget, when one is registered: a test node registers one that never starts gh,
-/// and a node registers none and reads with <see cref="GhCli.ReadBudgetAsync"/> (the GraphQL probe, <see cref="GhBudget.ProbeArgs"/>). A test node read GitHub's budget with
+/// and a node registers none and reads with <see cref="GhCli.ReadBudgetAsync(CancellationToken)"/> (the GraphQL probe, <see cref="GhBudget.ProbeArgs"/>). A test node read GitHub's budget with
 /// real gh at each quarter-hour edge: one whose test ran across an edge started gh outside Category=Slow, and the process-start guard failed
 /// pilot #1575's merge group.
 /// </summary>

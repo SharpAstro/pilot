@@ -58,15 +58,20 @@ public sealed partial class GhCli
     /// graphql figure is another bucket (#1305). It costs 1 point when answered, none when refused, and is never held by the budget. A refused probe
     /// with headers writes Observe(0, limit, reset); one with none on stdout leaves the hold as the refusal set it. False when gh could not say (#1403).
     /// </summary>
-    internal static async Task<bool> ReadBudgetAsync(CancellationToken cancellationToken)
+    internal static Task<bool> ReadBudgetAsync(CancellationToken cancellationToken) =>
+        ReadBudgetAsync((args, cwd, token) => RunAsync(args, cwd, token), NodeTraffic.Shared.GhBudget, cancellationToken);
+
+    /// <summary>The probe read through <paramref name="run"/> and written to <paramref name="budget"/>; tests give a scripted runner and a budget of their own.</summary>
+    internal static async Task<bool> ReadBudgetAsync(
+        Func<IReadOnlyList<string>, string, CancellationToken, Task<(int Exit, string Output, string Error)>> run, GhBudget budget, CancellationToken cancellationToken)
     {
         try
         {
             // Stdout is read whatever the exit code: a refusal carries the headers too.
-            var (_, output, _) = await RunAsync(GhBudget.ProbeArgs, AppContext.BaseDirectory, cancellationToken);
+            var (_, output, _) = await run(GhBudget.ProbeArgs, AppContext.BaseDirectory, cancellationToken);
             if (GhBudget.ParseProbe(output) is { } reading)
             {
-                NodeTraffic.Shared.GhBudget.Observe(reading.Remaining, reading.Limit, reading.ResetAt);
+                budget.Observe(reading.Remaining, reading.Limit, reading.ResetAt);
                 return true;
             }
         }

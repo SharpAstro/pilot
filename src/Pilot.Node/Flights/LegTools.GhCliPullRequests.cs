@@ -166,6 +166,11 @@ public sealed partial class GhCli
         DateTimeOffset? graphQl = GhBudget.UntilIn(said);
         try
         {
+            if (graphQl is null && FreshProbeReset() is { } known)
+            {
+                // RunAsync's refusal path just read the probe into the budget: its reset is the answer, so a refusal sends the probe once.
+                graphQl = known;
+            }
             if (graphQl is null)
             {
                 // A refused probe exits non-zero but carries the headers on stdout, so read it whatever the exit code was.
@@ -184,6 +189,17 @@ public sealed partial class GhCli
         {
             return graphQl;
         }
+    }
+
+    // The reset the probe wrote into the node's budget after the primary refusal now being read (within a minute of it), or null when none did
+    // (a scripted Runner never writes the budget, so tests and any other path still probe).
+    private static DateTimeOffset? FreshProbeReset()
+    {
+        var snapshot = NodeTraffic.Shared.GhBudget.Current;
+        return snapshot is { PrimaryRefusedAt: { } refused, ReadAt: { } read, ResetAt: { } reset }
+            && read >= refused && DateTimeOffset.UtcNow - refused < TimeSpan.FromMinutes(1) && reset > DateTimeOffset.UtcNow
+            ? reset
+            : null;
     }
 
     public async Task<MergedPullRequest[]?> MergedPullRequestsAsync(string repoPath, int limit, CancellationToken cancellationToken)
