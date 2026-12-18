@@ -52,6 +52,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- RgbaImage and RGBAColor32 left DIR.Lib for SharpAstro.Raster in 13.0. -->
+    <Using Include="SharpAstro.Raster" />
     <Using Include="Pilot.Ui" />
   </ItemGroup>
 
