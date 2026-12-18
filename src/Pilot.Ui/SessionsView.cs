@@ -439,7 +439,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
 
     public void Render(SessionsScreen screen, RectF32 bounds)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         BeginFrame();
         Table.PageWidth = Scale.ToDesignX(bounds.Width);
         NoteHeight(bounds);
@@ -452,7 +452,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     /// </summary>
     internal Layout.Node Tree(SessionsScreen screen)
     {
-        Palette.Use(Night);
+        UsePalette(Night);
         // Archived rows are left out unless asked for: the selection and the count follow what is shown.
         _archivedCount = screen.Lines.Count(l => l.Row.Archived);
         var ended = screen.Lines.Where(l => !l.Row.Archived && l.Row.State is Pilot.Contracts.SessionState.Ended or Pilot.Contracts.SessionState.Failed).ToList();

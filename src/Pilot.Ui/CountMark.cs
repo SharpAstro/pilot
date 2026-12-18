@@ -21,34 +21,34 @@ internal sealed record CountMark(int Count, string Words, CountIcon? Icon = null
 }
 
 /// <summary>
-/// An icon of a counts line: a colour emoji, and the mark of the UI's own face that stands for it at night (<see cref="Palette.Glyph"/>). The emoji is
-/// one past U+FFFF, or a mark the UI face has: the window takes only those from the emoji font, so ⏳, ⏸ and ✋ draw nothing.
+/// An icon of a counts line: a colour emoji, the same in both palettes (at night the renderer recolours it into the night reds, <see cref="Palette.ColorGlyphTint"/>).
+/// The emoji is one past U+FFFF, or a mark the UI face has: the window takes only those from the emoji font, so ⏳, ⏸ and ✋ draw nothing.
 /// </summary>
 /// <param name="Word">What it means, as the ? card's list of marks says it.</param>
 /// <param name="Hidden">Whether it counts what In play leaves out, a click that shows everything: its words say <c>hidden</c>.</param>
-internal sealed record CountIcon(string Emoji, string Plain, string Word, bool Hidden = false)
+internal sealed record CountIcon(string Emoji, string Word, bool Hidden = false)
 {
-    /// <summary>The icon as the window's palette paints it now.</summary>
-    public string Glyph => Palette.Glyph(Emoji, Plain);
+    /// <summary>The icon as it is drawn, in either palette: its emoji.</summary>
+    public string Glyph => Emoji;
 
-    public static readonly CountIcon Flying = new("✈", "✈", "flying");
-    public static readonly CountIcon InReview = new("🔎", "◎", "in review");
-    public static readonly CountIcon AtTheGate = new("🕒", "◷", "at the gate");
-    public static readonly CountIcon Layover = new("🚦", "‖", "on layover");
-    public static readonly CountIcon Circling = new("🔄", "↻", "circling");
-    public static readonly CountIcon OnHold = new("🛑", "⚑", "on hold");
-    public static readonly CountIcon FixRounds = new("🔧", "⚒", "fix rounds");
-    public static readonly CountIcon Landed = new("🛬", "↧", "landed", Hidden: true);
+    public static readonly CountIcon Flying = new("✈", "flying");
+    public static readonly CountIcon InReview = new("🔎", "in review");
+    public static readonly CountIcon AtTheGate = new("🕒", "at the gate");
+    public static readonly CountIcon Layover = new("🚦", "on layover");
+    public static readonly CountIcon Circling = new("🔄", "circling");
+    public static readonly CountIcon OnHold = new("🛑", "on hold");
+    public static readonly CountIcon FixRounds = new("🔧", "fix rounds");
+    public static readonly CountIcon Landed = new("🛬", "landed", Hidden: true);
 
     /// <summary>The Flights header's icons in its order.</summary>
     public static readonly IReadOnlyList<CountIcon> Flights = [Flying, InReview, AtTheGate, Layover, Circling, OnHold, FixRounds, Landed];
 
     // The Background tasks page's. Running and queued are the rail's own glyphs for that page (PilotChrome.JobsGlyph), so the tab and the
     // header say a running job the same way. ⏸ would be the paused one, but the UI face has no ⏸ and it drew nothing.
-    public static readonly CountIcon Running = new("🔄", "↻", "running");
-    public static readonly CountIcon Paused = new("💤", "‖", "paused");
-    public static readonly CountIcon Queued = new("🕓", "◷", "queued");
-    public static readonly CountIcon Finished = new("🏁", "✓", "finished", Hidden: true);
+    public static readonly CountIcon Running = new("🔄", "running");
+    public static readonly CountIcon Paused = new("💤", "paused");
+    public static readonly CountIcon Queued = new("🕓", "queued");
+    public static readonly CountIcon Finished = new("🏁", "finished", Hidden: true);
 
     /// <summary>The Background tasks header's icons in its order.</summary>
     public static readonly IReadOnlyList<CountIcon> Jobs = [Running, Paused, Queued, Finished];

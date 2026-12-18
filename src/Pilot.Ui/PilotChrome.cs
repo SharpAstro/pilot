@@ -1856,15 +1856,18 @@ internal sealed class PilotChrome<TSurface>
     private string? _emojiFont;
 
     /// <summary>
-    /// The colour emoji face for the rail's glyphs, a landed card's 🛬 and a node's 🔧, none while Night is on: a colour glyph
-    /// cannot be painted red, so night draws them in the UI face, in the page's own ink.
+    /// The colour emoji face for every view the chrome holds: the rail's glyphs, the count icons of the Flights and Background tasks headers, a landed
+    /// card's 🛬, a node's 🔧 and the ? card's marks. It is the same in both palettes: a colour glyph is recoloured at night into the night reds
+    /// (<see cref="Palette.ColorGlyphTint"/>, set on the renderer by <see cref="Palette.Use{T}(NightSwitch?, Renderer{T})"/>), not left out.
     /// </summary>
     private void ApplyEmojiFont()
     {
-        var emoji = Night.On ? null : _emojiFont;
+        var emoji = _emojiFont;
         Rail.EmojiFontPath = emoji;
         Cards.EmojiFontPath = emoji;
-        Fleet.EmojiFontPath = Home.EmojiFontPath = Flights.EmojiFontPath = emoji;
+        Sessions.EmojiFontPath = Home.EmojiFontPath = Flights.EmojiFontPath = Repos.EmojiFontPath = PullRequests.EmojiFontPath = emoji;
+        Jobs.EmojiFontPath = Fleet.EmojiFontPath = Settings.EmojiFontPath = Chat.EmojiFontPath = Ideas.EmojiFontPath = emoji;
+        Spend.EmojiFontPath = NotificationsPage.EmojiFontPath = Designs.EmojiFontPath = More.EmojiFontPath = emoji;
     }
 
     /// <summary>The pointer, so the rail resolves its own hover.</summary>
@@ -1901,7 +1904,7 @@ internal sealed class PilotChrome<TSurface>
     /// <param name="spend">The Spend page's screen; null shows it as before the node's first answer, as a snapshot file without spend does.</param>
     public void Render(SessionsScreen screen, FlightsScreen? flights, CardsScreen? cards, JobsScreen? jobs, FleetScreen? fleet, ReposScreen? repos, PullRequestsScreen? pullRequests, RectF32 bounds, IReadOnlyList<MachineLine>? machines = null, IdeasScreen? ideas = null, SpendScreen? spend = null, DesignsScreen? designs = null)
     {
-        Palette.Use(Night);
+        Palette.Use(Night, _renderer);
         ApplyEmojiFont();
         _window = bounds;
         _flightsNow = flights ?? _flightsNow;
