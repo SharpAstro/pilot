@@ -118,7 +118,7 @@ public sealed class McpHttpTests : IDisposable
     public void TheTransportSettingTakesStdioOrHttpAndNothingElse()
     {
         NodeSettings.Keys.ShouldContain(NodeSettings.McpTransportKey);
-        NodeSettings.McpTransports.ShouldBe(["stdio", "http"]);
+        NodeSettings.McpTransports.ShouldBe(["http", "stdio"]);
         NodeSettings.With(new NodeSettings(), NodeSettings.McpTransportKey, ["http"]).Settings.ShouldNotBeNull().McpTransport.ShouldBe("http");
         var (settings, error) = NodeSettings.With(new NodeSettings(), NodeSettings.McpTransportKey, ["carrier-pigeon"]);
         settings.ShouldBeNull();
@@ -160,6 +160,7 @@ public sealed class McpHttpTests : IDisposable
         _http.Serving = true;
         ClaudeWorkerLauncher.HttpFor(_http, "http", "w").ShouldNotBeNull().Session.ShouldBe("w");
         ClaudeWorkerLauncher.HttpFor(_http, "stdio", "w").ShouldBeNull();
+        // The setting unset reads http (RoleModels.McpTransport), so a null here is a launcher with no setting: stdio.
         ClaudeWorkerLauncher.HttpFor(_http, null, "w").ShouldBeNull();
         _http.Serving = false;
         ClaudeWorkerLauncher.HttpFor(_http, "http", "w").ShouldBeNull();
@@ -187,6 +188,30 @@ public sealed class McpHttpTests : IDisposable
         called.RootElement.GetProperty("result").GetProperty("isError").GetBoolean().ShouldBeTrue();
         // The refusal names the socket the endpoint was given, which an unknown failure would not.
         called.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString().ShouldNotBeNull().ShouldContain("node.sock");
+    }
+
+    [Fact]
+    public async Task ToolsListAndResourceTemplatesListOverHttpNameTheSameItemsAsTheStdioServerOfTheSameFolder()
+    {
+        var token = _http.TokenFor("se1-same");
+        var stdio = new Pilot.Commands.McpServer(_folder.FullName, node: null, socket: Path.Combine(_folder.FullName, "node.sock"));
+
+        foreach (var (method, listKey, nameKey) in new[] { ("tools/list", "tools", "name"), ("resources/templates/list", "resourceTemplates", "uriTemplate") })
+        {
+            var line = $$"""{"jsonrpc":"2.0","id":9,"method":"{{method}}","params":{}}""";
+            var (status, body) = await AnswerAsync(Request(line, token));
+            status.ShouldBe(StatusCodes.Status200OK);
+            var viaStdio = await stdio.AnswerAsync(line, TestContext.Current.CancellationToken);
+
+            Names(body, listKey, nameKey).ShouldNotBeEmpty(method);
+            Names(body, listKey, nameKey).ShouldBe(Names(viaStdio.ShouldNotBeNull(), listKey, nameKey), method);
+        }
+    }
+
+    private static string[] Names(string reply, string listKey, string nameKey)
+    {
+        using var doc = JsonDocument.Parse(reply);
+        return [.. doc.RootElement.GetProperty("result").GetProperty(listKey).EnumerateArray().Select(i => i.GetProperty(nameKey).GetString() ?? "").Order(StringComparer.Ordinal)];
     }
 
     [Fact]

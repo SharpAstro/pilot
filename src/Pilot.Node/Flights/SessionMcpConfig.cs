@@ -152,13 +152,34 @@ public static partial class SessionMcpConfig
         // session's token (#1385) is that session's alone, under mcp-sessions/, as no other session may call as it.
         var file = buddyExe is { Length: > 0 } ? $"{name}-buddy.json" : $"{name}.json";
         var path = http is { } endpoint ? Path.Combine(folder, SessionsFolder, $"{Safe(endpoint.Session)}-{file}") : Path.Combine(folder, file);
+        Write(path, text, http is not null);
+        return path;
+    }
+
+    /// <summary>
+    /// Writes the config a session's recorded <c>--mcp-config</c> names, when the file is gone (the sweep prunes the token
+    /// files of sessions with no row left, and a resume may still name one). The same text <see cref="Ensure"/> writes, at
+    /// exactly <paramref name="path"/>. Returns whether the file exists afterwards.
+    /// </summary>
+    public static bool Restore(string path, string pilotExe, string? socket, string repoPath, string? buddyExe = null, McpHttpEntry? http = null)
+    {
+        if (File.Exists(path))
+        {
+            return true;
+        }
+        Write(path, Build(pilotExe, socket, repoPath, buddyExe, http), http is not null);
+        return File.Exists(path);
+    }
+
+    private static void Write(string path, string text, bool ownerOnly)
+    {
         try
         {
             Directory.CreateDirectory(PathFolder.Of(path));
             if (!File.Exists(path) || File.ReadAllText(path) != text)
             {
                 // A config with a token is full command access as that session: the owner's alone.
-                if (http is not null)
+                if (ownerOnly)
                 {
                     OwnerOnlyFile.WriteAllText(path, text);
                 }
@@ -171,8 +192,10 @@ public static partial class SessionMcpConfig
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
-        return path;
     }
+
+    /// <summary>The name a session's file in <see cref="SessionsFolder"/> starts with (before <c>-mcp...json</c>).</summary>
+    public static string FilePrefix(string session) => Safe(session) + "-";
 
     /// <summary>The folder, under the node's data folder, of the configs that hold a session's token.</summary>
     public const string SessionsFolder = "mcp-sessions";

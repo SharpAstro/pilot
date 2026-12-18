@@ -192,6 +192,7 @@ public static partial class NodeApp
             services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>())
         {
             ScratchDays = () => services.GetRequiredService<RoleModels>().ScratchDays,
+            McpSessionsFolder = Path.Combine(options.DataFolder, SessionMcpConfig.SessionsFolder),
             LastMaintenance = () => services.GetRequiredService<IdleMaintenance>().Last,
             DiskAlertGb = () => services.GetRequiredService<RoleModels>().DiskAlertGb,
             Planes = services.GetRequiredService<Planes>(),
@@ -836,7 +837,10 @@ public static partial class NodeApp
         builder.Services.AddHostedService(services => services.GetRequiredService<SessionTracker>());
         // The relay's throwaway session runs in a folder of the node's own, as v1's runs in its state folder.
         builder.Services.AddSingleton<ISessionDelivery>(services => new ClaudeCliDelivery(
-            services.GetRequiredService<IClaudeAgents>(), relayFolder, services.GetRequiredService<SessionTrackerOptions>().Profile) { RosterFile = SessionRoster.FileIn(options.DataFolder) });
+            services.GetRequiredService<IClaudeAgents>(), relayFolder, services.GetRequiredService<SessionTrackerOptions>().Profile) {
+            RosterFile = SessionRoster.FileIn(options.DataFolder),
+            RestoreMcpConfig = (name, cwd, path) => services.GetRequiredService<ClaudeWorkerLauncher>().RestoreMcpConfig(name, cwd, path),
+        });
         AddSessionMessenger(builder, logWriter);
     }
 

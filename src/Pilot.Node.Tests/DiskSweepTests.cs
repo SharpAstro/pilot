@@ -62,6 +62,38 @@ public sealed class DiskSweepTests : IDisposable
         Role = SessionRole.Worker, Flight = flight, ContextTokens = 0, ContextWindow = 200_000, State = state, SpendWeighted = 0, StartedAt = Start,
     });
 
+    [Fact]
+    public void TheSweepDeletesTheTokenConfigsOfASessionWithNoRowLeftAndKeepsTheOthers()
+    {
+        var folder = Path.Combine(_root, "mcp-sessions");
+        Directory.CreateDirectory(folder);
+        foreach (var file in new[] { "s-aaaaaaaa-mcp.json", "s-aaaaaaaa-mcp-pilot.json", "s-gone-mcp.json", "s-gone-mcp-buddy.json" })
+        {
+            File.WriteAllText(Path.Combine(folder, file), "{}");
+        }
+        Session("aaaaaaaa", "PIL1", SessionState.Idle);
+        var sweep = new DiskSweep(Jobs, Temp, _state, _time) { McpSessionsFolder = folder };
+
+        sweep.PruneMcpConfigs(_state.Sessions()).ShouldBe(2);
+
+        Directory.EnumerateFiles(folder).Select(Path.GetFileName).Order().ShouldBe(["s-aaaaaaaa-mcp-pilot.json", "s-aaaaaaaa-mcp.json"]);
+    }
+
+    [Fact]
+    public void ARestoredConfigIsWrittenAtTheRecordedPathOnlyWhenItIsMissing()
+    {
+        var path = Path.Combine(_root, "mcp-sessions", "s-gone-mcp.json");
+        var entry = new McpHttpEntry("http://127.0.0.1:1/mcp", "s-gone", "tok");
+
+        SessionMcpConfig.Restore(path, "pilot", null, _root, http: entry).ShouldBeTrue();
+        var first = File.ReadAllText(path);
+        first.ShouldContain("Bearer tok");
+        File.WriteAllText(path, "kept");
+
+        SessionMcpConfig.Restore(path, "pilot", null, _root, http: entry).ShouldBeTrue();
+        File.ReadAllText(path).ShouldBe("kept");
+    }
+
     private void Flight(string code, FlightState state) => _state.PutFlight(new FlightRow
     {
         Code = code, Repo = "pilot", Issue = 1, Title = "t", RepoPath = "/r", Branch = "b", Worktree = "/w", Base = "origin/main",

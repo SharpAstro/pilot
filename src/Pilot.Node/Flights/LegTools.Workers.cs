@@ -64,6 +64,20 @@ public sealed partial class ClaudeWorkerLauncher(
                     http: HttpFor(start.Name)),
             };
 
+    /// <summary>
+    /// Writes again the MCP config a resumed session's recorded <c>--mcp-config</c> names when the file is gone (the sweep prunes
+    /// the token files of sessions with no row left), at that exact path, for <paramref name="name"/> in <paramref name="cwd"/>.
+    /// </summary>
+    public void RestoreMcpConfig(string name, string cwd, string path)
+    {
+        if (options is null || File.Exists(path))
+        {
+            return;
+        }
+        var buddy = Path.GetFileName(path).EndsWith("-buddy.json", StringComparison.OrdinalIgnoreCase) ? SessionMcpConfig.BuddyBeside(AppContext.BaseDirectory) : null;
+        SessionMcpConfig.Restore(path, Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "pilot.exe" : "pilot"), options.SocketPath, cwd, buddy, HttpFor(name));
+    }
+
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
 
     [GeneratedRegex(@"(?:backgrounded\s*\S\s*|claude stop\s+)([0-9a-f]{8})", RegexOptions.CultureInvariant)]

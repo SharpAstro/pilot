@@ -23,6 +23,9 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
     /// <summary>How old a <c>p2o-*</c> folder in the temp folder is before it goes.</summary>
     public TimeSpan ProbeAge { get; init; } = TimeSpan.FromDays(1);
 
+    /// <summary>The folder of the per-session MCP configs that hold a token (<see cref="SessionMcpConfig.SessionsFolder"/>); null sweeps none.</summary>
+    public string? McpSessionsFolder { get; init; }
+
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
         while (!stopping.IsCancellationRequested)
@@ -88,6 +91,8 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
             }
         }
 
+        PruneMcpConfigs(sessions);
+
         var (obj, artifacts, objBytes) = SweepObjFolders(sessions);
         bytes += objBytes;
 
@@ -117,6 +122,37 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
         RetryLandedPlanes(sessions, reclaimable);
         RingDisk(reclaimable);
         return (scratch, probes, bytes);
+    }
+
+    /// <summary>
+    /// Deletes <c>mcp-sessions/&lt;name&gt;-*.json</c> once no session row of that name is left (#1385): each holds a token. A
+    /// resume whose recorded config is gone writes it again first (<see cref="ClaudeWorkerLauncher.RestoreMcpConfig"/>). Returns how many went.
+    /// </summary>
+    public int PruneMcpConfigs(IReadOnlyList<SessionRow> sessions)
+    {
+        if (McpSessionsFolder is not { Length: > 0 } folder)
+        {
+            return 0;
+        }
+        var prefixes = sessions.Select(s => SessionMcpConfig.FilePrefix(s.Name)).ToList();
+        var removed = 0;
+        foreach (var file in Safe(() => Directory.EnumerateFiles(folder, "*.json")))
+        {
+            var name = Path.GetFileName(file);
+            if (prefixes.Any(p => name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+            try
+            {
+                File.Delete(file);
+                removed++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return removed;
     }
 
     private static IEnumerable<string> JobFolderNames(SessionRow row)
