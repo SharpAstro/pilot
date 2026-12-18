@@ -45,7 +45,8 @@ public sealed class McpEndpointSession(string cwd, string? socket, string? sessi
     /// Each message is one event; a keep-alive comment goes out every <paramref name="keepAlive"/> on <paramref name="time"/>'s timer.
     /// </summary>
     /// <param name="toolsChanged">Whether to send <c>notifications/tools/list_changed</c> first: the session last spoke to another node version.</param>
-    public async Task StreamAsync(Stream body, TimeProvider time, TimeSpan keepAlive, bool toolsChanged, CancellationToken cancellationToken)
+    /// <param name="opened">Called with the stream's writer once it is open: the person's connection asks its client for roots/list there (PIL1385).</param>
+    public async Task StreamAsync(Stream body, TimeProvider time, TimeSpan keepAlive, bool toolsChanged, CancellationToken cancellationToken, Func<TextWriter, Task>? opened = null)
     {
         using var mine = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         lock (_streamLock)
@@ -63,6 +64,10 @@ public sealed class McpEndpointSession(string cwd, string? socket, string? sessi
             await _server.AttachStreamAsync(writer, mine.Token);
             // Said after the server is attached: the client (and a test) knows from it that notices now reach this stream, and the headers go out with it.
             await writer.CommentAsync("open", mine.Token);
+            if (opened is not null)
+            {
+                await opened(writer);
+            }
             using var timer = new PeriodicTimer(keepAlive, time);
             while (await timer.WaitForNextTickAsync(mine.Token))
             {
@@ -96,7 +101,7 @@ public sealed class McpEndpointSession(string cwd, string? socket, string? sessi
     public static string NodeVersion => McpServer.Running;
 
     /// <summary>The folder the calls are made in.</summary>
-    internal string Cwd { get; } = cwd;
+    public string Cwd { get => _server.Folder; set => _server.Folder = value; }
 
     /// <summary>The session id the calls are made as; empty for none.</summary>
     internal string SessionId { get; } = sessionId ?? "";

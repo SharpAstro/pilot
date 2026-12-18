@@ -347,7 +347,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         var info = new System.Diagnostics.ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "pilot.exe" : "pilot"))
         {
-            WorkingDirectory = cwd,
+            WorkingDirectory = Folder,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             StandardInputEncoding = utf8,
@@ -475,6 +475,9 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
 
     internal ToolInvoker? Invoker { get; set; }
 
+    /// <summary>The folder a call runs in: the constructor's, until the person's client names a root (PIL1385).</summary>
+    internal string Folder { get; set; } = cwd;
+
     private InitializeResult Initialize(InitializeParams given)
     {
         if (given.ClientInfo?.Name is { Length: > 0 } name)
@@ -534,7 +537,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
         // another machine would be no use to this session.
         List<(byte[] Bytes, string Mime, string Line)> pictures = [];
         // One call path, with or without a test's stand-in: the arguments below are the ones the real command gets.
-        var exit = await (Invoker ?? PilotCommand.InvokeAsync)([.. NodeArgs(target, here), .. args], cwd, output, error, Who, bySession: true, console: false, cancellationToken, agent: true, sessionId: sessionId,
+        var exit = await (Invoker ?? PilotCommand.InvokeAsync)([.. NodeArgs(target, here), .. args], Folder, output, error, Who, bySession: true, console: false, cancellationToken, agent: true, sessionId: sessionId,
             pictures: (mime, bytes, line) => { pictures.Add((bytes, mime, line)); return Task.CompletedTask; }, nodeWait: _nodeWait.Budget,
             waiting: line => waited.WriteLineAsync(line));
         // The command's stderr is always part of the result: a command can exit 0 and still say on stderr why something did not happen
