@@ -60,7 +60,7 @@ internal static class RebootBand
         var stripe = row.Phase == RebootRow.Ready ? p.Ok : p.Held;
         var content = new List<Layout.Node>
         {
-            Layout.Builder.Text("🔧" + " " + PhaseWord(row), 13f, bright).Selectable().RowH(22f),
+            Layout.Builder.Text($"🔧 {PhaseWord(row)}", 13f, bright).Selectable().RowH(22f),
             WrappedProse.Of(row.Counts, 13f, body),
         };
         var asked = (row.By is { Length: > 0 } by ? $"Asked by {by}" : "Asked") + (row.At is null ? "" : $" at {row.AskedAt}") + (row.Why is { Length: > 0 } reason ? $": {reason}" : "");
