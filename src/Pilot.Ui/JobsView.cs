@@ -467,8 +467,13 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     /// The page as a tree: what <see cref="Render"/> paints on pixels, and what pilot-tui arranges in terminal cells (the
     /// selection, the buttons and their callbacks the same).
     /// </summary>
-    internal Layout.Node Tree(JobsScreen screen)
+    internal Layout.Node Tree(JobsScreen screen, float? width = null)
     {
+        // pilot-tui gives the page's width in design units (Render sets it from its bounds), so the table is fitted to the page and not run past its edge, where the State column fell off the page when the For you bar was docked beside it (PIL1262).
+        if (width is { } room)
+        {
+            Table.PageWidth = room;
+        }
         Palette.Use(Night);
         if (_pinned is not null && !(Selected >= 0 && Selected < _shown.Count && _shown[Selected] == _pinned))
         {

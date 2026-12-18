@@ -344,7 +344,7 @@ public sealed class LinkedDesignsViewTests
             text.ShouldContain("I381");
             text.ShouldContain("I383");
         }
-        // The cell checks of these pages at this size belong to the sweep (TerminalWireframeSweepTests, with its baseline: the cards panel's last column is cut there on main too); this test is the capture and the text.
+        // The cell checks of these pages at this size belong to the sweep (TerminalWireframeSweepTests, whose baseline is empty, so any finding there fails); this test is the capture and the text.
         frame.Frame.Texts.IsEmpty.ShouldBeFalse();
         Keep($"after-linked-{page.Replace(' ', '-')}-pilot-tui-{columns}x{rows}.png", DesignsWaitingIdeasTests.Png(lines));
     }
