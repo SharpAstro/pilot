@@ -43,11 +43,27 @@ internal sealed partial class IdeasView<TSurface>
         _pageHeight = bounds.Height;
         PageWidth = Scale.ToDesignX(bounds.Width);
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
-        var tree = Tree(screen);
+        // Only the List view fills panes: a stale ask from it must not outlive a switch to another view.
+        _upperFill.Pending = _lowerFill.Pending = false;
+        DeferRows = true;
+        Layout.Node tree;
+        try
+        {
+            tree = Tree(screen);
+        }
+        finally
+        {
+            DeferRows = false;
+        }
         var built = System.Diagnostics.Stopwatch.GetTimestamp();
         RenderLayout(tree, bounds, drawFill: Gallery.DrawFill);
         LastTreeBuild = System.Diagnostics.Stopwatch.GetElapsedTime(start, built);
         LastLayout = System.Diagnostics.Stopwatch.GetElapsedTime(built);
+        // A pane with nodes left asks for one more frame to build another batch; with none left, nothing is asked.
+        if (FillPending)
+        {
+            Changed?.Invoke();
+        }
     }
 
     /// <summary>What the last <see cref="Render"/> spent building the tree, and then on laying it out and drawing it (the timing test splits a frame by them, #1406).</summary>
@@ -218,6 +234,13 @@ internal sealed partial class IdeasView<TSurface>
                 ? "No ideas yet. Note one above: an idea is an issue in its repo's Ideas milestone, with an id like I381."
                 : "Nothing is waiting: every idea is planned or dropped.", 13f, P.Dim).Pad(0f, 8f);
 
+    private Layout.Node FoldedPill(int count) =>
+        Layout.Builder.Button($"{(ShowFolded ? "▾" : "▸")} Planned and dropped ({count})", Layout.ButtonKind.Standard, () =>
+        {
+            ShowFolded = !ShowFolded;
+            Changed?.Invoke();
+        }, UiThemes.Current, hit: new HitResult.ButtonHit("ideas:folded"));
+
     // The planned and dropped ideas, folded below every view: the pill that opens them, and them once it has.
     private IEnumerable<Layout.Node> FoldedRows(List<IdeaRow> folded)
     {
@@ -225,11 +248,7 @@ internal sealed partial class IdeasView<TSurface>
         {
             yield break;
         }
-        yield return Layout.Builder.Button($"{(ShowFolded ? "▾" : "▸")} Planned and dropped ({folded.Count})", Layout.ButtonKind.Standard, () =>
-        {
-            ShowFolded = !ShowFolded;
-            Changed?.Invoke();
-        }, UiThemes.Current, hit: new HitResult.ButtonHit("ideas:folded"));
+        yield return FoldedPill(folded.Count);
         if (ShowFolded)
         {
             foreach (var idea in folded)
@@ -243,26 +262,36 @@ internal sealed partial class IdeasView<TSurface>
     private Layout.Node ListBody(List<Layout.Node> head, System.Collections.Immutable.ImmutableList<string> ideating, Layout.Node? empty, List<BoardSection> shown, List<IdeaRow> folded)
     {
         var board = _board;
-        var rows = new List<Layout.Node>(head);
-        rows.AddRange(SectionHead(board.Unsorted, collapsible: false, target: false, hint: true));
-        rows.AddRange(ideating.Reverse().Select(Ideating));
+        var lead = new List<Layout.Node>(head);
+        lead.AddRange(SectionHead(board.Unsorted, collapsible: false, target: false, hint: true));
+        lead.AddRange(ideating.Reverse().Select(Ideating));
         if (empty is not null)
         {
-            rows.Add(empty);
+            lead.Add(empty);
         }
-        rows.AddRange(board.Unsorted.Items.Select(item => ItemRow(item, board.Unsorted, ListRows)));
+        var above = board.Unsorted.Items.Select(item => (Func<IEnumerable<Layout.Node>>)(() => [ItemRow(item, board.Unsorted, ListRows)])).ToList();
 
         // Under the handle: No milestone, then every milestone, then the planned and dropped.
-        var below = new List<Layout.Node>();
+        var under = new List<Func<IEnumerable<Layout.Node>>>();
         foreach (var section in shown)
         {
-            below.AddRange(SectionHead(section, collapsible: true, target: true, hint: true));
+            under.Add(() => SectionHead(section, collapsible: true, target: true, hint: true));
             if (!_collapsed.Contains(section.Key))
             {
-                below.AddRange(section.Items.Select(item => ItemRow(item, section, ListRows)));
+                under.AddRange(section.Items.Select(item => (Func<IEnumerable<Layout.Node>>)(() => [ItemRow(item, section, ListRows)])));
             }
         }
-        below.AddRange(FoldedRows(folded));
+        if (folded.Count > 0)
+        {
+            // The pill that opens the planned and dropped, then each of them once it has: a unit each, like an item row.
+            under.Add(() => [FoldedPill(folded.Count)]);
+            if (ShowFolded)
+            {
+                under.AddRange(folded.Select(idea => (Func<IEnumerable<Layout.Node>>)(() => [Folded(idea)])));
+            }
+        }
+        var rows = Fill(lead, above, _upperFill, _scroll);
+        var below = Fill([], under, _lowerFill, _boardScroll);
 
         var first = Pane(rows, _scroll);
         return below.Count == 0
