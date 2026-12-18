@@ -42,6 +42,48 @@ public partial class FrameWatchTests
     }
 
     [Fact]
+    public void The_frame_line_says_how_many_frames_were_narrowed_and_what_share_of_the_window_they_repainted()
+    {
+        // 9 narrowed frames of 20,000 pixels each against a 2,000,000 pixel window: each repainted 1% of it.
+        var log = new Capture();
+        var watch = new FrameWatch(log, lineEvery: TimeSpan.Zero) { Narrowing = () => new NarrowedFrames(3, 9, 9 * 20_000, 2_000_000) };
+        watch.Asked(FrameCause.Tooltip);
+        watch.Asked(FrameCause.Light);
+        watch.Frame(TimeSpan.FromMilliseconds(2), PilotPage.Home, () => "x");
+
+        var line = log.Lines.Single().Message;
+        line.ShouldContain("frames full 3, narrowed 9 (each repainted 1% of the window)");
+        line.ShouldContain("asked by tooltip 1, light 1");
+        line.IndexOf("frames full", StringComparison.Ordinal).ShouldBeLessThan(line.IndexOf("asked by", StringComparison.Ordinal), "the counts stand beside the asks, before them");
+    }
+
+    [Fact]
+    public void The_frame_line_says_only_full_frames_when_none_was_narrowed_and_nothing_when_none_was_drawn()
+    {
+        new NarrowedFrames(5, 0, 0, 2_000_000).Say().ShouldBe("frames full 5, narrowed 0");
+        new NarrowedFrames(0, 0, 0, 2_000_000).Say().ShouldBeNull();
+        new NarrowedFrames(0, 2, 100, 0).Say().ShouldBe("frames full 0, narrowed 2", "a window of no size has no share to say");
+
+        var log = new Capture();
+        var watch = new FrameWatch(log, lineEvery: TimeSpan.Zero);
+        watch.Frame(TimeSpan.FromMilliseconds(2), PilotPage.Home, () => "x");
+        log.Lines.Single().Message.ShouldNotContain("frames full");
+    }
+
+    [Fact]
+    public void A_build_that_moves_only_the_update_light_is_light_only_and_any_other_is_a_frame()
+    {
+        var watch = new FrameWatch(new Capture());
+        watch.Judge(1, 100, () => 7).ShouldBe(FrameWatch.Worth.Frame, "the first build");
+        watch.Judge(1, 100, () => 7).ShouldBe(FrameWatch.Worth.Nothing, "the same again");
+        watch.Judge(1, 101, () => 7).ShouldBe(FrameWatch.Worth.LightOnly, "the phase turned over, the rest as drawn");
+        watch.Judge(1, 102, () => 8).ShouldBe(FrameWatch.Worth.Frame, "something else moved with it");
+        watch.Judge(2, 103, () => 8).ShouldBe(FrameWatch.Worth.Frame, "another page ask is never the light alone");
+        watch.Forget();
+        watch.Judge(2, 104, () => 8).ShouldBe(FrameWatch.Worth.Frame, "nothing is known to have been drawn");
+    }
+
+    [Fact]
     public void The_frame_line_states_the_95th_percentile_beside_the_median_and_90th()
     {
         var log = new Capture();

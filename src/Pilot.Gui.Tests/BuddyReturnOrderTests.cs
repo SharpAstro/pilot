@@ -43,6 +43,9 @@ public sealed class BuddyReturnOrderTests
     {
         public List<string> Calls { get; } = [];
 
+        /// <summary>Every frame presented, in order (null for the blank one).</summary>
+        public List<BuddyFrame?> Frames { get; } = [];
+
         public bool AtlasDirty => false;
 
         /// <summary>What the window shows now: the last frame presented, which stays on screen until the next one (a move shows it at the new place).</summary>
@@ -62,6 +65,7 @@ public sealed class BuddyReturnOrderTests
         {
             Screen = frame is null ? "Present(blank)" : drawsSomething(frame) ? "Present(drawn)" : "Present(empty)";
             Calls.Add(Screen);
+            Frames.Add(frame);
         }
     }
 
@@ -110,6 +114,25 @@ public sealed class BuddyReturnOrderTests
             Surface.Calls.Clear();
             step();
         }
+    }
+
+    [Fact]
+    public void ABreathOnlyFrameStatesTheCatsBoxAndTheFirstFrameStatesNone()
+    {
+        // SDL244 (pilot #1443): the first frame is full; the frame the breath owes repaints the cat's box alone, and that box holds the cat.
+        var rig = new Rig(new BuddySettings());
+        rig.Surface.Frames.Single().ShouldNotBeNull().Changed.ShouldBeNull("nothing was drawn before it");
+
+        rig.Clock.Advance(TimeSpan.FromSeconds(3));
+        rig.Stage.Turn();
+
+        var breath = rig.Surface.Frames.Count.ShouldBe(2) is var _ ? rig.Surface.Frames[1].ShouldNotBeNull() : null;
+        var box = breath.ShouldNotBeNull().Changed.ShouldNotBeNull("a breath alone is the cat's");
+        var cat = new RectF32(0, 0, GrumpCat.Width + 4, GrumpCat.CushionY + GrumpCat.CushionHeight);
+        box.Width.ShouldBeGreaterThanOrEqualTo(cat.Width, "the box is as wide as the cat");
+        box.Height.ShouldBeGreaterThanOrEqualTo(cat.Height, "and as tall as the cat down to its cushion");
+        box.X.ShouldBeGreaterThanOrEqualTo(0f);
+        box.Y.ShouldBeGreaterThanOrEqualTo(0f);
     }
 
     private static BuddySettings Free => new BuddySettings { Placement = 1 }.WithFreeAt("D", 0.4, 0.5);
