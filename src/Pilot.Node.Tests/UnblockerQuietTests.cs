@@ -37,7 +37,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
 
     private static readonly string[] Evidence = ["its worker idle"];
 
-    private string PutWorker(SessionState state)
+    private string PutWorker(SessionState state, string? reported = null)
     {
         var workerId = L("parser").WorkerJob.ShouldNotBeNull();
         _state.PutSession(new SessionRow
@@ -45,7 +45,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
             Id = workerId, SessionId = workerId + "-0000-4000-8000-000000000000", Name = "du1-tia1-parser", Kind = SessionKind.Background, Cwd = "/work/tia1", Role = SessionRole.Worker,
             Flight = "TIA1", Leg = "parser", ContextWindow = 200_000, ContextTokens = 0, SpendWeighted = 0, State = state,
             WaitingFor = state == SessionState.Waiting ? "which pin do you want?" : null,
-            WaitingSince = state == SessionState.Waiting ? _time.GetUtcNow() - TimeSpan.FromMinutes(30) : null, LastResponseAt = Start, StartedAt = Start,
+            WaitingSince = state == SessionState.Waiting ? _time.GetUtcNow() - TimeSpan.FromMinutes(30) : null, LastResponseAt = Start, StartedAt = Start, Reported = reported,
         });
         return workerId;
     }
@@ -143,6 +143,58 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
         (leg.State, leg.WorkerJob).ShouldBe((LegState.Flying, workerId));
         _state.Flights().Single(f => f.Code == "TIA1").Connections.ShouldBeEmpty();
         _state.Cards().Single(c => c.Kind == Investigator.HandledKind).Detail.ShouldNotBeNull().ShouldContain("it was started again during this run");
+    }
+
+    [Fact]
+    public async Task ALegWithNoLiveWorkerSessionRowIsHeld()
+    {
+        await FlyingParser();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Started);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        var code = await MakeFlight();
+        var run = _investigator.Runs.ShouldHaveSingleItem();
+
+        (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: a fix (j962)", Ct)).ShouldBeNull();
+
+        L("parser").State.ShouldBe(LegState.Planned);
+        _state.Flights().Single(f => f.Code == "TIA1").Connections.ShouldBe([code]);
+    }
+
+    [Fact]
+    public async Task ALegWhoseWorkingWorkerReportedBlockedIsHeld()
+    {
+        await FlyingParser();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Started);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        var code = await MakeFlight();
+        PutWorker(SessionState.Working, Pilot.Node.Sessions.ReportBook.Blocked);
+        var run = _investigator.Runs.ShouldHaveSingleItem();
+
+        (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: a fix (j962)", Ct)).ShouldBeNull();
+
+        L("parser").State.ShouldBe(LegState.Planned);
+        _state.Flights().Single(f => f.Code == "TIA1").Connections.ShouldBe([code]);
+    }
+
+    [Fact]
+    public async Task ALegWithNoRecordedStartIsNotHeldAndTheHandledLineSaysSo()
+    {
+        await FlyingParser();
+        _state.PutLeg(L("parser") with { StartedAt = null });
+        _time.Advance(TimeSpan.FromMinutes(1));
+        _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Started);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        var code = await MakeFlight();
+        var run = _investigator.Runs.ShouldHaveSingleItem();
+
+        (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: a fix (j962)", Ct)).ShouldBeNull();
+
+        L("parser").State.ShouldBe(LegState.Flying);
+        var detail = _state.Cards().Single(c => c.Kind == Investigator.HandledKind).Detail.ShouldNotBeNull();
+        detail.ShouldContain("no recorded start");
+        detail.ShouldNotContain("started again");
     }
 
     [Fact]

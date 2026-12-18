@@ -721,7 +721,11 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         {
             return $"Did not hold {target} for {unblocker.Code}: {unblocker.Code} is a fix in {unblocker.Repo}, not {subject.Repo}: only flight create --unblocks holds a leg for another repo";
         }
-        if (leg.StartedAt is not { } startedAt || startedAt >= run.StartedAt)
+        if (leg.StartedAt is not { } startedAt)
+        {
+            return $"Did not hold {target} for {unblocker.Code}: the leg has no recorded start, so the node cannot tell it was stuck before this run";
+        }
+        if (startedAt >= run.StartedAt)
         {
             return $"Did not hold {target} for {unblocker.Code}: it was started again during this run";
         }

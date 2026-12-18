@@ -109,6 +109,21 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
     }
 
     [Fact]
+    public async Task TheHoldLookNamesTheUnblockerOfAPlannedHeldLegUntilItLandsAndOtherwiseSaysMakingFixes()
+    {
+        await FlyingParser();
+        var code = (await Unblocker()).Made.ShouldNotBeNull();
+
+        // The path of HoldForLeg with no reason: the leg is planned with a held line, so the hold waits for the unblocker.
+        _legs.HoldReasonOfLeg("TIA1", "parser").ShouldContain(code);
+        _legs.HoldReasonOfLeg("TIA1", "parser").ShouldNotContain("making the review's fixes");
+        _legs.HoldReasonOfLeg("TIA1", "no-such-leg").ShouldBe(LegCommander.LegHoldingReason("no-such-leg"));
+
+        _state.PutFlight(_state.Flights().Single(f => f.Code == code) with { State = FlightState.Landed });
+        _legs.HoldReasonOfLeg("TIA1", "parser").ShouldBe(LegCommander.LegHoldingReason("parser"));
+    }
+
+    [Fact]
     public async Task AnUnblockerThatAlreadyWaitsForTheHolderIsRefusedBeforeAnythingChanges()
     {
         await FlyingParser();
