@@ -72,6 +72,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
     public async Task AnIssueOutcomeNamingAFlightMadeDuringTheRunHoldsTheFlyingLegForItAndSaysSo()
     {
         await FlyingParser();
+        _time.Advance(TimeSpan.FromMinutes(1));
         _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Started);
         _time.Advance(TimeSpan.FromMinutes(1));
         var code = await MakeFlight();
@@ -93,13 +94,14 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
     {
         await FlyingParser();
         _state.PutFlight(_state.Flights().Single(f => f.Code == "TIA1") with { Repo = "Other.Repo" });
+        _time.Advance(TimeSpan.FromMinutes(1));
         _investigator.Begin(InvestigationTrigger.Ring, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Started);
         _time.Advance(TimeSpan.FromMinutes(1));
-        var code = await MakeFlight($"{Verbs.UnblocksFlag}=TIA1/parser");
         var workerId = PutWorker(SessionState.Waiting);
-        var run = _investigator.Runs.ShouldHaveSingleItem();
         // A stop of the worker ends its session row, as the real launcher's stop does; the fake launcher only records it.
         _workers.OnStop = job => _state.PutSession(_state.Sessions().Single(x => x.Id == job) with { State = SessionState.Ended, WaitingFor = null, WaitingSince = null });
+        var code = await MakeFlight($"{Verbs.UnblocksFlag}=TIA1/parser");
+        var run = _investigator.Runs.ShouldHaveSingleItem();
 
         (await _investigator.OutcomeAsync(run.Name, "TIA1", Investigator.IssueOutcome, $"issue #2 and flight {code}: the fix is in tianwen (j962)", Ct)).ShouldBeNull();
 
@@ -147,6 +149,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
     public async Task ALegWhoseWorkerIsWorkingIsNotHeld()
     {
         await FlyingParser();
+        _time.Advance(TimeSpan.FromMinutes(1));
         _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Started);
         _time.Advance(TimeSpan.FromMinutes(1));
         var code = await MakeFlight();
@@ -165,6 +168,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
     {
         await FlyingParser();
         _state.PutFlight(_state.Flights().Single(f => f.Code == "TIA1") with { Repo = "Other.Repo" });
+        _time.Advance(TimeSpan.FromMinutes(1));
         _investigator.Begin(InvestigationTrigger.Ring, "TIA1", Verbs.FlightTarget("TIA1"), Evidence).ShouldBe(InvestigationStart.Started);
         _time.Advance(TimeSpan.FromMinutes(1));
         var code = await MakeFlight();
@@ -196,6 +200,7 @@ public sealed class UnblockerQuietTests : LegHoldTestsBase
     public async Task ARefusedHoldIsSaidInTheHandledLineAndNeverRefusesTheOutcome()
     {
         await FlyingParser();
+        _time.Advance(TimeSpan.FromMinutes(1));
         _investigator.Begin(InvestigationTrigger.Stale, "TIA1", Verbs.FlightTarget("TIA1"), Evidence);
         _time.Advance(TimeSpan.FromMinutes(1));
         var code = await MakeFlight();
