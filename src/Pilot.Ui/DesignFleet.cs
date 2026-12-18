@@ -40,6 +40,36 @@ internal static class DesignKeys
     public static string IdOf(string key) => key[(key.LastIndexOf('/') + 1)..];
 }
 
+/// <summary>
+/// Whether a design a record names (a flight's, an idea's) is a given design row, now that several nodes' designs are held (PIL1164): DSN-1 exists on more than one node, so a bare local
+/// key names the design of the record's own node only, while a repo-relative id (<c>TIA-DSN3</c>, #1502) names the same design wherever it is listed. The one rule every page uses.
+/// </summary>
+internal static class DesignMatch
+{
+    /// <summary>Whether two nodes are the same one, a node of none and this window's being the same.</summary>
+    public static bool SameNode(NodeMark? a, NodeMark? b) => string.Equals(DesignKeys.Of(a, ""), DesignKeys.Of(b, ""), StringComparison.Ordinal);
+
+    /// <summary>
+    /// Whether <paramref name="id"/>, as written by a record of <paramref name="recordNode"/> (null: this window's node), names <paramref name="line"/>: a repo-relative id on any node,
+    /// a local key only on the record's own node.
+    /// </summary>
+    public static bool Names(DesignLine line, string? id, NodeMark? recordNode)
+    {
+        if (!line.Row.Is(id))
+        {
+            return false;
+        }
+        var repoRelative = line.Row.RepoId is { } repoId && string.Equals(id, repoId, StringComparison.OrdinalIgnoreCase) && !string.Equals(id, line.Row.Id, StringComparison.OrdinalIgnoreCase);
+        return repoRelative || SameNode(line.Node, recordNode);
+    }
+
+    /// <summary>The line of <paramref name="lines"/> that <paramref name="id"/> names for a record of <paramref name="recordNode"/>; null when none does.</summary>
+    public static DesignLine? Find(IEnumerable<DesignLine> lines, string? id, NodeMark? recordNode) => lines.FirstOrDefault(l => Names(l, id, recordNode));
+
+    /// <summary>The rows of <paramref name="rows"/> as lines of this window's node.</summary>
+    public static IReadOnlyList<DesignLine> Here(IEnumerable<DesignRow>? rows) => [.. (rows ?? []).Select(r => new DesignLine(r, null))];
+}
+
 /// <summary>What one node last said of its designs, one immutable value swapped whole.</summary>
 /// <param name="Rows">Its list as last read; null before it was ever read.</param>
 /// <param name="Reason">Why the last read failed: no grant, refused, too old, not answering; null when it succeeded.</param>

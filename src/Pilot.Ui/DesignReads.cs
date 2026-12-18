@@ -411,8 +411,17 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
         [.. (flights ?? []).Where(f => f.Designs.Any(d => string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase) && d.Version == version)).OrderBy(f => f.CreatedAt)];
 
     /// <summary>The flights built from version <paramref name="version"/> of <paramref name="design"/>: a flight's record names the design by its local key or, from a build after #1502, its repo-relative id, and both find it.</summary>
-    public static FlightRow[] BuiltOf(IEnumerable<FlightRow>? flights, DesignRow design, int version) =>
-        [.. (flights ?? []).Where(f => f.Designs.Any(d => design.Is(d.Id) && d.Version == version)).OrderBy(f => f.CreatedAt)];
+    public static FlightRow[] BuiltOf(IEnumerable<FlightRow>? flights, DesignRow design, int version) => BuiltOf(flights, design, version, null);
+
+    /// <summary>
+    /// The same for the design as <paramref name="node"/> holds it (null: this window's). The flights are this window's node's, so a local key in a flight's record names a design of
+    /// this node only; a repo-relative id names it on any (<see cref="DesignMatch"/>).
+    /// </summary>
+    public static FlightRow[] BuiltOf(IEnumerable<FlightRow>? flights, DesignRow design, int version, NodeMark? node)
+    {
+        var line = new DesignLine(design, node);
+        return [.. (flights ?? []).Where(f => f.Designs.Any(d => DesignMatch.Names(line, d.Id, null) && d.Version == version)).OrderBy(f => f.CreatedAt)];
+    }
 
     /// <summary>
     /// Reads design <paramref name="id"/>'s chat after entry <paramref name="after"/> (all of it for a negative one): the node's <c>design-chat</c>, which the chat

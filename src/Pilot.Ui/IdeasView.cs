@@ -91,7 +91,11 @@ internal sealed partial class IdeasView<TSurface>(Renderer<TSurface> renderer) :
     /// <summary>Whether only the ideas that have a design are listed (the filter 'Has a design', #1185).</summary>
     public bool OnlyHasDesign { get; set; }
 
-    /// <summary>The node's designs (#1185): what Link a design picks from. The host sets them from the Designs page's read; empty where it has none.</summary>
+    /// <summary>
+    /// This window's node's designs only (#1185, PIL1164): what Link a design picks from and what an idea's flight is compared with. The ideas are this node's and <c>design-link</c> goes to
+    /// this node, which can link only designs it holds, so the rows of another node's designs are not given here, and a link to a design opens it on this node. The host sets them from
+    /// the Designs page's read (its own rows); empty where it has none.
+    /// </summary>
     public IReadOnlyList<DesignRow> Designs { get; set; } = [];
 
     /// <summary>Sets <see cref="Designs"/> (null leaves it empty) and returns the view, for a host that builds the page's tree in one expression.</summary>

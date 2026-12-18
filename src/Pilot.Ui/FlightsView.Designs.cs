@@ -6,8 +6,18 @@ namespace Pilot.Ui;
 // The flight's designs (PIL1185): "DSN-3 is now v4; this flight builds v3" with Re-plan on v4, from the one declared notice.
 internal sealed partial class FlightsView<TSurface>
 {
-    /// <summary>The node's designs: what a flight's recorded versions are compared with. The host sets them from the Designs page's read; empty where it has none.</summary>
-    public IReadOnlyList<DesignRow> Designs { get; set; } = [];
+    /// <summary>This window's node's designs: setting them replaces <see cref="DesignLines"/> with lines of this node. Empty where the host has none.</summary>
+    public IReadOnlyList<DesignRow> Designs
+    {
+        get => [.. DesignLines.Where(l => DesignMatch.SameNode(l.Node, null)).Select(l => l.Row)];
+        set => DesignLines = DesignMatch.Here(value);
+    }
+
+    /// <summary>
+    /// Every node's designs, as the Designs page reads them (PIL1164): what a flight's recorded versions are compared with. A flight is compared with the designs of its own node where it
+    /// names one by the local key, and with any node's where it names it by the repo-relative id (<see cref="DesignMatch"/>). Empty where the host has none.
+    /// </summary>
+    public IReadOnlyList<DesignLine> DesignLines { get; set; } = [];
 
     /// <summary>Sets <see cref="Designs"/> (null leaves it empty) and returns the view, for a host that builds the page's tree in one expression.</summary>
     public FlightsView<TSurface> WithDesigns(IReadOnlyList<DesignRow>? designs)
@@ -19,7 +29,7 @@ internal sealed partial class FlightsView<TSurface>
     // One notice a design with a newer version, each with its button (dead while the flight's node is unreachable, "…" while the node has the press).
     private IEnumerable<Layout.Node> DesignNotices(FlightLine line)
     {
-        foreach (var newer in DesignVersionNotice.For(line.Row, Designs))
+        foreach (var newer in DesignVersionNotice.For(line.Row, DesignLines, line.Node))
         {
             var n = newer;
             var label = DesignVersionNotice.ReplanLabel(n);

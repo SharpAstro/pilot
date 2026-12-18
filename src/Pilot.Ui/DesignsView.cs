@@ -454,7 +454,8 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         }
     }
 
-    // The window's choice of target per design (PIL1097): kept in gui-settings.json by the host, never sent to the node.
+    // The window's choice of target per design (PIL1097): kept in gui-settings.json by the host, never sent to the node. Keyed by the line's key (PIL1164,
+    // DesignKeys.Of): DSN-1 of one node and DSN-1 of another are two designs. The key is the bare id for this window's node, so a file saved before the page read the fleet keeps its meaning.
     private readonly Dictionary<string, DesignTargetChoice> _choices = new(StringComparer.Ordinal);
     private string? _customProblem;
 
@@ -1172,7 +1173,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         var when = row.At is { } at ? PageTime.Text(at) : "";
         var repo = row.Repo ?? "";
         // Which version is built (PIL1185): said where the host has the flights to know, so a page with none does not call every design unbuilt.
-        var built = flights is null ? "" : DesignVersionNotice.BuiltText(row, flights);
+        var built = flights is null ? "" : DesignVersionNotice.BuiltText(line, flights);
         var where = Several && line.Node is { } on ? $"on {on.Name}{(line.Away ? ", as last read" : "")}"
             : row.MadeOn is { Length: > 0 } node ? $"made on {node}" : row.RepoId is null && ownNode is { Length: > 0 } own ? $"on {own}" : "";
         // Two lines of one string each: columns of a row squeezed each other's ellipses at a narrow window.
