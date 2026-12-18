@@ -155,23 +155,34 @@ public sealed partial class GhCli
     // A secondary limit is a short pause that has nothing to do with the hourly points, so its reset is unknown (the watch then waits
     // GhBudget.UnknownReset); only the primary limit comes back at the hourly reset.
     private async Task<DateTimeOffset?> ResetOfAsync(string said, CancellationToken cancellationToken, bool alsoCore = false) =>
-        said.Contains("secondary", StringComparison.OrdinalIgnoreCase) ? null : await GraphQlResetAsync(cancellationToken, alsoCore);
+        said.Contains("secondary", StringComparison.OrdinalIgnoreCase) ? null : await GraphQlResetAsync(said, cancellationToken, alsoCore);
 
-    // When GraphQL's points come back: the rate-limit endpoint, which costs no point; null when it cannot say.
-    // With alsoCore (a read that tried REST after GraphQL refused), the earlier of GraphQL's and core's reset: either route answers again then.
-    private async Task<DateTimeOffset?> GraphQlResetAsync(CancellationToken cancellationToken, bool alsoCore = false)
+    // When GraphQL's points come back, from the bucket GitHub enforces (#1305): the node's own held answer says its time in its text (no gh call);
+    // otherwise the GraphQL probe's response headers, never /rate_limit's graphql figure, which is another bucket and was 14 minutes off.
+    // With alsoCore (a read that tried REST after GraphQL refused), the earlier of that and /rate_limit's core reset, the right bucket for REST:
+    // either route answers again then. Null when GitHub cannot say.
+    private async Task<DateTimeOffset?> GraphQlResetAsync(string said, CancellationToken cancellationToken, bool alsoCore = false)
     {
+        DateTimeOffset? graphQl = GhBudget.UntilIn(said);
         try
         {
-            var jq = alsoCore ? "[.resources.graphql.reset, .resources.core.reset] | @tsv" : ".resources.graphql.reset";
-            var (exit, output, _) = await GhAsync(["api", "rate_limit", "--jq", jq], AppContext.BaseDirectory, cancellationToken);
-            var read = output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(t => long.TryParse(t, out var e) ? e : null as long?).ToList();
-            var resets = read.OfType<long>().ToList();
-            return exit == 0 && resets.Count > 0 && resets.Count == read.Count ? DateTimeOffset.FromUnixTimeSeconds(resets.Min()) : null;
+            if (graphQl is null)
+            {
+                // A refused probe exits non-zero but carries the headers on stdout, so read it whatever the exit code was.
+                var (_, probed, _) = await GhAsync([.. GhBudget.ProbeArgs], AppContext.BaseDirectory, cancellationToken);
+                graphQl = GhBudget.ParseProbe(probed)?.ResetAt;
+            }
+            if (!alsoCore)
+            {
+                return graphQl;
+            }
+            var (exit, output, _) = await GhAsync(["api", "rate_limit", "--jq", ".resources.core.reset"], AppContext.BaseDirectory, cancellationToken);
+            DateTimeOffset? core = exit == 0 && long.TryParse(output.Trim(), out var epoch) ? DateTimeOffset.FromUnixTimeSeconds(epoch) : null;
+            return graphQl is { } g && core is { } c ? (g < c ? g : c) : graphQl ?? core;
         }
         catch (Exception ex) when (ex is FlightException or IOException or System.ComponentModel.Win32Exception)
         {
-            return null;
+            return graphQl;
         }
     }
 
