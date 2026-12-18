@@ -158,24 +158,35 @@ public sealed class HeldTokenFleetTests : IDisposable
         (await peers.Single(p => p.Name == "DE7").RepoGitHubReadsAsync(["SharpAstro/alpha"], Ct)).ShouldBeNull("a refused token reads as none");
 
         // An older node: every route it lacks is a 404 with no body.
-        using var older = new TcpListener(IPAddress.Loopback, 0);
-        older.Start();
-        var olderPort = ((IPEndPoint)older.LocalEndpoint).Port;
+        await AnsweredWithAsync("OL7", "404 Not Found", "an older node's 404 reads as none");
+        // A node that knows the token but forbids the read (a 403) reads as none too, as Fleet's mapping of 401, 403 and 404 says.
+        await AnsweredWithAsync("FB7", "403 Forbidden", "a 403 reads as none");
+    }
+
+    /// <summary>
+    /// Holds <paramref name="machine"/> at a loopback listener that answers its one request with <paramref name="status"/> and no body,
+    /// and asks it for a repo GitHub read through the held-token fleet: none, with <paramref name="why"/> said if not.
+    /// </summary>
+    private async Task AnsweredWithAsync(string machine, string status, string why)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var answer = Task.Run(async () =>
         {
-            using var client = await older.AcceptTcpClientAsync(Ct);
+            using var client = await listener.AcceptTcpClientAsync(Ct);
             using var stream = client.GetStream();
             using var reader = new StreamReader(stream);
             while (await reader.ReadLineAsync(Ct) is { Length: > 0 })
             {
                 // The request's lines up to the blank one; each read awaits the socket, bounded by the test's token.
             }
-            await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(), Ct);
+            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), Ct);
         }, Ct);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("OL7", $"127.0.0.1:{olderPort}", "old")); return true; });
-        var old = new HeldTokenFleet(Tokens, () => []).Peers().Single(p => p.Name == "OL7");
+        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant(machine, $"127.0.0.1:{port}", "held")); return true; });
+        var peer = new HeldTokenFleet(Tokens, () => []).Peers().Single(p => p.Name == machine);
 
-        (await old.RepoGitHubReadsAsync(["SharpAstro/alpha"], Ct)).ShouldBeNull("an older node's 404 reads as none");
+        (await peer.RepoGitHubReadsAsync(["SharpAstro/alpha"], Ct)).ShouldBeNull(why);
         await answer.WaitAsync(TimeSpan.FromSeconds(5), Ct);
     }
 }
