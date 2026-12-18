@@ -244,19 +244,33 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
         var id = given.Length is > 0 and <= 100 && given.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ? given : "-";
         // Its initialize went to the node that restarted, so whether it declared roots is not known: the stream it opens asks again, and a client with
         // none answers an error, which leaves the home folder. The folder it had before the restart comes back that way, not by a file kept per id.
-        return _connections.GetOrAdd(id, key => Added(key, roots: true, why: "an id this node did not issue (it restarted?)"));
+        return Connect(id, roots: true, why: "an id this node did not issue (it restarted?)");
     }
 
-    private PersonConnection Added(string id, bool roots, string why)
+    /// <summary>
+    /// The connection held for <paramref name="id"/>, made if there is none. Only the caller whose connection is the one stored evicts the oldest
+    /// (at <see cref="MaxConnections"/>) and writes the log line, so two first calls racing on one id drop one connection and log once (R1.7):
+    /// a <see cref="ConcurrentDictionary{TKey,TValue}"/> factory may run more than once for a key, so nothing with a side effect runs in one.
+    /// </summary>
+    internal PersonConnection Connect(string id, bool roots, string why)
     {
-        if (_connections.Count >= MaxConnections && _connections.Values.OrderBy(c => c.Created).FirstOrDefault() is { } oldest)
+        if (_connections.TryGetValue(id, out var known))
+        {
+            return known;
+        }
+        var made = new PersonConnection(this, id, roots, Time.GetUtcNow());
+        var stored = _connections.GetOrAdd(id, made);
+        if (!ReferenceEquals(stored, made))
+        {
+            return stored;
+        }
+        if (_connections.Count > MaxConnections && _connections.Values.Where(c => c.Id != id).OrderBy(c => c.Created).FirstOrDefault() is { } oldest)
         {
             _connections.TryRemove(oldest.Id, out _);
         }
-        var connection = new PersonConnection(this, id, roots, Time.GetUtcNow());
         logger.LogInformation("mcp: person connection {Id} ({Why}) runs from the home folder {Folder} {Until}", id, why, Home,
             roots ? "until its roots/list answer names a folder" : "(it declared no roots)");
-        return connection;
+        return made;
     }
 
     private async Task<IResult> AnswerPersonAsync(HttpContext context, string message, CancellationToken cancellationToken)
@@ -266,8 +280,7 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
         if (IsInitialize(message))
         {
             // Each initialize is its own connection with its own id; the client sends the id back on every call after it.
-            var made = Added(Guid.NewGuid().ToString("N"), RootsDeclared(message), "initialized");
-            connection = _connections.GetOrAdd(made.Id, made);
+            connection = Connect(Guid.NewGuid().ToString("N"), RootsDeclared(message), "initialized");
             connection.Version = Version;
         }
         else

@@ -80,20 +80,16 @@ public sealed class McpEndpointSession(string cwd, string? socket, string? sessi
         }
         finally
         {
-            bool latest;
             lock (_streamLock)
             {
-                latest = ReferenceEquals(_stream, mine);
-                if (latest)
+                if (ReferenceEquals(_stream, mine))
                 {
                     _stream = null;
                 }
             }
-            // Only the latest stream lets go of the server: a replaced one must not detach the stream that replaced it.
-            if (latest)
-            {
-                await _server.DetachStreamAsync();
-            }
+            // Detached by this stream's own writer: once another stream has attached (a reconnect landing before this detach runs), this does
+            // nothing, so a stream that ended never stops the loop or clears the output of the one that replaced it (R1.6).
+            await _server.DetachStreamAsync(writer);
         }
     }
 

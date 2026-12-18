@@ -45,7 +45,40 @@ public sealed class McpPersonTests : IDisposable
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Written.Add(formatter(state, exception));
     }
 
-    private const string CallStatus = """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"status","arguments":{}}}""";
+    /// <summary>A clock a second later at each read, so connections made one after the other have distinct, ordered creation times.</summary>
+    private sealed class SteppingClock : TimeProvider
+    {
+        private long _ticks = new DateTimeOffset(2026, 12, 18, 0, 0, 0, TimeSpan.Zero).UtcTicks;
+
+        public override DateTimeOffset GetUtcNow() => new(Interlocked.Add(ref _ticks, TimeSpan.TicksPerSecond), TimeSpan.Zero);
+    }
+
+    [Fact]
+    public void AConnectionMadeForAnIdAlreadyHeldEvictsNothingAndANewOneAtTheLimitEvictsOnlyTheOldestAndLogsOnce()
+    {
+        var log = new Lines();
+        var http = new McpHttp(new NodeOptions(Path.Combine(_folder.FullName, "node.sock"), _folder.FullName, McpPort: NodeWire.DefaultMcpPort), _state, log) { Home = _home, Time = new SteppingClock() };
+        var held = Enumerable.Range(0, 256).Select(i => http.Connect($"c{i}", roots: false, why: "test")).ToList();
+        http.ConnectionCount.ShouldBe(256);
+        log.Written.Clear();
+
+        // The same unknown id twice (two first calls after a restart): one connection, one eviction, one log line (R1.7).
+        var first = http.Connect("restarted", roots: true, why: "an id this node did not issue (it restarted?)");
+        var second = http.Connect("restarted", roots: true, why: "an id this node did not issue (it restarted?)");
+
+        second.ShouldBeSameAs(first);
+        http.ConnectionCount.ShouldBe(256);
+        // Only the oldest went: every other connection is still the one held, and taking it again logs nothing.
+        foreach (var kept in held.Skip(1))
+        {
+            http.Connect(kept.Id, roots: false, why: "test").ShouldBeSameAs(kept);
+        }
+        http.ConnectionCount.ShouldBe(256);
+        log.Written.Count(l => l.Contains("person connection restarted", StringComparison.Ordinal)).ShouldBe(1);
+        log.Written.Count(l => l.Contains("person connection", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    private const string CallStatus ="""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"status","arguments":{}}}""";
 
     private static string InitializeWith(string capabilities) =>
         "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":" + capabilities

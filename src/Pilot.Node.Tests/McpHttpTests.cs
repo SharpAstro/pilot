@@ -475,6 +475,36 @@ public sealed class McpHttpTests : IDisposable
         http.SessionFor("se1-a").Server.StreamOpen.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task AStreamThatEndsAfterTheNextAttachedLeavesTheNextOnesNoticesRunning()
+    {
+        // Each notice loop's wait hands over its token, so the test sees which loop runs and whether it was stopped; no clock, no node.
+        var loops = System.Threading.Channels.Channel.CreateUnbounded<CancellationToken>();
+        var session = new Pilot.Commands.McpEndpointSession(Path.GetTempPath(), socket: null, sessionId: null, kept: ["pilot://designs"],
+            pause: ct => { loops.Writer.TryWrite(ct); return Task.Delay(Timeout.InfiniteTimeSpan, ct); });
+        async Task<CancellationToken> NextLoop() => await loops.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(25), TestContext.Current.CancellationToken);
+        var server = session.Server;
+        var a = new StringWriter();
+        var b = new StringWriter();
+
+        await server.AttachStreamAsync(a, TestContext.Current.CancellationToken);
+        var loopA = await NextLoop();
+        // A reconnect attaches stream B before A's detach runs (R1.6): B's attach ends A's loop and starts B's.
+        await server.AttachStreamAsync(b, TestContext.Current.CancellationToken);
+        loopA.IsCancellationRequested.ShouldBeTrue();
+        var loopB = await NextLoop();
+
+        // A's detach now finds B attached and leaves it alone: B's loop runs on and B stays the stream notices go to.
+        await server.DetachStreamAsync(a);
+        loopB.IsCancellationRequested.ShouldBeFalse();
+        server.StreamOpen.ShouldBeTrue();
+
+        // B's own detach does stop it.
+        await server.DetachStreamAsync(b);
+        loopB.IsCancellationRequested.ShouldBeTrue();
+        server.StreamOpen.ShouldBeFalse();
+    }
+
     private static async Task<int> Pilot_RunAsync(NodeHarness node, string[] args, StringWriter said) =>
         await Pilot.Commands.PilotCommand.RunAsync(["--node-socket", node.SocketPath, .. args], node.Folder, said, said, TestContext.Current.CancellationToken);
 

@@ -152,14 +152,33 @@ internal sealed partial class McpServer
         StartNotices();
     }
 
-    /// <summary>The stream closed: ends the notice loop and forgets the output; the subscriptions stay for the next stream.</summary>
-    internal async Task DetachStreamAsync()
+    /// <summary>
+    /// The stream writing to <paramref name="output"/> closed: ends its notice loop and forgets it; the subscriptions stay for the next stream.
+    /// Does nothing when another stream is attached by now (R1.6): a stream that ends after a reconnect already attached the next one must not
+    /// stop that one's loop or clear its output. Only the run and loop seen attached with <paramref name="output"/> are stopped, and the fields
+    /// are cleared only if they still hold it, since a new stream may attach while the stop is awaited.
+    /// </summary>
+    internal async Task DetachStreamAsync(TextWriter output)
     {
-        await StopNoticesAsync();
+        CancellationTokenSource? run;
+        Task? running;
         lock (_noticeLock)
         {
-            _output = null;
-            _run = null;
+            if (!ReferenceEquals(_output, output))
+            {
+                return;
+            }
+            run = _run;
+            running = _notices;
+        }
+        await StopAsync(run, running);
+        lock (_noticeLock)
+        {
+            if (ReferenceEquals(_output, output))
+            {
+                _output = null;
+                _run = null;
+            }
         }
     }
 
@@ -212,11 +231,19 @@ internal sealed partial class McpServer
     private async Task StopNoticesAsync()
     {
         Task? running;
+        CancellationTokenSource? run;
         lock (_noticeLock)
         {
             running = _notices;
+            run = _run;
         }
-        if (_run is { } run)
+        await StopAsync(run, running);
+    }
+
+    /// <summary>Cancels <paramref name="run"/> and waits for <paramref name="running"/>, the loop it drove, to end.</summary>
+    private static async Task StopAsync(CancellationTokenSource? run, Task? running)
+    {
+        if (run is not null)
         {
             await run.CancelAsync();
         }
