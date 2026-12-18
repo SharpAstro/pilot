@@ -198,7 +198,7 @@ public sealed class McpHttpTests : IDisposable
 
         foreach (var (method, listKey, nameKey) in new[] { ("tools/list", "tools", "name"), ("resources/templates/list", "resourceTemplates", "uriTemplate") })
         {
-            var line = $$"""{"jsonrpc":"2.0","id":9,"method":"{{method}}","params":{}}""";
+            var line = $$$"""{"jsonrpc":"2.0","id":9,"method":"{{{method}}}","params":{}}""";
             var (status, body) = await AnswerAsync(Request(line, token));
             status.ShouldBe(StatusCodes.Status200OK);
             var viaStdio = await stdio.AnswerAsync(line, TestContext.Current.CancellationToken);
