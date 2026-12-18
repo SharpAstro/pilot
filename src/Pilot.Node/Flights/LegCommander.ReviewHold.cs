@@ -247,7 +247,7 @@ public sealed partial class LegCommander
     /// </summary>
     private string? DeferredRowsRefusal(FlightRow flight, LegRow leg, string report)
     {
-        if (flight.ReviewRounds is not { Count: > 0 } || string.IsNullOrWhiteSpace(report))
+        if (flight.ReviewRounds is not { Length: > 0 } || string.IsNullOrWhiteSpace(report))
         {
             return null;
         }
