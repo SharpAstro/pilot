@@ -504,19 +504,8 @@ public sealed partial class LegCommander
             check = widened;
         }
         // The test projects the flight's change reaches (#1635 item 1): their reading classes ride along, beside the invariants.
-        // The diff is read off the lock; a failed or unreadable one widens nothing and is no error.
-        string? reachNote = null;
-        var diffText = await OffLockAsync(null, async () => await git.RunAsync(["diff", "-U0", "--no-color", $"{flight.Base}...HEAD"], flight.Worktree, cancellationToken) is { Ok: true } d ? d.Output : "");
-        if (diffText.Length > 0)
-        {
-            var reached = await OffLockAsync(null, () => Task.Run(() => CheckReach.Widen(check, flight.Worktree, diffText), cancellationToken));
-            if (reached.LeftToCi.Count > 0) { reachNote = "left to CI by the reach widening: " + string.Join("; ", reached.LeftToCi); }
-            if (reached.Check != check)
-            {
-                (leg, check) = (leg with { Check = reached.Check }, reached.Check);
-                state.PutLeg(leg);
-            }
-        }
+        var (reachCheck, reachNote) = await ReachAsync(flight, check, cancellationToken);
+        if (reachCheck != check) { (leg, check) = (leg with { Check = reachCheck }, reachCheck); state.PutLeg(leg); }
         // A failed test an earlier round put on the wrong project's filter is dropped and placed again (#1767).
         // The tests left out of the check by the repair and by the fold below are collected together (#1767), then kept on the leg once.
         var leftOut = new List<string>();
