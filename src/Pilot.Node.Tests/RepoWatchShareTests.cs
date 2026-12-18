@@ -245,6 +245,8 @@ public sealed class RepoWatchShareTests : IDisposable
         });
         var peer = AddPeer("AA1", name);
         peer.Reads[Owner + name] = PeerRead(name, issues: new RepoGitHubIssue { Number = 9, Title = "held", Labels = [PilotMarks.Hold] });
+        // Both fly in the repo, so the lowest name reads it: the peer, AA1.
+        peer.Flying = true;
         await FollowAsync();
 
         await Watch().RefreshAsync(Ct);
@@ -433,7 +435,7 @@ public sealed class RepoWatchShareTests : IDisposable
         var watch = Watch();
         await watch.RefreshAsync(Ct);
         _clock.Advance(watch.Interval);
-        peer.Reads[Owner + name] = PeerRead(name, age: TimeSpan.FromSeconds(30));
+        peer.Reads[Owner + name] = PeerRead(name, age: TimeSpan.FromSeconds(1));
 
         await watch.RefreshAsync(Ct);
 

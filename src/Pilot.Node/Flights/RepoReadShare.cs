@@ -3,7 +3,7 @@ using Pilot.Contracts;
 namespace Pilot.Node.Flights;
 
 /// <summary>
-/// The one choice of which node reads a repo from GitHub, for the PR read (<see cref="PrReadShare"/>, #834) and the repo watch's issue, milestone
+/// The one choice of which node reads a repo from GitHub, for the PR read (the PR watch's, #834) and the repo watch's issue, milestone
 /// and idea read (<see cref="RepoReadShare"/>, #1503): among this node and the peers that track the repo, the one flying a flight in it first,
 /// else the lowest machine name. Pure.
 /// </summary>
@@ -15,7 +15,7 @@ public static class ReadShare
     /// <returns>The reader's name: <paramref name="self"/> or one of the trackers.</returns>
     public static string Reader(string self, bool selfFlies, IEnumerable<(string Name, bool Flies)> trackers)
     {
-        var candidates = trackers.Append((Name: self, Flies: selfFlies)).ToList();
+        var candidates = trackers.Prepend((Name: self, Flies: selfFlies)).ToList();
         var pool = candidates.Any(c => c.Flies) ? candidates.Where(c => c.Flies) : candidates;
         return pool.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).First().Name;
     }
