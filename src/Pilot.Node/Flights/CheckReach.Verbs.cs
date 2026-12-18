@@ -306,6 +306,20 @@ public static partial class CheckReach
 
     private static string ClassName(FilterTerms.TypeInfo t) => (t.Ns.Length == 0 ? "" : t.Ns + ".") + t.Chain.Replace('+', '.');
 
+    // How often the token occurs in the text: a class dense in a changed method's words is about it, a long one holding them once is not.
+    private static int Occurrences(string text, string token)
+    {
+        var n = 0;
+        for (var i = text.IndexOf(token, StringComparison.Ordinal); i >= 0; i = text.IndexOf(token, i + token.Length, StringComparison.Ordinal))
+        {
+            n++;
+        }
+        return n;
+    }
+
+    [GeneratedRegex(@"[A-Z][a-z]+|[a-z]+|[A-Z]+(?![a-z])")]
+    private static partial Regex CamelPart();
+
     [GeneratedRegex(@"Trait\s*\(\s*""Category""\s*,\s*(?:""Slow""|[\w.]*\bSlow\b)")]
     private static partial Regex SlowTrait();
 
@@ -327,14 +341,21 @@ public static partial class CheckReach
             return ([], 0);
         }
         var naming = new Regex(string.Join('|', names), RegexOptions.CultureInvariant);
-        var identWords = idents.Count == 0 ? null : new Regex(@"\b(?:" + string.Join('|', idents.Select(Regex.Escape)) + @")\b", RegexOptions.CultureInvariant);
+        // The changed identifiers and their camel-case parts (NotesLegRefusal: Notes, Refusal): a class about the same thing shares a part.
+        var tokens = idents.Concat(idents.SelectMany(i => CamelPart().Matches(i).Select(m => m.Value).Where(p => p.Length >= 4)))
+            .Distinct(StringComparer.Ordinal).ToList();
         string TextOf(FilterTerms.TypeInfo t) => project.Files.FirstOrDefault(f => f.Path == t.File).Text ?? "";
         bool IsSlow(FilterTerms.TypeInfo t, HashSet<FilterTerms.TypeInfo> seen) =>
             seen.Add(t) && (SlowTrait().IsMatch(TextOf(t)) || t.Bases.SelectMany(b => byName[b]).Any(b => IsSlow(b, seen)));
-        var found = project.Types
+        var candidates = project.Types
             .Where(t => !t.Abstract && FilterTerms.Inherited(t, byName, []).Count > 0 && naming.IsMatch(TextOf(t)) && IsSlow(t, []))
-            .Select(t => (Name: ClassName(t), Score: identWords is null ? 0 : identWords.Matches(TextOf(t)).Select(m => m.Value).Distinct(StringComparer.Ordinal).Count()))
+            .Select(t => (Name: ClassName(t), Text: TextOf(t)))
             .GroupBy(x => x.Name, StringComparer.Ordinal).Select(g => g.First())
+            .ToList();
+        // A token every candidate holds (flight, report) says nothing; one few hold (a changed method's own words) says most.
+        var weight = tokens.ToDictionary(k => k, k => Math.Log((double)candidates.Count / Math.Max(1, candidates.Count(c => c.Text.Contains(k, StringComparison.Ordinal)))), StringComparer.Ordinal);
+        var found = candidates
+            .Select(c => (c.Name, Score: tokens.Where(k => weight[k] > 0).Sum(k => weight[k] * Occurrences(c.Text, k)) / Math.Max(1, c.Text.Count(ch => ch == '\n'))))
             .OrderByDescending(x => x.Score).ThenBy(x => x.Name, StringComparer.Ordinal)
             .ToList();
         return ([.. found.Take(MaxSlowClassesPerProject).Select(x => x.Name).Order(StringComparer.Ordinal)], Math.Max(0, found.Count - MaxSlowClassesPerProject));
