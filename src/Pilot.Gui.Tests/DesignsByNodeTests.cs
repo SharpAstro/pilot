@@ -22,7 +22,8 @@ public sealed class DesignsByNodeTests
     private static readonly string De1Dsn1 = DesignKeys.Of(De1, "DSN-1");
 
     private static DesignRow Row(string id, int versions, string title = "A design", string? repoId = null, string? madeOn = null) =>
-        new() { Id = id, RepoId = repoId, Repo = repoId is null ? null : "SharpAstro/tianwen", Title = title, Current = versions, Versions = versions, At = Now.AddHours(-1), MadeOn = madeOn };
+        new() { Id = id, RepoId = repoId, Repo = repoId is null ? null : "SharpAstro/tianwen", Title = title, Current = versions, Versions = versions, At = Now.AddHours(-1), MadeOn = madeOn,
+            IssueRepo = repoId is null ? null : "SharpAstro/tianwen", IssueNumber = repoId is null ? null : 1 };
 
     private static DesignsScreen Screen(params DesignLine[] lines) => new([.. lines.Where(l => l.Node is null or { Here: true }).Select(l => l.Row)], "test", Now) { Lines = lines };
 
@@ -183,7 +184,7 @@ public sealed class DesignsByNodeTests
         designs.Open("DSN-1");
         designs.Choice.ShouldBe(phone, "and its choice did not change this node's");
 
-        designs.SnapshotTargets().Keys.Order().ShouldBe(["DSN-1", De1Dsn1]);
+        designs.SnapshotTargets().Keys.Order(StringComparer.Ordinal).ShouldBe([De1Dsn1, "DSN-1"]);
     }
 
     [Fact]
