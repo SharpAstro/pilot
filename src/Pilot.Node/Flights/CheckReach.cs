@@ -27,7 +27,7 @@ public static partial class CheckReach
     private sealed record Span(string Name, int From, int To);
 
     /// <summary>The test projects a diff reaches and the classes in each that read a changed type, as the unit tests pin them.</summary>
-    public sealed record Reached(string Folder, List<string> Classes, bool HasInvariants);
+    public sealed record Reached(string Folder, List<string> Classes, bool HasInvariants, List<string>? SlowClasses = null, int SlowLeft = 0);
 
     /// <summary>Widens <paramref name="check"/> by the tests the <paramref name="diff"/> (<c>git diff -U0</c> text) reaches in <paramref name="plane"/>.</summary>
     public static Result Widen(string check, string plane, string diff)
@@ -83,6 +83,7 @@ public static partial class CheckReach
     {
         var graph = Graph(plane);
         var changed = ChangedTypes(plane, diff, graph);
+        var verbHits = VerbHits(plane, diff, graph);
         var reached = new List<Reached>();
         foreach (var (test, refs) in graph.OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
         {
@@ -90,8 +91,10 @@ public static partial class CheckReach
             {
                 continue;
             }
-            var types = Closure(test, graph).Where(changed.ContainsKey).SelectMany(p => changed[p]).Distinct(StringComparer.Ordinal).ToList();
-            if (types.Count == 0)
+            var closure = Closure(test, graph);
+            var types = closure.Where(changed.ContainsKey).SelectMany(p => changed[p]).Distinct(StringComparer.Ordinal).ToList();
+            var hits = closure.Where(verbHits.ContainsKey).Select(p => verbHits[p]).ToList();
+            if (types.Count == 0 && hits.Count == 0)
             {
                 continue;
             }
@@ -100,17 +103,23 @@ public static partial class CheckReach
             {
                 continue;
             }
-            var words = new Regex(@"\b(?:" + string.Join('|', types.Select(Regex.Escape)) + @")\b", RegexOptions.CultureInvariant);
             var byName = project.Types.ToLookup(t => t.Simple, StringComparer.Ordinal);
-            var classes = project.Types
-                .Where(t => !t.Abstract && FilterTerms.Inherited(t, byName, []).Count > 0
-                    && project.Files.FirstOrDefault(f => f.Path == t.File) is { } file && words.IsMatch(file.Text))
-                .Select(t => (t.Ns.Length == 0 ? "" : t.Ns + ".") + t.Chain.Replace('+', '.'))
-                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-            var invariants = project.Files.Any(f => InvariantTrait().IsMatch(f.Text));
-            if (classes.Count > 0 || invariants)
+            var classes = new List<string>();
+            if (types.Count > 0)
             {
-                reached.Add(new Reached(folder, classes, invariants));
+                var words = new Regex(@"\b(?:" + string.Join('|', types.Select(Regex.Escape)) + @")\b", RegexOptions.CultureInvariant);
+                classes = project.Types
+                    .Where(t => !t.Abstract && FilterTerms.Inherited(t, byName, []).Count > 0
+                        && project.Files.FirstOrDefault(f => f.Path == t.File) is { } file && words.IsMatch(file.Text))
+                    .Select(t => ClassName(t))
+                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+            }
+            var (slow, slowLeft) = SlowClassesOf(project, byName, hits);
+            classes.RemoveAll(slow.Contains);
+            var invariants = project.Files.Any(f => InvariantTrait().IsMatch(f.Text));
+            if (classes.Count > 0 || invariants || slow.Count > 0)
+            {
+                reached.Add(new Reached(folder, classes, invariants, slow, slowLeft));
             }
         }
         return reached;
@@ -432,6 +441,11 @@ public static partial class CheckReach
             var running = targets.Where(t => t.Projects.Any(p => Key(p).Equals(key, StringComparison.OrdinalIgnoreCase))).ToList();
             var name = Path.GetFileName(key);
             var classes = r.Classes;
+            var slow = r.SlowClasses ?? [];
+            if (r.SlowLeft > 0)
+            {
+                leftToCi.Add($"{name}: {slow.Count + r.SlowLeft} Slow test classes exercise the verbs the change handles, over the cap of {MaxSlowClassesPerProject}, so the check runs the {slow.Count} naming most of the change's identifiers and CI runs the other {r.SlowLeft}");
+            }
             if (classes.Count > MaxClassesPerProject)
             {
                 leftToCi.Add($"{name}: {classes.Count} test classes read a changed type, over the cap of {MaxClassesPerProject}, so the check runs its invariants alone and CI runs the {classes.Count} classes");
@@ -440,18 +454,20 @@ public static partial class CheckReach
             if (running.Count > 0)
             {
                 // One it runs with no filter, or with a Platform runner, is left alone; a filtered VSTest segment gets the classes it lacks ORed in.
-                if (running.Any(t => Filters(t).Count == 0 || RunsPlatform(t)) || classes.Count == 0)
+                if (running.Any(t => Filters(t).Count == 0 || RunsPlatform(t)) || classes.Count + slow.Count == 0)
                 {
                     continue;
                 }
                 var segment = running.First(t => Filters(t).Count > 0);
                 var terms = segment.Terms.Where(t => t.Op == "~" && t.Property == "fullyqualifiedname").Select(t => t.Value).ToList();
-                var lacking = classes.Where(c => !terms.Any(t => (c + ".").Contains(t, StringComparison.OrdinalIgnoreCase))).ToList();
-                if (lacking.Count == 0)
+                bool Lacks(string c) => !terms.Any(t => (c + ".").Contains(t, StringComparison.OrdinalIgnoreCase));
+                var lacking = classes.Where(Lacks).ToList();
+                var lackingSlow = slow.Where(Lacks).ToList();
+                if (lacking.Count + lackingSlow.Count == 0)
                 {
                     continue;
                 }
-                var term = ClassTerm(lacking);
+                var term = string.Join('|', new[] { lacking.Count > 0 ? ClassTerm(lacking) : null, lackingSlow.Count > 0 ? SlowTerm(lackingSlow) : null }.OfType<string>());
                 var first = segment.Segment;
                 var taken = false;
                 widened = InvariantChecks.Rewrite(widened, s =>
@@ -465,9 +481,10 @@ public static partial class CheckReach
                 }, platformTrait: false);
                 continue;
             }
-            if (classes.Count > 0)
+            if (classes.Count > 0 || slow.Count > 0)
             {
-                extra.Add((r.Folder, ClassTerm(classes) + "|Category=" + InvariantChecks.Category));
+                var parts = new[] { classes.Count > 0 ? ClassTerm(classes) : null, slow.Count > 0 ? SlowTerm(slow) : null, "Category=" + InvariantChecks.Category };
+                extra.Add((r.Folder, string.Join('|', parts.OfType<string>())));
             }
             else if (r.HasInvariants)
             {
@@ -497,6 +514,9 @@ public static partial class CheckReach
     // (FullyQualifiedName~Ns.Class.|...) with the Slow tests left out, as one parenthesised term.
     private static string ClassTerm(IEnumerable<string> classes) =>
         "((" + string.Join('|', classes.Select(c => "FullyQualifiedName~" + c + ".")) + ")&Category!=Slow)";
+
+    // Whole classes with their Slow tests: a leg's check runs them as the classes it names run, so they prove the verb the change handles.
+    private static string SlowTerm(IEnumerable<string> classes) => "(" + string.Join('|', classes.Select(c => "FullyQualifiedName~" + c + ".")) + ")";
 
     // The folder the check's last segment runs in, following cd as FilterTerms.Targets does.
     private static string FinalFolder(string check, string plane)
