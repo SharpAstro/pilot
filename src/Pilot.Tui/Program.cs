@@ -695,7 +695,7 @@ while (!stop.IsCancellationRequested)
         terminal.Title = TerminalTitle.Of(page, TerminalTitle.NodeName(page, chat.Node, chrome.Nodes), TerminalTitle.Waiting(cards.Visible(cardsScreen)));
         flights.Jobs = pages.JobRows;
         // The cards panel stands beside the page when there is room beside a usable page, and something to show.
-        // Arranged and cropped to each scroll container and page rect (Console.Lib's painter has no clip); the hit test reads the same tree.
+        // Arranged and cropped to the page and panel rects, and cut nodes of a scroll container kept whole (Console.Lib's painter and input surface clip to the viewport); the hit test reads the same tree.
         // No clear: the cell buffer diffs each frame against the last, and the tree's backgrounds cover every cell.
         arranged = TerminalFrame.Build(railTree, pageTree, cardsOver ? cards.Tree(cardsScreen) : null, columns, rows, CellMeasureContext.PixelAuthored, input.Router.Tooltip, (bar, page), chrome.Gallery.Viewer());
         TerminalFrame.Paint(terminal.HideCaret, () => CellLayout.Paint(terminal, arranged, surface));
