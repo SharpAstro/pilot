@@ -51,14 +51,23 @@ internal sealed record JobLine
     public bool Live => Row.State is JobState.Running or JobState.Queued;
 
     /// <summary>The line as a dump writes it.</summary>
-    public string ToDumpLine()
+    public string ToDumpLine() => ToDumpLine(true);
+
+    /// <summary>Whether the detail beside the state is a time ("since 3m ago" on a paused job).</summary>
+    private bool DetailIsClock => Row.State == JobState.Running && Row.PausedAt is not null;
+
+    /// <summary>The words of the line the clock counts: when it started, how long it has run, and how long it has been paused.</summary>
+    public string ClockWords => $"{Started} | {Took} | {(DetailIsClock ? StateDetail : null)}";
+
+    /// <summary><see cref="ToDumpLine()"/>, or with <paramref name="clock"/> false the line without <see cref="ClockWords"/> (pilot #1443).</summary>
+    public string ToDumpLine(bool clock)
     {
         var shown = Failing is { } failing ? $"{State} · {failing}" : State;
-        if (StateDetail is { } detail)
+        if (StateDetail is { } detail && (clock || !DetailIsClock))
         {
             shown = $"{shown} ({detail})";
         }
-        return (Node is { } node ? $"{node.Name} | " : "") + string.Join(" | ", Id, Command, Row.RunsOn is { } runsOn ? $"{For} ({runsOn})" : For, shown, Started, Took.Length == 0 ? "-" : Took) + (Side is { } side ? $" | {side}" : "") + (Untold ? " | owner not told" : "");
+        return (Node is { } node ? $"{node.Name} | " : "") + string.Join(" | ", new[] { Id, Command, Row.RunsOn is { } runsOn ? $"{For} ({runsOn})" : For, shown }.Concat(clock ? [Started, Took.Length == 0 ? "-" : Took] : [])) + (Side is { } side ? $" | {side}" : "") + (Untold ? " | owner not told" : "");
     }
 
     /// <summary>The jobs in drawing order: running, then queued in the order they wait, then the ended, last ended first.</summary>

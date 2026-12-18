@@ -27,6 +27,9 @@ internal sealed class PageBuilder<TSurface>
     /// <summary>How often a build looks at the clock when nothing else asked.</summary>
     public static readonly TimeSpan Look = TimeSpan.FromSeconds(1);
 
+    /// <summary>How often a page that shows no clock word is looked at when nothing else asked: a node event, an ask or the fleet's look wakes it sooner.</summary>
+    public static readonly TimeSpan NoClockLook = TimeSpan.FromSeconds(5);
+
     /// <summary>How often the fleet's makeup is looked at (grants are a file, the LAN a listener).</summary>
     public static readonly TimeSpan FleetLook = TimeSpan.FromSeconds(5);
 
@@ -51,6 +54,22 @@ internal sealed class PageBuilder<TSurface>
     });
 
     private IReadOnlyDictionary<string, long>? _tokensSeen;
+
+    // How often the clock words of the page last built turn over (null: it shows none), and the turn last declared to the frame schedule.
+    private TimeSpan? _turn;
+    private bool _turnKnown;
+
+    /// <summary>
+    /// Declares how often the shown page's clock words turn over, as the frame schedule's time-driven interval (null: none; pilot #1443). Called on the
+    /// builder's thread when the page's turn changes. The schedule stretches it by what a full frame costs.
+    /// </summary>
+    public Action<TimeSpan?>? DeclareTimeDriven { get; set; }
+
+    /// <summary>
+    /// The interval the frame schedule last drew a time-driven frame at, once stretched for cost (null before one was drawn). An idle page is built no
+    /// more often than it is drawn, so its look follows this and not the bare second.
+    /// </summary>
+    public Func<TimeSpan?>? Pace { get; set; }
 
     private Tuple<FleetPages, FleetScreen>? _built;
     private Tuple<FleetPages, FleetScreen>? _latest;
@@ -162,7 +181,7 @@ internal sealed class PageBuilder<TSurface>
                     var tokensMoved = !ReferenceEquals(tokens, _tokensSeen);
                     var moved = version != seenVersion || tokensMoved;
                     // What is next due: an ask at the least gap, a delta at the gap, nothing at the once-a-second look.
-                    var due = builtAt + (asked ? MinGap : moved ? Gap : Look);
+                    var due = builtAt + (asked ? MinGap : moved ? Gap : IdleLook());
                     if (due > now)
                     {
                         await WaitAsync(due);
@@ -185,7 +204,7 @@ internal sealed class PageBuilder<TSurface>
                     // what it allocated (DE1, 2026-10-30).
                     var shownPage = (PilotPage)Volatile.Read(ref _wanted);
                     if (!asked && !moved && FrameWatch.Whole(shownPage) && Latest is { } last && last.Item1.Cards.Merged.Count == 0
-                        && _frameWatch.Drawn(ask, FrameWatch.Fingerprint(last.Item1, last.Item2, now, shownPage, version, Header(), told: _chrome.Ideas.ToldAt())))
+                        && _frameWatch.Drawn(ask, FrameWatch.Split(last.Item1, last.Item2, now, shownPage, version, Header(), told: _chrome.Ideas.ToldAt()).Whole))
                     {
                         Looked?.Invoke(false);
                         continue;
@@ -214,13 +233,26 @@ internal sealed class PageBuilder<TSurface>
                     var wantedPage = (PilotPage)Volatile.Read(ref _wanted);
                     var lan = FrameWatch.LanLine(_chrome.Flights.Lan, now);
                     var told = _chrome.Ideas.ToldAt();
-                    var worth = _frameWatch.Judge(ask, FrameWatch.Fingerprint(pages, fleetScreen, now, wantedPage, version, Header(), lan, told),
+                    var shown = FrameWatch.Split(pages, fleetScreen, now, wantedPage, version, Header(), lan, told);
+                    var worth = _frameWatch.Judge(ask, shown,
                         () => FrameWatch.Fingerprint(pages, fleetScreen, now, wantedPage, version, Header(withLight: false), lan, told));
+                    if (!_turnKnown || _turn != shown.Turn)
+                    {
+                        (_turn, _turnKnown) = (shown.Turn, true);
+                        DeclareTimeDriven?.Invoke(shown.Turn);
+                    }
+                    _feed.ClockGrain = IdleLook();
                     _frameWatch.Built(_time.GetElapsedTime(buildStarted));
                     if (worth == FrameWatch.Worth.Frame || tokensMoved)
                     {
                         Volatile.Write(ref _built, made);
                         _askFrame(FrameCause.Build);
+                    }
+                    else if (worth == FrameWatch.Worth.TimeDriven)
+                    {
+                        // Only a clock word turned over: the build is Latest, which the next frame draws, and that frame is the schedule's, at the interval its
+                        // cost pacing allows (declared above). Built stays, since a new Built owes a frame at once; the ask is counted for the frame line.
+                        _askFrame(FrameCause.TimeDriven);
                     }
                     else if (worth == FrameWatch.Worth.LightOnly)
                     {
@@ -253,6 +285,21 @@ internal sealed class PageBuilder<TSurface>
                 _fleetWatch.Changed -= Wake;
             }
         }
+    }
+
+    // How long an idle builder sleeps: the page's clock words turn over at _turn, stretched to the interval the frame schedule draws time-driven frames at,
+    // so a page is built no more often than it is drawn; a page with no clock word is looked at every NoClockLook. Before the first build, the bare Look.
+    private TimeSpan IdleLook()
+    {
+        if (!_turnKnown)
+        {
+            return Look;
+        }
+        if (_turn is not { } turn)
+        {
+            return NoClockLook;
+        }
+        return Pace?.Invoke() is { } paced && paced > turn ? paced : turn;
     }
 
     private long Header(bool withLight = true) => FrameWatch.Header(_chrome.Home.Maintenance, _chrome.Autopilot.On, _feed.NewerInstalled, _chrome.Nodes, withLight ? FrameWatch.Light(_chrome.About, _lightShown()) : null, _chrome.Home.Reboot);

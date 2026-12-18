@@ -105,6 +105,20 @@ internal sealed class NodeFeed : IAsyncDisposable
     private readonly Kept<IReadOnlyList<JobLine>> _keptMarkedJobs = new();
 
     /// <summary>
+    /// How long a page that counts from the clock is kept before its clock words are counted again, a second by default. The GUI's page builder sets it to the
+    /// interval its frames are paced at (pilot #1443): an idle page builds no more often than it draws, and a list an event changed is still built at once.
+    /// </summary>
+    public TimeSpan ClockGrain
+    {
+        get => _keptScreen.Grain;
+        set
+        {
+            _keptScreen.Grain = _keptJobs.Grain = _keptCards.Grain = _keptFlights.Grain = _keptRepos.Grain = _keptIdeas.Grain = value;
+            _keptMarkedSessions.Grain = _keptMarkedJobs.Grain = value;
+        }
+    }
+
+    /// <summary>
     /// The sessions page's lines marked with <paramref name="mark"/>, for a window of several nodes, kept while the page and the
     /// mark stand: every look marked every line again, thousands of copies (pilot #1443). In <see cref="SessionLine.Order"/>.
     /// </summary>

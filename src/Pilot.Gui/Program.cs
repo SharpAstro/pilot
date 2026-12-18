@@ -332,10 +332,15 @@ var frameWatch = new FrameWatch(logger);
 // What owes a frame and what each cause changed (FrameDamage): the redraw check asks it, and the loop's frame schedule narrows a frame to the
 // rectangles stated (SdlVulkan.Renderer 9.2, pilot #1443). The frame line says how many frames were narrowed, from the loop's own counts.
 var damage = new FrameDamage(TimeProvider.System);
+// The interval the frame schedule draws time-driven frames at once stretched for cost, as the last frame line read it (ticks; 0 before one was drawn): the page
+// builder's idle look follows it, so a page is built no more often than it is drawn. And the clock-word turn the builder declared, for the loop's own thread to apply.
+long pacedTicks = 0;
+long declaredTurnTicks = 0;
 frameWatch.Narrowing = () =>
 {
     var counts = loop.TakeFrameScheduleCounts();
-    return new NarrowedFrames(counts.FullFrames, counts.NarrowedFrames, counts.NarrowedAreaPixels, (double)width * height);
+    Volatile.Write(ref pacedTicks, counts.TimeDrivenIntervalUsed.Ticks);
+    return new NarrowedFrames(counts.FullFrames, counts.NarrowedFrames, counts.NarrowedAreaPixels, (double)width * height, counts.TimeDrivenFrames, counts.TimeDrivenIntervalUsed);
 };
 // A page built on the render thread is a bug: the builder makes them all. The first is said once, with its stack.
 RenderThread.FirstBuild += text => LogLine($"pilot-gui: {text}");
@@ -352,6 +357,11 @@ void Ask(FrameCause cause)
         return;
     }
     frameWatch.Asked(cause);
+    if (cause == FrameCause.TimeDriven)
+    {
+        // Counted only: the loop arms the time-driven frame itself, at the interval declared to it, paced by what a full frame costs.
+        return;
+    }
     loop.RequestRedraw();
     loop.Wake();
 }
@@ -1357,6 +1367,12 @@ if (feed is not null)
         },
         () => Volatile.Read(ref lightShown), Ask, Say, chrome.Page, cts.Token);
     builder.Tokens = () => spendReads?.Tokens;
+    builder.DeclareTimeDriven = turn =>
+    {
+        Volatile.Write(ref declaredTurnTicks, turn?.Ticks ?? 0);
+        loop.Wake();
+    };
+    builder.Pace = () => Volatile.Read(ref pacedTicks) is > 0 and var ticks ? TimeSpan.FromTicks(ticks) : null;
     _ = builder.Start();
 }
 loop.OnResize = (w, h) =>
@@ -1534,8 +1550,16 @@ void RenderFrame()
         Say($"pilot-gui: selected {screen.Lines[view.Selected].ToDumpLine()}");
     }
 }
+TimeSpan? appliedTurn = null;
 loop.CheckNeedsRedraw = () =>
 {
+    // The shown page's clock words turn over at the interval the builder declared (the frame schedule is told from this thread only).
+    var declared = Volatile.Read(ref declaredTurnTicks) is var turnTicks and > 0 ? TimeSpan.FromTicks(turnTicks) : null as TimeSpan?;
+    if (declared != appliedTurn)
+    {
+        appliedTurn = declared;
+        loop.TimeDrivenInterval = declared;
+    }
     // Asked again after FrameDamage.IdleWhileNothingOwed while nothing below is owed, and at the next refresh while something is (a glyph
     // still being rasterised, a toast fading, a tooltip due). What changes on another thread wakes the loop itself (Redraw), so
     // this bounds only what is polled here: a second launch's hand-off and a font atlas filling, each seen within a quarter
