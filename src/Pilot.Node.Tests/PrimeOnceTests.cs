@@ -154,6 +154,8 @@ public sealed class PrimeOnceTests : LegCommanderTestsBase
         Reads.ShouldBeGreaterThan(first, "a refused read answered nothing: the next sweep reads again");
         _state.Flights().Single().HumanVerification.ShouldBeTrue();
 
+        // A primary refusal holds for UnknownReset even when points are read as left at once (#1305), so GitHub lets the node back in after it.
+        _clock.Advance(GhBudget.UnknownReset + TimeSpan.FromSeconds(1));
         budget.Observe(5000, 5000, _clock.GetUtcNow().AddMinutes(30));
         await _legs.AdvanceAllAsync(Ct);
         var whole = Reads;

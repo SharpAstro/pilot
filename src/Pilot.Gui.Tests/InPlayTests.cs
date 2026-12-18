@@ -259,13 +259,13 @@ public sealed partial class InPlayTests
         inPlay.ShouldContain("jnew");
         inPlay.ShouldNotContain("jold");
         inPlay.ShouldNotContain("jancient");
-        inPlay.ShouldContain("2 finished hidden");
+        HeaderBar.HiddenSaid(view.Tree(Jobs()), "jobs:play-all").ShouldBe("2 finished hidden: click to show everything");
 
         play.ShowEverything();
         var everything = Describe(view.Tree(Jobs()));
         everything.ShouldContain("jold");
         everything.ShouldContain("jancient");
-        everything.ShouldNotContain("finished hidden");
+        HeaderBar.HiddenSaid(view.Tree(Jobs()), "jobs:play-all").ShouldBeNull();
     }
 
     [Fact]

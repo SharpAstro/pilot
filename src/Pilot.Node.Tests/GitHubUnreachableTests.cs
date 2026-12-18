@@ -116,7 +116,7 @@ public sealed class GitHubUnreachableTests : LegCommanderTestsBase
 
     private static GhCli Gh(string said) => new()
     {
-        Runner = (args, _, _) => Task.FromResult(args.Contains("rate_limit") ? (0, "1900000000\n", "") : (1, "", said)),
+        Runner = (args, _, _) => Task.FromResult(GhBudget.IsProbe(args) ? RefusedProbe.Answer() : args.Contains("rate_limit") ? RefusedProbe.CoreAnswer() : (1, "", said)),
         Delay = (_, _) => Task.CompletedTask,
     };
 

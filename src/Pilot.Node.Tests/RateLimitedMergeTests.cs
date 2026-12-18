@@ -297,7 +297,7 @@ public sealed class RateLimitedMergeTests : ReviewTestsBase
             Runner = (args, _, _) =>
             {
                 calls.Add(args);
-                return Task.FromResult(args.Contains("rate_limit") ? (0, "1900000000\n", "") : (1, "", said));
+                return Task.FromResult(GhBudget.IsProbe(args) ? RefusedProbe.Answer() : args.Contains("rate_limit") ? RefusedProbe.CoreAnswer(RefusedProbe.Reset + 1000) : (1, "", said));
             },
             Delay = (_, _) => Task.CompletedTask,
         };

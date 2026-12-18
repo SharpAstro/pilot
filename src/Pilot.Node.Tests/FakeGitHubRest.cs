@@ -36,13 +36,17 @@ internal sealed partial class FakeGitHub
 
     private (int Exit, string Output, string Error) RestAnswer(IReadOnlyList<string> args)
     {
+        if (GhBudget.IsProbe(args))
+        {
+            return RefusedProbe.Answer();
+        }
         if (args is ["pr", ..] or ["issue", ..] or ["api", "graphql", ..])
         {
             return (1, "", GraphQlLimit);
         }
         if (args is ["api", "rate_limit", ..])
         {
-            return (0, args.Contains("[.resources.graphql.reset, .resources.core.reset] | @tsv") ? "1900000000\t1800000000\n" : "1900000000\n", "");
+            return RefusedProbe.CoreAnswer();
         }
         if (args is ["api", "-X", "PUT", var merge, ..] && merge.EndsWith("/merge", StringComparison.Ordinal))
         {
@@ -147,4 +151,20 @@ internal sealed partial class FakeGitHub
             Prs[key] = change(own);
         }
     }
+}
+
+/// <summary>What the GraphQL budget probe (<see cref="GhBudget.ProbeArgs"/>) answers while GitHub refuses: exit 1 with the enforced bucket's headers on stdout (#1305).</summary>
+internal static class RefusedProbe
+{
+    /// <summary>The probe's own reset, a different time from <see cref="CoreReset"/> as on 2026-12-18, when /rate_limit's graphql figure was another bucket's.</summary>
+    public const long Reset = 1_900_000_000;
+
+    /// <summary>/rate_limit's core reset, the REST bucket's.</summary>
+    public const long CoreReset = 1_800_000_000;
+
+    public static (int Exit, string Output, string Error) Answer(long reset = Reset) =>
+        (1, $"HTTP/2.0 403 Forbidden\nX-Ratelimit-Limit: 5000\nX-Ratelimit-Remaining: 0\nX-Ratelimit-Reset: {reset}\nX-Ratelimit-Resource: graphql\nX-Ratelimit-Used: 5000\n\n{{\"errors\":[{{\"type\":\"RATE_LIMITED\"}}]}}", "GraphQL: API rate limit already exceeded");
+
+    /// <summary>/rate_limit asked for the core reset only: the one bucket it is read for.</summary>
+    public static (int, string, string) CoreAnswer(long reset = CoreReset) => (0, $"{reset}\n", "");
 }

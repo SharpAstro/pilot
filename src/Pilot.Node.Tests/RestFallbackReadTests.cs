@@ -41,13 +41,17 @@ public sealed class RestFallbackReadTests
 
         private (int, string, string) Answer(IReadOnlyList<string> args)
         {
+            if (GhBudget.IsProbe(args))
+            {
+                return RefusedProbe.Answer();
+            }
             if (args is ["pr", ..] or ["api", "graphql", ..])
             {
                 return (1, "", graphQl);
             }
             if (args is ["api", "rate_limit", ..])
             {
-                return (0, "1900000000\t1800000000\n", "");
+                return RefusedProbe.CoreAnswer();
             }
             if (args is ["api", var path, ..])
             {
@@ -388,6 +392,29 @@ public sealed class RestFallbackReadTests
         script.Rest.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task AHeldAnswersResetIsReadFromItsTextAndNoProbeIsStarted()
+    {
+        var script = new Script(Held, restRefused: Held);
+        var ex = await Should.ThrowAsync<RateLimitedException>(() => script.Gh.PullRequestOfAsync("o/r", 5, CancellationToken.None));
+        // The held time (2026-11-30 20:00Z) is earlier than core's reset, so it wins; the GraphQL bucket is never asked.
+        ex.ResetAt.ShouldBe(new DateTimeOffset(2026, 11, 30, 20, 0, 0, TimeSpan.Zero));
+        script.Calls.ShouldNotContain(c => GhBudget.IsProbe(c));
+        script.Calls.ShouldNotContain(c => c.Contains("rate_limit") && !c.Contains(".resources.core.reset"));
+    }
+
+    [Fact]
+    public async Task AGitHubRefusalCarriesTheProbesHeaderResetNotRateLimitsGraphQlOne()
+    {
+        var script = new Script(Limit, restRefused: Limit);
+        var ex = await Should.ThrowAsync<RateLimitedException>(() => script.Gh.PullRequestOfAsync("o/r", 5, CancellationToken.None));
+        // Both REST and GraphQL refuse here, so the earlier of the probe's reset and core's: the probe's is the enforced bucket's.
+        script.Calls.ShouldContain(c => GhBudget.IsProbe(c));
+        script.Calls.ShouldNotContain(c => c.Contains("rate_limit") && !c.Contains(".resources.core.reset"));
+        GraphQlReset.ShouldBe(DateTimeOffset.FromUnixTimeSeconds(RefusedProbe.Reset));
+        ex.ResetAt.ShouldBe(CoreReset);
+    }
+
     [Theory]
     [InlineData(Limit)]
     [InlineData("You have exceeded a secondary rate limit")]
@@ -413,5 +440,32 @@ public sealed class RestFallbackReadTests
         var ex = await Should.ThrowAsync<FlightException>(() => script.Gh.PullRequestOfAsync("o/r", 5, CancellationToken.None));
         ex.ShouldNotBeOfType<RateLimitedException>();
         ex.Message.ShouldContain("HTTP 404");
+    }
+
+    [Fact]
+    public async Task ReadBudgetAsyncWritesTheRefusedProbesHeadersIntoTheBudget()
+    {
+        var budget = new GhBudget(TimeProvider.System);
+        var calls = new List<IReadOnlyList<string>>();
+        var read = await GhCli.ReadBudgetAsync((args, _, _) =>
+        {
+            calls.Add(args);
+            return Task.FromResult(RefusedProbe.Answer());
+        }, budget, CancellationToken.None);
+        read.ShouldBeTrue();
+        calls.ShouldHaveSingleItem().ShouldBe(GhBudget.ProbeArgs);
+        var seen = budget.Current;
+        seen.Remaining.ShouldBe(0);
+        seen.Limit.ShouldBe(5000);
+        seen.ResetAt.ShouldBe(GraphQlReset);
+        seen.RefusedUntil.ShouldBe(GraphQlReset);
+    }
+
+    [Fact]
+    public async Task ReadBudgetAsyncLeavesTheBudgetAloneWhenTheProbeSaysNothing()
+    {
+        var budget = new GhBudget(TimeProvider.System);
+        (await GhCli.ReadBudgetAsync((_, _, _) => Task.FromResult((1, "", "boom")), budget, CancellationToken.None)).ShouldBeFalse();
+        budget.Current.Remaining.ShouldBeNull();
     }
 }

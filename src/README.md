@@ -753,7 +753,7 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   `merge_method` and `sha` (the reviewed head), never `gh pr merge`, so a rate-limited GraphQL no longer holds a green PR. The queue decision
   is kept per repo and base: GraphQL's `isMergeQueueEnabled` while it answers, else the last answer, else the base's `merge_queue` rule read
   over REST (`rules/branches/<base>`). Joining a merge queue has no REST form and stays GraphQL, so a queue base still waits for the reset.
-  REST's refusals sort through the same `MergeAnswers` table, and a rate limit is a `RateLimitedException` with its reset. A landed flight's
+  REST's refusals sort through the same `MergeAnswers` table, and a rate limit is a `RateLimitedException` with its reset. The node reads the GraphQL budget and a refusal's reset from a GraphQL response's own X-RateLimit headers, the bucket GitHub enforces. `/rate_limit`'s graphql figure is another bucket that showed room while GraphQL refused (#1305: 1,056 used against 357 in the same minute on 2026-12-18), so only its core figure is read. A landed flight's
   issue is closed over REST (a comment, then `state=closed`) when `gh issue close` is rate limited. `FakeGitHub.RefuseGraphQl()` hands a test
   a real `GhCli` whose GraphQL answers the rate limit (`RestMergeTests`).
 - **GitHub unreachable (#1934).** A gh or git failure that only means GitHub cannot be reached (`GitHubReach.IsUnreachable`: no such host,
@@ -1914,7 +1914,10 @@ The **Fleet** page shows the maintenance mark on each row that answers (nothing 
 The **Fleet** page shows the maintenance mark on each row that answers (nothing for a node not reached, whose last word would read as
 
 The **Background tasks** page (Ctrl+6) is the node's jobs: running first, then those waiting in the order they will
-start, then the ended, last ended first. Each row has the job's command, whom it wakes (the flight and leg, a session,
+start, then the ended, last ended first. Its header counts them as the Flights header does, an icon and a number for
+each (`15 jobs  🔄 4  💤 1  🕓 2`: running, paused, queued, and 🏁 for the finished that In play hides, a click that shows
+everything), with the whole line in words as every count's tooltip and the ? card's row of marks naming the icons; 🔄
+and 🕓 are the rail's own glyphs for a running and a waiting job. Each row has the job's command, whom it wakes (the flight and leg, a session,
 or a terminal), its state with what it is doing, waits on or came to, when it started and how long it ran; a job that
 ended without its owner being told says so. The selected job shows its folder, log and timeout beside the end of its
 output (its last 200 lines, read from the node every 2 s while selected), with **Pause** while it runs and **Resume**
