@@ -753,7 +753,7 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   `merge_method` and `sha` (the reviewed head), never `gh pr merge`, so a rate-limited GraphQL no longer holds a green PR. The queue decision
   is kept per repo and base: GraphQL's `isMergeQueueEnabled` while it answers, else the last answer, else the base's `merge_queue` rule read
   over REST (`rules/branches/<base>`). Joining a merge queue has no REST form and stays GraphQL, so a queue base still waits for the reset.
-  REST's refusals sort through the same `MergeAnswers` table, and a rate limit is a `RateLimitedException` with its reset. A landed flight's
+  REST's refusals sort through the same `MergeAnswers` table, and a rate limit is a `RateLimitedException` with its reset. The node reads the GraphQL budget and a refusal's reset from a GraphQL response's own X-RateLimit headers, the bucket GitHub enforces. `/rate_limit`'s graphql figure is another bucket that showed room while GraphQL refused (#1305: 1,056 used against 357 in the same minute on 2026-12-18), so only its core figure is read. A landed flight's
   issue is closed over REST (a comment, then `state=closed`) when `gh issue close` is rate limited. `FakeGitHub.RefuseGraphQl()` hands a test
   a real `GhCli` whose GraphQL answers the rate limit (`RestMergeTests`).
 - **GitHub unreachable (#1934).** A gh or git failure that only means GitHub cannot be reached (`GitHubReach.IsUnreachable`: no such host,
