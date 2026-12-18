@@ -10,8 +10,10 @@ namespace Pilot.Node.Flights;
 /// </summary>
 /// <remarks>
 /// The budget is the account's, shared by the node, every session and the owner's own gh, so the node's own count (<see cref="GhCallCounter"/>)
-/// can never say what is left: only GitHub's answer can, read from a search that asks <c>rateLimit</c> and from <c>gh api rate_limit</c>
-/// (which costs nothing), each written here by <see cref="Observe"/>.
+/// can never say what is left: only GitHub's answer can, read from a search that asks <c>rateLimit</c> and from the probe
+/// (<see cref="ProbeArgs"/>, a GraphQL query whose response headers are the bucket GitHub enforces), each written here by <see cref="Observe"/>.
+/// <c>gh api rate_limit</c> is never the source: its graphql figure is another bucket (#1305, SE1 2026-12-18: the response said used 1056 resetting
+/// 03:24Z, /rate_limit said used 357 resetting 03:38Z). The probe costs 1 point when answered and none when refused.
 /// </remarks>
 public sealed partial class GhBudget(TimeProvider time)
 {
@@ -27,7 +29,7 @@ public sealed partial class GhBudget(TimeProvider time)
     /// <summary>How much slower a periodic reader goes while less than <see cref="VeryLowShare"/> is left, or the budget is exhausted (held).</summary>
     public const int VeryLowFactor = 4;
 
-    /// <summary>The account's hourly GraphQL points, assumed until <c>gh api rate_limit</c> has said.</summary>
+    /// <summary>The account's hourly GraphQL points, assumed until the probe has said.</summary>
     public const int DefaultLimit = 5000;
 
     /// <summary>How long a refusal holds when GitHub's reset is not known (a secondary limit gives none).</summary>
@@ -37,8 +39,9 @@ public sealed partial class GhBudget(TimeProvider time)
     /// What GitHub last said: points left of the limit, when they come back, when it was read; and a refusal's end, with whether it was the
     /// secondary limit (a short pause that leaves the hourly points alone, so a read of points left neither ends nor lengthens it).
     /// </summary>
+    /// <param name="PrimaryRefusedAt">When the node last saw a primary refusal and the hold it set is not lifted yet (#1305); null otherwise.</param>
     /// <param name="FreedAt">When GitHub last said points were left after a refusal or a read of none, lifting the hold (#1550); null before any.</param>
-    public sealed record Snapshot(int? Remaining, int? Limit, DateTimeOffset? ResetAt, DateTimeOffset? ReadAt, DateTimeOffset? RefusedUntil, bool Secondary = false, DateTimeOffset? FreedAt = null);
+    public sealed record Snapshot(int? Remaining, int? Limit, DateTimeOffset? ResetAt, DateTimeOffset? ReadAt, DateTimeOffset? RefusedUntil, bool Secondary = false, DateTimeOffset? FreedAt = null, DateTimeOffset? PrimaryRefusedAt = null);
 
     private Snapshot _now = new(null, null, null, null, null);
 
@@ -63,6 +66,13 @@ public sealed partial class GhBudget(TimeProvider time)
                     : remaining <= 0 ? resetAt ?? s.RefusedUntil ?? at + UnknownReset : null,
                 Secondary = s.Secondary && s.RefusedUntil is { } still && still > at,
             };
+            // A primary refusal followed within UnknownReset by points left: GitHub enforces a limit this reading does not show (or it was a
+            // burst limit worded as the hourly one), so the hold stays until the refusal + UnknownReset instead of lifting at once (#1305).
+            if (remaining > 0 && !s.Secondary && s.PrimaryRefusedAt is { } refusedAt && s.RefusedUntil is { } held && held > at && at < refusedAt + UnknownReset)
+            {
+                return next with { RefusedUntil = refusedAt + UnknownReset, Secondary = false, PrimaryRefusedAt = refusedAt };
+            }
+            next = next with { PrimaryRefusedAt = remaining > 0 ? null : s.PrimaryRefusedAt };
             // Points left after a refusal, or after a read of none, and no hold now: GitHub let the node back in (#1550).
             var freed = remaining > 0 && next.RefusedUntil is null && (s.RefusedUntil is not null || s.Remaining is <= 0);
             return freed ? next with { FreedAt = at } : next;
@@ -81,6 +91,7 @@ public sealed partial class GhBudget(TimeProvider time)
             : s with
             {
                 Remaining = 0,
+                PrimaryRefusedAt = at,
                 RefusedUntil = resetAt is { } reset && reset > at ? reset : s.ResetAt is { } known && known > at ? known : at + UnknownReset,
                 Secondary = false,
             });
@@ -133,7 +144,84 @@ public sealed partial class GhBudget(TimeProvider time)
 
     /// <summary>Whether a gh call with <paramref name="args"/> spends GraphQL points (and so waits out a refusal).</summary>
     public static bool Spends(IReadOnlyList<string> args) =>
-        args.Count > 0 && (args[0] is "pr" or "issue" or "repo" || args is ["api", "graphql", ..]);
+        !IsProbe(args) && args.Count > 0 && (args[0] is "pr" or "issue" or "repo" || args is ["api", "graphql", ..]);
+
+    /// <summary>
+    /// The probe that reads the budget GitHub enforces: a GraphQL query, answered with its rate-limit headers (<c>--include</c>). It is never held
+    /// (it is how a hold learns its real reset, and a refused call costs no point) and its own refusal is read from its headers, not through <see cref="Saw"/>.
+    /// </summary>
+    public static readonly IReadOnlyList<string> ProbeArgs = ["api", "graphql", "--include", "-f", "query=query{rateLimit{limit remaining used resetAt}}"];
+
+    /// <summary>Whether <paramref name="args"/> are the budget probe (<see cref="ProbeArgs"/>).</summary>
+    public static bool IsProbe(IReadOnlyList<string> args) => args.SequenceEqual(ProbeArgs);
+
+    /// <summary>What GitHub's GraphQL bucket said: points left of the limit, used, and when it resets.</summary>
+    public sealed record Reading(int Remaining, int? Limit, int? Used, DateTimeOffset? ResetAt);
+
+    /// <summary>
+    /// Reads the stdout of <c>gh api graphql --include</c>: a status line, headers (<c>X-Ratelimit-Limit/Remaining/Used/Reset/Resource</c>, names
+    /// in any case, CRLF or LF), a blank line, then the JSON body whose <c>data.rateLimit</c> is the fallback. Headers win. Null when neither says,
+    /// or the headers name a resource other than graphql. Read whatever gh's exit code was: a refusal carries the headers too.
+    /// </summary>
+    public static Reading? ParseProbe(string stdout)
+    {
+        if (string.IsNullOrWhiteSpace(stdout))
+        {
+            return null;
+        }
+        var text = stdout.Replace("\r\n", "\n");
+        var split = text.IndexOf("\n\n", StringComparison.Ordinal);
+        var head = split < 0 ? text : text[..split];
+        var body = split < 0 ? "" : text[(split + 2)..];
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var lines = head.Split('\n');
+        if (lines.Length > 0 && lines[0].StartsWith("HTTP/", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var line in lines.Skip(1))
+            {
+                if (line.IndexOf(':') is > 0 and var colon)
+                {
+                    headers[line[..colon].Trim()] = line[(colon + 1)..].Trim();
+                }
+            }
+        }
+        else
+        {
+            body = text;
+        }
+        if (headers.TryGetValue("X-Ratelimit-Resource", out var resource) && !resource.Equals("graphql", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        if (headers.TryGetValue("X-Ratelimit-Remaining", out var left) && int.TryParse(left, CultureInfo.InvariantCulture, out var remaining))
+        {
+            return new Reading(
+                remaining,
+                headers.TryGetValue("X-Ratelimit-Limit", out var l) && int.TryParse(l, CultureInfo.InvariantCulture, out var limit) ? limit : null,
+                headers.TryGetValue("X-Ratelimit-Used", out var u) && int.TryParse(u, CultureInfo.InvariantCulture, out var used) ? used : null,
+                headers.TryGetValue("X-Ratelimit-Reset", out var r) && long.TryParse(r, CultureInfo.InvariantCulture, out var epoch) ? DateTimeOffset.FromUnixTimeSeconds(epoch) : null);
+        }
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == System.Text.Json.JsonValueKind.Object
+                && data.TryGetProperty("rateLimit", out var rate) && rate.ValueKind == System.Text.Json.JsonValueKind.Object
+                && rate.TryGetProperty("remaining", out var rem) && rem.TryGetInt32(out var bodyRemaining))
+            {
+                return new Reading(
+                    bodyRemaining,
+                    rate.TryGetProperty("limit", out var lim) && lim.TryGetInt32(out var bl) ? bl : null,
+                    rate.TryGetProperty("used", out var usd) && usd.TryGetInt32(out var bu) ? bu : null,
+                    rate.TryGetProperty("resetAt", out var at) && at.ValueKind == System.Text.Json.JsonValueKind.String
+                        && DateTimeOffset.TryParse(at.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var br) ? br : null);
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+        return null;
+    }
 
     /// <summary>
     /// The answer to give instead of starting gh with <paramref name="args"/>, while a refusal holds; null when it may start.
