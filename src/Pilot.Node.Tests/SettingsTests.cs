@@ -797,7 +797,7 @@ public sealed class SettingsTests : IDisposable
 
         var output = new StringWriter();
         var code = await NodeSetupCommand.RunAsync(Path.Combine(_root, "n.sock"), data, null, null, null, true, Path.Combine(_root, "pilot-node.exe"),
-            output, TextWriter.Null, Ct, checkOnly: true, setupFor: SetupFor);
+            output, TextWriter.Null, Ct, checkOnly: true, setupFor: (options, _) => SetupFor(options));
 
         code.ShouldBe(0);
         made.ShouldNotBeNull("--check reads the checklist through the setup it was given");
@@ -852,7 +852,7 @@ public sealed class SettingsTests : IDisposable
         };
 
         var code = await NodeSetupCommand.RunAsync(Path.Combine(_root, "n.sock"), data, null, null, null, true, Path.Combine(_root, "pilot-node.exe"),
-            new StringWriter(), TextWriter.Null, Ct, setupFor: SetupFor);
+            new StringWriter(), TextWriter.Null, Ct, setupFor: (options, _) => SetupFor(options));
 
         code.ShouldBe(0);
         string.Join(", ", runs.Values.Keys).ShouldBe(Autostart.Name, "the start at logon went to the fake Run values, and only the node's");

@@ -439,7 +439,7 @@ public static class CommandCallersMiddleware
             try
             {
                 var callers = context.RequestServices.GetRequiredService<CommandCallers>();
-                if (context.Request.Path.Value == NodeWire.McpRoute)
+                if (context.Request.Path.Value is NodeWire.McpRoute or NodeWire.McpBuddyRoute)
                 {
                     // Counted by McpHttp under the session's name, which only it knows.
                 }

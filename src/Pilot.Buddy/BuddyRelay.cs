@@ -4,38 +4,6 @@ using Pilot.Contracts;
 
 namespace Pilot.Buddy;
 
-/// <summary>One call the watchtower's MCP server relays to the running buddy: the tool (<c>say</c>, <c>point</c>, <c>state</c>, <c>sleep</c>) and its arguments.</summary>
-public sealed record BuddyCall(string Tool, string? Text = null, string? Urgency = null, string? Card = null)
-{
-    public const string Say = "say";
-    public const string Point = "point";
-    public const string State = "state";
-    public const string Sleep = "sleep";
-
-    /// <summary>The memory report (managed heap, private bytes, atlas, swapchain, mirror): offered as <c>buddy_memory</c>.</summary>
-    public const string Memory = "memory";
-
-    /// <summary>Opens the settings card: sent by <c>pilot-buddy settings</c>, not offered to the watchtower.</summary>
-    public const string Settings = "settings";
-}
-
-/// <summary>What the buddy answers a call with; <paramref name="Ok"/> false is a refusal the tool reports as an error.</summary>
-public sealed record BuddyAnswer(bool Ok, string Text)
-{
-    /// <summary>What every tool answers when no buddy listens on this desktop.</summary>
-    public const string NoBuddyText = "no buddy on this desktop";
-
-    /// <summary>The answer when no buddy listens: said at once, nothing waits.</summary>
-    public static BuddyAnswer NoBuddy { get; } = new(true, NoBuddyText);
-}
-
-/// <summary>The road from the MCP server to the buddy: a named pipe in production, the relay itself in a test.</summary>
-public interface IBuddyLink
-{
-    /// <summary>Relays <paramref name="call"/> and returns the buddy's answer, or <see cref="BuddyAnswer.NoBuddy"/> when none listens.</summary>
-    Task<BuddyAnswer> CallAsync(BuddyCall call, CancellationToken cancellationToken);
-}
-
 /// <summary>
 /// The running buddy's end of the channel: what the watchtower says, points at or settles reaches the <see cref="BuddyModel"/> through here, so
 /// it shows in the attention or trouble bubble of DSN-2 v5 by its urgency (no screen of its own). Pure: no thread, no clock but the

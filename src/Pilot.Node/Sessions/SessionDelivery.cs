@@ -78,6 +78,33 @@ public partial class ClaudeCliDelivery(IClaudeAgents agents, string relayFolder,
     /// </summary>
     public string? RosterFile { get; init; }
 
+    /// <summary>
+    /// Writes a session's MCP config again (session name, its folder, the file) when the file its recorded <c>--mcp-config</c> names is
+    /// gone: the node prunes token files of sessions with no row left, and a resume must not meet a missing one (#1385).
+    /// </summary>
+    public Action<string, string, string>? RestoreMcpConfig { get; init; }
+
+    private void RestoreMcp(ResumeRequest request)
+    {
+        if (RestoreMcpConfig is null || request.StartOptions is not { Count: > 0 } options)
+        {
+            return;
+        }
+        var at = options.ToList().IndexOf("--mcp-config");
+        if (at < 0 || at + 1 >= options.Count || File.Exists(options[at + 1]))
+        {
+            return;
+        }
+        try
+        {
+            RestoreMcpConfig(request.Name ?? "", request.Cwd, options[at + 1]);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // claude then says the file is missing, as it would have.
+        }
+    }
+
     /// <summary>How long a stopped session's process may take to go.</summary>
     private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(20);
 
@@ -186,6 +213,7 @@ public partial class ClaudeCliDelivery(IClaudeAgents agents, string relayFolder,
         {
             SessionRoster.Mark(RosterFile, request.SessionId);
         }
+        RestoreMcp(request);
         var args = ResumeArguments(request);
         var run = await RunResumeAsync(args, request, cancellationToken);
         for (var attempt = 1; run.ExitCode != 0 && IsTransientConfigRead(run.Output + run.Error) && attempt <= ConfigRetries; attempt++)

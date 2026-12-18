@@ -88,6 +88,28 @@ public sealed class SessionMcpConfigTests : IDisposable
     }
 
     [Fact]
+    public void WithHttpTheWatchtowersConfigNamesTheBuddyAsAnHttpEntryAtTheBuddyRouteAndAWorkersHasNone()
+    {
+        var repo = Repo(null, null);
+        var data = Path.Combine(_root, "data");
+        var entry = new McpHttpEntry("http://127.0.0.1:47732/mcp", "se1-watchtower", "tok.en", "http://127.0.0.1:47732/mcp/buddy");
+
+        var watchtower = SessionMcpConfig.Ensure(data, "/opt/pilot", null, repo, buddyExe: "/opt/pilot-buddy", http: entry);
+        var worker = SessionMcpConfig.Ensure(data, "/opt/pilot", null, repo, http: entry with { Session = "se1-worker" });
+        // No cat installed beside the node: no buddy entry at all, whatever the route.
+        var noCat = SessionMcpConfig.Ensure(data, "/opt/pilot", null, repo, http: entry with { Session = "se1-other" });
+
+        ServerNames(watchtower).ShouldBe(["pilot", "buddy"]);
+        var buddy = JsonNode.Parse(File.ReadAllText(watchtower)).ShouldNotBeNull()["mcpServers"].ShouldNotBeNull()["buddy"].ShouldNotBeNull();
+        buddy["type"].ShouldNotBeNull().GetValue<string>().ShouldBe("http");
+        buddy["url"].ShouldNotBeNull().GetValue<string>().ShouldBe("http://127.0.0.1:47732/mcp/buddy");
+        buddy["headers"].ShouldNotBeNull()["Authorization"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bearer tok.en");
+        buddy["command"].ShouldBeNull();
+        ServerNames(worker).ShouldBe(["pilot"]);
+        ServerNames(noCat).ShouldBe(["pilot"]);
+    }
+
+    [Fact]
     public void TheBuddyIsFoundOnlyWhenItsBinaryIsBesideTheNode()
     {
         var folder = Directory.CreateDirectory(Path.Combine(_root, "bin")).FullName;
