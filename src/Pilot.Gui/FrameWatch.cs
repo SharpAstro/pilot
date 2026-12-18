@@ -102,10 +102,10 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
         void Add(string? line) => hash.Add(line, StringComparer.Ordinal);
         hash.Add(header);
         // The rail's tasks and ideas glyphs and their hover, and the cards panel: beside every page.
-        var (glyph, said) = PilotChrome<DIR.Lib.RgbaImage>.JobsGlyph(pages.Jobs, now);
+        var (glyph, said) = PilotChrome<RgbaImage>.JobsGlyph(pages.Jobs, now);
         Add(glyph);
         Add(said);
-        (glyph, said) = PilotChrome<DIR.Lib.RgbaImage>.IdeasGlyph(pages.Ideas);
+        (glyph, said) = PilotChrome<RgbaImage>.IdeasGlyph(pages.Ideas);
         Add(glyph);
         Add(said);
         Panel(ref hash, pages.Cards, pages.PullRequests?.Row, pages.Ideas, now);
@@ -370,7 +370,7 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
             hash.Add(card.Detail, StringComparer.Ordinal);
             hash.Add(card.Link, StringComparer.Ordinal);
             // The row's "stale 5 h" (#736) is counted from the clock, so it moves the fingerprint as the hour turns.
-            hash.Add(CardsView<DIR.Lib.RgbaImage>.StaleMark(card, now, CardsView<DIR.Lib.RgbaImage>.DefaultStaleCardAfter), StringComparer.Ordinal);
+            hash.Add(CardsView<RgbaImage>.StaleMark(card, now, CardsView<RgbaImage>.DefaultStaleCardAfter), StringComparer.Ordinal);
             foreach (var choice in card.Choices)
             {
                 hash.Add(choice.Label, StringComparer.Ordinal);

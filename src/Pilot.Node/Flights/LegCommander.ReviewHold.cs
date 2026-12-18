@@ -145,6 +145,23 @@ public sealed partial class LegCommander
     internal static string LegHoldingReason(string leg) => $"the {leg} leg is making the review's fixes";
 
     /// <summary>
+    /// The hold's reason for <paramref name="leg"/> of <paramref name="code"/>, read from the leg (#1939): a planned leg held for an unblocker
+    /// flight that has not landed waits for that flight, so the words name it; any other leg is making the review's fixes.
+    /// </summary>
+    internal string HoldReasonOfLeg(string code, string leg)
+    {
+        if (state.Legs(code).FirstOrDefault(l => l.Name == leg) is { State: LegState.Planned, Report: { } report } && report.StartsWith(HeldForUnblockerLead, StringComparison.Ordinal))
+        {
+            var unblocker = new string([.. report[HeldForUnblockerLead.Length..].TakeWhile(char.IsLetterOrDigit)]);
+            if (unblocker.Length > 0 && state.Flights().FirstOrDefault(f => string.Equals(f.Code, unblocker, StringComparison.OrdinalIgnoreCase)) is { State: not FlightState.Landed } other)
+            {
+                return $"the {leg} leg waits for {other.Code} to land before it makes the review's fixes";
+            }
+        }
+        return LegHoldingReason(leg);
+    }
+
+    /// <summary>
     /// A leg started on a flight in a holding pattern is what the hold waits on: its reason and its <c>By</c> name the leg, so the
     /// hold says what it really waits on, and its watch covers the wait (no timeout card rings while it flies).
     /// </summary>
@@ -152,12 +169,13 @@ public sealed partial class LegCommander
     {
         if (FlightOf(Verbs.FlightTarget(code)).Holding is { } hold)
         {
+            reason ??= HoldReasonOfLeg(code, leg);
             // A review-notes leg on its way answers the cards that asked for one (#1435: c32402 stayed open with the leg planned).
             if (leg.StartsWith(ReviewNotesLeg, StringComparison.Ordinal))
             {
                 state.CloseCardsAbout(Verbs.FlightTarget(code), $"{leg} is planned for the notes", NotesUnmadeKind, ReviewNotesCapKind);
             }
-            var held = Record(code, f => f with { Holding = hold with { Reason = reason ?? LegHoldingReason(leg), By = leg } });
+            var held = Record(code, f => f with { Holding = hold with { Reason = reason, By = leg } });
             // A holding flight has no PR-ready card to close for the wait (#1400): a Handled line says the PR merges once the leg lands.
             if (held is { PullRequest: not null } && state.OpenLegs(code).Count > 0)
             {
@@ -238,6 +256,24 @@ public sealed partial class LegCommander
         }
         return $"{flight.Code}/{leg.Name} leaves {(missing.Count == 1 ? "a note" : "notes")} of its review without an end: {string.Join("; ", missing.Select(p => $"{p.Id}: {p.Text}"))}. "
             + "Give each a row under a `## Earlier points` heading and finish again: `| " + missing[0].Id + " | addressed | file:line |` for a note made, or `| " + missing[0].Id + " | deferred: another repo | owner/name: why |` (or `| " + missing[0].Id + " | deferred: owner decision | why |`) for one that waits.";
+    }
+
+    /// <summary>
+    /// Null when a leg's finish done may go on past its `deferred: another repo` rows (pilot #1976, PDF662): each row for a point of the flight's
+    /// reviews must be one the merge can route, by the same helper (<see cref="DeferredRoutes.Unroutable"/>), so a repo that does not exist is
+    /// corrected by the worker now and not found at the merge. It asks on every done finish, including a leg that finished before the last
+    /// passed review's verdict, whose report the merge would never read: that is intended (the issue's Done-when), a row is corrected when written.
+    /// </summary>
+    private string? DeferredRowsRefusal(FlightRow flight, LegRow leg, string report)
+    {
+        if (flight.ReviewRounds is not { Length: > 0 } || string.IsNullOrWhiteSpace(report))
+        {
+            return null;
+        }
+        var ctx = new DeferredRoutes.Context(github, flight.RepoPath, flight.Code, flight.PullRequest, flights.Repos);
+        return DeferredRoutes.Unroutable(ctx, ReviewFollowUp.LegDeferred(flight.ReviewRounds, [report]), flight.RepoFollowUps) is { } why
+            ? $"{flight.Code}/{leg.Name}'s report defers a point it cannot route: {why}"
+            : null;
     }
 
     /// <summary>

@@ -87,6 +87,43 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
     }
 
     [Fact]
+    public async Task AHoldingFlightWhoseLegIsHeldForAnUnblockerSaysWhatItWaitsForAndSaysMakingFixesAgainOnceTheLegStarts()
+    {
+        _legs.Models = new RoleModels(null);
+        await FlyingParser();
+        _state.PutFlight(Holder with { Holding = new FlightHolding { Reason = LegCommander.LegHoldingReason("parser"), Since = DateTimeOffset.UnixEpoch, By = "parser" } });
+
+        var code = (await Unblocker()).Made.ShouldNotBeNull();
+
+        var reason = Holder.Holding.ShouldNotBeNull().Reason;
+        reason.ShouldContain(code);
+        reason.ShouldNotContain("making the review's fixes");
+        FlightWaiting.HoldingText(Holder).ShouldBe($"holding: {reason}");
+
+        _state.PutFlight(_state.Flights().Single(f => f.Code == code) with { State = FlightState.Landed });
+        await _flights.ReleaseLandedConnectionsAsync(Ct);
+        await _legs.AdvanceAllAsync(Ct);
+
+        L("parser").State.ShouldBe(LegState.Flying);
+        Holder.Holding.ShouldNotBeNull().Reason.ShouldBe(LegCommander.LegHoldingReason("parser"));
+    }
+
+    [Fact]
+    public async Task TheHoldLookNamesTheUnblockerOfAPlannedHeldLegUntilItLandsAndOtherwiseSaysMakingFixes()
+    {
+        await FlyingParser();
+        var code = (await Unblocker()).Made.ShouldNotBeNull();
+
+        // The path of HoldForLeg with no reason: the leg is planned with a held line, so the hold waits for the unblocker.
+        _legs.HoldReasonOfLeg("TIA1", "parser").ShouldContain(code);
+        _legs.HoldReasonOfLeg("TIA1", "parser").ShouldNotContain("making the review's fixes");
+        _legs.HoldReasonOfLeg("TIA1", "no-such-leg").ShouldBe(LegCommander.LegHoldingReason("no-such-leg"));
+
+        _state.PutFlight(_state.Flights().Single(f => f.Code == code) with { State = FlightState.Landed });
+        _legs.HoldReasonOfLeg("TIA1", "parser").ShouldBe(LegCommander.LegHoldingReason("parser"));
+    }
+
+    [Fact]
     public async Task AnUnblockerThatAlreadyWaitsForTheHolderIsRefusedBeforeAnythingChanges()
     {
         await FlyingParser();

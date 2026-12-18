@@ -41,7 +41,7 @@ public sealed class TerminalTitleTests
     public void ADismissedCardNotYetClosedIsNotCounted()
     {
         var cards = Cards(3);
-        var view = new CardsView<DIR.Lib.RgbaImage>(new DIR.Lib.RgbaImageRenderer(10, 10));
+        var view = new CardsView<RgbaImage>(new DIR.Lib.RgbaImageRenderer(10, 10));
         view.NoteDismissed(cards.Open.First(c => c.Id == "y0"));
 
         Title(PilotPage.Home, null, Filter(), view.Visible(cards)).ShouldBe("(2) pilot · Home · DE1");

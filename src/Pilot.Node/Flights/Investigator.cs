@@ -696,8 +696,9 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         return null;
     }
 
-    // The issue outcome's why names a flight of this node made during the run, in the subject's repo or another repo of this node (#1768): when it has no Unblocks yet and the subject has
-    // a flying leg, the leg is held for it as --unblocks would have (#1721). A refusal is said in the Handled line and never refuses the outcome.
+    // The issue outcome's why names a flight of this node made during the run (#1768): when it has no Unblocks yet and the subject has
+    // a flying leg, the leg is held for it as --unblocks would have (#1721), but only (#1939) for a flight of the subject's own repo and a leg
+    // that was started before the run with a worker that is stuck; a leg started again during the run, a working worker or another repo's flight holds nothing. A refusal is said in the Handled line and never refuses the outcome.
     private async Task<string?> HoldForNamedUnblockerAsync(InvestigationRun run, string why, CancellationToken cancellationToken)
     {
         if (HoldForUnblocker is not { } hold || !run.Target.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal)
@@ -714,6 +715,26 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             return null;
         }
         var target = $"{subject.Code}/{leg.Name}";
+        // #1939: the node holds on the words only when the two would wait on each other (#1721): a flight of the leg's own repo, and a leg stuck
+        // since before the run. Anything else is held only by flight create --unblocks.
+        if (!string.Equals(unblocker.Repo, subject.Repo, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Did not hold {target} for {unblocker.Code}: {unblocker.Code} is a fix in {unblocker.Repo}, not {subject.Repo}: only flight create --unblocks holds a leg for another repo";
+        }
+        if (leg.StartedAt is not { } startedAt)
+        {
+            return $"Did not hold {target} for {unblocker.Code}: the leg has no recorded start, so the node cannot tell it was stuck before this run";
+        }
+        if (startedAt >= run.StartedAt)
+        {
+            return $"Did not hold {target} for {unblocker.Code}: it was started again during this run";
+        }
+        if (leg.WorkerJob is { } workerJob
+            && state.Sessions().FirstOrDefault(s => s.Id == workerJob) is { } workerRow && SessionPick.IsLive(workerRow)
+            && workerRow.State == SessionState.Working && !string.Equals(workerRow.Reported, global::Pilot.Node.Sessions.ReportBook.Blocked, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Did not hold {target} for {unblocker.Code}: its worker is working";
+        }
         try
         {
             var said = await hold(target, unblocker.Code, cancellationToken);

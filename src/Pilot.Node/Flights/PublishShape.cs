@@ -44,6 +44,7 @@ public static partial class PublishShape
         var any = false;
         var all = false;
         var projects = new List<string>();
+        var each = new List<PackedStep>();
         foreach (var line in Commands(text))
         {
             if (OnBuild().IsMatch(line))
@@ -61,9 +62,19 @@ public static partial class PublishShape
                 all = true;
             }
             projects.AddRange(named);
+            each.Add(new PackedStep(named, SetsTrue(line[pack.Index..])));
         }
-        return new PackSteps(any, all, projects);
+        return new PackSteps(any, all, projects, each);
     }
+
+    // The properties a command line sets to true: -p:, /p:, -property: or --property:, as MSBuild reads them (any case,
+    // several in one switch split by ; or ,).
+    private static string[] SetsTrue(string line) =>
+    [.. SetSwitch().Matches(line)
+        .SelectMany(m => m.Groups[1].Value.Split([';', ','], StringSplitOptions.RemoveEmptyEntries))
+        .Select(pair => pair.Split('=', 2))
+        .Where(kv => kv.Length == 2 && kv[1].Trim('\'', '"').Equals("true", StringComparison.OrdinalIgnoreCase))
+        .Select(kv => kv[0].Trim())];
 
     // A workflow's lines that can run something: no comments, no step names, and a shell line continued with \, ` or ^ joined
     // to the lines it continues on.
@@ -213,6 +224,9 @@ public static partial class PublishShape
     [GeneratedRegex(@"[^\s""'=]+\.(?:cs|fs|vb)proj\b", RegexOptions.IgnoreCase)]
     private static partial Regex ProjectFile();
 
+    [GeneratedRegex(@"(?:^|\s)(?:--?|/)(?:p|property):(\S+)", RegexOptions.IgnoreCase)]
+    private static partial Regex SetSwitch();
+
     [GeneratedRegex(@"GeneratePackageOnBuild\s*=\s*true\b", RegexOptions.IgnoreCase)]
     private static partial Regex OnBuild();
 
@@ -234,12 +248,21 @@ public static partial class PublishShape
 
 /// <summary>
 /// What a publish workflow packs (<see cref="PublishShape.Packs"/>): whether it packs at all, whether every packable project, and
-/// the project files it names.
+/// the project files it names, and, per pack step, the properties it sets to true (pilot #1958: a DebugTwin pack step makes the
+/// project's second, conditioned package id).
 /// </summary>
-public sealed record PackSteps(bool Any, bool All, IReadOnlyList<string> Projects)
+public sealed record PackSteps(bool Any, bool All, IReadOnlyList<string> Projects, IReadOnlyList<PackedStep>? Each = null)
 {
+    /// <summary>Whether a pack step names <paramref name="path"/> (by file name, as <see cref="Names"/>) and sets <paramref name="property"/> to true.</summary>
+    public bool Sets(string path, string property) =>
+        (Each ?? []).Any(step => step.Sets.Contains(property, StringComparer.OrdinalIgnoreCase)
+            && step.Projects.Any(p => string.Equals(Path.GetFileName(p.Replace('\\', '/')), Path.GetFileName(path.Replace('\\', '/')), StringComparison.OrdinalIgnoreCase)));
+
     /// <summary>Whether <paramref name="path"/> (a project's path in the repo) is one the workflow names: by its file name, as a step
     /// run from another directory names it by a path of its own.</summary>
     public bool Names(string path) =>
         Projects.Any(p => string.Equals(Path.GetFileName(p.Replace('\\', '/')), Path.GetFileName(path.Replace('\\', '/')), StringComparison.OrdinalIgnoreCase));
 }
+
+/// <summary>One pack step of a publish workflow: the project files it names and the properties it sets to true.</summary>
+public sealed record PackedStep(IReadOnlyList<string> Projects, IReadOnlyList<string> Sets);
