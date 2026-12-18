@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Pilot.Buddy;
 using Pilot.Commands;
 using Pilot.Contracts;
 
@@ -47,6 +48,16 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
     /// <summary>Tests only: called after each round of the notice loop.</summary>
     internal Action? NoticeTicked { get; set; }
 
+    /// <summary>The deadline the cat's pipe gets, as the cat's stdio server gives it.</summary>
+    internal static readonly TimeSpan BuddyDeadline = TimeSpan.FromSeconds(3);
+
+    /// <summary>Tests only: the road to the cat, in place of its named pipe.</summary>
+    internal IBuddyLink? BuddyLink { get; init; }
+
+    private IBuddyLink _pipeLink => BuddyLink ?? (_pipe ??= new PipeBuddyLink(BuddyPipeName.Current, BuddyDeadline, Time));
+
+    private IBuddyLink? _pipe;
+
     private readonly McpStreamStore _store = new(options.DataFolder);
 
     private readonly Lazy<byte[]> _secret = new(() => LoadSecret(options.DataFolder));
@@ -56,6 +67,9 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
 
     /// <summary>The URL a session's config names.</summary>
     public string Url => $"http://127.0.0.1:{options.McpPort.ToString(System.Globalization.CultureInfo.InvariantCulture)}{NodeWire.McpRoute}";
+
+    /// <summary>The URL the watchtower's config names for the cat's tools.</summary>
+    public string BuddyUrl => $"http://127.0.0.1:{options.McpPort.ToString(System.Globalization.CultureInfo.InvariantCulture)}{NodeWire.McpBuddyRoute}";
 
     /// <summary>Whether this node serves the endpoint: a port to serve it on was given and could be bound.</summary>
     public bool Serving { get; internal set; }
@@ -113,6 +127,37 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
             _store.SetVersion(name, Version);
         }
         var reply = await SessionFor(name).AnswerAsync(message, cancellationToken);
+        return reply is null ? Results.StatusCode(StatusCodes.Status202Accepted) : Results.Text(reply, "application/json", Encoding.UTF8);
+    }
+
+    /// <summary>
+    /// Answers one POST on the cat's route (PIL1385): the same gate as <see cref="AnswerAsync"/>, then only the session whose row is the watchtower's is
+    /// served (found by its row's role, never by its name); any other valid token gets 403 and a log line. The five buddy tools are
+    /// <see cref="BuddyMcpServer"/>'s, relayed to the running cat over its pipe; with no cat listening a call answers "no buddy on this desktop" at once.
+    /// </summary>
+    public async Task<IResult> AnswerBuddyAsync(HttpContext context, CancellationToken cancellationToken)
+    {
+        if (Gate(context, out var name) is { } refused)
+        {
+            return refused;
+        }
+        var row = state.Sessions().Where(s => s.Name == name).OrderBy(s => s.Archived).ThenByDescending(s => s.StartedAt).FirstOrDefault();
+        if (row is not { Role: SessionRole.Watchtower })
+        {
+            logger.LogWarning("mcp: refused the buddy's tools to session {Session}: its row is not the watchtower's", name);
+            return Refused(context, Results.StatusCode(StatusCodes.Status403Forbidden));
+        }
+        string message;
+        using (var reader = new StreamReader(context.Request.Body, Encoding.UTF8))
+        {
+            message = await reader.ReadToEndAsync(cancellationToken);
+        }
+        if (message.TrimStart().StartsWith('['))
+        {
+            return Refused(context, Results.BadRequest("one JSON-RPC message per request"));
+        }
+        context.RequestServices.GetService<CommandCallers>()?.CountLan($"mcp {name} buddy");
+        var reply = await new BuddyMcpServer(_pipeLink).HandleAsync(message, cancellationToken);
         return reply is null ? Results.StatusCode(StatusCodes.Status202Accepted) : Results.Text(reply, "application/json", Encoding.UTF8);
     }
 

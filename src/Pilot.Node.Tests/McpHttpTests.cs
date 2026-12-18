@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Pilot.Buddy;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Node.Lib.Hosting;
@@ -90,6 +91,96 @@ public sealed class McpHttpTests : IDisposable
         {
             tools.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).ShouldContain("flight_create");
         }
+    }
+
+    private sealed class FakeBuddyLink(BuddyAnswer? answer = null) : IBuddyLink
+    {
+        public List<BuddyCall> Calls { get; } = [];
+
+        public Task<BuddyAnswer> CallAsync(BuddyCall call, CancellationToken cancellationToken)
+        {
+            Calls.Add(call);
+            return Task.FromResult(answer ?? new BuddyAnswer(true, "the cat is up and said it"));
+        }
+    }
+
+    private McpHttp BuddyHttp(IBuddyLink link) =>
+        new(new NodeOptions(Path.Combine(_folder.FullName, "node.sock"), _folder.FullName, McpPort: NodeWire.DefaultMcpPort), _state, NullLogger<McpHttp>.Instance) { BuddyLink = link };
+
+    private void PutRow(string id, string name, SessionRole role) => _state.PutSession(new SessionRow
+    {
+        Id = id, SessionId = id + "-0000-4000-8000-000000000000", Name = name, Kind = SessionKind.Background, Cwd = _folder.FullName,
+        Role = role, State = SessionState.Working, StartedAt = DateTimeOffset.UnixEpoch, ContextTokens = 1_000, ContextWindow = 200_000, SpendWeighted = 0,
+    });
+
+    private static async Task<(int Status, string Body)> BuddyAnswerAsync(McpHttp http, DefaultHttpContext context)
+    {
+        var result = await http.AnswerBuddyAsync(context, TestContext.Current.CancellationToken);
+        await result.ExecuteAsync(context);
+        context.Response.Body.Position = 0;
+        return (context.Response.StatusCode, new StreamReader(context.Response.Body).ReadToEnd());
+    }
+
+    [Fact]
+    public async Task TheWatchtowersTokenListsTheFiveBuddyToolsAndACallReachesTheLinkWithItsArguments()
+    {
+        PutRow("aa000000", "se1-watchtower", SessionRole.Watchtower);
+        var link = new FakeBuddyLink();
+        var http = BuddyHttp(link);
+        var token = http.TokenFor("se1-watchtower");
+
+        var (status, body) = await BuddyAnswerAsync(http, Request("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""", token));
+        status.ShouldBe(StatusCodes.Status200OK);
+        using (var tools = JsonDocument.Parse(body))
+        {
+            tools.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString())
+                .ShouldBe(["buddy_say", "buddy_point", "buddy_state", "buddy_sleep", "buddy_memory"]);
+        }
+
+        (status, body) = await BuddyAnswerAsync(http, Request("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"buddy_say","arguments":{"text":"CI is red","urgency":"urgent"}}}""", token));
+        status.ShouldBe(StatusCodes.Status200OK);
+        link.Calls.ShouldBe([new BuddyCall(BuddyCall.Say, "CI is red", "urgent", null)]);
+        using var reply = JsonDocument.Parse(body);
+        reply.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString().ShouldBe("the cat is up and said it");
+    }
+
+    [Fact]
+    public async Task AWorkersValidTokenIsRefusedOnTheBuddyRouteAndTheLinkIsNeverCalled()
+    {
+        PutRow("bb000000", "se1-pil1385-endpoint", SessionRole.Worker);
+        PutRow("aa000000", "se1-watchtower", SessionRole.Watchtower);
+        var link = new FakeBuddyLink();
+        var http = BuddyHttp(link);
+
+        (await BuddyAnswerAsync(http, Request("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""", http.TokenFor("se1-pil1385-endpoint")))).Status.ShouldBe(StatusCodes.Status403Forbidden);
+        // A name with no row at all is no watchtower either, and the gate's own refusals apply as on /mcp.
+        (await BuddyAnswerAsync(http, Request("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""", http.TokenFor("se1-ghost")))).Status.ShouldBe(StatusCodes.Status403Forbidden);
+        (await BuddyAnswerAsync(http, Request("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""", token: null))).Status.ShouldBe(StatusCodes.Status401Unauthorized);
+        (await BuddyAnswerAsync(http, Request("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""", http.TokenFor("se1-watchtower"), origin: "http://evil.example"))).Status.ShouldBe(StatusCodes.Status403Forbidden);
+        (await BuddyAnswerAsync(http, Request("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""", http.TokenFor("se1-watchtower"), remote: IPAddress.Parse("192.168.1.20")))).Status.ShouldBe(StatusCodes.Status403Forbidden);
+        link.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task WithNoCatListeningACallAnswersNoBuddyOnThisDesktopAtOnce()
+    {
+        PutRow("aa000000", "se1-watchtower", SessionRole.Watchtower);
+        var http = BuddyHttp(new FakeBuddyLink(BuddyAnswer.NoBuddy));
+
+        var (status, body) = await BuddyAnswerAsync(http, Request("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"buddy_state","arguments":{}}}""", http.TokenFor("se1-watchtower")));
+
+        status.ShouldBe(StatusCodes.Status200OK);
+        using var reply = JsonDocument.Parse(body);
+        reply.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString().ShouldBe("no buddy on this desktop");
+    }
+
+    [Fact]
+    public void TheGateOpensTheBuddyRouteOnTheMcpPortFromLoopbackOnly()
+    {
+        var port = NodeWire.DefaultMcpPort;
+        NodeApp.Classify(NodeWire.McpBuddyRoute, "POST", port, IPAddress.Loopback, port).ShouldBe(NodeRouteAccess.Open);
+        NodeApp.Classify(NodeWire.McpBuddyRoute, "POST", port, IPAddress.Parse("192.168.1.20"), port).ShouldBe(NodeRouteAccess.ThisMachineOnly);
+        NodeApp.Classify(NodeWire.McpBuddyRoute, "POST", 47731, IPAddress.Loopback, port).ShouldBe(NodeRouteAccess.ThisMachineOnly);
     }
 
     [Fact]

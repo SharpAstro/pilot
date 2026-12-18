@@ -108,7 +108,11 @@ public static partial class SessionMcpConfig
         };
         if (buddyExe is { Length: > 0 })
         {
-            servers[BuddyServerName] = new JsonObject { ["command"] = buddyExe, ["args"] = new JsonArray("mcp") };
+            // With http the node serves the cat's tools itself (PIL1385) under the same name, so the tools stay mcp__buddy__buddy_*; with stdio, or for an
+            // entry with no buddy route, it is still pilot-buddy mcp.
+            servers[BuddyServerName] = http is { BuddyUrl: { Length: > 0 } buddyUrl } endpoint
+                ? new JsonObject { ["type"] = "http", ["url"] = buddyUrl, ["headers"] = new JsonObject { ["Authorization"] = $"Bearer {endpoint.Token}" } }
+                : new JsonObject { ["command"] = buddyExe, ["args"] = new JsonArray("mcp") };
         }
         var declared = Declared(repoPath);
         if (declared.Count > 0)
@@ -203,5 +207,5 @@ public static partial class SessionMcpConfig
     private static string Safe(string name) => new([.. name.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '-')]);
 }
 
-/// <summary>Pilot's MCP server as the node serves it over HTTP (#1385), for one session: the URL, the session's name and its token.</summary>
-public sealed record McpHttpEntry(string Url, string Session, string Token);
+/// <summary>Pilot's MCP server as the node serves it over HTTP (#1385), for one session: the URL, the session's name and its token; <paramref name="BuddyUrl"/> is where the watchtower reaches the cat's tools (PIL1385).</summary>
+public sealed record McpHttpEntry(string Url, string Session, string Token, string? BuddyUrl = null);
