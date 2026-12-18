@@ -594,6 +594,45 @@ public sealed record DesignRenderPicture
     public string? Path { get; init; }
 }
 
+/// <summary>The most a <c>design-files</c> answer carries (PIL1164): renders past these are left out and named, never the document, the prototype or its screens.</summary>
+public static class DesignFileCaps
+{
+    /// <summary>Bytes of render PNGs in one answer, 8 MB.</summary>
+    public const int RenderBytes = 8 * 1024 * 1024;
+
+    /// <summary>Render PNGs in one answer.</summary>
+    public const int RenderFiles = 64;
+}
+
+/// <summary>One file of a <c>design-files</c> answer: its path relative to the version's or draft's folder, with <c>/</c>, and its bytes.</summary>
+public sealed record DesignFileEntry
+{
+    public required string Path { get; init; }
+
+    public required byte[] Bytes { get; init; }
+}
+
+/// <summary>A <c>design-files</c> answer (PIL1164): the files of a version or the draft as bytes, with the hash of the set.</summary>
+public sealed record DesignFileSet
+{
+    /// <summary>The design's shown id.</summary>
+    public required string Design { get; init; }
+
+    /// <summary>The version the files belong to; null for the draft.</summary>
+    public int? Version { get; init; }
+
+    /// <summary>The hash over the sorted paths and bytes of every file the set holds, those left out by the caps included, so a held hash tells a change.</summary>
+    public required string Sha256 { get; init; }
+
+    /// <summary>True when the caller's held hash is this one; <see cref="Files"/> is then empty.</summary>
+    public bool Unchanged { get; init; }
+
+    public DesignFileEntry[] Files { get; init => field = value ?? []; } = [];
+
+    /// <summary>The paths left out because of <see cref="DesignFileCaps"/>.</summary>
+    public string[] NotSent { get; init => field = value ?? []; } = [];
+}
+
 /// <summary>A <c>design-renders</c> answer (PIL1186).</summary>
 public sealed record DesignRenders
 {

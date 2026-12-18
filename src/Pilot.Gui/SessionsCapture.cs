@@ -71,7 +71,7 @@ internal static class SessionsCapture
     /// <param name="openFlight">The code of the flight whose page the Flights page shows in place of its table.</param>
     public static SessionsView<RgbaImage> Render(RgbaImageRenderer renderer, SessionsScreen screen, float dpiScale = 1f, bool canSay = false,
         FlightsScreen? flights = null, PilotPage page = PilotPage.Sessions, CardsScreen? cards = null, JobsScreen? jobs = null, string? openFlight = null, ReposScreen? repos = null, bool inPlay = false, IReadOnlyList<MachineLine>? machines = null,
-        string? hover = null, FlightsViewMode? flightsView = null, string? select = null, PullRequestsScreen? pullRequests = null, string? layers = null, bool night = false, string? fold = null, SpendSnapshot? spend = null, string spendWindow = "today", IReadOnlyList<SummaryRow>? summaries = null, RGBAColor32? accent = null, DesignsScreen? designs = null, string? openDesign = null, ChatPage? designChat = null)
+        string? hover = null, FlightsViewMode? flightsView = null, string? select = null, PullRequestsScreen? pullRequests = null, string? layers = null, bool night = false, string? fold = null, SpendSnapshot? spend = null, string spendWindow = "today", IReadOnlyList<SummaryRow>? summaries = null, RGBAColor32? accent = null, DesignsScreen? designs = null, string? openDesign = null, ChatPage? designChat = null, IReadOnlyList<NodeMark>? nodes = null)
     {
         // The Standard palette built for this desktop accent while the frame is drawn; Night ignores it.
         using var accentScope = Pilot.Ui.Palette.StandardForCapture(accent);
@@ -95,6 +95,10 @@ internal static class SessionsCapture
         chrome.Flights.CanCommand = canSay;
         chrome.Jobs.CanCommand = canSay;
         chrome.Cards.CanTell = canSay;
+        if (nodes is not null)
+        {
+            chrome.Nodes.Choices = nodes;
+        }
         chrome.Show(page);
         // A file's spend: the Spend page's window and the flight page's per-leg figures.
         var spendScreen = spend is null ? null : SpendScreen.From(spend, spendWindow, screen.Source, screen.AsOf);
@@ -212,10 +216,10 @@ internal static class SessionsCapture
     /// <summary>Renders one frame to <paramref name="pngPath"/> and its rows to <c>&lt;pngPath&gt;.rows.txt</c>; returns the dump's path.</summary>
     public static string Write(SessionsScreen screen, string pngPath, int width, int height, bool canSay = false,
         FlightsScreen? flights = null, PilotPage page = PilotPage.Sessions, CardsScreen? cards = null, JobsScreen? jobs = null, string? openFlight = null, ReposScreen? repos = null,
-        IReadOnlyList<MachineLine>? machines = null, string? hover = null, FlightsViewMode? flightsView = null, string? select = null, PullRequestsScreen? pullRequests = null, string? layers = null, bool night = false, string? fold = null, SpendSnapshot? spend = null, string spendWindow = "today", IReadOnlyList<SummaryRow>? summaries = null, RGBAColor32? accent = null, DesignsScreen? designs = null, string? openDesign = null, ChatPage? designChat = null)
+        IReadOnlyList<MachineLine>? machines = null, string? hover = null, FlightsViewMode? flightsView = null, string? select = null, PullRequestsScreen? pullRequests = null, string? layers = null, bool night = false, string? fold = null, SpendSnapshot? spend = null, string spendWindow = "today", IReadOnlyList<SummaryRow>? summaries = null, RGBAColor32? accent = null, DesignsScreen? designs = null, string? openDesign = null, ChatPage? designChat = null, IReadOnlyList<NodeMark>? nodes = null)
     {
         using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
-        Render(renderer, screen, canSay: canSay, flights: flights, page: page, cards: cards, jobs: jobs, openFlight: openFlight, repos: repos, machines: machines, hover: hover, flightsView: flightsView, select: select, pullRequests: pullRequests, layers: layers, night: night, fold: fold, spend: spend, spendWindow: spendWindow, summaries: summaries, accent: accent, designs: designs, openDesign: openDesign, designChat: designChat);
+        Render(renderer, screen, canSay: canSay, flights: flights, page: page, cards: cards, jobs: jobs, openFlight: openFlight, repos: repos, machines: machines, hover: hover, flightsView: flightsView, select: select, pullRequests: pullRequests, layers: layers, night: night, fold: fold, spend: spend, spendWindow: spendWindow, summaries: summaries, accent: accent, designs: designs, openDesign: openDesign, designChat: designChat, nodes: nodes);
         if (Path.GetDirectoryName(Path.GetFullPath(pngPath)) is { } folder)
         {
             Directory.CreateDirectory(folder);
@@ -281,9 +285,9 @@ internal static class SessionsCapture
 
     /// <summary>The Designs page's rows: a line a design, or the open design's page as it dumps.</summary>
     internal static string DesignsDump(DesignsScreen designs, string? open) =>
-        open is not null && designs.Open is { } page && page.Detail.Row.Id == open
+        open is not null && designs.Open is { } page && page.Is(open)
             ? page.ToDump()
-            : string.Join('\n', designs.Rows.Select(r => $"{r.Id} | {r.Title} | {(r.Current is { } v ? "v" + v : "no version")} | {r.Repo}"));
+            : string.Join('\n', designs.Lines.Select(l => $"{(l.Node is { } n ? n.Name + " " : "")}{l.Row.Id} | {l.Row.Title} | {(l.Row.Current is { } v ? "v" + v : "no version")} | {l.Row.Repo}"));
 
     /// <summary>One line per row, in drawing order, the fields as shown.</summary>
     public static string RowsText(SessionsScreen screen)

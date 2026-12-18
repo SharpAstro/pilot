@@ -736,7 +736,8 @@ internal sealed class PilotChrome<TSurface>
         }
     }
 
-    // What a click on an event's toast opens: the flight, the job's page, the design.
+    // What a click on an event's toast opens: the flight, the job's page, the design. A design's subject is its line's key (the node's key and the id, bare for this
+    // window's node), so a click opens the design of the node the toast names, not a DSN-1 of another.
     private Action OpenerOf(PilotEvent e) => e.Kind switch
     {
         PilotEventKind.FlightLanded => () => { Show(PilotPage.Flights); Flights.OpenDetail(e.Subject); },
@@ -2058,6 +2059,7 @@ internal sealed class PilotChrome<TSurface>
                     Chat.Render(rect);
                     break;
                 case PageKey when Page == PilotPage.Ideas:
+                    // This window's node's rows only (PIL1164): the ideas and Link a design are this node's, and design-link goes to the node that holds the design.
                     Ideas.Designs = designs?.Rows ?? [];
                     Ideas.Render(ideas ?? IdeasScreen.Empty, rect);
                     break;
@@ -2089,7 +2091,7 @@ internal sealed class PilotChrome<TSurface>
                     PullRequests.Render((pullRequests ?? new PullRequestsScreen(null, screen.Source, screen.AsOf)) with { OpenCards = cards?.Open ?? [] }, rect);
                     break;
                 case PageKey when Page == PilotPage.Flights:
-                    Flights.Designs = designs?.Rows ?? [];
+                    Flights.DesignLines = designs?.Lines ?? [];
                     Flights.Render(flights ?? new FlightsScreen([], screen.Source, screen.AsOf), rect);
                     break;
                 case PageKey when Page == PilotPage.Sessions:

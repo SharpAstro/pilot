@@ -291,7 +291,10 @@ var spendReads = new SpendReads(client, Redraw);
 chrome.Spend.OnWindow = window => spendReads.Ask(window, feed.Screen(DateTimeOffset.UtcNow).Source, force: true);
 // The Designs page: the list and an open design read through the node's designs and design-show commands, as the GUI reads them. Its prototype is played in
 // this terminal's own cells (a node of the page's tree), so there are no renders to decode.
-var designReads = new DesignReads(client, Who, Redraw);
+// Every node's designs, each read on its own; another node's design opens from files it sends into tui-designs (PIL1164).
+var designCache = new DesignFileCache(Path.Combine(NodeSocket.DefaultDataFolder, "tui-designs"));
+_ = Task.Run(designCache.Sweep);
+var designReads = new DesignReads(client, Who, Redraw) { Filter = chrome.Nodes, Clients = clients, Cache = designCache };
 chrome.Designs.OnOpen = id => designReads.AskDesign(id, null, force: true);
 chrome.Designs.OnVersion = (id, number) => designReads.AskDesign(id, number, force: true);
 // The chat with the designer under the cell view: the open design's chat feed followed while the page is open, what is typed sent as design-say. A terminal has no picture to paste.
@@ -468,6 +471,7 @@ sessions.OnConnect = node => Connect(node.Where, node.Name);
 jobs.OnConnect = node => Connect(node.Where, node.Name);
 flights.OnConnect = node => Connect(node.Where, node.Name);
 cards.OnConnect = node => Connect(node.Where, node.Name);
+chrome.Designs.OnConnect = node => Connect(node.Where, node.Name);
 // Forget, from the Settings page's held grant or an unreached Fleet row alike: the token is dropped and the fleet stops
 // watching that endpoint (a node still heard on the LAN is known again at the next look). Its rows turn watch-only on
 // the next draw: the steerable set is read again at once, not at the 5 s look.
@@ -625,7 +629,7 @@ while (!stop.IsCancellationRequested)
         {
             if (chrome.Designs.OpenId is { } openDesign)
             {
-                designReads.AskDesign(openDesign, designReads.Page?.Detail.Row.Id == openDesign ? designReads.Page.Version : null);
+                designReads.AskDesign(openDesign, designReads.Page is { } shownPage && shownPage.Is(openDesign) ? shownPage.Version : null);
             }
         }
         if (page == PilotPage.Flights && chrome.Flights.OpenCode is { } openCode)

@@ -52,10 +52,10 @@ internal sealed partial class DesignsView<TSurface>
     internal static bool NeedsMilestone(DesignRow row) => row.Ideas().Length > 0 && row.Builds.Length == 0;
 
     /// <summary>The flights built from the version <paramref name="version"/> of the design <paramref name="design"/> on the screen, oldest first.</summary>
-    internal static FlightRow[] BuiltFrom(DesignsScreen? screen, DesignRow design, int version) => DesignReads.BuiltOf(screen?.Flights, design, version);
+    internal static FlightRow[] BuiltFrom(DesignsScreen? screen, DesignRow design, int version, NodeMark? node = null) => DesignReads.BuiltOf(screen?.Flights, design, version, node);
 
     /// <summary>The flight of that version that is still in the air (not landed), or null: while there is one the node refuses a second build.</summary>
-    internal static FlightRow? InTheAir(DesignsScreen? screen, DesignRow design, int version) => BuiltFrom(screen, design, version).LastOrDefault(f => f.State != FlightState.Landed);
+    internal static FlightRow? InTheAir(DesignsScreen? screen, DesignRow design, int version, NodeMark? node = null) => BuiltFrom(screen, design, version, node).LastOrDefault(f => f.State != FlightState.Landed);
 
     /// <summary>The open milestones the idea of <paramref name="row"/> can be planned into: those of its repo, newest first.</summary>
     internal static MilestoneRow[] MilestonesFor(DesignsScreen? screen, DesignRow row)
@@ -72,7 +72,7 @@ internal sealed partial class DesignsView<TSurface>
     /// </summary>
     public bool Build()
     {
-        if (_buildScreen?.Open is not { Version: { } version } page || OnBuild is null || Building || InTheAir(_buildScreen, page.Detail.Row, version) is not null)
+        if (_buildScreen?.Open is not { Version: { } version } page || OnBuild is null || Building || InTheAir(_buildScreen, page.Detail.Row, version, page.Node) is not null)
         {
             return false;
         }
@@ -157,12 +157,12 @@ internal sealed partial class DesignsView<TSurface>
             // A page too narrow for the button beside the title and the chip has it as the document's first line instead (PIL1191).
             yield return Layout.Builder.HStack(button).WithGap(6f).RowH(26f);
         }
-        var built = BuiltFrom(_buildScreen, row, version);
+        var built = BuiltFrom(_buildScreen, row, version, page.Node);
         foreach (var flight in built.OrderByDescending(f => f.CreatedAt).Take(3))
         {
             yield return BuiltLine(flight);
         }
-        if (InTheAir(_buildScreen, row, version) is not null)
+        if (InTheAir(_buildScreen, row, version, page.Node) is not null)
         {
             yield break;
         }
@@ -207,11 +207,15 @@ internal sealed partial class DesignsView<TSurface>
     /// <summary>The Build this version button for the back row (PIL1191), after the version chip: one height, the same Presses feedback. Null with no version, or while a flight of it flies.</summary>
     private Layout.Node? BuildButton(DesignPage page)
     {
-        if (page.Version is not { } version || InTheAir(_buildScreen, page.Detail.Row, version) is not null)
+        if (page.Version is not { } version || InTheAir(_buildScreen, page.Detail.Row, version, page.Node) is not null)
         {
             return null;
         }
         var row = page.Detail.Row;
+        if (_awayNode is { } away && _awayId == row.Id)
+        {
+            return Layout.Builder.Button(BuildLabel, Layout.ButtonKind.Standard, static () => { }, UiThemes.Current, disabledReason: $"{away.Name} is away: the build goes to the node the design is on, once it answers").WAuto().HFixed(BackRowH);
+        }
         var target = NeedsRepo(row) ? "in the repo you pick" : NeedsMilestone(row) ? $"its idea {row.Ideas()[0]}, in the milestone you pick" : $"in {row.Repo}";
         return StartPresses.Button(BuildKey, BuildKey,
             () => Layout.Builder.Button(BuildLabel, Layout.ButtonKind.Standard, () => Build(), UiThemes.Current,

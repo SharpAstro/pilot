@@ -1011,9 +1011,25 @@ local key: the folder `<data>/designs/DSN-<n>/` and the id older records, links 
 `pilot://designs/{id}` URIs, and the Designs page take either shape on the node that holds the design and show the repo-relative id
 where it has one (`pilot design show` prints `TIA-DSN3 (DSN-1 on SE1)`). A `TIA-DSN3` that this node does not hold is asked of the
 other nodes this machine holds grants for, and the answer names the node that has it, and any that did not answer; a bare `DSN-<n>`
-is never asked elsewhere, since it means another design on another node. A design with no repo listed beside another node's mirrored
-design says its node. A card's id (`TIA2123c1`) is a different shape on purpose: the flight code ends in digits that part it from the
+is never asked elsewhere, since it means another design on another node. A design with no repo, which exists on one node only, says its node
+wherever it is listed, beside a mirrored design or not. A card's id (`TIA2123c1`) is a different shape on purpose: the flight code ends in digits that part it from the
 `c`, while a design id has only the repo's letters, so the dash (`TIA-DSN3`, never `TIADSN3`) parts them.
+
+**The Designs page reads every node (PIL1164).** A design lives on the node that made it until it is published with a repo: a published
+version goes to its GitHub issue and `docs/designs/<n>` on the default branch, ids come from the repo, and every node mirrors them, so only a
+design with no repo lives on one node, and the page says which. The window reads `designs` from this node and from each node it holds a grant
+for, each at its own pace (15 s), and merges them into one list, newest first, one row per design: a design listed by its maker and by a mirror
+is one row (the maker's while it answers, else a mirror's from a node that answers, else the maker's as last read). Each row names its node, and
+a node pill narrows the list as on Flights; starting a design stays on this window's node. A node that is away, has no grant (the page offers
+**Connect**), refused it, is too old for the verb or was never read is said on the page, never shown as "No designs yet", and its designs stay
+listed as last read, marked so. Another node's design is opened from its files, fetched with `design-files` into `gui-designs` beside
+`gui-settings.json` (by node, then id) and kept 30 days; a version never changes, so it is fetched once, and the draft is asked with the hash held.
+A design is named in the window by its line's key: the bare id for this window's node, `<node key>/<id>` for another's. That key names the open
+design, its chat and its commands, and keys the sizes a person chose per design in `gui-settings.json`, so a file saved before the fleet is read
+keeps its meaning with no migration. Everything else that looks a design up by its id asks which node: the toast of a published version
+(one per design, naming its node, a click opening that node's design; a node answering for the first time or a row changing between the maker's and
+a mirror's raises none), a flight's "DSN-3 is now v4" notice and "built in v3 (PIL1185)" (a flight is compared with its own node's design where it
+names the local key, with any node's where it names the repo-relative id, `DesignMatch`), while the Ideas page and its Link a design stay this node's.
 
 **Designs and ideas (PIL1185).** A design and an idea are linked many to many with `pilot design link DSN-<n> <idea>` and
 `pilot design unlink`; each shows the other on its page. A flight planned from a linked idea is built to its designs, and the
@@ -1082,6 +1098,11 @@ designer that is working is never ended, and a designer never stops itself (the 
   The command tree hands pictures to its host through `PictureSink` (null for the CLI, which prints lines and, with
   `--output-format rich`, draws them); `McpServer` collects them into `McpContent` items. `DesignRendersMcpTests` covers the
   in-process server, a granted second node and a real `pilot mcp` process over stdio.
+- **Files as bytes (PIL1164).** The read-only `design-files` verb (`design-files design/<id> [version|draft] [held hash]`) answers with the files of a version
+  (the current one by default) or of the draft as relative paths (with `/`) and bytes, plus one SHA-256 over the sorted paths and bytes, so a window on another
+  machine can play a design it has no folder for; asked with the hash it already holds it answers `Unchanged` with no bytes. Only paths `DesignPaths.IsVersionFile`
+  allows are sent, the draft without renders, and `DesignFileCaps` leaves renders past 64 files or 8 MB out and names them, never the document, prototype or screens. Renders left out are not asked for again: a version is fetched once and kept 30 days, so those renders stay missing in another node's copy.
+  `design-show`'s `Folder` and `DraftFolder` paths are only for a program on that machine.
 - **One shared piece.** `src/Pilot.Ui/PrototypeCells.cs` (namespace `Pilot.Cells`, nothing of Pilot.Ui in it) builds a screen's
   tree with `PrototypeTreeBuilder`, arranges it with Console.Lib's `CellMeasureContext.PixelAuthored` and paints it into a
   `CellBuffer`; it exposes the arranged nodes (for `CellLayout.HitTest` and `TextInputs`), the rows as text, the findings, and

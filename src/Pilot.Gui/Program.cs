@@ -1045,7 +1045,10 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Spend.OnWindow = window => spendReads.Ask(window, screen.Source, force: true);
     chrome.Flights.OnSpend = code => spendReads.AskFlight(code, force: true);
     // The Designs page: the list and an open design read through the node's designs and design-show commands, a version's files from the paths it gives.
-    designReads = new DesignReads(client, "gui", Redraw);
+    // Every node's designs, each read on its own; another node's design opens from files it sends into gui-designs beside gui-settings.json (PIL1164).
+    var designCache = new DesignFileCache(Path.Combine(NodeSocket.DefaultDataFolder, "gui-designs"));
+    _ = Task.Run(designCache.Sweep);
+    designReads = new DesignReads(client, "gui", Redraw) { Filter = chrome.Nodes, Clients = clients, Cache = designCache };
     chrome.Designs.OnOpen = id => designReads.AskDesign(id, null, force: true);
     chrome.Designs.OnVersion = (id, number) => designReads.AskDesign(id, number, force: true);
     // The chat with the designer beside the prototype: the open design's chat feed followed while the page is open, what is typed (and a pasted picture) sent as design-say.
@@ -1123,6 +1126,7 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Jobs.OnConnect = node => Connect(node.Where, node.Name);
     chrome.Flights.OnConnect = node => Connect(node.Where, node.Name);
     chrome.Cards.OnConnect = node => Connect(node.Where, node.Name);
+    chrome.Designs.OnConnect = node => Connect(node.Where, node.Name);
     // Forget, from the Settings page's held grant or an unreached Fleet row alike: the token is dropped and the fleet stops
     // watching that endpoint (a node still heard on the LAN is known again at the next look). Its rows turn watch-only on
     // the next draw: the steerable set is read again at once, not at the 5 s look.
@@ -1428,7 +1432,7 @@ void RenderFrame()
     {
         if (chrome.Designs.OpenId is { } openDesign)
         {
-            designReads.AskDesign(openDesign, designReads.Page?.Detail.Row.Id == openDesign ? designReads.Page.Version : null);
+            designReads.AskDesign(openDesign, designReads.Page is { } shownPage && shownPage.Is(openDesign) ? shownPage.Version : null);
         }
     }
     // With the pull requests: without them the page said "not read yet" whatever the node had read, Refresh included (SE1, 2026-10-28).

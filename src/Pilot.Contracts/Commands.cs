@@ -159,6 +159,10 @@ public sealed record CommandResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DesignRenders? DesignRenders { get; init; }
 
+    /// <summary>A <c>design-files</c>'s files, as bytes (PIL1164); null for any other command.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DesignFileSet? DesignFiles { get; init; }
+
     /// <summary>A <c>design-chat</c>'s feed (PIL1151); null for any other command.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ChatPage? DesignChat { get; init; }
@@ -1217,6 +1221,13 @@ public static class Verbs
     /// the second argument is <c>draft</c>, as <see cref="CommandResult.DesignRenders"/>, bytes and not paths, so a session on another machine sees them. Changes nothing.
     /// </summary>
     public const string DesignRenders = "design-renders";
+
+    /// <summary>
+    /// <c>design-files design/&lt;id&gt; [version|draft] [held hash]</c> (PIL1164): the files of a version (the current one when none is named) or of the draft as relative paths and
+    /// bytes, with one hash over the set, as <see cref="CommandResult.DesignFiles"/>, so a window on another machine can play a design it has no folder for. Asked with the hash the caller
+    /// already holds it answers unchanged with no bytes. Changes nothing.
+    /// </summary>
+    public const string DesignFiles = "design-files";
 
     /// <summary><c>design-chat design/&lt;id&gt; [after]</c>: reads the design's chat as <see cref="CommandResult.DesignChat"/>, the entries after the index asked for (all by default). Changes nothing.</summary>
     public const string DesignChat = "design-chat";

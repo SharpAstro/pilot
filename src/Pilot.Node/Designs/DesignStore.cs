@@ -919,12 +919,27 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
         return files;
     }
 
+    /// <summary>Every file of the draft of <paramref name="id"/> (path with <c>/</c>, bytes), read under the store's lock so a write is never half seen; throws when there is no draft.</summary>
+    public IReadOnlyDictionary<string, byte[]> ReadDraft(string id)
+    {
+        lock (_lock)
+        {
+            var folder = Path.Combine(FolderOf(id), DraftFolderName);
+            if (!Directory.Exists(folder))
+            {
+                throw new DesignException($"{id} has no draft; pilot design draft {id} makes one");
+            }
+            var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            {
+                files[Path.GetRelativePath(folder, file).Replace('\\', '/')] = File.ReadAllBytes(file);
+            }
+            return files;
+        }
+    }
+
     /// <summary>The files a version holds, as a design read from GitHub keeps them: nothing else is taken from a branch, and no path leaves the version's folder.</summary>
-    public static bool IsVersionFile(string path) =>
-        !path.Contains("..", StringComparison.Ordinal) && !path.StartsWith('/') && !path.Contains('\\')
-        && (path is PrototypeFile or DocumentFile or NotesFile
-            || DesignFiles.IsScreenPath(path)
-            || path.StartsWith(DesignChecker.RendersFolderName + "/", StringComparison.Ordinal) && path.EndsWith(".png", StringComparison.Ordinal) && path.IndexOf('/', DesignChecker.RendersFolderName.Length + 1) < 0);
+    public static bool IsVersionFile(string path) => DesignPaths.IsVersionFile(path);
 
     /// <summary>
     /// Keeps version <paramref name="version"/> of a design read from its GitHub issue (PIL1171): <paramref name="files"/> (only <see cref="IsVersionFile"/> ones) under
