@@ -10,7 +10,7 @@ namespace Pilot.Node.Flights;
 /// repos the catalog knows, each marked <see cref="RepoStatus.Unread"/>. Refreshed every <see cref="Interval"/> from boot, and on demand; never more than one refresh runs at once, and one asked
 /// for while another runs gets that one's answer. A git or gh call that fails leaves its part of the repo's status empty
 /// and says so in its <see cref="RepoStatus.Errors"/>, never failing the rest. The git half of a round is skipped for whatever
-/// the files git keeps say has not moved since the last round (RepoWatch.Git.cs); the GitHub half of a repo with no flight of this node in the air is read every <see cref="QuietPasses"/>th round (#1503), that of any other repo every round.
+/// the files git keeps say has not moved since the last round (RepoWatch.Git.cs); the GitHub half of a repo with no flight of this node in the air is read on its own stable phase of every <see cref="QuietPasses"/> rounds (#1503), that of any other repo every round.
 /// </summary>
 public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes planes, IGitHub github, TimeProvider time) : BackgroundService
 {
@@ -43,7 +43,8 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
 
     /// <summary>
     /// Every how many passes a repo with no flight of this node in the air is read on GitHub (#1503); 1 reads every repo every pass.
-    /// A repo this node flies in is read every pass, and an explicit refresh reads them all. Counted in passes, not time, so a long pass
+    /// Each such repo has its own phase in the cycle (<see cref="PhaseOf"/>, from its GitHub name), so a pass reads about a third of them
+    /// and not all at once. A repo this node flies in is read every pass, and an explicit refresh reads them all. Counted in passes, not time, so a long pass
     /// does not make it every second one; a read is never kept longer than <see cref="KeptLongest"/> times <see cref="Interval"/> times
     /// <see cref="QuietPasses"/>, so a stretched pace (GhBudget.Stretch) cannot leave a page far older than that.
     /// </summary>
@@ -70,6 +71,40 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     private static string IssuesKey(string repoPath) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(repoPath));
 
     private readonly TaskCompletionSource _firstPass = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _readAll = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // The count of background passes made (the phase of a quiet repo is taken against it); the first pass is 0.
+    private int _pass;
+    private bool _keptSeeded;
+    // The repos whose GitHub half this watch has read, or tried and failed to, since it started.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _readSince = new(StringComparer.OrdinalIgnoreCase);
+    private int _passesDone;
+
+    /// <summary>
+    /// Done once this watch has made (or failed) a GitHub read of every repo it tracks since it started, or has made <see cref="QuietPasses"/>
+    /// passes, which reads each quiet repo once on its phase (#1503). FollowUpSweep and DesignSync wait for this, not for <see cref="FirstPass"/>:
+    /// the first pass after a restart serves the repos not due from the restored row, so it does not hold their open issues, and a sweep that
+    /// listed them itself would make the burst the phases exist to avoid.
+    /// </summary>
+    public Task ReadEveryRepo => _readAll.Task;
+
+    /// <summary>
+    /// The phase of a quiet repo in the cycle of <paramref name="quietPasses"/> passes: 0 to <paramref name="quietPasses"/> less one, from its
+    /// GitHub name with a fixed FNV-1a (never <c>string.GetHashCode</c>, which differs per process), so it is the same on every pass and restart.
+    /// </summary>
+    internal static int PhaseOf(string gitHubName, int quietPasses)
+    {
+        if (quietPasses <= 1)
+        {
+            return 0;
+        }
+        var hash = 2166136261u;
+        foreach (var c in gitHubName)
+        {
+            hash = (hash ^ char.ToLowerInvariant(c)) * 16777619u;
+        }
+        return (int)(hash % (uint)quietPasses);
+    }
 
     /// <summary>
     /// Done once this watch's first pass has run, whether its reads succeeded or not. A node restarts on every beta update, and
@@ -78,11 +113,8 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     /// </summary>
     public Task FirstPass => _firstPass.Task;
 
-    /// <summary>A repo's last whole GitHub read; <see cref="Served"/> counts the quiet passes that have served it since (one repo is read by one task a pass).</summary>
-    private sealed record KeptHalf(DateTimeOffset At, PullRequestStatus[] Prs, IdeaRow[] Ideas)
-    {
-        public int Served { get; set; }
-    }
+    /// <summary>A repo's last whole GitHub read, kept for the passes between its phases.</summary>
+    private sealed record KeptHalf(DateTimeOffset At, PullRequestStatus[] Prs, IdeaRow[] Ideas);
 
     /// <summary>
     /// The cached statuses, or a first read when there is none yet; a fresh read when <paramref name="refresh"/>.
@@ -215,6 +247,14 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             // Every clone is read from git for the Repos page; only the repos pilot works in are read on GitHub too.
             var tracked = new HashSet<string>(repos.Tracked().Select(r => r.Path), StringComparer.OrdinalIgnoreCase);
             var now = time.GetUtcNow();
+            if (!_keptSeeded)
+            {
+                // A restored node starts from the last row's GitHub reads, so its first pass reads the repos due and not all of them (#1503).
+                _keptSeeded = true;
+                SeedKept(tracked);
+            }
+            // An explicit refresh is no pass of the cycle: it reads every repo and the cycle goes on where it was.
+            _pass = _runningStrict ? _pass : _pass + 1;
             _flyingRepos = PullRequestWatch.FlyingRepos(flights);
             var statuses = new RepoStatus[catalog.Length];
             await Parallel.ForEachAsync(Enumerable.Range(0, catalog.Length),
@@ -239,6 +279,34 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             {
                 _running = null;
             }
+            NoteReadEveryRepo();
+        }
+    }
+
+    /// <summary>Puts each tracked repo's PRs and ideas from the restored row into the kept reads, aged from when GitHub was last read (never the row's own time).</summary>
+    private void SeedKept(HashSet<string> tracked)
+    {
+        foreach (var r in state.Repos()?.Repos ?? [])
+        {
+            if (r is { GitHub: not null, Unread: false, GitHubReadAt: { } at } && tracked.Contains(r.Path))
+            {
+                _gitHubHalf.TryAdd(r.Path, new KeptHalf(at, r.PullRequests, r.Ideas));
+            }
+        }
+    }
+
+    // Counted after every pass, failed or not: done once each tracked GitHub repo was read (or tried) or QuietPasses passes have gone.
+    private void NoteReadEveryRepo()
+    {
+        if (_readAll.Task.IsCompleted)
+        {
+            return;
+        }
+        _passesDone++;
+        var names = repos.Tracked().Select(r => r.GitHub).OfType<string>();
+        if (_passesDone >= Math.Max(1, QuietPasses) || names.All(_readSince.ContainsKey))
+        {
+            _readAll.TrySetResult();
         }
     }
 
@@ -278,16 +346,18 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         // for the pages, where a few minutes are nothing, while every node read every repo's GitHub half each pass (DE1, 2026-11-30:
         // about 300 repo watch calls a quarter, and the account's GraphQL hour ran out at 23:54). A pass between keeps the last whole
         // read's PRs and ideas and leaves the issue, milestone and idea rows as they are; an explicit refresh reads it.
-        // Counted in passes (QuietPasses - 1 quiet ones between two reads), with an age cap for a stretched pace.
-        var keptHalf = repo.GitHub is not null && catalogTracked && !_runningStrict && QuietPasses > 1
+        // Each repo has its own phase in the cycle of QuietPasses passes (PhaseOf), so a pass reads about a third of them and not every repo at
+        // once, and a repo is read earlier only when it has no kept read (never read, or a read that failed) or the kept one is past its cap.
+        var keptHalf = repo.GitHub is { } gitHubName && catalogTracked && !_runningStrict && QuietPasses > 1
             && !flights.Any(f => f.State != FlightState.Landed)
-            && _gitHubHalf.TryGetValue(repo.Path, out var kept) && kept.Served < QuietPasses - 1 && now - kept.At < Interval * QuietPasses * KeptLongest
+            && _pass % QuietPasses != PhaseOf(gitHubName, QuietPasses)
+            && _gitHubHalf.TryGetValue(repo.Path, out var kept) && now - kept.At < Interval * QuietPasses * KeptLongest
             ? kept
             : null;
         var quiet = keptHalf is not null;
+        DateTimeOffset? gitHubReadAt = keptHalf?.At;
         if (keptHalf is { } half)
         {
-            half.Served++;
             // The watch's read of the repo, when it is newer than the kept half's (and still fresh), stands in for the kept PRs.
             var newer = repo.GitHub is not null && HeldPullRequests.ReadAt(state.PullRequests(), repo.GitHub) is { } heldAt && heldAt > half.At
                 ? HeldPullRequests.Of(state.PullRequests(), repo.GitHub, now, HeldBound(repo, allFlights))
@@ -306,6 +376,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         }
         if (repo.GitHub is not null && catalogTracked && !quiet)
         {
+            _readSince[repo.GitHub] = true;
             // A repo GitHub says has issues disabled (the shared IssuesOff record, #1763) is not asked its Ideas milestone, milestones or open issues: its
             // rows are empty and its open-issue read is an empty list, so FollowUpSweep and DesignSync take that and ask nothing either.
             // The off holds on an explicit refresh too: GitHub said there are no issues, and asking again within the day gains nothing.
@@ -419,6 +490,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             if (errors.Count == errorsBefore)
             {
                 _gitHubHalf[repo.Path] = new KeptHalf(now, [.. prs], [.. ideas]);
+                gitHubReadAt = now;
             }
             else
             {
@@ -460,6 +532,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             NotedIdeas = ideas.Count(i => i.State == IdeaState.Noted),
             Errors = [.. errors],
             UpdatedAt = now,
+            GitHubReadAt = gitHubReadAt,
         };
     }
 

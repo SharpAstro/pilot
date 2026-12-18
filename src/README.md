@@ -1221,6 +1221,12 @@ leaves its part empty and adds a note to the repo's `Errors`; the rest of the st
 
 Background gh calls that spend GraphQL points run at most two at a time (`GhCallGate`, #1503): GitHub's secondary limit punishes concurrency, and refused the node with thousands of points left. A slot is held for the whole gh run; a command's own call is never held behind the cap, and neither is the budget probe.
 
+The GitHub half of a repo with no flight of this node in the air is read on its own **phase** of the `QuietPasses` (3) cycle (#1503): the phase is a fixed FNV-1a of the repo's GitHub name (`RepoWatch.PhaseOf`, never `string.GetHashCode`), so it is the same on every pass and every restart, and a pass reads about a third of the quiet repos instead of all of them at once. A repo is read earlier only when it has no kept read (never read, or the last read failed) or its kept read is past `KeptLongest` times the cycle (18 minutes); a repo a flight of this node flies in is read every pass, and an explicit refresh reads every repo and is no pass of the cycle.
+
+Every whole GitHub read is stamped on the repo's row (`RepoStatus.GitHubReadAt`, nullable, carried on the passes that serve it). A restart (every beta update restarts the node) seeds the kept reads from the restored row's PRs and ideas, aged from `GitHubReadAt`, never from the row's `UpdatedAt`, so its first pass reads only the repos due on its phase and serves the others from the row; a row with no such time (an older node's) is read. The first pass of a node with no row still reads every repo, once.
+
+`FollowUpSweep` and `DesignSync` count the follow-ups and mirror the designs from the watch's open-issue read, so they wait for `RepoWatch.ReadEveryRepo`: done once the watch has made (or failed) a GitHub read of every tracked repo since it started, at most `QuietPasses` passes (the cycle reads each quiet repo once). They never list a repo the watch is about to read. `FirstPass` is only the first pass having run (NodeHarness waits on it).
+
 The cache is read every three minutes once something has asked (a node nobody asks of reads no repo) and on demand with
 `?refresh=true`; one refresh runs at a time, and one asked for while another runs gets that one's result. No model is used.
 

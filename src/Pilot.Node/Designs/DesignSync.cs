@@ -43,7 +43,7 @@ public sealed partial class DesignSync(DesignStore store, RepoCatalog repos, IGi
     public Func<string, (DateTimeOffset At, MilestoneIssue[] Issues)?>? OpenIssues { get; init; }
 
     /// <summary>
-    /// The repo watch's first pass (<see cref="RepoWatch.FirstPass"/>): the mirror is not read until it is done, so the watch's read stands
+    /// The repo watch's read of every tracked repo (<see cref="RepoWatch.ReadEveryRepo"/>): the mirror is not read until it is done, so the watch's read stands
     /// for its labelled lists. Its first round after a restart came before the watch had read anything and listed every tracked repo
     /// itself (12 lists in the quarter of DE1's 10:23Z restart, 2026-12-02, none after); a later round reads it. Null waits for nothing.
     /// </summary>
@@ -114,7 +114,7 @@ public sealed partial class DesignSync(DesignStore store, RepoCatalog repos, IGi
         {
             await record.SweepAsync(cancellationToken).ConfigureAwait(false);
         }
-        // Not before the repo watch's first pass is done (#1503): the round is skipped, not waited in, so versions are still sent.
+        // Not before the repo watch has read every tracked repo (#1503): the round is skipped, not waited in, so versions are still sent.
         if (time.GetUtcNow() - _mirrored >= MirrorEvery && WatchRead?.Invoke() is not { IsCompleted: false })
         {
             _mirrored = time.GetUtcNow();
