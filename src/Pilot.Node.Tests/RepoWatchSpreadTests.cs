@@ -86,7 +86,7 @@ public sealed class RepoWatchSpreadTests : IDisposable
             reads.Add(await PassAsync(watch));
         }
 
-        reads.SelectMany(r => r).Order().ShouldBe([.. names.Order()], "each repo is read once over the cycle");
+        reads.SelectMany(r => r).Order().ToArray().ShouldBe([.. names.Order()], "each repo is read once over the cycle");
         reads.ShouldAllBe(r => r.Length > 0 && r.Length < names.Length, "a pass reads some of them, never all");
         reads.ShouldAllBe(r => r.Length == 2, "two repos on each phase");
     }

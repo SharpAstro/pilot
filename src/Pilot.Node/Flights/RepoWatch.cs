@@ -74,7 +74,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     private readonly TaskCompletionSource _readAll = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     // The count of background passes made (the phase of a quiet repo is taken against it); the first pass is 0.
-    private int _pass;
+    private int _pass = -1;
     private bool _keptSeeded;
     // The repos whose GitHub half this watch has read, or tried and failed to, since it started.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _readSince = new(StringComparer.OrdinalIgnoreCase);
