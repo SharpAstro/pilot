@@ -212,24 +212,105 @@ public static class TerminalWireframeSweepTests
     /// <summary>
     /// The edge strip (#1421) has its own two columns beside the page and covers none of it, so no rule hides what is under it. Its own tab is a
     /// count on a filled column, so its EmptyRows is the design. Its place and tint are judged by NotificationsCaptureTests and NotificationsHandleTests.
+    /// The bar open over the page (#1262) is a surface laid after the page, so what the page painted under it is covered, not on show, and the check
+    /// does not judge it (the cells counterpart of WireframeSweepTests.OpenBar and Under); the bar's own rows and the page beside it stay judged.
     /// </summary>
     internal static CellWireframeResult Check(CellWireframeFrame frame)
     {
         var handles = frame.Frame.Regions.Where(r => r.Result is HitResult.ButtonHit { Action: Pilot.Ui.NotificationsHost.HandleAction }).ToArray();
+        var bar = OpenBar(frame);
         var options = new CellWireframeOptions
         {
             Pixel = new WireframeOptions
             {
-                IgnoreRegion = r => r.Result is HitResult.ButtonHit { Action: Pilot.Ui.NotificationsHost.HandleAction },
+                IgnoreRegion = r => r.Result is HitResult.ButtonHit { Action: Pilot.Ui.NotificationsHost.HandleAction } || Under(bar, r.Order, r.Visible),
+                IgnoreText = t => Under(bar, t.Order, t.Visible),
             },
         };
         var result = CellWireframe.CheckCells(frame, options);
         return result with
         {
-            CellFindings = [.. result.CellFindings.Where(f => !handles.Any(h => Math.Abs(h.Visible.X - f.Where.X) < 0.5f && Math.Abs(h.Visible.Y - f.Where.Y) < 0.5f))],
+            CellFindings = [.. result.CellFindings.Where(f => !handles.Any(h => Math.Abs(h.Visible.X - f.Where.X) < 0.5f && Math.Abs(h.Visible.Y - f.Where.Y) < 0.5f) && !Covered(frame, bar, f))],
         };
     }
 
+    /// <summary>The For you bar open over the page: its surface, and where in the frame's paint order it was laid.</summary>
+    internal readonly record struct OpenBarSurface(int Order, RectF32 Rect, int FactAt);
+
+    /// <summary>
+    /// The open bar's surface, from the frame alone: NotificationsHost.Frame lays the bar after its press-outside layer (the region whose action is
+    /// <see cref="Pilot.Ui.NotificationsHost.OutsideAction"/>), so the bar is the first thing painted after that layer and its surface the largest fill
+    /// painted after it (the cards inside are smaller, a tooltip is laid later and smaller). Null for a collapsed or docked bar, which has no such layer
+    /// and covers nothing of the page.
+    /// </summary>
+    internal static OpenBarSurface? OpenBar(CellWireframeFrame frame)
+    {
+        if (frame.Frame.Regions.Where(r => r.Result is HitResult.ButtonHit { Action: Pilot.Ui.NotificationsHost.OutsideAction }).OrderBy(r => r.Order).Select(r => (int?)r.Order).FirstOrDefault() is not { } outside)
+        {
+            return null;
+        }
+        var after = frame.Frame.Fills.Where(f => f.Order > outside).ToArray();
+        if (after.Length == 0)
+        {
+            return null;
+        }
+        var surface = after.OrderByDescending(f => f.Rect.Width * f.Rect.Height).First();
+        var first = Math.Min(after.Min(f => f.Order), Math.Min(
+            frame.Frame.Texts.Where(t => t.Order > outside).Select(t => t.Order).DefaultIfEmpty(int.MaxValue).Min(),
+            frame.Frame.Regions.Where(r => r.Order > outside).Select(r => r.Order).DefaultIfEmpty(int.MaxValue).Min()));
+        // The bar's own node is the last fact whose bounds are its surface: the page cannot share them, and the cards in it are smaller.
+        var at = -1;
+        for (var i = 0; i < frame.Facts.Length; i++)
+        {
+            var b = frame.Facts[i].Bounds;
+            if (Math.Abs(b.X - surface.Rect.X) < 0.5f && Math.Abs(b.Y - surface.Rect.Y) < 0.5f && Math.Abs(b.Width - surface.Rect.Width) < 0.5f && Math.Abs(b.Height - surface.Rect.Height) < 0.5f)
+            {
+                at = i;
+            }
+        }
+        return new OpenBarSurface(first, surface.Rect, at);
+    }
+
+    // Painted before the bar and under it: covered.
+    private static bool Under(OpenBarSurface? bar, int order, RectF32 visible) => bar is { } b && order < b.Order && Overlaps(b.Rect, visible);
+
+    private static bool Overlaps(RectF32 a, RectF32 b) =>
+        a.X < b.X + b.Width && b.X < a.X + a.Width && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
+
+    private static bool Overlaps(RectF32 a, Rect<int> b) => Overlaps(a, new RectF32(b.X, b.Y, b.Width, b.Height));
+
+    /// <summary>
+    /// A cell finding of what the page painted under the open bar. Each finding is mapped back to the fact it came from (the facts are in paint
+    /// order): a CutWithRoom starts at the fact's clipped right edge on its row, EmptyRows and SolidStrip carry the clipped rect, DoubledRow and
+    /// VanishedFill the bounds. It is covered when such a fact lies before the bar and under it (a CutWithRoom also where the page's text is cut at the
+    /// bar's left edge), and not when a fact of the bar fits the finding as well.
+    /// </summary>
+    private static bool Covered(CellWireframeFrame frame, OpenBarSurface? bar, CellWireframeFinding f)
+    {
+        if (bar is not { FactAt: >= 0 } b)
+        {
+            return false;
+        }
+        var matches = Enumerable.Range(0, frame.Facts.Length).Where(i => Fits(frame.Facts[i], f)).ToArray();
+        if (matches.Any(i => i >= b.FactAt))
+        {
+            return false;
+        }
+        return matches.Any(i => f.Rule == CellWireframeRules.CutWithRoom
+            ? Overlaps(b.Rect, frame.Facts[i].Clipped) || Math.Abs(f.Where.X - b.Rect.X) < 0.5f && f.Where.Y >= b.Rect.Y && f.Where.Y < b.Rect.Y + b.Rect.Height
+            : Overlaps(b.Rect, f.Rule is CellWireframeRules.EmptyRows or CellWireframeRules.SolidStrip ? frame.Facts[i].Clipped : frame.Facts[i].Bounds));
+    }
+
+    private static bool Fits(CellFact fact, CellWireframeFinding f)
+    {
+        static bool Same(RectF32 where, Rect<int> r) => Math.Abs(where.X - r.X) < 0.5f && Math.Abs(where.Y - r.Y) < 0.5f && Math.Abs(where.Width - r.Width) < 0.5f && Math.Abs(where.Height - r.Height) < 0.5f;
+        return f.Rule switch
+        {
+            CellWireframeRules.CutWithRoom => Math.Abs(f.Where.X - (fact.Clipped.X + fact.Clipped.Width)) < 0.5f && Math.Abs(f.Where.Y - fact.Row) < 0.5f,
+            CellWireframeRules.EmptyRows or CellWireframeRules.SolidStrip => Same(f.Where, fact.Clipped),
+            _ => Same(f.Where, fact.Bounds),
+        };
+    }
 
     /// <summary>A finding as the baseline lists it: the rule and the message it carries.</summary>
     internal static IEnumerable<(string Rule, string What)> Findings(CellWireframeResult result) =>
@@ -385,6 +466,66 @@ public sealed class TerminalWireframeRegressionTests
         var row = Layout.Builder.HStack(Layout.Builder.Text("A one-line row given too much height", 14f, Palette.Current.Bright).WStar().HStar().Bg(Palette.Current.Faint)).WStar().HFixed(32f).Bg(Palette.Current.Faint);
         var result = Judge(Entries().RowH(16f), Layout.Builder.VStack(row, Page()).Bg(Palette.Current.Ground).WStar().HStar());
         TerminalWireframeSweepTests.Findings(result).Any(f => f.Rule == nameof(CellWireframeRules.DoubledRow)).ShouldBeTrue(Describe(result));
+    }
+
+    // A one-line row given two rows of height: the DoubledRow fault the sweep judges, as wide as asked.
+    private static Layout.Node Faulty(float width) =>
+        Layout.Builder.HStack(Layout.Builder.Text("Too tall", 14f, Palette.Current.Bright).WStar().HStar().Bg(Palette.Current.Faint)).WFixed(width).HFixed(32f).Bg(Palette.Current.Faint);
+
+    // The page with its fault on the right (under the open bar) or on the left (clear of it), four rows below the bar's top so the two are told apart by row,
+    // and a line of text that runs on under the bar.
+    private static Layout.Node PageWithFault(bool onRight) => Layout.Builder.VStack(
+        Layout.Builder.Text("A page title with a body line that runs on under the open For you bar and is cut where the bar begins, far past the page", 14f, Palette.Current.Bright).WStar().RowH(16f),
+        Layout.Builder.Spacer().HFixed(64f),
+        onRight ? Layout.Builder.HStack(Layout.Builder.Spacer().WStar().HStar(), Faulty(160f)).WStar().HAuto() : Layout.Builder.HStack(Faulty(160f), Layout.Builder.Spacer().WStar().HStar()).WStar().HAuto(),
+        Layout.Builder.Spacer().HStar()).Bg(Palette.Current.Ground).WStar().HStar();
+
+    // The bar's own panel: a fault of its own at the top, in the rows the bar lays after the page.
+    private static Layout.Node PanelWithFault() => Layout.Builder.VStack(Faulty(200f), Layout.Builder.Spacer().HStar()).WStar().HStar();
+
+    private static (CellWireframeFrame Frame, CellWireframeResult Raw, CellWireframeResult Judged) JudgeBar(BarStates state, bool pageFaultOnRight, bool panelFault)
+    {
+        var host = new NotificationsHost { State = state };
+        var rail = Entries().RowH(16f).Bg(Palette.Current.Ground);
+        var panel = panelFault ? PanelWithFault() : Layout.Builder.VStack(Layout.Builder.Text("Nothing for you", 14f, Palette.Current.Bright).WStar().RowH(16f), Layout.Builder.Spacer().HStar()).WStar().HStar();
+        var arranged = TerminalFrame.Build(rail, PageWithFault(pageFaultOnRight), panel, 80, 24, CellMeasureContext.PixelAuthored, null, (host, PilotPage.Home));
+        _arranged = arranged;
+        _tree = string.Join('\n', arranged.Select(a => $"{new string(' ', a.Depth)}{a.Bounds.X},{a.Bounds.Y} {a.Bounds.Width}x{a.Bounds.Height} {((a.Node as Layout.Node.Leaf)?.Content as Layout.Content.Text)?.Value}"));
+        var frame = TerminalWireframeSweepTests.Record(arranged, 80, 24);
+        return (frame, CellWireframe.CheckCells(frame), TerminalWireframeSweepTests.Check(frame));
+    }
+
+    private static CellWireframeFinding[] Doubled(CellWireframeResult r) => [.. r.CellFindings.Where(f => f.Rule == CellWireframeRules.DoubledRow)];
+
+    [Fact]
+    public void ThePageUnderTheOpenBarIsCoveredAndTheBarsOwnRowsStayJudged()
+    {
+        // The page's fault lies under the bar (at the right), which was laid after it: without the rule the check finds it, with the rule it does not.
+        var covered = JudgeBar(BarStates.Over, pageFaultOnRight: true, panelFault: false);
+        TerminalWireframeSweepTests.OpenBar(covered.Frame).ShouldNotBeNull(_tree);
+        Doubled(covered.Raw).Any(f => f.Where.Y >= 4).ShouldBeTrue("without the rule the fault under the bar is found: " + Describe(covered.Judged));
+        Doubled(covered.Judged).ShouldBeEmpty(Describe(covered.Judged));
+
+        // A fault of the bar's own panel, painted after the bar's surface, is still found.
+        var own = JudgeBar(BarStates.Over, pageFaultOnRight: true, panelFault: true);
+        Doubled(own.Judged).Any(f => f.Where.Y < 4).ShouldBeTrue("the bar's own fault stays judged: " + Describe(own.Judged));
+        Doubled(own.Judged).Any(f => f.Where.Y >= 4).ShouldBeFalse("the page's fault under the bar stays covered: " + Describe(own.Judged));
+    }
+
+    [Fact]
+    public void AFaultOfThePageClearOfTheOpenBarIsStillFound()
+    {
+        var clear = JudgeBar(BarStates.Over, pageFaultOnRight: false, panelFault: false);
+        TerminalWireframeSweepTests.OpenBar(clear.Frame).ShouldNotBeNull(_tree);
+        Doubled(clear.Judged).Any(f => f.Where.Y >= 4 && f.Where.X < 30).ShouldBeTrue(Describe(clear.Judged));
+    }
+
+    [Fact]
+    public void ACollapsedBarCoversNothingSoThePagesFaultIsFound()
+    {
+        var shut = JudgeBar(BarStates.Collapsed, pageFaultOnRight: true, panelFault: false);
+        TerminalWireframeSweepTests.OpenBar(shut.Frame).ShouldBeNull(_tree);
+        Doubled(shut.Judged).Any(f => f.Where.Y >= 4).ShouldBeTrue(Describe(shut.Judged));
     }
 }
 
