@@ -90,22 +90,8 @@ internal sealed class PilotChrome<TSurface>
     internal static string ChordText(KeyChord chord) =>
         $"Ctrl{((chord.Modifiers & InputModifier.Shift) != 0 ? "+Shift" : "")}+{(chord.Key is >= InputKey.D0 and <= InputKey.D9 ? (chord.Key - InputKey.D0).ToString() : chord.Key.ToString())}";
 
-    /// <summary>What a tab draws at night: its initial where the colour emoji is not drawn (the Background tasks tab adds ! for a failed job, ~ for a running one, … for a waiting one), the glyph itself where the UI face has it (the plane and the cog).</summary>
-    internal static string NightGlyph(PilotPage page, string glyph) => page != PilotPage.Jobs ? NightGlyphs.GetValueOrDefault(page, glyph)
-        : glyph == JobFailedGlyph ? "B!" : glyph == CountIcon.Running.Emoji ? "B~" : glyph == CountIcon.Queued.Emoji ? "B…" : "B";
-
     /// <summary>The Background tasks tab's glyph while a job failed in play.</summary>
-    private const string JobFailedGlyph = "🔴";
-
-    /// <summary>The night rail's Notifications entry: N, then the count (99+ past two digits), with ! while a card rings.</summary>
-    internal static string NightBell(BellState? bell) =>
-        $"N{(bell is { Ringing: true } ? "!" : "")}{(bell is { Count: > 0 } b ? (b.Count > 99 ? "99+" : b.Count) : "")}";
-
-    private static readonly Dictionary<PilotPage, string> NightGlyphs = new()
-    {
-        [PilotPage.Home] = "H", [PilotPage.Chat] = "C", [PilotPage.Sessions] = "S", [PilotPage.Repos] = "R",
-        [PilotPage.Jobs] = "B", [PilotPage.Fleet] = "F", [PilotPage.PullRequests] = "P", [PilotPage.Ideas] = "I", [PilotPage.Spend] = "$", [PilotPage.Designs] = "D", [PilotPage.Notifications] = "N",
-    };
+    internal const string JobFailedGlyph = "🔴";
 
     /// <summary>
     /// The Background tasks page's glyph on the rail, and what it says on hover: a job that failed in play (the last
@@ -1952,8 +1938,7 @@ internal sealed class PilotChrome<TSurface>
         foreach (var (page, icon, label, shortcut, locked) in Pages)
         {
             var (glyph, said) = page == PilotPage.Jobs ? tasks : page == PilotPage.Ideas ? IdeasGlyph(ideas) : page == PilotPage.Notifications ? NotificationsGlyph(Notifications.Bell) : (icon, null);
-            // Night has no colour emoji face, and the UI face has none of these: the page's initial, in the rail's ink.
-            glyph = Night.On ? (page == PilotPage.Notifications ? NightBell(Notifications.Bell) : NightGlyph(page, glyph)) : glyph;
+            // The rail shows each page's glyph in both palettes; at night the emoji face is recoloured by the frame's tint.
             _items.Add(new TabItem<PilotPage>(label, page)
             {
                 Icon = glyph,

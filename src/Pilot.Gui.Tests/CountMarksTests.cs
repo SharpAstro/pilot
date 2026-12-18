@@ -186,8 +186,6 @@ public sealed class CountMarksTests
 
         PilotChrome<RgbaImage>.JobsGlyph(Of(Job("j1", JobState.Running, 5)), Live.At).Glyph.ShouldBe(CountIcon.Running.Emoji);
         PilotChrome<RgbaImage>.JobsGlyph(Of(Job("j1", JobState.Queued, 5)), Live.At).Glyph.ShouldBe(CountIcon.Queued.Emoji);
-        PilotChrome<RgbaImage>.NightGlyph(PilotPage.Jobs, CountIcon.Running.Emoji).ShouldBe("B~");
-        PilotChrome<RgbaImage>.NightGlyph(PilotPage.Jobs, CountIcon.Queued.Emoji).ShouldBe("B…");
     }
 
     [Fact]
