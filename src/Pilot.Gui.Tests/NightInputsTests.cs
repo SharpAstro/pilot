@@ -199,7 +199,7 @@ public sealed class NightInputsTests
         var regions = new List<ClickableRegion>();
         chrome.Rail.CollectPaintedRegions(regions);
         var entries = regions.Where(r => r.Result is HitResult.ListItemHit).ToList();
-        entries.Count.ShouldBe(PilotChrome<RgbaImage>.Pages.Length);
+        entries.Count.ShouldBe(PilotChrome<RgbaImage>.Pages.Count);
         var image = renderer.Surface;
         var rows = new List<(PilotPage, int, int)>();
         for (var e = 0; e < entries.Count; e++)
