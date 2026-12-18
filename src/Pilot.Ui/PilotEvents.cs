@@ -92,8 +92,9 @@ internal sealed class PilotEventWatch
 
     private void ObserveDesigns(DesignsScreen designs, List<PilotEvent> events)
     {
-        // Keyed by the line's key (PIL1164): DSN-1 of two nodes are two designs, and a design listed by its maker and by a mirror is one row of the merged list, so one toast.
-        // A key first seen (a node answering for the first time or coming back, or a row that changed between the maker's and a mirror's) only learns the version.
+        // Keyed by the design's issue when it has one, else by the line's key (PIL1164): DSN-1 of two nodes are two designs, and a design listed by its maker and by a mirror is one row of the merged list, so one toast.
+        // A key first seen (a node answering for the first time or coming back) only learns the version. The highest version seen is kept: a design's versions only rise,
+        // so a lagging mirror's row, shown while the maker is away, never lowers it, and the maker coming back at a version already announced raises nothing.
         foreach (var line in designs.Lines)
         {
             var row = line.Row;
@@ -102,7 +103,7 @@ internal sealed class PilotEventWatch
             object seen = row is { IssueRepo.Length: > 0, IssueNumber: { } number } ? (row.IssueRepo.ToLowerInvariant(), number) : line.Key;
             var key = line.Key;
             var known = _designs.TryGetValue(seen, out var before);
-            _designs[seen] = versions;
+            _designs[seen] = known ? Math.Max(before, versions) : versions;
             if (_designsKnown && known && versions > before)
             {
                 // The subject is the line's key, which a click opens (PilotChrome.OpenerOf); the node is the toast's source, as the job and flight events carry theirs.
