@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Pilot.Commands;
 using Pilot.Contracts;
@@ -20,8 +21,9 @@ namespace Pilot.Node;
 /// gives the session's folder and id from the node's state, which is what <c>pilot mcp</c> over stdio reads from its own
 /// process: inside a plane a leg's tools need no leg named, and a command is from that session.</para>
 /// <para>The transport is the plain half of Streamable HTTP: a POST carries one JSON-RPC message and its answer comes back
-/// as <c>application/json</c> (202 with no body for a notification). There is no GET stream, so no notices; no
-/// <c>Mcp-Session-Id</c> is issued, so a node that restarted between two calls answers the second as it answered the first.
+/// as <c>application/json</c> (202 with no body for a notification). A GET opens the server-sent-events stream back to the client, which
+/// carries the session's notices (<see cref="StreamAsync"/>); no <c>Mcp-Session-Id</c> is issued, so a node that restarted between two
+/// calls answers the second as it answered the first, and the stream and the kept subscriptions are keyed by the session's name.
 /// The listener is bound to loopback, and the route refuses a call from anywhere else, one with an <c>Origin</c> (a browser),
 /// and one without a valid token.</para>
 /// </remarks>
@@ -29,6 +31,17 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
 {
     /// <summary>The file in the data folder that holds the secret the tokens are signed with.</summary>
     public const string SecretFile = "mcp-secret";
+
+    /// <summary>How often an open stream gets a keep-alive comment.</summary>
+    internal static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(25);
+
+    /// <summary>The clock the keep-alive timer runs on; a test hands a fake.</summary>
+    internal TimeProvider Time { get; init; } = TimeProvider.System;
+
+    /// <summary>The node version a stream is opened under; a test sets another to stand for an update.</summary>
+    internal string Version { get; set; } = McpEndpointSession.NodeVersion;
+
+    private readonly McpStreamStore _store = new(options.DataFolder);
 
     private readonly Lazy<byte[]> _secret = new(() => LoadSecret(options.DataFolder));
 
@@ -72,17 +85,9 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
     /// </summary>
     public async Task<IResult> AnswerAsync(HttpContext context, CancellationToken cancellationToken)
     {
-        if (context.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote) || context.Request.Headers.Origin.Count > 0)
+        if (Gate(context, out var name) is { } refused)
         {
-            return Refused(context, Results.StatusCode(StatusCodes.Status403Forbidden));
-        }
-        var authorization = context.Request.Headers.Authorization.ToString();
-        var name = authorization.StartsWith("Bearer ", StringComparison.Ordinal) ? NameOf(authorization["Bearer ".Length..].Trim()) : null;
-        if (name is null)
-        {
-            // Said, so a session whose config carries a token from another secret (a data folder wiped) is seen losing its tools.
-            logger.LogWarning("mcp: refused a call without a valid session token ({Reason})", authorization.Length == 0 ? "no token" : "a token not signed here");
-            return Refused(context, Results.StatusCode(StatusCodes.Status401Unauthorized));
+            return refused;
         }
         string message;
         using (var reader = new StreamReader(context.Request.Body, Encoding.UTF8))
@@ -96,8 +101,71 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
         }
         // Counted under the session's name (UseCommandCallers sees only the socket or the address), so the hourly line names who calls.
         context.RequestServices.GetService<CommandCallers>()?.CountLan($"mcp {name}");
+        if (IsInitialize(message))
+        {
+            // The version the session spoke to, for the stream it opens next: after an update that differs, it is told the tool list changed.
+            _store.SetVersion(name, Version);
+        }
         var reply = await SessionFor(name).AnswerAsync(message, cancellationToken);
         return reply is null ? Results.StatusCode(StatusCodes.Status202Accepted) : Results.Text(reply, "application/json", Encoding.UTF8);
+    }
+
+    private static bool IsInitialize(string message)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(message);
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("method", out var method) && method.ValueEquals("initialize");
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The gate a POST and a GET share: null when the call may go on (and the session's name), else the refusal: 403 off this machine or from a browser, 401 without a valid token.</summary>
+    private IResult? Gate(HttpContext context, out string name)
+    {
+        name = "";
+        if (context.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote) || context.Request.Headers.Origin.Count > 0)
+        {
+            return Refused(context, Results.StatusCode(StatusCodes.Status403Forbidden));
+        }
+        var authorization = context.Request.Headers.Authorization.ToString();
+        if ((authorization.StartsWith("Bearer ", StringComparison.Ordinal) ? NameOf(authorization["Bearer ".Length..].Trim()) : null) is not { } given)
+        {
+            // Said, so a session whose config carries a token from another secret (a data folder wiped) is seen losing its tools.
+            logger.LogWarning("mcp: refused a call without a valid session token ({Reason})", authorization.Length == 0 ? "no token" : "a token not signed here");
+            return Refused(context, Results.StatusCode(StatusCodes.Status401Unauthorized));
+        }
+        name = given;
+        return null;
+    }
+
+    /// <summary>
+    /// Answers a GET: the session's server-sent-events stream. The same gate as a POST (403, 401), 405 for a client that does not accept
+    /// <c>text/event-stream</c>. The response stays open for the session's endpoint server until the client goes or the node stops
+    /// (<paramref name="cancellationToken"/>); a stream opened on a node of another version than the session last spoke to starts with
+    /// <c>notifications/tools/list_changed</c>. A second GET for the same session replaces the first: only the newest gets the notices.
+    /// </summary>
+    public async Task<IResult> StreamAsync(HttpContext context, CancellationToken cancellationToken)
+    {
+        if (Gate(context, out var name) is { } refused)
+        {
+            return refused;
+        }
+        if (!context.Request.Headers.Accept.Any(a => a?.Contains("text/event-stream", StringComparison.OrdinalIgnoreCase) == true))
+        {
+            return Refused(context, Results.StatusCode(StatusCodes.Status405MethodNotAllowed));
+        }
+        context.RequestServices.GetService<CommandCallers>()?.CountLan($"mcp {name}");
+        var session = SessionFor(name);
+        var changed = _store.Version(name) != Version;
+        _store.SetVersion(name, Version);
+        context.Response.ContentType = "text/event-stream";
+        context.Response.Headers.CacheControl = "no-cache";
+        await session.StreamAsync(context.Response.Body, Time, KeepAlive, changed, cancellationToken);
+        return Results.Empty;
     }
 
     /// <summary>A call refused before it was counted under a session: counted as one label, so a local process looping on a bad token shows in the hourly line, not only in node.log.</summary>
@@ -106,9 +174,6 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
         context.RequestServices.GetService<CommandCallers>()?.CountLan("mcp refused");
         return answer;
     }
-
-    /// <summary>The answer to a GET: there is no stream back to the client, so 405.</summary>
-    internal static IResult NoStream(HttpContext context) => Refused(context, Results.StatusCode(StatusCodes.Status405MethodNotAllowed));
 
     /// <summary>
     /// The server for the session named <paramref name="name"/>, in its folder and as its id, as the node knows them now. A token
@@ -125,10 +190,14 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
             if (!live.Any(s => s.Name == key.Name && s.SessionId == key.Id) && (key.Id is not null || live.Any(s => s.Name == key.Name)))
             {
                 _sessions.TryRemove(key, out _);
+                if (!live.Any(s => s.Name == key.Name))
+                {
+                    _store.Forget(key.Name);
+                }
             }
         }
         var cwd = session?.Cwd is { Length: > 0 } folder ? folder : options.DataFolder;
-        return _sessions.GetOrAdd((name, session?.SessionId), key => new McpEndpointSession(cwd, options.SocketPath, key.Id));
+        return _sessions.GetOrAdd((name, session?.SessionId), key => new McpEndpointSession(cwd, options.SocketPath, key.Id, _store.Subscriptions(name), uris => _store.SetSubscriptions(name, uris)));
     }
 
     /// <summary>

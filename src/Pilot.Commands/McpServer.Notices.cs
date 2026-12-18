@@ -98,8 +98,73 @@ internal sealed partial class McpServer
             _listed ??= list;
         }
         StartNotices();
+        Kept();
         return Reply(id, new EmptyResult(), McpJsonContext.Default.EmptyResult);
     }
+
+    /// <summary>The HTTP endpoint's: called with every subscribed URI after a subscribe or unsubscribe, so the node keeps them across a restart.</summary>
+    internal Action<string[]>? Keep { get; set; }
+
+    private void Kept()
+    {
+        if (Keep is not { } keep)
+        {
+            return;
+        }
+        string[] uris;
+        lock (_noticeLock)
+        {
+            uris = [.. _subscribed.Values.SelectMany(u => u).Order(StringComparer.Ordinal)];
+        }
+        keep(uris);
+    }
+
+    /// <summary>Subscribes to URIs kept from before a node restart. Nothing is read here: the node may not be up yet, and the first poll after a stream opens is what a later change is compared with.</summary>
+    internal void Restore(IEnumerable<string> uris)
+    {
+        lock (_noticeLock)
+        {
+            foreach (var uri in uris.Where(McpDesigns.Is))
+            {
+                var key = McpDesigns.DesignOf(uri) ?? "";
+                if (!_subscribed.TryGetValue(key, out var set))
+                {
+                    _subscribed[key] = set = new HashSet<string>(StringComparer.Ordinal);
+                }
+                set.Add(uri);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The HTTP endpoint's stream opened: notices go out on <paramref name="output"/> until <paramref name="cancellationToken"/> ends or
+    /// <see cref="DetachStreamAsync"/> is called. While no stream is open nothing is sent (the loop does not run), so a notice then is dropped.
+    /// </summary>
+    internal async Task AttachStreamAsync(TextWriter output, CancellationToken cancellationToken)
+    {
+        // A stream this one replaces may still have its loop running: it ends first, or StartNotices would find it running and start none.
+        await StopNoticesAsync();
+        lock (_noticeLock)
+        {
+            _output = output;
+            _run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        }
+        StartNotices();
+    }
+
+    /// <summary>The stream closed: ends the notice loop and forgets the output; the subscriptions stay for the next stream.</summary>
+    internal async Task DetachStreamAsync()
+    {
+        await StopNoticesAsync();
+        lock (_noticeLock)
+        {
+            _output = null;
+            _run = null;
+        }
+    }
+
+    /// <summary>Tells the client its tool list is another node's now.</summary>
+    internal static string ToolsListChanged => ToolsChanged;
 
     private string Unsubscribe(JsonElement id, ResourceReadParams given)
     {
@@ -114,6 +179,7 @@ internal sealed partial class McpServer
                     _seen.Remove(key);
                 }
             }
+            Kept();
         }
         return Reply(id, new EmptyResult(), McpJsonContext.Default.EmptyResult);
     }
@@ -217,10 +283,18 @@ internal sealed partial class McpServer
                 }
                 lock (_noticeLock)
                 {
-                    if (_subscribed.TryGetValue(key, out var uris) && _seen.TryGetValue(key, out var before) && before != now)
+                    if (_subscribed.TryGetValue(key, out var uris))
                     {
-                        _seen[key] = now;
-                        changed.AddRange(uris);
+                        if (!_seen.TryGetValue(key, out var before))
+                        {
+                            // A subscription kept across a node restart (Restore) has seen nothing yet: this first read is what it is compared with.
+                            _seen[key] = now;
+                        }
+                        else if (before != now)
+                        {
+                            _seen[key] = now;
+                            changed.AddRange(uris);
+                        }
                     }
                 }
             }

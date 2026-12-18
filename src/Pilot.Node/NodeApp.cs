@@ -192,9 +192,13 @@ public static partial class NodeApp
 
     private static void MapRoutes(WebApplication app)
     {
-        // pilot's MCP server for the sessions the node starts (#1385): one JSON-RPC message a POST; no GET stream, so a GET is 405.
+        // pilot's MCP server for the sessions the node starts (#1385): one JSON-RPC message a POST; a GET is the session's notice stream, held open until the client goes or the node stops.
         app.MapPost(NodeWire.McpRoute, (HttpContext context, McpHttp mcp) => mcp.AnswerAsync(context, context.RequestAborted));
-        app.MapGet(NodeWire.McpRoute, (HttpContext context) => McpHttp.NoStream(context));
+        app.MapGet(NodeWire.McpRoute, async (HttpContext context, McpHttp mcp, IHostApplicationLifetime lifetime) =>
+        {
+            using var ends = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
+            return await mcp.StreamAsync(context, ends.Token);
+        });
 
         // A hook's stdin, forwarded by `pilot-node hook` over the socket, or posted by Claude Code's HTTP hook on the hooks port (#1811).
         app.MapPost(NodeWire.HooksRoute, (HttpContext context, HookHttp hooks) => hooks.AnswerAsync(context, context.RequestAborted));
