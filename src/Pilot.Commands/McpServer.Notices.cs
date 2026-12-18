@@ -163,6 +163,9 @@ internal sealed partial class McpServer
         }
     }
 
+    /// <summary>Whether a stream is attached now.</summary>
+    internal bool StreamOpen => _output is not null;
+
     /// <summary>Tells the client its tool list is another node's now.</summary>
     internal static string ToolsListChanged => ToolsChanged;
 

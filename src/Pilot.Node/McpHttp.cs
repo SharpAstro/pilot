@@ -41,6 +41,12 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
     /// <summary>The node version a stream is opened under; a test sets another to stand for an update.</summary>
     internal string Version { get; set; } = McpEndpointSession.NodeVersion;
 
+    /// <summary>Tests only: replaces the notice loop's wait, so a test lets one read run at a time.</summary>
+    internal Func<CancellationToken, Task>? NoticePause { get; set; }
+
+    /// <summary>Tests only: called after each round of the notice loop.</summary>
+    internal Action? NoticeTicked { get; set; }
+
     private readonly McpStreamStore _store = new(options.DataFolder);
 
     private readonly Lazy<byte[]> _secret = new(() => LoadSecret(options.DataFolder));
@@ -197,7 +203,7 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
             }
         }
         var cwd = session?.Cwd is { Length: > 0 } folder ? folder : options.DataFolder;
-        return _sessions.GetOrAdd((name, session?.SessionId), key => new McpEndpointSession(cwd, options.SocketPath, key.Id, _store.Subscriptions(name), uris => _store.SetSubscriptions(name, uris)));
+        return _sessions.GetOrAdd((name, session?.SessionId), key => new McpEndpointSession(cwd, options.SocketPath, key.Id, _store.Subscriptions(name), uris => _store.SetSubscriptions(name, uris), NoticePause, NoticeTicked));
     }
 
     /// <summary>

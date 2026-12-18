@@ -9,16 +9,18 @@ namespace Pilot.Commands;
 /// <param name="cwd">The session's working folder: inside a flight's plane a leg's tools need no leg named.</param>
 /// <param name="socket">The node's own socket, which the calls go through as a CLI's do.</param>
 /// <param name="kept">The URIs this session had subscribed to before the node last restarted: subscribed again when the server is built.</param>
+/// <param name="pause">Tests only: replaces the notice loop's wait between reads.</param>
+/// <param name="ticked">Tests only: called after each round of reads.</param>
 /// <param name="keep">Told every subscribed URI after each subscribe or unsubscribe, so the node can keep them.</param>
 /// <param name="sessionId">The Claude session the calls come from, so the node tells who sent them as it does for its stdio server. Null (no session row) is passed on as none: this process is the node, whose own CLAUDE_CODE_SESSION_ID is not the caller's.</param>
-public sealed class McpEndpointSession(string cwd, string? socket, string? sessionId, IEnumerable<string>? kept = null, Action<string[]>? keep = null)
+public sealed class McpEndpointSession(string cwd, string? socket, string? sessionId, IEnumerable<string>? kept = null, Action<string[]>? keep = null, Func<CancellationToken, Task>? pause = null, Action? ticked = null)
 {
     // This machine's own name as the node, so a PILOT_NODE in the node process's environment never sends a session's tools to another node.
-    private readonly McpServer _server = Build(cwd, socket, sessionId, kept, keep);
+    private readonly McpServer _server = Build(cwd, socket, sessionId, kept, keep, pause, ticked);
 
-    private static McpServer Build(string cwd, string? socket, string? sessionId, IEnumerable<string>? kept, Action<string[]>? keep)
+    private static McpServer Build(string cwd, string? socket, string? sessionId, IEnumerable<string>? kept, Action<string[]>? keep, Func<CancellationToken, Task>? pause, Action? ticked)
     {
-        var server = new McpServer(cwd, node: Environment.MachineName, socket, installed: _ => Task.FromResult<string?>(null), handedOver: true, parentIsMcp: () => true, sessionId: sessionId ?? "", notices: true, nodeWait: TimeSpan.Zero);
+        var server = new McpServer(cwd, node: Environment.MachineName, socket, installed: _ => Task.FromResult<string?>(null), handedOver: true, parentIsMcp: () => true, sessionId: sessionId ?? "", notices: true, nodeWait: TimeSpan.Zero) { Pause = pause, Ticked = ticked };
         if (kept is not null)
         {
             server.Restore(kept);
@@ -29,6 +31,9 @@ public sealed class McpEndpointSession(string cwd, string? socket, string? sessi
 
     private readonly object _streamLock = new();
     private CancellationTokenSource? _stream;
+
+    /// <summary>The notice that tells a client its tool list changed.</summary>
+    public static string ToolsListChanged => McpServer.ToolsListChanged;
 
     /// <summary>The server, for a test that drives its notice seams.</summary>
     internal McpServer Server => _server;
@@ -54,14 +59,10 @@ public sealed class McpEndpointSession(string cwd, string? socket, string? sessi
             if (toolsChanged)
             {
                 await writer.WriteLineAsync(McpServer.ToolsListChanged);
-                await writer.FlushAsync(mine.Token);
-            }
-            else
-            {
-                // Opens the stream on the client's side before any notice: headers go out with the first bytes.
-                await writer.CommentAsync("open", mine.Token);
             }
             await _server.AttachStreamAsync(writer, mine.Token);
+            // Said after the server is attached: the client (and a test) knows from it that notices now reach this stream, and the headers go out with it.
+            await writer.CommentAsync("open", mine.Token);
             using var timer = new PeriodicTimer(keepAlive, time);
             while (await timer.WaitForNextTickAsync(mine.Token))
             {
