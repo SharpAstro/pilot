@@ -45,7 +45,7 @@ internal sealed partial class IdeasView<TSurface>
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
         // Only the List view fills panes: a stale ask from it must not outlive a switch to another view.
         _upperFill.Pending = _lowerFill.Pending = false;
-        DeferRows = true;
+        DeferRows = FillFirstFrame;
         Layout.Node tree;
         try
         {
@@ -84,10 +84,12 @@ internal sealed partial class IdeasView<TSurface>
     {
         if (!ReferenceEquals(_builtFrom, screen))
         {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
             _builtIdeas = [.. IdeaIds.Order(screen.Ideas)];
             _builtBoard = IdeasBoard.Build(screen);
             _builtFrom = screen;
             BoardBuilds++;
+            LastBoardBuild = System.Diagnostics.Stopwatch.GetElapsedTime(start);
         }
         return (_builtIdeas, _builtBoard);
     }
@@ -294,9 +296,11 @@ internal sealed partial class IdeasView<TSurface>
         var below = Fill([], under, _lowerFill, _boardScroll);
 
         var first = Pane(rows, _scroll);
-        return below.Count == 0
+        var second = below.Count == 0 ? null : Pane(below, _boardScroll);
+        LastPanes = (first, second);
+        return second is null
             ? first
-            : Layout.Builder.Split(first, Pane(below, _boardScroll), resize =>
+            : Layout.Builder.Split(first, second, resize =>
             {
                 _splitExtent = resize.FirstExtent;
                 Changed?.Invoke();
@@ -400,7 +404,10 @@ internal sealed partial class IdeasView<TSurface>
         var key = (KeyOf(idea), idea.Body, IsNight);
         if (!_markdown.TryGetValue(key, out var document))
         {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
             _markdown[key] = document = SelectableTree.Of(Layout.Builder.Markdown(Soften(WithoutImages(idea.Body)), Style with { OnLink = OnOpen is null ? null : (url => OnOpen(url)) }));
+            BodyParses++;
+            BodyParseTime += System.Diagnostics.Stopwatch.GetElapsedTime(start);
         }
         return document;
     }

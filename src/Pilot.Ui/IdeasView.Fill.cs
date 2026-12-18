@@ -35,6 +35,32 @@ internal sealed partial class IdeasView<TSurface>
     /// <summary>Whether the tree being built is the painted frame's, which builds only what is within reach of each pane. Off, every row is built.</summary>
     internal bool DeferRows { get; set; }
 
+    /// <summary>Whether the painted frame defers rows (the default). Off, a frame builds every row as it did before #1428: the timing test measures both.</summary>
+    internal bool FillFirstFrame { get; set; } = true;
+
+    /// <summary>The two panes of the List view's last tree, for the timing test to arrange one at a time (the lower is null with nothing below the split).</summary>
+    internal (Layout.Node Upper, Layout.Node? Lower) LastPanes { get; private set; }
+
+    /// <summary>Markdown bodies parsed (a miss of the kept bodies) and the time they took, in all.</summary>
+    internal int BodyParses { get; private set; }
+
+    internal TimeSpan BodyParseTime { get; private set; }
+
+    /// <summary>What the last build of the board from a screen took.</summary>
+    internal TimeSpan LastBoardBuild { get; private set; }
+
+    /// <summary>The upper pane's scroll, for the tests that jump it.</summary>
+    internal ListScrollController UpperScroll => _scroll;
+
+    /// <summary>The lower pane's scroll.</summary>
+    internal ListScrollController LowerScroll => _boardScroll;
+
+    /// <summary>How far down the upper pane's laid-out content is built, in design units: what the pane laid out less the stub and spacer standing for the rest.</summary>
+    internal float UpperBuiltExtent => Scale.ToDesignY(_scroll.TotalAtoms) - _upperFill.SpacerDesign - _upperFill.StubDesign;
+
+    /// <summary>The same for the lower pane.</summary>
+    internal float LowerBuiltExtent => Scale.ToDesignY(_boardScroll.TotalAtoms) - _lowerFill.SpacerDesign - _lowerFill.StubDesign;
+
     /// <summary>The units (rows and section heads) the upper pane built in its last frame.</summary>
     internal int UpperBuilt => _upperFill.Built;
 

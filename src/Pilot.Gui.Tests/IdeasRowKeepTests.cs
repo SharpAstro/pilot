@@ -60,11 +60,18 @@ public sealed class IdeasRowKeepTests
             await Task.WhenAll(Tasks);
         }
 
-        /// <summary>Renders a frame and says how many rows it built.</summary>
+        /// <summary>Renders a frame, and the fill frames the List view asks for after it (#1428), and says how many rows they built together.</summary>
         public int Frame(IdeasScreen screen)
         {
             var before = View.RowBuilds;
-            Chrome.Render(_sessions, null, null, null, null, null, null, _area, null, screen);
+            for (var i = 0; i < 300; i++)
+            {
+                Chrome.Render(_sessions, null, null, null, null, null, null, _area, null, screen);
+                if (!View.FillPending)
+                {
+                    break;
+                }
+            }
             return View.RowBuilds - before;
         }
 

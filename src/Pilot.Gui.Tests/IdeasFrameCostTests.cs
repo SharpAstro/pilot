@@ -192,6 +192,81 @@ public sealed class IdeasFrameCostTests
         repeatMax.ShouldBeLessThan(1000d, line);
     }
 
+    /// <summary>
+    /// The List view's first frame, split (#1428): the board built from the screen, the Markdown bodies parsed (<c>BodyOf</c> misses), the rows built (what is
+    /// left of the tree build), and the layout of the upper and the lower pane (each pane's node arranged alone at the page's size). Each size is run
+    /// with every row built, as the page was before #1428 (FillFirstFrame off), and with the first frame filling only what is in reach; each of those is
+    /// a fully fresh chrome and a fresh IdeasView on a renderer a chrome has already painted on (its fonts and glyphs warm). A line per case goes to the
+    /// frame-times file; the numbers are reported, not asserted (the counted cut is IdeasListFillTests).
+    /// </summary>
+    [Theory]
+    [InlineData(1400, 1f, 900, false)]
+    [InlineData(1400, 1f, 900, true)]
+    [InlineData(500, 1.5f, 900, false)]
+    [InlineData(500, 1.5f, 900, true)]
+    public void TheFirstListFrameIsSplitByWhatItBuilds(int width, float dpi, int height, bool fill)
+    {
+        var sessions = Sessions();
+        var cards = Cards();
+        var bounds = new RectF32(0, 0, width, height);
+        var inv = CultureInfo.InvariantCulture;
+        using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
+        PilotChrome<RgbaImage> Chrome()
+        {
+            var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath, DpiScale = dpi };
+            chrome.Play.ShowEverything();
+            chrome.Cards.CanTell = true;
+            chrome.Notifications.State = BarStates.Docked;
+            chrome.Ideas.ViewMode = IdeasViewMode.List;
+            chrome.Ideas.FillFirstFrame = fill;
+            var picture = Screenshot();
+            chrome.Gallery.Lookup = _ => picture;
+            chrome.Gallery.Draw = AttachmentPictures.PaintOn(renderer.Surface);
+            chrome.Show(PilotPage.Ideas);
+            return chrome;
+        }
+        string First(PilotChrome<RgbaImage> chrome, string label)
+        {
+            var screen = DeSized();
+            var (total, _) = ThreadCpu.Time(() => chrome.Render(sessions, null, cards, null, null, null, null, bounds, null, screen));
+            var view = chrome.Ideas;
+            var tree = view.LastTreeBuild.TotalMilliseconds;
+            var board = view.LastBoardBuild.TotalMilliseconds;
+            var bodies = view.BodyParseTime.TotalMilliseconds;
+            var layout = view.LastLayout.TotalMilliseconds;
+            var page = chrome.PageBounds.ShouldNotBeNull();
+            var ctx = new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, dpi);
+            var area = new Rect<float>(page.X, page.Y, page.Width, page.Height / 2f);
+            var (upper, lower) = view.LastPanes;
+            var upperMs = ThreadCpu.Time(() => Layout.Engine.Arrange(upper, area, ctx)).Clock;
+            var lowerMs = lower is null ? 0d : ThreadCpu.Time(() => Layout.Engine.Arrange(lower, area, ctx)).Clock;
+            return $"first List frame | {width} wide | DPI {dpi.ToString(inv)} | {(fill ? "after (fills)" : "before (every row)")} | {label}\t{total:F1} ms = tree {tree:F1} (board {board:F1}"
+                + $" + {view.BodyParses} bodies parsed {bodies:F1} + {view.RowBuilds} rows built {tree - board - bodies:F1}) + layout {layout:F1} (upper pane {upperMs:F1}, lower pane {lowerMs:F1}"
+                + $" arranged alone) + chrome {total - tree - layout:F1}";
+        }
+        // The throwaway first, as the other case: the first frames in a process carry the JIT, and are not what a page costs.
+        using (var throwaway = new RgbaImageRenderer((uint)width, (uint)height))
+        {
+            var cold = new PilotChrome<RgbaImage>(throwaway, new SessionsView<RgbaImage>(throwaway)) { FontPath = SessionsCapture.FontPath, DpiScale = dpi };
+            cold.Show(PilotPage.Ideas);
+            cold.Render(sessions, null, cards, null, null, null, null, bounds, null, DeSized());
+        }
+        var fresh = First(Chrome(), "fresh chrome");
+        var warm = First(Chrome(), "fresh IdeasView on a warm renderer");
+        var file = Environment.GetEnvironmentVariable("PILOT_FRAME_TIMES") is { Length: > 0 } given ? given
+            : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } dir ? Path.Combine(dir, "frame-times.txt")
+            : null;
+        if (file is not null)
+        {
+            lock (Gate)
+            {
+                File.AppendAllLines(file, [fresh, warm]);
+            }
+        }
+        TestContext.Current.TestOutputHelper?.WriteLine(fresh);
+        TestContext.Current.TestOutputHelper?.WriteLine(warm);
+    }
+
     /// <summary>The cut, counted and not timed (#1406): frames of the same IdeasScreen reuse the board; a new screen builds it again.</summary>
     [Fact]
     public void FramesOfTheSameScreenReuseTheBoardAndANewScreenBuildsItAgain()
