@@ -25,12 +25,17 @@ public sealed class ReportBook(string? file = null)
     /// <summary>The most blocked reports kept in the file; the oldest go first.</summary>
     private const int Capacity = 200;
 
+    /// <summary>The file's state word for a wait's end: an older reader skips it, since it keeps only blocked entries.</summary>
+    private const string EndedEntry = "ended";
+
     public static bool IsState(string? state) => state is Idle or Working or Blocked;
 
     /// <summary>The book's file, in <paramref name="dataFolder"/>.</summary>
     public static string FileIn(string dataFolder) => Path.Combine(dataFolder, "session-reports.json");
 
     private readonly ConcurrentDictionary<string, SessionReport> _bySession = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>When a session's wait last ended (a blocked report dropped, or answered by working or idle), kept beside the blocked reports.</summary>
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _endedAt = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
     private bool _loaded;
 
@@ -44,6 +49,34 @@ public sealed class ReportBook(string? file = null)
         {
             Load();
             return _bySession.GetValueOrDefault(sessionId);
+        }
+    }
+
+    /// <summary>When <paramref name="sessionId"/>'s last wait ended, or null when none did (or the book never saw one).</summary>
+    public DateTimeOffset? WaitEndedAt(string sessionId)
+    {
+        lock (_lock)
+        {
+            Load();
+            return _endedAt.TryGetValue(sessionId, out var at) ? at : null;
+        }
+    }
+
+    /// <summary>
+    /// The session took up work through the node (a plane-git commit, a test, a build, a run): the wait it reported is over, so its blocked
+    /// report goes and <see cref="WaitEndedAt"/> says when. A session with no blocked report has no wait to end.
+    /// </summary>
+    public void Worked(string sessionId, DateTimeOffset at)
+    {
+        lock (_lock)
+        {
+            Load();
+            if (_bySession.TryGetValue(sessionId, out var last) && last.State == Blocked
+                && _bySession.TryRemove(new KeyValuePair<string, SessionReport>(sessionId, last)))
+            {
+                _endedAt[sessionId] = at;
+                Save();
+            }
         }
     }
 
@@ -66,6 +99,10 @@ public sealed class ReportBook(string? file = null)
                 hadBlocked = last.State == Blocked;
                 return accepted ? next : last;
             });
+            if (accepted && hadBlocked && state != Blocked)
+            {
+                _endedAt[sessionId] = at;
+            }
             if (accepted && (state == Blocked || hadBlocked))
             {
                 Save();
@@ -75,12 +112,14 @@ public sealed class ReportBook(string? file = null)
     }
 
     /// <summary>
-    /// Drops a blocked report once the session takes up work again: a prompt (the person's answer, or a message to it) or
-    /// its end. The report command's own tool hooks and the turn's Stop leave it, since they come with the report itself.
+    /// Drops a blocked report once the session takes up work again: a person's prompt (their answer) or its end. The report
+    /// command's own tool hooks and the turn's Stop leave it, since they come with the report itself, and so does a prompt in the
+    /// node's voice (a nudge, a wake, a tell: <see cref="HookState.NodeVoiced"/>), since the worker answering it and ending its turn
+    /// with no work is still waiting; the turn's Stop applies the report again with its own At, so the wait keeps its start.
     /// </summary>
     public void Heard(string sessionId, HookState hook)
     {
-        if (hook.Event is not ("UserPromptSubmit" or "SessionEnd"))
+        if (hook.Event is not ("UserPromptSubmit" or "SessionEnd") || hook is { Event: "UserPromptSubmit", NodeVoiced: true })
         {
             return;
         }
@@ -90,6 +129,7 @@ public sealed class ReportBook(string? file = null)
             if (_bySession.TryGetValue(sessionId, out var last) && last.State == Blocked && last.At <= hook.At
                 && _bySession.TryRemove(new KeyValuePair<string, SessionReport>(sessionId, last)))
             {
+                _endedAt[sessionId] = hook.At;
                 Save();
             }
         }
@@ -101,7 +141,8 @@ public sealed class ReportBook(string? file = null)
         lock (_lock)
         {
             Load();
-            if (_bySession.TryRemove(sessionId, out var last) && last.State == Blocked)
+            var hadEnded = _endedAt.TryRemove(sessionId, out _);
+            if (_bySession.TryRemove(sessionId, out var last) && last.State == Blocked || hadEnded)
             {
                 Save();
             }
@@ -123,6 +164,13 @@ public sealed class ReportBook(string? file = null)
                 using var doc = JsonDocument.Parse(File.ReadAllBytes(file));
                 foreach (var item in doc.RootElement.EnumerateArray())
                 {
+                    if (item.TryGetProperty("session", out var ended) && ended.GetString() is { Length: > 0 } endedSession
+                        && item.TryGetProperty("state", out var endedState) && endedState.GetString() == EndedEntry
+                        && item.TryGetProperty("at", out var endedAt) && endedAt.TryGetDateTimeOffset(out var endedValue))
+                    {
+                        _endedAt[endedSession] = endedValue;
+                        continue;
+                    }
                     if (item.TryGetProperty("session", out var id) && id.GetString() is { Length: > 0 } session
                         && item.TryGetProperty("state", out var state) && state.GetString() == Blocked
                         && item.TryGetProperty("seq", out var seq) && seq.TryGetInt64(out var s)
@@ -138,6 +186,7 @@ public sealed class ReportBook(string? file = null)
         {
             // A broken or unreadable file is an empty book: it is written afresh by the next blocked report.
             _bySession.Clear();
+            _endedAt.Clear();
         }
     }
 
@@ -164,6 +213,14 @@ public sealed class ReportBook(string? file = null)
                     json.WriteString("message", r.Message);
                     json.WriteNumber("seq", r.Seq);
                     json.WriteString("at", r.At);
+                    json.WriteEndObject();
+                }
+                foreach (var (session, at) in _endedAt.OrderBy(p => p.Value).TakeLast(Capacity))
+                {
+                    json.WriteStartObject();
+                    json.WriteString("session", session);
+                    json.WriteString("state", EndedEntry);
+                    json.WriteString("at", at);
                     json.WriteEndObject();
                 }
                 json.WriteEndArray();

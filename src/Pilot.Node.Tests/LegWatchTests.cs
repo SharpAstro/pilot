@@ -2199,4 +2199,13 @@ public sealed class LegWatchTests
         await _watch.LookAsync(Ct);
         (_said.Count, _stopped.Count, Open().Length, Handled().Length).ShouldBe((0, 0, 0, 0));
     }
+
+    [Fact]
+    public void TheNudgeTellsAWorkerOnlyAPersonCanUnblockToReportBlocked()
+    {
+        var nudge = _watch.Nudge(_state.Legs().First());
+
+        nudge.ShouldContain("is not finished yet");
+        nudge.ShouldContain("session report blocked");
+    }
 }

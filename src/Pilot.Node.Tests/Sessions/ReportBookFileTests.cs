@@ -132,4 +132,21 @@ public sealed class ReportBookFileTests : IDisposable
         book.Of(Id).ShouldNotBeNull();
         Directory.Exists(_data).ShouldBeFalse();
     }
+
+    [Fact]
+    public void WhenAWaitEndedIsReadBackFromTheFileBesideTheBlockedReports()
+    {
+        var book = new ReportBook(File_);
+        book.Accept(Id, ReportBook.Blocked, "x", 1, T);
+        book.Accept("other", ReportBook.Blocked, "y", 1, T);
+        book.Worked(Id, T.AddMinutes(2));
+        book.Accept("other", ReportBook.Idle, null, 2, T.AddMinutes(3));
+
+        var again = new ReportBook(File_);
+
+        again.Of(Id).ShouldBeNull();
+        again.WaitEndedAt(Id).ShouldBe(T.AddMinutes(2));
+        again.WaitEndedAt("other").ShouldBe(T.AddMinutes(3));
+        again.WaitEndedAt("nobody").ShouldBeNull();
+    }
 }

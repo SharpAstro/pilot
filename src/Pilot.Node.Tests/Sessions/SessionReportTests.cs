@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Pilot.Contracts;
 using Pilot.Node.Sessions;
@@ -231,5 +232,98 @@ public sealed class SessionReportTests
         SessionRowBuilder.Build(agent, answered, null, null, SessionRoleInfo.AdHoc, null, Blocked()).State.ShouldNotBe(SessionState.Waiting);
         SessionRowBuilder.Build(agent, answered, null, null, SessionRoleInfo.AdHoc, null, Blocked()).Reported.ShouldBeNull();
         SessionRowBuilder.Build(agent, before, null, null, SessionRoleInfo.AdHoc, null, Blocked()).State.ShouldBe(SessionState.Waiting);
+    }
+
+    private static JsonElement PromptHook(string text) =>
+        HookBookTests.HookOf("UserPromptSubmit", $",\"prompt\":\"{text}\"");
+
+    private static (ReportBook Reports, HookBook Hooks, Func<SessionRow> Row) BlockedWorker()
+    {
+        var reports = new ReportBook();
+        var hooks = new HookBook { Reports = reports };
+        var agent = ClaudeAgentsJson.Parse(AgentRows.List(AgentRows.Background(AgentRows.SessionA, "x", "done", pid: 4343, status: "idle"))).ShouldNotBeNull().Single();
+        hooks.Apply(HookBookTests.HookOf("PreToolUse"), T0);
+        reports.Accept(AgentRows.SessionA, ReportBook.Blocked, "needs the VPN", seq: null, T0.AddSeconds(1)).ShouldBeTrue();
+        hooks.Apply(HookBookTests.HookOf("Stop"), T0.AddSeconds(2));
+        return (reports, hooks, () => SessionRowBuilder.Build(agent, TranscriptFacts.None, null, null, SessionRoleInfo.AdHoc, hooks.Of(AgentRows.SessionA), reports.Of(AgentRows.SessionA)));
+    }
+
+    [Fact]
+    public void ABlockedWorkerTheNodePromptsThatEndsItsTurnWithNoWorkReadsWaitingAgainSinceTheSameTime()
+    {
+        var (reports, hooks, row) = BlockedWorker();
+        var before = row();
+
+        hooks.Apply(PromptHook(NodeVoice.Prefix + "Your leg is not finished yet."), T0.AddSeconds(3));
+        reports.Of(AgentRows.SessionA).ShouldNotBeNull();
+        reports.WaitEndedAt(AgentRows.SessionA).ShouldBeNull();
+        hooks.Apply(HookBookTests.HookOf("Stop"), T0.AddSeconds(4));
+
+        var after = row();
+        after.State.ShouldBe(SessionState.Waiting);
+        after.WaitingSince.ShouldBe(before.WaitingSince);
+        after.WaitingFor.ShouldBe(before.WaitingFor);
+    }
+
+    [Fact]
+    public void APersonsPromptOrAnEndOrAWorkingOrIdleReportDropsTheReportAndSaysWhenTheWaitEnded()
+    {
+        var (reports, hooks, _) = BlockedWorker();
+        hooks.Apply(PromptHook("go ahead"), T0.AddSeconds(3));
+        reports.Of(AgentRows.SessionA).ShouldBeNull();
+        reports.WaitEndedAt(AgentRows.SessionA).ShouldBe(T0.AddSeconds(3));
+
+        var (endedReports, endedHooks, _) = BlockedWorker();
+        endedHooks.Apply(HookBookTests.HookOf("SessionEnd"), T0.AddSeconds(5));
+        endedReports.Of(AgentRows.SessionA).ShouldBeNull();
+        endedReports.WaitEndedAt(AgentRows.SessionA).ShouldBe(T0.AddSeconds(5));
+
+        foreach (var state in new[] { ReportBook.Working, ReportBook.Idle })
+        {
+            var (r, _, _) = BlockedWorker();
+            r.Accept(AgentRows.SessionA, state, null, seq: null, T0.AddSeconds(6)).ShouldBeTrue();
+            r.WaitEndedAt(AgentRows.SessionA).ShouldBe(T0.AddSeconds(6));
+        }
+    }
+
+    [Fact]
+    public void WorkedDropsABlockedReportAndASessionWithNoneHasNoWaitToEnd()
+    {
+        var (reports, _, _) = BlockedWorker();
+        reports.Worked("someone-else", T0.AddSeconds(7));
+        reports.WaitEndedAt("someone-else").ShouldBeNull();
+        reports.Of(AgentRows.SessionA).ShouldNotBeNull();
+
+        reports.Worked(AgentRows.SessionA, T0.AddSeconds(8));
+
+        reports.Of(AgentRows.SessionA).ShouldBeNull();
+        reports.WaitEndedAt(AgentRows.SessionA).ShouldBe(T0.AddSeconds(8));
+    }
+
+    [Theory]
+    [InlineData(Verbs.PlaneTest, null, true)]
+    [InlineData(Verbs.PlaneBuild, null, true)]
+    [InlineData(Verbs.PlaneGit, "commit", true)]
+    [InlineData(Verbs.PlaneGit, "status", false)]
+    [InlineData(Verbs.PlaneGit, "diff", false)]
+    [InlineData(Verbs.PlaneGit, "log", false)]
+    [InlineData(Verbs.PlaneGit, "fetch", false)]
+    public async Task ASessionsOwnWorkThroughTheNodeDropsItsBlockedReport(string verb, string? step, bool drops)
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        node.State.PutSession(new SessionRow
+        {
+            Id = AgentRows.SessionA[..8], SessionId = AgentRows.SessionA, Name = "de1-pil1-work", Kind = SessionKind.Background, Cwd = "/r",
+            Role = SessionRole.AdHoc, ContextTokens = 0, ContextWindow = 1, State = SessionState.Idle, SpendWeighted = 0, StartedAt = DateTimeOffset.UnixEpoch,
+        });
+        var reports = node.App.Services.GetRequiredService<ReportBook>();
+        reports.Accept(AgentRows.SessionA, ReportBook.Blocked, "needs the VPN", seq: null, T0).ShouldBeTrue();
+
+        // The plane is none, so the node refuses the command itself; the work was still the session's own.
+        string[] args = step is null ? ["/no/such/plane"] : ["/no/such/plane", step];
+        await node.Client.SendAsync(new CommandRequest { Verb = verb, Target = Verbs.NodeTarget, Args = args, Who = "de1-pil1-work", Agent = true, SessionId = AgentRows.SessionA }, Ct);
+
+        (reports.Of(AgentRows.SessionA) is null).ShouldBe(drops);
+        (reports.WaitEndedAt(AgentRows.SessionA) is not null).ShouldBe(drops);
     }
 }
