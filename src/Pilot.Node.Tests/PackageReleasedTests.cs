@@ -255,7 +255,7 @@ public sealed class PackageReleasedTests : PackageWaitTestsBase
     {
         MakeRepoAReleaser();
         File.WriteAllText(Path.Combine(Consumer, "src", "App", "App.csproj"),
-            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><packagereference UPDATE=\" Other.Id ; drawboard.core \" /></ItemGroup></Project>\n");
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><packagereference UPDATE=\"drawboard.core\" /></ItemGroup></Project>\n");
         Commit(Consumer, "updates it");
         _feed.Publish("Drawboard.Core", "1.2.5");
         var node = NewRig();
@@ -264,6 +264,14 @@ public sealed class PackageReleasedTests : PackageWaitTestsBase
         await LandProducer(node);
 
         Flight(node, "SDL2").PackageWaits.ShouldHaveSingleItem().Id.ShouldBe("Drawboard.Core");
+    }
+
+    [Fact]
+    public void ASemicolonListIsSplitAndTrimmedAndTheNameMatchedInAnyCase()
+    {
+        PackageReleases.ReferencesPackage("<Project><ItemGroup><PackageVersion Include=\" Other.Id ; drawboard.core \" /></ItemGroup></Project>", "Drawboard.Core").ShouldBeTrue();
+        PackageReleases.ReferencesPackage("<Project><ItemGroup><SiblingReference Include=\"X\" Repo=\"Drawboard.Core\" /></ItemGroup></Project>", "Drawboard.Core").ShouldBeFalse();
+        PackageReleases.ReferencesPackage("not xml \"Drawboard.Core\"", "Drawboard.Core").ShouldBeFalse();
     }
 
     // The issue's Done-when: DIR.Lib on line 12.5 (PackageID, a DebugTwin group, the twin's pack step), a consumer shaped as pilot.
