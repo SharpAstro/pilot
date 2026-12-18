@@ -34,7 +34,12 @@ public static partial class ReviewFollowUp
         }
         foreach (var reply in (legReports ?? []).OfType<string>().Where(r => !string.IsNullOrWhiteSpace(r)).SelectMany(r => ReviewPoints.ParseAnswers(r)))
         {
-            if (reply.Answer == ReviewPoints.Answer.NodesOwn)
+            // A later round's own "node's own" answer is what the first loop kept: a leg reply must not remove it.
+            if (points.TryGetValue(reply.Id, out var later) && LaterAnswer(rounds, later) is "node's own")
+            {
+                continue;
+            }
+            if (reply.Answer == ReviewPoints.Answer.NodesOwn && !(points.TryGetValue(reply.Id, out var own) && EndedByLaterRound(rounds, own)))
             {
                 latest[reply.Id] = reply.Detail ?? "";
             }
@@ -62,7 +67,8 @@ public static partial class ReviewFollowUp
         var items = new Dictionary<string, Item>(StringComparer.OrdinalIgnoreCase);
         foreach (var reply in (legReports ?? []).OfType<string>().Where(r => !string.IsNullOrWhiteSpace(r)).SelectMany(r => ReviewPoints.ParseAnswers(r)))
         {
-            if (reply.Answer == ReviewPoints.Answer.Deferred && reply.Reason is { } reason && points.TryGetValue(reply.Id, out var point) && !IsSettledText(point.Text))
+            if (reply.Answer == ReviewPoints.Answer.Deferred && reply.Reason is { } reason && points.TryGetValue(reply.Id, out var point) && !IsSettledText(point.Text)
+                && !EndedByLaterRound(rounds, point))
             {
                 var why = $"deferred, {ReviewPoints.Words(reason)}{(string.IsNullOrWhiteSpace(reply.Detail) ? "" : ": " + reply.Detail)}";
                 items[reply.Id] = new Item(point.Id, point.Text, why, SettleFor("the decision or change the reason names", point.Text, reply.Detail ?? "")) { Kind = reason };
@@ -73,6 +79,29 @@ public static partial class ReviewFollowUp
             }
         }
         return [.. items.Values];
+    }
+
+    /// <summary>
+    /// Whether a round after the one that raised <paramref name="point"/> ended it, as its latest answer there: addressed, not work or
+    /// node's own. A leg report answering R(k).m was written after round k, so an answer from a round numbered above k is later and
+    /// wins over it (pilot #1976, PDF662). The answers the node writes into the point's own round do not count; a deferred answer
+    /// is <see cref="Read"/>'s item, not an end.
+    /// </summary>
+    private static bool EndedByLaterRound(IReadOnlyList<ReviewRound> rounds, ReviewPoints.Point point)
+        => LaterAnswer(rounds, point) is "addressed" or "not work" or "node's own";
+
+    /// <summary>The latest answer a round after the point's own gave it, or null.</summary>
+    private static string? LaterAnswer(IReadOnlyList<ReviewRound> rounds, ReviewPoints.Point point)
+    {
+        string? latest = null;
+        foreach (var answer in rounds.Where(r => r.Round > point.Round).OrderBy(r => r.Round).SelectMany(r => r.Answers ?? []))
+        {
+            if (string.Equals(answer.Id, point.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                latest = answer.Answer;
+            }
+        }
+        return latest;
     }
 
     /// <summary>
@@ -151,7 +180,7 @@ public static partial class ReviewFollowUp
 
     private static readonly HashSet<string> KnownOrgs = new(["SharpAstro", "sebgod"], StringComparer.OrdinalIgnoreCase);
 
-    [GeneratedRegex(@"(?<![\w/.\-])([A-Za-z0-9][\w.\-]*)/([A-Za-z0-9][\w.\-]*)(?![\w/.\-]*[/:])")]
+    [GeneratedRegex(@"(?<![\w/.\-])([A-Za-z0-9][\w.\-]*)/([A-Za-z0-9][\w.\-]*)(?![\w/.\-]*(?:/|:\d))")]
     private static partial Regex OwnerSlashName();
 
     [GeneratedRegex(@"\.(?:cs|md|csproj|slnx|props|yaml|yml|json|ps1|sh|py|js|ts|txt|xml|html|css)$", RegexOptions.IgnoreCase)]
