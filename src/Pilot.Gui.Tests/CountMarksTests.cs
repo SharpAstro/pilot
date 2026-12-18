@@ -25,9 +25,9 @@ public sealed class CountMarksTests
 
     private const string Words = "46 flights · 1 flying · 42 at the gate · 1 on layover · 2 on hold · 3 fix rounds";
 
-    private static Layout.Node Bar(NightSwitch night, PlayFilter play)
+    private static Layout.Node Bar(Renderer<RgbaImage> renderer, NightSwitch night, PlayFilter play)
     {
-        Palette.Use(night);
+        Palette.Use(night, renderer);
         return TopBar.Build(new PageHeader("Flights")
         {
             Planned = new PlannedSegment(), Counts = Words, CountMarks = All, Hidden = Landed.Text, HiddenMark = Landed, HiddenAction = "flights:play-all",
@@ -51,9 +51,9 @@ public sealed class CountMarksTests
     private const string JobWords = "6 jobs · 2 running · 1 paused · 1 queued";
 
     // Every icon of the Background tasks header in one bar: the counts of all its jobs, and what In play would hide of them.
-    private static Layout.Node JobsBar(NightSwitch night, PlayFilter play)
+    private static Layout.Node JobsBar(Renderer<RgbaImage> renderer, NightSwitch night, PlayFilter play)
     {
-        Palette.Use(night);
+        Palette.Use(night, renderer);
         var finished = Jobs().InPlay().HiddenMark.ShouldNotBeNull();
         return TopBar.Build(new PageHeader("Background tasks")
         {
@@ -71,7 +71,7 @@ public sealed class CountMarksTests
     {
         const float width = 420;
         using var renderer = new RgbaImageRenderer((int)width, 240);
-        var arranged = Arrange(renderer, Bar(new NightSwitch { On = dark }, new PlayFilter()), width, 240);
+        var arranged = Arrange(renderer, Bar(renderer, new NightSwitch { On = dark }, new PlayFilter()), width, 240);
         Palette.Use(null);
 
         var boxes = arranged.Where(a => a.Node.Tooltip == Words).Append(arranged.Single(a => HeaderBar.Is(a.Node, "flights:play-all"))).ToList();
@@ -88,10 +88,11 @@ public sealed class CountMarksTests
     public void EachCountIsItsIconAndNumberWithTheWholeLineInWordsAsItsTooltip(bool dark)
     {
         using var renderer = new RgbaImageRenderer(1280, 120);
-        var arranged = Arrange(renderer, Bar(new NightSwitch { On = dark }, new PlayFilter()));
+        var arranged = Arrange(renderer, Bar(renderer, new NightSwitch { On = dark }, new PlayFilter()));
         Palette.Use(null);
 
-        string[] icons = dark ? ["✈", "◷", "‖", "⚑", "⚒"] : ["✈", "🕒", "🚦", "🛑", "🔧"];
+        // The same colour emoji in both palettes; night only recolours them.
+        string[] icons = ["✈", "🕒", "🚦", "🛑", "🔧"];
         var said = arranged.Where(a => a.Node.Tooltip == Words).ToList();
         said.Count.ShouldBe(All.Length);
         for (var i = 0; i < All.Length; i++)
@@ -99,7 +100,7 @@ public sealed class CountMarksTests
             TextIn(arranged, said[i]).ShouldBe(i == 0 ? ["46 flights"] : [icons[i - 1], $"{All[i].Count}"]);
         }
         var landed = arranged.Single(a => HeaderBar.Is(a.Node, "flights:play-all"));
-        TextIn(arranged, landed).ShouldBe([dark ? "↧" : "🛬", "149"]);
+        TextIn(arranged, landed).ShouldBe(["🛬", "149"]);
         landed.Node.Tooltip.ShouldBe("149 landed hidden: click to show everything");
     }
 
@@ -141,7 +142,7 @@ public sealed class CountMarksTests
         var night = new NightSwitch { On = dark };
         var play = new PlayFilter();
         var view = new JobsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Play = play, Night = night };
-        Palette.Use(night);
+        Palette.Use(night, renderer);
 
         play.ShowEverything();
         var everything = Arrange(renderer, view.Tree(Jobs()), 1280, 400);
@@ -150,13 +151,13 @@ public sealed class CountMarksTests
         Palette.Use(null);
 
         var said = everything.Where(a => a.Node.Tooltip == JobWords).ToList();
-        said.Select(a => TextIn(everything, a)).ShouldBe([["6 jobs"], [dark ? "↻" : "🔄", "2"], [dark ? "‖" : "💤", "1"], [dark ? "◷" : "🕓", "1"]]);
+        said.Select(a => TextIn(everything, a)).ShouldBe([["6 jobs"], ["🔄", "2"], ["💤", "1"], ["🕓", "1"]]);
         everything.ShouldNotContain(a => HeaderBar.Is(a.Node, "jobs:play-all"), "Everything hides nothing");
 
         const string InPlayWords = "3 jobs · 2 running · 1 paused";
-        inPlay.Where(a => a.Node.Tooltip == InPlayWords).Select(a => TextIn(inPlay, a)).ShouldBe([["3 jobs"], [dark ? "↻" : "🔄", "2"], [dark ? "‖" : "💤", "1"]]);
+        inPlay.Where(a => a.Node.Tooltip == InPlayWords).Select(a => TextIn(inPlay, a)).ShouldBe([["3 jobs"], ["🔄", "2"], ["💤", "1"]]);
         var finished = inPlay.Single(a => HeaderBar.Is(a.Node, "jobs:play-all"));
-        TextIn(inPlay, finished).ShouldBe([dark ? "✓" : "🏁", "2"]);
+        TextIn(inPlay, finished).ShouldBe(["🏁", "2"]);
         finished.Node.Tooltip.ShouldBe("2 finished hidden: click to show everything");
     }
 
@@ -237,7 +238,9 @@ public sealed class CountMarksTests
         using var renderer = new RgbaImageRenderer(width, height);
         var emoji = FontResolver.ResolveEmojiFont();
         var widget = new BarWidget(renderer) { FontPath = SessionsCapture.FontPath, EmojiFontPath = emoji };
-        var bar = jobs ? JobsBar(new NightSwitch { On = dark }, new PlayFilter()) : Bar(new NightSwitch { On = dark }, new PlayFilter());
+        var bar = jobs ? JobsBar(renderer, new NightSwitch { On = dark }, new PlayFilter()) : Bar(renderer, new NightSwitch { On = dark }, new PlayFilter());
+        // The window's own helper set the tint: at night the colour emoji are stretched into the night reds, in the standard palette they keep their colours.
+        (renderer.ColorGlyphTint is not null).ShouldBe(dark);
         var arranged = Arrange(renderer, bar);
         widget.Paint(bar, width, height);
         Palette.Use(null);
@@ -251,7 +254,7 @@ public sealed class CountMarksTests
             var leaves = Leaves(arranged, box).ToList();
             var text = string.Join(' ', TextIn(arranged, box));
             Inked(leaves[1].Bounds).ShouldBeGreaterThan(8, $"{text}: the number");
-            if (dark || emoji is not null)
+            if (emoji is not null)
             {
                 Inked(leaves[0].Bounds).ShouldBeGreaterThan(8, $"{text}: the icon");
             }
@@ -279,6 +282,112 @@ public sealed class CountMarksTests
         }
 
         (byte, byte, byte) At(int x, int y) => (pixels[(y * width + x) * 4], pixels[(y * width + x) * 4 + 1], pixels[(y * width + x) * 4 + 2]);
+    }
+
+    // The pixels of each icon's box that are not the bar's fill (read just left of the box), by the icon's text.
+    private static Dictionary<string, List<(byte R, byte G, byte B)>> IconInk(bool dark, bool jobs, string emoji)
+    {
+        const int width = 1280, height = 120;
+        using var renderer = new RgbaImageRenderer(width, height);
+        var widget = new BarWidget(renderer) { FontPath = SessionsCapture.FontPath, EmojiFontPath = emoji };
+        var bar = jobs ? JobsBar(renderer, new NightSwitch { On = dark }, new PlayFilter()) : Bar(renderer, new NightSwitch { On = dark }, new PlayFilter());
+        var arranged = Arrange(renderer, bar);
+        widget.Paint(bar, width, height);
+        Palette.Use(null);
+        var icons = jobs ? CountIcon.Jobs.Select(i => i.Emoji) : All.Skip(1).Append(Landed).Select(m => m.Icon.ShouldNotBeNull().Emoji);
+        return InkOf(arranged, [.. renderer.Surface.Pixels], width, [.. icons]);
+    }
+
+    private static Dictionary<string, List<(byte R, byte G, byte B)>> InkOf(ImmutableArray<Layout.ArrangedNode<float>> arranged, byte[] pixels, int width, HashSet<string> icons)
+    {
+        var found = new Dictionary<string, List<(byte R, byte G, byte B)>>();
+        foreach (var leaf in arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && icons.Contains(t.Value)))
+        {
+            var text = ((Layout.Content.Text)((Layout.Node.Leaf)leaf.Node).Content).Value;
+            var box = leaf.Bounds;
+            (byte, byte, byte) At(int x, int y) => (pixels[(y * width + x) * 4], pixels[(y * width + x) * 4 + 1], pixels[(y * width + x) * 4 + 2]);
+            var fill = At((int)box.X - 3, (int)(box.Y + box.Height / 2f));
+            var ink = new List<(byte R, byte G, byte B)>();
+            for (var y = (int)box.Y; y < (int)(box.Y + box.Height); y++)
+            {
+                for (var x = (int)box.X; x < (int)(box.X + box.Width); x++)
+                {
+                    if (At(x, y) != fill)
+                    {
+                        ink.Add(At(x, y));
+                    }
+                }
+            }
+            found.TryAdd(text, ink);
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// At night the header's icons are the colour emoji recoloured into the night reds (pilot #1967): inked like the same icon in the standard palette
+    /// (about as many pixels, so the shape is the emoji and not a blot), every inked pixel red only, and more than one level of it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AtNightTheIconsAreTheEmojiRecolouredIntoRedsOnly(bool jobs)
+    {
+        if (FontResolver.ResolveEmojiFont() is not { } emoji)
+        {
+            return;
+        }
+        var standard = IconInk(false, jobs, emoji);
+        var night = IconInk(true, jobs, emoji);
+
+        night.Keys.ShouldBe(standard.Keys, ignoreOrder: true);
+        night.Count.ShouldBeGreaterThan(2);
+        foreach (var (icon, ink) in night)
+        {
+            ink.Count.ShouldBeGreaterThan(8, $"{icon} is inked at night");
+            ink.ShouldAllBe(p => p.G == 0 && p.B == 0, $"{icon} at night is red only");
+            ink.Count.ShouldBeInRange((int)(standard[icon].Count * 0.6), (int)(standard[icon].Count * 1.5) + 8, $"{icon} at night keeps the emoji's shape");
+        }
+        night.Values.SelectMany(i => i).Select(p => p.R).Distinct().Count().ShouldBeGreaterThan(1, "more than one level of red");
+    }
+
+    /// <summary>
+    /// The Background tasks page drawn through the chrome at night, with no emoji face handed to any view by the test: the chrome hands it, so the
+    /// header's icons are drawn, red only.
+    /// </summary>
+    [Fact]
+    public void TheChromeDrawsTheJobsHeaderIconsAtNightRedOnly()
+    {
+        if (FontResolver.ResolveEmojiFont() is null)
+        {
+            return;
+        }
+        const int width = 1280, height = 800;
+        using var renderer = new RgbaImageRenderer(width, height);
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        chrome.Night.On = true;
+        chrome.Show(PilotPage.Jobs);
+        ImmutableArray<Layout.ArrangedNode<float>> arranged = [];
+        var inner = chrome.Jobs.Arranged;
+        chrome.Jobs.Arranged = nodes =>
+        {
+            arranged = nodes;
+            inner?.Invoke(nodes);
+        };
+        var sessions = new SessionsScreen(SessionLine.Order([SessionLine.From(Live.Row("aaaa0000", "worker", SessionState.Working), Live.At)]), "test", Live.At);
+        chrome.Render(sessions, new FlightsScreen(FlightLine.Build([], [], Live.At), "test", Live.At), CardsScreen.Empty, Jobs(), new FleetScreen([], Live.At),
+            new ReposScreen([], "test", Live.At), new RectF32(0, 0, width, height));
+        Palette.Use(null);
+
+        (renderer.ColorGlyphTint is not null).ShouldBeTrue("the chrome set the night tint");
+        var ink = InkOf(arranged, [.. renderer.Surface.Pixels], width, [.. CountIcon.Jobs.Select(i => i.Emoji)]);
+        ink.Keys.ShouldContain(CountIcon.Running.Emoji);
+        ink.Keys.ShouldContain(CountIcon.Paused.Emoji);
+        ink.Count.ShouldBeGreaterThan(2);
+        foreach (var (icon, pixels) in ink)
+        {
+            pixels.Count.ShouldBeGreaterThan(8, $"{icon} is drawn");
+            pixels.ShouldAllBe(p => p.G == 0 && p.B == 0, $"{icon} is red only");
+        }
     }
 
     /// <summary>
