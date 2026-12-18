@@ -441,11 +441,13 @@ public sealed class RepoWatchShareTests : IDisposable
         });
         var peer = AddPeer("AA1", name);
         peer.Flying = true;
-        var watch = Watch();
         // Inside the bound of a repo this node flies in: one interval plus the PR watch's live interval.
-        var age = watch.Interval + PullRequestWatch.DefaultLiveInterval - TimeSpan.FromMinutes(1);
+        var age = RepoWatch.DefaultInterval + PullRequestWatch.DefaultLiveInterval - TimeSpan.FromMinutes(1);
         peer.Reads[Owner + name] = PeerRead(name, age: age);
         await FollowAsync();
+        // Built after the follow, so it holds the peers' rows.
+        var watch = Watch();
+        watch.Interval.ShouldBe(RepoWatch.DefaultInterval);
 
         await watch.RefreshAsync(Ct);
 
