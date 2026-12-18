@@ -70,13 +70,36 @@ public sealed class DiskSweepTests : IDisposable
         foreach (var file in new[] { "s-aaaaaaaa-mcp.json", "s-aaaaaaaa-mcp-pilot.json", "s-gone-mcp.json", "s-gone-mcp-buddy.json" })
         {
             File.WriteAllText(Path.Combine(folder, file), "{}");
+            File.SetLastWriteTimeUtc(Path.Combine(folder, file), (Start - TimeSpan.FromHours(3)).UtcDateTime);
         }
+        // A config written a moment ago has no row yet (WithMcp writes it before the tracker lists the session): it stays.
+        File.WriteAllText(Path.Combine(folder, "s-fresh-mcp.json"), "{}");
+        File.SetLastWriteTimeUtc(Path.Combine(folder, "s-fresh-mcp.json"), (Start - TimeSpan.FromMinutes(1)).UtcDateTime);
         Session("aaaaaaaa", "PIL1", SessionState.Idle);
         var sweep = new DiskSweep(Jobs, Temp, _state, _time) { McpSessionsFolder = folder };
 
         sweep.PruneMcpConfigs(_state.Sessions()).ShouldBe(2);
 
-        Directory.EnumerateFiles(folder).Select(Path.GetFileName).Order().ShouldBe(["s-aaaaaaaa-mcp-pilot.json", "s-aaaaaaaa-mcp.json"]);
+        Directory.EnumerateFiles(folder).Select(Path.GetFileName).Order().ShouldBe(["s-aaaaaaaa-mcp-pilot.json", "s-aaaaaaaa-mcp.json", "s-fresh-mcp.json"]);
+    }
+
+    [Fact]
+    public async Task TheSweepDropsTheEndpointsKeptRowsOfSessionNamesWithNoRowLeft()
+    {
+        Session("aaaaaaaa", "PIL1", SessionState.Idle);
+        IReadOnlySet<string>? kept = null;
+        var sweep = new DiskSweep(Jobs, Temp, _state, _time) { PruneMcpStreams = names => { kept = names; return 0; } };
+
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+
+        kept.ShouldBe(["s-aaaaaaaa"], ignoreOrder: true);
+        var store = new McpStreamStore(_root);
+        store.SetVersion("s-aaaaaaaa", "1");
+        store.SetVersion("s-gone", "1");
+        store.Prune(new HashSet<string> { "s-aaaaaaaa" }).ShouldBe(1);
+        store.Version("s-gone").ShouldBeNull();
+        store.Version("s-aaaaaaaa").ShouldBe("1");
+        new McpStreamStore(_root).Version("s-gone").ShouldBeNull();
     }
 
     [Fact]

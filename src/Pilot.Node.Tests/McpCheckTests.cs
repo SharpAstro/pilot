@@ -103,6 +103,97 @@ public sealed class McpCheckTests : IDisposable
             McpEndpoint = http ? () => (EndpointUrl, PersonToken) : () => null,
         };
 
+    /// <summary>A data folder holding the secret the node signs its tokens with, so setup reads the person's token as the node would sign it.</summary>
+    private string DataWithSecret()
+    {
+        var data = Directory.CreateDirectory(Path.Combine(_root, "data")).FullName;
+        File.WriteAllText(Path.Combine(data, McpHttp.SecretFile), new string('a', 64));
+        return data;
+    }
+
+    private Task<int> SetupAsync(string data, FakeClaude claude, StringWriter output, bool serves, bool check = false, string? transport = null)
+    {
+        if (transport is not null)
+        {
+            File.WriteAllText(NodeSettings.PathIn(data), $$"""{ "mcp-transport": "{{transport}}" }""");
+        }
+        return NodeSetupCommand.RunAsync(Path.Combine(_root, "n.sock"), data, null, null, null, firewall: false, NodePath, output, TextWriter.Null, Ct, checkOnly: check,
+            setupFor: (options, endpoint) => new NodeSetup(options, NodePath, Path.Combine(_root, ".claude"))
+            {
+                SettingsFile = Path.Combine(_root, ".claude", "settings.json"),
+                SkillsFolder = Path.Combine(_root, "skills"),
+                MachineFolder = Path.Combine(_root, "home"),
+                FindRunawayAgent = () => null,
+                AutostartEntry = () => null,
+                Runs = new AutostartTests.FakeRuns(),
+                RunKeyApplies = true,
+                StartsNodeNow = false,
+                BuddyBesideNode = () => null,
+                UnitText = () => null,
+                ShortcutToken = () => null,
+                DefenderFolders = () => [],
+                ProgramExists = _ => true,
+                Run = claude.Run,
+                RunElevated = (_, _) => true,
+                OpenWindow = (_, _) => true,
+                McpEndpoint = endpoint,
+            },
+            servesEndpoint: (_, _, _) => Task.FromResult(serves));
+    }
+
+    [Fact]
+    public async Task PilotNodeSetupRegistersTheHttpEntryWithThePersonTokenAndItsCheckAgrees()
+    {
+        var data = DataWithSecret();
+        var token = McpHttp.PersonTokenIn(data).ShouldNotBeNull();
+        var claude = new FakeClaude(ClaudeJson);
+        var output = new StringWriter();
+
+        (await SetupAsync(data, claude, output, serves: true)).ShouldBe(0);
+
+        claude.Calls.ShouldContain(c => c.StartsWith("claude mcp add --transport http --scope user pilot http://127.0.0.1:") && c.EndsWith($"--header Authorization: Bearer {token}"));
+        output.ToString().ShouldNotContain(token, Case.Sensitive, "no line setup prints holds the token");
+        File.ReadAllText(ClaudeJson).ShouldContain($"Bearer {token}");
+
+        var check = new StringWriter();
+        (await SetupAsync(data, claude, check, serves: true, check: true)).ShouldBe(0);
+        check.ToString().ShouldContain("an http server at http://127.0.0.1:");
+        check.ToString().ShouldNotContain("TODO Claude Code MCP server");
+        check.ToString().ShouldNotContain(token);
+    }
+
+    [Fact]
+    public async Task PilotNodeSetupKeepsTheStdioEntryWhenTheNodeServesNoEndpointOrTheSettingSaysStdio()
+    {
+        var data = DataWithSecret();
+        foreach (var (serves, transport) in new[] { (false, (string?)null), (true, "stdio") })
+        {
+            if (File.Exists(ClaudeJson))
+            {
+                File.Delete(ClaudeJson);
+            }
+            var claude = new FakeClaude(ClaudeJson);
+            (await SetupAsync(data, claude, new StringWriter(), serves, transport: transport)).ShouldBe(0);
+
+            claude.Calls.ShouldContain(c => c.StartsWith("claude mcp add --scope user pilot -- "));
+            claude.Calls.ShouldNotContain(c => c.Contains("--transport http"));
+        }
+    }
+
+    [Fact]
+    public async Task TheEndpointIsNullWithNoSecretAStdioSettingOrANodeThatDoesNotAnswer()
+    {
+        var data = DataWithSecret();
+        var empty = Directory.CreateDirectory(Path.Combine(_root, "nosecret")).FullName;
+        Task<bool> Yes(string _, string __, CancellationToken ___) => Task.FromResult(true);
+        Task<bool> No(string _, string __, CancellationToken ___) => Task.FromResult(false);
+
+        (await NodeSetupCommand.EndpointAsync(new NodeSettings(), data, Yes, Ct)).ShouldNotBeNull().Token.ShouldBe(McpHttp.PersonTokenIn(data));
+        (await NodeSetupCommand.EndpointAsync(new NodeSettings(), empty, Yes, Ct)).ShouldBeNull();
+        (await NodeSetupCommand.EndpointAsync(new NodeSettings { McpTransport = "stdio" }, data, Yes, Ct)).ShouldBeNull();
+        (await NodeSetupCommand.EndpointAsync(new NodeSettings(), data, No, Ct)).ShouldBeNull();
+    }
+
     private static SetupCheck McpOf(NodeSetup setup) => setup.Checks().Single(c => c.Key == NodeSetup.McpKey);
 
     private void WriteEntry(string json) => File.WriteAllText(ClaudeJson, $$"""{ "mcpServers": { "pilot": {{json}} } }""");

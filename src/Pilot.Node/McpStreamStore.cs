@@ -72,6 +72,25 @@ internal sealed class McpStreamStore(string dataFolder)
         }
     }
 
+    /// <summary>Forgets every name not in <paramref name="keep"/> (the names of the sessions that have a row); returns how many rows went.</summary>
+    public int Prune(IReadOnlySet<string> keep)
+    {
+        lock (_gate)
+        {
+            var rows = Rows();
+            var gone = rows.Keys.Where(name => !keep.Contains(name)).ToList();
+            foreach (var name in gone)
+            {
+                rows.Remove(name);
+            }
+            if (gone.Count > 0)
+            {
+                Write(rows);
+            }
+            return gone.Count;
+        }
+    }
+
     private void Save(Dictionary<string, (string? Version, string[]? Subscriptions)> rows, string name, (string? Version, string[]? Subscriptions) row)
     {
         if (row.Version is null && row.Subscriptions is not { Length: > 0 })

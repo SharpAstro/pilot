@@ -69,7 +69,10 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
     private readonly ConcurrentDictionary<(string Name, string? Id), McpEndpointSession> _sessions = new();
 
     /// <summary>The URL a session's config names.</summary>
-    public string Url => $"http://127.0.0.1:{options.McpPort.ToString(System.Globalization.CultureInfo.InvariantCulture)}{NodeWire.McpRoute}";
+    public string Url => UrlFor(options.McpPort);
+
+    /// <summary>The endpoint's URL on <paramref name="port"/>, as <c>pilot-node setup</c> (another process) writes it.</summary>
+    public static string UrlFor(int port) => $"http://127.0.0.1:{port.ToString(System.Globalization.CultureInfo.InvariantCulture)}{NodeWire.McpRoute}";
 
     /// <summary>The URL the watchtower's config names for the cat's tools.</summary>
     public string BuddyUrl => $"http://127.0.0.1:{options.McpPort.ToString(System.Globalization.CultureInfo.InvariantCulture)}{NodeWire.McpBuddyRoute}";
@@ -101,7 +104,29 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
         return name.Length > 0 && !name.Contains('\0') && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Mac(name)), Encoding.ASCII.GetBytes(mac)) ? name : null;
     }
 
-    private string Mac(string name) => Convert.ToHexStringLower(HMACSHA256.HashData(_secret.Value, Encoding.UTF8.GetBytes(name)));
+    private string Mac(string name) => Mac(_secret.Value, name);
+
+    private static string Mac(byte[] secret, string text) => Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(text)));
+
+    /// <summary>Drops the kept rows of every session name not in <paramref name="keep"/> (the disk sweep passes the names that have a row); returns how many went.</summary>
+    internal int PruneStreams(IReadOnlySet<string> keep) => _store.Prune(keep);
+
+    /// <summary>
+    /// The person's token as <paramref name="dataFolder"/>'s secret signs it, for <c>pilot-node setup</c> (a process that is not the node); null when the node has
+    /// kept no secret there yet, which only reads and never makes one, so setup cannot sign with a secret the node does not hold.
+    /// </summary>
+    public static string? PersonTokenIn(string dataFolder)
+    {
+        try
+        {
+            var path = Path.Combine(dataFolder, SecretFile);
+            return File.Exists(path) && Convert.FromHexString(File.ReadAllText(path).Trim()) is { Length: >= 32 } secret ? PersonPrefix + Mac(secret, PersonText) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>The text the person's token is signed over: it starts with a NUL, which <see cref="NameOf"/> refuses in a session's name.</summary>
     private const string PersonText = "\0person";
@@ -162,9 +187,14 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
     /// </summary>
     public async Task<IResult> AnswerBuddyAsync(HttpContext context, CancellationToken cancellationToken)
     {
-        if (Gate(context, out var name) is { } refused)
+        if (Gate(context, out var name, out var person) is { } refused)
         {
             return refused;
+        }
+        if (person)
+        {
+            logger.LogWarning("mcp: refused the buddy's tools to the person's token: they are the watchtower's");
+            return Refused(context, Results.StatusCode(StatusCodes.Status403Forbidden));
         }
         var row = state.Sessions().Where(s => s.Name == name).OrderBy(s => s.Archived).ThenByDescending(s => s.StartedAt).FirstOrDefault();
         if (row is not { Role: SessionRole.Watchtower })
@@ -212,7 +242,9 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
     {
         var given = context.Request.Headers[SessionIdHeader].ToString();
         var id = given.Length is > 0 and <= 100 && given.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ? given : "-";
-        return _connections.GetOrAdd(id, key => Added(key, roots: false, why: "an id this node did not issue (it restarted?)"));
+        // Its initialize went to the node that restarted, so whether it declared roots is not known: the stream it opens asks again, and a client with
+        // none answers an error, which leaves the home folder. The folder it had before the restart comes back that way, not by a file kept per id.
+        return _connections.GetOrAdd(id, key => Added(key, roots: true, why: "an id this node did not issue (it restarted?)"));
     }
 
     private PersonConnection Added(string id, bool roots, string why)
@@ -222,10 +254,8 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
             _connections.TryRemove(oldest.Id, out _);
         }
         var connection = new PersonConnection(this, id, roots, Time.GetUtcNow());
-        if (!roots)
-        {
-            logger.LogInformation("mcp: person connection {Id} ({Why}) runs from the home folder {Folder}: no roots", id, why, Home);
-        }
+        logger.LogInformation("mcp: person connection {Id} ({Why}) runs from the home folder {Folder} {Until}", id, why, Home,
+            roots ? "until its roots/list answer names a folder" : "(it declared no roots)");
         return connection;
     }
 
@@ -377,10 +407,7 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
         }
     }
 
-    /// <summary>The gate a POST and a GET share: null when the call may go on (and the session's name), else the refusal: 403 off this machine or from a browser, 401 without a valid token.</summary>
-    private IResult? Gate(HttpContext context, out string name) => Gate(context, out name, out _);
-
-    /// <summary>The gate with the person's token let through: <paramref name="person"/> is set and the name is empty.</summary>
+    /// <summary>The gate a POST and a GET share: null when the call may go on, else the refusal: 403 off this machine or from a browser, 401 without a valid token. The person's token passes with <paramref name="person"/> set and the name empty.</summary>
     private IResult? Gate(HttpContext context, out string name, out bool person)
     {
         name = "";

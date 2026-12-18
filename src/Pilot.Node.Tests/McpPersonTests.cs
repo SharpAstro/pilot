@@ -202,6 +202,31 @@ public sealed class McpPersonTests : IDisposable
     }
 
     [Fact]
+    public async Task AConnectionTakenAgainAfterARestartGetsItsFolderBackFromTheRootsItIsAskedForAgain()
+    {
+        var repo = Directory.CreateDirectory(Path.Combine(_folder.FullName, "repo-after-restart")).FullName;
+        const string Id = "issued-before-the-restart";
+        (await CallAsync(_http.PersonToken, Id)).Cwd.ShouldBe(_home);
+
+        using var stream = new Open(_http, Id);
+        JsonElement? ask = null;
+        for (var read = 0; read < 4 && ask is null; read++)
+        {
+            var evt = await stream.NextAsync();
+            if (evt.StartsWith("data: ", StringComparison.Ordinal) && JsonDocument.Parse(DataOf(evt)).RootElement is { } message
+                && message.TryGetProperty("method", out var method) && method.GetString() == "roots/list")
+            {
+                ask = message.Clone();
+            }
+        }
+        ask.ShouldNotBeNull("the stream of a connection taken again asks roots/list");
+        await SendAsync(RootsReply(ask.Value, new Uri(repo).AbsoluteUri), _http.PersonToken, Id);
+
+        (await CallAsync(_http.PersonToken, Id)).Cwd.ShouldBe(new Uri(repo).LocalPath);
+        await stream.CloseAsync();
+    }
+
+    [Fact]
     public async Task NoLineTheEndpointLogsHoldsAToken()
     {
         var roots = """{"roots":{}}""";
