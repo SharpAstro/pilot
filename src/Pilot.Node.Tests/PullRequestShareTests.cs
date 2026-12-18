@@ -425,7 +425,8 @@ public sealed class PullRequestShareTests : IDisposable
         sharing.ShouldBe(["PrReadShare.cs", "PullRequestWatch.cs"]);
         var holding = sources.Where(f => File.ReadAllText(f).Contains("PeerPullRequests")).Select(Path.GetFileName).Order().ToArray();
         // The composition's repos part (NodeApp.Repos.cs, split from NodeApp.Services.cs at its size limit) wires it.
-        holding.ShouldBe(["NodeApp.Repos.cs", "PeerPullRequests.cs", "PullRequestWatch.cs"]);
+        // RepoWatch (#1503) is the other watch: it asks the chosen reader peer for its repo read and takes no PR row from it for any act.
+        holding.ShouldBe(["NodeApp.Repos.cs", "PeerPullRequests.cs", "PullRequestWatch.cs", "RepoWatch.cs"]);
 
         var acting = Directory.EnumerateFiles(flights, "*.cs")
             .Where(f => Path.GetFileName(f) is { } n && (n.StartsWith("LegCommander", StringComparison.Ordinal) || n.StartsWith("FlightCommander", StringComparison.Ordinal) || n.StartsWith("LegTools", StringComparison.Ordinal) || n.StartsWith("LabelHold", StringComparison.Ordinal)))

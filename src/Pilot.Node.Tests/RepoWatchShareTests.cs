@@ -110,7 +110,7 @@ public sealed class RepoWatchShareTests : IDisposable
     private async Task FollowAsync()
     {
         var fleet = new ListFleet(_peers);
-        _held = new PeerPullRequests(() => fleet, _clock) { Backoff = TimeSpan.FromHours(1), Rescan = TimeSpan.FromHours(1) };
+        _held = new PeerPullRequests(() => fleet, _clock, pace: () => TimeSpan.FromHours(1)) { Backoff = TimeSpan.FromHours(1), Rescan = TimeSpan.FromHours(1) };
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         bool All() => _peers.All(p => _held.RowOf(p.Name) is not null);
         _held.Changed += () =>
