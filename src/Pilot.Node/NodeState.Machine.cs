@@ -331,8 +331,8 @@ public sealed partial class NodeState
     // Compared as written, read times aside: a status holds arrays (worktrees, PRs, ideas), which a record compares by reference.
     private static bool SameRepos(ReposRow held, ReposRow read) =>
         held.Repos.Length == read.Repos.Length
-        && held.Repos.Zip(read.Repos).All(pair => System.Text.Json.JsonSerializer.Serialize(pair.First with { UpdatedAt = default }, PilotJsonContext.Default.RepoStatus)
-            == System.Text.Json.JsonSerializer.Serialize(pair.Second with { UpdatedAt = default }, PilotJsonContext.Default.RepoStatus));
+        && held.Repos.Zip(read.Repos).All(pair => System.Text.Json.JsonSerializer.Serialize(pair.First with { UpdatedAt = default, GitHubReadAt = null }, PilotJsonContext.Default.RepoStatus)
+            == System.Text.Json.JsonSerializer.Serialize(pair.Second with { UpdatedAt = default, GitHubReadAt = null }, PilotJsonContext.Default.RepoStatus));
 
     /// <summary>What the node last said it is (<see cref="NodeRow"/>); null before any.</summary>
     public NodeRow? Node()
