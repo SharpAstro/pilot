@@ -400,6 +400,50 @@ public sealed class TextSelectionHostTests
     }
 
     [Fact]
+    public void APressOnTheRailLevelWithThePagesTextIsTheRailsAndSelectsNothing()
+    {
+        // DIR.Lib's selection starts a press as far as five font sizes beside a line (12.5), and from a page's first column that reaches
+        // into the rail: a click on a tab level with the page's text selected that text, and the tab never got the click.
+        foreach (var page in new[] { PilotPage.Home, PilotPage.Chat })
+        {
+            using var window = page == PilotPage.Chat ? ChatWindow() : new Window();
+            window.Chrome.Show(page);
+            window.Render();
+            PilotWidgetBase<RgbaImage> view = page == PilotPage.Chat ? window.Chrome.Chat : window.Chrome.Home;
+            var rail = new List<ClickableRegion>();
+            window.Chrome.Rail.CollectPaintedRegions(rail);
+            var cells = rail.Where(r => r.Result is HitResult.ListItemHit).ToList();
+            var railRight = cells.Max(c => c.X + c.Width);
+            // Every line of the page's own text that some tab is level with, pressed at the tab's middle and at the rail's right edge.
+            var presses = view.SelectableTextRegions.ToArray()
+                .Where(r => r.Text.Trim().Length > 0)
+                .Select(r => r.Y + r.Height / 2f)
+                .Where(y => cells.Any(c => y >= c.Y && y < c.Y + c.Height))
+                .SelectMany(y => new[] { (cells[0].X + cells[0].Width / 2f, y), (railRight - 1f, y) })
+                .ToList();
+            presses.ShouldNotBeEmpty($"{page}: some text is level with a tab");
+
+            foreach (var (x, y) in presses)
+            {
+                window.Chrome.HandleInput(new InputEvent.MouseDown(x, y)).ShouldBeFalse($"{page}: a press on the rail at ({x}, {y}) is the rail's");
+                window.Chrome.HandleInput(new InputEvent.MouseUp(x, y));
+                view.Selection.HasSelection.ShouldBeFalse($"{page}: ({x}, {y})");
+                view.Selection.Pending.ShouldBeFalse($"{page}: ({x}, {y})");
+            }
+
+            // And the click reaches the tab: the router gets it and shows the tab's page. The rail's cells are Pages in order.
+            var (tx, ty, opens) = presses
+                .Select(p => (p.Item1, p.Item2, Opens: cells.First(c => p.Item2 >= c.Y && p.Item2 < c.Y + c.Height).Result is HitResult.ListItemHit { Index: var i }
+                    ? PilotChrome<RgbaImage>.Pages[i].Page : page))
+                .First(p => p.Opens != page);
+            window.Send(new InputEvent.MouseDown(tx, ty));
+            window.Send(new InputEvent.MouseUp(tx, ty));
+            window.Chrome.Page.ShouldBe(opens, $"{page}: the tab at ({tx}, {ty}) was clicked");
+            view.Selection.HasSelection.ShouldBeFalse(page.ToString());
+        }
+    }
+
+    [Fact]
     public void LeavingThePageOrClosingThePanelLetsTheSelectionGo()
     {
         using var window = new Window();
