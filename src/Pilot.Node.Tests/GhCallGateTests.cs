@@ -33,7 +33,7 @@ public sealed class GhCallGateTests
         public TaskCompletionSource LetOf(int id) => Let.GetOrAdd(id, _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
 
         /// <summary>One fake gh run: takes a slot as the callers do, holds it until the test lets it go, gives it back on every exit.</summary>
-        public async Task RunAsync(GhCallGate gate, int id, IReadOnlyList<string> args, CancellationToken cancellationToken = default)
+        public async Task RunAsync(GhCallGate gate, int id, IReadOnlyList<string> args, CancellationToken cancellationToken)
         {
             using var slot = await gate.EnterAsync(args, cancellationToken);
             var now = Interlocked.Increment(ref _inside);
@@ -59,7 +59,7 @@ public sealed class GhCallGateTests
         var gate = new GhCallGate();
         gate.Cap.ShouldBe(2);
         var runs = new Runs();
-        var tasks = Enumerable.Range(0, 6).Select(id => ProcessGate.Run(() => runs.RunAsync(gate, id, Spending))).ToArray();
+        var tasks = Enumerable.Range(0, 6).Select(id => ProcessGate.Run(() => runs.RunAsync(gate, id, Spending, Ct))).ToArray();
 
         await runs.EnteredOf(0).Task.WaitAsync(Ct);
         await runs.EnteredOf(1).Task.WaitAsync(Ct);
@@ -88,8 +88,8 @@ public sealed class GhCallGateTests
         var runs = new Runs();
         var background = new[]
         {
-            ProcessGate.Run(() => runs.RunAsync(gate, 0, Spending)),
-            ProcessGate.Run(() => runs.RunAsync(gate, 1, Spending)),
+            ProcessGate.Run(() => runs.RunAsync(gate, 0, Spending, Ct)),
+            ProcessGate.Run(() => runs.RunAsync(gate, 1, Spending, Ct)),
         };
         await runs.EnteredOf(0).Task.WaitAsync(Ct);
         await runs.EnteredOf(1).Task.WaitAsync(Ct);
@@ -98,7 +98,7 @@ public sealed class GhCallGateTests
         Task command;
         using (ProcessGate.Foreground())
         {
-            command = runs.RunAsync(gate, 2, Spending);
+            command = runs.RunAsync(gate, 2, Spending, Ct);
         }
         await runs.EnteredOf(2).Task.WaitAsync(Ct);
         runs.Inside.ShouldBe(3);
@@ -117,7 +117,7 @@ public sealed class GhCallGateTests
     {
         var gate = new GhCallGate(1);
         var runs = new Runs();
-        var holder = ProcessGate.Run(() => runs.RunAsync(gate, 0, Spending));
+        var holder = ProcessGate.Run(() => runs.RunAsync(gate, 0, Spending, Ct));
         await runs.EnteredOf(0).Task.WaitAsync(Ct);
 
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
@@ -133,7 +133,7 @@ public sealed class GhCallGateTests
         gate.Free.ShouldBe(1);
 
         // The slot still works for the next call: the cancelled one left nothing behind.
-        var next = ProcessGate.Run(() => runs.RunAsync(gate, 2, Spending));
+        var next = ProcessGate.Run(() => runs.RunAsync(gate, 2, Spending, Ct));
         await runs.EnteredOf(2).Task.WaitAsync(Ct);
         runs.LetOf(2).TrySetResult();
         await next.WaitAsync(Ct);
@@ -158,12 +158,12 @@ public sealed class GhCallGateTests
     {
         var gate = new GhCallGate(1);
         var runs = new Runs();
-        var holder = ProcessGate.Run(() => runs.RunAsync(gate, 0, Spending));
+        var holder = ProcessGate.Run(() => runs.RunAsync(gate, 0, Spending, Ct));
         await runs.EnteredOf(0).Task.WaitAsync(Ct);
         gate.Free.ShouldBe(0);
 
-        var probe = ProcessGate.Run(() => runs.RunAsync(gate, 1, GhBudget.ProbeArgs));
-        var rest = ProcessGate.Run(() => runs.RunAsync(gate, 2, ["api", "repos/o/r/releases"]));
+        var probe = ProcessGate.Run(() => runs.RunAsync(gate, 1, GhBudget.ProbeArgs, Ct));
+        var rest = ProcessGate.Run(() => runs.RunAsync(gate, 2, ["api", "repos/o/r/releases"], Ct));
         await runs.EnteredOf(1).Task.WaitAsync(Ct);
         await runs.EnteredOf(2).Task.WaitAsync(Ct);
         gate.Free.ShouldBe(0);
