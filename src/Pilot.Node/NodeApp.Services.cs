@@ -701,8 +701,7 @@ public static partial class NodeApp
     /// <summary>The summaries and the digest.</summary>
     private static void AddSummaries(WebApplicationBuilder builder, NodeOptions options, LogWriter logWriter)
     {
-        // Every summary is the one-off no-tools call of the summary model (sonnet by default), never an ask of the watchtower: a summary ask
-        // kept in its long-lived context was 96% of what it read (#1412).
+        // Every summary is the one-off no-tools call of the summary model, never an ask of the watchtower, whose context it filled (#1412).
         builder.Services.AddSingleton<ISummaryModel>(services => new ClaudeSummaryModel(Path.Combine(options.DataFolder, "summary"), services.GetRequiredService<RoleModels>()));
         builder.Services.AddSingleton(services => new Summaries(services.GetRequiredService<NodeState>(), services.GetRequiredService<ISummaryModel>(), services.GetRequiredService<TimeProvider>())
         {
