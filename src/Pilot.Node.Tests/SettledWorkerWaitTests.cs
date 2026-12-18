@@ -19,6 +19,8 @@ public sealed class SettledWorkerWaitTests : LegHoldTestsBase
     private readonly NodeSettings _settings = NodeSettings.With(new NodeSettings(), NodeSettings.AutopilotKey, ["on"]).Settings.ShouldNotBeNull();
     private readonly Investigator _investigator;
     private readonly LegWatch _legWatch;
+    private readonly ReportBook _reports = new();
+    private readonly LegWatch _idleWatch;
     private string _workerId = "";
 
     public SettledWorkerWaitTests()
@@ -33,6 +35,7 @@ public sealed class SettledWorkerWaitTests : LegHoldTestsBase
         };
         _state.Investigations = _investigator;
         _legWatch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Pilot = "pilot" };
+        _idleWatch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Pilot = "pilot", Reports = _reports };
     }
 
     private void PutWorker(SessionState state, string? waitingFor, DateTimeOffset? since) =>
@@ -185,5 +188,106 @@ public sealed class SettledWorkerWaitTests : LegHoldTestsBase
         _state.Cards().Count().ShouldBe(cards);
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == LegWatch.Waiting || c.Kind == "worker-nudged" || c.Kind == "worker-idle");
         _investigator.Runs.ShouldBeEmpty();
+    }
+
+    private string SessionIdOfWorker => _workerId + "-0000-4000-8000-000000000000";
+
+    private static readonly string[] IdleKinds = ["worker-nudged", "worker-idle"];
+
+    /// <summary>A settled wait, then the worker read as Idle (its blocked report lost); returns the settled card and the starts so far.</summary>
+    private async Task<(CardRow Card, int Started)> SettledThenIdle()
+    {
+        var (card, run) = await Waiting();
+        _investigator.Outcome(run.Name, run.Key, Investigator.ActionOutcome, $"answered it, job j962, card {card.Id}: the pin").ShouldBeNull();
+        var settled = _state.Cards().Single(c => c.Id == card.Id);
+        PutWorker(SessionState.Idle, null, null);
+        return (settled, _workers.Started.Count);
+    }
+
+    private async Task LookIdleAfter(TimeSpan span)
+    {
+        _time.Advance(span);
+        await _idleWatch.LookAsync(Ct);
+    }
+
+    private List<CardRow> IdleCards() => [.. _state.Cards().Where(c => IdleKinds.Contains(c.Kind) || c.Kind == LegWatch.Waiting && c.State == CardState.Open)];
+
+    [Fact]
+    public async Task ASettledWaitReadIdleIsNotNudgedRungOrInvestigatedAndSaysSoOnce()
+    {
+        var (card, started) = await SettledThenIdle();
+        var cards = _state.Cards().Length;
+
+        for (var i = 0; i < 8; i++)
+        {
+            await LookIdleAfter(_idleWatch.IdleGrace + TimeSpan.FromMinutes(5));
+        }
+
+        IdleCards().ShouldBeEmpty();
+        _workers.Started.Count.ShouldBe(started);
+        var said = _state.Cards().Where(c => c.Kind == "worker-waiting-job" && c.Title.Contains(card.Id, StringComparison.Ordinal)).ToList();
+        said.ShouldHaveSingleItem();
+        _state.Cards().Length.ShouldBe(cards + 1);
+    }
+
+    [Fact]
+    public async Task APersonsPromptAfterTheCardEndsTheHoldAndTheWorkerIsNudged()
+    {
+        var (card, _) = await SettledThenIdle();
+        _state.PutSession(_state.Sessions().Single(s => s.Id == _workerId) with { PersonPromptAt = card.At + TimeSpan.FromMinutes(1) });
+
+        await LookIdleAfter(_idleWatch.IdleGrace + TimeSpan.FromMinutes(5));
+
+        _state.Cards().ShouldNotContain(c => c.Kind == "worker-waiting-job" && c.Title.Contains(card.Id, StringComparison.Ordinal));
+        _state.Cards().ShouldContain(c => c.Kind == "worker-nudged");
+    }
+
+    [Fact]
+    public async Task TheEndOfTheWaitInTheBookEndsTheHoldAndTheWorkerIsNudged()
+    {
+        var (card, _) = await SettledThenIdle();
+        _reports.Accept(SessionIdOfWorker, ReportBook.Blocked, Question, null, card.At);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        _reports.Worked(SessionIdOfWorker, _time.GetUtcNow());
+
+        await LookIdleAfter(_idleWatch.IdleGrace + TimeSpan.FromMinutes(5));
+
+        _state.Cards().ShouldContain(c => c.Kind == "worker-nudged");
+    }
+
+    [Fact]
+    public async Task PastTheDismissalHoldTheIdleWorkerIsNudged()
+    {
+        var (card, _) = await SettledThenIdle();
+
+        await LookIdleAfter(_state.DismissalHolds + TimeSpan.FromMinutes(1));
+
+        _state.Cards().ShouldNotContain(c => c.Kind == "worker-waiting-job" && c.Title.Contains(card.Id, StringComparison.Ordinal));
+        _state.Cards().ShouldContain(c => c.Kind == "worker-nudged");
+    }
+
+    [Fact]
+    public async Task AFreshWorkerOfTheLegIsNudgedAsBefore()
+    {
+        var (card, _) = await SettledThenIdle();
+        _workerId = "c999";
+        _state.PutLeg(L("parser") with { WorkerJob = _workerId });
+        PutWorker(SessionState.Idle, null, null);
+
+        await LookIdleAfter(_idleWatch.IdleGrace + TimeSpan.FromMinutes(5));
+
+        _state.Cards().ShouldNotContain(c => c.Kind == "worker-waiting-job" && c.Title.Contains(card.Id, StringComparison.Ordinal));
+        _state.Cards().ShouldContain(c => c.Kind == "worker-nudged");
+    }
+
+    [Fact]
+    public async Task ALegWatchWithNoReportBookKeepsTheLadder()
+    {
+        var (card, _) = await SettledThenIdle();
+
+        await LookAfter(_legWatch.IdleGrace + TimeSpan.FromMinutes(5));
+
+        _state.Cards().ShouldNotContain(c => c.Kind == "worker-waiting-job" && c.Title.Contains(card.Id, StringComparison.Ordinal));
+        _state.Cards().ShouldContain(c => c.Kind == "worker-nudged");
     }
 }

@@ -460,6 +460,7 @@ public static partial class NodeApp
                 Models = services.GetRequiredService<RoleModels>(),
                 Background = services.GetRequiredService<BackgroundTaskBook>(),
                 Ledger = services.GetRequiredService<SessionLedger>(),
+                Reports = services.GetRequiredService<ReportBook>(),
                 Gate = services.GetRequiredService<StartGate>(),
                 Outage = services.GetRequiredService<TurnOutage>(),
                 Error = logWriter,

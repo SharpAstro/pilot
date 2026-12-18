@@ -991,6 +991,18 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             await FullAsync(leg, worker, since, now, cancellationToken);
             return;
         }
+        // A worker whose blocked wait an investigator settled and that now reads Idle (its report lost, as on an update from a release with no
+        // session-reports.json) still waits on the same thing: no nudge, no worker-idle ring, no new investigator while that wait has not
+        // ended and the hold lasts (PIL1981). Said once on a Handled line naming the settled card.
+        if (SettledWaitOf(leg, worker, now) is { } settled)
+        {
+            if (_settledIdleNoted.Add(settled.Id))
+            {
+                state.RaiseCard(CardBin.Handled, "worker-waiting-job", Subject(leg), $"{leg.Flight}'s worker still waits as {settled.Id} settled",
+                    $"idle because it still waits on the wait an investigator settled on card {settled.Id}; it is not nudged or rung until that wait ends or the hold of {state.DismissalHolds} passes");
+            }
+            return;
+        }
         var nudges = _nudges.GetValueOrDefault(job);
         if (nudges >= MaxNudges)
         {
@@ -2434,6 +2446,9 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// <summary>The ledger of launched sessions: which were stopped on a land or merge, and which the node does not know; null in a test with none.</summary>
     public Sessions.SessionLedger? Ledger { get; set; }
 
+    /// <summary>The workers' own reports, read for the end of a wait an investigator settled (PIL1981). Null keeps the idle ladder as it was.</summary>
+    public Sessions.ReportBook? Reports { get; init; }
+
     /// <summary>
     /// The legs of flights that have not landed. A landed flight's cards are closed at its landing (<c>CloseCardsAbout</c>), so a leg left
     /// flying in one (c3651, 2026-11-06: TIA2000's review-notes-2 after TIA2000 landed) must raise nothing again: the watch looks at no leg of it.
@@ -2569,6 +2584,39 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// </summary>
     internal static string WaitCause(SessionRow worker, string what) =>
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"worker {worker.Id} waiting since {worker.WaitingSince ?? worker.LastResponseAt:O} on {what}");
+
+    /// <summary>The start every <see cref="WaitCause"/> of this worker shares, whatever it waits on or since when.</summary>
+    internal static string WaitCausePrefix(SessionRow worker) => $"worker {worker.Id} waiting since ";
+
+    /// <summary>Settled cards whose held idle worker was already said on a Handled line.</summary>
+    private readonly HashSet<string> _settledIdleNoted = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The newest worker-waiting card of this leg an investigator settled, closed within the hold, for this very worker (row id), when its wait has
+    /// not ended since the card was raised: a person's prompt, or the book's record of the wait's end, after the card ends it. Null without a
+    /// <see cref="Reports"/>, which keeps the ladder as it was.
+    /// </summary>
+    private CardRow? SettledWaitOf(LegRow leg, SessionRow worker, DateTimeOffset now)
+    {
+        if (Reports is not { } reports)
+        {
+            return null;
+        }
+        var prefix = WaitCausePrefix(worker);
+        var subject = Subject(leg);
+        var card = state.Cards()
+            .Where(c => c.Kind == Waiting && c.Subject == subject && NodeState.IsInvestigatorsSettling(c)
+                && c.ClosedAt is { } closed && now - closed < state.DismissalHolds
+                && c.Cause is { } cause && cause.StartsWith(prefix, StringComparison.Ordinal))
+            .OrderByDescending(c => c.At)
+            .FirstOrDefault();
+        if (card is null)
+        {
+            return null;
+        }
+        var ended = reports.WaitEndedAt(worker.SessionId);
+        return (ended is { } e && e > card.At) || (worker.PersonPromptAt is { } p && p > card.At) ? null : card;
+    }
 
     private void Ring(LegRow leg, string kind, string title, string? detail, SessionRow? worker = null, string? lead = null, string? cause = null)
     {
