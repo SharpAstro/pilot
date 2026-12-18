@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -182,6 +183,44 @@ public sealed class SummaryTests
     /// review reports, leg goals and checklists, and card details a 160-word summary never needs. The fleet's records keep, per flight, its state,
     /// PR and review verdict, one line a leg and its open cards' titles; one flight's records still hold the rest.
     /// </summary>
+    [Fact]
+    public void AReReviewReportOpeningWithTheEarlierPointsTableGivesAVerdictLineThatIsNotEarlierPoints()
+    {
+        Fill();
+        const string report = "## Earlier points\n| Point | Answer |\n|---|---|\n| R1.1 | addressed |\n\n### Blocking\nThe fetch is dropped in Parser.cs.";
+        _state.UpdateFlight("TIA1611", f => f with { Review = f.Review.ShouldNotBeNull() with { Report = report } });
+
+        var fleet = SummaryRecords.Fleet(_state, Start).ShouldNotBeNull();
+
+        fleet.ShouldContain("Review verdict: The fetch is dropped in Parser.cs.");
+        fleet.ShouldNotContain("Earlier points");
+        fleet.ShouldNotContain("R1.1");
+
+        // With no prose line at all the line is left out: the review's state and label already say passed or changes.
+        _state.UpdateFlight("TIA1611", f => f with { Review = f.Review.ShouldNotBeNull() with { Report = "## Earlier points\n| Point | Answer |\n|---|---|\n| R1.1 | addressed |\n\n## Blocking\n## Not blocking" } });
+        SummaryRecords.Fleet(_state, Start).ShouldNotBeNull().ShouldNotContain("Review verdict");
+    }
+
+    [Fact]
+    public async Task AMadeSummaryIsBookedInTheLedgerAndAFailedOneIsNot()
+    {
+        Fill();
+        var ledger = new Pilot.Node.Sessions.SpendLedger();
+        _summaries.Ledger = ledger;
+        _model.Answer = new SummaryAnswer("## Needs you\nNothing.\n\n## Where it is\nFine.", 42, null) { Usage = new MessageUsage(40, 0, 0, 2) };
+
+        (await _summaries.MakeAsync(SummaryRow.FleetScope, Ct)).Error.ShouldBeNull();
+
+        var entries = ledger.Entries();
+        entries.Count.ShouldBe(1);
+        entries[0].Role.ShouldBe(Summaries.Role);
+        entries[0].Tokens.ShouldBe(42);
+
+        _model.Fails = new InvalidOperationException("claude printed nothing");
+        (await _summaries.MakeAsync(SummaryRow.FleetScope, Ct)).Error.ShouldNotBeNull();
+        ledger.Entries().Count.ShouldBe(1);
+    }
+
     [Fact]
     public void TheFleetRecordsHoldNoReviewReportNoChecklistNoGoalAndNoCardDetail()
     {

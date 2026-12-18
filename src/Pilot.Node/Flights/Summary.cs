@@ -160,9 +160,14 @@ public static class SummaryRecords
             // and each ask carried up to 1,500 characters a flight of them (#1412). One flight's records keep the report.
             if (review.Report is { Length: > 0 } report)
             {
-                text.AppendLine(detail
-                    ? string.Create(CultureInfo.InvariantCulture, $"  Review report: {Clip(report, MaxReport)}")
-                    : string.Create(CultureInfo.InvariantCulture, $"  Review verdict: {Clip(FirstLine(report), MaxVerdict)}"));
+                if (detail)
+                {
+                    text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  Review report: {Clip(report, MaxReport)}"));
+                }
+                else if (FirstLine(report) is { Length: > 0 } verdict)
+                {
+                    text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  Review verdict: {Clip(verdict, MaxVerdict)}"));
+                }
             }
         }
 
@@ -258,9 +263,9 @@ public static class SummaryRecords
         text.AppendLine(CultureInfo.InvariantCulture, $"  {review.Repo}#{review.Number}{(review.Title is { Length: > 0 } title ? $" \"{title}\"" : "")}: {review.State.ToString().ToLowerInvariant()}{(review.Verdict is { } verdict ? $", verdict {verdict}" : "")}, head {CommitRefs.Short(review.Head)}, started {Stamp(review.StartedAt)}.");
         // Its verdict line and its findings' places, not the report and each finding's words (#1412): the fleet's summary names what waits
         // and where, not why.
-        if (review.Report is { Length: > 0 } report)
+        if (review.Report is { Length: > 0 } report && FirstLine(report) is { Length: > 0 } verdictLine)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"    Verdict: {Clip(FirstLine(report), MaxVerdict)}");
+            text.AppendLine(CultureInfo.InvariantCulture, $"    Verdict: {Clip(verdictLine, MaxVerdict)}");
         }
         if (review.Findings.Length > 0)
         {
@@ -270,9 +275,39 @@ public static class SummaryRecords
         }
     }
 
-    // A report's first line that says something (a heading's words without its hashes): where a reviewer puts its verdict.
-    private static string FirstLine(string report) =>
-        report.ReplaceLineEndings("\n").Split('\n').Select(l => l.Trim().TrimStart('#').Trim()).FirstOrDefault(l => l.Length > 0) ?? "";
+    // A report's first line that says something (a heading's words without its hashes): where a reviewer puts its verdict. The answers
+    // to the earlier round's points (their heading and table rows) and the section headings are not a verdict: skipped, so a re-review
+    // never reads 'Earlier points'. Empty when no prose line is left; the review's state and label already say passed or changes.
+    private static string FirstLine(string report)
+    {
+        var inAnswers = false;
+        foreach (var raw in report.ReplaceLineEndings("\n").Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+            var heading = line.TrimStart('#').Trim();
+            if (line.StartsWith('#'))
+            {
+                inAnswers = heading.StartsWith(ReviewPoints.AnswerHeading, StringComparison.OrdinalIgnoreCase);
+                if (inAnswers || SectionHeadings.Contains(heading, StringComparer.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                return heading;
+            }
+            if (inAnswers || line.StartsWith('|'))
+            {
+                continue;
+            }
+            return line;
+        }
+        return "";
+    }
+
+    private static readonly string[] SectionHeadings = ["Blocking", "Not blocking", "Human verification"];
 
     /// <summary>
     /// Closes every open card about a flight that has landed: the landing closes a flight's cards, so one still open is stale (c3651, about
@@ -467,17 +502,8 @@ public interface ISummaryModel
     /// <summary>Asks <paramref name="prompt"/> once. Throws, saying why in its message, when it could not be had.</summary>
     Task<SummaryAnswer> AskAsync(string prompt, CancellationToken cancellationToken);
 
-    /// <summary>
-    /// Why the watchtower cannot be asked right now (<see cref="AskWatchtowerAsync"/> would fail); null when it can. A model with no
-    /// watchtower behind it is never down.
-    /// </summary>
-    string? WatchtowerDown => null;
-
-    /// <summary>
-    /// Asks <paramref name="prompt"/> of the watchtower alone, never the paid one-off call: what the summary that follows changes
-    /// runs (PIL903). Throws <see cref="InvalidOperationException"/>, saying why, when it could not be had.
-    /// </summary>
-    Task<SummaryAnswer> AskWatchtowerAsync(string prompt, CancellationToken cancellationToken) => AskAsync(prompt, cancellationToken);
+    /// <summary>The model the call runs on now, as the spend ledger names it.</summary>
+    string Model => "unknown";
 }
 
 /// <summary>
@@ -499,6 +525,9 @@ public sealed class ClaudeSummaryModel(string folder, RoleModels models) : ISumm
     /// <summary>The arguments of the call as it runs now: on the model <see cref="RoleModels.SummaryModel"/> gives.</summary>
     public IReadOnlyList<string> Arguments => ArgumentsFor(models.SummaryModel);
 
+    /// <inheritdoc />
+    public string Model => models.SummaryModel;
+
     public async Task<SummaryAnswer> AskAsync(string prompt, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(folder);
@@ -518,7 +547,7 @@ public sealed class ClaudeSummaryModel(string folder, RoleModels models) : ISumm
 /// The summary the node makes and keeps: <c>summarise node</c> for the flights in play, <c>summarise flight/&lt;code&gt;</c> for one.
 /// It builds the records (<see cref="SummaryRecords"/>) from what the node holds, asks the model once under the fixed
 /// <see cref="SummaryPrompt"/>, and keeps the answer per scope with its time, tokens and cost as a <see cref="SummaryRow"/>, on
-/// the feed for every client. It runs when asked, and by itself only as <see cref="SummaryFollower"/> asks the watchtower; never twice at once for one scope.
+/// the feed for every client. It runs when asked, and by itself only as <see cref="SummaryFollower"/> asks the one-off call; never twice at once for one scope.
 /// </summary>
 public sealed class Summaries(NodeState state, ISummaryModel model, TimeProvider time)
 {
@@ -536,6 +565,15 @@ public sealed class Summaries(NodeState state, ISummaryModel model, TimeProvider
     /// is dismissed, as no cause can be read.
     /// </summary>
     public IGitHub? GitHub { get; set; }
+
+    /// <summary>
+    /// Where each call's usage is booked, so <c>pilot spend</c> shows what the summaries cost; none when unset, and then nothing is booked.
+    /// A call that failed with no answer is not booked.
+    /// </summary>
+    public SpendLedger? Ledger { get; set; }
+
+    /// <summary>The role the ledger books a summary call under.</summary>
+    public const string Role = "summary-call";
 
     /// <summary>What a fleet with nothing in play says, with no call: there is nothing to summarise.</summary>
     public const string EmptyFleet = $"{SummaryPrompt.Needs}\n{SummaryPrompt.Nothing}\n\n{SummaryPrompt.Where}\nNo flights in play.";
@@ -649,9 +687,6 @@ public sealed class Summaries(NodeState state, ISummaryModel model, TimeProvider
         }
     }
 
-    /// <summary>Why the watchtower cannot be asked right now; null when it can.</summary>
-    public string? WatchtowerDown => model.WatchtowerDown;
-
     /// <summary>
     /// The fingerprint (<see cref="SummaryRecords.Fingerprint"/>) of what the kept fleet summary was made of; null when none was made
     /// since the node started, which counts as different from any state.
@@ -668,25 +703,11 @@ public sealed class Summaries(NodeState state, ISummaryModel model, TimeProvider
     }
 
     /// <summary>
-    /// Says on every kept summary why the watchtower is down (null clears it): one delta per row that changes, and none for a row that
-    /// already says so. Every scope, not the fleet's alone: a flight's or all-nodes row the paid fallback made while the watchtower was
-    /// down carries the notice (its Refresh names the price), and only a look that clears it when the watchtower is up keeps it from
-    /// staying for good. Only the fleet's row is one the follower remakes.
-    /// </summary>
-    public void SetNotFollowing(string? why)
-    {
-        foreach (var row in state.Summaries().Where(s => s.NotFollowing != why).ToList())
-        {
-            state.PutSummary(row with { NotFollowing = why });
-        }
-    }
-
-    /// <summary>
     /// Makes the summary of <paramref name="scope"/> (<see cref="SummaryRow.FleetScope"/>, <see cref="SummaryRow.AllNodesScope"/> or a flight's code) and keeps it. A fleet
-    /// with nothing in play is answered without a call, at no cost. The row, or why there is none. With <paramref name="watchtowerOnly"/>
-    /// the watchtower is the only one asked (<see cref="ISummaryModel.AskWatchtowerAsync"/>), never the paid fallback: the follower's ask.
+    /// with nothing in play is answered without a call, at no cost. The row, or why there is none. Every scope asks the one-off call
+    /// (<see cref="ISummaryModel.AskAsync"/>), never the watchtower (#1412).
     /// </summary>
-    public async Task<(SummaryRow? Row, string? Error)> MakeAsync(string scope, CancellationToken cancellationToken, bool watchtowerOnly = false)
+    public async Task<(SummaryRow? Row, string? Error)> MakeAsync(string scope, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
@@ -734,21 +755,19 @@ public sealed class Summaries(NodeState state, ISummaryModel model, TimeProvider
                 prompt = SummaryPrompt.Flight(scope, records);
             }
 
-            // Read before the ask: a row the paid fallback makes says the watchtower was down, so its Refresh keeps naming the price
-            // until the follower sees the watchtower up again.
-            var down = watchtowerOnly ? null : model.WatchtowerDown;
             SummaryAnswer answer;
             try
             {
-                answer = await (watchtowerOnly ? model.AskWatchtowerAsync(prompt, cancellationToken) : model.AskAsync(prompt, cancellationToken));
+                answer = await model.AskAsync(prompt, cancellationToken);
             }
             catch (Exception e) when (e is InvalidOperationException or IOException or TimeoutException or System.ComponentModel.Win32Exception)
             {
                 return (null, $"The summary could not be made: {e.Message}");
             }
+            Book(scope, answer);
             // The ids of resolved cards are never part of what is shown: the node takes them out, kept or not.
             var (prose, resolved) = StaleCardProposal.Split(answer.Text);
-            var row = Keep(scope, prose, answer.Tokens, answer.Cost, fingerprint, down is null ? null : $"the watchtower is down ({down})");
+            var row = Keep(scope, prose, answer.Tokens, answer.Cost, fingerprint);
             if (GitHub is { } github && scope != SummaryRow.AllNodesScope && resolved.Count > 0)
             {
                 await new StaleCards(state, github).DismissAsync(resolved, scope == SummaryRow.FleetScope ? null : Verbs.FlightTarget(scope), cancellationToken);
@@ -762,6 +781,18 @@ public sealed class Summaries(NodeState state, ISummaryModel model, TimeProvider
                 _making.Remove(scope);
             }
         }
+    }
+
+    private void Book(string scope, SummaryAnswer answer)
+    {
+        if (Ledger is not { } ledger)
+        {
+            return;
+        }
+        var flight = scope is SummaryRow.FleetScope or SummaryRow.AllNodesScope ? null : scope;
+        var id = $"summary-{(scope == SummaryRow.FleetScope ? "fleet" : scope == SummaryRow.AllNodesScope ? "nodes" : scope)}";
+        ledger.Record(id, id, new SessionRoleInfo(SessionRole.AdHoc, flight, null, null), Role, 0,
+            [new SpendMessage($"{id}-{Guid.NewGuid():N}", answer.Usage, null, model.Model, null)], time.GetUtcNow());
     }
 
     private SummaryRow Keep(string scope, string markdown, long tokens, double? cost, string? madeFrom = null, string? notFollowing = null)

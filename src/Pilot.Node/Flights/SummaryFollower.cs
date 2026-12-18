@@ -3,10 +3,12 @@ using Pilot.Contracts;
 namespace Pilot.Node.Flights;
 
 /// <summary>
-/// Keeps the fleet summary current through the watchtower while a client is attached to the node's feed (PIL903). When what the summary
-/// reads has changed since the kept row was made, it waits for <see cref="Quiet"/> without a further change, and asks at most once per
-/// <see cref="MinGap"/>. It asks the watchtower alone: never the paid one-off call, and never with no client attached. While the watchtower
-/// cannot be asked, the kept row says so (<see cref="SummaryRow.NotFollowing"/>). <c>pilot summarise</c> and the GUI's Refresh are not
+/// Keeps the fleet summary current while a client is attached to the node's feed. When what the summary reads has changed since the kept
+/// row was made, it waits for <see cref="Quiet"/> without a further change, and asks at most once per <see cref="MinGap"/>. It asks the
+/// one-off no-tools call of the summary model and reads nothing of the watchtower: a summary ask kept in the watchtower's long-lived
+/// context was 96% of what it read (400 asks of a median 18k to 19k characters in 26 h on SE1, 36 compactions, one every 43 minutes; #1412).
+/// It asks nothing with no client attached, nor while a usage hold is open (<see cref="Held"/>). A failed ask is said on the kept row
+/// (<see cref="SummaryRow.NotFollowing"/>) until the next made summary replaces it. <c>pilot summarise</c> and the GUI's Refresh are not
 /// held to any of this: they ask at once.
 /// </summary>
 public sealed class SummaryFollower(NodeState state, Summaries summaries, TimeProvider time) : BackgroundService
@@ -26,6 +28,10 @@ public sealed class SummaryFollower(NodeState state, Summaries summaries, TimePr
     /// <summary>Where this says what it would have said on stderr: the node's log; nothing for one built without.</summary>
     public TextWriter Error { get; set; } = TextWriter.Null;
 
+    /// <summary>Whether a usage hold is open (sessions cannot take turns, or an account limit is on); nothing is asked while it is.</summary>
+    public Func<bool> Held { get; set; } = () => false;
+
+    private bool _cleared;
     private long _seenSeq = -1;
     private string? _seenFingerprint;
     private DateTimeOffset _changedAt;
@@ -74,10 +80,15 @@ public sealed class SummaryFollower(NodeState state, Summaries summaries, TimePr
             return;
         }
 
-        // The row says why it does not follow exactly while the watchtower is down, on every look whether or not a change is waiting:
-        // the Refresh button names the old call's price from it, so it must hold while nothing has changed, and clear once it is up.
-        var down = summaries.WatchtowerDown;
-        summaries.SetNotFollowing(down is null ? null : $"the watchtower is down ({down})");
+        // An older node said on the kept rows that the watchtower is down; this one never asks it, so the notice is cleared at the first look.
+        if (!_cleared)
+        {
+            _cleared = true;
+            foreach (var row in state.Summaries().Where(r => r.NotFollowing is { } said && said.StartsWith(OldNotice, StringComparison.Ordinal)).ToList())
+            {
+                state.PutSummary(row with { NotFollowing = null });
+            }
+        }
 
         var now = time.GetUtcNow();
         // The node's number moves with every change it makes; only then is the fingerprint worth taking.
@@ -98,8 +109,7 @@ public sealed class SummaryFollower(NodeState state, Summaries summaries, TimePr
         {
             return;
         }
-        // The watchtower is down: nothing is asked (never the paid call), and the row already says so.
-        if (now - _changedAt < Quiet || down is not null)
+        if (now - _changedAt < Quiet || Held())
         {
             return;
         }
@@ -109,12 +119,18 @@ public sealed class SummaryFollower(NodeState state, Summaries summaries, TimePr
         }
 
         _lastAsk = now;
-        // A failed ask with the watchtower up (busy, no answer) is not "not following": the next ask tries again after the gap, and the
-        // button's price stays tied to the watchtower being down, which the look above sets.
-        var (_, error) = await summaries.MakeAsync(SummaryRow.FleetScope, cancellationToken, watchtowerOnly: true);
+        // A failed ask is said on the kept fleet row (nothing when there is none); the next ask comes after the gap, and a made row
+        // carries no notice, so it clears it.
+        var (_, error) = await summaries.MakeAsync(SummaryRow.FleetScope, cancellationToken);
         if (error is not null)
         {
-            await Error.WriteLineAsync($"summary follower: the watchtower was asked and did not make one: {error}");
+            await Error.WriteLineAsync($"summary follower: the summary call did not make one: {error}");
+            if (state.Summaries().FirstOrDefault(s => s.Scope == SummaryRow.FleetScope) is { } fleet)
+            {
+                state.PutSummary(fleet with { NotFollowing = $"the summary call failed: {error.Replace("The summary could not be made: ", "", StringComparison.Ordinal)}" });
+            }
         }
     }
+
+    private const string OldNotice = "the watchtower is down";
 }

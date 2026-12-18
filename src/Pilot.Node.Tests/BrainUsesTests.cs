@@ -37,17 +37,6 @@ public sealed class BrainUsesTests
         }
     }
 
-    private sealed class FixedSummary(string text) : ISummaryModel
-    {
-        public int Calls { get; private set; }
-
-        public Task<SummaryAnswer> AskAsync(string prompt, CancellationToken cancellationToken)
-        {
-            Calls++;
-            return Task.FromResult(new SummaryAnswer(text, 10, null));
-        }
-    }
-
     private static (NodeState State, FakeBrain Brain) Judged(Dictionary<string, string>? answers = null, string? down = null, bool noBrain = false, string? unavailable = null)
     {
         var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
@@ -64,33 +53,6 @@ public sealed class BrainUsesTests
         raised.Bin.ShouldBe(CardBin.ForYou);
         await state.RingJudge.ShouldNotBeNull().SettledAsync();
         return state.Cards(openOnly: true).Single(c => c.Id == raised.Id);
-    }
-
-    [Fact]
-    public async Task ASummaryIsTheBrainsAnswerAndNoOldCallRuns()
-    {
-        var brain = new FakeBrain(new() { ["summary"] = """{"summary": "## Needs you\nNothing."}""" });
-        var old = new FixedSummary("old");
-
-        var answer = await new BrainSummaryModel(brain, old).AskAsync("Summarise.", Ct);
-
-        answer.Text.ShouldBe("## Needs you\nNothing.");
-        old.Calls.ShouldBe(0);
-        brain.Asked.ShouldHaveSingleItem().Kind.ShouldBe("summary");
-    }
-
-    [Theory]
-    [InlineData(null, "the brain is not running")]
-    [InlineData("""{"other": 1}""", null)]
-    public async Task ASummaryFallsBackToTheOldCallWhenTheBrainIsDownOrSaysNothingUsable(string? json, string? down)
-    {
-        var brain = new FakeBrain(json is null ? null : new() { ["summary"] = json }, down);
-        var old = new FixedSummary("from the old call");
-
-        var answer = await new BrainSummaryModel(brain, old).AskAsync("Summarise.", Ct);
-
-        answer.Text.ShouldBe("from the old call");
-        old.Calls.ShouldBe(1);
     }
 
     [Fact]

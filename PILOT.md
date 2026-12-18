@@ -67,9 +67,9 @@ is neither built nor tested by CI.
 - A watch script has a deadline or an until-condition, never `while true`; check for the old one before re-arming (#870).
 - One live watchtower per node. A change to how the node finds, messages, resumes or stops a session keeps
   `OneWatchtowerTests`, `WatchtowerTests` and `ResumeOptionsTests` passing.
-- The fleet summary is kept by the watchtower: the node has it remade after changes while a client is attached, asks
-  nothing with none, and `pilot summarise` and the panel's Refresh ask at once. The Haiku call runs only when the
-  watchtower is down (`SummaryRow.NotFollowing` says so); only then does the panel name a price.
+- The fleet summary is made by the one-off no-tools call of the summary model, never asked of the watchtower (#1412): the node
+  has it remade after changes while a client is attached, asks nothing with none or during a usage hold, and `pilot summarise`
+  and the panel's Refresh ask at once. A failed call is said on the kept row (`SummaryRow.NotFollowing`).
 
 ## Stored records
 
