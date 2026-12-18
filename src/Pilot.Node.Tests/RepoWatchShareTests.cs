@@ -241,7 +241,7 @@ public sealed class RepoWatchShareTests : IDisposable
         _state.PutFlight(new FlightRow
         {
             Code = "SHR1", Repo = name, RepoPath = path, Issue = 9, Branch = "flight/shr1", Worktree = Path.Combine(path, ".claude", "worktrees", "shr1"),
-            Base = "origin/main", State = FlightState.Planned, CreatedAt = DateTimeOffset.UnixEpoch,
+            Base = "origin/main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UnixEpoch,
         });
         var peer = AddPeer("AA1", name);
         peer.Reads[Owner + name] = PeerRead(name, issues: new RepoGitHubIssue { Number = 9, Title = "held", Labels = [PilotMarks.Hold] });

@@ -45,7 +45,7 @@ public sealed class RepoReadShareTests
     {
         RepoReadShare.Plan("DE1", [Repo], [], [Peer("AA1")]).ShouldBe([new RepoReadPlan.Ask(Repo, "AA1")]);
         RepoReadShare.Plan("DE1", [Repo], [], [Peer("ZZ1", flying: true), Peer("AA1")]).ShouldBe([new RepoReadPlan.Ask(Repo, "ZZ1")], "the flying peer reads");
-        var heldOnly = new PrReadPeer("AA1", new PullRequestsRow { ReadAt = Noon, PullRequests = [new PullRequestRow { Repo = Repo, Number = 5, Title = "t", Url = "u", Kind = PullRequestKind.Ready }] }, []);
+        var heldOnly = new PrReadPeer("AA1", new PullRequestsRow { ReadAt = Noon, PullRequests = [new PullRequestRow { Repo = Repo, Number = 5, Title = "t", Url = "u", Kind = PullRequestKind.Ready, Label = "Ready" }] }, []);
         RepoReadShare.Plan("DE1", [Repo], [], [heldOnly]).ShouldBe([new RepoReadPlan.Ask(Repo, "AA1")], "holding PRs of it counts as tracking it");
     }
 
