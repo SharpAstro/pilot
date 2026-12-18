@@ -146,6 +146,8 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>ciWaitSince</c> and <c>ciWaitWhy</c> on a flight (PIL987): nullable, and an older node that drops them only loses the line "waits for CI" until
     /// the next sweep stamps it again; it pushes without the share, as it always did.
     /// Not bumped for <c>triggersStopped</c> and <c>triggersAllowed</c> on a flight's CI (PIL987): nullable, and an older node has no self-made trigger stop to read them.
+    /// Not bumped for <c>githubReadAt</c> on a repo status (pilot #1503): nullable, and an older node that drops it only loses the restart seeding of the kept
+    /// GitHub reads, so it reads those repos at its first pass, as it always did.
     /// </remarks>
     public const int StoreContract = 18;
 

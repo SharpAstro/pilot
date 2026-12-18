@@ -22,11 +22,13 @@ public sealed class GhCallGateTests
     private sealed class Runs
     {
         private int _inside;
-        private int _most;
 
         public int Inside => Volatile.Read(ref _inside);
 
-        public int Most => Volatile.Read(ref _most);
+        /// <summary>How many were inside as each one got in; the test takes the most of them.</summary>
+        public ConcurrentQueue<int> Seen { get; } = new();
+
+        public int Most => Seen.IsEmpty ? 0 : Seen.Max();
 
         /// <summary>The ids in the order they got in: which ones the pool starts first is not the test's to assume.</summary>
         public Channel<int> Order { get; } = Channel.CreateUnbounded<int>();
@@ -43,11 +45,7 @@ public sealed class GhCallGateTests
         public async Task RunAsync(GhCallGate gate, int id, IReadOnlyList<string> args, CancellationToken cancellationToken)
         {
             using var slot = await gate.EnterAsync(args, cancellationToken);
-            var now = Interlocked.Increment(ref _inside);
-            int most;
-            while (now > (most = Volatile.Read(ref _most)) && Interlocked.CompareExchange(ref _most, now, most) != most)
-            {
-            }
+            Seen.Enqueue(Interlocked.Increment(ref _inside));
             Order.Writer.TryWrite(id);
             EnteredOf(id).TrySetResult();
             try
@@ -185,6 +183,64 @@ public sealed class GhCallGateTests
         }
         await Task.WhenAll(holder, probe, rest).WaitAsync(Bound, Ct);
         gate.Free.ShouldBe(1);
+    }
+
+    private sealed class Clock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [Fact]
+    public async Task AWaiterQueuedWhenGitHubRefusesIsAnsweredAsRefusedAndTakesNoSlot()
+    {
+        var gate = new GhCallGate(1);
+        var budget = new GhBudget(new Clock(new DateTimeOffset(2026, 12, 19, 10, 0, 0, TimeSpan.Zero)));
+        var holder = await gate.EnterAsync(Spending, budget, Ct);
+        holder.Held.ShouldBeNull();
+        gate.Free.ShouldBe(0);
+
+        // A second call passed the budget's check and waits behind the full cap (called here, not on the pool, so it is waiting
+        // on the semaphore before the next line: the refusal below comes after its first check).
+        var waiter = gate.EnterAsync(Spending, budget, Ct);
+        waiter.IsCompleted.ShouldBeFalse();
+
+        // The running call is refused: the budget holds, and the slot comes free.
+        budget.Saw(Spending, 1, "You have exceeded a secondary rate limit").ShouldBeTrue();
+        holder.Dispose();
+
+        using var entry = await waiter.WaitAsync(Bound, Ct);
+        entry.Held.ShouldNotBeNull().ShouldContain("secondary rate limit");
+        gate.Free.ShouldBe(1);
+
+        // A call that comes now is answered at once, with no wait for a slot.
+        using var later = await gate.EnterAsync(Spending, budget, Ct);
+        later.Held.ShouldNotBeNull();
+        gate.Free.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// The two gh runners go through the gate with the budget, and before gh starts: deleting the gate from either leaves every
+    /// in-memory test green, so this scan pins it (#1503).
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Invariant")]
+    [InlineData("Pilot.Node/Flights/LegTools.GhRun.cs", "RunAsync")]
+    [InlineData("Pilot.Node/Flights/GhCli.Ideas.cs", "RunBytesAsync")]
+    public void TheGhRunnersEnterTheGateWithTheBudgetBeforeGhStarts(string file, string method)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Pilot.slnx")))
+        {
+            dir = dir.Parent;
+        }
+        var root = dir ?? throw new InvalidOperationException("no folder above the test's holds Pilot.slnx");
+        var text = File.ReadAllText(Path.Combine(root.FullName, file));
+        var at = text.IndexOf($"> {method}(", StringComparison.Ordinal);
+        at.ShouldBeGreaterThan(-1, $"{file} has no {method}");
+        var gate = text.IndexOf("GhGate.EnterAsync(args, NodeTraffic.Shared.GhBudget,", at, StringComparison.Ordinal);
+        var start = text.IndexOf("NodeTraffic.Shared.StartAsync(\"gh\"", at, StringComparison.Ordinal);
+        gate.ShouldBeGreaterThan(-1, $"{method} in {file} does not enter GhGate with the budget");
+        start.ShouldBeGreaterThan(gate, $"{method} in {file} starts gh before it enters GhGate");
     }
 
     [Fact]

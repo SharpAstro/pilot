@@ -49,6 +49,14 @@ internal sealed class PriorityReadCache(TimeSpan fresh, TimeProvider? clock = nu
         _kept.TryRemove(repoPath, out _);
     }
 
+    /// <summary>
+    /// When the levels an ask at <paramref name="now"/> would be served were read (#1503): the kept read's start while it is fresh, else null
+    /// (nothing kept, dropped by a priority set, past <see cref="Fresh"/>, or the last read was not whole). The repo watch stamps a read it
+    /// passes to a peer with it, so the peer never takes cached levels as newer than they are.
+    /// </summary>
+    public DateTimeOffset? ReadAtOf(string repoPath, DateTimeOffset now) =>
+        _kept.TryGetValue(repoPath, out var kept) && now - kept.At < Fresh ? kept.At : null;
+
     /// <summary>When a priority was last set in <paramref name="repoPath"/> through this node; null when none was since it started.</summary>
     public DateTimeOffset? LastDropAt(string repoPath) => _droppedAt.TryGetValue(repoPath, out var at) ? at : null;
 }

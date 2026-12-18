@@ -38,6 +38,12 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     /// <summary>This node's code, whose label a look sweeps off issues it does not fly; empty sweeps nothing.</summary>
     public string Machine { get; init; } = "";
 
+    /// <summary>
+    /// The node's kept priority reads (<see cref="GhCli.Priorities"/>): when the levels of a read were read, and when a priority was last set
+    /// here (#1503). A test gives its own.
+    /// </summary>
+    internal PriorityReadCache Priorities { get; init; } = GhCli.Priorities;
+
     /// <summary>How many repos are read at once.</summary>
     public int Parallelism { get; init; } = 4;
 
@@ -384,7 +390,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                 {
                     if (due.TryGetValue(read.Repo, out var repo) && group.Any(a => string.Equals(a.Repo, read.Repo, StringComparison.OrdinalIgnoreCase))
                         && RepoReadShare.Usable(read, read.Repo, now, HeldPullRequests.Bound(_flyingRepos.Contains(read.Repo, StringComparer.OrdinalIgnoreCase), Interval, QuietPasses),
-                            _rawReads.TryGetValue(read.Repo, out var own) ? own.ReadAt : null, GhCli.Priorities.LastDropAt(repo.Path)))
+                            _rawReads.TryGetValue(read.Repo, out var own) ? own.ReadAt : null, Priorities.LastDropAt(repo.Path)))
                     {
                         taken[read.Repo] = (read, peer.Name);
                     }
@@ -545,7 +551,15 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             }
             var openIssues = fromPeer is { Read.IssuesOff: false } ? fromPeer.Value.Read.Issues.Select(Unwire).ToArray() : await IssueRef("open issues with their milestones", async () => await github.OpenMilestoneIssuesAsync(repo.Path, cancellationToken));
             // A taken read is as old as its reader made it, never fresher.
-            var issuesReadAt = fromPeer is { Read.IssuesOff: false } ? fromPeer.Value.Read.PrioritiesReadAt ?? fromPeer.Value.Read.ReadAt : time.GetUtcNow();
+            // Its priorities are stamped with when the levels were read, not when the issues were (#1503): the levels come from the kept
+            // priority read (PriorityReadCache), which serves for GhCli.PriorityFresh, so a read made now can carry levels minutes old. With
+            // no open issue there are no levels to read, so the read itself is their time; with levels not kept (a read not whole, or one a
+            // priority set dropped) there is no time, and no peer takes the read as having priorities.
+            var prioritiesReadAt = fromPeer is { Read.IssuesOff: false }
+                ? fromPeer.Value.Read.PrioritiesReadAt
+                : openIssues is null ? null
+                : !openIssues.Any(i => i.Open) ? time.GetUtcNow()
+                : Priorities.ReadAtOf(repo.Path, time.GetUtcNow());
             var openIssuesAt = fromPeer is { Read.IssuesOff: false } ? fromPeer.Value.Read.ReadAt : time.GetUtcNow();
             if (openIssues is not null)
             {
@@ -560,7 +574,8 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                 state.PutIdeas(repo.Name, []);
                 state.PutIssues(repo.Name, []);
                 state.PutMilestones(repo.Name, []);
-                _openIssues[IssuesKey(repo.Path)] = (time.GetUtcNow(), []);
+                // As old as the peer's answer when the fact came from it, never fresher.
+                _openIssues[IssuesKey(repo.Path)] = (fromPeer is { Read.IssuesOff: true } said ? said.Read.ReadAt : time.GetUtcNow(), []);
             }
 
             // The PRs come from PullRequestWatch's latest read of the repo when it is fresh enough (#1810), else from gh pr list.
@@ -618,9 +633,10 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                 _gitHubHalf[repo.Path] = new KeptHalf(heldAt, [.. prs], [.. ideas]);
                 gitHubReadAt = heldAt;
                 // The raw read for a granted peer (#1503): whole only with each list read, or GitHub saying issues are off.
-                if (fromPeer is { Read.IssuesOff: false } taken)
+                if (fromPeer is { } taken && (!taken.Read.IssuesOff || issuesOff))
                 {
                     // Kept as it came, with its reader and times, so the route answers it as the reader's read and never as a fresher one.
+                    // A peer's issues-off answer too: the fact is as old as the peer's read of it.
                     _rawReads[repo.GitHub] = taken.Read with { Machine = taken.Read.Machine ?? taken.Peer };
                 }
                 else if (issuesOff || ideasRead is not null && milestonesRead is not null && openIssues is not null)
@@ -633,7 +649,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                         Ideas = [.. (ideasRead ?? []).Select(Wire)],
                         IssuesOff = issuesOff,
                         ReadAt = now,
-                        PrioritiesReadAt = issuesOff ? null : issuesReadAt,
+                        PrioritiesReadAt = issuesOff ? null : prioritiesReadAt,
                         Machine = Machine.Length > 0 ? Machine : null,
                     };
                 }

@@ -15,7 +15,9 @@ namespace Pilot.Node;
 /// Who takes a slot: a call whose flow is not <see cref="ProcessGate.InForeground"/> and whose arguments
 /// <see cref="GhBudget.Spends"/> takes. A command's own call is never held behind the cap, and the budget probe (which
 /// <see cref="GhBudget.Spends"/> does not take) never waits, since a hold learns its real reset from it. A call
-/// <see cref="GhBudget.Holds"/> answers as refused starts nothing, so it is checked before this gate and takes no slot.
+/// <see cref="GhBudget.Holds"/> answers as refused starts nothing and takes no slot: <see cref="EnterAsync(IReadOnlyList{string}, GhBudget, CancellationToken)"/>
+/// asks the budget before the wait and again once a slot is had, since a call that waited behind the cap may find GitHub has refused
+/// another call meanwhile, and starting it then is exactly what the #1403 hold exists to prevent.
 /// </para>
 /// <para>
 /// Left out on purpose: <c>ReleaseFeed</c>'s gh calls read releases over REST, which spend no GraphQL points, so they are not
@@ -58,6 +60,35 @@ public sealed class GhCallGate
         }
         await _slots.WaitAsync(cancellationToken).ConfigureAwait(false);
         return new Lease(_slots);
+    }
+
+    /// <summary>
+    /// What <see cref="EnterAsync(IReadOnlyList{string}, GhBudget, CancellationToken)"/> gave: a slot to hold for the run, or the refused
+    /// answer to give instead of starting gh (then no slot is held). Dispose it when the gh run has ended.
+    /// </summary>
+    public readonly record struct Entry(IDisposable Slot, string? Held) : IDisposable
+    {
+        public void Dispose() => Slot.Dispose();
+    }
+
+    /// <summary>
+    /// The callers' way in: answers <paramref name="budget"/>'s hold before the wait, waits for a slot as
+    /// <see cref="EnterAsync(IReadOnlyList{string}, CancellationToken)"/> does, then asks the budget again, since a call refused while
+    /// this one waited set a hold this one must not start through. A held answer gives its slot back at once.
+    /// </summary>
+    public async Task<Entry> EnterAsync(IReadOnlyList<string> args, GhBudget budget, CancellationToken cancellationToken = default)
+    {
+        if (budget.Holds(args) is { } held)
+        {
+            return new(Lease.None, held);
+        }
+        var slot = await EnterAsync(args, cancellationToken).ConfigureAwait(false);
+        if (budget.Holds(args) is { } heldSince)
+        {
+            slot.Dispose();
+            return new(Lease.None, heldSince);
+        }
+        return new(slot, null);
     }
 
     private sealed class Lease(SemaphoreSlim? slots) : IDisposable

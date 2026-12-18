@@ -128,7 +128,7 @@ public sealed class RepoWatchShareTests : IDisposable
         await ready.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
     }
 
-    private RepoWatch Watch(TimeSpan? budget = null) =>
+    private RepoWatch Watch(TimeSpan? budget = null, PriorityReadCache? priorities = null) =>
         new(_state, new RepoCatalog(_state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), _repos.Planes(), _github, _clock)
         {
             IssuesOff = new(_clock),
@@ -138,6 +138,7 @@ public sealed class RepoWatchShareTests : IDisposable
             Held = _held,
             AskBudget = budget ?? TimeSpan.FromSeconds(8),
             Error = _log,
+            Priorities = priorities ?? GhCli.Priorities,
         };
 
     private RepoGitHubRead PeerRead(string name, TimeSpan? age = null, TimeSpan? prioritiesAge = null, params RepoGitHubIssue[] issues)
@@ -216,7 +217,7 @@ public sealed class RepoWatchShareTests : IDisposable
     public async Task TheSweepsRunOnATakenReadsIssues()
     {
         var name = NameOnPhase(0);
-        var path = Seed(name);
+        Seed(name);
         var own = PilotMarks.NodeLabel("DE1");
         var peer = AddPeer("AA1", name);
         peer.Reads[Owner + name] = PeerRead(name, issues: new RepoGitHubIssue { Number = 5, Title = "stale label", Labels = [own, "bug"] });
@@ -228,7 +229,6 @@ public sealed class RepoWatchShareTests : IDisposable
         // The node-label sweep took this node's label off an issue no flight of this node is on, from the peer's list.
         _github.IssueLabels[5].ContainsKey(own).ShouldBeFalse();
         NothingReadOnGitHub(name);
-        path.ShouldNotBeNull();
     }
 
     [Fact]
@@ -243,6 +243,13 @@ public sealed class RepoWatchShareTests : IDisposable
             Code = "SHR1", Repo = name, RepoPath = path, Issue = 9, Branch = "flight/shr1", Worktree = Path.Combine(path, ".claude", "worktrees", "shr1"),
             Base = "origin/main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UnixEpoch,
         });
+        // A second flight whose issue, #11, the taken read does not list: someone closed it.
+        _state.PutFlight(new FlightRow
+        {
+            Code = "SHR3", Repo = name, RepoPath = path, Issue = 11, Branch = "flight/shr3", Worktree = Path.Combine(path, ".claude", "worktrees", "shr3"),
+            Base = "origin/main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UnixEpoch,
+        });
+        _github.IssueClosures[11] = new IssueClosure(true, "COMPLETED", [new IssueCloser("SharpAstro", name, 1404)]);
         var peer = AddPeer("AA1", name);
         peer.Reads[Owner + name] = PeerRead(name, issues: new RepoGitHubIssue { Number = 9, Title = "held", Labels = [PilotMarks.Hold] });
         // Both fly in the repo, so the lowest name reads it: the peer, AA1.
@@ -252,6 +259,9 @@ public sealed class RepoWatchShareTests : IDisposable
         await Watch().RefreshAsync(Ct);
 
         _state.Flights().Single(f => f.Code == "SHR1").OnHold.ShouldNotBeNull("the hold label in the taken read held the flight");
+        _state.Flights().Single(f => f.Code == "SHR3").OnHold.ShouldNotBeNull("its issue is missing from the taken read, so the closed-issue sweep held it")
+            .By.ShouldBe(ClosedIssueHold.By);
+        _github.IssueClosureReads.ShouldBe(1, "only the closed issue was read, to say what closed it");
         NothingReadOnGitHub(name);
     }
 
@@ -325,13 +335,26 @@ public sealed class RepoWatchShareTests : IDisposable
         _log.ToString().ShouldContain("AA1");
     }
 
-    [Fact]
-    public async Task ThisNodeReadsItselfWhenThePeerAnswersNoneOr404OrLacksTheRepo()
+    /// <summary>
+    /// None is what an older node's 404 reads as (HeldTokenFleet maps 404, 401 and 403 to null, HeldTokenFleetTests); an empty answer is a peer
+    /// that has no whole read of the repo; another repo's read is one it was not asked for.
+    /// </summary>
+    [Theory]
+    [InlineData("none")]
+    [InlineData("empty")]
+    [InlineData("other repo")]
+    public async Task ThisNodeReadsItselfWhenThePeerAnswersNoneOr404OrLacksTheRepo(string answer)
     {
         var name = NameOnPhase(0);
         Seed(name);
         var peer = AddPeer("AA1", name);
-        peer.NoAnswer = true;
+        var other = PeerRead("elsewhere");
+        peer.Override = answer switch
+        {
+            "none" => _ => Task.FromResult<RepoGitHubRead[]?>(null),
+            "empty" => _ => Task.FromResult<RepoGitHubRead[]?>([]),
+            _ => _ => Task.FromResult<RepoGitHubRead[]?>([other]),
+        };
         await FollowAsync();
         await Watch().RefreshAsync(Ct);
         ReadOnGitHub(name);
@@ -363,7 +386,8 @@ public sealed class RepoWatchShareTests : IDisposable
         };
         await FollowAsync();
 
-        await Watch(budget: TimeSpan.FromMilliseconds(30)).RefreshAsync(Ct);
+        // A zero budget: the budget's source is cancelled already, so the test waits for nothing.
+        await Watch(budget: TimeSpan.Zero).RefreshAsync(Ct);
 
         ReadOnGitHub(name);
         _log.ToString().ShouldContain("did not give its GitHub reads");
@@ -403,6 +427,30 @@ public sealed class RepoWatchShareTests : IDisposable
         await Watch().RefreshAsync(Ct);
 
         ReadOnGitHub(name);
+    }
+
+    [Fact]
+    public async Task ARepoThisNodeFliesInTakesAReadInsideOnePass()
+    {
+        var name = NameOnPhase(0);
+        var path = Seed(name);
+        _state.PutFlight(new FlightRow
+        {
+            Code = "SHR4", Repo = name, RepoPath = path, Issue = 7, Branch = "flight/shr4", Worktree = Path.Combine(path, ".claude", "worktrees", "shr4"),
+            Base = "origin/main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UnixEpoch,
+        });
+        var peer = AddPeer("AA1", name);
+        peer.Flying = true;
+        var watch = Watch();
+        // Inside the bound of a repo this node flies in: one interval plus the PR watch's live interval.
+        var age = watch.Interval + PullRequestWatch.DefaultLiveInterval - TimeSpan.FromMinutes(1);
+        peer.Reads[Owner + name] = PeerRead(name, age: age);
+        await FollowAsync();
+
+        await watch.RefreshAsync(Ct);
+
+        NothingReadOnGitHub(name);
+        watch.RawReadsOf([Owner + name]).ShouldHaveSingleItem().Machine.ShouldBe("AA1");
     }
 
     [Fact]
@@ -471,6 +519,44 @@ public sealed class RepoWatchShareTests : IDisposable
         await Watch().RefreshAsync(Ct);
 
         ReadOnGitHub(name);
+    }
+
+    /// <summary>
+    /// The stamp is the reader's own, not set by hand: the reader AA1 reads the repo now, with its levels served from a priority read kept
+    /// five minutes ago, and passes it on; a priority set on this node two minutes ago is newer than those levels, so this node reads the
+    /// repo itself although the read's ReadAt is after the set.
+    /// </summary>
+    [Fact]
+    public async Task ARecentReadWhoseLevelsCameFromAPriorityReadKeptBeforeAPrioritySetHereIsReadHere()
+    {
+        var name = NameOnPhase(0);
+        var path = Seed(name);
+        _github.AddMilestone(path, "v1");
+        _github.AddIssue(path, "Open one", "v1");
+        var readersLevels = new PriorityReadCache(GhCli.PriorityFresh, _clock);
+        await readersLevels.GetAsync(path, _clock.GetUtcNow() - TimeSpan.FromMinutes(5), () => Task.FromResult((new Dictionary<int, IssuePriority>(), true)));
+        var readerState = new NodeState(new InMemoryJournal(), _clock);
+        var reader = new RepoWatch(readerState, new RepoCatalog(readerState, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), _repos.Planes(), _github, _clock)
+        {
+            IssuesOff = new(_clock), Machine = "AA1", Parallelism = 1, Priorities = readersLevels,
+        };
+        await reader.RefreshAsync(Ct);
+        var read = reader.RawReadsOf([Owner + name]).ShouldHaveSingleItem();
+        read.PrioritiesReadAt.ShouldBe(_clock.GetUtcNow() - TimeSpan.FromMinutes(5));
+        var readerLists = _github.OpenIssueListsOf.GetValueOrDefault(path);
+
+        var peer = AddPeer("AA1", name);
+        peer.Reads[Owner + name] = read;
+        await FollowAsync();
+        var levelsHere = new PriorityReadCache(GhCli.PriorityFresh, _clock);
+        levelsHere.Drop(path, _clock.GetUtcNow() - TimeSpan.FromMinutes(2));
+        var watch = Watch(priorities: levelsHere);
+
+        await watch.RefreshAsync(Ct);
+
+        read.ReadAt.ShouldBeGreaterThan(_clock.GetUtcNow() - TimeSpan.FromMinutes(2), "the read itself came after the set");
+        peer.Asks.Count.ShouldBe(1);
+        _github.OpenIssueListsOf.GetValueOrDefault(path).ShouldBe(readerLists + 1, "read here: its levels are older than the set");
     }
 
     [Fact]

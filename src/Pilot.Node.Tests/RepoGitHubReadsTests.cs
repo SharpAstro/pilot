@@ -20,13 +20,19 @@ public sealed class RepoGitHubReadsTests : IDisposable
     private readonly PrFixClock _clock = new();
     private readonly FakeGitHub _github = new();
     private readonly NodeState _state;
+    private readonly PriorityReadCache _priorities;
 
     public RepoGitHubReadsTests()
     {
         _repos = new SeededRepos(_root);
         _clock.Freeze();
         _state = new NodeState(new InMemoryJournal(), _clock);
+        _priorities = new PriorityReadCache(GhCli.PriorityFresh, _clock);
     }
+
+    // The levels as the node's GhCli keeps them: a whole read of the repo's priorities that began `age` ago.
+    private async Task KeepPrioritiesAsync(string path, TimeSpan age) =>
+        await _priorities.GetAsync(path, _clock.GetUtcNow() - age, () => Task.FromResult((new Dictionary<int, IssuePriority>(), true)));
 
     public void Dispose() => _repos.Dispose();
 
@@ -42,6 +48,7 @@ public sealed class RepoGitHubReadsTests : IDisposable
             IssuesOff = new(_clock),
             Machine = "DE1",
             Parallelism = 1,
+            Priorities = _priorities,
         };
 
     [Fact]
@@ -53,6 +60,7 @@ public sealed class RepoGitHubReadsTests : IDisposable
         var issue = _github.AddIssue(path, "Open one", "v1", body: "the body", author: "ada");
         _github.AddIssue(path, "An idea", "Ideas");
         _github.AddIssue(path, "A closed idea", "Ideas", open: false);
+        await KeepPrioritiesAsync(path, TimeSpan.Zero);
         var watch = Watch();
 
         await watch.RefreshAsync(Ct);
@@ -74,6 +82,49 @@ public sealed class RepoGitHubReadsTests : IDisposable
         read.Milestones.ShouldContain(m => m.Number == milestone.Number && m.Title == "v1" && m.Description == "first");
         read.Ideas.Count(i => i.Open).ShouldBe(1);
         read.Ideas.Count(i => !i.Open).ShouldBe(1, "the Ideas milestone's closed issues are part of the read");
+    }
+
+    [Fact]
+    public async Task AReadWhoseLevelsWereServedFromAKeptPriorityReadCarriesThatReadsAge()
+    {
+        var path = Seed("zeta");
+        _github.AddMilestone(path, "v1");
+        _github.AddIssue(path, "Open one", "v1");
+        var age = TimeSpan.FromMinutes(5);
+        await KeepPrioritiesAsync(path, age);
+        var watch = Watch();
+
+        await watch.RefreshAsync(Ct);
+
+        var read = watch.RawReadsOf(["SharpAstro/zeta"]).ShouldHaveSingleItem();
+        read.ReadAt.ShouldBe(_clock.GetUtcNow());
+        read.PrioritiesReadAt.ShouldBe(_clock.GetUtcNow() - age, "the levels are as old as the kept read that served them, not the issue read");
+    }
+
+    [Fact]
+    public async Task AReadWithOpenIssuesAndNoKeptLevelsSaysNoPriorityTime()
+    {
+        var path = Seed("eta");
+        _github.AddMilestone(path, "v1");
+        _github.AddIssue(path, "Open one", "v1");
+        var watch = Watch();
+
+        await watch.RefreshAsync(Ct);
+
+        var read = watch.RawReadsOf(["SharpAstro/eta"]).ShouldHaveSingleItem();
+        read.PrioritiesReadAt.ShouldBeNull("no whole priority read is kept, so no peer may take the read as having priorities");
+    }
+
+    [Fact]
+    public async Task AReadWithNoOpenIssueHasItsPrioritiesAsOfTheRead()
+    {
+        Seed("theta");
+        var watch = Watch();
+
+        await watch.RefreshAsync(Ct);
+
+        var read = watch.RawReadsOf(["SharpAstro/theta"]).ShouldHaveSingleItem();
+        read.PrioritiesReadAt.ShouldBe(_clock.GetUtcNow(), "with no open issue there are no levels to be old");
     }
 
     [Fact]
@@ -139,7 +190,7 @@ public sealed class RepoGitHubReadsTests : IDisposable
     [Fact]
     public async Task AnOlderPeerThatCannotSayAnswersNoneAndTheWireIs42()
     {
-        NodeWire.Version.ShouldBeGreaterThanOrEqualTo(42);
+        NodeWire.Version.ShouldBe(42);
         IFleetPeer peer = new SilentPeer();
         (await peer.RepoGitHubReadsAsync(["SharpAstro/alpha"], Ct)).ShouldBeNull();
     }
