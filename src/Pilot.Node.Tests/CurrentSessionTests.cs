@@ -214,19 +214,17 @@ public sealed class CurrentSessionTests : IDisposable
         {
             var path = Path.Combine(folder.FullName, "mcp-sessions", "du1-w-mcp.json");
             var restored = new List<(string Name, string Cwd, string Path)>();
-            var delivery = new ConfigFlakyDelivery(new FakeClaudeAgents(), failures: 0, "")
+            Action<string, string, string> restore = (name, cwd, file) =>
             {
-                RestoreMcpConfig = (name, cwd, file) =>
-                {
-                    restored.Add((name, cwd, file));
-                    Directory.CreateDirectory(Path.GetDirectoryName(file) ?? folder.FullName);
-                    File.WriteAllText(file, "{}");
-                },
+                restored.Add((name, cwd, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(file) ?? folder.FullName);
+                File.WriteAllText(file, "{}");
             };
             var request = new ResumeRequest(AgentRows.SessionB, "du1-w", folder.FullName, "hi", StartOptions: ["--strict-mcp-config", "--mcp-config", path]);
 
-            await delivery.ResumeAsync(request, Ct);
-            await delivery.ResumeAsync(request, Ct);
+            await new ConfigFlakyDelivery(new FakeClaudeAgents(), failures: 0, "") { RestoreMcpConfig = restore }.ResumeAsync(request, Ct);
+            // A second resume, the file now there: nothing is written again.
+            await new ConfigFlakyDelivery(new FakeClaudeAgents(), failures: 0, "") { RestoreMcpConfig = restore }.ResumeAsync(request, Ct);
 
             restored.ShouldBe([("du1-w", folder.FullName, path)]);
             File.Exists(path).ShouldBeTrue();
