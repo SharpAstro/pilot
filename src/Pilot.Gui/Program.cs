@@ -329,12 +329,28 @@ var loop = new SdlEventLoop(window, renderer)
 // passes a second of an idle window, each locking the font atlas's three queues to ask whether it was dirty (pilot #1443).
 // The frame watch, before any change can ask for a frame: it counts every ask (the frame line in gui.log).
 var frameWatch = new FrameWatch(logger);
+// What owes a frame and what each cause changed (FrameDamage): the redraw check asks it, and the loop's frame schedule narrows a frame to the
+// rectangles stated (SdlVulkan.Renderer 9.2, pilot #1443). The frame line says how many frames were narrowed, from the loop's own counts.
+var damage = new FrameDamage(TimeProvider.System);
+frameWatch.Narrowing = () =>
+{
+    var counts = loop.TakeFrameScheduleCounts();
+    return new NarrowedFrames(counts.FullFrames, counts.NarrowedFrames, counts.NarrowedAreaPixels, (double)width * height);
+};
 // A page built on the render thread is a bug: the builder makes them all. The first is said once, with its stack.
 RenderThread.FirstBuild += text => LogLine($"pilot-gui: {text}");
 void Redraw() => Ask(FrameCause.Change);
 // An ask for a frame, counted by cause for gui.log's frame line, which says what keeps a page drawing.
 void Ask(FrameCause cause)
 {
+    if (cause == FrameCause.Light)
+    {
+        // The update light's pulse (asked on the builder's thread): the loop's own check states where the glyph is, on the loop's thread, which the
+        // frame schedule needs for a narrow cause; it is counted there.
+        damage.LightPulsed();
+        loop.Wake();
+        return;
+    }
     frameWatch.Asked(cause);
     loop.RequestRedraw();
     loop.Wake();
@@ -1345,6 +1361,8 @@ if (feed is not null)
 }
 loop.OnResize = (w, h) =>
 {
+    // Every box known is of the old size: the next frame and the asks before it are full.
+    damage.Resized();
     width = (int)w;
     height = (int)h;
     chrome.DpiScale = window.DisplayScale;
@@ -1363,6 +1381,7 @@ loop.OnRender = () =>
     }
     finally
     {
+        damage.Drawn();
         frameWatch.Frame(System.Diagnostics.Stopwatch.GetElapsedTime(started), chrome.Page, () => $"{WhatRendered()}: {screen.Lines.Count} sessions, {flights?.Lines.Count ?? 0} flights, {cards?.Open.Count ?? 0} open cards", stages);
     }
 };
@@ -1515,31 +1534,15 @@ void RenderFrame()
         Say($"pilot-gui: selected {screen.Lines[view.Selected].ToDumpLine()}");
     }
 }
-// The longest the redraw check goes unasked while nothing is owed and nothing wakes the loop, as tianwen's GUI has it.
-var idleWhileNothingOwed = TimeSpan.FromMilliseconds(250);
-// When the pointer last moved: a tooltip falls due its delay after the pointer comes to rest, with no event to say so.
-var lastPointerMove = 0L;
 loop.CheckNeedsRedraw = () =>
 {
-    // Asked again after idleWhileNothingOwed while nothing below is owed, and at the next refresh while something is (a glyph
+    // Asked again after FrameDamage.IdleWhileNothingOwed while nothing below is owed, and at the next refresh while something is (a glyph
     // still being rasterised, a toast fading, a tooltip due). What changes on another thread wakes the loop itself (Redraw), so
     // this bounds only what is polled here: a second launch's hand-off and a font atlas filling, each seen within a quarter
-    // second. A resting pointer is looked at again when its tooltip would fall due, so a tooltip is not late by the rest.
-    var idle = idleWhileNothingOwed;
-    var sinceMove = System.Diagnostics.Stopwatch.GetElapsedTime(lastPointerMove);
-    if (lastPointerMove != 0 && sinceMove < router.TooltipDelay)
-    {
-        // A hair past the delay: the router reads its own clock, and a check a tick early would wait a whole idle interval.
-        var due = router.TooltipDelay - sinceMove + TimeSpan.FromMilliseconds(10);
-        idle = due < idle ? due : idle;
-    }
-    // A card a link lit ends on its deadline, which no event says: the check is asked again just past it, and the frame that ends it is owed then.
+    // second. A resting pointer is looked at again when its tooltip would fall due, so a tooltip is not late by the rest, and a card a link
+    // lit ends on its deadline, which no event says: the check is asked again just past it, and the frame that ends it is owed then.
     var lit = chrome.HighlightOwes();
-    if (lit is { Due: false } waiting && waiting.Wait + TimeSpan.FromMilliseconds(10) < idle)
-    {
-        idle = waiting.Wait + TimeSpan.FromMilliseconds(10);
-    }
-    loop.IdleCheckInterval = idle;
+    loop.IdleCheckInterval = damage.Idle(router.TooltipDelay, lit is { Due: false } waiting ? waiting.Wait : null);
     while (gate?.TryDequeue(out var handed) == true)
     {
         window.Activate();
@@ -1560,15 +1563,34 @@ loop.CheckNeedsRedraw = () =>
         return true;
     }
 
-    var cause = renderer.FontAtlasDirty ? FrameCause.Glyphs : router.TooltipNeedsFrame ? FrameCause.Tooltip
-        : chrome.Notifications.HoverPending ? FrameCause.Hover : chrome.Notifications.Animating ? FrameCause.Fade
-        : lit is { Due: true } ? FrameCause.Fade : (FrameCause?)null;
-    if (cause is { } owed)
+    // What is owed here, each with the rectangle it changed (FrameDamage): a narrow one is stated to the loop and the check answers false for it; any
+    // that cannot say what it changed (glyphs filling, a box not known, the first frame, a resize) makes the check answer true, and the frame is full.
+    var windowRect = new RectF32(0, 0, width, height);
+    var tooltipOwed = router.TooltipNeedsFrame;
+    var owes = new FrameOwes(renderer.FontAtlasDirty, tooltipOwed, chrome.Notifications.HoverPending, chrome.Notifications.ToastFading, lit is { Due: true });
+    var boxes = new FrameBoxes(
+        tooltipOwed ? chrome.Tooltips.Changed(router.Tooltip, windowRect) : null,
+        chrome.Boxes.Hover(NotificationsHost.Style.BarWidth * chrome.LayoutScale),
+        chrome.Boxes.Toasts, chrome.Boxes.Card, chrome.Boxes.Light);
+    var asks = damage.Poll(owes, boxes);
+    var full = false;
+    foreach (var ask in asks)
     {
-        frameWatch.Asked(owed);
+        frameWatch.Asked(ask.Cause);
+        if (ask.Changed is { } changed)
+        {
+            loop.RequestRedraw(changed);
+        }
+        else
+        {
+            full = true;
+        }
+    }
+    if (asks.Count > 0)
+    {
         loop.IdleCheckInterval = TimeSpan.Zero;
     }
-    return cause is not null;
+    return full;
 };
 #if PILOT_DEBUG_INSPECTOR
 // The live UI inspector (every Debug build: sibling source or the .Debug twin packages): an agent finds this window, reads its regions
@@ -1639,7 +1661,7 @@ loop.OnPointerInput = evt =>
     if (evt is InputEvent.MouseMove move)
     {
         chrome.Pointer = (move.X, move.Y);
-        lastPointerMove = System.Diagnostics.Stopwatch.GetTimestamp();
+        damage.PointerMoved();
     }
     var handled = chrome.HandleInput(evt) || router.Handle(evt);
     if (evt is InputEvent.MouseMove moved)

@@ -88,6 +88,9 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         };
     }
 
+    /// <summary>Where the window paints what repaints alone (the update light, here); set by the chrome, null where nobody looks (a terminal, a test).</summary>
+    internal PaintedBoxes? Boxes { get; set; }
+
     /// <summary>Told the arranged nodes each time the page is rendered (the chrome's <see cref="LiveTextCheck"/>); null when nobody looks.</summary>
     public Action<ImmutableArray<Layout.ArrangedNode<float>>>? Arranged { get; set; }
 
@@ -108,6 +111,7 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         PaintLayout(arranged, context, drawFill);
         stages?.Layout(System.Diagnostics.Stopwatch.GetElapsedTime(t0, t1), System.Diagnostics.Stopwatch.GetElapsedTime(t1));
         Arranged?.Invoke(arranged);
+        Boxes?.TakeHeader(arranged);
         return arranged;
     }
 
@@ -130,6 +134,7 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         }
         PaintLayout(arranged, context, drawFill);
         Arranged?.Invoke(arranged);
+        Boxes?.TakeHeader(arranged);
         return arranged;
     }
 

@@ -24,10 +24,52 @@ internal sealed class TooltipLayer<TSurface>(Renderer<TSurface> renderer) : Pixe
     public void Render(TooltipRequest? request, RectF32 window)
     {
         BeginFrame();
+        LastBox = null;
         if (request is { } due)
         {
-            RenderLayout(Tree(due, FontPath is { Length: > 0 } font ? text => Renderer.MeasureText(text.AsSpan(), font, Style.FontSize).Width : null), window);
+            var tree = Tree(due, Measure());
+            LastBox = BoxOf(ArrangeLayout(tree, window), window);
+            RenderLayout(tree, window);
         }
+    }
+
+    /// <summary>Where the last frame painted the tooltip (a rectangle with its border), or null when it painted none.</summary>
+    internal RectF32? LastBox { get; private set; }
+
+    /// <summary>
+    /// What the frame that shows <paramref name="request"/> (the tooltip falling due) or hides it (null) changes: the box the last frame painted
+    /// and the box the tooltip will take, joined, so the frame repaints what it leaves as well as what it reaches. Null when either box is not
+    /// known, and then the frame is full.
+    /// </summary>
+    internal RectF32? Changed(TooltipRequest? request, RectF32 window)
+    {
+        RectF32? next = null;
+        if (request is { } due)
+        {
+            if (BoxOf(ArrangeLayout(Tree(due, Measure()), window), window) is not { } box)
+            {
+                return null;
+            }
+            next = box;
+        }
+        return PaintedBoxes.Union(LastBox, next);
+    }
+
+    private Func<string, float>? Measure() => FontPath is { Length: > 0 } font ? text => Renderer.MeasureText(text.AsSpan(), font, Style.FontSize).Width : null;
+
+    // The tooltip's own box among the arranged nodes: every node smaller than the window (the tree's root may be the window-sized layer the box is
+    // anchored in), joined, padded for the border; null when none is smaller.
+    private static RectF32? BoxOf(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> arranged, RectF32 window)
+    {
+        RectF32? box = null;
+        foreach (var a in arranged)
+        {
+            if (a.Bounds.Width * a.Bounds.Height < window.Width * window.Height * 0.98f && a.Bounds.Width > 0 && a.Bounds.Height > 0)
+            {
+                box = PaintedBoxes.Union(box, new RectF32(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height));
+            }
+        }
+        return box is { } found ? PaintedBoxes.Pad(found) : null;
     }
 
     /// <summary>

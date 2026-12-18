@@ -226,6 +226,11 @@ internal sealed class PilotChrome<TSurface>
             Show(PilotPage.Ideas);
             Ideas.ShowIdea(idea);
         };
+        // Where the window paints what repaints alone (the update light, the toasts, the strip, a lit card): every page and the layers report to it.
+        foreach (PilotWidgetBase<TSurface> painter in new PilotWidgetBase<TSurface>[] { Sessions, Flights, Jobs, Fleet, Settings, Repos, PullRequests, Chat, Cards, Ideas, Spend, Designs })
+        {
+            painter.Boxes = Boxes;
+        }
         // Every page reports the nodes it arranged to the one text check, under the name of what it shows now.
         Sessions.Arranged = nodes => TextCheck.Observe(Sessions.Transcript.Line is null ? "sessions" : "transcript", nodes, LayoutScale);
         Flights.Arranged = nodes => TextCheck.Observe(
@@ -243,9 +248,11 @@ internal sealed class PilotChrome<TSurface>
         Designs.Arranged = nodes => TextCheck.Observe(Designs.OpenId is null ? "designs" : "design page", nodes, LayoutScale);
         Notifications.OpenPage = () => Show(PilotPage.Notifications);
         NotificationsPage = new NotificationsView<TSurface>(renderer) { Host = Notifications, Gallery = sessions.Gallery };
+        NotificationsPage.Boxes = Boxes;
         NotificationsPage.Arranged = nodes => TextCheck.Observe("notifications", nodes, LayoutScale);
         Tooltips = new TooltipLayer<TSurface>(renderer);
         NotificationsLayer = new NotificationsLayer<TSurface>(renderer);
+        NotificationsLayer.Boxes = Boxes;
         NotificationsLayer.Arranged = nodes => TextCheck.Observe("toast", nodes, LayoutScale);
         More = new RailMoreMenu<TSurface>(renderer);
         Viewer = new AttachmentViewer<TSurface>(renderer, sessions.Gallery);
@@ -272,6 +279,7 @@ internal sealed class PilotChrome<TSurface>
         Repos.OnPullRequest = OpenPullRequest;
         Repos.OnPullRequests = OpenRepoPullRequests;
         Home = new HomeView<TSurface>(renderer);
+        Home.Boxes = Boxes;
         Home.Arranged = nodes => TextCheck.Observe("home", nodes, LayoutScale);
         // The Designs page's fields (the brief box, the chat with the designer) take text through the same router, as the chat's box does.
         sessions.ShareWith(Flights, Repos, PullRequests, Jobs, Fleet, Settings, Cards, Chat, Designs, Designs.Chat, More, Ideas);
@@ -662,6 +670,9 @@ internal sealed class PilotChrome<TSurface>
 
     /// <summary>Whether the last frame drew the cards panel: the For you bar is open and has something to show.</summary>
     public bool ShowsCards { get; private set; }
+
+    /// <summary>Where the last frame painted the toasts, the strip, the update light and a lit card: the rectangles the frame schedule narrows to (pilot #1443).</summary>
+    public PaintedBoxes Boxes { get; } = new();
 
     /// <summary>The Notifications page: the library's list frame over the bar's feed.</summary>
     public NotificationsView<TSurface> NotificationsPage { get; }
@@ -1907,6 +1918,8 @@ internal sealed class PilotChrome<TSurface>
         _flightsNow = flights ?? _flightsNow;
         TextCheck.Window = ((int)MathF.Round(bounds.Width), (int)MathF.Round(bounds.Height));
         _items.Clear();
+        // What this frame paints is noted again as it paints (PaintedBoxes): a box not painted now is not one a cause may name.
+        Boxes.BeginFrame();
         // The feed's clock: the window's own when one is set (the pages are built only when something changed, so their AsOf can stand still
         // while a toast counts down), else the snapshot's.
         var feedNow = Clock?.Invoke() ?? screen.AsOf;

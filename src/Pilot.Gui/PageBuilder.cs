@@ -211,13 +211,21 @@ internal sealed class PageBuilder<TSurface>
                     }
                     var made = Tuple.Create(pages, fleetScreen);
                     Volatile.Write(ref _latest, made);
-                    var worth = _frameWatch.WorthAFrame(ask, FrameWatch.Fingerprint(pages, fleetScreen, now, (PilotPage)Volatile.Read(ref _wanted), version, Header(),
-                        FrameWatch.LanLine(_chrome.Flights.Lan, now), _chrome.Ideas.ToldAt()));
+                    var wantedPage = (PilotPage)Volatile.Read(ref _wanted);
+                    var lan = FrameWatch.LanLine(_chrome.Flights.Lan, now);
+                    var told = _chrome.Ideas.ToldAt();
+                    var worth = _frameWatch.Judge(ask, FrameWatch.Fingerprint(pages, fleetScreen, now, wantedPage, version, Header(), lan, told),
+                        () => FrameWatch.Fingerprint(pages, fleetScreen, now, wantedPage, version, Header(withLight: false), lan, told));
                     _frameWatch.Built(_time.GetElapsedTime(buildStarted));
-                    if (worth || tokensMoved)
+                    if (worth == FrameWatch.Worth.Frame || tokensMoved)
                     {
                         Volatile.Write(ref _built, made);
                         _askFrame(FrameCause.Build);
+                    }
+                    else if (worth == FrameWatch.Worth.LightOnly)
+                    {
+                        // Only the update light's phase turned over: the frame repaints its glyph and nothing else (it is not a new build, so Built stays).
+                        _askFrame(FrameCause.Light);
                     }
                     Looked?.Invoke(true);
                 }
@@ -247,7 +255,7 @@ internal sealed class PageBuilder<TSurface>
         }
     }
 
-    private long Header() => FrameWatch.Header(_chrome.Home.Maintenance, _chrome.Autopilot.On, _feed.NewerInstalled, _chrome.Nodes, FrameWatch.Light(_chrome.About, _lightShown()), _chrome.Home.Reboot);
+    private long Header(bool withLight = true) => FrameWatch.Header(_chrome.Home.Maintenance, _chrome.Autopilot.On, _feed.NewerInstalled, _chrome.Nodes, withLight ? FrameWatch.Light(_chrome.About, _lightShown()) : null, _chrome.Home.Reboot);
 
     // Sleeps until a signal, or the deadline passes on the builder's clock, or the builder ends; the one token a signal leaves is taken.
     private async Task WaitAsync(DateTimeOffset deadline)

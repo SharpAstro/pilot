@@ -789,12 +789,28 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         NoteHover(Changed);
         NoteHoveredCard(arranged);
+        // The lit card's frame, for the frame its highlight ends in: that frame repaints this rectangle alone (null when none is lit or it lies out of view).
+        Boxes?.NoteCard(HighlightedCard is { } lit ? FrameOf(arranged, lit) : null);
         if (NoteCut(arranged))
         {
             // The rebuilt tree cut another text (the cue's row brought the scroll bar in, say): asked of the next frame, not arranged
             // over and over in this one, and never painted twice.
             Changed?.Invoke();
         }
+    }
+
+    // The rectangle of the frame of card <id> in this arrangement, or null when none was arranged.
+    private RectF32? FrameOf(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> arranged, string id)
+    {
+        RectF32? box = null;
+        foreach (var a in arranged)
+        {
+            if (_frames.TryGetValue(a.Node, out var frameId) && frameId == id)
+            {
+                box = PaintedBoxes.Union(box, new RectF32(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height));
+            }
+        }
+        return box;
     }
 
     // The card the pointer is over as the last paint found it (its frame's rectangle holds the pointer, whatever is under it), which the

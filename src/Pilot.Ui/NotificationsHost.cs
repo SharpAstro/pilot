@@ -108,7 +108,10 @@ internal sealed class NotificationsHost
     public bool ToastsOnPage { get; private set; } = true;
 
     /// <summary>Whether a fading toast is on screen, so the window draws a frame each tick for its countdown.</summary>
-    public bool Animating => HoverPending || !Open && ToastsOnPage && _toasts.Toasts.Any(t => t.Notification.Kind == NotificationKind.Fading);
+    public bool Animating => HoverPending || ToastFading;
+
+    /// <summary>Whether a fading toast stands over the page: its countdown draws a frame each tick, narrowed to the toasts' own box (<see cref="PaintedBoxes.Toasts"/>).</summary>
+    public bool ToastFading => !Open && ToastsOnPage && _toasts.Toasts.Any(t => t.Notification.Kind == NotificationKind.Fading);
 
     /// <summary>
     /// The buttons a staying card's toast carries, as the card's own panel answers them (null for a card with none); set by the chrome,

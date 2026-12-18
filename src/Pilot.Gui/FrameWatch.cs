@@ -417,19 +417,64 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
         }
 
         _drawn = current;
+        _drawnWithoutLight = null;
         return true;
+    }
+
+    /// <summary>What a build is worth to the window, as <see cref="Judge"/> says it.</summary>
+    internal enum Worth
+    {
+        /// <summary>It shows what was drawn: no frame.</summary>
+        Nothing,
+
+        /// <summary>It shows something new beside the update light's phase: a frame in full.</summary>
+        Frame,
+
+        /// <summary>Only the update light's phase moved: a frame narrowed to the light's glyph.</summary>
+        LightOnly,
+    }
+
+    private long? _drawnWithoutLight;
+
+    /// <summary>
+    /// <see cref="WorthAFrame"/> that also says when the update light's phase is the only thing that moved: <paramref name="shown"/> counts the light,
+    /// <paramref name="withoutLight"/> (asked for only when <paramref name="shown"/> differs) does not, and a build that differs from the drawn one by
+    /// the light alone is <see cref="Worth.LightOnly"/>. A different page ask is never light only. Remembers the build as the drawn one.
+    /// </summary>
+    internal Worth Judge(int ask, long shown, Func<long> withoutLight)
+    {
+        var current = (ask, shown);
+        if (_drawn == current)
+        {
+            return Worth.Nothing;
+        }
+        var sans = withoutLight();
+        var lightOnly = _drawn is { } was && was.Ask == ask && _drawnWithoutLight == sans;
+        _drawn = current;
+        _drawnWithoutLight = sans;
+        return lightOnly ? Worth.LightOnly : Worth.Frame;
     }
 
     /// <summary>Whether <paramref name="shown"/> for the page ask <paramref name="ask"/> is what was last drawn; remembers nothing.</summary>
     public bool Drawn(int ask, long shown) => _drawn == (ask, shown);
 
     /// <summary>Forgets what was drawn, so the next build is worth a frame (a build that failed is tried again).</summary>
-    public void Forget() => _drawn = null;
+    public void Forget()
+    {
+        _drawn = null;
+        _drawnWithoutLight = null;
+    }
 
     // The frame line's window (pilot #1443), as tianwen's GUI writes one every five seconds: what the frames took, what the render
     // thread allocated, the collections, the page builds and the process's processor time, so a change to the frame schedule is read
     // from gui.log and not guessed. Render thread only, but for the builds, which the builder counts (Interlocked).
     private readonly TimeSpan _lineEvery = lineEvery ?? TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// What the frame schedule did since it was last asked: the frames it drew full and narrowed, and the narrowed ones' area against the window's.
+    /// Read (and so started over) once for each frame line; set by the window from the loop's counts, null where there is none (a test, a capture).
+    /// </summary>
+    public Func<NarrowedFrames>? Narrowing { get; set; }
     private readonly List<double> _paints = new(512);
 
     // Each stage's milliseconds a frame (FrameStages), one list per stage, written by the render thread alone, so no lock.
@@ -498,11 +543,11 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
         var cpu = Environment.CpuUsage.TotalTime;
         var (builds, buildTicks) = (Interlocked.Read(ref _builds), Interlocked.Read(ref _buildTicks));
         logger.LogInformation(
-            "Frames in {Seconds:0.#} s on {Page}: {Frames}, paint median {Median:0.#} ms, 90th {P90:0.#} ms, 95th {P95:0.#} ms, most {Most:0.#} ms, {KbAFrame:0} KB a frame on the render thread; {Builds} page builds, {BuildMs:0} ms; gen0 {Gen0}, gen2 {Gen2}, paused {PausedMs:0} ms; the process {Cores:0.###} cores; asked by {Asks}{Stages}",
+            "Frames in {Seconds:0.#} s on {Page}: {Frames}, paint median {Median:0.#} ms, 90th {P90:0.#} ms, 95th {P95:0.#} ms, most {Most:0.#} ms, {KbAFrame:0} KB a frame on the render thread; {Builds} page builds, {BuildMs:0} ms; gen0 {Gen0}, gen2 {Gen2}, paused {PausedMs:0} ms; the process {Cores:0.###} cores; {Narrowed}asked by {Asks}{Stages}",
             seconds, page, _paints.Count, At(0.5), At(0.9), At(0.95), _paints[^1], (allocated - _lineAllocated) / 1024.0 / _paints.Count,
             builds - _lineBuilds, TimeSpan.FromTicks(buildTicks - _lineBuildTicks).TotalMilliseconds,
             GC.CollectionCount(0) - _lineGen0, GC.CollectionCount(2) - _lineGen2, (GC.GetTotalPauseDuration() - _linePaused).TotalMilliseconds,
-            (cpu - _lineCpu).TotalSeconds / seconds, AsksSinceLine(), StagesSinceLine());
+            (cpu - _lineCpu).TotalSeconds / seconds, Narrowing?.Invoke().Say() is { } narrowed ? narrowed + "; " : "", AsksSinceLine(), StagesSinceLine());
         _paints.Clear();
         _lineFrom = System.Diagnostics.Stopwatch.GetTimestamp();
         _lineAllocated = allocated;
@@ -568,4 +613,33 @@ internal enum FrameCause
 
     /// <summary>Another launch handing this window a link.</summary>
     Handoff,
+
+    /// <summary>A link-lit card's highlight ending.</summary>
+    Highlight,
+
+    /// <summary>The update light changing phase.</summary>
+    Light,
+}
+
+/// <summary>
+/// What the frame schedule drew in a frame line's window: <paramref name="Full"/> frames of the whole window and <paramref name="Narrowed"/> of a part, the
+/// narrowed ones' area together (<paramref name="NarrowedPixels"/>, overlaps counted twice) against the window's size (<paramref name="WindowPixels"/>).
+/// </summary>
+internal readonly record struct NarrowedFrames(long Full, long Narrowed, double NarrowedPixels, double WindowPixels)
+{
+    /// <summary>
+    /// The line's words: "frames full 3, narrowed 9 (each repainted 4.2% of the window)"; none when the schedule drew nothing in the window. A window of
+    /// no size says no share.
+    /// </summary>
+    public string? Say()
+    {
+        if (Full + Narrowed == 0)
+        {
+            return null;
+        }
+        var share = Narrowed > 0 && WindowPixels > 0
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $" (each repainted {100.0 * NarrowedPixels / Narrowed / WindowPixels:0.#}% of the window)")
+            : "";
+        return $"frames full {Full}, narrowed {Narrowed}{share}";
+    }
 }

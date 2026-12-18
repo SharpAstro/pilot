@@ -16,6 +16,6 @@ internal sealed class NotificationsLayer<TSurface>(Renderer<TSurface> renderer) 
     public void Render(Layout.Node frame, RectF32 area)
     {
         BeginFrame();
-        RenderLayout(frame, area);
+        Boxes?.TakeLayer(RenderLayout(frame, area));
     }
 }

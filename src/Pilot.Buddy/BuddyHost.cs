@@ -23,6 +23,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
     private readonly Action<string> _log;
     private readonly object _gate = new();
     private readonly TimeProvider _time = TimeProvider.System;
+    private readonly SdlVulkan.Renderer.FrameSchedule _schedule;
     private readonly BuddyModel _model;
     private readonly BuddyFeed _feed;
     private readonly BuddyChat _chat;
@@ -102,6 +103,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
             Interlocked.Exchange(ref _desktopChanged, 1);
             Wake();
         };
+        _schedule = new SdlVulkan.Renderer.FrameSchedule(_time, () => Environment.CpuUsage.TotalTime);
         _model = new BuddyModel(_time);
         _feed = new BuddyFeed(_model, _time, () => _settings) { OtherNode = otherNode };
         _chat = new BuddyChat(new NodeBuddyClient(client), handOff, () => _feed.ChatDisabledReason, _gate);
@@ -589,6 +591,18 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
             return;
         }
         var renderer = open.Renderer;
+        // The frame schedule of SdlVulkan.Renderer 9.2 (SDL244) for a window that drives its own frames: a frame owed to the cat's own motion states
+        // the cat's box and repaints it alone (the region is cleared to alpha 0 first, on a premultiplied swapchain or a layered window alike); any
+        // other, and the empty frame, is full. Declared for EVERY frame, so every full frame is marked full: the damage is kept per swapchain image.
+        if (frame?.Changed is { } changed)
+        {
+            _schedule.Narrow(changed);
+        }
+        else
+        {
+            _schedule.Full();
+        }
+        _schedule.Declare(renderer, _schedule.BeginFrame(null, null, false));
         if (renderer.BeginFrame(new RGBAColor32(0, 0, 0, 0)))
         {
             if (frame is not null)

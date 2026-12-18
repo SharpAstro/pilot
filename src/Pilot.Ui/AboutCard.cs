@@ -215,6 +215,9 @@ internal sealed class AboutCard
         return Newer?.Invoke() is { } newer ? Layout.Builder.HStack(Light(newer), help).WithGap(8f).WAuto() : help;
     }
 
+    /// <summary>The hit of the update light, whose glyph the frame schedule names as the rectangle of its pulse (<see cref="PaintedBoxes.Light"/>).</summary>
+    internal const string RestartAction = "about:restart";
+
     /// <summary>Whether the light is lit at this moment: on and off a second each, redrawn at least once a second.</summary>
     internal bool Lit => Clock() / 1000 % 2 == 0;
 
@@ -228,7 +231,7 @@ internal sealed class AboutCard
         var light = Layout.Builder.Text(Restart is null ? $"{label} installed" : $"Restart {label}", 13f, lit ? LightText : LightOn, TextAlign.Center)
             .Pad(HeaderButtonPad, 0f).WAuto().HFixed(HeaderButton).Bg(lit ? LightOn : LightOff)
             .WithTooltip($"pilot {newer} is installed; this window runs {NodeFeed.ClientVersion}." + (Restart is null ? " Restart it to use the new one." : " A click starts it again on the new one."));
-        return Restart is { } restart ? light.Follows(new HitResult.ButtonHit("about:restart"), _ => restart()) : light;
+        return Restart is { } restart ? light.Follows(new HitResult.ButtonHit(RestartAction), _ => restart()) : light;
     }
 
     /// <summary>
