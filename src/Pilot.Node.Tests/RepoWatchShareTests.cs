@@ -125,7 +125,7 @@ public sealed class RepoWatchShareTests : IDisposable
         {
             ready.TrySetResult();
         }
-        await ready.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
     }
 
     private RepoWatch Watch(TimeSpan? budget = null) =>
