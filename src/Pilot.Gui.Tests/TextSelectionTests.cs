@@ -248,7 +248,8 @@ public sealed class TextSelectionTests
 
     [Theory]
     [InlineData(1f)]
-    [InlineData(20f)]
+    // 20 px left of the text was outside the page node (its gutter is narrower): since DIR.Lib#435 a press there is the rail's, so the margin pressed is inside the node.
+    [InlineData(8f)]
     public void ADragBegunLeftOfALinesFirstGlyphSelectsFromItsFirstCharacter(float left)
     {
         using var window = new Window();
@@ -299,8 +300,8 @@ public sealed class TextSelectionTests
         var line = LineStart(window);
         var word = window.Regions.First(r => r.Text.StartsWith("CI", StringComparison.Ordinal));
 
-        // 24 px is the least of the reach (five letters of the line), so this press is inside it whatever the font.
-        window.Drag((line.X - 22f, line.Y + line.Height / 2f), End(word));
+        // Inside the page node (DIR.Lib#435: a press outside it is the rail's, and 22 px left of the text was outside), and within the 24 px least reach.
+        window.Drag((line.X - 10f, line.Y + line.Height / 2f), End(word));
 
         window.Chrome.Flights.Selection.Text.ShouldStartWith("1.");
     }

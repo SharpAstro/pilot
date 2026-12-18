@@ -94,6 +94,8 @@
 
   <!-- Written global::, so Node.Lib never resolves as Pilot.Node.Lib inside this namespace. -->
   <ItemGroup>
+    <!-- RgbaImage and RGBAColor32 left DIR.Lib for SharpAstro.Raster in 13.0. -->
+    <Using Include="SharpAstro.Raster" />
     <Using Include="Node.Lib" />
     <Using Include="Node.Lib.Hosting" />
   </ItemGroup>

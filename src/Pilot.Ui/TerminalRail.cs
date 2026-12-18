@@ -69,7 +69,7 @@ internal static class TerminalRail
 
     /// <summary>What a page is on the bar: its page, name and the key that reaches it, in the GUI rail's order.</summary>
     public static IReadOnlyList<(PilotPage Page, string Label, char Key)> Keys { get; } =
-        [.. PilotChrome<DIR.Lib.RgbaImage>.Pages.Select(p => (p.Page, p.Label, KeyOf(p.Shortcut)))];
+        [.. PilotChrome<RgbaImage>.Pages.Select(p => (p.Page, p.Label, KeyOf(p.Shortcut)))];
 
     private static char KeyOf(KeyChord chord) =>
         chord.Key is >= InputKey.D0 and <= InputKey.D9 ? (char)('0' + (chord.Key - InputKey.D0)) : chord.Key == InputKey.D ? DesignsKey : chord.Key == InputKey.N ? NotificationsKey : SpendKey;
@@ -82,7 +82,7 @@ internal static class TerminalRail
         key == SpendKey ? new KeyChord(InputKey.D4, InputModifier.Shift) : key == DesignsKey ? new KeyChord(InputKey.D, InputModifier.None) : key == NotificationsKey ? new KeyChord(InputKey.N, InputModifier.None) : new KeyChord(InputKey.D0 + (key - '0'), InputModifier.None);
 
     /// <summary>The chord the GUI's rail gives a page (Ctrl+digit), declared on the page's bar entry.</summary>
-    public static KeyChord ChordFor(PilotPage page) => PilotChrome<DIR.Lib.RgbaImage>.Pages.First(p => p.Page == page).Shortcut;
+    public static KeyChord ChordFor(PilotPage page) => PilotChrome<RgbaImage>.Pages.First(p => p.Page == page).Shortcut;
 
     /// <summary>
     /// The mode a terminal gets from its environment: emoji where it is known to draw them two cells wide (Windows Terminal,
@@ -114,12 +114,12 @@ internal static class TerminalRail
     /// </summary>
     public static string Glyph(PilotPage page, GlyphMode mode, JobsScreen? jobs, IdeasScreen? ideas, DateTimeOffset now, BellState? bell = null)
     {
-        var icon = PilotChrome<DIR.Lib.RgbaImage>.Pages.First(p => p.Page == page).Icon;
+        var icon = PilotChrome<RgbaImage>.Pages.First(p => p.Page == page).Icon;
         var glyph = page switch
         {
-            PilotPage.Jobs => PilotChrome<DIR.Lib.RgbaImage>.JobsGlyph(jobs, now).Glyph,
-            PilotPage.Ideas => PilotChrome<DIR.Lib.RgbaImage>.IdeasGlyph(ideas).Glyph,
-            PilotPage.Notifications => PilotChrome<DIR.Lib.RgbaImage>.NotificationsGlyph(bell).Glyph,
+            PilotPage.Jobs => PilotChrome<RgbaImage>.JobsGlyph(jobs, now).Glyph,
+            PilotPage.Ideas => PilotChrome<RgbaImage>.IdeasGlyph(ideas).Glyph,
+            PilotPage.Notifications => PilotChrome<RgbaImage>.NotificationsGlyph(bell).Glyph,
             _ => icon,
         };
         if (mode == GlyphMode.Emoji)
@@ -131,8 +131,8 @@ internal static class TerminalRail
             PilotPage.Flights => "Fl",
             PilotPage.Settings => "Se",
             PilotPage.Ideas => (ideas?.Noted ?? 0) is > 0 and var n ? $"I{(n > 99 ? "99+" : n)}" : "I",
-            PilotPage.Notifications => PilotChrome<DIR.Lib.RgbaImage>.NightBell(bell),
-            _ => PilotChrome<DIR.Lib.RgbaImage>.NightGlyph(page, glyph),
+            PilotPage.Notifications => PilotChrome<RgbaImage>.NightBell(bell),
+            _ => PilotChrome<RgbaImage>.NightGlyph(page, glyph),
         };
     }
 
@@ -203,7 +203,7 @@ internal static class TerminalRail
                 .HFixed(16f)
                 .Bg(on ? palette.RowFocusBg : palette.RowAltBg)
                 .BgHover(palette.RowHoverBg)
-                .WithTooltip(k.Page == PilotPage.Notifications && PilotChrome<DIR.Lib.RgbaImage>.NotificationsGlyph(bell).Said is { } said ? $"{k.Label}: {said} ({k.Key})" : $"{k.Label} ({k.Key})")
+                .WithTooltip(k.Page == PilotPage.Notifications && PilotChrome<RgbaImage>.NotificationsGlyph(bell).Said is { } said ? $"{k.Label}: {said} ({k.Key})" : $"{k.Label} ({k.Key})")
                 .Follows(new HitResult.ButtonHit(Action(k.Page)), _ => show(k.Page))
                 .WithShortcut(ChordFor(k.Page));
         }).ToArray();

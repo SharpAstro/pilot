@@ -15,7 +15,7 @@ internal static class TerminalTitle
     /// <summary>"pilot · Page · node", led by "(N) " when N cards wait on the person; the node is left out when null.</summary>
     public static string Of(PilotPage page, string? node, int waiting)
     {
-        var label = PilotChrome<DIR.Lib.RgbaImage>.Pages.FirstOrDefault(p => p.Page == page).Label ?? page.ToString();
+        var label = PilotChrome<RgbaImage>.Pages.FirstOrDefault(p => p.Page == page).Label ?? page.ToString();
         return $"{(waiting > 0 ? $"({waiting}) " : "")}pilot · {label}{(node is null ? "" : $" · {node}")}";
     }
 

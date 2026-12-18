@@ -229,7 +229,7 @@ internal sealed partial class LegBook : ILegLookup
 internal static class LegName
 {
     /// <summary>A leg name's text, <paramref name="text"/> in <paramref name="size"/> and <paramref name="color"/>, with its tooltip.</summary>
-    public static Layout.Node Text(string text, float size, DIR.Lib.RGBAColor32 color, LegTip? tip, Layout.DockSide? side = null) =>
+    public static Layout.Node Text(string text, float size, RGBAColor32 color, LegTip? tip, Layout.DockSide? side = null) =>
         Layout.Builder.Text(text, size, color).WithLegTip(text, tip, side);
 
     /// <summary>The lines a terminal detail line reserves (#954), so the list above it does not jump as the selection moves between legs and rows with none.</summary>
@@ -243,7 +243,7 @@ internal static class LegName
     /// (<c>OrInCells</c>, as <see cref="PressBar"/> does), because the window has the hover and says nothing twice. Its room is reserved whether or not the row
     /// has a leg, ends in an ellipsis with the whole on hover when the terminal is too narrow, and draws nothing in the window's own pixel form.
     /// </summary>
-    public static Layout.Node DetailLine(LegTip? tip, DIR.Lib.RGBAColor32 color, float size = 11f)
+    public static Layout.Node DetailLine(LegTip? tip, RGBAColor32 color, float size = 11f)
     {
         var room = Layout.Builder.Spacer().WStar().HFixed(DetailHeight);
         var cells = tip is null

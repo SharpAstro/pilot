@@ -81,6 +81,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- RgbaImage and RGBAColor32 left DIR.Lib for SharpAstro.Raster in 13.0. -->
+    <Using Include="SharpAstro.Raster" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Pilot.Gui.Tests" />
   </ItemGroup>
 

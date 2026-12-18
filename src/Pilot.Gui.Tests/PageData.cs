@@ -75,7 +75,7 @@ internal sealed partial class PageData
     }
 
     /// <summary>Opens the design page's chat on <paramref name="page"/> and waits until it holds it, then stops following: the sweeps draw the page with a chat that has something said.</summary>
-    internal static async Task OpenDesignChat(Pilot.Ui.DesignsView<DIR.Lib.RgbaImage> designs, string id, ChatPage page)
+    internal static async Task OpenDesignChat(Pilot.Ui.DesignsView<RgbaImage> designs, string id, ChatPage page)
     {
         designs.Chat.Load = (after, _) => Task.FromResult(after < 0 ? page : new ChatPage { Entries = [], Total = page.Total, Status = page.Status });
         designs.Chat.OnSend = _ => Task.FromResult<string?>(null);
