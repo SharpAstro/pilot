@@ -394,4 +394,85 @@ public sealed class CiCheckTests : IDisposable
 
     [Fact]
     public void TheBetaJobsAreNotCountedInTheRunsJobs() => CiCovers.JobsOf(_plane, "dotnet.yml").ShouldBe(2);
+
+    // Shaped like pilot's own dotnet.yml: changes, build on two systems, slow in five shards with their own keys, gate, and a beta matrix that a PR never runs.
+    private const string MatrixWorkflow = """
+        name: v2 (.NET)
+        on:
+          pull_request:
+          workflow_dispatch:
+        jobs:
+          changes:
+            runs-on: ubuntu-latest
+            steps:
+            - run: echo
+          build:
+            needs: changes
+            timeout-minutes: 25
+            strategy:
+              fail-fast: false
+              matrix:
+                include:
+                  - os: ubuntu-latest
+                    rid: linux-x64
+                  - os: windows-latest
+                    rid: win-x64
+            runs-on: ${{ matrix.os }}
+            steps:
+            - run: dotnet build Pilot.slnx -c Release
+          slow:
+            strategy:
+              fail-fast: false
+              matrix:
+                include:
+                  - os: ubuntu-latest
+                    shard: all
+                    # a comment between entries
+                    filter: 'Category=Slow'
+                  - os: windows-latest
+                    shard: landing-review
+                  - os: windows-latest
+                    shard: hold-overlap-job
+                  - os: windows-latest
+                    shard: m-to-z
+                  - os: windows-latest
+                    shard: rest
+            name: slow (${{ matrix.os }}, ${{ matrix.shard }})
+            runs-on: ${{ matrix.os }}
+            steps:
+            - run: echo
+          gate:
+            runs-on: ubuntu-latest
+            steps:
+            - run: echo
+          beta-publish:
+            strategy:
+              matrix:
+                include:
+                  - os: ubuntu-latest
+                  - os: windows-latest
+            runs-on: ${{ matrix.os }}
+            steps:
+            - run: echo
+        """;
+
+    [Fact]
+    public void AMatrixJobCountsOncePerEntryAsARunStartsIt() => CiCovers.JobsIn(MatrixWorkflow).ShouldBe(9);
+
+    // Each case's lines are joined by "|", indented from the matrix's own keys.
+    [Theory]
+    [InlineData("os: [ubuntu-latest, windows-latest]|dotnet: [ '8.0', '9.0', '10.0' ]", 6)]
+    [InlineData("os:|  - ubuntu-latest|  - windows-latest|exclude:|  - os: windows-latest", 1)]
+    [InlineData("os: [a, b]|include:|  - os: c|    extra: yes", 3)]
+    [InlineData("os: ${{ fromJSON(needs.plan.outputs.systems) }}", 1)]
+    public void TheAxesMultiplyLessTheirExcludesPlusTheirIncludes(string matrix, int jobs) => CiCovers.JobsIn($"""
+        on: pull_request
+        jobs:
+          build:
+            strategy:
+              matrix:
+                {matrix.Replace("|", "\n        ")}
+            steps:
+            - run: echo
+        """.Replace("\r", "")).ShouldBe(jobs);
 }
