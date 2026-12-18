@@ -184,9 +184,8 @@ public sealed class IdeasListFillTests
         other.View.LowerScroll.AtomOffset = int.MaxValue;
         var lowerJump = other.View.LowerScroll.Offset;
         other.Frame(screen);
-        // The estimate of a row's height is the mean of the few rows built so far, so a jump far down can land past the rows the first frame
-        // reaches; the next frame it asked for has measured more rows and covers the window.
-        other.Frame(screen);
+        // A jump into the spacer counts the nodes to build by the shortest a node can be, so the very frame after it builds down to the window (R1.2).
+        (other.View.LowerBuiltExtent * dpi).ShouldBeGreaterThanOrEqualTo(other.View.LowerScroll.Offset + other.View.LowerScroll.Viewport.Height - 2f, "the frame right after the jump shows built rows, not the spacer");
         // An estimate taller than the rows turn out to be: the layout clamps the offset to the real end, so the window is read from where it stayed.
         lowerJump.ShouldBeGreaterThan(0f);
         (other.View.LowerBuiltExtent * dpi).ShouldBeGreaterThanOrEqualTo(other.View.LowerScroll.Offset + other.View.LowerScroll.Viewport.Height - 2f, "the lower pane's window at its end is built");
@@ -213,6 +212,80 @@ public sealed class IdeasListFillTests
         page.View.UpperBuilt.ShouldBe(upper);
         page.View.LowerBuilt.ShouldBe(lower);
         page.View.FillPending.ShouldBeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(Sizes))]
+    public void TheNightSwitchDuringAFillShowsTheNightRowsWhereTheyAre(int width, float dpi)
+    {
+        var screen = IdeasFrameCostTests.DeSized();
+        using var page = new Page(width, dpi);
+        page.Frame(screen);
+        page.Frame(screen);
+        page.View.FillPending.ShouldBeTrue("the switch is made while the page is still filling");
+        page.View.UpperScroll.AtomOffset = (int)(300 * dpi);
+        page.Frame(screen);
+        var offset = page.View.UpperScroll.Offset;
+        page.Chrome.Night.On = true;
+        var frames = 0;
+        do
+        {
+            page.Frame(screen);
+            frames++;
+            (page.View.UpperBuiltExtent * dpi).ShouldBeGreaterThanOrEqualTo(page.View.UpperScroll.Offset + page.View.UpperScroll.Viewport.Height - 2f, $"frame {frames} after the switch shows the spacer");
+        }
+        while (page.View.FillPending && frames < 300);
+        page.View.UpperScroll.Offset.ShouldBe(offset);
+        page.View.FillPending.ShouldBeFalse();
+
+        // What it shows is what a page that was night from its first frame shows at the same place.
+        using var reference = new Page(width, dpi);
+        reference.Chrome.Night.On = true;
+        reference.Settle(screen);
+        reference.View.UpperScroll.AtomOffset = (int)(300 * dpi);
+        reference.Frame(screen);
+        reference.View.UpperScroll.Offset.ShouldBe(offset);
+        reference.UpperPane().ShouldBe(page.UpperPane(), "the night rows are the same ones");
+    }
+
+    [Theory]
+    [MemberData(nameof(Sizes))]
+    public void ANightSwitchBuildsDownToTheReachPlusABatchAndFillsTheRest(int width, float dpi)
+    {
+        var screen = IdeasFrameCostTests.DeSized();
+        using var page = new Page(width, dpi);
+        page.Settle(screen);
+        var total = page.View.RowBuilds;
+        page.Chrome.Night.On = true;
+        var built = page.Frame(screen);
+        built.ShouldBeGreaterThan(0);
+        built.ShouldBeLessThan(total / 2, $"the frame after the switch rebuilt {built} of {total} rows");
+        page.View.FillPending.ShouldBeTrue();
+        page.Settle(screen);
+        page.View.FillPending.ShouldBeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(Sizes))]
+    public void ComingBackToTheListFromAnotherViewBuildsAFirstFrameNotEveryRow(int width, float dpi)
+    {
+        var screen = IdeasFrameCostTests.DeSized();
+        using var page = new Page(width, dpi);
+        page.Settle(screen);
+        var total = page.View.RowBuilds;
+        foreach (var mode in new[] { IdeasViewMode.Tree, IdeasViewMode.Canvas })
+        {
+            page.View.ViewMode = mode;
+            page.Frame(screen);
+            page.View.ViewMode = IdeasViewMode.List;
+            var before = page.View.RowBuilds;
+            page.Frame(screen);
+            var built = page.View.RowBuilds - before;
+            built.ShouldBeGreaterThan(0);
+            built.ShouldBeLessThan(total / 2, $"back from {mode}, the first List frame built {built} of {total} rows");
+            page.View.FillPending.ShouldBeTrue();
+            page.Settle(screen);
+        }
     }
 
     [Theory]

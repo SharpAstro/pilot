@@ -18,6 +18,17 @@ internal sealed partial class IdeasView<TSurface>
         public float StubDesign;
         public float MsPerUnit;
         public bool Pending;
+        // The look the built nodes were made in (palette and theme): a node kept in another look is rebuilt, so a pane built in one is refilled from its top.
+        public (Same Palette, Same Theme)? Look;
+
+        /// <summary>Forgets what was built, so the next frame builds from the top as a fresh page does.</summary>
+        public void Reset()
+        {
+            Built = 0;
+            Lead = 0;
+            SpacerDesign = StubDesign = 0f;
+            Look = null;
+        }
     }
 
     private readonly PaneFill _upperFill = new();
@@ -67,6 +78,13 @@ internal sealed partial class IdeasView<TSurface>
     /// <summary>The units the lower pane built in its last frame.</summary>
     internal int LowerBuilt => _lowerFill.Built;
 
+    /// <summary>Forgets both panes' fill: another view was shown, so the List's rows were let go and a return builds a first frame again (R1.1).</summary>
+    internal void ResetFill()
+    {
+        _upperFill.Reset();
+        _lowerFill.Reset();
+    }
+
     /// <summary>Whether a pane still has nodes to fill in below its window: the frame then asks for another.</summary>
     internal bool FillPending => _upperFill.Pending || _lowerFill.Pending;
 
@@ -93,10 +111,19 @@ internal sealed partial class IdeasView<TSurface>
         var total = units.Count;
         var content = Scale.ToDesignY(scroll.TotalAtoms) - fill.SpacerDesign - fill.StubDesign;
         var pitch = fill.Built + fill.Lead > 0 && scroll.TotalAtoms > 0 ? Math.Max(MinPitch, content / (fill.Built + fill.Lead)) : GuessPitch;
+        // A look that changed (Night, an accent) rebuilds every kept node: build from the top to the reach plus a batch, as a fresh page does, and fill the rest (R1.6).
+        var look = (new Same(P), new Same(UiThemes.Current));
+        var jumped = fill.Built > 0 && scroll.TotalAtoms > 0 && Scale.ToDesignY(scroll.Offset + scroll.Viewport.Height) > content + 1f;
+        if (fill.Look is { } was && was != look)
+        {
+            fill.Built = 0;
+        }
+        fill.Look = look;
         // The reach, from where the pane was last framed: before its first paint there is no viewport, and the page's height stands in for it.
         var viewport = scroll.Viewport.Height > 0f ? scroll.Viewport.Height : _pageHeight;
         var reach = Scale.ToDesignY(scroll.Offset + 2f * viewport);
-        var needed = (int)Math.Ceiling(reach / pitch) - lead.Count;
+        // A jump into the spacer (the end key, a dragged bar) is a window of nodes not built: count them by the shortest a node can be, so the window never shows the spacer (R1.2).
+        var needed = (int)Math.Ceiling(reach / (jumped ? MinPitch : pitch)) - lead.Count;
         var batch = BatchOf(fill);
         var target = fill.Built == 0 ? needed + batch : Math.Max(needed, fill.Built + batch);
         target = Math.Clamp(target, 0, total);

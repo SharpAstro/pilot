@@ -87,6 +87,17 @@ public sealed class IdeasRowKeepTests
             return string.Concat(arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value));
         }
 
+        /// <summary>How many nodes of the page's tree are drawn on the ghost fill a dragged row takes.</summary>
+        public int Ghosts(IdeasScreen screen)
+        {
+            if (Mode == IdeasViewMode.List)
+            {
+                View.SplitExtent = 40000f;
+            }
+            var arranged = Layout.Engine.Arrange(View.Tree(screen), new Rect<float>(0, 0, Width, 60000), new PixelMeasureContext<RgbaImage>(_renderer, SessionsCapture.FontPath, 1f));
+            return arranged.Count(a => a.Node.Background == Palette.Standard.GhostBg);
+        }
+
         /// <summary>The idea with a picture, its row of the page: in the Tree view it is picked, so its detail is shown.</summary>
         public BoardItem Target(IdeasScreen screen)
         {
@@ -263,21 +274,28 @@ public sealed class IdeasRowKeepTests
         using var page = new Page(mode);
         var screen = IdeasFrameCostTests.DeSized();
         var item = page.Target(screen);
+        var resting = page.Ghosts(screen);
         var capture = page.View.BeginDrag(item, new PointerPress(0, 0, MouseButton.Left, InputModifier.None, 1)).ShouldNotBeNull();
         page.View.Dragging.ShouldBe(item.Key);
         // The item's row is dimmed; in the tree grid its grid row and its detail both are.
         page.Frame(screen).ShouldBe(mode == IdeasViewMode.Tree ? 2 : 1);
+        page.Ghosts(screen).ShouldBeGreaterThan(resting, "the next frame shows the dragged row dimmed");
         page.Frame(screen).ShouldBe(0);
         capture.Release(new PointerMove(0, 0, MouseButton.Left, InputModifier.None));
         page.View.Dragging.ShouldBeNull();
         page.Frame(screen).ShouldBe(mode == IdeasViewMode.Tree ? 2 : 1);
+        page.Ghosts(screen).ShouldBe(resting, "the next frame shows the row as it was");
         page.Frame(screen).ShouldBe(0);
 
+        // The picker's choices are in the row only while it is open (the tree grid's rows have none, its detail has).
+        page.Spoken(screen).ShouldNotContain(PriorityPicker<RgbaImage>.NoPriorityLabel);
         page.View.TogglePriority(item.Key);
         page.Frame(screen).ShouldBe(1);
+        page.Spoken(screen).ShouldContain(PriorityPicker<RgbaImage>.NoPriorityLabel);
         page.Frame(screen).ShouldBe(0);
         page.View.TogglePriority(item.Key);
         page.Frame(screen).ShouldBe(1);
+        page.Spoken(screen).ShouldNotContain(PriorityPicker<RgbaImage>.NoPriorityLabel);
         page.Frame(screen).ShouldBe(0);
     }
 
@@ -297,8 +315,10 @@ public sealed class IdeasRowKeepTests
         page.Frame(screen).ShouldBe(mode == IdeasViewMode.Tree ? 1 : holding);
         page.Frame(screen).ShouldBe(0);
         // The host gives up on a picture: its well shows the extension, on the rows that hold one.
+        var shown = page.Spoken(screen);
         page.Chrome.Gallery.Failed = _ => true;
         page.Frame(screen).ShouldBe(mode == IdeasViewMode.Tree ? 1 : holding);
+        page.Spoken(screen).ShouldNotBe(shown, "the next frame shows the well's extension in place of the picture");
         page.Frame(screen).ShouldBe(0);
         item.Idea.ShouldNotBeNull();
     }
@@ -314,6 +334,7 @@ public sealed class IdeasRowKeepTests
         page.Frame(screen).ShouldBe(0);
         page.Chrome.Night.On = true;
         page.Frame(screen).ShouldBe(first);
+        page.Ghosts(screen).ShouldBe(0, "no day fill is left in the night page");
         page.Frame(screen).ShouldBe(0);
         page.Chrome.Night.On = false;
         page.Frame(screen).ShouldBe(first);

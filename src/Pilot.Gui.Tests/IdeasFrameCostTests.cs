@@ -240,7 +240,8 @@ public sealed class IdeasFrameCostTests
             var (upper, lower) = view.LastPanes;
             var upperMs = ThreadCpu.Time(() => Layout.Engine.Arrange(upper, area, ctx)).Clock;
             var lowerMs = lower is null ? 0d : ThreadCpu.Time(() => Layout.Engine.Arrange(lower, area, ctx)).Clock;
-            return $"first List frame | {width} wide | DPI {dpi.ToString(inv)} | {(fill ? "after (fills)" : "before (every row)")} | {label}\t{total:F1} ms = tree {tree:F1} (board {board:F1}"
+            // The whole frame is the Ideas tree and its layout plus the chrome around the page (rail, panel, bar), which this flight does not touch: quote tree plus layout for the page's own cost.
+            return $"first List frame | {width} wide | DPI {dpi.ToString(inv)} | {(fill ? "after (fills)" : "before (every row)")} | {label}\twhole frame {total:F1} ms (the page's tree plus layout is {tree + layout:F1}; the rest is the chrome around it, {total - tree - layout:F1}) = tree {tree:F1} (board {board:F1}"
                 + $" + {view.BodyParses} bodies parsed {bodies:F1} + {view.RowBuilds} rows built {tree - board - bodies:F1}) + layout {layout:F1} (upper pane {upperMs:F1}, lower pane {lowerMs:F1}"
                 + $" arranged alone) + chrome {total - tree - layout:F1}";
         }

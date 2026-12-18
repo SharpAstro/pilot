@@ -46,6 +46,11 @@ internal sealed partial class IdeasView<TSurface>
         // Only the List view fills panes: a stale ask from it must not outlive a switch to another view.
         _upperFill.Pending = _lowerFill.Pending = false;
         DeferRows = FillFirstFrame;
+        if (ViewMode != IdeasViewMode.List)
+        {
+            // The kept List rows are let go in another view (EndFrame), so a return is a first frame: build to the reach, not every row at once.
+            ResetFill();
+        }
         Layout.Node tree;
         try
         {
