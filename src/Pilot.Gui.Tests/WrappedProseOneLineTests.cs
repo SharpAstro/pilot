@@ -92,9 +92,9 @@ public sealed class WrappedProseOneLineTests
     }
 
     [Fact]
-    public void ACellTheCallerSizesWAutoKeepsTheLinesContentWidth()
+    public void ACellTheCallerSizesWAutoKeepsTheLinesContentWidthWithFillOff()
     {
-        var arranged = Arrange(WrappedProse.OneLine(Long, Size, new RGBAColor32(255, 255, 255, 255), vAlign: TextAlign.Center).WAuto().HFixed(CellHeight), 2000f, CellHeight);
+        var arranged = Arrange(WrappedProse.OneLine(Long, Size, new RGBAColor32(255, 255, 255, 255), vAlign: TextAlign.Center, fill: false).WAuto().HFixed(CellHeight), 2000f, CellHeight);
         arranged.Single(a => a.Node is Layout.Node.Wrap).Bounds.Width.ShouldBeGreaterThan(300f, "a chip's words are not squeezed to nothing");
     }
 

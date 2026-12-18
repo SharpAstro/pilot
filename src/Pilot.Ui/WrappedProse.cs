@@ -38,10 +38,10 @@ internal static class WrappedProse
     /// The words form places its one line as <paramref name="vAlign"/> and <paramref name="hAlign"/> say, as the text leaf does (PIL1696): Near and
     /// Near is the bare capped wrap; otherwise the wrap (Auto height) is the one child of an HStack whose cross placement is vAlign's, and for a
     /// Center or Far hAlign the wrap is WAuto between star spacers (still ending in an ellipsis where the cell is narrower). The node returned is
-    /// the cell the caller sizes, WStar unless the caller says otherwise.
+    /// the cell the caller sizes, WStar unless the caller says otherwise; a caller that sizes it WAuto passes <c>fill: false</c> so the line keeps its content width.
     /// </para>
     /// </summary>
-    public static Layout.Node OneLine(string text, float size, RGBAColor32 color, TextAlign hAlign = TextAlign.Near, TextAlign vAlign = TextAlign.Near, bool selectable = true, bool cut = false)
+    public static Layout.Node OneLine(string text, float size, RGBAColor32 color, TextAlign hAlign = TextAlign.Near, TextAlign vAlign = TextAlign.Near, bool selectable = true, bool cut = false, bool fill = true)
     {
         if (!cut && text.Length <= OneLineChars)
         {
@@ -62,8 +62,8 @@ internal static class WrappedProse
         {
             TextAlign.Center => Layout.Builder.HStack(Layout.Builder.Spacer().WStar().HAuto(), wrap.WAuto(), Layout.Builder.Spacer().WStar().HAuto()),
             TextAlign.Far => Layout.Builder.HStack(Layout.Builder.Spacer().WStar().HAuto(), wrap.WAuto()),
-            // WAuto, so a caller that sizes the cell WAuto (a chip) keeps the line's content width, and a WStar cell still holds it to its width.
-            _ => Layout.Builder.HStack(wrap.WAuto()),
+            // The wrap keeps the cell's width (WStar), as the bare wrap did; fill: false is for a cell the caller sizes WAuto, where a star child has no width.
+            _ => Layout.Builder.HStack(fill ? wrap : wrap.WAuto()),
         };
         return cell.Align(cross).WStar();
     }
