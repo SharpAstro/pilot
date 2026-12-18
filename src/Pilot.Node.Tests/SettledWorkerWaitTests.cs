@@ -255,6 +255,41 @@ public sealed class SettledWorkerWaitTests : LegHoldTestsBase
         _state.Cards().ShouldContain(c => c.Kind == "worker-nudged");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APersonsAnswerThroughTheNodeOrWorkEndsTheHoldWithNoBlockedReportSeeded(bool answered)
+    {
+        var (card, _) = await SettledThenIdle();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        if (answered)
+        {
+            _reports.Answered(SessionIdOfWorker, _time.GetUtcNow());
+        }
+        else
+        {
+            _reports.Worked(SessionIdOfWorker, _time.GetUtcNow());
+        }
+
+        await LookIdleAfter(_idleWatch.IdleGrace + TimeSpan.FromMinutes(5));
+
+        _state.Cards().ShouldNotContain(c => c.Kind == "worker-waiting-job" && c.Title.Contains(card.Id, StringComparison.Ordinal));
+        _state.Cards().ShouldContain(c => c.Kind == "worker-nudged");
+    }
+
+    [Theory]
+    [InlineData(SessionState.Ended, false)]
+    [InlineData(SessionState.Idle, true)]
+    public async Task AnEndedOrGoneWorkerIsNotHeldByTheSettledWait(SessionState state, bool gone)
+    {
+        var (card, _) = await SettledThenIdle();
+        _state.PutSession(_state.Sessions().Single(s => s.Id == _workerId) with { State = gone ? SessionState.Idle : state, Gone = gone });
+
+        await LookIdleAfter(_idleWatch.IdleGrace + TimeSpan.FromMinutes(5));
+
+        _state.Cards().ShouldNotContain(c => c.Kind == "worker-waiting-job" && c.Title.Contains(card.Id, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task PastTheDismissalHoldTheIdleWorkerIsNudged()
     {

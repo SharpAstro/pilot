@@ -64,15 +64,28 @@ public sealed class ReportBook(string? file = null)
 
     /// <summary>
     /// The session took up work through the node (a plane-git commit, a test, a build, a run): the wait it reported is over, so its blocked
-    /// report goes and <see cref="WaitEndedAt"/> says when. A session with no blocked report has no wait to end.
+    /// report goes and <see cref="WaitEndedAt"/> says when. The end is recorded with no blocked report held too: a worker whose report was
+    /// lost (an update from a release with no file) still ended the wait an investigator settled.
     /// </summary>
-    public void Worked(string sessionId, DateTimeOffset at)
+    public void Worked(string sessionId, DateTimeOffset at) => EndWait(sessionId, at, dropBlockedAfter: null);
+
+    /// <summary>
+    /// A person answered the session through the node (an ask card's allow or deny, said in the node's voice): its wait is over, as by a
+    /// person's own prompt. Recorded with no blocked report held too.
+    /// </summary>
+    public void Answered(string sessionId, DateTimeOffset at) => EndWait(sessionId, at, dropBlockedAfter: null);
+
+    /// <summary>Records the end of a wait and drops a blocked report (one not after <paramref name="dropBlockedAfter"/> when given).</summary>
+    private void EndWait(string sessionId, DateTimeOffset at, DateTimeOffset? dropBlockedAfter)
     {
         lock (_lock)
         {
             Load();
-            if (_bySession.TryGetValue(sessionId, out var last) && last.State == Blocked
-                && _bySession.TryRemove(new KeyValuePair<string, SessionReport>(sessionId, last)))
+            if (_bySession.TryGetValue(sessionId, out var last) && last.State == Blocked && (dropBlockedAfter is not { } limit || last.At <= limit))
+            {
+                _bySession.TryRemove(new KeyValuePair<string, SessionReport>(sessionId, last));
+            }
+            if (!_endedAt.TryGetValue(sessionId, out var before) || before < at)
             {
                 _endedAt[sessionId] = at;
                 Save();
@@ -123,16 +136,7 @@ public sealed class ReportBook(string? file = null)
         {
             return;
         }
-        lock (_lock)
-        {
-            Load();
-            if (_bySession.TryGetValue(sessionId, out var last) && last.State == Blocked && last.At <= hook.At
-                && _bySession.TryRemove(new KeyValuePair<string, SessionReport>(sessionId, last)))
-            {
-                _endedAt[sessionId] = hook.At;
-                Save();
-            }
-        }
+        EndWait(sessionId, hook.At, hook.At);
     }
 
     /// <summary>Forgets what <paramref name="sessionId"/> reported: its row is archived.</summary>

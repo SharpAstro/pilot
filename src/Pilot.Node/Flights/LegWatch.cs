@@ -994,7 +994,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         // A worker whose blocked wait an investigator settled and that now reads Idle (its report lost, as on an update from a release with no
         // session-reports.json) still waits on the same thing: no nudge, no worker-idle ring, no new investigator while that wait has not
         // ended and the hold lasts (PIL1981). Said once on a Handled line naming the settled card.
-        if (SettledWaitOf(leg, worker, now) is { } settled)
+        if (worker is { State: not SessionState.Ended, Gone: false } && SettledWaitOf(leg, worker, now) is { } settled)
         {
             if (_settledIdleNoted.Add(settled.Id))
             {

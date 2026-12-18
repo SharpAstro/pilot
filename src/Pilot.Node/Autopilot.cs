@@ -94,6 +94,11 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
         }
         var said = await services.GetRequiredService<SessionMessenger>().SayAsync(
             new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(session.Id), Args = [text], Who = LegWatch.Who }, cancellationToken);
+        if (said.Ok)
+        {
+            // The person's answer, relayed in the node's voice, ends the wait the session reported: the book would otherwise keep it.
+            services.GetService<ReportBook>()?.Answered(session.SessionId, services.GetRequiredService<TimeProvider>().GetUtcNow());
+        }
         if (!said.Ok)
         {
             state.NoteOutcome(card.Id, $"{(allowed ? AllowLabel : DenyLabel)}; {asker} could not be told: {said.Error}");

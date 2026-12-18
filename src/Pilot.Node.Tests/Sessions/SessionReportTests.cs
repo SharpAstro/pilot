@@ -287,11 +287,12 @@ public sealed class SessionReportTests
     }
 
     [Fact]
-    public void WorkedDropsABlockedReportAndASessionWithNoneHasNoWaitToEnd()
+    public void WorkedDropsABlockedReportAndIsRecordedForASessionWithNoneToo()
     {
         var (reports, _, _) = BlockedWorker();
+        // No blocked report held (it was lost): the end is still recorded, so a hold on the wait an investigator settled can end.
         reports.Worked("someone-else", T0.AddSeconds(7));
-        reports.WaitEndedAt("someone-else").ShouldBeNull();
+        reports.WaitEndedAt("someone-else").ShouldBe(T0.AddSeconds(7));
         reports.Of(AgentRows.SessionA).ShouldNotBeNull();
 
         reports.Worked(AgentRows.SessionA, T0.AddSeconds(8));
@@ -303,6 +304,7 @@ public sealed class SessionReportTests
     [Theory]
     [InlineData(Verbs.PlaneTest, null, true)]
     [InlineData(Verbs.PlaneBuild, null, true)]
+    [InlineData(Verbs.Run, null, true)]
     [InlineData(Verbs.PlaneGit, "commit", true)]
     [InlineData(Verbs.PlaneGit, "status", false)]
     [InlineData(Verbs.PlaneGit, "diff", false)]
@@ -325,5 +327,34 @@ public sealed class SessionReportTests
 
         (reports.Of(AgentRows.SessionA) is null).ShouldBe(drops);
         (reports.WaitEndedAt(AgentRows.SessionA) is not null).ShouldBe(drops);
+    }
+
+    [Fact]
+    public void APersonsPromptOrAnEndIsRecordedWithNoBlockedReportHeldButANodeVoicedOneIsNot()
+    {
+        var hooks = new HookBook { Reports = new ReportBook() };
+        var reports = hooks.Reports.ShouldNotBeNull();
+
+        hooks.Apply(PromptHook(NodeVoice.Prefix + "Your leg is not finished yet."), T0.AddSeconds(2));
+        reports.WaitEndedAt(AgentRows.SessionA).ShouldBeNull();
+
+        hooks.Apply(PromptHook("go ahead"), T0.AddSeconds(3));
+        reports.WaitEndedAt(AgentRows.SessionA).ShouldBe(T0.AddSeconds(3));
+
+        hooks.Apply(HookBookTests.HookOf("SessionEnd"), T0.AddSeconds(5));
+        reports.WaitEndedAt(AgentRows.SessionA).ShouldBe(T0.AddSeconds(5));
+    }
+
+    [Fact]
+    public void AnAnswerRelayedByTheNodeEndsTheWaitWithOrWithoutABlockedReport()
+    {
+        var (reports, _, _) = BlockedWorker();
+
+        reports.Answered(AgentRows.SessionA, T0.AddSeconds(9));
+        reports.Answered("lost-report", T0.AddSeconds(10));
+
+        reports.Of(AgentRows.SessionA).ShouldBeNull();
+        reports.WaitEndedAt(AgentRows.SessionA).ShouldBe(T0.AddSeconds(9));
+        reports.WaitEndedAt("lost-report").ShouldBe(T0.AddSeconds(10));
     }
 }
