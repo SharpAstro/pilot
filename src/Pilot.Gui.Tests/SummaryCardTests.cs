@@ -188,8 +188,10 @@ public sealed class SummaryCardTests
         // The tooltip says a press makes one summary call and that the node remakes the fleet summary after changes; none names the watchtower.
         var tips = window.Arrange(window.Chrome.Home.Tree(Home())).Select(a => a.Node.Tooltip).OfType<string>().ToList();
         tips.ShouldNotBeEmpty();
-        tips.ShouldAllBe(t => !t.Contains("watchtower", StringComparison.OrdinalIgnoreCase));
-        tips.ShouldContain(t => t.Contains("A press makes one summary call", StringComparison.Ordinal) && t.Contains("remakes it by itself after changes", StringComparison.Ordinal));
+        // Other page tooltips (autopilot) rightly name the watchtower; the Refresh one is the summary card's.
+        var refresh = tips.Where(t => t.Contains("A press makes one summary call", StringComparison.Ordinal)).ToList();
+        refresh.ShouldHaveSingleItem().ShouldContain("remakes it by itself after changes");
+        refresh[0].ShouldNotContain("atchtower");
     }
 
     [Theory]
