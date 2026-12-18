@@ -24,6 +24,8 @@ public sealed class GuiInvariantTraitTests
         typeof(ButtonWidthIsAnArgumentTests),
         typeof(ButtonFeedbackTests).GetMethod(nameof(ButtonFeedbackTests.EveryNodeBoundButtonOfEveryPageGoesThroughPressesOrIsListedHere)).ShouldNotBeNull(),
         typeof(LegNameSweepTests).GetMethod(nameof(LegNameSweepTests.EveryKnownLegNameOnEveryPageCarriesItsDescriptionInItsTooltipAtTheNarrowSize)).ShouldNotBeNull(),
+        typeof(BackRowTests).GetMethod(nameof(BackRowTests.ALeftArrowLabelIsOnlyInBackRowAndTheArchivePagersNewerButton)).ShouldNotBeNull(),
+        typeof(BackRowTests).GetMethod(nameof(BackRowTests.TheArrowScanSeesAPlantedBackLabelInEveryWritingAndIgnoresComments)).ShouldNotBeNull(),
     ];
 
     [Fact]
