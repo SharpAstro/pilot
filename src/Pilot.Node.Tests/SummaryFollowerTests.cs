@@ -181,18 +181,6 @@ public sealed class SummaryFollowerTests
     }
 
     [Fact]
-    public async Task ADownOrMissingWatchtowerChangesNothing()
-    {
-        // There is no brain behind the follower at all: it asks the call the same on every look.
-        using var client = Attach();
-        await _follower.StepAsync(Ct);
-        await AfterAsync(SummaryFollower.Quiet + TimeSpan.FromSeconds(1));
-
-        _call.Calls.ShouldBe(1);
-        Kept().ShouldNotBeNull().NotFollowing.ShouldBeNull();
-    }
-
-    [Fact]
     public async Task AUsageHoldAsksNothingAndTheAskComesOnceItIsLifted()
     {
         _held = true;

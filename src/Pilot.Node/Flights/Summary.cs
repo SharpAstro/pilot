@@ -762,7 +762,7 @@ public sealed class Summaries(NodeState state, ISummaryModel model, TimeProvider
             }
             catch (Exception e) when (e is InvalidOperationException or IOException or TimeoutException or System.ComponentModel.Win32Exception)
             {
-                return (null, $"The summary could not be made: {e.Message}");
+                return (null, $"{FailurePrefix}{e.Message}");
             }
             Book(scope, answer);
             // The ids of resolved cards are never part of what is shown: the node takes them out, kept or not.
@@ -795,9 +795,12 @@ public sealed class Summaries(NodeState state, ISummaryModel model, TimeProvider
             [new SpendMessage($"{id}-{Guid.NewGuid():N}", answer.Usage, null, model.Model, null)], time.GetUtcNow());
     }
 
-    private SummaryRow Keep(string scope, string markdown, long tokens, double? cost, string? madeFrom = null, string? notFollowing = null)
+    /// <summary>How the error of a failed summary call begins; the follower drops it when it says why it is not following.</summary>
+    public const string FailurePrefix = "The summary could not be made: ";
+
+    private SummaryRow Keep(string scope, string markdown, long tokens, double? cost, string? madeFrom = null)
     {
-        var row = new SummaryRow { Scope = scope, Markdown = markdown, MadeAt = time.GetUtcNow(), Tokens = tokens, Cost = cost, NotFollowing = notFollowing };
+        var row = new SummaryRow { Scope = scope, Markdown = markdown, MadeAt = time.GetUtcNow(), Tokens = tokens, Cost = cost };
         if (madeFrom is not null)
         {
             lock (_gate)

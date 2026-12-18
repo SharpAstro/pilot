@@ -178,11 +178,6 @@ public sealed class SummaryTests
         records.ShouldContain("The store could not write its snapshot");
     }
 
-    /// <summary>
-    /// #1412: the summary follower's asks were 78% of what DE1's watchtower read (114 asks of up to 37k characters in 11 h), most of each one
-    /// review reports, leg goals and checklists, and card details a 160-word summary never needs. The fleet's records keep, per flight, its state,
-    /// PR and review verdict, one line a leg and its open cards' titles; one flight's records still hold the rest.
-    /// </summary>
     [Fact]
     public void AReReviewReportOpeningWithTheEarlierPointsTableGivesAVerdictLineThatIsNotEarlierPoints()
     {
@@ -221,6 +216,11 @@ public sealed class SummaryTests
         ledger.Entries().Count.ShouldBe(1);
     }
 
+    /// <summary>
+    /// #1412: the summary follower's asks were 78% of what DE1's watchtower read (114 asks of up to 37k characters in 11 h), most of each one
+    /// review reports, leg goals and checklists, and card details a 160-word summary never needs. The fleet's records keep, per flight, its state,
+    /// PR and review verdict, one line a leg and its open cards' titles; one flight's records still hold the rest.
+    /// </summary>
     [Fact]
     public void TheFleetRecordsHoldNoReviewReportNoChecklistNoGoalAndNoCardDetail()
     {
@@ -577,7 +577,7 @@ public sealed class SummaryTests
         var (row, error) = await _summaries.MakeAsync(SummaryRow.FleetScope, Ct);
 
         row.ShouldBeNull();
-        error.ShouldBe("The summary could not be made: claude exited 1: not logged in");
+        error.ShouldBe(Summaries.FailurePrefix + "claude exited 1: not logged in");
         _state.Summaries().ShouldBeEmpty();
 
         // And it can be asked again: a failure does not leave the scope marked as busy.

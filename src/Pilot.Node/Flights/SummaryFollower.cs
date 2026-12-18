@@ -70,7 +70,7 @@ public sealed class SummaryFollower(NodeState state, Summaries summaries, TimePr
         }
     }
 
-    /// <summary>One look at the node: notes a change, and asks the watchtower when the change has been quiet long enough and the last ask is far enough back.</summary>
+    /// <summary>One look at the node: notes a change, and makes the summary by the one-off call when the change has been quiet long enough and the last ask is far enough back.</summary>
     public async Task StepAsync(CancellationToken cancellationToken)
     {
         // Nobody is looking: nothing is asked, and a change made now starts its quiet spell when someone attaches.
@@ -127,7 +127,7 @@ public sealed class SummaryFollower(NodeState state, Summaries summaries, TimePr
             await Error.WriteLineAsync($"summary follower: the summary call did not make one: {error}");
             if (state.Summaries().FirstOrDefault(s => s.Scope == SummaryRow.FleetScope) is { } fleet)
             {
-                state.PutSummary(fleet with { NotFollowing = $"the summary call failed: {error.Replace("The summary could not be made: ", "", StringComparison.Ordinal)}" });
+                state.PutSummary(fleet with { NotFollowing = $"the summary call failed: {error.StartsWith(Summaries.FailurePrefix, StringComparison.Ordinal) ? error[Summaries.FailurePrefix.Length..] : error}" });
             }
         }
     }
