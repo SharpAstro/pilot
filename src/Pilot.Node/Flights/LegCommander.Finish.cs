@@ -148,13 +148,15 @@ public sealed partial class LegCommander
                     }
                 }
                 {
-                    var (checkedFlight, checkedLeg, run, late) = await RerunCheckAsync(flight, leg, cancellationToken, asked: command.Who is { Length: > 0 } who ? (who, report) : null);
+                    var (checkedFlight, checkedLeg, run, late, reach) = await RerunCheckAsync(flight, leg, cancellationToken, asked: command.Who is { Length: > 0 } who ? (who, report) : null);
                     (flight, leg) = (checkedFlight, checkedLeg);
                     // A check that failed only on tests the flight's change does not touch passes, with them named (#752).
                     if (run is { Passed: false } && leg.Check is { } ranCheck)
                     {
                         (run, notOurs) = await UnrelatedAsync(flight, leg, ranCheck, run, cancellationToken);
                     }
+                    // What the reach widening left to CI is said in the done leg's report, never silent (#1635).
+                    if (reach is { Length: > 0 }) { notOurs = notOurs is null ? reach : $"{notOurs}\n{reach}"; }
                     // A run is there only when a check ran, so the check is too.
                     if (run is { Passed: false } && leg.Check is { } check)
                     {
@@ -482,11 +484,11 @@ public sealed partial class LegCommander
     /// timeout is refused rather than running the same check again. A check planned before plan refused wrong paths is written to
     /// find them now, and kept so: else no go-around passes it. The run is null for a leg with no check.
     /// </summary>
-    private async Task<(FlightRow Flight, LegRow Leg, CheckRun? Run, bool Late)> RerunCheckAsync(FlightRow flight, LegRow leg, CancellationToken cancellationToken, (string By, string Report)? asked = null)
+    private async Task<(FlightRow Flight, LegRow Leg, CheckRun? Run, bool Late, string? Reach)> RerunCheckAsync(FlightRow flight, LegRow leg, CancellationToken cancellationToken, (string By, string Report)? asked = null)
     {
         if (leg.Check is not { Length: > 0 } check)
         {
-            return (flight, leg, null, false);
+            return (flight, leg, null, false, null);
         }
         if (CheckPaths.Corrected(check, flight.Worktree) is { } corrected)
         {
@@ -501,6 +503,9 @@ public sealed partial class LegCommander
             state.PutLeg(leg);
             check = widened;
         }
+        // The test projects the flight's change reaches (#1635 item 1): their reading classes ride along, beside the invariants.
+        var (reachCheck, reachNote) = await ReachAsync(flight, check, cancellationToken);
+        if (reachCheck != check) { (leg, check) = (leg with { Check = reachCheck }, reachCheck); state.PutLeg(leg); }
         // A failed test an earlier round put on the wrong project's filter is dropped and placed again (#1767).
         // The tests left out of the check by the repair and by the fold below are collected together (#1767), then kept on the leg once.
         var leftOut = new List<string>();
@@ -609,7 +614,7 @@ public sealed partial class LegCommander
             EndRecheck(flight.Code, seen.Name, late ? LegRecheck.ChangedOutcome(check) : null);
             throw new FlightException($"{flight.Code}/{seen.Name} changed while its check ran: nothing was recorded, look again and finish again");
         }
-        return (FlightOf(Verbs.FlightTarget(flight.Code)), still, run, late);
+        return (FlightOf(Verbs.FlightTarget(flight.Code)), still, run, late, reachNote);
     }
 
     /// <summary>
@@ -766,7 +771,7 @@ public sealed partial class LegCommander
             return (false, "the leg changed while it was checked", false);
         }
         leg = now;
-        var (checkedFlight, checkedLeg, run, _) = await RerunCheckAsync(FlightOf(Verbs.FlightTarget(flight.Code)), leg, cancellationToken);
+        var (checkedFlight, checkedLeg, run, _, _) = await RerunCheckAsync(FlightOf(Verbs.FlightTarget(flight.Code)), leg, cancellationToken);
         (flight, leg) = (checkedFlight, checkedLeg);
         EndRecheck(flight.Code, leg.Name, null);
         leg = leg with { Recheck = null };

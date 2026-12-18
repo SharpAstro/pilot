@@ -178,7 +178,7 @@ public static partial class NodeApp
         var watching = get && (path is NodeWire.NodeRoute or NodeWire.SessionsRoute or NodeWire.EventsRoute || path.StartsWith(NodeWire.GrantsRoute + "/", StringComparison.Ordinal));
         // The repos and their issues name this machine's folders, and a transcript is a session's words: read for a
         // grant, as a command is made with one.
-        var granted = get && (path is NodeWire.ReposRoute or NodeWire.RepoStatusRoute or NodeWire.IssuesRoute or NodeWire.ChatRoute
+        var granted = get && (path is NodeWire.ReposRoute or NodeWire.RepoStatusRoute or NodeWire.RepoGitHubReadsRoute or NodeWire.IssuesRoute or NodeWire.ChatRoute
             || path.StartsWith(NodeWire.SessionsRoute + "/", StringComparison.Ordinal) && path.EndsWith("/transcript", StringComparison.Ordinal)
             || path.StartsWith(NodeWire.AttachmentsRoute + "/", StringComparison.Ordinal)
             || path.StartsWith(NodeWire.JobsRoute + "/", StringComparison.Ordinal) && (path.EndsWith("/log", StringComparison.Ordinal) || path.Contains("/artifacts/", StringComparison.Ordinal)));
@@ -417,6 +417,9 @@ public static partial class NodeApp
             Results.Json(ResponseEnvelope<RepoInfo[]>.Ok(repos.Repos()), PilotJsonContext.Default.ResponseEnvelopeRepoInfoArray));
         app.MapGet(NodeWire.RepoStatusRoute, async (RepoWatch watch, bool? refresh, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<RepoStatus[]>.Ok(await watch.StatusAsync(refresh ?? false, cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeRepoStatusArray));
+        // This node's last whole GitHub read of the repos asked, for a granted peer to take instead of reading them again (#1503); changes and journals nothing.
+        app.MapGet(NodeWire.RepoGitHubReadsRoute, (RepoWatch watch, string? repos) =>
+            Results.Json(ResponseEnvelope<RepoGitHubRead[]>.Ok(watch.RawReadsOf((repos ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))), PilotJsonContext.Default.ResponseEnvelopeRepoGitHubReadArray));
         app.MapGet(NodeWire.IssuesRoute, async (string? path, IGitHub github, CancellationToken cancellationToken) =>
         {
             using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("NodeApp.Issues");

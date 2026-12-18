@@ -104,6 +104,18 @@ public sealed class PeerPresenceTests
             yield break;
 #pragma warning restore CS0162
         }
+
+        /// <summary>What its repo GitHub read route answers (#1503); unset, none, as an older node's 404 reads.</summary>
+        public RepoGitHubRead[]? Reads { get; set; }
+
+        /// <summary>The repos each repo GitHub read asked for, in the order asked; the test is single threaded, so a plain list.</summary>
+        public List<string[]> ReadsAsked { get; } = [];
+
+        public Task<RepoGitHubRead[]?> RepoGitHubReadsAsync(IReadOnlyCollection<string> repos, CancellationToken cancellationToken)
+        {
+            ReadsAsked.Add([.. repos]);
+            return Task.FromResult(Reads);
+        }
     }
 
     private sealed class OneFleet(IFleetPeer peer) : IFleet
@@ -248,6 +260,51 @@ public sealed class PeerPresenceTests
         peer.Calls.ShouldBe(1);
         presence.AwaySince("LE1").ShouldBe(Noon);
         presence.Away().Select(a => a.Name).ShouldBe(["LE1"]);
+    }
+
+    // #1503: the node's real fleet is a PresenceFleet over the HeldTokenFleet, so RepoWatch asks its reader peer through this pass-through. Were it
+    // dropped, the interface's default would answer none, every node would read every repo itself again, and the share tests (on a bare fleet) stay green.
+    [Fact]
+    public async Task A_repo_GitHub_read_passes_through_the_presence_fleet_unchanged_and_its_answer_stops_the_away_clock()
+    {
+        var (peer, fleet, presence, _) = Setup();
+        var read = new RepoGitHubRead
+        {
+            Repo = "SharpAstro/alpha", Machine = "LE1", ReadAt = Noon - TimeSpan.FromMinutes(3), PrioritiesReadAt = Noon - TimeSpan.FromMinutes(4),
+            Issues = [new RepoGitHubIssue { Number = 7, Title = "Open one", Milestone = "Next", Labels = ["bug"], Priority = IssuePriority.High }],
+            Milestones = [new RepoGitHubMilestone { Number = 2, Title = "Next", OpenIssues = 1 }],
+            Ideas = [new RepoGitHubIssue { Number = 9, Title = "An idea", Open = false, Milestone = "Ideas" }],
+        };
+        peer.Reads = [read];
+        // Its node read failed once, so its away clock runs; the read's answer is an answer and stops it.
+        await Should.ThrowAsync<WebSocketException>(() => fleet.Peers()[0].NodeAsync(Ct));
+
+        var answer = await fleet.Peers()[0].RepoGitHubReadsAsync(["SharpAstro/alpha", "SharpAstro/beta"], Ct);
+
+        answer.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBeSameAs(read);
+        peer.ReadsAsked.ShouldHaveSingleItem().ShouldBe(["SharpAstro/alpha", "SharpAstro/beta"]);
+        _clock.Advance(Bound + TimeSpan.FromMinutes(1));
+        presence.IsAway("LE1").ShouldBeFalse();
+
+        // A peer that can say nothing (an older node) answers none through it too, not an empty list.
+        peer.Reads = null;
+        (await fleet.Peers()[0].RepoGitHubReadsAsync(["SharpAstro/alpha"], Ct)).ShouldBeNull();
+        peer.ReadsAsked.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_repo_GitHub_read_of_an_away_peer_is_refused_at_once_and_never_reaches_it()
+    {
+        var (peer, fleet, _, admission) = Setup();
+        peer.Reads = [new RepoGitHubRead { Repo = "SharpAstro/alpha", Machine = "LE1", ReadAt = Noon }];
+        await admission.RefreshAsync(Ct);
+        _clock.Advance(Bound + TimeSpan.FromMinutes(1));
+
+        var thrown = await Should.ThrowAsync<PeerAwayException>(() => fleet.Peers()[0].RepoGitHubReadsAsync(["SharpAstro/alpha"], Ct));
+
+        thrown.ShouldBeAssignableTo<IOException>();
+        thrown.Message.ShouldBe("LE1 away since 2026-11-24 12:00 UTC: skipped until it answers");
+        peer.ReadsAsked.ShouldBeEmpty();
     }
 
     [Fact]

@@ -140,6 +140,8 @@ namespace Pilot.Contracts;
 [JsonSerializable(typeof(RepoStatus[]))]
 [JsonSerializable(typeof(ResponseEnvelope<RepoStatus[]>))]
 [JsonSerializable(typeof(ResponseEnvelope<IssueInfo[]>))]
+[JsonSerializable(typeof(RepoGitHubRead[]))]
+[JsonSerializable(typeof(ResponseEnvelope<RepoGitHubRead[]>))]
 [JsonSerializable(typeof(ResponseEnvelope<TranscriptPage>))]
 [JsonSerializable(typeof(ResponseEnvelope<ChatPage>))]
 [JsonSerializable(typeof(ResponseEnvelope<JobLog>))]

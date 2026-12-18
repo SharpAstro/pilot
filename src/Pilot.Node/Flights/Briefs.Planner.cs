@@ -166,7 +166,7 @@ public static partial class Briefs
         // PIL319: a check naming a solution that sits in src/ could never pass from the plane's root.
         text.AppendLine(CheckWhereRule);
         text.AppendLine(CheckScopeRule);
-        text.AppendLine("The node widens each `dotnet test --filter` in a check with `|Category=Invariant`, so the repo's guard tests run with it and the check need not list them; a check with no filtered dotnet test runs none, so give a leg that changes code a filtered test step.");
+        text.AppendLine("The node widens each `dotnet test --filter` in a check with `|Category=Invariant`, so the repo's guard tests run with it and the check need not list them; a check with no filtered dotnet test runs none, so give a leg that changes code a filtered test step. At finish the node also adds the test classes that read the types the flight changed, in each test project that references the changed project, so a check need not name them, and the Slow classes that call the verbs (or raise the card kinds) the change handles, so a check need not name those either.");
         if (CiShape.Of(flight.Worktree) is { } ci)
         {
             text.AppendLine($"This repo's CI ({ci.Workflow}) builds {ci.Configuration}: give every `dotnet build` and `dotnet test` in a check `-c {ci.Configuration}`. " +

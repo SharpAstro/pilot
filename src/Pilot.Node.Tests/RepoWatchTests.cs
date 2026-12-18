@@ -81,15 +81,18 @@ public sealed class RepoWatchTests : IDisposable
         {
             await Pass();
         }
-        github.OpenPrCalls.ShouldBe(2, "passes 1 and 4 read GitHub; 2, 3, 5 and 6 keep the last read");
+        // Pass 0 reads (nothing kept), then the repo is read on its own phase of the cycle (#1503); the rest keep the last read.
+        var phase = RepoWatch.PhaseOf("SharpAstro/tianwen", watch.QuietPasses);
+        var reads = Enumerable.Range(0, 6).Count(i => i == 0 || i % watch.QuietPasses == phase);
+        github.OpenPrCalls.ShouldBe(reads, "pass 1 reads GitHub, then the passes on the repo's phase; the others keep the last read");
 
         await watch.RefreshAsync(Ct, strict: true);
-        github.OpenPrCalls.ShouldBe(3, "an explicit refresh reads it");
+        github.OpenPrCalls.ShouldBe(reads + 1, "an explicit refresh reads it");
 
         state.PutFlight(Flight(repo, 5, FlightState.Flying));
         await Pass();
         await Pass();
-        github.OpenPrCalls.ShouldBe(5, "a flight of this node in the air has it read every pass");
+        github.OpenPrCalls.ShouldBe(reads + 3, "a flight of this node in the air has it read every pass");
     }
 
     private (RepoWatch Watch, PrFixClock Clock, NodeState State) Quiet(FakeGitHub github)
@@ -248,16 +251,27 @@ public sealed class RepoWatchTests : IDisposable
             pass.Single().PullRequests.Select(p => p.Number).ShouldBe([11], $"pass {i + 1}");
             clock.Advance(watch.Interval);
         }
-        github.OpenPrCalls.ShouldBe(1);
+        // The first pass reads (nothing kept); the repo is read again on its own phase of the cycle (#1503), pass 0 when that is the phase.
+        var phase = RepoWatch.PhaseOf("SharpAstro/tianwen", watch.QuietPasses);
+        var calls = phase == 0 ? 1 : 2;
+        github.OpenPrCalls.ShouldBe(calls);
 
-        // The fourth pass reads, and fails: nothing is kept of it, so the next one reads again.
+        // The passes up to the next one on the phase keep the read.
+        for (var i = 0; i < phase; i++)
+        {
+            await watch.RefreshAsync(Ct);
+            clock.Advance(watch.Interval);
+        }
+        github.OpenPrCalls.ShouldBe(calls);
+
+        // The pass on the phase reads, and fails: nothing is kept of it, so the next one reads again.
         github.OpenPrsFail.Add(repo);
         await watch.RefreshAsync(Ct);
         clock.Advance(watch.Interval);
-        github.OpenPrCalls.ShouldBe(2);
+        github.OpenPrCalls.ShouldBe(calls + 1);
         github.OpenPrsFail.Clear();
         (await watch.RefreshAsync(Ct)).Single().PullRequests.Select(p => p.Number).ShouldBe([11]);
-        github.OpenPrCalls.ShouldBe(3, "the failed read was not kept");
+        github.OpenPrCalls.ShouldBe(calls + 2, "the failed read was not kept");
     }
 
     /// <summary>A stretched pace cannot leave a read older than the cap, and a repo that is untracked and tracked again is read at once.</summary>

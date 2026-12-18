@@ -45,6 +45,9 @@ public sealed class NodeTraffic
     /// </summary>
     public ProcessGate Gate { get; init; } = new();
 
+    /// <summary>The cap on background gh calls that spend GraphQL points running at once, one per node (#1503, see <see cref="GhCallGate"/>).</summary>
+    public GhCallGate GhGate { get; init; } = new();
+
     /// <summary>
     /// Starts a child of kind <paramref name="tool"/> (<c>git</c>, <c>gh</c> or <c>claude</c>) and logs <c>timing: process start
     /// &lt;tool&gt; waited &lt;n&gt; ms</c> when the start took over <see cref="SlowStart"/>: Process.Start takes a lock that

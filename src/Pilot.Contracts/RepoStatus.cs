@@ -69,6 +69,13 @@ public sealed record RepoStatus
     /// version stays. The Repos page offers Set up on a GitHub repo of this node where this is false.
     /// </summary>
     public bool? HasPilotMd { get; init; }
+
+    /// <summary>
+    /// When the node last made a whole GitHub read of this repo (its PRs and ideas, #1503): set when a read is made and carried on the passes that
+    /// serve that read instead of making another, so a node that restarts seeds its kept reads from this row, aged from here and never from
+    /// <see cref="UpdatedAt"/>. Null for a repo with no such read (not tracked, no GitHub, a read that failed, or a row an older node wrote).
+    /// </summary>
+    public DateTimeOffset? GitHubReadAt { get; init; }
 }
 
 /// <summary>

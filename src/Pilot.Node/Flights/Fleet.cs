@@ -63,6 +63,12 @@ public interface IFleetPeer
     /// <summary>The peer's row of job <paramref name="remoteId"/> as its history holds it (what its in-play snapshot left out), or null when it has none. Throws when the peer cannot be reached.</summary>
     Task<JobRow?> FindJobAsync(string remoteId, CancellationToken cancellationToken) => Task.FromResult<JobRow?>(null);
 
+    /// <summary>
+    /// The peer's last whole GitHub read of <paramref name="repos"/> (<c>owner/name</c>) by its repo watch (#1503), those it has; none (null) from a peer that
+    /// cannot say (an older node answers 404). Throws when the peer cannot be reached.
+    /// </summary>
+    Task<RepoGitHubRead[]?> RepoGitHubReadsAsync(IReadOnlyCollection<string> repos, CancellationToken cancellationToken) => Task.FromResult<RepoGitHubRead[]?>(null);
+
     /// <summary>Asks the peer to cancel its job <paramref name="remoteId"/> (<see cref="Verbs.CancelJob"/>), under the held grant: its result, or why it refused.</summary>
     Task<CommandResult> CancelJobAsync(string remoteId, string who, CancellationToken cancellationToken) =>
         SendAsync(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(remoteId), Who = who }, cancellationToken);
@@ -358,6 +364,17 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             {
                 throw new TimeoutException($"{Name} did not give its history within {HistoryBudget.TotalSeconds:0} s");
             }
+        }
+
+        public async Task<RepoGitHubRead[]?> RepoGitHubReadsAsync(IReadOnlyCollection<string> repos, CancellationToken cancellationToken)
+        {
+            var envelope = await WithClientAsync((client, ct) => client.GetRepoGitHubReadsAsync(repos, ct), cancellationToken).ConfigureAwait(false);
+            return envelope switch
+            {
+                { Success: true, Response: { } reads } => reads,
+                { StatusCode: 404 or 401 or 403 } => null,
+                _ => throw new HttpRequestException($"{Name} did not give its GitHub reads: {envelope.Error}"),
+            };
         }
 
         public async Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken)

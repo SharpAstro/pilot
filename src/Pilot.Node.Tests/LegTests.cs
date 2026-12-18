@@ -253,9 +253,13 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>Awaited by each PR listing as it begins: a gh that takes as long as the test says. Null answers at once.</summary>
     public Func<Task>? OnOpenPrs { get; set; }
 
+    /// <summary>How many PR listings were asked for, by repo folder path (#1503: a pass's reads counted per repo).</summary>
+    public ConcurrentDictionary<string, int> OpenPrCallsByRepo { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public async Task<PullRequestStatus[]> OpenPullRequestsAsync(string repoPath, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref OpenPrCalls);
+        OpenPrCallsByRepo.AddOrUpdate(repoPath, 1, (_, n) => n + 1);
         if (OnOpenPrs is { } gate)
         {
             await gate();

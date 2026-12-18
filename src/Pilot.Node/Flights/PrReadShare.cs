@@ -24,7 +24,7 @@ public abstract record PrReadPlan(string Repo)
 
 /// <summary>
 /// Which of the fleet reads a repo's PRs from GitHub (#834). Per tracked repo: a peer's read younger than one pace is taken (the newer
-/// of two); else one reader is chosen among the nodes that track it and answer, the one flying a flight in it first, else the lowest
+/// of two); else one reader is chosen (ReadShare.Reader, shared with the repo read, #1503) among the nodes that track it and answer, the one flying a flight in it first, else the lowest
 /// machine name, and every other node leaves it to that reader while the reader's own read is younger than <see cref="Grace"/> paces
 /// (a pace to take, then a pace of grace for the reader to read again), unless this node holds none of the repo's PRs. Pure.
 /// </summary>
@@ -66,11 +66,7 @@ public static class PrReadShare
         {
             return new PrReadPlan.ReadHere(repo);
         }
-        var candidates = trackers.Select(p => (p.Name, Flies: p.Flying.Any(r => Same(r, repo))))
-            .Append((Name: self, Flies: flying.Any(r => Same(r, repo))))
-            .ToList();
-        var pool = candidates.Any(c => c.Flies) ? candidates.Where(c => c.Flies) : candidates;
-        var reader = pool.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).First().Name;
+        var reader = ReadShare.Reader(self, flying.Any(r => Same(r, repo)), trackers.Select(p => (p.Name, Flies: p.Flying.Any(r => Same(r, repo)))));
         if (Same(reader, self))
         {
             return new PrReadPlan.ReadHere(repo);
