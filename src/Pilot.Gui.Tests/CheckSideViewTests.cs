@@ -121,12 +121,13 @@ public sealed class CheckSideViewTests
 
         var texts = TextsOf(jobs, screen, renderer);
         texts.ShouldContain("side");
-        texts.ShouldContain(CiWords);
+        // Wrapped, never cut: the words are drawn word by word onto as many lines as they need, all of them.
+        string.Concat(texts).ShouldContain(CiWords);
         texts.ShouldContain($"CI run{Followable.Away}");
-
-        var arranged = Layout.Engine.Arrange(jobs.Tree(screen), new Rect<float>(0, 0, 1280, 800), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
-        // The words are the whole text (a hover shows all of it) where a narrow page cuts them.
-        arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Where(l => l.Content is Layout.Content.Text t && t.Value == CiWords).ShouldNotBeEmpty();
+        // A check on CI has no log here: no log fact and no Open log, and the output section points at the CI run.
+        texts.ShouldNotContain("log");
+        texts.ShouldNotContain("Open log");
+        string.Concat(texts).ShouldContain($"runs on CI: its output is on the CI run, {RunUrl}");
         CheckSides.RunUrl(Running).ShouldBe(RunUrl);
         CheckSides.RunUrl(Local).ShouldBeNull();
     }

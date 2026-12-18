@@ -1068,11 +1068,14 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
                     : whole ? Layout.Builder.Text(text, 12f, color).Selectable().Whole(text).WStar() : Layout.Builder.Text(text, 12f, color).Selectable().WStar()))
             .RowH(20f);
 
-    /// <summary>A fact whose text wraps onto as many lines as it needs, beside the same label column as <see cref="Fact"/>.</summary>
+    /// <summary>
+    /// A fact whose text wraps onto as many lines as it needs: its label on a line of its own, as <see cref="Fact"/> labels it, and the text under it across
+    /// the panel's width (a wrapped text beside the label column is measured before it has a width, and breaks at every word).
+    /// </summary>
     private static Layout.Node WrappedFact(string label, string text, RGBAColor32 color) =>
-        Layout.Builder.HStack(
-                Layout.Builder.Text(label, 12f, Faint).Selectable().WFixed(FactLabel).RowH(20f),
-                WrappedProse.Of(text, 12f, color).WStar())
+        Layout.Builder.VStack(
+                Layout.Builder.Text(label, 12f, Faint).Selectable().RowH(20f),
+                WrappedProse.Of(text, 12f, color).HAuto())
             .HAuto();
 
     private static Layout.Node Label(string text) => Layout.Builder.Text(text, 12f, Faint);
