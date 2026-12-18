@@ -602,7 +602,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         {
             _schedule.Full();
         }
-        _schedule.Declare(renderer, _schedule.BeginFrame(null, null, false));
+        SdlVulkan.Renderer.FrameSchedule.Declare(renderer, _schedule.BeginFrame(null, null, false));
         if (renderer.BeginFrame(new RGBAColor32(0, 0, 0, 0)))
         {
             if (frame is not null)

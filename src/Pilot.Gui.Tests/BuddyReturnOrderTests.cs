@@ -126,8 +126,8 @@ public sealed class BuddyReturnOrderTests
         rig.Clock.Advance(TimeSpan.FromSeconds(3));
         rig.Stage.Turn();
 
-        var breath = rig.Surface.Frames.Count.ShouldBe(2) is var _ ? rig.Surface.Frames[1].ShouldNotBeNull() : null;
-        var box = breath.ShouldNotBeNull().Changed.ShouldNotBeNull("a breath alone is the cat's");
+        rig.Surface.Frames.Count.ShouldBe(2);
+        var box = rig.Surface.Frames[1].ShouldNotBeNull().Changed.ShouldNotBeNull("a breath alone is the cat's");
         var cat = new RectF32(0, 0, GrumpCat.Width + 4, GrumpCat.CushionY + GrumpCat.CushionHeight);
         box.Width.ShouldBeGreaterThanOrEqualTo(cat.Width, "the box is as wide as the cat");
         box.Height.ShouldBeGreaterThanOrEqualTo(cat.Height, "and as tall as the cat down to its cushion");
