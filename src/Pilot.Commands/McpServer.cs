@@ -53,7 +53,7 @@ namespace Pilot.Commands;
 /// <param name="startChild">Starts the new binary's <c>pilot mcp</c> with these arguments (default: the <c>pilot</c> beside this process); throws when it cannot.</param>
 /// <param name="handedOver">True for a server started by another one's hand-over: it never looks at the installed version nor hands over.</param>
 /// <param name="parentIsMcp">Whether this process's parent is a <c>pilot mcp</c> (default: <see cref="McpParent.IsPilotMcp()"/>); a server whose parent is one counts as a hand-over child too.</param>
-/// <param name="notices">Whether this server can push notices to its client (stdio can; the HTTP endpoint has no stream back), so initialize advertises list-changed and subscribe only then.</param>
+/// <param name="notices">Whether this server can push notices to its client (stdio can, and the HTTP endpoint while a GET stream is open), so initialize advertises list-changed and subscribe only then.</param>
 /// <param name="sessionId">The Claude session the calls come from, where the host knows it (the node's HTTP endpoint, #1385); null reads <c>CLAUDE_CODE_SESSION_ID</c> from the environment, as a stdio server started by that session has it.</param>
 /// <param name="discover">How the nodes on the LAN are heard when a name is resolved (default <see cref="NodeTargets.DiscoverAsync"/>); a test hands a fixed list, so no UDP port is bound. The default listens on this server's own <c>time</c>, the same clock the server's other waits read, which is what lets a test move the 3 s window; live, that clock is <see cref="TimeProvider.System"/>.</param>
 /// <param name="listen">How long a name is listened for (default 3 s).</param>
