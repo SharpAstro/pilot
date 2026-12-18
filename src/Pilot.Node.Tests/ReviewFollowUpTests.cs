@@ -401,6 +401,36 @@ public sealed class ReviewFollowUpTests : ReviewTestsBase
     }
 
     [Theory]
+    [InlineData("deferred, another repo: SharpAstro/Codecs: why", "SharpAstro/Codecs")]
+    [InlineData("deferred, another repo: SharpAstro/DIR.Lib: the change belongs there", "SharpAstro/DIR.Lib")]
+    [InlineData("deferred, another repo: src/Foo/Bar.cs:12", null)]
+    [InlineData("deferred, another repo: Flights/Routes:154", null)]
+    public void TargetRepoReadsTheOwnerNameRowTheReviewNotesBriefAsksForAndNotAFileAndLine(string why, string? expected)
+    {
+        var item = new ReviewFollowUp.Item("R1.4", "a note", why, "") { Kind = ReviewPoints.DeferReason.OtherRepo };
+
+        ReviewFollowUp.TargetRepo(item, _ => false).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void ALaterRoundsAddressedAnswerEndsALegsDeferralOfThePointAndWithoutItTheDeferralStands()
+    {
+        // PDF662 (pilot #1976): round 1 passed with three notes, the notes leg deferred R1.3, round 2 passed answering it addressed.
+        ReviewRound[] rounds =
+        [
+            new() { Round = 1, Verdict = ReviewState.Passed, Findings = "## Not blocking\n- a in A.cs:1\n- b in B.cs:2\n- c in C.cs:3\n" },
+            new() { Round = 2, Verdict = ReviewState.Passed, Findings = "x", Answers = [new("R1.3", "addressed", "JpxImageDecode.cs:182-185")] },
+        ];
+        string[] report = ["## Earlier points\n| R1.3 | deferred: another repo | SharpAstro/Jpeg2000: the DecodeRgba8 mixed-transform predicate is not public |\n"];
+
+        ReviewFollowUp.LegDeferred(rounds, report).ShouldBeEmpty();
+        ReviewFollowUp.NodesOwn(rounds, report).ShouldBeEmpty();
+        ReviewFollowUp.LegDeferred([rounds[0]], report).ShouldHaveSingleItem().Key.ShouldBe("R1.3");
+        ReviewFollowUp.NodesOwn(rounds, ["## Earlier points\n| R1.3 | node's own | set the label |\n"]).ShouldBeEmpty();
+        ReviewFollowUp.NodesOwn([rounds[0]], ["## Earlier points\n| R1.3 | node's own | set the label |\n"]).ShouldHaveSingleItem().Key.ShouldBe("R1.3");
+    }
+
+    [Theory]
     [InlineData("deferred, another repo: read/write widths in px/em", "src/Pilot.Node of DIR.Lib", "DIR.Lib")]
     [InlineData("deferred, another repo: the fix belongs in src/Pilot.Node", "", null)]
     [InlineData("deferred, another repo: and/or the sibling", "", null)]

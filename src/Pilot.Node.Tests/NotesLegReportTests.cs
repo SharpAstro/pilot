@@ -104,6 +104,23 @@ public sealed class NotesLegReportTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task ANoteTheLegDeferredToAnotherRepoAndALaterRoundPassedAddressedMergesWithNoIssueAndNoRefusal()
+    {
+        var (flight, leg, worker) = await NotesLegFlying("7");
+        (await Run(Verbs.FinishLeg, Verbs.LegTarget(flight.Code, leg.Name), worker, "done",
+            RowsOf("| R1.1 | deferred: another repo | SharpAstro/Jpeg2000: the predicate is not public |"))).Error.ShouldBeNull();
+
+        // A second round passes answering the note addressed: the later word ends the leg's deferral.
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", Rows)).Error.ShouldBeNull();
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
+        var merged = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head);
+
+        merged.Error.ShouldBeNull();
+        _github.IssuesCreated.ShouldBeEmpty();
+        _github.Merged.ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task TheDeferredRowsTheNodeWritesAreEndsTheParserReads()
     {
         var (flight, leg, worker) = await NotesLegFlying("6");
