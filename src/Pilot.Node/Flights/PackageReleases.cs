@@ -22,7 +22,10 @@ public sealed partial class PackageReleases(IGit git, INuGetFeed feed, TimeProvi
 
     /// <summary>
     /// Whether <paramref name="consumer"/> waits for the package <paramref name="id"/> that <paramref name="producer"/> releases:
-    /// it flies in another repo, whose projects or central package versions name the package (as <c>Include</c> or <c>Update</c>).
+    /// it flies in another repo, whose projects or central package versions name the package as the <c>Include</c> or <c>Update</c>
+    /// of a <c>PackageReference</c> or <c>PackageVersion</c> (name and attribute in any case; a value is a <c>;</c> list). A
+    /// <c>SiblingReference</c>'s <c>Repo</c> or <c>Project</c>, a property value, a comment or a file that is no XML never counts
+    /// (pilot #1958: DIR.Lib passed as used through <c>Repo="DIR.Lib"</c>). A grep for the id in quotes is only the cheap filter.
     /// </summary>
     public async Task<bool> ConsumesAsync(FlightRow consumer, FlightRow producer, string id, CancellationToken cancellationToken)
     {
@@ -32,7 +35,38 @@ public sealed partial class PackageReleases(IGit git, INuGetFeed feed, TimeProvi
         }
         var cwd = Directory.Exists(consumer.Worktree) ? consumer.Worktree : consumer.RepoPath;
         var found = await git.RunAsync(["grep", "-l", "-i", "-F", "-e", $"\"{id}\"", "-e", $"'{id}'", "HEAD", "--", "*.csproj", "*.props", "*.targets"], cwd, cancellationToken);
-        return found.Ok && found.Output.Trim().Length > 0;
+        if (!found.Ok)
+        {
+            return false;
+        }
+        foreach (var line in found.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var path = line.StartsWith("HEAD:", StringComparison.Ordinal) ? line["HEAD:".Length..] : line;
+            if (await ShowAsync(cwd, "HEAD", path, cancellationToken) is { } text && ReferencesPackage(text, id))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Whether <paramref name="xml"/> has a PackageReference or PackageVersion whose Include or Update names <paramref name="id"/>.</summary>
+    internal static bool ReferencesPackage(string xml, string id)
+    {
+        XDocument doc;
+        try
+        {
+            doc = XDocument.Parse(xml);
+        }
+        catch (System.Xml.XmlException)
+        {
+            return false;
+        }
+        return doc.Descendants().Any(e =>
+            (string.Equals(e.Name.LocalName, "PackageReference", StringComparison.OrdinalIgnoreCase) || string.Equals(e.Name.LocalName, "PackageVersion", StringComparison.OrdinalIgnoreCase))
+            && e.Attributes().Any(a =>
+                (string.Equals(a.Name.LocalName, "Include", StringComparison.OrdinalIgnoreCase) || string.Equals(a.Name.LocalName, "Update", StringComparison.OrdinalIgnoreCase))
+                && a.Value.Split(';', StringSplitOptions.TrimEntries).Contains(id, StringComparer.OrdinalIgnoreCase)));
     }
 
     private static bool SameRepo(FlightRow a, FlightRow b) =>
@@ -318,7 +352,10 @@ public sealed partial class PackageReleases(IGit git, INuGetFeed feed, TimeProvi
     /// those, a repo that shows how it packs releases only what it packs (pilot #1544: tianwen's CI packs the two projects
     /// that set <c>GeneratePackageOnBuild</c>, and eight more that nothing packs were waited for): the projects that set it
     /// (or whose <c>Directory.Build.props</c> does), and those the workflow packs (<see cref="PublishShape.Packs"/>). A repo
-    /// that shows neither, as one that packs from a script, is taken as before: every packable project.
+    /// that shows neither, as one that packs from a script, is taken as before: every packable project. Ids are read in any
+    /// case and the unconditioned one wins (<see cref="IdOf"/>); a project's DebugTwin-conditioned second id is its own
+    /// package, added only when a pack step of the publish names the project and sets that property to true
+    /// (<see cref="PackSteps.Sets"/>), as DIR.Lib's twin pack does (pilot #1958).
     /// </summary>
     private async Task<IReadOnlyList<string>> PackageIdsAsync(string cwd, string commit, string publish, CancellationToken cancellationToken)
     {
@@ -344,37 +381,46 @@ public sealed partial class PackageReleases(IGit git, INuGetFeed feed, TimeProvi
                 generatesByDefault = generates.Equals("true", StringComparison.OrdinalIgnoreCase);
             }
         }
-        var packable = new List<(string Path, string Id, bool Generates)>();
+        var packable = new List<(string Path, string Id, bool Generates, IReadOnlyList<(string Name, string Id)> Twins)>();
         foreach (var path in tree.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                      .Where(p => p.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) && !p.StartsWith(".claude/", StringComparison.Ordinal)))
         {
             if (await ShowAsync(cwd, commit, path, cancellationToken) is { } project && IdOf(project, Path.GetFileNameWithoutExtension(path), packableByDefault) is { } id)
             {
-                packable.Add((path, id, GeneratesOnBuild(project) ?? generatesByDefault));
+                packable.Add((path, id, GeneratesOnBuild(project) ?? generatesByDefault, TwinsOf(project)));
             }
         }
         var steps = PublishShape.Packs(publish);
         var shown = steps.Any || packable.Any(p => p.Generates);
         var ids = new List<string>();
-        foreach (var (path, id, generates) in packable)
+        foreach (var (path, id, generates, twins) in packable)
         {
             if ((!shown || steps.All || generates || steps.Names(path)) && !ids.Contains(id, StringComparer.OrdinalIgnoreCase))
             {
                 ids.Add(id);
             }
+            foreach (var (name, twin) in twins)
+            {
+                if (steps.Sets(path, name) && !ids.Contains(twin, StringComparer.OrdinalIgnoreCase))
+                {
+                    ids.Add(twin);
+                }
+            }
         }
         return ids;
     }
 
-    /// <summary>The <c>GeneratePackageOnBuild</c> the project in <paramref name="xml"/> sets, or null when it sets none.</summary>
+    /// <summary>The <c>GeneratePackageOnBuild</c> the project in <paramref name="xml"/> sets, or null when it sets none (read as MSBuild reads names, in any case).</summary>
     internal static bool? GeneratesOnBuild(string xml) =>
         PropertyOf(xml, "GeneratePackageOnBuild") is { Length: > 0 } value ? value.Equals("true", StringComparison.OrdinalIgnoreCase) : null;
 
-    private static string? PropertyOf(string xml, string name)
+    private static string? PropertyOf(string xml, string name) => Parse(xml) is { } doc ? Property(doc, name) : null;
+
+    private static XDocument? Parse(string xml)
     {
         try
         {
-            return XDocument.Parse(xml).Descendants().LastOrDefault(e => e.Name.LocalName == name && !e.HasElements)?.Value.Trim();
+            return XDocument.Parse(xml);
         }
         catch (System.Xml.XmlException)
         {
@@ -382,30 +428,75 @@ public sealed partial class PackageReleases(IGit git, INuGetFeed feed, TimeProvi
         }
     }
 
-    /// <summary>The package id of the project in <paramref name="xml"/>, or null when it is no package.</summary>
+    // MSBuild names (properties, items, attributes) are case-insensitive: the one lookup every read here shares (pilot #1958).
+    private static bool Named(XElement e, string name) => string.Equals(e.Name.LocalName, name, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether the property element or any ancestor (its PropertyGroup, a Choose/When) carries a Condition, in any case.</summary>
+    private static bool Conditioned(XElement e) =>
+        e.AncestorsAndSelf().Any(a => a.Attributes().Any(at => string.Equals(at.Name.LocalName, "Condition", StringComparison.OrdinalIgnoreCase)));
+
+    private static IEnumerable<XElement> PropertyElements(XDocument doc, string name) => doc.Descendants().Where(e => Named(e, name) && !e.HasElements);
+
+    /// <summary>The last unconditioned value of the property; only when there is none, the last conditioned one.</summary>
+    private static string? Property(XDocument doc, string name)
+    {
+        var all = PropertyElements(doc, name).ToArray();
+        return (all.LastOrDefault(e => !Conditioned(e)) ?? all.LastOrDefault())?.Value.Trim();
+    }
+
+    // One test of a property for true: '$(Name)' == 'true', any case, either quote, any spacing.
+    [GeneratedRegex(@"^\s*(['""])\$\(\s*(\w+)\s*\)\1\s*==\s*(['""])\s*true\s*\3\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex TrueTest();
+
+    /// <summary>
+    /// The second package ids of the project in <paramref name="xml"/>: a PackageId under a Condition that is one test of a
+    /// property for true (<c>'$(DebugTwin)' == 'true'</c>), beside an unconditioned id, with the property's name. The twin is a
+    /// package of its own, released only when the publish packs it (pilot #1958).
+    /// </summary>
+    internal static IReadOnlyList<(string Name, string Id)> TwinsOf(string xml)
+    {
+        if (Parse(xml) is not { } doc || PropertyElements(doc, "PackageId").All(Conditioned))
+        {
+            return [];
+        }
+        var twins = new List<(string Name, string Id)>();
+        foreach (var e in PropertyElements(doc, "PackageId").Where(Conditioned))
+        {
+            var conditions = e.AncestorsAndSelf().SelectMany(a => a.Attributes()).Where(at => string.Equals(at.Name.LocalName, "Condition", StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (conditions.Length == 1 && TrueTest().Match(conditions[0].Value) is { Success: true } test
+                && e.Value.Trim() is { Length: > 0 } id && !id.Contains("$(", StringComparison.Ordinal))
+            {
+                twins.Add((test.Groups[2].Value, id));
+            }
+        }
+        return twins;
+    }
+
+    /// <summary>
+    /// The package id of the project in <paramref name="xml"/>, or null when it is no package. Property and item names are read
+    /// as MSBuild reads them, in any case (<c>PackageID</c>, as DIR.Lib writes it, is <c>PackageId</c>), and the last
+    /// unconditioned value wins over a conditioned one (a Debug twin's <c>.Debug</c> id sits under a Condition and is never the
+    /// main id; <see cref="TwinsOf"/> reads it). Pilot #1958.
+    /// </summary>
     internal static string? IdOf(string xml, string fileName, bool packableByDefault)
     {
-        XDocument doc;
-        try
-        {
-            doc = XDocument.Parse(xml);
-        }
-        catch (System.Xml.XmlException)
+        if (Parse(xml) is not { } doc)
         {
             return null;
         }
-        string? Property(string name) => doc.Descendants().LastOrDefault(e => e.Name.LocalName == name && !e.HasElements)?.Value.Trim();
-        bool Is(string name, string value) => Property(name)?.Equals(value, StringComparison.OrdinalIgnoreCase) == true;
+        string? Value(string name) => Property(doc, name);
+        bool Is(string name, string value) => Value(name)?.Equals(value, StringComparison.OrdinalIgnoreCase) == true;
 
-        if (doc.Root?.Attribute("Sdk") is null)
+        if (doc.Root?.Attributes().FirstOrDefault(a => string.Equals(a.Name.LocalName, "Sdk", StringComparison.OrdinalIgnoreCase)) is null)
         {
             return null;
         }
-        var packable = Property("IsPackable") is { } explicitly ? explicitly.Equals("true", StringComparison.OrdinalIgnoreCase) : packableByDefault;
-        if (Property("IsPackable") is null
+        var packable = Value("IsPackable") is { } explicitly ? explicitly.Equals("true", StringComparison.OrdinalIgnoreCase) : packableByDefault;
+        if (Value("IsPackable") is null
             && (Is("IsTestProject", "true")
-                || doc.Descendants().Any(e => e.Name.LocalName == "PackageReference" && e.Attribute("Include")?.Value == "Microsoft.NET.Test.Sdk")
-                || (Property("OutputType") is "Exe" or "WinExe" && !Is("PackAsTool", "true"))))
+                || doc.Descendants().Any(e => Named(e, "PackageReference")
+                    && e.Attributes().FirstOrDefault(a => string.Equals(a.Name.LocalName, "Include", StringComparison.OrdinalIgnoreCase))?.Value.Equals("Microsoft.NET.Test.Sdk", StringComparison.OrdinalIgnoreCase) == true)
+                || (Value("OutputType") is { } output && (output.Equals("Exe", StringComparison.OrdinalIgnoreCase) || output.Equals("WinExe", StringComparison.OrdinalIgnoreCase)) && !Is("PackAsTool", "true"))))
         {
             packable = false;
         }
@@ -415,7 +506,7 @@ public sealed partial class PackageReleases(IGit git, INuGetFeed feed, TimeProvi
         }
         foreach (var name in new[] { "PackageId", "AssemblyName" })
         {
-            if (Property(name) is { Length: > 0 } value && !value.Contains("$(", StringComparison.Ordinal))
+            if (Value(name) is { Length: > 0 } value && !value.Contains("$(", StringComparison.Ordinal))
             {
                 return value;
             }
