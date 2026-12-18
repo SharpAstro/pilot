@@ -116,4 +116,113 @@ public sealed class PackageReleasedTests : PackageWaitTestsBase
         PackageReleases.GeneratesOnBuild("<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><GeneratePackageOnBuild>false</GeneratePackageOnBuild></PropertyGroup></Project>").ShouldBe(false);
         PackageReleases.GeneratesOnBuild("<Project Sdk=\"Microsoft.NET.Sdk\" />").ShouldBeNull();
     }
+
+    // #1958: DIR.Lib writes <PackageID> (capital D), with a DebugTwin-conditioned second id.
+    private const string DirLibMain = "<PropertyGroup><PackageID>SharpAstro.DIR</PackageID><GeneratePackageOnBuild>true</GeneratePackageOnBuild></PropertyGroup>";
+    private const string DirLibTwin = "<PropertyGroup Condition=\"'$(DebugTwin)' == 'true'\"><PackageID>SharpAstro.DIR.Debug</PackageID></PropertyGroup>";
+
+    private void DirLibRepo(string projectBody, params string[] consumed)
+    {
+        MakeRepoAReleaser();
+        Directory.CreateDirectory(Path.Combine(Repo, "src", "DIR.Lib"));
+        File.WriteAllText(Path.Combine(Repo, "src", "DIR.Lib", "DIR.Lib.csproj"), $"<Project Sdk=\"Microsoft.NET.Sdk\">{projectBody}</Project>\n");
+        Commit(Repo, "DIR.Lib writes PackageID");
+        File.WriteAllText(Path.Combine(Consumer, "src", "App", "App.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup>" + string.Concat(consumed.Select(id => $"<PackageReference Include=\"{id}\" Version=\"1.*\" />")) + "</ItemGroup></Project>\n");
+        Commit(Consumer, "names the package");
+        foreach (var id in consumed)
+        {
+            _feed.Publish(id, "1.2.5");
+        }
+    }
+
+    private async Task<string[]> WaitsAfterLanding()
+    {
+        var node = NewRig();
+        await TwoConnectedFlights(node);
+        await LandProducer(node);
+        return [.. Flight(node, "SDL2").PackageWaits.Select(w => w.Id).Order()];
+    }
+
+    [Fact]
+    public async Task AProjectThatWritesPackageIDInCapitalsIsWaitedForUnderThatIdNeverItsFileName()
+    {
+        DirLibRepo(DirLibMain, "SharpAstro.DIR");
+
+        // On main's code: IdOf finds no PackageId (case-sensitive LocalName) and returns the file name, so the wait is DIR.Lib.
+        (await WaitsAfterLanding()).ShouldBe(["SharpAstro.DIR"]);
+    }
+
+    [Fact]
+    public async Task ADebugTwinsConditionedIdIsNeverTakenAsTheMainIdAndIsNotWaitedForWhenNothingPacksIt()
+    {
+        DirLibRepo(DirLibMain + DirLibTwin, "SharpAstro.DIR", "SharpAstro.DIR.Debug");
+
+        // On main's code a case-blind LastOrDefault alone would pick SharpAstro.DIR.Debug; the publish packs no twin.
+        (await WaitsAfterLanding()).ShouldBe(["SharpAstro.DIR"]);
+    }
+
+    [Fact]
+    public async Task ADebugTwinIsWaitedForAsItsOwnPackageWhenThePublishPacksItAndTheConsumerNamesIt()
+    {
+        DirLibRepo(DirLibMain + DirLibTwin, "SharpAstro.DIR", "SharpAstro.DIR.Debug");
+        WriteWorkflow(Repo, PublishWorkflow.Replace("    - run: dotnet nuget push",
+            "    - run: dotnet pack src/DIR.Lib/DIR.Lib.csproj -c Debug -p:DebugTwin=true -p:GeneratePackageOnBuild=false -o artifacts/debug-twin\n    - run: dotnet nuget push"));
+        Commit(Repo, "packs the twin");
+
+        (await WaitsAfterLanding()).ShouldBe(["SharpAstro.DIR", "SharpAstro.DIR.Debug"]);
+    }
+
+    [Fact]
+    public async Task ADebugTwinThePublishPacksIsNotWaitedForByAConsumerThatNamesOnlyTheMainId()
+    {
+        DirLibRepo(DirLibMain + DirLibTwin, "SharpAstro.DIR");
+        WriteWorkflow(Repo, PublishWorkflow.Replace("    - run: dotnet nuget push",
+            "    - run: dotnet pack src/DIR.Lib/DIR.Lib.csproj -c Debug /p:DebugTwin=true -o artifacts/debug-twin\n    - run: dotnet nuget push"));
+        Commit(Repo, "packs the twin");
+
+        (await WaitsAfterLanding()).ShouldBe(["SharpAstro.DIR"]);
+    }
+
+    [Fact]
+    public void PropertyAndItemNamesAreReadInAnyCaseAndTheUnconditionedValueWins()
+    {
+        string Project(string body) => $"<Project Sdk=\"Microsoft.NET.Sdk\">{body}</Project>";
+        PackageReleases.IdOf(Project("<PropertyGroup><packageid>Org.Lib</packageid></PropertyGroup>"), "Lib", true).ShouldBe("Org.Lib");
+        PackageReleases.IdOf(Project("<PropertyGroup><ISPACKABLE>false</ISPACKABLE></PropertyGroup>"), "Lib", true).ShouldBeNull();
+        PackageReleases.IdOf(Project("<ItemGroup><packagereference include=\"microsoft.net.test.sdk\" /></ItemGroup>"), "Lib.Tests", true).ShouldBeNull();
+        PackageReleases.IdOf(Project("<PropertyGroup><OUTPUTTYPE>exe</OUTPUTTYPE></PropertyGroup>"), "App", true).ShouldBeNull();
+        PackageReleases.GeneratesOnBuild(Project("<PropertyGroup><GENERATEPACKAGEONBUILD>true</GENERATEPACKAGEONBUILD></PropertyGroup>")).ShouldBe(true);
+
+        // Only a conditioned id: it counts, as before.
+        PackageReleases.IdOf(Project("<PropertyGroup Condition=\"'$(Configuration)' == 'Release'\"><PackageId>Org.Release</PackageId></PropertyGroup>"), "Lib", true).ShouldBe("Org.Release");
+        // An unconditioned id written before a conditioned one still wins; a condition on the element or the group counts alike.
+        PackageReleases.IdOf(Project("<PropertyGroup><PackageId>Org.Lib</PackageId></PropertyGroup><PropertyGroup condition=\"'$(DebugTwin)' == 'true'\"><PackageId>Org.Lib.Debug</PackageId></PropertyGroup>"), "Lib", true).ShouldBe("Org.Lib");
+        PackageReleases.IdOf(Project("<PropertyGroup><PackageId>Org.Lib</PackageId><PackageId CONDITION=\"'$(X)' == 'true'\">Org.Lib.X</PackageId></PropertyGroup>"), "Lib", true).ShouldBe("Org.Lib");
+        // The last unconditioned of several.
+        PackageReleases.IdOf(Project("<PropertyGroup><PackageId>A</PackageId><PackageId>B</PackageId></PropertyGroup>"), "Lib", true).ShouldBe("B");
+    }
+
+    [Fact]
+    public void ADebugTwinIsOneTestOfAPropertyForTrueInAnyCaseQuoteAndSpacing()
+    {
+        string Twin(string condition) => $"<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><PackageId>A</PackageId></PropertyGroup><PropertyGroup Condition=\"{condition}\"><PackageID>A.Debug</PackageID></PropertyGroup></Project>";
+        PackageReleases.TwinsOf(Twin("'$(DebugTwin)' == 'true'")).ShouldBe([("DebugTwin", "A.Debug")]);
+        PackageReleases.TwinsOf(Twin("  '$(debugtwin)'=='TRUE' ")).ShouldBe([("debugtwin", "A.Debug")]);
+        PackageReleases.TwinsOf(Twin("'$(DebugTwin)' == 'true' And '$(X)' == 'y'")).ShouldBeEmpty();
+        PackageReleases.TwinsOf(Twin("'$(Configuration)' == 'Debug'")).ShouldBeEmpty();
+        PackageReleases.TwinsOf("<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup Condition=\"'$(DebugTwin)' == 'true'\"><PackageId>A.Debug</PackageId></PropertyGroup></Project>").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void WhatEachPackStepSetsToTrueIsCarriedForItsProjects()
+    {
+        var steps = PublishShape.Packs("- run: dotnet pack src/DIR.Lib/DIR.Lib.csproj -c Debug -p:DebugTwin=true -p:GeneratePackageOnBuild=false -o x\n- run: dotnet pack src/Other/Other.csproj /p:A=1;Twin=True\n- run: dotnet pack src/Third/Third.csproj --property:DebugTwin=true");
+        steps.Sets("src/DIR.Lib/DIR.Lib.csproj", "DebugTwin").ShouldBeTrue();
+        steps.Sets("src/DIR.Lib/DIR.Lib.csproj", "GeneratePackageOnBuild").ShouldBeFalse();
+        steps.Sets("src/Other/Other.csproj", "twin").ShouldBeTrue();
+        steps.Sets("src/Other/Other.csproj", "DebugTwin").ShouldBeFalse();
+        steps.Sets("src/Third/Third.csproj", "DebugTwin").ShouldBeTrue();
+        steps.Sets("src/Unnamed/Unnamed.csproj", "DebugTwin").ShouldBeFalse();
+    }
 }
