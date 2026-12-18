@@ -197,7 +197,8 @@ public sealed class TerminalDesignsViewTests
 
         var rail = TerminalRail.Tree(PilotPage.Designs, GlyphMode.Emoji, null, null, PageData.Now, _ => { }, null, columns);
         var arranged = TerminalFrame.Build(rail, chrome.Designs.Tree(screen), null, columns, rows, CellMeasureContext.PixelAuthored);
-        var line = arranged.Single(a => a.Node.Tooltip == counts);
+        // The OneLine word path puts the tooltip on its cell and on the wrap inside it; the line is the text node.
+        var line = arranged.Single(a => a.Node.Tooltip == counts && a.Node is Layout.Node.Leaf or Layout.Node.Wrap);
         var buffer = new CellBuffer { ColorMode = ColorMode.TrueColor };
         TerminalWireframeSweepTests.Record(arranged, columns, rows, buffer);
         var drawn = string.Concat(Enumerable.Range(line.Bounds.X, Math.Min(line.Bounds.Width, columns - line.Bounds.X)).Select(x => buffer.BackAt(x, line.Bounds.Y).Glyph)).TrimEnd();
