@@ -398,7 +398,7 @@ public sealed partial class LegCommander(
                 way = RefusalWays.RateLimited;
                 rateLimitResetAt = limited.ResetAt;
             }
-            else if (IsUnreachableRefusal(ex)) way = RefusalWays.Unreachable;
+            else if (IsUnreachableRefusal(ex) || ex is WaitsForCiException) way = ex is WaitsForCiException ? RefusalWays.WaitsForCi : RefusalWays.Unreachable;
             else if (GhBudget.IsRefusal(ex.Message) && refusal is null && ex.Message.Contains("gh could not", StringComparison.Ordinal))
             {
                 // A refusal that only says GitHub's limit in words (thrown as a plain FlightException) is the pause all the same (#1419).

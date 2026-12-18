@@ -204,7 +204,7 @@ public static partial class NodeApp
         var startedAt = DateTimeOffset.UtcNow;
         var version = typeof(NodeApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
 
-        app.MapGet(NodeWire.NodeRoute, (NodeOptions options, NodeState state, RoleModels models, Watchtower watchtower, AdmissionGate slots, NodeTraffic traffic, SendTimings timings, CommandTimings commandTimings, Func<NodeHeapRow> heap, RebootPrep reboot, JobRunner jobRunner) => Results.Json(
+        app.MapGet(NodeWire.NodeRoute, (NodeOptions options, NodeState state, RoleModels models, Watchtower watchtower, AdmissionGate slots, NodeTraffic traffic, SendTimings timings, CommandTimings commandTimings, Func<NodeHeapRow> heap, RebootPrep reboot, JobRunner jobRunner, CiCountReader ciReader, CiReservations ciReservations, TimeProvider timeProvider) => Results.Json(
             ResponseEnvelope<NodeInfo>.Ok(new NodeInfo
             {
                 WireVersion = NodeWire.Version,
@@ -233,6 +233,7 @@ public static partial class NodeApp
                 Traffic = traffic.LastHourRow(),
                 // The node's own count, and GitHub's word on what is left of the account's budget (#1403).
                 GhCalls = GhStatusLine(traffic),
+                CiCapacity = jobRunner.AutoJobs ? ciReader.Latest is { } ciCount ? Flights.CiCapacity.Line(ciCount, timeProvider.GetUtcNow(), models.FlightCiJobs, ciReservations.ReservedJobs) : null : null,
                 SendTimings = timings.Rows(),
                 CommandTimings = commandTimings.Rows(),
                 Heap = heap(),

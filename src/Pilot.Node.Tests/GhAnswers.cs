@@ -245,7 +245,7 @@ internal static class GhAnswers
     /// keys changed, parsed by <c>GhCli.ParseCiRuns</c> and given the runner <paramref name="minutes"/> its own call reads. A running run has no end.
     /// </summary>
     public static CiRun CiRun(long id, double minutes, string? conclusion = "success", string name = "CI", string @event = "pull_request",
-        DateTimeOffset? started = null, DateTimeOffset? completedAt = null)
+        DateTimeOffset? started = null, DateTimeOffset? completedAt = null, string? path = null, IReadOnlyList<string>? failedJobs = null)
     {
         var o = (JsonObject)JsonNode.Parse(GhRecordingTests.Recording("ci-runs", conclusion is null ? "running" : "completed")).ShouldNotBeNull();
         var run = o["workflow_runs"].ShouldNotBeNull().AsArray()[0].ShouldNotBeNull().AsObject();
@@ -253,6 +253,10 @@ internal static class GhAnswers
         run["name"] = name;
         run["event"] = @event;
         run["conclusion"] = conclusion;
+        if (path is not null)
+        {
+            run["path"] = path;
+        }
         if (started is not null)
         {
             run["run_started_at"] = Utc(started.Value);
@@ -266,7 +270,7 @@ internal static class GhAnswers
             }
             run["updated_at"] = Utc(completedAt.Value);
         }
-        return GhCli.CiRunOf(GhCli.ParseCiRuns(o.ToJsonString(), DateTimeOffset.UtcNow).Single(), minutes);
+        return GhCli.CiRunOf(GhCli.ParseCiRuns(o.ToJsonString(), DateTimeOffset.UtcNow).Single(), minutes, failedJobs is null ? null : [.. failedJobs]);
     }
 
     /// <summary>

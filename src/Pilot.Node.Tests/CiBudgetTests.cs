@@ -6,15 +6,16 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// PIL795 part 2: each flight counts its PR's CI from the Actions API; past <c>flight-ci-budget</c> runner-hours, or red for more than
-/// three hours, the node stops pushing for it and rings the owner once, with the numbers and continue / land what is green / split.
+/// PIL795 part 2, PIL987: each flight counts its PR's CI from the Actions API; with no progress (<c>flight-ci-red-runs</c> runs in a row red with the
+/// same failures), red for more than three hours, or a self-made trigger, the node stops pushing for it and rings the owner once, with the
+/// reason and continue / land what is green / split. Runner-hours are counted and shown and stop nothing.
 /// </summary>
 public sealed class CiBudgetTests : ReviewTestsBase
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 6, 12, 0, 0, TimeSpan.Zero);
 
-    private static CiRun CiOf(long id, double minutes, string? conclusion = "success", string name = "CI", DateTimeOffset? completed = null) =>
-        GhAnswers.CiRun(id, minutes, conclusion, name, started: Now.AddHours(-5), completedAt: conclusion is null ? null : completed ?? Now.AddHours(-1));
+    private static CiRun CiOf(long id, double minutes, string? conclusion = "success", string name = "CI", DateTimeOffset? completed = null, string? path = null, string @event = "pull_request") =>
+        GhAnswers.CiRun(id, minutes, conclusion, name, @event, started: Now.AddHours(-5), completedAt: conclusion is null ? null : completed ?? Now.AddHours(-1), path: path);
 
     private PrChecks Checks(TimeSpan? interval = null) => new(_state, _github, TimeProvider.System, _flights, _legs) { CiInterval = interval ?? TimeSpan.Zero };
 
@@ -24,13 +25,25 @@ public sealed class CiBudgetTests : ReviewTestsBase
     private async Task<FlightRow> Flying(string issue, params CiRun[] runs)
     {
         var (flight, _) = await Passed(issue);
-        // The tests count against a budget of 4 runner-hours, set as a node sets it; the default is TheBudgetIsEightRunnerHoursUnlessSet's.
-        _legs.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.FlightCiBudgetKey, ["4"]).Settings.ShouldNotBeNull());
+        // The default is three red runs in a row (TheRedRunsSettingIsThreeUnlessSetAndTakesTwoToTwenty).
+        _legs.Models = new RoleModels(new NodeSettings());
         _github.CiRuns[flight.Branch] = runs;
         return flight;
     }
 
-    private static CiRun[] Hours(double hours) => [CiOf(1, hours * 60)];
+    // Three red runs of one workflow, oldest id 1, each failing the same test: what the no-progress stop reads. Their logs are what the node reads for the failures.
+    private void SameFailure(FlightRow flight, int runs = 3, string test = "Pilot.Node.Tests.ParserTests.Parses")
+    {
+        var set = new List<CiRun>();
+        for (var i = 1; i <= runs; i++)
+        {
+            set.Add(CiOf(i, 5, "failure", completed: DateTimeOffset.UtcNow.AddMinutes(-60 + i)));
+            _github.RunLogs[i] = Log(test);
+        }
+        _github.CiRuns[flight.Branch] = [.. set.OrderByDescending(r => r.Id)];
+    }
+
+    private static string Log(params string[] tests) => string.Join("\n", tests.Select(t => $"  Failed {t} [10 ms]\n  Error Message:\n   boom"));
 
     [Fact]
     public void CountingSumsRunnerMinutesRunsFailedAndCancelledRuns()
@@ -111,25 +124,18 @@ public sealed class CiBudgetTests : ReviewTestsBase
     }
 
     [Fact]
-    public void WhyIsNullWithinTheBudgetAndNamesTheNumbersPastItOrPastTheRedBound()
+    public void WhyIsNullWhileTheCiIsGreenHoweverHeavyAndNamesTheRedHoursPastTheBound()
     {
-        var within = CiBudgets.Count(Hours(3.9), null, Now);
-        CiBudgets.Why(within, 4, Now).ShouldBeNull();
-
-        var past = CiBudgets.Count([CiOf(1, 4.3 * 60), CiOf(2, 6, "failure")], null, Now);
-        var why = CiBudgets.Why(past, 4, Now).ShouldNotBeNull();
-        why.ShouldContain("4.4 runner-hours");
-        why.ShouldContain("budget of 4");
-        why.ShouldContain("2 runs, 1 failed, 0 cancelled");
-
-        // One more budget granted: the cap is 8.
-        CiBudgets.Why(past with { Extra = 1 }, 4, Now).ShouldBeNull();
+        // 40 runner-hours of green runs: the numbers say so and stop nothing.
+        var heavy = CiBudgets.Count([CiOf(1, 40 * 60)], null, Now);
+        CiBudgets.Why(heavy, Now).ShouldBeNull();
+        CiBudgets.Numbers(heavy).ShouldContain("40.0 runner-hours");
 
         var red = CiBudgets.Count([CiOf(1, 10, "failure", completed: Now.AddHours(-3.5))], null, Now);
-        CiBudgets.Why(red, 4, Now).ShouldNotBeNull().ShouldContain("red for 3.5 hours");
+        CiBudgets.Why(red, Now).ShouldNotBeNull().ShouldContain("red for 3.5 hours");
         // A continue counts the red from then.
-        CiBudgets.Why(red with { RedAcknowledgedAt = Now.AddHours(-1) }, 4, Now).ShouldBeNull();
-        CiBudgets.Why(CiBudgets.Count([CiOf(1, 10, "failure", completed: Now.AddHours(-2.9))], null, Now), 4, Now).ShouldBeNull();
+        CiBudgets.Why(red with { RedAcknowledgedAt = Now.AddHours(-1) }, Now).ShouldBeNull();
+        CiBudgets.Why(CiBudgets.Count([CiOf(1, 10, "failure", completed: Now.AddHours(-2.9))], null, Now), Now).ShouldBeNull();
     }
 
     [Fact]
@@ -149,33 +155,56 @@ public sealed class CiBudgetTests : ReviewTestsBase
     }
 
     [Fact]
-    public void TheBudgetIsEightRunnerHoursUnlessSetAndTakesWholeHoursOneToAThousand()
+    public void TheRedRunsSettingIsThreeUnlessSetAndTakesTwoToTwenty()
     {
-        new RoleModels(new NodeSettings()).FlightCiBudget.ShouldBe(8);
-        NodeSettings.DefaultFlightCiBudget.ShouldBe(8);
+        new RoleModels(new NodeSettings()).FlightCiRedRuns.ShouldBe(3);
+        NodeSettings.DefaultFlightCiRedRuns.ShouldBe(3);
 
-        var set = NodeSettings.With(new NodeSettings(), NodeSettings.FlightCiBudgetKey, ["9"]).Settings.ShouldNotBeNull();
-        set.FlightCiBudget.ShouldBe(9);
-        new RoleModels(set).FlightCiBudget.ShouldBe(9);
-        set.Get(NodeSettings.FlightCiBudgetKey).ShouldBe(["9"]);
+        var set = NodeSettings.With(new NodeSettings(), NodeSettings.FlightCiRedRunsKey, ["5"]).Settings.ShouldNotBeNull();
+        set.FlightCiRedRuns.ShouldBe(5);
+        new RoleModels(set).FlightCiRedRuns.ShouldBe(5);
+        set.Get(NodeSettings.FlightCiRedRunsKey).ShouldBe(["5"]);
 
-        NodeSettings.With(set, NodeSettings.FlightCiBudgetKey, ["default"]).Settings.ShouldNotBeNull().FlightCiBudget.ShouldBeNull();
-        foreach (var bad in new[] { "0", "1001", "x", "1.5" })
+        NodeSettings.With(set, NodeSettings.FlightCiRedRunsKey, ["default"]).Settings.ShouldNotBeNull().FlightCiRedRuns.ShouldBeNull();
+        foreach (var bad in new[] { "1", "21", "x", "2.5" })
         {
-            NodeSettings.With(new NodeSettings(), NodeSettings.FlightCiBudgetKey, [bad]).Error.ShouldBe("flight-ci-budget takes a number of runner-hours, 1 to 1000");
+            NodeSettings.With(new NodeSettings(), NodeSettings.FlightCiRedRunsKey, [bad]).Error.ShouldBe("flight-ci-red-runs takes a number of runs, 2 to 20");
+        }
+        NodeSettings.With(new NodeSettings(), NodeSettings.FlightCiRedRunsKey, ["2"]).Error.ShouldBeNull();
+        NodeSettings.With(new NodeSettings(), NodeSettings.FlightCiRedRunsKey, ["20"]).Error.ShouldBeNull();
+    }
+
+    [Fact]
+    public void TheOldBudgetSettingIsRefusedNamingTheNewOneAndASavedFileHoldingItStillLoads()
+    {
+        var refused = NodeSettings.With(new NodeSettings(), NodeSettings.RetiredFlightCiBudgetKey, ["8"]);
+        refused.Settings.ShouldBeNull();
+        refused.Error.ShouldNotBeNull().ShouldContain("flight-ci-red-runs");
+        NodeSettings.Keys.ShouldNotContain(NodeSettings.RetiredFlightCiBudgetKey);
+
+        var file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, """{"flight-ci-budget": 8, "flight-ci-red-runs": 4}""");
+            NodeSettings.Read(file).FlightCiRedRuns.ShouldBe(4);
+        }
+        finally
+        {
+            File.Delete(file);
         }
     }
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task AFlightWithinItsBudgetHasItsSpendCountedAndNeitherStopNorCard()
+    public async Task ManyGreenButHeavyRunsNeitherStopTheFlightNorRaiseACardAndTheHoursAreShown()
     {
-        var flight = await Flying("60", CiOf(1, 120), CiOf(2, 30, "failure"));
+        var flight = await Flying("60", CiOf(1, 20 * 60), CiOf(2, 20 * 60), CiOf(3, 30, "failure"));
 
         await Checks().LookAtCiAsync(Ct);
 
         var ci = F(flight.Code).Ci.ShouldNotBeNull();
-        (ci.RunnerMinutes, ci.Runs, ci.Failed).ShouldBe((150, 2, 1));
+        (ci.RunnerMinutes, ci.Runs, ci.Failed).ShouldBe((2430, 3, 1));
+        ci.RunnerHours.ShouldBeGreaterThan(40);
         ci.CappedWhy.ShouldBeNull();
         CapCards().ShouldBeEmpty();
         await _legs.PushAsync(F(flight.Code), Ct);
@@ -183,9 +212,10 @@ public sealed class CiBudgetTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task PastTheBudgetThePushIsRefusedWithTheNumbersAndOneForYouCardOffersTheThreeAnswersOnce()
+    public async Task ThreeRedRunsWithTheSameFailingTestStopThePushWithTheFailuresAndOneForYouCardOffersTheThreeAnswersOnce()
     {
-        var flight = await Flying("61", CiOf(1, 4.5 * 60), CiOf(2, 20, "failure"));
+        var flight = await Flying("61");
+        SameFailure(flight);
         var checks = Checks();
 
         await checks.LookAtCiAsync(Ct);
@@ -193,32 +223,93 @@ public sealed class CiBudgetTests : ReviewTestsBase
         await checks.LookAtCiAsync(Ct);
 
         var capped = F(flight.Code).Ci.ShouldNotBeNull();
-        capped.CappedWhy.ShouldNotBeNull().ShouldContain("4.8 runner-hours");
+        capped.CappedWhy.ShouldNotBeNull().ShouldContain("Pilot.Node.Tests.ParserTests.Parses");
         var card = CapCards().ShouldHaveSingleItem();
         card.Kind.ShouldBe(CiBudgets.CapKind);
         card.Bin.ShouldBe(CardBin.ForYou);
-        card.Title.ShouldContain("4.8 runner-hours");
-        card.Title.ShouldContain("2 runs, 1 failed");
+        card.Title.ShouldContain("3 runs, 3 failed");
+        card.Detail.ShouldNotBeNull().ShouldContain("Pilot.Node.Tests.ParserTests.Parses");
+        card.Detail.ShouldNotBeNull().ShouldContain("run 1, 2, 3");
         card.Detail.ShouldNotBeNull().ShouldContain("does not lift the stop");
+        card.Detail.ShouldNotBeNull().ShouldNotContain("runner-hour");
         card.Detail.ShouldNotBeNull().ShouldContain($"mcp__pilot__flight_ci-budget {flight.Code} continue");
         card.Choices.Select(c => (c.Label, c.Verb, c.Args.Single())).ShouldBe(
         [
-            ("Allow more CI time", Verbs.CiBudget, Verbs.CiContinue),
+            ("Let it go on", Verbs.CiBudget, Verbs.CiContinue),
             ("Land the green legs", Verbs.CiBudget, Verbs.CiLandGreen),
             ("Break it up", Verbs.CiBudget, Verbs.CiSplit),
         ]);
 
         var ex = await Should.ThrowAsync<FlightException>(() => _legs.PushAsync(F(flight.Code), Ct));
         ex.Message.ShouldContain("is not pushed");
-        ex.Message.ShouldContain("4.8 runner-hours, past the budget of 4");
-        ex.Message.ShouldContain("2 runs, 1 failed, 0 cancelled");
+        ex.Message.ShouldContain("Pilot.Node.Tests.ParserTests.Parses");
+        ex.Message.ShouldNotContain("runner-hour");
     }
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task ContinueLiftsTheStopForOneMoreBudgetAndTheCardGoesThenItCapsAgainPastTheNext()
+    public async Task RunsWhoseFailuresDifferBecauseAnEarlierOneWasFixedDoNotStopTheFlight()
     {
-        var flight = await Flying("62", CiOf(1, 4.5 * 60));
+        var flight = await Flying("62");
+        SameFailure(flight);
+        // The newest run fixed A and still fails B: the oldest's failures (A, B) are not all in it.
+        _github.RunLogs[1] = Log("Ns.T.A", "Ns.T.B");
+        _github.RunLogs[2] = Log("Ns.T.A", "Ns.T.B");
+        _github.RunLogs[3] = Log("Ns.T.B");
+
+        await Checks().LookAtCiAsync(Ct);
+
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull();
+        CapCards().ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task TheFailuresOfARunAreReadOnceEvenWhenTheFlightIsCountedAgainAndNotAtAllWithFewerRedRunsThanTheSetting()
+    {
+        var flight = await Flying("72");
+        SameFailure(flight, runs: 2);
+        var checks = Checks();
+        var reads = _github.RunLogReads;
+
+        await checks.LookAtCiAsync(Ct);
+        // Two red runs of three: the no-model check may read a log, the no-progress one reads none.
+        var afterFew = _github.RunLogReads;
+
+        SameFailure(flight, runs: 3);
+        await checks.LookAtCiAsync(Ct);
+        var afterThree = _github.RunLogReads;
+        await checks.LookAtCiAsync(Ct);
+        await checks.LookAtCiAsync(Ct);
+
+        _github.RunLogReads.ShouldBe(afterThree, "each red run's failures are kept: a further count asks gh for no log");
+        (afterThree - afterFew).ShouldBeLessThanOrEqualTo(6);
+        afterFew.ShouldBeLessThanOrEqualTo(reads + 2);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ARunWhoseLogCouldNotBeReadHasNoKnownFailuresNeverCountsTowardTheNAndIsAskedAgainAtTheNextCount()
+    {
+        var flight = await Flying("73");
+        SameFailure(flight);
+        _github.RunLogs.TryRemove(2, out _);
+        var checks = Checks();
+
+        await checks.LookAtCiAsync(Ct);
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull("two runs with known failures are fewer than three");
+
+        _github.RunLogs[2] = Log("Pilot.Node.Tests.ParserTests.Parses");
+        await checks.LookAtCiAsync(Ct);
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ContinueLiftsTheStopAndTheStreakCountsAfreshFromThenSoItStopsAgainOnlyAfterNMoreRedRuns()
+    {
+        var flight = await Flying("74");
+        SameFailure(flight);
         var checks = Checks();
         await checks.LookAtCiAsync(Ct);
         CapCards().ShouldHaveSingleItem().State.ShouldBe(CardState.Open);
@@ -226,18 +317,27 @@ public sealed class CiBudgetTests : ReviewTestsBase
         var answered = await Run(Verbs.CiBudget, Verbs.FlightTarget(flight.Code), "controller", Verbs.CiContinue);
 
         answered.Error.ShouldBeNull();
-        answered.Made.ShouldNotBeNull().ShouldContain("8 runner-hours");
+        answered.Made.ShouldNotBeNull().ShouldContain("count afresh");
         var lifted = F(flight.Code).Ci.ShouldNotBeNull();
         (lifted.CappedWhy, lifted.Extra).ShouldBe((null, 1));
         CapCards().ShouldHaveSingleItem().State.ShouldBe(CardState.Closed);
         await checks.LookAtCiAsync(Ct);
-        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull();
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull("the old runs finished before the continue and are not counted");
         await _legs.PushAsync(F(flight.Code), Ct);
 
-        // The next budget's worth is spent: stopped again, with a card of its own.
-        _github.CiRuns[flight.Branch] = [CiOf(1, 8.5 * 60)];
+        // Three more red runs after the continue, with the same failure: stopped again, with a card of its own.
+        var later = DateTimeOffset.UtcNow.AddMinutes(1);
+        _github.CiRuns[flight.Branch] =
+        [
+            CiOf(6, 5, "failure", completed: later.AddMinutes(3)), CiOf(5, 5, "failure", completed: later.AddMinutes(2)), CiOf(4, 5, "failure", completed: later.AddMinutes(1)),
+            .. _github.CiRuns[flight.Branch],
+        ];
+        foreach (var id in new long[] { 4, 5, 6 })
+        {
+            _github.RunLogs[id] = Log("Pilot.Node.Tests.ParserTests.Parses");
+        }
         await checks.LookAtCiAsync(Ct);
-        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull().ShouldContain("past the budget of 8");
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull();
         CapCards().Count(c => c.State == CardState.Open).ShouldBe(1);
         await Should.ThrowAsync<FlightException>(() => _legs.PushAsync(F(flight.Code), Ct));
     }
@@ -246,7 +346,8 @@ public sealed class CiBudgetTests : ReviewTestsBase
     [Trait("Category", "Slow")]
     public async Task LandWhatIsGreenAndSplitAreRecordedForTheControllerAndTheStopStays()
     {
-        var flight = await Flying("63", CiOf(1, 5 * 60));
+        var flight = await Flying("63");
+        SameFailure(flight);
         await Checks().LookAtCiAsync(Ct);
 
         (await Run(Verbs.CiBudget, Verbs.FlightTarget(flight.Code), "controller", Verbs.CiLandGreen)).Error.ShouldBeNull();
@@ -263,14 +364,14 @@ public sealed class CiBudgetTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task OnlyThePersonAnswersAndOnlyACappedFlightWithARealAnswer()
+    public async Task OnlyThePersonAnswersAndOnlyAStoppedFlightWithARealAnswer()
     {
         var flight = await Flying("64", CiOf(1, 60));
         var target = Verbs.FlightTarget(flight.Code);
 
         (await Run(Verbs.CiBudget, target, "controller", Verbs.CiContinue)).Error.ShouldNotBeNull().ShouldContain("not capped");
 
-        _github.CiRuns[flight.Branch] = Hours(5);
+        SameFailure(flight);
         await Checks().LookAtCiAsync(Ct);
 
         (await Run(Verbs.CiBudget, target, Reviewer(flight.Code), Verbs.CiContinue)).Error.ShouldNotBeNull().ShouldContain("only the person");
@@ -281,7 +382,7 @@ public sealed class CiBudgetTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task ACiRedForMoreThanThreeHoursStopsTheFlightEvenWithinTheBudget()
+    public async Task ACiRedForMoreThanThreeHoursStillStopsTheFlightWithFewerRedRunsThanTheSetting()
     {
         // Opened but not reviewed: a passed review's ready card is a wait on the owner (PIL1023) and would hold the red clock.
         var flight = await NewFlight("65", "parser");
@@ -301,18 +402,18 @@ public sealed class CiBudgetTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task ARaisedBudgetInTheSettingsLiftsTheStopAndClosesItsCardAtTheNextCount()
+    public async Task AFlightAPreviousVersionStoppedForRunnerHoursAloneHasItsStopAndCardLiftedAtTheNextCount()
     {
-        var flight = await Flying("66", CiOf(1, 5 * 60));
-        var checks = Checks();
-        await checks.LookAtCiAsync(Ct);
-        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull();
+        var flight = await Flying("66", CiOf(1, 30 * 60));
+        var capped = new FlightCi { CappedWhy = "its PR's CI has used 30.0 runner-hours, past the budget of 8", CappedAt = DateTimeOffset.UtcNow.AddHours(-1), Extra = 1 };
+        _state.UpdateFlight(flight.Code, f => f with { Ci = capped });
+        _state.RaiseCard(CardBin.ForYou, CiBudgets.CapKind, Verbs.FlightTarget(flight.Code), "stopped", "old words");
 
-        _legs.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.FlightCiBudgetKey, ["6"]).Settings.ShouldNotBeNull());
-        await checks.LookAtCiAsync(Ct);
+        await Checks().LookAtCiAsync(Ct);
 
         F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull();
         CapCards().ShouldHaveSingleItem().State.ShouldBe(CardState.Closed);
+        await _legs.PushAsync(F(flight.Code), Ct);
     }
 
     [Fact]
@@ -338,18 +439,18 @@ public sealed class CiBudgetTests : ReviewTestsBase
     public void TheRedClockDoesNotRunWhileTheFlightWaitsOnAPersonAndRestartsWhenTheWaitEnds()
     {
         var red = CiBudgets.Count([CiOf(1, 10, "failure", completed: Now.AddHours(-30))], null, Now);
-        CiBudgets.Why(red, 4, Now).ShouldNotBeNull();
+        CiBudgets.Why(red, Now).ShouldNotBeNull();
 
         // Waiting now: no red reason however long it has been red.
-        CiBudgets.Why(red, 4, Now, new CiBudgets.PersonWait(true, null)).ShouldBeNull();
+        CiBudgets.Why(red, Now, new CiBudgets.PersonWait(true, null)).ShouldBeNull();
 
         // The wait ended 2 hours ago: the clock counts from then.
-        CiBudgets.Why(red, 4, Now, new CiBudgets.PersonWait(false, Now.AddHours(-2))).ShouldBeNull();
-        CiBudgets.Why(red, 4, Now, new CiBudgets.PersonWait(false, Now.AddHours(-3.5))).ShouldNotBeNull().ShouldContain("red for 3.5 hours");
+        CiBudgets.Why(red, Now, new CiBudgets.PersonWait(false, Now.AddHours(-2))).ShouldBeNull();
+        CiBudgets.Why(red, Now, new CiBudgets.PersonWait(false, Now.AddHours(-3.5))).ShouldNotBeNull().ShouldContain("red for 3.5 hours");
 
-        // The runner-hours budget still fires while waiting.
-        var spent = CiBudgets.Count([CiOf(1, 5 * 60, "failure", completed: Now.AddHours(-30))], null, Now);
-        CiBudgets.Why(spent, 4, Now, new CiBudgets.PersonWait(true, null)).ShouldNotBeNull().ShouldContain("runner-hours");
+        // Runner-hours stop nothing, waiting or not.
+        var spent = CiBudgets.Count([CiOf(1, 50 * 60)], null, Now);
+        CiBudgets.Why(spent, Now, new CiBudgets.PersonWait(true, null)).ShouldBeNull();
     }
 
     private static CardRow Card(CardBin bin, string kind, string subject, CardState state = CardState.Open, DateTimeOffset? closed = null) =>
@@ -385,22 +486,22 @@ public sealed class CiBudgetTests : ReviewTestsBase
 
         var during = CiBudgets.WaitInQueue(Queueing(queuedWhy), [], red.RedSince);
         during.Waiting.ShouldBeTrue();
-        CiBudgets.Why(red, 4, t.AddHours(3.5), during).ShouldBeNull();
+        CiBudgets.Why(red, t.AddHours(3.5), during).ShouldBeNull();
 
         var admittedAt = t.AddHours(4);
         var after = CiBudgets.WaitInQueue(Queueing(null, admittedAt), [], red.RedSince);
         (after.Waiting, after.LastEnded).ShouldBe((false, admittedAt));
-        CiBudgets.Why(red, 4, admittedAt, after).ShouldBeNull("no cap at the moment it was admitted");
-        CiBudgets.Why(red, 4, admittedAt.AddHours(2.9), after).ShouldBeNull();
-        CiBudgets.Why(red, 4, t.AddHours(7.1), after).ShouldNotBeNull().ShouldContain("red for 3.1 hours");
+        CiBudgets.Why(red, admittedAt, after).ShouldBeNull("no cap at the moment it was admitted");
+        CiBudgets.Why(red, admittedAt.AddHours(2.9), after).ShouldBeNull();
+        CiBudgets.Why(red, t.AddHours(7.1), after).ShouldNotBeNull().ShouldContain("red for 3.1 hours");
     }
 
     [Fact]
-    public void AQueuedFlightIsStillCappedOnRunnerHoursAndALegFlyingEndsTheQueueWait()
+    public void RunnerHoursStopNoQueuedFlightAndALegFlyingEndsTheQueueWait()
     {
-        var spent = CiBudgets.Count([CiOf(1, 5 * 60, "failure", completed: Now.AddHours(-30))], null, Now);
+        var spent = CiBudgets.Count([CiOf(1, 50 * 60)], null, Now);
         var wait = CiBudgets.WaitInQueue(Queueing("waiting for an Opus slot"), [], spent.RedSince);
-        CiBudgets.Why(spent, 4, Now, wait).ShouldNotBeNull().ShouldContain("runner-hours");
+        CiBudgets.Why(spent, Now, wait).ShouldBeNull();
 
         var flying = new LegRow { Flight = "PIL9", Name = "a", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Flying };
         CiBudgets.WaitInQueue(Queueing("waiting for an Opus slot"), [flying], null).Waiting.ShouldBeFalse();
@@ -486,5 +587,102 @@ public sealed class CiBudgetTests : ReviewTestsBase
 
         F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull();
         CapCards().Single().State.ShouldBe(dismissed ? CardState.Closed : CardState.Open);
+    }
+
+    // A git that holds files by "ref:path" and knows the refs named in Refs, as git show and rev-parse answer for them.
+    private sealed class FilesGit(Dictionary<string, string> files, params string[] refs) : IGit
+    {
+        public Task<GitRun> RunAsync(IReadOnlyList<string> args, string cwd, CancellationToken cancellationToken) => Task.FromResult(args switch
+        {
+            ["show", var at] when files.TryGetValue(at, out var text) => new GitRun(0, text, ""),
+            ["rev-parse", .., var reference] when refs.Any(r => reference.StartsWith(r + "^", StringComparison.Ordinal)) => new GitRun(0, "sha", ""),
+            _ => new GitRun(128, "", "fatal: not found"),
+        });
+    }
+
+    private const string Soak = ".github/workflows/soak.yml";
+
+    private async Task<FlightRow> WithSoakRun(string issue, string? baseText)
+    {
+        var flight = await Flying(issue);
+        _github.CiRuns[flight.Branch] = [CiOf(1, 5, "success", "Soak", path: Soak, @event: "pull_request")];
+        var files = new Dictionary<string, string> { [$"{flight.Branch}:{Soak}"] = "on:\n  pull_request:\njobs:\n  a: {}\n" };
+        if (baseText is not null)
+        {
+            files[$"origin/{flight.Base}:{Soak}"] = baseText;
+        }
+        _soakGit = new FilesGit(files, flight.Branch, $"origin/{flight.Base}", flight.Base);
+        return flight;
+    }
+
+    private IGit? _soakGit;
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ARunFromAWorkflowTheFlightsOwnDiffMadeTriggerStopsItAndOneCardNamesTheFile()
+    {
+        var flight = await WithSoakRun("75", "on:\n  workflow_dispatch:\n");
+        var checks = Checks();
+        checks.Git = _soakGit;
+
+        await checks.LookAtCiAsync(Ct);
+
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull().ShouldContain(Soak);
+        CapCards().ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain(Soak);
+        await Should.ThrowAsync<FlightException>(() => _legs.PushAsync(F(flight.Code), Ct));
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ContinueOnASelfMadeTriggerAllowsItsFileSoTheNextPushesRunsDoNotStopItAgainButAnotherFileDoes()
+    {
+        var flight = await WithSoakRun("77", "on:\n  workflow_dispatch:\n");
+        var checks = Checks();
+        checks.Git = _soakGit;
+        await checks.LookAtCiAsync(Ct);
+        F(flight.Code).Ci.ShouldNotBeNull().TriggersStopped.ShouldBe([Soak]);
+
+        (await Run(Verbs.CiBudget, Verbs.FlightTarget(flight.Code), "controller", Verbs.CiContinue)).Error.ShouldBeNull();
+        var allowed = F(flight.Code).Ci.ShouldNotBeNull();
+        (allowed.CappedWhy, allowed.TriggersStopped).ShouldBe((null, null));
+        allowed.TriggersAllowed.ShouldBe([Soak]);
+        await _legs.PushAsync(F(flight.Code), Ct);
+
+        // The push started the workflow again, after the answer: its file is allowed, so the flight goes on.
+        var later = DateTimeOffset.UtcNow.AddMinutes(5);
+        _github.CiRuns[flight.Branch] = [CiOf(2, 5, "success", "Soak", completed: later, path: Soak, @event: "pull_request"), .. _github.CiRuns[flight.Branch]];
+        await checks.LookAtCiAsync(Ct);
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull("the owner allowed soak.yml's trigger");
+        CapCards().Count(c => c.State == CardState.Open).ShouldBe(0);
+        await _legs.PushAsync(F(flight.Code), Ct);
+
+        // A second workflow the diff makes trigger on its own pushes was not allowed: it stops the flight.
+        const string Nightly = ".github/workflows/nightly.yml";
+        var files = new Dictionary<string, string>
+        {
+            [$"{flight.Branch}:{Soak}"] = "on:\n  pull_request:\njobs:\n  a: {}\n",
+            [$"origin/{flight.Base}:{Soak}"] = "on:\n  workflow_dispatch:\n",
+            [$"{flight.Branch}:{Nightly}"] = "on:\n  pull_request:\njobs:\n  a: {}\n",
+        };
+        checks.Git = new FilesGit(files, flight.Branch, $"origin/{flight.Base}", flight.Base);
+        _github.CiRuns[flight.Branch] = [CiOf(3, 5, "success", "Nightly", completed: later.AddMinutes(1), path: Nightly, @event: "pull_request"), .. _github.CiRuns[flight.Branch]];
+        await checks.LookAtCiAsync(Ct);
+        var stopped = F(flight.Code).Ci.ShouldNotBeNull();
+        stopped.CappedWhy.ShouldNotBeNull().ShouldContain(Nightly);
+        stopped.TriggersStopped.ShouldBe([Nightly]);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task TheSameWorkflowTriggeringAtTheBaseTooDoesNotStopIt()
+    {
+        var flight = await WithSoakRun("76", "on:\n  pull_request:\n");
+        var checks = Checks();
+        checks.Git = _soakGit;
+
+        await checks.LookAtCiAsync(Ct);
+
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull();
+        CapCards().ShouldBeEmpty();
     }
 }

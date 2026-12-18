@@ -246,6 +246,7 @@
       "artifacts": null,
       "artifactsNote": null,
       "kept": null,
+      "ci": null,
       "stoppedForRebootAt": null,
       "benchVm": null,
       "wholeSuite": null
@@ -305,6 +306,7 @@
       "artifacts": null,
       "artifactsNote": null,
       "kept": null,
+      "ci": null,
       "stoppedForRebootAt": null,
       "benchVm": null,
       "wholeSuite": null
@@ -364,6 +366,7 @@
       "artifacts": null,
       "artifactsNote": null,
       "kept": null,
+      "ci": null,
       "stoppedForRebootAt": null,
       "benchVm": null,
       "wholeSuite": null
@@ -423,6 +426,7 @@
       "artifacts": null,
       "artifactsNote": null,
       "kept": null,
+      "ci": null,
       "stoppedForRebootAt": null,
       "benchVm": null,
       "wholeSuite": null

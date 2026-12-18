@@ -162,7 +162,7 @@ public sealed class GhRecordingTests
         var row = GhCli.ParseCiRuns(Recording("ci-runs", "completed"), DateTimeOffset.UnixEpoch).ShouldHaveSingleItem();
         GhCli.CiRunOf(row, 2.5).ShouldBe(new CiRun(43884565698, "v2 (.NET)", "completed", "success", "push",
             DateTimeOffset.Parse("2026-11-16T14:19:45Z", System.Globalization.CultureInfo.InvariantCulture),
-            DateTimeOffset.Parse("2026-11-16T14:29:34Z", System.Globalization.CultureInfo.InvariantCulture), 2.5));
+            DateTimeOffset.Parse("2026-11-16T14:29:34Z", System.Globalization.CultureInfo.InvariantCulture), 2.5, WorkflowPath: ".github/workflows/v2.yml"));
     }
 
     [Fact]

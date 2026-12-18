@@ -41,6 +41,7 @@ public sealed partial class LegCommander
     /// <summary>The step answered anything else, or the flight is due nothing or another step: the wait for GitHub ends.</summary>
     private void ClearGitHubAway(string code)
     {
+        ClearCiWait(code);
         if (state.Flights().FirstOrDefault(f => f.Code == code) is { GitHubAwaySince: not null })
         {
             Record(code, f => f with { GitHubAwaySince = null });

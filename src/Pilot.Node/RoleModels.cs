@@ -723,14 +723,26 @@ public sealed partial class RoleModels
         }
     }
 
-    /// <summary>Runner-hours of CI a flight's PR may spend before the node stops pushing for it (<see cref="NodeSettings.FlightCiBudgetKey"/>); 8 by default.</summary>
-    public int FlightCiBudget
+    /// <summary>Red runs in a row with the same failures that stop a flight's pushes (<see cref="NodeSettings.FlightCiRedRunsKey"/>); 3 by default.</summary>
+    public int FlightCiRedRuns
     {
         get
         {
             lock (_lock)
             {
-                return _settings.FlightCiBudget ?? NodeSettings.DefaultFlightCiBudget;
+                return _settings.FlightCiRedRuns ?? NodeSettings.DefaultFlightCiRedRuns;
+            }
+        }
+    }
+
+    /// <summary>The CI jobs flights may use at once (<see cref="NodeSettings.FlightCiJobsKey"/>); <see cref="Flights.CiCapacity.DefaultFlightShare"/> unless set.</summary>
+    public int FlightCiJobs
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _settings.FlightCiJobs ?? Flights.CiCapacity.DefaultFlightShare;
             }
         }
     }

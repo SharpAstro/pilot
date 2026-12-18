@@ -95,7 +95,7 @@ public static partial class PilotCommand
     /// The flights and their legs, a line each, and the live sessions. Landed flights are left out unless <paramref name="all"/>,
     /// with a line saying how many; a flight asked for by <paramref name="code"/>, or the newest, shows whatever its state.
     /// </summary>
-    internal static string Status(SnapshotEvent snapshot, bool newestOnly = false, string? code = null, bool maintenance = false, bool? autopilot = null, bool all = false, IReadOnlyCollection<SendTimingRow>? sendTimings = null, IReadOnlyCollection<CommandTimingRow>? commandTimings = null, NodeHeapRow? heap = null, string? reboot = null, string? thisNode = null, bool? canRunGui = null, string? guiReason = null, DateTimeOffset? now = null, TimeZoneInfo? zone = null, string? ghCalls = null)
+    internal static string Status(SnapshotEvent snapshot, bool newestOnly = false, string? code = null, bool maintenance = false, bool? autopilot = null, bool all = false, IReadOnlyCollection<SendTimingRow>? sendTimings = null, IReadOnlyCollection<CommandTimingRow>? commandTimings = null, NodeHeapRow? heap = null, string? reboot = null, string? thisNode = null, bool? canRunGui = null, string? guiReason = null, DateTimeOffset? now = null, TimeZoneInfo? zone = null, string? ghCalls = null, string? ciCapacity = null)
     {
         var text = new System.Text.StringBuilder();
         if (!newestOnly && code is null && canRunGui is { } gui)
@@ -142,6 +142,10 @@ public static partial class PilotCommand
         if (!newestOnly && code is null && !string.IsNullOrEmpty(ghCalls))
         {
             text.AppendLine($"gh  {ghCalls}");
+        }
+        if (!newestOnly && code is null && !string.IsNullOrEmpty(ciCapacity))
+        {
+            text.AppendLine($"ci  {ciCapacity}");
         }
         if (!newestOnly && code is null && snapshot.Usage?.Account is { } account)
         {
@@ -206,6 +210,10 @@ public static partial class PilotCommand
                 var steps = leg.Checklist.Length == 0 ? "" : $", {leg.Checklist.Count(i => i.Done)}/{leg.Checklist.Length} steps";
                 var goArounds = (leg.GoArounds > 0 ? $", go-around {leg.GoArounds}" : "") + (Verbs.AttemptOf(leg) is { } attempt ? $", {attempt}" : "");
                 text.AppendLine($"  {leg.Order}. {leg.Name}: {FlightWaiting.LegState(leg)}{steps}{goArounds}{(leg.Worker is { } w && leg.State == LegState.Flying ? $", worker {w}" : "")}");
+                if (CheckSides.Words(leg) is { } side)
+                {
+                    text.AppendLine($"     check side: {side}{(leg.CheckUrl is { } runUrl ? $" {runUrl}" : "")}");
+                }
                 foreach (var artifact in leg.Artifacts)
                 {
                     text.AppendLine($"     artifact {artifact.Title}: {artifact.Location}");
@@ -337,6 +345,7 @@ public static partial class PilotCommand
                 CommandTimingRow[]? commandTimings = null;
                 NodeHeapRow? heap = null;
                 string? ghCalls = null;
+                string? ciCapacity = null;
                 try
                 {
                     var info = await client.GetNodeAsync(ct);
@@ -344,6 +353,7 @@ public static partial class PilotCommand
                     commandTimings = info.CommandTimings ?? [];
                     heap = info.Heap;
                     ghCalls = info.GhCalls;
+                    ciCapacity = info.CiCapacity;
                     maintenance = info.Maintenance;
                     reboot = info.Reboot;
                     autopilot = info.Autopilot;
@@ -359,8 +369,8 @@ public static partial class PilotCommand
                 var everyFlight = parseResult.GetValue(allFlights);
                 var format = parseResult.GetValue(outputFormat);
                 var copies = format is "plain" or "text" ? new Dictionary<string, string>() : await AttachmentCopies.ResolveAsync(AttachmentCopies.Of(snapshot), client, dataFolder, ct);
-                await WriteAsync(format, () => Status(snapshot, code: asked, maintenance: maintenance, autopilot: autopilot, all: everyFlight, sendTimings: timings, commandTimings: commandTimings, heap: heap, reboot: reboot, thisNode: thisNode, canRunGui: canRunGui, guiReason: guiReason, ghCalls: ghCalls),
-                    links => StatusMarkdown.Build(snapshot, maintenance, autopilot, everyFlight, copies, timings, commandTimings, heap, reboot, thisNode, asked, ghCalls: ghCalls, links: links, node: OtherNode(parseResult)));
+                await WriteAsync(format, () => Status(snapshot, code: asked, maintenance: maintenance, autopilot: autopilot, all: everyFlight, sendTimings: timings, commandTimings: commandTimings, heap: heap, reboot: reboot, thisNode: thisNode, canRunGui: canRunGui, guiReason: guiReason, ghCalls: ghCalls, ciCapacity: ciCapacity),
+                    links => StatusMarkdown.Build(snapshot, maintenance, autopilot, everyFlight, copies, timings, commandTimings, heap, reboot, thisNode, asked, ghCalls: ghCalls, ciCapacity: ciCapacity, links: links, node: OtherNode(parseResult)));
                 return 0;
             });
             var attachmentsOwner = new Argument<string?>("flight-or-session") { Description = "A flight's code or a session's name; none lists every one", Arity = ArgumentArity.ZeroOrOne };

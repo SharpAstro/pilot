@@ -6,12 +6,13 @@ namespace Pilot.Node.Flights;
 /// <summary>
 /// PIL795: what a flight's PR has spent of GitHub Actions, and when that is too much. The node counts it from the Actions API
 /// (<see cref="IGitHub.CiRunsAsync"/>): runner-minutes (the sum of every job of every run on the branch), runs, failed and cancelled
-/// runs, and how long the CI has been red. Past <c>flight-ci-budget</c> runner-hours, or red for more than
-/// <see cref="NodeSettings.FlightCiRedHours"/> hours, the node stops pushing for the flight and rings the owner.
+/// runs, and how long the CI has been red. PIL987: the node stops pushing for a flight when its CI makes no progress (the last
+/// <c>flight-ci-red-runs</c> finished runs of a workflow red with the same failures), has been red for more than
+/// <see cref="NodeSettings.FlightCiRedHours"/> hours, or runs from a workflow the flight's own push made trigger; runner-hours are shown and stop nothing.
 /// </summary>
 public static class CiBudgets
 {
-    /// <summary>The ring of a flight whose CI spend passed its budget (or stayed red too long): the numbers, and continue, land what is green, or split.</summary>
+    /// <summary>The ring of a flight whose CI stopped (no progress, red too long, a self-made trigger): the numbers, and continue, land what is green, or split.</summary>
     public const string CapKind = CardKinds.CiCap;
 
     /// <summary>PIL1023: what a dismissed CI stop card says, and what the card itself says before anyone presses dismiss.</summary>
@@ -126,18 +127,57 @@ public static class CiBudgets
     public readonly record struct PersonWait(bool Waiting, DateTimeOffset? LastEnded);
 
     /// <summary>
-    /// Why the flight's pushes should stop, in numbers, or null while it is within its budget: its runner-hours past
-    /// <paramref name="budgetHours"/> times (1 + the extra budgets granted), or its CI red for more than <see cref="RedBound"/>. The red
-    /// clock counts from the latest of when it went red, when the owner last said continue, and when the flight's last wait on a person
-    /// ended (<paramref name="wait"/>, PIL1023; a wait for admission in the queue counts too, PIL1321); while a wait is open it does not run, so no red reason. Runner-hours ignore the wait.
+    /// PIL987: the finished red runs of one workflow that count toward the no-progress stop, newest first: its <see cref="RedStreak"/>, with the
+    /// no-model runs of <paramref name="noModel"/> left out and the runs that finished before <paramref name="since"/> (the owner's last
+    /// <c>continue</c>) left out, so the streak counts afresh from then.
     /// </summary>
-    public static string? Why(FlightCi ci, int budgetHours, DateTimeOffset now, PersonWait wait = default)
+    public static List<CiRun> CountedRedRuns(IEnumerable<CiRun> workflowRuns, IReadOnlySet<long>? noModel, DateTimeOffset? since) =>
+        [.. RedStreak(workflowRuns.Where(r => noModel?.Contains(r.Id) != true)).Where(r => since is not { } ack || r.CompletedAt > ack)];
+
+    /// <summary>What one workflow's runs did not fix: the newest <see cref="NoProgressStop.Runs"/> runs, and the failures every one of them still has.</summary>
+    public sealed record NoProgressStop(string Workflow, IReadOnlyList<CiRun> Runs, IReadOnlyList<string> Failures);
+
+    /// <summary>
+    /// PIL987: the no-progress rule, pure. Over <paramref name="redRuns"/> (one workflow's <see cref="CountedRedRuns"/>, newest first) the newest
+    /// <paramref name="n"/> runs whose failures are known (<paramref name="failures"/> by run id: failing test names, else compiler errors, else
+    /// failed job names; a run with none listed or an empty set has no known failures and does not count toward the N) stop the flight when
+    /// every failure of the oldest of them is still in each later one. Failures that differ because an earlier one was fixed do not stop it.
+    /// </summary>
+    public static NoProgressStop? NoProgress(IReadOnlyList<CiRun> redRuns, int n, IReadOnlyDictionary<long, IReadOnlySet<string>> failures)
     {
-        var cap = budgetHours * (1 + ci.Extra);
-        if (ci.RunnerHours > cap)
+        var known = redRuns.Where(r => failures.TryGetValue(r.Id, out var set) && set.Count > 0).Take(n).ToList();
+        if (known.Count < n || n < 2)
         {
-            return $"its PR's CI has used {Hours(ci.RunnerHours)} runner-hours, past the budget of {cap} ({Numbers(ci)})";
+            return null;
         }
+        var oldest = failures[known[^1].Id];
+        return known.All(r => oldest.IsSubsetOf(failures[r.Id])) ? new NoProgressStop(known[0].Name, known, [.. oldest.Order(StringComparer.Ordinal)]) : null;
+    }
+
+    /// <summary>The words of a no-progress stop: <c>3 runs of CI in a row (#12, #13, #14) failed with the same 2 tests: A, B</c>.</summary>
+    public static string NoProgressWhy(NoProgressStop stop)
+    {
+        var shown = stop.Failures.Take(5).Select(f => f.Length <= 120 ? f : f[..117] + "...");
+        var more = stop.Failures.Count > 5 ? $" and {stop.Failures.Count - 5} more" : "";
+        return $"its last {stop.Runs.Count} runs of {stop.Workflow} in a row (run {string.Join(", ", stop.Runs.Reverse().Select(r => r.Id))}) all failed with {(stop.Failures.Count == 1 ? "the same failure" : $"the same {stop.Failures.Count} failures")}, none fixed: {string.Join("; ", shown)}{more}";
+    }
+
+    /// <summary>
+    /// PIL987: the self-made trigger stop, pure. A run on the flight's branch from a workflow file that triggers on <c>pull_request</c> or <c>push</c> for
+    /// that branch at the flight's head, while the same file at its base is absent or has no such trigger, is a run the flight made happen by its
+    /// own pushes: it stops. <paramref name="head"/> and <paramref name="baseText"/> are the file's text (null when absent).
+    /// </summary>
+    public static bool TriggersOnItsOwnPush(string branch, string baseBranch, string? head, string? baseText) =>
+        head is not null && CiTriggers.TriggersOn(head, branch, baseBranch) && !(baseText is not null && CiTriggers.TriggersOn(baseText, branch, baseBranch));
+
+    /// <summary>
+    /// Why the flight's pushes should stop, in numbers, or null: its CI red for more than <see cref="RedBound"/>. The red
+    /// clock counts from the latest of when it went red, when the owner last said continue, and when the flight's last wait on a person
+    /// ended (<paramref name="wait"/>, PIL1023; a wait for admission in the queue counts too, PIL1321); while a wait is open it does not run, so no red reason.
+    /// PIL987: runner-hours stop nothing; the no-progress and self-made-trigger stops are judged by the caller, which reads the runs' logs and files.
+    /// </summary>
+    public static string? Why(FlightCi ci, DateTimeOffset now, PersonWait wait = default)
+    {
         if (ci.RedSince is { } red && !wait.Waiting)
         {
             var since = red;
@@ -157,9 +197,9 @@ public static class CiBudgets
         return null;
     }
 
-    /// <summary>The spend in one line: <c>4.3 runner-hours, 31 runs, 9 failed, 2 cancelled</c>.</summary>
+    /// <summary>The CI in one line: <c>31 runs, 9 failed, 2 cancelled, 4.3 runner-hours</c>. The runner-hours are information: they stop nothing.</summary>
     public static string Numbers(FlightCi ci) =>
-        $"{Hours(ci.RunnerHours)} runner-hours, {ci.Runs} {(ci.Runs == 1 ? "run" : "runs")}, {ci.Failed} failed, {ci.Cancelled} cancelled"
+        $"{ci.Runs} {(ci.Runs == 1 ? "run" : "runs")}, {ci.Failed} failed, {ci.Cancelled} cancelled, {Hours(ci.RunnerHours)} runner-hours"
         + (ci.RedSince is { } red ? $", red since {red.ToLocalTime():HH:mm}" : "");
 
     private static string Hours(double hours) => hours.ToString("0.0", CultureInfo.InvariantCulture);
