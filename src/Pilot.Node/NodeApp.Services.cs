@@ -793,7 +793,6 @@ public static partial class NodeApp
             ShortcutToken = () => Flights.ShortcutTracker.TokenFrom(services.GetRequiredService<RoleModels>().ShortcutToken),
             HooksServing = () => services.GetRequiredService<HookHttp>().Serving,
             HooksToken = () => services.GetRequiredService<HookHttp>().Token,
-            // The user-level pilot entry is http while the node serves the endpoint and mcp-transport is http, else stdio (PIL1385).
             McpEndpoint = () => services.GetRequiredService<McpHttp>() is { Serving: true } http && services.GetRequiredService<RoleModels>().McpTransport == "http" ? (http.Url, http.PersonToken) : null,
             ToastHealth = services.GetService<Pilot.Node.Toasts.ToastHealth>(),
             Toaster = services.GetService<Pilot.Node.Toasts.Toaster>(),
