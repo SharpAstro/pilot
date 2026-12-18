@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Threading.Channels;
 using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
@@ -13,6 +14,9 @@ public sealed class GhCallGateTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // A failure bound, not a wait: a lost wake-up ends the test with a timeout at once instead of hanging the run.
+    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(5);
+
     private static readonly string[] Spending = ["pr", "list"];
 
     private sealed class Runs
@@ -23,6 +27,9 @@ public sealed class GhCallGateTests
         public int Inside => Volatile.Read(ref _inside);
 
         public int Most => Volatile.Read(ref _most);
+
+        /// <summary>The ids in the order they got in: which ones the pool starts first is not the test's to assume.</summary>
+        public Channel<int> Order { get; } = Channel.CreateUnbounded<int>();
 
         public ConcurrentDictionary<int, TaskCompletionSource> Entered { get; } = new();
 
@@ -41,6 +48,7 @@ public sealed class GhCallGateTests
             while (now > (most = Volatile.Read(ref _most)) && Interlocked.CompareExchange(ref _most, now, most) != most)
             {
             }
+            Order.Writer.TryWrite(id);
             EnteredOf(id).TrySetResult();
             try
             {
@@ -61,21 +69,24 @@ public sealed class GhCallGateTests
         var runs = new Runs();
         var tasks = Enumerable.Range(0, 6).Select(id => ProcessGate.Run(() => runs.RunAsync(gate, id, Spending, Ct))).ToArray();
 
-        await runs.EnteredOf(0).Task.WaitAsync(Ct);
-        await runs.EnteredOf(1).Task.WaitAsync(Ct);
+        var inside = new Queue<int>();
+        inside.Enqueue(await runs.Order.Reader.ReadAsync(Ct).AsTask().WaitAsync(Bound, Ct));
+        inside.Enqueue(await runs.Order.Reader.ReadAsync(Ct).AsTask().WaitAsync(Bound, Ct));
         runs.Inside.ShouldBe(2);
         gate.Free.ShouldBe(0);
 
         for (var done = 0; done < 4; done++)
         {
-            // Let one of the two inside go: exactly the next waiter comes in, never two over the cap.
-            runs.LetOf(done).TrySetResult();
-            await runs.EnteredOf(done + 2).Task.WaitAsync(Ct);
+            // Let the longest-inside one go: exactly the next waiter comes in, never two over the cap.
+            runs.LetOf(inside.Dequeue()).TrySetResult();
+            inside.Enqueue(await runs.Order.Reader.ReadAsync(Ct).AsTask().WaitAsync(Bound, Ct));
             runs.Inside.ShouldBeLessThanOrEqualTo(2);
         }
-        runs.LetOf(4).TrySetResult();
-        runs.LetOf(5).TrySetResult();
-        await Task.WhenAll(tasks).WaitAsync(Ct);
+        foreach (var id in inside)
+        {
+            runs.LetOf(id).TrySetResult();
+        }
+        await Task.WhenAll(tasks).WaitAsync(Bound, Ct);
 
         runs.Most.ShouldBe(2);
         gate.Free.ShouldBe(2);
@@ -91,8 +102,8 @@ public sealed class GhCallGateTests
             ProcessGate.Run(() => runs.RunAsync(gate, 0, Spending, Ct)),
             ProcessGate.Run(() => runs.RunAsync(gate, 1, Spending, Ct)),
         };
-        await runs.EnteredOf(0).Task.WaitAsync(Ct);
-        await runs.EnteredOf(1).Task.WaitAsync(Ct);
+        await runs.EnteredOf(0).Task.WaitAsync(Bound, Ct);
+        await runs.EnteredOf(1).Task.WaitAsync(Bound, Ct);
         gate.Free.ShouldBe(0);
 
         Task command;
@@ -100,7 +111,7 @@ public sealed class GhCallGateTests
         {
             command = runs.RunAsync(gate, 2, Spending, Ct);
         }
-        await runs.EnteredOf(2).Task.WaitAsync(Ct);
+        await runs.EnteredOf(2).Task.WaitAsync(Bound, Ct);
         runs.Inside.ShouldBe(3);
         gate.Free.ShouldBe(0);
 
@@ -108,7 +119,7 @@ public sealed class GhCallGateTests
         {
             runs.LetOf(id).TrySetResult();
         }
-        await Task.WhenAll(background.Append(command)).WaitAsync(Ct);
+        await Task.WhenAll(background.Append(command)).WaitAsync(Bound, Ct);
         gate.Free.ShouldBe(2);
     }
 
@@ -118,25 +129,25 @@ public sealed class GhCallGateTests
         var gate = new GhCallGate(1);
         var runs = new Runs();
         var holder = ProcessGate.Run(() => runs.RunAsync(gate, 0, Spending, Ct));
-        await runs.EnteredOf(0).Task.WaitAsync(Ct);
+        await runs.EnteredOf(0).Task.WaitAsync(Bound, Ct);
 
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var waiter = ProcessGate.Run(() => runs.RunAsync(gate, 1, Spending, cancel.Token));
         waiter.IsCompleted.ShouldBeFalse();
         cancel.Cancel();
-        await Should.ThrowAsync<OperationCanceledException>(() => waiter.WaitAsync(Ct));
+        await Should.ThrowAsync<OperationCanceledException>(() => waiter.WaitAsync(Bound, Ct));
         runs.Entered.ContainsKey(1).ShouldBeFalse();
         gate.Free.ShouldBe(0);
 
         runs.LetOf(0).TrySetResult();
-        await holder.WaitAsync(Ct);
+        await holder.WaitAsync(Bound, Ct);
         gate.Free.ShouldBe(1);
 
         // The slot still works for the next call: the cancelled one left nothing behind.
         var next = ProcessGate.Run(() => runs.RunAsync(gate, 2, Spending, Ct));
-        await runs.EnteredOf(2).Task.WaitAsync(Ct);
+        await runs.EnteredOf(2).Task.WaitAsync(Bound, Ct);
         runs.LetOf(2).TrySetResult();
-        await next.WaitAsync(Ct);
+        await next.WaitAsync(Bound, Ct);
         gate.Free.ShouldBe(1);
     }
 
@@ -159,20 +170,20 @@ public sealed class GhCallGateTests
         var gate = new GhCallGate(1);
         var runs = new Runs();
         var holder = ProcessGate.Run(() => runs.RunAsync(gate, 0, Spending, Ct));
-        await runs.EnteredOf(0).Task.WaitAsync(Ct);
+        await runs.EnteredOf(0).Task.WaitAsync(Bound, Ct);
         gate.Free.ShouldBe(0);
 
         var probe = ProcessGate.Run(() => runs.RunAsync(gate, 1, GhBudget.ProbeArgs, Ct));
         var rest = ProcessGate.Run(() => runs.RunAsync(gate, 2, ["api", "repos/o/r/releases"], Ct));
-        await runs.EnteredOf(1).Task.WaitAsync(Ct);
-        await runs.EnteredOf(2).Task.WaitAsync(Ct);
+        await runs.EnteredOf(1).Task.WaitAsync(Bound, Ct);
+        await runs.EnteredOf(2).Task.WaitAsync(Bound, Ct);
         gate.Free.ShouldBe(0);
 
         foreach (var id in new[] { 0, 1, 2 })
         {
             runs.LetOf(id).TrySetResult();
         }
-        await Task.WhenAll(holder, probe, rest).WaitAsync(Ct);
+        await Task.WhenAll(holder, probe, rest).WaitAsync(Bound, Ct);
         gate.Free.ShouldBe(1);
     }
 
