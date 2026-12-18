@@ -51,6 +51,9 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// <summary>A worker waiting on a question or permission only a person can answer: rings, the answer is given in its own session.</summary>
     public const string Waiting = "worker-waiting";
 
+    /// <summary>The Handled line of a worker read idle while the wait an investigator settled still holds: it is neither nudged nor rung (PIL1981).</summary>
+    public const string SettledWaitHeld = "worker-wait-settled";
+
     /// <summary>A worker whose session failed: rings, since nothing the node may do brings it back but a say or a fresh worker.</summary>
     public const string Failed = "worker-failed";
 
@@ -998,7 +1001,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         {
             if (_settledIdleNoted.Add(settled.Id))
             {
-                state.RaiseCard(CardBin.Handled, "worker-waiting-job", Subject(leg), $"{leg.Flight}'s worker still waits as {settled.Id} settled",
+                state.RaiseCard(CardBin.Handled, SettledWaitHeld, Subject(leg), $"{leg.Flight}'s worker still waits as {settled.Id} settled",
                     $"idle because it still waits on the wait an investigator settled on card {settled.Id}; it is not nudged or rung until that wait ends or the hold of {state.DismissalHolds} passes");
             }
             return;

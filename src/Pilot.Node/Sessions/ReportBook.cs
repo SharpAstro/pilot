@@ -36,8 +36,18 @@ public sealed class ReportBook(string? file = null)
     private readonly ConcurrentDictionary<string, SessionReport> _bySession = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>When a session's wait last ended (a blocked report dropped, or answered by working or idle), kept beside the blocked reports.</summary>
     private readonly ConcurrentDictionary<string, DateTimeOffset> _endedAt = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The sessions whose end the file holds (or is about to): only such an end, or one that dropped a blocked report, is written again.</summary>
+    private readonly HashSet<string> _endsFiled = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Taken by the writes only (a report, an end, a forget): a read (<see cref="Of"/>, <see cref="WaitEndedAt"/>) takes no lock.</summary>
     private readonly object _lock = new();
-    private bool _loaded;
+    /// <summary>Taken by the first read of the file only.</summary>
+    private readonly object _loadLock = new();
+    /// <summary>Taken by the disk write, outside <see cref="_lock"/>, so a write never waits for the disk and a read never waits at all.</summary>
+    private readonly object _saveLock = new();
+    private volatile bool _loaded;
+    /// <summary>The version of the newest snapshot taken (under <see cref="_lock"/>) and of the newest written (under <see cref="_saveLock"/>).</summary>
+    private long _taken;
+    private long _written;
 
     /// <summary>Where this says what it would have said on stderr; nothing for one built without.</summary>
     public TextWriter Error { get; set; } = TextWriter.Null;
@@ -45,63 +55,64 @@ public sealed class ReportBook(string? file = null)
     /// <summary>The latest accepted report of <paramref name="sessionId"/>, or null when it made none.</summary>
     public SessionReport? Of(string sessionId)
     {
-        lock (_lock)
-        {
-            Load();
-            return _bySession.GetValueOrDefault(sessionId);
-        }
+        Load();
+        return _bySession.GetValueOrDefault(sessionId);
     }
 
     /// <summary>When <paramref name="sessionId"/>'s last wait ended, or null when none did (or the book never saw one).</summary>
     public DateTimeOffset? WaitEndedAt(string sessionId)
     {
-        lock (_lock)
-        {
-            Load();
-            return _endedAt.TryGetValue(sessionId, out var at) ? at : null;
-        }
+        Load();
+        return _endedAt.TryGetValue(sessionId, out var at) ? at : null;
     }
 
     /// <summary>
     /// The session took up work through the node (a plane-git commit, a test, a build, a run): the wait it reported is over, so its blocked
     /// report goes and <see cref="WaitEndedAt"/> says when. The end is recorded with no blocked report held too: a worker whose report was
-    /// lost (an update from a release with no file) still ended the wait an investigator settled.
+    /// lost (an update from a release with no file) still ended the wait an investigator settled. Such an end is kept in memory only, unless
+    /// the file already holds one for the session, so the node's every commit, test and build does not rewrite the file.
     /// </summary>
     public void Worked(string sessionId, DateTimeOffset at) => EndWait(sessionId, at, dropBlockedAfter: null);
 
     /// <summary>
     /// A person answered the session through the node (an ask card's allow or deny, said in the node's voice): its wait is over, as by a
-    /// person's own prompt. Recorded with no blocked report held too.
+    /// person's own prompt. Recorded with no blocked report held too, kept as <see cref="Worked"/> keeps it.
     /// </summary>
     public void Answered(string sessionId, DateTimeOffset at) => EndWait(sessionId, at, dropBlockedAfter: null);
 
     /// <summary>Records the end of a wait and drops a blocked report (one not after <paramref name="dropBlockedAfter"/> when given).</summary>
     private void EndWait(string sessionId, DateTimeOffset at, DateTimeOffset? dropBlockedAfter)
     {
+        Snapshot? save = null;
         lock (_lock)
         {
             Load();
-            if (_bySession.TryGetValue(sessionId, out var last) && last.State == Blocked && (dropBlockedAfter is not { } limit || last.At <= limit))
-            {
-                _bySession.TryRemove(new KeyValuePair<string, SessionReport>(sessionId, last));
-            }
-            if (!_endedAt.TryGetValue(sessionId, out var before) || before < at)
+            var dropped = _bySession.TryGetValue(sessionId, out var last) && last.State == Blocked && (dropBlockedAfter is not { } limit || last.At <= limit)
+                && _bySession.TryRemove(new KeyValuePair<string, SessionReport>(sessionId, last));
+            var later = !_endedAt.TryGetValue(sessionId, out var before) || before < at;
+            if (later)
             {
                 _endedAt[sessionId] = at;
-                Save();
+            }
+            if (dropped || later && _endsFiled.Contains(sessionId))
+            {
+                save = Take(fileEndOf: sessionId);
             }
         }
+        Write(save);
     }
 
     /// <summary>Stores the report when <paramref name="seq"/> is above the last accepted one (default: <paramref name="at"/> in ms); false when ignored.</summary>
     public bool Accept(string sessionId, string state, string? message, long? seq, DateTimeOffset at)
     {
+        Snapshot? save = null;
+        bool accepted;
         lock (_lock)
         {
             Load();
             var next = new SessionReport(state, message is { Length: > 0 } ? message : null, seq ?? at.ToUnixTimeMilliseconds(), at);
             var hadBlocked = false;
-            var accepted = false;
+            accepted = false;
             _bySession.AddOrUpdate(sessionId, _ =>
             {
                 accepted = true;
@@ -118,10 +129,11 @@ public sealed class ReportBook(string? file = null)
             }
             if (accepted && (state == Blocked || hadBlocked))
             {
-                Save();
+                save = Take(fileEndOf: hadBlocked && state != Blocked ? sessionId : null);
             }
-            return accepted;
         }
+        Write(save);
+        return accepted;
     }
 
     /// <summary>
@@ -142,15 +154,18 @@ public sealed class ReportBook(string? file = null)
     /// <summary>Forgets what <paramref name="sessionId"/> reported: its row is archived.</summary>
     public void Forget(string sessionId)
     {
+        Snapshot? save = null;
         lock (_lock)
         {
             Load();
-            var hadEnded = _endedAt.TryRemove(sessionId, out _);
-            if (_bySession.TryRemove(sessionId, out var last) && last.State == Blocked || hadEnded)
+            _endedAt.TryRemove(sessionId, out _);
+            var hadFiled = _endsFiled.Remove(sessionId);
+            if (_bySession.TryRemove(sessionId, out var last) && last.State == Blocked || hadFiled)
             {
-                Save();
+                save = Take(fileEndOf: null);
             }
         }
+        Write(save);
     }
 
     /// <summary>Reads the file once: only blocked reports are restored (a working or idle one is outranked by hooks a restart loses too).</summary>
@@ -160,7 +175,18 @@ public sealed class ReportBook(string? file = null)
         {
             return;
         }
-        _loaded = true;
+        lock (_loadLock)
+        {
+            if (!_loaded)
+            {
+                ReadFile();
+                _loaded = true;
+            }
+        }
+    }
+
+    private void ReadFile()
+    {
         try
         {
             if (file is not null && File.Exists(file))
@@ -173,6 +199,7 @@ public sealed class ReportBook(string? file = null)
                         && item.TryGetProperty("at", out var endedAt) && endedAt.TryGetDateTimeOffset(out var endedValue))
                     {
                         _endedAt[endedSession] = endedValue;
+                        _endsFiled.Add(endedSession);
                         continue;
                     }
                     if (item.TryGetProperty("session", out var id) && id.GetString() is { Length: > 0 } session
@@ -191,49 +218,80 @@ public sealed class ReportBook(string? file = null)
             // A broken or unreadable file is an empty book: it is written afresh by the next blocked report.
             _bySession.Clear();
             _endedAt.Clear();
+            _endsFiled.Clear();
         }
     }
 
-    private void Save()
+    /// <summary>What one write puts in the file: taken under <see cref="_lock"/>, written after it.</summary>
+    private sealed record Snapshot(long Version, List<KeyValuePair<string, SessionReport>> Blocked, List<KeyValuePair<string, DateTimeOffset>> Ended);
+
+    /// <summary>
+    /// Takes what the file is to hold, under <see cref="_lock"/>: the blocked reports and the ends already filed, plus <paramref name="fileEndOf"/>'s
+    /// (an end that dropped a blocked report). An end kept only in memory stays out. Null for a book with no file.
+    /// </summary>
+    private Snapshot? Take(string? fileEndOf)
     {
         if (file is null)
         {
+            return null;
+        }
+        if (fileEndOf is not null)
+        {
+            _endsFiled.Add(fileEndOf);
+        }
+        var blocked = _bySession.Where(p => p.Value.State == Blocked).OrderBy(p => p.Value.At).TakeLast(Capacity).ToList();
+        var ended = _endedAt.Where(p => _endsFiled.Contains(p.Key)).OrderBy(p => p.Value).TakeLast(Capacity).ToList();
+        return new Snapshot(++_taken, blocked, ended);
+    }
+
+    /// <summary>Writes <paramref name="snapshot"/> outside <see cref="_lock"/>; one older than a snapshot already written is skipped.</summary>
+    private void Write(Snapshot? snapshot)
+    {
+        if (snapshot is null || file is null)
+        {
             return;
         }
-        try
+        lock (_saveLock)
         {
-            var blocked = _bySession.Where(p => p.Value.State == Blocked).OrderBy(p => p.Value.At).TakeLast(Capacity).ToList();
-            Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(file)));
-            var temp = file + ".tmp";
-            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-            using (var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+            if (snapshot.Version <= _written)
             {
-                json.WriteStartArray();
-                foreach (var (session, r) in blocked)
-                {
-                    json.WriteStartObject();
-                    json.WriteString("session", session);
-                    json.WriteString("state", r.State);
-                    json.WriteString("message", r.Message);
-                    json.WriteNumber("seq", r.Seq);
-                    json.WriteString("at", r.At);
-                    json.WriteEndObject();
-                }
-                foreach (var (session, at) in _endedAt.OrderBy(p => p.Value).TakeLast(Capacity))
-                {
-                    json.WriteStartObject();
-                    json.WriteString("session", session);
-                    json.WriteString("state", EndedEntry);
-                    json.WriteString("at", at);
-                    json.WriteEndObject();
-                }
-                json.WriteEndArray();
+                return;
             }
-            AtomicFile.Replace(temp, file);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Error.WriteLine($"session reports: could not write {file}: {ex.Message}");
+            _written = snapshot.Version;
+            try
+            {
+                Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(file)));
+                var temp = file + ".tmp";
+                using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+                {
+                    json.WriteStartArray();
+                    foreach (var (session, r) in snapshot.Blocked)
+                    {
+                        json.WriteStartObject();
+                        json.WriteString("session", session);
+                        json.WriteString("state", r.State);
+                        json.WriteString("message", r.Message);
+                        json.WriteNumber("seq", r.Seq);
+                        json.WriteString("at", r.At);
+                        json.WriteEndObject();
+                    }
+                    foreach (var (session, at) in snapshot.Ended)
+                    {
+                        json.WriteStartObject();
+                        json.WriteString("session", session);
+                        json.WriteString("state", EndedEntry);
+                        json.WriteString("at", at);
+                        json.WriteEndObject();
+                    }
+                    json.WriteEndArray();
+                }
+                AtomicFile.Replace(temp, file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Error.WriteLine($"session reports: could not write {file}: {ex.Message}");
+            }
         }
     }
 }

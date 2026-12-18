@@ -820,6 +820,9 @@ worker-stopped [Ring]
 worker-told-job [Handled]
   (no choice names a verb in its raising call)
 
+worker-wait-settled [Handled]
+  (no choice names a verb in its raising call)
+
 worker-waiting [Ring]
   go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
 

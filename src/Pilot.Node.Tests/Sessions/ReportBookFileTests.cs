@@ -149,4 +149,32 @@ public sealed class ReportBookFileTests : IDisposable
         again.WaitEndedAt("other").ShouldBe(T.AddMinutes(3));
         again.WaitEndedAt("nobody").ShouldBeNull();
     }
+
+    [Fact]
+    public void AnEndWithNoBlockedReportHeldIsKeptInMemoryAndWritesNothing()
+    {
+        var book = new ReportBook(File_);
+        book.Accept("other", ReportBook.Blocked, "y", 1, T);
+        System.IO.File.SetLastWriteTimeUtc(File_, System.IO.File.GetLastWriteTimeUtc(File_).AddDays(-1));
+        var stamp = System.IO.File.GetLastWriteTimeUtc(File_);
+
+        book.Worked(Id, T.AddMinutes(1));
+        book.Answered(Id, T.AddMinutes(2));
+
+        book.WaitEndedAt(Id).ShouldBe(T.AddMinutes(2));
+        System.IO.File.GetLastWriteTimeUtc(File_).ShouldBe(stamp);
+        new ReportBook(File_).WaitEndedAt(Id).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ALaterEndOfASessionWhoseEndIsFiledIsWrittenToo()
+    {
+        var book = new ReportBook(File_);
+        book.Accept(Id, ReportBook.Blocked, "x", 1, T);
+        book.Worked(Id, T.AddMinutes(1));
+
+        book.Answered(Id, T.AddMinutes(5));
+
+        new ReportBook(File_).WaitEndedAt(Id).ShouldBe(T.AddMinutes(5));
+    }
 }

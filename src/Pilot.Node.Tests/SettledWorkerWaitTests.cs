@@ -225,7 +225,7 @@ public sealed class SettledWorkerWaitTests : LegHoldTestsBase
 
         IdleCards().ShouldBeEmpty();
         _workers.Started.Count.ShouldBe(started);
-        var said = _state.Cards().Where(c => c.Kind == "worker-waiting-job" && c.Title.Contains(card.Id, StringComparison.Ordinal)).ToList();
+        var said = _state.Cards().Where(c => c.Kind == LegWatch.SettledWaitHeld && c.Title.Contains(card.Id, StringComparison.Ordinal)).ToList();
         said.ShouldHaveSingleItem();
         _state.Cards().Length.ShouldBe(cards + 1);
     }
@@ -238,7 +238,7 @@ public sealed class SettledWorkerWaitTests : LegHoldTestsBase
 
         await LookIdleAfter(_idleWatch.IdleGrace + TimeSpan.FromMinutes(5));
 
-        _state.Cards().ShouldNotContain(c => c.Kind == "worker-waiting-job" && c.Title.Contains(card.Id, StringComparison.Ordinal));
+        _state.Cards().ShouldNotContain(c => c.Kind == LegWatch.SettledWaitHeld && c.Title.Contains(card.Id, StringComparison.Ordinal));
         _state.Cards().ShouldContain(c => c.Kind == "worker-nudged");
     }
 
@@ -273,7 +273,7 @@ public sealed class SettledWorkerWaitTests : LegHoldTestsBase
 
         await LookIdleAfter(_idleWatch.IdleGrace + TimeSpan.FromMinutes(5));
 
-        _state.Cards().ShouldNotContain(c => c.Kind == "worker-waiting-job" && c.Title.Contains(card.Id, StringComparison.Ordinal));
+        _state.Cards().ShouldNotContain(c => c.Kind == LegWatch.SettledWaitHeld && c.Title.Contains(card.Id, StringComparison.Ordinal));
         _state.Cards().ShouldContain(c => c.Kind == "worker-nudged");
     }
 
@@ -287,7 +287,7 @@ public sealed class SettledWorkerWaitTests : LegHoldTestsBase
 
         await LookIdleAfter(_idleWatch.IdleGrace + TimeSpan.FromMinutes(5));
 
-        _state.Cards().ShouldNotContain(c => c.Kind == "worker-waiting-job" && c.Title.Contains(card.Id, StringComparison.Ordinal));
+        _state.Cards().ShouldNotContain(c => c.Kind == LegWatch.SettledWaitHeld && c.Title.Contains(card.Id, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -297,7 +297,7 @@ public sealed class SettledWorkerWaitTests : LegHoldTestsBase
 
         await LookIdleAfter(_state.DismissalHolds + TimeSpan.FromMinutes(1));
 
-        _state.Cards().ShouldNotContain(c => c.Kind == "worker-waiting-job" && c.Title.Contains(card.Id, StringComparison.Ordinal));
+        _state.Cards().ShouldNotContain(c => c.Kind == LegWatch.SettledWaitHeld && c.Title.Contains(card.Id, StringComparison.Ordinal));
         _state.Cards().ShouldContain(c => c.Kind == "worker-nudged");
     }
 
@@ -311,7 +311,7 @@ public sealed class SettledWorkerWaitTests : LegHoldTestsBase
 
         await LookIdleAfter(_idleWatch.IdleGrace + TimeSpan.FromMinutes(5));
 
-        _state.Cards().ShouldNotContain(c => c.Kind == "worker-waiting-job" && c.Title.Contains(card.Id, StringComparison.Ordinal));
+        _state.Cards().ShouldNotContain(c => c.Kind == LegWatch.SettledWaitHeld && c.Title.Contains(card.Id, StringComparison.Ordinal));
         _state.Cards().ShouldContain(c => c.Kind == "worker-nudged");
     }
 
@@ -322,7 +322,53 @@ public sealed class SettledWorkerWaitTests : LegHoldTestsBase
 
         await LookAfter(_legWatch.IdleGrace + TimeSpan.FromMinutes(5));
 
-        _state.Cards().ShouldNotContain(c => c.Kind == "worker-waiting-job" && c.Title.Contains(card.Id, StringComparison.Ordinal));
+        _state.Cards().ShouldNotContain(c => c.Kind == LegWatch.SettledWaitHeld && c.Title.Contains(card.Id, StringComparison.Ordinal));
         _state.Cards().ShouldContain(c => c.Kind == "worker-nudged");
+    }
+
+    [Theory]
+    [InlineData(SessionState.Waiting)]
+    [InlineData(SessionState.Idle)]
+    public async Task ASettledWaitKeptInTheFileHoldsAFreshLegWatchAfterARestart(SessionState readAs)
+    {
+        var data = Path.Combine(Path.GetTempPath(), "pilot-settled-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            var file = ReportBook.FileIn(data);
+            await FlyingParser();
+            _workerId = L("parser").WorkerJob.ShouldNotBeNull();
+            var since = _time.GetUtcNow() - TimeSpan.FromMinutes(30);
+            new ReportBook(file).Accept(SessionIdOfWorker, ReportBook.Blocked, Question, null, since).ShouldBeTrue();
+            PutWorker(SessionState.Waiting, Question, since);
+            await _legWatch.LookAsync(Ct);
+            var card = WaitCards().ShouldHaveSingleItem();
+            var run = _investigator.Runs.ShouldHaveSingleItem();
+            _investigator.Outcome(run.Name, run.Key, Investigator.ActionOutcome, $"answered it, job j962, card {card.Id}: the pin").ShouldBeNull();
+            var started = _workers.Started.Count;
+
+            // A restart: a new book over the same file and a fresh LegWatch over the same state. The worker reads as the restored report builds
+            // it (Waiting, same WaitingSince) or, its report lost all the same, Idle.
+            var restored = new ReportBook(file);
+            restored.Of(SessionIdOfWorker).ShouldNotBeNull().State.ShouldBe(ReportBook.Blocked);
+            var restarted = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Pilot = "pilot", Reports = restored };
+            PutWorker(readAs, readAs == SessionState.Waiting ? Question : null, readAs == SessionState.Waiting ? since : null);
+            for (var i = 0; i < 6; i++)
+            {
+                _time.Advance(restarted.IdleGrace + TimeSpan.FromMinutes(5));
+                await restarted.LookAsync(Ct);
+            }
+
+            _workers.Started.Count.ShouldBe(started);
+            _state.Cards().ShouldNotContain(c => IdleKinds.Contains(c.Kind));
+            _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == LegWatch.Waiting);
+            _investigator.Runs.ShouldBeEmpty();
+        }
+        finally
+        {
+            if (Directory.Exists(data))
+            {
+                TestDirs.DeleteTree(data);
+            }
+        }
     }
 }
