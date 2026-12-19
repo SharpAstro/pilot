@@ -1860,6 +1860,34 @@ internal sealed class PilotChrome<TSurface>
     private string? _emojiFont;
 
     /// <summary>
+    /// Fits the chrome's fixed words, which every page's first frame would otherwise fit as part of the rail's 30 ms (PIL1443): the rail's glyphs in the
+    /// emoji face, the header's switches, the play choices and the panel's heading. The renderer keeps what it measured by face, size and text, so the first
+    /// frame finds each one. Called by the host once the font and the scale are set, before the first frame, on the thread that draws (a measure waits on
+    /// nothing); a word that changes with the data (a count, a page's name) is not here.
+    /// </summary>
+    public void MeasureFixedWords()
+    {
+        var glyphSize = Rail.Scale.ToSurface(RailIconSize);
+        var emoji = _emojiFont ?? FontPath;
+        foreach (var (_, icon, _, _, _) in Pages)
+        {
+            _renderer.MeasureText(icon, emoji, glyphSize);
+            // A glyph with a text presentation (the aeroplane) is drawn in the UI face, not the emoji one.
+            _renderer.MeasureText(icon, FontPath, glyphSize);
+        }
+        foreach (var glyph in new[] { JobFailedGlyph, "\U0001F4A1" })
+        {
+            _renderer.MeasureText(glyph, emoji, glyphSize);
+        }
+        var small = Rail.Scale.ToSurface(12f);
+        foreach (var word in new[] { NightSwitch.Label, AutopilotSwitch.Label, "?", PlayChoices.Label(PlayChoice.InPlay), PlayChoices.Label(PlayChoice.Planned), PlayChoices.Label(PlayChoice.Everything), "Planned 0" })
+        {
+            _renderer.MeasureText(word, FontPath, small);
+        }
+        _renderer.MeasureText("Nothing waits on you", FontPath, Rail.Scale.ToSurface(16f));
+    }
+
+    /// <summary>
     /// The colour emoji face for every view the chrome holds: the rail's glyphs, the count icons of the Flights and Background tasks headers, a landed
     /// card's 🛬, a node's 🔧 and the ? card's marks. It is the same in both palettes: a colour glyph is recoloured at night into the night reds
     /// (<see cref="Palette.ColorGlyphTint"/>, set on the renderer by <see cref="Palette.Use{T}(NightSwitch?, Renderer{T})"/>), not left out.

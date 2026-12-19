@@ -282,6 +282,8 @@ using var renderer = new VkRenderer(context, (uint)width, (uint)height);
 var view = new SessionsView<VulkanContext>(renderer);
 // The In play / Everything choice is kept in the user's GUI file, so a restart opens as the window was left.
 var chrome = new PilotChrome<VulkanContext>(renderer, view, PlayFilter.DefaultFile) { FontPath = SessionsCapture.FontPath, DpiScale = window.DisplayScale };
+// The chrome's fixed words are fitted before the first frame (PIL1443), so no page's first frame carries them.
+chrome.MeasureFixedWords();
 
 using var cts = new CancellationTokenSource();
 // Logging as tianwen's GUI does it: a logger of its own, and the renderer's pointed at the same factory, so its lines get

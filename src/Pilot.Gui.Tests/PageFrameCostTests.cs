@@ -52,6 +52,8 @@ public sealed class PageFrameCostTests
                 chrome.Settings.Load = _ => Task.FromResult(settingsPage);
                 chrome.Settings.LoadRepos = _ => Task.FromResult<RepoInfo[]>(data.WizardRepos);
             }
+            // As the host does before its first frame: the chrome's fixed words are fitted by then.
+            chrome.MeasureFixedWords();
             chrome.Show(page);
             return chrome;
         }
