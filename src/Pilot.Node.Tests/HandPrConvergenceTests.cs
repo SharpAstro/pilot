@@ -7,7 +7,7 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// A hand PR's fix rounds are held by the rule of #1371 (ReviewConvergence over the PR's stored rounds), not by a flat count (pilot #1936):
-/// FITS.Lib#18 went past three fix rounds because every round settled the earlier points. The Untouched reason is the next leg's.
+/// FITS.Lib#18 went past three fix rounds because every round settled the earlier points. The Untouched reason is HandPrUntouchedTests'.
 /// </summary>
 public sealed class HandPrConvergenceTests : PrFixTestsBase
 {

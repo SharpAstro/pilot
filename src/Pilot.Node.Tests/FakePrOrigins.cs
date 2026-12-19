@@ -53,9 +53,9 @@ internal static class FakePrOrigins
     }
 
     /// <summary>One more commit on the PR, pushed to its head as GitHub keeps it; returns the new head. The model's <see cref="PrOrigins.Push"/>.</summary>
-    public static string Push(FakeRepoGit git, string work, int number, string what)
+    public static string Push(FakeRepoGit git, string work, int number, string what, string? file = null)
     {
-        File.WriteAllText(Path.Combine(work, $"{Guid.NewGuid():N}.txt"), what + "\n");
+        File.WriteAllText(Path.Combine(work, file ?? $"{Guid.NewGuid():N}.txt"), (file is null ? what : what + Guid.NewGuid().ToString("N")) + "\n");
         Commit(git, work, what);
         Git(git, work, "push", "-q", "-f", "origin", $"HEAD:refs/pull/{number}/head");
         return Git(git, work, "rev-parse", "HEAD");

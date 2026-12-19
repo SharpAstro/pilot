@@ -167,6 +167,16 @@ public sealed record PrReviewRow
     public int? FixPushes { get; init; }
 
     /// <summary>
+    /// Whether the fixer's push that this row's review reads changed none of the files the previous round's blocking findings name (pilot #1936), as the node read
+    /// it from the push. Set on the row of that review, put on its round (<see cref="ReviewRound.FixUntouched"/>) by the verdict, and cleared there. Null when unknown;
+    /// optional on the wire.
+    /// </summary>
+    public bool? FixUntouched { get; init; }
+
+    /// <summary>The head <see cref="FixUntouched"/> was read for; a review starting at another head (someone else moved it) takes no answer. Null with it; optional on the wire.</summary>
+    public string? FixUntouchedHead { get; init; }
+
+    /// <summary>
     /// The most fix rounds the PR may have, raised past the cap by 'Allow one more fix round' (pilot #1107): exactly one more than the
     /// rounds it had when allowed, so the next cap rings again. Null while the cap stands; optional on the wire.
     /// </summary>

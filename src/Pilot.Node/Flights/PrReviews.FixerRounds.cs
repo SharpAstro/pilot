@@ -310,10 +310,13 @@ public sealed partial class PrReviews
             {
                 state.PutPrReview(review with { FollowUpPoints = [.. review.FollowUpPoints ?? [], .. tried] });
             }
+            // Read before the worktree goes: did the push touch the files the round's blocking findings name (pilot #1936)?
+            var untouched = await FixPushUntouchedAsync(review, review.FixWorktree, read.Head, cancellationToken);
             if (!await EndFixerAsync(review, cancellationToken, read.Head))
             {
                 return;
             }
+            RecordFixUntouched(pr, untouched, read.Head);
             // Counted once the fixer is ended (the row no longer names it), so a folder held open and tried again next sweep is not counted twice (pilot #1734).
             if (review.FixingConflict != true && Of(pr) is { FixPushes: { } pushedSoFar } pushedRow)
             {

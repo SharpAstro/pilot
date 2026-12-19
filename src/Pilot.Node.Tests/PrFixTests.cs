@@ -192,9 +192,10 @@ public abstract class PrFixTestsBase : IDisposable
     private protected static readonly PrRef Seven = new("acme", "widget", 7);
 
     /// <summary>The fixer pushes a commit to the PR: its head on GitHub moves; returns the new head.</summary>
-    private protected string FixerPushes(string what)
+    /// <param name="file">The file the fix changes: README.md, which every test finding names, as a real fix does; another one for a push that touches none of them.</param>
+    private protected string FixerPushes(string what, string file = "README.md")
     {
-        var head = SomeoneElsePushes(what);
+        var head = PushToPr(what, file);
         // The fixer pushed from its own worktree, so its HEAD is the new head (a head it lacks is the moved-head stop, pilot #1341).
         if (Directory.Exists(FixWorktree))
         {
@@ -205,9 +206,11 @@ public abstract class PrFixTestsBase : IDisposable
     }
 
     /// <summary>Someone other than the fixer pushes to the PR: its head on GitHub moves, and the fixer's worktree does not have it.</summary>
-    private protected string SomeoneElsePushes(string what)
+    private protected string SomeoneElsePushes(string what) => PushToPr(what, null);
+
+    private string PushToPr(string what, string? file)
     {
-        var head = PrOrigins.Push(Path.Combine(_root, "work-widget"), 7, what);
+        var head = PrOrigins.Push(Path.Combine(_root, "work-widget"), 7, what, file);
         _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { Head = head };
         return head;
     }
