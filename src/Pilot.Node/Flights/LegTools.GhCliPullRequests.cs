@@ -456,6 +456,70 @@ public sealed partial class GhCli
 
     public Task<IReadOnlyList<PrComment>> PrCommentsAsync(string repoPath, int number, CancellationToken cancellationToken) => CommentsAsync("pr", repoPath, number, cancellationToken);
 
+    internal const string ReviewThreadsQuery = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{id path line originalLine isResolved resolvedBy{login} comments(first:50){nodes{databaseId body createdAt author{login} pullRequestReview{databaseId}}}}}}}}";
+
+    public async Task<IReadOnlyList<ReviewThread>?> ReviewThreadsAsync(string repoPath, int number, CancellationToken cancellationToken)
+    {
+        var (exit, output, error) = await GhAsync(
+            ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", $"number={number.ToString(System.Globalization.CultureInfo.InvariantCulture)}", "-f", $"query={ReviewThreadsQuery}"],
+            repoPath, cancellationToken);
+        if (exit != 0)
+        {
+            var said = (error.Trim().Length > 0 ? error : output).Trim();
+            throw await FailedAsync($"gh could not read the review threads of #{number}: {said}", said, cancellationToken);
+        }
+        return ParseReviewThreads(output) ?? throw new FlightException($"gh answered the review threads of #{number} with something unreadable");
+    }
+
+    /// <summary><see cref="ReviewThreadsQuery"/>'s answer; null when it holds no pull request's threads.</summary>
+    internal static IReadOnlyList<ReviewThread>? ParseReviewThreads(string json)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("data", out var data) || !data.TryGetProperty("repository", out var repo) || repo.ValueKind != System.Text.Json.JsonValueKind.Object
+                || !repo.TryGetProperty("pullRequest", out var pr) || pr.ValueKind != System.Text.Json.JsonValueKind.Object
+                || !pr.TryGetProperty("reviewThreads", out var threads) || !threads.TryGetProperty("nodes", out var nodes) || nodes.ValueKind != System.Text.Json.JsonValueKind.Array)
+            {
+                return null;
+            }
+            var found = new List<ReviewThread>();
+            foreach (var t in nodes.EnumerateArray())
+            {
+                var comments = new List<ReviewThreadComment>();
+                if (t.TryGetProperty("comments", out var cs) && cs.TryGetProperty("nodes", out var cn) && cn.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    foreach (var c in cn.EnumerateArray())
+                    {
+                        var at = c.TryGetProperty("createdAt", out var ca) && DateTimeOffset.TryParse(ca.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed) ? parsed : default;
+                        comments.Add(new ReviewThreadComment(
+                            LongOf(c, "databaseId") ?? 0,
+                            c.TryGetProperty("author", out var a) && a.ValueKind == System.Text.Json.JsonValueKind.Object && a.TryGetProperty("login", out var l) ? l.GetString() ?? "" : "",
+                            c.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "",
+                            at,
+                            c.TryGetProperty("pullRequestReview", out var rv) && rv.ValueKind == System.Text.Json.JsonValueKind.Object ? LongOf(rv, "databaseId") : null));
+                    }
+                }
+                found.Add(new ReviewThread(
+                    t.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "",
+                    t.TryGetProperty("path", out var p) ? p.GetString() ?? "" : "",
+                    LongOf(t, "line") is { } ln ? (int)ln : null,
+                    LongOf(t, "originalLine") is { } ol ? (int)ol : null,
+                    t.TryGetProperty("isResolved", out var ir) && ir.ValueKind == System.Text.Json.JsonValueKind.True,
+                    t.TryGetProperty("resolvedBy", out var rb) && rb.ValueKind == System.Text.Json.JsonValueKind.Object && rb.TryGetProperty("login", out var rl) ? rl.GetString() : null,
+                    comments));
+            }
+            return found;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+
+        static long? LongOf(System.Text.Json.JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number && v.TryGetInt64(out var n) ? n : null;
+    }
+
     public Task<IReadOnlyList<PrComment>> IssueCommentsAsync(string repoPath, int number, CancellationToken cancellationToken) => CommentsAsync("issue", repoPath, number, cancellationToken);
 
     private async Task<IReadOnlyList<PrComment>> CommentsAsync(string noun, string repoPath, int number, CancellationToken cancellationToken)

@@ -10,7 +10,7 @@ public static partial class Briefs
     /// rules of working on a branch other people read. It starts in a worktree on the PR's own branch.
     /// </summary>
     /// <param name="build">How CI builds the repo; null when no workflow says.</param>
-    public static string FixPr(PrReviewRow review, string branch, CiShape.Build? build, (string File, string Text)? reboot = null)
+    public static string FixPr(PrReviewRow review, string branch, CiShape.Build? build, (string File, string Text)? reboot = null, IReadOnlyList<FindingThread>? threads = null)
     {
         var text = new StringBuilder();
         var pr = $"{review.Repo}#{review.Number}";
@@ -65,6 +65,7 @@ public static partial class Briefs
             text.AppendLine($"An earlier fixer's leftover, made on {(review.FixCarriedPatchBase is { Length: > 0 } made ? CommitRefs.Short(made) : "an earlier head of this branch")}, is saved as a patch at {carried}.");
             text.AppendLine("Read it first. Apply it with `git apply --3way` only what still answers the review's points on the head you are on now, never what this head already does, and leave the patch file where it is.");
         }
+        var news = (threads ?? []).Where(t => t.HasNews).ToArray();
         if (review.Findings.Length > 0)
         {
             text.AppendLine();
@@ -72,6 +73,17 @@ public static partial class Briefs
             foreach (var finding in review.Findings)
             {
                 text.AppendLine($"- {finding.Path}:{finding.Line} {finding.Body}");
+                if (news.FirstOrDefault(t => t.Finding == finding) is { } thread)
+                {
+                    foreach (var reply in thread.Replies)
+                    {
+                        text.AppendLine($"  - reply by {(reply.Author.Length > 0 ? reply.Author : "someone")}: {reply.Body.Trim().ReplaceLineEndings(" ")}");
+                    }
+                    if (thread.Resolved)
+                    {
+                        text.AppendLine($"  - this thread is resolved{(thread.ResolvedBy is { Length: > 0 } by ? $" by {by}" : "")}");
+                    }
+                }
             }
         }
         if (review.Rounds is { Length: > 1 } rounds && rounds.OrderBy(r => r.Round).Last() is { Answers: { Length: > 0 } answers } latest)
@@ -129,6 +141,11 @@ public static partial class Briefs
         text.AppendLine("Make every point you can, the not-blocking ones too: a deferred point waits for a flight of its own, and the owner wants");
         text.AppendLine("them fixed, not filed. \"Larger than the PR\" is only for a point that needs a design or a plan of its own (a new feature, a new subsystem);");
         text.AppendLine("a test, a rename, a comment, a doc line, an error message, a guard or a refactor of the files you touch is made here, however many there are.");
+        if (news.Length > 0)
+        {
+            text.AppendLine("A reply listed under a finding is the author's word on that point: follow it, not the finding's words alone. A thread that is resolved with a reply that declines the change ends");
+            text.AppendLine("as \"not work\" with the reply as the reason, and the change is not made. A reply the node relays to you while you work is followed the same way.");
+        }
         text.AppendLine(InvariantRule);
         text.Append(LfsRule(review.FixWorktree, "worktree"));
         text.AppendLine();

@@ -650,6 +650,11 @@ public interface IGitHub
     Task<IReadOnlyList<PrComment>> PrCommentsAsync(string repoPath, int number, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<PrComment>>([]);
 
+    /// <summary>The review threads of PR <paramref name="number"/> with their replies and resolved state; null when GitHub would not say (the default).</summary>
+    /// <exception cref="FlightException">GitHub refused it (a rate limit is a <see cref="RateLimitedException"/>).</exception>
+    Task<IReadOnlyList<ReviewThread>?> ReviewThreadsAsync(string repoPath, int number, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ReviewThread>?>(null);
+
     /// <summary>
     /// Opens an issue in the repo and links it as a sub-issue of issue <paramref name="parent"/> (the sub-issues REST API, with the
     /// new issue's database id); returns its number and URL. An issue that could not be linked is closed again, not left behind.
@@ -791,6 +796,12 @@ public sealed record ReviewOnPr(long Id, string State, string CommitId, DateTime
 
 /// <summary>A conversation comment on a PR: who wrote it, what it says, when.</summary>
 public sealed record PrComment(string Author, string Body, DateTimeOffset CreatedAt);
+
+/// <summary>One comment of a review thread: who wrote it, what, when, and the review (database id) it belongs to, when GitHub says.</summary>
+public sealed record ReviewThreadComment(long DatabaseId, string Author, string Body, DateTimeOffset CreatedAt, long? ReviewId);
+
+/// <summary>A review thread of a PR: the line comment and the replies after it, and whether it is resolved (and by whom).</summary>
+public sealed record ReviewThread(string Id, string Path, int? Line, int? OriginalLine, bool IsResolved, string? ResolvedBy, IReadOnlyList<ReviewThreadComment> Comments);
 
 /// <summary><see cref="IGitHub"/> by the gh CLI, as v1's dashboard merged (<c>gh pr merge --match-head-commit</c>).</summary>
 public sealed partial class GhCli : IGitHub

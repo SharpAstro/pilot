@@ -755,8 +755,9 @@ public sealed partial class PrReviews
         try
         {
             var rebootRead = RebootFileOfPr(fixing, "fixer");
+            var threads = await ThreadsOfAsync(fixing, clone, cancellationToken);
             job = ReadOnStart(rebootRead, await workers.StartAsync(new WorkerStart(fixer, clone, plane,
-                Briefs.FixPr(fixing, branch, CiShape.Of(worktree), rebootRead is { } rf ? (RebootPrep.ReadPathOf(rf.File), rf.Text) : null),
+                Briefs.FixPr(fixing, branch, CiShape.Of(worktree), rebootRead is { } rf ? (RebootPrep.ReadPathOf(rf.File), rf.Text) : null, threads),
                 Models.Model(RoleModels.Worker), Models.Effort(RoleModels.Worker), Reason: SessionStartReasons.PrFix, Pr: pr.Number), cancellationToken));
         }
         catch (FlightException)
@@ -785,5 +786,26 @@ public sealed partial class PrReviews
             conflict ? $"The review passed, but {read.Base} and the branch conflict. It merges {read.Base} in and resolves the conflict, on branch {branch} in {worktree}; its push is reviewed afresh and queued."
                 : $"It makes the changes the review asked for, on branch {branch} in {worktree}.", link: review.Url);
         return $"started {fixer} at {CommitRefs.Short(read.Head)}";
+    }
+
+    /// <summary>
+    /// The review threads of the findings the fixer is about to be briefed on (pilot #1970), read from GitHub only when the review has an inline finding.
+    /// A failed read says one line and gives none: it never fails the start.
+    /// </summary>
+    private async Task<IReadOnlyList<FindingThread>> ThreadsOfAsync(PrReviewRow review, string clone, CancellationToken cancellationToken)
+    {
+        if (!review.Findings.Any(f => f.Inline))
+        {
+            return [];
+        }
+        try
+        {
+            return ReviewThreads.Match(review, await github.ReviewThreadsAsync(clone, review.Number, cancellationToken));
+        }
+        catch (FlightException ex)
+        {
+            await Error.WriteLineAsync($"pr reviews: the review threads of {review.Repo}#{review.Number} were not read, so its fixer starts without them: {ex.Message}");
+            return [];
+        }
     }
 }

@@ -75,4 +75,35 @@ public sealed class FixerBriefTests
 
         brief.ShouldNotContain("\u2014");
     }
+
+    private static PrReviewRow WithFindings(params PrFinding[] findings) => Review("SharpAstro/pilot") with { Verdict = "changes", Findings = [.. findings] };
+
+    private static PrFinding Finding(string body) => new() { Path = "src/A.cs", Line = 12, Body = body, Inline = true };
+
+    [Fact]
+    public void AFindingsRepliesAndResolutionAreShownUnderItWithTheRule()
+    {
+        var finding = Finding("rename it");
+        var thread = new FindingThread(finding, [new ThreadReply("comment:5", "ada", "no, keep the name", DateTimeOffset.UnixEpoch)], true, "ada", "resolved:T1");
+
+        var brief = Briefs.FixPr(WithFindings(finding), "feature", null, threads: [thread]);
+
+        brief.ShouldContain("- src/A.cs:12 rename it\n  - reply by ada: no, keep the name\n  - this thread is resolved by ada");
+        brief.ShouldContain("A reply listed under a finding is the author's word on that point");
+        brief.ShouldContain("ends\nas \"not work\" with the reply as the reason");
+        brief.ShouldNotContain("\u2014");
+        brief.ShouldNotContain(" -- ");
+    }
+
+    [Fact]
+    public void AFindingWithNoReplyAndAnOpenThreadShowsNothingExtra()
+    {
+        var finding = Finding("rename it");
+        var plain = Briefs.FixPr(WithFindings(finding), "feature", null);
+
+        Briefs.FixPr(WithFindings(finding), "feature", null, threads: [new FindingThread(finding, [], false, null, null)]).ShouldBe(plain);
+        Briefs.FixPr(WithFindings(finding), "feature", null, threads: []).ShouldBe(plain);
+        plain.ShouldNotContain("reply by");
+        plain.ShouldNotContain("the author's word on that point");
+    }
 }
