@@ -89,7 +89,8 @@ internal static class DeferredRoutes
         }
         var said = $"{item.Found} {item.Why} {item.Settle}";
         return there.FirstOrDefault(r => System.Text.RegularExpressions.Regex.IsMatch(said,
-            $@"(?<![\w.-]){System.Text.RegularExpressions.Regex.Escape(name)}#{r.Issue.ToString(CultureInfo.InvariantCulture)}\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase))?.Issue;
+            // <c>name#n</c>, or the <c>--issue n</c> of a quoted <c>pilot follow-up</c> command line (a row recorded with no point, pilot #1963).
+            $@"(?:(?<![\w.-]){System.Text.RegularExpressions.Regex.Escape(name)}#|--issue\s+){r.Issue.ToString(CultureInfo.InvariantCulture)}\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase))?.Issue;
     }
 
     /// <summary>
