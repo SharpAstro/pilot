@@ -12,7 +12,7 @@ public static partial class Briefs
     /// </summary>
     /// <param name="name">The session's name, <c>&lt;machine&gt;-investigate-&lt;subject&gt;</c>.</param>
     /// <param name="key">The subject's key: a flight code, a card id or <c>digest</c>.</param>
-    /// <param name="target">The subject as a target (<c>flight/PIL12</c>, <c>card/c2737</c> or <c>card/PIL12c3</c>, <c>node</c>).</param>
+    /// <param name="target">The subject as a target (<c>flight/PIL12</c>, <c>card/c2737</c> or <c>card/PIL12c3</c>, <c>session/&lt;id&gt;</c> for a session's wait, <c>node</c>).</param>
     /// <param name="triggers">What started the run, and any trigger that joined it before it started.</param>
     /// <param name="evidence">The cards whole, the repeat task's occurrences, the failure ledger's records, the flight's status lines and job ids.</param>
     /// <param name="run">The pilot command the commands are written with.</param>
@@ -54,7 +54,7 @@ public static partial class Briefs
         text.AppendLine($"Report once; the node records it as a Handled line and a decision, and ends this session itself. Do not stop it yourself.");
         text.AppendLine("You may raise Handled lines and For-you notes (`" + run + " handled`, `" + run + " flag`); a ring goes only through outcome 3.");
         text.AppendLine("Merging, landing, the node's settings, overrides and answering a session's question are the person's: never yours.");
-        text.AppendLine("A card about a process, or about a worker's wait on a person, settled by outcome 1 or 2 is not raised again for that process or that same wait for a day (a new wait, or the worker working again, raises it), so there is nothing to dismiss.");
+        text.AppendLine("A card about a process, or about a worker's wait on a person (a session's wait included), settled by outcome 1 or 2 is not raised again for that process or that same wait for a day (a new wait, or the worker working again, raises it), so there is nothing to dismiss.");
         text.AppendLine("If nothing needs doing, that is outcome 2 with the evidence that it settles by itself.");
         return text.ToString();
     }
