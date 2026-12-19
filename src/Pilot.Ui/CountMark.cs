@@ -21,7 +21,7 @@ internal sealed record CountMark(int Count, string Words, CountIcon? Icon = null
 }
 
 /// <summary>
-/// An icon of a counts line: a colour emoji, the same in both palettes (at night the renderer recolours it into the night reds, <see cref="Palette.ColorGlyphTint"/>).
+/// An icon of a counts line: a colour emoji, the same in both palettes (at night the renderer recolours it into the night reds, the night UiPalette's <see cref="DIR.Lib.UiPalette.ColorGlyphTint"/>).
 /// The emoji is one past U+FFFF, or a mark the UI face has: the window takes only those from the emoji font, so ⏳, ⏸ and ✋ draw nothing.
 /// </summary>
 /// <param name="Word">What it means, as the ? card's list of marks says it.</param>
