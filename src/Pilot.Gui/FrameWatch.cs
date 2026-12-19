@@ -117,8 +117,8 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
         words.Add(said);
         if (said is not null && said.Contains("just now", StringComparison.Ordinal))
         {
-            // The failed count leaves the glyph when its window ends: a turn of the minute at the finest.
-            words.Add("1m");
+            // The failed count leaves the glyph when its window ends, to the second: it turns over by the second until then.
+            words.Add("1s");
         }
         (glyph, said) = PilotChrome<RgbaImage>.IdeasGlyph(pages.Ideas);
         Add(glyph);
