@@ -864,6 +864,12 @@ internal sealed class PilotChrome<TSurface>
     /// <summary>The toasts, the edge strip and the open bar's header, painted over the page.</summary>
     public NotificationsLayer<TSurface> NotificationsLayer { get; }
 
+    // The window's own arrangement, kept between frames (PIL1443): see Render.
+    private readonly KeptPart<(NotificationsKey Frame, float Rail)> _windowKept = new(KeptPartName.Window);
+
+    /// <summary>How many times the window's arrangement was built, for the tests of the kept chrome.</summary>
+    internal int WindowBuilds => _windowKept.Builds;
+
     /// <summary>Where the last frame put the page (in surface pixels), as the chrome's own layout arranged it; null before a frame or where the cards panel stands in its place.</summary>
     internal RectF32? PageBounds { get; private set; }
 
@@ -1991,6 +1997,7 @@ internal sealed class PilotChrome<TSurface>
         Cards.OnChatPage = Page == PilotPage.Chat;
         // An idea's id in a card or a Handled line leads to the idea, or to its flight once planned.
         Cards.IdeaLinks = (ideas ?? IdeasScreen.Empty).LinksIn;
+        Cards.KeyContext = new PanelContext(screen, _flightsNow);
         // The bar has a panel when there is something to show (the sessions table needs the width more than an empty "nothing waits on you"),
         // and shows it while it is open; collapsed, the edge strip is all there is.
         // The Notifications page is the whole list, so the open bar over its right side would only repeat it and cover its header.
@@ -2023,10 +2030,17 @@ internal sealed class PilotChrome<TSurface>
         // The page is laid out over the whole content; an open bar is laid over its right side, or docked beside it (the page then has what is left), so the
         // page is the same size collapsed and over. A docked bar a narrow window cannot afford opens over the page; the frame takes the toast rule from the page.
         Layout.Node Frame() => Notifications.Frame(Layout.Builder.Fill(key: PageKey).Stretch(), hasPanel ? Layout.Builder.Fill(key: CardsKey).Stretch() : null, Page);
-        var tree = Layout.Builder.HStack(Layout.Builder.Fill(key: RailKey).ColW(RailWidth), Frame().Stretch());
-        var measure = new PixelMeasureContext<TSurface>(_renderer, FontPath, LayoutScale);
-        var window = new Rect<float>(bounds.X, bounds.Y, bounds.Width, bounds.Height);
-        var arranged = Layout.Engine.Arrange(tree.Stretch(), window, measure);
+        // Kept between frames (PIL1443): the window's arrangement is built again only when what Frame reads moves (the bar's key), the rail's width, the bounds,
+        // the scale or the palette. While a card's press is with the node (its marks lapse on timers) or a card is lit, a toast's body can change with no key
+        // moving, so the frame is built and nothing is kept.
+        var frameKey = Notifications.KeyFor(Page, hasPanel);
+        var quiet = Cards.Presses.Quiet && Cards.HighlightedCard is null && !Cards.Links.NoticeShown;
+        var arranged = _windowKept.Get((frameKey, RailWidth), quiet, bounds, new DesignScale(LayoutScale), FontPath, () =>
+        {
+            var tree = Layout.Builder.HStack(Layout.Builder.Fill(key: RailKey).ColW(RailWidth), Frame().Stretch());
+            var measure = new PixelMeasureContext<TSurface>(_renderer, FontPath, LayoutScale);
+            return Layout.Engine.Arrange(tree.Stretch(), new Rect<float>(bounds.X, bounds.Y, bounds.Width, bounds.Height), measure);
+        });
         var stages = FrameStages.Current;
         PageBounds = CardsBounds = null;
         RectF32? cardsRect = null;
@@ -2130,7 +2144,7 @@ internal sealed class PilotChrome<TSurface>
         if (side.Width > 0f)
         {
             var layerStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-            NotificationsLayer.Render(Frame(), side);
+            NotificationsLayer.Render(frameKey, quiet, Frame, side);
             stages?.Record(FrameStage.Layer, FrameStages.Since(layerStarted));
             // The pointer on a fading toast stops its countdown (the library's rule; the layer has just registered the toasts).
             Notifications.Hover(Pointer is { } at && Gallery.Viewing is null ? NotificationsLayer.HitTest(at.X, at.Y) : null);

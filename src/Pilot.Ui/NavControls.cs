@@ -27,10 +27,18 @@ internal sealed class NavControls<TSurface>(Renderer<TSurface> renderer) : Pixel
 
     public Action? OnForward { get; set; }
 
+    // Kept between frames (PIL1443): the strip reads whether each step is possible and the two handlers; its colours are the palette's (the generation),
+    // and its hover is resolved by the paint, which runs every frame.
+    private readonly KeptPart<(bool Back, bool Forward, Action? OnBack, Action? OnForward)> _kept = new(KeptPartName.Nav);
+
+    /// <summary>How many times the strip was built.</summary>
+    internal int Builds => _kept.Builds;
+
     public void Render(RectF32 bounds)
     {
         BeginFrame();
-        RenderLayout(Tree(), bounds);
+        var key = (CanGoBack?.Invoke() ?? false, CanGoForward?.Invoke() ?? false, OnBack, OnForward);
+        PaintLayout(_kept.Get(key, true, bounds, Scale, FontPath, () => ArrangeLayout(Tree(), bounds)));
     }
 
     internal Layout.Node Tree() =>

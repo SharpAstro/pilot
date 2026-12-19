@@ -105,6 +105,16 @@ internal sealed record Palette(
         set => _current.Value = value;
     }
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Palette, System.Runtime.CompilerServices.StrongBox<int>> Generations = new();
+    private static int _lastGeneration;
+
+    /// <summary>
+    /// A number that is the same for as long as <paramref name="palette"/> (this instance) is the one in front and differs from every other palette's: the theme
+    /// generation of a kept layout (<see cref="KeptPart{TKey}"/>), so a Night switch or a live accent change rebuilds every kept tree without each key listing colours.
+    /// By instance, not by value: a palette made with <c>with</c> is another palette.
+    /// </summary>
+    public static int GenerationOf(Palette palette) => Generations.GetValue(palette, _ => new System.Runtime.CompilerServices.StrongBox<int>(Interlocked.Increment(ref _lastGeneration))).Value;
+
     /// <summary>Makes the page about to be built paint with the window's palette: night while the switch is on, else the standard one.</summary>
     public static void Use(NightSwitch? night) => _current.Value = night?.Palette ?? Standard;
 

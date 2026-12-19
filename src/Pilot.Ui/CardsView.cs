@@ -779,9 +779,15 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         BeginFrame();
         var over = Pointer is { } p && p.X >= bounds.X && p.X < bounds.X + bounds.Width && p.Y >= bounds.Y && p.Y < bounds.Y + bounds.Height;
         var steady = Steady(screen, over);
+        // Kept between frames while the panel is quiet (PIL1443): the tree is built, settled and arranged again only when what it reads moves. A pointer over the panel
+        // (a press, a hover, a scroll change what it shows) or a press, a lit card, a link menu or a notice in flight (timers) builds every frame, as before.
+        var keepable = !over && Presses.Quiet && HighlightedCard is null && !_links.NoticeShown && _links.MenuItems.Count == 0 && !_lists.HasKeys;
+        var key = new PanelKey(screen, KeyContext, Play?.Choice, OnChatPage, CanTell, Focus, PullRequests, HandledOpen, IdeaLinks, Clock().UtcTicks / TimeSpan.TicksPerMinute,
+            Volatile.Read(ref _dismissed), Presses.RefusedState, StaleCardAfter, Legs, PageRepeats?.Invoke() ?? 1, PageNarrow?.Invoke() ?? false, PageGrid?.Invoke() ?? false,
+            _lists.StateDigest() + WordsDigest());
         // A cut that changed on this arrangement rebuilds the tree with its cue before anything is painted: the cue shows in the frame
         // the text does (a card never grows under the pointer a frame late), and a single render, as a capture's, holds it.
-        var arranged = RenderSettled(Tree(steady), bounds, first => NoteCut(first) ? Tree(steady) : null, Gallery.DrawFill);
+        var arranged = RenderKept(_kept, key, keepable, bounds, () => Tree(steady), first => NoteCut(first) ? Tree(steady) : null, Gallery.DrawFill);
         if (RevealHighlight(arranged))
         {
             Render(screen, bounds);
@@ -795,8 +801,29 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             // The rebuilt tree cut another text (the cue's row brought the scroll bar in, say): asked of the next frame, not arranged
             // over and over in this one, and never painted twice.
+            _kept.Forget();
             Changed?.Invoke();
         }
+    }
+
+    // The panel's arranged tree, kept between frames while its key stands (PIL1443): see Render.
+    private readonly KeptPart<PanelKey> _kept = new(KeptPartName.Panel);
+
+    /// <summary>How many times the panel's tree was built, for the tests of the kept chrome.</summary>
+    internal int Builds => _kept.Builds;
+
+    /// <summary>What the panel's build reads that the chrome knows and the panel does not (the sessions and the flights a card's transcript and leg are found in); set by the chrome each frame, compared by value.</summary>
+    internal PanelContext KeyContext { get; set; }
+
+    // The card answer boxes' text and focus, as a number: the Send button and the box are built from it.
+    private int WordsDigest()
+    {
+        var digest = 0;
+        foreach (var (id, input) in _words)
+        {
+            digest += HashCode.Combine(id, input.Text, input.IsActive);
+        }
+        return digest;
     }
 
     // The rectangle of the frame of card <id> in this arrangement, or null when none was arranged.
@@ -2235,3 +2262,11 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             ? ChoicePill(StatusLabel(choice, detail, wrap ? WrappedNoteFits : NoteFits), false, null, null, null, StatusInk(choice.Status), ChipTooltip(choice), Layout.DockSide.Left, wrap, StatusTint(choice.Status)?.Bg)
             : ChoicePill(StatusLabel(choice, detail, wrap ? WrappedNoteFits : NoteFits), false, action, onClick, StatusTint(choice.Status), StatusInk(choice.Status), choice.Hint, wrap: wrap);
 }
+
+/// <summary>What the chrome hands the panel's key: the screens its cards' transcripts and legs are looked up in, by reference.</summary>
+internal readonly record struct PanelContext(object? Sessions, object? Flights);
+
+/// <summary>Everything the cards panel's build reads (see <see cref="CardsView{TSurface}.Render"/>); the bounds, the scale, the font and the palette are the kept layout's own.</summary>
+internal readonly record struct PanelKey(CardsScreen Screen, PanelContext Context, PlayChoice? Play, bool OnChatPage, bool CanTell, string? Focus, PullRequestsRow? PullRequests,
+    bool HandledOpen, Func<string, IReadOnlyList<IdeaLink>>? IdeaLinks, long ClockMinute, object Dismissed, object Refused, TimeSpan StaleAfter, LegBook Legs,
+    int PageRepeats, bool PageNarrow, bool PageGrid, int State);

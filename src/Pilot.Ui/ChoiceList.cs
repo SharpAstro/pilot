@@ -148,6 +148,28 @@ internal sealed partial class ChoiceList
         _sent.RemoveWhere(c => !kept.Contains(c));
     }
 
+    /// <summary>
+    /// What the lists' state is as a number that moves when a pick, a typed word, a box's focus or a sent answer does (PIL1443): the cards panel's kept tree reads it
+    /// in its key, as its buttons' enabled look and the box's text are built from this state.
+    /// </summary>
+    internal int StateDigest()
+    {
+        var digest = 0;
+        foreach (var (at, key) in _picked)
+        {
+            digest += HashCode.Combine(at.Card, at.Group, key);
+        }
+        foreach (var (at, input) in _words)
+        {
+            digest += HashCode.Combine(at.Card, at.Group, input.Text, input.IsActive);
+        }
+        foreach (var card in _sent)
+        {
+            digest += HashCode.Combine(card, 1);
+        }
+        return digest;
+    }
+
     /// <summary>How many picks and boxes are kept, for a test.</summary>
     internal int Kept => _picked.Count + _words.Count;
 

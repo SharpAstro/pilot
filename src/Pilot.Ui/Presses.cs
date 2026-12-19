@@ -49,6 +49,15 @@ internal sealed class Presses
     /// <summary>The hit ids of every node-bound button made through <see cref="Button"/> so far, for the test that lists the ones that bypass it.</summary>
     internal static IReadOnlyCollection<string> Made => [.. MadeIds.Keys];
 
+    /// <summary>
+    /// Whether nothing here changes with time or the node's answer: no press is with the node, none is taken and none shows its done or refused mark
+    /// (each of those lapses on a timer). A chrome part drawn from presses is kept between frames only while this holds (PIL1443).
+    /// </summary>
+    public bool Quiet => Volatile.Read(ref _pending).IsEmpty && Volatile.Read(ref _taken).IsEmpty && Volatile.Read(ref _marks).IsEmpty;
+
+    /// <summary>The refusals as a value that is the same for as long as they are (the dictionary is swapped whole), for a kept part's key.</summary>
+    public object RefusedState => Volatile.Read(ref _refused);
+
     /// <summary>Whether any press, of any key, is with the node now: a page's "working" line.</summary>
     public bool AnyPending => !Volatile.Read(ref _pending).IsEmpty;
 

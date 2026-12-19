@@ -522,6 +522,9 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
     private readonly List<double> _paints = new(512);
 
     // Each stage's milliseconds a frame (FrameStages), one list per stage, written by the render thread alone, so no lock.
+    // How many times each kept chrome part was built since the last line (PIL1443), written by the render thread alone.
+    private readonly int[] _keptBuilds = new int[FrameStages.KeptCount];
+
     private readonly List<double>[] _stageMs = [.. Enumerable.Range(0, FrameStages.Count).Select(_ => new List<double>(512))];
     private long _lineFrom = System.Diagnostics.Stopwatch.GetTimestamp();
     private long _lineAllocated = GC.GetAllocatedBytesForCurrentThread();
@@ -553,6 +556,10 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
             for (var i = 0; i < _stageMs.Length; i++)
             {
                 _stageMs[i].Add(stages.Took((FrameStage)i).TotalMilliseconds);
+            }
+            for (var i = 0; i < _keptBuilds.Length; i++)
+            {
+                _keptBuilds[i] += stages.BuildsOf((KeptPartName)i);
             }
             stages.Clear();
         }
@@ -616,7 +623,18 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
                 ms.Clear();
             }
         }
-        return said.Count == 0 ? "" : "; stages (median/95th ms): " + string.Join(", ", said);
+        var kept = new List<string>();
+        for (var i = 0; i < _keptBuilds.Length; i++)
+        {
+            if (_keptBuilds[i] > 0)
+            {
+                kept.Add($"{(KeptPartName)i} {_keptBuilds[i]}".ToLowerInvariant());
+            }
+            _keptBuilds[i] = 0;
+        }
+        // The chrome parts that were built again, so the log shows when the rail, the window's frame, the layer or the panel is not kept ("none" when every frame kept them).
+        var rebuilt = said.Count == 0 && kept.Count == 0 ? "" : "; kept chrome built: " + (kept.Count == 0 ? "none" : string.Join(", ", kept));
+        return (said.Count == 0 ? "" : "; stages (median/95th ms): " + string.Join(", ", said)) + rebuilt;
     }
 
     // The asks since the last line, as "build 5, change 3, glyphs 12", the causes that asked; and a fresh count.
