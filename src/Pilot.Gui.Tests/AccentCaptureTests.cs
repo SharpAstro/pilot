@@ -218,6 +218,47 @@ public sealed class AccentCaptureTests
         error.ShouldNotBeNull().ShouldContain("--capture");
     }
 
+    [Fact]
+    public void LightTakesCaptureAndCombinesWithAccent()
+    {
+        var capture = Path.Combine(Path.GetTempPath(), "x.png");
+        GuiOptions.Parse(["--capture", capture, "--light"], out var error).ShouldNotBeNull(error).Light.ShouldBeTrue();
+        var both = GuiOptions.Parse(["--capture", capture, "--light", "--accent", "#0063b1"], out error).ShouldNotBeNull(error);
+        both.Light.ShouldBeTrue();
+        both.Accent.ShouldBe(new RGBAColor32(0x00, 0x63, 0xb1, 0xff));
+        GuiOptions.Parse(["--capture", capture], out error).ShouldNotBeNull(error).Light.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void LightWithoutCaptureIsRefused()
+    {
+        GuiOptions.Parse(["--light"], out var error).ShouldBeNull();
+        error.ShouldNotBeNull().ShouldContain("--capture");
+    }
+
+    [Fact]
+    public void ALightCapturePaintsTheLightGroundAndADarkOneTheDarkGround()
+    {
+        var data = PageData.For("long");
+        (int Width, int Height) size = (1280, 800);
+        RGBAColor32 Corner(bool light, bool night = false)
+        {
+            using var renderer = new RgbaImageRenderer((uint)size.Width, (uint)size.Height);
+            SessionsCapture.Render(renderer, data.Sessions, flights: data.Flights, page: PilotPage.Flights, night: night, light: light);
+            var i = ((size.Height - 2) * size.Width + (size.Width - 2)) * 4;
+            var px = renderer.Surface.Pixels;
+            return new RGBAColor32(px[i], px[i + 1], px[i + 2], 0xff);
+        }
+
+        // The corner is a page surface (here the status strip, a step off Ground): one of the palette's own, never the other mode's.
+        RGBAColor32[] SurfacesOf(Palette p) => [p.Ground, p.HeaderBg, p.PanelBg, p.RowAltBg, p.MenuBg];
+        SurfacesOf(Palette.BuiltInLight).ShouldContain(Corner(light: true));
+        SurfacesOf(Palette.BuiltIn).ShouldContain(Corner(light: false));
+        Contrast.Luminance(Corner(light: true)).ShouldBeGreaterThan(0.5, "a light corner");
+        // Night is its own palette whatever the mode.
+        SurfacesOf(Palette.Night).ShouldContain(Corner(light: true, night: true));
+    }
+
     [Theory]
     [InlineData("flights")]
     [InlineData("flights-archive")]

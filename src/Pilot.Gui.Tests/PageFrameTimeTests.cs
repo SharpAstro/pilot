@@ -46,6 +46,28 @@ public sealed class PageFrameTimeTests
         cpu.Skip(1).Max().ShouldBeLessThan(1000d, line);
     }
 
+    /// <summary>The many and long cases in the light Standard (PIL1745): the same arrange, under the same bound, with the light palette in front.</summary>
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public async Task ArrangeInTheLightStandardStaysFarUnderAFrameBudget(string page, string state, int width, float dpi, int height)
+    {
+        using var scope = Palette.StandardForCapture(null, dark: false);
+        var (prepare, arrange, cpu) = await PageTextOverlapTests.TimedArrange(page, state, width, dpi, height);
+        var line = $"{PageTextOverlapTests.Key(page, state, width, dpi, height)} | light\tsetup+first frame {prepare:F1} ms\tarrange {arrange[0]:F1} / {arrange[1]:F1} / {arrange[2]:F1} ms";
+        var file = Environment.GetEnvironmentVariable("PILOT_FRAME_TIMES") is { Length: > 0 } given ? given
+            : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } dir ? Path.Combine(dir, "frame-times.txt")
+            : null;
+        if (file is not null)
+        {
+            lock (Gate)
+            {
+                File.AppendAllLines(file, [line]);
+            }
+        }
+        TestContext.Current.TestOutputHelper?.WriteLine(line);
+        cpu.Skip(1).Max().ShouldBeLessThan(1000d, line);
+    }
+
     /// <summary>The same many and long cases at text scale 2.25 (PIL1743): the scale is an in-memory factor, so the arrange stays inside the bound it holds at 1.0.</summary>
     public static IEnumerable<TheoryDataRow<string, string, int, float, int>> TextScaleCases() =>
         from page in Pages

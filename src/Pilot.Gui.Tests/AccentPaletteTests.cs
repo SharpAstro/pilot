@@ -18,10 +18,26 @@ public sealed class AccentPaletteTests
     private static readonly RGBAColor32 BrightCyan = new(0x1e, 0xff, 0xff, 0xff);
     private static readonly RGBAColor32 Teal = new(0x4f, 0xd1, 0xc5, 0xff);
 
-    public static TheoryData<string> Names => new() { "navy", "yellow", "red", "amber", "grey", "white", "cyan" };
+    // The light ones are built on the light base; "light" is no accent on it. Teal (#00e5d5, pale) and blue (#0063b1, deep) are the two accents that
+    // read on one chrome and not the other, so each runs on both.
+    public static TheoryData<string> Names => new() { "navy", "yellow", "red", "amber", "grey", "white", "cyan", "teal", "blue", "light", "light-teal", "light-blue" };
+
+    private static readonly RGBAColor32 PaleTeal = new(0x00, 0xe5, 0xd5, 0xff);
+    private static readonly RGBAColor32 DeepBlue = new(0x00, 0x63, 0xb1, 0xff);
+
+    private static bool IsLight(string name) => name.StartsWith("light", StringComparison.Ordinal);
+
+    private static Palette BaseOf(string name) => IsLight(name) ? Palette.BuiltInLight : Palette.BuiltIn;
+
+    /// <summary>The Standard palette the name stands for: its accent on the dark or the light base.</summary>
+    private static Palette Build(string name) => Palette.StandardFor(IsLight(name) ? AccentOrNull(name["light".Length..].TrimStart('-')) : Accent(name), dark: !IsLight(name));
+
+    private static RGBAColor32? AccentOrNull(string name) => name.Length == 0 ? null : Accent(name);
 
     private static RGBAColor32 Accent(string name) => name switch
     {
+        "teal" => PaleTeal,
+        "blue" => DeepBlue,
         "navy" => Navy,
         "yellow" => PaleYellow,
         "red" => Red,
@@ -35,8 +51,8 @@ public sealed class AccentPaletteTests
     [MemberData(nameof(Names))]
     public void EveryAccentRoleReadsOnItsSurfaceOrIsTheBuiltInBlue(string name)
     {
-        var b = Palette.BuiltIn;
-        var p = Palette.StandardFor(Accent(name));
+        var b = BaseOf(name);
+        var p = Build(name);
         foreach (var s in new[] { p.Ground, p.PanelBg, p.MenuBg, p.HeaderBg })
         {
             (p.RailAccent == b.RailAccent || Contrast.Ratio(p.RailAccent, s) >= 3.0).ShouldBeTrue($"RailAccent on {s}");
@@ -82,13 +98,13 @@ public sealed class AccentPaletteTests
         }
     }
 
-    public static TheoryData<string> Themes => new() { "standard", "night", "navy", "yellow", "red", "amber", "grey", "white", "cyan" };
+    public static TheoryData<string> Themes => new() { "standard", "night", "navy", "yellow", "red", "amber", "grey", "white", "cyan", "teal", "blue", "light", "light-teal", "light-blue" };
 
     private static Palette ThemePalette(string name) => name switch
     {
         "standard" => Palette.BuiltIn,
         "night" => Palette.Night,
-        _ => Palette.StandardFor(Accent(name)),
+        _ => Build(name),
     };
 
     // Every ink of a library control (button, switch label, segmented bar) must read 4.5:1 against the fill it is drawn on, in the
@@ -139,10 +155,9 @@ public sealed class AccentPaletteTests
 
     [Theory]
     [MemberData(nameof(Names))]
-    public void TheSelectedHoverFillsReadAndAreLighterForEveryAccent(string name)
+    public void TheSelectedHoverFillsReadAndStepAwayFromTheFocusFillForEveryAccent(string name)
     {
-        var p = Palette.StandardFor(Accent(name));
-        AssertSelectedHover(p);
+        AssertSelectedHover(Build(name));
     }
 
     [Fact]
@@ -154,10 +169,15 @@ public sealed class AccentPaletteTests
         Contrast.Ratio(p.RowFocusHoverBg, p.Body).ShouldBeGreaterThanOrEqualTo(4.5, "Body on RowFocusHoverBg");
         Contrast.Ratio(p.FailedFocusHoverBg, p.FailedText).ShouldBeGreaterThanOrEqualTo(4.5, "FailedText on FailedFocusHoverBg");
         Contrast.Ratio(p.FailedFocusHoverBg, p.Body).ShouldBeGreaterThanOrEqualTo(4.5, "Body on FailedFocusHoverBg");
-        Lum(p.RowFocusHoverBg).ShouldBeGreaterThan(Lum(p.RowFocusBg), "lighter than the focus fill");
-        Lum(p.RowFocusHoverBg).ShouldBeGreaterThan(Lum(p.RowHoverBg));
-        Lum(p.FailedFocusHoverBg).ShouldBeGreaterThan(Lum(p.FailedFocusBg));
+        // Dark pages lift a hover lighter, light pages darken it: a step toward the page's own ink.
+        var sign = p.IsDark ? 1 : -1;
+        (sign * (Lum(p.RowFocusHoverBg) - Lum(p.RowFocusBg))).ShouldBeGreaterThan(0, "a step from the focus fill, toward the ink");
+        (sign * (Lum(p.RowFocusHoverBg) - Lum(p.RowHoverBg))).ShouldBeGreaterThan(0);
+        (sign * (Lum(p.FailedFocusHoverBg) - Lum(p.FailedFocusBg))).ShouldBeGreaterThan(0);
     }
+
+    [Fact]
+    public void TheSelectedHoverFillsReadAndAreDarkerInBuiltInLight() => AssertSelectedHover(Palette.BuiltInLight);
 
     // Night is red only: no red reads Bright at 4.5:1 (Bright is 3.5:1 even on black), so Night proves order, channels and pure red (a card id) at AA.
     [Fact]
@@ -231,8 +251,8 @@ public sealed class AccentPaletteTests
     [MemberData(nameof(Names))]
     public void StateColoursStayLiteral(string name)
     {
-        var b = Palette.BuiltIn;
-        var p = Palette.StandardFor(Accent(name));
+        var b = BaseOf(name);
+        var p = Build(name);
         (p.Landed, p.Flying, p.Held, p.Failed, p.Ok, p.Running, p.FailedBg, p.FailedText)
             .ShouldBe((b.Landed, b.Flying, b.Held, b.Failed, b.Ok, b.Running, b.FailedBg, b.FailedText));
     }
@@ -258,7 +278,7 @@ public sealed class AccentPaletteTests
     [MemberData(nameof(Names))]
     public void TheCardBorderIsAMarkOnThePanelAndOnTheCardInEveryPalette(string name)
     {
-        foreach (var p in new[] { Palette.Standard, Palette.Night, Palette.StandardFor(Accent(name)) })
+        foreach (var p in new[] { Palette.Standard, Palette.Night, Build(name) })
         {
             // The panel is drawn on RowAltBg, a card on MenuBg (CardsView); a mark needs 3:1 on what it is drawn on.
             Contrast.Ratio(p.CardBorder, p.RowAltBg).ShouldBeGreaterThanOrEqualTo(3.0, "CardBorder on the panel");

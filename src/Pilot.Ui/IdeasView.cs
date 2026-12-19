@@ -113,7 +113,7 @@ internal sealed partial class IdeasView<TSurface>(Renderer<TSurface> renderer) :
 
     /// <summary>Opens a design's page (by its id): a marked idea's design link, and Start its design once the node has made it. Null leaves the id as plain text.</summary>
     public Action<string>? OnDesign { get; set; }
-    private readonly Dictionary<(string Key, string Body, bool Night), Layout.Node> _markdown = [];
+    private readonly Dictionary<(string Key, string Body, int Palette), Layout.Node> _markdown = [];
 
     /// <summary>
     /// Sends a verb to the node: the verb, its target, its words. Null leaves the page read-only, as a snapshot file's is. Throws

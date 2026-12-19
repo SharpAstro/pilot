@@ -406,7 +406,7 @@ internal sealed partial class IdeasView<TSurface>
     // The idea's body as Markdown, parsed once for what it says and the colours it is drawn in: the tree is rebuilt every frame.
     private Layout.Node BodyOf(IdeaRow idea)
     {
-        var key = (KeyOf(idea), idea.Body, IsNight);
+        var key = (KeyOf(idea), idea.Body, Palette.GenerationOf(Palette.Current));
         if (!_markdown.TryGetValue(key, out var document))
         {
             var start = System.Diagnostics.Stopwatch.GetTimestamp();

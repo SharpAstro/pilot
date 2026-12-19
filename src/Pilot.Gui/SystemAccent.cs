@@ -9,8 +9,14 @@ namespace Pilot.Gui;
 /// </summary>
 internal static class SystemAccent
 {
-    /// <summary>The accent for dark chrome (the GUI's chrome is dark), or null where none is published (see <see cref="Reason"/>).</summary>
-    public static RGBAColor32? Current => Map(DesktopAccent.For(darkChrome: true));
+    /// <summary>
+    /// The accent step matched to the chrome in use (AppShell: Light2 on dark chrome, Dark1 on light, as design-language.md section 1 says),
+    /// or null where none is published (see <see cref="Reason"/>).
+    /// </summary>
+    public static RGBAColor32? For(bool dark) => Map(DesktopAccent.For(darkChrome: dark));
+
+    /// <summary>The accent for the chrome the desktop is in now.</summary>
+    public static RGBAColor32? Current => For(DesktopAppearance.IsDark);
 
     /// <summary>AppShell's colour as pilot's, drawn opaque; null stays null.</summary>
     internal static RGBAColor32? Map(AccentColor? c) => c is { } v ? new RGBAColor32(v.R, v.G, v.B, 0xff) : null;

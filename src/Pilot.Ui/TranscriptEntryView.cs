@@ -110,7 +110,7 @@ internal sealed class TranscriptEntryView
         public LegBook? Book { get; set; } = book;
     }
 
-    private readonly Dictionary<(int Index, bool Open, bool Night), Doc> _markdown = [];
+    private readonly Dictionary<(int Index, bool Open, int Palette), Doc> _markdown = [];
 
     private LegBook _legs = LegBook.Empty;
     private LegText _legText = new(LegBook.Empty);
@@ -437,7 +437,7 @@ internal sealed class TranscriptEntryView
     /// <summary>The least height of the reply in progress (<see cref="Streaming"/>): its first lines, so the words arriving never push the rows under it.</summary>
     internal const float StreamingMinHeight = 3 * 20f;
 
-    private (string Text, bool Night, Doc Doc)? _streaming;
+    private (string Text, int Palette, Doc Doc)? _streaming;
 
     /// <summary>
     /// The watchtower's reply as it is written (PIL855): the words so far as Markdown in the bubble a finished reply has, its label saying it
@@ -446,10 +446,10 @@ internal sealed class TranscriptEntryView
     /// </summary>
     internal Layout.Node Streaming(string text)
     {
-        var night = ReferenceEquals(Palette.Current, Palette.Night);
-        Doc? streamed = _streaming is { } cached && cached.Text == text && cached.Night == night ? cached.Doc : null;
+        var generation = Palette.GenerationOf(Palette.Current);
+        Doc? streamed = _streaming is { } cached && cached.Text == text && cached.Palette == generation ? cached.Doc : null;
         Shown(streamed, text, words => Layout.Builder.Markdown(LinkedWords(words, true), Prose with { OnLink = OnLink }), out var streamDoc);
-        _streaming = (text, night, streamDoc);
+        _streaming = (text, generation, streamDoc);
         var body = Layout.Builder.HStack(
                 streamDoc.Shown.WStar(),
                 Layout.Builder.Spacer().WFixed(0f).HFixed(StreamingMinHeight))
@@ -947,7 +947,7 @@ internal sealed class TranscriptEntryView
         var all = entry.Text.ReplaceLineEndings("\n").Split('\n');
         var open = _expanded.Contains(entry.Index);
         // Parsed once per entry, folded or opened: the tree is rebuilt every frame, and a node is immutable.
-        var key = (entry.Index, open, ReferenceEquals(Palette.Current, Palette.Night));
+        var key = (entry.Index, open, Palette.GenerationOf(Palette.Current));
         var source = open || all.Length <= lines ? entry.Text : string.Join("\n", all.Take(lines));
         // A long word of it (a path, a check's name) is cut after its separators: Markdown wraps at white space only (PIL380); the walk for leg tips comes before that cut.
         var document = Shown(_markdown.GetValueOrDefault(key), source, words => Layout.Builder.Markdown(LinkedWords(words, entry.Kind == TranscriptKind.Assistant), style with { OnLink = OnLink }), out var doc);

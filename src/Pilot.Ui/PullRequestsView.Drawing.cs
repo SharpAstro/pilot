@@ -621,6 +621,24 @@ internal sealed partial class PullRequestsView<TSurface>
             // Night is dim red on black and nothing else: the words carry the state, the ones for the person's attention in the brighter red.
             return PullRequestStates.Rank(kind) <= 2 ? (palette.RowFocusBg, palette.Failed) : (palette.PanelBg, palette.Bright);
         }
+        if (!palette.IsDark)
+        {
+            // The light Standard: pale fills of the same hues with the palette's Bright ink (11:1 or better on each), beside the dark set below.
+            var pale = kind switch
+            {
+                PullRequestKind.Ready => new RGBAColor32(0xb8, 0xe6, 0xcc, 0xff),
+                PullRequestKind.ChecksRunning or PullRequestKind.AwaitingCheck or PullRequestKind.Armed or PullRequestKind.Unknown => new RGBAColor32(0xf0, 0xd9, 0x9a, 0xff),
+                PullRequestKind.ChecksFailed => new RGBAColor32(0xf3, 0xbd, 0xbd, 0xff),
+                PullRequestKind.RebaseOnly => new RGBAColor32(0xb5, 0xe3, 0xe0, 0xff),
+                PullRequestKind.Conflicts => new RGBAColor32(0xed, 0xbf, 0xdc, 0xff),
+                PullRequestKind.ChangesRequested => new RGBAColor32(0xf5, 0xc9, 0xa5, 0xff),
+                PullRequestKind.Behind => new RGBAColor32(0xc9, 0xd3, 0xe6, 0xff),
+                PullRequestKind.ReviewRequired => new RGBAColor32(0xd5, 0xcb, 0xf0, 0xff),
+                PullRequestKind.InMergeQueue => new RGBAColor32(0xb9, 0xd2, 0xf2, 0xff),
+                _ => new RGBAColor32(0xd8, 0xdb, 0xe3, 0xff),
+            };
+            return (pale, palette.Bright);
+        }
         var bg = kind switch
         {
             PullRequestKind.Ready => new RGBAColor32(0x1f, 0x6b, 0x45, 0xff),

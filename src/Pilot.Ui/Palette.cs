@@ -129,7 +129,25 @@ internal sealed record Palette(
     }
 
     /// <summary>The colours a text input paints with while Night is on, else null so the input keeps its own defaults.</summary>
-    public static TextInputColors? Input => ReferenceEquals(Current, Night) ? _nightInput ??= NightInputColors() : null;
+    public static TextInputColors? Input => ReferenceEquals(Current, Night) ? _nightInput ??= NightInputColors()
+        : Current.IsDark ? null
+        : LightInputs.GetValue(Current, LightInputColors);
+
+    // One input colour set per light palette instance, as UiThemes keeps one theme: a live accent change builds a new palette and so a new set.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Palette, TextInputColors> LightInputs = new();
+
+    // The light Standard's inputs: a white field on the pale page with a visible edge (3:1), the accent on focus, dark ink, a placeholder that reads (4.5:1).
+    private static TextInputColors LightInputColors(Palette p) => new()
+    {
+        Background = p.PanelBg,
+        BackgroundActive = p.PanelBg,
+        Border = p.CardBorder,
+        BorderActive = p.RailAccent,
+        Text = p.Bright,
+        Placeholder = p.Dim,
+        Cursor = p.Bright,
+        Selection = p.SelectionBg,
+    };
 
     private static TextInputColors? _nightInput;
 
@@ -148,8 +166,8 @@ internal sealed record Palette(
     private static Palette? _standard;
 
     /// <summary>
-    /// The standard palette: today's colours until <see cref="UseDesktopAccent"/> sets it at startup or on a live change, then built from the
-    /// desktop accent. Tests and pilot-tui never set it, so they keep the built-in colours.
+    /// The standard palette: today's colours until <see cref="UseDesktopLook"/> sets it at startup or on a live change, then built from the
+    /// desktop accent and mode (dark or light). Tests and pilot-tui never set it, so they keep the built-in colours.
     /// </summary>
     public static Palette Standard => _captureStandard.Value ?? Volatile.Read(ref _standard) ?? BuiltIn;
 
@@ -159,12 +177,12 @@ internal sealed record Palette(
     /// For a capture or a test: until the returned scope is disposed, <see cref="Standard"/> in this async flow is built for
     /// <paramref name="accent"/>, as the window's startup accent would build it. Null changes nothing.
     /// </summary>
-    public static IDisposable StandardForCapture(RGBAColor32? accent)
+    public static IDisposable StandardForCapture(RGBAColor32? accent, bool dark = true)
     {
         var was = _captureStandard.Value;
-        if (accent is { } a)
+        if (accent is not null || !dark)
         {
-            _captureStandard.Value = StandardFor(a);
+            _captureStandard.Value = StandardFor(accent, dark);
         }
         return new Restore(() => _captureStandard.Value = was);
     }
@@ -175,11 +193,12 @@ internal sealed record Palette(
     }
 
     /// <summary>
-    /// Builds the standard palette from the desktop accent and swaps it in atomically; null keeps (or returns to) the built-in colours.
-    /// Callable again whenever the desktop accent changes: a frame reads <see cref="Standard"/> once and sees the old or the new palette, never a mix.
+    /// Builds the standard palette from the desktop accent and mode (dark or light chrome) and swaps it in atomically; a null accent on dark is
+    /// exactly <see cref="BuiltIn"/>, on light exactly <see cref="BuiltInLight"/>.
+    /// Callable again whenever the desktop accent or mode changes: a frame reads <see cref="Standard"/> once and sees the old or the new palette, never a mix.
     /// <see cref="UiThemes"/> keys its themes on the palette instance, so the new palette gets a fresh theme and the old one is collected with it.
     /// </summary>
-    public static void UseDesktopAccent(RGBAColor32? accent) => Volatile.Write(ref _standard, accent is null ? null : StandardFor(accent));
+    public static void UseDesktopLook(RGBAColor32? accent, bool dark) => Volatile.Write(ref _standard, accent is null && dark ? null : StandardFor(accent, dark));
 
     /// <summary>Today's Standard colours, with the blue accent literals.</summary>
     internal static Palette BuiltIn { get; } = new(
@@ -274,8 +293,117 @@ internal sealed record Palette(
         // The map's notes under a stop (the queue reason, between legs): a step up from Dim, which is 4.2:1 on the land; this is 5.4:1.
         MapNote: new(0x9a, 0x9d, 0xac, 0xff));
 
+    /// <summary>
+    /// The Standard palette for a light desktop (PIL1745), designed role by role beside <see cref="BuiltIn"/>: a light grey ground with white panels and
+    /// cards that keep an edge, dark inks, state colours deep enough to read as text on the pale rows, tints as pale fills with dark ink, and every
+    /// hover or pressed fill a step darker than its rest fill (the dark palette lifts them lighter). Held stays amber-brown, clear of the accent blue.
+    /// </summary>
+    internal static Palette BuiltInLight { get; } = new(
+        Ground: new(0xec, 0xee, 0xf3, 0xff),
+        HeaderBg: new(0xe2, 0xe5, 0xed, 0xff),
+        RowAltBg: new(0xf6, 0xf7, 0xfa, 0xff),
+        RowHoverBg: new(0xe3, 0xe8, 0xf2, 0xff),
+        RowFocusBg: new(0xd6, 0xe3, 0xf7, 0xff),
+        // A selected row under the pointer: a step darker than RowFocusBg, as every light hover is; Bright is 11:1 on it, Dim 5:1.
+        RowFocusHoverBg: new(0xc8, 0xd9, 0xf3, 0xff),
+        Bright: new(0x14, 0x16, 0x1c, 0xff),
+        Body: new(0x2a, 0x2d, 0x37, 0xff),
+        Dim: new(0x45, 0x49, 0x58, 0xff),
+        // Faint is text too (column headers, "ended"): 4.5:1 on the ground and the header, still a step lighter than Dim.
+        Faint: new(0x5e, 0x63, 0x73, 0xff),
+        // The state colours are text on the pale rows as well as marks: each is 4.5:1 or better on the page surfaces and the row fills.
+        Flying: new(0x0c, 0x62, 0x3d, 0xff),
+        Held: new(0x85, 0x52, 0x00, 0xff),
+        Landed: new(0x22, 0x50, 0x9e, 0xff),
+        PanelBg: new(0xff, 0xff, 0xff, 0xff),
+        Failed: new(0xad, 0x22, 0x1b, 0xff),
+        MenuBg: new(0xff, 0xff, 0xff, 0xff),
+        GhostBg: new(0xf3, 0xf4, 0xf8, 0xff),
+        LinkedBg: new(0xe6, 0xed, 0xf9, 0xff),
+        // Selected text is drawn again on its bar: the page's darkest ink on a light blue bar.
+        SelectionBg: new(0xb9, 0xd0, 0xf5, 0xff),
+        SelectionText: new(0x0b, 0x12, 0x20, 0xff),
+        // The lamp that is off: a pale straw with a deep brown word on it.
+        LightOff: new(0xe8, 0xd9, 0xb0, 0xff),
+        LightText: new(0x3d, 0x2e, 0x0a, 0xff),
+        Well: new(0xf1, 0xf2, 0xf6, 0xff),
+        // The sheet behind a modal: a pale veil, since the page itself is pale.
+        Scrim: new(0xe9, 0xeb, 0xf1, 0xf4),
+        Link: new(0x16, 0x50, 0xb8, 0xff),
+        CardHover: new(0xe8, 0xec, 0xf5, 0xff),
+        HeldText: new(0x4c, 0x50, 0x61, 0xff),
+        ArmedBg: new(0xd9, 0xcc, 0xf2, 0xff),
+        ArmedText: new(0x2a, 0x1a, 0x5a, 0xff),
+        Marked: new(0xff, 0xf4, 0xd6, 0xff),
+        Away: new(0x6b, 0x6f, 0x7e, 0xff),
+        LogBg: new(0xf7, 0xf8, 0xfa, 0xff),
+        // A red button with white ink on it (6.5:1); the hover is a step darker.
+        Danger: new(0xb3, 0x26, 0x1e, 0xff),
+        DangerHover: new(0x9c, 0x1f, 0x18, 0xff),
+        LinkMenuMenuBg: new(0xd6, 0xdc, 0xea, 0xff),
+        Highlight: new(0xa9, 0xbd, 0xe6, 0xff),
+        NavControlsFaint: new(0xa3, 0xa8, 0xb6, 0xff),
+        HighlightBg: new(0xd0, 0xdc, 0xf3, 0xff),
+        Go: new(0x1f, 0x7a, 0x4d, 0xff),
+        GoHover: new(0x18, 0x6a, 0x41, 0xff),
+        Track: new(0xd5, 0xd9, 0xe3, 0xff),
+        Low: new(0x2f, 0x64, 0xc0, 0xff),
+        // The chosen control: a light blue fill with the strongest ink (black) on it, hover a step darker.
+        Chosen: new(0xb4, 0xcd, 0xf3, 0xff),
+        Ok: new(0x16, 0x66, 0x2b, 0xff),
+        Running: new(0x85, 0x52, 0x00, 0xff),
+        OutputShade: new(0xee, 0xf0, 0xf5, 0xff),
+        // The frame of a card and the panel's edge: 3:1 or better on the panel, the card and the ground (a mark, not text).
+        CardBorder: new(0x7b, 0x81, 0x94, 0xff),
+        OutputText: new(0x23, 0x26, 0x2f, 0xff),
+        OutputFailed: new(0xa0, 0x1c, 0x1c, 0xff),
+        // The status pills' fills: pale, with dark ink; the hover is a step darker.
+        PassTint: new(0xc6, 0xeb, 0xd5, 0xff),
+        PassTintHover: new(0xb4, 0xe2, 0xc7, 0xff),
+        PendTint: new(0xf5, 0xe2, 0xb0, 0xff),
+        PendTintHover: new(0xec, 0xd5, 0x95, 0xff),
+        FailTint: new(0xf6, 0xc9, 0xc9, 0xff),
+        FailTintHover: new(0xef, 0xb4, 0xb4, 0xff),
+        TipBg: new(0xff, 0xff, 0xff, 0xf4),
+        TipBorder: new(0x7b, 0x81, 0x94, 0xff),
+        Strong: new(0x00, 0x00, 0x00, 0xff),
+        LinkSoft: new(0x27, 0x5c, 0xb0, 0xff),
+        RailSeparator: new(0xc3, 0xc8, 0xd6, 0xff),
+        RailAccent: new(0x1f, 0x62, 0xd4, 0xff),
+        RailActiveText: new(0x14, 0x16, 0x1c, 0xff),
+        RailInactiveText: new(0x55, 0x5a, 0x6a, 0xff),
+        RailClose: new(0x4a, 0x4e, 0x5c, 0xff),
+        RailDisabled: new(0xa8, 0xad, 0xbb, 0xff),
+        // The map's land is a shade off the ground, the node the window runs on a shade bluer; routes passed are strong, ahead faint.
+        Land: new(0xe2, 0xe6, 0xee, 0xff),
+        LandHere: new(0xd5, 0xe0, 0xee, 0xff),
+        // The edge round a picked flight's chained rows: a deep teal, 3.5:1 or better over both lands.
+        ChainEdge: new(0x0b, 0x72, 0x72, 0xff),
+        RoutePassed: new(0x2f, 0x64, 0xb8, 0xff),
+        RouteAhead: new(0x8c, 0x91, 0xa0, 0xff),
+        // A flight whose move failed: a pale red ground, words on it, a darker red when selected and darker again under the pointer;
+        // FailedText is a deep red that reads 4.5:1 on all three, and Retry is a dark red button with white words that stands off the pale red.
+        FailedBg: new(0xf9, 0xda, 0xda, 0xff),
+        FailedFocusBg: new(0xf4, 0xc9, 0xc9, 0xff),
+        FailedFocusHoverBg: new(0xee, 0xb9, 0xb9, 0xff),
+        FailedText: new(0x86, 0x12, 0x12, 0xff),
+        RetryBg: new(0x7d, 0x1d, 0x1d, 0xff),
+        RetryHover: new(0x66, 0x16, 0x16, 0xff),
+        RetryText: new(0xff, 0xff, 0xff, 0xff),
+        // The map's notes under a stop: a step up from Dim, which is as dark as the page's dim ink goes.
+        MapNote: new(0x3c, 0x40, 0x50, 0xff));
+
     private const double MarkRatio = 3.0;
     private const double TextRatio = 4.5;
+
+    // How far a light accent fill (Chosen) must stand off the pale ground: visible, with the strongest ink on it; not a 3:1 mark.
+    private const double LightFillRatio = 1.25;
+
+    /// <summary>Whether this palette is a dark page (its Ground is dark), for builders that need to choose a direction (lift or darken, light or dark ink).</summary>
+    public bool IsDark => _isDark;
+
+    // Worked out once at construction: builders ask on every frame. A palette is never copied with a different Ground (with-expressions here set other roles).
+    private readonly bool _isDark = Contrast.Luminance(Ground) < 0.4;
 
     // How near (degrees of hue) an accent may sit to Held or Failed before a selected row would read as that state.
     private const double StateHueGap = 30.0;
@@ -291,19 +419,24 @@ internal sealed record Palette(
     /// 3:1 as a mark or 4.5:1 as text; SelectionBg and RowFocusBg also fall back when the accent's hue is near Held or Failed, so a selected row
     /// never reads as a held or failed one.
     /// </summary>
-    internal static Palette StandardFor(RGBAColor32? accent)
+    internal static Palette StandardFor(RGBAColor32? accent, bool dark = true)
     {
-        var b = BuiltIn;
+        // The base is the dark or the light built-in; every surface, fallback and lift below is taken from it. On the light base the focus-hover
+        // "lift toward Bright" is a darkening (Bright is the dark ink) and an accent fill need only stand off the pale ground, not reach 3:1.
+        var b = dark ? BuiltIn : BuiltInLight;
         if (accent is not { } a)
         {
             return b;
         }
+        var fillMark = dark ? MarkRatio : LightFillRatio;
         var surfaces = new[] { b.Ground, b.PanelBg, b.MenuBg, b.HeaderBg };
         bool Reads(RGBAColor32 c, double ratio) => surfaces.All(s => Contrast.Ratio(c, s) >= ratio);
         var stateLike = Contrast.HueNear(a, b.Held, StateHueGap) || Contrast.HueNear(a, b.Failed, StateHueGap);
 
         var rail = Reads(a, MarkRatio) ? a : b.RailAccent;
-        var link = Reads(a, TextRatio) ? a : b.Link;
+        // Link is text on the pale tints of a light page too (a highlighted or linked row, a hovered or selected one), not only on its surfaces.
+        var linkSurfaces = dark ? surfaces : [.. surfaces, b.HighlightBg, b.LinkedBg, b.RowHoverBg, b.RowFocusBg, b.RowFocusHoverBg, b.CardHover];
+        var link = linkSurfaces.All(s => Contrast.Ratio(a, s) >= TextRatio) ? a : b.Link;
         var linkSoft = Contrast.Mix(link, b.Bright, 0.1);
         if (!Reads(linkSoft, TextRatio))
         {
@@ -314,11 +447,13 @@ internal sealed record Palette(
         RGBAColor32 Fill(double t, RGBAColor32 words, RGBAColor32 fallback, bool mark = true)
         {
             var c = Contrast.Mix(b.Ground, a, t);
-            return Contrast.Ratio(c, words) >= TextRatio && (!mark || Contrast.Ratio(c, b.Ground) >= MarkRatio) ? c : fallback;
+            return Contrast.Ratio(c, words) >= TextRatio && (!mark || Contrast.Ratio(c, b.Ground) >= fillMark) ? c : fallback;
         }
 
         var focus = Contrast.Mix(b.RowAltBg, a, 0.22);
-        if (stateLike || Contrast.Ratio(focus, b.Bright) < TextRatio || Contrast.Ratio(focus, b.Body) < TextRatio)
+        // The words drawn on a selected row: the inks; on the light base also the link and the state colours (a flight's state, a card's id), which are dark inks there and fail on a deepened tint.
+        bool ReadsOn(RGBAColor32 fill) => (dark ? new[] { b.Bright, b.Body } : [b.Bright, b.Body, link, b.Held, b.Flying, b.Landed, b.Failed]).All(ink => Contrast.Ratio(ink, fill) >= TextRatio);
+        if (stateLike || !ReadsOn(focus))
         {
             focus = b.RowFocusBg;
         }
@@ -330,7 +465,7 @@ internal sealed record Palette(
             foreach (var t in new[] { 0.10, 0.08, 0.06, 0.04, 0.02 })
             {
                 var h = Contrast.Mix(focus, b.Bright, t);
-                if (Contrast.Ratio(h, b.Bright) >= TextRatio && Contrast.Ratio(h, b.Body) >= TextRatio)
+                if (ReadsOn(h))
                 {
                     focusHover = h;
                     break;
