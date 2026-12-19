@@ -149,6 +149,25 @@ public sealed class DeferredPointTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task AnIssueFiledByTitleWithNoPointThenTiedByIssueIsLinkedAtTheMergeWithNoIssueMade()
+    {
+        var code = await SecondRound();
+        (await _flights.RunAsync(new CommandRequest { Verb = Verbs.FlightFollowUp, Target = Verbs.FlightTarget(code), Who = "worker", Args = ["SharpAstro/widget", "The rename", "b"] }, Ct)).Error.ShouldBeNull();
+        var number = F(code).RepoFollowUps.ShouldHaveSingleItem().Issue;
+        var made = _github.IssuesCreated.Count;
+        var tied = await _flights.RunAsync(new CommandRequest { Verb = Verbs.FlightFollowUp, Target = Verbs.FlightTarget(code), Who = "worker", Args = ["SharpAstro/widget", "", "", Verbs.PointFlag, "R1.4", Verbs.IssueFlag, number.ToString(System.Globalization.CultureInfo.InvariantCulture)] }, Ct);
+        tied.Error.ShouldBeNull();
+        F(code).RepoFollowUps.ShouldHaveSingleItem().Point.ShouldBe("R1.4");
+        (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "pass",
+            Head + "| R1.3 | addressed | fix.txt:1 |\n| R1.4 | deferred: another repo | the rename belongs in SharpAstro/widget |\n")).Error.ShouldBeNull();
+
+        (await Merge(code)).Error.ShouldBeNull();
+
+        _github.IssuesCreated.Count.ShouldBe(made);
+        F(code).DeferredFilings.ShouldNotBeNull().ShouldContain(l => l.EndsWith($"|{number}|R1.4", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task APdf556ShapedPointIsTiedToAnIssueAlreadyOpenThereAndMergesWithNoIssueMadeAndNoCloneNeeded()
     {
         // PDF556's R1.2: the fork beside the flight has issues disabled and SharpAstro/DIR.Lib is not cloned beside this repo (pilot #1783).
@@ -267,5 +286,25 @@ public sealed class DeferredPointTests : ReviewTestsBase
         ReviewFollowUp.TargetRepo(item, _ => false).ShouldBe("SharpAstro/DIR.Lib");
         ReviewFollowUp.TargetRepo(item with { Why = "deferred, another repo: DIR.Lib needs it" }, n => n == "DIR.Lib").ShouldBe("DIR.Lib");
         ReviewFollowUp.TargetRepo(item with { Why = "deferred, another repo: Parser.cs/Lexer.cs both" }, _ => false).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("R1.4")]
+    public async Task ADir432ShapedPointIsLinkedToTheDotGithubIssueNotFiledAsPilot(string? tiedPoint)
+    {
+        // DIR432's R1.6: a 'pilot' folder and a '.github' folder stand beside the repo, and the why quotes the CLI command (pilot #1963).
+        Directory.CreateDirectory(Path.Combine(_root, "pilot"));
+        Directory.CreateDirectory(Path.Combine(_root, ".github"));
+        var code = await SecondRound();
+        _state.PutFlight(F(code) with { RepoFollowUps = [new CrossRepoFollowUp { Repo = "SharpAstro/.github", Issue = 32, Title = "The doc", Point = tiedPoint }] });
+        (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "pass",
+            Head + "| R1.3 | addressed | fix.txt:1 |\n| R1.4 | deferred: another repo | SharpAstro/.github: the rule belongs there; quoted `pilot follow-up SharpAstro/.github --issue 32 --point R1.4` |\n")).Error.ShouldBeNull();
+
+        (await Merge(code)).Error.ShouldBeNull();
+
+        _github.IssuesCreated.ShouldBeEmpty();
+        F(code).DeferredFilings.ShouldNotBeNull().ShouldContain(l => l.EndsWith("|SharpAstro/.github|32|R1.4", StringComparison.Ordinal));
+        _github.Merged.ShouldHaveSingleItem();
     }
 }
