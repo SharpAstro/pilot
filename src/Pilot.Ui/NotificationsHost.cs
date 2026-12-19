@@ -100,6 +100,9 @@ internal sealed class NotificationsHost
     /// </summary>
     public Func<string, string, string?, DateTimeOffset, string, string, NotificationSeverity, Layout.Node>? EventCard { get; set; }
 
+    /// <summary>Called once a page frame after its rows were asked for, so the rows the card component kept and the frame did not ask for are let go (PIL1443); set by the chrome.</summary>
+    public Action? EndRows { get; set; }
+
     /// <summary>
     /// Whether toasts stand over the page: false while the Notifications page is shown, which lists everything itself (a toast there would cover
     /// its header and repeat a row). <see cref="Frame"/> sets it from the page it is given, so the window, the terminal and a test that builds
@@ -108,7 +111,10 @@ internal sealed class NotificationsHost
     public bool ToastsOnPage { get; private set; } = true;
 
     /// <summary>Whether a fading toast is on screen, so the window draws a frame each tick for its countdown.</summary>
-    public bool Animating => HoverPending || !Open && ToastsOnPage && _toasts.Toasts.Any(t => t.Notification.Kind == NotificationKind.Fading);
+    public bool Animating => HoverPending || ToastFading;
+
+    /// <summary>Whether a fading toast stands over the page: its countdown draws a frame each tick, narrowed to the toasts' own box (<see cref="PaintedBoxes.Toasts"/>).</summary>
+    public bool ToastFading => !Open && ToastsOnPage && _toasts.Toasts.Any(t => t.Notification.Kind == NotificationKind.Fading);
 
     /// <summary>
     /// The buttons a staying card's toast carries, as the card's own panel answers them (null for a card with none); set by the chrome,
@@ -615,6 +621,18 @@ internal sealed class NotificationsHost
     /// <summary>The toggle key as a person reads it, for a tooltip.</summary>
     public static string ChordText() => "Ctrl+N";
 
+    /// <summary>
+    /// What <see cref="Frame"/> reads, as a value (PIL1443): the chrome keeps the arranged frame while it holds. The toasts and the feed by their versions (every
+    /// change a view could show, a fade step included), the bar's state and room, the strip's tint and count, and the library's own open flag, which
+    /// <see cref="Frame"/> folds into the bar's state (so a toggle by the bell or the key is a different key and builds), and <paramref name="cardState"/>: what the toasts' card bodies read from the cards panel (the refusals, the dismissed cards), which the chrome hands in.
+    /// </summary>
+    internal NotificationsKey KeyFor(PilotPage page, bool hasPanel, object? cardState)
+    {
+        // Also set by Frame: a frame that keeps the tree skips Frame, and the frame schedule reads this.
+        ToastsOnPage = page != PilotPage.Notifications;
+        return new NotificationsKey(page, hasPanel, _state, Open, DockedNow, StripReserved, RoomUnits, _lib.Open, HandleTint, Feed.BellCount, Ringing, Feed.Version, _toasts.Version, cardState);
+    }
+
     // The bell and the key toggled the library's state: that is a toggle of the bar, whichever way the library's state now reads.
     private void Fold()
     {
@@ -634,3 +652,7 @@ internal enum HandleTints { Neutral, New, NeedsYou }
 
 /// <summary>The rail bell's state: <paramref name="Count"/> is what needs the person, <paramref name="Ringing"/> a card in the Ring bin.</summary>
 internal readonly record struct BellState(int Count, bool Ringing);
+
+/// <summary>What <see cref="NotificationsHost.Frame"/> reads (see <see cref="NotificationsHost.KeyFor"/>).</summary>
+internal readonly record struct NotificationsKey(PilotPage Page, bool HasPanel, BarStates State, bool Open, bool DockedNow, bool StripReserved, float? RoomUnits,
+    bool LibOpen, HandleTints Tint, int BellCount, bool Ringing, long FeedVersion, long ToastsVersion, object? CardState);

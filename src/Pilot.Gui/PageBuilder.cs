@@ -27,6 +27,9 @@ internal sealed class PageBuilder<TSurface>
     /// <summary>How often a build looks at the clock when nothing else asked.</summary>
     public static readonly TimeSpan Look = TimeSpan.FromSeconds(1);
 
+    /// <summary>How often a page that shows no clock word is looked at when nothing else asked: a node event, an ask or the fleet's look wakes it sooner.</summary>
+    public static readonly TimeSpan NoClockLook = TimeSpan.FromSeconds(5);
+
     /// <summary>How often the fleet's makeup is looked at (grants are a file, the LAN a listener).</summary>
     public static readonly TimeSpan FleetLook = TimeSpan.FromSeconds(5);
 
@@ -51,6 +54,22 @@ internal sealed class PageBuilder<TSurface>
     });
 
     private IReadOnlyDictionary<string, long>? _tokensSeen;
+
+    // How often the clock words of the page last built turn over (null: it shows none), and the turn last declared to the frame schedule.
+    private TimeSpan? _turn;
+    private bool _turnKnown;
+
+    /// <summary>
+    /// Declares how often the shown page's clock words turn over, as the frame schedule's time-driven interval (null: none; pilot #1443). Called on the
+    /// builder's thread when the page's turn changes. The schedule stretches it by what a full frame costs.
+    /// </summary>
+    public Action<TimeSpan?>? DeclareTimeDriven { get; set; }
+
+    /// <summary>
+    /// The interval the frame schedule last drew a time-driven frame at, once stretched for cost (null before one was drawn). An idle page is built no
+    /// more often than it is drawn, so its look follows this and not the bare second.
+    /// </summary>
+    public Func<TimeSpan?>? Pace { get; set; }
 
     private Tuple<FleetPages, FleetScreen>? _built;
     private Tuple<FleetPages, FleetScreen>? _latest;
@@ -162,7 +181,7 @@ internal sealed class PageBuilder<TSurface>
                     var tokensMoved = !ReferenceEquals(tokens, _tokensSeen);
                     var moved = version != seenVersion || tokensMoved;
                     // What is next due: an ask at the least gap, a delta at the gap, nothing at the once-a-second look.
-                    var due = builtAt + (asked ? MinGap : moved ? Gap : Look);
+                    var due = builtAt + (asked ? MinGap : moved ? Gap : IdleWait());
                     if (due > now)
                     {
                         await WaitAsync(due);
@@ -185,7 +204,7 @@ internal sealed class PageBuilder<TSurface>
                     // what it allocated (DE1, 2026-10-30).
                     var shownPage = (PilotPage)Volatile.Read(ref _wanted);
                     if (!asked && !moved && FrameWatch.Whole(shownPage) && Latest is { } last && last.Item1.Cards.Merged.Count == 0
-                        && _frameWatch.Drawn(ask, FrameWatch.Fingerprint(last.Item1, last.Item2, now, shownPage, version, Header(), told: _chrome.Ideas.ToldAt())))
+                        && _frameWatch.Drawn(ask, FrameWatch.Split(last.Item1, last.Item2, now, shownPage, version, Header(), told: _chrome.Ideas.ToldAt()).Whole))
                     {
                         Looked?.Invoke(false);
                         continue;
@@ -211,13 +230,34 @@ internal sealed class PageBuilder<TSurface>
                     }
                     var made = Tuple.Create(pages, fleetScreen);
                     Volatile.Write(ref _latest, made);
-                    var worth = _frameWatch.WorthAFrame(ask, FrameWatch.Fingerprint(pages, fleetScreen, now, (PilotPage)Volatile.Read(ref _wanted), version, Header(),
-                        FrameWatch.LanLine(_chrome.Flights.Lan, now), _chrome.Ideas.ToldAt()));
+                    var wantedPage = (PilotPage)Volatile.Read(ref _wanted);
+                    var lan = FrameWatch.LanLine(_chrome.Flights.Lan, now);
+                    var told = _chrome.Ideas.ToldAt();
+                    var shown = FrameWatch.Split(pages, fleetScreen, now, wantedPage, version, Header(), lan, told);
+                    var worth = _frameWatch.Judge(ask, shown,
+                        () => FrameWatch.Fingerprint(pages, fleetScreen, now, wantedPage, version, Header(withLight: false), lan, told));
+                    if (!_turnKnown || _turn != shown.Turn)
+                    {
+                        (_turn, _turnKnown) = (shown.Turn, true);
+                        DeclareTimeDriven?.Invoke(shown.Turn);
+                    }
+                    _feed.ClockGrain = IdleLook();
                     _frameWatch.Built(_time.GetElapsedTime(buildStarted));
-                    if (worth || tokensMoved)
+                    if (worth == FrameWatch.Worth.Frame || tokensMoved)
                     {
                         Volatile.Write(ref _built, made);
                         _askFrame(FrameCause.Build);
+                    }
+                    else if (worth == FrameWatch.Worth.TimeDriven)
+                    {
+                        // Only a clock word turned over: the build is Latest, which the next frame draws, and that frame is the schedule's, at the interval its
+                        // cost pacing allows (declared above). Built stays, since a new Built owes a frame at once; the ask is counted for the frame line.
+                        _askFrame(FrameCause.TimeDriven);
+                    }
+                    else if (worth == FrameWatch.Worth.LightOnly)
+                    {
+                        // Only the update light's phase turned over: the frame repaints its glyph and nothing else (it is not a new build, so Built stays).
+                        _askFrame(FrameCause.Light);
                     }
                     Looked?.Invoke(true);
                 }
@@ -247,19 +287,59 @@ internal sealed class PageBuilder<TSurface>
         }
     }
 
-    private long Header() => FrameWatch.Header(_chrome.Home.Maintenance, _chrome.Autopilot.On, _feed.NewerInstalled, _chrome.Nodes, FrameWatch.Light(_chrome.About, _lightShown()), _chrome.Home.Reboot);
+    // How long an idle builder sleeps between looks: the clock words' pace (IdleLook), but no longer than the fleet look (the grants file and the LAN listener
+    // are looked at when a build is due), and no longer than a second while the update light shows, since its phase reaches the screen only through the
+    // builder's header read and turns every second.
+    private TimeSpan IdleWait()
+    {
+        var wait = IdleLook();
+        if (wait > FleetLook)
+        {
+            wait = FleetLook;
+        }
+        return wait > Look && _lightShown() is not null ? Look : wait;
+    }
+
+    // How long an idle builder sleeps: the page's clock words turn over at _turn, stretched to the interval the frame schedule draws time-driven frames at,
+    // so a page is built no more often than it is drawn; a page with no clock word is looked at every NoClockLook. Before the first build, the bare Look.
+    private TimeSpan IdleLook()
+    {
+        if (!_turnKnown)
+        {
+            return Look;
+        }
+        if (_turn is not { } turn)
+        {
+            return NoClockLook;
+        }
+        return Pace?.Invoke() is { } paced && paced > turn ? paced : turn;
+    }
+
+    private long Header(bool withLight = true) => FrameWatch.Header(_chrome.Home.Maintenance, _chrome.Autopilot.On, _feed.NewerInstalled, _chrome.Nodes, withLight ? FrameWatch.Light(_chrome.About, _lightShown()) : null, _chrome.Home.Reboot);
 
     // Sleeps until a signal, or the deadline passes on the builder's clock, or the builder ends; the one token a signal leaves is taken.
     private async Task WaitAsync(DateTimeOffset deadline)
     {
-        var left = deadline - _time.GetUtcNow();
-        if (left <= TimeSpan.Zero)
-        {
-            return;
-        }
-        using var due = new CancellationTokenSource(left, _time);
+        using var due = new CancellationTokenSource(Timeout.InfiniteTimeSpan, _time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(due.Token, _stop);
-        // The clock may have moved past the deadline between reading it and arming the timer, which a timer armed by a delay would then miss.
+        // The timer is armed for what is left on the builder's clock at the moment it is read; if the clock moved between that read and the arming (a fake clock
+        // advanced by a test), the timer would be late by what it moved, and a deadline the clock then reaches would never fire it. So the arming is repeated when
+        // the clock moved across it (at most three times: a real clock always moves a little, which is a timer late by microseconds and no more), and a deadline
+        // already passed returns at once.
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var now = _time.GetUtcNow();
+            var left = deadline - now;
+            if (left <= TimeSpan.Zero)
+            {
+                return;
+            }
+            due.CancelAfter(left);
+            if (_time.GetUtcNow() == now)
+            {
+                break;
+            }
+        }
         if (_time.GetUtcNow() >= deadline)
         {
             return;

@@ -212,6 +212,11 @@ internal sealed class PilotChrome<TSurface>
             Show(PilotPage.Ideas);
             Ideas.ShowIdea(idea);
         };
+        // Where the window paints what repaints alone (the update light, the toasts, the strip, a lit card): every page and the layers report to it.
+        foreach (PilotWidgetBase<TSurface> painter in new PilotWidgetBase<TSurface>[] { Sessions, Flights, Jobs, Fleet, Settings, Repos, PullRequests, Chat, Cards, Ideas, Spend, Designs })
+        {
+            painter.Boxes = Boxes;
+        }
         // Every page reports the nodes it arranged to the one text check, under the name of what it shows now.
         Sessions.Arranged = nodes => TextCheck.Observe(Sessions.Transcript.Line is null ? "sessions" : "transcript", nodes, LayoutScale);
         Flights.Arranged = nodes => TextCheck.Observe(
@@ -229,9 +234,11 @@ internal sealed class PilotChrome<TSurface>
         Designs.Arranged = nodes => TextCheck.Observe(Designs.OpenId is null ? "designs" : "design page", nodes, LayoutScale);
         Notifications.OpenPage = () => Show(PilotPage.Notifications);
         NotificationsPage = new NotificationsView<TSurface>(renderer) { Host = Notifications, Gallery = sessions.Gallery };
+        NotificationsPage.Boxes = Boxes;
         NotificationsPage.Arranged = nodes => TextCheck.Observe("notifications", nodes, LayoutScale);
         Tooltips = new TooltipLayer<TSurface>(renderer);
         NotificationsLayer = new NotificationsLayer<TSurface>(renderer);
+        NotificationsLayer.Boxes = Boxes;
         NotificationsLayer.Arranged = nodes => TextCheck.Observe("toast", nodes, LayoutScale);
         More = new RailMoreMenu<TSurface>(renderer);
         Viewer = new AttachmentViewer<TSurface>(renderer, sessions.Gallery);
@@ -239,6 +246,7 @@ internal sealed class PilotChrome<TSurface>
         Notifications.CardButtons = ToastButtons;
         Notifications.CardPage = (card, node) => () => WholeCard(card, node);
         Notifications.EventCard = Cards.EventCard;
+        Notifications.EndRows = Cards.EndPageRows;
         NotificationsPage.Drawing = Cards.Lists.BeginFrame;
         Cards.PageRepeats = () => Notifications.PageRepeats;
         Cards.PageGrid = () => Notifications.PageGrid;
@@ -258,6 +266,7 @@ internal sealed class PilotChrome<TSurface>
         Repos.OnPullRequest = OpenPullRequest;
         Repos.OnPullRequests = OpenRepoPullRequests;
         Home = new HomeView<TSurface>(renderer);
+        Home.Boxes = Boxes;
         Home.Arranged = nodes => TextCheck.Observe("home", nodes, LayoutScale);
         // The Designs page's fields (the brief box, the chat with the designer) take text through the same router, as the chat's box does.
         sessions.ShareWith(Flights, Repos, PullRequests, Jobs, Fleet, Settings, Cards, Chat, Designs, Designs.Chat, More, Ideas);
@@ -649,6 +658,9 @@ internal sealed class PilotChrome<TSurface>
     /// <summary>Whether the last frame drew the cards panel: the For you bar is open and has something to show.</summary>
     public bool ShowsCards { get; private set; }
 
+    /// <summary>Where the last frame painted the toasts, the strip, the update light and a lit card: the rectangles the frame schedule narrows to (pilot #1443).</summary>
+    public PaintedBoxes Boxes { get; } = new();
+
     /// <summary>The Notifications page: the library's list frame over the bar's feed.</summary>
     public NotificationsView<TSurface> NotificationsPage { get; }
 
@@ -852,6 +864,12 @@ internal sealed class PilotChrome<TSurface>
 
     /// <summary>The toasts, the edge strip and the open bar's header, painted over the page.</summary>
     public NotificationsLayer<TSurface> NotificationsLayer { get; }
+
+    // The window's own arrangement, kept between frames (PIL1443): see Render.
+    private readonly KeptPart<(NotificationsKey Frame, float Rail)> _windowKept = new(KeptPartName.Window);
+
+    /// <summary>How many times the window's arrangement was built, for the tests of the kept chrome.</summary>
+    internal int WindowBuilds => _windowKept.Builds;
 
     /// <summary>Where the last frame put the page (in surface pixels), as the chrome's own layout arranged it; null before a frame or where the cards panel stands in its place.</summary>
     internal RectF32? PageBounds { get; private set; }
@@ -1842,6 +1860,34 @@ internal sealed class PilotChrome<TSurface>
     private string? _emojiFont;
 
     /// <summary>
+    /// Fits the chrome's fixed words, which every page's first frame would otherwise fit as part of the rail's 30 ms (PIL1443): the rail's glyphs in the
+    /// emoji face, the header's switches, the play choices and the panel's heading. The renderer keeps what it measured by face, size and text, so the first
+    /// frame finds each one. Called by the host once the font and the scale are set, before the first frame, on the thread that draws (a measure waits on
+    /// nothing); a word that changes with the data (a count, a page's name) is not here.
+    /// </summary>
+    public void MeasureFixedWords()
+    {
+        var glyphSize = Rail.Scale.ToSurface(RailIconSize);
+        var emoji = _emojiFont ?? FontPath;
+        foreach (var (_, icon, _, _, _) in Pages)
+        {
+            _renderer.MeasureText(icon, emoji, glyphSize);
+            // A glyph with a text presentation (the aeroplane) is drawn in the UI face, not the emoji one.
+            _renderer.MeasureText(icon, FontPath, glyphSize);
+        }
+        foreach (var glyph in new[] { JobFailedGlyph, "\U0001F4A1" })
+        {
+            _renderer.MeasureText(glyph, emoji, glyphSize);
+        }
+        var small = Rail.Scale.ToSurface(12f);
+        foreach (var word in new[] { NightSwitch.Label, AutopilotSwitch.Label, "?", PlayChoices.Label(PlayChoice.InPlay), PlayChoices.Label(PlayChoice.Planned), PlayChoices.Label(PlayChoice.Everything), "Planned 0" })
+        {
+            _renderer.MeasureText(word, FontPath, small);
+        }
+        _renderer.MeasureText("Nothing waits on you", FontPath, Rail.Scale.ToSurface(16f));
+    }
+
+    /// <summary>
     /// The colour emoji face for every view the chrome holds: the rail's glyphs, the count icons of the Flights and Background tasks headers, a landed
     /// card's 🛬, a node's 🔧 and the ? card's marks. It is the same in both palettes: a colour glyph is recoloured at night into the night reds
     /// (<see cref="Palette.ColorGlyphTint"/>, set on the renderer by <see cref="Palette.Use{T}(NightSwitch?, Renderer{T})"/>), not left out.
@@ -1896,6 +1942,8 @@ internal sealed class PilotChrome<TSurface>
         _flightsNow = flights ?? _flightsNow;
         TextCheck.Window = ((int)MathF.Round(bounds.Width), (int)MathF.Round(bounds.Height));
         _items.Clear();
+        // What this frame paints is noted again as it paints (PaintedBoxes): a box not painted now is not one a cause may name.
+        Boxes.BeginFrame();
         // The feed's clock: the window's own when one is set (the pages are built only when something changed, so their AsOf can stand still
         // while a toast counts down), else the snapshot's.
         var feedNow = Clock?.Invoke() ?? screen.AsOf;
@@ -1978,6 +2026,7 @@ internal sealed class PilotChrome<TSurface>
         Cards.OnChatPage = Page == PilotPage.Chat;
         // An idea's id in a card or a Handled line leads to the idea, or to its flight once planned.
         Cards.IdeaLinks = (ideas ?? IdeasScreen.Empty).LinksIn;
+        Cards.KeyContext = new PanelContext(screen, _flightsNow);
         // The bar has a panel when there is something to show (the sessions table needs the width more than an empty "nothing waits on you"),
         // and shows it while it is open; collapsed, the edge strip is all there is.
         // The Notifications page is the whole list, so the open bar over its right side would only repeat it and cover its header.
@@ -2010,10 +2059,17 @@ internal sealed class PilotChrome<TSurface>
         // The page is laid out over the whole content; an open bar is laid over its right side, or docked beside it (the page then has what is left), so the
         // page is the same size collapsed and over. A docked bar a narrow window cannot afford opens over the page; the frame takes the toast rule from the page.
         Layout.Node Frame() => Notifications.Frame(Layout.Builder.Fill(key: PageKey).Stretch(), hasPanel ? Layout.Builder.Fill(key: CardsKey).Stretch() : null, Page);
-        var tree = Layout.Builder.HStack(Layout.Builder.Fill(key: RailKey).ColW(RailWidth), Frame().Stretch());
-        var measure = new PixelMeasureContext<TSurface>(_renderer, FontPath, LayoutScale);
-        var window = new Rect<float>(bounds.X, bounds.Y, bounds.Width, bounds.Height);
-        var arranged = Layout.Engine.Arrange(tree.Stretch(), window, measure);
+        // Kept between frames (PIL1443): the window's arrangement is built again only when what Frame reads moves (the bar's key), the rail's width, the bounds,
+        // the scale or the palette. While a card's press is with the node (its marks lapse on timers) or a card is lit, a toast's body can change with no key
+        // moving, so the frame is built and nothing is kept.
+        var frameKey = Notifications.KeyFor(Page, hasPanel, (Cards.Presses.RefusedState, Cards.DismissedState));
+        var quiet = Cards.Presses.Quiet && Cards.HighlightedCard is null && !Cards.Links.NoticeShown;
+        var arranged = _windowKept.Get((frameKey, RailWidth), quiet, bounds, new DesignScale(LayoutScale), FontPath, () =>
+        {
+            var tree = Layout.Builder.HStack(Layout.Builder.Fill(key: RailKey).ColW(RailWidth), Frame().Stretch());
+            var measure = new PixelMeasureContext<TSurface>(_renderer, FontPath, LayoutScale);
+            return Layout.Engine.Arrange(tree.Stretch(), new Rect<float>(bounds.X, bounds.Y, bounds.Width, bounds.Height), measure);
+        });
         var stages = FrameStages.Current;
         PageBounds = CardsBounds = null;
         RectF32? cardsRect = null;
@@ -2117,7 +2173,7 @@ internal sealed class PilotChrome<TSurface>
         if (side.Width > 0f)
         {
             var layerStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-            NotificationsLayer.Render(Frame(), side);
+            NotificationsLayer.Render(frameKey, quiet, Frame, side);
             stages?.Record(FrameStage.Layer, FrameStages.Since(layerStarted));
             // The pointer on a fading toast stops its countdown (the library's rule; the layer has just registered the toasts).
             Notifications.Hover(Pointer is { } at && Gallery.Viewing is null ? NotificationsLayer.HitTest(at.X, at.Y) : null);

@@ -24,10 +24,77 @@ internal sealed class TooltipLayer<TSurface>(Renderer<TSurface> renderer) : Pixe
     public void Render(TooltipRequest? request, RectF32 window)
     {
         BeginFrame();
+        LastBox = null;
         if (request is { } due)
         {
-            RenderLayout(Tree(due, FontPath is { Length: > 0 } font ? text => Renderer.MeasureText(text.AsSpan(), font, Style.FontSize).Width : null), window);
+            var (arranged, box) = Arrange(due, window);
+            LastBox = box;
+            PaintLayout(arranged, MeasureContext());
         }
+    }
+
+    /// <summary>How many times the tooltip's tree was built and arranged: once per tooltip and window, however many of <see cref="Changed"/> and <see cref="Render"/> read it.</summary>
+    internal int Arrangements { get; private set; }
+
+    // What the last arrangement was made for: the request's words, anchor and side, the window, and what the tree reads besides (the palette, the font, the scale).
+    private readonly record struct ArrangedFor(string Text, RectF32 Anchor, object Side, RectF32 Window, Palette Palette, string? Font, object? Scale);
+
+    private ArrangedFor? _arrangedFor;
+    private System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> _arranged = [];
+    private RectF32? _arrangedBox;
+
+    // The tooltip's arranged tree and its box, built and arranged once for one request in one window: the frame that shows it asks Changed for the box to
+    // repaint and then Render paints it, and each arranged it again before (R1.4, PIL1443).
+    private (System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> Arranged, RectF32? Box) Arrange(TooltipRequest due, RectF32 window)
+    {
+        var key = new ArrangedFor(due.Text, due.Anchor, due.Side, window, Palette.Current, FontPath, Scale);
+        if (_arrangedFor != key)
+        {
+            _arranged = ArrangeLayout(Tree(due, Measure()), window);
+            _arrangedBox = BoxOf(_arranged, window);
+            _arrangedFor = key;
+            Arrangements++;
+        }
+        return (_arranged, _arrangedBox);
+    }
+
+    /// <summary>Where the last frame painted the tooltip (a rectangle with its border), or null when it painted none.</summary>
+    internal RectF32? LastBox { get; private set; }
+
+    /// <summary>
+    /// What the frame that shows <paramref name="request"/> (the tooltip falling due) or hides it (null) changes: the box the last frame painted
+    /// and the box the tooltip will take, joined, so the frame repaints what it leaves as well as what it reaches. Null when either box is not
+    /// known, and then the frame is full.
+    /// </summary>
+    internal RectF32? Changed(TooltipRequest? request, RectF32 window)
+    {
+        RectF32? next = null;
+        if (request is { } due)
+        {
+            if (Arrange(due, window).Box is not { } box)
+            {
+                return null;
+            }
+            next = box;
+        }
+        return PaintedBoxes.Union(LastBox, next);
+    }
+
+    private Func<string, float>? Measure() => FontPath is { Length: > 0 } font ? text => Renderer.MeasureText(text.AsSpan(), font, Style.FontSize).Width : null;
+
+    // The tooltip's own box among the arranged nodes: every node smaller than the window (the tree's root may be the window-sized layer the box is
+    // anchored in), joined, padded for the border; null when none is smaller.
+    private static RectF32? BoxOf(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> arranged, RectF32 window)
+    {
+        RectF32? box = null;
+        foreach (var a in arranged)
+        {
+            if (a.Bounds.Width * a.Bounds.Height < window.Width * window.Height * 0.98f && a.Bounds.Width > 0 && a.Bounds.Height > 0)
+            {
+                box = PaintedBoxes.Union(box, new RectF32(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height));
+            }
+        }
+        return box is { } found ? PaintedBoxes.Pad(found) : null;
     }
 
     /// <summary>

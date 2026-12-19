@@ -4,7 +4,8 @@ using Pilot.Ui;
 namespace Pilot.Buddy;
 
 /// <summary>What the GPU draws for one frame: the scene's inputs, so the surface needs no model.</summary>
-internal sealed record BuddyFrame(BuddyPalette Palette, BuddyView View, int Corner, float CatSize);
+/// <param name="Changed">The one rectangle this frame repaints, in the window's pixels (the cat's box, for a frame owed to its breath, blink or animation alone); null repaints the whole window.</param>
+internal sealed record BuddyFrame(BuddyPalette Palette, BuddyView View, int Corner, float CatSize, RectF32? Changed = null);
 
 /// <summary>The window side of one turn of the buddy's loop: what <see cref="BuddyStage"/> asks of the real window, so a test drives the same steps with a fake one (no SDL, no GPU).</summary>
 internal interface IBuddySurface
@@ -110,9 +111,9 @@ internal sealed class BuddyStage(
             }
             policy.Redraw();
         }
-        if (policy.NeedsFrame())
+        if (policy.Need() is var need and not BuddyFrameNeed.None)
         {
-            DrawFrame();
+            DrawFrame(catOnly: need == BuddyFrameNeed.CatOnly);
         }
         else if (_pendingMove is { } move)
         {
@@ -127,7 +128,8 @@ internal sealed class BuddyStage(
     /// reaches the shape (the last one is kept, nothing is drawn inside it); the click-through style changes after the frame is presented; a window move waiting
     /// for this frame happens after it when it is empty, and otherwise after an empty frame is presented, so a move never shows an old or a not yet placed frame.
     /// </summary>
-    public void DrawFrame()
+    /// <param name="catOnly">The frame is owed to the cat's own motion alone: it repaints the cat's box and keeps every other pixel (never with a window move waiting or an empty silhouette, which are full).</param>
+    public void DrawFrame(bool catOnly = false)
     {
         var view = BuddyScene.ViewOf(model) with { BadgeWhileWalking = !settings().IsFree };
         var corner = _sceneCorner;
@@ -172,13 +174,27 @@ internal sealed class BuddyStage(
             {
                 SetShape(mask);
             }
-            surface.Present(new BuddyFrame(colours, view, corner, catSize));
+            // The cat stands in its box whatever it does: the breath moves its body, the blink its eyes, and the box is what the CPU pass laid out.
+            RectF32? changed = catOnly && move is null && !empty ? CatBox(layout) : null;
+            surface.Present(new BuddyFrame(colours, view, corner, catSize, changed));
             SetClickThrough(BuddySilhouette.PassesClicks(geo, model.Current is null, settings().ClicksPassThrough));
             move?.Invoke();
         });
         // Anything the warm-up missed was skipped this frame and the atlas says so: draw the same state again, a bounded number of times.
         policy.AtlasSettled(surface.AtlasDirty);
     }
+
+    // The cat's box in the window's pixels: its width and the height down to the cushion's bottom, at the scene's cat scale, padded so the ink of a
+    // pose that leans past its own box (the breath lifts the body) is repainted too.
+    private static RectF32 CatBox(SceneLayout layout)
+    {
+        var scale = layout.CatScale > 0 ? layout.CatScale : layout.Scale;
+        var pad = CatBoxPad * layout.Scale;
+        return new RectF32(layout.CatX - pad, layout.CatY - pad, (GrumpCat.Width + 4) * scale + 2 * pad, (GrumpCat.CushionY + GrumpCat.CushionHeight) * scale + 2 * pad);
+    }
+
+    /// <summary>The room, in design units, added on every side of the cat's box.</summary>
+    internal const float CatBoxPad = 12f;
 
     private void SetClickThrough(bool through)
     {

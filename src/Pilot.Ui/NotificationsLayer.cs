@@ -12,10 +12,26 @@ namespace Pilot.Ui;
 /// </summary>
 internal sealed class NotificationsLayer<TSurface>(Renderer<TSurface> renderer) : PilotWidgetBase<TSurface>(renderer)
 {
+    // Kept between frames (PIL1443): the frame is built again only when what NotificationsHost.Frame reads moves (its key), the area, the scale or the palette.
+    private readonly KeptPart<NotificationsKey> _kept = new(KeptPartName.Layer);
+
+    /// <summary>How many times the layer's tree was built.</summary>
+    internal int Builds => _kept.Builds;
+
+    /// <summary>
+    /// Paints the frame <paramref name="frame"/> builds in <paramref name="area"/>, from the kept arrangement while <paramref name="key"/> stands. <paramref name="keepable"/> is
+    /// false while a toast's card buttons could change with a press's own timers (a built tree is then not kept).
+    /// </summary>
+    public void Render(in NotificationsKey key, bool keepable, Func<Layout.Node> frame, RectF32 area)
+    {
+        BeginFrame();
+        Boxes?.TakeLayer(RenderKept(_kept, key, keepable, area, frame));
+    }
+
     /// <summary>Paints <paramref name="frame"/> in <paramref name="area"/>, the content right of the rail.</summary>
     public void Render(Layout.Node frame, RectF32 area)
     {
         BeginFrame();
-        RenderLayout(frame, area);
+        Boxes?.TakeLayer(RenderLayout(frame, area));
     }
 }

@@ -26,11 +26,35 @@ public sealed class BuddyFramePolicy(BuddyModel model, Func<long> version, Func<
         (model.Current, model.Waiting.Count, model.GrumpyFace, model.Mood, model.BreathPose, version(), contentKey(), model.BadgeCount, model.Phase, model.AnimFrame);
 
     /// <summary>Whether what the scene shows differs from the last drawn frame. The first ask is yes: nothing was drawn.</summary>
-    public bool NeedsFrame()
+    public bool NeedsFrame() => Need() != BuddyFrameNeed.None;
+
+    /// <summary>
+    /// What the frame owed is: <see cref="BuddyFrameNeed.None"/> when the scene shows what was drawn, <see cref="BuddyFrameNeed.CatOnly"/> when
+    /// only the cat's own motion differs (a breath, a blink or an animation frame, with the cat standing where it was: nothing else moved, so the
+    /// frame repaints the cat's box alone), else <see cref="BuddyFrameNeed.Full"/>: a card, a hover, a typed letter, a notice, a mood, the first
+    /// frame and every frame after a redraw were asked for. Counts the ask like <see cref="NeedsFrame"/>.
+    /// </summary>
+    public BuddyFrameNeed Need()
     {
         Interlocked.Increment(ref _asks);
         // A cat hidden in a remote session draws nothing, whatever changed: the first frame after it shows again compares with the last drawn.
-        return hidden?.Invoke() != true && _drawn != Now();
+        if (hidden?.Invoke() == true)
+        {
+            return BuddyFrameNeed.None;
+        }
+        var now = Now();
+        if (_drawn is not { } drawn)
+        {
+            return BuddyFrameNeed.Full;
+        }
+        if (drawn == now)
+        {
+            return BuddyFrameNeed.None;
+        }
+        // The cat's own motion only: the breath's pose and the animation frame, with the cat present and everything else as drawn.
+        var restAsDrawn = (drawn.Notice, drawn.Waiting, drawn.Grumpy, drawn.Mood, drawn.Version, drawn.Key, drawn.Badge, drawn.Away)
+            == (now.Notice, now.Waiting, now.Grumpy, now.Mood, now.Version, now.Key, now.Badge, now.Away);
+        return restAsDrawn && now.Away == AwayPhase.Present ? BuddyFrameNeed.CatOnly : BuddyFrameNeed.Full;
     }
 
     /// <summary>Forgets what was drawn, so the next ask is yes: the window was hidden and is shown again, and must show the scene.</summary>
@@ -92,6 +116,19 @@ public sealed class BuddyFramePolicy(BuddyModel model, Func<long> version, Func<
         draw();
         Drawn(Stopwatch.GetElapsedTime(start));
     }
+}
+
+/// <summary>What the buddy owes the desk now (<see cref="BuddyFramePolicy.Need"/>).</summary>
+public enum BuddyFrameNeed
+{
+    /// <summary>The scene shows what was drawn: no frame.</summary>
+    None,
+
+    /// <summary>The cat's breath, blink or animation frame moved and nothing else: a frame of the cat's box alone.</summary>
+    CatOnly,
+
+    /// <summary>Anything else, and the first frame: the whole window.</summary>
+    Full,
 }
 
 /// <summary>

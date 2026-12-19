@@ -52,6 +52,17 @@ internal sealed class FrameStages
 
     private readonly long[] _ticks = new long[Count];
 
+    /// <summary>How many kept parts there are.</summary>
+    public static readonly int KeptCount = Enum.GetValues<KeptPartName>().Length;
+
+    private readonly int[] _builds = new int[KeptCount];
+
+    /// <summary>A kept chrome part was built this frame (<see cref="KeptPart{TKey}"/>).</summary>
+    public void CountBuild(KeptPartName part) => _builds[(int)part]++;
+
+    /// <summary>How many times <paramref name="part"/> was built in the frame in hand.</summary>
+    public int BuildsOf(KeptPartName part) => _builds[(int)part];
+
     // The arrange and paint of every RenderLayout since the last TakeLayout: the chrome takes them around the page alone.
     private long _arrangeTicks;
     private long _paintTicks;
@@ -66,6 +77,7 @@ internal sealed class FrameStages
     public void Clear()
     {
         Array.Clear(_ticks);
+        Array.Clear(_builds);
         _arrangeTicks = _paintTicks = 0;
     }
 

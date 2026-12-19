@@ -42,6 +42,48 @@ public partial class FrameWatchTests
     }
 
     [Fact]
+    public void The_frame_line_says_how_many_frames_were_narrowed_and_what_share_of_the_window_they_repainted()
+    {
+        // 9 narrowed frames of 20,000 pixels each against a 2,000,000 pixel window: each repainted 1% of it.
+        var log = new Capture();
+        var watch = new FrameWatch(log, lineEvery: TimeSpan.Zero) { Narrowing = () => new NarrowedFrames(3, 9, 9 * 20_000, 2_000_000) };
+        watch.Asked(FrameCause.Tooltip);
+        watch.Asked(FrameCause.Light);
+        watch.Frame(TimeSpan.FromMilliseconds(2), PilotPage.Home, () => "x");
+
+        var line = log.Lines.Single().Message;
+        line.ShouldContain("frames full 3, narrowed 9 (each repainted 1% of the window)");
+        line.ShouldContain("asked by tooltip 1, light 1");
+        line.IndexOf("frames full", StringComparison.Ordinal).ShouldBeLessThan(line.IndexOf("asked by", StringComparison.Ordinal), "the counts stand beside the asks, before them");
+    }
+
+    [Fact]
+    public void The_frame_line_says_only_full_frames_when_none_was_narrowed_and_nothing_when_none_was_drawn()
+    {
+        new NarrowedFrames(5, 0, 0, 2_000_000).Say().ShouldBe("frames full 5, narrowed 0");
+        new NarrowedFrames(0, 0, 0, 2_000_000).Say().ShouldBeNull();
+        new NarrowedFrames(0, 2, 100, 0).Say().ShouldBe("frames full 0, narrowed 2", "a window of no size has no share to say");
+
+        var log = new Capture();
+        var watch = new FrameWatch(log, lineEvery: TimeSpan.Zero);
+        watch.Frame(TimeSpan.FromMilliseconds(2), PilotPage.Home, () => "x");
+        log.Lines.Single().Message.ShouldNotContain("frames full");
+    }
+
+    [Fact]
+    public void A_build_that_moves_only_the_update_light_is_light_only_and_any_other_is_a_frame()
+    {
+        var watch = new FrameWatch(new Capture());
+        watch.Judge(1, 100, () => 7).ShouldBe(FrameWatch.Worth.Frame, "the first build");
+        watch.Judge(1, 100, () => 7).ShouldBe(FrameWatch.Worth.Nothing, "the same again");
+        watch.Judge(1, 101, () => 7).ShouldBe(FrameWatch.Worth.LightOnly, "the phase turned over, the rest as drawn");
+        watch.Judge(1, 102, () => 8).ShouldBe(FrameWatch.Worth.Frame, "something else moved with it");
+        watch.Judge(2, 103, () => 8).ShouldBe(FrameWatch.Worth.Frame, "another page ask is never the light alone");
+        watch.Forget();
+        watch.Judge(2, 104, () => 8).ShouldBe(FrameWatch.Worth.Frame, "nothing is known to have been drawn");
+    }
+
+    [Fact]
     public void The_frame_line_states_the_95th_percentile_beside_the_median_and_90th()
     {
         var log = new Capture();
@@ -230,6 +272,49 @@ public partial class FrameWatchTests
 
         At(PilotPage.Home, 0).ShouldBe(At(PilotPage.Home, 1));
         At(PilotPage.Sessions, 0).ShouldNotBe(At(PilotPage.Sessions, 1));
+    }
+
+    [Fact]
+    public void A_build_whose_only_change_is_a_clock_word_is_time_driven_and_a_data_change_is_a_frame()
+    {
+        var watch = new FrameWatch(new Capture());
+        var fleet = new FleetScreen([], T0);
+        FleetPages Pages(DateTimeOffset now, int tokens = 0)
+        {
+            var row = new SessionRow
+            {
+                Id = "a1b2c3d4", SessionId = "a1b2c3d4-0000-4000-8000-000000000000", Name = "push-it", Kind = SessionKind.Interactive, Cwd = "/r/pilot",
+                Role = SessionRole.AdHoc, State = SessionState.Working, StartedAt = T0 - TimeSpan.FromHours(1), LastResponseAt = T0 - TimeSpan.FromSeconds(5), ContextTokens = tokens, ContextWindow = 200_000, SpendWeighted = 0,
+            };
+            return new FleetPages(new SessionsScreen(SessionLine.Build([row], now), "test", now), new FlightsScreen([], "test", now), new JobsScreen([], "test", now), [], CardsScreen.From([]));
+        }
+        Fingerprints At(int seconds, int tokens = 0) => FrameWatch.Split(Pages(T0 + TimeSpan.FromSeconds(seconds), tokens), fleet, T0 + TimeSpan.FromSeconds(seconds), PilotPage.Sessions);
+
+        var first = At(0);
+        first.Turn.ShouldBe(TimeSpan.FromSeconds(1), "the last response is shown in seconds");
+        watch.Judge(1, first, () => 7).ShouldBe(FrameWatch.Worth.Frame);
+        watch.Judge(1, At(1), () => 7).ShouldBe(FrameWatch.Worth.TimeDriven, "only the 'ago' turned over");
+        At(1).Data.ShouldBe(At(2).Data);
+        At(1).Clock.ShouldNotBe(At(2).Clock);
+        watch.Judge(1, At(2, tokens: 500), () => 8).ShouldBe(FrameWatch.Worth.Frame, "the data moved with the clock: drawn at once");
+        watch.Judge(2, At(3, tokens: 500), () => 8).ShouldBe(FrameWatch.Worth.Frame, "another page ask is never time-driven");
+    }
+
+    [Fact]
+    public void A_page_showing_no_clock_word_has_no_turn_and_the_whole_fingerprint_is_the_old_one()
+    {
+        var fleet = new FleetScreen([], T0);
+        var pages = new FleetPages(new SessionsScreen(SessionLine.Build([], T0), "test", T0), new FlightsScreen([], "test", T0), new JobsScreen([], "test", T0), [], CardsScreen.From([]));
+        var split = FrameWatch.Split(pages, fleet, T0, PilotPage.Chat);
+        split.Turn.ShouldBeNull();
+        split.Whole.ShouldBe(FrameWatch.Fingerprint(pages, fleet, T0, PilotPage.Chat));
+    }
+
+    [Fact]
+    public void The_frame_line_says_the_time_driven_frames_and_the_interval_cost_stretched_them_to()
+    {
+        new NarrowedFrames(3, 0, 0, 2_000_000, 12, TimeSpan.FromSeconds(2)).Say().ShouldBe("frames full 3, narrowed 0, time-driven 12 at 2 s");
+        new NarrowedFrames(3, 0, 0, 2_000_000).Say().ShouldBe("frames full 3, narrowed 0", "none time-driven, nothing said of them");
     }
 
     private static FleetPages Busy(DateTimeOffset lastResponse, params CardRow[] cards)

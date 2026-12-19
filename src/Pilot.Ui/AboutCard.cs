@@ -215,6 +215,9 @@ internal sealed class AboutCard
         return Newer?.Invoke() is { } newer ? Layout.Builder.HStack(Light(newer), help).WithGap(8f).WAuto() : help;
     }
 
+    /// <summary>The action of the update light's hit (written out where the hit is made, which a scan of hand-made buttons reads), whose glyph the frame schedule names as the rectangle of its pulse (<see cref="PaintedBoxes.Light"/>).</summary>
+    internal const string RestartAction = "about:restart";
+
     /// <summary>Whether the light is lit at this moment: on and off a second each, redrawn at least once a second.</summary>
     internal bool Lit => Clock() / 1000 % 2 == 0;
 

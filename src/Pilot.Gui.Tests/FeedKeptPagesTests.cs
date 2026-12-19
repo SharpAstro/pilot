@@ -110,4 +110,23 @@ public sealed class KeptTests
         timeless.Get(null, [list], Build).ShouldBe("built 4");
         timeless.Get(null, [list], Build).ShouldBe("built 4");
     }
+
+    [Fact]
+    public void AGrainOfSecondsBuildsAClockCountingValueNoMoreOftenThanTheGrain()
+    {
+        var kept = new Kept<string>();
+        var builds = 0;
+        var list = new[] { 1 };
+        var at = new DateTimeOffset(2026, 11, 28, 10, 0, 0, TimeSpan.Zero);
+        string Build() => $"built {++builds}";
+        kept.Grain = TimeSpan.FromSeconds(2);
+
+        kept.Get(at, [list], Build).ShouldBe("built 1");
+        kept.Get(at.AddSeconds(1), [list], Build).ShouldBe("built 1", "inside the same two seconds");
+        kept.Get(at.AddSeconds(2), [list], Build).ShouldBe("built 2");
+        kept.Get(at.AddSeconds(2), [new[] { 1 }], Build).ShouldBe("built 3", "a list an event changed is built at once, whatever the grain");
+
+        kept.Grain = TimeSpan.Zero;
+        kept.Grain.ShouldBe(TimeSpan.FromSeconds(1), "a grain is at least a second");
+    }
 }

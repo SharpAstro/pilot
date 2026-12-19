@@ -225,6 +225,28 @@ public sealed class BuddyFramePolicyTests
     }
 
     [Fact]
+    public void ABreathAloneOwesAFrameOfTheCatAndAnythingElseOwesTheWholeWindow()
+    {
+        // SDL244 (pilot #1443): the cat's own motion repaints its box; a mood, a card, a notice and a redraw keep the whole window.
+        var rig = new Rig();
+        rig.Policy.Need().ShouldBe(BuddyFrameNeed.None, "the frame just drawn is what is shown");
+
+        rig.Clock.Advance(TimeSpan.FromSeconds(3));
+        rig.Policy.Need().ShouldBe(BuddyFrameNeed.CatOnly, "the breath stepped and nothing else moved");
+        rig.Draw();
+        rig.Policy.Need().ShouldBe(BuddyFrameNeed.None);
+
+        rig.Policy.Redraw();
+        rig.Policy.Need().ShouldBe(BuddyFrameNeed.Full, "a redraw (a new accent, the window shown again, the atlas filling) says nothing of what moved");
+        rig.Draw();
+
+        // A breath beside a notice is not a breath alone.
+        rig.Model.Tell(Ask());
+        rig.Clock.Advance(TimeSpan.FromSeconds(3));
+        rig.Policy.Need().ShouldBe(BuddyFrameNeed.Full);
+    }
+
+    [Fact]
     public void TheNextWakeIsTheNextBreathAndAnEarlierSnoozeEndWinsOverIt()
     {
         var rig = new Rig();

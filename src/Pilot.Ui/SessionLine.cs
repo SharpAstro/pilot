@@ -108,11 +108,22 @@ internal sealed partial record SessionLine
     public bool IsLive => Row.State is SessionState.Working or SessionState.Waiting or SessionState.Idle;
 
     /// <summary>The line as the <c>.rows.txt</c> dump writes it: the fields in the order the row shows them.</summary>
-    public string ToDumpLine()
+    public string ToDumpLine() => ToDumpLine(true);
+
+    /// <summary>The words of the line the clock counts: "last response 3s ago" and the age, which turn over with a second or a minute and nothing else.</summary>
+    public string ClockWords => $"{LastResponse} | {Age}";
+
+    /// <summary>
+    /// <see cref="ToDumpLine()"/>, or with <paramref name="clock"/> false the line without <see cref="ClockWords"/>: what the row says that an event changed
+    /// (the time-driven split of pilot-gui's frame fingerprint, pilot #1443).
+    /// </summary>
+    public string ToDumpLine(bool clock)
     {
         var detail = WaitingFor ?? EndedBecause;
         var state = detail is null ? State : $"{State} ({detail})";
-        var line = string.Join(" | ", Role, ShownName, Model, Context, $"last response {LastResponse}", state, $"spend {Spend}", $"age {Age}", $"spend/min {SpendPerMinute}");
+        var line = clock
+            ? string.Join(" | ", Role, ShownName, Model, Context, $"last response {LastResponse}", state, $"spend {Spend}", $"age {Age}", $"spend/min {SpendPerMinute}")
+            : string.Join(" | ", Role, ShownName, Model, Context, state, $"spend {Spend}", $"spend/min {SpendPerMinute}");
         if (Compacted is not null)
         {
             line += $" | {Compacted}";

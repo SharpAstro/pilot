@@ -32,6 +32,28 @@ public sealed class TooltipLayerTests
     }
 
     [Fact]
+    public void AFrameThatShowsATooltipArrangesItsTreeOnce()
+    {
+        // The frame asked Changed for the box to repaint and Render then arranged the same tree twice more (R1.4, PIL1443).
+        using var renderer = new RgbaImageRenderer(400, 200);
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        var window = new RectF32(0, 0, 400, 200);
+        var due = new TooltipRequest("COD42's PR #43 is ready to merge", new RectF32(20, 20, 120, 20)) { Side = Layout.DockSide.Bottom };
+
+        chrome.Tooltips.Changed(due, window).ShouldNotBeNull();
+        chrome.Tooltips.Render(due, window);
+        chrome.Tooltips.Arrangements.ShouldBe(1, "the damage and the paint read one arrangement");
+        chrome.Tooltips.LastBox.ShouldNotBeNull();
+
+        chrome.Tooltips.Changed(due, window);
+        chrome.Tooltips.Render(due, window);
+        chrome.Tooltips.Arrangements.ShouldBe(1, "the same tooltip in the same window is not arranged again");
+
+        chrome.Tooltips.Render(due, new RectF32(0, 0, 300, 200));
+        chrome.Tooltips.Arrangements.ShouldBe(2, "another window is");
+    }
+
+    [Fact]
     public void ALongTooltipWrapsInABoxNoWiderThanItsMaximumAndAShortOneIsItsOwnWidth()
     {
         // A card's whole detail, docked left of the panel, was a box as wide as the window with its end cut off (SE1, 2026-10-25).
