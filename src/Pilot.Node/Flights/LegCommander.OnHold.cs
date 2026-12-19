@@ -314,7 +314,8 @@ public sealed partial class LegCommander
                 throw new FlightException($"{flight.Code} stays on hold: {PilotMarks.Hold} could not be taken off {flight.Item.Noun} ({ex.Message}); take it off there and the repo sweep releases the flight");
             }
         }
-        Record(flight.Code, f => f with { OnHold = null });
+        var offHoldAt = time.GetUtcNow();
+        Record(flight.Code, f => f with { OnHold = null, OffHoldAt = offHoldAt });
         // The release lifts JobRunner.FlightHold: its queued jobs (a leg's check) look again at once.
         flights.PumpJobs?.Invoke();
         var said = $"released by {by}{(why.Length > 0 ? $": {why}" : "")}";
