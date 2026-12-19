@@ -409,6 +409,7 @@ public sealed class NoModelReviewTests : ReviewTestsBase
         var checks = await NoModelPr("82", NoResetLog);
         // A rerun is running, and its due time (from its last end) is long past when the card is first raised.
         RunIs(ReviewRun, 2, completed: false);
+        _github.ServeLogOfRunsStillGoing = true; // stands for the attempt 1 log the node read before the rerun began
         _clock.Advance(TimeSpan.FromDays(3));
         await Look(checks);
 

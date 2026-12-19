@@ -314,6 +314,9 @@ move-failed [Ring]
 moved-away [Handled]
   (no choice names a verb in its raising call)
 
+network-rerun [Handled]
+  (no choice names a verb in its raising call)
+
 next-step [Ring|Handled]
   go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
 
