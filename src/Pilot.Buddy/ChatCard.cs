@@ -20,7 +20,7 @@ public sealed class ChatCard : BuddyCard
     public const int MaxQuestionLines = 3, MaxKeepsLines = 3, MaxAskedLines = 2, MaxRefusalLines = 2;
 
     /// <summary>
-    /// The tallest the answer's scroll area gets, in design pixels (the shared constant the window's size is measured with): about nine lines of 13 px text (160 so the tallest card at Windows' 225% text size still fits a 1440-high work area whole, PIL1746).
+    /// The tallest the answer's scroll area gets, in design pixels (the shared constant the window's size is measured with): about eleven lines of 13 px text.
     /// A shorter answer makes the area only as tall as itself; a longer one fills it and scrolls by whole lines.
     /// </summary>
     public const float AnswerMaxHeight = 200;
