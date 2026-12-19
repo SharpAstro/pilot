@@ -6,7 +6,9 @@
     <!-- One variable for the Codecs repo's packages (Png, Jpeg, Webp), which are published together. CI passes the exact version
          build/codecs_version.py chose (-p:SharpAstroCodecsVersion=4.1.2671, say), the newest one nuget.org serves complete, so a half-served
          push never reaches a restore (pilot #1813); a local build floats on this wildcard. -->
-    <SharpAstroCodecsVersion>4.1.*</SharpAstroCodecsVersion>
+    <!-- 4.4: DIR 14.2 and later are built on Codecs 4.4 (SharpAstro.Png >= 4.4.2831, Raster's ShapeSpans and pixel-centre ellipses), so 4.1 would be a
+         downgrade (NU1605) once pilot takes DIR 14.3 (pilot #2001). Console 7.0 and SdlVulkan 9.2 ask for 4.1 or later. -->
+    <SharpAstroCodecsVersion>4.4.*</SharpAstroCodecsVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
@@ -99,14 +101,16 @@
          fading toast or a pulse repaints only that rectangle; a cause that states none stays a full frame. -->
     <PackageVersion Include="SharpAstro.Console" Version="7.0.3871" />
     <PackageVersion Include="SharpAstro.Console.Debug" Version="7.0.3871" />
-    <!-- DIR 14.1 and SdlVulkan 9.1 bring Renderer.ColorGlyphTint (SharpAstro/.github#33, DIR.Lib#437, SdlVulkan.Renderer#245): a colour emoji recoloured at night. SharpAstro.Fonts 3.1.1741 (GlyphTint) comes in through DIR 14.1, so pilot still pins no Fonts. -->
-    <PackageVersion Include="SharpAstro.DIR" Version="14.1.15821" />
-    <PackageVersion Include="SharpAstro.DIR.Debug" Version="14.1.15821" />
+    <!-- DIR 14.1 and SdlVulkan 9.1 brought Renderer.ColorGlyphTint (SharpAstro/.github#33, DIR.Lib#437, SdlVulkan.Renderer#245): a colour emoji recoloured at night.
+         DIR 14.3 (SharpAstro/.github#35, DIR.Lib#439) puts the tint on the palette (UiPalette.ColorGlyphTint) and hands it over with Renderer.UsePalette, so
+         pilot declares its night reds in its UiPalette and wires no tint itself (pilot #2001). SharpAstro.Fonts 3.1.1741 (GlyphTint) comes in through DIR, so pilot still pins no Fonts. -->
+    <PackageVersion Include="SharpAstro.DIR" Version="14.3.15921" />
+    <PackageVersion Include="SharpAstro.DIR.Debug" Version="14.3.15921" />
     <!-- Pilot.Contracts takes it (PIL1703): HtmlPrototype, a design written in HTML and CSS. -->
-    <PackageVersion Include="SharpAstro.DIR.Html" Version="14.1.15821" />
+    <PackageVersion Include="SharpAstro.DIR.Html" Version="14.3.15921" />
     <!-- Pilot.Gui.Tests takes it (PIL1735): HandMadeTextButtonScan, the shared scan of EveryTextButtonIsABuilderButtonTests (SharpAstro/DIR.Lib#395).
          It rides the DIR.Lib pin above (same version, 11.139). -->
-    <PackageVersion Include="SharpAstro.DIR.Testing" Version="14.1.15821" />
+    <PackageVersion Include="SharpAstro.DIR.Testing" Version="14.3.15921" />
     <PackageVersion Include="SharpAstro.LAN" Version="3.0.*" />
     <!-- SharpAstro.Node and SharpAstro.Node.Hosting are Node.Lib and Node.Lib.Hosting under the org prefix (SharpAstro/.github#20): 2.0 is
          1.6 under the new ids, nothing else changed (the assemblies and the Node.Lib namespaces are the same). LAN.Lib is

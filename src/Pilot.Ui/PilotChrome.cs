@@ -1890,7 +1890,7 @@ internal sealed class PilotChrome<TSurface>
     /// <summary>
     /// The colour emoji face for every view the chrome holds: the rail's glyphs, the count icons of the Flights and Background tasks headers, a landed
     /// card's 🛬, a node's 🔧 and the ? card's marks. It is the same in both palettes: a colour glyph is recoloured at night into the night reds
-    /// (<see cref="Palette.ColorGlyphTint"/>, set on the renderer by <see cref="Palette.Use{T}(NightSwitch?, Renderer{T})"/>), not left out.
+    /// (the night UiPalette's <see cref="UiPalette.ColorGlyphTint"/>, handed to the renderer by <see cref="Palette.Use{T}(NightSwitch?, Renderer{T})"/>), not left out.
     /// </summary>
     private void ApplyEmojiFont()
     {
