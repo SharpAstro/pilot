@@ -34,8 +34,38 @@ internal sealed class FakeClock : TimeProvider
     // The due time of a timer not armed: it is later than every real one, so it never sorts first nor falls due.
     private const long NotArmed = long.MaxValue;
 
-    // An infinite due time is a timer not armed, as with a real one.
-    private long DueAt(TimeSpan dueTime) => dueTime == Timeout.InfiniteTimeSpan ? NotArmed : _now.UtcTicks + dueTime.Ticks;
+    // An infinite due time is a timer not armed, as with a real one. A pending MoveWhileArming hook for this due time moves the hand first,
+    // so the due time is counted from the moved hand.
+    private long DueAt(TimeSpan dueTime)
+    {
+        if (dueTime == Timeout.InfiniteTimeSpan)
+        {
+            return NotArmed;
+        }
+        var hook = Volatile.Read(ref _arming);
+        if (hook is not null && hook.DueTime == dueTime && Interlocked.CompareExchange(ref _arming, null, hook) == hook)
+        {
+            Advance(hook.By);
+            hook.Done.SetResult();
+        }
+        return _now.UtcTicks + dueTime.Ticks;
+    }
+
+    private sealed record ArmingHook(TimeSpan DueTime, TimeSpan By, TaskCompletionSource Done);
+
+    private ArmingHook? _arming;
+
+    /// <summary>
+    /// Imitates a test thread's move landing between a reader's look at the clock and its arming of a timer: the first timer armed (created or
+    /// changed) for exactly <paramref name="dueTime"/> first moves the clock by <paramref name="by"/> through <see cref="Advance"/>, then counts its
+    /// due time from the moved hand. One shot; an infinite due time never matches. The returned task completes once the move is made.
+    /// </summary>
+    public Task MoveWhileArming(TimeSpan dueTime, TimeSpan by)
+    {
+        var hook = new ArmingHook(dueTime, by, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        Volatile.Write(ref _arming, hook);
+        return hook.Done.Task;
+    }
 
     /// <summary>Moves the clock on, firing each armed timer that comes due on the way, earliest first.</summary>
     public void Advance(TimeSpan by)

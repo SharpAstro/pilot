@@ -224,7 +224,10 @@ public sealed class PageBuilderTests
             await rig.Delta();
         }
         // Nothing is built inside the gap, however many deltas came: the next build waits for the gap's end on the fake clock.
+        // The builder may arm its timer between the two steps; WaitAsync re-arms for that (#1887), and the arming race itself is
+        // proved by TheBuilderIsWokenAtTheDeadlineWhenTheClockMovesWhileItArms.
         rig.Clock.Advance(Gap - TimeSpan.FromMilliseconds(1));
+        rig.Builds.Reader.TryPeek(out _).ShouldBeFalse("no build came 1 ms short of the gap");
         rig.Clock.Advance(TimeSpan.FromMilliseconds(1));
         await rig.NextBuild();
         rig.BuildLog.Count.ShouldBe(2, "the burst is one build");
@@ -251,12 +254,53 @@ public sealed class PageBuilderTests
         var task = rig.Builder.Start();
         await rig.NextBuild();
         rig.Builder.Ask(PilotPage.Sessions);
+        // The builder may arm its timer between the two steps; WaitAsync re-arms for that (#1887).
         rig.Clock.Advance(PageBuilder<RgbaImage>.MinGap - TimeSpan.FromMilliseconds(1));
+        rig.Builds.Reader.TryPeek(out _).ShouldBeFalse("no build came 1 ms short of the least gap");
         rig.Clock.Advance(TimeSpan.FromMilliseconds(1));
         await rig.NextBuild();
         (rig.BuildLog[1].At - rig.BuildLog[0].At).ShouldBeGreaterThanOrEqualTo(PageBuilder<RgbaImage>.MinGap);
         PageBuilder<RgbaImage>.MinGap.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(50));
         PageBuilder<RgbaImage>.Gap.ShouldBeGreaterThanOrEqualTo(PageBuilder<RgbaImage>.MinGap);
+        rig.Stop.Cancel();
+        await task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+    }
+
+    // The race of #1887: the builder reads the clock (the whole wait left), the clock moves 1 ms short of the deadline, the builder arms its timer from
+    // the moved hand, and the last millisecond must still wake it. The hook moves the clock inside the arming, so no scheduling decides the order.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheBuilderIsWokenAtTheDeadlineWhenTheClockMovesWhileItArms(bool ask)
+    {
+        await using var rig = new Rig();
+        await rig.Open();
+        var task = rig.Builder.Start();
+        await rig.NextBuild();
+        var wait = ask ? PageBuilder<RgbaImage>.MinGap : Gap;
+        var short1 = TimeSpan.FromMilliseconds(1);
+        Task moved;
+        if (ask)
+        {
+            moved = rig.Clock.MoveWhileArming(wait, wait - short1);
+            rig.Builder.Ask(PilotPage.Sessions);
+        }
+        else
+        {
+            // A delta can leave a further signal in the wake channel, which ends a wait early and lets the builder read the clock again. So the
+            // delta's first wait is let through (a hook that moves nothing), and only then the builder is woken once by hand into the wait the real hook meets.
+            // (Measured: with WaitAsync arming once, the ask case times out and this one still passes, so a delta's own signals still reach the builder here;
+            // this case holds the build-at-the-deadline result for a delta, the ask case is the proof of the re-arm.)
+            var parked = rig.Clock.MoveWhileArming(wait, TimeSpan.Zero);
+            await rig.Delta();
+            await parked.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            moved = rig.Clock.MoveWhileArming(wait, wait - short1);
+            rig.Builder.Wake();
+        }
+        await moved.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        rig.Clock.Advance(short1);
+        await rig.NextBuild();
+        (rig.BuildLog[1].At - rig.BuildLog[0].At).ShouldBe(wait, "the build came exactly at the deadline");
         rig.Stop.Cancel();
         await task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
     }
