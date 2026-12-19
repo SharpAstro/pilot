@@ -88,7 +88,11 @@ public sealed partial class FlightCommander
             && (string.Equals(f.Title, title, StringComparison.Ordinal) || (point is not null && string.Equals(f.Point, point, StringComparison.OrdinalIgnoreCase))));
         if (already is not null)
         {
-            var earlier = $"{flight.Code} already recorded {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing filed";
+            if (point is not null && !string.Equals(already.Point, point, StringComparison.OrdinalIgnoreCase))
+            {
+                return await GivePointAsync(flight, already, point, cancellationToken);
+            }
+            var earlier =$"{flight.Code} already recorded {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing filed";
             return package && !already.Package
                 ? $"{earlier}; {Verbs.PackageFlag} was not taken, as that record is not a package follow-up: the earlier record stays as it is (its flight is made when {flight.Code} lands), so name {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} in your report instead of filing it again"
                 : earlier;
@@ -160,10 +164,16 @@ public sealed partial class FlightCommander
     private async Task<string> TieIssueAsync(CommandRequest command, FlightRow flight, string repo, int number, string title, string? point, bool package, CancellationToken cancellationToken)
     {
         var numberText = number.ToString(CultureInfo.InvariantCulture);
-        var already = flight.RepoFollowUps.FirstOrDefault(f => string.Equals(f.Repo, repo, StringComparison.OrdinalIgnoreCase)
-            && (f.Issue == number || (point is not null && string.Equals(f.Point, point, StringComparison.OrdinalIgnoreCase))));
+        var byPoint = point is null ? null : flight.RepoFollowUps.FirstOrDefault(f => string.Equals(f.Repo, repo, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(f.Point, point, StringComparison.OrdinalIgnoreCase));
+        var already = byPoint ?? flight.RepoFollowUps.FirstOrDefault(f => string.Equals(f.Repo, repo, StringComparison.OrdinalIgnoreCase) && f.Issue == number);
         if (already is not null)
         {
+            // pilot #1963: a tie on an issue recorded with no point gives it the point, so the merge links it there.
+            if (byPoint is null && point is not null)
+            {
+                return await GivePointAsync(flight, already, point, cancellationToken);
+            }
             return $"{flight.Code} already recorded {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing recorded";
         }
         var filing = $"{flight.Code}|{repo}|{point ?? $"#{numberText}"}";
@@ -195,6 +205,25 @@ public sealed partial class FlightCommander
         }
         await RefreshFollowUpsInPrAsync(recorded, cancellationToken);
         return await FinishFollowUpAsync(command, flight, recorded, row, $"{flight.Code} recorded {repo}#{numberText} (no issue opened)", package, cancellationToken);
+    }
+
+    /// <summary>
+    /// A row recorded with no point takes <paramref name="point"/> (pilot #1963); a row holding another point is left as it is and the answer says which
+    /// point holds the issue and how to link this one (naming the issue in its answer, which <c>DeferredRoutes.FiledAs</c> reads). Never a second row for one issue.
+    /// </summary>
+    private async Task<string> GivePointAsync(FlightRow flight, CrossRepoFollowUp row, string point, CancellationToken cancellationToken)
+    {
+        var issue = $"{row.Repo}#{row.Issue.ToString(CultureInfo.InvariantCulture)}";
+        if (row.Point is { Length: > 0 } holds)
+        {
+            return $"{flight.Code} already recorded {issue} for point {holds}: nothing recorded for {point}; name {issue} in {point}'s answer and the merge links it there";
+        }
+        var recorded = state.UpdateFlight(flight.Code, f => f with
+        {
+            RepoFollowUps = [.. f.RepoFollowUps.Select(r => Same(r, row) && r.Point is not { Length: > 0 } ? r with { Point = point } : r)],
+        }) ?? flight with { RepoFollowUps = [.. flight.RepoFollowUps.Select(r => Same(r, row) ? r with { Point = point } : r)] };
+        await RefreshFollowUpsInPrAsync(recorded, cancellationToken);
+        return $"{flight.Code} recorded point {point} on {issue} (no issue opened)";
     }
 
     /// <summary>The flight's own repo as <c>owner/name</c> from its origin; null where it has none or it is not on GitHub.</summary>

@@ -326,6 +326,45 @@ public sealed class FollowUpCommandTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task ATieOnAnIssueRecordedWithNoPointGivesItThePointAndOpensNothing()
+    {
+        var flight = await Flight();
+        (await FollowUp(flight, "SharpAstro/pilot", "T")).Error.ShouldBeNull();
+        var created = _github.IssuesCreated.Count;
+        var number = Row(flight).RepoFollowUps.ShouldHaveSingleItem().Issue;
+        Row(flight).RepoFollowUps[0].Point.ShouldBeNull();
+
+        var tied = await Tie(flight, "SharpAstro/pilot", number, point: "R1.6");
+
+        tied.Error.ShouldBeNull();
+        tied.Made.ShouldNotBeNull().ShouldContain("R1.6");
+        tied.Made.ShouldContain($"#{number}");
+        Row(flight).RepoFollowUps.ShouldHaveSingleItem().Point.ShouldBe("R1.6");
+        _github.IssuesCreated.Count.ShouldBe(created);
+
+        // The same issue for another point while it holds R1.6: nothing changes, and the answer says which point holds it.
+        var other = await Tie(flight, "SharpAstro/pilot", number, point: "R1.7");
+        other.Error.ShouldBeNull();
+        other.Made.ShouldNotBeNull().ShouldContain("R1.6");
+        other.Made.ShouldContain($"#{number}");
+        Row(flight).RepoFollowUps.ShouldHaveSingleItem().Point.ShouldBe("R1.6");
+    }
+
+    [Fact]
+    public async Task ATitleRepeatWithAPointOnARowWithNoPointTakesThePoint()
+    {
+        var flight = await Flight();
+        (await FollowUp(flight, "SharpAstro/pilot", "T")).Error.ShouldBeNull();
+        var created = _github.IssuesCreated.Count;
+
+        var again = await _flights.RunAsync(new CommandRequest { Verb = Verbs.FlightFollowUp, Target = Verbs.FlightTarget(flight.Code), Who = "worker", Args = ["SharpAstro/pilot", "T", "b", Verbs.PointFlag, "R1.6"] }, Ct);
+
+        again.Error.ShouldBeNull();
+        Row(flight).RepoFollowUps.ShouldHaveSingleItem().Point.ShouldBe("R1.6");
+        _github.IssuesCreated.Count.ShouldBe(created);
+    }
+
+    [Fact]
     public void TheCliRefusesIssueToAnOlderNodeAndPassesTheNewWire()
     {
         static NodeInfo Node(int wire) => new() { WireVersion = wire, Version = "1.0", MachineName = "m", ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "/d", SocketPath = "/s", Stream = "x" };
