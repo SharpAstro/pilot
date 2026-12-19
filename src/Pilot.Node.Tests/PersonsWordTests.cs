@@ -297,11 +297,11 @@ public sealed class PersonsWordTests
         await Tower(node, "busy");
         FailedLeg(node, repos);
 
-        // A landing is the person's alone: their word in the chat does not carry it.
-        var landed = await Send(node, new CommandRequest { Verb = Verbs.Land, Target = Verbs.FlightTarget("TIA1"), Who = Lookout(node), Agent = true, Why = Quote });
+        // A review pass is no answer, dismissal or accepted finish: their word in the chat does not lift any fence for it.
+        var passed = await Send(node, new CommandRequest { Verb = Verbs.Review, Target = Verbs.FlightTarget("TIA1"), Args = ["pass", "ok"], Who = Lookout(node), Agent = true, Why = Quote });
 
-        landed.Error.ShouldNotBeNull();
-        node.State.Flights().Single(f => f.Code == "TIA1").State.ShouldBe(FlightState.Flying);
+        passed.Error.ShouldNotBeNull();
+        node.State.Legs("TIA1").Single().State.ShouldBe(LegState.Failed);
         node.State.Cards().ShouldNotContain(c => c.Kind == CardKinds.PersonsWord);
     }
 
