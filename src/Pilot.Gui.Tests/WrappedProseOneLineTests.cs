@@ -84,7 +84,7 @@ public sealed class WrappedProseOneLineTests
         var arranged = Arrange(WrappedProse.OneLine(Long, Size, new RGBAColor32(255, 255, 255, 255), hAlign: h, vAlign: TextAlign.Center).HFixed(CellHeight), 200f, CellHeight);
         var wrap = arranged.Single(a => a.Node is Layout.Node.Wrap);
         wrap.Bounds.Width.ShouldBeLessThanOrEqualTo(200.5f, "the line is held to its cell");
-        wrap.Node.Tooltip.ShouldBe(Long);
+        OneLineWords.TipAt(arranged, wrap.Bounds.X + wrap.Bounds.Width / 2f, wrap.Bounds.Y + wrap.Bounds.Height / 2f).ShouldBe(Long, "the whole line is on hover over the words");
         var node = (Layout.Node.Wrap)wrap.Node;
         node.MaxLines.ShouldBe(1);
         node.Ellipsis.ShouldBeTrue();
@@ -96,6 +96,42 @@ public sealed class WrappedProseOneLineTests
     {
         var arranged = Arrange(WrappedProse.OneLine(Long, Size, new RGBAColor32(255, 255, 255, 255), vAlign: TextAlign.Center, fill: false).WAuto().HFixed(CellHeight), 2000f, CellHeight);
         arranged.Single(a => a.Node is Layout.Node.Wrap).Bounds.Width.ShouldBeGreaterThan(300f, "a chip's words are not squeezed to nothing");
+    }
+
+    /// <summary>
+    /// The cell carries the whole line on hover and the wrap inside it none (review R1.1): the innermost tooltip wins, so one on the wrap would hide
+    /// a caller's own (a chip's open line, a picker's 'Link it to') that it puts on the cell, as it did on the bare wrap.
+    /// </summary>
+    [Theory]
+    [InlineData(TextAlign.Near, TextAlign.Center)]
+    [InlineData(TextAlign.Center, TextAlign.Center)]
+    [InlineData(TextAlign.Far, TextAlign.Far)]
+    public void TheCellCarriesTheTooltipAndACallersOwnReplacesIt(TextAlign h, TextAlign v)
+    {
+        var cell = WrappedProse.OneLine(Long, Size, new RGBAColor32(255, 255, 255, 255), h, v);
+        cell.Tooltip.ShouldBe(Long);
+        cell.ShouldNotBeOfType<Layout.Node.Wrap>();
+
+        var own = $"{Long}\nOpen it";
+        var arranged = Arrange(cell.WithTooltip(own).HFixed(CellHeight), 2000f, CellHeight);
+        var wrap = arranged.Single(a => a.Node is Layout.Node.Wrap);
+        wrap.Node.Tooltip.ShouldBeNull("the wrap inside the cell carries no tooltip of its own");
+        OneLineWords.TipAt(arranged, wrap.Bounds.X + wrap.Bounds.Width / 2f, wrap.Bounds.Y + wrap.Bounds.Height / 2f).ShouldBe(own, "the caller's hover text is what the words show");
+    }
+
+    /// <summary>LinkedThing.Chip, a caller whose hover is not the bare line: over its words the pointer reads the chip's text and its open line.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AChipsWordsShowItsTextAndItsOpenLineOnHover(bool wide)
+    {
+        var title = "Wrapped prose ignores its vertical alignment on a line over eighty characters, so an org's long count sits above the name's middle";
+        var white = new RGBAColor32(255, 255, 255, 255);
+        var chip = LinkedThing.Chip("design-link", "DSN-12", title, "planned", white, white, white, "Open the design", _ => { }, wide: wide);
+        var arranged = Arrange(chip, 2000f, CellHeight);
+        var wrap = arranged.Single(a => a.Node is Layout.Node.Wrap);
+        OneLineWords.TipAt(arranged, wrap.Bounds.X + wrap.Bounds.Width / 2f, wrap.Bounds.Y + wrap.Bounds.Height / 2f)
+            .ShouldBe($"{LinkedThing.Text("DSN-12", title, "planned")}\nOpen the design");
     }
 
     [Fact]

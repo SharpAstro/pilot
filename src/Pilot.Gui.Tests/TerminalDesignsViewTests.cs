@@ -197,8 +197,11 @@ public sealed class TerminalDesignsViewTests
 
         var rail = TerminalRail.Tree(PilotPage.Designs, GlyphMode.Emoji, null, null, PageData.Now, _ => { }, null, columns);
         var arranged = TerminalFrame.Build(rail, chrome.Designs.Tree(screen), null, columns, rows, CellMeasureContext.PixelAuthored);
-        // The OneLine word path puts the tooltip on its cell and on the wrap inside it; the line is the text node.
-        var line = arranged.Single(a => a.Node.Tooltip == counts && a.Node is Layout.Node.Leaf or Layout.Node.Wrap);
+        // The OneLine word path puts the whole line on hover on its cell (PIL1696); the words are the one wrap inside it, on the row its vAlign gives them.
+        var cell = arranged.Single(a => a.Node.Tooltip == counts);
+        var inside = arranged.Where(a => a.Node is Layout.Node.Wrap { MaxLines: 1 } && a.Bounds.X >= cell.Bounds.X && a.Bounds.Y >= cell.Bounds.Y
+            && a.Bounds.X + a.Bounds.Width <= cell.Bounds.X + cell.Bounds.Width && a.Bounds.Y + a.Bounds.Height <= cell.Bounds.Y + cell.Bounds.Height).ToList();
+        var line = inside.Count == 1 ? inside[0] : cell;
         var buffer = new CellBuffer { ColorMode = ColorMode.TrueColor };
         TerminalWireframeSweepTests.Record(arranged, columns, rows, buffer);
         var drawn = string.Concat(Enumerable.Range(line.Bounds.X, Math.Min(line.Bounds.Width, columns - line.Bounds.X)).Select(x => buffer.BackAt(x, line.Bounds.Y).Glyph)).TrimEnd();

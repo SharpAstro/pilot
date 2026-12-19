@@ -39,6 +39,8 @@ internal static class WrappedProse
     /// Near is the bare capped wrap; otherwise the wrap (Auto height) is the one child of an HStack whose cross placement is vAlign's, and for a
     /// Center or Far hAlign the wrap is WAuto between star spacers (still ending in an ellipsis where the cell is narrower). The node returned is
     /// the cell the caller sizes, WStar unless the caller says otherwise; a caller that sizes it WAuto passes <c>fill: false</c> so the line keeps its content width.
+    /// The whole text is the tooltip of the node returned (the bare wrap, or the cell with its spacers), never of a node inside it, so a caller's own
+    /// tooltip on it replaces it.
     /// </para>
     /// </summary>
     public static Layout.Node OneLine(string text, float size, RGBAColor32 color, TextAlign hAlign = TextAlign.Near, TextAlign vAlign = TextAlign.Near, bool selectable = true, bool cut = false, bool fill = true)
@@ -47,10 +49,10 @@ internal static class WrappedProse
         {
             return Layout.Builder.Text(text, size, color, hAlign, vAlign).Selectable(selectable).WStar();
         }
-        var wrap = Of(text, size, color, maxLines: 1, selectable: selectable).WithTooltip(text);
+        var wrap = Of(text, size, color, maxLines: 1, selectable: selectable);
         if (hAlign == TextAlign.Near && vAlign == TextAlign.Near)
         {
-            return wrap;
+            return wrap.WithTooltip(text);
         }
         var cross = vAlign switch
         {
@@ -65,7 +67,9 @@ internal static class WrappedProse
             // The wrap keeps the cell's width (WStar), as the bare wrap did; fill: false is for a cell the caller sizes WAuto, where a star child has no width.
             _ => Layout.Builder.HStack(fill ? wrap : wrap.WAuto()),
         };
-        return cell.Align(cross).WStar();
+        // The tooltip is the cell's, spacers included, and the wrap inside carries none: the innermost tooltip wins, so a caller's
+        // .Whole or .WithTooltip on the cell (a chip's open line, a picker's 'Link it to') replaces it as it did the bare wrap's.
+        return cell.Align(cross).WStar().WithTooltip(text);
     }
 
     /// <summary>A line this short stays one text leaf (a command, a path: whole in a copy and in a test); a longer one is words, so it can end in an ellipsis.</summary>

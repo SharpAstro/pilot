@@ -109,13 +109,13 @@ public sealed class BackRowTests
         var sample = PageData.DesignsFor("sample", Now);
         var shortTitle = Arrange(chrome.Designs.Tree(sample), renderer);
         SentenceRuns.Texts(shortTitle.Select(a => a.Node)).Count(t => t.Contains("Design 0", StringComparison.Ordinal)).ShouldBe(1, "the title is drawn once, on the back row");
-        // The OneLine word path puts the tooltip on its cell and on the wrap inside it; the line is the text node.
-        shortTitle.Single(a => a.Node.Tooltip == "DSN-1 · Design 0" && a.Node is Layout.Node.Leaf or Layout.Node.Wrap);
+        // The OneLine word path puts the whole line on hover on its cell (PIL1696), whose bounds hold the words.
+        shortTitle.Single(a => a.Node.Tooltip == "DSN-1 · Design 0");
 
         var title = PageData.MaxTitle;
         var longPage = sample.Open.ShouldNotBeNull() with { Detail = sample.Open.Detail with { Row = sample.Open.Detail.Row with { Title = title } }, Doc = sample.Open.Doc.ShouldNotBeNull() with { Title = title } };
         var narrow = Arrange(chrome.Designs.Tree(sample with { Open = longPage }), renderer, 900f, 900f);
-        var line = narrow.Single(a => a.Node.Tooltip == $"DSN-1 · {title}" && a.Node is Layout.Node.Leaf or Layout.Node.Wrap);
+        var line = narrow.Single(a => a.Node.Tooltip == $"DSN-1 · {title}");
         var drawn = narrow.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text } && a.Bounds.Y >= line.Bounds.Y - 0.5f && a.Bounds.Y + a.Bounds.Height <= line.Bounds.Y + line.Bounds.Height + 0.5f
             && a.Bounds.X >= line.Bounds.X - 0.5f && a.Bounds.X <= line.Bounds.X + line.Bounds.Width + 0.5f).Select(TextOf).ToList();
         var words = drawn.Where(w => w != "…").Select(w => w.Trim().TrimEnd('…')).Where(w => w.Length > 0).ToList();

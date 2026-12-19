@@ -261,7 +261,8 @@ public sealed class PullRequestsPageTests
         var (_, page) = Chrome(renderer);
         var arranged = Arrange(renderer, page, Screen(), 2000f);
 
-        var counts = arranged.Single(a => a.Node.Tooltip == Screen().Counts && (a.Node is Layout.Node.Leaf or Layout.Node.Wrap));
+        // The whole line is on hover on OneLine's cell (PIL1696); the words are the wrap inside it.
+        var counts = OneLineWords.WrapIn(arranged, arranged.Single(a => a.Node.Tooltip == Screen().Counts), "counts");
         var (measured, _) = renderer.MeasureText(Screen().Counts, SessionsCapture.FontPath, 15f);
         counts.Bounds.Width.ShouldBeGreaterThanOrEqualTo(measured);
     }
@@ -604,7 +605,9 @@ public sealed class PullRequestsPageTests
 
     /// <summary>
     /// PIL1696: an org's count line sits on the org name's middle whether it is one text leaf (sebgod's "1 open") or, over 80 characters, words in a
-    /// one-line wrap (SharpAstro's 85-plus-character line), at a wide and a narrow window.
+    /// one-line wrap (SharpAstro's 85-plus-character line), at a wide and a narrow window. Measured on the drawn text: the first word's leaf (or the
+    /// short line's own leaf, drawn on its middle) against the name leaf's, each a text leaf centred in its bounds. A row with no slack (as tall as a
+    /// line) would hold any placement, so the test says so and fails rather than pass on it.
     /// </summary>
     [Theory]
     [InlineData(1280f)]
@@ -621,11 +624,18 @@ public sealed class PullRequestsPageTests
 
         foreach (var org in new[] { "SharpAstro", "sebgod" })
         {
-            var line = arranged.Single(a => a.Node.Tooltip == counts[org] && (a.Node is Layout.Node.Leaf or Layout.Node.Wrap)).Bounds;
-            var lineMiddle = line.Y + line.Height / 2f;
+            var cell = arranged.Single(a => a.Node.Tooltip == counts[org]);
+            // The words a person sees: a short line's own leaf, or the first word leaf inside the long line's wrap.
+            var text = cell.Node is Layout.Node.Leaf ? cell.Bounds : OneLineWords.FirstWord(arranged, OneLineWords.WrapIn(arranged, cell, org), org);
+            var cellMiddle = cell.Bounds.Y + cell.Bounds.Height / 2f;
             // The org's name leaf on the line's own row (an author column may spell the same word on other rows).
-            var name = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: var v } } && v == org && a.Bounds.X < line.X && a.Bounds.Y <= lineMiddle && lineMiddle <= a.Bounds.Y + a.Bounds.Height).Bounds;
-            (line.Y + line.Height / 2f).ShouldBe(name.Y + name.Height / 2f, 1f, $"{org}'s count line sits on the org name's middle at {width}");
+            var name = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: var v } } && v == org && a.Bounds.X < cell.Bounds.X
+                && a.Bounds.Y <= cellMiddle && cellMiddle <= a.Bounds.Y + a.Bounds.Height).Bounds;
+            if (cell.Node is not Layout.Node.Leaf)
+            {
+                text.Height.ShouldBeLessThan(cell.Bounds.Height - 2f, $"{org} at {width}: the org row is no taller than a line of its count, so it leaves no slack to place the words in and the test proves nothing");
+            }
+            (text.Y + text.Height / 2f).ShouldBe(name.Y + name.Height / 2f, 1f, $"{org}'s count words sit on the org name's middle at {width}");
         }
     }
 
