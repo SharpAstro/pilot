@@ -21,7 +21,7 @@ namespace Pilot.Node.Tests;
 public sealed class RepoWatchStartsTests : IDisposable
 {
     private const string Status = "status --porcelain";
-    private const string MainStatus = "status --porcelain -- . :(exclude).claude/worktrees";
+    private const string MainStatus = "status --porcelain --untracked-files=no -- . :(exclude).claude/worktrees";
     private const string WorktreeList = "worktree list --porcelain";
     private const string DefaultRef = "symbolic-ref --short refs/remotes/origin/HEAD";
 
