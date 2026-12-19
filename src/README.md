@@ -561,6 +561,8 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   The node's own `pilot/review` status is not CI (#1897): a head whose only failed check is that status (left by a changes review answered
   without a commit) is not sent round, investigated, rerun or refused a pass, and an armed merge stays armed beside it; the merge itself, the
   PR page and the cards still count it. A CI check that fails beside it acts as before and is the one named, whichever is listed first.
+  A head whose CI failed only in a setup step (checkout, setup-*, cache) on a network error is run again once (`gh run rerun --failed`) with a Handled
+  line, and nothing is sent round, investigated or refused a pass, an armed merge staying armed; a second failure at that head goes round as usual (#1992).
   When CI fails for real while a round or a review of the flight is being started (or a leg is no longer done), nothing is sent beside it:
   no second changes review, no ring, and the head is not kept as tried, so the next look asks again. A findings round waiting for admission
   is not a start; the failing lines go into its brief. Findings a leg finished after the verdict already answered are not put in the brief as not yet fixed.

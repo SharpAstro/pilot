@@ -621,6 +621,11 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 {
                     continue;
                 }
+                if (await legs.NetworkRerunAsync(flight, number, CommitRefs.Short(pr.Head), cancellationToken))
+                {
+                    // A network error in a setup step is run again once, never sent round or investigated (pilot #1992).
+                    continue;
+                }
                 var failure = await InvestigateAsync(flight, number, pr.Head, FailureWhere.Ci, mergeGroup: false, cancellationToken);
                 if (failure.Held || await RerunningAsync(flight, number, pr.Head, failure, cancellationToken))
                 {
@@ -876,6 +881,13 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 // run again or investigated, and no failure is counted. The red check still blocks the merge, which stays armed and is
                 // looked at again; the Handled card says why, once, and the run is run again after its reset.
                 legs.ShowMerge(subject, Said("waiting: the outside review is unavailable until its limit resets, the merge stays armed"), MergeWays.Armed);
+                continue;
+            }
+            if (dropped is null && failed && legs is not null && await legs.NetworkRerunStepAsync(flight, number, head, cancellationToken) is { } networkStep)
+            {
+                // Only a network error in a setup step is red (pilot #1992): its run is run again once, nothing is sent back or investigated,
+                // GitHub's auto-merge is left as it is and the merge stays armed, whoever armed it.
+                legs.ShowMerge(subject, Said($"waiting: {checks?.FailedName ?? "a check"} failed on {LegCommander.NetworkWords(networkStep)}, the merge stays armed"), MergeWays.Armed);
                 continue;
             }
             var checksFailed = dropped is null && failed;
@@ -1893,6 +1905,12 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 && await legs.OutsideReviewOnlyAsync(flight, number, CommitRefs.Short(noModelHead), cancellationToken))
             {
                 // Only an outside review that never reached a model is red (pilot #1283): the card stays as it is, nothing is sent back.
+                continue;
+            }
+            if (legs is not null && ci == ChoiceStatus.Failing && pr is { Number: var networkNumber, Head: var networkHead } && networkNumber == number
+                && await legs.NetworkRerunAsync(flight, number, CommitRefs.Short(networkHead), cancellationToken))
+            {
+                // A network error in a setup step is run again once, never sent round or investigated (pilot #1992).
                 continue;
             }
             if (ci == ChoiceStatus.Failing && pr is { Number: var seenNumber, Head: var seenHead } && seenNumber == number)

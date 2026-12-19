@@ -436,6 +436,13 @@ public sealed class PrRecheck : IHostedService
             return await FinishVerdictAsync(entry, pr, $"only the outside review is red at {head}, and it never reached a model: nothing sent back", code, cancellationToken);
         }
 
+        if (redWhenDone
+            && await legs.NetworkRerunStepAsync(flight, entry.Number, head, cancellationToken) is { } networkStep)
+        {
+            // A network error in a setup step is no code fault (pilot #1992): the run is running again once, nothing sent back.
+            return await FinishVerdictAsync(entry, pr, $"checks failed at {head} on {LegCommander.NetworkWords(networkStep)}, and nothing was sent back", code, cancellationToken);
+        }
+
         if (redWhenDone)
         {
             var why = await legs.ChecksFailedAsync(code, pr.Head, cancellationToken);
