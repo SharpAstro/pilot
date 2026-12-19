@@ -75,4 +75,22 @@ public sealed class FollowUpPointTests : ReviewTestsBase
         DeferredRoutes.FiledAs(recorded, "Node.Lib", Point("R1.9", "see tianwen#7, belongs in Node.Lib")).ShouldBeNull();
         DeferredRoutes.FiledAs(null, "Node.Lib", Point("R1.6", "belongs in Node.Lib")).ShouldBeNull();
     }
+
+    [Fact]
+    public void APointTheFlightTiedIsResolvedToThatRepoAndIssueBeforeAnyTextIsRead()
+    {
+        CrossRepoFollowUp[] recorded = [new() { Repo = "SharpAstro/.github", Issue = 32, Title = "t", Point = "R1.6" }];
+        var context = new DeferredRoutes.Context(_github, System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nowhere", "pilot"), "PIL1", null);
+        ReviewFollowUp.Item Point(string key, string why) => new(key, "a point", why, "") { Kind = ReviewPoints.DeferReason.OtherRepo };
+
+        var tied = DeferredRoutes.Resolve(context, Point("r1.6", "deferred, another repo: tianwen"), recorded);
+
+        tied.Refusal.ShouldBeNull();
+        tied.Repo.ShouldBe("SharpAstro/.github");
+        tied.Filed.ShouldBe(32);
+        DeferredRoutes.Resolve(context, Point("R1.6", "names no repo"), recorded).Filed.ShouldBe(32);
+        // No tie for the point: the text is read as before, and a why naming no repo is refused.
+        DeferredRoutes.Resolve(context, Point("R1.7", "names no repo"), recorded).Refusal.ShouldNotBeNull();
+        DeferredRoutes.Resolve(context, Point("R1.7", "SharpAstro/DIR.Lib: belongs there"), recorded).Repo.ShouldBe("SharpAstro/DIR.Lib");
+    }
 }
