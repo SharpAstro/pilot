@@ -112,7 +112,8 @@ public static partial class ReviewFollowUp
     /// last resort. In both bare passes a word that is either half of an owner/name in that text is skipped, filtered or not: a why
     /// like <c>SharpAstro/DIR.Lib (fork DrawboardLtd/DeviceIndependentRenderingLibrary)</c> names the fork's folder, which is beside
     /// the flight but has issues disabled, and must not win over the explicit repo (PDF556, pilot #1783). Null when it names none, so
-    /// the point is not filed on a guess.
+    /// the point is not filed on a guess. A repo name may start with one dot (<c>SharpAstro/.github</c>, pilot #1963); an owner never
+    /// holds a dot. The first word of a backticked command line (<c>`pilot follow-up ...`</c>) is a command, not a sibling folder.
     /// </summary>
     public static string? TargetRepo(Item item, Func<string, bool> isSibling)
     {
@@ -137,7 +138,10 @@ public static partial class ReviewFollowUp
         return BareSibling(item.Found ?? "", isSibling);
     }
 
-    /// <summary>The owner/name candidates of a text, in order. GitHub owners cannot contain a dot, so <c>DIR.Lib/Inspector</c> is none.</summary>
+    /// <summary>
+    /// The owner/name candidates of a text, in order. GitHub owners cannot contain a dot, so <c>DIR.Lib/Inspector</c> is none. A name may
+    /// start with one dot followed by a letter or digit (<c>.github</c>, pilot #1963); a lone <c>.</c> or <c>..</c> is no name.
+    /// </summary>
     private static IEnumerable<(string Owner, string Name)> OwnerNames(string text)
     {
         foreach (Match m in OwnerSlashName().Matches(text))
@@ -160,8 +164,18 @@ public static partial class ReviewFollowUp
             halves.Add(owner);
             halves.Add(name);
         }
+        // A command line in backticks (`pilot follow-up SharpAstro/.github --issue 32`): its first word is the command, never a sibling.
+        var commands = new HashSet<int>();
+        foreach (Match span in CommandSpan().Matches(text))
+        {
+            commands.Add(span.Groups[1].Index);
+        }
         foreach (Match m in Word().Matches(text))
         {
+            if (commands.Contains(m.Index))
+            {
+                continue;
+            }
             var word = m.Value.TrimEnd('.');
             if (!halves.Contains(word) && isSibling(word))
             {
@@ -180,8 +194,11 @@ public static partial class ReviewFollowUp
 
     private static readonly HashSet<string> KnownOrgs = new(["SharpAstro", "sebgod"], StringComparer.OrdinalIgnoreCase);
 
-    [GeneratedRegex(@"(?<![\w/.\-])([A-Za-z0-9][\w.\-]*)/([A-Za-z0-9][\w.\-]*)(?![\w/.\-]*(?:/|:\d))")]
+    [GeneratedRegex(@"(?<![\w/.\-])([A-Za-z0-9][\w.\-]*)/(\.?[A-Za-z0-9][\w.\-]*)(?![\w/.\-]*(?:/|:\d))")]
     private static partial Regex OwnerSlashName();
+
+    [GeneratedRegex(@"`\s*([A-Za-z0-9][\w.\-]*)\s[^`]*`")]
+    private static partial Regex CommandSpan();
 
     [GeneratedRegex(@"\.(?:cs|md|csproj|slnx|props|yaml|yml|json|ps1|sh|py|js|ts|txt|xml|html|css)$", RegexOptions.IgnoreCase)]
     private static partial Regex FileLike();

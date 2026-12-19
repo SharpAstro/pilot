@@ -76,7 +76,7 @@ internal static class DeferredRoutes
     }
 
     /// <summary>
-    /// The issue the flight filed in repo <paramref name="name"/> for <paramref name="item"/>: a recorded follow-up there for its point, else one its answer names
+    /// The issue the flight filed in repo <paramref name="name"/> for <paramref name="item"/>: a recorded follow-up there for its point, else one its answer names (<see cref="Resolve"/> tries the tie by point first, across repos)
     /// (<c>Node.Lib#6</c>); null when there is none.
     /// </summary>
     internal static int? FiledAs(IReadOnlyList<CrossRepoFollowUp>? recorded, string name, ReviewFollowUp.Item item)
@@ -107,9 +107,14 @@ internal static class DeferredRoutes
     internal static string NamesNone(string key) =>
         $"{key} is deferred to another repo but names none: name the repo (owner/name) in its answer, so the issue is filed there";
 
-    /// <summary>Resolves one deferred-to-another-repo point: its repo, a follow-up the flight recorded for it, else the clone, else why not.</summary>
+    /// <summary>Resolves one deferred-to-another-repo point: the follow-up the flight tied to its key (repo and issue, nothing read), else its repo from the text, a follow-up the flight recorded for it, else the clone, else why not.</summary>
     internal static Resolution Resolve(Context c, ReviewFollowUp.Item item, IReadOnlyList<CrossRepoFollowUp>? recorded)
     {
+        // First the follow-up the flight tied to this very point (pilot #1963): its repo and issue, with no text read and no clone needed.
+        if ((recorded ?? []).FirstOrDefault(r => string.Equals(r.Point, item.Key, StringComparison.OrdinalIgnoreCase)) is { } tied)
+        {
+            return new Resolution(item, tied.Repo, tied.Issue, null, null);
+        }
         var org = System.IO.Path.GetDirectoryName(System.IO.Path.TrimEndingDirectorySeparator(c.RepoPath)) ?? "";
         if (ReviewFollowUp.TargetRepo(item, name => name.Length > 0 && Directory.Exists(System.IO.Path.Combine(org, name))) is not { } repo)
         {

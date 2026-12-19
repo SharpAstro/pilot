@@ -546,4 +546,19 @@ public sealed class ReviewFollowUpTests : ReviewTestsBase
         ReviewFollowUp.LastRoundNotes(rounds).Select(i => i.Found).ShouldBe(["the guard in Lexer.cs:3 is missing"]);
         ReviewFollowUp.NotesItems(1, ["the title is removed by the squash", "Parser.cs:1 is wrong"]).Select(i => i.Found).ShouldBe(["Parser.cs:1 is wrong"]);
     }
+
+    // Pilot #1963: DIR432's R1.6 named SharpAstro/.github and quoted the CLI command, yet the merge filed it as pilot#1963.
+    private const string Dir432Why = "deferred, another repo: SharpAstro/.github: the merge filed it as pilot#1963, a bare sibling guessed from the CLI name; the answer quoted `pilot follow-up SharpAstro/.github --issue 32 --point R1.6`";
+
+    [Fact]
+    public void TargetRepoTakesADotGithubRepoAndNeverTheCliNameInAQuotedCommand()
+    {
+        var item = new ReviewFollowUp.Item("R1.6", "a point", Dir432Why, "") { Kind = ReviewPoints.DeferReason.OtherRepo };
+
+        ReviewFollowUp.TargetRepo(item, n => n is "pilot" or ".github").ShouldBe("SharpAstro/.github");
+        ReviewFollowUp.TargetRepo(item with { Why = "deferred, another repo: quoted `pilot follow-up --issue 3 --point R1.2`" }, n => n is "pilot" or ".github").ShouldBeNull();
+        ReviewFollowUp.TargetRepo(item with { Why = "deferred, another repo: src/.editorconfig" }, n => n is "pilot" or ".github").ShouldBeNull();
+        ReviewFollowUp.TargetRepo(item with { Why = "deferred, another repo: SharpAstro/. and SharpAstro/.." }, _ => false).ShouldBeNull();
+        ReviewFollowUp.TargetRepo(item with { Why = "deferred, another repo: `DIR.Lib`" }, n => n == "DIR.Lib").ShouldBe("DIR.Lib");
+    }
 }
