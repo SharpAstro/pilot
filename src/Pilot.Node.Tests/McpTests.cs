@@ -249,11 +249,12 @@ public sealed class McpTests : IAsyncLifetime
         parsed.GetValue<string?>("--budget").ShouldBe("4000000");
 
         var (finishPath, finish) = tools["leg_finish"];
-        var report = McpServer.Spell(finishPath, finish, Arguments("""{"outcome":"done","report":"-- all green --","leg":"TIA1/gpu"}"""));
+        var report = McpServer.Spell(finishPath, finish, Arguments("""{"outcome":"done","report":"-- all green --","leg":"TIA1/gpu","why":"the person said so"}"""));
         var finished = root.Parse(report);
         finished.Errors.ShouldBeEmpty();
         finished.GetValue<string[]>("report").ShouldBe(["-- all green --"]);
         finished.GetValue<string?>("--leg").ShouldBe("TIA1/gpu");
+        finished.GetValue<string?>("--why").ShouldBe("the person said so");
     }
 
     [Fact]
