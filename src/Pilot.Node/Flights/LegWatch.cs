@@ -2234,7 +2234,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         state.RaiseCard(CardBin.Ring, PlannerAsksKind, subject, $"{flight.Code}'s planner asks: {cut}",
             $"{asks.Question} (asked {Ago(now, asks.At)} ago; its session has ended, so nothing replaces it until you answer)",
             [
-                new CardChoice { Label = "Answer", Verb = Verbs.PlanFlight, Target = subject, AsksFor = "Your answer" },
+                new CardChoice { Label = "Answer the planner", Verb = Verbs.PlanFlight, Target = subject, AsksFor = "Your answer" },
                 new CardChoice { Label = $"Plan {flight.Code} again", Verb = Verbs.PlanFlight, Target = subject },
             ],
             cause: $"{PlannerAsksKind} {asks.At:O}",
