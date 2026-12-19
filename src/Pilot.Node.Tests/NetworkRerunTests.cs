@@ -113,6 +113,8 @@ public sealed class NetworkRerunTests : ReviewTestsBase
         _github.RunLogs[NetRun] = NetworkLog();
 
         await checks.LookAsync(Ct);
+        // GitHub now runs attempt 2.
+        RunIs(2, completed: false);
         await checks.LookAsync(Ct);
 
         _github.RunReruns.ShouldBe([NetRun]);
@@ -145,6 +147,8 @@ public sealed class NetworkRerunTests : ReviewTestsBase
         var checks = await Red("87", NetworkLog());
 
         await checks.LookAsync(Ct);
+        // GitHub now runs attempt 2.
+        RunIs(2, completed: false);
         await checks.LookAsync(Ct);
 
         _github.RunReruns.ShouldBe([NetRun]);
