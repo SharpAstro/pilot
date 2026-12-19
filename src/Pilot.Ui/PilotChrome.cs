@@ -1904,7 +1904,18 @@ internal sealed class PilotChrome<TSurface>
         // Every widget but the rail derives from PilotWidgetBase, whose FontPath and EmojiFontPath setters keep the one fallback resolver (PIL1966);
         // the rail is DIR.Lib's TabBar, which has no such setters, so it takes the same resolver here.
         Rail.FontFallback = WindowFonts.Resolver(FontPath, emoji);
+        if (FallbackOff)
+        {
+            Rail.FontFallback = null;
+            Flights.FontFallback = null;
+        }
     }
+
+    /// <summary>
+    /// A seam for the frame cost test (PIL1966): leaves the emoji fallback resolver off the rail and the Flights page on every frame, since each
+    /// <c>Render</c> applies it again, so a chrome can be timed without it. The window never sets it.
+    /// </summary>
+    internal bool FallbackOff { get; set; }
 
     /// <summary>The pointer, so the rail resolves its own hover.</summary>
     public (float X, float Y)? Pointer { get; set; }

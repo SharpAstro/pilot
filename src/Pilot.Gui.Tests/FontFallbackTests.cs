@@ -76,13 +76,13 @@ public sealed class FontFallbackTests
         var widgets = typeof(PilotChrome<RgbaImage>)
             .GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
             .Where(p => p.GetIndexParameters().Length == 0 && typeof(IPixelWidget).IsAssignableFrom(p.PropertyType))
-            .Select(p => (p.Name, Widget: p.GetValue(chrome)))
-            .Where(w => w.Widget is not null)
+            .Select(p => p.GetValue(chrome) is { } held ? (p.Name, Widget: held) : default)
+            .Where(w => w.Name is not null)
             .ToList();
         widgets.Count.ShouldBeGreaterThanOrEqualTo(20, "the chrome holds 20 widgets: " + string.Join(", ", widgets.Select(w => w.Name)));
         foreach (var (name, widget) in widgets)
         {
-            var property = widget!.GetType().GetProperty("FontFallback").ShouldNotBeNull(name);
+            var property = widget.GetType().GetProperty("FontFallback").ShouldNotBeNull(name);
             property.GetValue(widget).ShouldBeSameAs(expected, name);
         }
     }

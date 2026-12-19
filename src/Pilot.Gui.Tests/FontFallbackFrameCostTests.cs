@@ -24,17 +24,17 @@ public sealed class FontFallbackFrameCostTests
         using var withRenderer = new RgbaImageRenderer(1400, 900);
         using var withoutRenderer = new RgbaImageRenderer(1400, 900);
 
+        var chromes = new PilotChrome<RgbaImage>[2];
+
         Action FrameOf(RgbaImageRenderer renderer, bool fallback)
         {
             var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
             chrome.Play.ShowEverything();
             chrome.MeasureFixedWords();
             chrome.Show(PilotPage.Flights);
-            if (!fallback)
-            {
-                chrome.Flights.FontFallback = null;
-                chrome.Rail.FontFallback = null;
-            }
+            // Render applies the resolver again every frame, so the off arm is the chrome's own seam, not a one-off null.
+            chrome.FallbackOff = !fallback;
+            chromes[fallback ? 0 : 1] = chrome;
             return () => chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, data.PullRequests, bounds, data.Machines, null, data.Spend, designs);
         }
 
@@ -44,6 +44,14 @@ public sealed class FontFallbackFrameCostTests
         {
             with();
             without();
+        }
+        // The arms differ after their frames: the "without" chrome holds no resolver on the page and rail, the "with" one holds it (where the machine has an emoji face).
+        chromes[1].Flights.FontFallback.ShouldBeNull();
+        chromes[1].Rail.FontFallback.ShouldBeNull();
+        if (FontResolver.ResolveEmojiFont().Length > 0)
+        {
+            chromes[0].Flights.FontFallback.ShouldNotBeNull();
+            chromes[0].Rail.FontFallback.ShouldNotBeNull();
         }
         double bestWith = double.MaxValue, bestWithout = double.MaxValue;
         for (var i = 0; i < 15; i++)
