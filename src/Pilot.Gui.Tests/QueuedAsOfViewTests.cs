@@ -11,7 +11,7 @@ namespace Pilot.Gui.Tests;
 /// <summary>
 /// PIL1749: the GUI says a queued reason in the words <c>pilot status</c> does, with the '(as of HH:mm)' time and 'not asked since', from the one
 /// <see cref="FlightPhases.WithAsOf"/>: <see cref="FlightLine.Queued"/>, Home's queued list and the flight map's note. Captures of the Flights
-/// table and Home (the default palette and the Night switch, 1280 px; pilot has no light palette) go under the job's artifacts folder or the temp folder, never the plane.
+/// table and Home (the default palette and the Night switch, 1280 px) go under the job's artifacts folder or the temp folder, never the plane.
 /// </summary>
 public sealed class QueuedAsOfViewTests
 {

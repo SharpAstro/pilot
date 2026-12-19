@@ -10,7 +10,7 @@ namespace Pilot.Gui.Tests;
 /// <summary>
 /// A CAPTURE, not a check (#954): with PILOT_TEST_CAPTURE set to a folder (outside the repo), a leg name's tooltip drawn over the page as the window shows it once the
 /// pointer has rested, for a card, the Sessions page, the flight's page, the map and the chat, at a narrow and a wide window, with the long goal, in the standard palette and in
-/// Night (the window has no light palette). Asserts that the page painted a region with the leg's own tip (its three lines, <see cref="LegTip.Text"/>, not a row's brief): a tooltip's box staying inside the window is read off the PNG.
+/// Night (the window follows the desktop light mode). Asserts that the page painted a region with the leg's own tip (its three lines, <see cref="LegTip.Text"/>, not a row's brief): a tooltip's box staying inside the window is read off the PNG.
 /// </summary>
 public sealed class LegTipCaptureTests
 {
