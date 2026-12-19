@@ -654,16 +654,16 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
 
     private sealed record ProcessKey(MachineProcess Process, HomeChip? Owner, LegTip? Leg, ProcessColumns Columns, Same Palette, Same Theme, bool CanOpenSession, bool CanOpenJob);
 
-    // CPU, GPU or MEM: its label, a bar for how full it is and its figure, each GaugeRow high and centred on the row's middle.
+    // CPU, GPU or MEM: its label, a bar for how full it is and its figure, on the row's one middle. The row centres them across it
+    // (CrossCenter): the bar sat at the row's top, 7 units above the words, while it was centred by two stretching spacers in a column
+    // that had no height of its own to share out.
     private static Layout.Node Gauge(MachineGauge gauge) =>
         Layout.Builder.HStack(
             Layout.Builder.Text(gauge.Label.ToUpperInvariant(), 12f, Dim).Selectable().WFixed(GaugeLabelWidth).HStar(),
-            Layout.Builder.VStack(
-                Layout.Builder.Spacer().HStar(),
-                SessionsView<TSurface>.Bar((float)gauge.Fraction).RowH(GaugeBarHeight),
-                Layout.Builder.Spacer().HStar()).WFixed(GaugeBarWidth),
+            SessionsView<TSurface>.Bar((float)gauge.Fraction).WFixed(GaugeBarWidth).HFixed(GaugeBarHeight),
             Layout.Builder.Text(gauge.Figure, 12f, Bright).Selectable().WAuto().HStar())
             .WithGap(GaugeGap)
+            .CrossCenter()
             .WAuto()
             .HFixed(GaugeRow);
 
@@ -708,7 +708,7 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         return Layout.Builder.VStack(
             Layout.Builder.Spacer().HStar(),
             (OwnerLeg(chip) is { } leg ? pill.WithLegTip(chip.Label, leg) : pill.WithTooltip(chip.Label)).RowH(AboutCard.HeaderButton),
-            Layout.Builder.Spacer().HStar()).WFixed(width);
+            Layout.Builder.Spacer().HStar()).WFixed(width).HStar();
     }
 
     // How much of a label a chip shows before it ends in an ellipsis, so one chip is never wider than a narrow page; the brief on
