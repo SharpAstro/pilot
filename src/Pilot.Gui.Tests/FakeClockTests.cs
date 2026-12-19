@@ -69,6 +69,40 @@ public sealed class FakeClockTests
     }
 
     [Fact]
+    public async Task ATimerArmedWithAMoveMadeWhileArmingCountsItsDueTimeFromTheMovedHandAndTheHookIsOneShot()
+    {
+        var clock = new FakeClock();
+        var start = clock.GetUtcNow();
+        var firedAt = new List<TimeSpan>();
+        var moved = clock.MoveWhileArming(Second * 5, Second * 4);
+        using var timer = clock.CreateTimer(_ => firedAt.Add(clock.GetUtcNow() - start), null, Second * 5, Timeout.InfiniteTimeSpan);
+
+        await moved.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        clock.GetUtcNow().ShouldBe(start + Second * 4);
+        clock.Advance(Second * 4);
+        firedAt.ShouldBeEmpty("due 5 s after the moved hand, so not at 5 s");
+        clock.Advance(Second);
+        firedAt.ShouldBe([Second * 9]);
+
+        // A second arming for the same due time is not moved again.
+        var before = clock.GetUtcNow();
+        timer.Change(Second * 5, Timeout.InfiniteTimeSpan);
+        clock.GetUtcNow().ShouldBe(before);
+        clock.Advance(Second * 5);
+        firedAt.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void AnInfiniteDueTimeNeverMatchesTheMoveWhileArmingHook()
+    {
+        var clock = new FakeClock();
+        var start = clock.GetUtcNow();
+        _ = clock.MoveWhileArming(Timeout.InfiniteTimeSpan, Second);
+        using var timer = clock.CreateTimer(_ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        clock.GetUtcNow().ShouldBe(start);
+    }
+
+    [Fact]
     public void AnInfiniteDueTimeIsNotArmed()
     {
         var clock = new FakeClock();
