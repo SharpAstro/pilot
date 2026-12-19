@@ -18,13 +18,14 @@ public sealed class BuddyTextScaleFitTests
 
     private static DisplayArea Area(int height) => new("DISPLAY1", 0, 0, 2560, height);
 
+    // 1552 is 2560x1600 at 100% less the taskbar, 2160 a tall work area: both hold the tallest card at 2.25.
     [Theory]
-    [InlineData(1440)]
+    [InlineData(1552)]
     [InlineData(2160)]
     public void TheLargestTextScaleIsDrawnWholeOnATallWorkArea(int height)
     {
         var fit = BuddyTextScale.Fit(Font, 2.25f, Area(height), 1f, LargestCat);
-        fit.Scale.ShouldBe(2.25f, $"h1 {BuddyWindowSize.Measure(Font, LargestCat, 1f).Height} h2.25 {BuddyWindowSize.Measure(Font, LargestCat, 2.25f).Height}");
+        fit.Scale.ShouldBe(2.25f);
         fit.CutReason.ShouldBeNull();
         BuddyWindowSize.Measure(Font, LargestCat, fit.Scale).Height.ShouldBeLessThanOrEqualTo(height);
     }
@@ -40,10 +41,21 @@ public sealed class BuddyTextScaleFitTests
     }
 
     [Fact]
+    public void A1440HighDisplayAtOneHundredPercentCutsTheLargestScaleWithAReason()
+    {
+        // 1440 less a 48 unit taskbar: the work area of a 2560x1440 display, or of 4K at 150%.
+        var fit = BuddyTextScale.Fit(Font, 2.25f, Area(1392), 1f, LargestCat);
+        fit.Scale.ShouldBeLessThan(2.25f);
+        fit.Scale.ShouldBeGreaterThanOrEqualTo(1f);
+        fit.CutReason.ShouldNotBeNullOrWhiteSpace();
+        BuddyWindowSize.Measure(Font, LargestCat, fit.Scale).Height.ShouldBeLessThanOrEqualTo(1392);
+    }
+
+    [Fact]
     public void TheCutScaleIsTheLargestStepThatFits()
     {
         var fit = BuddyTextScale.Fit(Font, 2.25f, Area(1040), 1f, LargestCat);
-        BuddyWindowSize.Measure(Font, LargestCat, fit.Scale + 0.05f).Height.ShouldBeGreaterThan(1040, "a little more would not fit");
+        BuddyWindowSize.Measure(Font, LargestCat, fit.Scale + 0.025f).Height.ShouldBeGreaterThan(1040, "a little more would not fit");
     }
 
     [Fact]

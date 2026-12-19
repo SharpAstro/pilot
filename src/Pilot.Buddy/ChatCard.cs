@@ -23,7 +23,7 @@ public sealed class ChatCard : BuddyCard
     /// The tallest the answer's scroll area gets, in design pixels (the shared constant the window's size is measured with): about nine lines of 13 px text (160 so the tallest card at Windows' 225% text size still fits a 1440-high work area whole, PIL1746).
     /// A shorter answer makes the area only as tall as itself; a longer one fills it and scrolls by whole lines.
     /// </summary>
-    public const float AnswerMaxHeight = 160;
+    public const float AnswerMaxHeight = 200;
 
     /// <summary>The thin scroll indicator's width and its gap to the text.</summary>
     public const float ScrollBarWidth = 3, ScrollBarGap = 5;

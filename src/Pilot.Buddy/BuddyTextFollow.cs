@@ -21,12 +21,22 @@ internal sealed class BuddyTextFollow(string fontPath, float largestCat, float d
     /// <summary>The scale the cards are drawn at now.</summary>
     public float Drawn { get; private set; } = drawn;
 
+    // The (factor, area height, units per design pixel) the last fit was made for.
+    private (float Factor, int AreaHeight, float UnitsPerDesign)? _last;
+
     /// <summary>
     /// Fits <paramref name="factor"/> for <paramref name="area"/> (the cat's display, in window units; <paramref name="unitsPerDesign"/> window units per design
     /// pixel). Null when the scale drawn stays; otherwise the new scale is recorded as drawn and the window to measure at it is returned.
     /// </summary>
     public TextScaleRefit? Refit(float factor, DisplayArea? area, float unitsPerDesign)
     {
+        // Nothing the fit reads has changed since the last answer (an accent or light/dark change, a display event that moved nothing): no card is measured.
+        var inputs = (factor, area?.Height ?? 0, unitsPerDesign);
+        if (_last == inputs)
+        {
+            return null;
+        }
+        _last = inputs;
         var fit = BuddyTextScale.Fit(fontPath, factor, area, unitsPerDesign, largestCat);
         if (Math.Abs(fit.Scale - Drawn) < 0.0001f)
         {

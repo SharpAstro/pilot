@@ -27,7 +27,8 @@ public static class BuddyTextScale
         }
         var available = display.Height / unitsPerDesign;
         float Height(float scale) => BuddyWindowSize.Measure(fontPath, catSize, scale).Height;
-        if (Height(wanted) <= available)
+        var wantedHeight = Height(wanted);
+        if (wantedHeight <= available)
         {
             return new TextScaleFit(wanted, wanted, null);
         }
@@ -41,7 +42,12 @@ public static class BuddyTextScale
         {
             scale = MathF.Max(1f, scale - Step);
         }
-        var reason = $"the tallest card at {wanted:0.##} needs {Height(wanted):0} design px but the display has {available:0} (work area {display.Height} units on {display.Name})"
+        // The estimate is linear and the wrapping is not: step up while the next step still fits, so the scale is the largest step that does.
+        for (var i = 0; i < MaxSteps && scale + Step <= wanted && Height(scale + Step) <= available; i++)
+        {
+            scale += Step;
+        }
+        var reason = $"the tallest card at {wanted:0.##} needs {wantedHeight:0} design px but the display has {available:0} (work area {display.Height} units on {display.Name})"
             + (scale <= 1f && Height(1f) > available ? "; even 1 is tight, kept at 1" : string.Empty);
         return new TextScaleFit(wanted, scale, reason);
     }

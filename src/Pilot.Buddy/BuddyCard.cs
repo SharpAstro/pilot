@@ -135,12 +135,9 @@ public abstract class BuddyCard
     /// <summary>The hit under a point in the card's own pixels, or null.</summary>
     public CardHit? HitAt(float x, float y) => Hits.LastOrDefault(h => x >= h.X && x < h.X + h.Width && y >= h.Y && y < h.Y + h.Height);
 
-    /// <summary>Where the card's top left goes so it sits above the cat, right aligned with the bubble's edge (device pixels). The margin and gap are at <paramref name="scale"/>, the card's own size at <paramref name="cardScale"/> (the scene's CardScale; 0 means <paramref name="scale"/>).</summary>
-    public (float X, float Y) PlaceAboveCat<TSurface>(Renderer<TSurface> renderer, float catY, float scale = 1f, float cardScale = 0f)
-    {
-        var c = cardScale > 0 ? cardScale : scale;
-        return (renderer.Width - (BuddyScene.Margin + 4) * scale - Width * c, catY - BuddyScene.BubbleGap * scale - Height * c);
-    }
+    /// <summary>Where the card's top left goes so it sits above the cat, right aligned with the bubble's edge (device pixels).</summary>
+    public (float X, float Y) PlaceAboveCat<TSurface>(Renderer<TSurface> renderer, float catY, float scale = 1f)
+        => (renderer.Width - (BuddyScene.Margin + 4 + Width) * scale, catY - (BuddyScene.BubbleGap + Height) * scale);
 
     /// <summary>The height of one line of <paramref name="size"/> text: the font's, or the shared 1.35 times the size, the larger.</summary>
     protected static float LineHeight<TSurface>(Pen<TSurface> pen, float size)
