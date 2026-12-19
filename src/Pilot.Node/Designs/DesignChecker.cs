@@ -59,7 +59,7 @@ public static class DesignChecker
                 .Where(f => !(f.Width == 0 && unsized.Contains(f.Target))).ToArray();
             var unknown = loaded.Targets.Select((t, i) => (t, i)).Where(x => !x.t.HasSize && DesignTargets.IsPlainName(x.t.Name))
                 .Select(x => $"$.targets[{x.i}].name: '{x.t.Name}' is no built-in target ({string.Join(", ", DesignTargets.BuiltIn.Select(b => b.Name))}); give it a width and height");
-            var images = Prototype.CheckImages(loaded, assets).Select(p => assembled.Place(p.Path, p.Message)).Concat(OutsideArt(loaded, assembled, PathFolder.Of(Path.GetFullPath(prototypeFile))));
+            var images = Prototype.CheckImages(loaded, assets).Select(p => assembled.Place(p.Path, p.Message)).Concat(OutsideArt(loaded, assembled));
             // A target whose name cannot be a file name is said here, before a render refuses it (the review of #1116).
             var names = loaded.Targets.Select((t, i) => (t.Name, i)).Where(t => !DesignTargets.IsPlainName(t.Name))
                 .Select(t => $"$.targets[{t.i}].name: '{t.Name}' is not a plain file name (no path separator, '..' or character a file name cannot hold)");
@@ -172,21 +172,11 @@ public static class DesignChecker
         return lines;
     }
 
-    private static bool LeavesFolder(string folder, string relative)
-    {
-        if (Path.IsPathRooted(relative))
-        {
-            return true;
-        }
-        var root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        return !Path.GetFullPath(Path.Combine(root, relative)).StartsWith(root, StringComparison.OrdinalIgnoreCase);
-    }
-
     /// <summary>
     /// A line for each <c>image</c> node whose source is not under <c>art/</c> once a backslash is read as <c>/</c> and a leading <c>./</c> is dropped: publish copies only
     /// <c>draft/art/</c>, so a picture kept elsewhere would draw in the draft and be missing from the version.
     /// </summary>
-    private static IEnumerable<string> OutsideArt(PrototypeDocument document, AssembledDesign assembled, string folder)
+    private static IEnumerable<string> OutsideArt(PrototypeDocument document, AssembledDesign assembled)
     {
         foreach (var screen in document.Screens)
         {
@@ -204,11 +194,6 @@ public static class DesignChecker
                     continue;
                 }
                 var normal = source.Replace('\\', '/');
-                // A source that leaves the prototype's folder is already a Prototype.CheckImages line; a second one for the same source would say the same thing twice.
-                if (LeavesFolder(folder, normal))
-                {
-                    continue;
-                }
                 while (normal.StartsWith("./", StringComparison.Ordinal))
                 {
                     normal = normal[2..];

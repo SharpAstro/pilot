@@ -123,8 +123,8 @@ public sealed class DesignImageTests : IDisposable
 
         var problems = DesignChecker.Problems(Prototype, requireDocument: true);
 
-        problems.Count(p => p.Contains("cat.svg", StringComparison.Ordinal)).ShouldBeLessThanOrEqualTo(1, string.Join("\n", problems));
-        problems.ShouldNotContain(p => p.Contains("is not under art/", StringComparison.Ordinal), string.Join("\n", problems));
+        // The loader (Prototype.Load) refuses the source and Problems returns its line alone, before the image checks run.
+        problems.ShouldHaveSingleItem(string.Join("\n", problems)).ShouldContain("'..' leaves the document's folder");
     }
 
     [Fact]
