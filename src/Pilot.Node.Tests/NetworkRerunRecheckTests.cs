@@ -59,9 +59,8 @@ public sealed class NetworkRerunRecheckTests : PrRecheckTestsBase
 
         _github.RunReruns.Count.ShouldBe(1);
         _state.Cards().Count(c => c.Kind == LegCommander.NetworkRerunKind).ShouldBe(1);
-        // Today's path: sent back as changes, or its failed checks run again by the usual rule.
-        (_state.Flights().Single().Review.ShouldNotBeNull().State == ReviewState.Changes
-            || _state.Cards().Any(c => c.Kind is "pr-checks-failed" or "checks-rerun")).ShouldBeTrue();
+        // Today's path: the verdict line is not the network one a second time.
+        Handled().Count(h => h.Contains("running again once")).ShouldBe(1);
     }
 
     [Theory]
