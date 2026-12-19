@@ -18,7 +18,7 @@ public sealed class DesignPageImageTests : IDisposable
     private static readonly NodeMark Se1 = new("node.sock", "node.sock", "SE1", true);
     private static readonly NodeMark De1 = new("10.0.0.9:47731", "10.0.0.9:47731", "DE1", Here: false);
 
-    private const string RedSvg = """<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><rect width="40" height="40" fill="#ff0000"/></svg>""";
+    private const string RedSvg = """<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><rect width="40" height="40" fill="#ff00ff"/></svg>""";
 
     private const string Prototype = """
         { "width": 400, "height": 300, "entry": "home", "screens": [ { "id": "home", "title": "Home", "root": { "kind": "vstack", "background": "ContentBg", "padding": 20, "children": [
@@ -56,8 +56,8 @@ public sealed class DesignPageImageTests : IDisposable
         }
     }
 
-    // Red enough to be the SVG's fill and nothing the page or the placeholder draws.
-    private static bool IsRed(byte[] p, int i) => p[i] > 200 && p[i + 1] < 60 && p[i + 2] < 60;
+    // Magenta enough to be the SVG's fill and nothing the page or the placeholder draws (the palettes hold reds, no magenta).
+    private static bool IsRed(byte[] p, int i) => p[i] > 200 && p[i + 1] < 60 && p[i + 2] > 200;
 
     private static (int Inside, int Outside) Red(byte[] pixels, RectInt frame)
     {
