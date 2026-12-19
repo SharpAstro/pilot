@@ -27,10 +27,35 @@ internal sealed class TooltipLayer<TSurface>(Renderer<TSurface> renderer) : Pixe
         LastBox = null;
         if (request is { } due)
         {
-            var tree = Tree(due, Measure());
-            LastBox = BoxOf(ArrangeLayout(tree, window), window);
-            RenderLayout(tree, window);
+            var (arranged, box) = Arrange(due, window);
+            LastBox = box;
+            PaintLayout(arranged, MeasureContext());
         }
+    }
+
+    /// <summary>How many times the tooltip's tree was built and arranged: once per tooltip and window, however many of <see cref="Changed"/> and <see cref="Render"/> read it.</summary>
+    internal int Arrangements { get; private set; }
+
+    // What the last arrangement was made for: the request's words, anchor and side, the window, and what the tree reads besides (the palette, the font, the scale).
+    private readonly record struct ArrangedFor(string Text, RectF32 Anchor, object Side, RectF32 Window, Palette Palette, string? Font, object? Scale);
+
+    private ArrangedFor? _arrangedFor;
+    private System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> _arranged = [];
+    private RectF32? _arrangedBox;
+
+    // The tooltip's arranged tree and its box, built and arranged once for one request in one window: the frame that shows it asks Changed for the box to
+    // repaint and then Render paints it, and each arranged it again before (R1.4, PIL1443).
+    private (System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> Arranged, RectF32? Box) Arrange(TooltipRequest due, RectF32 window)
+    {
+        var key = new ArrangedFor(due.Text, due.Anchor, due.Side, window, Palette.Current, FontPath, Scale);
+        if (_arrangedFor != key)
+        {
+            _arranged = ArrangeLayout(Tree(due, Measure()), window);
+            _arrangedBox = BoxOf(_arranged, window);
+            _arrangedFor = key;
+            Arrangements++;
+        }
+        return (_arranged, _arrangedBox);
     }
 
     /// <summary>Where the last frame painted the tooltip (a rectangle with its border), or null when it painted none.</summary>
@@ -46,7 +71,7 @@ internal sealed class TooltipLayer<TSurface>(Renderer<TSurface> renderer) : Pixe
         RectF32? next = null;
         if (request is { } due)
         {
-            if (BoxOf(ArrangeLayout(Tree(due, Measure()), window), window) is not { } box)
+            if (Arrange(due, window).Box is not { } box)
             {
                 return null;
             }

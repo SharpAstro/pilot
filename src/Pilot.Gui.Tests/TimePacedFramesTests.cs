@@ -66,7 +66,8 @@ public sealed class TimePacedFramesTests
             Schedule.IsFrameOwed();
         }
 
-        public async Task Open(PilotPage page, bool withRow = true, TimeSpan? cost = null)
+        // `heardAgo` is how long ago the row was last heard from (5 s, a word that turns by the second, unless a test says otherwise).
+        public async Task Open(PilotPage page, bool withRow = true, TimeSpan? cost = null, TimeSpan? heardAgo = null)
         {
             _feed = new NodeFeed(Here.Open, "node.sock", TimeSpan.FromMilliseconds(20), nodeInfo: _ => Task.FromResult(Info()));
             _fleet = new FleetWatch(_ => throw new InvalidOperationException("no other node is known to this test"));
@@ -74,7 +75,7 @@ public sealed class TimePacedFramesTests
             _fleet.Know(Array.Empty<(string Endpoint, string? Name)>());
             await Here.Opened(1);
             var rows = withRow
-                ? new[] { Live.Row("se1000001", "se1-pil1-worker", SessionState.Working) with { LastResponseAt = Clock.GetUtcNow() - TimeSpan.FromSeconds(5), StartedAt = Clock.GetUtcNow() - TimeSpan.FromHours(1) } }
+                ? new[] { Live.Row("se1000001", "se1-pil1-worker", SessionState.Working) with { LastResponseAt = Clock.GetUtcNow() - (heardAgo ?? TimeSpan.FromSeconds(5)), StartedAt = Clock.GetUtcNow() - TimeSpan.FromHours(1) } }
                 : [];
             await Here.SendApplied(new SnapshotEvent { Seq = 1, At = Clock.GetUtcNow(), Stream = "s-se1", Notes = [], Sessions = rows });
             var renderer = new RgbaImageRenderer(800, 600);
@@ -273,18 +274,20 @@ public sealed class TimePacedFramesTests
     public async Task The_fleet_is_looked_at_every_five_seconds_on_a_page_whose_clock_turns_by_the_minute()
     {
         await using var rig = new Rig();
-        // A row last heard from long ago shows minutes, so the clock turn is a minute and the paced look would be a minute.
-        await rig.Open(PilotPage.Chat, withRow: false);
+        // A row last heard from ten minutes ago shows minutes, so the clock turn is a minute and the paced look alone would be a minute: only the cap at
+        // the fleet look brings the builder back every five seconds.
+        await rig.Open(PilotPage.Sessions, heardAgo: TimeSpan.FromMinutes(10));
         (await rig.NextLook()).ShouldBeTrue();
+        rig.Declared.ShouldBe(TimeSpan.FromMinutes(1), "the page's clock words turn by the minute");
         var before = rig.FleetLooks;
         for (var i = 0; i < 4; i++)
         {
             rig.Clock.Advance(PageBuilder<RgbaImage>.FleetLook - TimeSpan.FromMilliseconds(1));
             rig.NoLookYet().ShouldBeTrue();
             rig.Clock.Advance(TimeSpan.FromMilliseconds(1));
-            await rig.NextLook();
+            (await rig.NextLook()).ShouldBeTrue($"look {i + 1} comes at the fleet look, not at the minute");
+            (rig.FleetLooks - before).ShouldBe(i + 1, "each look past the fleet look looks at the fleet");
         }
-        (rig.FleetLooks - before).ShouldBe(4, "each look of the idle page is at the fleet look at most");
     }
 
     [Fact]
