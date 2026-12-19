@@ -21,6 +21,22 @@ public class WatchtowerBriefTests
         brief.ShouldContain("Never make it another way (a shell pilot command, gh)");
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ALegFailedCardHasNoMarkDoneButtonAndThePersonsWordIsQuotedAsWhy(bool stream, bool autopilot)
+    {
+        var rules = string.Join(' ', Briefs.WatchtowerRules("wt", "pilot", stream: stream, autopilot: autopilot).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()));
+
+        rules.ShouldNotContain("Mark done anyway");
+        rules.ShouldNotContain("Ready anyway");
+        rules.ShouldContain("A leg-failed card has no button that marks the leg done");
+        rules.ShouldContain("(#797)");
+        rules.ShouldContain("mcp__pilot__leg_finish accepted --leg <code>/<leg> --why \"<their words, quoted>\"");
+    }
+
     [Fact]
     public void ThePressesAreMcpToolsAndShellPilotIsForReading()
     {

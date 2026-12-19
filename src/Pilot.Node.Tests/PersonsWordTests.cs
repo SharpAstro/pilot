@@ -89,8 +89,13 @@ public sealed class PersonsWordTests
         });
         node.State.PutLeg(new LegRow { Flight = "TIA1", Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Failed, Worker = "du1-tia1-parser", Report = "no ephemeris" });
         return node.State.RaiseCard(CardBin.Ring, "leg-failed", "flight/TIA1/parser", "parser failed", "no ephemeris",
-            [new CardChoice { Label = "Mark done anyway", Verb = Verbs.FinishLeg, Target = Verbs.LegTarget("TIA1", "parser"), Args = ["accepted"] }]);
+            // The node's real choices: a fresh worker only. No accept choice (#797 left it off); marking it done is the CLI's, with a reason.
+            [new CardChoice { Label = Verbs.FreshWorker, Verb = Verbs.GoAround, Target = Verbs.LegTarget("TIA1", "parser"), Args = ["the last worker stopped: no ephemeris"] }]);
     }
+
+    // The watchtower's finish-leg accepted on the failed leg, as the person's word in its chat would have it run.
+    private static Task<CommandResult> FinishAccepted(NodeHarness node, string? why) =>
+        Send(node, new CommandRequest { Verb = Verbs.FinishLeg, Target = Verbs.LegTarget("TIA1", "parser"), Args = ["accepted"], Who = Lookout(node), Agent = true, Why = why });
 
     [Fact]
     public async Task AnAssistantsAskAnsweredAtThePersonsWordRunsAndIsRecordedAsTheirs()
@@ -120,11 +125,71 @@ public sealed class PersonsWordTests
         await Tower(node, "busy");
         var card = FailedLeg(node, repos);
 
-        var result = await Answer(node, card, "Mark done anyway", "mark it done ANYWAY,   the ephemeris is not needed");
+        var result = await FinishAccepted(node, "mark it done ANYWAY,   the ephemeris is not needed");
 
         result.Error.ShouldBeNull();
+        var leg = node.State.Legs("TIA1").Single();
+        leg.State.ShouldBe(LegState.Done);
+        leg.Report.ShouldNotBeNull().ShouldContain($"the person (their word in {Lookout(node)}'s chat)");
+        node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Closed);
+        node.State.Decisions().ShouldContain(d => d.Kind == DecisionKinds.AcceptLeg && d.ByKind == DecisionByKinds.Person);
+        var handled = node.State.Cards().Single(c => c.Kind == CardKinds.PersonsWord);
+        handled.Bin.ShouldBe(CardBin.Handled);
+        handled.Subject.ShouldBe(Verbs.LegTarget("TIA1", "parser"));
+        handled.Title.ShouldBe($"{Lookout(node)} marked TIA1/parser done anyway at the person's word in the chat");
+        handled.Detail.ShouldBe("mark it done ANYWAY,   the ephemeris is not needed");
+    }
+
+    [Fact]
+    public async Task AFinishAcceptedWithoutTheWordInTheTurnOrWithAWhyThatDoesNotQuoteItIsRefused()
+    {
+        using var repos = new SeededRepos(Path.Combine(Path.GetTempPath(), "p2w-" + Guid.NewGuid().ToString("N")[..8]));
+        await using var node = await NodeHarness.StartAsync(Ct, git: repos.Git);
+        Transcript(node, Said("Mark it done anyway, the ephemeris is not needed"));
+        await Tower(node, "busy");
+        FailedLeg(node, repos);
+
+        (await FinishAccepted(node, "something the person never said")).Error.ShouldNotBeNull();
+        (await FinishAccepted(node, null)).Error.ShouldNotBeNull();
+
+        node.State.Legs("TIA1").Single().State.ShouldBe(LegState.Failed);
+        node.State.Cards().ShouldNotContain(c => c.Kind == CardKinds.PersonsWord);
+    }
+
+    [Fact]
+    public async Task AFinishAcceptedWithNoPersonsMessageInTheTurnIsRefused()
+    {
+        using var repos = new SeededRepos(Path.Combine(Path.GetTempPath(), "p2w-" + Guid.NewGuid().ToString("N")[..8]));
+        await using var node = await NodeHarness.StartAsync(Ct, git: repos.Git);
+        Transcript(node, Replied("nothing yet"));
+        await Tower(node, "busy");
+        FailedLeg(node, repos);
+
+        (await FinishAccepted(node, Quote)).Error.ShouldNotBeNull();
+
+        node.State.Legs("TIA1").Single().State.ShouldBe(LegState.Failed);
+        node.State.Cards().ShouldNotContain(c => c.Kind == CardKinds.PersonsWord);
+    }
+
+    // End to end as the watchtower runs it: pilot leg finish accepted --leg ... --why, named by its session id.
+    [Fact]
+    public async Task TheWatchtowersCliFinishAcceptedAtThePersonsWordMarksAFailedLegDone()
+    {
+        using var repos = new SeededRepos(Path.Combine(Path.GetTempPath(), "p2w-" + Guid.NewGuid().ToString("N")[..8]));
+        await using var node = await NodeHarness.StartAsync(Ct, git: repos.Git);
+        Transcript(node, Typed(Words), Replied("on it"));
+        await Tower(node, "busy");
+        var card = FailedLeg(node, repos);
+        var output = new StringWriter();
+
+        (await Cli(node, output, AgentRows.SessionA, "leg", "finish", "accepted", "--leg", "TIA1/parser", "--why", Quote)).ShouldBe(0, output.ToString());
+
         node.State.Legs("TIA1").Single().State.ShouldBe(LegState.Done);
-        node.State.Cards().ShouldContain(c => c.Kind == CardKinds.PersonsWord && c.Title.Contains("(Mark done anyway)"));
+        node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Closed);
+        node.State.Decisions().ShouldContain(d => d.Kind == DecisionKinds.AcceptLeg && d.ByKind == DecisionByKinds.Person);
+        var handled = node.State.Cards().Single(c => c.Kind == CardKinds.PersonsWord);
+        handled.Subject.ShouldBe(Verbs.LegTarget("TIA1", "parser"));
+        handled.Detail.ShouldBe(Quote);
     }
 
     [Fact]
@@ -150,10 +215,10 @@ public sealed class PersonsWordTests
         Transcript(node, Replied("nothing yet"));
         await Tower(node, "busy");
         var (ask, ring) = AskToDismissARing(node);
-        var failed = FailedLeg(node, repos);
+        FailedLeg(node, repos);
 
         (await Answer(node, ask, "Allow it", Quote)).Error.ShouldNotBeNull();
-        (await Answer(node, failed, "Mark done anyway", Quote)).Error.ShouldNotBeNull();
+        (await FinishAccepted(node, Quote)).Error.ShouldNotBeNull();
 
         node.State.Cards().Single(c => c.Id == ring.Id).State.ShouldBe(CardState.Open);
         node.State.Cards().Single(c => c.Id == ask.Id).State.ShouldBe(CardState.Open);
@@ -205,7 +270,7 @@ public sealed class PersonsWordTests
     }
 
     [Fact]
-    public async Task OnlyAnswerAndDismissOfACardTakeThePersonsWord()
+    public async Task FinishLegOtherThanAcceptedTakesNoPersonsWord()
     {
         using var repos = new SeededRepos(Path.Combine(Path.GetTempPath(), "p2w-" + Guid.NewGuid().ToString("N")[..8]));
         await using var node = await NodeHarness.StartAsync(Ct, git: repos.Git);
@@ -213,13 +278,34 @@ public sealed class PersonsWordTests
         await Tower(node, "busy");
         FailedLeg(node, repos);
 
-        var finished = await Send(node, new CommandRequest
+        var verified = await Send(node, new CommandRequest
         {
-            Verb = Verbs.FinishLeg, Target = Verbs.LegTarget("TIA1", "parser"), Args = ["accepted"], Who = Lookout(node), Agent = true, Why = Quote,
+            Verb = Verbs.FinishLeg, Target = Verbs.LegTarget("TIA1", "parser"), Args = ["done", "ok"], Who = Lookout(node), Agent = true, Why = Quote,
         });
 
-        finished.Error.ShouldNotBeNull();
+        verified.Error.ShouldNotBeNull();
         node.State.Legs("TIA1").Single().State.ShouldBe(LegState.Failed);
+        node.State.Cards().ShouldNotContain(c => c.Kind == CardKinds.PersonsWord);
+    }
+
+    [Fact]
+    public async Task AVerbOtherThanAnswerDismissAndFinishLegAcceptedTakesNoPersonsWord()
+    {
+        using var repos = new SeededRepos(Path.Combine(Path.GetTempPath(), "p2w-" + Guid.NewGuid().ToString("N")[..8]));
+        await using var node = await NodeHarness.StartAsync(Ct, git: repos.Git);
+        Transcript(node, Said(Words));
+        await Tower(node, "busy");
+        FailedLeg(node, repos);
+        // A review the flight's reviewer left in Changes: the person's own pass would go through, so a refusal shows the fence held.
+        node.State.PutFlight(node.State.Flights().Single(f => f.Code == "TIA1") with { Review = new ReviewRow { State = ReviewState.Changes, Reviewer = "du1-tia1-review", StartedAt = DateTimeOffset.UtcNow } });
+
+        // A review pass is no answer, dismissal or accepted finish: their word in the chat does not lift any fence for it.
+        var passed = await Send(node, new CommandRequest { Verb = Verbs.Review, Target = Verbs.FlightTarget("TIA1"), Args = ["pass", "ok"], Who = Lookout(node), Agent = true, Why = Quote });
+
+        passed.Error.ShouldNotBeNull().ShouldContain("Pass with notes over flight/TIA1 is the person's call");
+        node.State.Flights().Single(f => f.Code == "TIA1").Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
+        node.State.Legs("TIA1").Single().State.ShouldBe(LegState.Failed);
+        node.State.Cards().ShouldNotContain(c => c.Kind == CardKinds.PersonsWord);
     }
 
     [Fact]

@@ -1281,7 +1281,7 @@ pilot leg plan <code> <name> --goal … --done-when … [--check …] [--ci-diff
 pilot leg remove <code> <leg> [why…]           # takes a planned leg out of the flight
 pilot leg start <code> <leg>
 pilot leg validate go|no-go [report…]          # a leg's validator, from its plane (--leg <code>/<leg> elsewhere)
-pilot leg finish done|failed [report…]         # done: the node reruns the check
+pilot leg finish done|failed|accepted|retired [report…] [--why …] # done: the node reruns the check; --why: the person's words, for accepted from the watchtower
 pilot leg wait --for-file <path> [--until <time>] [why…]   # wait on outside work without a job (--leg <code>/<leg> elsewhere)
 pilot leg go-around <why…>
 pilot review pass|changes <report…>            # a flight's reviewer, from its plane (--flight <code> elsewhere)
@@ -2856,7 +2856,7 @@ watchtower's `answer` or `dismiss` of an open card whose `--why` quotes the pers
 the other on word boundaries, at least six characters) runs **as the person**, while its turn runs, and leaves a Handled
 card of kind `persons-word` with their words. From the CLI that is `pilot answer <card> <choice> --why "<their words>"`, or
 `pilot dismiss <card> <reason> --why "<their words>"`, where the reason stays the dismissal's own; `--why` is the
-command's `Why`, as on the person's own commands. The node reads the latest line that fed the turn from its transcript, meta
+command's `Why`, as on the person's own commands. A failed leg too (PIL1913): the watchtower's `leg finish accepted` on a leg that exists, `pilot leg finish accepted --leg <code>/<leg> --why "<their words>"`, runs as the person the same way and marks the leg done anyway (its report and the closed leg-failed card say it was at the person's word), leaving a Handled `persons-word` card whose subject is the leg, titled `<who> marked <code>/<leg> done anyway at the person's word in the chat`, with their words as its detail. The leg-failed card has no accept choice (#797); without the word the finish stays refused. The node reads the latest line that fed the turn from its transcript, meta
 lines included: it is the person's only when Claude Code records it as typed or resumed text (`origin.kind` human) or as
 a cross-session message from `controller`, it is not the session's first prompt (the brief the node started it with, which
 Claude Code records as typed), and its text is not the node's voice (`[node] `), another node's watchtower
