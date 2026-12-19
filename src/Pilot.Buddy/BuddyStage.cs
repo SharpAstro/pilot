@@ -24,7 +24,16 @@ internal interface IBuddySurface
 
     /// <summary>Whether the renderer's atlas still had glyphs to upload after the last frame (they were skipped in it).</summary>
     bool AtlasDirty { get; }
+
+    /// <summary>
+    /// Resizes the window (and the renderer's swapchain or layered image) to <paramref name="designWidth"/> by <paramref name="designHeight"/> design pixels at the
+    /// window's display scale, and reports the size it got. Nothing is presented by it: the stage presents the empty frame before and draws the new one after.
+    /// </summary>
+    BuddyWindowMetrics Resize(float designWidth, float designHeight);
 }
+
+/// <summary>What a window's size is after <see cref="IBuddySurface.Resize"/>: its pixels, its window units and the pixels per design pixel.</summary>
+internal readonly record struct BuddyWindowMetrics(int PixelWidth, int PixelHeight, int UnitWidth, int UnitHeight, float Scale);
 
 /// <summary>
 /// The per-turn window steps of the buddy (placing the window for the phase, the CPU pass with its shape and click-through, the GPU present), apart from
@@ -50,10 +59,20 @@ internal sealed class BuddyStage(
     BuddyGlyphWarmer? warmer = null,
     float textScale = 1f)
 {
+    // The window's size and the text scale drawn: they change in Resize (Windows text size followed live, #1746), so they are fields, not the constructor's values.
+    private int _pixelWidth = pixelWidth;
+    private int _pixelHeight = pixelHeight;
+    private int _unitWidth = unitWidth;
+    private int _unitHeight = unitHeight;
+    private float _scale = scale;
+    private float _textScale = textScale;
     private int _sceneCorner;
     private AwayPhase _placedPhase = AwayPhase.Present;
     private byte[]? _shape;
     private bool _clickThrough;
+
+    /// <summary>The text scale the cards and bubbles are drawn at now.</summary>
+    public float TextScale => _textScale;
 
     /// <summary>The corner the scene draws the cat in now.</summary>
     public int SceneCorner => _sceneCorner;
@@ -70,7 +89,7 @@ internal sealed class BuddyStage(
             return null;
         }
         var phase = s.IsFree ? model.Phase : AwayPhase.Present;
-        var (x, y, corner) = BuddyPlacement.Resolve(s, area, unitWidth, unitHeight, catBox(), phase);
+        var (x, y, corner) = BuddyPlacement.Resolve(s, area, _unitWidth, _unitHeight, catBox(), phase);
         return (x, y, corner, phase);
     }
 
@@ -94,6 +113,28 @@ internal sealed class BuddyStage(
             _sceneCorner = t.Corner;
             _placedPhase = t.Phase;
         }
+    }
+
+    /// <summary>
+    /// The window follows a new text scale (#1746), in #1870's order: an empty frame is presented, the surface is resized to <paramref name="designWidth"/> by
+    /// <paramref name="designHeight"/> design pixels, the window is placed for the size it reports, and a full frame at <paramref name="textScale"/> is owed, so
+    /// the next turn draws it and its shape is set from that frame (never from an old-size one: the shape kept is dropped, as it was cut for the old window).
+    /// </summary>
+    public void Resize(float designWidth, float designHeight, float textScale)
+    {
+        surface.Present(null);
+        var m = surface.Resize(designWidth, designHeight);
+        _pixelWidth = m.PixelWidth;
+        _pixelHeight = m.PixelHeight;
+        _unitWidth = m.UnitWidth;
+        _unitHeight = m.UnitHeight;
+        _scale = m.Scale;
+        _textScale = textScale;
+        // The click-through shape was cut for the old size: the next frame sets its own.
+        _shape = null;
+        _pendingMove = null;
+        Place();
+        policy.Redraw();
     }
 
     /// <summary>
@@ -136,9 +177,10 @@ internal sealed class BuddyStage(
         var corner = _sceneCorner;
         var catSize = settings().SizeScale;
         var colours = palette();
+        var textScale = _textScale;
         policy.Time(() =>
         {
-            using var cpu = new RgbaImageRenderer((uint)pixelWidth, (uint)pixelHeight);
+            using var cpu = new RgbaImageRenderer((uint)_pixelWidth, (uint)_pixelHeight);
             // The CPU pass names every text the scene draws: the glyphs new to the atlas are rasterised before the GPU frame begins, so that
             // frame's flush uploads them and its draw finds them (BuddyGlyphWarmer says why the first frame used to be empty).
             if (warmer is not null)
@@ -148,7 +190,7 @@ internal sealed class BuddyStage(
             SceneLayout layout;
             try
             {
-                layout = BuddyScene.Draw(cpu, font, colours, view, scale, false, corner, cpuCards(), catSize, textScale);
+                layout = BuddyScene.Draw(cpu, font, colours, view, _scale, false, corner, cpuCards(), catSize, textScale);
             }
             finally
             {
