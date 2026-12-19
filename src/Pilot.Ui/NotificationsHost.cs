@@ -355,7 +355,8 @@ internal sealed class NotificationsHost
         var p = Palette.Current;
         return new NotificationsColors
         {
-            Info = p.Bright,
+            // An information card is tinted from this colour: Bright on the dark palette (a pale grey tint), the accent link on the light one (a pale blue tint, not a grey).
+            Info = p.IsDark ? p.Bright : p.Link,
             Warn = p.Held,
             Error = p.Failed,
             Success = p.Ok,

@@ -315,7 +315,8 @@ internal sealed record Palette(
         Bright: new(0x14, 0x16, 0x1c, 0xff),
         Body: new(0x2a, 0x2d, 0x37, 0xff),
         Dim: new(0x45, 0x49, 0x58, 0xff),
-        Faint: new(0x8c, 0x91, 0xa0, 0xff),
+        // Faint is text too (column headers, "ended"): 4.5:1 on the ground and the header, still a step lighter than Dim.
+        Faint: new(0x5e, 0x63, 0x73, 0xff),
         // The state colours are text on the pale rows as well as marks: each is 4.5:1 or better on the page surfaces and the row fills.
         Flying: new(0x0c, 0x62, 0x3d, 0xff),
         Held: new(0x85, 0x52, 0x00, 0xff),
@@ -436,7 +437,9 @@ internal sealed record Palette(
         var stateLike = Contrast.HueNear(a, b.Held, StateHueGap) || Contrast.HueNear(a, b.Failed, StateHueGap);
 
         var rail = Reads(a, MarkRatio) ? a : b.RailAccent;
-        var link = Reads(a, TextRatio) ? a : b.Link;
+        // Link is text on the pale tints of a light page too (a highlighted or linked row, a hovered or selected one), not only on its surfaces.
+        var linkSurfaces = dark ? surfaces : [.. surfaces, b.HighlightBg, b.LinkedBg, b.RowHoverBg, b.RowFocusBg, b.RowFocusHoverBg, b.CardHover];
+        var link = linkSurfaces.All(s => Contrast.Ratio(a, s) >= TextRatio) ? a : b.Link;
         var linkSoft = Contrast.Mix(link, b.Bright, 0.1);
         if (!Reads(linkSoft, TextRatio))
         {
@@ -451,7 +454,9 @@ internal sealed record Palette(
         }
 
         var focus = Contrast.Mix(b.RowAltBg, a, 0.22);
-        if (stateLike || Contrast.Ratio(focus, b.Bright) < TextRatio || Contrast.Ratio(focus, b.Body) < TextRatio)
+        // The words drawn on a selected row: the inks; on the light base also the link and the state colours (a flight's state, a card's id), which are dark inks there and fail on a deepened tint.
+        bool ReadsOn(RGBAColor32 fill) => (dark ? new[] { b.Bright, b.Body } : [b.Bright, b.Body, link, b.Held, b.Flying, b.Landed, b.Failed]).All(ink => Contrast.Ratio(ink, fill) >= TextRatio);
+        if (stateLike || !ReadsOn(focus))
         {
             focus = b.RowFocusBg;
         }
@@ -463,7 +468,7 @@ internal sealed record Palette(
             foreach (var t in new[] { 0.10, 0.08, 0.06, 0.04, 0.02 })
             {
                 var h = Contrast.Mix(focus, b.Bright, t);
-                if (Contrast.Ratio(h, b.Bright) >= TextRatio && Contrast.Ratio(h, b.Body) >= TextRatio)
+                if (ReadsOn(h))
                 {
                     focusHover = h;
                     break;

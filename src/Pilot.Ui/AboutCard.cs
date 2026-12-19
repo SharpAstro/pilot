@@ -198,6 +198,9 @@ internal sealed class AboutCard
     private static RGBAColor32 LightOff => Palette.Current.LightOff;
     private static RGBAColor32 LightText => Palette.Current.LightText;
 
+    /// <summary>The words on the lit pill: dark on the dark palette's bright amber, white on the light palette's deep amber (Held is a dark brown there, 4.5:1 or better under PanelBg).</summary>
+    private static RGBAColor32 LitInk => Palette.Current.IsDark ? LightText : Palette.Current.PanelBg;
+
     /// <summary>The side of the header's square buttons (?, +) and the height of everything else on its row that is a button.</summary>
     public const float HeaderButton = 28f;
 
@@ -228,7 +231,7 @@ internal sealed class AboutCard
     {
         var lit = Lit;
         var label = newer.LastIndexOf('-') is var dash and >= 0 ? newer[(dash + 1)..] : newer;
-        var light = Layout.Builder.Text(Restart is null ? $"{label} installed" : $"Restart {label}", 13f, lit ? LightText : LightOn, TextAlign.Center)
+        var light = Layout.Builder.Text(Restart is null ? $"{label} installed" : $"Restart {label}", 13f, lit ? LitInk : LightOn, TextAlign.Center)
             .Pad(HeaderButtonPad, 0f).WAuto().HFixed(HeaderButton).Bg(lit ? LightOn : LightOff)
             .WithTooltip($"pilot {newer} is installed; this window runs {NodeFeed.ClientVersion}." + (Restart is null ? " Restart it to use the new one." : " A click starts it again on the new one."));
         return Restart is { } restart ? light.Follows(new HitResult.ButtonHit("about:restart"), _ => restart()) : light;
