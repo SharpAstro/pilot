@@ -36,15 +36,26 @@ public static partial class PilotCommand
     internal static string Caller(SnapshotEvent snapshot, string? sessionId, string fallback = "cli") =>
         SessionNamed(snapshot, sessionId) ?? fallback;
 
+    /// <summary>A session's name on the node by its Claude session id (<see cref="OwnRow"/>).</summary>
+    private static string? SessionNamed(SnapshotEvent snapshot, string? sessionId) => OwnRow(snapshot, sessionId)?.Name;
+
     /// <summary>
-    /// A session's name on the node by its Claude session id: its current one or one it had before the node resumed it into a
-    /// new id (<see cref="SessionRow.EarlierSessionIds"/>), as a worker's tools may still carry the old one.
+    /// The row of the Claude session running this command, by the id Claude Code gives its tools (<c>CLAUDE_CODE_SESSION_ID</c>):
+    /// the row whose current id it is, else the newest row that had it before a resume moved it to a new one
+    /// (<see cref="SessionRow.EarlierSessionIds"/>). A resume can take a new id while the process runs on under the old one, so the
+    /// session's own commands still carry it (pilot #1996: CON154's worker made its <c>pilot run</c> job "for a terminal", and its end
+    /// was never told). Null for none, as from a terminal.
     /// </summary>
-    private static string? SessionNamed(SnapshotEvent snapshot, string? sessionId) =>
-        sessionId is { Length: > 0 } id
-            ? snapshot.Sessions.FirstOrDefault(s => string.Equals(s.SessionId, id, StringComparison.OrdinalIgnoreCase)
-                || s.EarlierSessionIds is { } earlier && earlier.Any(e => string.Equals(e, id, StringComparison.OrdinalIgnoreCase)))?.Name
-            : null;
+    internal static SessionRow? OwnRow(SnapshotEvent snapshot, string? sessionId)
+    {
+        if (sessionId is not { Length: > 0 } id)
+        {
+            return null;
+        }
+        return snapshot.Sessions.FirstOrDefault(s => string.Equals(s.SessionId, id, StringComparison.OrdinalIgnoreCase))
+            ?? snapshot.Sessions.Where(s => s.EarlierSessionIds is { } earlier && earlier.Any(e => string.Equals(e, id, StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(s => s.StartedAt).FirstOrDefault();
+    }
 
     /// <summary>
     /// Who a Claude session's command is from: its name on the node (<see cref="Caller"/>), and when the node knows no such

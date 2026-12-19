@@ -183,6 +183,60 @@ public sealed class SessionTrackerTests : IDisposable
         row.EndedBecause.ShouldBeNull();
     }
 
+    /// <summary>
+    /// pilot #1996: a slow resume took the short-lived job it printed for the session's new id, while the session ran on under its own. Once
+    /// the job is gone and the old id is listed with a process, the row follows its process back, and keeps the other id as an earlier one.
+    /// </summary>
+    [Fact]
+    public async Task ARowAResumeMovedToAJobsIdFollowsItsProcessBackToTheIdItRunsUnder()
+    {
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionA, "de1-con154-edge-mix", "working", pid: 4242, status: "busy"));
+        await PollAsync();
+        _tracker.CompleteResume("a1b2c3d4", AgentRows.SessionB);
+        _state.Sessions().Single().SessionId.ShouldBe(AgentRows.SessionB);
+
+        // The printed job is listed, short-lived, beside the session's own process: nothing moves yet.
+        _agents.Json = AgentRows.List(
+            AgentRows.Background(AgentRows.SessionA, "de1-con154-edge-mix", "working", pid: 4343, status: "busy"),
+            AgentRows.Background(AgentRows.SessionB, "de1-con154-edge-mix", "working", pid: 4444, status: "busy"));
+        await PollAsync();
+        _state.Sessions().Single().SessionId.ShouldBe(AgentRows.SessionB);
+
+        // The job ended with no turn; the session runs on under its own id.
+        _agents.Json = AgentRows.List(
+            AgentRows.Background(AgentRows.SessionA, "de1-con154-edge-mix", "working", pid: 4343, status: "busy"),
+            AgentRows.Background(AgentRows.SessionB, "de1-con154-edge-mix", "done"));
+        await PollAsync();
+        await PollAsync();
+
+        var row = _state.Sessions().ShouldHaveSingleItem();
+        row.Id.ShouldBe("a1b2c3d4");
+        row.SessionId.ShouldBe(AgentRows.SessionA, "the row follows the id its process runs under");
+        row.EarlierSessionIds.ShouldNotBeNull().ShouldContain(AgentRows.SessionB);
+        row.EarlierSessionIds.ShouldNotContain(AgentRows.SessionA);
+        row.State.ShouldNotBe(SessionState.Ended, "its process did not go");
+        row.EndedBecause.ShouldBeNull();
+    }
+
+    /// <summary>A real forked resume leaves the old id with no process: the row stays on the copy's id (pilot #1996's take-back is not a fork's undo).</summary>
+    [Fact]
+    public async Task AForkedResumeWhoseOldIdHasNoProcessKeepsTheCopysId()
+    {
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionA, "de1-w", "working", pid: 4242, status: "busy"));
+        await PollAsync();
+        _tracker.CompleteResume("a1b2c3d4", AgentRows.SessionB);
+
+        _agents.Json = AgentRows.List(
+            AgentRows.Background(AgentRows.SessionA, "de1-w", "done"),
+            AgentRows.Background(AgentRows.SessionB, "de1-w", "working", pid: 4444, status: "busy"));
+        await PollAsync();
+        await PollAsync();
+
+        var row = _state.Sessions().ShouldHaveSingleItem();
+        row.SessionId.ShouldBe(AgentRows.SessionB);
+        row.State.ShouldNotBe(SessionState.Ended);
+    }
+
     [Fact]
     public async Task ARenameNoteTheWatchtowerPutsOnTheRowSurvivesTheNextPoll()
     {

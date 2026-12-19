@@ -58,8 +58,8 @@ public sealed class FleetDesignsTests
         public async Task ReadAsync(DesignReads reads, bool force = true)
         {
             reads.AskList(force);
-            await Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-            await Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            (await Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeTrue("the node's read answered");
+            (await Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeTrue("the node's read answered");
         }
     }
 
@@ -85,7 +85,7 @@ public sealed class FleetDesignsTests
         fleet.Filter.Choices = [Se1];
         var reads = fleet.Reads();
         reads.AskList(force: true);
-        await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        (await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeTrue("the node's read answered");
         reads.Screen("live", T0, null).ShouldNotBeNull().Lines.ShouldAllBe(l => l.Node == null);
         fleet.Far.ShouldBeEmpty();
     }
@@ -100,8 +100,8 @@ public sealed class FleetDesignsTests
         fleet.Far.Count.ShouldBe(1, "not asked again before 15 seconds");
         fleet.Clock.Now = T0.AddSeconds(16);
         reads.AskList();
-        await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        (await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeTrue("the node's read answered");
+        (await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeTrue("the node's read answered");
         fleet.Far.Count.ShouldBe(2);
     }
 
@@ -152,6 +152,36 @@ public sealed class FleetDesignsTests
         far.Row.Title.ShouldBe("Theirs");
     }
 
+    // PIL1998 R1.2: a read is over before its redraw runs, so a forced ask made from inside the redraw is never skipped as busy.
+    [Fact]
+    public async Task AForcedAskFromInsideARedrawIsNotSkippedAsBusy()
+    {
+        var fleet = new Fleet();
+        var sent = new SemaphoreSlim(0);
+        DesignReads? reads = null;
+        var asked = 0;
+        reads = new DesignReads(null, "gui", () =>
+        {
+            if (Interlocked.Increment(ref asked) == 1)
+            {
+                reads?.AskList(force: true);
+            }
+        })
+        {
+            Filter = new NodeFilter { Choices = [Se1] },
+            Time = fleet.Clock,
+            Send = (c, _) =>
+            {
+                sent.Release();
+                return Task.FromResult(ResponseEnvelope<CommandResult>.Ok(Fleet.Result(c) with { Designs = new DesignList { Rows = fleet.HereRows } }));
+            },
+        };
+
+        reads.AskList(force: true);
+        (await sent.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeTrue("the first read was sent");
+        (await sent.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeTrue("the forced ask from inside the redraw was sent, not skipped as busy");
+    }
+
     [Fact]
     public async Task ANodeNeverReadSaysSo()
     {
@@ -165,7 +195,7 @@ public sealed class FleetDesignsTests
             SenderFor = _ => (_, _) => never.Task,
         };
         reads.AskList(force: true);
-        await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        (await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeTrue("the node's read answered");
 
         reads.Screen("live", T0, null).ShouldNotBeNull().Notes.ShouldHaveSingleItem().Why.ShouldContain("not been read");
         never.TrySetCanceled(TestContext.Current.CancellationToken);
@@ -177,8 +207,8 @@ public sealed class FleetDesignsTests
         var fleet = new Fleet { Grant = false };
         var reads = fleet.Reads();
         reads.AskList(force: true);
-        await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        (await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeTrue("the node's read answered");
+        (await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeTrue("the node's read answered");
         reads.Screen("live", T0, null).ShouldNotBeNull().Notes.ShouldHaveSingleItem().Why.ShouldContain("Connect to DE1");
 
         fleet = new Fleet { FarAnswer = _ => ResponseEnvelope<CommandResult>.Fail("not authorised", 401) };
@@ -245,7 +275,7 @@ public sealed class FleetDesignsTests
     }
 
     [Fact]
-    public async Task EveryRequestOfAnOpenDesignGoesToItsNodeAndStartingStaysHere()
+    public async Task EveryRequestOfAnOpenDesignGoesToItsNode()
     {
         var fleet = new Fleet();
         var reads = fleet.Reads();
@@ -273,12 +303,22 @@ public sealed class FleetDesignsTests
         await reads.TypeAsync(Verbs.DesignGitHub, key, ["apply", "k"], TestContext.Current.CancellationToken);
         await reads.BuildAsync(key, 1, null, null, TestContext.Current.CancellationToken);
 
+        // design-show is left out of the Here and Far checks: TypeAsync re-reads the page on the pool, and a re-read may land after the test's last request.
         fleet.Here.Where(c => c.Verb is not (Verbs.Designs or Verbs.DesignShow)).ToArray().ShouldBeEmpty("nothing of DE1's design is sent to this node");
         fleet.Far.Select(c => c.Verb).Where(v => v != Verbs.DesignShow).Distinct().ShouldBe(
             [Verbs.DesignChat, Verbs.DesignSay, Verbs.DesignEdit, Verbs.DesignPublish, Verbs.DesignDiscard, Verbs.DesignSetTitle, Verbs.DesignLink, Verbs.DesignIssue, Verbs.DesignGitHub, Verbs.DesignBuild], ignoreOrder: true);
         fleet.Far.ShouldAllBe(c => c.Target == Verbs.DesignTarget("DSN-1"), "the node is asked for its own id, not the window's key");
+    }
 
+    [Fact]
+    public async Task StartingADesignStaysOnThisWindowsNode()
+    {
+        var fleet = new Fleet();
+        var reads = fleet.Reads();
+        await fleet.ReadAsync(reads);
+        fleet.Here.Clear();
         fleet.Far.Clear();
+
         await reads.StartAsync("a brief", TestContext.Current.CancellationToken);
         fleet.Far.Where(c => c.Verb != Verbs.Designs).ShouldBeEmpty("starting a design is this window's node's");
         fleet.Here.ShouldContain(c => c.Verb == Verbs.DesignNew);
