@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
 using System.Text.RegularExpressions;
 using Pilot.Contracts;
 using Pilot.Node.Sessions;
@@ -196,39 +195,8 @@ public sealed partial class LegCommander(
     {
         using var ghScope = GhCallCounter.Scope("LegCommander.RunQueued");
         var launches = _launched.Value = [];
-        // Asked of the peers before the lock is taken: a slow one holds up this command, not the others.
-        var peerRefusal = await PeerRefusalAsync(command, cancellationToken);
-        // A move not to happen yet is refused before the lock is waited for, as the peers are asked (pilot #826).
-        if (peerRefusal is null && MoveRefusalBeforeTheLock(command) is { } notYet)
-        {
-            return state.Complete(command, notYet);
-        }
-        // The flight's issue label for admission, read at the start and without the lock too. Opening a PR and merging read it as well, the
-        // outward steps that matter most: a hold put on GitHub while this node was down holds them on a wake, before the repo sweep's first read.
-        if (command.Verb is Verbs.StartLeg or Verbs.ValidateLeg or Verbs.PlanFlight or Verbs.StartReview or Verbs.OpenPr or Verbs.Merge
-            && state.Flights().FirstOrDefault(f => string.Equals(f.Code, CodeOf(command.Target), StringComparison.OrdinalIgnoreCase)) is { } starting)
-        {
-            // The node's own step (the sweep primed this very step a moment ago, and asks again every minute while a gate holds it) reads once per
-            // step and change; a person's command reads afresh (#1403).
-            await PrimeAsync(starting, cancellationToken, command.Who == LegWatch.Who ? $"{command.Verb} {command.Target}" : null);
-        }
-        await _one.WaitAsync(cancellationToken);
-        string? error = null;
-        MergeRefusal? refusal = null;
-        string? made = null;
-        string? way = null;
-        // The reset of the GitHub rate limit that refused this command, carried on its own result (PIL1390).
-        DateTimeOffset? rateLimitResetAt = null;
-        // A start the gate held says so in the answer (PIL1123): the sites that ask the gate write here, for the verbs that start a session.
-        var heldBox = new System.Runtime.CompilerServices.StrongBox<string?>();
-        _heldAnswer.Value = heldBox;
-        var merged = false;
-        FlightRow? moving = null;
-        SubTask? removedSubTask = null;
         // Set when this command marked its flight's leg-end check, so it clears only its own mark (a refused finish set none).
         var markedLegEnd = false;
-        // A finish the node holds for GitHub's pause is no leg end: the leg still flies, so no sub-task, overlap or advance follows it.
-        var heldFinish = false;
         // Any other exception leaves the command with its mark held: the filter drops it and never catches.
         bool DropLegEndMarkOnThrow()
         {
@@ -239,6 +207,54 @@ public sealed partial class LegCommander(
             }
             return false;
         }
+        string? peerRefusal;
+        var heldBox = new System.Runtime.CompilerServices.StrongBox<string?>();
+        try
+        {
+            // A finish-leg takes the leg-end mark when it is asked, before the peers are asked and the lock is waited for: from here the
+            // sweep starts nothing of this flight, and the node's own open-pr is refused busy, so it cannot push the plane or merge the base
+            // into it under the finish's check (#1982). The finish's own advance at its end clears it first, so that advance still opens the PR.
+            if (command.Verb == Verbs.FinishLeg)
+            {
+                MarkLegEndChecking(CodeOf(command.Target));
+                markedLegEnd = true;
+            }
+            // Asked of the peers before the lock is taken: a slow one holds up this command, not the others.
+            peerRefusal = await PeerRefusalAsync(command, cancellationToken);
+            // A move not to happen yet is refused before the lock is waited for, as the peers are asked (pilot #826).
+            if (peerRefusal is null && MoveRefusalBeforeTheLock(command) is { } notYet)
+            {
+                DropLegEndMarkOnThrow();
+                return state.Complete(command, notYet);
+            }
+            // The flight's issue label for admission, read at the start and without the lock too. Opening a PR and merging read it as well, the
+            // outward steps that matter most: a hold put on GitHub while this node was down holds them on a wake, before the repo sweep's first read.
+            if (command.Verb is Verbs.StartLeg or Verbs.ValidateLeg or Verbs.PlanFlight or Verbs.StartReview or Verbs.OpenPr or Verbs.Merge
+                && state.Flights().FirstOrDefault(f => string.Equals(f.Code, CodeOf(command.Target), StringComparison.OrdinalIgnoreCase)) is { } starting)
+            {
+                // The node's own step (the sweep primed this very step a moment ago, and asks again every minute while a gate holds it) reads once per
+                // step and change; a person's command reads afresh (#1403).
+                await PrimeAsync(starting, cancellationToken, command.Who == LegWatch.Who ? $"{command.Verb} {command.Target}" : null);
+            }
+            await _one.WaitAsync(cancellationToken);
+        }
+        catch (Exception) when (DropLegEndMarkOnThrow())
+        {
+            throw;
+        }
+        string? error = null;
+        MergeRefusal? refusal = null;
+        string? made = null;
+        string? way = null;
+        // The reset of the GitHub rate limit that refused this command, carried on its own result (PIL1390).
+        DateTimeOffset? rateLimitResetAt = null;
+        // A start the gate held says so in the answer (PIL1123): the sites that ask the gate write here, for the verbs that start a session.
+        _heldAnswer.Value = heldBox;
+        var merged = false;
+        FlightRow? moving = null;
+        SubTask? removedSubTask = null;
+        // A finish the node holds for GitHub's pause is no leg end: the leg still flies, so no sub-task, overlap or advance follows it.
+        var heldFinish = false;
         try
         {
             if (peerRefusal is not null)
@@ -289,9 +305,7 @@ public sealed partial class LegCommander(
                     Tick(command);
                     break;
                 case Verbs.FinishLeg:
-                    // From before the leg is recorded done until its overlap check has rung or decided not to, the sweep starts nothing of this flight.
-                    MarkLegEndChecking(CodeOf(command.Target));
-                    markedLegEnd = true;
+                    // The leg-end mark was taken when the finish was asked (above), and holds until the overlap check has rung or decided not to.
                     await FinishAsync(command, cancellationToken);
                     // Whichever way the finish recorded the leg done (a push-blocked one puts it directly), the mark's life counts from now.
                     RefreshLegEndChecking(CodeOf(command.Target));
@@ -379,6 +393,12 @@ public sealed partial class LegCommander(
             // Refused only because the flight had calls out: said so in the way, for a caller that asks again once it is free.
             error = ex.Message;
             way = RefusalWays.Busy;
+        }
+        catch (FlightMovedException ex)
+        {
+            // The flight changed while the calls were out; nothing was recorded, so asked again it runs on the flight as it is (#1982).
+            error = ex.Message;
+            way = RefusalWays.Moved;
         }
         catch (PushRefusedException ex)
         {
@@ -752,44 +772,6 @@ public sealed partial class LegCommander(
             call.Dispose();
             _one.Release();
         }
-    }
-
-    private void ExtendBudget(CommandRequest command)
-    {
-        var (flight, leg) = LegOf(command.Target);
-        var text = (command.Args ?? []).FirstOrDefault()?.Replace("_", "").Replace(",", "") ?? "";
-        if (!long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var budget) || budget <= 0)
-        {
-            throw new FlightException($"extend-budget takes the new budget in weighted tokens, as in 6000000, not '{text}'");
-        }
-        if (leg.Budget is { } now && budget <= now)
-        {
-            throw new FlightException(string.Create(CultureInfo.InvariantCulture, $"{flight.Code}/{leg.Name}'s budget is {now:N0} already; an extension raises it"));
-        }
-        state.PutLeg(leg with { Budget = budget });
-        state.CloseCardsAbout(Verbs.LegTarget(flight.Code, leg.Name), string.Create(CultureInfo.InvariantCulture, $"budget extended to {budget:N0} by {command.Who}"), LegWatch.OverBudget);
-    }
-
-    private void AddArtifact(CommandRequest command)
-    {
-        var (flight, leg) = LegOf(command.Target);
-        var args = command.Args ?? [];
-        if (args.Length == 0 || args[0].Trim().Length == 0)
-        {
-            throw new FlightException("add-artifact needs the path or URL of what to look at");
-        }
-        var location = args[0].Trim();
-        var title = string.Join(' ', args.Skip(1)).Trim();
-        if (title.Length == 0)
-        {
-            title = Uri.TryCreate(location, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? location : Path.GetFileName(location);
-        }
-        var artifact = new Artifact { Title = title, Location = location, At = time.GetUtcNow() };
-        if (Attachments is not null)
-        {
-            artifact = Attachments.Keep(flight.Code, artifact, leg.Artifacts.FirstOrDefault(a => a.Title == title));
-        }
-        state.PutLeg(leg with { Artifacts = [.. leg.Artifacts.Where(a => a.Title != title), artifact] });
     }
 
     private async Task StopQuietly(string job, CancellationToken cancellationToken)
