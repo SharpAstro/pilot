@@ -1716,11 +1716,11 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     private static Layout.Node Heading(string text) => WrappedProse.OneLine(text, 14f, Bright, vAlign: TextAlign.Center).RowH(26f).Whole(text);
 
     // The Markdown of a text, parsed once: the page's tree is built every frame and a node is immutable.
-    private readonly Dictionary<(string Text, bool Night), Layout.Node> _markdown = [];
+    private readonly Dictionary<(string Text, int Palette), Layout.Node> _markdown = [];
 
     private Layout.Node Markdown(string text)
     {
-        var key = (text, Night is not null);
+        var key = (text, Palette.GenerationOf(Palette.Current));
         if (!_markdown.TryGetValue(key, out var node))
         {
             if (_markdown.Count >= 16)

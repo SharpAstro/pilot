@@ -694,14 +694,14 @@ internal sealed partial class FlightsView<TSurface>
     // The flights whose review report is opened past each finding's first lines, by code: per flight, as the transcript holds its opened entries.
     private readonly HashSet<string> _reportOpen = [];
 
-    // Each report's tree, parsed once per text, whether it is opened, older than the PR's head, in the night palette, and the flight and book its leg names are read with (the book is the same one until a leg changes): the page builds its rows every frame, and a node is immutable.
-    private readonly Dictionary<(string Text, bool Open, bool Older, bool Night, string Code, LegBook? Legs), Layout.Node> _reports = [];
+    // Each report's tree, parsed once per text, whether it is opened, older than the PR's head, in the palette in front (by generation, so an accent or mode change rebuilds it), and the flight and book its leg names are read with (the book is the same one until a leg changes): the page builds its rows every frame, and a node is immutable.
+    private readonly Dictionary<(string Text, bool Open, bool Older, int Palette, string Code, LegBook? Legs), Layout.Node> _reports = [];
     private const int ReportsKept = 16;
 
     private Layout.Node ReportMarkdown(string text, bool open, bool older, string code)
     {
         var book = LegWords.MayName(text) ? Legs : null;
-        var key = (text, open, older, NightOrNull is not null, code, book);
+        var key = (text, open, older, Palette.GenerationOf(Palette.Current), code, book);
         if (!_reports.TryGetValue(key, out var document))
         {
             if (_reports.Count >= ReportsKept)

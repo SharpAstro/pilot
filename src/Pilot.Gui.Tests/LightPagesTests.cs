@@ -136,6 +136,55 @@ public sealed class LightPagesTests
         failures.Count.ShouldBe(0, $"{key}:{Environment.NewLine}{string.Join(Environment.NewLine, failures.Take(40))}");
     }
 
+    public static IEnumerable<TheoryDataRow<string, bool>> SwitchCases() =>
+        from page in Pages
+        from toLight in new[] { true, false }
+        select new TheoryDataRow<string, bool>(page, toLight) { TestDisplayName = $"{page} | {(toLight ? "dark then light" : "light then dark")}" };
+
+    /// <summary>
+    /// The live mode change (DesktopFollow swaps the Standard under the same chrome): a frame drawn with one Standard, then the next with the other, holds
+    /// nothing of the first. The Markdown caches (Ideas, Designs, transcript, a flight's reports) key on the palette in front, so they rebuild.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SwitchCases))]
+    public async Task ALiveModeChangeRebuildsWhatIsKept(string page, bool toLight)
+    {
+        const int width = 1400;
+        const float dpi = 1f;
+        IDisposable? first = toLight ? null : Palette.StandardForCapture(null, dark: false);
+        using var prepared = await PageTextOverlapTests.Prepare(page, "long", width, dpi, null, Height);
+        var data = prepared.Data;
+        void Frame() => prepared.Chrome.Render(data.Sessions, data.Flights, PageTextOverlapTests.CardsOf(data, page), data.Jobs, data.Fleet, data.Repos, data.PullRequests,
+            new RectF32(0, 0, width, Height), data.Machines, null, data.Spend, PageTextOverlapTests.DesignsOf(data, page));
+        Frame();
+        first?.Dispose();
+        using var second = toLight ? Palette.StandardForCapture(null, dark: false) : null;
+        Frame();
+        byte[] pixels = [.. prepared.Renderer.Surface.Pixels];
+
+        var l = Palette.BuiltInLight;
+        (string Name, RGBAColor32 Colour)[] foreign = toLight
+            ? [.. Dark()]
+            : [(nameof(Palette.Ground), l.Ground), (nameof(Palette.HeaderBg), l.HeaderBg), (nameof(Palette.RowAltBg), l.RowAltBg), (nameof(Palette.Well), l.Well), (nameof(Palette.GhostBg), l.GhostBg)];
+        var found = new List<string>();
+        for (var i = 0; i < width * Height; i++)
+        {
+            foreach (var (name, c) in foreign)
+            {
+                if (c.Red == pixels[i * 4] && c.Green == pixels[i * 4 + 1] && c.Blue == pixels[i * 4 + 2])
+                {
+                    found.Add($"({i % width},{i / width}) is the {(toLight ? "dark" : "light")} {name}");
+                    break;
+                }
+            }
+            if (found.Count >= 10)
+            {
+                break;
+            }
+        }
+        found.Count.ShouldBe(0, $"{page}, {(toLight ? "dark then light" : "light then dark")}:{Environment.NewLine}{string.Join(Environment.NewLine, found)}");
+    }
+
     /// <summary>The fill painted under a leaf: the last arranged node up to and including it (a leaf carries its own pill) whose Background is set and whose rect holds the leaf's; the page ground where none does.</summary>
     private static RGBAColor32 FillUnder(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> arranged, int index, Rect<float> leaf, RGBAColor32 ground)
     {
