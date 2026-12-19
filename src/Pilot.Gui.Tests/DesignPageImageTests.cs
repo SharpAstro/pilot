@@ -116,6 +116,134 @@ public sealed class DesignPageImageTests : IDisposable
         return DesignPages.Load(detail);
     }
 
+    // SharpAstro.Png has no APNG writer (DIR.Lib's own tests say the same), so this wraps PngWriter output in acTL, fcTL and fdAT chunks the way
+    // DIR.Lib.Tests' PrototypeImageFixtures does: two full-canvas 40 x 40 frames, magenta then green, 100 ms each, looping for ever.
+    private static byte[] TwoFrameApng()
+    {
+        static byte[] Solid(byte r, byte g, byte b)
+        {
+            var rgba = new byte[40 * 40 * 4];
+            for (var i = 0; i < rgba.Length; i += 4)
+            {
+                rgba[i] = r;
+                rgba[i + 1] = g;
+                rgba[i + 2] = b;
+                rgba[i + 3] = 255;
+            }
+            return rgba;
+        }
+
+        static void Chunk(Stream s, string type, byte[] data)
+        {
+            var header = new byte[8];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(header, (uint)data.Length);
+            System.Text.Encoding.ASCII.GetBytes(type, header.AsSpan(4));
+            s.Write(header);
+            s.Write(data);
+            var crc = 0xFFFFFFFFu;
+            foreach (var b in header.AsSpan(4).ToArray().Concat(data))
+            {
+                crc ^= b;
+                for (var k = 0; k < 8; k++)
+                {
+                    crc = (crc & 1) != 0 ? 0xEDB88320u ^ (crc >> 1) : crc >> 1;
+                }
+            }
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(header, crc ^ 0xFFFFFFFFu);
+            s.Write(header.AsSpan(0, 4));
+        }
+
+        static byte[] Idat(byte[] png)
+        {
+            var joined = new MemoryStream();
+            var pos = 8;
+            while (pos + 8 <= png.Length)
+            {
+                var length = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(pos));
+                if (System.Text.Encoding.ASCII.GetString(png, pos + 4, 4) == "IDAT")
+                {
+                    joined.Write(png, pos + 8, length);
+                }
+                pos += 12 + length;
+            }
+            return joined.ToArray();
+        }
+
+        static byte[] FrameControl(uint seq)
+        {
+            var d = new byte[26];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(d, seq);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(d.AsSpan(4), 40);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(d.AsSpan(8), 40);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(d.AsSpan(20), 1);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(d.AsSpan(22), 10);
+            return d;
+        }
+
+        var first = SharpAstro.Png.PngWriter.Encode(Solid(255, 0, 255), 40, 40);
+        var second = SharpAstro.Png.PngWriter.Encode(Solid(0, 255, 0), 40, 40);
+        var output = new MemoryStream();
+        output.Write(first.AsSpan(0, 8));
+        output.Write(first.AsSpan(8, 12 + 13));
+        var actl = new byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(actl, 2);
+        Chunk(output, "acTL", actl);
+        Chunk(output, "fcTL", FrameControl(0));
+        Chunk(output, "IDAT", Idat(first));
+        Chunk(output, "fcTL", FrameControl(1));
+        var idat = Idat(second);
+        var fdat = new byte[4 + idat.Length];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(fdat, 2);
+        idat.CopyTo(fdat, 4);
+        Chunk(output, "fdAT", fdat);
+        Chunk(output, "IEND", []);
+        return output.ToArray();
+    }
+
+    [Fact]
+    public void AnAnimatedPngChangesFrameWithTheWindowsClockAndTheWindowIsToldItIsMoving()
+    {
+        var folder = Temp();
+        var version = Path.Combine(folder, "versions", "v1");
+        Directory.CreateDirectory(Path.Combine(version, "art"));
+        File.WriteAllText(Path.Combine(version, "prototype.json"), Prototype.Replace("art/cat.svg", "art/blink.png"));
+        File.WriteAllBytes(Path.Combine(version, "art", "blink.png"), TwoFrameApng());
+        var detail = new DesignDetail
+        {
+            Row = new DesignRow { Id = "DSN-8", Title = "Blink", Current = 1, Versions = 1, At = Now },
+            Folder = folder,
+            Versions = [new DesignVersionRow { Number = 1, At = Now, Why = "brief" }],
+        };
+        var page = DesignPages.Load(detail);
+
+        using var renderer = new RgbaImageRenderer(W, H);
+        // pilot-gui's window Ui is the sessions view's (loop.Ui = view.Ui), shared with every page.
+        var view = new SessionsView<RgbaImage>(renderer);
+        var chrome = new PilotChrome<RgbaImage>(renderer, view) { FontPath = SessionsCapture.FontPath };
+        chrome.Autopilot.OnToggle = _ => Task.FromResult<string?>(null);
+        chrome.Show(PilotPage.Designs);
+        chrome.Designs.Open(page.Key);
+        var data = PageData.For("sample");
+        var screen = new DesignsScreen([page.Detail.Row], "test", Now, page);
+
+        (int Inside, bool Moving) Frame(long ms)
+        {
+            // The window's own Ui is the one SdlVulkan's loop sets the clock on and reads IsMoving from.
+            view.Ui.MotionMilliseconds = ms;
+            chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, W, H), data.Machines, null, data.Spend, screen);
+            var frame = chrome.Designs.FrameClipOf() ?? throw new InvalidOperationException("no frame was painted");
+            return (Red([.. renderer.Surface.Pixels], frame).Inside, view.Ui.IsMoving);
+        }
+
+        var (first, firstMoving) = Frame(1000);
+        var (later, laterMoving) = Frame(1150);
+
+        first.ShouldBeGreaterThan(1000, "frame 0 is magenta");
+        later.ShouldBe(0, "100 ms on, frame 1 is green: the magenta is gone");
+        firstMoving.ShouldBeTrue("an animated picture asks the window for another frame");
+        laterMoving.ShouldBeTrue();
+    }
+
     [Fact]
     public void APageReadFromAVersionFolderCarriesThatFolder()
     {
