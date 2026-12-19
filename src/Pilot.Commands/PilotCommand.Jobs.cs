@@ -7,8 +7,15 @@ namespace Pilot.Commands;
 
 public static partial class PilotCommand
 {
+    /// <summary>Whether <paramref name="folder"/> is <paramref name="root"/> or lies under it, by real paths (a junction is judged by where it lands), ignoring case on Windows.</summary>
+    public static bool IsUnder(string folder, string root)
+    {
+        static string Slashed(string path) => Path.TrimEndingDirectorySeparator(RealPath(path)) + Path.DirectorySeparatorChar;
+        return Slashed(folder).StartsWith(Slashed(root), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
     /// <summary>The full path with every existing junction or symlink along it followed, so two names for one folder compare equal.</summary>
-    internal static string RealPath(string path)
+    public static string RealPath(string path)
     {
         var full = Path.GetFullPath(path);
         var root = Path.GetPathRoot(full) ?? "";
@@ -202,14 +209,25 @@ public static partial class PilotCommand
                     var owner = OwnRow(snapshot, sessionId);
                     var target = owner is null ? Verbs.NodeTarget : Verbs.SessionTarget(owner.Id);
                     var runIn = cwd;
-                    if (hereClient is not null && p.GetValue(runCwd) is { Length: > 0 } onPeer)
+                    // A PR's fixer or reviewer runs where its change is (pilot #1933): called from the repo's main checkout, a relative --cwd (or none) is
+                    // taken from its own worktree, so the job tests the PR and not main. A caller already inside the worktree is left as it is.
+                    var prFolder = owner is not null && hereClient is null && peerNamed is null
+                        ? PrReviewRow.WorktreeOfSession(snapshot.PrReviews ?? [], owner.Name) : null;
+                    var prBase = prFolder is { Length: > 0 } && Directory.Exists(prFolder)
+                        && !IsUnder(cwd, prFolder)
+                        ? prFolder : null;
+                    if (prBase is not null && p.GetValue(runCwd) is not { Length: > 0 })
+                    {
+                        runIn = prBase;
+                    }
+                    else if (hereClient is not null && p.GetValue(runCwd) is { Length: > 0 } onPeer)
                     {
                         // A folder of the other machine: not resolved against this one, and not held to a plane here (#1088's rule is for this machine's folders).
                         runIn = onPeer;
                     }
                     else if (p.GetValue(runCwd) is { Length: > 0 } givenCwd)
                     {
-                        runIn = Path.GetFullPath(givenCwd, cwd);
+                        runIn = Path.GetFullPath(givenCwd, prBase ?? cwd);
                         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
                         // Real paths, so a junction or symlink into or out of a plane is judged by where it lands, not by its name.
                         static string Slashed(string path) => Path.TrimEndingDirectorySeparator(RealPath(path)) + Path.DirectorySeparatorChar;
@@ -261,7 +279,7 @@ public static partial class PilotCommand
                     {
                         // Two seconds spent, or the stream went (a cancelled read aborts its socket): the job is handed over, so it is said as it stands.
                     }
-                    var how = made is { State: JobState.Queued } ? $"queued ({made.Step})" : "started";
+                    var how = (made is { State: JobState.Queued } ? $"queued ({made.Step})" : "started") + $" in {runIn}";
                     await output.WriteLineAsync(owner is null
                         ? $"job {job} {how}; pilot job {job} shows how it stands"
                         : $"job {job} {how}. End your turn now: the node tells you how it ended, with its last lines. Do not wait for it or poll it.");
