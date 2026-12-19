@@ -686,7 +686,41 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         _github.Merged.ShouldBeEmpty();
     }
 
-    private const string InLine = "waiting for the repo pilot: PIL9 holds it (a leg is flying)";
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ABoundCountsFromTheReleaseOfAFlightHeldForAnotherFlight()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("53", Notes);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
+        var checks = TimedChecks(clock, live: true);
+
+        // Held for another flight: skipped however long it waits.
+        _state.UpdateFlight(flight.Code, f => f with { State = FlightState.Held });
+        clock.Advance(TimeSpan.FromMinutes(120));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        // Released as Settle does (#1940): the bound counts from the release, so 30 s later nothing rings.
+        _state.UpdateFlight(flight.Code, f => f with { State = FlightState.Flying, ReleasedAt = clock.GetUtcNow() });
+        clock.Advance(TimeSpan.FromSeconds(30));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        clock.Advance(TimeSpan.FromMinutes(29));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        // A whole bound after the release, the leg still Planned and not queued: the card rings.
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await checks.LookAsync(Ct);
+        var ring = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        ring.Summary.ShouldNotBeNull().ShouldContain($"{LegCommander.ReviewNotesLeg} leg was planned and never started");
+    }
+
+    private const string InLine ="waiting for the repo pilot: PIL9 holds it (a leg is flying)";
 
     private void QueueNotesLeg(string code, string? queued) =>
         _state.PutLeg(_state.Legs(code).Single(l => l.Name == LegCommander.ReviewNotesLeg) with { Queued = queued });
