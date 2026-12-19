@@ -356,12 +356,12 @@ public sealed class HandPrConflictFixTests : PrFixTestsBase
     {
         OwnBranch(sameLine: true);
         (await Run(Verbs.ReviewPr, Pr7, "controller")).Error.ShouldBeNull();
-        _state.PutPrReview(Row with { FixRound = PrReviews.MaxFixRounds + 5, FixPushes = PrReviews.MaxFixRounds + 5 });
+        _state.PutPrReview(Row with { FixRound = 13, Rounds = RunawayHeld(), FixPushes = 13 });
         (await Run(Verbs.PrVerdict, Pr7, Row.Reviewer, "approve", "Fine.")).Error.ShouldBeNull();
         await _reviews.SweepAsync(Ct);
 
         Fixers.ShouldHaveSingleItem();
-        (Row.FixRound, Row.FixPushes).ShouldBe((PrReviews.MaxFixRounds + 5, PrReviews.MaxFixRounds + 5));
+        (Row.FixRound, Row.FixPushes).ShouldBe((13, 13));
         _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.FixCappedKind || c.Kind == PrReviews.NoFixerKind);
     }
 

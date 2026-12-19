@@ -106,7 +106,7 @@ public sealed class FixerHoldTests : PrFixTestsBase
         _state.PutSession(FixerSession(SessionState.Ended));
         await _reviews.SweepAsync(Ct);
         Row.Head.ShouldBe(moved);
-        _state.PutPrReview(Row with { FixRound = PrReviews.MaxFixRounds });
+        _state.PutPrReview(Row with { FixRound = ReviewConvergence.RunawayRounds, Rounds = RunawayHeldOver(Row.Rounds) });
         GreenAndQueueing(moved);
         _state.PutSession(LiveFixer(SessionState.Working));
         var table = "Checked.\n\n## Earlier points\n| Point | Answer | Where or reason |\n|---|---|---|\n| R1.1 | addressed | README.md:1 |\n| R1.2 | deferred: larger than the flight | out of scope |";
@@ -123,7 +123,7 @@ public sealed class FixerHoldTests : PrFixTestsBase
         _state.PutSession(LiveFixer(SessionState.Ended));
         await _reviews.SweepAsync(Ct);
 
-        _github.IssueComments.ShouldHaveSingleItem().Body.ShouldContain("fix rounds are spent");
+        _github.IssueComments.ShouldHaveSingleItem().Body.ShouldContain("fix loop is held");
         Row.FollowUpPoints.ShouldBe(["R1.2"]);
         _github.Merged.ShouldHaveSingleItem().Number.ShouldBe(7);
     }

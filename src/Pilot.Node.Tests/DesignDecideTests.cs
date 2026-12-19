@@ -271,7 +271,7 @@ public sealed class DesignDecideTests : PrFixTestsBase
     public async Task AtTheCapOnRoundsTheCappedCardSaysTheDecidedAnswerAndNoDesignCardRingsNorFixerStarts()
     {
         var row = await Started();
-        _state.PutPrReview(row with { FixRound = PrReviews.MaxFixRounds });
+        _state.PutPrReview(row with { FixRound = ReviewConvergence.RunawayRounds, Rounds = RunawayHeld() });
 
         await Verdict(row, "changes", DecidableDesign.OneReaches);
 

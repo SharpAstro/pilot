@@ -464,37 +464,21 @@ public sealed partial class PrReviews
     }
 
     /// <summary>
-    /// Gives back the round of a PR the old code capped by a head-moved stop (pilot #1734, tianwen#2677): its fixer was stopped because someone else
-    /// moved the head and pushed nothing of its own, yet the round stayed spent, so the cap rang and the saved patch's fixer never started. A row
-    /// that counts pushes (<see cref="PrReviewRow.FixPushes"/> set) never needs it, as the stop gives the round back. Runs once by construction:
-    /// the row is below the cap afterwards. Only rows the old code wrote can match, so this can go once no stored row lacks <see cref="PrReviewRow.FixPushes"/>.
+    /// Releases an open pr-fix-capped card the old flat cap of 3 raised on a PR the rule of #1371 does not hold (pilot #1936): a row with no
+    /// fixer that <see cref="FixHold"/> lets go on. The card closes with the reason and the fixer starts, once per card. A row the rule holds
+    /// keeps its card. The #1734 give-back in TendFixerAsync stays: with no count, a round given back matters only to an unused allowance.
     /// </summary>
     private async Task RepairCappedRoundsAsync(CancellationToken cancellationToken)
     {
-        foreach (var row in state.PrReviews().Where(r => r is { Fixer: null, FixPushes: null, FixCarriedPatch: { Length: > 0 } } && r.Verdict == "changes" && (r.FixRound ?? 0) > 0 && (r.FixRound ?? 0) >= FixCap(r)).ToArray())
+        foreach (var row in state.PrReviews().Where(r => r.Fixer is null && r.Verdict == "changes" && FixHold(r) is null).ToArray())
         {
-            if (row.FixCarriedPatch is not { } patch)
-            {
-                continue;
-            }
             var subject = Verbs.PrTarget(row.Repo, row.Number);
-            if (!File.Exists(patch))
+            if (!state.Cards(openOnly: true).Any(c => c.Subject == subject && c.Kind == FixCappedKind))
             {
                 continue;
             }
-            var cards = state.Cards().Where(c => c.Subject == subject).ToArray();
-            if (!cards.Any(c => c.Kind == FixCappedKind && c.State == CardState.Open))
-            {
-                continue;
-            }
-            var lastStart = cards.Where(c => c.Kind == FixStartedKind).Select(c => c.RungAt).DefaultIfEmpty(DateTimeOffset.MinValue).Max();
-            if (!cards.Any(c => c.Kind == FixHeadMovedKind && c.RungAt > lastStart))
-            {
-                continue;
-            }
-            var round = row.FixRound ?? 0;
-            state.PutPrReview(row with { FixRound = round - 1, Raised = [.. row.Raised.Where(k => k != FixCappedKind)] });
-            state.CloseCardsAbout(subject, $"its round {round} fixer was stopped by someone else's push and pushed nothing of its own, so the round is given back; the next fixer starts with the patch {Path.GetFileName(patch)}", FixCappedKind);
+            state.PutPrReview(row with { Raised = [.. row.Raised.Where(k => k != FixCappedKind)] });
+            state.CloseCardsAbout(subject, "the rule of #1371 now covers hand PRs (a fix loop is held when it stops converging, not after 3 rounds), and its points still converge, so the fixer goes on", FixCappedKind);
             await FixAfterPostAsync(PrRef.Of(row.Repo, row.Number), cancellationToken);
         }
     }

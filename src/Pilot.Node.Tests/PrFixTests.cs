@@ -234,6 +234,53 @@ public abstract class PrFixTestsBase : IDisposable
 
     private protected PrReviewRow Row => _reviews.Of(Seven).ShouldNotBeNull();
 
+    /// <summary>The rounds of a PR whose loop is held at the runaway guard (#1371): eight rounds with changes, no answers stored.</summary>
+    internal static ReviewRound[] RunawayHeld(string lastFindings = "") =>
+        [.. Enumerable.Range(1, ReviewConvergence.RunawayRounds).Select(n => new ReviewRound
+        {
+            Round = n, Verdict = ReviewState.Changes, Findings = n == ReviewConvergence.RunawayRounds ? lastFindings : ""
+        })];
+
+    /// <summary>The rounds a PR already has, behind enough earlier rounds with changes to hold its loop at the runaway guard (their points are not carried).</summary>
+    internal static ReviewRound[] RunawayHeldOver(ReviewRound[]? rounds) =>
+        RunawayHeldBehind(rounds ?? []);
+
+    private static ReviewRound[] RunawayHeldBehind(ReviewRound[] existing) =>
+        [.. RunawayHeld().Take(Math.Max(0, ReviewConvergence.RunawayRounds - existing.Count(r => r.Verdict == ReviewState.Changes))).Select((r, i) => r with { Round = i - 100 }), .. existing];
+
+    private protected const string EarlierPoints = "## Earlier points\n| Point | Answer | Where or reason |\n|---|---|---|\n";
+
+    /// <summary>
+    /// Drives the PR to a held fix loop by its answers (pilot #1936): three fixers each push, and the fourth review answers R2.1 not addressed
+    /// after the third review called it addressed, so the settled point came back (Regressed). Returns the ring. R1.1 is addressed, R3.1 left with a reason.
+    /// </summary>
+    private protected async Task<CardRow> RegressedAsync()
+    {
+        await Review("acme/widget#7", "changes", "README.md:1 first problem");
+        await Round(FixerPushes("one"), "changes", "README.md:1 second problem");
+        await Round(FixerPushes("two"), "changes", "README.md:1 third problem");
+        Fixers.Length.ShouldBe(3);
+        var head = FixerPushes("three");
+        await _reviews.SweepAsync(Ct);
+        Row.Head.ShouldBe(head);
+        var answers = EarlierPoints + "| R1.1 | addressed | README.md:1 |\n| R2.1 | not addressed | |\n| R3.1 | deferred: owner decision | the owner decides the wording |\n\n";
+        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, "changes", answers + "Round report.", "README.md:1 fourth problem")).Error.ShouldBeNull();
+        return _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixCappedKind).ShouldHaveSingleItem();
+    }
+
+    /// <summary>A review at <paramref name="head"/> that answers R1.1, addressed by the review before, not addressed: the fix undid itself (Regressed).</summary>
+    private protected async Task RegressedRoundAsync(string head, string finding)
+    {
+        await _reviews.SweepAsync(Ct);
+        Row.Head.ShouldBe(head);
+        var earlier = ReviewPoints.ToAnswer(Row.Rounds ?? [], Row.DesignReads == 2);
+        var table = EarlierPoints + string.Join("\n", earlier.Select(p => $"| {p.Id} | {(p.Id == "R1.1" ? "not addressed" : "addressed")} | README.md:1 |")) + "\n\n";
+        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, "changes", table + "Round report.", finding)).Error.ShouldBeNull();
+    }
+
+    /// <summary>The next review of a held-then-allowed PR: R1.1, addressed before, is not addressed now, so the same reason (Regressed) holds again.</summary>
+    private protected Task RegressAgainAsync(string finding) => RegressedRoundAsync(Row.Head, finding);
+
     /// <summary>One fresh review at <paramref name="head"/> after a fixer's push, its reviewer giving <paramref name="verdict"/>.</summary>
     private protected async Task Round(string head, string verdict, params string[] findings)
     {
@@ -565,27 +612,21 @@ public sealed class PrFixTests3 : PrFixTestsBase
 {
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task ChangesOnRoundThreeRingsTheRoundsAndStartsNoFourthFixer()
+    public async Task AHeldFixLoopRingsTheReasonAndStartsNoFourthFixer()
     {
-        await Review("acme/widget#7", "changes", "README.md:1 wrong");
-        await Round(FixerPushes("one"), "changes", "README.md:1 wrong again");
-        await Round(FixerPushes("two"), "changes", "README.md:1 wrong a third time");
-        Fixers.Length.ShouldBe(3);
-        Row.FixRound.ShouldBe(3);
-
-        await Round(FixerPushes("three"), "changes", "README.md:1 never right");
+        var ring = await RegressedAsync();
 
         Fixers.Length.ShouldBe(3);
         Row.Fixer.ShouldBeNull();
-        var ring = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixCappedKind).ShouldHaveSingleItem();
         ring.Bin.ShouldBe(CardBin.Ring);
         ring.Title.ShouldContain("acme/widget#7");
         ring.Title.ShouldContain("4 rounds");
-        ring.Detail.ShouldNotBeNull().ShouldContain("never right");
+        ring.Title.ShouldContain("point R2.1 came back");
+        ring.Detail.ShouldNotBeNull().ShouldContain("fourth problem");
         ring.Link.ShouldNotBeNull().ShouldContain("/pull/7");
         // Nor does the watchtower start a fourth (the review of #470): that is the person's.
         (await _reviews.RunAsync(new CommandRequest { Verb = Verbs.FixPr, Target = "pr/acme/widget#7", Args = [], Who = "du1-watchtower", Autopilot = true }, Ct))
-            .Error.ShouldNotBeNull().ShouldContain("fix rounds are used");
+            .Error.ShouldNotBeNull().ShouldContain("fix loop is held");
         Fixers.Length.ShouldBe(3);
     }
 

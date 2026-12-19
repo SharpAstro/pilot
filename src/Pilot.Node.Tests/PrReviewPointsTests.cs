@@ -121,13 +121,13 @@ public sealed class PrReviewPointsTests : PrReviewTestsBase
         var table = Table + "| R1.1 | addressed | README.md:1 |\n| R1.2 | deferred: larger than the flight | out of this PR's scope |";
         (await Run(Verbs.PrVerdict, Pr7, reviewer, "approve", table)).Error.ShouldBeNull();
         var row = Row("acme/widget", 7);
-        _state.PutPrReview(row with { FixRound = PrReviews.MaxFixRounds });
+        _state.PutPrReview(row with { FixRound = ReviewConvergence.RunawayRounds, Rounds = PrFixTestsBase.RunawayHeldOver(row.Rounds) });
 
         await _reviews.SweepAsync(Ct);
 
         _github.IssuesCreated.ShouldBeEmpty();
         var comment = _github.IssueComments.Single(c => c.Number == 7 && c.Body.Contains("R1.2"));
-        comment.Body.ShouldContain("fix rounds are spent");
+        comment.Body.ShouldContain("fix loop is held");
         comment.Body.ShouldContain("out of this PR's scope");
         Row("acme/widget", 7).FollowUpPoints.ShouldBe(["R1.2"]);
         _github.Merged.ShouldHaveSingleItem();
