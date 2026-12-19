@@ -428,12 +428,13 @@ public sealed partial class NodeState
     /// arm of the same living chain (<see cref="ChainHoldOf"/>, PIL1884), while a
     /// flight's subject outlives its cause and a day's hold there would hide a real second failure from the person and the
     /// investigator alike (PIL1709). A worker's wait (<see cref="Pilot.Node.Flights.LegWatch.Waiting"/>) holds too (PIL1768); every one is raised with a
-    /// Cause naming that one wait (<c>LegWatch.WaitCause</c>), so no check for it is needed here: a new wait or the worker working again changes the cause, so it still rings. A session's wait (<see cref="CardKinds.SessionWaiting"/>, PIL1927) holds the same way; its cause (<c>LegWatch.SessionWaitCause</c>) names the one wait, so a new wait still cards. The idle path (worker-idle, the nudge) holds for the same settled wait too, until it ends (a person's prompt, the worker taking up work through the node) or the hold passes (PIL1981).
+    /// Cause naming that one wait (<c>LegWatch.WaitCause</c>), so no check for it is needed here: a new wait or the worker working again changes the cause, so it still rings. A session's wait (<see cref="CardKinds.SessionWaiting"/>, PIL1927) holds the same way; its cause (<c>LegWatch.SessionWaitCause</c>) names the one wait, so a new wait still cards. The idle path (worker-idle, the nudge) holds for the same settled wait too, until it ends (a person's prompt, the worker taking up work through the node) or the hold passes (PIL1981). A worker's stall (worker-idle with a <c>LegWatch.StallCause</c>, PIL1988) holds until the worker takes a turn, which makes a new cause; a worker-idle card with no stall cause still comes back.
     /// </summary>
     internal static bool IsInvestigatorsSettling(CardRow card) =>
         card.State == CardState.Closed && card.Outcome == Pilot.Node.Flights.Investigator.QuietOutcome && card.ClosedBy == "node"
         && (card.Subject.StartsWith(Pilot.Node.Flights.StraySweep.SubjectPrefix, StringComparison.Ordinal)
-            || card.Kind == Pilot.Node.Flights.LegWatch.Waiting || card.Kind == CardKinds.SessionWaiting);
+            || card.Kind == Pilot.Node.Flights.LegWatch.Waiting || card.Kind == CardKinds.SessionWaiting
+            || card.Kind == Pilot.Node.Flights.LegWatch.Idle && card.Cause is { } cause && Pilot.Node.Flights.LegWatch.IsStallCause(cause));
 
     /// <summary>The flight code of a subject naming a leg or anything under one (<c>flight/&lt;code&gt;/&lt;leg&gt;</c>); null for a flight's own subject or any other.</summary>
     private static string? LegFlightOf(string subject)

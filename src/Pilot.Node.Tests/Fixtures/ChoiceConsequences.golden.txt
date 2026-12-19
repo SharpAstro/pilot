@@ -827,6 +827,9 @@ worker-stopped [Ring]
 worker-told-job [Handled]
   (no choice names a verb in its raising call)
 
+worker-wait-rung [Handled]
+  (no choice names a verb in its raising call)
+
 worker-wait-settled [Handled]
   (no choice names a verb in its raising call)
 

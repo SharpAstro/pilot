@@ -109,6 +109,7 @@ public static partial class CardSummaries
             "worker-told-job" => $"The worker of {what} was idle because a job of its own had ended untold, and the node told it. Nothing to do.",
             "not-landed" => $"The PR of {what} merged on GitHub, but landing the flight was refused. The branch is in the base; the detail says what stood in the way, and the flight lands once that is dealt with.",
             "worker-nudged" => $"The worker of {what} went idle with its leg unfinished and the node nudged it. Nothing to do unless it goes idle again.",
+            LegWatch.WaitRungHeld => $"The worker of {what} reads idle past its nudges, but its own waiting ring on the named card is still open, so the node does not ring it as stuck as well. Answer or close that card.",
             LegWatch.SettledWaitHeld => $"The worker of {what} reads idle, but the wait an investigator settled on the named card has not ended, so the node neither nudges nor rings it until a person answers it, it works again or the hold passes. Nothing to do.",
             "worker-waiting-job" => $"The worker of {what} is idle or waiting because it waits on a job of its own, which wakes it. Nothing to do.",
             LegCommander.UntouchedFindingsKind => $"The review asked {what} for changes to files it names, and the worker changed none of them. The finish went through on the worker's report saying no change is needed. Nothing to do.",
