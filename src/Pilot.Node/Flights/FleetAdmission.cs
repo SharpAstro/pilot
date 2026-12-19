@@ -126,13 +126,13 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
         {
             if (ex is OperationCanceledException && budget.IsCancellationRequested)
             {
-                presence?.Failed(peer.Name);
+                presence?.Failed(peer.Name, peer.Endpoint, FirstLine(ex.Message));
             }
             return (null, $"{peer.Name} (did not answer: {FirstLine(ex.Message)})", null);
         }
     }
 
-    private static string FirstLine(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "no reason given";
+    internal static string FirstLine(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "no reason given";
 
     /// <summary>Whether <paramref name="ex"/> is a peer that could not be asked (rather than a refusal or a bug).</summary>
     public static bool Unreachable(Exception ex) => ex is HttpRequestException or IOException or TimeoutException or WebSocketException or OperationCanceledException;
