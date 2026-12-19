@@ -307,14 +307,26 @@ internal sealed class PageBuilder<TSurface>
     // Sleeps until a signal, or the deadline passes on the builder's clock, or the builder ends; the one token a signal leaves is taken.
     private async Task WaitAsync(DateTimeOffset deadline)
     {
-        var left = deadline - _time.GetUtcNow();
-        if (left <= TimeSpan.Zero)
-        {
-            return;
-        }
-        using var due = new CancellationTokenSource(left, _time);
+        using var due = new CancellationTokenSource(Timeout.InfiniteTimeSpan, _time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(due.Token, _stop);
-        // The clock may have moved past the deadline between reading it and arming the timer, which a timer armed by a delay would then miss.
+        // The timer is armed for what is left on the builder's clock at the moment it is read; if the clock moved between that read and the arming (a fake clock
+        // advanced by a test), the timer would be late by what it moved, and a deadline the clock then reaches would never fire it. So the arming is repeated when
+        // the clock moved across it (at most three times: a real clock always moves a little, which is a timer late by microseconds and no more), and a deadline
+        // already passed returns at once.
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var now = _time.GetUtcNow();
+            var left = deadline - now;
+            if (left <= TimeSpan.Zero)
+            {
+                return;
+            }
+            due.CancelAfter(left);
+            if (_time.GetUtcNow() == now)
+            {
+                break;
+            }
+        }
         if (_time.GetUtcNow() >= deadline)
         {
             return;
