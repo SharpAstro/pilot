@@ -96,7 +96,9 @@ public sealed partial class LegCommander
     }
 
     // The step each flight's advance was last refused as Moved, and when first (#1982): a Moved refusal of the same step waits for StuckAfter,
-    // then counts as a miss again, so a writer that moves the flight on every sweep still rings.
+    // then counts as a miss again, so a writer that moves the flight on every sweep still rings. It is cleared on success and on a reset only:
+    // a step refused for other reasons for longer than StuckAfter and then refused Moved counts that Moved as a miss at once, which is harmless,
+    // since a first miss is only noted.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Key, DateTimeOffset Since)> _movedOnce = new(StringComparer.Ordinal);
 
     /// <summary>True while a Moved refusal of <paramref name="key"/> is a wait: the first one, and each after it within <see cref="StuckAfter"/> of the first. Another step's refusal replaces the note.</summary>

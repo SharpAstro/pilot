@@ -772,6 +772,9 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   again and finds a PR its branch made meanwhile. It is bounded by `StuckAfter`: the same step refused so for longer than that after the first
   time counts as a miss again, so a writer that moves the flight on every sweep still rings at the second miss. `InvestigatorHold`
   and the CI wait (`CiWaitSince`, `CiWaitWhy`) are the node's own marks, so `Unmarked` drops them and writing them is no change.
+  A finish-leg takes the leg-end mark that `Due` reads when it is asked, before the peer ask and the lock wait, so the sweep starts nothing of
+  the flight meanwhile; the node's own `open-pr` re-checks the mark under the lock and is refused busy while it is held, before any git or
+  GitHub call. The finish's own advance at its end still opens the PR, since the mark is cleared before it. A person's `open-pr` is unchanged.
 - **Nothing left behind.** Once that card closes (dismissed, or answered), the reviewer is stopped if it still runs and
   the worktree is removed, whatever it holds (a build's output is nobody's work), at once and by a sweep every 30 s
   that a node restart cannot skip. One held open is said on a For-you `pr-review-left` card and tried again. A fresh

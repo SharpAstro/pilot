@@ -61,6 +61,8 @@ public sealed class FinishHoldsOpenPrTests : ReviewTestsBase
         refused.Ok.ShouldBeFalse();
         refused.Way.ShouldBe(RefusalWays.Busy);
         refused.Error.ShouldNotBeNull().ShouldContain("having a leg finished");
+        // Refused before any call: no Calling taken, nothing created.
+        _legs.IsCallingAnything(flight.Code).ShouldBeFalse();
         _github.Created.ShouldBeEmpty();
         (await RemoteBranchesAsync(flight)).ShouldBe(remoteBefore);
 
@@ -105,6 +107,50 @@ public sealed class FinishHoldsOpenPrTests : ReviewTestsBase
         _github.Created.Count.ShouldBe(1);
         F(flight.Code).PullRequest.ShouldNotBeNull();
         StepCards().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFinishTakesTheMarkWhenItIsAskedNotOnceItHasTheLock()
+    {
+        NodeAdvances();
+        var flight = await NewFlight("1", "parser");
+        (await Run(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), "controller", "name=second", "goal=Then", "done-when=Done too", "item=Next")).Ok.ShouldBeTrue();
+        (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, "parser"), "controller")).Error.ShouldBeNull();
+        await Started(_legs, flight.Code);
+        var worker = _state.Legs(flight.Code).Single(l => l.Name == "parser").Worker.ShouldNotBeNull();
+        File.WriteAllText(Path.Combine(flight.Worktree, $"parser-{Guid.NewGuid():N}.txt"), "work\n");
+        Git(flight.Worktree, "add", ".");
+        Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "parser work");
+        (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, "parser"), worker, "1")).Ok.ShouldBeTrue();
+
+        // Something else holds the commander's lock, so the finish is asked but cannot take it: it answers as queued at once.
+        _legs.LockPatience = TimeSpan.Zero;
+        await _legs.Lock.WaitAsync("test", "", Ct);
+        var held = true;
+        try
+        {
+            var queued = await _legs.RunAsync(new CommandRequest { Verb = Verbs.FinishLeg, Target = Verbs.LegTarget(flight.Code, "parser"), Args = ["done", "x"], Who = worker }, Ct);
+            var later = queued.Later.ShouldNotBeNull();
+
+            // The mark is held already: the sweep starts nothing of the flight and the node's open-pr would be refused busy.
+            _legs.WillStartItself(flight.Code, "second").ShouldBeFalse();
+            _github.Created.ShouldBeEmpty();
+
+            _legs.Lock.Release();
+            held = false;
+            var finished = await later;
+            finished.Ok.ShouldBeTrue(finished.Error);
+        }
+        finally
+        {
+            if (held)
+            {
+                _legs.Lock.Release();
+            }
+        }
+
+        // The finish done, its mark is cleared: the node's open-pr is no longer refused for it (other gates may still hold the next leg).
+        ((await OpenPr(flight, LegWatch.Who)).Error ?? "").ShouldNotContain("having a leg finished");
     }
 
     [Fact]
