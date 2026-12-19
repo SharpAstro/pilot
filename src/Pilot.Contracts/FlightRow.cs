@@ -291,6 +291,13 @@ public sealed record FlightRow
     public DateTimeOffset? ReleasedAt { get; init; }
 
     /// <summary>
+    /// #1940: when the owner's hold (<see cref="OnHold"/>) last ended (unground, the hold label taken off on GitHub, a reopened issue), so a holding flight's
+    /// quiet time counts from then, as it does from <see cref="ReleasedAt"/>. Null for a flight never released from an owner's hold, or a row written before it.
+    /// Nullable, so a store written before it reads as never released from one; optional, so the wire version does not move.
+    /// </summary>
+    public DateTimeOffset? OffHoldAt { get; init; }
+
+    /// <summary>
     /// PIL1190: when the flight's own admission wait (<see cref="Queued"/>) began; kept while it goes on, though its text changes between
     /// sweeps, and cleared when it ends. Null when it waits for nothing. Nullable, so a store written before it reads as no wait.
     /// </summary>
