@@ -177,8 +177,8 @@ public sealed record PrReviewRow
     public string? FixUntouchedHead { get; init; }
 
     /// <summary>
-    /// The most fix rounds the PR may have, raised past the cap by 'Allow one more fix round' (pilot #1107): exactly one more than the
-    /// rounds it had when allowed, so the next cap rings again. Null while the cap stands; optional on the wire.
+    /// The most fix rounds the PR may have while its fix loop is held by the rule of #1371 (pilot #1107, #1936), raised by 'Allow one more fix round':
+    /// exactly one more than the rounds it had when allowed, so the loop is held again if it still does not converge. Null until allowed; optional on the wire.
     /// </summary>
     public int? FixRoundsAllowed { get; init; }
 
@@ -217,7 +217,7 @@ public sealed record PrReviewRow
     /// <summary>The numbers of the closed issues the person chose to keep this PR open for (PIL1341), so the node flags it again only for an issue not in it; null while none was kept.</summary>
     public int[]? KeptClosedIssues { get; init; }
 
-    /// <summary>The keys of the points the node put on the PR as a comment (a fixer deferred them as larger than the PR, or the PR was past its fix rounds), so each is said there once; null while none was.</summary>
+    /// <summary>The keys of the points the node put on the PR as a comment (a fixer deferred them as larger than the PR, or the PR's fix loop was held), so each is said there once; null while none was.</summary>
     public string[]? PointsOnPr { get; init; }
 
     /// <summary>Where each deferred point went (pilot #1226), one line per point as <c>reason|repo|issue|key</c>; null while none was routed.</summary>

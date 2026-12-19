@@ -156,9 +156,9 @@ public sealed partial class PrReviews
     }
 
     /// <summary>
-    /// The ring after the cap on fix rounds (pilot #1107): the title says how many review rounds the PR has had in all, the detail lists
+    /// The ring when a hand PR's fix loop is held by the rule of #1371 (pilot #1107, #1936): the title says how many review rounds the PR has had in all, the detail lists
     /// every point in three groups (addressed with where, left with a reason, not addressed), then the last review. 'Allow one more fix round'
-    /// starts exactly one more fixer; the cap rings again after it.
+    /// starts exactly one more fixer; the hold rings again after it if the points still do not converge.
     /// </summary>
     private void RaiseCapped(PrRef pr, PrReviewRow review, string subject, ReviewConvergence.Hold hold, string? said)
     {
@@ -174,8 +174,8 @@ public sealed partial class PrReviews
     }
 
     /// <summary>
-    /// 'Allow one more fix round' on a PR held at the cap: raises the cap by exactly one over the rounds it has had, closes the ring and
-    /// starts the one fixer. The cap rings again once that round is pushed and the review still asks for changes.
+    /// 'Allow one more fix round' on a PR whose fix loop is held: lets exactly one more fixer start, one over the rounds it has had, closes the ring and
+    /// starts the one fixer. The hold rings again once that round is pushed if the points still do not converge.
     /// </summary>
     private async Task<string> AllowFixRoundAsync(PrRef pr, CancellationToken cancellationToken)
     {
