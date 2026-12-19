@@ -9,7 +9,7 @@ public static partial class PilotCommand
 {
     /// <summary>
     /// Each tracked repo (every repo with <paramref name="all"/>) a line, its worktrees and open PRs indented under it:
-    /// <c>name  branch  clean|dirty  +ahead/-behind (the default branch)  flights</c>.
+    /// <c>name  branch  clean|dirty (tracked files changed)  +ahead/-behind (the default branch)  flights</c>.
     /// </summary>
     internal static string Repos(IReadOnlyList<RepoStatus> rows, bool all, IReadOnlyList<FlightRow>? flights = null, TimeZoneInfo? zone = null, DateTimeOffset? now = null)
     {
@@ -69,7 +69,7 @@ public static partial class PilotCommand
                 });
 
             var syncRepo = new Argument<string?>("repo") { Description = "Only this tracked repo (its name or path); every other main checkout is left as it is. All tracked repos when left out", Arity = ArgumentArity.ZeroOrOne };
-            reposCommand.Subcommands.Add(Action(new Command("sync", "git fetch -p --all in each tracked repo (or only the one named), then fast-forward its default branch; a dirty, off-branch or diverged checkout is left alone and said so") { Arguments = { syncRepo } },
+            reposCommand.Subcommands.Add(Action(new Command("sync", "git fetch -p --all in each tracked repo (or only the one named), then fast-forward its default branch; a checkout with uncommitted changes to tracked files, off-branch or diverged is left alone and said so") { Arguments = { syncRepo } },
                 (p, client, ct) => Send(client, Verbs.SyncRepos, Verbs.NodeTarget, p.GetValue(syncRepo) is { Length: > 0 } one ? [one] : [], who, ct)));
 
             // repos setup <repo>, and repo setup for the folder the command runs in: the same verb, setup-repo.

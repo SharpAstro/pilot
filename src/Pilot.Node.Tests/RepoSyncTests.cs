@@ -150,6 +150,24 @@ public sealed class RepoSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task AVeryLongWholeReasonIsCutWithAnEllipsis()
+    {
+        var git = new ScriptedGit();
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        var refused = Clone("refused");
+        state.PutFlight(Flight("F1", "refused", refused));
+        git.Repo(refused, behind: 1, merges: false, untrackedOnly: true,
+            mergeError: "error: untracked files would be overwritten:\n" + string.Concat(Enumerable.Range(0, 500).Select(i => $"\tdocs/file{i}.md\n")));
+        var (sync, _) = Sync(git, new FakeGitHub(), state, _root);
+
+        var detail = (await sync.SyncAsync(Ct)).Single().Detail;
+
+        detail.ShouldEndWith("…");
+        detail.Length.ShouldBeLessThan(1100);
+        detail.ShouldContain("git merge --ff-only origin/main failed: error: untracked files");
+    }
+
+    [Fact]
     public async Task OnlyTrackedReposAreSyncedAndTheLineReadsBackAsItsOutcome()
     {
         var git = new ScriptedGit();

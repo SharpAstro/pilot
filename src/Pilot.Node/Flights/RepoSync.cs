@@ -6,7 +6,8 @@ namespace Pilot.Node.Flights;
 /// <summary>
 /// Brings each tracked repo up to date with its remote: <c>git fetch -p --all</c>, then a fast-forward-only merge of
 /// <c>origin/&lt;default&gt;</c> into the main checkout. Never a merge commit, and the main checkout is left alone when
-/// it is dirty, on another branch, diverged from origin or has no origin default to take; each of those is an outcome
+/// it has uncommitted changes to tracked files (untracked files alone do not hold it back; git itself refuses a fast-forward
+/// that would overwrite one), is on another branch, diverged from origin or has no origin default to take; each of those is an outcome
 /// that says so, not an error. A repo's failure is its own and never stops the others. Every git call has a timeout.
 /// </summary>
 public sealed class RepoSync(IGit git, Planes planes, RepoWatch watch)
@@ -185,9 +186,16 @@ public sealed class RepoSync(IGit git, Planes planes, RepoWatch watch)
     /// All of git's reason on one line: <see cref="GitRun.Why"/> keeps the first line only, and for a refused fast-forward over
     /// untracked files that line names no file; the paths are on the lines after it.
     /// </summary>
-    private static string WholeReason(GitRun run) =>
-        string.Join(' ', (run.Error.Trim().Length > 0 ? run.Error : run.Output)
+    private static string WholeReason(GitRun run)
+    {
+        var whole = string.Join(' ', (run.Error.Trim().Length > 0 ? run.Error : run.Output)
             .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+        // A clone with thousands of untracked paths would make git list them all; the card stays readable.
+        return whole.Length <= MaxReasonLength ? whole : whole[..(MaxReasonLength - 1)] + "…";
+    }
+
+    /// <summary>The longest whole reason a card carries, in characters.</summary>
+    private const int MaxReasonLength = 1000;
 
     private async Task<GitRun> RunAsync(IReadOnlyList<string> args, string cwd, CancellationToken cancellationToken, bool smudge = false)
     {
