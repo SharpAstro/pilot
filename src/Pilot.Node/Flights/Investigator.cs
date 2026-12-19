@@ -1034,13 +1034,26 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                 return (code, Verbs.FlightTarget(code));
             }
         }
+        if (subject.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal))
+        {
+            // A session's subject is the session, not the card: two cards on one session join one run (#1927). The key cannot be a card id or a flight code.
+            var id = subject[Verbs.SessionTargetPrefix.Length..].Split('/')[0];
+            if (id.Length > 0)
+            {
+                return (SessionKeyPrefix + id, Verbs.SessionTarget(id));
+            }
+        }
         return (fallback, Verbs.CardTarget(fallback));
     }
 
+    private const string SessionKeyPrefix = "session-";
+
     private static string KeyOf(string subject) =>
-        subject.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal) || subject.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal)
-            ? subject[(subject.IndexOf('/') + 1)..].Split('/')[0]
-            : subject;
+        subject.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal) && subject[Verbs.SessionTargetPrefix.Length..].Split('/')[0] is { Length: > 0 } sessionId
+            ? SessionKeyPrefix + sessionId
+            : subject.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal) || subject.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal)
+                ? subject[(subject.IndexOf('/') + 1)..].Split('/')[0]
+                : subject;
 
     /// <summary>The session name of a run on <paramref name="key"/>: <c>&lt;machine&gt;-investigate-&lt;subject&gt;</c>, lower case.</summary>
     public string NameOf(string key) => $"{Machine.ToLowerInvariant()}-investigate-{Slug().Replace(key.ToLowerInvariant(), "-").Trim('-')}";

@@ -1668,11 +1668,14 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             }
             var carded = cards.Where(c => c.Kind == CardKinds.SessionWaiting && c.Subject == subject && c.At >= since).ToArray();
             var rings = session.Kind == SessionKind.Background && session.WaitingSince is { } at && now - at > RingAfter;
-            // Rung already, or dismissed by its person (the node closes only its own For-you card on the way to a ring).
-            if (carded.Any(c => c.Bin == CardBin.Ring || c is { State: CardState.Closed, ClosedBy: not "node" }) || (carded.Length > 0 && !rings))
+            // Rung already, dismissed by its person (the node closes only its own For-you card on the way to a ring), held open for an
+            // investigator or settled by one (PIL1927): the look neither closes that card nor raises another for the same wait.
+            if (carded.Any(c => c.Bin == CardBin.Ring || c is { State: CardState.Closed, ClosedBy: not "node" } || NodeState.IsInvestigatorsSettling(c)
+                    || c is { State: CardState.Open, Bin: CardBin.Handled } && Investigator.IsHeld(c.Detail)) || (carded.Length > 0 && !rings))
             {
                 continue;
             }
+            var cause = SessionWaitCause(session, since);
             if (rings)
             {
                 state.CloseCardsAbout(subject, "it has waited over " + Waited.Say(RingAfter) + ", so it rings", CardKinds.SessionWaiting);
@@ -1683,11 +1686,11 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             if (wants is not null)
             {
                 state.RaiseCard(rings ? CardBin.Ring : CardBin.ForYou, CardKinds.SessionWaiting, subject, $"{session.Name} wants to {wants}{age}",
-                    "answering in its own session lets it go on with the call", link: session.RemoteControlUrl);
+                    "answering in its own session lets it go on with the call", link: session.RemoteControlUrl, cause: cause);
                 continue;
             }
             var what = session.WaitingFor is { Length: > 0 } w ? w : "a question or a permission";
-            state.RaiseCard(rings ? CardBin.Ring : CardBin.ForYou, CardKinds.SessionWaiting, subject, $"{session.Name} waits on {what}{age}", session.Asking, link: session.RemoteControlUrl);
+            state.RaiseCard(rings ? CardBin.Ring : CardBin.ForYou, CardKinds.SessionWaiting, subject, $"{session.Name} waits on {what}{age}", session.Asking, link: session.RemoteControlUrl, cause: cause);
         }
     }
 
@@ -2625,6 +2628,13 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// </summary>
     internal static string WaitCause(SessionRow worker, string what) =>
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"worker {worker.Id} waiting since {worker.WaitingSince ?? worker.LastResponseAt:O} on {what}");
+
+    /// <summary>
+    /// The cause naming one wait of a session no leg rings for (PIL1927): its row id and when the wait began. The For-you raise and the ring raise of
+    /// one wait share it; a new wait (a later start) has another, so it still cards.
+    /// </summary>
+    internal static string SessionWaitCause(SessionRow session, DateTimeOffset since) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"session {session.Id} waiting since {since:O}");
 
     /// <summary>The start every <see cref="WaitCause"/> of this worker shares, whatever it waits on or since when.</summary>
     internal static string WaitCausePrefix(SessionRow worker) => $"worker {worker.Id} waiting since ";
