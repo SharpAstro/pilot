@@ -100,6 +100,9 @@ internal sealed class NotificationsHost
     /// </summary>
     public Func<string, string, string?, DateTimeOffset, string, string, NotificationSeverity, Layout.Node>? EventCard { get; set; }
 
+    /// <summary>Called once a page frame after its rows were asked for, so the rows the card component kept and the frame did not ask for are let go (PIL1443); set by the chrome.</summary>
+    public Action? EndRows { get; set; }
+
     /// <summary>
     /// Whether toasts stand over the page: false while the Notifications page is shown, which lists everything itself (a toast there would cover
     /// its header and repeat a row). <see cref="Frame"/> sets it from the page it is given, so the window, the terminal and a test that builds

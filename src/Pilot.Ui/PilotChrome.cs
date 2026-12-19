@@ -246,6 +246,7 @@ internal sealed class PilotChrome<TSurface>
         Notifications.CardButtons = ToastButtons;
         Notifications.CardPage = (card, node) => () => WholeCard(card, node);
         Notifications.EventCard = Cards.EventCard;
+        Notifications.EndRows = Cards.EndPageRows;
         NotificationsPage.Drawing = Cards.Lists.BeginFrame;
         Cards.PageRepeats = () => Notifications.PageRepeats;
         Cards.PageGrid = () => Notifications.PageGrid;
