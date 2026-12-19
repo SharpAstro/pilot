@@ -955,7 +955,20 @@ internal sealed partial class FakeGitHub : IGitHub
         return Task.FromResult<PrClosingIssues?>(new PrClosingIssues(issues, state, foreign));
     }
 
-    public Task<bool?> IssueClosedAsync(string repoPath, int number, CancellationToken cancellationToken) => Task.FromResult<bool?>(IssuesClosedOnGitHub.Contains((RepoKey(repoPath), number)));
+    /// <summary>Asking gh in a folder that is not cloned fails as a process start in a missing folder does (#1978), so a caller that skips IsCloned is seen.</summary>
+    private void ThrowIfUncloned(string repoPath)
+    {
+        if (!IsCloned(repoPath))
+        {
+            throw new InvalidOperationException($"gh started in {repoPath}, which is not cloned");
+        }
+    }
+
+    public Task<bool?> IssueClosedAsync(string repoPath, int number, CancellationToken cancellationToken)
+    {
+        ThrowIfUncloned(repoPath);
+        return Task.FromResult<bool?>(IssuesClosedOnGitHub.Contains((RepoKey(repoPath), number)));
+    }
 
     /// <summary>When set, reading the PR of a branch fails with it, as a gh that could not reach GitHub.</summary>
     public string? PrFails { get; set; }
@@ -966,6 +979,7 @@ internal sealed partial class FakeGitHub : IGitHub
     // The labels are what the fake keeps on the PR, so a label taken off by hand is read as GitHub says it.
     public async Task<PullRequest?> PullRequestAsync(string repoPath, string branch, CancellationToken cancellationToken)
     {
+        ThrowIfUncloned(repoPath);
         Counted(repoPath, nameof(PullRequestAsync));
         await Called(nameof(PullRequestAsync));
         if (Gh is { } gh)

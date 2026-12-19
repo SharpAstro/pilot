@@ -1146,7 +1146,7 @@ public sealed record PeerConnection
     public int? Issue { get; init; }
 
     /// <summary>
-    /// The waited-for flight's repo as its row names it (<see cref="FlightRow.Repo"/>, <c>owner/name</c>), so GitHub is asked in that repo and not in the held
+    /// The waited-for flight's repo as its row names it (<see cref="FlightRow.Repo"/>, the repo's folder name), so GitHub is asked in that repo and not in the held
     /// flight's (#1978); null in a wait recorded before it was known, which is asked in the held flight's repo.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

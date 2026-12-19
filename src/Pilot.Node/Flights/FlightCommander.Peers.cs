@@ -131,7 +131,7 @@ public sealed partial class FlightCommander
         {
             return row.MovedTo is null && row.FoldedInto is null;
         }
-        return row.PullRequest is not null && github is not null && await MergedOnGitHubAsync(WaitRepoPath(flight, new PeerConnection { Code = code, Node = node, Since = time.GetUtcNow(), Repo = row.Repo }), row, cancellationToken);
+        return row.PullRequest is not null && github is not null && await MergedOnGitHubAsync(flight.RepoPath, row, cancellationToken);
     }
 
     /// <summary>Flight <paramref name="code"/> as the peer named <paramref name="node"/> lists it, whatever repo it is of, and why that peer could not be read.</summary>
@@ -482,11 +482,16 @@ public sealed partial class FlightCommander
     /// Whether GitHub says the waited-for flight is done (its PR merged, or its recorded issue closed), and its PR in words as that same
     /// look read it (<c>its PR #738 is open</c>, <c>no PR yet</c>). Not ended on doubt, an error or no github.
     /// </summary>
-    private async Task<(bool Ended, string Pr)> GitHubSaysAsync(string repoPath, PeerConnection wait, CancellationToken cancellationToken)
+    private async Task<(bool Ended, string Pr)> GitHubSaysAsync(string? repoPath, PeerConnection wait, CancellationToken cancellationToken)
     {
         if (github is null)
         {
             return (false, wait.PullRequest is { } known ? $"its PR is #{known}" : "no PR yet");
+        }
+        // A repo cloned nowhere on this node cannot be asked: not ended on doubt.
+        if (repoPath is null)
+        {
+            return (false, wait.PullRequest is { } seen ? $"its PR is #{seen}" : "no PR yet");
         }
         try
         {
@@ -499,35 +504,37 @@ public sealed partial class FlightCommander
             var words = pr is null ? "no PR yet" : $"its PR #{pr.Number} is {pr.State.ToLowerInvariant()}";
             return (wait.Issue is > 0 and var issue && await github.IssueClosedAsync(repoPath, issue, cancellationToken) == true, words);
         }
-        catch (FlightException)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
+            // FlightException from gh, or a failed process start (a missing folder): either way one wait's doubt never takes the look down.
             return (false, "GitHub could not be asked about its PR");
         }
     }
 
     /// <summary>
-    /// The folder GitHub is asked about a wait in (#1978): the waited-for flight's repo. A null <see cref="PeerConnection.Repo"/> (a wait stored before it was
+    /// The folder GitHub is asked about a wait in (#1978): the waited-for flight's repo, or null when that repo is cloned nowhere here (not asked). <see cref="PeerConnection.Repo"/> is a folder name, a follow-up row's repo is owner/name; each is compared as it stands. A null <see cref="PeerConnection.Repo"/> (a wait stored before it was
     /// known) first takes the held flight's follow-up row for that flight; a repo equal to the held flight's, or none found, is the held flight's own folder.
     /// Another repo is located as <see cref="FollowUpPath"/> does.
     /// </summary>
-    private string WaitRepoPath(FlightRow held, PeerConnection wait)
+    private string? WaitRepoPath(FlightRow held, PeerConnection wait)
     {
         var repo = wait.Repo ?? held.RepoFollowUps.FirstOrDefault(u => string.Equals(u.Flight, wait.Code, StringComparison.OrdinalIgnoreCase))?.Repo;
         if (repo is not { Length: > 0 } || string.Equals(repo, held.Repo, StringComparison.OrdinalIgnoreCase))
         {
             return held.RepoPath;
         }
-        return FollowUpPath(held, new CrossRepoFollowUp { Repo = repo, Issue = 0, Title = "" });
+        var path = FollowUpPath(held, new CrossRepoFollowUp { Repo = repo, Issue = 0, Title = "" });
+        return github is not null && github.IsCloned(path) ? path : null;
     }
 
     /// <summary>Whether the peer flight's PR merged, as GitHub says now (its branch is looked up in the given clone of the repo); false when it cannot say.</summary>
-    private async Task<bool> MergedOnGitHubAsync(string repoPath, FlightRow peerRow, CancellationToken cancellationToken)
+    private async Task<bool> MergedOnGitHubAsync(string? repoPath, FlightRow peerRow, CancellationToken cancellationToken)
     {
         try
         {
-            return github is not null && await github.PullRequestAsync(repoPath, peerRow.Branch, cancellationToken) is { State: "MERGED" } pr && pr.Number == peerRow.PullRequest;
+            return github is not null && repoPath is not null && await github.PullRequestAsync(repoPath, peerRow.Branch, cancellationToken) is { State: "MERGED" } pr && pr.Number == peerRow.PullRequest;
         }
-        catch (FlightException)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             return false;
         }

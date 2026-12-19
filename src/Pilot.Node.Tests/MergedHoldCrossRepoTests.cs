@@ -203,6 +203,29 @@ public sealed class MergedHoldCrossRepoTests
         card.Title.ShouldNotContain("issue #9");
     }
 
+    // A repo cloned nowhere on this node cannot be asked: the wait is kept, no card rings, and the waits after it are still looked at.
+
+    private static PeerConnection PilotTen() => new()
+    {
+        Code = "PIL10", Node = "DE1", Since = new DateTimeOffset(2026, 12, 18, 8, 0, 0, TimeSpan.Zero), Issue = 10, Branch = "flight/pil10", Repo = "pilot",
+    };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AWaitForARepoClonedNowhereHereIsKeptAndTheLookGoesOnToTheNextWait(bool listed)
+    {
+        _state.PutFlight(Held with { Connections = [], PeerConnections = [SdlNine(), PilotTen()] });
+        _flights.Fleet = listed ? ListingSdlNine() : new FakeFleet();
+        _github.UnclonedRepos.Add("SdlVulkan.Renderer");
+        _github.CloseOnGitHub(PilotPath, 10);
+
+        await SweepPastTheBoundAsync();
+
+        Held.PeerConnections.Select(w => w.Code).ShouldBe(["SDL9"]);
+        Cards.ShouldBeEmpty();
+    }
+
     private sealed class FakeFleet : IFleet
     {
         public List<IFleetPeer> Peers { get; } = [];

@@ -67,7 +67,7 @@ public sealed partial class FlightCommander
                     continue;
                 }
                 _mergedAsked.TryRemove((held.Code, on), out _);
-                var where = RepoWords(held, row?.Repo ?? wait.Repo ?? held.RepoFollowUps.FirstOrDefault(u => string.Equals(u.Flight, on, StringComparison.OrdinalIgnoreCase))?.Repo, askIn);
+                var where = RepoWords(held, row?.Repo ?? wait.Repo ?? held.RepoFollowUps.FirstOrDefault(u => string.Equals(u.Flight, on, StringComparison.OrdinalIgnoreCase))?.Repo, askIn ?? held.RepoPath);
                 var what = pr.EndsWith(" is merged", StringComparison.Ordinal) ? $"PR {where}{pr["its PR ".Length..^" is merged".Length]} merged" : $"issue {where}#{wait.Issue} closed";
                 fresh.Add(HoldLine(held.Code, on, what, age));
             }
