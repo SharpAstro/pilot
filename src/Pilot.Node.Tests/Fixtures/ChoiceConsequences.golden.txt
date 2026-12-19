@@ -398,6 +398,9 @@ plane-left [Handled]
 planned [ForYou|Handled]
   (no choice names a verb in its raising call)
 
+planner-asks [Ring]
+  plan-flight: Starts a planner for the flight, which breaks the issue into legs. You see the legs when it is done.
+
 planner-ended [Handled]
   (no choice names a verb in its raising call)
 

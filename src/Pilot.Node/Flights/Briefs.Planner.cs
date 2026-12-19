@@ -13,7 +13,7 @@ public static partial class Briefs
     /// The planner's brief: read the issue and the code, and plan the flight's legs as the node flies them (one worker each,
     /// in order, on one branch), then say <c>planned</c>. It writes no code.
     /// </summary>
-    public static string Plan(FlightRow flight, IReadOnlyList<LegRow> legs, string run, string? machine = null, string? pilotMd = null, DesignRef? design = null, LegRow? correct = null, (string File, string Text)? reboot = null)
+    public static string Plan(FlightRow flight, IReadOnlyList<LegRow> legs, string run, string? machine = null, string? pilotMd = null, DesignRef? design = null, LegRow? correct = null, (string File, string Text)? reboot = null, PlannerQuestion? asked = null)
     {
         var text = new StringBuilder();
         var title = flight.Title is { Length: > 0 } t ? $": {t}" : "";
@@ -61,6 +61,17 @@ public static partial class Briefs
             }
             text.AppendLine("A planned leg that needs correcting is planned again under its own name (it is rewritten in place) or replaced with `--replaces <old>`;");
             text.AppendLine("never removed and then planned: in that gap the node lays the flight, merges main and opens its PR (#1839).");
+        }
+        if (asked is not null)
+        {
+            // #1929: the planner before this one reported blocked with a question; its answer, if the person gave one, is here, so nobody asks it again.
+            text.AppendLine();
+            text.AppendLine("## The question the planner before you asked");
+            text.AppendLine($"The planner before you reported blocked on this flight with: {asked.Question}");
+            text.AppendLine(asked.Answer is { Length: > 0 } answer
+                ? $"The person answered: {answer}"
+                : "The person gave no answer in words and asked for the plan to be made again: decide it yourself from the issue and the code.");
+            text.AppendLine("Act on it; do not ask the same question again.");
         }
         if (correct is not null)
         {

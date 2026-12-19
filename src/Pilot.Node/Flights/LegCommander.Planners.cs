@@ -86,6 +86,36 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
+    /// <c>plan-flight</c>. On a flight whose planner asked a question (#1929) the words after the verb that are not <c>correct=</c> are the person's answer,
+    /// kept on <see cref="FlightRow.PlannerAsks"/> so an admission queue or a gate hold carries them to the planner that starts later; a live asking planner is
+    /// stopped first and the start counts as replacing it.
+    /// </summary>
+    private async Task PlanFlightAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        var flight = FlightOf(command.Target);
+        var args = command.Args ?? [];
+        var correct = args.FirstOrDefault(a => a.StartsWith(Verbs.CorrectArg, StringComparison.OrdinalIgnoreCase)) is { } arg ? arg[Verbs.CorrectArg.Length..].Trim() : null;
+        var replacing = false;
+        if (flight.PlannerAsks is { } asks && flight.State != FlightState.Landed && flight.OnHold is null)
+        {
+            var answer = string.Join(' ', args.Where(a => !a.StartsWith(Verbs.CorrectArg, StringComparison.OrdinalIgnoreCase))).Trim();
+            if (answer.Length > 0 && asks.Answer != answer)
+            {
+                state.UpdateFlight(flight.Code, f => f.PlannerAsks is { } kept ? f with { PlannerAsks = kept with { Answer = answer } } : f);
+                flight = FlightOf(command.Target);
+            }
+            if (state.Sessions().Any(s => s.Id == asks.Session && !s.Gone && s.State is SessionState.Working or SessionState.Waiting or SessionState.Idle && !_plannersEnded.ContainsKey(s.Id)))
+            {
+                await StopPlannerAsync(flight, cancellationToken);
+                await StopQuietly(asks.Session, cancellationToken);
+                _plannersEnded[asks.Session] = true;
+                replacing = true;
+            }
+        }
+        StartPlanner(flight, replacing, correct);
+    }
+
+    /// <summary>
     /// A planner in the flight's plane: it reads the issue and the code, plans the legs, and says <c>planned</c>. It writes
     /// no code; a flight that has legs already gets more after them.
     /// </summary>
@@ -199,7 +229,9 @@ public sealed partial class LegCommander
                 await planes.EnsureAsync(flight.RepoPath, flight.Worktree, flight.Branch, CancellationToken.None);
                 // A plan is made on the latest base (#892): a flight held for days had its planner read an old main.
                 await planes.CatchUpAsync(flight.Worktree, flight.Base, CancellationToken.None);
-                var brief = Briefs.Plan(flight, state.Legs(flight.Code), Briefs.Run(Cli, Socket), options.Machine, await PilotMdOfAsync(flight), DesignRefOf(flight), toCorrect, BriefedAs(rebootFile));
+                // Read at the launch, not at the command: an answer given while the start waited in a queue or behind a gate is on the flight by now.
+                var asked = state.Flights().FirstOrDefault(f => string.Equals(f.Code, flight.Code, StringComparison.OrdinalIgnoreCase))?.PlannerAsks;
+                var brief = Briefs.Plan(flight, state.Legs(flight.Code), Briefs.Run(Cli, Socket), options.Machine, await PilotMdOfAsync(flight), DesignRefOf(flight), toCorrect, BriefedAs(rebootFile), asked);
                 entering();
                 return ReadOnStart(rebootFile, await workers.StartAsync(new WorkerStart(planner, flight.RepoPath, PlaneOf(flight), brief, Models.Model(RoleModels.Planner), Models.Effort(RoleModels.Planner), Reason: SessionStartReasons.Planner), CancellationToken.None));
             },
@@ -213,6 +245,12 @@ public sealed partial class LegCommander
                 _plannersStarted[flight.Code] = time.GetUtcNow();
                 Gate.Taken($"{Verbs.PlanFlight} {subject}");
                 state.RaiseCard(CardBin.Handled, "planner-started", subject, $"Started {planner} to plan {flight.Code}'s legs");
+                // #1929: the start is the answer taken up, so the question stands no longer, and its card goes.
+                if (state.Flights().FirstOrDefault(f => string.Equals(f.Code, flight.Code, StringComparison.OrdinalIgnoreCase))?.PlannerAsks is not null)
+                {
+                    state.UpdateFlight(flight.Code, f => f with { PlannerAsks = null });
+                    state.CloseCardsAbout(subject, $"{planner} was started with the answer", LegWatch.PlannerAsksKind);
+                }
                 return null;
             },
             replacing: replacing, model: plannerModel);

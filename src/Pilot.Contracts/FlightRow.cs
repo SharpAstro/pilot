@@ -474,6 +474,14 @@ public sealed record FlightRow
     public FlightOnHold? OnHold { get; init; }
 
     /// <summary>
+    /// The question the flight's planner reported blocked with while the flight had no legs (#1929), and the person's answer once given. While it is set
+    /// with no answer the planner ladder does nothing to the flight (no tell, no fresh planner, no ring): the question waits for the person, on the asking
+    /// session's own card while it lives and on one card of its own once it has ended. Null when no planner asks. Optional, so the wire version does not move.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PlannerQuestion? PlannerAsks { get; init; }
+
+    /// <summary>
     /// Why an investigator holds the flight (PIL1699): a card bound for the ring is held for an investigator, and that hold is the flight's status,
     /// not a card, so nothing reaches the person unless the investigator fails. The title of the held card; null while no investigator holds one.
     /// Optional, so the wire version does not move.
@@ -1320,4 +1328,21 @@ public sealed record FlightDesignRow
 
     /// <summary>The SHA-256 (hex) of that version's <c>prototype.json</c>; null when it was not recorded.</summary>
     public string? Sha256 { get; init; }
+}
+
+/// <summary>A planner's question about a flight that has no legs (#1929), kept on <see cref="FlightRow.PlannerAsks"/> until it is answered or no longer stands.</summary>
+public sealed record PlannerQuestion
+{
+    /// <summary>The row id of the planner session that asked.</summary>
+    public required string Session { get; init; }
+
+    /// <summary>What the planner said it needs.</summary>
+    public required string Question { get; init; }
+
+    /// <summary>When the planner reported it: one question is one report, so a later report is a new question.</summary>
+    public required DateTimeOffset At { get; init; }
+
+    /// <summary>The person's words, set by the plan-flight that answers; kept so an admission queue or a hold carries them to the planner that starts later. Null until answered.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Answer { get; init; }
 }
