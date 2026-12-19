@@ -2787,11 +2787,16 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     {
         var prefix = WaitCausePrefix(worker);
         var subject = Subject(leg);
+        var ended = Reports?.WaitEndedAt(worker.SessionId);
         return state.Cards()
             .Where(c => c.Kind == Waiting && c.Subject == subject && c.ClosedAt is null
                 // A ring whose answer is underway (the person pressed a choice) no longer holds: the worker is about to be told, and
                 // a stall after that rings (PIL1988 R1.3).
                 && c.Answering is null
+                // A ring the person answered in the worker's own session (a prompt after the card), or whose wait the book saw end after the card,
+                // holds nothing: the worker's wait is over though the card only closes on a Working look (PIL1988 R1.3).
+                && !(worker.PersonPromptAt is { } p && p > c.At)
+                && !(ended is { } e && e > c.At)
                 && c.Cause is { } cause && cause.StartsWith(prefix, StringComparison.Ordinal))
             .OrderByDescending(c => c.At)
             .FirstOrDefault();

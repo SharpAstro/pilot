@@ -139,6 +139,32 @@ public sealed class RungWaitHoldsIdleTests : LegHoldTestsBase
     }
 
     [Fact]
+    public async Task AWaitingRingThePersonAnsweredInTheWorkersSessionNoLongerHoldsTheStallRing()
+    {
+        var card = await RungWaiting();
+        PutWorker(_workerId, SessionState.Idle, null, null);
+        _state.PutSession(_state.Sessions().Single(s => s.Id == _workerId) with { PersonPromptAt = card.At + TimeSpan.FromMinutes(1) });
+
+        await LookPastTheNudges();
+
+        Of(LegWatch.Idle).ShouldNotBeEmpty().ShouldAllBe(c => c.Cause == LegWatch.StallCause(_state.Sessions().Single(s => s.Id == _workerId)));
+        Of(LegWatch.WaitRungHeld).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AWaitingRingWhoseWaitTheBookSawEndNoLongerHoldsTheStallRing()
+    {
+        var card = await RungWaiting();
+        PutWorker(_workerId, SessionState.Idle, null, null);
+        _reports.Worked(_state.Sessions().Single(s => s.Id == _workerId).SessionId, card.At + TimeSpan.FromMinutes(1));
+
+        await LookPastTheNudges();
+
+        Of(LegWatch.Idle).ShouldNotBeEmpty();
+        Of(LegWatch.WaitRungHeld).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task AWorkerThatWorkedAndStallsLaterRingsAsBefore()
     {
         await RungWaiting();
