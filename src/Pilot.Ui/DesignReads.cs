@@ -7,6 +7,7 @@ namespace Pilot.Ui;
 /// open design through <c>design-show</c>; another node's design is played from files that node sent (<c>design-files</c>) into a cache, never from a path it named. A read runs on
 /// the pool, is kept for <see cref="Every"/> and asked for again once older, as <see cref="SpendReads"/> is, so a slow or dead node delays nobody. Every request of an open design goes
 /// to the node it belongs to.
+/// A redraw means the read that asked for it is over: its time is stamped and its busy flag cleared first, so the next ask, forced or not, is free to run.
 /// </summary>
 internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
 {
@@ -258,12 +259,13 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
         }
         _ = Task.Run(async () =>
         {
+            var swapped = false;
             try
             {
                 if (await ListAsync(CancellationToken.None).ConfigureAwait(false) is { } rows)
                 {
                     Volatile.Write(ref _rows, rows);
-                    redraw();
+                    swapped = true;
                 }
             }
             catch (Exception)
@@ -274,6 +276,10 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
             {
                 _rowsAt = Time.GetUtcNow();
                 Volatile.Write(ref _rowsBusy, 0);
+            }
+            if (swapped)
+            {
+                redraw();
             }
         });
     }
@@ -288,12 +294,13 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
         }
         _ = Task.Run(async () =>
         {
+            var swapped = false;
             try
             {
                 var said = await ReadNodeAsync(node, Volatile.Read(ref slot.Said), CancellationToken.None).ConfigureAwait(false);
                 Volatile.Write(ref slot.Said, said);
                 Interlocked.Increment(ref _fleetVersion);
-                redraw();
+                swapped = true;
             }
             catch (Exception)
             {
@@ -303,6 +310,10 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
             {
                 slot.At = Time.GetUtcNow();
                 Volatile.Write(ref slot.Busy, 0);
+            }
+            if (swapped)
+            {
+                redraw();
             }
         });
     }
@@ -553,6 +564,7 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
         }
         _ = Task.Run(async () =>
         {
+            var swapped = false;
             try
             {
                 if (await PageAsync(id, version, CancellationToken.None).ConfigureAwait(false) is { } page)
@@ -560,7 +572,7 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
                     Volatile.Write(ref _page, page);
                     _pageId = id;
                     _pageVersion = version;
-                    redraw();
+                    swapped = true;
                 }
             }
             catch (Exception)
@@ -571,6 +583,10 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
             {
                 _pageAt = Time.GetUtcNow();
                 Volatile.Write(ref _pageBusy, 0);
+            }
+            if (swapped)
+            {
+                redraw();
             }
         });
     }

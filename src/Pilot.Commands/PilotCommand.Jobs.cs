@@ -199,9 +199,7 @@ public static partial class PilotCommand
                     // job leaves Queued, where this once connected up to 22 times (a snapshot per look, every 100 ms).
                     await using var events = await runClient.OpenEventsAsync(since: null, stream: null, ct, scope: SnapshotScopes.InPlay, client: ClientKinds.Cli);
                     var snapshot = await events.ReadAsync(ct) as SnapshotEvent ?? throw new IOException("the node's stream did not start with a snapshot");
-                    var owner = sessionId is { Length: > 0 } mine
-                        ? snapshot.Sessions.FirstOrDefault(s => string.Equals(s.SessionId, mine, StringComparison.OrdinalIgnoreCase))
-                        : null;
+                    var owner = OwnRow(snapshot, sessionId);
                     var target = owner is null ? Verbs.NodeTarget : Verbs.SessionTarget(owner.Id);
                     var runIn = cwd;
                     if (hereClient is not null && p.GetValue(runCwd) is { Length: > 0 } onPeer)
@@ -294,9 +292,7 @@ public static partial class PilotCommand
                     var seconds = p.GetValue(benchTimeout) is { } given
                         ? (TryDuration(given, out var span) ? (long)span.TotalSeconds : throw new UsageException($"--timeout takes 90m, 2h or 45s, not {given}"))
                         : 0;
-                    var owner = sessionId is { Length: > 0 } mine
-                        ? (await SnapshotAsync(client, ct)).Sessions.FirstOrDefault(s => string.Equals(s.SessionId, mine, StringComparison.OrdinalIgnoreCase))
-                        : null;
+                    var owner = sessionId is { Length: > 0 } ? OwnRow(await SnapshotAsync(client, ct), sessionId) : null;
                     List<string> args = [p.GetRequiredValue(benchRepo)];
                     foreach (var (flag, value) in new[] { ("--ref", @ref), ("--baseline", baseline), ("--candidate", candidate), ("--fetch", p.GetValue(benchFetch)), ("--pr", p.GetValue(benchPr)?.ToString(CultureInfo.InvariantCulture)) })
                     {
@@ -552,9 +548,7 @@ public static partial class PilotCommand
             var followJob = Action(new Command("follow", "Make this session the kept job's follower: its end, restarts and wakes come to you, and a job that ended untold says how it ended. Not from a terminal") { Arguments = { jobId } },
                 async (p, client, ct) =>
                 {
-                    var owner = sessionId is { Length: > 0 } mine
-                        ? (await SnapshotAsync(client, ct)).Sessions.FirstOrDefault(s => string.Equals(s.SessionId, mine, StringComparison.OrdinalIgnoreCase))
-                        : null;
+                    var owner = sessionId is { Length: > 0 } ? OwnRow(await SnapshotAsync(client, ct), sessionId) : null;
                     if (owner is null)
                     {
                         await output.WriteLineAsync($"refused: a terminal has no session to wake: run `pilot job {p.GetValue(jobId)} follow` from the Claude session that takes the work over");

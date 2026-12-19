@@ -588,6 +588,7 @@ public sealed class SessionTracker : BackgroundService
         var present = new HashSet<string>(StringComparer.Ordinal);
         foreach (var agent in listed)
         {
+            TakeBack(agent, listed);
             if (_superseded.Contains(agent.SessionId) || _options.IsHidden(agent.Cwd) || IsStreamSession?.Invoke(agent.SessionId) == true
                 || RowIdOf(agent, listed) is not { } id)
             {
@@ -666,6 +667,44 @@ public sealed class SessionTracker : BackgroundService
         DropJobsOfEnded();
         CheckModels();
         _logger.LogDebug("Polled {Count} sessions in {Elapsed} ms (listing {Listing} ms)", listed.Count, (long)clock.Elapsed.TotalMilliseconds, (long)listing.TotalMilliseconds);
+    }
+
+    /// <summary>
+    /// A row a resume moved to a new session id while its session ran on under the old one (pilot #1996): the old id is listed
+    /// with a process and the row's new id has none, so the row moves back to the id its process runs under, and keeps the other
+    /// in <see cref="SessionRow.EarlierSessionIds"/> so a command that names either still finds it. On a loaded machine the resume
+    /// can list the short-lived job it printed before the session's own process, and take that job's id (DE1, 2026-12-19: CON154's
+    /// worker 01866cc0 was moved to 6c851eae, read "its process went" and lost its own job's end). A real fork leaves the old id
+    /// with no process, and a copy started beside a running session leaves both with one; neither is moved.
+    /// </summary>
+    private void TakeBack(ClaudeAgentRow agent, IReadOnlyList<ClaudeAgentRow> listed)
+    {
+        if (agent.Pid is null || !_superseded.Contains(agent.SessionId))
+        {
+            return;
+        }
+        var row = _rows.Values.FirstOrDefault(r => r.SessionId != agent.SessionId && r.EarlierSessionIds?.Contains(agent.SessionId) == true
+            && !_resuming.ContainsKey(r.Id) && !HasProcess(listed, r.SessionId));
+        if (row is null)
+        {
+            return;
+        }
+        _superseded.Remove(agent.SessionId);
+        _superseded.Add(row.SessionId);
+        _transcripts.Remove(row.SessionId);
+        _rowOf.Remove(row.SessionId);
+        _rowOf[agent.SessionId] = row.Id;
+        _endedAt.Remove(row.Id);
+        _stopped.Remove(row.Id);
+        Changed();
+        var gone = row.EndedBecause is { } because && because.StartsWith("its process went", StringComparison.Ordinal);
+        Put(row with
+        {
+            SessionId = agent.SessionId,
+            EarlierSessionIds = [.. (row.EarlierSessionIds ?? []).Where(e => e != agent.SessionId), row.SessionId],
+            EndedBecause = gone ? null : row.EndedBecause,
+        });
+        _logger.LogInformation("Session {Row} runs under {SessionId}, not {Taken}, which its resume took: the row follows its process back", row.Id, agent.SessionId, row.SessionId);
     }
 
     /// <summary>
