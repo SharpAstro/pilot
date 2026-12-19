@@ -337,6 +337,10 @@ notes-unmade [Ring]
   clear: Ends the flight's hold with its notes not made; no session starts. You see its pull request go on to the merge.
   dismiss: Closes this card; nothing else runs and nothing is undone.
 
+nothing-to-plan [Ring]
+  withdraw-flight: Withdraws the flight and frees its code and folder. You see it gone from the board.
+  plan-flight: Starts a planner for the flight, which breaks the issue into legs. You see the legs when it is done.
+
 open-pr-review-failed [ForYou]
   (no choice names a verb in its raising call)
 
@@ -397,6 +401,9 @@ plane-left [Handled]
 
 planned [ForYou|Handled]
   (no choice names a verb in its raising call)
+
+planner-asks [Ring]
+  plan-flight: Starts a planner for the flight, which breaks the issue into legs. You see the legs when it is done.
 
 planner-ended [Handled]
   (no choice names a verb in its raising call)

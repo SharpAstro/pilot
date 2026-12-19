@@ -1,4 +1,5 @@
 using Pilot.Contracts;
+using Pilot.Node.Sessions;
 
 namespace Pilot.Node.Flights;
 
@@ -38,8 +39,13 @@ public static class AdmissionPhases
             return AdmissionPhase.Held;
         }
         var wants = asking || flight.Queued is not null || legs?.Any(l => l.Queued is not null) == true;
+        var asksPerson = flight.PlannerAsks is { Answer: null };
         if (sessions is null)
         {
+            if (asksPerson)
+            {
+                return wants ? AdmissionPhase.Ready : AdmissionPhase.Held;
+            }
             return flight.Review is { State: ReviewState.Reviewing } ? AdmissionPhase.InReview
                 : wants ? AdmissionPhase.Ready
                 : flight.State == FlightState.Flying ? AdmissionPhase.Flying
@@ -66,7 +72,7 @@ public static class AdmissionPhases
         {
             SessionRole.Reviewer => false,
             SessionRole.Worker => anyFlying,
-            SessionRole.Planner => Planning(s),
+            SessionRole.Planner => !asksPerson && !string.Equals(s.Reported, ReportBook.Blocked, StringComparison.OrdinalIgnoreCase) && Planning(s),
             _ => true, // a fixer works on the PR
         });
         return holds ? AdmissionPhase.Flying : wants ? AdmissionPhase.Ready : AdmissionPhase.Held;

@@ -121,7 +121,7 @@ public sealed partial class LegCommander(
     public static bool Handles(string verb) =>
         verb is Verbs.PlanLeg or Verbs.RemoveLeg or Verbs.StartLeg or Verbs.ValidateLeg or Verbs.Check or Verbs.FinishLeg or Verbs.WaitLeg or Verbs.GoAround or Verbs.HoldForFollowUp or Verbs.Merge or Verbs.RerunChecks or Verbs.MoveFlight
             or Verbs.OpenPr or Verbs.AddArtifact or Verbs.ExtendBudget or Verbs.StartReview or Verbs.Review or Verbs.AllowRound or Verbs.CiBudget or Verbs.Clear or Verbs.NoteEnd or Verbs.Hold or Verbs.Ground or Verbs.Unground
-            or Verbs.PlanFlight or Verbs.DesignReplan or Verbs.Planned or Verbs.Overlap or Verbs.Touches or Verbs.FlightChanges or Verbs.Fold or Verbs.Separate or Verbs.ConnectOverlap;
+            or Verbs.PlanFlight or Verbs.DesignReplan or Verbs.Planned or Verbs.Overlap or Verbs.NothingToPlan or Verbs.Touches or Verbs.FlightChanges or Verbs.Fold or Verbs.Separate or Verbs.ConnectOverlap;
 
     /// <summary>How long a command waits for this commander's lock before it is answered as queued; a test sets it to milliseconds.</summary>
     public TimeSpan LockPatience { get; set; } = LockWait.Patience;
@@ -261,8 +261,8 @@ public sealed partial class LegCommander(
                 case Verbs.MoveFlight:
                     moving = FlightOf(command.Target);
                     break;
-                case Verbs.Overlap:
-                    made = await AskOverlapAsync(command, cancellationToken);
+                case Verbs.Overlap or Verbs.NothingToPlan:
+                    made = command.Verb == Verbs.Overlap ? await AskOverlapAsync(command, cancellationToken) : await NothingToPlanAsync(command, cancellationToken);
                     break;
                 case Verbs.ConnectOverlap:
                     made = await ConnectAnswerAsync(command, cancellationToken);
@@ -359,7 +359,7 @@ public sealed partial class LegCommander(
                     await ReviewAsync(command, cancellationToken);
                     break;
                 case Verbs.PlanFlight:
-                    StartPlanner(FlightOf(command.Target), correct: command.Args.FirstOrDefault(a => a.StartsWith(Verbs.CorrectArg, StringComparison.OrdinalIgnoreCase)) is { } arg ? arg[Verbs.CorrectArg.Length..].Trim() : null);
+                    await PlanFlightAsync(command, cancellationToken);
                     break;
                 case Verbs.DesignReplan:
                     made = await ReplanOnDesignAsync(command, cancellationToken);

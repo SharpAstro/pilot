@@ -49,7 +49,7 @@ public static class PhonePush
             ["busy-process", "poller-caller", "over-budget", "stop-unconfirmed", "store", "investigator-ring", "investigator-bound"]),
         new(PhoneVerdict.AtRetell, "a ring the watchtower may settle first (a nudge, a go-around, a resume, a fold, a re-run): the person hears of it only if it is still open at its retell",
             ["worker-stopped", "merged-hold", "worker-ended", "worker-idle", "worker-failed", "worker-missing", "worker-never-turned", "review-stalled", "validation-stalled",
-             "plan-stalled", "leg-no-go", "start-cause", "start-failed", "next-step", "overlap", "pilot-md-too-long", "stopped-uncommitted", "stopped-unpushed",
+             "plan-stalled", "planner-asks", "nothing-to-plan", "leg-no-go", "start-cause", "start-failed", "next-step", "overlap", "pilot-md-too-long", "stopped-uncommitted", "stopped-unpushed",
              "package-late", "pr-ready-restore-failed", "stray-session", "review-changes", "drop-unexplained", "pr-ready", "pr-checks-failed", "failure-alert",
              "autopilot-merge-refused", "job-told-unanswered", "job-bench-busy", "job-long", "job-untold"]),
         new(PhoneVerdict.Never, "the watchtower is the one that pushes, and it is not running: the desktop toast and the card say so",

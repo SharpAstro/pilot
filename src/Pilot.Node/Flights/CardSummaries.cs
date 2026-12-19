@@ -115,6 +115,8 @@ public static partial class CardSummaries
             "worker-compacted" => $"The worker of {what} went idle with its context nearly full, so the node compacted it instead of nudging it. Nothing to do.",
             "worker-replaced" => $"The worker of {what} was still nearly full after its compaction, so the node sent the leg round with a fresh worker. Nothing to do.",
             "worker-resumed" => $"The worker of {what} was resumed after its usage limit reset. Nothing to do.",
+            LegCommander.NothingToPlanKind => $"The planner of {what} found nothing left to plan and gave its evidence. Withdraw removes the flight, Withdraw and close also closes its issue, Plan again starts a new planner that checks the evidence.",
+            LegWatch.PlannerAsksKind => $"The planner of {what} asked a question and its session ended, so nothing replaces it until you answer. Answer starts the next planner with your words; Plan again starts it with the question alone.",
             LegWatch.PlanStalled => $"The planner of {what} stalled before it handed in legs. The card's choice tells it to finish, or plans the flight again.",
             LegWatch.FollowUpResumedKind => $"{what} failed while its flight waited on a --package follow-up, and that follow-up's flight has landed. The node sent the leg round again with a fresh worker by itself; nothing to do.",
             LegCommander.UnblockerHoldKind => $"{what} was held for the flight made to unblock it in the same repo: its worker ended and its flight waits for that flight, so the repo is free for it. The leg starts again with a fresh worker, told to merge origin/main first, once that flight has landed. Nothing to do.",

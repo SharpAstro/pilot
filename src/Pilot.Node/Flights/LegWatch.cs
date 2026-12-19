@@ -90,6 +90,9 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// <summary>A flight in the air with no legs whose planner stopped, or never started.</summary>
     public const string PlanStalled = "plan-stalled";
 
+    /// <summary>The Ring card of a planner's question about a flight with no legs, once the asking session has ended (#1929).</summary>
+    public const string PlannerAsksKind = "planner-asks";
+
     /// <summary>Who the watch's commands are from, in the command log and on the cards it closes.</summary>
     public const string Who = "node";
 
@@ -1942,6 +1945,11 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 continue;
             }
             var planner = sessions.Where(s => s.Role == SessionRole.Planner && s.Flight == flight.Code).MaxBy(s => s.StartedAt);
+            // #1929: a planner that reported blocked is asking the person; nothing replaces, tells or rings it while the question stands.
+            if (LookAtPlannerQuestion(flight, planner, sessions, now))
+            {
+                continue;
+            }
             if (planner is { State: SessionState.Working })
             {
                 _planRung.Remove(subject);
@@ -1958,6 +1966,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 _noFirstTurn.Remove(subject);
                 // A planner that took its turn after all no longer counts toward an outage, as a worker, validator or reviewer does (the review of #972).
                 Outage.Turned(subject);
+            }
+            // #1929: a planner listed with another job than the one the held fresh-planner step replaced is that step's planner, started by the sweep.
+            if (_heldFresh.TryGetValue(subject, out var replacedJob) && planner is not null && planner.Id != replacedJob)
+            {
+                _heldFresh.Remove(subject);
+                _freshUsed.Add(subject);
             }
             if (cards.Any(c => c.State == CardState.Open && c.Subject == subject && c.Kind != PlanStalled))
             {
@@ -2097,7 +2111,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 tries = 1;
             }
             // An idle planner holds the flight's one planner place, so a fresh one would be refused: only a gone one is replaced.
-            if (tries <= 1 && !idle)
+            if (tries <= 1 && !idle && !_freshUsed.Contains(subject))
             {
                 _planStalls[subject] = (2, now);
                 var restarted = await run(new CommandRequest { Verb = Verbs.PlanFlight, Target = subject, Who = Who }, cancellationToken);
@@ -2111,6 +2125,8 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     if (restarted.Waiting is null)
                     {
                         _planStalls[subject] = (tries, now);
+                        // #1929: remember the step was asked for; the planner the sweep starts later (another job) is the ladder's fresh one.
+                        _heldFresh[subject] = plannerJob;
                     }
                     PlanActed(subject, HeldAct + waits);
                     continue;
@@ -2159,18 +2175,104 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     ? [new CardChoice { Label = $"Tell {flight.Code}'s planner to finish", Verb = Verbs.Say, Target = Verbs.SessionTarget(finishPlanner.Id), Args = [$"Finish {flight.Code}'s plan now: plan its legs and hand them in."] }]
                     : [new CardChoice { Label = $"Plan {flight.Code} again", Verb = Verbs.PlanFlight, Target = subject }]);
         }
+        // A flight that has legs now, landed, was held, folded or withdrawn asks no question any more.
+        foreach (var gone in state.Flights().Where(f => f.PlannerAsks is not null && !unplanned.Contains(Verbs.FlightTarget(f.Code))))
+        {
+            ClearPlannerQuestion(gone.Code, $"{gone.Code} is not waiting for a plan any more");
+        }
         // A flight with legs now (or landed, or held) starts its next stall's ladder from the start.
         foreach (var subject in _planStalls.Keys.Where(k => !unplanned.Contains(k)).ToArray())
         {
             _planStalls.Remove(subject);
             _planActs.Remove(subject);
             _planRung.Remove(subject);
+            _heldFresh.Remove(subject);
+            _freshUsed.Remove(subject);
             state.CloseCardsAbout(subject, "it has legs now", PlanStalled);
         }
         foreach (var subject in _noFirstTurn.Keys.Where(k => !unplanned.Contains(k)).ToArray())
         {
             _noFirstTurn.Remove(subject);
         }
+    }
+
+    // #1929: per flight, the job of the planner a held or queued fresh-planner step replaced; and the flights whose fresh planner has started.
+    // Memory only, as the HeldStart gate note is: after a node restart between a held start and the fresh planner's end the ladder may
+    // ask for a third planner once. Accepted: a restart is rare, the cost is one planner, and the ring after it still comes.
+    private readonly Dictionary<string, string> _heldFresh = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _freshUsed = new(StringComparer.Ordinal);
+
+    // The (session, report time) of every question recorded, so one report is one question: a planner stopped for its answer is not asked about again.
+    private readonly HashSet<(string Session, DateTimeOffset At)> _plannerQuestions = [];
+
+    /// <summary>
+    /// #1929: a planner of a flight with no legs that reported blocked is asking the person. Its question is recorded on the flight (once per
+    /// report); while it stands unanswered the planner ladder does nothing to the flight. While the asking session lives its session-waiting card
+    /// carries the question; once it is no longer live one Ring card of the flight carries it, with an Answer and Plan again. Returns whether the
+    /// question holds the flight (the ladder is skipped for it).
+    /// </summary>
+    private bool LookAtPlannerQuestion(FlightRow flight, SessionRow? planner, SessionRow[] sessions, DateTimeOffset now)
+    {
+        var subject = Verbs.FlightTarget(flight.Code);
+        var asks = flight.PlannerAsks;
+        if (asks is null)
+        {
+            // Read from a live row only. A planner that reports blocked and ends before the next look leaves nothing to read: the report book
+            // drops a blocked report at the session's end (ReportBook.Heard on SessionEnd), and SessionRowBuilder applies a report only while
+            // the process lives. Accepted gap: a planner that asks and then quits its own session is treated as one that ended, so the ladder
+            // starts its one fresh planner and then rings, bounded as before #1929; the question it asked is in its transcript for that ring.
+            if (planner is not { Reported: { } reported, ReportedAt: { } at } || !string.Equals(reported, ReportBook.Blocked, StringComparison.OrdinalIgnoreCase)
+                || planner.Gone || !_plannerQuestions.Add((planner.Id, at)))
+            {
+                return false;
+            }
+            var question = planner.WaitingFor is { Length: > 0 } words ? words : "the planner reported blocked and gave no words";
+            asks = new PlannerQuestion { Session = planner.Id, Question = question, At = at };
+            state.UpdateFlight(flight.Code, f => f with { PlannerAsks = asks });
+            state.CloseCardsAbout(subject, "its planner asks a question", PlanStalled);
+        }
+        if (asks.Answer is not null)
+        {
+            // Answered: a start waiting in admission or behind a gate carries the words; the ladder goes on as for any flight with no planner.
+            return false;
+        }
+        var asker = sessions.FirstOrDefault(s => s.Id == asks.Session);
+        var live = asker is { Gone: false, State: SessionState.Working or SessionState.Idle or SessionState.Waiting };
+        if (asks.NothingToPlan == true)
+        {
+            // #1929: a nothing-to-plan report has its own card (LegCommander.NothingToPlanKind), raised with it; nothing replaces the planner while it stands.
+            // Checked before the works-again test: the planner still reads Working while the node stops it (it is mid-turn, running the very
+            // command), and that is no reason to clear the record. Only Plan again, Withdraw, legs or landing end it.
+            return true;
+        }
+        // The session works again after its report: a person's prompt reached it, or it said it works or is idle.
+        if (asker is { Gone: false } && (asker.State == SessionState.Working
+            || asker.Reported is { } report && asker.ReportedAt > asks.At && !string.Equals(report, ReportBook.Blocked, StringComparison.OrdinalIgnoreCase)))
+        {
+            ClearPlannerQuestion(flight.Code, $"{asker.Name} works again after its question");
+            return false;
+        }
+        if (live)
+        {
+            // Its session-waiting card carries the question: no second card beside it.
+            return true;
+        }
+        var cut = asks.Question.Length > 140 ? asks.Question[..137] + "..." : asks.Question;
+        state.RaiseCard(CardBin.Ring, PlannerAsksKind, subject, $"{flight.Code}'s planner asks: {cut}",
+            $"{asks.Question} (asked {Ago(now, asks.At)} ago; its session has ended, so nothing replaces it until you answer)",
+            [
+                new CardChoice { Label = "Answer the planner", Verb = Verbs.PlanFlight, Target = subject, AsksFor = "Your answer" },
+                new CardChoice { Label = $"Plan {flight.Code} again", Verb = Verbs.PlanFlight, Target = subject },
+            ],
+            cause: $"{PlannerAsksKind} {asks.At:O}",
+            summary: $"The planner of {flight.Code} asked a question and its session ended: {asks.Question} Answer starts the next planner with your words; Plan again starts it with the question alone.");
+        return true;
+    }
+
+    private void ClearPlannerQuestion(string code, string why)
+    {
+        state.UpdateFlight(code, f => f.PlannerAsks is null ? f : f with { PlannerAsks = null });
+        state.CloseCardsAbout(Verbs.FlightTarget(code), why, PlannerAsksKind, LegCommander.NothingToPlanKind);
     }
 
     // Why a plan-flight that answered Ok started no planner: the start gate holds it, the command waits for a lock, or admission queued it; null when it started.

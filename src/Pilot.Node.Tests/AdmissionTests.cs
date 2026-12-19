@@ -411,4 +411,15 @@ public sealed class AdmissionTests
         var input = Repo(Flight("TIA1", "tianwen", AdmissionPhase.Ready, age: 0), ReviewNext("TIA2", "tianwen", age: 30), Flight("TIA3", "tianwen", AdmissionPhase.Ready, age: 10));
         Admission.Order(input, "DE1", ["TIA1", "TIA3", "TIA2"]).ShouldBe(["TIA2", "TIA1", "TIA3"]);
     }
+
+    [Fact]
+    public void ASecondFlightOfTheRepoIsAdmittedWhileTheFirstsPlannerWaitsOnThePersonAndTheAnswersPlanFlightQueuesBehindAHolder()
+    {
+        // #1929: PIL1's planner asks the person, so its phase is Held (AdmissionPhases): TIA2 is admitted.
+        var asks = Repo(Flight("TIA1", "tianwen", AdmissionPhase.Held), Flight("TIA2", "tianwen", AdmissionPhase.Ready));
+        Admission.Decide(asks, Start("TIA2")).ShouldBeOfType<AdmissionDecision.Admit>();
+        // The answer's plan-flight asks as any start does: behind a holder it waits.
+        var answered = Repo(Flight("TIA1", "tianwen", AdmissionPhase.Ready), Flight("TIA2", "tianwen", AdmissionPhase.Flying));
+        Admission.Decide(answered, Start("TIA1")).ShouldBeOfType<AdmissionDecision.Wait>().Behind.ShouldBe("TIA2");
+    }
 }
