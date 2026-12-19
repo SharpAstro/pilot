@@ -476,3 +476,72 @@ public sealed class PeerPresenceTests
         wait.Behind.ShouldBeNull();
     }
 }
+
+/// <summary>What <see cref="PeerPresence"/> keeps of a failing peer and writes to the log (#1890).</summary>
+public sealed class PeerPresenceFailureTests
+{
+    private static readonly TimeSpan Bound = TimeSpan.FromHours(1);
+
+    private readonly TimerTime _clock = new(new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero));
+    private readonly List<string> _log = [];
+
+    private PeerPresence Presence() => new(_clock, () => Bound, null, _log.Add);
+
+    [Fact]
+    public void ItKeepsTheFirstFailureTheLastAskTheAddressAndTheLastError()
+    {
+        var presence = Presence();
+        presence.Failed("LE1", "le1.local:47731", "timed out");
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        presence.Failed("LE1", "le1.local:47731", "refused");
+
+        var failure = presence.FailureOf("LE1").ShouldNotBeNull();
+        failure.Since.ShouldBe(new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero));
+        failure.LastAsked.ShouldBe(new DateTimeOffset(2026, 12, 19, 12, 5, 0, TimeSpan.Zero));
+        failure.Endpoint.ShouldBe("le1.local:47731");
+        failure.Error.ShouldBe("refused");
+        presence.Answered("LE1");
+        presence.FailureOf("LE1").ShouldBeNull();
+    }
+
+    [Fact]
+    public void NothingIsLoggedBeforeThePeerIsAway()
+    {
+        var presence = Presence();
+        presence.Failed("LE1", "le1.local:47731", "timed out");
+        presence.Failed("LE1", "le1.local:47731", "refused");
+
+        _log.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void OneLineIsWrittenWhenThePeerGoesAwayNamingTheAddressAndTheError()
+    {
+        var presence = Presence();
+        presence.Failed("LE1", "le1.local:47731", "timed out");
+        _clock.Advance(Bound + TimeSpan.FromMinutes(1));
+
+        presence.IsAway("LE1").ShouldBeTrue();
+        presence.IsAway("LE1").ShouldBeTrue();
+
+        _log.ShouldBe(["LE1 (le1.local:47731) did not answer: timed out"]);
+    }
+
+    [Fact]
+    public void ALaterFailureWithTheSameErrorWritesNothingAndAChangedErrorWritesOneLine()
+    {
+        var presence = Presence();
+        presence.Failed("LE1", "le1.local:47731", "timed out");
+        _clock.Advance(Bound + TimeSpan.FromMinutes(1));
+        presence.IsAway("LE1").ShouldBeTrue();
+        _log.Clear();
+
+        presence.Failed("LE1", "le1.local:47731", "timed out");
+        presence.Failed("LE1", "le1.local:47731", "timed out");
+        _log.ShouldBeEmpty();
+
+        presence.Failed("LE1", "le1.local:47731", "connection refused");
+        presence.Failed("LE1", "le1.local:47731", "connection refused");
+        _log.ShouldBe(["LE1 (le1.local:47731) did not answer: connection refused"]);
+    }
+}
