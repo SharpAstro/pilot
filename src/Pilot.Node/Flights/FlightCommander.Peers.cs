@@ -381,7 +381,7 @@ public sealed partial class FlightCommander
         if (read is null)
         {
             // GitHub is the record both nodes share: a merged PR or a closed issue ends the wait whether or not the node answers (#753).
-            var (ended, pr) = await GitHubSaysAsync(flight, wait, cancellationToken);
+            var (ended, pr) = await GitHubSaysAsync(flight.RepoPath, wait, cancellationToken);
             if (ended)
             {
                 return (null, true, false);
@@ -409,7 +409,7 @@ public sealed partial class FlightCommander
         var row = (read.Flights ?? []).FirstOrDefault(f => string.Equals(f.Code, wait.Code, StringComparison.OrdinalIgnoreCase));
         if (row is null)
         {
-            if ((await GitHubSaysAsync(flight, wait, cancellationToken)).Ended)
+            if ((await GitHubSaysAsync(flight.RepoPath, wait, cancellationToken)).Ended)
             {
                 return (null, true, false);
             }
@@ -482,7 +482,7 @@ public sealed partial class FlightCommander
     /// Whether GitHub says the waited-for flight is done (its PR merged, or its recorded issue closed), and its PR in words as that same
     /// look read it (<c>its PR #738 is open</c>, <c>no PR yet</c>). Not ended on doubt, an error or no github.
     /// </summary>
-    private async Task<(bool Ended, string Pr)> GitHubSaysAsync(FlightRow flight, PeerConnection wait, CancellationToken cancellationToken)
+    private async Task<(bool Ended, string Pr)> GitHubSaysAsync(string repoPath, PeerConnection wait, CancellationToken cancellationToken)
     {
         if (github is null)
         {
@@ -491,13 +491,13 @@ public sealed partial class FlightCommander
         try
         {
             var branch = wait.Branch ?? Planes.BranchOf(wait.Code);
-            var pr = await github.PullRequestAsync(flight.RepoPath, branch, cancellationToken);
+            var pr = await github.PullRequestAsync(repoPath, branch, cancellationToken);
             if (pr is { State: "MERGED" } && (wait.PullRequest is null || pr.Number == wait.PullRequest))
             {
                 return (true, $"its PR #{pr.Number} is merged");
             }
             var words = pr is null ? "no PR yet" : $"its PR #{pr.Number} is {pr.State.ToLowerInvariant()}";
-            return (wait.Issue is > 0 and var issue && await github.IssueClosedAsync(flight.RepoPath, issue, cancellationToken) == true, words);
+            return (wait.Issue is > 0 and var issue && await github.IssueClosedAsync(repoPath, issue, cancellationToken) == true, words);
         }
         catch (FlightException)
         {

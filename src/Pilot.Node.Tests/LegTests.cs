@@ -899,8 +899,15 @@ internal sealed partial class FakeGitHub : IGitHub
 
     public ConcurrentQueue<(int Number, string Head, string Method)> Merged { get; } = [];
 
-    /// <summary>Issue numbers GitHub says are closed (#753).</summary>
-    public HashSet<int> IssuesClosedOnGitHub { get; } = [];
+    /// <summary>The (repo, issue number) pairs GitHub says are closed (#753, #1978); the repo is normalised with RepoKey, seeded by <see cref="CloseOnGitHub"/>.</summary>
+    public HashSet<(string Repo, int Number)> IssuesClosedOnGitHub { get; } = [];
+
+    public void CloseOnGitHub(string repoPath, int number) => IssuesClosedOnGitHub.Add((RepoKey(repoPath), number));
+
+    /// <summary>One branch's PR in one repo, by (RepoKey, branch), read before <see cref="PrOf"/> and <see cref="Pr"/> (#1978).</summary>
+    public Dictionary<(string Repo, string Branch), PullRequest> PrIn { get; } = [];
+
+    public void PrOfBranchIn(string repoPath, string branch, PullRequest pr) => PrIn[(RepoKey(repoPath), branch)] = pr;
 
     /// <summary>What GitHub says of an issue's closing, by number (#1442); a number not here answers null, as a read GitHub would not answer.</summary>
     public ConcurrentDictionary<int, IssueClosure> IssueClosures { get; } = new();
@@ -948,7 +955,7 @@ internal sealed partial class FakeGitHub : IGitHub
         return Task.FromResult<PrClosingIssues?>(new PrClosingIssues(issues, state, foreign));
     }
 
-    public Task<bool?> IssueClosedAsync(string repoPath, int number, CancellationToken cancellationToken) => Task.FromResult<bool?>(IssuesClosedOnGitHub.Contains(number));
+    public Task<bool?> IssueClosedAsync(string repoPath, int number, CancellationToken cancellationToken) => Task.FromResult<bool?>(IssuesClosedOnGitHub.Contains((RepoKey(repoPath), number)));
 
     /// <summary>When set, reading the PR of a branch fails with it, as a gh that could not reach GitHub.</summary>
     public string? PrFails { get; set; }
@@ -969,7 +976,7 @@ internal sealed partial class FakeGitHub : IGitHub
         {
             throw new FlightException(why);
         }
-        return (PrOf.TryGetValue(branch, out var own) ? own : Pr) is { } pr
+        return (PrIn.TryGetValue((RepoKey(repoPath), branch), out var inRepo) ? inRepo : PrOf.TryGetValue(branch, out var own) ? own : Pr) is { } pr
             ? pr with { Labels = Labels.TryGetValue(pr.Number, out var labels) ? [.. InOrder(labels)] : [], Rebaseable = pr.Rebaseable ?? (pr is { State: "OPEN", Mergeable: "MERGEABLE" } && BaseRebases ? CanBeRebased : null) }
             : null;
     }

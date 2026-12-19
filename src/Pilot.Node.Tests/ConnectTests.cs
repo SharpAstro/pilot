@@ -127,7 +127,7 @@ public sealed class ConnectTests : OverlapTestsBase
     {
         var (flights, github, peer) = await WaitingOnPeerWithGitHub(Theirs("PIL294", 294), null);
         peer.Unreachable = true;
-        github.IssuesClosedOnGitHub.Add(294);
+        github.CloseOnGitHub(F("TIA2").RepoPath, 294);
 
         (await flights.LookAtPeerConnectionsAsync(Ct)).ShouldBe(1);
 
@@ -398,12 +398,12 @@ public sealed class ConnectTests : OverlapTestsBase
     public async Task AFoldedFlightsClosedIssueDoesNotReleaseTheWaitUntilTheSurvivorsIssueCloses()
     {
         var (flights, github, _) = await WaitingOnAFoldedFlight(survivorHasPr: false);
-        github.IssuesClosedOnGitHub.Add(294);
+        github.CloseOnGitHub(F("TIA2").RepoPath, 294);
 
         (await flights.LookAtPeerConnectionsAsync(Ct)).ShouldBe(0);
         F("TIA2").State.ShouldBe(FlightState.Held);
 
-        github.IssuesClosedOnGitHub.Add(300);
+        github.CloseOnGitHub(F("TIA2").RepoPath, 300);
         (await flights.LookAtPeerConnectionsAsync(Ct)).ShouldBe(1);
         F("TIA2").State.ShouldBe(FlightState.Flying);
     }
@@ -430,7 +430,7 @@ public sealed class ConnectTests : OverlapTestsBase
         var (flights, github, peer) = await WaitingOnPeerWithGitHub(Theirs("PIL294", 294), null);
         peer.Unreachable = true;
         github.PrOf["flight/pil294"] = Pr(77, "MERGED");
-        github.IssuesClosedOnGitHub.Add(294);
+        github.CloseOnGitHub(F("TIA2").RepoPath, 294);
         // As stored before the fix: re-keyed to PIL300 but still with PIL294's branch, PR and issue.
         var held = F("TIA2");
         _state.PutFlight(held with { PeerConnections = [held.PeerConnections[0] with { Code = "PIL300", Branch = "flight/pil294", PullRequest = 77, Issue = 294 }] });
