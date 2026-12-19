@@ -18,6 +18,13 @@ public sealed partial class LegCommander
         // node's own rebase does, instead of refusing as busy, and reads the flight afresh (pilot #871: a loaded run refused it).
         await WaitForFlightFreeAsync(flight.Code, OpeningPr, cancellationToken);
         flight = FlightOf(command.Target);
+        // A finish-leg of this flight asked meanwhile (or before the sweep that made this step read Due) holds the leg-end mark: the node's own
+        // open-pr is refused busy, before any git or GitHub call, so it cannot push the plane or merge the base under the finish's check
+        // (#1982). A person's or a card's open-pr is unchanged. The finish's own advance at its end clears the mark first, so it still opens the PR.
+        if (command.Who == LegWatch.Who && LegEndChecking(flight.Code))
+        {
+            throw new FlightBusyException(BusyRefusal(flight.Code, "having a leg finished", "the node opens its PR once the finish is done"));
+        }
         var legs = state.Legs(flight.Code);
         if (VerbPreconditions.OpenPr(flight, legs) is { } refused)
         {

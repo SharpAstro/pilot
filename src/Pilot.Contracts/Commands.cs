@@ -1508,8 +1508,14 @@ public static class RefusalWays
     /// </summary>
     public const string NotHere = "not-here";
 
+    /// <summary>
+    /// The flight changed while the command's GitHub and git calls were out; nothing was recorded. Asked again it runs on the flight as it is now,
+    /// so a caller waits for its next turn and rings no one (PIL1982).
+    /// </summary>
+    public const string Moved = "moved";
+
     /// <summary>Whether <paramref name="way"/> is one of these.</summary>
-    public static bool Is(string? way) => way is Busy or ProtectedBranch or HandedOn or RateLimited or Unreachable or WaitsForCi or NotHere;
+    public static bool Is(string? way) => way is Busy or ProtectedBranch or HandedOn or RateLimited or Unreachable or WaitsForCi or NotHere or Moved;
 }
 
 /// <summary>The ways an <c>edit-idea</c> went (<see cref="CommandResult.Way"/>).</summary>
