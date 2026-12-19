@@ -145,6 +145,25 @@ public sealed class NothingToPlanTests : LegCommanderTestsBase
     }
 
     [Fact]
+    public async Task APlannerRowStillReadingWorkingWhileTheNodeStopsItClearsNothing()
+    {
+        Flight();
+        Planner(SessionState.Working);
+        await Say(Evidence);
+        var watch = Watch();
+
+        for (var i = 0; i < 8; i++)
+        {
+            await watch.LookAsync(Ct);
+            _clock.Advance(watch.PlanGrace + watch.IdleGrace);
+        }
+
+        _ran.ShouldNotContain(c => c.Verb == Verbs.PlanFlight);
+        _state.Flights().Single().PlannerAsks.ShouldNotBeNull().NothingToPlan.ShouldBe(true);
+        OnFlight().ShouldHaveSingleItem().Kind.ShouldBe(LegCommander.NothingToPlanKind);
+    }
+
+    [Fact]
     public void ThePlannerBriefNamesTheCommand()
     {
         var brief = Briefs.Plan(Flight(), [], "pilot");

@@ -2232,17 +2232,19 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         }
         var asker = sessions.FirstOrDefault(s => s.Id == asks.Session);
         var live = asker is { Gone: false, State: SessionState.Working or SessionState.Idle or SessionState.Waiting };
+        if (asks.NothingToPlan == true)
+        {
+            // #1929: a nothing-to-plan report has its own card (LegCommander.NothingToPlanKind), raised with it; nothing replaces the planner while it stands.
+            // Checked before the works-again test: the planner still reads Working while the node stops it (it is mid-turn, running the very
+            // command), and that is no reason to clear the record. Only Plan again, Withdraw, legs or landing end it.
+            return true;
+        }
         // The session works again after its report: a person's prompt reached it, or it said it works or is idle.
         if (asker is { Gone: false } && (asker.State == SessionState.Working
             || asker.Reported is { } report && asker.ReportedAt > asks.At && !string.Equals(report, ReportBook.Blocked, StringComparison.OrdinalIgnoreCase)))
         {
             ClearPlannerQuestion(flight.Code, $"{asker.Name} works again after its question");
             return false;
-        }
-        if (asks.NothingToPlan == true)
-        {
-            // #1929: a nothing-to-plan report has its own card (LegCommander.NothingToPlanKind), raised with it; nothing replaces the planner while it stands.
-            return true;
         }
         if (live)
         {
