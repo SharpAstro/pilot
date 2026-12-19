@@ -25,7 +25,7 @@ public sealed class DesignChatTests
             Chrome.Autopilot.OnToggle = _ => Task.FromResult<string?>(null);
             Chrome.Show(PilotPage.Designs);
             Router = new InputRouter(Chrome.Designs.Ui, new BackgroundTaskTracker(), () => { }) { Widgets = () => Chrome.Widgets };
-            Chrome.Designs.Chat.Load = (after, _) => Task.FromResult(after < 0 ? first : later?.Invoke(after) ?? new ChatPage { Entries = [], Total = first.Total, Status = first.Status });
+            Chrome.Designs.Chat.Load = (after, _) => Task.FromResult(after < 0 ? first : later?.Invoke(after) ?? ChatPages.After(first, after));
             Chrome.Designs.Chat.OnSend = _ => Task.FromResult<string?>(null);
             Chrome.Designs.OnVersion = (id, number) => Versions.Add((id, number));
         }
@@ -45,11 +45,30 @@ public sealed class DesignChatTests
 
         public async Task OpenAsync(int entries)
         {
-            View.Open("DSN-1");
-            for (var i = 0; i < 500 && View.Chat.Entries.Count < entries; i++)
+            // The follow stays open until Dispose, so a look can land any time; force one more after the first so every run has the
+            // order a loaded machine gave (#1964). DesignsView set Fed itself (it publishes versions), so chain onto it.
+            var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var inner = View.Chat.Fed;
+            var looks = 0;
+            View.Chat.Fed = (page, reread) =>
             {
-                await Task.Delay(20, TestContext.Current.CancellationToken);
-            }
+                inner?.Invoke(page, reread);
+                if (Interlocked.Increment(ref looks) == 1)
+                {
+                    first.TrySetResult();
+                }
+                else
+                {
+                    second.TrySetResult();
+                }
+            };
+            var deadline = Task.Delay(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            View.Open("DSN-1");
+            (await Task.WhenAny(first.Task, deadline)).ShouldBe(first.Task, "the first look was merged");
+            View.Chat.Refresh();
+            (await Task.WhenAny(second.Task, deadline)).ShouldBe(second.Task, "the look asked for was merged");
+            View.Chat.Fed = inner;
             View.Chat.Entries.Count.ShouldBe(entries);
             Paint();
         }
@@ -266,19 +285,21 @@ public sealed class DesignChatTests
             Total = 6,
             Status = "published v3",
         };
-        var served = false;
-        using var rig = new Rig(PageData.DesignChatPage(), after => after >= 4 && !served ? third : new ChatPage { Entries = [], Total = 6 });
+        // v3 is served only once the test arms it, right before its Refresh: OpenAsync forces a look of its own, which must not publish it.
+        var first = PageData.DesignChatPage();
+        var armed = false;
+        using var rig = new Rig(first, after => armed ? ChatPages.After(third, after) : ChatPages.After(first, after));
         await rig.OpenAsync(5);
-        // The first read only learned what was there: the current version is shown as it was.
+        // The first reads only learned what was there: the current version is shown as it was.
         rig.Versions.ShouldBeEmpty();
 
+        armed = true;
         rig.View.Chat.Refresh();
         for (var i = 0; i < 500 && rig.Versions.Count == 0; i++)
         {
             await Task.Delay(20, TestContext.Current.CancellationToken);
         }
 
-        served = true;
         rig.Versions.ShouldBe([("DSN-1", 3)]);
     }
 
