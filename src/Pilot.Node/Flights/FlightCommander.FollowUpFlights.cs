@@ -317,7 +317,7 @@ public sealed partial class FlightCommander
     private async Task<(string Code, string Node)> MakeOnPeerAsync(FlightRow landing, CrossRepoFollowUp followUp, CancellationToken cancellationToken)
     {
         var item = new WorkItem(TrackerKind.GitHub, followUp.Issue);
-        var peers = Fleet?.Peers() ?? [];
+        var peers = Fleet?.PeersAsking() ?? [];
         if (peers.Count == 0)
         {
             throw new FlightException($"{followUp.Repo} is not made here (not cloned, or its issue is another node's) and this node has no peers");

@@ -8,6 +8,13 @@ public interface IFleet
 {
     /// <summary>Every peer this node knows of, reachable or not.</summary>
     IReadOnlyList<IFleetPeer> Peers();
+
+    /// <summary>
+    /// The peers for a command a person waits on (a move by hand, create-flight routing, a follow-up flight): a peer the node holds as away is
+    /// asked once, within the read budget, instead of skipped, so one that is back is judged on its answer (#1890). The loops keep <see cref="Peers"/>.
+    /// By default the same peers, for a fleet that keeps no presence.
+    /// </summary>
+    IReadOnlyList<IFleetPeer> PeersAsking() => Peers();
 }
 
 /// <summary>One peer node: what is read of it to judge it, and the create-flight sent to it.</summary>

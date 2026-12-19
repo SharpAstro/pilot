@@ -143,9 +143,15 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
 
     public PeerPresence Presence => presence;
 
-    public IReadOnlyList<IFleetPeer> Peers() => [.. inner.Peers().Select(p => (IFleetPeer)new Watched(p, presence))];
+    public IReadOnlyList<IFleetPeer> Peers() => [.. inner.Peers().Select(p => (IFleetPeer)new Watched(p, presence, guarded: true))];
 
-    private sealed class Watched(IFleetPeer peer, PeerPresence presence) : IFleetPeer
+    /// <summary>
+    /// The same watched peers without the away guard: a call on an away peer goes through once, bounded by the peer's own read budget. An answer
+    /// (a refusal included) makes it a peer again, a failure keeps its mark.
+    /// </summary>
+    public IReadOnlyList<IFleetPeer> PeersAsking() => [.. inner.Peers().Select(p => (IFleetPeer)new Watched(p, presence, guarded: false))];
+
+    private sealed class Watched(IFleetPeer peer, PeerPresence presence, bool guarded) : IFleetPeer
     {
         public string Name => peer.Name;
 
@@ -222,7 +228,7 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
 
         private void Guard()
         {
-            if (presence.AwaySince(Name) is { } since)
+            if (guarded && presence.AwaySince(Name) is { } since)
             {
                 throw new PeerAwayException(Name, since);
             }

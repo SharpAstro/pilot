@@ -218,7 +218,8 @@ public sealed partial class LegCommander
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(outer, budget.Token);
         var cancellationToken = linked.Token;
         var gitHub = RepoCatalog.GitHubOf(Path.Combine(flight.RepoPath, ".git"));
-        var peers = flights.Fleet?.Peers() ?? [];
+        // A person waits on a move by hand and on a reboot's move: an away peer is asked once. The sweep's own move skips it with no network attempt.
+        var peers = (sweep ? flights.Fleet?.Peers() : flights.Fleet?.PeersAsking()) ?? [];
         var facts = await Task.WhenAll(peers.Select(p => FlightCommander.ReadPeerAsync(p, gitHub, time.GetUtcNow(), cancellationToken)));
         var verdicts = FleetChoice.Judge(facts.Select(f => f.Facts), gitHub);
         var willing = verdicts.Where(v => v.Reason is null).ToList();

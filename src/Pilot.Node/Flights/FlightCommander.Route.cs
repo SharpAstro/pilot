@@ -77,7 +77,8 @@ public sealed partial class FlightCommander
     private async Task<(string Code, string? Way)> RouteAsync(CommandRequest command, WorkItem item, CancellationToken cancellationToken)
     {
         var refusal = $"{Machine} is in maintenance: it takes no new flights";
-        var peers = Fleet?.Peers() ?? [];
+        // A person waits on this command: an away peer is asked once rather than skipped (#1890).
+        var peers = Fleet?.PeersAsking() ?? [];
         if (peers.Count == 0)
         {
             throw new FlightException(refusal);
