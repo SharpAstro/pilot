@@ -1050,6 +1050,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         var nudges = _nudges.GetValueOrDefault(job);
         if (nudges >= MaxNudges)
         {
+            // A held stall (an open waiting ring, or a settled stall) is checked first: it is in memory, and the ticking pass's plane head
+            // is a git run that would otherwise be paid at every look of a held stall (PIL1988 R1.1).
+            if (NoteWaitRungHeld(leg, worker) || HeldStallOf(leg, worker, now))
+            {
+                return;
+            }
             // Idle past its nudges where it would ring: with commits made and steps unticked, its ticker is started instead.
             if (!tickingTried && await TickingPassAsync(leg, now, cancellationToken))
             {
@@ -1060,16 +1066,8 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             // the go-around's reason (TIA1241's domain-instruments, SE1 2026-10-25: rung as nudged to no avail while it
             // answered each nudge, under the last worker's stall).
             // Each nudge counted as answered when a turn ended after it and before the next: the last one by the response now.
-            // An open worker-waiting ring of this very worker holds the stall ring: the nudges went, the wait's own card says it (PIL1988).
-            if (NoteWaitRungHeld(leg, worker))
-            {
-                return;
-            }
-            // A stall an investigator settled (or a person dismissed) for this very worker's last turn holds: no plane read, no ring (PIL1988).
-            if (HeldStallOf(leg, worker, now))
-            {
-                return;
-            }
+            // (An open worker-waiting ring of this very worker, or a stall an investigator settled or a person dismissed for its last turn,
+            // held above: no plane read, no ring.)
             await NotePlaneAsync(leg, cancellationToken, Idle);
             var answered = _answered.GetValueOrDefault(job) + (_nudgedAt.TryGetValue(job, out var nudgedAt) && worker.LastResponseAt > nudgedAt ? 1 : 0);
             var report = leg.Report is { Length: > 0 } r && !r.StartsWith("go-around:", StringComparison.Ordinal) && !r.StartsWith(LegCommander.HeldForUnblockerLead, StringComparison.Ordinal) ? $"; leg's report: {r.Split('\n')[0]}" : "";
@@ -1094,7 +1092,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         {
             state.RaiseCard(CardBin.Handled, "worker-nudged", Subject(leg), $"{leg.Flight}'s worker went idle and was nudged", $"nudge {nudges + 1} of {MaxNudges}; the leg is unfinished ({PlaneState(leg)})");
         }
-        else if (!NoteWaitRungHeld(leg, worker))
+        else if (!NoteWaitRungHeld(leg, worker) && !HeldStallOf(leg, worker, now))
         {
             Ring(leg, Idle, $"{leg.Flight} is stuck: its worker stopped and cannot be nudged", $"no turn for {Ago(now, since)}, {PlaneState(leg)}; {LastEnd(worker)}{RoomLead(worker)}the node tried to nudge it: {result.Error ?? "no reason given"}", worker, cause: StallCause(worker));
         }
@@ -2791,6 +2789,9 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         var subject = Subject(leg);
         return state.Cards()
             .Where(c => c.Kind == Waiting && c.Subject == subject && c.ClosedAt is null
+                // A ring whose answer is underway (the person pressed a choice) no longer holds: the worker is about to be told, and
+                // a stall after that rings (PIL1988 R1.3).
+                && c.Answering is null
                 && c.Cause is { } cause && cause.StartsWith(prefix, StringComparison.Ordinal))
             .OrderByDescending(c => c.At)
             .FirstOrDefault();

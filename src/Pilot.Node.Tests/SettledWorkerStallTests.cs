@@ -31,7 +31,28 @@ public sealed class SettledWorkerStallTests : LegHoldTestsBase
             Pilot = "pilot",
         };
         _state.Investigations = _investigator;
-        _stallWatch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Pilot = "pilot", Reports = new ReportBook() };
+        _stallWatch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, _refuse)), _time) { Pilot = "pilot", Reports = new ReportBook() };
+    }
+
+    private string? _refuse;
+
+    [Fact]
+    public async Task ASettledStallOfANudgeTheNodeCannotDeliverIsNotCardedAgain()
+    {
+        _refuse = "the folder is gone";
+        var (card, run) = await Stalled();
+        card.Title.ShouldContain("cannot be nudged");
+        _investigator.Outcome(run.Name, run.Key, Investigator.ActionOutcome, $"answered it, job j962, card {card.Id}: told it").ShouldBeNull();
+        var started = _workers.Started.Count;
+
+        for (var i = 0; i < 2; i++)
+        {
+            await Look(_stallWatch.IdleGrace + TimeSpan.FromMinutes(1));
+        }
+
+        IdleCards().ShouldHaveSingleItem().Id.ShouldBe(card.Id);
+        _investigator.Runs.ShouldBeEmpty();
+        _workers.Started.Count.ShouldBe(started);
     }
 
     private void PutWorker(DateTimeOffset lastResponse) =>

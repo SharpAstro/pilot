@@ -20,8 +20,20 @@ public sealed class RungWaitHoldsIdleTests : LegHoldTestsBase
     private readonly ReportBook _reports = new();
     private string _workerId = "";
 
+    private string? _refuse;
+    private int _planeHeads;
+
     public RungWaitHoldsIdleTests() =>
-        _idleWatch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _time) { Pilot = "pilot", Reports = _reports };
+        _idleWatch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, _refuse)), _time)
+        {
+            Pilot = "pilot",
+            Reports = _reports,
+            PlaneHead = (_, _) =>
+            {
+                _planeHeads++;
+                return Task.FromResult<string?>("a-head-other-than-the-start");
+            },
+        };
 
     private void PutWorker(string id, SessionState state, string? waitingFor, DateTimeOffset? since) =>
         _state.PutSession(new SessionRow
@@ -69,6 +81,61 @@ public sealed class RungWaitHoldsIdleTests : LegHoldTestsBase
         Of(LegWatch.Idle).ShouldBeEmpty();
         _workers.Started.Count.ShouldBe(started);
         Of(LegWatch.WaitRungHeld).ShouldHaveSingleItem().Title.ShouldContain(card.Id);
+    }
+
+    [Fact]
+    public async Task AHeldStallCostsNoGitRunThroughTheTickingPass()
+    {
+        await RungWaiting();
+        L("parser").StartHead.ShouldNotBeNull();
+        PutWorker(_workerId, SessionState.Idle, null, null);
+        _planeHeads = 0;
+
+        await LookPastTheNudges();
+
+        _planeHeads.ShouldBe(0);
+        Of(LegWatch.Idle).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ANudgeTheNodeCannotDeliverIsHeldWhileTheWaitingRingIsOpen()
+    {
+        var card = await RungWaiting();
+        PutWorker(_workerId, SessionState.Idle, null, null);
+        _refuse = "the folder is gone";
+
+        await LookPastTheNudges();
+
+        Of(LegWatch.Idle).ShouldBeEmpty();
+        Of(LegWatch.WaitRungHeld).ShouldHaveSingleItem().Title.ShouldContain(card.Id);
+    }
+
+    [Fact]
+    public async Task ANudgeTheNodeCannotDeliverRingsWithTheStallCauseWithNoWaitingRing()
+    {
+        await FlyingParser();
+        _workerId = L("parser").WorkerJob.ShouldNotBeNull();
+        PutWorker(_workerId, SessionState.Idle, null, null);
+        _refuse = "the folder is gone";
+
+        await LookPastTheNudges();
+
+        var ring = Of(LegWatch.Idle).ShouldHaveSingleItem();
+        ring.Title.ShouldContain("cannot be nudged");
+        ring.Cause.ShouldBe(LegWatch.StallCause(_state.Sessions().Single(s => s.Id == _workerId)));
+    }
+
+    [Fact]
+    public async Task AWaitingRingWhoseAnswerIsUnderwayNoLongerHoldsTheStallRing()
+    {
+        var card = await RungWaiting();
+        _state.BeginAnswering(card.Id, "Tell it", "cli", null, TimeSpan.FromHours(1)).Taken.ShouldNotBeNull();
+        PutWorker(_workerId, SessionState.Idle, null, null);
+
+        await LookPastTheNudges();
+
+        Of(LegWatch.Idle).ShouldNotBeEmpty();
+        Of(LegWatch.WaitRungHeld).ShouldBeEmpty();
     }
 
     [Fact]
