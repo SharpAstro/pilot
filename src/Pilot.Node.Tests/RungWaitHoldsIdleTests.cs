@@ -147,7 +147,10 @@ public sealed class RungWaitHoldsIdleTests : LegHoldTestsBase
 
         await LookPastTheNudges();
 
-        Of(LegWatch.Idle).ShouldNotBeEmpty().ShouldAllBe(c => c.Cause == LegWatch.StallCause(_state.Sessions().Single(s => s.Id == _workerId)));
+        var rings = Of(LegWatch.Idle);
+        rings.ShouldNotBeEmpty();
+        var cause = LegWatch.StallCause(_state.Sessions().Single(s => s.Id == _workerId));
+        rings.ShouldAllBe(c => c.Cause == cause);
         Of(LegWatch.WaitRungHeld).ShouldBeEmpty();
     }
 
