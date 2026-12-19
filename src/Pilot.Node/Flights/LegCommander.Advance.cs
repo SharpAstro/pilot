@@ -333,7 +333,8 @@ public sealed partial class LegCommander
         // Taken meanwhile by another path: a validator's go starts its leg's worker itself, and until the worker is up the
         // leg still reads planned, so a sweep in that gap asks for the same start and is refused as the leg is flying by
         // then. The step is done, not failed, and a ring offering it again would only be refused again (TIA1818's
-        // web-header, DE1 2026-10-25).
+        // web-header, DE1 2026-10-25). The same return answers a node open-pr refused busy because a finish-leg holds the leg-end mark (#1982):
+        // Due(now) is null while the mark is held, so it records no miss and rings no card, and the next sweep asks again once the finish is done.
         if (state.Flights().FirstOrDefault(f => f.Code == current.Code) is not { State: FlightState.Flying } now
             || Due(now)?.Step is not { } still || still.Verb != step.Verb || still.Target != step.Target)
         {

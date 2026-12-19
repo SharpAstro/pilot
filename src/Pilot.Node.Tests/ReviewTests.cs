@@ -20,6 +20,7 @@ public abstract class ReviewTestsBase : IDisposable
     private protected readonly NodeState _state = new(new InMemoryJournal(), TimeProvider.System);
     private protected readonly FakeWorkers _workers = new();
     private protected readonly FakeGitHub _github = new();
+    private protected readonly FakeChecks _checks = new();
     private protected readonly FlightCommander _flights;
     private protected readonly LegCommander _legs;
 
@@ -42,7 +43,7 @@ public abstract class ReviewTestsBase : IDisposable
         _git = _testGit = new TestGit(_root, realGit, () => SeedRepo.Make(_root));
         _flights = new FlightCommander(_state, new Planes(_git), TimeProvider.System, _workers, _github);
         var options = new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1");
-        _legs = new LegCommander(_state, _workers, new FakeChecks(), _github, _git, new Planes(_git), _flights, options, _clock)
+        _legs = new LegCommander(_state, _workers, _checks, _github, _git, new Planes(_git), _flights, options, _clock)
         {
             SelfFinishGrace = TimeSpan.FromMilliseconds(1),
         };

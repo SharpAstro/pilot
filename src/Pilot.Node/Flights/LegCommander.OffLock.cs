@@ -142,7 +142,7 @@ public sealed partial class LegCommander
     internal bool IsCalling(string code, string what) =>
         _calling.TryGetValue(code, out var busy) && busy.What == what && time.GetUtcNow() - busy.At < StuckAfter;
 
-    /// <summary>True while the flight has any step's calls out that is live (out for less than <see cref="StuckAfter"/>): what the node's sweep leaves a flight alone for rather than wait inside a command, one flight at a time.</summary>
+    /// <summary>True while the flight has any step's calls out that is live (out for less than <see cref="StuckAfter"/>): what the node's sweep leaves a flight alone for rather than wait inside a command, one flight at a time. A finish-leg out is not counted here: it is held by the leg-end mark <see cref="Due"/> reads, taken when the finish is asked, so the Advance gate never reaches this while one is out (#1982).</summary>
     internal bool IsCallingAnything(string code) =>
         _calling.TryGetValue(code, out var busy) && time.GetUtcNow() - busy.At < StuckAfter;
 
