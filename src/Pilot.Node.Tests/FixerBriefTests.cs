@@ -58,6 +58,16 @@ public sealed class FixerBriefTests
         brief.ShouldContain("or the comment does not call it made");
     }
 
+    [Theory]
+    [MemberData(nameof(Repos))]
+    public void TheBriefSaysAJobRunsInTheWorktreeAndACwdIsTakenFromThere(string repo)
+    {
+        var brief = Briefs.FixPr(Review(repo), "feature", null);
+
+        brief.ShouldContain("A `pilot run` job runs in your worktree, and a `--cwd` is taken from there");
+        brief.ShouldContain("A full path outside your worktree is refused.");
+    }
+
     [Fact]
     public void TheBriefHasNoEmDash()
     {

@@ -229,6 +229,24 @@ public sealed record PrReviewRow
 
     /// <summary>When its worktree went: the review is over.</summary>
     public DateTimeOffset? ClosedAt { get; init; }
+
+    /// <summary>
+    /// The worktree the session named <paramref name="session"/> works in (pilot #1933): the fix worktree of the open review whose fixer it is, or the review
+    /// worktree of the open one whose reviewer it is, the newest review first. Null for any other session, and for a review that is closed. The CLI and the
+    /// node both read it, so a PR session's jobs run where its change is, never in the repo's main checkout.
+    /// </summary>
+    public static PrReviewRow? OfSession(IEnumerable<PrReviewRow> reviews, string session) =>
+        reviews.Where(r => r.State != PrReviewState.Closed && r.ClosedAt is null
+                && (string.Equals(r.Fixer, session, StringComparison.Ordinal) && r.FixWorktree is { Length: > 0 }
+                    || string.Equals(r.Reviewer, session, StringComparison.Ordinal) && r.Worktree.Length > 0))
+            .OrderByDescending(r => r.StartedAt)
+            .FirstOrDefault();
+
+    /// <summary>The folder <see cref="OfSession"/> says <paramref name="session"/> works in, or null for a session of no open PR review.</summary>
+    public static string? WorktreeOfSession(IEnumerable<PrReviewRow> reviews, string session) =>
+        OfSession(reviews, session) is { } review
+            ? string.Equals(review.Fixer, session, StringComparison.Ordinal) ? review.FixWorktree : review.Worktree
+            : null;
 }
 
 /// <summary>
