@@ -141,6 +141,9 @@ public sealed class WatchtowerOverrideTests
 
         answered.Error.ShouldNotBeNull().ShouldContain("is the person's call");
         straight.Error.ShouldNotBeNull().ShouldContain("Mark done anyway over flight/TIA1/parser is the person's call");
+        straight.Error.ShouldNotContain("leave the card for them");
+        straight.Error.ShouldContain("mcp__pilot__leg_finish accepted --leg TIA1/parser --why");
+        straight.Error.ShouldContain("pilot leg finish accepted \"<why>\" --leg TIA1/parser");
         node.State.Legs("TIA1").Single().State.ShouldBe(LegState.Failed);
         node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Open);
     }
