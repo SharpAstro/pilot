@@ -88,7 +88,8 @@ public sealed class JobIdleDismissalTests : JobTestsBase
         _state.DismissalHolds = TimeSpan.Zero;
         clock.Advance(TimeSpan.FromMinutes(1));
         next.Dispatch(JobRunner.LookAgain.Instance);
-        IdleCards().ShouldHaveSingleItem();
+        // The card is about the dismissed job itself, not about the job waiting behind it.
+        IdleCards().ShouldHaveSingleItem().Subject.ShouldBe($"job/{first}");
 
         await gone(first);
         await previous.StopAsync(CancellationToken.None);
