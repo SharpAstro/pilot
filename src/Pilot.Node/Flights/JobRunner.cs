@@ -1300,6 +1300,22 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             return state.Complete(command, $"run takes a session to wake ({Verbs.SessionTargetPrefix}<id>) or the node, not {command.Target}");
         }
 
+        // A PR's fixer or reviewer runs only in its own worktree (pilot #1933): a job in the repo's main checkout passes without testing the change.
+        // Held here, so every transport (the CLI, the stdio MCP, the HTTP endpoint) is refused alike, with nothing queued.
+        if (owner is not null && PrReviewRow.OfSession(state.PrReviews(), owner.Name) is { } prReview
+            && PrReviewRow.WorktreeOfSession([prReview], owner.Name) is { Length: > 0 } prWorktree && Directory.Exists(prWorktree))
+        {
+            static string Slashed(string path) => Path.TrimEndingDirectorySeparator(Pilot.Commands.PilotCommand.RealPath(path)) + Path.DirectorySeparatorChar;
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (!Slashed(cwd).StartsWith(Slashed(prWorktree), comparison))
+            {
+                var under = Slashed(cwd).StartsWith(Slashed(prReview.ClonePath), comparison)
+                    ? Path.GetRelativePath(prReview.ClonePath, cwd) : ".";
+                var give = under == "." ? prWorktree : Path.GetFullPath(Path.Combine(prWorktree, under));
+                return state.Complete(command, $"{owner.Name} works on {prReview.Repo}#{prReview.Number} in {prWorktree}, and {cwd} is outside it: a job there would not run the PR's change. Pass --cwd {give} (or no --cwd from that folder)");
+            }
+        }
+
         // A kept job outlives its flight: a flight's or PR's session is ended and its jobs with it, so it would be handed a job that is never told its end.
         if (keep && owner is { Role: SessionRole.Worker or SessionRole.Reviewer or SessionRole.Planner or SessionRole.Fixer })
         {
