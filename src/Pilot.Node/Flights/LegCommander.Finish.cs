@@ -47,9 +47,11 @@ public sealed partial class LegCommander
             await StopLegSessionsAsync(leg, cancellationToken);
             // Its reason is the session's own: its --why, else the words after the outcome (the node refuses an override with neither).
             var reason = command.Why?.Trim() is { Length: > 0 } why ? why : report;
-            var accepted = $"{(leg.State == LegState.Flying ? "accepted as it stands" : "failed, marked done anyway")} by {command.Who}{(reason.Length > 0 ? $": {reason}" : "")}";
+            // The watchtower carrying the person's word says so: the leg was marked done at the person's word, not by the watchtower alone.
+            var by = command.PersonsWord is not null ? $"the person (their word in {command.Who}'s chat)" : command.Who;
+            var accepted = $"{(leg.State == LegState.Flying ? "accepted as it stands" : "failed, marked done anyway")} by {by}{(reason.Length > 0 ? $": {reason}" : "")}";
             state.PutLeg(leg with { State = LegState.Done, Report = leg.Report is { Length: > 0 } was ? $"{accepted}\n{was}" : accepted });
-            state.CloseCardsAboutBy(command.Who, Verbs.LegTarget(flight.Code, leg.Name), $"{flight.Code}/{leg.Name} marked done anyway{(reason.Length > 0 ? $": {reason}" : "")}");
+            state.CloseCardsAboutBy(command.Who, Verbs.LegTarget(flight.Code, leg.Name), $"{flight.Code}/{leg.Name} marked done anyway{(command.PersonsWord is not null ? " at the person's word" : "")}{(reason.Length > 0 ? $": {reason}" : "")}");
             return;
         }
         if (outcome == "verified")

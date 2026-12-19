@@ -480,4 +480,59 @@ public sealed class PlanQueueStallTests
         await _watch.LookAsync(Ct);
         _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(1);
     }
+
+    private void SecondPlanner(SessionState state, DateTimeOffset startedAt) => _state.PutSession(new SessionRow
+    {
+        Id = "a1b2c3d4", SessionId = "a1b2c3d4-0000-4000-8000-000000000000", Name = "du1-pil9-plan", Kind = SessionKind.Background,
+        Cwd = "/r/pil9", Role = SessionRole.Planner, Flight = "PIL9", ContextTokens = 1000, ContextWindow = 200_000,
+        State = state, SpendWeighted = 0, LastResponseAt = startedAt + TimeSpan.FromMinutes(1), StartedAt = startedAt,
+    });
+
+    // #1929: the ladder's plan-flight was held or queued, the sweep started the planner later, and it ended: that was the one fresh planner.
+    private async Task TheLaterStartedFreshPlannerEndsWithNoThirdPlanFlight(Action hold, Action release)
+    {
+        Flight();
+        Planner(SessionState.Ended, Start);
+        _onPlan = hold;
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await _watch.LookAsync(Ct);
+        _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(1);
+
+        _time.Advance(TimeSpan.FromHours(2));
+        release();
+        var released = _time.GetUtcNow();
+        SecondPlanner(SessionState.Working, released);
+        _watch.StartedPlanner = _ => ("a1b2c3d4", released);
+        _time.Advance(TimeSpan.FromMinutes(2));
+        await _watch.LookAsync(Ct);
+        AnyPlanStall().Where(c => c.Bin == CardBin.Ring).ShouldBeEmpty();
+
+        SecondPlanner(SessionState.Ended, released);
+        _time.Advance(_watch.IdleGrace + TimeSpan.FromSeconds(1));
+        await _watch.LookAsync(Ct);
+        _time.Advance(_watch.IdleGrace + TimeSpan.FromSeconds(1));
+        await _watch.LookAsync(Ct);
+
+        var ring = Open().Where(c => c.Kind == LegWatch.PlanStalled && c.Bin == CardBin.Ring).ShouldHaveSingleItem();
+        ring.Choices.ShouldContain(c => c.Verb == Verbs.PlanFlight);
+        _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AFreshPlannerAdmissionQueuedThatStartedAndEndedRingsWithNoThirdPlanFlight()
+    {
+        await TheLaterStartedFreshPlannerEndsWithNoThirdPlanFlight(
+            () => _state.UpdateFlight("PIL9", f => f with { Queued = "waiting for the repo pilot: PIL8 holds it" }),
+            Admit);
+    }
+
+    [Fact]
+    public async Task AFreshPlannerTheGateHeldThatStartedAndEndedRingsWithNoThirdPlanFlight()
+    {
+        (DateTimeOffset, string)? held = null;
+        _watch.PlannerGateHeld = _ => held;
+        await TheLaterStartedFreshPlannerEndsWithNoThirdPlanFlight(
+            () => held = (_time.GetUtcNow(), "PIL9 waits to start its planner: the start gate holds it"),
+            () => { held = null; Admit(); });
+    }
 }

@@ -51,6 +51,7 @@ public static class VerbPreconditions
         [Verbs.NoteEnd] = "it ends a review note with evidence, which any flight with a passed review may have",
         [Verbs.Clear] = "it clears a flight's review notes, which any flight may do",
         [Verbs.FlightPriority] = "a priority may be set on a flight in any state",
+        [Verbs.WithdrawFlight] = "the nothing-to-plan card is closed when its flight goes or is planned again; the command refuses a landed flight or one with a PR, which the card's own life already tracks",
         [Verbs.MoveFlight] = "the command judges the peer and the push as it runs",
     };
 

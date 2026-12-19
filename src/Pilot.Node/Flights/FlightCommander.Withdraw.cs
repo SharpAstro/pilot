@@ -39,7 +39,10 @@ public sealed partial class FlightCommander
     private async Task<string> WithdrawAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         var flight = Find(command.Target);
-        var why = string.Join(' ', command.Args ?? []).Trim();
+        // #1929: a first arg of close-issue also closes the flight's issue once it is withdrawn.
+        var args = command.Args ?? [];
+        var closeIssue = args.Length > 0 && string.Equals(args[0], Verbs.CloseIssueArg, StringComparison.Ordinal);
+        var why = string.Join(' ', closeIssue ? args.Skip(1) : args).Trim();
         if (why.Length == 0)
         {
             why = command.Why?.Trim() ?? "";
@@ -67,7 +70,7 @@ public sealed partial class FlightCommander
         }
         try
         {
-            return await WithdrawingAsync(flight, why, command.Who, cancellationToken);
+            return await WithdrawingAsync(flight, why, command.Who, closeIssue, cancellationToken);
         }
         finally
         {
@@ -75,7 +78,7 @@ public sealed partial class FlightCommander
         }
     }
 
-    private async Task<string> WithdrawingAsync(FlightRow flight, string why, string who, CancellationToken cancellationToken)
+    private async Task<string> WithdrawingAsync(FlightRow flight, string why, string who, bool closeIssue, CancellationToken cancellationToken)
     {
         var mainRef = flight.Base.Length > 0 ? flight.Base : "origin/main";
         var git = planes.Git;
@@ -228,9 +231,29 @@ public sealed partial class FlightCommander
                 labelNote = $"{labelNote}{(labelNote is null ? "" : "; ")}{PilotMarks.Hold} is still on {flight.Item.Noun}: {ex.Message}";
             }
         }
+        // #1929: the issue is closed after the withdrawal, with a comment naming who and why; a tracker the node cannot close leaves it open and the card says so.
+        string? closeNote = null;
+        if (closeIssue)
+        {
+            closeNote = itemStillFlies ? $"{flight.Item.Noun} is left open: another flight flies it"
+                : flight.Tracker != TrackerKind.GitHub || github is null ? $"{flight.Item.Noun} is left open: the node cannot close a {flight.Item.Noun} on {flight.Tracker}, close it by hand"
+                : null;
+            if (closeNote is null && github is { } closer)
+            {
+                try
+                {
+                    await closer.CloseIssueAsync(flight.RepoPath, flight.Issue, $"{flight.Code} was withdrawn by {who}: {why}", cancellationToken);
+                    closeNote = $"{flight.Item.Noun} was closed";
+                }
+                catch (FlightException ex)
+                {
+                    closeNote = $"{flight.Item.Noun} is left open: {ex.Message}, close it by hand";
+                }
+            }
+        }
         // The card's subject is the issue, not flight/<code>: the code is free again and a later flight may take it.
         state.RaiseCard(CardBin.Handled, WithdrawnKind, $"{flight.Item.Noun}", $"{flight.Code} withdrawn by {who}: {LegCommander.OneLine(why)}",
-            $"{(flight.Title is { } title ? $"{title} ({flight.Item.Display})" : flight.Item.Noun)}: {who} withdrew {flight.Code} as a mistake that did no work. Why: {why}{originNote}{(labelNote is null ? "" : $"; {labelNote}")}{cardsRanTo}");
+            $"{(flight.Title is { } title ? $"{title} ({flight.Item.Display})" : flight.Item.Noun)}: {who} withdrew {flight.Code} as a mistake that did no work. Why: {why}{originNote}{(labelNote is null ? "" : $"; {labelNote}")}{(closeNote is null ? "" : $"; {closeNote}")}{cardsRanTo}");
         return flight.Code;
     }
 

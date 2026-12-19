@@ -146,6 +146,54 @@ public sealed class WithdrawFlightTests : LegCommanderTestsBase
         _state.Flights().Length.ShouldBe(1);
     }
 
+    // #1929: a commander that can reach GitHub, over the same state, so the close-issue flag has a tracker to close on.
+    private Task<CommandResult> WithdrawAndClose(string code, params string[] why) =>
+        new FlightCommander(_state, new Planes(_git), TimeProvider.System, _workers, _github).RunAsync(
+            new CommandRequest { Verb = Verbs.WithdrawFlight, Target = Verbs.FlightTarget(code), Args = [Verbs.CloseIssueArg, .. why], Who = "owner" }, Ct);
+
+    [Fact]
+    public async Task TheCloseIssueFlagWithdrawsTheFlightAndClosesItsIssueWithACommentNamingWhoAndWhy()
+    {
+        await Fresh();
+
+        var result = await WithdrawAndClose("TIA1", "already", "done", "on", "main");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        _state.Flights().ShouldBeEmpty();
+        var (number, comment) = _github.ClosedIssues.ShouldHaveSingleItem();
+        number.ShouldBe(1);
+        comment.ShouldContain("TIA1");
+        comment.ShouldContain("owner");
+        comment.ShouldContain("already done on main");
+        _state.Cards().Single(c => c.Kind == FlightCommander.WithdrawnKind).Detail.ShouldNotBeNull().ShouldContain("was closed");
+    }
+
+    [Fact]
+    public async Task ATrackerThatCannotCloseSaysSoOnTheCardAndTheFlightIsWithdrawnAnyway()
+    {
+        await Fresh();
+        _github.CloseIssueFails = "gh refused: the token cannot close issues";
+
+        var result = await WithdrawAndClose("TIA1", "mistake");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        _state.Flights().ShouldBeEmpty();
+        _github.ClosedIssues.ShouldBeEmpty();
+        var detail = _state.Cards().Single(c => c.Kind == FlightCommander.WithdrawnKind).Detail.ShouldNotBeNull();
+        detail.ShouldContain("is left open");
+        detail.ShouldContain("the token cannot close issues");
+    }
+
+    [Fact]
+    public async Task WithoutTheFlagTheIssueIsNotClosed()
+    {
+        await Fresh();
+
+        (await Withdraw("TIA1", "mistake")).Ok.ShouldBeTrue();
+
+        _github.ClosedIssues.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task ALandedFlightIsRefused()
     {

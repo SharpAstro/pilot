@@ -33,6 +33,7 @@ namespace Pilot.Contracts;
 [JsonSerializable(typeof(FlightMoveUnknown))]
 [JsonSerializable(typeof(FlightHolding))]
 [JsonSerializable(typeof(FlightOnHold))]
+[JsonSerializable(typeof(PlannerQuestion))]
 [JsonSerializable(typeof(FlightMove))]
 [JsonSerializable(typeof(ArchivedFlight))]
 [JsonSerializable(typeof(ArchivedFlightRow))]
