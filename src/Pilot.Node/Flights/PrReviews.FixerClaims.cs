@@ -8,9 +8,6 @@ public sealed partial class PrReviews
     /// <summary>The most code names one look reads from a fixer's comments.</summary>
     internal const int MaxClaimedNames = 20;
 
-    /// <summary>Fixer jobs whose claims have been looked at once: a fixer is resumed over a missing name at most once (pilot #1926).</summary>
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _claimsLooked = new(StringComparer.Ordinal);
-
     [GeneratedRegex("`([^`\\r\\n]+)`")]
     private static partial Regex BacktickSpan();
 
@@ -91,16 +88,22 @@ public sealed partial class PrReviews
         + "If you said it is made, make it, build and test it through pilot run, push and correct your comment; if your comment did not call it made, end your turn.";
 
     /// <summary>
-    /// The one look at an idle fixer's claims before its push is reviewed (pilot #1926): the names its comments (by gh's login, since the review was posted)
+    /// The one look at an idle fixer's claims before its push is reviewed (pilot #1926): the names its comments (by gh's login, since the review was posted, less the node's own design-decision comment, which the same login posts)
     /// give in backticks, looked for in the pushed head. When some are in neither it and the reviewed head, the fixer is resumed once and true is
     /// returned, so no review starts yet. A conflict fixer, a second look, no comment or a failed read or git run is false.
     /// </summary>
     private async Task<bool> ResumeOverMissingClaimsAsync(PrRef pr, PrReviewRow review, SessionRow live, string pushed, CancellationToken cancellationToken)
     {
         if (live.State != SessionState.Idle || ResumeFixer is not { } resume || review.FixingConflict == true
-            || review.FixerJob is not { } job || !string.Equals(live.Id, job, StringComparison.Ordinal) || !_claimsLooked.TryAdd(job, 0))
+            || review.FixerJob is not { } job || !string.Equals(live.Id, job, StringComparison.Ordinal)
+            || string.Equals(review.FixerClaimsLookedJob, job, StringComparison.Ordinal))
         {
             return false;
+        }
+        // Marked on the row before the look, so a restart (or a second sweep) never looks again at this fixer: it is resumed over its claims at most once.
+        if (Of(pr) is { } latest)
+        {
+            state.PutPrReview(latest with { FixerClaimsLookedJob = job });
         }
         IReadOnlyList<string> missing;
         try
@@ -109,7 +112,8 @@ public sealed partial class PrReviews
             var login = await github.LoginAsync(cancellationToken);
             var clone = TrackedClone(pr) ?? review.ClonePath;
             var comments = await github.PrCommentsAsync(clone, pr.Number, cancellationToken);
-            var text = string.Join("\n", comments.Where(c => c.CreatedAt > since && string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase)).Select(c => c.Body));
+            var text = string.Join("\n", comments.Where(c => c.CreatedAt > since && string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase)
+                && !c.Body.TrimStart().StartsWith(DesignDecisionMirror.BodyStart, StringComparison.Ordinal)).Select(c => c.Body));
             var names = ClaimedNames(text);
             if (names.Count == 0)
             {

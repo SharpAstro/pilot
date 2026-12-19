@@ -80,6 +80,40 @@ public sealed class FixerClaimsTests : PrFixTestsBase
     }
 
     [Fact]
+    public async Task TheLookIsMarkedOnTheRowSoARestartDoesNotResumeTheFixerAgain()
+    {
+        var said = Resumes();
+        var (_, pushed) = await IdleFixerThatPushed("the fix", $"Added `{Claimed}` and it passes.", TimeSpan.FromMinutes(1));
+        var job = Row.FixerJob.ShouldNotBeNull();
+
+        await _reviews.SweepAsync(Ct);
+
+        said.Count.ShouldBe(1);
+        Row.FixerClaimsLookedJob.ShouldBe(job);
+
+        // A node that came up after a restart has only the row: with the mark on it, the look is made no more.
+        var again = Resumes();
+        await _reviews.SweepAsync(Ct);
+
+        again.ShouldBeEmpty();
+        Row.Head.ShouldBe(pushed);
+    }
+
+    [Fact]
+    public async Task TheNodesOwnDesignDecisionCommentIsNotTheFixersClaim()
+    {
+        var said = Resumes();
+        var body = $"{DesignDecisionMirror.BodyStart}\n\n**Question:** keep `{Claimed}`?";
+        var (_, pushed) = await IdleFixerThatPushed("the fix", body, TimeSpan.FromMinutes(1));
+
+        await _reviews.SweepAsync(Ct);
+
+        said.ShouldBeEmpty();
+        Row.Head.ShouldBe(pushed);
+        Row.State.ShouldBe(PrReviewState.Reviewing);
+    }
+
+    [Fact]
     public async Task ACommentWhoseNamesAreAllInThePushedHeadStartsTheReviewAtOnce()
     {
         var said = Resumes();
