@@ -34,7 +34,7 @@ public sealed class PrClosedIssueTests : PrFixTestsBase
     {
         Looking();
         await ReviewedWith(31);
-        _github.IssuesClosedOnGitHub.Add(31);
+        _github.CloseOnGitHub(WidgetClone, 31);
 
         await _reviews.SweepAsync(Ct);
         await _reviews.SweepAsync(Ct);
@@ -52,7 +52,7 @@ public sealed class PrClosedIssueTests : PrFixTestsBase
     {
         Looking();
         await ReviewedWith(31, 32);
-        _github.IssuesClosedOnGitHub.Add(31);
+        _github.CloseOnGitHub(WidgetClone, 31);
 
         await _reviews.SweepAsync(Ct);
 
@@ -76,7 +76,7 @@ public sealed class PrClosedIssueTests : PrFixTestsBase
         Looking();
         await Review(Target, "approve");
         _github.PrBodies[7] = "Fixes #31 and closes acme/other#5";
-        _github.IssuesClosedOnGitHub.Add(31);
+        _github.CloseOnGitHub(WidgetClone, 31);
 
         await _reviews.SweepAsync(Ct);
 
@@ -88,7 +88,7 @@ public sealed class PrClosedIssueTests : PrFixTestsBase
     {
         Looking();
         await ReviewedWith(31);
-        _github.IssuesClosedOnGitHub.Add(31);
+        _github.CloseOnGitHub(WidgetClone, 31);
         await _reviews.SweepAsync(Ct);
 
         (await Run(Verbs.ClosePr, Target, "controller")).Error.ShouldBeNull();
@@ -114,7 +114,7 @@ public sealed class PrClosedIssueTests : PrFixTestsBase
     {
         Looking();
         await ReviewedWith(31);
-        _github.IssuesClosedOnGitHub.Add(31);
+        _github.CloseOnGitHub(WidgetClone, 31);
         await _reviews.SweepAsync(Ct);
 
         (await Run(Verbs.KeepPr, Target, "controller")).Error.ShouldBeNull();
@@ -127,7 +127,7 @@ public sealed class PrClosedIssueTests : PrFixTestsBase
         Flags.Count(c => c.State != CardState.Closed).ShouldBe(0);
 
         _github.ClosingIssues[Target] = [31, 40];
-        _github.IssuesClosedOnGitHub.Add(40);
+        _github.CloseOnGitHub(WidgetClone, 40);
         await _reviews.SweepAsync(Ct);
 
         Flags.Count(c => c.State != CardState.Closed).ShouldBe(1);
@@ -139,7 +139,7 @@ public sealed class PrClosedIssueTests : PrFixTestsBase
         Looking();
         await ReviewedWith(31);
         _github.ClosesForeignIssue.Add(Target);
-        _github.IssuesClosedOnGitHub.Add(31);
+        _github.CloseOnGitHub(WidgetClone, 31);
 
         await _reviews.SweepAsync(Ct);
 
@@ -187,7 +187,7 @@ public sealed class PrClosedIssueTests : PrFixTestsBase
     {
         (await Run(Verbs.ReviewPr, Target, "controller")).Error.ShouldBeNull();
         _github.ClosingIssues[Target] = [31];
-        _github.IssuesClosedOnGitHub.Add(31);
+        _github.CloseOnGitHub(WidgetClone, 31);
         // A flight takes the PR on while its review runs: the flight's legs make changes, and its design question is the person's.
         _state.PutFlight(new FlightRow
         {
@@ -211,7 +211,7 @@ public sealed class PrClosedIssueTests : PrFixTestsBase
     {
         Looking();
         var row = await ReviewedWith(31);
-        _github.IssuesClosedOnGitHub.Add(31);
+        _github.CloseOnGitHub(WidgetClone, 31);
         _state.PutPrReview(row with { ClosedAt = DateTimeOffset.UtcNow - TimeSpan.FromDays(30) });
 
         await _reviews.SweepAsync(Ct);
@@ -234,7 +234,7 @@ public sealed class PrClosedIssueTests : PrFixTestsBase
     public async Task NoFixerStartsOnAPrWhoseIssuesAreAllClosed()
     {
         _github.ClosingIssues[Target] = [31];
-        _github.IssuesClosedOnGitHub.Add(31);
+        _github.CloseOnGitHub(WidgetClone, 31);
 
         await Review(Target, "changes", "README.md:1 wrong");
 
@@ -252,7 +252,7 @@ public sealed class PrClosedIssueTests : PrFixTestsBase
     {
         Looking();
         var row = await ReviewedWith(31);
-        _github.IssuesClosedOnGitHub.Add(31);
+        _github.CloseOnGitHub(WidgetClone, 31);
         PullRequestRow Open(int number) => new()
         {
             Repo = "acme/widget", Number = number, Title = "t", Url = $"https://github.com/acme/widget/pull/{number}", Kind = PullRequestKind.Ready, Label = "Ready",

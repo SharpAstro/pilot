@@ -1146,6 +1146,13 @@ public sealed record PeerConnection
     public int? Issue { get; init; }
 
     /// <summary>
+    /// The waited-for flight's repo as its row names it (<see cref="FlightRow.Repo"/>, the repo's folder name), so GitHub is asked in that repo and not in the held
+    /// flight's (#1978); null in a wait recorded before it was known, which is asked in the held flight's repo.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Repo { get; init; }
+
+    /// <summary>
     /// When the node of the waited-for flight was first found unreachable, kept on later failing looks and cleared when it answers (#753);
     /// null while it answers.
     /// </summary>

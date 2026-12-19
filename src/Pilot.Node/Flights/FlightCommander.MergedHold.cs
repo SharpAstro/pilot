@@ -38,17 +38,17 @@ public sealed partial class FlightCommander
 
         foreach (var held in flights.Where(f => f.State == FlightState.Held))
         {
-            var waits = new List<(string On, DateTimeOffset Since, PeerConnection Wait)>();
+            var waits = new List<(string On, DateTimeOffset Since, PeerConnection Wait, FlightRow? Row)>();
             foreach (var on in held.Connections)
             {
                 var since = _localSeen.GetOrAdd((held.Code, on), now);
                 byCode.TryGetValue(on, out var row);
-                waits.Add((on, since, new PeerConnection { Code = on, Node = Machine, Since = since, Branch = row?.Branch, PullRequest = row?.PullRequest, Issue = row?.Issue }));
+                waits.Add((on, since, new PeerConnection { Code = on, Node = Machine, Since = since, Branch = row?.Branch, PullRequest = row?.PullRequest, Issue = row?.Issue }, row));
             }
-            waits.AddRange(held.PeerConnections.Select(w => (w.Code, w.Since, w)));
+            waits.AddRange(held.PeerConnections.Select(w => (w.Code, w.Since, w, (FlightRow?)null)));
 
             var fresh = new List<string>();
-            foreach (var (on, since, wait) in waits)
+            foreach (var (on, since, wait, row) in waits)
             {
                 live.Add((held.Code, on));
                 var age = now - since;
@@ -58,14 +58,17 @@ public sealed partial class FlightCommander
                 {
                     continue;
                 }
-                var (ended, pr) = await GitHubSaysAsync(held, wait, cancellationToken);
+                // Both kinds are asked in the waited-for flight's own repo (#1978): a local connection by its row, a peer wait by its recorded repo.
+                var askIn = row is { RepoPath.Length: > 0 } ? row.RepoPath : WaitRepoPath(held, wait);
+                var (ended, pr) = await GitHubSaysAsync(askIn, wait, cancellationToken);
                 if (!ended)
                 {
                     _mergedAsked[(held.Code, on)] = now;
                     continue;
                 }
                 _mergedAsked.TryRemove((held.Code, on), out _);
-                var what = pr.EndsWith(" is merged", StringComparison.Ordinal) ? $"PR {pr["its PR ".Length..^" is merged".Length]} merged" : $"issue #{wait.Issue} closed";
+                var where = RepoWords(held, row?.Repo ?? wait.Repo ?? held.RepoFollowUps.FirstOrDefault(u => string.Equals(u.Flight, on, StringComparison.OrdinalIgnoreCase))?.Repo, askIn ?? held.RepoPath);
+                var what = pr.EndsWith(" is merged", StringComparison.Ordinal) ? $"PR {where}{pr["its PR ".Length..^" is merged".Length]} merged" : $"issue {where}#{wait.Issue} closed";
                 fresh.Add(HoldLine(held.Code, on, what, age));
             }
             if (fresh.Count > 0)
@@ -98,6 +101,19 @@ public sealed partial class FlightCommander
                 RaiseHoldCard(card.Subject["flight/".Length..], still);
             }
         }
+    }
+
+    /// <summary>
+    /// The <c>owner/name</c> prefix a hold line puts before a number when the waited-for flight is of another repo than the held one; empty for the
+    /// same repo, so its wording stays as it was (#1978). The name is the clone's origin, else the flight's repo folder name.
+    /// </summary>
+    private static string RepoWords(FlightRow held, string? repo, string askedIn)
+    {
+        if (repo is null || string.Equals(Path.TrimEndingDirectorySeparator(askedIn), Path.TrimEndingDirectorySeparator(held.RepoPath), StringComparison.OrdinalIgnoreCase))
+        {
+            return "";
+        }
+        return RepoCatalog.GitHubOf(Path.Combine(askedIn, ".git")) ?? repo;
     }
 
     private static string HoldLine(string held, string on, string what, TimeSpan age) =>

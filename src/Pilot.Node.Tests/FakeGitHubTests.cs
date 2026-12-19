@@ -292,6 +292,7 @@ public sealed class FakeGitHubTests
         [nameof(FakeGitHub.PrFilesFail)] = "seeded by a test: the PRs whose file listing fails, only read by a call",
         [nameof(FakeGitHub.SearchFail)] = "seeded by a test: the repos whose search fails, only read by a call",
         [nameof(FakeGitHub.IssuesClosedOnGitHub)] = "seeded by a test: the issues GitHub says are closed, only read by a call",
+        [nameof(FakeGitHub.PrIn)] = "seeded by a test: one PR per repo and branch, only read by a call",
         [nameof(FakeGitHub.PrOf)] = "seeded by a test: one PR per branch, only read by a call",
         [nameof(FakeGitHub.SummaryOf)] = "seeded by a test: the checks summary of each PR, only read by a call",
         [nameof(FakeGitHub.ProtectedBranches)] = "seeded by a test: the base branches GitHub protects, only read by a call",
