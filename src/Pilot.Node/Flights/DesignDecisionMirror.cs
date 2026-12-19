@@ -12,11 +12,14 @@ public sealed class DesignDecisionMirror(NodeState state, IGitHub github)
 {
     public const string FailedKind = "design-mirror-failed";
 
+    /// <summary>The first words of the comment <see cref="Body"/> makes: the node posts it under gh's login, so a reader of a PR's comments tells it from a fixer's by these.</summary>
+    public const string BodyStart = "Design decision recorded by the pilot node.";
+
     /// <summary>The comment's words: question, options, choice, who and as what, and the reason.</summary>
     public static string Body(DecisionRow decision)
     {
         var options = decision.Options.Length > 0 ? string.Join(", ", decision.Options) : "(free answer)";
-        return $"Design decision recorded by the pilot node.\n\n"
+        return $"{BodyStart}\n\n"
             + $"**Question:** {decision.Question}\n\n"
             + $"**Options:** {options}\n\n"
             + $"**Choice:** {decision.Choice}\n\n"

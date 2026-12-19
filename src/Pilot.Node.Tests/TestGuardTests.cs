@@ -34,6 +34,26 @@ public sealed class TestGuardTests : IDisposable
 
     private static string? Marked(string command, string tool = "Bash") => TestGuard.Decide(Input(command, tool), isNodeSession: true);
 
+    [Fact]
+    public void ARefusalSaysNothingOfTheCommandRan_TheIssuesOwnBashLine()
+    {
+        // pilot #1926: the hook drops the whole line, the heredoc edit before the build included, and tianwen's fixers then said a test was made.
+        const string command = "cd /work/repo/.claude/worktrees/plane && python - <<'PY'\nopen('t.cs','w').write('class T {}')\nPY\ncd src && dotnet build TianWen.Lib.Tests -c Release 2>&1 | tail -5";
+
+        Marked(command).ShouldNotBeNull().ShouldContain(MergeGuard.NothingRan);
+        MergeGuard.NothingRan.ShouldContain("Nothing of this command ran");
+        MergeGuard.NothingRan.ShouldContain("make those again in a command of their own");
+        MergeGuard.NothingRan.ShouldContain("keep a build or a test out of any command that changes files");
+    }
+
+    [Fact]
+    public void ARefusalSaysNothingOfTheCommandRan_APowerShellEditThenABuild()
+    {
+        const string command = "Set-Content -Path src/T.cs -Value 'class T {}'; dotnet build src/TianWen.Lib.Tests -c Release 2>&1 | Select-Object -Last 5";
+
+        Marked(command, "PowerShell").ShouldNotBeNull().ShouldContain(MergeGuard.NothingRan);
+    }
+
     [Theory]
     [InlineData("dotnet test")]
     [InlineData("dotnet test Pilot.Node.Tests -c Release --no-build --filter FullyQualifiedName~X")]

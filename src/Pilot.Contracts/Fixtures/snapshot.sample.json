@@ -477,6 +477,7 @@
       "fixer": null,
       "fixerJob": null,
       "fixerResumedJob": null,
+      "fixerClaimsLookedJob": null,
       "fixWorktree": null,
       "fixWorktreeBorrowed": null,
       "fixLeftWorktree": null,
