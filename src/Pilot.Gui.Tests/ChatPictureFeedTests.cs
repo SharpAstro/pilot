@@ -47,15 +47,20 @@ public sealed class ChatPictureFeedTests
             Chat.Gallery.Lookup = _ => pic;
             Chat.Gallery.Draw = (p, rect) => { Painted.Add(rect); blit(p, rect); };
             var shown = page ?? new ChatPage { Entries = entries, Total = entries.Length };
-            Chat.Load = (after, _) => Task.FromResult(after < 0 ? shown : new ChatPage { Entries = [], Total = shown.Total });
+            Chat.Load = (after, _) => Task.FromResult(ChatPages.After(shown, after));
             Chat.OnSend = _ => Task.FromResult<string?>(null);
+            // Wait for the first look, then force one more and wait for it too, before Close: the order a loaded machine gives (#1964).
+            var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var looks = 0;
+            Chat.Fed = (_, _) => (Interlocked.Increment(ref looks) == 1 ? first : second).TrySetResult();
             Chat.Open();
-            for (var i = 0; i < 100 && (Chat.Entries.Count < entries.Length || Texts().Contains("Loading the conversation")); i++)
-            {
-                Task.Delay(50, TestContext.Current.CancellationToken).GetAwaiter().GetResult();
-            }
-            Chat.Entries.Count.ShouldBe(entries.Length, "the page did not finish loading");
+            first.Task.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken).ShouldBeTrue("the first look was merged");
+            Chat.Refresh();
+            second.Task.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken).ShouldBeTrue("the look asked for was merged");
             Chat.Close();
+            Chat.Fed = null;
+            Chat.Entries.Count.ShouldBe(entries.Length, "the page did not finish loading");
         }
 
         public System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> Arranged(int width, int height, float dpi = 1f) =>
