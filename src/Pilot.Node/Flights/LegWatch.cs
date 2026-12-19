@@ -1057,14 +1057,19 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             // the go-around's reason (TIA1241's domain-instruments, SE1 2026-10-25: rung as nudged to no avail while it
             // answered each nudge, under the last worker's stall).
             // Each nudge counted as answered when a turn ended after it and before the next: the last one by the response now.
+            // A stall an investigator settled (or a person dismissed) for this very worker's last turn holds: no plane read, no ring (PIL1988).
+            if (HeldStallOf(leg, worker, now))
+            {
+                return;
+            }
             await NotePlaneAsync(leg, cancellationToken, Idle);
             var answered = _answered.GetValueOrDefault(job) + (_nudgedAt.TryGetValue(job, out var nudgedAt) && worker.LastResponseAt > nudgedAt ? 1 : 0);
-            var report = leg.Report is { Length: > 0 } r && !r.StartsWith("go-around:", StringComparison.Ordinal) ? $"; leg's report: {r.Split('\n')[0]}" : "";
+            var report = leg.Report is { Length: > 0 } r && !r.StartsWith("go-around:", StringComparison.Ordinal) && !r.StartsWith(LegCommander.HeldForUnblockerLead, StringComparison.Ordinal) ? $"; leg's report: {r.Split('\n')[0]}" : "";
             Ring(leg, Idle, $"{leg.Flight} is stuck: its worker stopped working",
                 answered > 0
                     ? $"no turn for {Ago(now, since)}, {PlaneState(leg)}; {LastEnd(worker)}{RoomLead(worker)}nudged {nudges} {(nudges == 1 ? "time" : "times")} and it answered {(answered >= nudges ? "each" : $"{answered} of them")}, then went idle again: its transcript says what it waits on{report}"
                     : $"no turn for {Ago(now, since)}, {PlaneState(leg)}; {LastEnd(worker)}{RoomLead(worker)}nudged {nudges} {(nudges == 1 ? "time" : "times")} with no answer, and the node nudges no more{report}",
-                worker);
+                worker, cause: StallCause(worker));
             return;
         }
 
@@ -1083,7 +1088,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         }
         else
         {
-            Ring(leg, Idle, $"{leg.Flight} is stuck: its worker stopped and cannot be nudged", $"no turn for {Ago(now, since)}, {PlaneState(leg)}; {LastEnd(worker)}{RoomLead(worker)}the node tried to nudge it: {result.Error ?? "no reason given"}", worker);
+            Ring(leg, Idle, $"{leg.Flight} is stuck: its worker stopped and cannot be nudged", $"no turn for {Ago(now, since)}, {PlaneState(leg)}; {LastEnd(worker)}{RoomLead(worker)}the node tried to nudge it: {result.Error ?? "no reason given"}", worker, cause: StallCause(worker));
         }
     }
 
@@ -2730,6 +2735,30 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// </summary>
     internal static string WaitCause(SessionRow worker, string what) =>
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"worker {worker.Id} waiting since {worker.WaitingSince ?? worker.LastResponseAt:O} on {what}");
+
+    /// <summary>
+    /// The cause naming one worker stall (PIL1988): the worker's row id and its own last turn (a node tell or retell it never answered is the
+    /// same stall). The worker taking a turn makes a new cause, so a later stall still rings.
+    /// </summary>
+    internal static string StallCause(SessionRow worker) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"worker {worker.Id} idle since {worker.LastResponseAt ?? worker.StartedAt:O}");
+
+    /// <summary>True for a cause made by <see cref="StallCause"/>.</summary>
+    internal static bool IsStallCause(string cause) =>
+        cause.StartsWith("worker ", StringComparison.Ordinal) && cause.Contains(" idle since ", StringComparison.Ordinal);
+
+    /// <summary>
+    /// True when a worker-idle card of this leg for this very stall was settled by an investigator or dismissed by a person, closed within the
+    /// hold: the look raises nothing and spares the plane read (PIL1988). The raise hold stays the rule.
+    /// </summary>
+    private bool HeldStallOf(LegRow leg, SessionRow worker, DateTimeOffset now)
+    {
+        var subject = Subject(leg);
+        var cause = StallCause(worker);
+        return state.Cards().Any(c => c.Kind == Idle && c.Subject == subject && c.Cause == cause
+            && (NodeState.IsInvestigatorsSettling(c) || NodeState.IsPersonsDismissal(c))
+            && c.ClosedAt is { } closed && now - closed < state.DismissalHolds);
+    }
 
     /// <summary>
     /// The cause naming one wait of a session no leg rings for (PIL1927): its row id and when the wait began. The For-you raise and the ring raise of
