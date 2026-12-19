@@ -1896,23 +1896,15 @@ internal sealed class PilotChrome<TSurface>
     {
         var emoji = _emojiFont;
         Rail.EmojiFontPath = emoji;
+        Tooltips.EmojiFontPath = NotificationsLayer.EmojiFontPath = Viewer.EmojiFontPath = Nav.EmojiFontPath = emoji;
         Cards.EmojiFontPath = emoji;
         Sessions.EmojiFontPath = Home.EmojiFontPath = Flights.EmojiFontPath = Repos.EmojiFontPath = PullRequests.EmojiFontPath = emoji;
         Jobs.EmojiFontPath = Fleet.EmojiFontPath = Settings.EmojiFontPath = Chat.EmojiFontPath = Ideas.EmojiFontPath = emoji;
         Spend.EmojiFontPath = NotificationsPage.EmojiFontPath = Designs.EmojiFontPath = More.EmojiFontPath = emoji;
-        // The symbols the UI face lacks (PIL1966) come from the emoji face by coverage, on every widget the chrome holds, those that take only a FontPath included.
-        var fallback = WindowFonts.Resolver(FontPath, emoji);
-        foreach (var widget in AllWidgets)
-        {
-            widget.FontFallback = fallback;
-        }
+        // Every widget but the rail derives from PilotWidgetBase, whose FontPath and EmojiFontPath setters keep the one fallback resolver (PIL1966);
+        // the rail is DIR.Lib's TabBar, which has no such setters, so it takes the same resolver here.
+        Rail.FontFallback = WindowFonts.Resolver(FontPath, emoji);
     }
-
-    private IEnumerable<PixelWidgetBase<TSurface>> AllWidgets =>
-    [
-        Sessions, Home, Flights, Repos, PullRequests, Jobs, Fleet, Settings, Cards, Chat, Ideas, Spend, NotificationsPage, Designs,
-        Tooltips, NotificationsLayer, Rail, More, Viewer, Nav,
-    ];
 
     /// <summary>The pointer, so the rail resolves its own hover.</summary>
     public (float X, float Y)? Pointer { get; set; }

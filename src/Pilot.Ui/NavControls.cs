@@ -7,7 +7,7 @@ namespace Pilot.Ui;
 /// disabled (dimmed, its press swallowed) when there is no place to go to. The strip itself is DIR.Lib's
 /// (<see cref="Layout.Builder.NavigationStrip"/>), the same one tianwen draws; this only gives it pilot's palette.
 /// </summary>
-internal sealed class NavControls<TSurface>(Renderer<TSurface> renderer) : PixelWidgetBase<TSurface>(renderer)
+internal sealed class NavControls<TSurface>(Renderer<TSurface> renderer) : PilotWidgetBase<TSurface>(renderer)
 {
     /// <summary>Design units, as the rail's.</summary>
     public const float Height = 34f;

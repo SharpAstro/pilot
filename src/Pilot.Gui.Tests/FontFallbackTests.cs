@@ -72,11 +72,18 @@ public sealed class FontFallbackTests
         using var renderer = new RgbaImageRenderer(64, 64);
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
         var expected = WindowFonts.Resolver(SessionsCapture.FontPath, emoji).ShouldNotBeNull();
-        var widgets = chrome.Widgets.Concat([chrome.Tooltips, chrome.NotificationsLayer, chrome.Rail, chrome.More, chrome.Viewer, chrome.Nav]).Cast<IPixelWidget>().ToList();
-        widgets.Count.ShouldBeGreaterThan(5);
-        foreach (var widget in widgets)
+        // Every widget the chrome holds, found by reflection on its members, so a widget added later cannot be missed by a hand-kept list.
+        var widgets = typeof(PilotChrome<RgbaImage>)
+            .GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
+            .Where(p => p.GetIndexParameters().Length == 0 && typeof(IPixelWidget).IsAssignableFrom(p.PropertyType))
+            .Select(p => (p.Name, Widget: p.GetValue(chrome)))
+            .Where(w => w.Widget is not null)
+            .ToList();
+        widgets.Count.ShouldBeGreaterThanOrEqualTo(20, "the chrome holds 20 widgets: " + string.Join(", ", widgets.Select(w => w.Name)));
+        foreach (var (name, widget) in widgets)
         {
-            widget.GetType().GetProperty("FontFallback")?.GetValue(widget).ShouldBeSameAs(expected, widget.GetType().Name);
+            var property = widget!.GetType().GetProperty("FontFallback").ShouldNotBeNull(name);
+            property.GetValue(widget).ShouldBeSameAs(expected, name);
         }
     }
 
