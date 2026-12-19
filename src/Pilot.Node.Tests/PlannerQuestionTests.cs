@@ -185,6 +185,22 @@ public sealed class PlannerQuestionTests : LegCommanderTestsBase
         OnFlight().ShouldBeEmpty();
         _state.Cards().Count(c => c.Kind == LegWatch.PlannerAsksKind).ShouldBe(1);
         _ran.ShouldBeEmpty();
-        _state.Flights().Single().PlannerAsks.ShouldNotBeNull();
+        var flight = _state.Flights().Single();
+        flight.PlannerAsks.ShouldNotBeNull();
+        // R1.5: with the card dismissed the flight's own line still names the question it waits on.
+        FlightPlace.StateWords(flight, _state.Legs(), _state.Sessions(), _state.Cards(), TimeZoneInfo.Utc, _clock.GetUtcNow())
+            .ShouldContain($"its planner asks you: {Ask}");
+    }
+
+    [Fact]
+    public void ANothingToPlanReportIsSaidOnTheFlightsLineAndAnAnsweredQuestionIsNot()
+    {
+        Flight();
+        var at = _clock.GetUtcNow();
+        _state.UpdateFlight("PIL9", f => f with { PlannerAsks = new PlannerQuestion { Session = "e5f6a7b8", Question = "done in #12", At = at, NothingToPlan = true } });
+        FlightWaiting.PlannerAsksText(_state.Flights().Single()).ShouldBe("its planner found nothing to plan: done in #12; withdraw it or plan it again");
+
+        _state.UpdateFlight("PIL9", f => f with { PlannerAsks = new PlannerQuestion { Session = "e5f6a7b8", Question = Ask, At = at, Answer = "bump it" } });
+        FlightWaiting.PlannerAsksText(_state.Flights().Single()).ShouldBeNull();
     }
 }

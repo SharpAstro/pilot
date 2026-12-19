@@ -1039,6 +1039,24 @@ public static class FlightWaiting
         : flight.InvestigatorHold is { Length: > 0 } looking ? $"held: an investigator is looking at {looking}"
         : null;
 
+    /// <summary>The longest a planner's question or evidence runs in a status line; the card and the flight's record hold it whole.</summary>
+    public const int PlannerAsksCut = 140;
+
+    /// <summary>
+    /// What a flight with no legs whose planner waits on the person says (#1929): <c>its planner asks you: which API?</c>, or
+    /// <c>its planner found nothing to plan: done in #12; withdraw it or plan it again</c>. Null when no question stands unanswered.
+    /// </summary>
+    public static string? PlannerAsksText(FlightRow flight)
+    {
+        if (flight.PlannerAsks is not { Answer: null } asks)
+        {
+            return null;
+        }
+        var line = asks.Question.ReplaceLineEndings(" ");
+        var cut = line.Length > PlannerAsksCut ? line[..(PlannerAsksCut - 3)] + "..." : line;
+        return asks.NothingToPlan == true ? $"its planner found nothing to plan: {cut}; withdraw it or plan it again" : $"its planner asks you: {cut}";
+    }
+
     /// <summary>The id of the open <see cref="CardKinds.CiCap"/> card about <paramref name="flight"/> among <paramref name="cards"/>, for <see cref="HoldingText"/>; null when none is open.</summary>
     public static string? CapCardOf(FlightRow flight, IEnumerable<CardRow> cards) =>
         cards.FirstOrDefault(c => c.State == CardState.Open && c.Kind == CardKinds.CiCap && c.Subject == Verbs.FlightTarget(flight.Code))?.Id;

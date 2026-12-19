@@ -328,6 +328,12 @@ public static class FlightPlaces
         {
             return ($"holding: {packageHold.Id} {packageHold.Wanted ?? packageHold.Line} not on nuget.org yet", null);
         }
+        // #1929: a planner's question (or its nothing-to-plan report) parks the flight until the person answers; the line says so, so a
+        // dismissed card does not leave the flight waiting with nothing that names why.
+        if (own.Count == 0 && FlightWaiting.PlannerAsksText(flight) is { } asks)
+        {
+            return (asks, null);
+        }
         if (FlightPhases.QueuedWhy(flight, own) is { } why)
         {
             return (AdmissionReasons.Short(why), why);

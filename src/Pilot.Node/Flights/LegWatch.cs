@@ -2197,6 +2197,8 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     }
 
     // #1929: per flight, the job of the planner a held or queued fresh-planner step replaced; and the flights whose fresh planner has started.
+    // Memory only, as the HeldStart gate note is: after a node restart between a held start and the fresh planner's end the ladder may
+    // ask for a third planner once. Accepted: a restart is rare, the cost is one planner, and the ring after it still comes.
     private readonly Dictionary<string, string> _heldFresh = new(StringComparer.Ordinal);
     private readonly HashSet<string> _freshUsed = new(StringComparer.Ordinal);
 
@@ -2215,6 +2217,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         var asks = flight.PlannerAsks;
         if (asks is null)
         {
+            // Read from a live row only. A planner that reports blocked and ends before the next look leaves nothing to read: the report book
+            // drops a blocked report at the session's end (ReportBook.Heard on SessionEnd), and SessionRowBuilder applies a report only while
+            // the process lives. Accepted gap: a planner that asks and then quits its own session is treated as one that ended, so the ladder
+            // starts its one fresh planner and then rings, bounded as before #1929; the question it asked is in its transcript for that ring.
             if (planner is not { Reported: { } reported, ReportedAt: { } at } || !string.Equals(reported, ReportBook.Blocked, StringComparison.OrdinalIgnoreCase)
                 || planner.Gone || !_plannerQuestions.Add((planner.Id, at)))
             {
