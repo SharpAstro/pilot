@@ -55,7 +55,7 @@ public sealed partial class CliOptionsInTextTests
     private static partial Regex Quoted();
 
     /// <summary>What a command written in a text names: the command's chain, the text it was read from and the options after it.</summary>
-    private sealed record Named(string Command, Command[] Chain, List<string> Options);
+    private sealed record Named(string Command, Command[] Chain, List<string> Options, bool Unknown = false);
 
     private static IEnumerable<Named> CommandsIn(string text)
     {
@@ -74,6 +74,11 @@ public sealed partial class CliOptionsInTextTests
                         if (Tools.TryGetValue(tool, out var found))
                         {
                             yield return new Named(tokens[at], found.Chain, OptionsFrom(tokens, at + 1));
+                        }
+                        else if (!tool.Contains('<') && !tool.Contains('*'))
+                        {
+                            // A tool that does not exist is as wrong as an option that does not.
+                            yield return new Named(tokens[at], [], [], Unknown: true);
                         }
                     }
                     else if (tokens[at] == "pilot")
@@ -99,7 +104,15 @@ public sealed partial class CliOptionsInTextTests
                                 break;
                             }
                         }
-                        if (chain.Count > 0)
+                        // A known group followed by a word that is none of its subcommands (and not an option, argument or the end) is no command.
+                        var group = chain.Count > 0 && scope.Subcommands.Count > 0 && next < tokens.Length
+                            && !tokens[next].StartsWith('-') && !tokens[next].StartsWith('<') && !tokens[next].StartsWith('[')
+                            && Regex.IsMatch(tokens[next], "^[a-z][a-z-]*$") && scope.Arguments.Count == 0;
+                        if (group)
+                        {
+                            yield return new Named($"pilot {string.Join(' ', chain.Select(c => c.Name))} {tokens[next]}", [], [], Unknown: true);
+                        }
+                        else if (chain.Count > 0)
                         {
                             yield return new Named($"pilot {string.Join(' ', chain.Select(c => c.Name))}", [.. chain], [.. early, .. OptionsFrom(tokens, next)]);
                         }
@@ -161,6 +174,11 @@ public sealed partial class CliOptionsInTextTests
             foreach (var named in CommandsIn(text))
             {
                 read++;
+                if (named.Unknown)
+                {
+                    wrong.Add($"{name}: `{named.Command}` is no command");
+                    continue;
+                }
                 wrong.AddRange(named.Options.Where(o => !Accepts(named.Chain, o)).Select(o => $"{name}: `{named.Command}` has no option {o}"));
             }
         }
@@ -174,6 +192,7 @@ public sealed partial class CliOptionsInTextTests
         var found = CommandsIn("run `mcp__pilot__leg_finish accepted --outcome x --why \"a --bogus word\"` and `pilot run --node X -- dotnet test --nope`").ToList();
 
         found.Count.ShouldBe(2);
+        CommandsIn("`mcp__pilot__leg_finsh x` and `pilot leg finsh --why a`").Count(n => n.Unknown).ShouldBe(2);
         found[0].Options.ShouldBe(["--outcome", "--why"]);
         Accepts(found[0].Chain, "--why").ShouldBeTrue();
         Accepts(found[0].Chain, "--outcome").ShouldBeFalse();

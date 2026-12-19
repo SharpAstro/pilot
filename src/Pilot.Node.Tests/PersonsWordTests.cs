@@ -296,11 +296,14 @@ public sealed class PersonsWordTests
         Transcript(node, Said(Words));
         await Tower(node, "busy");
         FailedLeg(node, repos);
+        // A review the flight's reviewer left in Changes: the person's own pass would go through, so a refusal shows the fence held.
+        node.State.PutFlight(node.State.Flights().Single(f => f.Code == "TIA1") with { Review = new ReviewRow { State = ReviewState.Changes, Reviewer = "du1-tia1-review", StartedAt = DateTimeOffset.UtcNow } });
 
         // A review pass is no answer, dismissal or accepted finish: their word in the chat does not lift any fence for it.
         var passed = await Send(node, new CommandRequest { Verb = Verbs.Review, Target = Verbs.FlightTarget("TIA1"), Args = ["pass", "ok"], Who = Lookout(node), Agent = true, Why = Quote });
 
-        passed.Error.ShouldNotBeNull();
+        passed.Error.ShouldNotBeNull().ShouldContain("Pass with notes over flight/TIA1 is the person's call");
+        node.State.Flights().Single(f => f.Code == "TIA1").Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
         node.State.Legs("TIA1").Single().State.ShouldBe(LegState.Failed);
         node.State.Cards().ShouldNotContain(c => c.Kind == CardKinds.PersonsWord);
     }

@@ -1281,7 +1281,7 @@ pilot leg plan <code> <name> --goal … --done-when … [--check …] [--ci-diff
 pilot leg remove <code> <leg> [why…]           # takes a planned leg out of the flight
 pilot leg start <code> <leg>
 pilot leg validate go|no-go [report…]          # a leg's validator, from its plane (--leg <code>/<leg> elsewhere)
-pilot leg finish done|failed [report…] [--why …] # done: the node reruns the check; --why: the person's words, for accepted from the watchtower
+pilot leg finish done|failed|accepted|retired [report…] [--why …] # done: the node reruns the check; --why: the person's words, for accepted from the watchtower
 pilot leg wait --for-file <path> [--until <time>] [why…]   # wait on outside work without a job (--leg <code>/<leg> elsewhere)
 pilot leg go-around <why…>
 pilot review pass|changes <report…>            # a flight's reviewer, from its plane (--flight <code> elsewhere)
