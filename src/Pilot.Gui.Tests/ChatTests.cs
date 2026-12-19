@@ -81,6 +81,28 @@ public sealed class ChatTests
         chat.Entries.Count.ShouldBe(entries);
     }
 
+    /// <summary>
+    /// Opens the chat again, waits until the follow has merged the given number of looks (the follow's own Fed, not a poll) and closes it.
+    /// A look that never comes fails the test at the deadline instead of letting it pass on what was held before.
+    /// </summary>
+    private static async Task Reopen(ChatView<RgbaImage> chat, int looks)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var seen = 0;
+        chat.Fed = (_, _) =>
+        {
+            if (Interlocked.Increment(ref seen) >= looks)
+            {
+                done.TrySetResult();
+            }
+        };
+        var deadline = Task.Delay(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        chat.Open();
+        (await Task.WhenAny(done.Task, deadline)).ShouldBe(done.Task, $"{looks} look(s) were merged after the reopen");
+        chat.Close();
+        chat.Fed = null;
+    }
+
     private static ImmutableArray<Layout.ArrangedNode<int>> Arranged(ChatView<RgbaImage> chat, int rows = 80) =>
         Layout.Engine.Arrange(chat.Tree(), new Rect<int>(0, 0, 160, rows), CellMeasureContext.PixelAuthored);
 
@@ -104,7 +126,7 @@ public sealed class ChatTests
         var chat = NewChat(renderer);
         chat.Nodes = nodes;
         nodes.Choices = [Own, Other];
-        chat.LoadOn = (node, after, token) =>
+        chat.LoadOn = (node, after, _) =>
         {
             read.Add($"{node.Name}@{after}");
             return Task.FromResult(new ChatPage { Entries = after < 0 ? [new TranscriptEntry { Index = 0, Kind = TranscriptKind.Assistant, Text = "from SE1", At = At }] : [], Total = 1 });
@@ -586,12 +608,7 @@ public sealed class ChatTests
 
         await Read(chat, 6);
         shrunk = true;
-        chat.Open();
-        for (var i = 0; i < 100 && chat.Entries.Count != 3; i++)
-        {
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-        }
-        chat.Close();
+        await Reopen(chat, 1);
 
         chat.Entries.Select(e => e.Text).ShouldBe(["after the shrink 0", "after the shrink 1", "after the shrink 2"]);
         // Counted from the change: after the held last index (5), which finds the feed shorter, then read from the start.
@@ -623,15 +640,9 @@ public sealed class ChatTests
     {
         await Read(chat, 4);
         startShift();
-        chat.Open();
-        for (var i = 0; i < 100 && chat.Entries.Count != expected; i++)
-        {
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-        }
-        // One more look, so a duplicate that would come with the next read has come.
-        chat.Refresh();
-        await Task.Delay(300, TestContext.Current.CancellationToken);
-        chat.Close();
+        // Two looks: the one that finds the shift, and one more, so a duplicate that would come with the next read has come.
+        await Reopen(chat, 2);
+        chat.Entries.Count.ShouldBe(expected);
         return afters;
     }
 
@@ -717,12 +728,7 @@ public sealed class ChatTests
         before.ShouldContain("reply 3");
 
         shifted = true;
-        chat.Open();
-        for (var i = 0; i < 100 && chat.Entries.Count != 6; i++)
-        {
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-        }
-        chat.Close();
+        await Reopen(chat, 1);
         chat.Entries.Count.ShouldBe(6);
 
         var after = Described(chat);
@@ -754,13 +760,9 @@ public sealed class ChatTests
         await Read(chat, 2);
         // Counted from the reopen: a look after the held last index, then the read from the start it brings on.
         round = 0;
-        chat.Open();
-        for (var i = 0; i < 100 && round < 2; i++)
-        {
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-        }
-        chat.Close();
+        await Reopen(chat, 1);
 
+        round.ShouldBeGreaterThanOrEqualTo(2, "the follow read after the held last index and then again from the start");
         chat.Entries.Select(e => e.Id).Distinct().Count().ShouldBe(chat.Entries.Count);
     }
 
@@ -801,12 +803,7 @@ public sealed class ChatTests
         chat.IsOpen.ShouldBeFalse();
         // Counted from the reopen, not from the looks Read made.
         afters.Clear();
-        chat.Open();
-        for (var i = 0; i < 100 && afters.Count < 1; i++)
-        {
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-        }
-        chat.Close();
+        await Reopen(chat, 1);
 
         afters.First().ShouldBe(1);
     }
