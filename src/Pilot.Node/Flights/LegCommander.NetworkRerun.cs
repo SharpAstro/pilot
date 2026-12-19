@@ -94,8 +94,8 @@ public sealed partial class LegCommander
             if (state.CardsOf(NetworkRerunKind, Verbs.FlightTarget(flight.Code)).All(c => c.Cause != cause))
             {
                 state.RaiseCard(CardBin.Handled, NetworkRerunKind, Verbs.FlightTarget(flight.Code),
-                    $"{flight.Code}'s PR #{number}: run {runId} failed on a network error in {verdict.Step}, running again once",
-                    $"Job {verdict.Job} failed in {verdict.Step}: {verdict.Line}. Nothing was sent back or filed; a second failure at this head goes round as usual.",
+                    $"{flight.Code}'s PR #{number}: network error, run again once",
+                    $"Run {runId}, job {verdict.Job} failed in {verdict.Step}: {verdict.Line}. Nothing was sent back or filed; a second failure at this head goes round as usual.",
                     link: check.Link ?? flight.PullRequestUrl, cause: cause);
             }
         }
