@@ -267,7 +267,6 @@ public sealed partial class PrReviews
             {
                 await TendFixerAsync(fixing, cancellationToken);
             }
-            await RepairCappedRoundsAsync(cancellationToken);
             foreach (var merged in state.PrReviews().Where(r => r.Fixer is null).ToArray())
             {
                 await FollowUpMergedWithoutFixerAsync(merged, cancellationToken);
@@ -276,6 +275,8 @@ public sealed partial class PrReviews
             await FlagClosedIssuePullRequestsAsync(cancellationToken);
             await SettleDesignCardsAsync(cancellationToken);
             await CloseCardsOfOvertakenReviewsAsync(cancellationToken);
+            // After the overtaken cards are closed: a card of a merged or closed PR is settled for that, not released as a fix loop that now converges.
+            await RepairCappedRoundsAsync(cancellationToken);
             var closed = state.Cards().Where(c => c.State == CardState.Closed).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
             // A review the node posted itself has no card to close: posted, it is over all the same.
             foreach (var review in state.PrReviews().Where(r => r is { State: PrReviewState.Reviewed } && (r.Card is { } card && closed.Contains(card) || r.PostedId is not null)))
