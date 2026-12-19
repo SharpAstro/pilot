@@ -89,20 +89,25 @@ internal sealed class AwayRig
 
     public List<(string Kind, string Title)> Said { get; } = [];
 
+    public List<string> Logged { get; } = [];
+
+    public TimerTime Clock { get; }
+
     public PeerPresence Presence { get; }
 
     public PresenceFleet Fleet { get; }
 
     public AwayRig(AskedPeer peer)
     {
-        var clock = new TimerTime(Noon);
-        Presence = new PeerPresence(clock, () => Bound, (kind, title, _) => Said.Add((kind, title)));
+        var clock = Clock = new TimerTime(Noon);
+        Presence = new PeerPresence(clock, () => Bound, (kind, title, _) => Said.Add((kind, title)), Logged.Add);
         Fleet = new PresenceFleet(new One(peer), Presence);
-        Presence.Failed(peer.Name);
+        Presence.Failed(peer.Name, peer.Endpoint, "Unable to connect");
         clock.Advance(Bound + TimeSpan.FromMinutes(1));
         Presence.IsAway(peer.Name).ShouldBeTrue();
         Said.ShouldHaveSingleItem().Kind.ShouldBe(PeerAway.Kind);
         Said.Clear();
+        Logged.Clear();
     }
 
     /// <summary>The peer is a peer again, said once as answering again.</summary>
@@ -153,7 +158,10 @@ public sealed class AwayPeerAskTests : FlightMoveTestsBase
 
         refused.Ok.ShouldBeFalse();
         refused.Error.ShouldNotBeNull().ShouldContain("DE1 refused the held grant: Connect again");
+        refused.Error.ShouldContain("Connect again to DE1.");
         refused.Error.ShouldNotContain("unreachable");
+        refused.Error.ShouldNotContain("maintenance");
+        refused.Error.ShouldNotContain("accept-fleet-flights");
         peer.NodeCalls.ShouldBe(1);
         rig.ShouldBeBack("DE1");
         _peer.Sent.ShouldBeEmpty();
@@ -168,8 +176,14 @@ public sealed class AwayPeerAskTests : FlightMoveTestsBase
         var refused = await MoveByHand();
 
         refused.Ok.ShouldBeFalse();
-        refused.Error.ShouldNotBeNull().ShouldContain("unreachable");
+        refused.Error.ShouldNotBeNull().ShouldContain("DE1: unreachable since 2026-12-19 12:00 UTC, last asked 2026-12-19 13:01 UTC (Unable to connect to the remote server)");
+        refused.Error.ShouldContain("move it again once DE1 answers");
+        refused.Error.ShouldNotContain("maintenance");
+        refused.Error.ShouldNotContain("accept-fleet-flights");
+        refused.Error.ShouldNotContain("Connect again");
         peer.NodeCalls.ShouldBe(1);
+        // The error differs from the one logged when it went away, so one more line says so; a second ask with the same error adds none.
+        rig.Logged.ShouldBe([PeerPresence.LogLine("DE1", peer.Endpoint, "Unable to connect to the remote server")]);
         rig.Presence.IsAway("DE1").ShouldBeTrue();
         rig.Said.ShouldBeEmpty();
         _peer.Sent.ShouldBeEmpty();

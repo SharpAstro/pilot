@@ -709,7 +709,7 @@ public sealed class FlightMoveTests2 : FlightMoveTestsBase
 
         // A move by hand is told why, and its failure is a card.
         var hand = await _senderLegs.RunAsync(new CommandRequest { Verb = Verbs.MoveFlight, Target = "flight/TIA900", Who = "tests" }, Ct);
-        hand.Error.ShouldBe("TIA900 could not move: no node of the fleet takes it (DE1: in maintenance). Put one out of maintenance and willing (accept-fleet-flights on), or move it again later.");
+        hand.Error.ShouldBe("TIA900 could not move: no node of the fleet takes it (DE1: in maintenance). Take DE1 out of maintenance.");
         var card = StayedWith(hand.Error.ShouldNotBeNull());
         _peer.Sent.ShouldBeEmpty();
 

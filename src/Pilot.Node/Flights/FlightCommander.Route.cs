@@ -89,7 +89,7 @@ public sealed partial class FlightCommander
         var repoPath = await planes.MainCheckoutAsync(path, cancellationToken);
         var gitHub = repoPath is null ? null : RepoCatalog.GitHubOf(Path.Combine(repoPath, ".git"));
         var now = time.GetUtcNow();
-        var facts = await Task.WhenAll(peers.Select(p => ReadPeerAsync(p, gitHub, now, cancellationToken)));
+        var facts = await Task.WhenAll(peers.Select(p => ReadPeerAsync(p, gitHub, now, cancellationToken, (Fleet as PresenceFleet)?.Presence)));
         var verdicts = FleetChoice.Judge(facts.Select(f => f.Facts), gitHub);
         var refused = new List<string>();
         foreach (var verdict in verdicts.Where(v => v.Reason is null))
@@ -130,11 +130,12 @@ public sealed partial class FlightCommander
         }
 
         var why = verdicts.Where(v => v.Reason is not null).Select(v => v.Said).OfType<string>().Concat(refused);
-        throw new FlightException($"{refusal}, and no node of the fleet takes it either: {string.Join("; ", why)}");
+        var advice = FleetChoice.Advice(verdicts, gitHub);
+        throw new FlightException($"{refusal}, and no node of the fleet takes it either: {string.Join("; ", why)}{(advice.Length > 0 ? ". " + advice : "")}");
     }
 
     /// <summary>The peer's facts as far as they can be read: a peer that cannot be reached, or refuses the grant held for it, is judged for that.</summary>
-    internal static async Task<(IFleetPeer Peer, FleetPeerFacts Facts)> ReadPeerAsync(IFleetPeer peer, string? gitHub, DateTimeOffset now, CancellationToken cancellationToken)
+    internal static async Task<(IFleetPeer Peer, FleetPeerFacts Facts)> ReadPeerAsync(IFleetPeer peer, string? gitHub, DateTimeOffset now, CancellationToken cancellationToken, PeerPresence? presence = null)
     {
         if (!peer.HasGrant)
         {
@@ -156,7 +157,9 @@ public sealed partial class FlightCommander
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or System.Net.WebSockets.WebSocketException)
         {
-            return (peer, new FleetPeerFacts(name, Reached: false, Granted: true, false, false, null, null, 0));
+            var failure = presence?.FailureOf(peer.Name);
+            return (peer, new FleetPeerFacts(name, Reached: false, Granted: true, false, false, null, null, 0,
+                FailingSince: failure?.Since, LastAsked: failure?.LastAsked, Error: FleetAdmission.FirstLine(ex.Message)));
         }
     }
 }

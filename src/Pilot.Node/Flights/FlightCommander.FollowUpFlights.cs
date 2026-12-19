@@ -325,7 +325,7 @@ public sealed partial class FlightCommander
         var path = FollowUpPath(landing, followUp);
         var label = github is not null && github.IsCloned(path) ? await OtherNodeOfAsync(path, item, cancellationToken) : null;
         var now = time.GetUtcNow();
-        var facts = await Task.WhenAll(peers.Select(p => ReadPeerAsync(p, followUp.Repo, now, cancellationToken)));
+        var facts = await Task.WhenAll(peers.Select(p => ReadPeerAsync(p, followUp.Repo, now, cancellationToken, (Fleet as PresenceFleet)?.Presence)));
         var verdicts = FleetChoice.Judge(facts.Select(f => f.Facts), followUp.Repo)
             .OrderBy(v => label is not null && string.Equals(v.Name, label, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ToList();
         var refused = new List<string>();
@@ -360,6 +360,7 @@ public sealed partial class FlightCommander
             refused.Add($"{verdict.Name}: refused it ({result.Error ?? "it made no flight"})");
         }
         var why = verdicts.Where(v => v.Reason is not null).Select(v => v.Said).OfType<string>().Concat(refused);
-        throw new FlightException($"no node of the fleet takes {followUp.Repo}#{followUp.Issue.ToString(CultureInfo.InvariantCulture)}: {string.Join("; ", why)}");
+        var advice = FleetChoice.Advice(verdicts, followUp.Repo);
+        throw new FlightException($"no node of the fleet takes {followUp.Repo}#{followUp.Issue.ToString(CultureInfo.InvariantCulture)}: {string.Join("; ", why)}{(advice.Length > 0 ? ". " + advice : "")}");
     }
 }

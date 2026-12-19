@@ -275,7 +275,7 @@ public static partial class NodeApp
         });
         builder.Services.AddSingleton(services => new PeerPresence(services.GetRequiredService<TimeProvider>(),
             () => TimeSpan.FromHours(services.GetRequiredService<RoleModels>().Stale.UnreachableHours),
-            PeerAway.Cards(services.GetRequiredService<NodeState>)));
+            PeerAway.Cards(services.GetRequiredService<NodeState>), line => services.GetRequiredService<RollingLog>().Write(line)));
         builder.Services.AddSingleton(services => new PresenceFleet(new HeldTokenFleet(Environment.GetEnvironmentVariable("PILOT_CLIENT_GRANTS") is { Length: > 0 } grants
                 ? grants
                 : Path.Combine(options.DataFolder, "client-grants.json"),

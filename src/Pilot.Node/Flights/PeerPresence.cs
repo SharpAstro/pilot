@@ -14,14 +14,44 @@ namespace Pilot.Node.Flights;
 /// <c>stale-unreachable-hours</c>, the bound after which a flight held on an unreachable node is called stale: one setting for both, since a node
 /// silent that long is the same fact either way, and a person who says how long silence is tolerable says it once.</param>
 /// <param name="said">Told once per change: the title and the detail of the line; the node raises a Handled card from it.</param>
-public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action<string, string, string>? said = null)
+/// <param name="log">Told one line when a peer goes away, and again when a later failure's error differs from the last one logged (node.log);
+/// never on every probe. In memory only: nothing here is stored.</param>
+public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action<string, string, string>? said = null, Action<string>? log = null)
 {
     private sealed class Entry
     {
         public DateTimeOffset? FailingSince;
 
+        public DateTimeOffset LastAsked;
+
+        public string? Endpoint;
+
+        public string? LastError;
+
+        public string? LoggedError;
+
         public bool Announced;
     }
+
+    /// <summary>What the ledger knows of a failing peer.</summary>
+    /// <param name="Since">When it first failed, with no answer between.</param>
+    /// <param name="LastAsked">When it was last asked and failed.</param>
+    /// <param name="Endpoint">The address it was asked at; null when the caller did not say.</param>
+    /// <param name="Error">The last error; null when the caller did not say.</param>
+    public sealed record PeerFailure(DateTimeOffset Since, DateTimeOffset LastAsked, string? Endpoint, string? Error);
+
+    /// <summary>The peer's failure so far, null when it is not failing.</summary>
+    public PeerFailure? FailureOf(string name)
+    {
+        lock (_gate)
+        {
+            return _peers.TryGetValue(name, out var entry) && entry.FailingSince is { } since ? new PeerFailure(since, entry.LastAsked, entry.Endpoint, entry.LastError) : null;
+        }
+    }
+
+    /// <summary>The line the node.log gets for a peer that did not answer.</summary>
+    public static string LogLine(string name, string? endpoint, string? error) =>
+        $"{name} ({endpoint ?? "no address"}) did not answer: {error ?? "no reason given"}";
 
     private readonly object _gate = new();
     private readonly Dictionary<string, Entry> _peers = new(StringComparer.OrdinalIgnoreCase);
@@ -49,15 +79,30 @@ public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action
     }
 
     /// <summary>The peer could not be asked: it has been failing since this first time, until it answers.</summary>
-    public void Failed(string name)
+    public void Failed(string name, string? endpoint = null, string? error = null)
     {
+        string? line = null;
         lock (_gate)
         {
             if (!_peers.TryGetValue(name, out var entry))
             {
                 _peers[name] = entry = new Entry();
             }
-            entry.FailingSince ??= time.GetUtcNow();
+            var now = time.GetUtcNow();
+            entry.FailingSince ??= now;
+            entry.LastAsked = now;
+            entry.Endpoint = endpoint ?? entry.Endpoint;
+            entry.LastError = error ?? entry.LastError;
+            // Once away, a later failure is logged only when its error is another one.
+            if (entry.Announced && entry.LastError is { } latest && latest != entry.LoggedError)
+            {
+                entry.LoggedError = latest;
+                line = LogLine(name, entry.Endpoint, latest);
+            }
+        }
+        if (line is not null)
+        {
+            log?.Invoke(line);
         }
     }
 
@@ -65,6 +110,7 @@ public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action
     public bool IsAway(string name)
     {
         string? title = null;
+        string? line = null;
         lock (_gate)
         {
             if (!_peers.TryGetValue(name, out var entry) || entry.FailingSince is not { } since || time.GetUtcNow() - since <= bound())
@@ -75,7 +121,13 @@ public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action
             {
                 entry.Announced = true;
                 title = Line(name, since);
+                entry.LoggedError = entry.LastError;
+                line = LogLine(name, entry.Endpoint, entry.LastError);
             }
+        }
+        if (line is not null)
+        {
+            log?.Invoke(line);
         }
         if (title is not null)
         {
@@ -180,7 +232,7 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
                 }
                 catch (Exception ex) when (FleetAdmission.Unreachable(ex))
                 {
-                    Failed(cancellationToken);
+                    Failed(ex, cancellationToken);
                     throw;
                 }
                 presence.Answered(Name);
@@ -206,7 +258,7 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
                 }
                 catch (Exception ex) when (FleetAdmission.Unreachable(ex))
                 {
-                    Failed(cancellationToken);
+                    Failed(ex, cancellationToken);
                     throw;
                 }
                 presence.Answered(Name);
@@ -226,6 +278,8 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
 
         public Task<CommandResult> CancelJobAsync(string remoteId, string who, CancellationToken cancellationToken) => CallAsync(() => peer.CancelJobAsync(remoteId, who, cancellationToken), cancellationToken);
 
+        private static string ErrorOf(Exception ex) => FleetAdmission.FirstLine(ex.Message);
+
         private void Guard()
         {
             if (guarded && presence.AwaySince(Name) is { } since)
@@ -236,11 +290,11 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
 
         // A call its caller cancelled (a shutdown, a budget) says nothing of the peer, so it starts no away clock; a caller that keeps a budget
         // of its own and still waits tells the ledger itself (FleetAdmission). A timeout of the fleet underneath is a TimeoutException, not a cancel.
-        private void Failed(CancellationToken cancellationToken)
+        private void Failed(Exception ex, CancellationToken cancellationToken)
         {
             if (!cancellationToken.IsCancellationRequested)
             {
-                presence.Failed(Name);
+                presence.Failed(Name, peer.Endpoint, ErrorOf(ex));
             }
         }
 
@@ -255,7 +309,7 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
             }
             catch (Exception ex) when (FleetAdmission.Unreachable(ex))
             {
-                Failed(cancellationToken);
+                Failed(ex, cancellationToken);
                 throw;
             }
         }
@@ -302,7 +356,8 @@ public sealed class PeerProbe(PresenceFleet fleet, TimeProvider time) : Backgrou
             }
             catch (Exception ex) when (ex is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
             {
-                // Still silent: it stays away, and nothing is said again.
+                // Still silent: it stays away, and only a changed error is logged again.
+                fleet.Presence.Failed(peer.Name, peer.Endpoint, FleetAdmission.FirstLine(ex.Message));
             }
         }
     }

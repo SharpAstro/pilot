@@ -131,7 +131,11 @@ public sealed record FleetLoad(UsageRow? Usage, FlightRow[] Flights, PrReviewRow
 /// <param name="Checkout">The path of the peer's checkout of the repo's GitHub remote; null when it has none.</param>
 /// <param name="Headroom">What is left of its 5-hour window, in percent; null when it has no figures.</param>
 /// <param name="InTheAir">How many of its flights are flying.</param>
-public sealed record FleetPeerFacts(string Name, bool Reached, bool Granted, bool Maintenance, bool AcceptsFleetFlights, string? Checkout, double? Headroom, int InTheAir, string? Account = null, int? WireVersion = null);
+/// <param name="FailingSince">For an unreachable peer: when it began failing, from the presence ledger; null when not known.</param>
+/// <param name="LastAsked">For an unreachable peer: when it was last asked and failed; null when not known.</param>
+/// <param name="Error">For an unreachable peer: the error of that ask; null when not known.</param>
+public sealed record FleetPeerFacts(string Name, bool Reached, bool Granted, bool Maintenance, bool AcceptsFleetFlights, string? Checkout, double? Headroom, int InTheAir, string? Account = null, int? WireVersion = null,
+    DateTimeOffset? FailingSince = null, DateTimeOffset? LastAsked = null, string? Error = null);
 
 /// <summary>A peer judged: willing, or why not.</summary>
 /// <param name="Reason">Why it does not qualify; null when it does.</param>
@@ -155,11 +159,75 @@ public static class FleetChoice
     /// <summary>Why <paramref name="peer"/> does not qualify, checked in the order that what is read first decides what can be read next; null when it does.</summary>
     public static string? Reason(FleetPeerFacts peer, string? gitHub) =>
         !peer.Granted ? (peer.Reached ? NodeClient.RefusedHeldGrant(peer.Name) : "no grant")
-        : !peer.Reached ? "unreachable"
+        : !peer.Reached ? Unreachable(peer)
         : peer.Maintenance ? "in maintenance"
         : !peer.AcceptsFleetFlights ? "not willing (accept-fleet-flights is off)"
         : peer.Checkout is null ? (gitHub is null ? "no checkout (this repo has no GitHub remote to find it by)" : $"no checkout of {gitHub}")
         : null;
+
+    private static string Time(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) + " UTC";
+
+    /// <summary>An unreachable peer's reason: <c>unreachable since 2026-12-19 10:00 UTC, last asked 2026-12-19 10:05 UTC (timed out)</c>, leaving out what is not known.</summary>
+    private static string Unreachable(FleetPeerFacts peer)
+    {
+        var parts = new List<string>();
+        if (peer.FailingSince is { } since)
+        {
+            parts.Add($"since {Time(since)}");
+        }
+        if (peer.LastAsked is { } asked)
+        {
+            parts.Add($"last asked {Time(asked)}");
+        }
+        var said = "unreachable" + (parts.Count > 0 ? " " + string.Join(", ", parts) : "");
+        return peer.Error is { Length: > 0 } error ? $"{said} ({error})" : said;
+    }
+
+    /// <summary>
+    /// The advice that fits the reasons present among <paramref name="verdicts"/>, one clause per reason and naming the nodes: connect again for a
+    /// refused grant, out of maintenance or accept-fleet-flights on only for those reasons, move again once an unreachable node answers, clone the
+    /// repo for no checkout. Empty when no reason has advice.
+    /// </summary>
+    public static string Advice(IEnumerable<FleetVerdict> verdicts, string? gitHub)
+    {
+        var refused = new List<string>();
+        var maintenance = new List<string>();
+        var unwilling = new List<string>();
+        var unreachable = new List<string>();
+        var noCheckout = new List<string>();
+        foreach (var v in verdicts.Where(v => v.Reason is not null))
+        {
+            var f = v.Facts;
+            var bucket = !f.Granted ? (f.Reached ? refused : null)
+                : !f.Reached ? unreachable
+                : f.Maintenance ? maintenance
+                : !f.AcceptsFleetFlights ? unwilling
+                : noCheckout;
+            bucket?.Add(v.Name);
+        }
+        var clauses = new List<string>();
+        if (refused.Count > 0)
+        {
+            clauses.Add($"connect again to {string.Join(", ", refused)}");
+        }
+        if (maintenance.Count > 0)
+        {
+            clauses.Add($"take {string.Join(", ", maintenance)} out of maintenance");
+        }
+        if (unwilling.Count > 0)
+        {
+            clauses.Add($"turn accept-fleet-flights on for {string.Join(", ", unwilling)}");
+        }
+        if (unreachable.Count > 0)
+        {
+            clauses.Add($"move it again once {string.Join(", ", unreachable)} answers");
+        }
+        if (noCheckout.Count > 0)
+        {
+            clauses.Add(gitHub is null ? $"clone the repo on {string.Join(", ", noCheckout)}" : $"clone {gitHub} on {string.Join(", ", noCheckout)}");
+        }
+        return clauses.Count == 0 ? "" : char.ToUpperInvariant(clauses[0][0]) + string.Join("; ", clauses)[1..] + ".";
+    }
 
     /// <summary>
     /// Every peer judged, the willing first: by more headroom (a peer with no figures last), then fewer flights in the air, then
