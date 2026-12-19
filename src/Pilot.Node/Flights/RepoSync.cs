@@ -6,7 +6,8 @@ namespace Pilot.Node.Flights;
 /// <summary>
 /// Brings each tracked repo up to date with its remote: <c>git fetch -p --all</c>, then a fast-forward-only merge of
 /// <c>origin/&lt;default&gt;</c> into the main checkout. Never a merge commit, and the main checkout is left alone when
-/// it is dirty, on another branch, diverged from origin or has no origin default to take; each of those is an outcome
+/// it has uncommitted changes to tracked files (untracked files alone do not hold it back; git itself refuses a fast-forward
+/// that would overwrite one), is on another branch, diverged from origin or has no origin default to take; each of those is an outcome
 /// that says so, not an error. A repo's failure is its own and never stops the others. Every git call has a timeout.
 /// </summary>
 public sealed class RepoSync(IGit git, Planes planes, RepoWatch watch)
@@ -145,10 +146,10 @@ public sealed class RepoSync(IGit git, Planes planes, RepoWatch watch)
             {
                 return Outcome(RepoSyncStatus.Skipped, current is null ? $"the main checkout is detached, not on {branch}" : $"the main checkout is on {current}, not {branch}");
             }
-            switch (await planes.IsDirtyAsync(path, budget.Token, withoutPlanes: true))
+            switch (await planes.IsDirtyAsync(path, budget.Token, withoutPlanes: true, trackedOnly: true))
             {
                 case true:
-                    return Outcome(RepoSyncStatus.Skipped, "the main checkout has uncommitted changes");
+                    return Outcome(RepoSyncStatus.Skipped, "the main checkout has uncommitted changes to tracked files");
                 case null:
                     return Outcome(RepoSyncStatus.Skipped, "git could not read the main checkout's status");
             }
@@ -169,7 +170,7 @@ public sealed class RepoSync(IGit git, Planes planes, RepoWatch watch)
             var merge = await RunAsync(["merge", "--ff-only", defaultRef], path, cancellationToken, smudge: true);
             return merge.Ok
                 ? Outcome(RepoSyncStatus.Updated, $"{branch} took {sync.Behind} commit{(sync.Behind == 1 ? "" : "s")} from {defaultRef}")
-                : Outcome(RepoSyncStatus.Failed, $"git merge --ff-only {defaultRef} failed: {merge.Why}");
+                : Outcome(RepoSyncStatus.Failed, $"git merge --ff-only {defaultRef} failed: {WholeReason(merge)}");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -180,6 +181,21 @@ public sealed class RepoSync(IGit git, Planes planes, RepoWatch watch)
             return Outcome(RepoSyncStatus.Failed, ex.Message);
         }
     }
+
+    /// <summary>
+    /// All of git's reason on one line: <see cref="GitRun.Why"/> keeps the first line only, and for a refused fast-forward over
+    /// untracked files that line names no file; the paths are on the lines after it.
+    /// </summary>
+    private static string WholeReason(GitRun run)
+    {
+        var whole = string.Join(' ', (run.Error.Trim().Length > 0 ? run.Error : run.Output)
+            .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+        // A clone with thousands of untracked paths would make git list them all; the card stays readable.
+        return whole.Length <= MaxReasonLength ? whole : whole[..(MaxReasonLength - 1)] + "…";
+    }
+
+    /// <summary>The longest whole reason a card carries, in characters.</summary>
+    private const int MaxReasonLength = 1000;
 
     private async Task<GitRun> RunAsync(IReadOnlyList<string> args, string cwd, CancellationToken cancellationToken, bool smudge = false)
     {

@@ -138,14 +138,14 @@ public sealed partial class RepoWatch
             if (!Fresh(main.StatusAt, StatusFresh, now))
             {
                 var before = errors.Count;
-                dirty = await reads.Value("main checkout's status", () => planes.IsDirtyAsync(repo.Path, cancellationToken, withoutPlanes: true));
+                dirty = await reads.Value("main checkout's status", () => planes.IsDirtyAsync(repo.Path, cancellationToken, withoutPlanes: true, trackedOnly: true));
                 memory.Main = dirty is { } read && errors.Count == before ? main with { Dirty = read, StatusAt = now } : null;
             }
         }
         else
         {
             var before = errors.Count;
-            dirty = await reads.Value("main checkout's status", () => planes.IsDirtyAsync(repo.Path, cancellationToken, withoutPlanes: true));
+            dirty = await reads.Value("main checkout's status", () => planes.IsDirtyAsync(repo.Path, cancellationToken, withoutPlanes: true, trackedOnly: true));
             sync = defaultRef is null ? null : await reads.Value($"main checkout against {defaultRef}", () => planes.AheadBehindAsync(repo.Path, defaultRef, cancellationToken));
             memory.Main = mainPrint is not null && dirty is { } read && errors.Count == before ? new MainMemory(mainPrint, now, now, read, sync) : null;
         }
