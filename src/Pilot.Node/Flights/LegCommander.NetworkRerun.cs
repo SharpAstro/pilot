@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Pilot.Contracts;
 
 namespace Pilot.Node.Flights;
@@ -11,10 +10,6 @@ public sealed partial class LegCommander
 {
     /// <summary>The card kind of a run run again after a network setup failure: raised once for a flight and a head, into the Handled bin.</summary>
     public const string NetworkRerunKind = "network-rerun";
-
-    // A run's log verdict by run and attempt, so a log is read once per attempt however often the PR is looked at. Only a read gh answered is kept;
-    // nothing a restart must keep lives here: the reruns so far are the run's attempt less one, as GitHub says it.
-    private readonly ConcurrentDictionary<(long Run, int Attempt), NetworkSetupVerdict?> _networkVerdicts = new();
 
     /// <summary>
     /// True when every failed check of PR <paramref name="number"/> belongs to a run that failed only on a network error in a setup step
@@ -58,16 +53,12 @@ public sealed partial class LegCommander
                 {
                     return null;
                 }
-                if (!_networkVerdicts.TryGetValue((runId, run.Attempt), out verdict))
+                var log = await _outsideReviews.AskLogAsync(flight.RepoPath, runId, run.Attempt, cancellationToken);
+                if (log is null)
                 {
-                    var log = await github.RunFailedLogAsync(flight.RepoPath, runId, cancellationToken);
-                    if (log is null)
-                    {
-                        return null;
-                    }
-                    verdict = NetworkSetupFailure.Read(log, [.. group.Select(c => c.Name)]);
-                    _networkVerdicts[(runId, run.Attempt)] = verdict;
+                    return null;
                 }
+                verdict = NetworkSetupFailure.Read(log, [.. group.Select(c => c.Name)]);
             }
             catch (Exception ex) when (ex is FlightException or System.ComponentModel.Win32Exception or IOException)
             {

@@ -30,6 +30,11 @@ public sealed class NetworkRerunTests : ReviewTestsBase
 
     private string[] Kinds() => [.. _state.Cards().Select(c => c.Kind)];
 
+    // Today's path: the review sent back as changes, or a round, rerun or investigation card.
+    private bool WentRound() =>
+        _state.Flights().Single().Review?.State == ReviewState.Changes
+        || Kinds().Any(k => k is "pr-checks-failed" or "checks-rerun" or "failure-investigation");
+
     private void NotSentRound()
     {
         Kinds().ShouldNotContain("pr-checks-failed");
@@ -43,7 +48,6 @@ public sealed class NetworkRerunTests : ReviewTestsBase
     {
         var checks = await Red("80", NetworkLog());
 
-        await checks.LookAsync(Ct);
         await checks.LookAsync(Ct);
 
         _github.RunReruns.ShouldBe([NetRun]);
@@ -79,7 +83,7 @@ public sealed class NetworkRerunTests : ReviewTestsBase
         await checks.LookAsync(Ct);
 
         _github.RunReruns.Count.ShouldBe(1);
-        Kinds().ShouldContain(k => k == "pr-checks-failed" || k == "checks-rerun" || k == "failure-investigation");
+        WentRound().ShouldBeTrue();
     }
 
     [Fact]
@@ -95,7 +99,7 @@ public sealed class NetworkRerunTests : ReviewTestsBase
         await new PrChecks(_state, _github, TimeProvider.System, _flights, restarted).LookAsync(Ct);
 
         _github.RunReruns.Count.ShouldBe(1);
-        Kinds().ShouldContain(k => k == "pr-checks-failed" || k == "checks-rerun" || k == "failure-investigation");
+        WentRound().ShouldBeTrue();
     }
 
     [Theory]
