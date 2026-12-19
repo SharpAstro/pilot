@@ -319,5 +319,9 @@ public sealed class DesignStoreTests : IDisposable
         var v1 = Path.Combine(store.FolderOf(DesignStore.MirrorId("SharpAstro/pilot", 41)), "versions", "v1");
         File.ReadAllBytes(Path.Combine(v1, "art", "a", "b.PNG")).ShouldBe([1, 2, 3]);
         File.Exists(Path.Combine(v1, "art", "x.gif")).ShouldBeFalse();
+        foreach (var file in Directory.EnumerateFiles(v1, "*", SearchOption.AllDirectories))
+        {
+            File.SetAttributes(file, FileAttributes.Normal); // So Dispose can delete the folder.
+        }
     }
 }
