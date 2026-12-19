@@ -66,13 +66,13 @@ public sealed class PassWithPointsLabelTests : PrFixTestsBase
     {
         await ApproveAsync(NotBlocking, ChoiceStatus.Pending);
         Labels.ShouldBe([PilotMarks.Fixing]);
-        _state.PutPrReview(Row with { FixRound = PrReviews.MaxFixRounds });
+        _state.PutPrReview(Row with { FixRound = ReviewConvergence.RunawayRounds, Rounds = RunawayHeldOver(Row.Rounds) });
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 1, 1);
 
         await _reviews.SweepAsync(Ct);
 
         Fixers.ShouldBeEmpty();
-        _github.IssueComments.ShouldHaveSingleItem().Body.ShouldContain("fix rounds are spent");
+        _github.IssueComments.ShouldHaveSingleItem().Body.ShouldContain("fix loop is held");
         Labels.ShouldBe([PilotMarks.Passed]);
         _github.Merged.ShouldHaveSingleItem().Number.ShouldBe(7);
     }
@@ -90,7 +90,7 @@ public sealed class PassWithPointsLabelTests : PrFixTestsBase
         await _reviews.SweepAsync(Ct);
         Fixers.ShouldHaveSingleItem();
         Labels.ShouldBe([PilotMarks.Fixing]);
-        _state.PutPrReview(Row with { FixRound = PrReviews.MaxFixRounds });
+        _state.PutPrReview(Row with { FixRound = ReviewConvergence.RunawayRounds, Rounds = RunawayHeld() });
         _state.PutSession(FixerSession(done) with { LastResponseAt = DateTimeOffset.UtcNow.AddMinutes(-10) });
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Pending, 0, 1);
 

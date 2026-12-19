@@ -40,13 +40,14 @@ internal static class PrOrigins
     }
 
     /// <summary>One more commit on the PR, pushed to its head as GitHub keeps it; returns the new head.</summary>
-    public static string Push(string work, int number, string what)
+    /// <param name="file">The file the commit changes (as a real fix changes the one a finding names); a new file when null.</param>
+    public static string Push(string work, int number, string what, string? file = null)
     {
         if (FakeRepoGit.Owning(work) is { } fake)
         {
-            return FakePrOrigins.Push(fake, work, number, what);
+            return FakePrOrigins.Push(fake, work, number, what, file);
         }
-        File.WriteAllText(Path.Combine(work, $"{Guid.NewGuid():N}.txt"), what + "\n");
+        File.WriteAllText(Path.Combine(work, file ?? $"{Guid.NewGuid():N}.txt"), (file is null ? what : what + Guid.NewGuid().ToString("N")) + "\n");
         Commit(work, what);
         Git(work, "push", "-q", "-f", "origin", $"HEAD:refs/pull/{number}/head");
         return Git(work, "rev-parse", "HEAD");

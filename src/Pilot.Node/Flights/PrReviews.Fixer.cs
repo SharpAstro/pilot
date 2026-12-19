@@ -109,9 +109,9 @@ public sealed partial class PrReviews
             return;
         }
         var rounds = review.FixRound ?? 0;
-        if (rounds >= FixCap(review))
+        if (FixHold(review) is { } held)
         {
-            RaiseCapped(pr, review, subject, null);
+            RaiseCapped(pr, review, subject, held, null);
             return;
         }
         // A PR the controller already chose Fix it on goes on by itself, whoever owns it.
@@ -139,30 +139,43 @@ public sealed partial class PrReviews
         }
     }
 
-    /// <summary>The most fix rounds a PR gets: the cap, or what 'Allow one more fix round' raised it to.</summary>
-    private static int FixCap(PrReviewRow review) => Math.Max(MaxFixRounds, review.FixRoundsAllowed ?? 0);
-
     /// <summary>
-    /// The ring after the cap on fix rounds (pilot #1107): the title says how many review rounds the PR has had in all, the detail lists
-    /// every point in three groups (addressed with where, left with a reason, not addressed), then the last review. 'Allow one more fix round'
-    /// starts exactly one more fixer; the cap rings again after it.
+    /// Why a hand PR's fix loop is held, or null to go on (pilot #1936): the rule of #1371 (<see cref="ReviewConvergence"/>) over the stored
+    /// rounds, not a count of fix rounds. An unused allowance ('Allow one more fix round' set <see cref="PrReviewRow.FixRoundsAllowed"/> above
+    /// <see cref="PrReviewRow.FixRound"/>) holds nothing. The allowance is not passed to Decide: it counts fixers started, Decide counts rounds
+    /// with changes, and the two drift apart once a round is given back or a fixer ends unpushed.
     /// </summary>
-    private void RaiseCapped(PrRef pr, PrReviewRow review, string subject, string? said)
+    internal static ReviewConvergence.Hold? FixHold(PrReviewRow review)
     {
-        var rounds = review.FixRound ?? 0;
-        var all = ReviewRing.Rounds(review.Rounds);
-        var used = review.FixPushes is { } pushes ? $"{pushes} of its {rounds} fix rounds pushed" : $"{rounds} fix rounds are used";
-        var detail = $"{used} and the review still asks for changes, so no more fixers start: this is yours.\n"
-            + (said is null ? "" : $"{said}\n")
-            + $"Points after {all}:\n{ReviewRing.Points(review.Rounds)}\n\nThe last review:\n{(review.Report ?? "").Trim()}\n{string.Join('\n', review.Findings.Select(f => f.ToString()))}";
-        RaiseOnce(pr, review, CardBin.Ring, FixCappedKind, subject, $"{pr}: changes still asked after {all}",
-            detail.TrimEnd(), [new CardChoice { Label = "Allow one more fix round", Verb = Verbs.AllowRound, Target = subject, Args = ["the person allowed one more fix round"] }],
-            $"{pr} has had {all} of review and {used}, and still asks for changes. Points: {ReviewRing.Counts(review.Rounds)}.");
+        if (review.FixRoundsAllowed is { } allowed && (review.FixRound ?? 0) < allowed)
+        {
+            return null;
+        }
+        var last = review.Rounds?.OrderBy(r => r.Round).LastOrDefault();
+        return ReviewConvergence.Decide(review.Rounds, null, last?.FixUntouched);
     }
 
     /// <summary>
-    /// 'Allow one more fix round' on a PR held at the cap: raises the cap by exactly one over the rounds it has had, closes the ring and
-    /// starts the one fixer. The cap rings again once that round is pushed and the review still asks for changes.
+    /// The ring when a hand PR's fix loop is held by the rule of #1371 (pilot #1107, #1936): the title says how many review rounds the PR has had in all, the detail lists
+    /// every point in three groups (addressed with where, left with a reason, not addressed), then the last review. 'Allow one more fix round'
+    /// starts exactly one more fixer; the hold rings again after it if the points still do not converge.
+    /// </summary>
+    private void RaiseCapped(PrRef pr, PrReviewRow review, string subject, ReviewConvergence.Hold hold, string? said)
+    {
+        var rounds = review.FixRound ?? 0;
+        var all = ReviewRing.Rounds(review.Rounds);
+        var used = review.FixPushes is { } pushes ? $"{pushes} of its {rounds} fix rounds pushed" : $"{rounds} fix rounds so far";
+        var detail = $"Held because {hold.Detail}.\n{used} and the review still asks for changes, so no more fixers start: this is yours.\n"
+            + (said is null ? "" : $"{said}\n")
+            + $"Points after {all}:\n{ReviewRing.Points(review.Rounds)}\n\nThe last review:\n{(review.Report ?? "").Trim()}\n{string.Join('\n', review.Findings.Select(f => f.ToString()))}";
+        RaiseOnce(pr, review, CardBin.Ring, FixCappedKind, subject, $"{pr}: fix loop held, {hold.Title}, after {all}",
+            detail.TrimEnd(), [new CardChoice { Label = "Allow one more fix round", Verb = Verbs.AllowRound, Target = subject, Args = ["the person allowed one more fix round"] }],
+            $"{pr}'s fix loop is held because {hold.Detail}: {all} of review, {used}, and it still asks for changes. Points: {ReviewRing.Counts(review.Rounds)}.");
+    }
+
+    /// <summary>
+    /// 'Allow one more fix round' on a PR whose fix loop is held: lets exactly one more fixer start, one over the rounds it has had, closes the ring and
+    /// starts the one fixer. The hold rings again once that round is pushed if the points still do not converge.
     /// </summary>
     private async Task<string> AllowFixRoundAsync(PrRef pr, CancellationToken cancellationToken)
     {
@@ -171,9 +184,9 @@ public sealed partial class PrReviews
             throw new FlightException($"no review of {pr} here: nothing to allow");
         }
         var rounds = review.FixRound ?? 0;
-        if (review.Fixer is not null || review.Verdict != "changes" || rounds < FixCap(review))
+        if (review.Fixer is not null || review.Verdict != "changes" || FixHold(review) is null)
         {
-            throw new FlightException($"{pr} is not held at its cap of {FixCap(review)} fix rounds: nothing to allow");
+            throw new FlightException($"{pr}'s fix loop is not held: nothing to allow");
         }
         review = review with { FixRoundsAllowed = rounds + 1, Raised = [.. review.Raised.Where(k => k != FixCappedKind)] };
         state.PutPrReview(review);
@@ -197,10 +210,10 @@ public sealed partial class PrReviews
         if (flight is null)
         {
             var rounds = review.FixRound ?? 0;
-            if (rounds >= FixCap(review))
+            if (FixHold(review) is { } held)
             {
-                SettleDecided(pr, review, decided, "no fixer starts, as the rounds of fixes are used up; the ring for that says the decided answer");
-                RaiseCapped(pr, review, subject, said);
+                SettleDecided(pr, review, decided, "no fixer starts, as its fix loop is held; the ring for that says the decided answer");
+                RaiseCapped(pr, review, subject, held, said);
                 return;
             }
             if (rounds == 0 && !Own(review, await github.LoginAsync(cancellationToken)))
@@ -284,9 +297,9 @@ public sealed partial class PrReviews
             return "its review asks a question of design, which is the author's to decide";
         }
         var rounds = review.FixRound ?? 0;
-        if (rounds >= FixCap(review))
+        if (FixHold(review) is { } held)
         {
-            return $"its {rounds} fix rounds are used{(review.FixPushes is { } pushed ? $" ({pushed} pushed)" : "")} and it still asks for changes, so no more start";
+            return $"its fix loop is held: {held.Detail}{(review.FixPushes is { } pushed ? $" ({pushed} of {rounds} fix rounds pushed)" : "")}, so no more start";
         }
         if (rounds == 0 && !Own(review, await github.LoginAsync(cancellationToken)))
         {

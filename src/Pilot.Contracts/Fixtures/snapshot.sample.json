@@ -490,6 +490,8 @@
       "fixRound": null,
       "fixPushes": null,
       "fixRoundsAllowed": null,
+      "fixUntouched": null,
+      "fixUntouchedHead": null,
       "designAnswer": null,
       "designReads": null,
       "designAskedAt": null,

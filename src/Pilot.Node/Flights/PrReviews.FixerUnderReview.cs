@@ -8,7 +8,7 @@ public sealed partial class PrReviews
     /// Ends quietly a fixer that left nothing behind when a review is already running at the PR's head, and says whether it did. One asked
     /// while the fixer worked (tianwen#2607, 2026-12-01: the fixer pushed ad3eec145 at 06:28 and a review-pr at 06:29 began a round there)
     /// moves the row's head to the push, so the head read unmoved and 'ended without a push' was carded, its Fix it a second fixer on
-    /// findings already made (the node presses that one itself inside the round cap). The running review answers for the fixer's work,
+    /// findings already made (the node presses that one itself while the fix loop is not held by the rule of #1371). The running review answers for the fixer's work,
     /// and its verdict decides what comes next.
     /// </summary>
     private async Task<bool> EndedUnderARunningReviewAsync(PrRef pr, PrReviewRow review, string subject, CancellationToken cancellationToken)

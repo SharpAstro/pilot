@@ -52,7 +52,7 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
     public static readonly IReadOnlyList<Pressed> Kinds =
     [
         new(CardKinds.Overlap, Verbs.Fold, "a fold the planner asked for (both flights on this node)"),
-        new(PrReviews.FixEndedKind, Verbs.FixPr, "Fix it on a fixer that ended without pushing (`pr-fix-ended`, inside the round cap)"),
+        new(PrReviews.FixEndedKind, Verbs.FixPr, "Fix it on a fixer that ended without pushing (`pr-fix-ended`, while the fix loop is not held)"),
         new(StraySweep.Kind, Verbs.EndStray, "End process on a stray the node launched whose owner has ended"),
         new(PrReviews.PushedUnreviewedKind, Verbs.ReviewPr, "Review the fixer's push (`pr-fix-pushed-unreviewed`) on an open PR whose head has no review yet"),
     ];
@@ -70,7 +70,7 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
     /// (<see cref="NodeState.NodePresses"/>): only a card one of its rules takes, not every card of its four kinds. An overlap card the
     /// planner did not ask to fold, or a stray the node may not end, still goes to the judge (R1.7). On an ended card with Fix it and Push its commits the
     /// node presses only Fix it and leaves Push its commits to the person; a card with no Fix it choice goes to the judge. The
-    /// Fix it rule's last part (the round cap and the PR's author, asked of GitHub) is not read here, so a card that part refuses skips the
+    /// Fix it rule's last part (whether the fix loop is held by the rule of #1371, and the PR's author, asked of GitHub) is not read here, so a card that part refuses skips the
     /// judge and is left to the person as a plain For you card. The Review rule's read of GitHub's head is not made here either, so it answers from the choices alone.
     /// </summary>
     public bool WouldPress(string kind, string subject, string? detail, IReadOnlyList<CardChoice>? choices) => kind switch
@@ -195,7 +195,7 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
                 if (FixChoice(card.Choices) is { } fix && PrRef.Parse(card.Subject) is { } pr
                     && await WhyNoFixer(pr, cancellationToken) is null)
                 {
-                    return new Rule(fix, "the fixer ended without pushing, and the round cap, the PR's author and its design questions let the watchtower's own review fix through");
+                    return new Rule(fix, "the fixer ended without pushing, and the rule of #1371, the PR's author and its design questions let the watchtower's own review fix through");
                 }
                 return null;
             case PrReviews.PushedUnreviewedKind:

@@ -796,8 +796,7 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   **Rounds.** Each sweep looks at a PR a fixer is on. A head past the reviewed one means it pushed: the fixer is stopped,
   its worktree removed (one held open is a card, tried again) and one fresh review starts at the new head, carrying
   `FixRound`. That review is queued by the same green-checks path as any approve or comment; a changes verdict starts
-  the next fixer with the round plus one and the new findings, and after round 3 (the same cap as a flight's review
-  go-arounds) rings a `pr-fix-capped` card with the findings and a link instead of starting a fourth. A fixer whose
+  the next fixer with the round plus one and the new findings, and, when the points stop converging (the one rule of #1371, as for a flight's review loop: a settled point comes back, a blocking point is still open after two fix rounds, a fix round touched none of the files its findings name, or the 8-round guard), rings a `pr-fix-capped` card with the findings and a link instead of starting another; **Allow one more fix round** lets exactly one more fixer start. A fixer whose
   session ended with the head unmoved (and not paused: while the account is on its usage limit, or when its last turn carries an API or usage-limit error, an ended or idle fixer is left alone and looked at again next sweep, and no review or fixer starts then, but waits with a Handled `pr-review-waiting` line naming the reset; a fixer the ledger records as crashed gets its one resume like a finished one, #1439) leaves a For-you `pr-fix-ended` card with **Fix it**, which resumes in the fixer's kept
   worktree when it holds work the PR lacks. When that work has commits and the PR is not from a fork, the card also offers
   **Push its commits** (`push-fix`): a plain fast-forward push of the worktree's HEAD to the PR's branch, then a review of the new
@@ -810,7 +809,7 @@ review stays listed after it closed.
 
 **The two rounds of a design question (#1855).** A PR's review is evaluated in up to two rounds before it rings the person:
 
-- **Round one runs alone.** Its fixable findings go to fix rounds as before (the fix rounds and their cap, #290 and #1371).
+- **Round one runs alone.** Its fixable findings go to fix rounds as before (the fix rounds, held by the one rule of #1371 when they stop converging, #290).
   A finding that is a design question the criteria do not settle (no option misses none, or two do and differ) no longer
   rings at once: the review is marked `DesignReads` 1 and the sweep starts a second read once the first review has ended.
 - **Round two is a second read.** A fresh reviewer is briefed with the open question, its options and what each misses, and

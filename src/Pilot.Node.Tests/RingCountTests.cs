@@ -7,26 +7,11 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// Pilot #1107: the PR's ring after the fix cap says how many review rounds the PR has had in all and lists every point in three groups,
-/// and 'Allow one more fix round' gives exactly one more fixer; the cap rings again after it.
+/// and 'Allow one more fix round' gives exactly one more fixer; the hold rings again when its reason shows again.
 /// </summary>
 public sealed class RingCountTests : PrFixTestsBase
 {
-    private const string Table = "## Earlier points\n| Point | Answer | Where or reason |\n|---|---|---|\n";
-
-    private async Task<CardRow> CappedAsync()
-    {
-        await Review("acme/widget#7", "changes", "README.md:1 first problem");
-        await Round(FixerPushes("one"), "changes", "README.md:1 second problem");
-        await Round(FixerPushes("two"), "changes", "README.md:1 third problem");
-        Fixers.Length.ShouldBe(3);
-        var head = FixerPushes("three");
-        await _reviews.SweepAsync(Ct);
-        Row.Head.ShouldBe(head);
-        // R1.1 fixed, R2.1 left on purpose, R3.1 not addressed; the fourth round's own finding is the point still asked.
-        var answers = Table + "| R1.1 | addressed | README.md:1 |\n| R2.1 | deferred: owner decision | the owner decides the wording |\n| R3.1 | not addressed | |\n\n";
-        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, "changes", answers + "Round report.", "README.md:1 fourth problem")).Error.ShouldBeNull();
-        return _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixCappedKind).ShouldHaveSingleItem();
-    }
+    private Task<CardRow> CappedAsync() => RegressedAsync();
 
     [Fact]
     [Trait("Category", "Slow")]
@@ -36,7 +21,9 @@ public sealed class RingCountTests : PrFixTestsBase
 
         ring.Kind.ShouldBe(PrReviews.FixCappedKind);
         ring.Title.ShouldContain("4 rounds");
+        ring.Title.ShouldContain("point R2.1 came back");
         var detail = ring.Detail.ShouldNotBeNull();
+        detail.ShouldContain("Held because point R2.1 was answered addressed in an earlier round");
         detail.ShouldContain("Points after 4 rounds:");
         detail.ShouldContain("Addressed (1):");
         detail.ShouldContain("(where: README.md:1)");
@@ -46,12 +33,13 @@ public sealed class RingCountTests : PrFixTestsBase
         detail.ShouldContain("first problem");
         detail.ShouldContain("fourth problem");
         ring.Summary.ShouldNotBeNull().ShouldContain("4 rounds of review");
+        ring.Summary.ShouldContain("point R2.1 was answered addressed");
         ring.Choices.ShouldContain(c => c.Label == "Allow one more fix round" && c.Verb == Verbs.AllowRound && c.Target == "pr/acme/widget#7");
     }
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task AllowingOneMoreFixRoundStartsExactlyOneFixerAndTheNextCapRingsAgain()
+    public async Task AllowingOneMoreFixRoundStartsExactlyOneFixerAndTheSameReasonInTheNextRoundRingsAgain()
     {
         await CappedAsync();
 
@@ -69,16 +57,17 @@ public sealed class RingCountTests : PrFixTestsBase
         var head = FixerPushes("four");
         await _reviews.SweepAsync(Ct);
         Row.Head.ShouldBe(head);
-        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, "changes", AnswersOf(Row) + "Round report.", "README.md:1 fifth problem")).Error.ShouldBeNull();
+        await RegressAgainAsync("README.md:1 fifth problem");
         Fixers.Length.ShouldBe(4);
         var again = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixCappedKind).ShouldHaveSingleItem();
         again.Title.ShouldContain("5 rounds");
+        again.Title.ShouldContain("point R1.1 came back");
         again.Summary.ShouldNotBeNull().ShouldContain("4 of its 4 fix rounds pushed");
     }
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task AllowingBeforeTheCapIsRefused()
+    public async Task AllowingOnAPrThatIsNotHeldIsRefused()
     {
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
 

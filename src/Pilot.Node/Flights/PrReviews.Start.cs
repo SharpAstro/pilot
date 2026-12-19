@@ -99,6 +99,9 @@ public sealed partial class PrReviews
             FixRound = fixNow?.FixRound,
             FixPushes = fixNow?.FixPushes,
             FixRoundsAllowed = fixNow?.FixRoundsAllowed,
+            // Only for the head it was read for: a head someone else moved since takes no answer (pilot #1936).
+            FixUntouched = fixNow is { FixUntouched: { } untouched, FixUntouchedHead: { } untouchedHead } && string.Equals(untouchedHead, read.Head, StringComparison.OrdinalIgnoreCase) ? untouched : null,
+            FixUntouchedHead = fixNow is { FixUntouchedHead: { } carriedHead } && string.Equals(carriedHead, read.Head, StringComparison.OrdinalIgnoreCase) ? carriedHead : null,
             ConflictTriedHead = fixNow?.ConflictTriedHead,
             FixingConflict = fixNow?.FixingConflict,
             FixWorktreeBorrowed = fixNow?.FixWorktreeBorrowed,

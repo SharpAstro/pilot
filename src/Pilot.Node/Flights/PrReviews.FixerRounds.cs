@@ -114,9 +114,6 @@ public sealed partial class PrReviews
         }
     }
 
-    /// <summary>How many rounds of fixes a PR gets before the person is rung (#249): its own cap of 3, not a flight review loop's (which holds on no progress, #1371).</summary>
-    public const int MaxFixRounds = 3;
-
     /// <summary>
     /// Looks at a PR a fixer is on (#290): merged or closed, the fixer ends; a head past the reviewed one means it pushed, so it
     /// ends and one fresh review starts at the new head, carrying the round; a session that ended with the head unmoved is a card
@@ -313,10 +310,13 @@ public sealed partial class PrReviews
             {
                 state.PutPrReview(review with { FollowUpPoints = [.. review.FollowUpPoints ?? [], .. tried] });
             }
+            // Read before the worktree goes: did the push touch the files the round's blocking findings name (pilot #1936)?
+            var untouched = await FixPushUntouchedAsync(review, review.FixWorktree, read.Head, cancellationToken);
             if (!await EndFixerAsync(review, cancellationToken, read.Head))
             {
                 return;
             }
+            RecordFixUntouched(pr, untouched, read.Head);
             // Counted once the fixer is ended (the row no longer names it), so a folder held open and tried again next sweep is not counted twice (pilot #1734).
             if (review.FixingConflict != true && Of(pr) is { FixPushes: { } pushedSoFar } pushedRow)
             {

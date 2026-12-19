@@ -105,6 +105,8 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>fixUntouched</c> on a review round (PIL1371): it is nullable, and an older node that drops it when it compacts the snapshot only loses the
     /// record that a fix round touched none of the files its findings name, so the loop is judged on the other facts; nothing breaks, so there is no reason to refuse the store.
     /// Not bumped for <c>fixPushes</c> on a review (PIL1734): nullable, and an older node that drops it when it compacts the snapshot only loses the count of fix rounds that pushed, so the cap card words the rounds with no push count again; nothing breaks.
+    /// Not bumped for <c>fixUntouched</c> and <c>fixUntouchedHead</c> on a PR review (PIL1936): both nullable, and an older node that drops them when it compacts the snapshot only loses the
+    /// read of whether a fixer's push touched the files its findings name, for the one review in flight, so that round is judged on the other facts; nothing breaks, so there is no reason to refuse the store.
     /// Not bumped for <c>reviewNotesLegsAtCleanPass</c> on a flight (PIL1560): nullable, and an older node that drops it only counts the flight's review-notes legs for its life again, as before; nothing breaks.
     /// Not bumped for <c>held</c> on a job row (PIL1816): nullable, and an older node that drops it only loses the lines Node.Lib reported held when the job started; nothing breaks.
     /// Not bumped for <c>githubAwaySince</c> on a flight (PIL1934): nullable, and an older node that drops it only loses the line "waiting for GitHub" until the next sweep stamps it again; nothing breaks.
