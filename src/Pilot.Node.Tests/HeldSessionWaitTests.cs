@@ -112,6 +112,20 @@ public sealed class HeldSessionWaitTests
     }
 
     [Fact]
+    public async Task AnotherCardRaisedToRingOnTheSameSessionJoinsTheLiveRun()
+    {
+        var (card, run) = await Waiting();
+
+        var other = _state.RaiseCard(CardBin.Ring, "other-kind", Verbs.SessionTarget("a1b2c3d4"), "another thing on the session", "it needs a look");
+        await _investigator.SettledAsync();
+
+        _investigator.Runs.ShouldHaveSingleItem().ShouldBeSameAs(run);
+        run.Held.ShouldBe([card.Id, other.Id], ignoreOrder: true);
+        StartLines().ShouldBe(1);
+        _workers.Started.Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task TheSessionWorkingAndThenWaitingAgainIsANewWaitAndANewHeldCard()
     {
         var (card, run) = await Waiting();
