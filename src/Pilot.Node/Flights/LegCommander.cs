@@ -380,6 +380,12 @@ public sealed partial class LegCommander(
             error = ex.Message;
             way = RefusalWays.Busy;
         }
+        catch (FlightMovedException ex)
+        {
+            // The flight changed while the calls were out; nothing was recorded, so asked again it runs on the flight as it is (#1982).
+            error = ex.Message;
+            way = RefusalWays.Moved;
+        }
         catch (PushRefusedException ex)
         {
             // A push refused in a way the caller acts on (PIL836): said so in the way, never left to the refusal's words.

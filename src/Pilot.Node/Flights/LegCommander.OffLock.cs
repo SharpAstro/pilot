@@ -132,6 +132,12 @@ public sealed partial class LegCommander
     /// </summary>
     internal sealed class FlightBusyException(string message) : FlightException(message);
 
+    /// <summary>
+    /// A command refused because the flight changed while its GitHub and git calls were out (<see cref="OffLockAsync{T}"/>). Its result carries
+    /// <see cref="RefusalWays.Moved"/>, decided by this type and never by the words (#1982).
+    /// </summary>
+    internal sealed class FlightMovedException(string message) : FlightException(message);
+
     /// <summary>True while the flight has a call of <paramref name="what"/> out that is live: out for less than <see cref="StuckAfter"/>. A stuck one is not live, so it is refused and rung as before.</summary>
     internal bool IsCalling(string code, string what) =>
         _calling.TryGetValue(code, out var busy) && busy.What == what && time.GetUtcNow() - busy.At < StuckAfter;
@@ -217,7 +223,8 @@ public sealed partial class LegCommander
         }
         if (seen is not null && Moved(seen) is { } why)
         {
-            throw new FlightException(why);
+            // Changed under the call is a wait for the caller (RefusalWays.Moved, #1982); a flight that is gone is not.
+            throw state.Flights().Any(f => f.Code == seen.Code) ? new FlightMovedException(why) : new FlightException(why);
         }
         return result;
     }
@@ -262,6 +269,11 @@ public sealed partial class LegCommander
             Queued = null,
             QueuedAt = null,
             GitHubAwaySince = null,
+            // The node's own marks too (#1982): an investigator taking up a card about the flight wrote InvestigatorHold (Investigator.SyncStatus,
+            // PIL1699) while COD128's open-pr was out, and the CI wait (WaitsForCi, ClearCiWait, PIL987) comes and goes by itself.
+            InvestigatorHold = null,
+            CiWaitSince = null,
+            CiWaitWhy = null,
             MergeQueue = null,
             Ci = null,
             Review = flight.Review is { } review

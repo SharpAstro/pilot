@@ -766,6 +766,12 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   `GitHubReach.LongOutage` (15 min) while GitHub answered other calls counts as a miss and rings at the second. When GitHub as a whole has been
   unreachable that long, one For-you `github-unreachable` card about the node says since when and how many flights wait; they go on by themselves,
   and the node closes the card once a call is answered after it (never just because a restarted node has seen no answer yet).
+- **A flight moved under its step (#1982).** A command refused because the flight changed while its GitHub and git calls were out
+  (`changed while GitHub and git were being asked`, a `FlightMovedException`) is `RefusalWays.Moved`. For the node's own next step (open-pr, and
+  the review start at an unread head) it is a wait: no miss, no latch, no card, a miss already noted is left as it is, and the next sweep asks
+  again and finds a PR its branch made meanwhile. It is bounded by `StuckAfter`: the same step refused so for longer than that after the first
+  time counts as a miss again, so a writer that moves the flight on every sweep still rings at the second miss. `InvestigatorHold`
+  and the CI wait (`CiWaitSince`, `CiWaitWhy`) are the node's own marks, so `Unmarked` drops them and writing them is no change.
 - **Nothing left behind.** Once that card closes (dismissed, or answered), the reviewer is stopped if it still runs and
   the worktree is removed, whatever it holds (a build's output is nobody's work), at once and by a sweep every 30 s
   that a node restart cannot skip. One held open is said on a For-you `pr-review-left` card and tried again. A fresh
