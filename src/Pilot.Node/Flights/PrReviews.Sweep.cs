@@ -471,8 +471,9 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task RepairCappedRoundsAsync(CancellationToken cancellationToken)
     {
-        // Only an open, reviewed row: a closed one (a PR the sweep settled, or one whose GitHub read failed) never gets a fixer here.
-        var candidates = state.PrReviews().Where(r => r.State == PrReviewState.Reviewed && r.Fixer is null && r.Verdict == "changes").ToArray();
+        // No filter on PrReviewState: Closed means the review ended (a node-posted one is ended once its card closed), not that the PR is
+        // merged or closed. A merged or closed PR has no open pr-fix-capped card here, since CloseCardsOfOvertakenReviewsAsync ran just before.
+        var candidates = state.PrReviews().Where(r => r.Fixer is null && r.Verdict == "changes").ToArray();
         if (candidates.Length == 0)
         {
             return;
