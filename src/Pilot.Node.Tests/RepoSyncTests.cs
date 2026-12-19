@@ -54,7 +54,7 @@ public sealed class RepoSyncTests : IDisposable
         }
 
         /// <summary>A repo whose git says it is on <paramref name="branch"/> with these counts; fetch and (if asked) the fast-forward work.</summary>
-        public void Repo(string path, string branch = "main", bool dirty = false, int ahead = 0, int behind = 0, bool upstream = true, bool fetches = true, bool merges = true)
+        public void Repo(string path, string branch = "main", bool dirty = false, int ahead = 0, int behind = 0, bool upstream = true, bool fetches = true, bool merges = true, bool untrackedOnly = false, string? mergeError = null)
         {
             Say(path, "fetch -p --all", fetches ? "" : "fatal: unable to access 'https://github.com/': Could not resolve host", fetches ? 0 : 128);
             Say(path, "worktree list --porcelain", $"worktree {path.Replace('\\', '/')}\nHEAD aaaa\nbranch refs/heads/{branch}\n");
@@ -62,9 +62,11 @@ public sealed class RepoSyncTests : IDisposable
             {
                 Say(path, "symbolic-ref --short refs/remotes/origin/HEAD", "origin/main\n");
             }
-            Say(path, "status --porcelain -- . :(exclude).claude/worktrees", dirty ? " M a.cs\n" : "");
+            // RepoWatch reads the plain status (untracked files count, the Repos page shows them); RepoSync the tracked-only form.
+            Say(path, "status --porcelain -- . :(exclude).claude/worktrees", dirty ? " M a.cs\n" : untrackedOnly ? "?? .claude/stray.patch\n" : "");
+            Say(path, "status --porcelain --untracked-files=no -- . :(exclude).claude/worktrees", dirty ? " M a.cs\n" : "");
             Say(path, "rev-list --left-right --count origin/main...HEAD", $"{behind}\t{ahead}\n");
-            Say(path, "merge --ff-only origin/main", merges ? "Fast-forward\n" : "fatal: Not possible to fast-forward, aborting.", merges ? 0 : 128);
+            Say(path, "merge --ff-only origin/main", merges ? "Fast-forward\n" : mergeError ?? "fatal: Not possible to fast-forward, aborting.", merges ? 0 : 128);
         }
     }
 
@@ -103,7 +105,7 @@ public sealed class RepoSyncTests : IDisposable
         (Of("updated").Status, Of("updated").Detail).ShouldBe((RepoSyncStatus.Updated, "main took 3 commits from origin/main"));
         Of("current").Status.ShouldBe(RepoSyncStatus.Current);
         Of("current").Detail.ShouldContain("2 ahead");
-        (Of("dirty").Status, Of("dirty").Detail).ShouldBe((RepoSyncStatus.Skipped, "the main checkout has uncommitted changes"));
+        (Of("dirty").Status, Of("dirty").Detail).ShouldBe((RepoSyncStatus.Skipped, "the main checkout has uncommitted changes to tracked files"));
         (Of("offbranch").Status, Of("offbranch").Detail).ShouldBe((RepoSyncStatus.Skipped, "the main checkout is on feature/x, not main"));
         (Of("diverged").Status, Of("diverged").Detail).ShouldBe((RepoSyncStatus.Skipped, "main has diverged from origin/main (1 ahead, 4 behind)"));
         Of("noupstream").Status.ShouldBe(RepoSyncStatus.Skipped);
@@ -121,6 +123,30 @@ public sealed class RepoSyncTests : IDisposable
 
         // The repo status was read again after it.
         github.OpenPrCalls.ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task AnUntrackedFileDoesNotHoldACheckoutBackAndARefusedFastForwardKeepsGitsWholeReasonOnOneLine()
+    {
+        var git = new ScriptedGit();
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        var stray = Clone("stray");
+        var refused = Clone("refused");
+        state.PutFlight(Flight("F1", "stray", stray));
+        state.PutFlight(Flight("F2", "refused", refused));
+        git.Repo(stray, behind: 2, untrackedOnly: true);
+        git.Repo(refused, behind: 1, merges: false, untrackedOnly: true,
+            mergeError: "error: The following untracked working tree files would be overwritten by merge:\n\t.claude/stray.patch\n\tdocs/x.md\nPlease move or remove them before you merge.\nAborting\n");
+        var (sync, _) = Sync(git, new FakeGitHub(), state, _root);
+
+        var outcomes = await sync.SyncAsync(Ct);
+
+        var updated = outcomes.Single(o => o.Name == "stray");
+        (updated.Status, updated.Detail).ShouldBe((RepoSyncStatus.Updated, "main took 2 commits from origin/main"));
+        var failed = outcomes.Single(o => o.Name == "refused");
+        failed.Status.ShouldBe(RepoSyncStatus.Failed);
+        failed.Detail.ShouldBe("git merge --ff-only origin/main failed: error: The following untracked working tree files would be overwritten by merge: .claude/stray.patch docs/x.md Please move or remove them before you merge. Aborting");
+        failed.Detail.ShouldNotContain('\n');
     }
 
     [Fact]

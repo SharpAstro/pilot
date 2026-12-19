@@ -2637,7 +2637,7 @@ public sealed class LegCommanderTests1 : LegCommanderTestsBase
         (await Leg(Verbs.StartLeg, "flight/TIA1/parser")).Ok.ShouldBeTrue();
 
         var card = _state.Cards(openOnly: true).Single(c => c.Kind == LegCommander.SiblingBehindKind);
-        card.Detail.ShouldBe($"DIR.Lib is 2 commits behind its origin and was not pulled (the main checkout has uncommitted changes): git -C {Path.Combine(_root, "DIR.Lib")} pull --ff-only");
+        card.Detail.ShouldBe($"DIR.Lib is 2 commits behind its origin and was not pulled (the main checkout has uncommitted changes to tracked files): git -C {Path.Combine(_root, "DIR.Lib")} pull --ff-only");
         File.Exists(Path.Combine(_root, "DIR.Lib", "wip.txt")).ShouldBeTrue();
     }
 

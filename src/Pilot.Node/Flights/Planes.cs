@@ -559,9 +559,19 @@ public sealed partial class Planes(IGit git, RemovalQueue? queue = null)
     /// Whether <paramref name="path"/> holds changes not committed; null when git cannot say. For a main checkout,
     /// <paramref name="withoutPlanes"/> leaves out <c>.claude/worktrees</c>, which holds the planes and is no change of its own.
     /// </summary>
-    public async Task<bool?> IsDirtyAsync(string path, CancellationToken cancellationToken, bool withoutPlanes = false)
+    public async Task<bool?> IsDirtyAsync(string path, CancellationToken cancellationToken, bool withoutPlanes = false, bool trackedOnly = false)
     {
-        var status = await git.RunAsync(withoutPlanes ? ["status", "--porcelain", "--", ".", ":(exclude).claude/worktrees"] : ["status", "--porcelain"], path, cancellationToken);
+        // trackedOnly leaves untracked files out: git itself refuses a fast-forward that would overwrite one.
+        List<string> args = ["status", "--porcelain"];
+        if (trackedOnly)
+        {
+            args.Add("--untracked-files=no");
+        }
+        if (withoutPlanes)
+        {
+            args.AddRange(["--", ".", ":(exclude).claude/worktrees"]);
+        }
+        var status = await git.RunAsync(args, path, cancellationToken);
         return status.Ok ? status.Output.Trim().Length > 0 : null;
     }
 
