@@ -220,7 +220,7 @@ public static class FleetChoice
         }
         if (unreachable.Count > 0)
         {
-            clauses.Add($"move it again once {string.Join(", ", unreachable)} answers");
+            clauses.Add($"try again once {string.Join(", ", unreachable)} answers");
         }
         if (noCheckout.Count > 0)
         {

@@ -25,6 +25,9 @@ internal sealed class AskedPeer(IFleetPeer inner) : IFleetPeer
 {
     public PeerMood Mood { get; set; } = PeerMood.Silent;
 
+    /// <summary>What a silent peer's failed read says.</summary>
+    public string Error { get; set; } = "Unable to connect to the remote server";
+
     public int NodeCalls { get; private set; }
 
     private readonly List<(int Count, TaskCompletionSource Done)> _reached = [];
@@ -61,7 +64,7 @@ internal sealed class AskedPeer(IFleetPeer inner) : IFleetPeer
                 waiter.Done.TrySetResult();
             }
         }
-        return Mood == PeerMood.Silent ? Task.FromException<NodeInfo>(new WebSocketException("Unable to connect to the remote server")) : inner.NodeAsync(cancellationToken);
+        return Mood == PeerMood.Silent ? Task.FromException<NodeInfo>(new WebSocketException(Error)) : inner.NodeAsync(cancellationToken);
     }
 
     public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) =>
@@ -202,7 +205,7 @@ public sealed class AwayPeerAskTests : FlightMoveTestsBase
 
         refused.Ok.ShouldBeFalse();
         refused.Error.ShouldNotBeNull().ShouldContain("DE1: unreachable since 2026-12-19 12:00 UTC, last asked 2026-12-19 13:01 UTC (Unable to connect to the remote server)");
-        refused.Error.ShouldContain("move it again once DE1 answers");
+        refused.Error.ShouldContain("try again once DE1 answers");
         refused.Error.ShouldNotContain("maintenance");
         refused.Error.ShouldNotContain("accept-fleet-flights");
         refused.Error.ShouldNotContain("Connect again");

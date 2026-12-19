@@ -143,7 +143,7 @@ public sealed class FleetRoutingTests : IDisposable
         result.Error.ShouldBe("SE1 is in maintenance: it takes no new flights, and no node of the fleet takes it either: "
             + "AA1: in maintenance; BB1: not willing (accept-fleet-flights is off); CC1: unreachable (connection refused); DD1 refused the held grant: Connect again; "
             + $"EE1: no grant; FF1: no checkout of {GitHub}. "
-            + $"Connect again to DD1; take AA1 out of maintenance; turn accept-fleet-flights on for BB1; move it again once CC1 answers; clone {GitHub} on FF1.");
+            + $"Connect again to DD1; take AA1 out of maintenance; turn accept-fleet-flights on for BB1; try again once CC1 answers; clone {GitHub} on FF1.");
         foreach (var peer in _fleet.Peers.Cast<FakePeer>())
         {
             peer.Sent.ShouldBeEmpty();

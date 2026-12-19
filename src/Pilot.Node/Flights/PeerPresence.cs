@@ -8,8 +8,9 @@ namespace Pilot.Node.Flights;
 
 /// <summary>
 /// Which peers have stopped answering (PIL1312). Per peer name: since when it has failed, with no answer between. A peer failing for longer
-/// than <c>stale-unreachable-hours</c> is away: every call on it is skipped at once, with no network attempt (<see cref="PresenceFleet"/>), until
-/// <see cref="PeerProbe"/> gets an answer. The node says so once when a peer goes away and once when it answers again, never on every read.
+/// than <c>stale-unreachable-hours</c> is away: every call on it is skipped at once, with no network attempt (<see cref="PresenceFleet"/>) by the loops, until
+/// <see cref="PeerProbe"/> gets an answer: it asks on a network change and then every 10 minutes. A command a person waits on (a move by hand, a
+/// create-flight route, a follow-up flight) asks an away peer once itself (<see cref="IFleet.PeersAsking"/>) before judging it. The node says so once when a peer goes away and once when it answers again, never on every read.
 /// </summary>
 /// <param name="time">The clock the bound runs on.</param>
 /// <param name="bound">How long a peer may fail before it is away; read at each ask, so a changed setting counts at once. The node gives it
@@ -133,7 +134,7 @@ public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action
         }
         if (title is not null)
         {
-            said?.Invoke(PeerAway.Kind, title, "Every read, the PR stream and a recheck leave it out without asking; a probe asks it every 10 minutes and its first answer makes it a peer again.");
+            said?.Invoke(PeerAway.Kind, title, "Every read, the PR stream and a recheck leave it out without asking; a probe asks it every 10 minutes and at once on a network change, a command a person waits on asks it once, and its first answer makes it a peer again.");
         }
         return true;
     }
@@ -355,7 +356,7 @@ public sealed class NetworkWakeSignal : IWakeSignal
 /// A wake signal (#1890) asks them at once, and while one stays away again after each <see cref="Settle"/> step, since the network may not be up at the
 /// first instant; a burst of signals gives one probe. Every wait is the timer or the signal, with the stopping token.
 /// </summary>
-public sealed class PeerProbe(PresenceFleet fleet, TimeProvider time, IWakeSignal? wake = null) : BackgroundService
+public sealed class PeerProbe(PresenceFleet fleet, TimeProvider time, IWakeSignal? wake = null, Action<string>? log = null) : BackgroundService
 {
     /// <summary>How often an away peer is tried.</summary>
     public TimeSpan Every { get; init; } = TimeSpan.FromMinutes(10);
@@ -367,7 +368,17 @@ public sealed class PeerProbe(PresenceFleet fleet, TimeProvider time, IWakeSigna
     {
         // One slot: signals that arrive while one is pending coalesce.
         var signals = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
-        using var subscription = wake?.Subscribe(() => signals.Writer.TryWrite(true));
+        IDisposable? subscription = null;
+        try
+        {
+            subscription = wake?.Subscribe(() => signals.Writer.TryWrite(true));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // A platform that cannot watch the network (a restricted container) keeps the timer alone; the node must not stop for a faster probe.
+            log?.Invoke($"PeerProbe cannot watch the network, probing on the timer only: {ex.Message}");
+        }
+        using var _ = subscription;
         var wait = Every;
         var step = -1;
         try

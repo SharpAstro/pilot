@@ -135,8 +135,9 @@ public sealed class PeerProbeWakeTests
         var wake = new FakeWake();
         var (peer, rig, probe) = Rig(wake);
         await probe.StartAsync(Ct);
-        wake.Subscribed.ShouldBeTrue();
+        // StartAsync returns before ExecuteAsync runs on the pool: the loop is at its first wait only once it has subscribed.
         await rig.Clock.WhenWaiting(1).WaitAsync(TimeSpan.FromSeconds(3), Ct);
+        wake.Subscribed.ShouldBeTrue();
         var before = peer.NodeCalls;
 
         rig.Clock.Advance(probe.Every - Ms);
@@ -144,5 +145,28 @@ public sealed class PeerProbeWakeTests
 
         await probe.StopAsync(Ct);
         wake.Subscribed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_failed_probe_keeps_the_error_and_the_time_and_logs_only_a_changed_error()
+    {
+        var (peer, rig, probe) = Rig(new FakeWake());
+        peer.Error = "Connection refused";
+        await probe.ProbeAsync(Ct);
+        var logged = rig.Logged.Count;
+        logged.ShouldBe(1);
+        var first = rig.Presence.FailureOf("LE1").ShouldNotBeNull();
+        first.Error.ShouldBe("Connection refused");
+
+        rig.Clock.Advance(TimeSpan.FromMinutes(10));
+        await probe.ProbeAsync(Ct);
+        rig.Logged.Count.ShouldBe(logged, "the same error again adds no line");
+        var second = rig.Presence.FailureOf("LE1").ShouldNotBeNull();
+        second.LastAsked.ShouldBeGreaterThan(first.LastAsked);
+
+        peer.Error = "No route to host";
+        await probe.ProbeAsync(Ct);
+        rig.Logged.Count.ShouldBe(logged + 1, "another error adds exactly one line");
+        rig.Logged[^1].ShouldContain("No route to host");
     }
 }
