@@ -153,6 +153,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>offHoldAt</c> on a flight (#1940): nullable, and an older node that drops it only counts a released hold's quiet time from its start again, so the holding-timeout card may ring early once; nothing breaks.
     /// Not bumped for <c>repo</c> on a peer wait (#1978): nullable, and an older node that drops it asks GitHub in the held flight's repo, as it did.
     /// Not bumped for <c>plannerAsks</c> on a flight (#1929): nullable, and an older node that drops it only replaces the planner again, as it did before.
+    /// Not bumped for <c>fixThreadsSaid</c> on a PR review row (pilot #1970): nullable, and an older node that drops it only says a reply to a live fixer once more.
     /// </remarks>
     public const int StoreContract = 18;
 

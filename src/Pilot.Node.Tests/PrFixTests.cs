@@ -89,8 +89,12 @@ public abstract class PrFixTestsBase : IDisposable
         _reviews = new PrReviews(_state, _workers, _github, git, new Planes(git), new RepoCatalog(_state, _options), _options, _clock)
         {
             SelfFinishGrace = TimeSpan.FromMilliseconds(1),
+            ThreadReadEvery = ThreadEvery,
         };
     }
+
+    /// <summary>How often the node under test reads a working fixer's review threads: every look, unless a class says otherwise (pilot #1970).</summary>
+    private protected virtual TimeSpan ThreadEvery => TimeSpan.Zero;
 
     private protected string Roots => Path.Combine(_root, "repos");
 

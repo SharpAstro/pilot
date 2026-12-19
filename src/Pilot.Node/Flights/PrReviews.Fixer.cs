@@ -750,12 +750,13 @@ public sealed partial class PrReviews
             FixCarriedPatchBase = (Of(pr) ?? review).FixCarriedPatchBase,
         };
         string job;
+        IReadOnlyList<FindingThread> threads = [];
         var counting = new object();
         Slots.Begin("fix-pr:" + fixer, counting, fixer, null, AdmissionRole.Fixer, Models.Model(RoleModels.Worker));
         try
         {
             var rebootRead = RebootFileOfPr(fixing, "fixer");
-            var threads = await ThreadsOfAsync(fixing, clone, cancellationToken);
+            threads = await ThreadsOfAsync(fixing, clone, cancellationToken);
             job = ReadOnStart(rebootRead, await workers.StartAsync(new WorkerStart(fixer, clone, plane,
                 Briefs.FixPr(fixing, branch, CiShape.Of(worktree), rebootRead is { } rf ? (RebootPrep.ReadPathOf(rf.File), rf.Text) : null, threads),
                 Models.Model(RoleModels.Worker), Models.Effort(RoleModels.Worker), Reason: SessionStartReasons.PrFix, Pr: pr.Number), cancellationToken));
@@ -770,7 +771,7 @@ public sealed partial class PrReviews
             Slots.End("fix-pr:" + fixer, counting);
         }
         // The conflict fixer's wait card (it could not resolve it) rings again if this one ends without a push too.
-        var started = fixing with { FixerJob = job, FixCarriedPatch = null, FixCarriedPatchBase = null, Raised = conflict ? [.. fixing.Raised.Where(k => k != WaitKind)] : fixing.Raised };
+        var started = fixing with { FixerJob = job, FixThreadsSaid = [.. ThreadKeys(threads)], FixCarriedPatch = null, FixCarriedPatchBase = null, Raised = conflict ? [.. fixing.Raised.Where(k => k != WaitKind)] : fixing.Raised };
         state.PutPrReview(started);
         if (review.Verdict != "changes")
         {

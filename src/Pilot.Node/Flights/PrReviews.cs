@@ -127,7 +127,11 @@ public sealed partial class PrReviews(
     /// <summary>How often it looks for reviews whose card has closed.</summary>
     public TimeSpan Interval { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>How often a working fixer's review threads are read for replies and resolutions to relay (pilot #1970); zero reads at every look.</summary>
+    public TimeSpan ThreadReadEvery { get; init; } = TimeSpan.FromMinutes(1);
+
     /// <summary>How long a PR holding only a long-lived Merge card goes between GitHub reads of its state.</summary>
+
     public TimeSpan MergeReadEvery { get; init; } = TimeSpan.FromMinutes(5);
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Cards, DateTimeOffset At)> _mergeRead = new(StringComparer.Ordinal);
