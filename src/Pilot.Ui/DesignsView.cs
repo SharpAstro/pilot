@@ -324,7 +324,10 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
 
     // What the players were made for: the design, version, the version's prototype hash, the font and the document's frames, so a re-read of the same version keeps the
     // screen each frame is on.
-    private (string Id, int? Version, string? Sha, string Font, string Frames)? _playerFor;
+    private (string Id, int? Version, string? Sha, string Font, string Frames, string? Folder)? _playerFor;
+
+    // The pictures of the version on show, decoded once for the page and shared by every frame's player and the pointing copy; null with no folder (images draw as placeholders).
+    private PrototypeAssets? _assets;
 
     // The prototype of the version on show, for the size a frame with no size of its own is played at.
     private PrototypeDocument? _document;
@@ -379,6 +382,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         _plays.Clear();
         _playerFor = null;
         _document = null;
+        _assets = null;
         _pointing = false;
         Chat.AttachScreen(null);
     }
@@ -396,12 +400,13 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             .FirstOrDefault(n => DesignTerminals.TryParse(n, out _, out _)) ?? "80x24";
         var sha = page.Detail.Versions.FirstOrDefault(v => v.Number == page.Version)?.PrototypeSha256 ?? (page.Version == page.Detail.Row.Current ? page.Detail.Row.PrototypeSha256 : null);
         var frames = string.Join('|', notebook.Cells.SelectMany((c, i) => c.Frames.Select((f, j) => $"{i}.{j}:{f.Id}:{f.Size}")));
-        var key = (page.Detail.Row.Id, page.Version, sha, FontPath ?? "", frames);
+        var key = (page.Detail.Row.Id, page.Version, sha, FontPath ?? "", frames, page.Folder);
         if (_playerFor == key)
         {
             return;
         }
         _playerFor = key;
+        _assets = page.Folder is { Length: > 0 } folder ? new PrototypeAssets(folder) : null;
         _plays.Clear();
         for (var i = 0; i < notebook.Cells.Count; i++)
         {
@@ -412,7 +417,9 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
                 {
                     continue;
                 }
-                var real = new PrototypePlayer<TSurface>(Renderer, document, Prototype.DefaultTheme, FontPath ?? "");
+                var real = new PrototypePlayer<TSurface>(Renderer, document, Prototype.DefaultTheme, FontPath ?? "") { Assets = _assets };
+                // The player draws on the window's Ui, so an animated picture's IsMoving (and the motion clock it reads) is the one SdlVulkan's loop paces by.
+                ShareUiContext(real);
                 real.Goto(frame.Id);
                 var own = OwnFrameSize(i, j);
                 var size = own?.Size ?? frame.Size;
@@ -759,7 +766,8 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
     private PrototypePlayer<TSurface> PointingOf(PrototypePlayer<TSurface> real)
     {
         var copy = real.Document with { Screens = [.. real.Document.Screens.Select(s => s with { Root = Naming(s.Root) })] };
-        var player = new PrototypePlayer<TSurface>(Renderer, copy, Prototype.DefaultTheme, FontPath ?? "") { Target = real.Target };
+        var player = new PrototypePlayer<TSurface>(Renderer, copy, Prototype.DefaultTheme, FontPath ?? "") { Target = real.Target, Assets = real.Assets };
+        ShareUiContext(player);
         player.Goto(real.CurrentScreen.Id);
         player.State.Changed += () =>
         {
@@ -845,11 +853,10 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
             framed = FittedFrame(rect, play.Shown.DesignSize);
             if (framed is { } fitted)
             {
-                // The prototype is drawn only inside its frame: a screen made wider than the frame (a fixed-width row, a label near the right edge) is cut, not painted over the chat and notes.
+                // The prototype is drawn only inside its frame: DIR.Lib's player clips to its fitted rect (SharpAstro/DIR.Lib#271), so a screen made wider than the frame
+                // (a fixed-width row, a label near the right edge) is cut there, not painted over the chat and notes. The page adds no clip of its own around it.
                 _frameRects[(cell, frame)] = fitted;
-                Renderer.PushClip(ClipOf(fitted));
                 play.Shown.Render(fitted);
-                Renderer.PopClip();
             }
         }
         if (framed is { Width: > 0f } border)
