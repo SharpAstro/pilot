@@ -19,6 +19,7 @@ public static class DesignPaths
         !path.Contains("..", StringComparison.Ordinal) && !path.StartsWith('/') && !path.Contains('\\')
         && (path is "prototype.json" or DesignDocument.FileName or "NOTES.md"
             || DesignFiles.IsScreenPath(path)
+            || DesignFiles.IsArtPath(path)
             || path.StartsWith(RendersFolder + "/", StringComparison.Ordinal) && path.EndsWith(".png", StringComparison.Ordinal) && path.IndexOf('/', RendersFolder.Length + 1) < 0);
 
     /// <summary>The folder of version <paramref name="number"/> of the design <paramref name="detail"/> describes, or null when the design's folder is not given.</summary>
