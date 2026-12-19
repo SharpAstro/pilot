@@ -91,6 +91,7 @@ internal static class CardKindCatalog
         new("worker-told-job", "Handled", [Watch], "LegWatchTests.AnIdleWorkerWithAnEndedUntoldJobIsToldItAndNeitherNudgedNorRung"),
         new("untouched-findings", "Handled", ["Flights/LegCommander.UntouchedFindings.cs"], "UntouchedFindingsTests.TheSecondFinishAtTheSameHeadWithAReportGoesThroughWithAHandledCard"),
         new("worker-compacted","Handled", [Watch], "LegWatchTests.AnIdleWorkerAtNinetyFivePercentIsCompactedAndNotNudged"),
+        new("worker-wait-rung", "Handled", [Watch], "RungWaitHoldsIdleTests.AnOpenWaitingRingHoldsTheStallRingPastTheNudgesAndSaysSoOnce"),
         new("worker-wait-settled", "Handled", [Watch], "SettledWorkerWaitTests.ASettledWaitReadIdleIsNotNudgedRungOrInvestigatedAndSaysSoOnce"),
         new("worker-waiting-job", "Handled", [Watch], "LegWatchTests.AnIdleWorkerWaitingOnAJobOfItsOwnRaisesNoRingAndOneHandledLineSayingSo"),
         new("worker-replaced", "Handled", [Watch], "LegWatchTests.AnIdleWorkerStillFullAfterItsCompactionIsReplacedByAGoAroundAndAReplacementThatFillsAgainRings"),

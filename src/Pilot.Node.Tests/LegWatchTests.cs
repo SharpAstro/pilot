@@ -2081,6 +2081,10 @@ public sealed class LegWatchTests
         await _watch.LookAsync(Ct);
         SummaryMatchesChoices(Open().Single(c => c.Kind == LegWatch.Failed));
 
+        // The worker's earlier wait ends when it works again (its open waiting ring would hold the stall ring, PIL1988).
+        Worker(SessionState.Working);
+        await _watch.LookAsync(Ct);
+
         // An idle worker, nudged twice, then rung for: Nudge is offered and named.
         Worker(SessionState.Idle, lastResponse: _time.GetUtcNow());
         foreach (var _ in Enumerable.Range(0, 3))

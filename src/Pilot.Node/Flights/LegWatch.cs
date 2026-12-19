@@ -54,6 +54,9 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// <summary>The Handled line of a worker read idle while the wait an investigator settled still holds: it is neither nudged nor rung (PIL1981).</summary>
     public const string SettledWaitHeld = "worker-wait-settled";
 
+    /// <summary>The Handled line saying a stalled worker is not rung as stuck while its own worker-waiting ring is open (PIL1988).</summary>
+    public const string WaitRungHeld = "worker-wait-rung";
+
     /// <summary>The tail of the Idle ring's title when the node could not tell a worker how its check rerun ended; the Failed case reads it to ring once.</summary>
     private const string CheckEndNotToldTitle = "its worker cannot be told its checks ended";
 
@@ -1057,6 +1060,11 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             // the go-around's reason (TIA1241's domain-instruments, SE1 2026-10-25: rung as nudged to no avail while it
             // answered each nudge, under the last worker's stall).
             // Each nudge counted as answered when a turn ended after it and before the next: the last one by the response now.
+            // An open worker-waiting ring of this very worker holds the stall ring: the nudges went, the wait's own card says it (PIL1988).
+            if (NoteWaitRungHeld(leg, worker))
+            {
+                return;
+            }
             // A stall an investigator settled (or a person dismissed) for this very worker's last turn holds: no plane read, no ring (PIL1988).
             if (HeldStallOf(leg, worker, now))
             {
@@ -1086,7 +1094,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         {
             state.RaiseCard(CardBin.Handled, "worker-nudged", Subject(leg), $"{leg.Flight}'s worker went idle and was nudged", $"nudge {nudges + 1} of {MaxNudges}; the leg is unfinished ({PlaneState(leg)})");
         }
-        else
+        else if (!NoteWaitRungHeld(leg, worker))
         {
             Ring(leg, Idle, $"{leg.Flight} is stuck: its worker stopped and cannot be nudged", $"no turn for {Ago(now, since)}, {PlaneState(leg)}; {LastEnd(worker)}{RoomLead(worker)}the node tried to nudge it: {result.Error ?? "no reason given"}", worker, cause: StallCause(worker));
         }
@@ -2769,6 +2777,39 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
 
     /// <summary>The start every <see cref="WaitCause"/> of this worker shares, whatever it waits on or since when.</summary>
     internal static string WaitCausePrefix(SessionRow worker) => $"worker {worker.Id} waiting since ";
+
+    /// <summary>Open waiting cards whose held stall ring was already said on a Handled line.</summary>
+    private readonly HashSet<string> _waitRungNoted = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The newest open card (any bin) of kind waiting about this leg whose cause names this very worker row's wait; an earlier worker row's
+    /// wait holds nothing.
+    /// </summary>
+    private CardRow? OpenWaitRingOf(LegRow leg, SessionRow worker)
+    {
+        var prefix = WaitCausePrefix(worker);
+        var subject = Subject(leg);
+        return state.Cards()
+            .Where(c => c.Kind == Waiting && c.Subject == subject && c.ClosedAt is null
+                && c.Cause is { } cause && cause.StartsWith(prefix, StringComparison.Ordinal))
+            .OrderByDescending(c => c.At)
+            .FirstOrDefault();
+    }
+
+    /// <summary>True when an open worker-waiting ring holds the stall ring; says so once per card on a Handled line.</summary>
+    private bool NoteWaitRungHeld(LegRow leg, SessionRow worker)
+    {
+        if (OpenWaitRingOf(leg, worker) is not { } open)
+        {
+            return false;
+        }
+        if (_waitRungNoted.Add(open.Id))
+        {
+            state.RaiseCard(CardBin.Handled, WaitRungHeld, Subject(leg), $"{leg.Flight}'s worker still waits as {open.Id} rings",
+                $"idle because it still waits on card {open.Id}; it is not rung as stuck while that ring is open");
+        }
+        return true;
+    }
 
     /// <summary>Settled cards whose held idle worker was already said on a Handled line.</summary>
     private readonly HashSet<string> _settledIdleNoted = new(StringComparer.Ordinal);
