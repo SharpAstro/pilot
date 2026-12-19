@@ -23,9 +23,10 @@ internal readonly record struct OwnJobWait(bool Open, DateTimeOffset? Spoken)
     /// <c>Gone</c> also holds a session someone stopped from outside while its job is open: the job's end resumes any ended session, the job has
     /// a timeout, and once it has ended the idle clock starts from <see cref="Spoken"/>.
     /// </summary>
-    internal static OwnJobWait Of(NodeState state, SessionRow row, LegRow? leg = null)
+    internal static OwnJobWait Of(NodeState state, SessionRow row, LegRow? leg = null, bool failedCounts = false)
     {
-        if (row.State == SessionState.Failed)
+        // failedCounts: a worker that died with a job of its own open (#1903) still waits on it, as the job's end wakes the leg; a PR fixer does not.
+        if (row.State == SessionState.Failed && !failedCounts)
         {
             return new OwnJobWait(false, null);
         }

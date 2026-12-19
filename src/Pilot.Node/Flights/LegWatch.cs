@@ -1401,7 +1401,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// </summary>
     internal IdleCause ClassifyIdle(LegRow leg, SessionRow worker)
     {
-        if (OwnJobsWait(worker, leg).Open || HasBackgroundTask(worker))
+        if (OwnJobWait.Of(state, worker, leg, failedCounts: true).Open || HasBackgroundTask(worker))
         {
             return IdleCause.OwnJob;
         }
