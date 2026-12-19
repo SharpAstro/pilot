@@ -89,6 +89,12 @@ internal static class DecisionSources
             Verbs.Merge => "Merge as it is",
             _ => command.Verb,
         };
+        if (command.Verb == Verbs.FinishLeg)
+        {
+            var leg = command.Target.StartsWith("flight/", StringComparison.Ordinal) ? command.Target["flight/".Length..] : command.Target;
+            return $"{what} over {command.Target} is the person's call: the leg-failed card has no button for it. At the person's word in this turn, quote it as --why: `mcp__pilot__leg_finish accepted --leg {leg} --why \"<their words>\"`; otherwise the person runs `pilot leg finish accepted \"<why>\" --leg {leg}`";
+        }
+
         return $"{what} over {command.Target} is the person's call: leave the card for them";
     }
 
