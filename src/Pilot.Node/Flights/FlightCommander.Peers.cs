@@ -131,7 +131,7 @@ public sealed partial class FlightCommander
         {
             return row.MovedTo is null && row.FoldedInto is null;
         }
-        return row.PullRequest is not null && github is not null && await MergedOnGitHubAsync(flight, row, cancellationToken);
+        return row.PullRequest is not null && github is not null && await MergedOnGitHubAsync(WaitRepoPath(flight, new PeerConnection { Code = code, Node = node, Since = time.GetUtcNow(), Repo = row.Repo }), row, cancellationToken);
     }
 
     /// <summary>Flight <paramref name="code"/> as the peer named <paramref name="node"/> lists it, whatever repo it is of, and why that peer could not be read.</summary>
