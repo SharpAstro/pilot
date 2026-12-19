@@ -1900,7 +1900,19 @@ internal sealed class PilotChrome<TSurface>
         Sessions.EmojiFontPath = Home.EmojiFontPath = Flights.EmojiFontPath = Repos.EmojiFontPath = PullRequests.EmojiFontPath = emoji;
         Jobs.EmojiFontPath = Fleet.EmojiFontPath = Settings.EmojiFontPath = Chat.EmojiFontPath = Ideas.EmojiFontPath = emoji;
         Spend.EmojiFontPath = NotificationsPage.EmojiFontPath = Designs.EmojiFontPath = More.EmojiFontPath = emoji;
+        // The symbols the UI face lacks (PIL1966) come from the emoji face by coverage, on every widget the chrome holds, those that take only a FontPath included.
+        var fallback = WindowFonts.Resolver(FontPath, emoji);
+        foreach (var widget in AllWidgets)
+        {
+            widget.FontFallback = fallback;
+        }
     }
+
+    private IEnumerable<PixelWidgetBase<TSurface>> AllWidgets =>
+    [
+        Sessions, Home, Flights, Repos, PullRequests, Jobs, Fleet, Settings, Cards, Chat, Ideas, Spend, NotificationsPage, Designs,
+        Tooltips, NotificationsLayer, Rail, More, Viewer, Nav,
+    ];
 
     /// <summary>The pointer, so the rail resolves its own hover.</summary>
     public (float X, float Y)? Pointer { get; set; }
