@@ -1044,8 +1044,14 @@ or closed starts the branch again from the default branch and opens a new PR. So
 code, the way any change does, and the owner merges it. The issue's block links the version's commit, which GitHub keeps once the
 PR is gone (the PR's own ref holds it), and its meta line names that commit and folder, where another node reads the files. A
 version over the size limits below is not written: its line says so (`DesignSyncText.Oversized`), and a smaller version published
-after it is sent while the big one is passed over. Until pilot#1782 a version went to an orphan branch `design/<issue>`; another
-node still reads a design published then from that branch.
+after it is sent while the big one is passed over. Before pilot#1782 a version went to an orphan branch `design/<issue>`, and
+one left there is moved once by hand (pilot#1786) in three steps. First, a PR commits the branch's files unchanged to
+`docs/designs/<issue>/` and nothing else. Second, once it merges, the issue's block links each render as
+`https://github.com/<owner>/<repo>/blob/<merge sha>/docs/designs/<issue>/renders/<x>.png?raw=true` and its meta line gains the
+keys `commit` (the merge sha) and `folder` (`docs/designs/<issue>`), as SharpAstro/tianwen#1640's block shows. Third, the
+branch is deleted. Another node still reads a design whose meta line names no commit from its branch, so that fallback stays
+for any such branch that turns up. tianwen's `design/1640` moved in SharpAstro/tianwen#2712, and pdf-viewer's `design/530`
+moves by DrawboardLtd/vulkan-pdf-viewer#688.
 
 **Where a built design lives (PIL1208).** When a flight builds a version, the node commits that version's files under
 `docs/designs/<issue>/` in the flight's repo as well, so they land with the flight whether or not the design's PR has merged.
