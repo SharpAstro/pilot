@@ -19,6 +19,8 @@ public sealed class LightPagesTests
     [
         "home", "sessions", "jobs", "fleet", "settings", "repos", "spend", "cards panel", PageTextOverlapTests.CardDetailPage,
         PageTextOverlapTests.NotificationsPage, "wizard repos", "wizard issues",
+        "flights table", "flights canvas", "flight page", "pull requests", "chat", "transcript", PageTextOverlapTests.IdeasPage, "designs", "design page",
+        PageTextOverlapTests.DesignPageNoVersion,
     ];
 
     private static readonly string[] States = ["sample", "long"];
@@ -95,13 +97,26 @@ public sealed class LightPagesTests
         var ctx = new PixelMeasureContext<RgbaImage>(prepared.Renderer, SessionsCapture.FontPath, dpi);
         var arranged = Layout.Engine.Arrange(prepared.Tree, prepared.Rect, ctx);
         var offs = new List<(int Depth, bool Off)>();
+        var scrolls = new Stack<(int Depth, Rect<float> Viewport)>();
         for (var i = 0; i < arranged.Length; i++)
         {
             var (node, depth) = (arranged[i].Node, arranged[i].Depth);
             offs.RemoveAll(o => o.Depth >= depth);
             var off = (offs.Count > 0 && offs[^1].Off) || node.DisabledReason is not null;
             offs.Add((depth, off));
-            if (off || node is not Layout.Node.Leaf { Content: Layout.Content.Text { Value.Length: > 0 } text } || text.Value.Trim().Length == 0)
+            // A row scrolled out of its scroll's viewport is not drawn: only text that shows is held to the contrast.
+            while (scrolls.Count > 0 && scrolls.Peek().Depth >= depth)
+            {
+                scrolls.Pop();
+            }
+            if (node.Scroll is not null)
+            {
+                scrolls.Push((depth, arranged[i].Bounds));
+            }
+            var outOfView = node is Layout.Node.Leaf && scrolls.Count > 0 && (arranged[i].Bounds is var lb) &&
+                (lb.Y + lb.Height <= scrolls.Peek().Viewport.Y || lb.Y >= scrolls.Peek().Viewport.Y + scrolls.Peek().Viewport.Height ||
+                 lb.X + lb.Width <= scrolls.Peek().Viewport.X || lb.X >= scrolls.Peek().Viewport.X + scrolls.Peek().Viewport.Width);
+            if (off || outOfView || node is not Layout.Node.Leaf { Content: Layout.Content.Text { Value.Length: > 0 } text } || text.Value.Trim().Length == 0)
             {
                 continue;
             }
