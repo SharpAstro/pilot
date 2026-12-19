@@ -456,19 +456,52 @@ public sealed partial class GhCli
 
     public Task<IReadOnlyList<PrComment>> PrCommentsAsync(string repoPath, int number, CancellationToken cancellationToken) => CommentsAsync("pr", repoPath, number, cancellationToken);
 
-    internal const string ReviewThreadsQuery = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{id path line originalLine isResolved resolvedBy{login} comments(first:50){nodes{databaseId body createdAt author{login} pullRequestReview{databaseId}}}}}}}}";
+    internal const string ReviewThreadsQuery = "query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id path line originalLine isResolved resolvedBy{login} comments(first:50){nodes{databaseId body createdAt author{login} pullRequestReview{databaseId}}}}}}}}";
 
     public async Task<IReadOnlyList<ReviewThread>?> ReviewThreadsAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
-        var (exit, output, error) = await GhAsync(
-            ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", $"number={number.ToString(System.Globalization.CultureInfo.InvariantCulture)}", "-f", $"query={ReviewThreadsQuery}"],
-            repoPath, cancellationToken);
-        if (exit != 0)
+        // Pages of 100 threads, followed to the end (at most 20 pages), so a PR with many threads is read whole.
+        var all = new List<ReviewThread>();
+        string? after = null;
+        for (var page = 0; page < 20; page++)
         {
-            var said = (error.Trim().Length > 0 ? error : output).Trim();
-            throw await FailedAsync($"gh could not read the review threads of #{number}: {said}", said, cancellationToken);
+            List<string> args = ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", $"number={number.ToString(System.Globalization.CultureInfo.InvariantCulture)}"];
+            if (after is not null)
+            {
+                args.AddRange(["-f", $"after={after}"]);
+            }
+            args.AddRange(["-f", $"query={ReviewThreadsQuery}"]);
+            var (exit, output, error) = await GhAsync([.. args], repoPath, cancellationToken);
+            if (exit != 0)
+            {
+                var said = (error.Trim().Length > 0 ? error : output).Trim();
+                throw await FailedAsync($"gh could not read the review threads of #{number}: {said}", said, cancellationToken);
+            }
+            all.AddRange(ParseReviewThreads(output) ?? throw new FlightException($"gh answered the review threads of #{number} with something unreadable"));
+            after = NextThreadsCursor(output);
+            if (after is null)
+            {
+                break;
+            }
         }
-        return ParseReviewThreads(output) ?? throw new FlightException($"gh answered the review threads of #{number} with something unreadable");
+        return all;
+    }
+
+    /// <summary>The cursor of the next page of <see cref="ReviewThreadsQuery"/>'s answer; null on the last page.</summary>
+    internal static string? NextThreadsCursor(string json)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            return doc.RootElement.TryGetProperty("data", out var data) && data.TryGetProperty("repository", out var repo) && repo.TryGetProperty("pullRequest", out var pr)
+                && pr.TryGetProperty("reviewThreads", out var threads) && threads.TryGetProperty("pageInfo", out var info)
+                && info.TryGetProperty("hasNextPage", out var more) && more.ValueKind == System.Text.Json.JsonValueKind.True
+                && info.TryGetProperty("endCursor", out var cursor) && cursor.ValueKind == System.Text.Json.JsonValueKind.String ? cursor.GetString() : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary><see cref="ReviewThreadsQuery"/>'s answer; null when it holds no pull request's threads.</summary>

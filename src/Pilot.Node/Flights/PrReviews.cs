@@ -131,7 +131,6 @@ public sealed partial class PrReviews(
     public TimeSpan ThreadReadEvery { get; init; } = TimeSpan.FromMinutes(1);
 
     /// <summary>How long a PR holding only a long-lived Merge card goes between GitHub reads of its state.</summary>
-
     public TimeSpan MergeReadEvery { get; init; } = TimeSpan.FromMinutes(5);
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Cards, DateTimeOffset At)> _mergeRead = new(StringComparer.Ordinal);

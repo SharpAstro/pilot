@@ -21,7 +21,7 @@ public static class ReviewThreads
     /// <summary>
     /// For each inline finding of <paramref name="review"/>, the thread whose first comment is the finding's own: it belongs to the posted review
     /// (<see cref="PrReviewRow.PostedId"/>; when that is null, path, line and body alone decide), on the same path, the same line (or original line)
-    /// and with the finding's body. A finding with no such thread is left out.
+    /// and with the finding's body (whitespace runs counted as one space). A finding with no such thread is left out.
     /// </summary>
     public static IReadOnlyList<FindingThread> Match(PrReviewRow review, IReadOnlyList<ReviewThread>? threads)
     {
@@ -50,5 +50,8 @@ public static class ReviewThreads
         (review.PostedId is not { } posted || first.ReviewId == posted)
         && string.Equals(thread.Path, finding.Path, StringComparison.Ordinal)
         && (thread.Line == finding.Line || thread.OriginalLine == finding.Line)
-        && string.Equals(first.Body.Trim(), finding.Body.Trim(), StringComparison.Ordinal);
+        && string.Equals(Plain(first.Body), Plain(finding.Body), StringComparison.Ordinal);
+
+    /// <summary>A body with its whitespace runs (line endings included) as single spaces, so GitHub's own re-wrapping of a comment does not hide its thread.</summary>
+    private static string Plain(string body) => string.Join(' ', body.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }

@@ -801,7 +801,12 @@ public sealed partial class PrReviews
         }
         try
         {
-            return ReviewThreads.Match(review, await github.ReviewThreadsAsync(clone, review.Number, cancellationToken));
+            var matched = ReviewThreads.Match(review, await github.ReviewThreadsAsync(clone, review.Number, cancellationToken));
+            if (matched.Count < review.Findings.Count(f => f.Inline))
+            {
+                await Error.WriteLineAsync($"pr reviews: {matched.Count} of {review.Findings.Count(f => f.Inline)} inline findings of {review.Repo}#{review.Number} matched a review thread, so its fixer's brief carries no replies for the rest");
+            }
+            return matched;
         }
         catch (FlightException ex)
         {

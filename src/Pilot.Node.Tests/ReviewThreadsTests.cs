@@ -94,4 +94,16 @@ public sealed class ReviewThreadsTests
         matched.ResolvedKey.ShouldBeNull();
         matched.HasNews.ShouldBeFalse();
     }
+
+    [Fact]
+    public void ABodyThatDiffersOnlyInWhitespaceStillMatchesItsThread() =>
+        ReviewThreads.Match(Review(55, Finding("src/A.cs", 10, "first\r\n  body")), GhCli.ParseReviewThreads(Sample)).ShouldHaveSingleItem();
+
+    [Fact]
+    public void TheNextPageCursorIsReadOnlyWhenThereIsAnotherPage()
+    {
+        GhCli.NextThreadsCursor("{\"data\":{\"repository\":{\"pullRequest\":{\"reviewThreads\":{\"pageInfo\":{\"hasNextPage\":true,\"endCursor\":\"c1\"},\"nodes\":[]}}}}}").ShouldBe("c1");
+        GhCli.NextThreadsCursor("{\"data\":{\"repository\":{\"pullRequest\":{\"reviewThreads\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":\"c1\"},\"nodes\":[]}}}}}").ShouldBeNull();
+        GhCli.NextThreadsCursor("not json").ShouldBeNull();
+    }
 }

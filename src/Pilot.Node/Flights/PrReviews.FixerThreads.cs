@@ -8,6 +8,9 @@ public sealed partial class PrReviews
     /// <summary>When each fixer job's review threads were last read for a relay, so a fixer is read at most once per <see cref="ThreadReadEvery"/>.</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _threadRead = new(StringComparer.Ordinal);
 
+    /// <summary>Fixer jobs already told once that some of their review's findings matched no thread, so the relay says it once, not at every read.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _threadUnmatchedTold = new(StringComparer.Ordinal);
+
     /// <summary>The keys of the replies and resolutions among <paramref name="threads"/>: what a brief or a relay tells a fixer.</summary>
     internal static IEnumerable<string> ThreadKeys(IEnumerable<FindingThread> threads) =>
         threads.Where(t => t.HasNews).SelectMany(t => t.Replies.Select(r => r.Key).Concat(t.ResolvedKey is { } k ? [k] : []));
@@ -40,6 +43,10 @@ public sealed partial class PrReviews
         catch (FlightException)
         {
             return false;
+        }
+        if (threads.Count < review.Findings.Count(f => f.Inline) && _threadUnmatchedTold.TryAdd(job, 0))
+        {
+            await Error.WriteLineAsync($"pr reviews: {threads.Count} of {review.Findings.Count(f => f.Inline)} inline findings of {pr} matched a review thread, so replies on the rest are not relayed to its fixer");
         }
         var said = (Of(pr) ?? review).FixThreadsSaid ?? [];
         var fresh = new List<string>();
