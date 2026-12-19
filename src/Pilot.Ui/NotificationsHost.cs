@@ -621,13 +621,13 @@ internal sealed class NotificationsHost
     /// <summary>
     /// What <see cref="Frame"/> reads, as a value (PIL1443): the chrome keeps the arranged frame while it holds. The toasts and the feed by their versions (every
     /// change a view could show, a fade step included), the bar's state and room, the strip's tint and count, and the library's own open flag, which
-    /// <see cref="Frame"/> folds into the bar's state (so a toggle by the bell or the key is a different key and builds).
+    /// <see cref="Frame"/> folds into the bar's state (so a toggle by the bell or the key is a different key and builds), and <paramref name="cardState"/>: what the toasts' card bodies read from the cards panel (the refusals, the dismissed cards), which the chrome hands in.
     /// </summary>
-    internal NotificationsKey KeyFor(PilotPage page, bool hasPanel)
+    internal NotificationsKey KeyFor(PilotPage page, bool hasPanel, object? cardState)
     {
         // Also set by Frame: a frame that keeps the tree skips Frame, and the frame schedule reads this.
         ToastsOnPage = page != PilotPage.Notifications;
-        return new NotificationsKey(page, hasPanel, _state, Open, DockedNow, StripReserved, RoomUnits, _lib.Open, HandleTint, Feed.BellCount, Ringing, Feed.Version, _toasts.Version);
+        return new NotificationsKey(page, hasPanel, _state, Open, DockedNow, StripReserved, RoomUnits, _lib.Open, HandleTint, Feed.BellCount, Ringing, Feed.Version, _toasts.Version, cardState);
     }
 
     // The bell and the key toggled the library's state: that is a toggle of the bar, whichever way the library's state now reads.
@@ -652,4 +652,4 @@ internal readonly record struct BellState(int Count, bool Ringing);
 
 /// <summary>What <see cref="NotificationsHost.Frame"/> reads (see <see cref="NotificationsHost.KeyFor"/>).</summary>
 internal readonly record struct NotificationsKey(PilotPage Page, bool HasPanel, BarStates State, bool Open, bool DockedNow, bool StripReserved, float? RoomUnits,
-    bool LibOpen, HandleTints Tint, int BellCount, bool Ringing, long FeedVersion, long ToastsVersion);
+    bool LibOpen, HandleTints Tint, int BellCount, bool Ringing, long FeedVersion, long ToastsVersion, object? CardState);

@@ -1023,6 +1023,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>Whether card <paramref name="cardId"/> of node <paramref name="node"/> (null: this window's) was dismissed here and is hidden until the node closes it or refuses, for a test or a dump.</summary>
     public bool DismissedPending(string cardId, string? node = null) => DismissedPending((node, cardId));
 
+    /// <summary>The dismissed cards as a value that is the same for as long as they are (the set is swapped whole), for a kept part's key.</summary>
+    internal object DismissedState => Volatile.Read(ref _dismissed);
+
     /// <summary><see cref="DismissedPending(string, string?)"/> by the card's <see cref="CardsScreen.KeyOf"/>.</summary>
     internal bool DismissedPending((string? Node, string Id) key) => Volatile.Read(ref _dismissed).Contains(key);
 

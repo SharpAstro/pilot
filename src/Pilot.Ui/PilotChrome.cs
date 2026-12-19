@@ -2033,7 +2033,7 @@ internal sealed class PilotChrome<TSurface>
         // Kept between frames (PIL1443): the window's arrangement is built again only when what Frame reads moves (the bar's key), the rail's width, the bounds,
         // the scale or the palette. While a card's press is with the node (its marks lapse on timers) or a card is lit, a toast's body can change with no key
         // moving, so the frame is built and nothing is kept.
-        var frameKey = Notifications.KeyFor(Page, hasPanel);
+        var frameKey = Notifications.KeyFor(Page, hasPanel, (Cards.Presses.RefusedState, Cards.DismissedState));
         var quiet = Cards.Presses.Quiet && Cards.HighlightedCard is null && !Cards.Links.NoticeShown;
         var arranged = _windowKept.Get((frameKey, RailWidth), quiet, bounds, new DesignScale(LayoutScale), FontPath, () =>
         {
