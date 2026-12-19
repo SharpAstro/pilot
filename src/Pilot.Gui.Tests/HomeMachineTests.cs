@@ -193,6 +193,10 @@ public sealed class HomeMachineTests : IAsyncDisposable
         var middles = new[] { "CPU", "GPU", "MEM", "NET", "34%", "81% (6.1/12 GB)", "21/32 GB", "2.3/0.4 Mbps (in/out)" }
             .Select(t => Text(full, t)).Select(b => b.Y + b.Height / 2f).ToList();
         middles.ShouldAllBe(m => Math.Abs(m - middles[0]) < 0.6f);
+        // The bars too: each 120 by 8, on the words' middle (they sat 7 units above it, at the row's top).
+        var bars = full.Where(a => Math.Abs(a.Bounds.Width - 120f) < 0.5f && Math.Abs(a.Bounds.Height - 8f) < 0.5f).Select(a => a.Bounds.Y + a.Bounds.Height / 2f).ToList();
+        bars.Count.ShouldBeGreaterThanOrEqualTo(4, "one bar for each of CPU, GPU, MEM and NET");
+        bars.ShouldAllBe(m => Math.Abs(m - middles[0]) < 0.6f);
         Text(full, "CPU").Height.ShouldBe(Text(full, "GPU").Height);
         Text(full, "CPU").Height.ShouldBeGreaterThan(0f);
 

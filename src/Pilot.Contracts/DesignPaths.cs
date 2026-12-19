@@ -19,6 +19,7 @@ public static class DesignPaths
         !path.Contains("..", StringComparison.Ordinal) && !path.StartsWith('/') && !path.Contains('\\')
         && (path is "prototype.json" or DesignDocument.FileName or "NOTES.md"
             || DesignFiles.IsScreenPath(path)
+            || DesignFiles.IsArtPath(path)
             || path.StartsWith(RendersFolder + "/", StringComparison.Ordinal) && path.EndsWith(".png", StringComparison.Ordinal) && path.IndexOf('/', RendersFolder.Length + 1) < 0);
 
     /// <summary>The folder of version <paramref name="number"/> of the design <paramref name="detail"/> describes, or null when the design's folder is not given.</summary>
@@ -65,7 +66,7 @@ public static class DesignPaths
     /// </summary>
     /// <remarks>
     /// The node names a target's render <c>&lt;screen&gt;.&lt;name&gt;.png</c> from the name DIR.Lib's <c>Prototype</c> reads, which is the entry's <c>name</c> as written (no case
-    /// change, no built-in lookup, any positive width and height), and the Designs page reads the same <c>Targets[0].Name</c>. Contracts cannot take DIR.Lib, so this reads that one
+    /// change, no built-in lookup; an entry with a name alone counts, since DIR.Lib takes it as a target with no size, SharpAstro/DIR.Lib#306, and the checker gives it the built-in's size), and the Designs page reads the same <c>Targets[0].Name</c>. Contracts cannot take DIR.Lib, so this reads that one
     /// member the same way, and <see cref="FirstTargetName"/> is the rule the page and this share.
     /// </remarks>
     public static string? FirstTarget(string folder)

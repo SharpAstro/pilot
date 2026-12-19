@@ -501,7 +501,7 @@ public sealed class DesignerTests : IDisposable
         var brief = Briefs.Designer(detail, "{}", null, "pilot");
         brief.ShouldContain("--why \"<what changed>\"");
         brief.ShouldContain($"at most {DesignWhys.MaxLength} characters");
-        brief.ShouldContain("only `DESIGN.md`, `prototype.json`, `screens/` (the `.html` and `.json` screens and `style.css`), `NOTES.md` (when there is one) and `renders/`");
+        brief.ShouldContain("only `DESIGN.md`, `prototype.json`, `screens/` (the `.html` and `.json` screens and `style.css`), `art/` (the `.svg` and `.png` pictures), `NOTES.md` (when there is one) and `renders/`");
         brief.ShouldContain("nothing needs deleting");
         brief.ShouldNotContain("brief|message|fix");
         Briefs.DesignerPiece("DSN-1", "words").ShouldContain("--why");
@@ -754,5 +754,28 @@ public sealed class DesignerTests : IDisposable
         RoleModels.BuiltInWhy(RoleModels.Designer).ShouldNotBeNullOrEmpty();
         SessionRoles.Resolve("de1-dsn12-designer").Role.ShouldBe(SessionRole.Designer);
         SessionRoles.Resolve("de1-dsn12-other").Role.ShouldBe(SessionRole.Worker);
+    }
+
+    [Fact]
+    public void ADesignersWriteToDraftArtIsLetThroughAndOneToThePicturesFolderIsRefusedNamingDraftArt()
+    {
+        var id = New("words");
+        ListedAs("job00001", "de1-dsn1-designer");
+        var session = "job00001-0000-4000-8000-000000000000";
+        var folder = _store.FolderOf(id);
+
+        Decide(Hook(session, "Write", folder, Path.Combine(folder, "draft", "art", "cat.svg"))).ShouldBeNull();
+        var denied = Decide(Hook(session, "Write", folder, Path.Combine(folder, "pictures", "cat.svg"))).ShouldNotBeNull();
+        denied.ShouldContain("draft/art/");
+    }
+
+    [Fact]
+    public void TheDesignerBriefNamesDraftArtAndSaysAnImageSourceIsRelativeToDraft()
+    {
+        var detail = new DesignDetail { Row = new DesignRow { Id = "DSN-1" }, Folder = "f", DraftFolder = "f/draft" };
+        var brief = Briefs.Designer(detail, "{}", null, "pilot");
+        brief.ShouldContain("draft/art/");
+        brief.ShouldContain("art/<name>.svg");
+        brief.ShouldContain("relative to `draft/`");
     }
 }

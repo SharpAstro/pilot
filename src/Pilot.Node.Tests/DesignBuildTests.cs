@@ -339,4 +339,20 @@ public sealed class DesignBuildTests : IDisposable
         _state.Flights().Single(f => f.Code == built.Made).Designs.ShouldHaveSingleItem().Id.ShouldBe(design.Id);
         _log.ToString().ShouldContain("is held");
     }
+
+    [Fact]
+    public async Task TheBuildBriefListsTheVersionsArtUnderItsOwnHeadingAndSaysNoneWhenThereIsNone()
+    {
+        var none = Design("pilot");
+        (await Build(none.Id)).Ok.ShouldBeTrue();
+        _github.IssuesCreated.Single().Body.ShouldNotBeNull().ShouldContain("## Art");
+        _github.IssuesCreated.Single().Body.ShouldNotBeNull().ShouldContain("(none: the version holds no pictures)");
+
+        var drawn = Design("pilot");
+        var art = Path.Combine(_store.FolderOf(drawn.Id), DesignStore.VersionsFolderName, "v1", "art", "sub");
+        Directory.CreateDirectory(art);
+        File.WriteAllBytes(Path.Combine(art, "dog.png"), [1]);
+        (await Build(drawn.Id)).Ok.ShouldBeTrue();
+        _github.IssuesCreated.Last().Body.ShouldNotBeNull().ShouldContain("- art/sub/dog.png: `" + Path.Combine(art, "dog.png") + "`");
+    }
 }

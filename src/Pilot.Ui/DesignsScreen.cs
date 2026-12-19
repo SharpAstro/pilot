@@ -19,6 +19,9 @@ internal sealed record DesignPage(DesignDetail Detail, int? Version, PrototypeDo
     /// <summary>The node the design belongs to (PIL1164); null for this window's own. A remote design's files are the cache's, never a path the node named.</summary>
     public NodeMark? Node { get; init; }
 
+    /// <summary>The folder the version's files were read from (the version's folder; the window's cache folder for another node's design), where its image nodes find their art. Null where the page has no folder.</summary>
+    public string? Folder { get; init; }
+
     /// <summary>The key the design is opened, chatted with and commanded by: <see cref="DesignKeys.Of"/> of its node and id.</summary>
     public string Key => DesignKeys.Of(Node, Detail.Row.Id);
 
@@ -121,12 +124,12 @@ internal static class DesignPages
         var assembled = File.Exists(prototypeFile) ? DesignFiles.Assemble(prototypeFile) : null;
         if (assembled?.Json is not { } json)
         {
-            return new DesignPage(detail, n, null, notes, [], assembled is { Problems.Length: > 0 } ? string.Join("; ", assembled.Problems) : $"v{n} has no readable prototype.json") { Doc = doc };
+            return new DesignPage(detail, n, null, notes, [], assembled is { Problems.Length: > 0 } ? string.Join("; ", assembled.Problems) : $"v{n} has no readable prototype.json") { Doc = doc, Folder = folder };
         }
         var loaded = Prototype.Load(json);
         if (loaded.Document is not { } document)
         {
-            return new DesignPage(detail, n, null, notes, [], string.Join("; ", loaded.Problems.Select(p => assembled.Place(p.Path, p.Message)))) { Doc = doc };
+            return new DesignPage(detail, n, null, notes, [], string.Join("; ", loaded.Problems.Select(p => assembled.Place(p.Path, p.Message)))) { Doc = doc, Folder = folder };
         }
         var renders = document.Screens.Select(s =>
         {
@@ -139,7 +142,7 @@ internal static class DesignPages
                 .ToDictionary(t => t.Name, t => t.File, StringComparer.OrdinalIgnoreCase);
             return new DesignRender(s.Id, string.IsNullOrEmpty(s.Title) ? s.Id : s.Title, File.Exists(file) ? file : null, byTarget.Count > 0 ? byTarget : null);
         }).ToList();
-        return new DesignPage(detail, n, document, notes, renders) { Doc = doc, Draft = DraftOf(detail, n) };
+        return new DesignPage(detail, n, document, notes, renders) { Doc = doc, Draft = DraftOf(detail, n), Folder = folder };
     }
 
     // The draft's document, for the version that is the current one only: a draft is the next version's, laid over the one before it.

@@ -7,7 +7,7 @@ namespace Pilot.Ui;
 /// of a card, a flight, a session or an idea opens its picture over the whole window. It registers its click region with the
 /// router (listed after every other widget), and paints nothing while no copy is open.
 /// </summary>
-internal sealed class AttachmentViewer<TSurface>(Renderer<TSurface> renderer, AttachmentGallery gallery) : PixelWidgetBase<TSurface>(renderer)
+internal sealed class AttachmentViewer<TSurface>(Renderer<TSurface> renderer, AttachmentGallery gallery) : PilotWidgetBase<TSurface>(renderer)
 {
     /// <summary>Paints the open copy over <paramref name="bounds"/>, the whole window; does nothing with none open.</summary>
     public void Render(RectF32 bounds)
