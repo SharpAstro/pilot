@@ -101,7 +101,7 @@ public sealed class RepoStatusTests : IDisposable
             + $"worktree {hand.Replace('\\', '/')}\nHEAD cccc\ndetached\n\n"
             + $"worktree {Path.Combine(_root, "gone").Replace('\\', '/')}\nHEAD dddd\nbranch refs/heads/old\nprunable gitdir file points to non-existent location\n");
         git.Say(tianwen, "symbolic-ref --short refs/remotes/origin/HEAD", "origin/main\n");
-        git.Say(tianwen, "status --porcelain -- . :(exclude).claude/worktrees", "");
+        git.Say(tianwen, "status --porcelain --untracked-files=no -- . :(exclude).claude/worktrees", "");
         git.Say(tianwen, "rev-list --left-right --count origin/main...HEAD", "2\t3\n");
         git.Say(plane, "status --porcelain", " M a.cs\n?? b.cs\n");
         git.Say(plane, "diff --numstat origin/main...HEAD", "10\t2\ta.cs\n-\t-\tlogo.png\n5\t0\tc.cs\n");
