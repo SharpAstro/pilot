@@ -754,7 +754,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             }
             else if (!labelled && current.OnHold is { Labelled: true } held)
             {
-                if (state.UpdateFlight(current.Code, f => f.OnHold is { Labelled: true } ? f with { OnHold = null } : null) is not null)
+                if (state.UpdateFlight(current.Code, f => f.OnHold is { Labelled: true } ? f with { OnHold = null, OffHoldAt = time.GetUtcNow() } : null) is not null)
                 {
                     state.CloseCardsAbout(target, $"{PilotMarks.Hold} was taken off {current.Item.Display}", LegCommander.OnHoldKind);
                     state.LiftHoldFromCards(current.Code);
