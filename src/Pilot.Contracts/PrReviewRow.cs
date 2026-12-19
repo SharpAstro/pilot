@@ -123,6 +123,9 @@ public sealed record PrReviewRow
     /// <summary>The fixer job the node already resumed once with "commit and push, or say what stops you" after it ended with the head unmoved (pilot #1309); null while none was. Cleared with the other fix fields. Optional on the wire.</summary>
     public string? FixerResumedJob { get; init; }
 
+    /// <summary>The fixer job whose PR comment the node already read for code names its push lacks (pilot #1926): a fixer is resumed over them once, and the mark is on the row so a node restart does not resume it again. Cleared with the other fix fields. Optional on the wire.</summary>
+    public string? FixerClaimsLookedJob { get; init; }
+
     /// <summary>The fixer's worktree, <c>&lt;clone&gt;/.claude/worktrees/fix-&lt;repo&gt;-&lt;n&gt;</c>, on the PR's own branch.</summary>
     public string? FixWorktree { get; init; }
 

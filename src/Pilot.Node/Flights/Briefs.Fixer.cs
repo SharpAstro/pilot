@@ -136,17 +136,22 @@ public static partial class Briefs
         var configuration = build?.Configuration ?? (review.Repo.StartsWith("SharpAstro/", StringComparison.OrdinalIgnoreCase) ? "Release" : null);
         if (configuration is not null)
         {
-            text.AppendLine($"The repo's CI{(build is { } b ? $" ({b.Workflow})" : "")} builds {configuration}: run `dotnet build -c {configuration}` and `dotnet test -c {configuration}`,");
-            text.AppendLine("never a bare or Debug one, and have both pass before you push.");
+            text.AppendLine($"The repo's CI{(build is { } b ? $" ({b.Workflow})" : "")} builds {configuration}: build with `pilot run -- dotnet build -c {configuration}` and test with `pilot run -- dotnet test -c {configuration} --filter ...`,");
+            text.AppendLine("never a bare or Debug one, and have both pass before you push. A direct `dotnet build` or `dotnet test` is refused by the hook in your shell. After a `pilot run` end your turn: the job's end wakes you.");
         }
         else
         {
-            text.AppendLine("Build and run the tests the way the repo's CI does, and have both pass before you push.");
+            text.AppendLine("Build and run the tests the way the repo's CI does, and have both pass before you push. Long builds and test runs go through `pilot run -- <command>`, then end your turn: the job's end wakes you.");
         }
+        text.AppendLine("A file edit is a command of its own, never in one with a build or a test: the hook that refuses a build drops the whole command line, so an edit in the same command is lost and nothing says so. Make the edit, then build in the next command.");
         // pilot #1351: tianwen #2508's fixer pushed a commit whose own subject said "(not built)", and it broke every build leg.
         text.AppendLine("Never push a commit you have not built and tested. If you cannot (a usage limit, a build you cannot make pass), commit it, push nothing, say in your PR comment what stopped you, and end your turn: the node keeps the worktree and asks the person.");
         text.AppendLine("A check run (a leg's check, run through `pilot run`) stops at its first failed test: the node ends the job and names that test, so the queue is free for the next job.");
         text.AppendLine("The node knows it for a check only when it is handed over whole, as the leg's check reads; `pilot run --fail-fast -- <command>` stops any run that way.");
+        text.AppendLine();
+        text.AppendLine("## Before your PR comment");
+        text.AppendLine("After you push, check what the comment will say. For each test it names, `git grep -n <name> HEAD` finds it; a name not found is written, built, tested and pushed first, or the comment does not call it made.");
+        text.AppendLine($"For each point it will call made, `git diff --stat {shortHead} HEAD` lists the file the point names (`{shortHead}` is the head the reviewer read); a point whose file is not listed is not made.");
         text.AppendLine();
         text.AppendLine("## Rules");
         text.AppendLine($"- Bring the base in by merging `origin/{review.Base}` into the branch (`git fetch origin` then `git merge origin/{review.Base}`); never rebase it.");

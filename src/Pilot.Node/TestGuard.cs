@@ -158,5 +158,5 @@ public static class TestGuard
     private static string Refusal(string what) =>
         $"{what} in your own shell holds your turn, can outlive it, and loads the machine outside the queue. A test goes through `{InsteadTest}`, a build through `{InsteadBuild}`, " +
         $"anything else long through `{InsteadRun}`, or are the leg's check, which the node runs itself; " +
-        "then end your turn and the node wakes you with how it ended. `dotnet --version`, `--list-sdks`, `--info` and `restore` need no job.";
+        "then end your turn and the node wakes you with how it ended. `dotnet --version`, `--list-sdks`, `--info` and `restore` need no job. " + MergeGuard.NothingRan;
 }

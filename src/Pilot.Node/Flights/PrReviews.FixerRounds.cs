@@ -302,6 +302,11 @@ public sealed partial class PrReviews
                 }
                 Error.WriteLine($"pr reviews: {pr}'s idle fixer could not be nudged: {refused}");
             }
+            // A comment that names code the push lacks is put to the fixer once, before a review round is spent finding it (pilot #1926).
+            if (live is not null && await ResumeOverMissingClaimsAsync(pr, review, live, read.Head, cancellationToken))
+            {
+                return;
+            }
             var tried = string.Equals(review.Verdict, "changes", StringComparison.OrdinalIgnoreCase) ? []
                 : ReviewFollowUp.ToMake(review).Select(i => i.Key).ToArray();
             if (tried.Length > 0)
@@ -769,7 +774,7 @@ public sealed partial class PrReviews
         state.CloseCardsAbout(Verbs.PrTarget(review.Repo, review.Number), "the fixer ended", FixLeftKind);
         if (Of(PrRef.Of(review.Repo, review.Number)) is { } latest)
         {
-            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixingConflict = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixResumedHead = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
+            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixerClaimsLookedJob = null, FixingConflict = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixResumedHead = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
         }
         return true;
     }
