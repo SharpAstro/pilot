@@ -113,6 +113,9 @@ public sealed partial class LegCommander
         return true;
     }
 
+    /// <summary>The step key of the flight's noted Moved refusal (see <see cref="MovedWaits"/>), or null when none is noted: a success clears it.</summary>
+    internal string? MovedOnceOf(string code) => _movedOnce.TryGetValue(code, out var noted) ? noted.Key : null;
+
     /// <summary>The step key of the flight's noted first miss (see FirstMiss), or null when none is noted: a hold that is a wait leaves it null.</summary>
     internal string? MissedOnceOf(string code) => _missedOnce.TryGetValue(code, out var key) ? key : null;
 

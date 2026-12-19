@@ -40,7 +40,11 @@ public sealed class FinishHoldsOpenPrTests : ReviewTestsBase
 
     private void DropTheMark(FlightRow flight) => Private("ClearLegEndChecking", flight.Code);
 
-    private void Private(string method, string code) =>
+    // Whether the flight's leg-end mark is held, read as Due reads it: what the test proves is taken early, rather than what it causes.
+    private bool MarkHeld(FlightRow flight) =>
+        Private("LegEndChecking", flight.Code) as bool? ?? throw new InvalidOperationException("LegEndChecking answered no bool");
+
+    private object? Private(string method, string code) =>
         (typeof(LegCommander).GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             ?? throw new InvalidOperationException($"LegCommander has no {method}"))
         .Invoke(_legs, [code]);
@@ -123,6 +127,7 @@ public sealed class FinishHoldsOpenPrTests : ReviewTestsBase
         Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "parser work");
         (await Run(Verbs.Check, Verbs.LegTarget(flight.Code, "parser"), worker, "1")).Ok.ShouldBeTrue();
 
+        MarkHeld(flight).ShouldBeFalse();
         // Something else holds the commander's lock, so the finish is asked but cannot take it: it answers as queued at once.
         _legs.LockPatience = TimeSpan.Zero;
         await _legs.Lock.WaitAsync("test", "", Ct);
@@ -132,7 +137,9 @@ public sealed class FinishHoldsOpenPrTests : ReviewTestsBase
             var queued = await _legs.RunAsync(new CommandRequest { Verb = Verbs.FinishLeg, Target = Verbs.LegTarget(flight.Code, "parser"), Args = ["done", "x"], Who = worker }, Ct);
             var later = queued.Later.ShouldNotBeNull();
 
-            // The mark is held already: the sweep starts nothing of the flight and the node's open-pr would be refused busy.
+            // The mark is held already, before the finish has the lock: the sweep starts nothing of the flight and the node's open-pr is
+            // refused busy. (WillStartItself alone would not show it: the parser leg still flies, so Due holds the flight with or without it.)
+            MarkHeld(flight).ShouldBeTrue();
             _legs.WillStartItself(flight.Code, "second").ShouldBeFalse();
             _github.Created.ShouldBeEmpty();
 
@@ -150,6 +157,7 @@ public sealed class FinishHoldsOpenPrTests : ReviewTestsBase
         }
 
         // The finish done, its mark is cleared: the node's open-pr is no longer refused for it (other gates may still hold the next leg).
+        MarkHeld(flight).ShouldBeFalse();
         ((await OpenPr(flight, LegWatch.Who)).Error ?? "").ShouldNotContain("having a leg finished");
     }
 
@@ -164,6 +172,7 @@ public sealed class FinishHoldsOpenPrTests : ReviewTestsBase
         await Should.ThrowAsync<OperationCanceledException>(() => _legs.RunAsync(
             new CommandRequest { Verb = Verbs.FinishLeg, Target = Verbs.LegTarget(flight.Code, "parser"), Args = ["done", "x"], Who = "controller" }, cancelled.Token));
 
+        MarkHeld(flight).ShouldBeFalse();
         _legs.WillStartItself(flight.Code, "parser").ShouldBeTrue();
     }
 }
