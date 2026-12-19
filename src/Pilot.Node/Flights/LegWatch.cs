@@ -1967,6 +1967,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 // A planner that took its turn after all no longer counts toward an outage, as a worker, validator or reviewer does (the review of #972).
                 Outage.Turned(subject);
             }
+            // #1929: a planner listed with another job than the one the held fresh-planner step replaced is that step's planner, started by the sweep.
+            if (_heldFresh.TryGetValue(subject, out var replacedJob) && planner is not null && planner.Id != replacedJob)
+            {
+                _heldFresh.Remove(subject);
+                _freshUsed.Add(subject);
+            }
             if (cards.Any(c => c.State == CardState.Open && c.Subject == subject && c.Kind != PlanStalled))
             {
                 continue;
@@ -2105,7 +2111,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 tries = 1;
             }
             // An idle planner holds the flight's one planner place, so a fresh one would be refused: only a gone one is replaced.
-            if (tries <= 1 && !idle)
+            if (tries <= 1 && !idle && !_freshUsed.Contains(subject))
             {
                 _planStalls[subject] = (2, now);
                 var restarted = await run(new CommandRequest { Verb = Verbs.PlanFlight, Target = subject, Who = Who }, cancellationToken);
@@ -2119,6 +2125,8 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     if (restarted.Waiting is null)
                     {
                         _planStalls[subject] = (tries, now);
+                        // #1929: remember the step was asked for; the planner the sweep starts later (another job) is the ladder's fresh one.
+                        _heldFresh[subject] = plannerJob;
                     }
                     PlanActed(subject, HeldAct + waits);
                     continue;
@@ -2178,6 +2186,8 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             _planStalls.Remove(subject);
             _planActs.Remove(subject);
             _planRung.Remove(subject);
+            _heldFresh.Remove(subject);
+            _freshUsed.Remove(subject);
             state.CloseCardsAbout(subject, "it has legs now", PlanStalled);
         }
         foreach (var subject in _noFirstTurn.Keys.Where(k => !unplanned.Contains(k)).ToArray())
@@ -2185,6 +2195,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             _noFirstTurn.Remove(subject);
         }
     }
+
+    // #1929: per flight, the job of the planner a held or queued fresh-planner step replaced; and the flights whose fresh planner has started.
+    private readonly Dictionary<string, string> _heldFresh = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _freshUsed = new(StringComparer.Ordinal);
 
     // The (session, report time) of every question recorded, so one report is one question: a planner stopped for its answer is not asked about again.
     private readonly HashSet<(string Session, DateTimeOffset At)> _plannerQuestions = [];

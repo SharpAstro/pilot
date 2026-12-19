@@ -251,4 +251,31 @@ public sealed class AdmissionPhaseTests
         public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken) =>
             throw new NotSupportedException("the test reads a load and sends no command");
     }
+
+    private static FlightRow Asking(string? answer = null) => Flight(queued: null) with
+    {
+        PlannerAsks = new PlannerQuestion { Session = "plan", Question = "Bump the wire?", At = DateTimeOffset.UtcNow, Answer = answer },
+    };
+
+    [Fact]
+    public void APlannerWaitingOnThePersonHoldsNothingForItsOwnRowsAndAPeersFlightRow()
+    {
+        // #1929: its flight's question stands with no answer.
+        var planner = Session(SessionRole.Planner, "de1-pil1-plan");
+        AdmissionPhases.Of(Asking(), [planner], [], NoStarts, asking: false).ShouldBe(AdmissionPhase.Held);
+        AdmissionPhases.Of(Asking(), [planner], [], NoStarts, asking: true).ShouldBe(AdmissionPhase.Ready);
+        // A peer's flight row with no sessions read decides alone.
+        AdmissionPhases.Of(Asking(), null, null, NoStarts, asking: false).ShouldBe(AdmissionPhase.Held);
+        AdmissionPhases.Of(Asking() with { Queued = "waiting for the repo pilot" }, null, null, NoStarts, asking: false).ShouldBe(AdmissionPhase.Ready);
+        // Answered: the planner is planning again and holds.
+        AdmissionPhases.Of(Asking("Bump it"), [planner], [], NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
+    }
+
+    [Fact]
+    public void APlannerRowThatReportedBlockedHoldsNothingAndAnyOtherPlannerStillHolds()
+    {
+        var blocked = Session(SessionRole.Planner, "de1-pil1-plan") with { Reported = "blocked", ReportedAt = DateTimeOffset.UtcNow };
+        AdmissionPhases.Of(Flight(), [blocked], [], NoStarts, asking: false).ShouldBe(AdmissionPhase.Held);
+        AdmissionPhases.Of(Flight(), [Session(SessionRole.Planner, "de1-pil1-plan")], [], NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
+    }
 }
