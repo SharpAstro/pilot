@@ -261,4 +261,71 @@ public sealed class DesignDocumentTests : IDisposable
         new FileInfo(Path.Combine(v1, "screens", "home.html")).IsReadOnly.ShouldBeTrue();
         DesignStore.Sha256Of(Path.Combine(v1, "prototype.json")).ShouldBe(store.Find(row.Id).ShouldNotBeNull().PrototypeSha256);
     }
+
+    private const string Svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"4\"><rect width=\"4\" height=\"4\"/></svg>";
+    private static readonly byte[] PngBytes = [0x89, 0x50, 0x4E, 0x47, 1, 2, 3];
+
+    [Fact]
+    public void ThePublishedVersionCarriesTheArtAndADraftMadeFromItGetsItBackWritable()
+    {
+        var store = new DesignStore(_folder);
+        var row = store.New(null, "T", "brief");
+        var draft = store.Draft(row.Id, replace: false);
+        File.WriteAllText(Path.Combine(draft, "DESIGN.md"), "# T\n\n**Objective:** O.\n\n## Home\n\n**Objective:** Shows it.\n\n```screen id=home\n```\n");
+        Directory.CreateDirectory(Path.Combine(draft, "art", "sub"));
+        File.WriteAllText(Path.Combine(draft, "art", "cat.svg"), Svg);
+        File.WriteAllBytes(Path.Combine(draft, "art", "sub", "dog.png"), PngBytes);
+        store.Render(row.Id);
+        store.Publish(row.Id, "first");
+
+        var v1 = Path.Combine(store.FolderOf(row.Id), "versions", "v1");
+        File.ReadAllText(Path.Combine(v1, "art", "cat.svg")).ShouldBe(Svg);
+        File.ReadAllBytes(Path.Combine(v1, "art", "sub", "dog.png")).ShouldBe(PngBytes);
+        new FileInfo(Path.Combine(v1, "art", "cat.svg")).IsReadOnly.ShouldBeTrue();
+        store.ReadVersion(row.Id, 1).Keys.ShouldContain("art/sub/dog.png");
+
+        var again = store.Draft(row.Id, replace: true);
+        File.ReadAllText(Path.Combine(again, "art", "cat.svg")).ShouldBe(Svg);
+        File.ReadAllBytes(Path.Combine(again, "art", "sub", "dog.png")).ShouldBe(PngBytes);
+        new FileInfo(Path.Combine(again, "art", "cat.svg")).IsReadOnly.ShouldBeFalse();
+        new FileInfo(Path.Combine(again, "art", "sub", "dog.png")).IsReadOnly.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void TheHashChangesWithAnArtFileAndAPreChangeHashOfADesignWithNoArtHolds()
+    {
+        var plain = Path.Combine(_folder, "hash-plain");
+        Directory.CreateDirectory(Path.Combine(plain, "screens"));
+        File.WriteAllText(Path.Combine(plain, "prototype.json"), "{\"width\":1}");
+        File.WriteAllText(Path.Combine(plain, "screens", "home.json"), "{\"id\":\"home\"}");
+        // Computed with the algorithm before art existed.
+        DesignFiles.Sha256Of(Path.Combine(plain, "prototype.json")).ShouldBe("3bdf3e9c7bb0bd1807cd77ca15fbd2a2684cc5c9cd5ae1264eb631d302f1edaa");
+
+        var bare = Path.Combine(_folder, "hash-bare");
+        Directory.CreateDirectory(bare);
+        File.WriteAllText(Path.Combine(bare, "prototype.json"), "{\"width\":1}");
+        DesignFiles.Sha256Of(Path.Combine(bare, "prototype.json")).ShouldBe("ca52e809cdde8bde4415f3a055493f0d44a6f9a9a13116c11f23b3be8467ad25");
+
+        Directory.CreateDirectory(Path.Combine(plain, "art"));
+        File.WriteAllText(Path.Combine(plain, "art", "cat.svg"), Svg);
+        var withArt = DesignFiles.Sha256Of(Path.Combine(plain, "prototype.json"));
+        withArt.ShouldNotBe("3bdf3e9c7bb0bd1807cd77ca15fbd2a2684cc5c9cd5ae1264eb631d302f1edaa");
+        File.WriteAllText(Path.Combine(plain, "art", "cat.svg"), Svg + " ");
+        DesignFiles.Sha256Of(Path.Combine(plain, "prototype.json")).ShouldNotBe(withArt);
+    }
+
+    [Theory]
+    [InlineData("art/x.svg", true)]
+    [InlineData("art/a/b.PNG", true)]
+    [InlineData("art/x.gif", false)]
+    [InlineData("art/../x.svg", false)]
+    [InlineData("art\\x.svg", false)]
+    [InlineData("art//x.svg", false)]
+    [InlineData("art/./x.svg", false)]
+    [InlineData("x.svg", false)]
+    public void ArtPathsAreSvgAndPngUnderArtAndNothingElse(string path, bool expected)
+    {
+        DesignFiles.IsArtPath(path).ShouldBe(expected);
+        DesignPaths.IsVersionFile(path).ShouldBe(expected);
+    }
 }

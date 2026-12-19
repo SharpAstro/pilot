@@ -755,4 +755,27 @@ public sealed class DesignerTests : IDisposable
         SessionRoles.Resolve("de1-dsn12-designer").Role.ShouldBe(SessionRole.Designer);
         SessionRoles.Resolve("de1-dsn12-other").Role.ShouldBe(SessionRole.Worker);
     }
+
+    [Fact]
+    public void ADesignersWriteToDraftArtIsLetThroughAndOneToThePicturesFolderIsRefusedNamingDraftArt()
+    {
+        var id = New("words");
+        ListedAs("job00001", "de1-dsn1-designer");
+        var session = "job00001-0000-4000-8000-000000000000";
+        var folder = _store.FolderOf(id);
+
+        Decide(Hook(session, "Write", folder, Path.Combine(folder, "draft", "art", "cat.svg"))).ShouldBeNull();
+        var denied = Decide(Hook(session, "Write", folder, Path.Combine(folder, "pictures", "cat.svg"))).ShouldNotBeNull();
+        denied.ShouldContain("draft/art/");
+    }
+
+    [Fact]
+    public void TheDesignerBriefNamesDraftArtAndSaysAnImageSourceIsRelativeToDraft()
+    {
+        var detail = new DesignDetail { Row = new DesignRow { Id = "DSN-1" }, Folder = "f", DraftFolder = "f/draft" };
+        var brief = Briefs.Designer(detail, "{}", null, "pilot");
+        brief.ShouldContain("draft/art/");
+        brief.ShouldContain("art/<name>.svg");
+        brief.ShouldContain("relative to `draft/`");
+    }
 }

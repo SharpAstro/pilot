@@ -305,4 +305,19 @@ public sealed class DesignStoreTests : IDisposable
         Should.Throw<DesignException>(() => store.Edit(id, "notes", "1", "Typed into a cell since moved.", "A heading the cell no longer has")).Message.ShouldContain("not 'A heading the cell no longer has'");
         store.Edit(id, "notes", "1", "No heading given is not held.").ShouldBe("No heading given is not held.");
     }
+
+    [Fact]
+    public void AMirroredVersionKeepsItsArtAndTheOtherFilesGitHubSent()
+    {
+        var store = Store();
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["prototype.json"] = "{}"u8.ToArray(), ["art/a/b.PNG"] = [1, 2, 3], ["art/x.gif"] = [9], ["art/../evil.svg"] = [9],
+        };
+        store.Mirror(new DesignRow { Id = DesignStore.MirrorId("SharpAstro/pilot", 41), Title = "Pics", Repo = "pilot", MadeOn = "SE1" }, 1, null, files);
+
+        var v1 = Path.Combine(store.FolderOf(DesignStore.MirrorId("SharpAstro/pilot", 41)), "versions", "v1");
+        File.ReadAllBytes(Path.Combine(v1, "art", "a", "b.PNG")).ShouldBe([1, 2, 3]);
+        File.Exists(Path.Combine(v1, "art", "x.gif")).ShouldBeFalse();
+    }
 }
