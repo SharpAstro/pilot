@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net.NetworkInformation;
+using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Pilot.Contracts;
 
@@ -316,25 +318,96 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
     }
 }
 
-/// <summary>Asks each away peer every <see cref="Every"/> through the fleet underneath, which skips nothing; its first answer makes the peer a peer again.</summary>
-public sealed class PeerProbe(PresenceFleet fleet, TimeProvider time) : BackgroundService
+/// <summary>Tells the probe the machine may have a network again (it woke, or an adapter came up).</summary>
+public interface IWakeSignal
+{
+    /// <summary>Calls <paramref name="onWake"/> on each signal, from any thread; disposing the result stops it.</summary>
+    IDisposable Subscribe(Action onWake);
+}
+
+/// <summary>
+/// The production wake signal: the network changing. No power event is used, since after Modern Standby (or a sleep) the adapter comes back up and
+/// raises these, they are in the box on every platform and they are AOT-safe, with no Win32 call or package.
+/// </summary>
+public sealed class NetworkWakeSignal : IWakeSignal
+{
+    public IDisposable Subscribe(Action onWake)
+    {
+        var address = new NetworkAddressChangedEventHandler((_, _) => onWake());
+        var availability = new NetworkAvailabilityChangedEventHandler((_, _) => onWake());
+        NetworkChange.NetworkAddressChanged += address;
+        NetworkChange.NetworkAvailabilityChanged += availability;
+        return new Subscription(address, availability);
+    }
+
+    private sealed class Subscription(NetworkAddressChangedEventHandler address, NetworkAvailabilityChangedEventHandler availability) : IDisposable
+    {
+        public void Dispose()
+        {
+            NetworkChange.NetworkAddressChanged -= address;
+            NetworkChange.NetworkAvailabilityChanged -= availability;
+        }
+    }
+}
+
+/// <summary>
+/// Asks each away peer every <see cref="Every"/> through the fleet underneath, which skips nothing; its first answer makes the peer a peer again.
+/// A wake signal (#1890) asks them at once, and while one stays away again after each <see cref="Settle"/> step, since the network may not be up at the
+/// first instant; a burst of signals gives one probe. Every wait is the timer or the signal, with the stopping token.
+/// </summary>
+public sealed class PeerProbe(PresenceFleet fleet, TimeProvider time, IWakeSignal? wake = null) : BackgroundService
 {
     /// <summary>How often an away peer is tried.</summary>
     public TimeSpan Every { get; init; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>The waits between probes after a wake while a peer is still away, before going back to <see cref="Every"/>.</summary>
+    public IReadOnlyList<TimeSpan> Settle { get; init; } = [TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(1)];
+
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
+        // One slot: signals that arrive while one is pending coalesce.
+        var signals = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+        using var subscription = wake?.Subscribe(() => signals.Writer.TryWrite(true));
+        var wait = Every;
+        var step = -1;
         try
         {
             while (!stopping.IsCancellationRequested)
             {
-                await Task.Delay(Every, time, stopping).ConfigureAwait(false);
+                if (await WaitAsync(signals.Reader, wait, stopping).ConfigureAwait(false))
+                {
+                    while (signals.Reader.TryRead(out _))
+                    {
+                    }
+                    step = 0;
+                }
                 await ProbeAsync(stopping).ConfigureAwait(false);
+                if (step >= 0 && step < Settle.Count && fleet.Presence.Away().Count > 0)
+                {
+                    wait = Settle[step++];
+                }
+                else
+                {
+                    step = -1;
+                    wait = Every;
+                }
             }
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
         }
+    }
+
+    /// <summary>Waits for the timer or a signal, whichever comes first; true when it was a signal.</summary>
+    private async Task<bool> WaitAsync(ChannelReader<bool> signals, TimeSpan delay, CancellationToken stopping)
+    {
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        var timer = Task.Delay(delay, time, either.Token);
+        var signal = signals.WaitToReadAsync(either.Token).AsTask();
+        var first = await Task.WhenAny(timer, signal).ConfigureAwait(false);
+        await either.CancelAsync().ConfigureAwait(false);
+        stopping.ThrowIfCancellationRequested();
+        return first == signal && signal.IsCompletedSuccessfully && signal.Result;
     }
 
     /// <summary>Asks every peer that is away once, within the read budget.</summary>

@@ -27,6 +27,23 @@ internal sealed class AskedPeer(IFleetPeer inner) : IFleetPeer
 
     public int NodeCalls { get; private set; }
 
+    private readonly List<(int Count, TaskCompletionSource Done)> _reached = [];
+
+    /// <summary>Completes once at least <paramref name="count"/> node reads were made, so a test needs no poll.</summary>
+    public Task CallsReached(int count)
+    {
+        lock (_reached)
+        {
+            if (NodeCalls >= count)
+            {
+                return Task.CompletedTask;
+            }
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _reached.Add((count, done));
+            return done.Task;
+        }
+    }
+
     public string Name => inner.Name;
 
     public string Endpoint => inner.Endpoint;
@@ -35,7 +52,15 @@ internal sealed class AskedPeer(IFleetPeer inner) : IFleetPeer
 
     public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken)
     {
-        NodeCalls++;
+        lock (_reached)
+        {
+            NodeCalls++;
+            foreach (var waiter in _reached.Where(w => w.Count <= NodeCalls).ToList())
+            {
+                _reached.Remove(waiter);
+                waiter.Done.TrySetResult();
+            }
+        }
         return Mood == PeerMood.Silent ? Task.FromException<NodeInfo>(new WebSocketException("Unable to connect to the remote server")) : inner.NodeAsync(cancellationToken);
     }
 
