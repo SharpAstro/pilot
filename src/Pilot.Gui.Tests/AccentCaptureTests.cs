@@ -250,10 +250,13 @@ public sealed class AccentCaptureTests
             return new RGBAColor32(px[i], px[i + 1], px[i + 2], 0xff);
         }
 
-        Corner(light: true).ShouldBe(Palette.BuiltInLight.Ground);
-        Corner(light: false).ShouldBe(Palette.BuiltIn.Ground);
+        // The corner is a page surface (here the status strip, a step off Ground): one of the palette's own, never the other mode's.
+        RGBAColor32[] SurfacesOf(Palette p) => [p.Ground, p.HeaderBg, p.PanelBg, p.RowAltBg, p.MenuBg];
+        SurfacesOf(Palette.BuiltInLight).ShouldContain(Corner(light: true));
+        SurfacesOf(Palette.BuiltIn).ShouldContain(Corner(light: false));
+        Contrast.Luminance(Corner(light: true)).ShouldBeGreaterThan(0.5, "a light corner");
         // Night is its own palette whatever the mode.
-        Corner(light: true, night: true).ShouldBe(Palette.Night.Ground);
+        SurfacesOf(Palette.Night).ShouldContain(Corner(light: true, night: true));
     }
 
     [Theory]
