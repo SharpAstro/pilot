@@ -267,4 +267,21 @@ public sealed class DesignFilesCommandTests : IAsyncLifetime
         token.ShouldNotBeNullOrEmpty();
         return token.ShouldNotBeNull();
     }
+
+    [Fact]
+    public async Task AVersionsArtGoesOutWithItsFiles()
+    {
+        await Made(publish: false);
+        Directory.CreateDirectory(Path.Combine(Draft("art"), "sub"));
+        await File.WriteAllTextAsync(Path.Combine(Draft("art"), "cat.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>", Ct);
+        await File.WriteAllBytesAsync(Path.Combine(Draft("art"), "sub", "dog.png"), [1, 2, 3], Ct);
+        (await Pilot("design", "render", "DSN-1")).Exit.ShouldBe(0);
+        var (exit, said) = await Pilot("design", "publish", "DSN-1", "--why", "art");
+        exit.ShouldBe(0, said);
+
+        var paths = (await Ask("", "")).Files.Select(f => f.Path).ToArray();
+
+        paths.ShouldContain("art/cat.svg");
+        paths.ShouldContain("art/sub/dog.png");
+    }
 }

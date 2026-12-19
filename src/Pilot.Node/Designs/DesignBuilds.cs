@@ -219,6 +219,18 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
             text.AppendLine($"- {DesignStore.ScreensFolderName}/{Path.GetFileName(file)}: `{file}`");
         }
         text.AppendLine();
+        text.AppendLine("## Art");
+        text.AppendLine();
+        var artFiles = DesignFiles.DesignArtFiles(folder);
+        if (artFiles.Count == 0)
+        {
+            text.AppendLine("(none: the version holds no pictures)");
+        }
+        foreach (var (relative, full) in artFiles)
+        {
+            text.AppendLine($"- {relative}: `{full}`");
+        }
+        text.AppendLine();
         text.AppendLine("## Prototype");
         text.AppendLine();
         text.AppendLine($"- Path: `{prototype}`");

@@ -85,6 +85,16 @@ public sealed class DesignTargetsPageTests
     }
 
     [Fact]
+    public void ADocumentWhoseTargetNamesOnlyPhoneOpensAtThePhoneSize()
+    {
+        // DIR.Lib parses a target with a name alone; the page resolves it through DesignTargets.Resolve to the built-in size.
+        using var rig = new Rig(doc => doc["targets"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["name"] = "phone" }));
+        rig.Paint();
+        rig.View.Surface.Width.ShouldBe(390);
+        rig.View.Surface.Height.ShouldBe(844);
+    }
+
+    [Fact]
     public void AtPhoneTheCompactNodeIsDrawnAndTheRegularOneIsNot()
     {
         using var rig = new Rig();

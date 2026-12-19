@@ -18,7 +18,7 @@ public sealed class DesignStoreTests : IDisposable
     {
         if (Directory.Exists(_data))
         {
-            Directory.Delete(_data, recursive: true);
+            TestDirs.DeleteTree(_data); // Clears the read-only flag on published versions first.
         }
     }
 
@@ -304,5 +304,23 @@ public sealed class DesignStoreTests : IDisposable
         store.Edit(id, "notes", "1", "Typed into the first cell.", "Threshold").ShouldBe("Typed into the first cell.");
         Should.Throw<DesignException>(() => store.Edit(id, "notes", "1", "Typed into a cell since moved.", "A heading the cell no longer has")).Message.ShouldContain("not 'A heading the cell no longer has'");
         store.Edit(id, "notes", "1", "No heading given is not held.").ShouldBe("No heading given is not held.");
+    }
+
+    [Fact]
+    public void AMirroredVersionKeepsItsArtAndTheOtherFilesGitHubSent()
+    {
+        var store = Store();
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["prototype.json"] = "{}"u8.ToArray(), ["art/a/b.PNG"] = [1, 2, 3], ["art/x.gif"] = [9], ["art/../evil.svg"] = [9],
+        };
+        store.Mirror(new DesignRow { Id = DesignStore.MirrorId("SharpAstro/pilot", 41), Title = "Pics", Repo = "pilot", MadeOn = "SE1" }, 1, null, files);
+
+        var v1 = Path.Combine(store.FolderOf(DesignStore.MirrorId("SharpAstro/pilot", 41)), "versions", "v1");
+        File.ReadAllBytes(Path.Combine(v1, "art", "a", "b.PNG")).ShouldBe([1, 2, 3]);
+        File.Exists(Path.Combine(v1, "art", "x.gif")).ShouldBeFalse();
+        // art/../evil.svg would land at v1/evil.svg were its dot segment resolved; it is dropped, nowhere in the version.
+        File.Exists(Path.Combine(v1, "evil.svg")).ShouldBeFalse();
+        Directory.EnumerateFiles(v1, "evil.svg", SearchOption.AllDirectories).ShouldBeEmpty();
     }
 }
