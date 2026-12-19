@@ -2316,10 +2316,17 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             else if (now - mark.At >= IdleWindow && state.Jobs().FirstOrDefault(j => j.Id == id) is { } job)
             {
                 var waiting = string.Join(", ", _queue.Select(q => $"{q.Id} ({q.OwnerName ?? q.Owner ?? "the node"})"));
+                // #1920: the title carries the idle time, so it differs at every look; the dismissal is keyed by the job instead (a key
+                // with the window's start, mark.At, would ring again after a restart, since the mark is in memory only). Another job
+                // has another subject and so its own card. A card the node closed itself is no dismissal and still comes back.
+                // This card is raised For you, never to the ring, so Investigator.Holds never holds it and Investigator.QuietCard never
+                // closes one: an investigator's quiet outcome on a job-idle card cannot happen today. If job-idle ever goes to the ring,
+                // widen NodeState.IsInvestigatorsSettling to job subjects.
                 state.RaiseCard(CardBin.ForYou, IdleKind, subject, $"job {id} holds the slot but has used next to no CPU for {Took(now - mark.At)}",
                     $"`{job.Command}` is run by {job.OwnerName ?? job.Owner ?? "the node"}; {_queue.Count} wait behind it: {waiting}. It may only be waiting on something; the owner can wait with `pilot leg wait` instead.",
                     [new CardChoice { Label = "Cancel the job", Verb = Verbs.CancelJob, Target = subject }],
-                    summary: $"Job {id} holds the machine's slot and does almost nothing while {_queue.Count} wait behind it: cancel it if it is only waiting.");
+                    summary: $"Job {id} holds the machine's slot and does almost nothing while {_queue.Count} wait behind it: cancel it if it is only waiting.",
+                    cause: subject);
             }
         }
     }
