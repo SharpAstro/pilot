@@ -419,6 +419,8 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
                 }
                 var real = new PrototypePlayer<TSurface>(Renderer, document, Prototype.DefaultTheme, FontPath ?? "") { Assets = _assets };
                 // The player draws on the window's Ui, so an animated picture's IsMoving (and the motion clock it reads) is the one SdlVulkan's loop paces by.
+                // That Ui also carries keyboard focus and the window-level modal and popover state, so the prototype shares them with the page: accepted, as the Chat
+                // above already shares it, because DIR.Lib's player has no way to take the motion clock alone; a prototype's own text input takes focus like any widget of the window.
                 ShareUiContext(real);
                 real.Goto(frame.Id);
                 var own = OwnFrameSize(i, j);

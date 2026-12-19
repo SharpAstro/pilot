@@ -114,6 +114,19 @@ public sealed class DesignImageTests : IDisposable
         line.ShouldContain($"'{source}' is not under art/; publish copies only draft/art/, so put the picture there");
     }
 
+    [Theory]
+    [InlineData("../cat.svg")]
+    [InlineData("art/../../cat.svg")]
+    public void ASourceThatLeavesTheFolderGetsOneCheckLine(string source)
+    {
+        Design("screens/home.html", HtmlScreen(source));
+
+        var problems = DesignChecker.Problems(Prototype, requireDocument: true);
+
+        problems.Count(p => p.Contains("cat.svg", StringComparison.Ordinal)).ShouldBeLessThanOrEqualTo(1, string.Join("\n", problems));
+        problems.ShouldNotContain(p => p.Contains("is not under art/", StringComparison.Ordinal), string.Join("\n", problems));
+    }
+
     [Fact]
     public void ALeadingDotSlashBeforeArtIsStillUnderArt()
     {

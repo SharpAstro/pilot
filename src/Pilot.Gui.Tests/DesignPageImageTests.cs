@@ -8,8 +8,8 @@ namespace Pilot.Gui.Tests;
 
 /// <summary>
 /// PIL1698: the Designs page plays a version's art. A version whose image node names art/cat.svg draws the picture (its colour, not the placeholder box) inside its
-/// frame, for this node's design read from its version folder and for another node's design read through the window's cache. The version folder holds a solid red
-/// SVG the test writes; the CPU render paints the page and the red pixels are counted inside the frame and outside it.
+/// frame, for this node's design read from its version folder and for another node's design read through the window's cache. The version folder holds a solid magenta
+/// SVG the test writes; the CPU render paints the page and the magenta pixels are counted inside the frame and outside it.
 /// </summary>
 public sealed class DesignPageImageTests : IDisposable
 {
@@ -18,7 +18,7 @@ public sealed class DesignPageImageTests : IDisposable
     private static readonly NodeMark Se1 = new("node.sock", "node.sock", "SE1", true);
     private static readonly NodeMark De1 = new("10.0.0.9:47731", "10.0.0.9:47731", "DE1", Here: false);
 
-    private const string RedSvg = """<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><rect width="40" height="40" fill="#ff00ff"/></svg>""";
+    private const string MagentaSvg = """<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><rect width="40" height="40" fill="#ff00ff"/></svg>""";
 
     private const string Prototype = """
         { "width": 400, "height": 300, "entry": "home", "screens": [ { "id": "home", "title": "Home", "root": { "kind": "vstack", "background": "ContentBg", "padding": 20, "children": [
@@ -57,16 +57,16 @@ public sealed class DesignPageImageTests : IDisposable
     }
 
     // Magenta enough to be the SVG's fill and nothing the page or the placeholder draws (the palettes hold reds, no magenta).
-    private static bool IsRed(byte[] p, int i) => p[i] > 200 && p[i + 1] < 60 && p[i + 2] > 200;
+    private static bool IsMagenta(byte[] p, int i) => p[i] > 200 && p[i + 1] < 60 && p[i + 2] > 200;
 
-    private static (int Inside, int Outside) Red(byte[] pixels, RectInt frame)
+    private static (int Inside, int Outside) Magenta(byte[] pixels, RectInt frame)
     {
         int inside = 0, outside = 0;
         for (var y = 0; y < H; y++)
         {
             for (var x = 0; x < W; x++)
             {
-                if (!IsRed(pixels, (y * W + x) * 4))
+                if (!IsMagenta(pixels, (y * W + x) * 4))
                 {
                     continue;
                 }
@@ -105,7 +105,7 @@ public sealed class DesignPageImageTests : IDisposable
         File.WriteAllText(Path.Combine(version, "prototype.json"), Prototype);
         if (withArt)
         {
-            File.WriteAllText(Path.Combine(version, "art", "cat.svg"), RedSvg);
+            File.WriteAllText(Path.Combine(version, "art", "cat.svg"), MagentaSvg);
         }
         var detail = new DesignDetail
         {
@@ -232,7 +232,7 @@ public sealed class DesignPageImageTests : IDisposable
             view.Ui.MotionMilliseconds = ms;
             chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, W, H), data.Machines, null, data.Spend, screen);
             var frame = chrome.Designs.FrameClipOf() ?? throw new InvalidOperationException("no frame was painted");
-            return (Red([.. renderer.Surface.Pixels], frame).Inside, view.Ui.IsMoving);
+            return (Magenta([.. renderer.Surface.Pixels], frame).Inside, view.Ui.IsMoving);
         }
 
         var (first, firstMoving) = Frame(1000);
@@ -287,7 +287,7 @@ public sealed class DesignPageImageTests : IDisposable
 
         var pixels = renderer.Surface.Pixels.ToArray();
         var frame = chrome.Designs.FrameClipOf() ?? throw new InvalidOperationException("no frame was painted");
-        var (inside, outside) = RedIn(pixels, width, height, frame);
+        var (inside, outside) = MagentaIn(pixels, width, height, frame);
         inside.ShouldBeGreaterThan(500, "the SVG's colour is drawn");
         outside.ShouldBe(0, "nothing of the picture lies outside the frame");
         var screen = new DesignsScreen([page.Detail.Row], "test", Now, page);
@@ -301,14 +301,14 @@ public sealed class DesignPageImageTests : IDisposable
         }
     }
 
-    private static (int Inside, int Outside) RedIn(byte[] pixels, int width, int height, RectInt frame)
+    private static (int Inside, int Outside) MagentaIn(byte[] pixels, int width, int height, RectInt frame)
     {
         int inside = 0, outside = 0;
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)
             {
-                if (!IsRed(pixels, (y * width + x) * 4))
+                if (!IsMagenta(pixels, (y * width + x) * 4))
                 {
                     continue;
                 }
@@ -330,6 +330,7 @@ public sealed class DesignPageImageTests : IDisposable
     /// steady state. The numbers are written beside the captures when a place is named (frame-time.txt); the test holds them to a generous bound only.
     /// </summary>
     [Fact]
+    [Trait("Category", "Slow")] // wall-clock medians: kept out of the default run, where a loaded machine would make the bound a flake
     public void ThePageWithArtPaintsAsFastAsThePageWithoutIt()
     {
         const int width = 1600, height = 1000, runs = 40;
@@ -376,17 +377,17 @@ public sealed class DesignPageImageTests : IDisposable
     {
         var (pixels, frame) = Paint(ThisNodesPage(withArt: true));
 
-        var (inside, outside) = Red(pixels, frame);
+        var (inside, outside) = Magenta(pixels, frame);
         inside.ShouldBeGreaterThan(1000, "the SVG's colour is drawn, not the placeholder box");
         outside.ShouldBe(0, "nothing of the picture lies outside the frame");
     }
 
     [Fact]
-    public void WithoutTheArtFileTheImageIsAPlaceholderAndNothingIsRed()
+    public void WithoutTheArtFileTheImageIsAPlaceholderAndNothingIsMagenta()
     {
         var (pixels, frame) = Paint(ThisNodesPage(withArt: false));
 
-        var (inside, outside) = Red(pixels, frame);
+        var (inside, outside) = Magenta(pixels, frame);
         inside.ShouldBe(0);
         outside.ShouldBe(0);
     }
@@ -414,7 +415,7 @@ public sealed class DesignPageImageTests : IDisposable
                     DesignFileEntry[] files =
                     [
                         new() { Path = "prototype.json", Bytes = System.Text.Encoding.UTF8.GetBytes(Prototype) },
-                        new() { Path = "art/cat.svg", Bytes = System.Text.Encoding.UTF8.GetBytes(RedSvg) },
+                        new() { Path = "art/cat.svg", Bytes = System.Text.Encoding.UTF8.GetBytes(MagentaSvg) },
                     ];
                     var sha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(files.SelectMany(f => f.Bytes).ToArray()));
                     return ResponseEnvelope<CommandResult>.Ok(ok with { DesignFiles = new DesignFileSet { Design = "DSN-1", Version = 1, Sha256 = sha, Files = files } });
@@ -443,7 +444,7 @@ public sealed class DesignPageImageTests : IDisposable
         page.Problem.ShouldBeNull();
         page.Folder.ShouldNotBeNull().ShouldStartWith(cache.Root);
         var (pixels, frame) = Paint(page);
-        var (inside, outside) = Red(pixels, frame);
+        var (inside, outside) = Magenta(pixels, frame);
         inside.ShouldBeGreaterThan(1000, "the art the other node sent is drawn from the cache's folder");
         outside.ShouldBe(0);
     }

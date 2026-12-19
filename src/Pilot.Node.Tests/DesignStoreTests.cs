@@ -319,5 +319,8 @@ public sealed class DesignStoreTests : IDisposable
         var v1 = Path.Combine(store.FolderOf(DesignStore.MirrorId("SharpAstro/pilot", 41)), "versions", "v1");
         File.ReadAllBytes(Path.Combine(v1, "art", "a", "b.PNG")).ShouldBe([1, 2, 3]);
         File.Exists(Path.Combine(v1, "art", "x.gif")).ShouldBeFalse();
+        // art/../evil.svg would land at v1/evil.svg were its dot segment resolved; it is dropped, nowhere in the version.
+        File.Exists(Path.Combine(v1, "evil.svg")).ShouldBeFalse();
+        Directory.EnumerateFiles(v1, "evil.svg", SearchOption.AllDirectories).ShouldBeEmpty();
     }
 }
