@@ -8,6 +8,7 @@ namespace Pilot.Ui;
 /// so a symbol the UI face lacks (⏸ ⏳ ✋) is drawn from the emoji face by coverage while every glyph the UI face has still comes from it.
 /// Built with the plain constructor, not <c>FromRoles</c> with an emoji role: that role sends every rune whose default presentation is emoji
 /// (☕ ⚡ ⭐ ✅ ❌) to the emoji face even where the UI face has it, which would move glyphs the window draws today.
+/// Measured with PageFrameCostTests: the Flights page's repeat frame is the same with it as without (11.4 ms before, 11.3 ms after at 1400 wide).
 /// </summary>
 public static class WindowFonts
 {
