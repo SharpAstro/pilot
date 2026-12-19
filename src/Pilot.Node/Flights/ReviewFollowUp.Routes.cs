@@ -166,9 +166,14 @@ public static partial class ReviewFollowUp
         }
         // A command line in backticks (`pilot follow-up SharpAstro/.github --issue 32`): its first word is the command, never a sibling.
         var commands = new HashSet<int>();
-        foreach (Match span in CommandSpan().Matches(text))
+        // Spans are paired left to right first (each backtick used once), so a closing backtick never opens a match.
+        foreach (Match span in CodeSpan().Matches(text))
         {
-            commands.Add(span.Groups[1].Index);
+            var first = CommandWord().Match(span.Value, 1);
+            if (first.Success)
+            {
+                commands.Add(span.Index + first.Groups[1].Index);
+            }
         }
         foreach (Match m in Word().Matches(text))
         {
@@ -197,8 +202,11 @@ public static partial class ReviewFollowUp
     [GeneratedRegex(@"(?<![\w/.\-])([A-Za-z0-9][\w.\-]*)/(\.?[A-Za-z0-9][\w.\-]*)(?![\w/.\-]*(?:/|:\d))")]
     private static partial Regex OwnerSlashName();
 
-    [GeneratedRegex(@"`\s*([A-Za-z0-9][\w.\-]*)\s[^`]*`")]
-    private static partial Regex CommandSpan();
+    [GeneratedRegex(@"`[^`]*`")]
+    private static partial Regex CodeSpan();
+
+    [GeneratedRegex(@"\G\s*([A-Za-z0-9][\w.\-]*)\s")]
+    private static partial Regex CommandWord();
 
     [GeneratedRegex(@"\.(?:cs|md|csproj|slnx|props|yaml|yml|json|ps1|sh|py|js|ts|txt|xml|html|css)$", RegexOptions.IgnoreCase)]
     private static partial Regex FileLike();

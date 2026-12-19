@@ -561,4 +561,18 @@ public sealed class ReviewFollowUpTests : ReviewTestsBase
         ReviewFollowUp.TargetRepo(item with { Why = "deferred, another repo: SharpAstro/. and SharpAstro/.." }, _ => false).ShouldBeNull();
         ReviewFollowUp.TargetRepo(item with { Why = "deferred, another repo: `DIR.Lib`" }, n => n == "DIR.Lib").ShouldBe("DIR.Lib");
     }
+
+    [Fact]
+    public void AQuotedPilotCommandAfterAnEarlierCodeSpanIsNeverASibling()
+    {
+        static bool Siblings(string n) => n is "pilot" or ".github";
+        var item = new ReviewFollowUp.Item("R1.6", "a point", "", "") { Kind = ReviewPoints.DeferReason.OtherRepo };
+
+        // The DIR432 shape: a code span (a path) before the quoted command, with the repo named.
+        ReviewFollowUp.TargetRepo(item with { Why = "deferred, another repo: `docs/dotnet-ci-pattern.md` is in SharpAstro/.github, tied with `pilot follow-up SharpAstro/.github --issue 32 --point R1.6`" }, Siblings).ShouldBe("SharpAstro/.github");
+        // The same with the repo name removed: the CLI name is still no sibling.
+        ReviewFollowUp.TargetRepo(item with { Why = "deferred, another repo: `docs/dotnet-ci-pattern.md` is in the org repo, tied with `pilot follow-up --issue 32 --point R1.6`" }, Siblings).ShouldBeNull();
+        // A single-word code span before the command: its closing backtick never opens a span.
+        ReviewFollowUp.TargetRepo(item with { Why = "deferred, another repo: needs a `rule` in `pilot follow-up --issue 3 --point R1.2`" }, Siblings).ShouldBeNull();
+    }
 }

@@ -88,14 +88,17 @@ public sealed partial class FlightCommander
             && (string.Equals(f.Title, title, StringComparison.Ordinal) || (point is not null && string.Equals(f.Point, point, StringComparison.OrdinalIgnoreCase))));
         if (already is not null)
         {
-            if (point is not null && !string.Equals(already.Point, point, StringComparison.OrdinalIgnoreCase))
+            var notTaken = package && !already.Package
+                ? $"; {Verbs.PackageFlag} was not taken, as that record is not a package follow-up: the earlier record stays as it is (its flight is made when {flight.Code} lands), so name {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} in your report instead of filing it again"
+                : "";
+            // Another row of the repo already holding the point is that point's record: the point is never given to a second row.
+            var holder = point is null ? null : flight.RepoFollowUps.FirstOrDefault(f => string.Equals(f.Repo, repo, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(f.Point, point, StringComparison.OrdinalIgnoreCase));
+            if (point is not null && holder is null && !string.Equals(already.Point, point, StringComparison.OrdinalIgnoreCase))
             {
-                return await GivePointAsync(flight, already, point, cancellationToken);
+                return await GivePointAsync(flight, already, point, cancellationToken) + notTaken;
             }
-            var earlier =$"{flight.Code} already recorded {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing filed";
-            return package && !already.Package
-                ? $"{earlier}; {Verbs.PackageFlag} was not taken, as that record is not a package follow-up: the earlier record stays as it is (its flight is made when {flight.Code} lands), so name {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} in your report instead of filing it again"
-                : earlier;
+            return $"{flight.Code} already recorded {(holder ?? already).Repo}#{(holder ?? already).Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing filed{notTaken}";
         }
 
         // One filing at a time per point (or title): the record is written only once GitHub has made the issue, so a second call meanwhile would pass the check above.

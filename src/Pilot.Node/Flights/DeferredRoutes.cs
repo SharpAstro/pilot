@@ -76,8 +76,8 @@ internal static class DeferredRoutes
     }
 
     /// <summary>
-    /// The issue the flight filed in repo <paramref name="name"/> for <paramref name="item"/>: a recorded follow-up there for its point, else one its answer names (<see cref="Resolve"/> tries the tie by point first, across repos)
-    /// (<c>Node.Lib#6</c>); null when there is none.
+    /// The issue the flight filed in repo <paramref name="name"/> for <paramref name="item"/>: a recorded follow-up there for its point, else one its answer names
+    /// (<c>Node.Lib#6</c>); <see cref="Resolve"/> tries the tie by point first, across repos. Null when there is none.
     /// </summary>
     internal static int? FiledAs(IReadOnlyList<CrossRepoFollowUp>? recorded, string name, ReviewFollowUp.Item item)
     {
