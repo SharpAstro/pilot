@@ -107,6 +107,22 @@ public sealed class KeptChromeTests
     }
 
     [Fact]
+    public void AScrollOfThePanelWithThePointerOutsideItBuildsThePanelAgain()
+    {
+        using var window = new Window();
+        // Enough cards that the panel scrolls.
+        window.Cards = CardsScreen.From([.. Enumerable.Range(0, 200).Select(i => new CardRow { Id = $"c{i}", Bin = CardBin.ForYou, Kind = "note", Subject = $"flight/PIL{i}", Title = $"Card {i}", At = PageData.Now, State = CardState.Open })]);
+        window.Chrome.Pointer = window.Chrome.Cards.Pointer = (400, 300);
+        window.Render();
+        window.Render();
+        var before = window.Builds.Panel;
+        // A scroll-bar drag that left the panel, or a scroll set by code, moves the offset while the pointer is elsewhere.
+        window.Chrome.Cards.ScrollOffset = window.Chrome.Cards.ScrollOffset + 1;
+        window.Render();
+        window.Builds.Panel.ShouldBeGreaterThan(before, "the kept arrangement is not painted at the old offset");
+    }
+
+    [Fact]
     public void ACardAddedBuildsThePanelAndNotTheRail()
     {
         using var window = Settled();

@@ -335,7 +335,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     protected override IEnumerable<ListScrollController> PageScrolls => [_scroll];
 
     /// <summary>How far the panel's list is scrolled, for a test that the wheel over it scrolls it.</summary>
-    internal float ScrollOffset => _scroll.Offset;
+    internal float ScrollOffset
+    {
+        get => _scroll.Offset;
+        // A scroll set by code, as a scroll-bar drag that left the panel does: the kept arrangement is painted at the new offset.
+        set => _scroll.AtomOffset = (int)MathF.Round(value);
+    }
 
     /// <summary>Called with the card and the choice's number from 1 when its button is clicked.</summary>
     public Action<CardRow, int>? OnAnswer { get; set; }
@@ -784,7 +789,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var keepable = !over && Presses.Quiet && HighlightedCard is null && !_links.NoticeShown && _links.MenuItems.Count == 0 && !_lists.HasKeys;
         var key = new PanelKey(screen, KeyContext, Play?.Choice, OnChatPage, CanTell, Focus, PullRequests, HandledOpen, IdeaLinks, Clock().UtcTicks / TimeSpan.TicksPerMinute,
             Volatile.Read(ref _dismissed), Presses.RefusedState, StaleCardAfter, Legs, PageRepeats?.Invoke() ?? 1, PageNarrow?.Invoke() ?? false, PageGrid?.Invoke() ?? false,
-            _lists.StateDigest() + WordsDigest());
+            _lists.StateDigest() + WordsDigest(), _scroll.Offset);
         // A cut that changed on this arrangement rebuilds the tree with its cue before anything is painted: the cue shows in the frame
         // the text does (a card never grows under the pointer a frame late), and a single render, as a capture's, holds it.
         var arranged = RenderKept(_kept, key, keepable, bounds, () => Tree(steady), first => NoteCut(first) ? Tree(steady) : null, Gallery.DrawFill);
@@ -2384,4 +2389,4 @@ internal readonly record struct PanelContext(object? Sessions, object? Flights);
 /// <summary>Everything the cards panel's build reads (see <see cref="CardsView{TSurface}.Render"/>); the bounds, the scale, the font and the palette are the kept layout's own.</summary>
 internal readonly record struct PanelKey(CardsScreen Screen, PanelContext Context, PlayChoice? Play, bool OnChatPage, bool CanTell, string? Focus, PullRequestsRow? PullRequests,
     bool HandledOpen, Func<string, IReadOnlyList<IdeaLink>>? IdeaLinks, long ClockMinute, object Dismissed, object Refused, TimeSpan StaleAfter, LegBook Legs,
-    int PageRepeats, bool PageNarrow, bool PageGrid, int State);
+    int PageRepeats, bool PageNarrow, bool PageGrid, int State, float ScrollOffset);

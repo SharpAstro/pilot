@@ -60,9 +60,12 @@ public sealed class FirstFrameCostTests
         chrome.Sessions.RowsWithCells.ShouldBeLessThanOrEqualTo(60, "only the rows in or near view are built");
         renderer.Fitted.ShouldBeLessThan(60 * 12, "the rest of the 2,000 rows' text is not fitted");
         // The rows scrolled into view are built then, and kept.
-        var before = chrome.Sessions.RowsWithCells;
+        // Counted by RowBuilds, which a blank row raises too: a window that shrank on the second frame would turn built rows into blanks.
+        var before = chrome.Sessions.RowBuilds;
+        var cells = chrome.Sessions.RowsWithCells;
         chrome.Render(screen, null, CardsScreen.Empty, new RectF32(0, 0, 1400, 900));
-        chrome.Sessions.RowsWithCells.ShouldBe(before, "a repeat frame builds none");
+        chrome.Sessions.RowBuilds.ShouldBe(before, "a repeat frame builds no row, blank or built");
+        chrome.Sessions.RowsWithCells.ShouldBe(cells, "a repeat frame builds no cells");
     }
 
     [Fact]

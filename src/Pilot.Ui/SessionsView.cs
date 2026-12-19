@@ -969,9 +969,13 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     /// not laid out yet (no viewport) takes a screenful of 24 rows; the scroll offset is in rows, the subagent rows under an opened session being
     /// what the margin absorbs.
     /// </summary>
+    private const int UnknownScreenful = 24;
+
     private (int From, int To, int SelFrom, int SelTo) BuiltWindow(int count)
     {
-        var screenful = _scroll.Viewport.Height > 0f ? (int)MathF.Ceiling(Scale.ToDesignY(_scroll.Viewport.Height) / RowHeight) + 1 : 24;
+        // Never fewer than the unknown-viewport screenful: the second frame knows the real viewport, and a window that shrank then would turn
+        // built rows back into blanks and build them again (a repeat frame of an unchanged screen builds no row).
+        var screenful = _scroll.Viewport.Height > 0f ? Math.Max(UnknownScreenful, (int)MathF.Ceiling(Scale.ToDesignY(_scroll.Viewport.Height) / RowHeight) + 1) : UnknownScreenful;
         var first = Math.Max(0, _scroll.AtomOffset);
         return Selected >= 0 && Selected < count
             ? (first - screenful, first + (2 * screenful), Selected - screenful, Selected + screenful)

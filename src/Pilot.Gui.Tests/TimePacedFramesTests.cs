@@ -39,6 +39,9 @@ public sealed class TimePacedFramesTests
         public readonly FrameSchedule Schedule;
         public TimeSpan? Declared;
         public int Declarations;
+        public int FleetLooks;
+        // The update light's text while it shows (null while it does not); the builder reads it on each look.
+        public volatile string? Light;
         private NodeFeed? _feed;
         private FleetWatch? _fleet;
         private PageBuilder<RgbaImage>? _builder;
@@ -79,7 +82,7 @@ public sealed class TimePacedFramesTests
             _chrome.Show(page);
             MeasureFullFrame(cost ?? TimeSpan.FromMilliseconds(100));
             _builder = new PageBuilder<RgbaImage>(_feed, _fleet, _chrome, new FrameWatch(NullLogger.Instance), Clock, "node.sock",
-                canCommand: (_, _) => true, held: () => [], lookAtFleet: () => { }, lightShown: () => null, askFrame: cause =>
+                canCommand: (_, _) => true, held: () => [], lookAtFleet: () => Interlocked.Increment(ref FleetLooks), lightShown: () => Light, askFrame: cause =>
                 {
                     lock (Asked)
                     {
@@ -247,6 +250,41 @@ public sealed class TimePacedFramesTests
 
         rig.Count(FrameCause.Build).ShouldBe(2, "a change asks its frame at once, as it did before");
         rig.Count(FrameCause.TimeDriven).ShouldBe(0, "and is not a time-driven frame");
+    }
+
+    [Fact]
+    public async Task While_the_update_light_shows_a_paced_page_is_looked_at_every_second_so_the_light_blinks()
+    {
+        await using var rig = new Rig();
+        rig.Light = "A newer version is installed";
+        // A 100 ms full frame: the page's 2 s pace would hold one phase of the light for two looks.
+        await rig.Open(PilotPage.Sessions, cost: TimeSpan.FromMilliseconds(100));
+        (await rig.NextLook()).ShouldBeTrue("the first build");
+        for (var i = 0; i < 4; i++)
+        {
+            rig.Clock.Advance(Second - TimeSpan.FromMilliseconds(1));
+            rig.NoLookYet().ShouldBeTrue();
+            rig.Clock.Advance(TimeSpan.FromMilliseconds(1));
+            await rig.NextLook();
+        }
+    }
+
+    [Fact]
+    public async Task The_fleet_is_looked_at_every_five_seconds_on_a_page_whose_clock_turns_by_the_minute()
+    {
+        await using var rig = new Rig();
+        // A row last heard from long ago shows minutes, so the clock turn is a minute and the paced look would be a minute.
+        await rig.Open(PilotPage.Chat, withRow: false);
+        (await rig.NextLook()).ShouldBeTrue();
+        var before = rig.FleetLooks;
+        for (var i = 0; i < 4; i++)
+        {
+            rig.Clock.Advance(PageBuilder<RgbaImage>.FleetLook - TimeSpan.FromMilliseconds(1));
+            rig.NoLookYet().ShouldBeTrue();
+            rig.Clock.Advance(TimeSpan.FromMilliseconds(1));
+            await rig.NextLook();
+        }
+        (rig.FleetLooks - before).ShouldBe(4, "each look of the idle page is at the fleet look at most");
     }
 
     [Fact]

@@ -181,7 +181,7 @@ internal sealed class PageBuilder<TSurface>
                     var tokensMoved = !ReferenceEquals(tokens, _tokensSeen);
                     var moved = version != seenVersion || tokensMoved;
                     // What is next due: an ask at the least gap, a delta at the gap, nothing at the once-a-second look.
-                    var due = builtAt + (asked ? MinGap : moved ? Gap : IdleLook());
+                    var due = builtAt + (asked ? MinGap : moved ? Gap : IdleWait());
                     if (due > now)
                     {
                         await WaitAsync(due);
@@ -285,6 +285,19 @@ internal sealed class PageBuilder<TSurface>
                 _fleetWatch.Changed -= Wake;
             }
         }
+    }
+
+    // How long an idle builder sleeps between looks: the clock words' pace (IdleLook), but no longer than the fleet look (the grants file and the LAN listener
+    // are looked at when a build is due), and no longer than a second while the update light shows, since its phase reaches the screen only through the
+    // builder's header read and turns every second.
+    private TimeSpan IdleWait()
+    {
+        var wait = IdleLook();
+        if (wait > FleetLook)
+        {
+            wait = FleetLook;
+        }
+        return wait > Look && _lightShown() is not null ? Look : wait;
     }
 
     // How long an idle builder sleeps: the page's clock words turn over at _turn, stretched to the interval the frame schedule draws time-driven frames at,
