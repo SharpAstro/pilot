@@ -146,6 +146,32 @@ public sealed class LegWatchTests
     }
 
     [Fact]
+    public async Task AFailedWorkerWithARecordedWaitRingsNothing()
+    {
+        Worker(SessionState.Failed);
+        _state.PutLeg(_state.Legs("TIA1").Single() with { Wait = new LegWait { Path = Path.Combine(Path.GetTempPath(), "pil1903-never-" + Guid.NewGuid().ToString("N")), Since = Start } });
+
+        await _watch.LookAsync(Ct);
+
+        Open().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFailedWorkerWithACheckJobOfItsLegAndNoOwnerRingsNothing()
+    {
+        Worker(SessionState.Failed);
+        _state.PutJob(new JobRow
+        {
+            Id = "j41", Command = "dotnet test", Cwd = "/work/tia1", Kind = JobKind.Check, State = JobState.Running, Flight = "TIA1", Leg = "parser",
+            LogPath = "/tmp/j41.log", Timeout = TimeSpan.FromMinutes(30), StartedAt = Start,
+        });
+
+        await _watch.LookAsync(Ct);
+
+        Open().ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task AFailedCardRaisedBeforeTheNodeTakesTheFinishUpIsClosedOnTheLookThatTakesItUp()
     {
         Worker(SessionState.Failed);
