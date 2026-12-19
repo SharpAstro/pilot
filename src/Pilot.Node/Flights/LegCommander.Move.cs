@@ -218,8 +218,9 @@ public sealed partial class LegCommander
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(outer, budget.Token);
         var cancellationToken = linked.Token;
         var gitHub = RepoCatalog.GitHubOf(Path.Combine(flight.RepoPath, ".git"));
-        var peers = flights.Fleet?.Peers() ?? [];
-        var facts = await Task.WhenAll(peers.Select(p => FlightCommander.ReadPeerAsync(p, gitHub, time.GetUtcNow(), cancellationToken)));
+        // A person waits on a move by hand and on a reboot's move: an away peer is asked once. The sweep's own move skips it with no network attempt.
+        var peers = (sweep ? flights.Fleet?.Peers() : flights.Fleet?.PeersAsking()) ?? [];
+        var facts = await Task.WhenAll(peers.Select(p => FlightCommander.ReadPeerAsync(p, gitHub, time.GetUtcNow(), cancellationToken, (flights.Fleet as PresenceFleet)?.Presence)));
         var verdicts = FleetChoice.Judge(facts.Select(f => f.Facts), gitHub);
         var willing = verdicts.Where(v => v.Reason is null).ToList();
         if (sweep)
@@ -235,9 +236,10 @@ public sealed partial class LegCommander
         }
         if (willing.Count == 0)
         {
+            var advice = FleetChoice.Advice(verdicts, gitHub);
             return (null, Failed(flight, null, peers.Count == 0
                 ? "this node knows no other node of the fleet. Grant it one, or fly the flight on here."
-                : $"no node of the fleet takes it ({string.Join("; ", verdicts.Select(v => v.Said))}). Put one out of maintenance and willing (accept-fleet-flights on), or move it again later."), null);
+                : $"no node of the fleet takes it ({string.Join("; ", verdicts.Select(v => v.Said))}){(advice.Length > 0 ? ". " + advice : ".")}"), null);
         }
 
         // The node it is named for in a failure: the one chosen, when it is the only one willing.

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net.NetworkInformation;
+using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Pilot.Contracts;
 
@@ -6,22 +8,53 @@ namespace Pilot.Node.Flights;
 
 /// <summary>
 /// Which peers have stopped answering (PIL1312). Per peer name: since when it has failed, with no answer between. A peer failing for longer
-/// than <c>stale-unreachable-hours</c> is away: every call on it is skipped at once, with no network attempt (<see cref="PresenceFleet"/>), until
-/// <see cref="PeerProbe"/> gets an answer. The node says so once when a peer goes away and once when it answers again, never on every read.
+/// than <c>stale-unreachable-hours</c> is away: every call on it is skipped at once, with no network attempt (<see cref="PresenceFleet"/>) by the loops, until
+/// <see cref="PeerProbe"/> gets an answer: it asks on a network change and then every 10 minutes. A command a person waits on (a move by hand, a
+/// create-flight route, a follow-up flight) asks an away peer once itself (<see cref="IFleet.PeersAsking"/>) before judging it. The node says so once when a peer goes away and once when it answers again, never on every read.
 /// </summary>
 /// <param name="time">The clock the bound runs on.</param>
 /// <param name="bound">How long a peer may fail before it is away; read at each ask, so a changed setting counts at once. The node gives it
 /// <c>stale-unreachable-hours</c>, the bound after which a flight held on an unreachable node is called stale: one setting for both, since a node
 /// silent that long is the same fact either way, and a person who says how long silence is tolerable says it once.</param>
 /// <param name="said">Told once per change: the title and the detail of the line; the node raises a Handled card from it.</param>
-public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action<string, string, string>? said = null)
+/// <param name="log">Told one line when a peer goes away, and again when a later failure's error differs from the last one logged (node.log);
+/// never on every probe. In memory only: nothing here is stored.</param>
+public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action<string, string, string>? said = null, Action<string>? log = null)
 {
     private sealed class Entry
     {
         public DateTimeOffset? FailingSince;
 
+        public DateTimeOffset LastAsked;
+
+        public string? Endpoint;
+
+        public string? LastError;
+
+        public string? LoggedError;
+
         public bool Announced;
     }
+
+    /// <summary>What the ledger knows of a failing peer.</summary>
+    /// <param name="Since">When it first failed, with no answer between.</param>
+    /// <param name="LastAsked">When it was last asked and failed.</param>
+    /// <param name="Endpoint">The address it was asked at; null when the caller did not say.</param>
+    /// <param name="Error">The last error; null when the caller did not say.</param>
+    public sealed record PeerFailure(DateTimeOffset Since, DateTimeOffset LastAsked, string? Endpoint, string? Error);
+
+    /// <summary>The peer's failure so far, null when it is not failing.</summary>
+    public PeerFailure? FailureOf(string name)
+    {
+        lock (_gate)
+        {
+            return _peers.TryGetValue(name, out var entry) && entry.FailingSince is { } since ? new PeerFailure(since, entry.LastAsked, entry.Endpoint, entry.LastError) : null;
+        }
+    }
+
+    /// <summary>The line the node.log gets for a peer that did not answer.</summary>
+    public static string LogLine(string name, string? endpoint, string? error) =>
+        $"{name} ({endpoint ?? "no address"}) did not answer: {error ?? "no reason given"}";
 
     private readonly object _gate = new();
     private readonly Dictionary<string, Entry> _peers = new(StringComparer.OrdinalIgnoreCase);
@@ -49,15 +82,30 @@ public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action
     }
 
     /// <summary>The peer could not be asked: it has been failing since this first time, until it answers.</summary>
-    public void Failed(string name)
+    public void Failed(string name, string? endpoint = null, string? error = null)
     {
+        string? line = null;
         lock (_gate)
         {
             if (!_peers.TryGetValue(name, out var entry))
             {
                 _peers[name] = entry = new Entry();
             }
-            entry.FailingSince ??= time.GetUtcNow();
+            var now = time.GetUtcNow();
+            entry.FailingSince ??= now;
+            entry.LastAsked = now;
+            entry.Endpoint = endpoint ?? entry.Endpoint;
+            entry.LastError = error ?? entry.LastError;
+            // Once away, a later failure is logged only when its error is another one.
+            if (entry.Announced && entry.LastError is { } latest && latest != entry.LoggedError)
+            {
+                entry.LoggedError = latest;
+                line = LogLine(name, entry.Endpoint, latest);
+            }
+        }
+        if (line is not null)
+        {
+            log?.Invoke(line);
         }
     }
 
@@ -65,6 +113,7 @@ public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action
     public bool IsAway(string name)
     {
         string? title = null;
+        string? line = null;
         lock (_gate)
         {
             if (!_peers.TryGetValue(name, out var entry) || entry.FailingSince is not { } since || time.GetUtcNow() - since <= bound())
@@ -75,11 +124,17 @@ public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action
             {
                 entry.Announced = true;
                 title = Line(name, since);
+                entry.LoggedError = entry.LastError;
+                line = LogLine(name, entry.Endpoint, entry.LastError);
             }
+        }
+        if (line is not null)
+        {
+            log?.Invoke(line);
         }
         if (title is not null)
         {
-            said?.Invoke(PeerAway.Kind, title, "Every read, the PR stream and a recheck leave it out without asking; a probe asks it every 10 minutes and its first answer makes it a peer again.");
+            said?.Invoke(PeerAway.Kind, title, "Every read, the PR stream and a recheck leave it out without asking; a probe asks it every 10 minutes and at once on a network change, a command a person waits on asks it once, and its first answer makes it a peer again.");
         }
         return true;
     }
@@ -143,9 +198,15 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
 
     public PeerPresence Presence => presence;
 
-    public IReadOnlyList<IFleetPeer> Peers() => [.. inner.Peers().Select(p => (IFleetPeer)new Watched(p, presence))];
+    public IReadOnlyList<IFleetPeer> Peers() => [.. inner.Peers().Select(p => (IFleetPeer)new Watched(p, presence, guarded: true))];
 
-    private sealed class Watched(IFleetPeer peer, PeerPresence presence) : IFleetPeer
+    /// <summary>
+    /// The same watched peers without the away guard: a call on an away peer goes through once, bounded by the peer's own read budget. An answer
+    /// (a refusal included) makes it a peer again, a failure keeps its mark.
+    /// </summary>
+    public IReadOnlyList<IFleetPeer> PeersAsking() => [.. inner.Peers().Select(p => (IFleetPeer)new Watched(p, presence, guarded: false))];
+
+    private sealed class Watched(IFleetPeer peer, PeerPresence presence, bool guarded) : IFleetPeer
     {
         public string Name => peer.Name;
 
@@ -174,7 +235,7 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
                 }
                 catch (Exception ex) when (FleetAdmission.Unreachable(ex))
                 {
-                    Failed(cancellationToken);
+                    Failed(ex, cancellationToken);
                     throw;
                 }
                 presence.Answered(Name);
@@ -200,7 +261,7 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
                 }
                 catch (Exception ex) when (FleetAdmission.Unreachable(ex))
                 {
-                    Failed(cancellationToken);
+                    Failed(ex, cancellationToken);
                     throw;
                 }
                 presence.Answered(Name);
@@ -220,9 +281,11 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
 
         public Task<CommandResult> CancelJobAsync(string remoteId, string who, CancellationToken cancellationToken) => CallAsync(() => peer.CancelJobAsync(remoteId, who, cancellationToken), cancellationToken);
 
+        private static string ErrorOf(Exception ex) => FleetAdmission.FirstLine(ex.Message);
+
         private void Guard()
         {
-            if (presence.AwaySince(Name) is { } since)
+            if (guarded && presence.AwaySince(Name) is { } since)
             {
                 throw new PeerAwayException(Name, since);
             }
@@ -230,11 +293,11 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
 
         // A call its caller cancelled (a shutdown, a budget) says nothing of the peer, so it starts no away clock; a caller that keeps a budget
         // of its own and still waits tells the ledger itself (FleetAdmission). A timeout of the fleet underneath is a TimeoutException, not a cancel.
-        private void Failed(CancellationToken cancellationToken)
+        private void Failed(Exception ex, CancellationToken cancellationToken)
         {
             if (!cancellationToken.IsCancellationRequested)
             {
-                presence.Failed(Name);
+                presence.Failed(Name, peer.Endpoint, ErrorOf(ex));
             }
         }
 
@@ -249,32 +312,113 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
             }
             catch (Exception ex) when (FleetAdmission.Unreachable(ex))
             {
-                Failed(cancellationToken);
+                Failed(ex, cancellationToken);
                 throw;
             }
         }
     }
 }
 
-/// <summary>Asks each away peer every <see cref="Every"/> through the fleet underneath, which skips nothing; its first answer makes the peer a peer again.</summary>
-public sealed class PeerProbe(PresenceFleet fleet, TimeProvider time) : BackgroundService
+/// <summary>Tells the probe the machine may have a network again (it woke, or an adapter came up).</summary>
+public interface IWakeSignal
+{
+    /// <summary>Calls <paramref name="onWake"/> on each signal, from any thread; disposing the result stops it.</summary>
+    IDisposable Subscribe(Action onWake);
+}
+
+/// <summary>
+/// The production wake signal: the network changing. No power event is used, since after Modern Standby (or a sleep) the adapter comes back up and
+/// raises these, they are in the box on every platform and they are AOT-safe, with no Win32 call or package.
+/// </summary>
+public sealed class NetworkWakeSignal : IWakeSignal
+{
+    public IDisposable Subscribe(Action onWake)
+    {
+        var address = new NetworkAddressChangedEventHandler((_, _) => onWake());
+        var availability = new NetworkAvailabilityChangedEventHandler((_, _) => onWake());
+        NetworkChange.NetworkAddressChanged += address;
+        NetworkChange.NetworkAvailabilityChanged += availability;
+        return new Subscription(address, availability);
+    }
+
+    private sealed class Subscription(NetworkAddressChangedEventHandler address, NetworkAvailabilityChangedEventHandler availability) : IDisposable
+    {
+        public void Dispose()
+        {
+            NetworkChange.NetworkAddressChanged -= address;
+            NetworkChange.NetworkAvailabilityChanged -= availability;
+        }
+    }
+}
+
+/// <summary>
+/// Asks each away peer every <see cref="Every"/> through the fleet underneath, which skips nothing; its first answer makes the peer a peer again.
+/// A wake signal (#1890) asks them at once, and while one stays away again after each <see cref="Settle"/> step, since the network may not be up at the
+/// first instant; a burst of signals gives one probe. Every wait is the timer or the signal, with the stopping token.
+/// </summary>
+public sealed class PeerProbe(PresenceFleet fleet, TimeProvider time, IWakeSignal? wake = null, Action<string>? log = null) : BackgroundService
 {
     /// <summary>How often an away peer is tried.</summary>
     public TimeSpan Every { get; init; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>The waits between probes after a wake while a peer is still away, before going back to <see cref="Every"/>.</summary>
+    public IReadOnlyList<TimeSpan> Settle { get; init; } = [TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(1)];
+
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
+        // One slot: signals that arrive while one is pending coalesce.
+        var signals = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+        IDisposable? subscription = null;
+        try
+        {
+            subscription = wake?.Subscribe(() => signals.Writer.TryWrite(true));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // A platform that cannot watch the network (a restricted container) keeps the timer alone; the node must not stop for a faster probe.
+            log?.Invoke($"PeerProbe cannot watch the network, probing on the timer only: {ex.Message}");
+        }
+        using var watching = subscription;
+        var wait = Every;
+        var step = -1;
         try
         {
             while (!stopping.IsCancellationRequested)
             {
-                await Task.Delay(Every, time, stopping).ConfigureAwait(false);
+                if (await WaitAsync(signals.Reader, wait, stopping).ConfigureAwait(false))
+                {
+                    while (signals.Reader.TryRead(out _))
+                    {
+                    }
+                    step = 0;
+                }
                 await ProbeAsync(stopping).ConfigureAwait(false);
+                if (step >= 0 && step < Settle.Count && fleet.Presence.Away().Count > 0)
+                {
+                    wait = Settle[step++];
+                }
+                else
+                {
+                    step = -1;
+                    wait = Every;
+                }
             }
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
         }
+    }
+
+    /// <summary>Waits for the timer or a signal, whichever comes first; true when it was a signal.</summary>
+    private async Task<bool> WaitAsync(ChannelReader<bool> signals, TimeSpan delay, CancellationToken stopping)
+    {
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        var timer = Task.Delay(delay, time, either.Token);
+        var signal = signals.WaitToReadAsync(either.Token).AsTask();
+        var first = await Task.WhenAny(timer, signal).ConfigureAwait(false);
+        await either.CancelAsync().ConfigureAwait(false);
+        stopping.ThrowIfCancellationRequested();
+        return first == signal && signal.IsCompletedSuccessfully && signal.Result;
     }
 
     /// <summary>Asks every peer that is away once, within the read budget.</summary>
@@ -296,7 +440,8 @@ public sealed class PeerProbe(PresenceFleet fleet, TimeProvider time) : Backgrou
             }
             catch (Exception ex) when (ex is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
             {
-                // Still silent: it stays away, and nothing is said again.
+                // Still silent: it stays away, and only a changed error is logged again.
+                fleet.Presence.Failed(peer.Name, peer.Endpoint, FleetAdmission.FirstLine(ex.Message));
             }
         }
     }
