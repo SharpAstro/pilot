@@ -2239,6 +2239,11 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             ClearPlannerQuestion(flight.Code, $"{asker.Name} works again after its question");
             return false;
         }
+        if (asks.NothingToPlan == true)
+        {
+            // #1929: a nothing-to-plan report has its own card (LegCommander.NothingToPlanKind), raised with it; nothing replaces the planner while it stands.
+            return true;
+        }
         if (live)
         {
             // Its session-waiting card carries the question: no second card beside it.
@@ -2259,7 +2264,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     private void ClearPlannerQuestion(string code, string why)
     {
         state.UpdateFlight(code, f => f.PlannerAsks is null ? f : f with { PlannerAsks = null });
-        state.CloseCardsAbout(Verbs.FlightTarget(code), why, PlannerAsksKind);
+        state.CloseCardsAbout(Verbs.FlightTarget(code), why, PlannerAsksKind, LegCommander.NothingToPlanKind);
     }
 
     // Why a plan-flight that answered Ok started no planner: the start gate holds it, the command waits for a lock, or admission queued it; null when it started.

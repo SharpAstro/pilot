@@ -44,6 +44,8 @@ public static class SessionEndReasons
     public const string Planned = "stopped once planned";
     /// <summary>A worker of a leg that was redone (PIL1206): the leg has another current worker, so the node ended this duplicate itself. Starts the why of an end-session.</summary>
     public const string DuplicateWorker = "duplicate worker of a redone leg";
+    /// <summary>A flight's planner the node ended once it reported that its flight has nothing to plan (#1929): the card of the flight carries the evidence and the choices.</summary>
+    public const string NothingToPlan = "stopped when it found nothing to plan";
     /// <summary>A second live planner of one flight (#1616): the node kept one and ended the extra, which would otherwise sit idle holding a planner place.</summary>
     public const string DuplicatePlanner = "duplicate planner of a flight";
     /// <summary>The worker of a leg recorded done, still live past the stray grace (#1392): the node ends it itself. Starts the why of an end-session.</summary>

@@ -1345,4 +1345,8 @@ public sealed record PlannerQuestion
     /// <summary>The person's words, set by the plan-flight that answers; kept so an admission queue or a hold carries them to the planner that starts later. Null until answered.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Answer { get; init; }
+
+    /// <summary>True when this is not a question but the planner's report that the flight has nothing to plan (#1929); <see cref="Question"/> holds its evidence. Null otherwise.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? NothingToPlan { get; init; }
 }

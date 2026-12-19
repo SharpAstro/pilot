@@ -249,7 +249,7 @@ public sealed partial class LegCommander
                 if (state.Flights().FirstOrDefault(f => string.Equals(f.Code, flight.Code, StringComparison.OrdinalIgnoreCase))?.PlannerAsks is not null)
                 {
                     state.UpdateFlight(flight.Code, f => f with { PlannerAsks = null });
-                    state.CloseCardsAbout(subject, $"{planner} was started with the answer", LegWatch.PlannerAsksKind);
+                    state.CloseCardsAbout(subject, $"{planner} was started with the answer", LegWatch.PlannerAsksKind, NothingToPlanKind);
                 }
                 return null;
             },

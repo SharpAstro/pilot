@@ -41,6 +41,9 @@ public static partial class Briefs
         text.AppendLine(LegGrowthRule);
         text.AppendLine(PlanOtherRepoRule(run));
         text.AppendLine(WaitRule(run));
+        // #1929: an issue already done on main is reported with its evidence, not as blocked: a blocked planner is replaced when its session ends.
+        text.AppendLine($"When the issue is already done on main, or nothing in it is left to plan, run `{run} flight nothing-to-plan {flight.Code} \"<evidence: the commit, PR or code that already does it>\"` and end your turn:");
+        text.AppendLine("plan no leg, say no planned, and do not report blocked for it.");
         text.AppendLine(ReportRule(run));
         text.Append(NoSpinRule);
         if (flight.FromIdea is { Length: > 0 } idea)
@@ -62,7 +65,15 @@ public static partial class Briefs
             text.AppendLine("A planned leg that needs correcting is planned again under its own name (it is rewritten in place) or replaced with `--replaces <old>`;");
             text.AppendLine("never removed and then planned: in that gap the node lays the flight, merges main and opens its PR (#1839).");
         }
-        if (asked is not null)
+        if (asked is { NothingToPlan: true })
+        {
+            // #1929: the planner before this one found nothing to plan; the person asked for the plan again, so the evidence is checked, not trusted.
+            text.AppendLine();
+            text.AppendLine("## The planner before you found nothing to plan");
+            text.AppendLine($"It said, as its evidence: {asked.Question}");
+            text.AppendLine("The person asked for the plan to be made again: check that evidence against main yourself, and plan what is left. Plan nothing only if it holds, and then say so again with the same command.");
+        }
+        else if (asked is not null)
         {
             // #1929: the planner before this one reported blocked with a question; its answer, if the person gave one, is here, so nobody asks it again.
             text.AppendLine();

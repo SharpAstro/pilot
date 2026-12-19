@@ -156,6 +156,9 @@ public static partial class PilotCommand
             var overlap = Action(new Command("overlap", "The planner found the flight to overlap another, on this node or another: asks the controller to fold it in (this node only), connect it or plan in parallel") { Arguments = { code, other, overlapWhy }, Options = { overlapFiles, overlapPick } },
                 (p, client, ct) => Send(client, Verbs.Overlap, Verbs.FlightTarget(p.GetRequiredValue(code)),
                     [p.GetRequiredValue(other), .. (p.GetValue(overlapPick) is { } pick ? new[] { Verbs.OverlapPickArg + pick } : []), .. (p.GetValue(overlapFiles) ?? []).Select(f => Verbs.OverlapFileArg + f), .. p.GetValue(overlapWhy) ?? []], who, ct));
+            var nothingEvidence = Words("evidence", "What already does it: the commit, PR or code on main that makes the issue done");
+            var nothingToPlan = Action(new Command("nothing-to-plan", "The planner found nothing to plan (the issue is already done on main): asks the person to withdraw the flight, withdraw it and close the issue, or plan again; the planner's session is ended") { Arguments = { code, nothingEvidence } },
+                (p, client, ct) => Send(client, Verbs.NothingToPlan, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(nothingEvidence) ?? [], who, ct));
             var touchedFiles = Words("file", "A file the flight's legs will change, repo-relative, as many as the legs have");
             var touches = Action(new Command("touches", "The planner's overlap check: compares the files its legs will change with every other flight in the air on every node and every open PR, and says fold, connect or parallel for each") { Arguments = { code, touchedFiles } },
                 (p, client, ct) => Send(client, Verbs.Touches, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(touchedFiles) ?? [], who, ct));
@@ -203,7 +206,7 @@ public static partial class PilotCommand
                         : throw new UsageException("archive takes a flight's code, or --landed");
                 });
             var flight = new Command("flight", "Flights: create, plan, check what they touch, overlap, connect, disconnect, fly past a package wait, open a PR, review, merge, land")
-                { Subcommands = { create, planFlight, designReplan, planned, touches, overlap, separate, connectOverlap, connect, disconnect, fly, priority, move, adopt, pr, reviewStart, allowRound, ciBudget, branchRetry, hold, clear, noteEnd, ground, unground, merge, land, withdraw, archive } };
+                { Subcommands = { create, planFlight, designReplan, planned, touches, overlap, nothingToPlan, separate, connectOverlap, connect, disconnect, fly, priority, move, adopt, pr, reviewStart, allowRound, ciBudget, branchRetry, hold, clear, noteEnd, ground, unground, merge, land, withdraw, archive } };
 
             return flight;
         }

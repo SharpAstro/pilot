@@ -108,6 +108,7 @@ public static class ChoiceConsequences
         [Verbs.Set + "|" + NodeSettings.MaintenanceEveryKey] = "Sets how often idle maintenance runs. You see the new value in settings.",
         [Verbs.Set + "|" + NodeSettings.DiskAlertGbKey] = "Changes the free space at which the node warns you. You see the new value in settings.",
         [Verbs.Set + "|" + NodeSettings.ToastsKey] = "Stops the desktop toasts of this node. The cards stay here, and settings turns the toasts on again.",
+        [Verbs.WithdrawFlight + "|" + Verbs.CloseIssueArg] = "Withdraws the flight and closes its issue with a comment saying who withdrew it and why. You see it gone from the board and the issue closed.",
         [Verbs.Review + "|pass"] = "Passes the review over its findings and starts no reviewer. You see the merge offered once the checks pass.",
         [Verbs.Reboot + "|cancel"] = "Cancels the reboot: the node ends maintenance and starts again the sessions it saved. You see them working.",
         [Verbs.Reboot + "|done"] = "Ends maintenance after the reboot and starts again the sessions the node saved. You see them working.",
