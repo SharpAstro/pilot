@@ -1,0 +1,102 @@
+changes	Run actions/checkout@v7	﻿2026-12-18T20:01:37.2873246Z ##[group]Run actions/checkout@v7
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2874246Z with:
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2874611Z   fetch-depth: 0
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2875020Z   repository: SharpAstro/pilot
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2877989Z   token: ***
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2878349Z   ssh-strict: true
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2878713Z   ssh-user: git
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2879090Z   persist-credentials: true
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2879497Z   clean: true
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2879888Z   sparse-checkout-cone-mode: true
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2880412Z   fetch-tags: false
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2880782Z   show-progress: true
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2881147Z   lfs: false
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2881507Z   submodules: false
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2881888Z   set-safe-directory: true
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2882299Z   allow-unsafe-pr-checkout: false
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2882907Z env:
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2883236Z   VERSION_REV: 1
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2883805Z   VERSION_HASH: +01f885375c97cfbacdc069c9f3a6ece8f566bd95
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2884324Z   BUILD_CONF: Release
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2884723Z   DOTNET_NOLOGO: 1
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.2885072Z ##[endgroup]
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.3752034Z Syncing repository: SharpAstro/pilot
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.3754994Z ##[group]Getting Git version info
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.3755824Z Working directory is '/home/runner/work/pilot/pilot'
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.3756934Z [command]/usr/bin/git version
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.3768853Z git version 2.56.1
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.3788137Z ##[endgroup]
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.3798205Z Temporarily overriding HOME='/home/runner/work/_temp/e836c428-4a1c-40d6-917a-ca162a524844' before making global git config changes
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.3799538Z Adding repository directory to the temporary git global config as a safe directory
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.3804264Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/pilot/pilot
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.3951968Z Deleting the contents of '/home/runner/work/pilot/pilot'
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.3956277Z ##[group]Determining repository object format
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.3966575Z ##[endgroup]
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.3967784Z ##[group]Initializing the repository
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.3968853Z [command]/usr/bin/git init /home/runner/work/pilot/pilot
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4194871Z hint: Using 'master' as the name for the initial branch. This default branch name
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4196524Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4197448Z hint: to use in all of your new repositories, which will suppress this warning,
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4198211Z hint: call:
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4198726Z hint:
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4199645Z hint: 	git config --global init.defaultBranch <name>
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4200329Z hint:
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4200954Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4201851Z hint: 'development'. The just-created branch can be renamed via this command:
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4202747Z hint:
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4203263Z hint: 	git branch -m <name>
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4204002Z hint:
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4204761Z hint: Disable this message with "git config set advice.defaultBranchName false"
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4210829Z Initialized empty Git repository in /home/runner/work/pilot/pilot/.git/
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4221256Z [command]/usr/bin/git remote add origin https://github.com/SharpAstro/pilot
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4291872Z ##[endgroup]
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4292626Z ##[group]Disabling automatic garbage collection
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4305747Z [command]/usr/bin/git config --local gc.auto 0
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4361354Z ##[endgroup]
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4362008Z ##[group]Setting up auth
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4362457Z Removing SSH command configuration
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4363103Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4394708Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4774099Z Removing HTTP extra header
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4779219Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.4811102Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.5047744Z Removing includeIf entries pointing to credentials config files
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.5052575Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.5084033Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.5327300Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-1fe42808-e25e-449d-8d90-6ac4becbf6ce.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.5362597Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/pilot/pilot/.git.path /home/runner/work/_temp/git-credentials-1fe42808-e25e-449d-8d90-6ac4becbf6ce.config
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.5391397Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/pilot/pilot/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-1fe42808-e25e-449d-8d90-6ac4becbf6ce.config
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.5424610Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-1fe42808-e25e-449d-8d90-6ac4becbf6ce.config
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.5454416Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-1fe42808-e25e-449d-8d90-6ac4becbf6ce.config
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.5480293Z ##[endgroup]
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.5481180Z ##[group]Fetching the repository
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.5487651Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/* +01f885375c97cfbacdc069c9f3a6ece8f566bd95:refs/remotes/pull/1991/merge
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.5772140Z ##[error]fatal: unable to access 'https://github.com/SharpAstro/pilot/': Failed to connect to github.com port 443 after 9 ms: Could not connect to server
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.5779809Z The process '/usr/bin/git' failed with exit code 128
+changes	Run actions/checkout@v7	2026-12-18T20:01:37.5780434Z Waiting 18 seconds before trying again
+changes	Run actions/checkout@v7	2026-12-18T20:01:55.5796655Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/* +01f885375c97cfbacdc069c9f3a6ece8f566bd95:refs/remotes/pull/1991/merge
+changes	Run actions/checkout@v7	2026-12-18T20:02:00.8935730Z ##[error]error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)
+changes	Run actions/checkout@v7	2026-12-18T20:02:00.8937514Z ##[error]error: 3419 bytes of body are still expected
+changes	Run actions/checkout@v7	2026-12-18T20:02:00.8961053Z fetch-pack: unexpected disconnect while reading sideband packet
+changes	Run actions/checkout@v7	2026-12-18T20:02:00.9207303Z ##[error]fatal: early EOF
+changes	Run actions/checkout@v7	2026-12-18T20:02:00.9214315Z ##[error]fatal: fetch-pack: invalid index-pack output
+changes	Run actions/checkout@v7	2026-12-18T20:02:00.9219752Z The process '/usr/bin/git' failed with exit code 128
+changes	Run actions/checkout@v7	2026-12-18T20:02:00.9220154Z Waiting 16 seconds before trying again
+changes	Run actions/checkout@v7	2026-12-18T20:02:16.9252396Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/* +01f885375c97cfbacdc069c9f3a6ece8f566bd95:refs/remotes/pull/1991/merge
+changes	Run actions/checkout@v7	2026-12-18T20:02:18.3180607Z ##[error]error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)
+changes	Run actions/checkout@v7	2026-12-18T20:02:18.3186207Z ##[error]fatal: protocol error: bad pack header
+changes	Run actions/checkout@v7	2026-12-18T20:02:18.3232649Z ##[error]The process '/usr/bin/git' failed with exit code 128
+gate	Run echo "changes: failure, build: skipped, slow: skipped"	﻿2026-12-18T20:02:42.2726934Z ##[group]Run echo "changes: failure, build: skipped, slow: skipped"
+gate	Run echo "changes: failure, build: skipped, slow: skipped"	2026-12-18T20:02:42.2727809Z [36;1mecho "changes: failure, build: skipped, slow: skipped"[0m
+gate	Run echo "changes: failure, build: skipped, slow: skipped"	2026-12-18T20:02:42.2728849Z [36;1mif [ "failure" != "success" ] || [[ "skipped" =~ ^(failure|cancelled)$ ]] || [[ "skipped" =~ ^(failure|cancelled)$ ]]; then[0m
+gate	Run echo "changes: failure, build: skipped, slow: skipped"	2026-12-18T20:02:42.2729679Z [36;1m  exit 1[0m
+gate	Run echo "changes: failure, build: skipped, slow: skipped"	2026-12-18T20:02:42.2730058Z [36;1mfi[0m
+gate	Run echo "changes: failure, build: skipped, slow: skipped"	2026-12-18T20:02:44.0568634Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+gate	Run echo "changes: failure, build: skipped, slow: skipped"	2026-12-18T20:02:44.0570053Z env:
+gate	Run echo "changes: failure, build: skipped, slow: skipped"	2026-12-18T20:02:44.0570701Z   VERSION_REV: 1
+gate	Run echo "changes: failure, build: skipped, slow: skipped"	2026-12-18T20:02:44.0571619Z   VERSION_HASH: +01f885375c97cfbacdc069c9f3a6ece8f566bd95
+gate	Run echo "changes: failure, build: skipped, slow: skipped"	2026-12-18T20:02:44.0572624Z   BUILD_CONF: Release
+gate	Run echo "changes: failure, build: skipped, slow: skipped"	2026-12-18T20:02:44.0573319Z   DOTNET_NOLOGO: 1
+gate	Run echo "changes: failure, build: skipped, slow: skipped"	2026-12-18T20:02:44.0574010Z ##[endgroup]
+gate	Run echo "changes: failure, build: skipped, slow: skipped"	2026-12-18T20:02:44.0730653Z changes: failure, build: skipped, slow: skipped
+gate	Run echo "changes: failure, build: skipped, slow: skipped"	2026-12-18T20:02:44.0748710Z ##[error]Process completed with exit code 1.
