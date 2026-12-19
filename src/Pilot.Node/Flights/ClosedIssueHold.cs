@@ -56,7 +56,7 @@ internal static class ClosedIssueHold
             {
                 if (open is not null)
                 {
-                    state.UpdateFlight(flight.Code, f => f.OnHold is { By: By } ? f with { OnHold = null } : null);
+                    state.UpdateFlight(flight.Code, f => f.OnHold is { By: By } ? f with { OnHold = null, OffHoldAt = time.GetUtcNow() } : null);
                     state.CloseCardsAbout(target, Reopened, Kind);
                 }
                 continue;

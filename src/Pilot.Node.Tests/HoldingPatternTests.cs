@@ -720,6 +720,40 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         ring.Summary.ShouldNotBeNull().ShouldContain($"{LegCommander.ReviewNotesLeg} leg was planned and never started");
     }
 
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ABoundCountsFromTheEndOfTheOwnersHold()
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed("54", Notes);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
+        var checks = TimedChecks(clock, live: true);
+
+        // On the owner's hold for longer than the bound: skipped however long it lasts.
+        _state.UpdateFlight(flight.Code, f => f with { OnHold = new FlightOnHold { Reason = "later", Since = clock.GetUtcNow(), By = "the owner" } });
+        clock.Advance(TimeSpan.FromMinutes(120));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        // The hold ends as RepoWatch ends a labelled one (#1940), the leg left Planned and not queued: 30 s later nothing rings.
+        _state.UpdateFlight(flight.Code, f => f with { OnHold = null, OffHoldAt = clock.GetUtcNow() });
+        clock.Advance(TimeSpan.FromSeconds(30));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        clock.Advance(TimeSpan.FromMinutes(29));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        // A whole bound after the end, the leg still Planned and not queued: the card rings.
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await checks.LookAsync(Ct);
+        var ring = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        ring.Summary.ShouldNotBeNull().ShouldContain($"{LegCommander.ReviewNotesLeg} leg was planned and never started");
+    }
+
     private const string InLine ="waiting for the repo pilot: PIL9 holds it (a leg is flying)";
 
     private void QueueNotesLeg(string code, string? queued) =>

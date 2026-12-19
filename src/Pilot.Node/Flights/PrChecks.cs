@@ -1211,7 +1211,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
     /// What moves a hold now, and since when nothing has. Moving (a reason, else null): the hold's leg is Flying or Planned and queued by admission,
     /// the flight's review is Reviewing, a reviewer start is out, the flight itself waits in admission, the leg is done and the fresh review waits for
     /// the 5-hour window or a slot, the CI budget stopped the flight's pushes, or an open review-notes cap card asks the owner (the last three, #1468). Quiet since the latest of the hold's start,
-    /// the flight's last admission, its release from a wait on another flight (Held to Flying, <see cref="FlightRow.ReleasedAt"/>, #1940), the hold's leg's end and the review's end, so the leg's own flying and waiting is not counted. The holder is the
+    /// the flight's last admission, its release from a wait on another flight (Held to Flying, <see cref="FlightRow.ReleasedAt"/>, #1940), the end of the owner's hold (<see cref="FlightRow.OffHoldAt"/>, #1940), the hold's leg's end and the review's end, so the leg's own flying and waiting is not counted. The holder is the
     /// hold's leg while it is still Planned or Flying (the ring's why is then 'planned and never started').
     /// </summary>
     private (string? Moving, DateTimeOffset Since, LegRow? Holder) HoldProgress(FlightRow flight, FlightHolding holding, DateTimeOffset now)
@@ -1220,7 +1220,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         var holder = leg is { State: LegState.Flying or LegState.Planned } ? leg : null;
         var since = holding.Since;
         var pause = legs?.GitHubPauseOf(flight.Code);
-        foreach (var at in new[] { flight.AdmittedAt, flight.ReleasedAt, leg?.FinishedAt, flight.Review?.FinishedAt, pause })
+        foreach (var at in new[] { flight.AdmittedAt, flight.ReleasedAt, flight.OffHoldAt, leg?.FinishedAt, flight.Review?.FinishedAt, pause })
         {
             if (at is { } t && t > since)
             {

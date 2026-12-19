@@ -99,6 +99,7 @@ public sealed class FlightHoldTests : ReviewTestsBase
         await Fly(flight, "parser");
         NodeAdvances();
         (await Hold(flight)).Error.ShouldBeNull();
+        F(flight.Code).OffHoldAt.ShouldBeNull();
 
         // Its legs are done and no PR is open: that is the next step, and a hold takes none.
         await _legs.AdvanceAllAsync(Ct);
@@ -107,6 +108,8 @@ public sealed class FlightHoldTests : ReviewTestsBase
 
         (await Run(Verbs.Unground, Verbs.FlightTarget(flight.Code), "me", "go")).Error.ShouldBeNull();
         F(flight.Code).OnHold.ShouldBeNull();
+        // #1940: the end of the owner's hold is stamped, so a holding flight is given a whole bound from it.
+        F(flight.Code).OffHoldAt.ShouldNotBeNull();
         _state.Cards(openOnly: false).ShouldContain(c => c.Kind == LegCommander.OnHoldKind && c.Title.Contains("off hold"));
         Open().ShouldNotContain(c => c.Kind == LegCommander.OnHoldKind);
 
