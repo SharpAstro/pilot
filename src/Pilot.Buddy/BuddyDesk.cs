@@ -79,7 +79,8 @@ public sealed class BuddyGeometry(SceneLayout layout)
     /// <summary>The "z Z" box in the cat's own design pixels (see <see cref="GrumpCat"/>): the corner of the cat's box a click can wake.</summary>
     public const float ZzzX = 150, ZzzY = 0, ZzzWidth = 48, ZzzHeight = 30;
 
-    private float S => Layout.Scale;
+    // Cards and bubbles are drawn and hit at the scene scale times the text scale.
+    private float S => Layout.CardScale;
 
     private float C => Layout.CatDevice;
 
@@ -369,7 +370,7 @@ public sealed class BuddyDesk(
         {
             return false;
         }
-        var gap = BuddyScene.BubbleGap * Geometry.Layout.Scale;
+        var gap = BuddyScene.BubbleGap * Geometry.Layout.Scale;  // the gap is the scene's, not the text's
         return x >= box.X - gap && x < box.X + box.W + gap && y >= box.Y - gap && y < box.Y + box.H + gap;
     }
 
@@ -436,7 +437,7 @@ public sealed class BuddyDesk(
         {
             return null;
         }
-        var s = geometry.Layout.Scale;
+        var s = geometry.Layout.CardScale;
         return x < box.X + area.X * s || x >= box.X + (area.X + area.W) * s || y < box.Y + area.Y * s || y >= box.Y + (area.Y + area.H) * s ? null : card;
     }
 

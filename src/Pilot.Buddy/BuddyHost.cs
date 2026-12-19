@@ -54,6 +54,12 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
     // with one pattern and never one member without the others.
     private OpenWindow? _open;
     private float _scale = 1f;
+
+    // The text scale cards and bubbles draw at (Windows text size, cut to fit), fixed at start with the window's measure.
+    private float _textScale = 1f;
+
+    // The compare-and-refit of Windows' text size (#1746): made once the window exists, asked on a desktop change, a display event and a change of Monitor.
+    private BuddyTextFollow? _follow;
     private float _density = 1f;
     private float _pointerX, _pointerY;
     private int _pixelWidth, _pixelHeight, _unitWidth, _unitHeight;
@@ -228,7 +234,11 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
 
         // The window is measured from the cat at the largest size, whatever is chosen now (the swapchain is not recreated): Large is only about 30 design px taller
         // than Medium, so a later choice of any size draws at once and the window never has to follow it.
-        var (designWidth, designHeight) = BuddyWindowSize.Measure(_font, BuddySettings.SizeScales.Max());
+        // The scale drawn is Windows' text size, cut only as far as the tallest card needs to fit above the cat on its display (decided below, once the
+        // window says how many window units a design pixel is). The window first opens at the plain 1.0 measure.
+        DesktopTextScale.LogOnce(_log);
+        var largestCat = BuddySettings.SizeScales.Max();
+        var (designWidth, designHeight) = BuddyWindowSize.Measure(_font, largestCat);
         var window = _app.CreateTransparentWindow("pilot-buddy", (int)designWidth, (int)designHeight, borderless: true, alwaysOnTop: true, focusable: true, hidden: true);
         // A step failing before the OpenWindow exists would leave the window, context and renderer made so far with no owner (Dispose only knows _open):
         // they are let go here, newest first, and the failure goes on.
@@ -238,6 +248,18 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         {
             // The design is drawn at the display's scale: the window is asked for that many pixels, and the scale is what it got.
             var wanted = Math.Max(window.DisplayScale, 1f);
+            window.SetSizeInPixels((int)MathF.Ceiling(designWidth * wanted), (int)MathF.Ceiling(designHeight * wanted));
+            window.GetSizeInPixels(out var probeWidth, out _);
+            GetWindowSize(window.Handle, out var probeUnits, out _);
+            // Window units per design pixel, as CatBox converts them: the display's own density is the pixels per window unit.
+            var unitsPerDesign = probeWidth > 0 && probeUnits > 0 ? wanted * probeUnits / probeWidth : 1f;
+            var fit = BuddyTextScale.Fit(_font, (float)DesktopTextScale.Factor, BuddyPlacement.Chosen(Displays(), _settings.Monitor), unitsPerDesign, largestCat);
+            _textScale = fit.Scale;
+            if (fit.CutReason is { } cut)
+            {
+                _log($"pilot-buddy: text scale {fit.Factor:0.##} cut to {fit.Scale:0.##}: {cut}");
+            }
+            (designWidth, designHeight) = BuddyWindowSize.Measure(_font, largestCat, _textScale);
             window.SetSizeInPixels((int)MathF.Ceiling(designWidth * wanted), (int)MathF.Ceiling(designHeight * wanted));
             window.GetSizeInPixels(out _pixelWidth, out _pixelHeight);
             GetWindowSize(window.Handle, out _unitWidth, out _unitHeight);
@@ -250,8 +272,9 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
             renderer = new VkRenderer(context, (uint)_pixelWidth, (uint)_pixelHeight, sdfInitialAtlasDim: AtlasPageDim);
             _warmer = new BuddyGlyphWarmer(new RendererAtlas(renderer, _font));
             var stage = new BuddyStage(this, _model, _policy, () => _settings, () => BuddyTheme.PaletteFor(_theme), Displays, CatBox, () => _desk.CardFactory<RgbaImage>(),
-                geometry => _desk.Geometry = geometry, _font, _pixelWidth, _pixelHeight, _unitWidth, _unitHeight, _scale, _warmer);
+                geometry => _desk.Geometry = geometry, _font, _pixelWidth, _pixelHeight, _unitWidth, _unitHeight, _scale, _warmer, _textScale);
             _open = new OpenWindow(window, context, renderer, stage);
+            _follow = new BuddyTextFollow(_font, largestCat, _textScale);
         }
         catch
         {
@@ -261,7 +284,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
             throw;
         }
         _log($"pilot-buddy: window {_pixelWidth}x{_pixelHeight} px at scale {_scale:0.##}, IsTransparent {window.IsTransparent}, AlphaPresentation {context.AlphaPresentation}, "
-            + $"theme {(_theme.Dark ? "dark" : "bright")}{(_theme.Reason is { } reason ? $" ({reason})" : string.Empty)}");
+            + $"text scale {DesktopTextScale.Factor:0.##} drawn at {_textScale:0.##}{(_textScale < Math.Clamp(DesktopTextScale.Factor, 1, 2.25) ? " (cut to fit, reason logged above)" : string.Empty)}, theme {(_theme.Dark ? "dark" : "bright")}{(_theme.Reason is { } reason ? $" ({reason})" : string.Empty)}");
 
         WindowsShell.HideFromTaskbar(window.GetNativeWindowHandle());
         Place();
@@ -434,6 +457,8 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
                 if (Interlocked.Exchange(ref _desktopChanged, 0) == 1)
                 {
                     _theme = BuddyTheme.Read();
+                    // Windows' Text size is read from AppShell's snapshot beside the accent (the watcher set the flag; no registry read here): the window follows it.
+                    RefitText();
                     _policy.Redraw();
                 }
                 // In Free the cat walks off the nearest side and its paw badge sits on that screen edge: the window follows the phase (the dropped place comes back with the cat).
@@ -539,6 +564,8 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
                 Interlocked.Exchange(ref _desktopChanged, 1);
                 break;
             case EventType.WindowDisplayChanged or EventType.DisplayAdded or EventType.DisplayRemoved:
+                // The room the fit uses is the cat's display, which changed: fitted again before the window is placed for its size.
+                RefitText();
                 Place();
                 break;
         }
@@ -581,6 +608,47 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
     }
 
     /// <inheritdoc />
+    BuddyWindowMetrics IBuddySurface.Resize(float designWidth, float designHeight)
+    {
+        if (_open is not { } open)
+        {
+            return new BuddyWindowMetrics(_pixelWidth, _pixelHeight, _unitWidth, _unitHeight, _scale);
+        }
+        // As the window was first sized: the design is drawn at the display's scale, the window asked for that many pixels and the scale is what it got.
+        var wanted = Math.Max(open.Window.DisplayScale, 1f);
+        open.Window.SetSizeInPixels((int)MathF.Ceiling(designWidth * wanted), (int)MathF.Ceiling(designHeight * wanted));
+        open.Window.GetSizeInPixels(out var pixelWidth, out var pixelHeight);
+        GetWindowSize(open.Window.Handle, out var unitWidth, out var unitHeight);
+        // The swapchain (or the layered window's own image) follows the window's pixels; the atlas stays warm.
+        open.Renderer.Resize((uint)pixelWidth, (uint)pixelHeight);
+        _pixelWidth = pixelWidth;
+        _pixelHeight = pixelHeight;
+        _unitWidth = unitWidth;
+        _unitHeight = unitHeight;
+        _density = unitWidth > 0 ? (float)pixelWidth / unitWidth : 1f;
+        _scale = pixelWidth / designWidth;
+        return new BuddyWindowMetrics(_pixelWidth, _pixelHeight, _unitWidth, _unitHeight, _scale);
+    }
+
+    /// <summary>
+    /// Fits Windows' text size again for the cat's display and, when the scale drawn changes, resizes the window for it (the stage presents the empty frame, resizes,
+    /// places, and the next frame is drawn at the new scale). One log line per applied change. Called on the loop's thread under the gate; reads only memory and SDL's displays.
+    /// </summary>
+    private void RefitText()
+    {
+        if (_open is not { } open || _follow is not { } follow)
+        {
+            return;
+        }
+        if (follow.Refit((float)DesktopTextScale.Factor, BuddyPlacement.Chosen(Displays(), _settings.Monitor), _scale / _density) is { } refit)
+        {
+            _textScale = refit.Fit.Scale;
+            open.Stage.Resize(refit.DesignWidth, refit.DesignHeight, refit.Fit.Scale);
+            _log(refit.Line());
+        }
+    }
+
+    /// <inheritdoc />
     bool IBuddySurface.AtlasDirty => _open?.Renderer.FontAtlasDirty ?? false;
 
     /// <inheritdoc />
@@ -607,7 +675,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         {
             if (frame is not null)
             {
-                BuddyScene.Draw(renderer, _font, frame.Palette, frame.View, _scale, false, frame.Corner, _desk.CardFactory<VulkanContext>(), frame.CatSize);
+                BuddyScene.Draw(renderer, _font, frame.Palette, frame.View, _scale, false, frame.Corner, _desk.CardFactory<VulkanContext>(), frame.CatSize, frame.TextScale);
             }
             renderer.EndFrame();
         }
@@ -623,11 +691,16 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
             return;
         }
         var cornerMoved = Moves(changed);
+        var monitorMoved = changed.Monitor != _settings.Monitor;
         _settings = changed;
         _model.LongSleep = changed.LongSleep;
         _hotkey.Apply(changed);
         _presence.Update();
         _feed.Refresh();
+        if (monitorMoved)
+        {
+            RefitText();
+        }
         if (cornerMoved)
         {
             Place();
@@ -637,6 +710,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
     private void Apply(BuddySettings changed)
     {
         var cornerMoved = Moves(changed);
+        var monitorMoved = changed.Monitor != _settings.Monitor;
         _settings = changed;
         _model.LongSleep = changed.LongSleep;
         _hotkey.Apply(changed);
@@ -649,6 +723,10 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
             _log($"pilot-buddy: the settings were not saved to {_settingsPath}");
         }
         _feed.Refresh();
+        if (monitorMoved)
+        {
+            RefitText();
+        }
         if (cornerMoved)
         {
             Place();

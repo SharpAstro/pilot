@@ -42,7 +42,7 @@ public sealed class BuddyCatCaptureTests
         return data;
     }
 
-    private static BuddyNotice Notice(string screen, bool isLong) => screen switch
+    internal static BuddyNotice Notice(string screen, bool isLong) => screen switch
     {
         "attention" => new BuddyNotice("ask", NoticeKind.Ask,
             isLong ? "DE1 · DSN-2 designer asks you, and so do " + LongTitle : "DE1 · DSN-2 designer asks you",
@@ -60,7 +60,7 @@ public sealed class BuddyCatCaptureTests
         public override DateTimeOffset GetUtcNow() => new(2026, 11, 26, 9, 0, 0, TimeSpan.Zero);
     }
 
-    private static BuddyView ViewOf(string screen, bool isLong)
+    internal static BuddyView ViewOf(string screen, bool isLong)
     {
         var model = new BuddyModel(new Clock());
         switch (screen)

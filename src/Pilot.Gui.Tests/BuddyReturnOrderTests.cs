@@ -61,6 +61,8 @@ public sealed class BuddyReturnOrderTests
 
         public void SetClickThrough(bool through) => Calls.Add($"SetClickThrough({through})");
 
+        public BuddyWindowMetrics Resize(float designWidth, float designHeight) => throw new InvalidOperationException("the window never resizes in these tests");
+
         public void Present(BuddyFrame? frame)
         {
             Screen = frame is null ? "Present(blank)" : drawsSomething(frame) ? "Present(drawn)" : "Present(empty)";
