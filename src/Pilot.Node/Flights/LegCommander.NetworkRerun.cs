@@ -11,6 +11,13 @@ public sealed partial class LegCommander
     /// <summary>The card kind of a run run again after a network setup failure: raised once for a flight and a head, into the Handled bin.</summary>
     public const string NetworkRerunKind = "network-rerun";
 
+    /// <summary>The step <see cref="NetworkRerunStepAsync"/> names when a failed run is still going and its log cannot be read yet: nothing goes round, the next look decides.</summary>
+    public const string PendingStep = "a run that is still going";
+
+    /// <summary>The words for what <see cref="NetworkRerunStepAsync"/> found at <paramref name="step"/>.</summary>
+    public static string NetworkWords(string step) =>
+        step == PendingStep ? "a run is still going and its failure is not read yet, so nothing is sent back" : $"a network error in {step}, the run is running again once";
+
     /// <summary>
     /// True when every failed check of PR <paramref name="number"/> belongs to a run that failed only on a network error in a setup step
     /// (<see cref="NetworkSetupFailure"/>) and it is run again now (completed on attempt 1) or is already running again (its attempt is not
@@ -38,6 +45,7 @@ public sealed partial class LegCommander
             return null;
         }
         var found = new List<(FailedCheck Check, RunState State, NetworkSetupVerdict Verdict)>();
+        var pending = false;
         foreach (var group in failed.GroupBy(c => c.RunId))
         {
             if (group.Key is not { } runId)
@@ -53,9 +61,19 @@ public sealed partial class LegCommander
                 {
                     return null;
                 }
-                var log = await _outsideReviews.AskLogAsync(flight.RepoPath, runId, run.Attempt, cancellationToken);
+                // The log is keyed as OutsideReviewOnlyAsync keys it: by the failed job's remembered attempt, so a stale check listed
+                // while the rerun runs keeps its attempt 1 log from the cache.
+                var attempt = _outsideReviews.Attempt(group.First().JobId, run) ?? run.Attempt;
+                var log = await _outsideReviews.AskLogAsync(flight.RepoPath, runId, attempt, cancellationToken);
                 if (log is null)
                 {
+                    // gh refuses the log of a run that is not completed (a matrix leg died in checkout while another still runs, or the
+                    // rerun just started): not decided yet, nothing is sent round, and the next look reads it once the run has ended.
+                    if (!run.Completed)
+                    {
+                        pending = true;
+                        continue;
+                    }
                     return null;
                 }
                 verdict = NetworkSetupFailure.Read(log, [.. group.Select(c => c.Name)]);
@@ -70,6 +88,11 @@ public sealed partial class LegCommander
                 return null;
             }
             found.Add((group.First(), run, verdict));
+        }
+        if (pending)
+        {
+            // Every other run must be a network failure too, else today's path; an undecided run waits for its end.
+            return PendingStep;
         }
         var cause = $"{flight.Code} {CommitRefs.Short(head)}";
         foreach (var (check, run, verdict) in found)

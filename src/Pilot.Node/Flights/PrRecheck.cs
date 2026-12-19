@@ -440,7 +440,7 @@ public sealed class PrRecheck : IHostedService
             && await legs.NetworkRerunStepAsync(flight, entry.Number, head, cancellationToken) is { } networkStep)
         {
             // A network error in a setup step is no code fault (pilot #1992): the run is running again once, nothing sent back.
-            return await FinishVerdictAsync(entry, pr, $"checks failed at {head} on a network error in {networkStep}, the run is running again once, and nothing was sent back", code, cancellationToken);
+            return await FinishVerdictAsync(entry, pr, $"checks failed at {head} on {LegCommander.NetworkWords(networkStep)}, and nothing was sent back", code, cancellationToken);
         }
 
         if (redWhenDone)

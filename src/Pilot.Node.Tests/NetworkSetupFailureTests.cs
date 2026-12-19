@@ -80,4 +80,48 @@ public sealed class NetworkSetupFailureTests
         NetworkSetupFailure.Read(null).ShouldBeNull();
         NetworkSetupFailure.Read("").ShouldBeNull();
     }
+
+    [Theory]
+    [InlineData("Set up job", "Failed to download action 'https://api.github.com/repos/actions/checkout/zipball/abc'. Error: The remote server returned an error: (503) Server Unavailable. github.com")]
+    [InlineData("Run actions/setup-dotnet@v5", "##[error]Error: connect ETIMEDOUT 140.82.112.3:443")]
+    [InlineData("Run actions/cache@v5", "##[error]getaddrinfo EAI_AGAIN pipelines.actions.githubusercontent.com")]
+    public void EachSetupStepKindGivesAVerdict(string step, string text)
+    {
+        var v = NetworkSetupFailure.Read(Line("build", step, text)).ShouldNotBeNull();
+        v.Job.ShouldBe("build");
+        v.Step.ShouldBe(step);
+    }
+
+    [Theory]
+    [InlineData("fatal: Could not connect to server")]
+    [InlineData("Failed to connect to github.com port 443")]
+    [InlineData("Could not resolve host: github.com")]
+    [InlineData("Connection timed out")]
+    [InlineData("Connection reset by peer")]
+    [InlineData("error: RPC failed; curl 56 OpenSSL SSL_read")]
+    [InlineData("fatal: early EOF")]
+    [InlineData("fatal: fetch-pack: unexpected disconnect while reading sideband packet")]
+    [InlineData("fatal: fetch-pack: invalid index-pack output")]
+    [InlineData("fatal: bad pack header")]
+    [InlineData("Error: ECONNRESET")]
+    [InlineData("Error: socket hang up")]
+    [InlineData("Unable to connect to server")]
+    [InlineData("fatal: unable to access 'https://github.com/x/y/': The requested URL returned error: 502")]
+    [InlineData("github.com answered 503")]
+    [InlineData("HTTP/2 504")]
+    public void EachNetworkLineFormGivesAVerdictInCheckout(string text) =>
+        NetworkSetupFailure.Read(Line("build", "Run actions/checkout@v7", text)).ShouldNotBeNull();
+
+    [Theory]
+    [InlineData("Run actions/checkout@v7", "Server answered 500 for the widget")]
+    [InlineData("Run actions/checkout@v7", "Everything is fine")]
+    [InlineData("Run dotnet test", "fatal: Could not connect to server")]
+    public void NearMissesGiveNone(string step, string text) =>
+        NetworkSetupFailure.Read(Line("build", step, text)).ShouldBeNull();
+
+    [Fact]
+    public void ASignatureInAStepAfterARepoStepGivesNone() =>
+        NetworkSetupFailure.Read(string.Join('\n',
+            Line("build", "Run dotnet build", "Building"),
+            Line("build", "Run actions/cache@v5", "##[error]Error: ECONNRESET"))).ShouldBeNull();
 }

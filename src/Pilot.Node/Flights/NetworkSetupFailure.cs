@@ -34,11 +34,18 @@ public static partial class NetworkSetupFailure
         "fetch-pack: unexpected disconnect",
         "fetch-pack: invalid index-pack output",
         "bad pack header",
+        // Node-based setup actions (setup-*, cache) print these.
+        "ETIMEDOUT",
+        "ECONNRESET",
+        "EAI_AGAIN",
+        "socket hang up",
+        "Unable to connect to server",
     ];
 
     [GeneratedRegex(@"The requested URL returned error: 5\d\d|github\.com\S*.*\b(?:500|502|503|504)\b|\b(?:500|502|503|504)\b.*github\.com|\bHTTP/?[\d.]* (?:500|502|503|504)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HttpFailure();
 
+    // A step that sets the job up. gh's step column is the step's name, so a "uses:" step given a "name:" (this repo's "Cache NuGet packages") reads as a repo step and gives no verdict.
     // A step that sets the job up: "Set up job", or actions/checkout, actions/setup-<x>, actions/cache (gh may print "Run " before it).
     [GeneratedRegex(@"^(?:Set up job|(?:Run )?actions/(?:checkout|setup-[\w.-]+|cache)@)", RegexOptions.CultureInvariant)]
     private static partial Regex SetupStep();

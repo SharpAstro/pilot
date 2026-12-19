@@ -1282,13 +1282,21 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>When set, reading a run's log fails as a gh that could not reach GitHub.</summary>
     public bool RunLogFails { get; set; }
 
+    /// <summary>Serve a log for a run not completed too, which gh never does: for a test that stands for a log the node already read before the rerun began.</summary>
+    public bool ServeLogOfRunsStillGoing { get; set; }
+
     /// <summary>How many run logs were asked for.</summary>
     public int RunLogReads { get; private set; }
 
     public Task<string?> RunFailedLogAsync(string repoPath, long runId, CancellationToken cancellationToken)
     {
         RunLogReads++;
-        return RunLogFails ? throw new FlightException("gh could not reach GitHub") : Task.FromResult(RunLogs.GetValueOrDefault(runId));
+        if (RunLogFails)
+        {
+            throw new FlightException("gh could not reach GitHub");
+        }
+        // gh refuses the failed log of a run that is still in progress ("logs will be available when it is complete") and exits 1.
+        return Task.FromResult(!ServeLogOfRunsStillGoing && RunStates.TryGetValue(runId, out var state) && !state.Completed ? null : RunLogs.GetValueOrDefault(runId));
     }
 
     public Task<FailedRun?> FailedRunAsync(string repoPath, int number, bool mergeGroup, CancellationToken cancellationToken) =>

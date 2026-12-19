@@ -75,6 +75,20 @@ public sealed class NetworkRerunTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task AMatrixRunStillGoingWhoseLogGhRefusesIsNotDecidedAndNothingGoesRound()
+    {
+        // One leg died in checkout while the other still runs: gh pr checks says failing, gh refuses the log of the run, and a rerun is refused too.
+        var checks = await Red("84", NetworkLog());
+        RunIs(1, completed: false);
+
+        await checks.LookAsync(Ct);
+
+        _github.RunReruns.Count.ShouldBe(0, "a run still going cannot be run again");
+        NotSentRound();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task TheSameFailureOnTheSecondAttemptGoesRoundAsToday()
     {
         var checks = await Red("82", NetworkLog());
