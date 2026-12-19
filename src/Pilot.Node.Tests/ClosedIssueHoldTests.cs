@@ -149,7 +149,7 @@ public sealed class ClosedIssueHoldTests
 
         F("TIA7").OnHold.ShouldBeNull();
         // #1940: the lifted hold's end is stamped.
-        F("TIA7").OffHoldAt.ShouldNotBeNull();
+        F("TIA7").OffHoldAt.ShouldNotBeNull().ShouldBeInRange(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow);
         Cards("TIA7").ShouldHaveSingleItem().Outcome.ShouldNotBeNull().ShouldStartWith(ClosedIssueHold.Reopened);
 
         // Closed again: a card closed on a reopen does not count as dealt with.

@@ -754,7 +754,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         ring.Summary.ShouldNotBeNull().ShouldContain($"{LegCommander.ReviewNotesLeg} leg was planned and never started");
     }
 
-    private const string InLine ="waiting for the repo pilot: PIL9 holds it (a leg is flying)";
+    private const string InLine = "waiting for the repo pilot: PIL9 holds it (a leg is flying)";
 
     private void QueueNotesLeg(string code, string? queued) =>
         _state.PutLeg(_state.Legs(code).Single(l => l.Name == LegCommander.ReviewNotesLeg) with { Queued = queued });

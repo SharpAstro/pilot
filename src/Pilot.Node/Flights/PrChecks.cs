@@ -1119,7 +1119,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
     /// (<see cref="LegCommander.SettleNodeHoldAsync"/>): it plans the leg, rings the owner, or releases a hold whose notes all have an end. A hold
     /// whose leg was planned and never started, or that nobody clears, rings once it is older than <see cref="HoldingBound"/>: a Ring card asks
     /// the person to merge as it is or wait. Closed when the hold ends. A flight on the owner's hold (#771) is left alone until it is released.
-    /// A leg in line for admission is not neglect (#1437): no card rings for it, and the bound counts from its admission, or from the flight's release from a wait on another flight (#1940).
+    /// A leg in line for admission is not neglect (#1437): no card rings for it, and the bound counts from its admission, from the flight's release from a wait on another flight (<see cref="FlightRow.ReleasedAt"/>), or from the end of the owner's hold (<see cref="FlightRow.OffHoldAt"/>, #1940).
     /// </summary>
     private async Task LookAtHoldsAsync(CancellationToken cancellationToken)
     {

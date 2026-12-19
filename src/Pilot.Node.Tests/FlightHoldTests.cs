@@ -109,7 +109,7 @@ public sealed class FlightHoldTests : ReviewTestsBase
         (await Run(Verbs.Unground, Verbs.FlightTarget(flight.Code), "me", "go")).Error.ShouldBeNull();
         F(flight.Code).OnHold.ShouldBeNull();
         // #1940: the end of the owner's hold is stamped, so a holding flight is given a whole bound from it.
-        F(flight.Code).OffHoldAt.ShouldNotBeNull();
+        F(flight.Code).OffHoldAt.ShouldBe(_clock.GetUtcNow());
         _state.Cards(openOnly: false).ShouldContain(c => c.Kind == LegCommander.OnHoldKind && c.Title.Contains("off hold"));
         Open().ShouldNotContain(c => c.Kind == LegCommander.OnHoldKind);
 

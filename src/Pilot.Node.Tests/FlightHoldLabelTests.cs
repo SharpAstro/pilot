@@ -221,7 +221,7 @@ public sealed class FlightHoldLabelTests : ReviewTestsBase
             F(1).OnHold.ShouldBeNull();
             F(2).OnHold.ShouldNotBeNull();
             // #1940: the label taken off on GitHub stamps the end of the hold; the hold that stays is not stamped.
-            F(1).OffHoldAt.ShouldNotBeNull();
+            F(1).OffHoldAt.ShouldNotBeNull().ShouldBeInRange(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow);
             F(2).OffHoldAt.ShouldBeNull();
             _state.Cards(openOnly: false).ShouldContain(c => c.Kind == LegCommander.OnHoldKind && c.Bin == CardBin.Handled && c.Title.Contains("TIA1 is off hold"));
         }
