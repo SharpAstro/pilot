@@ -378,7 +378,7 @@ public sealed class PeerProbe(PresenceFleet fleet, TimeProvider time, IWakeSigna
             // A platform that cannot watch the network (a restricted container) keeps the timer alone; the node must not stop for a faster probe.
             log?.Invoke($"PeerProbe cannot watch the network, probing on the timer only: {ex.Message}");
         }
-        using var _ = subscription;
+        using var watching = subscription;
         var wait = Every;
         var step = -1;
         try
