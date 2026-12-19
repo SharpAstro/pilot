@@ -244,6 +244,124 @@ public sealed class DesignPageImageTests : IDisposable
         laterMoving.ShouldBeTrue();
     }
 
+    // Where a capture goes: the job's artifacts, else the folder PILOT_TEST_CAPTURE names a file in; null writes nothing.
+    private static string? CaptureFolder() =>
+        Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } job ? job
+        : Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } c ? Path.GetDirectoryName(Path.GetFullPath(c)) : null;
+
+    private static PilotChrome<RgbaImage> Chrome(RgbaImageRenderer renderer, DesignPage page, bool night)
+    {
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        chrome.Autopilot.OnToggle = _ => Task.FromResult<string?>(null);
+        chrome.Night.On = night;
+        chrome.Show(PilotPage.Designs);
+        chrome.Designs.Open(page.Key);
+        return chrome;
+    }
+
+    private static void Draw(PilotChrome<RgbaImage> chrome, DesignPage page, int width, int height)
+    {
+        var data = PageData.For("sample");
+        var screen = new DesignsScreen([page.Detail.Row], "test", Now, page);
+        chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, height), data.Machines, null, data.Spend, screen);
+    }
+
+    /// <summary>
+    /// The page with art at a narrow and a wide window in each palette (the standard one and Night): the picture is inside its frame, nothing is cut or overlaps, and each
+    /// capture is written when a job's artifacts or PILOT_TEST_CAPTURE name a place, to be looked at.
+    /// </summary>
+    [Theory]
+    [InlineData(900, 700, false)]
+    [InlineData(900, 700, true)]
+    [InlineData(1600, 1000, false)]
+    [InlineData(1600, 1000, true)]
+    public void ThePageWithArtIsCapturedNarrowAndWideInEachPaletteWithThePictureInsideItsFrame(int width, int height, bool night)
+    {
+        PageTime.Zone = TimeZoneInfo.Utc;
+        var page = ThisNodesPage(withArt: true);
+        using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
+        using var accent = Pilot.Ui.Palette.StandardForCapture(null);
+        var chrome = Chrome(renderer, page, night);
+
+        Draw(chrome, page, width, height);
+
+        var pixels = renderer.Surface.Pixels.ToArray();
+        var frame = chrome.Designs.FrameClipOf() ?? throw new InvalidOperationException("no frame was painted");
+        var (inside, outside) = RedIn(pixels, width, height, frame);
+        inside.ShouldBeGreaterThan(500, "the SVG's colour is drawn");
+        outside.ShouldBe(0, "nothing of the picture lies outside the frame");
+        var screen = new DesignsScreen([page.Detail.Row], "test", Now, page);
+        var arranged = DIR.Lib.Layout.Engine.Arrange(chrome.Designs.Tree(screen), new Rect<float>(0, 0, width, height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+        TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+
+        if (CaptureFolder() is { } folder)
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, $"design-art-{(night ? "night" : "standard")}-{width}x{height}.png"), SharpAstro.Png.PngWriter.Encode(pixels, width, height));
+        }
+    }
+
+    private static (int Inside, int Outside) RedIn(byte[] pixels, int width, int height, RectInt frame)
+    {
+        int inside = 0, outside = 0;
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                if (!IsRed(pixels, (y * width + x) * 4))
+                {
+                    continue;
+                }
+                if (x >= frame.UpperLeft.X && x < frame.LowerRight.X && y >= frame.UpperLeft.Y && y < frame.LowerRight.Y)
+                {
+                    inside++;
+                }
+                else
+                {
+                    outside++;
+                }
+            }
+        }
+        return (inside, outside);
+    }
+
+    /// <summary>
+    /// The page's frame time with and without the art, the same page painted many times on the CPU renderer at 1600 x 1000. The first paint reads the file; the rest are the
+    /// steady state. The numbers are written beside the captures when a place is named (frame-time.txt); the test holds them to a generous bound only.
+    /// </summary>
+    [Fact]
+    public void ThePageWithArtPaintsAsFastAsThePageWithoutIt()
+    {
+        const int width = 1600, height = 1000, runs = 40;
+        var lines = new List<string>();
+        var medians = new Dictionary<bool, double>();
+        foreach (var withArt in new[] { false, true })
+        {
+            var page = ThisNodesPage(withArt);
+            using var renderer = new RgbaImageRenderer(width, height);
+            var chrome = Chrome(renderer, page, night: false);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Draw(chrome, page, width, height);
+            var first = clock.Elapsed.TotalMilliseconds;
+            var each = new List<double>();
+            for (var i = 0; i < runs; i++)
+            {
+                clock.Restart();
+                Draw(chrome, page, width, height);
+                each.Add(clock.Elapsed.TotalMilliseconds);
+            }
+            each.Sort();
+            medians[withArt] = each[each.Count / 2];
+            lines.Add($"{(withArt ? "with art   " : "without art")}: first paint {first:0.0} ms, then median {each[each.Count / 2]:0.0} ms, fastest {each[0]:0.0} ms, slowest {each[^1]:0.0} ms over {runs} paints at {width} x {height}");
+        }
+        if (CaptureFolder() is { } folder)
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllLines(Path.Combine(folder, "frame-time.txt"), lines);
+        }
+        medians[true].ShouldBeLessThan(medians[false] * 3 + 20, string.Join(Environment.NewLine, lines));
+    }
+
     [Fact]
     public void APageReadFromAVersionFolderCarriesThatFolder()
     {
