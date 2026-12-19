@@ -24,7 +24,6 @@ public sealed class HandPrConvergenceTests : PrFixTestsBase
     }
 
     [Fact]
-    [Trait("Category", "Slow")] // five fixers, each pushing and reviewed again: over 5 s on a loaded machine
     public async Task TheFitsLib18HistoryGoesPastThreeFixRoundsWithNoCard()
     {
         await Review("acme/widget#7", "changes", "README.md:1 first problem");
@@ -41,7 +40,6 @@ public sealed class HandPrConvergenceTests : PrFixTestsBase
     }
 
     [Fact]
-    [Trait("Category", "Slow")] // three fixers, each pushing and reviewed again
     public async Task ASettledPointThatComesBackRingsNamingIt()
     {
         var ring = await RegressedAsync();
@@ -52,7 +50,6 @@ public sealed class HandPrConvergenceTests : PrFixTestsBase
     }
 
     [Fact]
-    [Trait("Category", "Slow")] // two fixers, each pushing and reviewed again
     public async Task ABlockingPointStillOpenAfterTwoFixRoundsRingsNamingIt()
     {
         await Review("acme/widget#7", "changes", "README.md:1 first problem");
@@ -67,7 +64,6 @@ public sealed class HandPrConvergenceTests : PrFixTestsBase
     }
 
     [Fact]
-    [Trait("Category", "Slow")] // seven fixers, each pushing and reviewed again
     public async Task TheEightRoundGuardRingsNamingTheGuardWhateverTheAnswers()
     {
         await Review("acme/widget#7", "changes", "README.md:1 problem 1");
@@ -84,7 +80,6 @@ public sealed class HandPrConvergenceTests : PrFixTestsBase
     }
 
     [Fact]
-    [Trait("Category", "Slow")] // three fixers, each pushing and reviewed again
     public async Task AllowOneMoreFixRoundStartsExactlyOneFixerASecondPressIsRefusedAndTheSameReasonRingsAgain()
     {
         await RegressedAsync();
@@ -129,7 +124,9 @@ public sealed class HandPrConvergenceTests : PrFixTestsBase
         (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
         Row.Head.ShouldBe(moved);
         var before = Fixers.Length;
-        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, ["changes", AnswersOf(Row) + "Still wrong.", "README.md:1 never right"])).Error.ShouldBeNull();
+        // The point the first round settled comes back: the rule holds this review without the allowance, so the fixer below starts only because of it.
+        var answers = EarlierPoints + string.Join("\n", ReviewPoints.ToAnswer(Row.Rounds ?? [], Row.DesignReads == 2).Select(p => $"| {p.Id} | {(p.Id == "R1.1" ? "not addressed" : "addressed")} | README.md:1 |")) + "\n\n";
+        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, ["changes", answers + "Still wrong.", "README.md:1 never right"])).Error.ShouldBeNull();
 
         Fixers.Skip(before).ShouldHaveSingleItem();
         OpenCapped().ShouldBeEmpty();

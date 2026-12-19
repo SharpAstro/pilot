@@ -471,10 +471,17 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task RepairCappedRoundsAsync(CancellationToken cancellationToken)
     {
-        foreach (var row in state.PrReviews().Where(r => r.Fixer is null && r.Verdict == "changes" && FixHold(r) is null).ToArray())
+        // Only an open, reviewed row: a closed one (a PR the sweep settled, or one whose GitHub read failed) never gets a fixer here.
+        var candidates = state.PrReviews().Where(r => r.State == PrReviewState.Reviewed && r.Fixer is null && r.Verdict == "changes").ToArray();
+        if (candidates.Length == 0)
+        {
+            return;
+        }
+        var cappedSubjects = state.Cards(openOnly: true).Where(c => c.Kind == FixCappedKind).Select(c => c.Subject).ToHashSet(StringComparer.Ordinal);
+        foreach (var row in candidates.Where(r => FixHold(r) is null))
         {
             var subject = Verbs.PrTarget(row.Repo, row.Number);
-            if (!state.Cards(openOnly: true).Any(c => c.Subject == subject && c.Kind == FixCappedKind))
+            if (!cappedSubjects.Contains(subject))
             {
                 continue;
             }

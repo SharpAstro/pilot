@@ -39,6 +39,30 @@ public sealed class HandPrUntouchedTests : PrFixTestsBase
     }
 
     [Fact]
+    public async Task APushTouchingOnlyTheTestFileOfANamedFileCountsAsTouched()
+    {
+        await Review("acme/widget#7", "changes", "src/Foo.cs:3 first problem");
+
+        await Round(FixerPushes("the test", "FooTests.cs"), "changes", "src/Foo.cs:3 second problem");
+
+        Row.Rounds.ShouldNotBeNull().Last().FixUntouched.ShouldBe(false);
+        Fixers.Length.ShouldBe(2);
+        OpenCapped().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APushTouchingAFileNamedAfterANamedTypeCountsAsTouched()
+    {
+        await Review("acme/widget#7", "changes", "src/A.cs:3 `LegCommander` is wrong");
+
+        await Round(FixerPushes("the type", "LegCommander.Review.cs"), "changes", "src/A.cs:3 `LegCommander` is still wrong");
+
+        Row.Rounds.ShouldNotBeNull().Last().FixUntouched.ShouldBe(false);
+        Fixers.Length.ShouldBe(2);
+        OpenCapped().ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task AHeadSomeoneElseMovedLeavesTheRoundsAnswerNullAndHoldsNothing()
     {
         await Review("acme/widget#7", "changes", "README.md:1 first problem");
