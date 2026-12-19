@@ -46,7 +46,7 @@ internal static class LinkedThing
         string openTip, Action<string>? open, Action? remove = null, string removeTip = "", float size = 12f, bool wide = true)
     {
         var text = Text(id, title, state);
-        var words = WrappedProse.OneLine(text, size, link, selectable: open is null, vAlign: TextAlign.Center, cut: true);
+        var words = WrappedProse.OneLine(text, size, link, selectable: open is null, vAlign: TextAlign.Center, cut: true, fill: wide);
         var shown = open is null
             ? words.Whole(text)
             : words.BgHover(hover).Follows(new HitResult.ButtonHit($"{hit}:{id}"), _ => open(id)).WithTooltip($"{text}\n{openTip}");

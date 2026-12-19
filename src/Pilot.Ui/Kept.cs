@@ -16,12 +16,24 @@ internal sealed class Kept<T>
     private sealed record Entry(object?[] Inputs, long? Second, T Value);
 
     private Entry? _last;
+    private long _grainSeconds = 1;
+
+    /// <summary>
+    /// How long a value that counts from the clock is kept, a second by default. A window whose frame schedule stretches its time-driven frames
+    /// (pilot #1443) sets it to that interval, so a page that only a clock word turned over is rebuilt no more often than it is drawn; anything else
+    /// that moved (an input) rebuilds at once. Whole seconds, at least one.
+    /// </summary>
+    public TimeSpan Grain
+    {
+        get => TimeSpan.FromSeconds(Interlocked.Read(ref _grainSeconds));
+        set => Interlocked.Exchange(ref _grainSeconds, Math.Max(1, (long)Math.Ceiling(value.TotalSeconds)));
+    }
 
     /// <summary>The value for <paramref name="inputs"/>, built by <paramref name="build"/> unless the last one was built from the same inputs in the same second.</summary>
     /// <param name="now">The clock the value counts from, or null for one that does not count from it.</param>
     public T Get(DateTimeOffset? now, object?[] inputs, Func<T> build)
     {
-        var second = now?.ToUnixTimeSeconds();
+        var second = now?.ToUnixTimeSeconds() / Interlocked.Read(ref _grainSeconds);
         if (Volatile.Read(ref _last) is { } last && last.Second == second && Same(last.Inputs, inputs))
         {
             return last.Value;

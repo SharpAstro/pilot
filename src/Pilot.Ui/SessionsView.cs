@@ -882,10 +882,13 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     /// <summary>How many session rows were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
     internal int RowBuilds => _kept.Builds;
 
+    /// <summary>How many rows were built with their cells since the view was made (a row out of the built window is a blank, which RowBuilds counts too).</summary>
+    internal int RowsWithCells { get; private set; }
+
     // Known cost, left as is: SessionLine compares its SessionRow's array members (Subagents, EarlierSessionIds, Artifacts) by reference, so a row
     // holding any of them is rebuilt on every new snapshot (a snapshot decodes fresh arrays); rows with none compare equal and are kept.
     private sealed record RowKey(SessionLine Line, int Index, bool Selected, string Columns, Same Palette, Same Theme, bool SubagentsOpen,
-        bool WatchOnly, bool CanOpen, bool CanAct, bool CanCopy, string? Pending, (string Hit, bool Refused)? Mark, bool AnswerFocused, LegTip? Leg);
+        bool WatchOnly, bool CanOpen, bool CanAct, bool CanCopy, string? Pending, (string Hit, bool Refused)? Mark, bool AnswerFocused, LegTip? Leg, bool Built = true);
 
     // Whether the focused link is this session's answer field ("session:<key>:answer"), compared in place: a string built per row per frame
     // would cost the allocation the keep exists to save.
@@ -924,6 +927,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         var theme = new Same(UiThemes.Current);
         var rows = new List<Layout.Node>(screen.Lines.Count);
         var focusedLink = _links.Focused;
+        var (from, to, selFrom, selTo) = BuiltWindow(screen.Lines.Count);
         for (var i = 0; i < screen.Lines.Count; i++)
         {
             var line = screen.Lines[i];
@@ -933,7 +937,17 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                 selected ? Presses.PendingOf(line.Key) : null,
                 selected && Presses.MarkOf(line.Key) is { } mark ? (mark.Hit, mark.Refused) : null,
                 AnswerFocused(focusedLink, line.Key), Legs.Find(line));
-            rows.Add(_kept.Row(line.Key, key, _ => Row(line, i, columns, key.Leg)));
+            // A row outside the window is a blank of the row's height: its cells are not built, so a first frame fits the text of the rows in or near view
+            // only (PIL1443). The window moves with the scroll, and a row entering it is built that frame and kept.
+            if ((i < from || i > to) && (i < selFrom || i > selTo))
+            {
+                key = key with { Built = false, Line = line };
+                rows.Add(_kept.Row(line.Key, key, _ => Layout.Builder.Spacer().RowH(RowHeight)));
+            }
+            else
+            {
+                rows.Add(_kept.Row(line.Key, key, _ => Row(line, i, columns, key.Leg)));
+            }
             // An opened session's subagents under it, one row each: not rows of the list the arrows step through, but
             // each a click from its transcript.
             if (line.Row.Subagents is { Length: > 0 } subagents && _subagentsOpen.Contains(line.Key))
@@ -948,6 +962,24 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                 Layout.Builder.VStack([.. rows]).WithScroll(_scroll).Stretch().ListOf(ListCursor, ListId))
             .Pad(Gutter, 8f)
             .Stretch();
+    }
+
+    /// <summary>
+    /// The rows whose cells are built: the ones in view, as many again each side, and the selected row with the same margin. A list
+    /// not laid out yet (no viewport) takes a screenful of 24 rows; the scroll offset is in rows, the subagent rows under an opened session being
+    /// what the margin absorbs.
+    /// </summary>
+    private const int UnknownScreenful = 24;
+
+    private (int From, int To, int SelFrom, int SelTo) BuiltWindow(int count)
+    {
+        // Never fewer than the unknown-viewport screenful: the second frame knows the real viewport, and a window that shrank then would turn
+        // built rows back into blanks and build them again (a repeat frame of an unchanged screen builds no row).
+        var screenful = _scroll.Viewport.Height > 0f ? Math.Max(UnknownScreenful, (int)MathF.Ceiling(Scale.ToDesignY(_scroll.Viewport.Height) / RowHeight) + 1) : UnknownScreenful;
+        var first = Math.Max(0, _scroll.AtomOffset);
+        return Selected >= 0 && Selected < count
+            ? (first - screenful, first + (2 * screenful), Selected - screenful, Selected + screenful)
+            : (first - screenful, first + (2 * screenful), 0, -1);
     }
 
     /// <summary>The page's columns, header and rows both over them: Node only while the page merges several nodes.</summary>
@@ -1000,6 +1032,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
 
     private Layout.Node Row(SessionLine line, int index, IReadOnlyList<ListColumn> columns, LegTip? leg)
     {
+        RowsWithCells++;
         var live = line.IsLive;
         var text = live ? Bright : Dim;
         var body = live ? Body : Dim;

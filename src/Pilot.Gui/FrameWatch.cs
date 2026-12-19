@@ -96,19 +96,34 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
     /// LAN row (<see cref="LanLine"/>); <paramref name="told"/> is when the readiness answers the Ideas view holds itself were checked.
     /// </summary>
     internal static long Fingerprint(FleetPages pages, FleetScreen fleet, DateTimeOffset now, PilotPage page = PilotPage.Home, long version = 0, long header = 0, string? lan = null,
+        IReadOnlyList<DateTimeOffset>? told = null) => Split(pages, fleet, now, page, version, header, lan, told).Whole;
+
+    /// <summary>
+    /// <see cref="Fingerprint"/> in two parts (pilot #1443): <see cref="Fingerprints.Data"/>, what the data says (a row's words, a count, a card), and
+    /// <see cref="Fingerprints.Clock"/>, what the clock words say (an "ago", a readiness age, the LAN row's seconds, the jobs glyph's counted time, the
+    /// summary card's age). A build whose data part stands and whose clock part moved is a time-driven frame, which the frame schedule paces by what a
+    /// frame costs; a moved data part is a change, drawn at once. <see cref="Fingerprints.Turn"/> is how often the clock words of the page turn over.
+    /// </summary>
+    internal static Fingerprints Split(FleetPages pages, FleetScreen fleet, DateTimeOffset now, PilotPage page = PilotPage.Home, long version = 0, long header = 0, string? lan = null,
         IReadOnlyList<DateTimeOffset>? told = null)
     {
         var hash = new HashCode();
+        var words = new ClockWords();
         void Add(string? line) => hash.Add(line, StringComparer.Ordinal);
         hash.Add(header);
-        // The rail's tasks and ideas glyphs and their hover, and the cards panel: beside every page.
+        // The rail's tasks and ideas glyphs and their hover, and the cards panel: beside every page. The tasks glyph counts "failed just now" from the clock.
         var (glyph, said) = PilotChrome<RgbaImage>.JobsGlyph(pages.Jobs, now);
-        Add(glyph);
-        Add(said);
+        words.Add(glyph);
+        words.Add(said);
+        if (said is not null && said.Contains("just now", StringComparison.Ordinal))
+        {
+            // The failed count leaves the glyph when its window ends, to the second: it turns over by the second until then.
+            words.Add("1s");
+        }
         (glyph, said) = PilotChrome<RgbaImage>.IdeasGlyph(pages.Ideas);
         Add(glyph);
         Add(said);
-        Panel(ref hash, pages.Cards, pages.PullRequests?.Row, pages.Ideas, now);
+        Panel(ref hash, words, pages.Cards, pages.PullRequests?.Row, pages.Ideas, now);
         if (!Whole(page))
         {
             hash.Add(version);
@@ -141,28 +156,34 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
             case PilotPage.Sessions:
                 foreach (var line in pages.Sessions.Lines)
                 {
-                    Add(line.ToDumpLine());
+                    Add(line.ToDumpLine(false));
+                    words.Add(line.ClockWords);
                     // The transcript banner's "waiting since", counted at render time from the row.
-                    if (line.WaitingSince is { } since) Add(Waited.Say(now - since));
+                    if (line.WaitingSince is { } since) words.Add(Waited.Say(now - since));
                 }
                 break;
             case PilotPage.Flights:
                 // The LAN row's seconds while it discovers or an ask waits (the summary card of a flight's detail is added below).
-                Add(lan);
+                words.Add(lan);
                 foreach (var line in pages.Flights.Lines)
                 {
-                    Add(line.ToDumpLine());
+                    Add(line.ToDumpLine(false));
+                    words.Add(line.ClockWords);
                     // The flight detail's artifacts, each with its own "ago".
                     foreach (var leg in line.LegRows)
                     {
-                        foreach (var artifact in leg.Artifacts) Add(SessionLine.Ago(now - artifact.At));
+                        foreach (var artifact in leg.Artifacts) words.Add(SessionLine.Ago(now - artifact.At));
                     }
                 }
                 break;
             case PilotPage.Jobs:
-                foreach (var line in pages.Jobs.Lines) Add(line.ToDumpLine());
+                foreach (var line in pages.Jobs.Lines)
+                {
+                    Add(line.ToDumpLine(false));
+                    words.Add(line.ClockWords);
+                }
                 // Who holds the queue, "held for 12m 4s": counted in seconds.
-                Add(pages.Jobs.Holder);
+                words.Add(pages.Jobs.Holder);
                 break;
             case PilotPage.Fleet:
                 foreach (var line in fleet.Lines) Add(line.ToDumpLine());
@@ -177,24 +198,24 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
                 if (pages.PullRequests?.Row is { } read)
                 {
                     // The pull requests' "read ago" and each row's "updated ago".
-                    Add(PullRequestsRow.Age(read.ReadAt, now));
-                    foreach (var pr in read.PullRequests) Add(PullRequestsRow.Age(pr.UpdatedAt ?? pr.CreatedAt, now));
+                    words.Add(PullRequestsRow.Age(read.ReadAt, now));
+                    foreach (var pr in read.PullRequests) words.Add(PullRequestsRow.Age(pr.UpdatedAt ?? pr.CreatedAt, now));
                 }
                 break;
             case PilotPage.Settings:
                 // Settings' "checked Ns ago" is counted from the clock in seconds: an open Settings page turns over each second.
-                hash.Add(now.ToUnixTimeSeconds());
+                words.Add($"{now.ToUnixTimeSeconds()}s");
                 break;
             case PilotPage.Ideas:
-                Ideas(ref hash, pages.Ideas, now, told);
+                Ideas(ref hash, words, pages.Ideas, now, told);
                 break;
         }
         // The summary card's "made 3m ago": on Home, and on a flight's detail on the Flights page.
         if (page is PilotPage.Home or PilotPage.Flights && pages.Summaries is { } shelf)
         {
-            foreach (var row in shelf.Rows.Values) Add(SessionLine.Ago(now - row.MadeAt));
+            foreach (var row in shelf.Rows.Values) words.Add(SessionLine.Ago(now - row.MadeAt));
         }
-        return hash.ToHashCode();
+        return new Fingerprints(hash.ToHashCode(), words.Hash, words.Turn);
     }
 
     /// <summary>
@@ -208,11 +229,11 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
     // What the Ideas page draws from the pages, by value. No record holding an array or a list is added whole: its generated hash
     // takes the array by reference, new on every read of the feed. The source's "as of" is the frame's own and stays out. The only
     // clock text is a readiness row's "checked 12s ago" (IdeaIds.Age), counted here at the granularity it shows.
-    private static void Ideas(ref HashCode hash, IdeasScreen? screen, DateTimeOffset now, IReadOnlyList<DateTimeOffset>? told)
+    private static void Ideas(ref HashCode hash, ClockWords words, IdeasScreen? screen, DateTimeOffset now, IReadOnlyList<DateTimeOffset>? told)
     {
         if (told is not null)
         {
-            foreach (var at in told) hash.Add(IdeaIds.Age(at, now), StringComparer.Ordinal);
+            foreach (var at in told) words.Add(IdeaIds.Age(at, now));
         }
         if (screen is null)
         {
@@ -314,7 +335,7 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
                 hash.Add(readiness.Ready);
                 hash.Add(readiness.CheckedAt);
                 foreach (var reason in readiness.Reasons) hash.Add(reason, StringComparer.Ordinal);
-                hash.Add(IdeaIds.Age(readiness.CheckedAt, now), StringComparer.Ordinal);
+                words.Add(IdeaIds.Age(readiness.CheckedAt, now));
             }
             else
             {
@@ -346,7 +367,7 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
 
     // The cards panel as CardsView draws it: the watchtower's line, the summary, each card's words and buttons (a PR's title
     // opens its row only while the node lists the PR) and the ideas it names, a node out of reach, and the handled lines.
-    private static void Panel(ref HashCode hash, CardsScreen cards, PullRequestsRow? pullRequests, IdeasScreen? ideas, DateTimeOffset now)
+    private static void Panel(ref HashCode hash, ClockWords words, CardsScreen cards, PullRequestsRow? pullRequests, IdeasScreen? ideas, DateTimeOffset now)
     {
         if (cards.Watchtower is { } tower)
         {
@@ -370,7 +391,7 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
             hash.Add(card.Detail, StringComparer.Ordinal);
             hash.Add(card.Link, StringComparer.Ordinal);
             // The row's "stale 5 h" (#736) is counted from the clock, so it moves the fingerprint as the hour turns.
-            hash.Add(CardsView<RgbaImage>.StaleMark(card, now, CardsView<RgbaImage>.DefaultStaleCardAfter), StringComparer.Ordinal);
+            words.Add(CardsView<RgbaImage>.StaleMark(card, now, CardsView<RgbaImage>.DefaultStaleCardAfter));
             foreach (var choice in card.Choices)
             {
                 hash.Add(choice.Label, StringComparer.Ordinal);
@@ -417,22 +438,93 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
         }
 
         _drawn = current;
+        _drawnData = null;
+        _drawnWithoutLight = null;
         return true;
+    }
+
+    /// <summary>What a build is worth to the window, as <see cref="Judge(int, Fingerprints, Func{long})"/> says it.</summary>
+    internal enum Worth
+    {
+        /// <summary>It shows what was drawn: no frame.</summary>
+        Nothing,
+
+        /// <summary>It shows something new beside the update light's phase: a frame in full.</summary>
+        Frame,
+
+        /// <summary>Only the update light's phase moved: a frame narrowed to the light's glyph.</summary>
+        LightOnly,
+
+        /// <summary>Only a clock word turned over (an "ago", a counted second): a time-driven frame, paced by what a frame costs, not a change.</summary>
+        TimeDriven,
+    }
+
+    private long? _drawnData;
+
+    private long? _drawnWithoutLight;
+
+    /// <summary>
+    /// <see cref="WorthAFrame"/> that also says when the update light's phase is the only thing that moved: <paramref name="shown"/> counts the light,
+    /// <paramref name="withoutLight"/> (asked for only when <paramref name="shown"/> differs) does not, and a build that differs from the drawn one by
+    /// the light alone is <see cref="Worth.LightOnly"/>. A different page ask is never light only. Remembers the build as the drawn one.
+    /// </summary>
+    internal Worth Judge(int ask, long shown, Func<long> withoutLight) => Judge(ask, shown, null, withoutLight);
+
+    /// <summary>
+    /// <see cref="Judge(int, long, Func{long})"/> over a <see cref="Split"/> fingerprint: a build whose data part stands (same page ask) and whose clock part
+    /// moved is <see cref="Worth.TimeDriven"/>, a moved data part is a change. <paramref name="withoutLight"/> counts the clock part too.
+    /// </summary>
+    internal Worth Judge(int ask, Fingerprints shown, Func<long> withoutLight) => Judge(ask, shown.Whole, shown.Data, withoutLight);
+
+    private Worth Judge(int ask, long shown, long? data, Func<long> withoutLight)
+    {
+        var current = (ask, shown);
+        if (_drawn == current)
+        {
+            return Worth.Nothing;
+        }
+        if (data is { } d && _drawn is { } before && before.Ask == ask && _drawnData == d)
+        {
+            // Only a clock word turned over: nothing the data says moved. Remembered as drawn, with its light-free reading unknown until a build needs it.
+            _drawn = current;
+            _drawnWithoutLight = null;
+            return Worth.TimeDriven;
+        }
+        _drawnData = data;
+        var sans = withoutLight();
+        var lightOnly = _drawn is { } was && was.Ask == ask && _drawnWithoutLight == sans;
+        _drawn = current;
+        _drawnWithoutLight = sans;
+        return lightOnly ? Worth.LightOnly : Worth.Frame;
     }
 
     /// <summary>Whether <paramref name="shown"/> for the page ask <paramref name="ask"/> is what was last drawn; remembers nothing.</summary>
     public bool Drawn(int ask, long shown) => _drawn == (ask, shown);
 
     /// <summary>Forgets what was drawn, so the next build is worth a frame (a build that failed is tried again).</summary>
-    public void Forget() => _drawn = null;
+    public void Forget()
+    {
+        _drawn = null;
+        _drawnData = null;
+        _drawnWithoutLight = null;
+    }
 
     // The frame line's window (pilot #1443), as tianwen's GUI writes one every five seconds: what the frames took, what the render
     // thread allocated, the collections, the page builds and the process's processor time, so a change to the frame schedule is read
     // from gui.log and not guessed. Render thread only, but for the builds, which the builder counts (Interlocked).
     private readonly TimeSpan _lineEvery = lineEvery ?? TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// What the frame schedule did since it was last asked: the frames it drew full and narrowed, and the narrowed ones' area against the window's.
+    /// Read (and so started over) once for each frame line; set by the window from the loop's counts, null where there is none (a test, a capture).
+    /// </summary>
+    public Func<NarrowedFrames>? Narrowing { get; set; }
     private readonly List<double> _paints = new(512);
 
     // Each stage's milliseconds a frame (FrameStages), one list per stage, written by the render thread alone, so no lock.
+    // How many times each kept chrome part was built since the last line (PIL1443), written by the render thread alone.
+    private readonly int[] _keptBuilds = new int[FrameStages.KeptCount];
+
     private readonly List<double>[] _stageMs = [.. Enumerable.Range(0, FrameStages.Count).Select(_ => new List<double>(512))];
     private long _lineFrom = System.Diagnostics.Stopwatch.GetTimestamp();
     private long _lineAllocated = GC.GetAllocatedBytesForCurrentThread();
@@ -464,6 +556,10 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
             for (var i = 0; i < _stageMs.Length; i++)
             {
                 _stageMs[i].Add(stages.Took((FrameStage)i).TotalMilliseconds);
+            }
+            for (var i = 0; i < _keptBuilds.Length; i++)
+            {
+                _keptBuilds[i] += stages.BuildsOf((KeptPartName)i);
             }
             stages.Clear();
         }
@@ -498,11 +594,11 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
         var cpu = Environment.CpuUsage.TotalTime;
         var (builds, buildTicks) = (Interlocked.Read(ref _builds), Interlocked.Read(ref _buildTicks));
         logger.LogInformation(
-            "Frames in {Seconds:0.#} s on {Page}: {Frames}, paint median {Median:0.#} ms, 90th {P90:0.#} ms, 95th {P95:0.#} ms, most {Most:0.#} ms, {KbAFrame:0} KB a frame on the render thread; {Builds} page builds, {BuildMs:0} ms; gen0 {Gen0}, gen2 {Gen2}, paused {PausedMs:0} ms; the process {Cores:0.###} cores; asked by {Asks}{Stages}",
+            "Frames in {Seconds:0.#} s on {Page}: {Frames}, paint median {Median:0.#} ms, 90th {P90:0.#} ms, 95th {P95:0.#} ms, most {Most:0.#} ms, {KbAFrame:0} KB a frame on the render thread; {Builds} page builds, {BuildMs:0} ms; gen0 {Gen0}, gen2 {Gen2}, paused {PausedMs:0} ms; the process {Cores:0.###} cores; {Narrowed}asked by {Asks}{Stages}",
             seconds, page, _paints.Count, At(0.5), At(0.9), At(0.95), _paints[^1], (allocated - _lineAllocated) / 1024.0 / _paints.Count,
             builds - _lineBuilds, TimeSpan.FromTicks(buildTicks - _lineBuildTicks).TotalMilliseconds,
             GC.CollectionCount(0) - _lineGen0, GC.CollectionCount(2) - _lineGen2, (GC.GetTotalPauseDuration() - _linePaused).TotalMilliseconds,
-            (cpu - _lineCpu).TotalSeconds / seconds, AsksSinceLine(), StagesSinceLine());
+            (cpu - _lineCpu).TotalSeconds / seconds, Narrowing?.Invoke().Say() is { } narrowed ? narrowed + "; " : "", AsksSinceLine(), StagesSinceLine());
         _paints.Clear();
         _lineFrom = System.Diagnostics.Stopwatch.GetTimestamp();
         _lineAllocated = allocated;
@@ -527,7 +623,18 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
                 ms.Clear();
             }
         }
-        return said.Count == 0 ? "" : "; stages (median/95th ms): " + string.Join(", ", said);
+        var kept = new List<string>();
+        for (var i = 0; i < _keptBuilds.Length; i++)
+        {
+            if (_keptBuilds[i] > 0)
+            {
+                kept.Add($"{(KeptPartName)i} {_keptBuilds[i]}".ToLowerInvariant());
+            }
+            _keptBuilds[i] = 0;
+        }
+        // The chrome parts that were built again, so the log shows when the rail, the window's frame, the layer or the panel is not kept ("none" when every frame kept them).
+        var rebuilt = said.Count == 0 && kept.Count == 0 ? "" : "; kept chrome built: " + (kept.Count == 0 ? "none" : string.Join(", ", kept));
+        return (said.Count == 0 ? "" : "; stages (median/95th ms): " + string.Join(", ", said)) + rebuilt;
     }
 
     // The asks since the last line, as "build 5, change 3, glyphs 12", the causes that asked; and a fresh count.
@@ -568,4 +675,83 @@ internal enum FrameCause
 
     /// <summary>Another launch handing this window a link.</summary>
     Handoff,
+
+    /// <summary>A link-lit card's highlight ending.</summary>
+    Highlight,
+
+    /// <summary>The update light changing phase.</summary>
+    Light,
+
+    /// <summary>A clock word on the shown page turning over (an "ago", a counted second): drawn at the interval the frame schedule's cost pacing allows.</summary>
+    TimeDriven,
+}
+
+/// <summary>
+/// A <see cref="FrameWatch.Split"/> fingerprint: the <see cref="Data"/> part, the <see cref="Clock"/> part, and how often the clock words <see cref="Turn"/>
+/// over (null when the page shows none, so it owes no time-driven frame).
+/// </summary>
+internal readonly record struct Fingerprints(long Data, long Clock, TimeSpan? Turn = null)
+{
+    /// <summary>Both parts as one number: what <see cref="FrameWatch.Fingerprint"/> returns.</summary>
+    public long Whole => HashCode.Combine(Data, Clock);
+}
+
+/// <summary>The clock words a fingerprint counts: hashed, and read for the finest unit they show.</summary>
+internal sealed partial class ClockWords
+{
+    private HashCode _hash;
+    private bool _seconds;
+    private bool _coarser;
+
+    public void Add(string? word)
+    {
+        _hash.Add(word, StringComparer.Ordinal);
+        if (word is null)
+        {
+            return;
+        }
+        if (SecondsWord().IsMatch(word))
+        {
+            _seconds = true;
+        }
+        else if (CoarseWord().IsMatch(word))
+        {
+            _coarser = true;
+        }
+    }
+
+    public long Hash => _hash.ToHashCode();
+
+    /// <summary>A second where a word counts seconds, else a minute where one counts minutes or more; null for no clock word.</summary>
+    public TimeSpan? Turn => _seconds ? TimeSpan.FromSeconds(1) : _coarser ? TimeSpan.FromMinutes(1) : null;
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\d+\s*s\b")]
+    private static partial System.Text.RegularExpressions.Regex SecondsWord();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\d+\s*[mhd]\b")]
+    private static partial System.Text.RegularExpressions.Regex CoarseWord();
+}
+
+/// <summary>
+/// What the frame schedule drew in a frame line's window: <paramref name="Full"/> frames of the whole window and <paramref name="Narrowed"/> of a part, the
+/// narrowed ones' area together (<paramref name="NarrowedPixels"/>, overlaps counted twice) against the window's size (<paramref name="WindowPixels"/>).
+/// </summary>
+internal readonly record struct NarrowedFrames(long Full, long Narrowed, double NarrowedPixels, double WindowPixels, long TimeDriven = 0, TimeSpan Interval = default)
+{
+    /// <summary>
+    /// The line's words: "frames full 3, narrowed 9 (each repainted 4.2% of the window)"; none when the schedule drew nothing in the window. A window of
+    /// no size says no share.
+    /// </summary>
+    public string? Say()
+    {
+        if (Full + Narrowed == 0)
+        {
+            return null;
+        }
+        var paced = TimeDriven > 0 ? $", time-driven {TimeDriven} at {Interval.TotalSeconds.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} s" : "";
+        var share = Narrowed > 0 && WindowPixels > 0
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $" (each repainted {100.0 * NarrowedPixels / Narrowed / WindowPixels:0.#}% of the window)")
+            : "";
+        return $"frames full {Full}, narrowed {Narrowed}{share}{paced}";
+    }
 }

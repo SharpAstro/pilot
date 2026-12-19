@@ -335,7 +335,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     protected override IEnumerable<ListScrollController> PageScrolls => [_scroll];
 
     /// <summary>How far the panel's list is scrolled, for a test that the wheel over it scrolls it.</summary>
-    internal float ScrollOffset => _scroll.Offset;
+    internal float ScrollOffset
+    {
+        get => _scroll.Offset;
+        // A scroll set by code, as a scroll-bar drag that left the panel does: the kept arrangement is painted at the new offset.
+        set => _scroll.AtomOffset = (int)MathF.Round(value);
+    }
 
     /// <summary>Called with the card and the choice's number from 1 when its button is clicked.</summary>
     public Action<CardRow, int>? OnAnswer { get; set; }
@@ -779,9 +784,15 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         BeginFrame();
         var over = Pointer is { } p && p.X >= bounds.X && p.X < bounds.X + bounds.Width && p.Y >= bounds.Y && p.Y < bounds.Y + bounds.Height;
         var steady = Steady(screen, over);
+        // Kept between frames while the panel is quiet (PIL1443): the tree is built, settled and arranged again only when what it reads moves. A pointer over the panel
+        // (a press, a hover, a scroll change what it shows) or a press, a lit card, a link menu or a notice in flight (timers) builds every frame, as before.
+        var keepable = !over && Presses.Quiet && HighlightedCard is null && !_links.NoticeShown && _links.MenuItems.Count == 0 && !_lists.HasKeys;
+        var key = new PanelKey(screen, KeyContext, Play?.Choice, OnChatPage, CanTell, Focus, PullRequests, HandledOpen, IdeaLinks, Clock().UtcTicks / TimeSpan.TicksPerMinute,
+            Volatile.Read(ref _dismissed), Presses.RefusedState, StaleCardAfter, Legs, PageRepeats?.Invoke() ?? 1, PageNarrow?.Invoke() ?? false, PageGrid?.Invoke() ?? false,
+            _lists.StateDigest() + WordsDigest(), _scroll.Offset);
         // A cut that changed on this arrangement rebuilds the tree with its cue before anything is painted: the cue shows in the frame
         // the text does (a card never grows under the pointer a frame late), and a single render, as a capture's, holds it.
-        var arranged = RenderSettled(Tree(steady), bounds, first => NoteCut(first) ? Tree(steady) : null, Gallery.DrawFill);
+        var arranged = RenderKept(_kept, key, keepable, bounds, () => Tree(steady), first => NoteCut(first) ? Tree(steady) : null, Gallery.DrawFill);
         if (RevealHighlight(arranged))
         {
             Render(screen, bounds);
@@ -789,12 +800,49 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         NoteHover(Changed);
         NoteHoveredCard(arranged);
+        // The lit card's frame, for the frame its highlight ends in: that frame repaints this rectangle alone (null when none is lit or it lies out of view).
+        Boxes?.NoteCard(HighlightedCard is { } lit ? FrameOf(arranged, lit) : null);
         if (NoteCut(arranged))
         {
             // The rebuilt tree cut another text (the cue's row brought the scroll bar in, say): asked of the next frame, not arranged
             // over and over in this one, and never painted twice.
+            _kept.Forget();
             Changed?.Invoke();
         }
+    }
+
+    // The panel's arranged tree, kept between frames while its key stands (PIL1443): see Render.
+    private readonly KeptPart<PanelKey> _kept = new(KeptPartName.Panel);
+
+    /// <summary>How many times the panel's tree was built, for the tests of the kept chrome.</summary>
+    internal int Builds => _kept.Builds;
+
+    /// <summary>What the panel's build reads that the chrome knows and the panel does not (the sessions and the flights a card's transcript and leg are found in); set by the chrome each frame, compared by value.</summary>
+    internal PanelContext KeyContext { get; set; }
+
+    // The card answer boxes' text and focus, as a number: the Send button and the box are built from it.
+    private int WordsDigest()
+    {
+        var digest = 0;
+        foreach (var (id, input) in _words)
+        {
+            digest += HashCode.Combine(id, input.Text, input.IsActive);
+        }
+        return digest;
+    }
+
+    // The rectangle of the frame of card <id> in this arrangement, or null when none was arranged.
+    private RectF32? FrameOf(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> arranged, string id)
+    {
+        RectF32? box = null;
+        foreach (var a in arranged)
+        {
+            if (_frames.TryGetValue(a.Node, out var frameId) && frameId == id)
+            {
+                box = PaintedBoxes.Union(box, new RectF32(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height));
+            }
+        }
+        return box;
     }
 
     // The card the pointer is over as the last paint found it (its frame's rectangle holds the pointer, whatever is under it), which the
@@ -980,6 +1028,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>Whether card <paramref name="cardId"/> of node <paramref name="node"/> (null: this window's) was dismissed here and is hidden until the node closes it or refuses, for a test or a dump.</summary>
     public bool DismissedPending(string cardId, string? node = null) => DismissedPending((node, cardId));
 
+    /// <summary>The dismissed cards as a value that is the same for as long as they are (the set is swapped whole), for a kept part's key.</summary>
+    internal object DismissedState => Volatile.Read(ref _dismissed);
+
     /// <summary><see cref="DismissedPending(string, string?)"/> by the card's <see cref="CardsScreen.KeyOf"/>.</summary>
     internal bool DismissedPending((string? Node, string Id) key) => Volatile.Read(ref _dismissed).Contains(key);
 
@@ -1111,6 +1162,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             case Layout.Node.Wrap wrap:
                 _cutWraps[wrap] = key;
+                // A card kept between frames skips this build: the cuts it declared are put back with it (KeptCard).
+                _cutSink?.Add((wrap, key));
                 break;
             case Layout.Node.Stack stack:
                 foreach (var child in stack.Children)
@@ -1264,6 +1317,102 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>What a card's image is called under its thumbnail and in the viewer.</summary>
     internal const string ImageTitle = "Screenshot";
 
+    // Each card's node, kept across frames while what its build reads stands (DIR.Lib KeptRows, as SessionsView; PIL1443): a repeat frame builds only the
+    // cards whose key changed. One set for the panel's cards and one for the Notifications page's rows, each given its EndFrame once a frame so a card that
+    // is gone is let go. A handler inside a card reads its state when it runs (the card it holds is part of the key, so a changed card is a new build).
+    private readonly KeptRows<string, CardKey> _keptPanel = new();
+    private readonly KeptRows<string, CardKey> _keptPage = new();
+    private List<(Layout.Node Wrap, string Key)>? _cutSink;
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Layout.Node, List<(Layout.Node Wrap, string Key)>> _keptCuts = new();
+
+    /// <summary>How many cards of the panel were built since the view was made: the observable for "an unchanged card builds nothing".</summary>
+    internal int PanelCardBuilds => _keptPanel.Builds;
+
+    /// <summary>How many rows of the Notifications page were built since the view was made.</summary>
+    internal int PageCardBuilds => _keptPage.Builds;
+
+    /// <summary>Called once a frame after the Notifications page built its rows: a row that was not asked for is let go.</summary>
+    internal void EndPageRows() => EndRows(_keptPage);
+
+    private readonly HashSet<(object Rows, string Slot)> _slotsAsked = [];
+
+    private void EndRows(KeptRows<string, CardKey> rows)
+    {
+        rows.EndFrame();
+        // A frame builds the panel or the page, not both: one frame's slots are cleared whole.
+        _slotsAsked.Clear();
+    }
+
+    /// <summary>Everything a card's build reads: the card and its node, how it is drawn, what the panel keeps for it, and what is read of the window.</summary>
+    private sealed record CardKey(string Slot, CardRow? Card, NodeMark? Node, string Mode, CardLocal Local, bool? Steer, object? Session,
+        PlayChoice? Play, bool OnChatPage, bool CanTell, string? Focus, PullRequestsRow? PullRequests,
+        Func<string, IReadOnlyList<IdeaLink>>? IdeaLinks, long ClockMinute, object Dismissed, object Refused, TimeSpan StaleAfter, LegBook Legs,
+        int Repeats, bool Narrow, bool Grid, Same CutTexts, Same Palette, Same Theme);
+
+    /// <summary>What the view keeps for one card.</summary>
+    private readonly record struct CardLocal(bool Hover, bool TitleHover, bool Detail, bool TitleText, bool DetailText, string? Words, bool WordsActive, string? Pending, string? Refused, bool Lit, bool Focused);
+
+    private CardLocal LocalOf(CardRow card, string pressKey)
+    {
+        var words = _words.TryGetValue(card.Id, out var input) ? input : null;
+        return new CardLocal(_hoverCard == card.Id, IsHovered(new HitResult.ButtonHit($"card:{card.Id}:title")), Volatile.Read(ref _detailOpen).Contains(card.Id),
+            TextOpenOn(card.Id, "title"), TextOpenOn(card.Id, "detail"), words?.Text, words?.IsActive ?? false, Presses.PendingOf(pressKey), Presses.RefusedOf(pressKey),
+            HighlightedCard == card.Id, Focused(card));
+    }
+
+    // Whether the card may be kept: a press with the node, a taken or done mark (each lapses on a timer), a choice list (its keys are declared as it builds), a thumbnail
+    // (it loads on its own) and the numbered rows are built every frame, as before.
+    private bool Keepable(CardRow card, string pressKey) =>
+        !_lists.HasKeys && !ChoiceListRule.IsList(card) && card.Attachment is not { Length: > 0 }
+        && Presses.PendingOf(pressKey) is null && Presses.MarkOf(pressKey) is null && !Presses.IsTaken(pressKey);
+
+    // closedRow: the Notifications page's quiet line of a closed card (ClosedRow), which reads none of what a card's buttons, hover, folds and links read, so its key holds none
+    // of it and a long history costs a comparison a row.
+    private Layout.Node KeptCard(KeptRows<string, CardKey> rows, string slot, CardRow card, NodeMark? node, string mode, bool panel, bool closedRow, Func<Layout.Node> build, bool byMode = false)
+    {
+        var pressKey = PressKeyOf(node?.Name, card.Id);
+        // A slot asked for twice in one frame (the same card listed twice) is the second time built and not kept: one node is never two places of a tree.
+        if (!Keepable(card, pressKey) || !_slotsAsked.Add((rows, slot)))
+        {
+            return build();
+        }
+        var key = new CardKey(slot, byMode ? null : card, node, mode, closedRow ? default : LocalOf(card, pressKey),
+            !closedRow && node is { Here: false } ? CanSteer?.Invoke(node) : null, closedRow ? null : TranscriptOf?.Invoke(card),
+            // The sessions and flights a card's transcript and leg are found in are in the key as what was found (the session above, and the legs), not as the screens.
+            Play?.Choice, OnChatPage, CanTell, Focus, PullRequests, IdeaLinks, closedRow ? 0 : Clock().UtcTicks / TimeSpan.TicksPerMinute, Volatile.Read(ref _dismissed), Presses.RefusedState,
+            StaleCardAfter, Legs, PageRepeats?.Invoke() ?? 1, PageNarrow?.Invoke() ?? false, PageGrid?.Invoke() ?? false,
+            new Same(Volatile.Read(ref _cutTexts)), new Same(Palette.Current), new Same(UiThemes.Current));
+        var node2 = rows.Row(slot, key, _ =>
+        {
+            var sink = new List<(Layout.Node Wrap, string Key)>();
+            var outer = _cutSink;
+            _cutSink = sink;
+            try
+            {
+                var built = build();
+                _keptCuts.AddOrUpdate(built, sink);
+                return built;
+            }
+            finally
+            {
+                _cutSink = outer;
+            }
+        });
+        // Put back what the build declared into the tables cleared with each tree: the frame of a panel card, and the cuts of its folded texts.
+        if (panel)
+        {
+            _frames[node2] = card.Id;
+        }
+        if (_keptCuts.TryGetValue(node2, out var cuts))
+        {
+            foreach (var (wrap, cutKey) in cuts)
+            {
+                _cutWraps[wrap] = cutKey;
+            }
+        }
+        return node2;
+    }
+
     internal Layout.Node Build(CardsScreen screen)
     {
         // Drop the fold state of cards that are gone.
@@ -1295,15 +1444,20 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         foreach (var card in screen.Open)
         {
             // A card that merged while the panel was held reads Merged where it stood (#1801), not closed there and merged again below.
+            var at = screen.NodeOf(card);
             blocks.Add(screen.MergedHere.Contains(card)
-                ? Card(card, screen.NodeOf(card), closed: true, merged: true)
-                : Card(card, screen.NodeOf(card), _closed.Contains(card)));
+                ? KeptCard(_keptPanel, $"m:{at?.Name}/{card.Id}", card, at, "merged", panel: true, closedRow: false, () => Card(card, at, closed: true, merged: true))
+                : _closed.Contains(card)
+                    ? KeptCard(_keptPanel, $"o:{at?.Name}/{card.Id}", card, at, "closed", panel: true, closedRow: false, () => Card(card, at, closed: true))
+                    : KeptCard(_keptPanel, $"o:{at?.Name}/{card.Id}", card, at, "open", panel: true, closedRow: false, () => Card(card, at, closed: false)));
         }
         // A merge that finished a moment ago reads Merged where it was, then goes: closed, so nothing on it can be pressed.
         foreach (var card in screen.Merged)
         {
-            blocks.Add(Card(card, screen.NodeOf(card), closed: true, merged: true));
+            var at = screen.NodeOf(card);
+            blocks.Add(KeptCard(_keptPanel, $"m:{at?.Name}/{card.Id}", card, at, "merged", panel: true, closedRow: false, () => Card(card, at, closed: true, merged: true)));
         }
+        EndRows(_keptPanel);
         // A node out of reach leaves the panel, one dim line each at the foot of For you: a click opens its row on the Fleet page.
         foreach (var held in screen.Held)
         {
@@ -1930,15 +2084,24 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// The whole of a card for the Notifications page's row, every choice live; <paramref name="closed"/> for a card no longer open (the
     /// history), drawn as it was with its buttons dead.
     /// </summary>
-    internal Layout.Node FullCard(CardRow card, NodeMark? node, bool closed) => Card(card, node, closed || _closed.Contains(card), fit: CardFit.Page);
+    internal Layout.Node FullCard(CardRow card, NodeMark? node, bool closed)
+    {
+        var shut = closed || _closed.Contains(card);
+        return KeptCard(_keptPage, $"p:{node?.Name}/{card.Id}:{(shut ? "closed" : "open")}", card, node, shut ? "page-closed" : "page-open", panel: false, closedRow: shut,
+            () => Card(card, node, shut, fit: CardFit.Page));
+    }
 
     /// <summary>
     /// A feed notification with no card (a pilot event: a job ended, a flight landed) drawn by the same component, from its title, text, node and time,
     /// closed and dimmed like any history card.
     /// </summary>
-    internal Layout.Node EventCard(string title, string text, string? nodeName, DateTimeOffset at, string when, string id, NotificationSeverity severity) =>
-        Card(new CardRow { Id = "event" + id, Bin = CardBin.ForYou, Kind = "event", Subject = "event", Title = title, Summary = text.Length > 0 ? text : null, At = at, State = CardState.Closed },
-            null, closed: true, fit: CardFit.Page, nodeName: nodeName, kindWord: "event", when: when, severityOf: severity, isEvent: true);
+    internal Layout.Node EventCard(string title, string text, string? nodeName, DateTimeOffset at, string when, string id, NotificationSeverity severity)
+    {
+        var card = new CardRow { Id = "event" + id, Bin = CardBin.ForYou, Kind = "event", Subject = "event", Title = title, Summary = text.Length > 0 ? text : null, At = at, State = CardState.Closed };
+        // The card is made afresh each time and a CardRow holds a dictionary (compared by reference), so its key is what it is made from, written in the mode.
+        return KeptCard(_keptPage, $"e:{id}", card, null, $"event|{nodeName}|{when}|{severity}|{at.UtcTicks}|{title}|{text}", panel: false, closedRow: true,
+            () => Card(card, null, closed: true, fit: CardFit.Page, nodeName: nodeName, kindWord: "event", when: when, severityOf: severity, isEvent: true), byMode: true);
+    }
 
     private static RGBAColor32 SeverityInk(NotificationSeverity severity) => severity switch
     {
@@ -2219,3 +2382,11 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             ? ChoicePill(StatusLabel(choice, detail, wrap ? WrappedNoteFits : NoteFits), false, null, null, null, StatusInk(choice.Status), ChipTooltip(choice), Layout.DockSide.Left, wrap, StatusTint(choice.Status)?.Bg)
             : ChoicePill(StatusLabel(choice, detail, wrap ? WrappedNoteFits : NoteFits), false, action, onClick, StatusTint(choice.Status), StatusInk(choice.Status), choice.Hint, wrap: wrap);
 }
+
+/// <summary>What the chrome hands the panel's key: the screens its cards' transcripts and legs are looked up in, by reference.</summary>
+internal readonly record struct PanelContext(object? Sessions, object? Flights);
+
+/// <summary>Everything the cards panel's build reads (see <see cref="CardsView{TSurface}.Render"/>); the bounds, the scale, the font and the palette are the kept layout's own.</summary>
+internal readonly record struct PanelKey(CardsScreen Screen, PanelContext Context, PlayChoice? Play, bool OnChatPage, bool CanTell, string? Focus, PullRequestsRow? PullRequests,
+    bool HandledOpen, Func<string, IReadOnlyList<IdeaLink>>? IdeaLinks, long ClockMinute, object Dismissed, object Refused, TimeSpan StaleAfter, LegBook Legs,
+    int PageRepeats, bool PageNarrow, bool PageGrid, int State, float ScrollOffset);

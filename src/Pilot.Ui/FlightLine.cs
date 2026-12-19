@@ -217,9 +217,16 @@ internal sealed record FlightLine
     public string? TokensText => Row.Tokens is > 0 and var tokens ? FlightTokens.Text(tokens) : null;
 
     /// <summary>The line as a dump writes it.</summary>
-    public string ToDumpLine()
+    public string ToDumpLine() => ToDumpLine(true);
+
+    /// <summary>The words of the line the clock counts: how long ago a landed flight landed; null for any other.</summary>
+    public string? ClockWords => Place == FlightPlace.Landed ? ShownDetail : null;
+
+    /// <summary><see cref="ToDumpLine()"/>, or with <paramref name="clock"/> false the line without <see cref="ClockWords"/> (pilot #1443).</summary>
+    public string ToDumpLine(bool clock)
     {
-        var line = string.Join(" | ", new[] { Code, Title, Where, ShownDetail is null ? State : $"{State} ({ShownDetail})", Legs, Branch, Sessions, Doing is { } doing ? $"doing: {doing}" : null }.OfType<string>());
+        var detail = clock || ClockWords is null ? ShownDetail : null;
+        var line = string.Join(" | ", new[] { Code, Title, Where, detail is null ? State : $"{State} ({detail})", Legs, Branch, Sessions, Doing is { } doing ? $"doing: {doing}" : null }.OfType<string>());
         return Node is { } node ? $"{node.Name} | {line}" : line;
     }
 

@@ -15,7 +15,7 @@ public sealed class RenderCostTests
     /// window's renderer (VkRenderer) answers a text it has measured from its own table by font, size and text, so only a text
     /// not seen before is a fit (<see cref="Fitted"/>). The CPU renderer has no such table; this one keeps it, as the window's does.
     /// </summary>
-    private sealed class CountingRenderer(uint width, uint height) : RgbaImageRenderer(width, height)
+    internal sealed class CountingRenderer(uint width, uint height) : RgbaImageRenderer(width, height)
     {
         private readonly HashSet<(string Font, float Size, string Text)> _seen = [];
 

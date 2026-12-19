@@ -124,6 +124,7 @@ internal sealed class NotificationsView<TSurface>(Renderer<TSurface> renderer) :
             blocks.Add(Section("History", history.Count, Layout.Builder.Button("Clear", Layout.ButtonKind.Standard, Host.Clear, UiThemes.Current, hit: new HitResult.ButtonHit("notifications:clear"))));
             AddCards(blocks, history, Placed, columns);
         }
+        Host.EndRows?.Invoke();
         return Layout.Builder.VStack([.. blocks]).WithGap(CardGap).WithScroll(Host.PageScroll).Pad(Gutter, 10f).Stretch();
     }
 

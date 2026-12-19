@@ -94,6 +94,9 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         };
     }
 
+    /// <summary>Where the window paints what repaints alone (the update light, here); set by the chrome, null where nobody looks (a terminal, a test).</summary>
+    internal PaintedBoxes? Boxes { get; set; }
+
     /// <summary>Told the arranged nodes each time the page is rendered (the chrome's <see cref="LiveTextCheck"/>); null when nobody looks.</summary>
     public Action<ImmutableArray<Layout.ArrangedNode<float>>>? Arranged { get; set; }
 
@@ -114,6 +117,7 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         PaintLayout(arranged, context, drawFill);
         stages?.Layout(System.Diagnostics.Stopwatch.GetElapsedTime(t0, t1), System.Diagnostics.Stopwatch.GetElapsedTime(t1));
         Arranged?.Invoke(arranged);
+        Boxes?.TakeHeader(arranged);
         return arranged;
     }
 
@@ -136,6 +140,33 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         }
         PaintLayout(arranged, context, drawFill);
         Arranged?.Invoke(arranged);
+        Boxes?.TakeHeader(arranged);
+        return arranged;
+    }
+
+    /// <summary>
+    /// <see cref="RenderSettled"/> for a chrome part whose arranged tree is kept (<see cref="KeptPart{TKey}"/>, PIL1443): the tree is built, settled and arranged
+    /// only when <paramref name="key"/> (with the bounds, the scale, the font and the palette) is not the kept one, and painted from the kept arrangement every frame,
+    /// so its regions and its hover register as they do for a built one. <paramref name="keepable"/> false builds this frame and keeps nothing.
+    /// </summary>
+    protected ImmutableArray<Layout.ArrangedNode<float>> RenderKept<TKey>(KeptPart<TKey> part, in TKey key, bool keepable, RectF32 bounds,
+        Func<Layout.Node> tree, Func<ImmutableArray<Layout.ArrangedNode<float>>, Layout.Node?>? settle = null, Action<Layout.Content.Fill, RectF32>? drawFill = null)
+        where TKey : struct, IEquatable<TKey>
+    {
+        PaintScrollBars(PageScrolls);
+        var context = MeasureContext();
+        var stages = FrameStages.Current;
+        var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        var arranged = part.Get(key, keepable, bounds, Scale, FontPath, () =>
+        {
+            var built = ArrangeLayout(tree(), bounds, context);
+            return settle?.Invoke(built) is { } settled ? ArrangeLayout(settled, bounds, context) : built;
+        });
+        var t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+        PaintLayout(arranged, context, drawFill);
+        stages?.Layout(System.Diagnostics.Stopwatch.GetElapsedTime(t0, t1), System.Diagnostics.Stopwatch.GetElapsedTime(t1));
+        Arranged?.Invoke(arranged);
+        Boxes?.TakeHeader(arranged);
         return arranged;
     }
 

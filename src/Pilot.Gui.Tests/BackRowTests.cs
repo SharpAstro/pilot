@@ -109,6 +109,7 @@ public sealed class BackRowTests
         var sample = PageData.DesignsFor("sample", Now);
         var shortTitle = Arrange(chrome.Designs.Tree(sample), renderer);
         SentenceRuns.Texts(shortTitle.Select(a => a.Node)).Count(t => t.Contains("Design 0", StringComparison.Ordinal)).ShouldBe(1, "the title is drawn once, on the back row");
+        // The OneLine word path puts the whole line on hover on its cell (PIL1696), whose bounds hold the words.
         shortTitle.Single(a => a.Node.Tooltip == "DSN-1 · Design 0");
 
         var title = PageData.MaxTitle;
