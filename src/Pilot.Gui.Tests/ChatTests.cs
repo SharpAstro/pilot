@@ -45,20 +45,39 @@ public sealed class ChatTests
     private static ChatView<RgbaImage> NewChat(RgbaImageRenderer renderer, ChatPage? page = null, Func<string, Task<string?>>? send = null)
     {
         var chat = new ChatView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
-        chat.Load = (after, _) => Task.FromResult(after < 0 ? page ?? Page() : new ChatPage { Entries = [], Total = (page ?? Page()).Total });
+        var feed = page ?? Page();
+        chat.Load = (after, _) => Task.FromResult(ChatPages.After(feed, after));
         chat.OnSend = send ?? (_ => Task.FromResult<string?>(null));
         return chat;
     }
 
-    /// <summary>Opens the chat and waits for the follow's first read to land.</summary>
+    /// <summary>
+    /// Opens the chat, waits for the follow's first read to land, then asks for one more look and waits for that to be merged
+    /// before closing, so every run has the order a loaded machine gave (#1964): the next look comes before the test has looked.
+    /// </summary>
     private static async Task Read(ChatView<RgbaImage> chat, int entries)
     {
-        chat.Open();
-        for (var i = 0; i < 100 && chat.Entries.Count < entries; i++)
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var looks = 0;
+        chat.Fed = (_, _) =>
         {
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-        }
+            if (Interlocked.Increment(ref looks) == 1)
+            {
+                first.TrySetResult();
+            }
+            else
+            {
+                second.TrySetResult();
+            }
+        };
+        var deadline = Task.Delay(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        chat.Open();
+        (await Task.WhenAny(first.Task, deadline)).ShouldBe(first.Task, "the first look was merged");
+        chat.Refresh();
+        (await Task.WhenAny(second.Task, deadline)).ShouldBe(second.Task, "the look asked for was merged");
         chat.Close();
+        chat.Fed = null;
         chat.Entries.Count.ShouldBe(entries);
     }
 
@@ -85,7 +104,7 @@ public sealed class ChatTests
         var chat = NewChat(renderer);
         chat.Nodes = nodes;
         nodes.Choices = [Own, Other];
-        chat.LoadOn = (node, after, _) =>
+        chat.LoadOn = (node, after, token) =>
         {
             read.Add($"{node.Name}@{after}");
             return Task.FromResult(new ChatPage { Entries = after < 0 ? [new TranscriptEntry { Index = 0, Kind = TranscriptKind.Assistant, Text = "from SE1", At = At }] : [], Total = 1 });
@@ -554,12 +573,15 @@ public sealed class ChatTests
         var chat = new ChatView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
         // An earlier watchtower's transcript goes (Claude Code deletes old sessions): the feed is the last three entries, renumbered from 0.
         var remaining = Conversation()[3..].Select((e, i) => e with { Index = i, Text = "after the shrink " + i }).ToArray();
-        chat.Load = (after, _) =>
+        chat.Load = (after, token) =>
         {
-            afters.Add(after);
-            return Task.FromResult(!shrunk
-                ? (after < 0 ? Page() : new ChatPage { Entries = [], Total = 6 })
-                : after < 0 ? Page(remaining) : new ChatPage { Entries = [.. remaining.Where(e => e.Index > after)], Total = remaining.Length });
+            // As a node client does: a cancelled look answers nothing and is not a read.
+            token.ThrowIfCancellationRequested();
+            if (shrunk)
+            {
+                afters.Add(after);
+            }
+            return Task.FromResult(ChatPages.After(shrunk ? Page(remaining) : Page(), after));
         };
 
         await Read(chat, 6);
@@ -572,9 +594,12 @@ public sealed class ChatTests
         chat.Close();
 
         chat.Entries.Select(e => e.Text).ShouldBe(["after the shrink 0", "after the shrink 1", "after the shrink 2"]);
-        // The first read, then after the held last index (5), which finds the feed shorter: read from the start.
-        afters.Take(3).ShouldBe([-1, 5, -1]);
+        // Counted from the change: after the held last index (5), which finds the feed shorter, then read from the start.
+        Collapsed(afters).Take(2).ShouldBe([5, -1]);
     }
+
+    // The reads in order, a repeat of the one before it counting once.
+    private static List<int> Collapsed(List<int> afters) => [.. afters.Where((a, i) => i == 0 || a != afters[i - 1])];
 
     // The issue #854 feed: the held entries carry stable ids; a new watchtower starts, a divider goes in below them, and every
     // earlier entry comes back at a higher index, so the page after the held last index holds only what is already held.
@@ -617,19 +642,22 @@ public sealed class ChatTests
         var afters = new List<int>();
         var shifted = false;
         var chat = new ChatView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
-        chat.Load = (after, _) =>
+        chat.Load = (after, token) =>
         {
-            afters.Add(after);
-            var feed = shifted ? Shifted(4) : new ChatPage { Entries = Identified(0, 4), Total = 4 };
-            return Task.FromResult(new ChatPage { Entries = [.. feed.Entries.Where(e => e.Index > after)], Total = feed.Total });
+            token.ThrowIfCancellationRequested();
+            if (shifted)
+            {
+                afters.Add(after);
+            }
+            return Task.FromResult(ChatPages.After(shifted ? Shifted(4) : new ChatPage { Entries = Identified(0, 4), Total = 4 }, after));
         };
 
         await ReadThroughAShift(chat, () => shifted = true, afters, 5);
 
         chat.Entries.Select(e => e.Text).ShouldBe(["A fresh watchtower started", "entry 0", "entry 1", "entry 2", "entry 3"]);
         chat.Entries.Select(e => e.Index).ShouldBe([0, 1, 2, 3, 4]);
-        // The first read, after the held last index (3) which brings only entry 3 again, then the whole feed.
-        afters.Take(3).ShouldBe([-1, 3, -1]);
+        // Counted from the change: after the held last index (3) which brings only entry 3 again, then the whole feed.
+        Collapsed(afters).Take(2).ShouldBe([3, -1]);
     }
 
     [Fact]
@@ -639,19 +667,22 @@ public sealed class ChatTests
         var afters = new List<int>();
         var shifted = false;
         var chat = new ChatView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
-        chat.LoadOn = (node, after, _) =>
+        chat.LoadOn = (node, after, token) =>
         {
             node.ShouldBe(Other);
-            afters.Add(after);
-            var feed = shifted ? Shifted(4) : new ChatPage { Entries = Identified(0, 4), Total = 4 };
-            return Task.FromResult(new ChatPage { Entries = [.. feed.Entries.Where(e => e.Index > after)], Total = feed.Total });
+            token.ThrowIfCancellationRequested();
+            if (shifted)
+            {
+                afters.Add(after);
+            }
+            return Task.FromResult(ChatPages.After(shifted ? Shifted(4) : new ChatPage { Entries = Identified(0, 4), Total = 4 }, after));
         };
         chat.SwitchTo(Other);
 
         await ReadThroughAShift(chat, () => shifted = true, afters, 5);
 
         chat.Entries.Select(e => e.Text).ShouldBe(["A fresh watchtower started", "entry 0", "entry 1", "entry 2", "entry 3"]);
-        afters.Take(3).ShouldBe([-1, 3, -1]);
+        Collapsed(afters).Take(2).ShouldBe([3, -1]);
     }
 
     [Fact]
@@ -711,8 +742,9 @@ public sealed class ChatTests
         var chat = new ChatView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
         // Each look after the first answers with already held entries at indices past the held last one. That is a shifted feed,
         // so the follow reads again from -1 (which answers with the two it first held); only the absence of duplicates is shown.
-        chat.Load = (after, _) =>
+        chat.Load = (after, token) =>
         {
+            token.ThrowIfCancellationRequested();
             round++;
             return Task.FromResult(after < 0
                 ? new ChatPage { Entries = Identified(0, 2), Total = 2 }
@@ -720,8 +752,10 @@ public sealed class ChatTests
         };
 
         await Read(chat, 2);
+        // Counted from the reopen: a look after the held last index, then the read from the start it brings on.
+        round = 0;
         chat.Open();
-        for (var i = 0; i < 100 && round < 3; i++)
+        for (var i = 0; i < 100 && round < 2; i++)
         {
             await Task.Delay(50, TestContext.Current.CancellationToken);
         }
@@ -756,22 +790,25 @@ public sealed class ChatTests
         using var renderer = new RgbaImageRenderer(1280, 800);
         var afters = new List<int>();
         var chat = new ChatView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
-        chat.Load = (after, _) =>
+        chat.Load = (after, token) =>
         {
+            token.ThrowIfCancellationRequested();
             afters.Add(after);
-            return Task.FromResult(after < 0 ? Page(Conversation()[..2]) : new ChatPage { Entries = [], Total = 2 });
+            return Task.FromResult(ChatPages.After(Page(Conversation()[..2]), after));
         };
 
         await Read(chat, 2);
         chat.IsOpen.ShouldBeFalse();
+        // Counted from the reopen, not from the looks Read made.
+        afters.Clear();
         chat.Open();
-        for (var i = 0; i < 100 && afters.Count < 2; i++)
+        for (var i = 0; i < 100 && afters.Count < 1; i++)
         {
             await Task.Delay(50, TestContext.Current.CancellationToken);
         }
         chat.Close();
 
-        afters.Take(2).ShouldBe([-1, 1]);
+        afters.First().ShouldBe(1);
     }
 
     [Fact]
