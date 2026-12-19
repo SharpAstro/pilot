@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using DIR.Lib;
+using SharpAstro.Fonts.Rendering;
 
 namespace Pilot.Ui;
 
@@ -84,6 +85,9 @@ internal static class UiThemes
                 ControlFillHover = RGBAColor32.Mix(panel, p.Bright, 0.12f),
                 ControlFillPressed = RGBAColor32.Mix(panel, p.Bright, 0.18f),
                 ControlEdge = p.Bright, // 0.6 of the way from the panel left a 1.9:1 edge on black; Bright is 3.4:1, the 3:1 an edge needs
+                // A colour emoji is recoloured between night's dimmest red (a disabled rail icon's, #400000) and its brightest (the selection's, #f00000):
+                // DIR.Lib hands it to the renderer with UsePalette (SharpAstro/.github#35), so pilot wires no tint of its own (pilot #2001).
+                ColorGlyphTint = new GlyphTint(p.RailDisabled, p.SelectionBg),
             } };
         }
         // The library derives the off switch's knob and ring in a neutral grey; night paints nothing but red on black, so they take the palette's reds.
