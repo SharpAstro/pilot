@@ -54,8 +54,9 @@ public sealed class NetworkRerunTests : ReviewTestsBase
         NotSentRound();
         var card = _state.Cards().Where(c => c.Kind == LegCommander.NetworkRerunKind).ShouldHaveSingleItem();
         card.Bin.ShouldBe(CardBin.Handled);
-        card.Title.ShouldContain(NetRun.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        card.Detail.ShouldNotBeNull().ShouldContain("changes");
+        var detail = card.Detail.ShouldNotBeNull();
+        detail.ShouldContain(NetRun.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        detail.ShouldContain("changes");
     }
 
     [Fact]
