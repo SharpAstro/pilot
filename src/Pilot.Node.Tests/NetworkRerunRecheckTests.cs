@@ -58,7 +58,10 @@ public sealed class NetworkRerunRecheckTests : PrRecheckTestsBase
         await LookAsync();
 
         _github.RunReruns.Count.ShouldBe(1);
-        _state.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Changes);
+        _state.Cards().Count(c => c.Kind == LegCommander.NetworkRerunKind).ShouldBe(1);
+        // Today's path: sent back as changes, or its failed checks run again by the usual rule.
+        (_state.Flights().Single().Review.ShouldNotBeNull().State == ReviewState.Changes
+            || _state.Cards().Any(c => c.Kind is "pr-checks-failed" or "checks-rerun")).ShouldBeTrue();
     }
 
     [Theory]

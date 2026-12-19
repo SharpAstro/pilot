@@ -1900,6 +1900,12 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 // Only an outside review that never reached a model is red (pilot #1283): the card stays as it is, nothing is sent back.
                 continue;
             }
+            if (legs is not null && ci == ChoiceStatus.Failing && pr is { Number: var networkNumber, Head: var networkHead } && networkNumber == number
+                && await legs.NetworkRerunAsync(flight, number, CommitRefs.Short(networkHead), cancellationToken))
+            {
+                // A network error in a setup step is run again once, never sent round or investigated (pilot #1992).
+                continue;
+            }
             if (ci == ChoiceStatus.Failing && pr is { Number: var seenNumber, Head: var seenHead } && seenNumber == number)
             {
                 reviewedFailure = await InvestigateAsync(flight, number, seenHead, FailureWhere.Ci, mergeGroup: false, cancellationToken);

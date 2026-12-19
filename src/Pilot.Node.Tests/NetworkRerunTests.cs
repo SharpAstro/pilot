@@ -11,20 +11,20 @@ namespace Pilot.Node.Tests;
 /// </summary>
 public sealed class NetworkRerunTests : ReviewTestsBase
 {
-    private const long Run = 50377446855;
+    private const long NetRun = 50377446855;
 
     private static string NetworkLog() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "gh", "failed-run-log-checkout-network.log"));
 
-    private static FailedCheck Changes() => new("changes", $"https://github.com/x/pilot/actions/runs/{Run}/job/7", Run, 7);
+    private static FailedCheck Changes() => new("changes", $"https://github.com/x/pilot/actions/runs/{NetRun}/job/7", NetRun, 7);
 
-    private void RunIs(int attempt, bool completed) => _github.RunStates[Run] = new RunState(attempt, completed, _clock.GetUtcNow());
+    private void RunIs(int attempt, bool completed) => _github.RunStates[NetRun] = new RunState(attempt, completed, _clock.GetUtcNow());
 
     private async Task<PrChecks> Red(string suffix, string log)
     {
         var (_, number) = await Passed(suffix);
         _github.Checks = ChoiceStatus.Failing;
         _github.FailedChecks[number] = [Changes()];
-        _github.RunLogs[Run] = log;
+        _github.RunLogs[NetRun] = log;
         return new PrChecks(_state, _github, TimeProvider.System, _flights, _legs);
     }
 
@@ -46,11 +46,11 @@ public sealed class NetworkRerunTests : ReviewTestsBase
         await checks.LookAsync(Ct);
         await checks.LookAsync(Ct);
 
-        _github.RunReruns.ShouldBe([Run]);
+        _github.RunReruns.ShouldBe([NetRun]);
         NotSentRound();
         var card = _state.Cards().Where(c => c.Kind == LegCommander.NetworkRerunKind).ShouldHaveSingleItem();
         card.Bin.ShouldBe(CardBin.Handled);
-        card.Title.ShouldContain(Run.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        card.Title.ShouldContain(NetRun.ToString(System.Globalization.CultureInfo.InvariantCulture));
         card.Detail.ShouldNotBeNull().ShouldContain("changes");
     }
 
