@@ -25,6 +25,14 @@ public static partial class MergeGuard
     /// <summary>What a refusal points at.</summary>
     public const string Instead = "pilot flight merge <code> <head>";
 
+    /// <summary>
+    /// The sentence that ends every refusal of the merge guard and the test guard (one source): a deny drops the whole command line, so a file
+    /// edit, a written file or a commit in the same command is gone too (tianwen #2793, #2799, #2807, #2810 and #2829 lost their edits so).
+    /// </summary>
+    public const string NothingRan =
+        "Nothing of this command ran, its other parts included (a file edit or a file written, a commit): make those again in a command of their own, " +
+        "and keep a build or a test out of any command that changes files.";
+
     /// <summary>The two shell tools the guard reads (<c>tool_name</c>); the matcher it installs names both.</summary>
     internal const string Bash = "Bash";
     internal const string PowerShell = "PowerShell";
@@ -277,7 +285,7 @@ public static partial class MergeGuard
         var prefix = machine.Value.ToLowerInvariant() + "-";
         return name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
             ? null
-            : $"A background session's name starts with the machine's prefix, so the fleet's sessions can be told apart. Start it as `claude --bg -n {prefix}{name}` (<machine>-<flight or card>-<what>, e.g. {prefix}<flight or card>-nudge).";
+            : $"A background session's name starts with the machine's prefix, so the fleet's sessions can be told apart. Start it as `claude --bg -n {prefix}{name}` (<machine>-<flight or card>-<what>, e.g. {prefix}<flight or card>-nudge). {NothingRan}";
     }
 
     // -n NAME, --name NAME and --name=NAME.
@@ -345,7 +353,7 @@ public static partial class MergeGuard
     }
 
     private static string Merge(string what) =>
-        $"{what} merges from outside the node. Merge through it instead: `{Instead}` (or the Merge button on the flight's card), which guards on the head that was reviewed and lands the flight.";
+        $"{what} merges from outside the node. Merge through it instead: `{Instead}` (or the Merge button on the flight's card), which guards on the head that was reviewed and lands the flight. {NothingRan}";
 
     private static string? GhReason(List<string> args)
     {
@@ -526,7 +534,7 @@ public static partial class MergeGuard
     private static bool Redirects(string word) => word.TrimStart("0123456789".ToCharArray()).All(c => c is '<' or '>' or '&');
 
     private static string Push(string what) =>
-        $"A push to the default branch goes through a PR, not around it ({what}). Push a flight branch and merge it through the node: `{Instead}`. For a change another repo needs, record `pilot follow-up <owner/name> --package`: the node then pushes that repo's flight and opens its PR.";
+        $"A push to the default branch goes through a PR, not around it ({what}). Push a flight branch and merge it through the node: `{Instead}`. For a change another repo needs, record `pilot follow-up <owner/name> --package`: the node then pushes that repo's flight and opens its PR. {NothingRan}";
 
     /// <summary>The program's words with leading <c>VAR=x</c> assignments, shell keywords (<c>then</c>, <c>do</c>, <c>!</c>...) and wrappers (<c>sudo</c>, <c>env</c>, <c>timeout 60</c>, <c>xargs</c>...) taken off.</summary>
     internal static List<string> Strip(List<string> segment, bool powershell = false)
