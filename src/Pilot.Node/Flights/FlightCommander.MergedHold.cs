@@ -58,8 +58,8 @@ public sealed partial class FlightCommander
                 {
                     continue;
                 }
-                // A local connection is asked in its own flight's repo (#1978); a peer wait stays on the held flight's.
-                var askIn = row is { RepoPath.Length: > 0 } ? row.RepoPath : held.RepoPath;
+                // Both kinds are asked in the waited-for flight's own repo (#1978): a local connection by its row, a peer wait by its recorded repo.
+                var askIn = row is { RepoPath.Length: > 0 } ? row.RepoPath : WaitRepoPath(held, wait);
                 var (ended, pr) = await GitHubSaysAsync(askIn, wait, cancellationToken);
                 if (!ended)
                 {
@@ -67,7 +67,7 @@ public sealed partial class FlightCommander
                     continue;
                 }
                 _mergedAsked.TryRemove((held.Code, on), out _);
-                var where = RepoWords(held, row, askIn);
+                var where = RepoWords(held, row?.Repo ?? wait.Repo ?? held.RepoFollowUps.FirstOrDefault(u => string.Equals(u.Flight, on, StringComparison.OrdinalIgnoreCase))?.Repo, askIn);
                 var what = pr.EndsWith(" is merged", StringComparison.Ordinal) ? $"PR {where}{pr["its PR ".Length..^" is merged".Length]} merged" : $"issue {where}#{wait.Issue} closed";
                 fresh.Add(HoldLine(held.Code, on, what, age));
             }
@@ -107,13 +107,13 @@ public sealed partial class FlightCommander
     /// The <c>owner/name</c> prefix a hold line puts before a number when the waited-for flight is of another repo than the held one; empty for the
     /// same repo, so its wording stays as it was (#1978). The name is the clone's origin, else the flight's repo folder name.
     /// </summary>
-    private static string RepoWords(FlightRow held, FlightRow? row, string askedIn)
+    private static string RepoWords(FlightRow held, string? repo, string askedIn)
     {
-        if (row is null || string.Equals(Path.TrimEndingDirectorySeparator(askedIn), Path.TrimEndingDirectorySeparator(held.RepoPath), StringComparison.OrdinalIgnoreCase))
+        if (repo is null || string.Equals(Path.TrimEndingDirectorySeparator(askedIn), Path.TrimEndingDirectorySeparator(held.RepoPath), StringComparison.OrdinalIgnoreCase))
         {
             return "";
         }
-        return (RepoCatalog.GitHubOf(Path.Combine(askedIn, ".git")) ?? row.Repo);
+        return RepoCatalog.GitHubOf(Path.Combine(askedIn, ".git")) ?? repo;
     }
 
     private static string HoldLine(string held, string on, string what, TimeSpan age) =>

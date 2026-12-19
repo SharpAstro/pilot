@@ -101,4 +101,137 @@ public sealed class MergedHoldCrossRepoTests
         var card = Cards.ShouldHaveSingleItem();
         card.Title.ShouldContain("PR SdlVulkan.Renderer#5 merged");
     }
+
+    // A wait for a flight of another node in another repo (#1978): asked in that flight's repo, whatever node answers.
+
+    private static PeerConnection SdlNine(string? repo = "SdlVulkan.Renderer") => new()
+    {
+        Code = "SDL9", Node = "DE1", Since = new DateTimeOffset(2026, 12, 18, 8, 0, 0, TimeSpan.Zero), Issue = 9, Branch = "flight/sdl9", Repo = repo,
+    };
+
+    private void HoldOnPeer(PeerConnection wait, CrossRepoFollowUp[]? followUps = null)
+    {
+        _state.PutFlight(_state.Flights().First(f => f.Code == "PIL1443") with { Connections = [], PeerConnections = [wait], RepoFollowUps = followUps ?? [] });
+    }
+
+    private FlightRow Held => _state.Flights().First(f => f.Code == "PIL1443");
+
+    [Fact]
+    public async Task ASilentNodesWaitForAnotherRepoIsKeptWhileTheIssueIsClosedOnlyInTheHeldFlightsRepo()
+    {
+        HoldOnPeer(SdlNine());
+        _flights.Fleet = new FakeFleet();
+        _github.CloseOnGitHub(PilotPath, 9);
+
+        await SweepPastTheBoundAsync();
+
+        Held.PeerConnections.ShouldHaveSingleItem();
+        Held.State.ShouldBe(FlightState.Held);
+        Cards.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ASilentNodesWaitForAnotherRepoEndsOnceTheIssueIsClosedInThatRepo()
+    {
+        HoldOnPeer(SdlNine());
+        _flights.Fleet = new FakeFleet();
+        _github.CloseOnGitHub(SdlPath, 9);
+
+        await _flights.LookAtPeerConnectionsAsync(Ct);
+
+        Held.PeerConnections.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AWaitStoredWithoutARepoIsAskedInTheRepoOfTheFollowUpRowNamingItsFlight()
+    {
+        HoldOnPeer(SdlNine(repo: null), [new CrossRepoFollowUp { Repo = "SharpAstro/SdlVulkan.Renderer", Issue = 9, Title = "t", Flight = "SDL9", Node = "DE1", Package = true }]);
+        _flights.Fleet = new FakeFleet();
+        _github.CloseOnGitHub(PilotPath, 9);
+
+        await _flights.LookAtPeerConnectionsAsync(Ct);
+        Held.PeerConnections.ShouldHaveSingleItem();
+
+        _github.CloseOnGitHub(SdlPath, 9);
+        await _flights.LookAtPeerConnectionsAsync(Ct);
+
+        Held.PeerConnections.ShouldBeEmpty();
+    }
+
+    private FakeFleet ListingSdlNine()
+    {
+        var peer = new FakePeer("DE1")
+        {
+            Flights =
+            [
+                new FlightRow
+                {
+                    Code = "SDL9", Repo = "SdlVulkan.Renderer", RepoPath = "E:/other/SdlVulkan.Renderer", Issue = 9, Branch = "flight/sdl9", Worktree = "E:/other/SdlVulkan.Renderer/sdl9",
+                    Base = "origin/main", State = FlightState.Flying, CreatedAt = _clock.Now,
+                },
+            ],
+        };
+        var fleet = new FakeFleet();
+        fleet.Peers.Add(peer);
+        return fleet;
+    }
+
+    [Fact]
+    public async Task AListedFlightOfAnotherRepoRingsNothingWhenTheIssueIsClosedOnlyInTheHeldFlightsRepo()
+    {
+        HoldOnPeer(SdlNine());
+        _flights.Fleet = ListingSdlNine();
+        _github.CloseOnGitHub(PilotPath, 9);
+
+        await SweepPastTheBoundAsync();
+
+        Cards.ShouldBeEmpty();
+        Held.PeerConnections.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AListedFlightOfAnotherRepoRingsOneCardNamingThatRepoWhenTheIssueIsClosedThere()
+    {
+        HoldOnPeer(SdlNine());
+        _flights.Fleet = ListingSdlNine();
+        _github.CloseOnGitHub(SdlPath, 9);
+
+        await SweepPastTheBoundAsync();
+
+        var card = Cards.ShouldHaveSingleItem();
+        card.Title.ShouldContain("SdlVulkan.Renderer#9");
+        card.Title.ShouldNotContain("issue #9");
+    }
+
+    private sealed class FakeFleet : IFleet
+    {
+        public List<IFleetPeer> Peers { get; } = [];
+
+        IReadOnlyList<IFleetPeer> IFleet.Peers() => [.. Peers];
+    }
+
+    private sealed class FakePeer(string name) : IFleetPeer
+    {
+        public string Name => name;
+
+        public string Endpoint => $"{name.ToLowerInvariant()}.local:47731";
+
+        public bool HasGrant => true;
+
+        public FlightRow[] Flights { get; init; } = [];
+
+        public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new NodeInfo
+            {
+                WireVersion = NodeWire.Version, Version = "0", MachineName = name, MachinePrefix = name, ProcessId = 1, StartedAt = DateTimeOffset.UtcNow,
+                DataFolder = "/data", SocketPath = "/sock", Stream = "s",
+            });
+
+        public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => Task.FromResult<RepoInfo[]?>([]);
+
+        public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => Task.FromResult(new FleetLoad(null, Flights));
+
+        public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("a peer is only read here, never sent to");
+    }
 }
