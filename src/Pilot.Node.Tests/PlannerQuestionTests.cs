@@ -188,7 +188,7 @@ public sealed class PlannerQuestionTests : LegCommanderTestsBase
         var flight = _state.Flights().Single();
         flight.PlannerAsks.ShouldNotBeNull();
         // R1.5: with the card dismissed the flight's own line still names the question it waits on.
-        FlightPlace.StateWords(flight, _state.Legs(), _state.Sessions(), _state.Cards(), TimeZoneInfo.Utc, _clock.GetUtcNow())
+        FlightPlaces.StateWords(flight, _state.Legs(), _state.Sessions(), _state.Cards(), TimeZoneInfo.Utc, _clock.GetUtcNow())
             .ShouldContain($"its planner asks you: {Ask}");
     }
 
