@@ -103,6 +103,100 @@ public sealed class NetworkRerunTests : ReviewTestsBase
         WentRound().ShouldBeTrue();
     }
 
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task OnAnArmedMergeTheRunIsRunAgainOnceTheMergeStaysArmedAndNothingGoesRound()
+    {
+        var (flight, pr, checks) = await ArmedPassedFlight("85");
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 2, 3, "changes", Changes().Link);
+        _github.FailedChecks[pr.Number] = [Changes()];
+        _github.RunLogs[NetRun] = NetworkLog();
+
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+
+        _github.RunReruns.ShouldBe([NetRun]);
+        F(flight.Code).MergeWhenGreen.ShouldNotBeNull("the merge stays armed");
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
+        NotSentRound();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task OnAnArmedMergeTheSameFailureOnTheSecondAttemptGoesRoundAsToday()
+    {
+        var (flight, pr, checks) = await ArmedPassedFlight("86");
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 2, 3, "changes", Changes().Link);
+        _github.FailedChecks[pr.Number] = [Changes()];
+        _github.RunLogs[NetRun] = NetworkLog();
+        await checks.LookAsync(Ct);
+        RunIs(2, completed: true);
+
+        await checks.LookAsync(Ct);
+
+        _github.RunReruns.Count.ShouldBe(1);
+        (F(flight.Code).MergeWhenGreen is null || WentRound()).ShouldBeTrue("a second red at the head is no network wait: the merge is dropped or the leg sent round");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task OnTheReadyCardTheRunIsRunAgainOnceAndTheFlightIsNotSentBack()
+    {
+        var checks = await Red("87", NetworkLog());
+
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+
+        _github.RunReruns.ShouldBe([NetRun]);
+        _state.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
+        NotSentRound();
+    }
+
+    private const long BuildRun = 50377446856;
+
+    private static FailedCheck Build() => new("build (linux)", $"https://github.com/x/pilot/actions/runs/{BuildRun}/job/8", BuildRun, 8);
+
+    private const string BrokenBuildLog = "build (linux)\tBuild\t2026-12-18T20:01:37.0000000Z src/Foo.cs(3,9): error CS1002: ; expected";
+
+    // A flight still in review, its PR red with the given checks and run logs.
+    private async Task<FlightRow> InReview(string suffix, FailedCheck[] failed, params (long Run, string Log)[] logs)
+    {
+        var flight = await NewFlight(suffix, "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        var number = F(flight.Code).PullRequest.ShouldNotBeNull();
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 2, 3, failed[0].Name, failed[0].Link);
+        _github.FailedChecks[number] = failed;
+        foreach (var (run, log) in logs)
+        {
+            _github.RunLogs[run] = log;
+        }
+        return flight;
+    }
+
+    [Fact]
+    public async Task AReviewersPassIsTakenOnANetworkSetupFailureAndItsRunIsRunAgainOnce()
+    {
+        var flight = await InReview("88", [Changes()], (NetRun, NetworkLog()));
+
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked.")).Error.ShouldBeNull();
+
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
+        _github.RunReruns.ShouldBe([NetRun]);
+    }
+
+    [Fact]
+    public async Task AReviewersPassIsRefusedWhenAFailedBuildJobStandsBesideTheNetworkFailure()
+    {
+        var flight = await InReview("89", [Changes(), Build()], (NetRun, NetworkLog()), (BuildRun, BrokenBuildLog));
+
+        var refused = await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked.");
+
+        refused.Error.ShouldNotBeNull().ShouldContain("a pass waits for green CI");
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        _github.RunReruns.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("changes\tTest\t2026-12-18T20:01:37.0000000Z Failed Foo.Tests.BarTests.Baz [FAIL]")]
     [InlineData("changes\tBuild\t2026-12-18T20:01:37.0000000Z src/Foo.cs(3,9): error CS1002: ; expected")]

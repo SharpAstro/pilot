@@ -10,7 +10,8 @@ public sealed partial class LegCommander
     /// leg's check ran (PIL1190), and Slow tests only CI runs (PIL1410). A pass waits for green; changes name the failure. Checks still
     /// running or not read are no refusal: the merge waits for green CI by itself. A PR whose only failed checks are outside reviews that never
     /// reached a model is no refusal either (#1797, judged by <see cref="OutsideReviewOnlyAsync"/> for the head the review reads): the red check
-    /// still holds the merge, and the node's rerun after the reset turns it green or fails it for real. A person's pass-anyway of changes is theirs, and is not asked.
+    /// still holds the merge, and the node's rerun after the reset turns it green or fails it for real. The same holds for a PR whose only red is a
+    /// network error in a setup step (#1992, <see cref="NetworkRerunAsync"/>): its failed run is run again once. A person's pass-anyway of changes is theirs, and is not asked.
     /// </summary>
     private async Task<string?> RedCiAsync(FlightRow flight, CancellationToken cancellationToken)
     {
@@ -22,6 +23,12 @@ public sealed partial class LegCommander
         if (flight.Review?.ReviewedHead is { Length: > 0 } head
             && await OffLockAsync(flight, () => OutsideReviewOnlyAsync(flight, number, head, cancellationToken)))
         {
+            return null;
+        }
+        if (flight.Review?.ReviewedHead is { Length: > 0 } networkHead
+            && await OffLockAsync(flight, () => NetworkRerunAsync(flight, number, networkHead, cancellationToken)))
+        {
+            // A network error in a setup step is no refusal either (#1992): its failed run is run again once, and the red check still holds the merge.
             return null;
         }
         var failed = red.FailedName is { Length: > 0 } name ? $"{name}{(red.FailedLink is { Length: > 0 } link ? $", {link}" : "")}" : "a check";

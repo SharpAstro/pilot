@@ -883,6 +883,13 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 legs.ShowMerge(subject, Said("waiting: the outside review is unavailable until its limit resets, the merge stays armed"), MergeWays.Armed);
                 continue;
             }
+            if (dropped is null && failed && legs is not null && await legs.NetworkRerunStepAsync(flight, number, head, cancellationToken) is { } networkStep)
+            {
+                // Only a network error in a setup step is red (pilot #1992): its run is run again once, nothing is sent back or investigated,
+                // GitHub's auto-merge is left as it is and the merge stays armed, whoever armed it.
+                legs.ShowMerge(subject, Said($"waiting: {checks?.FailedName ?? "a check"} failed on a network error in {networkStep}, run again once, the merge stays armed"), MergeWays.Armed);
+                continue;
+            }
             var checksFailed = dropped is null && failed;
             dropped ??= failed ? $"#{number}'s checks failed: the merge waited for them to pass" : null;
             if (native && dropped is null)
