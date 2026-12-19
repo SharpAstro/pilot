@@ -35,9 +35,9 @@ public sealed class DesktopFollow
         var accentChanged = was is null || was.Accent != look.Accent;
         var modeChanged = was is null || was.Dark != look.Dark;
         var scaleChanged = was is null || was.TextScale != look.TextScale;
-        if (accentChanged)
+        if (accentChanged || modeChanged)
         {
-            Palette.UseDesktopAccent(look.Accent);
+            Palette.UseDesktopLook(look.Accent, look.Dark);
         }
         _applied = look;
         return new DesktopLookChange(accentChanged, modeChanged, scaleChanged);
@@ -57,7 +57,7 @@ public readonly record struct DesktopLookChange(bool Accent, bool Dark, bool Tex
         }
         if (Dark)
         {
-            parts.Add(look.Dark ? "mode dark" : "mode light (Pilot.Gui has no light palette)");
+            parts.Add(look.Dark ? "mode dark" : "mode light");
         }
         if (TextScale)
         {

@@ -24,7 +24,7 @@ public sealed class DesktopFollowTests : IDisposable
     private static readonly RGBAColor32 Teal = new(0x4f, 0xd1, 0xc5, 0xff);
 
     // Other tests read Standard: put it back to the built-in colours.
-    public void Dispose() => Palette.UseDesktopAccent(null);
+    public void Dispose() => Palette.UseDesktopLook(null, true);
 
     [Fact]
     public void AnAccentChangeRebuildsStandardAndItsTheme()
@@ -87,17 +87,44 @@ public sealed class DesktopFollowTests : IDisposable
     }
 
     [Fact]
-    public void AModeChangeAloneLeavesThePaletteAndSaysSo()
+    public void AModeSwitchWithTheSameAccentRebuildsStandardLightAndBack()
     {
         var follow = new DesktopFollow();
         follow.Apply(new DesktopLook(Red, true));
-        var standard = Palette.Standard;
+        var dark = Palette.Standard;
+        var darkGeneration = Palette.GenerationOf(dark);
+        dark.IsDark.ShouldBeTrue();
 
-        var change = follow.Apply(new DesktopLook(Red, false)).ShouldNotBeNull();
+        var toLight = follow.Apply(new DesktopLook(Red, false)).ShouldNotBeNull();
 
-        change.ShouldBe(new DesktopLookChange(false, true, false));
-        Palette.Standard.ShouldBeSameAs(standard);
-        change.Describe(new DesktopLook(Red, false)).ShouldContain("mode light");
+        toLight.ShouldBe(new DesktopLookChange(false, true, false));
+        var light = Palette.Standard;
+        light.ShouldNotBeSameAs(dark);
+        light.IsDark.ShouldBeFalse();
+        Contrast.Luminance(light.Ground).ShouldBeGreaterThan(0.5, "a light Ground");
+        Palette.GenerationOf(light).ShouldNotBe(darkGeneration);
+        var lightText = toLight.Describe(new DesktopLook(Red, false));
+        lightText.ShouldContain("mode light");
+        lightText.ShouldNotContain("has no light palette");
+
+        var toDark = follow.Apply(new DesktopLook(Red, true)).ShouldNotBeNull();
+
+        toDark.ShouldBe(new DesktopLookChange(false, true, false));
+        Palette.Standard.IsDark.ShouldBeTrue();
+        Palette.GenerationOf(Palette.Standard).ShouldNotBe(Palette.GenerationOf(light));
+        toDark.Describe(new DesktopLook(Red, true)).ShouldContain("mode dark");
+        follow.Apply(new DesktopLook(Red, true)).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ANullAccentOnLightIsExactlyTheLightBuiltIn()
+    {
+        var follow = new DesktopFollow();
+        follow.Apply(new DesktopLook(null, false));
+        Palette.Standard.ShouldBeSameAs(Palette.BuiltInLight);
+
+        follow.Apply(new DesktopLook(null, true));
+        Palette.Standard.ShouldBeSameAs(Palette.BuiltIn);
     }
 
     [Fact]

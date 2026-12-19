@@ -218,6 +218,44 @@ public sealed class AccentCaptureTests
         error.ShouldNotBeNull().ShouldContain("--capture");
     }
 
+    [Fact]
+    public void LightTakesCaptureAndCombinesWithAccent()
+    {
+        var capture = Path.Combine(Path.GetTempPath(), "x.png");
+        GuiOptions.Parse(["--capture", capture, "--light"], out var error).ShouldNotBeNull(error).Light.ShouldBeTrue();
+        var both = GuiOptions.Parse(["--capture", capture, "--light", "--accent", "#0063b1"], out error).ShouldNotBeNull(error);
+        both.Light.ShouldBeTrue();
+        both.Accent.ShouldBe(new RGBAColor32(0x00, 0x63, 0xb1, 0xff));
+        GuiOptions.Parse(["--capture", capture], out error).ShouldNotBeNull(error).Light.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void LightWithoutCaptureIsRefused()
+    {
+        GuiOptions.Parse(["--light"], out var error).ShouldBeNull();
+        error.ShouldNotBeNull().ShouldContain("--capture");
+    }
+
+    [Fact]
+    public void ALightCapturePaintsTheLightGroundAndADarkOneTheDarkGround()
+    {
+        var data = PageData.For("long");
+        (int Width, int Height) size = (1280, 800);
+        RGBAColor32 Corner(bool light, bool night = false)
+        {
+            using var renderer = new RgbaImageRenderer((uint)size.Width, (uint)size.Height);
+            SessionsCapture.Render(renderer, data.Sessions, flights: data.Flights, page: PilotPage.Flights, night: night, light: light);
+            var i = ((size.Height - 2) * size.Width + (size.Width - 2)) * 4;
+            var px = renderer.Surface.Pixels;
+            return new RGBAColor32(px[i], px[i + 1], px[i + 2], 0xff);
+        }
+
+        Corner(light: true).ShouldBe(Palette.BuiltInLight.Ground);
+        Corner(light: false).ShouldBe(Palette.BuiltIn.Ground);
+        // Night is its own palette whatever the mode.
+        Corner(light: true, night: true).ShouldBe(Palette.Night.Ground);
+    }
+
     [Theory]
     [InlineData("flights")]
     [InlineData("flights-archive")]

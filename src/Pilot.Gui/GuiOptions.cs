@@ -63,6 +63,10 @@ internal sealed record GuiOptions
 
     /// <summary>With <c>--capture</c>: paint the window red on black, as the header's Night switch does.</summary>
     public bool Night { get; init; }
+
+    /// <summary>With <c>--capture</c>: paint the Standard palette for a light desktop (Night ignores it); combines with <c>--accent</c>.</summary>
+    public bool Light { get; init; }
+
     /// <summary>With <c>--capture</c>: the desktop accent the Standard palette is built for, as the window builds it from the system's; null keeps the built-in blue.</summary>
     public RGBAColor32? Accent { get; init; }
 
@@ -103,6 +107,7 @@ internal sealed record GuiOptions
         var hereName = new Option<string?>("--here-name") { Description = "With --peer and --snapshot: what this node is called on the page" };
         var layers = new Option<string?>("--layers") { Description = "With --page flights: the map's layers, a comma list: no-landed, arcs, no-held, no-pr, node=<key>, closed" };
         var night = new Option<bool>("--night") { Description = "With --capture: paint the window with the Night palette" };
+        var light = new Option<bool>("--light") { Description = "With --capture: paint the Standard palette for a light desktop (combines with --accent; Night ignores it)" };
         var accent = new Option<string?>("--accent") { Description = "With --capture: paint the Standard palette built for this desktop accent, #RRGGBB" };
         var fold = new Option<string?>("--fold") { Description = "With --page prs: fold these orgs (SharpAstro) or repos (SharpAstro/pilot), comma-separated, so the capture shows them folded" };
         var exitAfter = new Option<string?>("--exit-after") { Description = "Close the window by itself after this long: 5s, 500ms, 2m" };
@@ -115,7 +120,7 @@ internal sealed record GuiOptions
 
         var root = new RootCommand("pilot's GUI: every Claude session on the machine, live from the node")
         {
-            Options = { snapshot, socket, node, capture, size, page, flight, design, hover, view, select, peer, hereName, layers, night, accent, fold, exitAfter, say },
+            Options = { snapshot, socket, node, capture, size, page, flight, design, hover, view, select, peer, hereName, layers, night, light, accent, fold, exitAfter, say },
         };
         var parsed = root.Parse([.. args]);
 
@@ -166,6 +171,15 @@ internal sealed record GuiOptions
                 return null;
             }
             options = options with { Accent = color };
+        }
+        if (parsed.GetValue(light))
+        {
+            if (options.Capture is null)
+            {
+                error = "--light paints a capture, so it needs --capture <out.png>.";
+                return null;
+            }
+            options = options with { Light = true };
         }
         if (parsed.GetValue(size) is { } sizeText)
         {

@@ -233,7 +233,7 @@ if (options.Capture is { } capturePath)
     }
     var rowsPath = SessionsCapture.Write(screen, capturePath, options.Width, options.Height, canSay: snapshot is null, flights: capturedFlights, page: options.Page, cards: capturedCards,
         jobs: capturedJobs, openFlight: options.Flight, repos: capturedRepos, machines: capturedMachine is null ? null : [new MachineLine(null, capturedMachine)],
-        hover: options.Hover, flightsView: options.View, select: options.Select, pullRequests: capturedPullRequests, layers: options.Layers, night: options.Night, fold: options.Fold, spend: snapshot?.Spend, summaries: snapshot?.Summaries, accent: options.Accent,
+        hover: options.Hover, flightsView: options.View, select: options.Select, pullRequests: capturedPullRequests, layers: options.Layers, night: options.Night, fold: options.Fold, spend: snapshot?.Spend, summaries: snapshot?.Summaries, accent: options.Accent, light: options.Light,
         designs: capturedDesigns ?? (options.Page == PilotPage.Designs ? DesignsScreen.Empty(screen.Source, screen.AsOf) : null), openDesign: options.Design, designChat: capturedDesignChat);
     System.Console.WriteLine($"pilot-gui: rendered {screen.Summary} at {options.Width}x{options.Height} ({screen.Source})");
     System.Console.WriteLine($"pilot-gui: wrote {Path.GetFullPath(capturePath)} and {Path.GetFullPath(rowsPath)}");
@@ -299,7 +299,12 @@ SystemAccent.LogOnce(LogLine);
 // The Standard palette is built from it before the first frame (null keeps the built-in blue), and again whenever the desktop's
 // accent changes (PIL1743): the watcher below only marks the change, and the frame applies it on the UI thread from AppShell's snapshot.
 var desktopFollow = new Pilot.Ui.DesktopFollow();
-Pilot.Ui.DesktopLook DesktopLookNow() => new(SystemAccent.Current, DesktopAppearance.IsDark, (float)DesktopTextScale.Factor);
+Pilot.Ui.DesktopLook DesktopLookNow()
+{
+    // The mode first, then the accent step matched to that chrome (Light2 on dark, Dark1 on light).
+    var dark = DesktopAppearance.IsDark;
+    return new(SystemAccent.For(dark), dark, (float)DesktopTextScale.Factor);
+}
 desktopFollow.Apply(DesktopLookNow());
 // Windows Accessibility > Text size, entered once on the chrome (PIL1743): at start here, live in the frame's apply step below.
 DesktopTextScale.LogOnce(LogLine);
@@ -320,7 +325,8 @@ string WhatRendered()
 }
 var loop = new SdlEventLoop(window, renderer)
 {
-    BackgroundColor = new RGBAColor32(0x12, 0x12, 0x18, 0xff),
+    // The applied Standard's Ground (set again on each desktop look change), so a resize or the first frame shows the page's own ground.
+    BackgroundColor = Pilot.Ui.Palette.Standard.Ground,
     // A collection that is nearly due is taken after a presented frame, where the frame has its interval to spare, and not at an
     // allocation inside the next paint (BetweenFramesCollector, as tianwen's GUI does).
     BetweenFrames = new BetweenFramesCollector(),
@@ -1413,6 +1419,7 @@ void RenderFrame()
         if (desktopFollow.Apply(look) is { } change)
         {
             LogLine(change.Describe(look));
+            loop.BackgroundColor = Pilot.Ui.Palette.Standard.Ground;
             if (change.TextScale)
             {
                 // The layout scale changed: every view re-lays out on this frame (the same invalidation a DPI change makes).
