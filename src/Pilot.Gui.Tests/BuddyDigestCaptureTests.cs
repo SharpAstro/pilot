@@ -22,7 +22,7 @@ public sealed class BuddyDigestCaptureTests
 
     private const string LongWord = "Pilot.Gui.Tests.BuddyCatCaptureTests.SomeVeryLongTestNameThatHasNoSpacesAtAllAndWouldRunOutOfTheCard";
 
-    private static BuddyDigest DigestOf(string kind) => kind switch
+    internal static BuddyDigest DigestOf(string kind) => kind switch
     {
         "one" => new BuddyDigest([new BuddyNotice("card:a", NoticeKind.Ask, "DSN-2 designer asks you", "SE1 · flight PIL1846 leg 2")]),
         "many" => new BuddyDigest(

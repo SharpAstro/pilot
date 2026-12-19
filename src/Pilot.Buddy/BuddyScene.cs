@@ -11,8 +11,11 @@ public sealed record BuddyView(GrumpFace Face, int Breath, BuddyNotice? Notice, 
 /// device pixels per design pixel the scene drew at; <paramref name="Card"/> is the card drawn in the bubble's place, if one was asked for.
 /// </summary>
 public sealed record SceneLayout(SpeechBubble? Bubble, float BubbleX, float BubbleY, float CatX, float CatY, BuddyCard? Card = null, float CardX = 0, float CardY = 0, float Scale = 1f, float CatScale = 0f,
-    float BadgeX = 0, float BadgeY = 0, float BadgeW = 0, float BadgeH = 0, bool GoneAway = false)
+    float BadgeX = 0, float BadgeY = 0, float BadgeW = 0, float BadgeH = 0, bool GoneAway = false, float TextScale = 1f)
 {
+    /// <summary>The device pixels per card design pixel: the scene scale times the Windows text scale, the one factor cards and bubbles are measured, drawn and hit at.</summary>
+    public float CardScale => Scale * TextScale;
+
     /// <summary>The device pixels per cat design pixel: the scene scale times the size setting (the card and bubble text stay at <see cref="Scale"/>). Zero in a hand-made layout means the scene scale.</summary>
     public float CatDevice => CatScale > 0 ? CatScale : Scale;
 }
@@ -36,6 +39,12 @@ public static class BuddyScene
         catPen.Oval(164, 4, 34, 34, palette.Alert, GrumpCat.Ink, 2);
         catPen.Text(label, 164, 4, 34, 34, label.Length > 1 ? 18 : 22, palette.Dark ? GrumpCat.Ink : GrumpCat.White, TextAlign.Center, TextAlign.Center);
     }
+
+    /// <summary>The smallest and largest Windows text scale, as PilotChrome.TextScale clamps it.</summary>
+    public const float MinTextScale = 1f, MaxTextScale = 2.25f;
+
+    /// <summary>A text scale clamped to 1 to 2.25, NaN and infinity as 1.</summary>
+    public static float ClampTextScale(float value) => float.IsFinite(value) ? Math.Clamp(value, MinTextScale, MaxTextScale) : 1f;
 
     /// <summary>The face the model's mood asks for: a failure open keeps the grumpy face while the cat sleeps.</summary>
     public static BuddyView ViewOf(BuddyModel model, string? summary = null)
@@ -63,8 +72,10 @@ public static class BuddyScene
     /// builds the peek, settings or chat card, measured with a pen of the same scale, and draws it in the bubble's place.
     /// </summary>
     public static SceneLayout Draw<TSurface>(Renderer<TSurface> renderer, string fontPath, BuddyPalette palette, BuddyView view, float scale = 1f, bool paintDesktop = false,
-        int corner = 0, Func<Pen<TSurface>, BuddyCard>? cardFactory = null, float catSize = 1f)
+        int corner = 0, Func<Pen<TSurface>, BuddyCard>? cardFactory = null, float catSize = 1f, float textScale = 1f)
     {
+        textScale = ClampTextScale(textScale);
+        var cardScale = scale * textScale;
         if (paintDesktop)
         {
             renderer.FillRectangle(new RectInt(new PointInt((int)renderer.Width, (int)renderer.Height), new PointInt(0, 0)), palette.Desktop);
@@ -88,17 +99,18 @@ public static class BuddyScene
             DrawBadge(catPen, palette, view.Badge);
         }
 
-        float PlaceX(float width) => left ? (Margin + 4) * scale : renderer.Width - (Margin + 4 + width) * scale;
-        float PlaceY(float height) => top ? catY + catBottom * cs + BubbleGap * scale : catY - (BubbleGap + height) * scale;
+        // The box's width and height are in card design pixels (grown by the text scale); the margin, the gap and the cat stay at the scene scale.
+        float PlaceX(float width) => left ? (Margin + 4) * scale : renderer.Width - (Margin + 4) * scale - width * cardScale;
+        float PlaceY(float height) => top ? catY + catBottom * cs + BubbleGap * scale : catY - BubbleGap * scale - height * cardScale;
 
-        var measure = new Pen<TSurface>(renderer, fontPath, 0, 0, scale);
+        var measure = new Pen<TSurface>(renderer, fontPath, 0, 0, cardScale);
         if (cardFactory is not null)
         {
             var card = cardFactory(measure);
             var cardX = PlaceX(card.Width);
             var cardY = PlaceY(card.Height);
-            card.Draw(new Pen<TSurface>(renderer, fontPath, cardX, cardY, scale), palette);
-            return new SceneLayout(null, 0, 0, catX, catY, card, cardX, cardY, scale, cs);
+            card.Draw(new Pen<TSurface>(renderer, fontPath, cardX, cardY, cardScale), palette);
+            return new SceneLayout(null, 0, 0, catX, catY, card, cardX, cardY, scale, cs, TextScale: textScale);
         }
 
         SpeechBubble? bubble = null;
@@ -116,9 +128,9 @@ public static class BuddyScene
         {
             bubbleX = PlaceX(bubble.Width);
             bubbleY = PlaceY(bubble.Height);
-            bubble.Draw(new Pen<TSurface>(renderer, fontPath, bubbleX, bubbleY, scale), palette);
+            bubble.Draw(new Pen<TSurface>(renderer, fontPath, bubbleX, bubbleY, cardScale), palette);
         }
-        return new SceneLayout(bubble, bubbleX, bubbleY, catX, catY, Scale: scale, CatScale: cs);
+        return new SceneLayout(bubble, bubbleX, bubbleY, catX, catY, Scale: scale, CatScale: cs, TextScale: textScale);
     }
 
     /// <summary>How far the cat has walked off the edge for <paramref name="progress"/> of an animation: 0 is on its cushion, 1 is out of the window (smoothstep, so it starts and ends gently).</summary>

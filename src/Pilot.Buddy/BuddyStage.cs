@@ -5,7 +5,7 @@ namespace Pilot.Buddy;
 
 /// <summary>What the GPU draws for one frame: the scene's inputs, so the surface needs no model.</summary>
 /// <param name="Changed">The one rectangle this frame repaints, in the window's pixels (the cat's box, for a frame owed to its breath, blink or animation alone); null repaints the whole window.</param>
-internal sealed record BuddyFrame(BuddyPalette Palette, BuddyView View, int Corner, float CatSize, RectF32? Changed = null);
+internal sealed record BuddyFrame(BuddyPalette Palette, BuddyView View, int Corner, float CatSize, RectF32? Changed = null, float TextScale = 1f);
 
 /// <summary>The window side of one turn of the buddy's loop: what <see cref="BuddyStage"/> asks of the real window, so a test drives the same steps with a fake one (no SDL, no GPU).</summary>
 internal interface IBuddySurface
@@ -47,7 +47,8 @@ internal sealed class BuddyStage(
     int unitWidth,
     int unitHeight,
     float scale,
-    BuddyGlyphWarmer? warmer = null)
+    BuddyGlyphWarmer? warmer = null,
+    float textScale = 1f)
 {
     private int _sceneCorner;
     private AwayPhase _placedPhase = AwayPhase.Present;
@@ -147,7 +148,7 @@ internal sealed class BuddyStage(
             SceneLayout layout;
             try
             {
-                layout = BuddyScene.Draw(cpu, font, colours, view, scale, false, corner, cpuCards(), catSize);
+                layout = BuddyScene.Draw(cpu, font, colours, view, scale, false, corner, cpuCards(), catSize, textScale);
             }
             finally
             {
@@ -176,7 +177,7 @@ internal sealed class BuddyStage(
             }
             // The cat stands in its box whatever it does: the breath moves its body, the blink its eyes, and the box is what the CPU pass laid out.
             RectF32? changed = catOnly && move is null && !empty ? CatBox(layout) : null;
-            surface.Present(new BuddyFrame(colours, view, corner, catSize, changed));
+            surface.Present(new BuddyFrame(colours, view, corner, catSize, changed, textScale));
             SetClickThrough(BuddySilhouette.PassesClicks(geo, model.Current is null, settings().ClicksPassThrough));
             move?.Invoke();
         });

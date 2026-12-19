@@ -13,11 +13,13 @@ public static class BuddyWindowSize
 {
     private const string LongWord = "Pilot.Gui.Tests.BuddyCatCaptureTests.SomeVeryLongTestNameThatHasNoSpacesAtAllAndWouldRunOutOfTheCard";
 
-    /// <summary>The window's width and height in design pixels, for the cat at <paramref name="catSize"/> (the card and bubble text stay at the system scale).</summary>
-    public static (float Width, float Height) Measure(string fontPath, float catSize = 1f)
+    /// <summary>The window's width and height in design pixels, for the cat at <paramref name="catSize"/> (the card and bubble text stay at the system scale) and the cards at <paramref name="textScale"/> (Windows text size, 1 to 2.25): the card part grows by it, the cat and margins do not.</summary>
+    public static (float Width, float Height) Measure(string fontPath, float catSize = 1f, float textScale = 1f)
     {
         using var renderer = new RgbaImageRenderer(4, 4);
-        var pen = new Pen<RgbaImage>(renderer, fontPath, 0, 0, 1f);
+        textScale = BuddyScene.ClampTextScale(textScale);
+        // The cards are built with a pen at the text scale, so the measured card is the drawn one; sizes come back in card design pixels and are grown below.
+        var pen = new Pen<RgbaImage>(renderer, fontPath, 0, 0, textScale);
         var width = 0f;
         var height = 0f;
         void Take(float w, float h)
@@ -91,8 +93,8 @@ public static class BuddyWindowSize
         var digest = DigestCard.Build(pen, new BuddyDigest(digestItems), "row:0");
         Take(digest.Width, digest.Height);
 
-        var w = MathF.Max(BuddyScene.Margin + (GrumpCat.Width + 4) * catSize + BuddyScene.Margin, BuddyScene.Margin + 4 + width + BuddyScene.Margin);
-        var h = BuddyScene.Margin + (GrumpCat.CushionY + GrumpCat.CushionHeight) * catSize + BuddyScene.BubbleGap + height + BuddyScene.Margin;
+        var w = MathF.Max(BuddyScene.Margin + (GrumpCat.Width + 4) * catSize + BuddyScene.Margin, BuddyScene.Margin + 4 + width * textScale + BuddyScene.Margin);
+        var h = BuddyScene.Margin + (GrumpCat.CushionY + GrumpCat.CushionHeight) * catSize + BuddyScene.BubbleGap + height * textScale + BuddyScene.Margin;
         return (MathF.Ceiling(w), MathF.Ceiling(h));
     }
 

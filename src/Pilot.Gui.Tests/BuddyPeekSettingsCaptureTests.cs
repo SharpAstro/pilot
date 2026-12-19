@@ -19,7 +19,7 @@ public sealed class BuddyPeekSettingsCaptureTests
 
     private static string Font => SessionsCapture.FontPath;
 
-    private const string LongWord = "Pilot.Gui.Tests.BuddyCatCaptureTests.SomeVeryLongTestNameThatHasNoSpacesAtAllAndWouldRunOutOfTheCard";
+    internal const string LongWord = "Pilot.Gui.Tests.BuddyCatCaptureTests.SomeVeryLongTestNameThatHasNoSpacesAtAllAndWouldRunOutOfTheCard";
 
     public static TheoryData<string, string, bool, bool> Cases()
     {
@@ -37,7 +37,7 @@ public sealed class BuddyPeekSettingsCaptureTests
         return data;
     }
 
-    private static PeekView PeekOf(string kind)
+    internal static PeekView PeekOf(string kind)
     {
         PeekRow Row(PeekState s, string what, string status) => new(s, "SE1", what, status, null);
         return kind switch
@@ -84,7 +84,7 @@ public sealed class BuddyPeekSettingsCaptureTests
         + "\n\n" + string.Join("\n\n", Enumerable.Range(1, 6).Select(i => $"Paragraph {i}: the watchtower looked at the cards and the jobs and found nothing that needs you, except [the weather page](https://example.com/weather/{i}). " + LongWord))
         + "\n\n1. first review\n2. second review\n3. third review";
 
-    private static BuddyChat ChatOf(string kind)
+    internal static BuddyChat ChatOf(string kind)
     {
         ChatAsk Ask(string[] options) => new()
         {
@@ -145,7 +145,7 @@ public sealed class BuddyPeekSettingsCaptureTests
         return chat;
     }
 
-    private static BuddyCard Build<TSurface>(Pen<TSurface> pen, string kind) => kind switch
+    internal static BuddyCard Build<TSurface>(Pen<TSurface> pen, string kind) => kind switch
     {
         "settings" => SettingsCard.Build(pen, new BuddySettings { WakeAsk = false, Corner = 1 }),
         var k when k.StartsWith("peek", StringComparison.Ordinal) => PeekCard.Build(pen, PeekOf(k)),
