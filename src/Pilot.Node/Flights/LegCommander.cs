@@ -261,11 +261,8 @@ public sealed partial class LegCommander(
                 case Verbs.MoveFlight:
                     moving = FlightOf(command.Target);
                     break;
-                case Verbs.Overlap:
-                    made = await AskOverlapAsync(command, cancellationToken);
-                    break;
-                case Verbs.NothingToPlan:
-                    made = await NothingToPlanAsync(command, cancellationToken);
+                case Verbs.Overlap or Verbs.NothingToPlan:
+                    made = command.Verb == Verbs.Overlap ? await AskOverlapAsync(command, cancellationToken) : await NothingToPlanAsync(command, cancellationToken);
                     break;
                 case Verbs.ConnectOverlap:
                     made = await ConnectAnswerAsync(command, cancellationToken);
