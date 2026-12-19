@@ -320,7 +320,7 @@ public sealed partial class LegCommander
                 : null;
             if (node is not null && !waits.Any(w => string.Equals(w.Code, code, StringComparison.OrdinalIgnoreCase)))
             {
-                waits.Add(new PeerConnection { Code = code, Node = node, Since = now });
+                waits.Add(new PeerConnection { Code = code, Node = node, Since = now, Repo = other?.Repo });
             }
         }
         return flight with { Connections = [], PeerConnections = [.. waits] };

@@ -185,6 +185,7 @@ public sealed class FollowUpHoldTests() : LegHoldTestsBase(flightsGitHub: true)
         result.Ok.ShouldBeTrue(result.Error);
         var connection = Filing.PeerConnections.ShouldHaveSingleItem();
         (connection.Code, connection.Node).ShouldBe(("PIL180", "DE1"));
+        connection.Repo.ShouldBe("Drawboard.Core");
         Filing.RepoFollowUps.ShouldHaveSingleItem().Problem.ShouldBeNull();
         var leg = L("parser");
         leg.State.ShouldBe(LegState.Planned);

@@ -151,6 +151,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>githubReadAt</c> on a repo status (pilot #1503): nullable, and an older node that drops it only loses the restart seeding of the kept
     /// GitHub reads, so it reads those repos at its first pass, as it always did.
     /// Not bumped for <c>offHoldAt</c> on a flight (#1940): nullable, and an older node that drops it only counts a released hold's quiet time from its start again, so the holding-timeout card may ring early once; nothing breaks.
+    /// Not bumped for <c>repo</c> on a peer wait (#1978): nullable, and an older node that drops it asks GitHub in the held flight's repo, as it did.
     /// Not bumped for <c>plannerAsks</c> on a flight (#1929): nullable, and an older node that drops it only replaces the planner again, as it did before.
     /// </remarks>
     public const int StoreContract = 18;

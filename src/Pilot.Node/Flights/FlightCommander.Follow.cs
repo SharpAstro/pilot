@@ -63,7 +63,7 @@ public sealed partial class FlightCommander
         {
             if (!waits.Any(w => string.Equals(w.Code, code, StringComparison.OrdinalIgnoreCase)))
             {
-                waits.Add(new PeerConnection { Code = code, Node = node, Since = now, Branch = row.Branch, PullRequest = row.PullRequest, Issue = row.Issue });
+                waits.Add(new PeerConnection { Code = code, Node = node, Since = now, Branch = row.Branch, PullRequest = row.PullRequest, Issue = row.Issue, Repo = row.Repo });
             }
         }
         var settled = Settle(WaitsHere(waiting with
