@@ -11,7 +11,7 @@ public sealed partial class LegCommander
     /// running or not read are no refusal: the merge waits for green CI by itself. A PR whose only failed checks are outside reviews that never
     /// reached a model is no refusal either (#1797, judged by <see cref="OutsideReviewOnlyAsync"/> for the head the review reads): the red check
     /// still holds the merge, and the node's rerun after the reset turns it green or fails it for real. The same holds for a PR whose only red is a
-    /// network error in a setup step (#1992, <see cref="NetworkRerunAsync"/>): its failed run is run again once. A person's pass-anyway of changes is theirs, and is not asked.
+    /// network error in a setup step (#1992, <see cref="NetworkRerunStepAsync"/>, a decided verdict only, never <see cref="PendingStep"/>): its failed run is run again once. A person's pass-anyway of changes is theirs, and is not asked.
     /// </summary>
     private async Task<string?> RedCiAsync(FlightRow flight, CancellationToken cancellationToken)
     {
@@ -26,9 +26,12 @@ public sealed partial class LegCommander
             return null;
         }
         if (flight.Review?.ReviewedHead is { Length: > 0 } networkHead
-            && await OffLockAsync(flight, () => NetworkRerunAsync(flight, number, networkHead, cancellationToken)))
+            && await OffLockAsync(flight, () => NetworkRerunStepAsync(flight, number, networkHead, cancellationToken)) is { } networkStep
+            && networkStep != PendingStep)
         {
             // A network error in a setup step is no refusal either (#1992): its failed run is run again once, and the red check still holds the merge.
+            // Only a decided verdict waives the gate: a failure in a run still going (PendingStep) is not read yet and may be a real build or test
+            // failure, so its pass stays refused as for any red check.
             return null;
         }
         var failed = red.FailedName is { Length: > 0 } name ? $"{name}{(red.FailedLink is { Length: > 0 } link ? $", {link}" : "")}" : "a check";

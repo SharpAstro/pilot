@@ -215,6 +215,20 @@ public sealed class NetworkRerunTests : ReviewTestsBase
         _github.RunReruns.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task AReviewersPassIsRefusedOnAFailureInARunStillGoingWhoseLogGhRefuses()
+    {
+        // A matrix run with one leg failed and others still running: gh refuses the log, so the failure is not read and may be a real one.
+        var flight = await InReview("90", [Changes()], (NetRun, NetworkLog()));
+        RunIs(1, completed: false);
+
+        var refused = await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "Checked.");
+
+        refused.Error.ShouldNotBeNull().ShouldContain("a pass waits for green CI");
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        _github.RunReruns.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("changes\tTest\t2026-12-18T20:01:37.0000000Z Failed Foo.Tests.BarTests.Baz [FAIL]")]
     [InlineData("changes\tBuild\t2026-12-18T20:01:37.0000000Z src/Foo.cs(3,9): error CS1002: ; expected")]

@@ -21,8 +21,10 @@ public sealed partial class LegCommander
     /// <summary>
     /// True when every failed check of PR <paramref name="number"/> belongs to a run that failed only on a network error in a setup step
     /// (<see cref="NetworkSetupFailure"/>) and it is run again now (completed on attempt 1) or is already running again (its attempt is not
-    /// completed): the caller sends nothing round and files nothing. False, today's path, when a run is completed on attempt 2 or later (run
-    /// again at this head already), on any read gh could not make, on any other failure, or when the rerun is refused.
+    /// completed): the caller sends nothing round and files nothing. Also true while a failed run is still going and gh will not give its log yet
+    /// (<see cref="PendingStep"/>, not decided): a hold that sends nothing round may take that, but a gate that waives a refusal (a reviewer's pass)
+    /// must ask <see cref="NetworkRerunStepAsync"/> and waive only a named step. False, today's path, when a run is completed on attempt 2 or later
+    /// (run again at this head already), on any read gh could not make, on any other failure, or when the rerun is refused.
     /// </summary>
     public async Task<bool> NetworkRerunAsync(FlightRow flight, int number, string head, CancellationToken cancellationToken) =>
         await NetworkRerunStepAsync(flight, number, head, cancellationToken) is not null;
@@ -112,6 +114,8 @@ public sealed partial class LegCommander
             }
             catch (FlightException)
             {
+                // A refused rerun goes round as today. When an earlier run of this head was already run again above, the flight still goes
+                // round with that rerun under way: rare, and going round is the safe direction.
                 return null;
             }
             if (state.CardsOf(NetworkRerunKind, Verbs.FlightTarget(flight.Code)).All(c => c.Cause != cause))
