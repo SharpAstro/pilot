@@ -12,8 +12,8 @@ public sealed record DesignSurface(string Name, int Width, int Height, double Sc
 
 /// <summary>
 /// The built-in targets of a design (PIL1097), one catalogue the node's check and render and the GUI's Designs page both read: Desktop 1440x900 at 1,
-/// Laptop 1280x800 at 1.5, Tablet 820x1180 at 2 and Phone 390x844 at 3. A document's <c>targets</c> entry gives a name and its own size: DIR.Lib's
-/// parser refuses an entry with a name alone, so a built-in name with no size is not yet a target (SharpAstro/DIR.Lib#306).
+/// Laptop 1280x800 at 1.5, Tablet 820x1180 at 2 and Phone 390x844 at 3. A document's <c>targets</c> entry gives a name and its own size, or a
+/// built-in's name alone (DIR.Lib's parser takes that since SharpAstro/DIR.Lib#306, as a target with no size); the node's checker turns it into the built-in's size.
 /// </summary>
 public static class DesignTargets
 {

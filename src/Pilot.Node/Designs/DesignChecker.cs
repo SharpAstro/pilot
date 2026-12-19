@@ -39,21 +39,31 @@ public static class DesignChecker
     /// </summary>
     public static string[] Problems(string prototypeFile, string? fontPath = null, string[]? terminals = null, bool requireDocument = false)
     {
-        var loaded = Load(prototypeFile, out var problems);
+        var loaded = Load(prototypeFile, out var problems, out var assembledOut);
         if (loaded is null)
         {
             return problems;
         }
+        var assembled = assembledOut;
         try
         {
+            // The pictures a screen's image nodes name are read from the folder that holds prototype.json (draft/ or versions/vN/).
+            var assets = new PrototypeAssets(PathFolder.Of(Path.GetFullPath(prototypeFile)));
+            var faces = new PrototypeFaces { Regular = fontPath ?? FontPath };
+            // A target no built-in stands for has no size: it is said below as its own line, and its "the host resolves it" finding adds nothing.
+            var unsized = loaded.Targets.Where(t => !t.HasSize).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
             // A document that names targets is checked at each of them, the target's name on every finding; one that names none at the sweep of sizes, as #1096's did.
-            var findings = NamesTargets(loaded)
-                ? Prototype.Check(loaded, fontPath: fontPath ?? FontPath)
-                : Prototype.Check(loaded, DesignSizes.All, fontPath: fontPath ?? FontPath);
+            var findings = (NamesTargets(loaded)
+                ? Prototype.Check(loaded, faces, null, null, assets)
+                : Prototype.Check(loaded, DesignSizes.All, faces, null, null, assets))
+                .Where(f => !(f.Width == 0 && unsized.Contains(f.Target))).ToArray();
+            var unknown = loaded.Targets.Select((t, i) => (t, i)).Where(x => !x.t.HasSize && DesignTargets.IsPlainName(x.t.Name))
+                .Select(x => $"$.targets[{x.i}].name: '{x.t.Name}' is no built-in target ({string.Join(", ", DesignTargets.BuiltIn.Select(b => b.Name))}); give it a width and height");
+            var images = Prototype.CheckImages(loaded, assets).Select(p => assembled.Place(p.Path, p.Message)).Concat(OutsideArt(loaded, assembled));
             // A target whose name cannot be a file name is said here, before a render refuses it (the review of #1116).
             var names = loaded.Targets.Select((t, i) => (t.Name, i)).Where(t => !DesignTargets.IsPlainName(t.Name))
                 .Select(t => $"$.targets[{t.i}].name: '{t.Name}' is not a plain file name (no path separator, '..' or character a file name cannot hold)");
-            return [.. names.Concat(findings.Select(Line)).Concat(CellLines(loaded, terminals ?? [])).Concat(DocumentLines(prototypeFile, loaded, requireDocument)).Distinct(StringComparer.Ordinal)];
+            return [.. names.Concat(unknown).Concat(images).Concat(findings.Select(Line)).Concat(CellLines(loaded, terminals ?? [])).Concat(DocumentLines(prototypeFile, loaded, requireDocument)).Distinct(StringComparer.Ordinal)];
         }
         catch (FileNotFoundException ex)
         {
@@ -162,6 +172,57 @@ public static class DesignChecker
         return lines;
     }
 
+    /// <summary>
+    /// A line for each <c>image</c> node whose source is not under <c>art/</c> once a backslash is read as <c>/</c> and a leading <c>./</c> is dropped: publish copies only
+    /// <c>draft/art/</c>, so a picture kept elsewhere would draw in the draft and be missing from the version.
+    /// </summary>
+    private static IEnumerable<string> OutsideArt(PrototypeDocument document, AssembledDesign assembled)
+    {
+        foreach (var screen in document.Screens)
+        {
+            var pending = new Stack<PrototypeNode>();
+            pending.Push(screen.Root);
+            while (pending.Count > 0)
+            {
+                var node = pending.Pop();
+                foreach (var child in node.Children)
+                {
+                    pending.Push(child);
+                }
+                if (node.Kind != "image" || !node.Properties.TryGetValue("source", out var value) || value.Text is not { } source)
+                {
+                    continue;
+                }
+                var normal = source.Replace('\\', '/');
+                while (normal.StartsWith("./", StringComparison.Ordinal))
+                {
+                    normal = normal[2..];
+                }
+                if (!DesignFiles.IsArtPath(normal))
+                {
+                    yield return assembled.Place(node.Path + ".source", $"'{source}' is not under {DesignFiles.ArtFolder}/; publish copies only draft/{DesignFiles.ArtFolder}/, so put the picture there");
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The document with each target given by a name alone (<c>HasSize</c> false) turned into the built-in of that name: its own width, height and scale, the name kept exactly as
+    /// written (a render file is <c>&lt;screen&gt;.&lt;name as written&gt;.png</c>). A name alone that is no built-in stays as it is, for <see cref="Problems"/> to say and
+    /// <see cref="Render"/> to refuse.
+    /// </summary>
+    public static PrototypeDocument ResolveTargets(PrototypeDocument document)
+    {
+        if (document.Targets.All(t => t.HasSize))
+        {
+            return document;
+        }
+        return document with
+        {
+            Targets = [.. document.Targets.Select(t => !t.HasSize && DesignTargets.Named(t.Name) is { } built ? t with { Width = built.Width, Height = built.Height, Scale = (float)built.Scale } : t)],
+        };
+    }
+
     private static string Line(PrototypeFinding f)
     {
         // A state variant (a when's name=value) is named after its screen; the default state is the screen alone.
@@ -181,21 +242,24 @@ public static class DesignChecker
             : [.. document.Screens.Select(s => (s.Id + ".png", ""))];
 
     /// <summary>The prototype at <paramref name="prototypeFile"/>, or null with <paramref name="problems"/> (a line each, with its JSON path) when it cannot be read.</summary>
-    public static PrototypeDocument? Load(string prototypeFile, out string[] problems)
+    public static PrototypeDocument? Load(string prototypeFile, out string[] problems) => Load(prototypeFile, out problems, out _);
+
+    private static PrototypeDocument? Load(string prototypeFile, out string[] problems, out AssembledDesign assembled)
     {
-        var assembled = DesignFiles.Assemble(prototypeFile);
-        if (assembled.Json is not { } json)
+        var placed = DesignFiles.Assemble(prototypeFile);
+        assembled = placed;
+        if (placed.Json is not { } json)
         {
-            problems = assembled.Problems;
+            problems = placed.Problems;
             return null;
         }
         var result = Prototype.Load(json);
         if (result.Document is { } document)
         {
             problems = [];
-            return document;
+            return ResolveTargets(document);
         }
-        problems = [.. result.Problems.Select(p => assembled.Place(p.Path, p.Message))];
+        problems = [.. result.Problems.Select(p => placed.Place(p.Path, p.Message))];
         return null;
     }
 
@@ -204,13 +268,23 @@ public static class DesignChecker
     /// folder with <paramref name="prototypeSha256"/>: a document that names targets as <c>&lt;screen&gt;.&lt;target&gt;.png</c> at each target, returning
     /// <c>screen.target</c> for each; one that names none as <c>&lt;screen id&gt;.png</c> at its design size, returning the screens' ids.
     /// </summary>
-    public static string[] Render(PrototypeDocument document, string rendersFolder, string prototypeSha256, string? fontPath = null, string[]? terminals = null, string? monoFontPath = null)
+    public static string[] Render(PrototypeDocument document, string rendersFolder, string prototypeSha256, string? fontPath = null, string[]? terminals = null, string? monoFontPath = null, string? assetsFolder = null)
     {
         // A target name no file can carry is refused before the earlier renders are cleared, so a bad document costs none of the good ones (the review of #1245).
         if (NamesTargets(document) && document.Targets.Select((t, i) => (t.Name, i)).FirstOrDefault(t => !DesignTargets.IsPlainName(t.Name)) is ({ } name, var badAt))
         {
             throw new DesignException($"$.targets[{badAt}].name: '{name}' is not a plain file name (no path separator, '..' or character a file name cannot hold)");
         }
+        // A target with a name alone that is no built-in has no size to draw at: refused here too, before the earlier renders are cleared.
+        var bareAt = document.Targets.Select((t, i) => (t, i)).Where(x => !x.t.HasSize).Select(x => x.i).DefaultIfEmpty(-1).First();
+        if (bareAt >= 0)
+        {
+            var bareName = document.Targets[bareAt].Name;
+            throw new DesignException($"$.targets[{bareAt}].name: '{bareName}' is no built-in target ({string.Join(", ", DesignTargets.BuiltIn.Select(b => b.Name))}); give it a width and height");
+        }
+        // The pictures are read from the folder that holds the renders folder (the draft's, or a version's) unless the caller says another.
+        var assets = new PrototypeAssets(assetsFolder ?? PathFolder.Of(Path.GetFullPath(rendersFolder)));
+        var faces = new PrototypeFaces { Regular = fontPath ?? FontPath };
         Directory.CreateDirectory(rendersFolder);
         foreach (var old in Directory.EnumerateFiles(rendersFolder, "*.png").Concat(Directory.EnumerateFiles(rendersFolder, "*.txt")).ToArray())
         {
@@ -226,7 +300,7 @@ public static class DesignChecker
         if (NamesTargets(document))
         {
             // One PNG per screen per named target, at the target's width and height times its scale.
-            var images = Prototype.Render(document, fontPath: fontPath ?? FontPath);
+            var images = Prototype.Render(document, faces, null, assets);
             foreach (var (target, screen, image) in images)
             {
                 File.WriteAllBytes(Path.Combine(rendersFolder, DesignTargets.RenderFile(screen, target)), PngWriter.Encode(image.Pixels, image.Width, image.Height));
@@ -235,7 +309,7 @@ public static class DesignChecker
         }
         else
         {
-            var images = Prototype.Render(document, ((uint)document.Width, (uint)document.Height), fontPath: fontPath ?? FontPath);
+            var images = Prototype.Render(document, ((uint)document.Width, (uint)document.Height), faces, null, assets);
             foreach (var (screen, image) in images)
             {
                 File.WriteAllBytes(Path.Combine(rendersFolder, screen + ".png"), PngWriter.Encode(image.Pixels, image.Width, image.Height));
