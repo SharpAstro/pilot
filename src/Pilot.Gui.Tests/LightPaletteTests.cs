@@ -70,7 +70,7 @@ public sealed class LightPaletteTests
     [Fact]
     public void LinksReadOnThePageSurfaces()
     {
-        foreach (var (surface, bg) in Surfaces(P).Take(4))
+        foreach (var (surface, bg) in Surfaces(P))
         {
             Reads(nameof(Palette.Link), P.Link, surface, bg, Text);
             Reads(nameof(Palette.LinkSoft), P.LinkSoft, surface, bg, Text);

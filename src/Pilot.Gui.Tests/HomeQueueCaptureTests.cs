@@ -9,7 +9,7 @@ namespace Pilot.Gui.Tests;
 
 /// <summary>
 /// PIL1780, the "before": Home's Queue as it is today, one row per flight with its reason on each row. The four scenarios of the issue are
-/// rendered at a narrow and a wide size in the Standard palette and with the Night switch (pilot has no light palette: Standard is its day
+/// rendered at a narrow and a wide size in the Standard palette and with the Night switch (Standard follows the desktop: its light and dark
 /// palette, Night its dark one), and the time of a Home frame with 60 queued flights is measured against none queued, so the grouped Queue of
 /// the next leg is compared with these. The scenario builders are internal so that leg's tests reuse them. PNGs and the frame-time line go
 /// to the job's artifacts folder (PILOT_JOB_ARTIFACTS) or a temp folder, never the plane.

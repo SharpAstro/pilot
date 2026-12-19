@@ -124,8 +124,12 @@ public sealed class LightPagesTests
             // The fill the arranged tree names; where a control paints its own fill (a segmented bar's chosen pill) that node is only the track under it, so
             // the colour that fills most of the leaf's rect in the capture (the ink is the few pixels) is the fill actually under the words.
             var named = FillUnder(arranged, i, bounds, light.Ground);
-            var fill = PaintedFill(pixels, width, Height, bounds) ?? named;
-            // A control that paints its own fill (a segmented bar's chosen pill) leaves the tree naming the track under it: the words pass on either fill that is really there.
+            var painted = PaintedFill(pixels, width, Height, bounds);
+            // The words must read on a fill that is really there, and two are candidates. The sample is the colour filling most of the leaf's rect, which is the pill under
+            // a segmented bar's chosen label but the page for a control whose fill is not most of its rect (a filled button's rim, a ghost row); the tree's name is the track
+            // or the control's own fill. Neither alone is right for every control (tried: painted alone fails 72 cases on filled buttons that read 4.5:1+ on their own fill, named alone fails
+            // the chosen pill), so the better of the two is the rule, and a failure names both so a wrong one is seen.
+            var fill = painted ?? named;
             var ratio = Math.Max(Contrast.Ratio(text.Color, fill), Contrast.Ratio(text.Color, named));
             if (ratio < Contrast.AA)
             {

@@ -11,7 +11,7 @@ namespace Pilot.Gui.Tests;
 /// <summary>
 /// PIL1896: the Settings page with all of the node's real settings, as the captures and the frame time every leg of the flight compares
 /// against. The rows are built from the node's own table (<c>Fixtures/setting-keys.txt</c>, linked from Pilot.Node.Tests, which
-/// SettingKeysTests keeps current), so the labels, details, defaults and choices are the real ones. Pilot has no light palette yet (#1745):
+/// SettingKeysTests keeps current), so the labels, details, defaults and choices are the real ones. The light Standard follows the desktop (#1745):
 /// Standard and Night are drawn. PNGs and the frame time go to PILOT_TEST_CAPTURE_DIR when it is set, else nowhere (a temp folder removed after).
 /// </summary>
 public sealed class SettingsPageCaptureTests

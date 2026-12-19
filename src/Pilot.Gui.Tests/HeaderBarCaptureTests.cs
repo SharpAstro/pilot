@@ -9,7 +9,7 @@ namespace Pilot.Gui.Tests;
 /// <summary>
 /// CPU-rendered captures of the Sessions, Flights and Jobs headers (PIL1713), narrow (720: at 480 the cards panel covers the bars) and wide, in Standard and Night, with one, two
 /// and three nodes, a node that is down and a long node name. They write PNGs only where PILOT_HEADERBAR_CAPTURES names a folder
-/// (outside the plane); with it unset nothing is written, so CI writes nothing. The light palette does not exist yet (#1288).
+/// (outside the plane); with it unset nothing is written, so CI writes nothing. The light Standard follows the desktop (#1745).
 /// </summary>
 public sealed class HeaderBarCaptureTests
 {

@@ -400,7 +400,10 @@ internal sealed record Palette(
     private const double LightFillRatio = 1.25;
 
     /// <summary>Whether this palette is a dark page (its Ground is dark), for builders that need to choose a direction (lift or darken, light or dark ink).</summary>
-    public bool IsDark => Contrast.Luminance(Ground) < 0.4;
+    public bool IsDark => _isDark;
+
+    // Worked out once at construction: builders ask on every frame. A palette is never copied with a different Ground (with-expressions here set other roles).
+    private readonly bool _isDark = Contrast.Luminance(Ground) < 0.4;
 
     // How near (degrees of hue) an accent may sit to Held or Failed before a selected row would read as that state.
     private const double StateHueGap = 30.0;
