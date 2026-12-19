@@ -218,6 +218,9 @@ public sealed class BuddyTextScaleCaptureTests(ITestOutputHelper output)
             var line = $"BuddyScene.Draw cpu, largest window {w}x{h} px at text scale {scale:0.##}: median {times[3]:0.0} ms (min {times[0]:0.0}, max {times[^1]:0.0})";
             output.WriteLine(line);
             global::System.Console.WriteLine(line);
+            // A passing test's output is not shown by the runner, so the line is also kept beside the captures.
+            Directory.CreateDirectory(OutFolder);
+            File.AppendAllText(Path.Combine(OutFolder, "draw-cpu-time.txt"), line + Environment.NewLine);
         }
     }
 
