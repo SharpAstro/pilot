@@ -616,6 +616,79 @@ public sealed class McpHttpTests : IDisposable
         _http.SessionFor("se1-has-row").SessionId.ShouldBe("ab000000-0000-4000-8000-000000000000");
     }
 
+    private void Review(string? fixer, string? fixWorktree, string reviewer, string worktree) => _state.PutPrReview(new PrReviewRow
+    {
+        Repo = "o/r", Number = 1, Url = "https://github.com/o/r/pull/1", Base = "main", Head = "abcdef0", ClonePath = Path.Combine(_folder.FullName, "clone"), Worktree = worktree,
+        Reviewer = reviewer, Fixer = fixer, FixWorktree = fixWorktree, State = PrReviewState.Reviewed, StartedAt = DateTimeOffset.UnixEpoch,
+    });
+
+    private string Made(string name)
+    {
+        var path = Path.Combine(_folder.FullName, name);
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    // Pilot #1933: round 1 of a fixer got its worktree and round 2 the main checkout. The row of a 'claude --bg -w' start reads the main checkout as its Cwd,
+    // and SessionFor took the row's Cwd once into a server cached by name and session id, so whichever row answered first set the folder for good.
+    [Fact]
+    public void AFixerWhoseRowReadsTheMainCheckoutAndAReviewerRunTheirCallsInTheirWorktrees()
+    {
+        var clone = Made("clone");
+        var fixWorktree = Made("fix-wt");
+        var reviewWorktree = Made("review-wt");
+        _state.PutSession(Row("ab000000", "se1-fix-o-r-1", clone));
+        _state.PutSession(Row("cd000000", "se1-review-o-r-1", clone));
+        Review("se1-fix-o-r-1", fixWorktree, "se1-review-o-r-1", reviewWorktree);
+
+        _http.SessionFor("se1-fix-o-r-1").Cwd.ShouldBe(fixWorktree);
+        _http.SessionFor("se1-review-o-r-1").Cwd.ShouldBe(reviewWorktree);
+    }
+
+    [Fact]
+    public void ASecondFixerRoundUnderTheSameNameGetsTheKeptWorktreeEvenBeforeItsOwnRowExists()
+    {
+        var clone = Made("clone");
+        var fixWorktree = Made("fix-wt");
+        _state.PutSession(Row("ab000000", "se1-fix-o-r-1", clone));
+        Review("se1-fix-o-r-1", fixWorktree, "se1-review-o-r-1", Made("review-wt"));
+        _http.SessionFor("se1-fix-o-r-1").Cwd.ShouldBe(fixWorktree);
+
+        // Round 2: the old row is gone and the new one is not there yet.
+        _state.RemoveSession("ab000000");
+        _http.SessionFor("se1-fix-o-r-1").Cwd.ShouldBe(fixWorktree);
+        // Then its own row arrives, again with the main checkout as its Cwd.
+        _state.PutSession(Row("ef000000", "se1-fix-o-r-1", clone));
+        var second = _http.SessionFor("se1-fix-o-r-1");
+        second.Cwd.ShouldBe(fixWorktree);
+        second.SessionId.ShouldBe("ef000000-0000-4000-8000-000000000000");
+    }
+
+    [Fact]
+    public void AServerMadeWithTheWrongFolderIsMovedToTheWorktreeNotKept()
+    {
+        var clone = Made("clone");
+        var fixWorktree = Made("fix-wt");
+        _state.PutSession(Row("ab000000", "se1-fix-o-r-1", clone));
+        var server = _http.SessionFor("se1-fix-o-r-1");
+        server.Cwd.ShouldBe(clone);
+
+        Review("se1-fix-o-r-1", fixWorktree, "se1-review-o-r-1", Made("review-wt"));
+
+        _http.SessionFor("se1-fix-o-r-1").ShouldBeSameAs(server);
+        server.Cwd.ShouldBe(fixWorktree);
+    }
+
+    [Fact]
+    public void ASessionOfNoPrKeepsItsRowsFolderEvenWhenAReviewNamesOthers()
+    {
+        Review("se1-fix-o-r-1", Made("fix-wt"), "se1-review-o-r-1", Made("review-wt"));
+        _state.PutSession(Row("ab000000", "se1-other", "/work/other"));
+
+        _http.SessionFor("se1-other").Cwd.ShouldBe("/work/other");
+        _http.SessionFor("se1-nobody").Cwd.ShouldBe(_folder.FullName);
+    }
+
     [Fact]
     public void ASessionWhoseRowWasRemovedLeavesNoServerAndTheOthersKeepTheirs()
     {
