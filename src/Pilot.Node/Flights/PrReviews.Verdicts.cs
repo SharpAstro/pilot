@@ -69,6 +69,8 @@ public sealed partial class PrReviews
         {
             State = PrReviewState.Reviewed, Verdict = verdict, Report = report, Findings = anchored, Draft = DraftOf(pr), FinishedAt = now,
             Rounds = [.. review.Rounds ?? [], RoundOf(review, verdict, report, anchored, answers)],
+            // Read once: it belongs to this round only (pilot #1936).
+            FixUntouched = null, FixUntouchedHead = null,
         };
         await WriteDraftAsync(reviewed, login, cancellationToken);
 
@@ -174,6 +176,7 @@ public sealed partial class PrReviews
             Verdict = verdict == "changes" ? ReviewState.Changes : ReviewState.Passed,
             Findings = text.ToString().TrimEnd(),
             Answers = answers,
+            FixUntouched = review.FixUntouched,
         };
     }
 

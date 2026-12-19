@@ -237,4 +237,17 @@ public sealed class CardSummaryTests
             [new CardChoice { Label = "Try that step again", Verb = Verbs.StartLeg, Target = "flight/PIL355/redo" }]);
         ring.ShouldContain("Do the step now to ask it again");
     }
+
+    [Fact]
+    public void ThePrFixHeldSummaryNamesTheFourReasonsAndNoCountOfFixRounds()
+    {
+        var summary = CardSummaries.For(PrReviews.FixCappedKind, "acme/app#7", "acme/app#7: fix loop held", []);
+        summary.ShouldContain("settled point came back");
+        summary.ShouldContain($"still open after {ReviewConvergence.StuckFixRounds} fix rounds");
+        summary.ShouldContain("touched none of the files");
+        summary.ShouldContain($"{ReviewConvergence.RunawayRounds}-round guard");
+        summary.ShouldContain("exactly one more fixer");
+        summary.ShouldNotContain("after round 3");
+        summary.ShouldNotContain("cap of 3");
+    }
 }

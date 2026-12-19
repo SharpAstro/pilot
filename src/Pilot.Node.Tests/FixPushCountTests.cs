@@ -6,7 +6,7 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// The cap card's words count pushes, not starts (pilot #1734): FixRound counts fixers started, FixPushes the rounds whose fixer's work reached the PR,
+/// The held-loop card's words count pushes, not starts (pilot #1734): FixRound counts fixers started, FixPushes the rounds whose fixer's work reached the PR,
 /// and a fixer that ended without a push still spends its round, so the card says both numbers.
 /// </summary>
 public sealed class FixPushCountTests : PrFixTestsBase
@@ -76,7 +76,7 @@ public sealed class FixPushCountTests : PrFixTestsBase
         await Round(FixerPushes("two"), "changes", "README.md:1 wrong a third time");
         Row.FixPushes.ShouldBe(2);
 
-        await Round(FixerPushes("three"), "changes", "README.md:1 never right");
+        await RegressedRoundAsync(FixerPushes("three"), "README.md:1 never right");
 
         Row.FixRound.ShouldBe(3);
         Row.FixPushes.ShouldBe(3);
@@ -101,7 +101,7 @@ public sealed class FixPushCountTests : PrFixTestsBase
 
         (await Run(Verbs.FixPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
         Row.FixRound.ShouldBe(3);
-        await Round(FixerPushes("three"), "changes", "README.md:1 never right");
+        await RegressedRoundAsync(FixerPushes("three"), "README.md:1 never right");
 
         Row.FixPushes.ShouldBe(2);
         Capped().Detail.ShouldNotBeNull().ShouldContain("2 of its 3 fix rounds pushed");
@@ -118,11 +118,11 @@ public sealed class FixPushCountTests : PrFixTestsBase
         _state.PutPrReview(Row with { FixPushes = null });
         Row.FixRound.ShouldBe(3);
 
-        await Round(FixerPushes("three"), "changes", "README.md:1 never right");
+        await RegressedRoundAsync(FixerPushes("three"), "README.md:1 never right");
 
         Row.FixPushes.ShouldBeNull();
         var ring = Capped();
-        ring.Detail.ShouldNotBeNull().ShouldContain("3 fix rounds are used and the review still asks for changes");
+        ring.Detail.ShouldNotBeNull().ShouldContain("3 fix rounds so far and the review still asks for changes");
         ring.Detail.ShouldNotContain("pushed");
         ring.Summary.ShouldNotBeNull().ShouldNotContain("pushed");
     }

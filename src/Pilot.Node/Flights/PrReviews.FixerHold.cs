@@ -306,6 +306,7 @@ public sealed partial class PrReviews
             var now = await github.PullRequestOfAsync(review.Repo, review.Number, cancellationToken);
             if (now.Head.Length > 0 && !string.Equals(now.Head, review.Head, StringComparison.OrdinalIgnoreCase))
             {
+                RecordFixUntouched(pr, await FixPushUntouchedAsync(review, worktree, now.Head, cancellationToken), now.Head);
                 try
                 {
                     await StartAsync(pr, cancellationToken);

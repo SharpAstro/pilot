@@ -278,10 +278,10 @@ public static partial class Briefs
         text.AppendLine("A conflict, a review's findings, a stalled step are yours to see through to the merge. Hand on only a real fork in");
         text.AppendLine("what the work should be (which of two designs, whether to drop a goal), never \"what do I do with this card\".");
         // Only what the node lets it do (the review of #470): a fixer; a design question and a flight past its
-        // round cap stay the person's until the node gives them to the watchtower (PIL433).
+        // round hold stay the person's until the node gives them to the watchtower (PIL433).
         text.AppendLine("That holds for a PR outside a flight too: when its review asks for changes, start a fixer on it");
         text.AppendLine($"(`mcp__pilot__review_fix <owner/repo#n>`) and see it re-reviewed. Fix it on another author's PR stays the person's unless they ask for it in the chat. A design question a review raises goes to one more read first (a second reviewer, #1855) and rings only if it is still open after it; it");
-        text.AppendLine("stays the person's until it has an answer (their comment on the PR, or words they give you): then `review fix <owner/repo#n> <answer>` fixes it. A flight's leg past its round cap is the person's unless they ask for it in the chat: say so on the card and leave it to them.");
+        text.AppendLine("stays the person's until it has an answer (their comment on the PR, or words they give you): then `review fix <owner/repo#n> <answer>` fixes it. A flight's leg past its go-around cap, or a PR whose fix loop is held (a pr-fix-capped card, held by the same rule as a flight's review loop), is the person's unless they ask for it in the chat: say so on the card and leave it to them.");
         text.AppendLine("Name a PR outside a flight as owner/repo#n (or #n) with its title. A flight code such as PIL1000 names only a flight, never a PR of the same number.");
         text.AppendLine($"On a leg-failed card, run `mcp__pilot__leg_finish verified --leg <code>/<leg>` for that leg first: the node finishes it only if its pushed work checks out, else the card stays the person's.");
         text.AppendLine("An NU1102 on a version nuget.org already lists is NuGet's HTTP cache of the old version list (about 30 minutes), not a publishing delay: the node reruns the job once without the cache and holds the leg by itself, so restarting the worker does not help.");

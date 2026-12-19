@@ -6,42 +6,27 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// A PR the old code capped by a head-moved stop gets its round back (pilot #1734, tianwen#2677): its fixer was stopped by someone else's push
-/// and pushed nothing, yet the round stayed spent and the saved patch's fixer never started. The sweep repairs exactly that shape.
+/// An open pr-fix-capped card the old flat cap of 3 raised on a PR the rule of #1371 does not hold is released by the sweep (pilot #1936): the
+/// card closes with the reason and the fixer goes on. A PR the rule holds keeps its card.
 /// </summary>
 public sealed class CappedRoundRepairTests : PrFixTestsBase
 {
-    private string PatchFile => Path.Combine(_root, "data", "fix-patches", "acme", "widget-7-test.patch");
-
-    /// <summary>
-    /// The row as the old code left it: a round 3 fixer stopped by a head move, its patch carried, the cap card ringing. The head-moved card is rung
-    /// after the last start card unless <paramref name="headMoved"/> is false (a cap of rounds that ran out on their own).
-    /// </summary>
-    private async Task<string> OldCappedShapeAsync(bool headMoved = true, int? fixPushes = null)
+    /// <summary>The row as the old code left it: three fix rounds, its fixer stopped, the flat cap's card ringing.</summary>
+    private async Task<string> OldCappedShapeAsync()
     {
         _clock.Freeze();
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
         Fixers.Length.ShouldBe(1);
-        Directory.CreateDirectory(Path.GetDirectoryName(PatchFile).ShouldNotBeNull());
-        File.WriteAllText(PatchFile, "diff --git a/x b/x\n");
         var subject = Verbs.PrTarget("acme/widget", 7);
         _state.CloseCardsAbout(subject, "the fixer was stopped", PrReviews.FixStartedKind);
         _clock.Advance(TimeSpan.FromMinutes(1));
-        if (headMoved)
-        {
-            _state.RaiseCard(CardBin.ForYou, PrReviews.FixHeadMovedKind, subject, "the head moved under the fixer");
-            _clock.Advance(TimeSpan.FromMinutes(1));
-        }
         _state.RaiseCard(CardBin.Ring, PrReviews.FixCappedKind, subject, "changes still asked");
         _state.PutPrReview(Row with
         {
             Fixer = null,
             FixerJob = null,
             FixWorktree = null,
-            FixRound = PrReviews.MaxFixRounds,
-            FixPushes = fixPushes,
-            FixCarriedPatch = PatchFile,
-            FixCarriedPatchBase = Row.Head,
+            FixRound = 3,
             Raised = [.. Row.Raised, PrReviews.FixCappedKind],
         });
         return subject;
@@ -50,7 +35,7 @@ public sealed class CappedRoundRepairTests : PrFixTestsBase
     private CardRow[] OpenCapped() => [.. _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixCappedKind)];
 
     [Fact]
-    public async Task ARowCappedByAHeadMovedStopGetsItsRoundBackAndItsFixerStartsWithThePatch()
+    public async Task ACardTheOldCapRaisedOnAPrTheRuleDoesNotHoldIsReleasedAndItsFixerStarts()
     {
         await OldCappedShapeAsync();
         var before = Fixers.Length;
@@ -59,12 +44,10 @@ public sealed class CappedRoundRepairTests : PrFixTestsBase
 
         OpenCapped().ShouldBeEmpty();
         var closed = _state.Cards().Where(c => c.Kind == PrReviews.FixCappedKind).ShouldHaveSingleItem();
-        closed.Outcome.ShouldNotBeNull().ShouldContain("so the round is given back");
-        closed.Outcome.ShouldContain("widget-7-test.patch");
-        var start = Fixers.Skip(before).ShouldHaveSingleItem();
-        start.Brief.ShouldContain(PatchFile);
-        Row.FixRound.ShouldBe(PrReviews.MaxFixRounds);
-        Row.FixCarriedPatch.ShouldBeNull();
+        closed.Outcome.ShouldNotBeNull().ShouldContain("#1371");
+        closed.Outcome.ShouldContain("still converge");
+        Fixers.Skip(before).ShouldHaveSingleItem();
+        Row.Raised.ShouldNotContain(PrReviews.FixCappedKind);
     }
 
     [Fact]
@@ -80,29 +63,15 @@ public sealed class CappedRoundRepairTests : PrFixTestsBase
     }
 
     [Fact]
-    public async Task ACapOfRoundsThatRanOutOnTheirOwnIsLeftAsItIs()
+    public async Task ACardOnAPrTheRuleHoldsIsKept()
     {
-        await OldCappedShapeAsync(headMoved: false);
+        await OldCappedShapeAsync();
+        _state.PutPrReview(Row with { FixRound = ReviewConvergence.RunawayRounds, Rounds = RunawayHeld() });
         var before = Fixers.Length;
 
         await _reviews.SweepAsync(Ct);
 
         Fixers.Length.ShouldBe(before);
         OpenCapped().ShouldHaveSingleItem();
-        Row.FixRound.ShouldBe(PrReviews.MaxFixRounds);
-        Row.FixCarriedPatch.ShouldBe(PatchFile);
-    }
-
-    [Fact]
-    public async Task ARowThatCountsPushesIsLeftAsItIs()
-    {
-        await OldCappedShapeAsync(fixPushes: 2);
-        var before = Fixers.Length;
-
-        await _reviews.SweepAsync(Ct);
-
-        Fixers.Length.ShouldBe(before);
-        OpenCapped().ShouldHaveSingleItem();
-        Row.FixRound.ShouldBe(PrReviews.MaxFixRounds);
     }
 }

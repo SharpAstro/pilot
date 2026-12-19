@@ -13,19 +13,13 @@ public sealed class OvertakenCapRepeatTests : PrFixTestsBase
 {
     private RepeatDetector Detector => new(_state, new FailureLedger(), _clock);
 
-    /// <summary>Drives the PR through three fixer rounds to its first cap card, as RingCountTests does.</summary>
+    /// <summary>Drives the PR to its first held-loop ring by answers, as RingCountTests does.</summary>
     private async Task<CardRow> CappedAsync()
     {
         _clock.Freeze();
-        await Review("acme/widget#7", "changes", "README.md:1 first problem");
-        await Round(FixerPushes("one"), "changes", "README.md:1 second problem");
-        await Round(FixerPushes("two"), "changes", "README.md:1 third problem");
-        var head = FixerPushes("three");
-        await _reviews.SweepAsync(Ct);
-        Row.Head.ShouldBe(head);
-        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, "changes", AnswersOf(Row) + "Round report.", "README.md:1 fourth problem")).Error.ShouldBeNull();
+        var ring = await RegressedAsync();
         _clock.Advance(TimeSpan.FromMinutes(1));
-        return _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixCappedKind).ShouldHaveSingleItem();
+        return ring;
     }
 
     private CardRow[] Caps() => [.. _state.Cards(openOnly: false).Where(c => c.Kind == PrReviews.FixCappedKind).OrderBy(c => c.At)];
@@ -39,7 +33,7 @@ public sealed class OvertakenCapRepeatTests : PrFixTestsBase
         var head = SomeoneElsePushes("someone else");
         (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
         Row.Head.ShouldBe(head);
-        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, "changes", AnswersOf(Row) + "Round report.", "README.md:1 fifth problem")).Error.ShouldBeNull();
+        await RegressAgainAsync("README.md:1 fifth problem");
 
         Caps().Length.ShouldBe(2);
         _state.Cards(openOnly: false).Single(c => c.Id == first.Id).Outcome.ShouldNotBeNull().ShouldStartWith(LegCommander.SupersededOutcome);
@@ -57,7 +51,7 @@ public sealed class OvertakenCapRepeatTests : PrFixTestsBase
         var head = FixerPushes("four");
         await _reviews.SweepAsync(Ct);
         Row.Head.ShouldBe(head);
-        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, "changes", AnswersOf(Row) + "Round report.", "README.md:1 fifth problem")).Error.ShouldBeNull();
+        await RegressAgainAsync("README.md:1 fifth problem");
 
         var caps = Caps();
         caps.Length.ShouldBe(2);

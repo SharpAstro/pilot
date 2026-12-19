@@ -636,9 +636,9 @@ public sealed class PrRecheckTests2 :PrRecheckTestsBase
             "its review asks a question of design, which is the author's to decide");
 
     [Fact]
-    public async Task ARecheckStartsNoFixerOnceTheRoundsAreCapped() =>
-        await NoFixerAsync(r => r with { FixRound = PrReviews.MaxFixRounds },
-            $"its {PrReviews.MaxFixRounds} fix rounds are used and it still asks for changes, so no more start");
+    public async Task ARecheckStartsNoFixerOnceTheFixLoopIsHeld() =>
+        await NoFixerAsync(r => r with { FixRound = ReviewConvergence.RunawayRounds, Rounds = PrFixTestsBase.RunawayHeld() },
+            "its fix loop is held: it has had 8 rounds with changes, which is the 8-round guard: it holds however the points stand, so no more start");
 
     [Fact]
     public async Task ARecheckStartsNoFixerOnSomeoneElsesPrUntilFixItIsChosen() =>
