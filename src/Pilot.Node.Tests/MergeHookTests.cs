@@ -549,6 +549,13 @@ public sealed class MergeHookTests : IDisposable
     }
 
     [Theory]
+    [InlineData("gh pr merge 1")]
+    [InlineData("git push origin HEAD:main")]
+    [InlineData("echo hi > a.txt && git push origin HEAD:main")]
+    public void AMergeOrPushRefusalSaysNothingOfTheCommandRan(string command) =>
+        Decide(command).ShouldNotBeNull().ShouldContain(MergeGuard.NothingRan);
+
+    [Theory]
     [InlineData("Bash")]
     [InlineData("PowerShell")]
     public void BothShellToolsAreRefused(string tool)
