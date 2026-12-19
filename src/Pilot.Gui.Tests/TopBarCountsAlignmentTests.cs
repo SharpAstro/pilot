@@ -24,8 +24,20 @@ public sealed class TopBarCountsAlignmentTests
         var found = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { FontSize: 15f } } && a.Node.Tooltip is not null && a.Bounds.Y < 140f).ToList();
         if (found.Count == 0)
         {
-            // A counts line over 80 characters (the pull requests sample's) is words in a capped wrap, on main as before #1160, with no alignment to keep.
+            // A counts line over 80 characters (the pull requests sample's) is words in a one-line wrap, which still stands at the bar's right
+            // padding and on its row's bottom as the short lines do (PIL1696).
             page.ShouldBe("pull requests");
+            // The whole line is on hover on OneLine's cell, the row TopBar sizes; the words are the wrap inside it.
+            var row = arranged.Single(a => a.Node.Tooltip is { Length: > 80 } && a.Node is not Layout.Node.Leaf && a.Bounds.Y < 140f
+                && Nodes(a.Node).Any(n => n is Layout.Node.Leaf { Content: Layout.Content.Text { FontSize: 15f } }));
+            var w = OneLineWords.WrapIn(arranged, row, page);
+            (w.Bounds.X + w.Bounds.Width).ShouldBe(prepared.Rect.X + prepared.Rect.Width - 16f, 1f, "its right edge meets the bar's right padding");
+            // At 1400 the sample's line is narrower than its row, so standing at the right is the hAlign's doing and not the line filling the row.
+            w.Bounds.Width.ShouldBeLessThan(row.Bounds.Width - 50f, "the line is narrower than its row at 1400, so its place is its own");
+            OneLineWords.FirstWord(arranged, w, page).X.ShouldBeGreaterThan(row.Bounds.X + 50f, "its first word stands well right of the row's left");
+            // The row is CountsHeight tall (TopBar's RowH); the line stands on its bottom, as a short line's leaf on designs and spend is drawn Far.
+            row.Bounds.Height.ShouldBe(TopBar.CountsHeight, 0.01f);
+            (w.Bounds.Y + w.Bounds.Height).ShouldBe(row.Bounds.Y + row.Bounds.Height, 0.01f, "the line stands on its row's bottom");
             return;
         }
         var counts = found.Single();
