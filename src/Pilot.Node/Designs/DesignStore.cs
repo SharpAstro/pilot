@@ -414,6 +414,13 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
                 {
                     CopyWritable(Path.Combine(from, PrototypeFile), Path.Combine(draft, PrototypeFile));
                 }
+                // The version's pictures come back with it, in every shape.
+                foreach (var (relative, full) in DesignFiles.DesignArtFiles(from))
+                {
+                    var to = Path.Combine(draft, relative.Replace('/', Path.DirectorySeparatorChar));
+                    Directory.CreateDirectory(Path.GetDirectoryName(to) ?? draft);
+                    CopyWritable(full, to);
+                }
             }
             else
             {
@@ -859,6 +866,12 @@ public sealed class DesignStore(string dataFolder, TimeProvider? time = null)
                     {
                         File.Copy(screen, Path.Combine(building, ScreensFolderName, Path.GetFileName(screen)));
                     }
+                }
+                foreach (var (relative, full) in DesignFiles.DesignArtFiles(draft))
+                {
+                    var to = Path.Combine(building, relative.Replace('/', Path.DirectorySeparatorChar));
+                    Directory.CreateDirectory(Path.GetDirectoryName(to) ?? building);
+                    File.Copy(full, to);
                 }
                 foreach (var (png, _) in pngs)
                 {

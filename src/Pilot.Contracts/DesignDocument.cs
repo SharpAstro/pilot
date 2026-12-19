@@ -360,12 +360,50 @@ public static class DesignFiles
         return Directory.Exists(folder) ? [.. ScreenFiles(folder).Select(f => Path.GetFileNameWithoutExtension(f)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)] : [];
     }
 
-    /// <summary>The hex SHA-256 of a prototype: its file's bytes, and with a <c>screens/</c> folder each screen file's (<c>.json</c>, <c>.html</c> and the shared <c>style.css</c>) name and bytes in ordinal name order.</summary>
+    /// <summary>A design's pictures folder, <c>art/</c>, beside <c>screens/</c>: a screen's image source is relative to the folder that holds both.</summary>
+    public const string ArtFolder = "art";
+
+    /// <summary>Whether <paramref name="relativePath"/> (forward slashes, from a version's or the draft's folder) is an art file: <c>art/...</c> with subfolders allowed, no empty, <c>.</c> or <c>..</c> segment, no backslash, and extension <c>.svg</c> or <c>.png</c> in either case.</summary>
+    public static bool IsArtPath(string relativePath)
+    {
+        var prefix = ArtFolder + "/";
+        if (!relativePath.StartsWith(prefix, StringComparison.Ordinal) || relativePath.Contains('\\'))
+        {
+            return false;
+        }
+        var rest = relativePath[prefix.Length..];
+        foreach (var segment in rest.Split('/'))
+        {
+            if (segment.Length == 0 || segment is "." or "..")
+            {
+                return false;
+            }
+        }
+        return rest.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) || rest.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Every art file under <c>&lt;folder&gt;/art/</c>, recursive, as (relative path with forward slashes from <paramref name="folder"/>, full path), in ordinal order of the relative path.</summary>
+    public static IReadOnlyList<(string Relative, string Full)> DesignArtFiles(string folder)
+    {
+        var art = Path.Combine(folder, ArtFolder);
+        if (!Directory.Exists(art))
+        {
+            return [];
+        }
+        return [.. Directory.EnumerateFiles(art, "*", SearchOption.AllDirectories)
+            .Select(f => (Relative: Path.GetRelativePath(folder, f).Replace('\\', '/'), Full: f))
+            .Where(f => IsArtPath(f.Relative))
+            .OrderBy(f => f.Relative, StringComparer.Ordinal)];
+    }
+
+    /// <summary>The hex SHA-256 of a prototype: its file's bytes, with a <c>screens/</c> folder each screen file's (<c>.json</c>, <c>.html</c> and the shared <c>style.css</c>) name and bytes in ordinal name order, then, only when <c>art/</c> holds any, each art file's relative path and bytes.</summary>
     public static string Sha256Of(string prototypeFile)
     {
         var bytes = File.ReadAllBytes(prototypeFile);
-        var folder = Path.Combine(FolderOf(prototypeFile), ScreensFolder);
-        if (!Directory.Exists(folder))
+        var designFolder = FolderOf(prototypeFile);
+        var folder = Path.Combine(designFolder, ScreensFolder);
+        var art = DesignArtFiles(designFolder);
+        if (!Directory.Exists(folder) && art.Count == 0)
         {
             return Convert.ToHexStringLower(SHA256.HashData(bytes));
         }
@@ -375,6 +413,11 @@ public static class DesignFiles
         {
             hash.AppendData(Encoding.UTF8.GetBytes("\n" + Path.GetFileName(file) + "\n"));
             hash.AppendData(File.ReadAllBytes(file));
+        }
+        foreach (var (relative, full) in art)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes("\n" + relative + "\n"));
+            hash.AppendData(File.ReadAllBytes(full));
         }
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }

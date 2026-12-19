@@ -236,7 +236,7 @@ public sealed class CountMarksTests
         const int width = 1280, height = 120;
         using var renderer = new RgbaImageRenderer(width, height);
         var emoji = FontResolver.ResolveEmojiFont();
-        var widget = new BarWidget(renderer) { FontPath = SessionsCapture.FontPath, EmojiFontPath = emoji };
+        var widget = new BarWidget(renderer) { FontPath = SessionsCapture.FontPath, EmojiFontPath = emoji, FontFallback = WindowFonts.For(SessionsCapture.FontPath) };
         var bar = jobs ? JobsBar(renderer, new NightSwitch { On = dark }, new PlayFilter()) : Bar(renderer, new NightSwitch { On = dark }, new PlayFilter());
         // The window's own helper set the tint: at night the colour emoji are stretched into the night reds, in the standard palette they keep their colours.
         (renderer.ColorGlyphTint is not null).ShouldBe(dark);
@@ -288,7 +288,7 @@ public sealed class CountMarksTests
     {
         const int width = 1280, height = 120;
         using var renderer = new RgbaImageRenderer(width, height);
-        var widget = new BarWidget(renderer) { FontPath = SessionsCapture.FontPath, EmojiFontPath = emoji };
+        var widget = new BarWidget(renderer) { FontPath = SessionsCapture.FontPath, EmojiFontPath = emoji, FontFallback = WindowFonts.For(SessionsCapture.FontPath) };
         var bar = jobs ? JobsBar(renderer, new NightSwitch { On = dark }, new PlayFilter()) : Bar(renderer, new NightSwitch { On = dark }, new PlayFilter());
         var arranged = Arrange(renderer, bar);
         widget.Paint(bar, width, height);

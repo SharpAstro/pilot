@@ -59,7 +59,7 @@ internal static class RailOverflow
 /// The "..." cell's menu, a popup beside the rail listing the pages that did not fit, each with its glyph and name and chord. It
 /// also carries the chords of those pages as invisible nodes, so Ctrl+n still reaches a page whose cell is in the menu.
 /// </summary>
-internal sealed class RailMoreMenu<TSurface>(Renderer<TSurface> renderer) : PixelWidgetBase<TSurface>(renderer)
+internal sealed class RailMoreMenu<TSurface>(Renderer<TSurface> renderer) : PilotWidgetBase<TSurface>(renderer)
 {
     private const float FontSize = 13f;
 

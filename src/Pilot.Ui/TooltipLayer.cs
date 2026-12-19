@@ -9,7 +9,7 @@ namespace Pilot.Ui;
 /// rail's page names, the view switch's words (SE1, 2026-10-25). It registers no region, so painting it changes nothing
 /// the router resolves.
 /// </summary>
-internal sealed class TooltipLayer<TSurface>(Renderer<TSurface> renderer) : PixelWidgetBase<TSurface>(renderer)
+internal sealed class TooltipLayer<TSurface>(Renderer<TSurface> renderer) : PilotWidgetBase<TSurface>(renderer)
 {
     private static Layout.TooltipStyle Style => new(
         Background: Palette.Current.TipBg,

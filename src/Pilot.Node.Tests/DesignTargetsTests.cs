@@ -118,6 +118,41 @@ public sealed class DesignTargetsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ANameAloneBuiltInChecksAtItAndRendersItsFileAtTheBuiltInSize()
+    {
+        await DraftWith("\"targets\": [{ \"name\": \"phone\" }]");
+
+        var (exit, said) = await Pilot("design", "check", "DSN-1");
+        exit.ShouldNotBe(0, said);
+        said.ShouldContain(" | phone | ");
+        said.ShouldNotContain("is no built-in target");
+
+        (await Pilot("design", "render", "DSN-1")).Exit.ShouldBe(0);
+        var png = File.ReadAllBytes(Draft(Path.Combine("renders", "home.phone.png")));
+        SharpAstro.Png.PngImageDecoder.TryDecodeRgba8(png, out _, out var width, out var height).ShouldBeTrue();
+        (width, height).ShouldBe((1170, 2532));
+    }
+
+    [Fact]
+    public async Task ANameAloneThatIsNoBuiltInIsACheckLineAndRenderRefusesItKeepingTheEarlierRenders()
+    {
+        await DraftWith(DesktopOnly);
+        (await Pilot("design", "render", "DSN-1")).Exit.ShouldBe(0);
+        var before = Directory.EnumerateFiles(Draft("renders")).Select(Path.GetFileName).Order().ToArray();
+        before.ShouldNotBeEmpty();
+        File.WriteAllText(Draft("prototype.json"), File.ReadAllText(Draft("prototype.json")).Replace(DesktopOnly, "\"targets\": [{ \"name\": \"watch\" }]"));
+
+        var (checkExit, checkSaid) = await Pilot("design", "check", "DSN-1");
+        checkExit.ShouldNotBe(0, checkSaid);
+        checkSaid.ShouldContain("$.targets[0].name: 'watch' is no built-in target (Desktop, Laptop, Tablet, Phone); give it a width and height");
+
+        var (exit, said) = await Pilot("design", "render", "DSN-1");
+        exit.ShouldNotBe(0, said);
+        said.ShouldContain("is no built-in target");
+        Directory.EnumerateFiles(Draft("renders")).Select(Path.GetFileName).Order().ShouldBe(before);
+    }
+
+    [Fact]
     public async Task PublishRefusesNamingTheTargetWhenItsPngIsMissing()
     {
         await DraftWith(DesktopOnly);

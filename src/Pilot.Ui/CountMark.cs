@@ -22,7 +22,7 @@ internal sealed record CountMark(int Count, string Words, CountIcon? Icon = null
 
 /// <summary>
 /// An icon of a counts line: a colour emoji, the same in both palettes (at night the renderer recolours it into the night reds, the night UiPalette's <see cref="DIR.Lib.UiPalette.ColorGlyphTint"/>).
-/// The emoji is one past U+FFFF, or a mark the UI face has: the window takes only those from the emoji font, so ⏳, ⏸ and ✋ draw nothing.
+/// A mark the UI face lacks (⏳, ⏸, ✋) is drawn from the emoji face by coverage (<see cref="WindowFonts"/>, PIL1966), and one the UI face has comes from the UI face.
 /// </summary>
 /// <param name="Word">What it means, as the ? card's list of marks says it.</param>
 /// <param name="Hidden">Whether it counts what In play leaves out, a click that shows everything: its words say <c>hidden</c>.</param>
@@ -41,7 +41,7 @@ internal sealed record CountIcon(string Emoji, string Word, bool Hidden = false)
     public static readonly IReadOnlyList<CountIcon> Flights = [Flying, InReview, AtTheGate, Layover, Circling, OnHold, FixRounds, Landed];
 
     // The Background tasks page's. Running and queued are the rail's own glyphs for that page (PilotChrome.JobsGlyph), so the tab and the
-    // header say a running job the same way. ⏸ would be the paused one, but the UI face has no ⏸ and it drew nothing.
+    // header say a running job the same way. 💤 stays the paused one; ⏸ would draw now, from the emoji face, and moving to it is a later choice.
     public static readonly CountIcon Running = new("🔄", "running");
     public static readonly CountIcon Paused = new("💤", "paused");
     public static readonly CountIcon Queued = new("🕓", "queued");

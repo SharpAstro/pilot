@@ -219,4 +219,15 @@ public sealed class DesignFileCacheTests : IDisposable
         cache.HasVersion(De1, "DSN-1", 1).ShouldBeTrue();
         Directory.EnumerateFiles(Path.Combine(cache.FolderOf(De1, "DSN-1"), "versions", "v1")).Count().ShouldBe(2);
     }
+
+    [Fact]
+    public async Task AnArtFileInASubfolderIsWrittenToTheCache()
+    {
+        var node = new FarNode(Temp()) { VersionFiles = [Sample(), File("art/sub/dog.png", "png")] };
+        var cache = new DesignFileCache(Temp());
+
+        await Reads(node, cache).PageAsync(Key, null, Ct);
+
+        Directory.EnumerateFiles(cache.Root, "dog.png", SearchOption.AllDirectories).ShouldHaveSingleItem().ShouldEndWith(Path.Combine("art", "sub", "dog.png"));
+    }
 }
