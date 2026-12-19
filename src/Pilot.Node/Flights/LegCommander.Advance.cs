@@ -80,6 +80,7 @@ public sealed partial class LegCommander
     {
         _rung.TryRemove(code, out _);
         _missedOnce.TryRemove(code, out _);
+        _movedOnce.TryRemove(code, out _);
     }
 
     /// <summary>True when this refusal of <paramref name="key"/> is the flight's first (it is noted and nothing rings); false on the second in a row, which rings.</summary>
@@ -93,6 +94,27 @@ public sealed partial class LegCommander
         _missedOnce[code] = key;
         return true;
     }
+
+    // The step each flight's advance was last refused as Moved, and when first (#1982): a Moved refusal of the same step waits for StuckAfter,
+    // then counts as a miss again, so a writer that moves the flight on every sweep still rings. It is cleared on success and on a reset only:
+    // a step refused for other reasons for longer than StuckAfter and then refused Moved counts that Moved as a miss at once, which is harmless,
+    // since a first miss is only noted.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Key, DateTimeOffset Since)> _movedOnce = new(StringComparer.Ordinal);
+
+    /// <summary>True while a Moved refusal of <paramref name="key"/> is a wait: the first one, and each after it within <see cref="StuckAfter"/> of the first. Another step's refusal replaces the note.</summary>
+    private bool MovedWaits(string code, string key)
+    {
+        var now = time.GetUtcNow();
+        if (_movedOnce.TryGetValue(code, out var noted) && noted.Key == key)
+        {
+            return now - noted.Since <= StuckAfter;
+        }
+        _movedOnce[code] = (key, now);
+        return true;
+    }
+
+    /// <summary>The step key of the flight's noted Moved refusal (see <see cref="MovedWaits"/>), or null when none is noted: a success clears it.</summary>
+    internal string? MovedOnceOf(string code) => _movedOnce.TryGetValue(code, out var noted) ? noted.Key : null;
 
     /// <summary>The step key of the flight's noted first miss (see FirstMiss), or null when none is noted: a hold that is a wait leaves it null.</summary>
     internal string? MissedOnceOf(string code) => _missedOnce.TryGetValue(code, out var key) ? key : null;
@@ -297,6 +319,7 @@ public sealed partial class LegCommander
         {
             _rung.TryRemove(current.Code, out _);
             _missedOnce.TryRemove(current.Code, out _);
+            _movedOnce.TryRemove(current.Code, out _);
             _stepHeldUntil.TryRemove(current.Code, out _);
             ClearGitHubAway(current.Code);
             if (step.Verb == Verbs.OpenPr)
@@ -315,7 +338,8 @@ public sealed partial class LegCommander
         // Taken meanwhile by another path: a validator's go starts its leg's worker itself, and until the worker is up the
         // leg still reads planned, so a sweep in that gap asks for the same start and is refused as the leg is flying by
         // then. The step is done, not failed, and a ring offering it again would only be refused again (TIA1818's
-        // web-header, DE1 2026-10-25).
+        // web-header, DE1 2026-10-25). The same return answers a node open-pr refused busy because a finish-leg holds the leg-end mark (#1982):
+        // Due(now) is null while the mark is held, so it records no miss and rings no card, and the next sweep asks again once the finish is done.
         if (state.Flights().FirstOrDefault(f => f.Code == current.Code) is not { State: FlightState.Flying } now
             || Due(now)?.Step is not { } still || still.Verb != step.Verb || still.Target != step.Target)
         {
@@ -325,6 +349,13 @@ public sealed partial class LegCommander
         // An open that conflicted was put to a worker already and rings no one: no ring for the owner, and no latch, so the sweep opens the PR
         // once the plane or the base has moved.
         if (step.Verb == Verbs.OpenPr && result.Error is { } error && IsConflict(error))
+        {
+            return;
+        }
+        // The flight changed while the step's calls were out (#1982): the refusal itself says to ask again, and each part of open-pr is safe to say
+        // again (a PR made and not recorded is found by its branch). So it is a wait: no miss, no latch, no card, and a miss already noted is left
+        // as it is. Bounded by StuckAfter (MovedWaits), so a writer that moves the flight every sweep still rings.
+        if (result.Way == RefusalWays.Moved && MovedWaits(current.Code, $"{step.Verb} {step.Target}"))
         {
             return;
         }
@@ -534,8 +565,14 @@ public sealed partial class LegCommander
         if (result.Ok)
         {
             _missedOnce.TryRemove(current.Code, out _);
+            _movedOnce.TryRemove(current.Code, out _);
             _stepHeldUntil.TryRemove(current.Code, out _);
             ClearGitHubAway(current.Code);
+            return false;
+        }
+        // The flight changed under the start (#1982): a wait, as in AdvanceAsync, bounded by StuckAfter.
+        if (result.Way == RefusalWays.Moved && MovedWaits(current.Code, key))
+        {
             return false;
         }
         if (result.Way == RefusalWays.RateLimited)
