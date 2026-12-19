@@ -261,8 +261,9 @@ public sealed class BuddyChatTests
 
     private sealed class ScrollRig
     {
-        public ScrollRig(int lines)
+        public ScrollRig(int lines, float textScale = 1f)
         {
+            _textScale = textScale;
             Node = new FakeNode();
             Chat = new BuddyChat(Node, new FakeGui(), () => null);
             Clock = new FakeClock();
@@ -286,6 +287,8 @@ public sealed class BuddyChatTests
             Draw();
         }
 
+        private readonly float _textScale;
+
         public FakeNode Node { get; }
 
         /// <summary>The desk's clock, moved by hand: a pause between wheel events is a step of it, never a wait.</summary>
@@ -308,8 +311,8 @@ public sealed class BuddyChatTests
 
         public void Draw()
         {
-            using var renderer = new RgbaImageRenderer(480, 1000);
-            var layout = BuddyScene.Draw(renderer, SessionsCapture.FontPath, BuddyPalette.For(false), BuddyScene.ViewOf(Model), 1f, false, 0, Desk.CardFactory<RgbaImage>());
+            using var renderer = new RgbaImageRenderer((uint)(480 * _textScale), (uint)(1000 * _textScale));
+            var layout = BuddyScene.Draw(renderer, SessionsCapture.FontPath, BuddyPalette.For(false), BuddyScene.ViewOf(Model), 1f, false, 0, Desk.CardFactory<RgbaImage>(), textScale: _textScale);
             Desk.Geometry = new BuddyGeometry(layout);
         }
 
@@ -318,7 +321,7 @@ public sealed class BuddyChatTests
         {
             var layout = Desk.Geometry.ShouldNotBeNull().Layout;
             var area = Card.AnswerArea.ShouldNotBeNull();
-            var (x, y) = overAnswer ? (layout.CardX + (area.X + 10) * layout.Scale, layout.CardY + (area.Y + 10) * layout.Scale) : (layout.CatX + 5, layout.CatY + 5);
+            var (x, y) = overAnswer ? (layout.CardX + (area.X + 10) * layout.CardScale, layout.CardY + (area.Y + 10) * layout.CardScale) : (layout.CatX + 5, layout.CatY + 5);
             Desk.Wheel(dy, x, y);
             Draw();
         }
@@ -330,7 +333,7 @@ public sealed class BuddyChatTests
             var area = Card.AnswerArea.ShouldNotBeNull();
             for (var i = 0; i < count; i++)
             {
-                Desk.Wheel(dy, layout.CardX + (area.X + 10) * layout.Scale, layout.CardY + (area.Y + 10) * layout.Scale);
+                Desk.Wheel(dy, layout.CardX + (area.X + 10) * layout.CardScale, layout.CardY + (area.Y + 10) * layout.CardScale);
             }
             Draw();
         }
@@ -343,7 +346,7 @@ public sealed class BuddyChatTests
             var layout = Desk.Geometry.ShouldNotBeNull().Layout;
             var area = Card.AnswerArea.ShouldNotBeNull();
             Desk.PointerMoved(layout.CatX + 5, layout.CatY + 5);
-            Desk.PointerMoved(layout.CardX + (area.X + 10) * layout.Scale, layout.CardY + (area.Y + 10) * layout.Scale);
+            Desk.PointerMoved(layout.CardX + (area.X + 10) * layout.CardScale, layout.CardY + (area.Y + 10) * layout.CardScale);
         }
     }
 
@@ -482,6 +485,26 @@ public sealed class BuddyChatTests
         rig.Wheel(1);
         rig.Desk.Version.ShouldBe(version);
         rig.Shown().ShouldBe(["line 1", "line 2", "line 3"]);
+    }
+
+    [Fact]
+    public void AtTheLargestTextSizeAWheelOverTheDrawnAnswerAreaScrollsAndOneJustOutsideDoesNot()
+    {
+        var rig = new ScrollRig(40, 2.25f);
+        var layout = rig.Desk.Geometry.ShouldNotBeNull().Layout;
+        layout.CardScale.ShouldBe(2.25f);
+        var area = rig.Card.AnswerArea.ShouldNotBeNull();
+        var s = layout.CardScale;
+        var version = rig.Desk.Version;
+        // One unit above the area's top edge and one right of its right edge, in window pixels: not the answer.
+        rig.Desk.Wheel(1, layout.CardX + (area.X + 10) * s, layout.CardY + area.Y * s - 1);
+        rig.Desk.Wheel(1, layout.CardX + (area.X + area.W) * s + 1, layout.CardY + (area.Y + 10) * s);
+        rig.Desk.Version.ShouldBe(version);
+        rig.Card.TopRow.ShouldBe(rig.Card.FollowTop);
+        // The last pixel inside the bottom edge is the answer: it scrolls.
+        rig.Desk.Wheel(1, layout.CardX + (area.X + 10) * s, layout.CardY + (area.Y + area.H) * s - 1);
+        rig.Draw();
+        rig.Card.TopRow.ShouldBeLessThan(rig.Card.FollowTop);
     }
 
     [Fact]
