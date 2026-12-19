@@ -645,6 +645,23 @@ public sealed class McpHttpTests : IDisposable
         _http.SessionFor("se1-review-o-r-1").Cwd.ShouldBe(reviewWorktree);
     }
 
+    // The Done-when names the folder a call is made in: what the Invoker receives, not only what the server reads.
+    [Fact]
+    public async Task AFixersToolCallReachesTheInvokerWithItsWorktreeAsTheFolder()
+    {
+        var clone = Made("clone");
+        var fixWorktree = Made("fix-wt");
+        _state.PutSession(Row("ab000000", "se1-fix-o-r-1", clone));
+        Review("se1-fix-o-r-1", fixWorktree, "se1-review-o-r-1", Made("review-wt"));
+        var seen = new List<string>();
+        _http.SessionFor("se1-fix-o-r-1").Invoker = (_, cwd, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _) => { seen.Add(cwd); return Task.FromResult(0); };
+
+        var (_, body) = await AnswerAsync(Request("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"status","arguments":{}}}""", _http.TokenFor("se1-fix-o-r-1")));
+
+        body.ShouldContain("result");
+        seen.ShouldBe([fixWorktree]);
+    }
+
     [Fact]
     public void ASecondFixerRoundUnderTheSameNameGetsTheKeptWorktreeEvenBeforeItsOwnRowExists()
     {

@@ -27,6 +27,7 @@ public static partial class Briefs
         text.AppendLine("alone: open the files around a change, follow its callers, and run what proves or disproves it where you can.");
         text.AppendLine("Do not edit, commit, push or merge anything, and post nothing to GitHub (no review, no comment): the controller");
         text.AppendLine("reads your verdict and posts it.");
+        text.AppendLine("A `pilot run` job runs in your worktree, and a `--cwd` is taken from there: `--cwd src` is the `src` folder of your worktree, never of the main checkout. A full path outside your worktree is refused.");
         text.Append(BranchHistoryRule);
         text.Append(NoSpinRule);
         text.Append(CommandShapeRule);

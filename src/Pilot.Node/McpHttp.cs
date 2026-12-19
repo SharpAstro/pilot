@@ -515,10 +515,10 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
         // A PR's fixer or reviewer works in its review's worktree (pilot #1933), whatever its row's Cwd reads: Claude Code records the main checkout for a
         // 'claude --bg -w' start, and a second fixer round under the same name asks before its own row exists. The worktree wins over the row, and a
         // server made earlier with another folder is moved to it, not kept.
-        var cwd = PrReviewRow.WorktreeOfSession(state.PrReviews(), name) is { Length: > 0 } worktree && Directory.Exists(worktree) ? worktree
-            : session?.Cwd is { Length: > 0 } folder ? folder : options.DataFolder;
+        var kept = PrReviewRow.WorktreeOfSession(state.PrReviews(), name) is { Length: > 0 } worktree && Directory.Exists(worktree) ? worktree : null;
+        var cwd = kept ?? (session?.Cwd is { Length: > 0 } folder ? folder : options.DataFolder);
         var server = _sessions.GetOrAdd((name, session?.SessionId), key => new McpEndpointSession(cwd, options.SocketPath, key.Id, _store.Subscriptions(name), uris => _store.SetSubscriptions(name, uris), NoticePause, NoticeTicked));
-        if (!string.Equals(server.Cwd, cwd, StringComparison.Ordinal) && PrReviewRow.WorktreeOfSession(state.PrReviews(), name) is { Length: > 0 })
+        if (!string.Equals(server.Cwd, cwd, StringComparison.Ordinal) && kept is not null)
         {
             server.Cwd = cwd;
         }

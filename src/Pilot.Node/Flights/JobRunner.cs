@@ -1305,11 +1305,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         if (owner is not null && PrReviewRow.OfSession(state.PrReviews(), owner.Name) is { } prReview
             && PrReviewRow.WorktreeOfSession([prReview], owner.Name) is { Length: > 0 } prWorktree && Directory.Exists(prWorktree))
         {
-            static string Slashed(string path) => Path.TrimEndingDirectorySeparator(Pilot.Commands.PilotCommand.RealPath(path)) + Path.DirectorySeparatorChar;
-            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            if (!Slashed(cwd).StartsWith(Slashed(prWorktree), comparison))
+            if (!Pilot.Commands.PilotCommand.IsUnder(cwd, prWorktree))
             {
-                var under = Slashed(cwd).StartsWith(Slashed(prReview.ClonePath), comparison)
+                var under = Pilot.Commands.PilotCommand.IsUnder(cwd, prReview.ClonePath)
                     ? Path.GetRelativePath(prReview.ClonePath, cwd) : ".";
                 var give = under == "." ? prWorktree : Path.GetFullPath(Path.Combine(prWorktree, under));
                 return state.Complete(command, $"{owner.Name} works on {prReview.Repo}#{prReview.Number} in {prWorktree}, and {cwd} is outside it: a job there would not run the PR's change. Pass --cwd {give} (or no --cwd from that folder)");
