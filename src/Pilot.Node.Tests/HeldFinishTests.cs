@@ -91,7 +91,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
     {
         await _watch.LookAsync(Ct);
         // The run is detached; the watch hands back its end.
-        await _watch.WhenHeldFinishesEndAsync();
+        await _watch.WhenNodeFinishesEndAsync();
     }
 
     [Fact]
@@ -176,7 +176,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         await _watch.LookAsync(Ct);
         await _watch.LookAsync(Ct);
         await _watch.LookAsync(Ct);
-        await _watch.WhenHeldFinishesEndAsync();
+        await _watch.WhenNodeFinishesEndAsync();
 
         L("render").State.ShouldBe(LegState.Done);
         L("render").Report.ShouldBe("render in");
@@ -256,7 +256,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         var watch = WatchAnswering(c => ++tries == 1 ? _state.Complete(c, "flight TIA1 has calls out", RefusalWays.Busy) : null);
 
         await watch.LookAsync(Ct);
-        await watch.WhenHeldFinishesEndAsync();
+        await watch.WhenNodeFinishesEndAsync();
 
         L("render").State.ShouldBe(LegState.Flying);
         L("render").HeldFinish.ShouldNotBeNull();
@@ -267,7 +267,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         }
 
         await watch.LookAsync(Ct);
-        await watch.WhenHeldFinishesEndAsync();
+        await watch.WhenNodeFinishesEndAsync();
 
         tries.ShouldBe(2);
         L("render").State.ShouldBe(LegState.Done);
@@ -289,7 +289,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         for (var look = 1; look <= 2; look++)
         {
             await watch.LookAsync(Ct);
-            await watch.WhenHeldFinishesEndAsync();
+            await watch.WhenNodeFinishesEndAsync();
 
             tries.ShouldBe(look);
             L("render").State.ShouldBe(LegState.Flying);
@@ -302,7 +302,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         }
 
         await watch.LookAsync(Ct);
-        await watch.WhenHeldFinishesEndAsync();
+        await watch.WhenNodeFinishesEndAsync();
 
         tries.ShouldBe(3);
         L("render").State.ShouldBe(LegState.Done);
@@ -320,7 +320,7 @@ public sealed class HeldFinishTests : LegCommanderTestsBase
         var watch = WatchAnswering(c => _state.Complete(c, "gh could not read tianwen's PR: API rate limit already exceeded", RefusalWays.RateLimited, rateLimitResetAt: reset));
 
         await watch.LookAsync(Ct);
-        await watch.WhenHeldFinishesEndAsync();
+        await watch.WhenNodeFinishesEndAsync();
 
         L("render").State.ShouldBe(LegState.Flying);
         L("render").HeldFinish.ShouldNotBeNull().Until.ShouldBe(reset);

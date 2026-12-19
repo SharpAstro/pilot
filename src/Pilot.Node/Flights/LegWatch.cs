@@ -54,6 +54,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// <summary>The Handled line of a worker read idle while the wait an investigator settled still holds: it is neither nudged nor rung (PIL1981).</summary>
     public const string SettledWaitHeld = "worker-wait-settled";
 
+    /// <summary>The tail of the Idle ring's title when the node could not tell a worker how its check rerun ended; the Failed case reads it to ring once.</summary>
+    private const string CheckEndNotToldTitle = "its worker cannot be told its checks ended";
+
+    /// <summary>The tail of the Idle ring's title when the node could not tell a worker its held finish was refused.</summary>
+    private const string HeldFinishNotToldTitle = "its worker cannot be told its held finish was refused";
+
     /// <summary>A worker whose session failed: rings, since nothing the node may do brings it back but a say or a fresh worker.</summary>
     public const string Failed = "worker-failed";
 
@@ -372,6 +378,29 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                         $"{asks}; the worker cannot go on until it is answered in its own session ({PlaneState(leg)})", worker, cause: WaitCause(worker, asks));
                     break;
                 case SessionState.Failed:
+                    // A worker that died while its finish is the node's to run, or while work of its own is open, is not failed in a way that
+                    // needs a person (#1903): the same one test as for a waiting worker, and the node's own finish run counts too.
+                    if (_resuming.ContainsKey(subject))
+                    {
+                        state.CloseCardsAbout(subject, "the node runs its finish", Failed);
+                        break;
+                    }
+                    if (WaitsOnOwnWork(leg, worker) is var failedOwn && failedOwn != OwnWait.None)
+                    {
+                        state.CloseCardsAbout(subject, $"it waits on its own work, not on you ({DescribeOwnWait(failedOwn)})", Failed);
+                        break;
+                    }
+                    // Spoken to just now (a recheck outcome, a wait's wake, a held finish's refusal): the say resumes it, and it is judged
+                    // again past the grace. When that tell failed and rang by itself, no second card is raised beside it.
+                    if (_wokenAt.TryGetValue(workerJob, out var toldAt) && now - toldAt < IdleGrace)
+                    {
+                        break;
+                    }
+                    if (state.Cards().Any(c => c.State == CardState.Open && c.Kind == Idle && c.Subject == subject
+                        && (c.Title.EndsWith(CheckEndNotToldTitle, StringComparison.Ordinal) || c.Title.EndsWith(HeldFinishNotToldTitle, StringComparison.Ordinal))))
+                    {
+                        break;
+                    }
                     await NotePlaneAsync(leg, cancellationToken, Failed);
                     Ring(leg, Failed, worker.ApiError is { } why ? $"{Name(leg)}'s worker failed: the API said {why}" : $"{Name(leg)}'s worker failed with {PlaneState(leg)}",
                         $"its session is in a failed state and the leg is not finished ({PlaneState(leg)}), which the node cannot cure by itself", worker);
@@ -472,7 +501,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         {
             if (_resuming.TryAdd(Subject(leg), 0))
             {
-                _ = Task.Run(() => ResumeFinishAsync(leg, cancellationToken), CancellationToken.None);
+                state.CloseCardsAbout(Subject(leg), "the node runs the finish its worker asked for", Failed);
+                var resume = Task.Run(() => ResumeFinishAsync(leg, cancellationToken), CancellationToken.None);
+                lock (_heldRuns)
+                {
+                    _heldRuns.Add(resume);
+                }
             }
         }
         // A Done leg is told only the word of the node's own finish (ResumeFinishAsync), kept on the leg until told so a node that stops
@@ -500,7 +534,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             // A worker whose leg is done is on its way out: no ring that it could not be told.
             if (!result.Ok && leg.State == LegState.Flying)
             {
-                Ring(leg, Idle, $"{leg.Flight} is stuck: its worker cannot be told its checks ended", $"the node tried to tell it how the check rerun ended: {result.Error ?? "no reason given"}");
+                Ring(leg, Idle, $"{leg.Flight} is stuck: {CheckEndNotToldTitle}", $"the node tried to tell it how the check rerun ended: {result.Error ?? "no reason given"}");
             }
         }
     }
@@ -525,6 +559,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         {
             if (!OnHold(leg.Flight) && _resuming.TryAdd(Subject(leg), 0))
             {
+                state.CloseCardsAbout(Subject(leg), "the node runs the finish its worker asked for", Failed);
                 var run = Task.Run(() => RunHeldFinishAsync(leg, cancellationToken), CancellationToken.None);
                 lock (_heldRuns)
                 {
@@ -534,11 +569,11 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         }
     }
 
-    // The detached runs of held finishes, so a caller can await their end instead of polling for it.
+    // The detached runs of the node's own finishes (held and resumed), so a caller can await their end instead of polling for it.
     private readonly List<Task> _heldRuns = [];
 
-    /// <summary>Completes once every held finish started so far has ended (each run catches its own failures, so this never throws).</summary>
-    public async Task WhenHeldFinishesEndAsync()
+    /// <summary>Completes once every finish the node runs itself, started so far has ended (each run catches its own failures, so this never throws).</summary>
+    public async Task WhenNodeFinishesEndAsync()
     {
         while (true)
         {
@@ -616,7 +651,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 var told = await SayAsync(job, $"Your `leg finish done` was held for GitHub's pause, and the node ran it itself once the pause was over, but it was refused: {result.Error ?? "no reason given"}. Fix what it says, then run `leg finish done` again.", cancellationToken);
                 if (!told.Ok)
                 {
-                    Ring(now, Idle, $"{now.Flight} is stuck: its worker cannot be told its held finish was refused", $"the node tried to tell it: {told.Error ?? "no reason given"}");
+                    Ring(now, Idle, $"{now.Flight} is stuck: {HeldFinishNotToldTitle}", $"the node tried to tell it: {told.Error ?? "no reason given"}");
                 }
             }
         }
@@ -1339,20 +1374,23 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     private static bool AsksThePerson(SessionRow worker) =>
         worker.WaitingFor?.Contains('?') == true || worker.Asking is not null || worker.WaitingFor == SessionStates.BlockedWaitingFor;
 
+    /// <summary>The words for what a worker waits on, used in the outcome of the card closed for it.</summary>
+    private static string DescribeOwnWait(OwnWait wait) => wait switch
+    {
+        OwnWait.Recorded => "a wait it recorded",
+        OwnWait.Recheck => "its leg's check rerun",
+        OwnWait.HeldFinish => "its finish, which the node runs once GitHub's pause is over",
+        OwnWait.CheckJob => "its leg's check job",
+        _ => "a job of its own or of its leg",
+    };
+
     /// <summary>
     /// A waiting worker that waits on its own work: an open Waiting card of the leg closes saying so, and a job of its own raises the
     /// same once-only Handled line as for an idle worker.
     /// </summary>
     private void NoteWaitingOnOwnWork(LegRow leg, OwnWait wait)
     {
-        var what = wait switch
-        {
-            OwnWait.Recorded => "a wait it recorded",
-            OwnWait.Recheck => "its leg's check rerun",
-            OwnWait.HeldFinish => "its finish, which the node runs once GitHub's pause is over",
-            OwnWait.CheckJob => "its leg's check job",
-            _ => "a job of its own or of its leg",
-        };
+        var what = DescribeOwnWait(wait);
         state.CloseCardsAbout(Subject(leg), $"it waits on its own work, not on you ({what})", Waiting);
         if (wait == OwnWait.OwnJob && leg.WorkerJob is { } ownJob && _ownJobNoted.Add(ownJob))
         {
@@ -1370,7 +1408,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// </summary>
     internal IdleCause ClassifyIdle(LegRow leg, SessionRow worker)
     {
-        if (OwnJobsWait(worker, leg).Open || HasBackgroundTask(worker))
+        if (OwnJobWait.Of(state, worker, leg, failedCounts: true).Open || HasBackgroundTask(worker))
         {
             return IdleCause.OwnJob;
         }

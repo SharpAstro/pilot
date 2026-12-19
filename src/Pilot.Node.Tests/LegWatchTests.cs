@@ -44,7 +44,158 @@ public sealed class LegWatchTests
     private Task<CommandResult> Run(CommandRequest command, CancellationToken cancellationToken)
     {
         _said.Add(command);
+        if (command.Verb == Verbs.FinishLeg)
+        {
+            // The node's own finish for a worker: it records the leg Done, or is refused in words of its own, apart from the say's refusal.
+            if (_refuseFinish is null)
+            {
+                _state.PutLeg(_state.Legs("TIA1").Single() with { State = LegState.Done });
+            }
+            return Task.FromResult(_state.Complete(command, _refuseFinish));
+        }
         return Task.FromResult(_state.Complete(command, _refuse));
+    }
+
+    /// <summary>Why the node's own finish is refused; null to record the leg Done.</summary>
+    private string? _refuseFinish;
+
+    private void FailedWithResumeMark() =>
+        _state.PutLeg(_state.Legs("TIA1").Single() with
+        {
+            Recheck = new LegRecheck { Check = "dotnet test", Since = Start, By = "du1-tia1-parser", Report = "all done", Resume = true },
+        });
+
+    private CardRow[] FailedCards() => [.. Open().Where(c => c.Kind == LegWatch.Failed)];
+
+    // ---- a worker that died while the node runs its finish, or while work of its own is open, rings nothing (#1903) ----
+
+    [Fact]
+    public async Task AFailedWorkerWhoseFinishTheNodeRunsRingsNothingAndStaysQuietOnceTheLegIsDone()
+    {
+        Worker(SessionState.Failed);
+        FailedWithResumeMark();
+
+        await _watch.LookAsync(Ct);
+        await _watch.WhenNodeFinishesEndAsync();
+
+        Open().ShouldBeEmpty();
+        _state.Legs("TIA1").Single().State.ShouldBe(LegState.Done);
+
+        _time.Advance(TimeSpan.FromMinutes(10));
+        await _watch.LookAsync(Ct);
+        Open().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFailedWorkerWhoseFinishTheNodeRunsIsToldOnceItIsRefusedAndASayRefusedTooLeavesExactlyOneRing()
+    {
+        Worker(SessionState.Failed);
+        _refuseFinish = "the check failed";
+        FailedWithResumeMark();
+
+        await _watch.LookAsync(Ct);
+        await _watch.WhenNodeFinishesEndAsync();
+        Open().ShouldBeEmpty();
+
+        await _watch.LookAsync(Ct);
+        var say = _said.Single(c => c.Verb == Verbs.Say);
+        say.Args[0].ShouldContain("the check failed");
+        Open().ShouldBeEmpty();
+
+        // The say refused too: the one ring of the tell, and no Failed card beside it, at once or past the grace.
+        _said.Clear();
+        _refuse = "no such session";
+        _time.Advance(TimeSpan.FromMinutes(10));
+        FailedWithResumeMark();
+        await _watch.LookAsync(Ct);
+        await _watch.WhenNodeFinishesEndAsync();
+        await _watch.LookAsync(Ct);
+        Open().ShouldHaveSingleItem().Title.ShouldContain("cannot be told its checks ended");
+
+        _time.Advance(TimeSpan.FromMinutes(10));
+        await _watch.LookAsync(Ct);
+        Open().ShouldHaveSingleItem().Title.ShouldContain("cannot be told its checks ended");
+    }
+
+    [Fact]
+    public async Task AFailedWorkerWithAHeldFinishRingsNothing()
+    {
+        Worker(SessionState.Failed);
+        _state.PutLeg(_state.Legs("TIA1").Single() with { HeldFinish = new HeldFinish { By = "du1-tia1-parser", Since = Start, Until = Start.AddHours(1) } });
+
+        await _watch.LookAsync(Ct);
+
+        Open().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(JobState.Queued)]
+    [InlineData(JobState.Running)]
+    public async Task AFailedWorkerWithAJobOfItsOwnRingsNothing(JobState jobState)
+    {
+        Worker(SessionState.Failed);
+        _state.PutJob(new JobRow
+        {
+            Id = "j40", Command = "dotnet build", Cwd = "/work/tia1", Kind = JobKind.Run, State = jobState, Owner = "a1b2c3d4", OwnerName = "du1-tia1-parser",
+            LogPath = "/tmp/j40.log", Timeout = TimeSpan.FromMinutes(30), StartedAt = Start,
+        });
+
+        await _watch.LookAsync(Ct);
+
+        Open().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFailedWorkerWithARecordedWaitRingsNothing()
+    {
+        Worker(SessionState.Failed);
+        _state.PutLeg(_state.Legs("TIA1").Single() with { Wait = new LegWait { Path = Path.Combine(Path.GetTempPath(), "pil1903-never-" + Guid.NewGuid().ToString("N")), Since = Start } });
+
+        await _watch.LookAsync(Ct);
+
+        Open().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFailedWorkerWithACheckJobOfItsLegAndNoOwnerRingsNothing()
+    {
+        Worker(SessionState.Failed);
+        _state.PutJob(new JobRow
+        {
+            Id = "j41", Command = "dotnet test", Cwd = "/work/tia1", Kind = JobKind.Check, State = JobState.Running, Flight = "TIA1", Leg = "parser",
+            LogPath = "/tmp/j41.log", Timeout = TimeSpan.FromMinutes(30), StartedAt = Start,
+        });
+
+        await _watch.LookAsync(Ct);
+
+        Open().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFailedCardRaisedBeforeTheNodeTakesTheFinishUpIsClosedOnTheLookThatTakesItUp()
+    {
+        Worker(SessionState.Failed);
+        await _watch.LookAsync(Ct);
+        var card = FailedCards().ShouldHaveSingleItem();
+
+        FailedWithResumeMark();
+        await _watch.LookAsync(Ct);
+        await _watch.WhenNodeFinishesEndAsync();
+
+        FailedCards().ShouldBeEmpty();
+        var closed = _state.Cards().Single(c => c.Id == card.Id);
+        closed.State.ShouldBe(CardState.Closed);
+        closed.Outcome.ShouldNotBeNull().ShouldContain("the node runs the finish");
+    }
+
+    [Fact]
+    public async Task AFailedWorkerWithNoFinishWaitOrJobOfItsOwnRingsAsBefore()
+    {
+        Worker(SessionState.Failed);
+
+        await _watch.LookAsync(Ct);
+
+        FailedCards().ShouldHaveSingleItem();
     }
 
     [Fact]
