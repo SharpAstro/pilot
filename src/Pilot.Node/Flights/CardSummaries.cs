@@ -145,6 +145,7 @@ public static partial class CardSummaries
             Watchtower.PushUnsentKind => "The watchtower asked Claude Code to push to your phone and Claude Code did not send it; the detail has its words and the push. Nothing to do unless you want pushes: then switch Remote Control on.",
             LegCommander.PushDivergedKind => $"{what} was not pushed because the remote branch holds commits the plane lacks. Merge origin's branch into the plane by hand, then push again.",
             LegCommander.OutsideReviewUnavailable => $"The outside review of {what}'s PR never reached a model (a spend limit or a refused token), so it is not a failure of the PR: nothing was sent back or counted. The node runs it again once after the reset; nothing to do.",
+            LegCommander.NetworkRerunKind => $"The checks of {what}'s PR failed on a network error in a setup step, not on its code, so the node ran the failed run again once. Nothing was sent back or filed; nothing to do.",
             LegCommander.MergeTakenBackKind => $"The merge of {what}'s PR was taken back because a new leg was planned. The merge is offered again once the new leg is done and a fresh review passes; nothing to do.",
             "planner-ended" => $"The planner of {what} was ended once its first leg flew, so it no longer holds an Opus slot. Nothing to do; a later plan starts a fresh one.",
             LegCommander.DuplicatePlannerEnded => $"{what} had a second live planner; the node kept one and ended the extra, which would only have sat idle holding a planner place. Nothing to do.",

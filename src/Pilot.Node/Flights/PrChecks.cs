@@ -621,6 +621,11 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 {
                     continue;
                 }
+                if (await legs.NetworkRerunAsync(flight, number, CommitRefs.Short(pr.Head), cancellationToken))
+                {
+                    // A network error in a setup step is run again once, never sent round or investigated (pilot #1992).
+                    continue;
+                }
                 var failure = await InvestigateAsync(flight, number, pr.Head, FailureWhere.Ci, mergeGroup: false, cancellationToken);
                 if (failure.Held || await RerunningAsync(flight, number, pr.Head, failure, cancellationToken))
                 {
