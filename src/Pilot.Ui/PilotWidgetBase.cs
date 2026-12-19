@@ -28,6 +28,18 @@ internal abstract class PilotWidgetBase<TSurface> : PixelWidgetBase<TSurface>
         {
             base.FontPath = value;
             Ui.BoldFontPath = BoldFaceOf(value);
+            FontFallback = WindowFonts.Resolver(value, EmojiFontPath);
+        }
+    }
+
+    /// <summary>The emoji face, kept with <see cref="FontPath"/> as the one fallback resolver of the window's faces (<see cref="WindowFonts"/>), so a view built alone draws as in the window.</summary>
+    public override string? EmojiFontPath
+    {
+        get => base.EmojiFontPath;
+        set
+        {
+            base.EmojiFontPath = value;
+            FontFallback = WindowFonts.Resolver(FontPath, value);
         }
     }
 
