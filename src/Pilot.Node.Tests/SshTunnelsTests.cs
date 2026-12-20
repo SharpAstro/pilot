@@ -225,7 +225,7 @@ public sealed class SshTunnelsTests : IDisposable
         await keeper.StartAsync(stopping.Token);
         try
         {
-            await wake.Subscribed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await wake.Subscribed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
             wake.OnWake.ShouldNotBeNull();
         }
         finally
