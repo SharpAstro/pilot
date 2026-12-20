@@ -1355,7 +1355,7 @@ chrome.LinkRepos();
 chrome.LinkPullRequests();
 // The Fleet page's "N waiting on you" opens those sessions on the Sessions page.
 chrome.LinkFleet();
-chrome.Repos.OnOpen = location => OpenAway(location, () => chrome.SayFolderMissed(location));
+chrome.Repos.OnOpen = location => OpenAway(location, () => chrome.SayOpenMissed(location));
 chrome.PullRequests.OnOpen = location => OpenAway(location);
 // The pages, built off the render thread: every node's rows merged, filtered and ordered, the Fleet page's summaries, and
 // the five-second look at who is in the fleet (a file read and the LAN). Each frame built them all, under each feed's lock,

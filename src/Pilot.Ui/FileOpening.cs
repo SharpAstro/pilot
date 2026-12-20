@@ -20,6 +20,13 @@ internal static class FileOpening
     /// <summary>The words over a toast about a folder (a plane's) that did not open.</summary>
     public const string FolderTitle = "That folder did not open";
 
+    /// <summary>The words over a toast about a web link (a PR's, from the same opener as a plane's folder) that did not open.</summary>
+    public const string LinkTitle = "That link did not open";
+
+    /// <summary>The words over a toast about <paramref name="location"/> that did not open: a link's for an http(s) URL, a folder's otherwise.</summary>
+    public static string MissedTitle(string location) =>
+        Uri.TryCreate(location, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) ? LinkTitle : FolderTitle;
+
     /// <summary>Opens the file on this machine, with its real disk and editor.</summary>
     public static string? Open(FileRequest request) => Open(request, File.Exists, EditorOpen.Choose, EditorOpen.Start);
 

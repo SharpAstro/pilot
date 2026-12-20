@@ -1145,8 +1145,11 @@ internal sealed class PilotChrome<TSurface>
     /// <summary>Says <paramref name="said"/> in a toast, as a missed link is said; callable from any thread, posted at the next <see cref="ObserveEvents"/>.</summary>
     internal void SayFile(string said) => _fileSays.Enqueue((FileOpening.Title, said));
 
-    /// <summary>Says in a toast that the folder at <paramref name="path"/> (a plane's, from the Repos page) did not open; callable from any thread, as <see cref="SayFile"/>.</summary>
-    internal void SayFolderMissed(string path) => _fileSays.Enqueue((FileOpening.FolderTitle, $"{path} did not open."));
+    /// <summary>
+    /// Says in a toast that <paramref name="location"/> (a plane's folder or a PR's link, from the Repos page's one opener) did not open, titled by
+    /// <see cref="FileOpening.MissedTitle"/>; callable from any thread, as <see cref="SayFile"/>.
+    /// </summary>
+    internal void SayOpenMissed(string location) => _fileSays.Enqueue((FileOpening.MissedTitle(location), $"{location} did not open."));
 
     private void PostFileSays(DateTimeOffset now)
     {

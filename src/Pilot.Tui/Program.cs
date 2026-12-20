@@ -571,7 +571,7 @@ repos.OnOpen = location =>
 {
     if (!DashboardCommands.Open(location))
     {
-        chrome.SayFolderMissed(location);
+        chrome.SayOpenMissed(location);
     }
 };
 pullRequests.OnOpen = location => DashboardCommands.Open(location);

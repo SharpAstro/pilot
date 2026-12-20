@@ -160,18 +160,20 @@ public sealed class PlaneLinkTests
     }
 
     [Fact]
-    public void ALinkTakesItsRowsPlaceWhenHovered()
+    public void HoveringALinkLeavesEveryOtherTextAndClickableRegionWhereItWas()
     {
         using var renderer = new RgbaImageRenderer(1600, 500);
         var (chrome, screen, _) = Open(renderer);
         var before = Arranged(chrome, screen, renderer, 1600f).Select(a => (a.Node.GetType(), a.Bounds)).ToList();
+        var regions = Regions(chrome).Select(r => (r.X, r.Y, r.Width, r.Height)).ToList();
         var at = Link(chrome, screen, "pil1").ShouldNotBeNull();
 
         chrome.Repos.Pointer = (at.X + at.Width / 2f, at.Y + at.Height / 2f);
         Draw(chrome, screen, 1600f, 500f);
-        var after = Arranged(chrome, screen, renderer, 1600f).Select(a => (a.Node.GetType(), a.Bounds)).ToList();
 
-        after.ShouldBe(before);
+        // The regions are the hovered draw's own, read from what the renderer painted: Arranged builds a fresh tree, blind to the pointer.
+        Regions(chrome).Select(r => (r.X, r.Y, r.Width, r.Height)).ToList().ShouldBe(regions);
+        Arranged(chrome, screen, renderer, 1600f).Select(a => (a.Node.GetType(), a.Bounds)).ToList().ShouldBe(before);
     }
 
     [Fact]
@@ -183,6 +185,15 @@ public sealed class PlaneLinkTests
         var arranged = Arranged(chrome, screen, renderer, 760f);
         arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain($"Open /r/orbit/.claude/worktrees/{LongName} in the file manager");
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+        FlightPlaneLinkTests.CutWithItsMarkShowing(arranged, new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f), LongName, 760f);
+    }
+
+    [Fact]
+    public void AMissedOpenIsTitledAsALinkForAWebAddressAndAsAFolderOtherwise()
+    {
+        FileOpening.MissedTitle("https://github.com/example-org/orbit/pull/7").ShouldBe(FileOpening.LinkTitle);
+        FileOpening.MissedTitle(Here).ShouldBe(FileOpening.FolderTitle);
+        FileOpening.MissedTitle(@"C:\r\orbit\.claude\worktrees\pil1").ShouldBe(FileOpening.FolderTitle);
     }
 
     [Fact]

@@ -45,7 +45,14 @@ internal static class PlaneLink
         {
             return links.OnLink(Layout.Builder.Text(text, size, dim).WithTooltip(ElsewhereTip(node, path)), path, PlaneLink.CopyPathLabel);
         }
-        var link = Layout.Builder.Text(text + Followable.Away, size, color).BgHover(hover)
+        // The ↗ in a cell of its own after the name, as the Pull requests page's repo header has it: a long name is cut to an ellipsis and the mark
+        // still shows; appended to the text, the cut took it too. Both cells are content-capped, so a short name's link is no wider than it.
+        var link = Layout.Builder.HStack(
+                Layout.Builder.Text(text, size, color).WStarUpToContent().HStar(),
+                Layout.Builder.Text(Followable.Away.Trim(), size, color).WAuto().HStar())
+            .WithGap(2f)
+            .WStarUpToContent()
+            .BgHover(hover)
             .Follows(new HitResult.ButtonHit(action), _ => open(path))
             .WithTooltip($"Open {path} in the file manager");
         return links.OnLink(link, path, PlaneLink.CopyPathLabel);

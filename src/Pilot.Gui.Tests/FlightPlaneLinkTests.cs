@@ -223,6 +223,25 @@ public sealed class FlightPlaneLinkTests
             var arranged = page.Arranged();
             arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain($"Open /r/tianwen/.claude/worktrees/{LongName} in the file manager");
             TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+            CutWithItsMarkShowing(arranged, new PixelMeasureContext<RgbaImage>(page.Renderer, SessionsCapture.FontPath, 1f), LongName, 760f);
+        }
+    }
+
+    /// <summary>
+    /// Each text naming <paramref name="name"/> is arranged narrower than it measures, so the renderer ends it in an ellipsis, and the link's ↗ stands
+    /// in its own cell right after it, whole and inside the page: the cut takes the name, never the mark.
+    /// </summary>
+    internal static void CutWithItsMarkShowing(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> arranged, Layout.IMeasureContext<float> measure, string name, float width)
+    {
+        var texts = arranged.Select(a => (a.Bounds, Text: a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } ? t : null))
+            .Where(x => x.Text is not null).Select(x => (x.Bounds, Text: x.Text ?? throw new InvalidOperationException("a text leaf with no text"))).ToList();
+        var cut = texts.Where(t => t.Text.Value.Contains(name, StringComparison.Ordinal)).ToList();
+        cut.ShouldNotBeEmpty();
+        foreach (var (bounds, text) in cut)
+        {
+            measure.MeasureText(text.Value.AsSpan(), text.FontSize).Width.ShouldBeGreaterThan(bounds.Width, "a name too long for its room is cut, the renderer's ellipsis ending it");
+            texts.ShouldContain(t => t.Text.Value == "↗" && t.Bounds.X >= bounds.X + bounds.Width - 0.5f && t.Bounds.X <= bounds.X + bounds.Width + 6f
+                && t.Bounds.Width > 0f && t.Bounds.X + t.Bounds.Width <= width + 0.5f && Math.Abs(t.Bounds.Y - bounds.Y) < 1f, "the ↗ shows after the cut name");
         }
     }
 }
