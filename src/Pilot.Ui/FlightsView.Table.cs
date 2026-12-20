@@ -294,9 +294,9 @@ internal sealed partial class FlightsView<TSurface>
             // Body, not Dim: Dim is under 4.5:1 on a selected row in night. Opened on the first line, the ETA on the second (the row's existing two-line grid); the whole text with the ETA's basis on hover.
             (line.EtaText is { } eta
                 ? Layout.Builder.VStack(
-                    Layout.Builder.Text(line.OpenedText, 12f, Body).RowH(22f),
-                    Layout.Builder.Text(eta, 11f, Body).RowH(18f))
-                : ListTable.Top(Layout.Builder.Text(line.OpenedText, 12f, Body))).WithTooltip(line.WhenTip),
+                    Layout.Builder.Text(line.OpenedText, 12f, WhenColor(P)).RowH(22f),
+                    Layout.Builder.Text(eta, 11f, WhenColor(P)).RowH(18f))
+                : ListTable.Top(Layout.Builder.Text(line.OpenedText, 12f, WhenColor(P)))).WithTooltip(line.WhenTip),
             line.TokensText is { } spent
                 ? Layout.Builder.VStack(
                     Layout.Builder.Text(line.Sessions, 13f, landed ? Dim : Body).RowH(22f),

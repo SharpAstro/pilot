@@ -63,6 +63,8 @@ public sealed class FlightEtaCaptureTests
     [Theory]
     [InlineData(600, false, "list")]
     [InlineData(1280, false, "list")]
+    [InlineData(1900, false, "list")]
+    [InlineData(1900, true, "list")]
     [InlineData(600, true, "list")]
     [InlineData(1280, true, "list")]
     [InlineData(600, false, "page")]
@@ -76,9 +78,10 @@ public sealed class FlightEtaCaptureTests
             return;
         }
         var height = 760;
+        var dpi = width == 1900 ? 1.25f : 1f;
         var renderer = new RgbaImageRenderer((uint)width, (uint)height);
         using var _r = renderer;
-        var view = new FlightsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, EmojiFontPath = FontResolver.ResolveEmojiFont(), Mode = FlightsViewMode.List, Night = new NightSwitch { On = night } };
+        var view = new FlightsView<RgbaImage>(renderer) { DpiScale = dpi, FontPath = SessionsCapture.FontPath, EmojiFontPath = FontResolver.ResolveEmojiFont(), Mode = FlightsViewMode.List, Night = new NightSwitch { On = night } };
         var screen = new FlightsScreen(FlightEtaWorld.Lines(), "test", FlightEtaWorld.Now);
         var rect = new RectF32(0, 0, width, height);
         view.Render(screen, rect);
@@ -219,11 +222,20 @@ public sealed class FlightEtaViewTests
     [Fact]
     public void AnUnchangedRowBuildsNothingAndTheEtaWordsChangeAtMostOncePerMinute()
     {
-        var a = Of("WHN001");
+        using var renderer = new RgbaImageRenderer(1900, 800);
+        var view = View(renderer);
         var (flights, legs) = FlightEtaWorld.World();
+        FlightsScreen ScreenAt(TimeSpan later) => new(FlightLine.Build(flights, [], FlightEtaWorld.Now + later, legs).ToArray(), "test", FlightEtaWorld.Now + later);
+        var bounds = new RectF32(0, 0, 1900, 800);
+        view.Render(ScreenAt(TimeSpan.Zero), bounds);
+        var builds = view.RowBuilds;
+        view.Render(ScreenAt(TimeSpan.Zero), bounds);
+        view.RowBuilds.ShouldBe(builds, "the same flights drawn again build no row again: the key reads the When words, which are a pure function of the line");
+
+        var a = Of("WHN001");
         FlightLine At(TimeSpan later) => FlightLine.Build(flights, [], FlightEtaWorld.Now + later, legs).Single(l => l.Code == "WHN001");
-        At(TimeSpan.FromSeconds(10)).WhenTip.ShouldBe(a.WhenTip.Replace(a.EtaLine ?? "", At(TimeSpan.FromSeconds(10)).EtaLine ?? ""));
         At(TimeSpan.FromSeconds(10)).EtaText.ShouldBe(a.EtaText);
+        At(TimeSpan.FromSeconds(10)).WhenTip.ShouldBe(a.WhenTip);
     }
 
     [Theory]
@@ -242,7 +254,8 @@ public sealed class FlightEtaViewTests
     {
         foreach (var (name, p) in new[] { ("standard", Palette.Standard), ("night", Palette.Night) })
         {
-            foreach (var (bg, on) in new[] { (p.Ground, p.Body), (p.RowAltBg, p.Body), (p.RowFocusBg, p.Body), (p.RowFocusHoverBg, p.Body), (p.RowHoverBg, p.Body), (p.FailedBg, p.Body), (p.FailedFocusBg, p.Body) })
+            var when = FlightsView<RgbaImage>.WhenColor(p);
+            foreach (var (bg, on) in new[] { (p.Ground, when), (p.RowAltBg, when), (p.RowFocusBg, when), (p.RowFocusHoverBg, when), (p.RowHoverBg, when), (p.FailedBg, when), (p.FailedFocusBg, when) })
             {
                 // Night is red on black only (no green or blue, to keep the eye dark-adapted), so its Body, the colour of every other row text, is 2.5:1 on black
                 // and cannot reach 4.5:1 without leaving the palette; on the dark red selected row it is 2.15:1. The When texts use that same Body,

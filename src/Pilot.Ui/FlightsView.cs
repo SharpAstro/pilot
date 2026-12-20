@@ -32,8 +32,10 @@ internal sealed partial class FlightsView<TSurface>(Renderer<TSurface> renderer)
     private const float StateMin = 64f;
     private const float NodeMin = 40f;
     private const float BranchWidth = 150f;
-    // "opened Sat 19 Dec 11:00" at 13 pt on the first line, "ETA 16:40" at 11 pt under it; dropped on a narrow window as Repo and Branch are.
+    // "opened Sat 19 Dec 11:00" at 12 pt on the first line, "ETA 16:40" at 11 pt under it; dropped on a narrow window as Repo and Branch are.
     private const float WhenWidth = 170f;
+    /// <summary>The colour of the When cell's texts: one source for the row and the contrast test. Body, not Dim: Dim is under 4.5:1 on a selected night row.</summary>
+    internal static RGBAColor32 WhenColor(Palette palette) => palette.Body;
     private const float LegsWidth = 170f;
     private const float SessionsWidth = 170f;
     private const float NodeWidth = 64f;
