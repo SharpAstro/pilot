@@ -478,7 +478,7 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
             }
             var temp = path + ".tmp";
             File.WriteAllBytes(temp, stream.ToArray());
-            File.Move(temp, path, overwrite: true);
+            AtomicFile.Replace(temp, path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
