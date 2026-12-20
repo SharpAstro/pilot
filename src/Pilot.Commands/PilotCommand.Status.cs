@@ -197,6 +197,7 @@ public static partial class PilotCommand
             var level = flight.HasPriorityField && flight.IssuePriority is { } set ? $", priority {IssuePriorities.Name(set).ToLowerInvariant()}" : "";
             text.AppendLine($"{flight.Code}  {flight.Title ?? flight.Item.Noun}  ({flight.Repo} {flight.Item.Display}, {state}{level})");
             text.AppendLine($"  plane {flight.Worktree} on {flight.Branch}{(flight.PullRequestUrl is { } url ? $", PR {url}" : "")}{(FlightWaiting.BranchText(flight) is { } branchText ? $"; {branchText}" : "")}");
+            var asOf = now ?? DateTimeOffset.UtcNow;
             if (flight.Placement is { } placement)
             {
                 text.AppendLine($"  {placement.Text}");
@@ -204,6 +205,11 @@ public static partial class PilotCommand
             if (flight.Doing is { } doing)
             {
                 text.AppendLine($"  {DoingText.Line(doing, zone, now)}");
+            }
+            text.AppendLine($"  {FlightEtas.Opened(flight, asOf, zone)}");
+            if (FlightEtas.LineOf(flight, snapshot.Legs, asOf, zone) is { } etaLine)
+            {
+                text.AppendLine($"  {etaLine}");
             }
             foreach (var followUp in flight.RepoFollowUps)
             {
@@ -213,7 +219,7 @@ public static partial class PilotCommand
             {
                 var steps = leg.Checklist.Length == 0 ? "" : $", {leg.Checklist.Count(i => i.Done)}/{leg.Checklist.Length} steps";
                 var goArounds = (leg.GoArounds > 0 ? $", go-around {leg.GoArounds}" : "") + (Verbs.AttemptOf(leg) is { } attempt ? $", {attempt}" : "");
-                text.AppendLine($"  {leg.Order}. {leg.Name}: {FlightWaiting.LegState(leg)}{steps}{goArounds}{(leg.Worker is { } w && leg.State == LegState.Flying ? $", worker {w}" : "")}");
+                text.AppendLine($"  {leg.Order}. {leg.Name}: {FlightWaiting.LegState(leg)}{steps}{goArounds}{(leg.Worker is { } w && leg.State == LegState.Flying ? $", worker {w}" : "")}{(FlightEtas.LegTimes(leg, asOf, zone) is { } times ? $", {times}" : "")}");
                 if (CheckSides.Words(leg) is { } side)
                 {
                     text.AppendLine($"     check side: {side}{(leg.CheckUrl is { } runUrl ? $" {runUrl}" : "")}");
