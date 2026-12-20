@@ -68,6 +68,29 @@ public sealed class LongJobRingTests : JobTestsBase
     }
 
     [Fact]
+    public async Task AJobAwakeTenMinutesAndAsleepTwoHoursRaisesNoCard()
+    {
+        UseFake();
+        var (jobs, clock, _, gone) = Idle();
+        var sleep = new SleepClock(_state, clock);
+        jobs.Sleep = sleep;
+        var first = Hand(jobs, "stack M42");
+        var second = Hand(jobs, "later");
+        sleep.Observe();
+        clock.Advance(TimeSpan.FromMinutes(10));
+        sleep.Observe();
+        // The machine sleeps two hours, and nobody looks at the sleep clock after it: the dispatch has to count the span itself (#1889).
+        clock.Advance(TimeSpan.FromHours(2));
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+
+        _state.Jobs().Single(j => j.Id == first).SleptFor.ShouldBeGreaterThan(TimeSpan.FromHours(1.9));
+        _state.Jobs().Single(j => j.Id == second).State.ShouldBe(JobState.Queued);
+        LongCards(openOnly: false).ShouldBeEmpty("a job awake ten minutes has not held its slot past the window");
+        await gone(first);
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TheRingStatesTheReadingAndTheTimeLeftAtItsRate()
     {
         var card = await RingWith(new JobProgress { Done = 100, Total = 400, Unit = "frames", MovedAt = DateTimeOffset.UnixEpoch });

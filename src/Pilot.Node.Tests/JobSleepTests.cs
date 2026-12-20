@@ -15,16 +15,22 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
     private async Task<(JobRunner Jobs, Clock Clock, SleepClock Sleep, string Id)> Running()
     {
         UseFake();
-        var (jobs, clock, _, gone) = Idle(cpuRead: NoteLook);
+        var (jobs, clock, cpu, gone) = Idle(cpuRead: NoteLook);
         _gone = gone;
+        _cpu = cpu;
         var sleep = new SleepClock(_state, clock) { Tick = TimeSpan.FromHours(1) };
         jobs.Sleep = sleep;
+        // A job stopped on wake ends LookAgain at once (false), not at its two-minute ceiling.
+        jobs.BeforeEndedRow = ended => NoteEnded(ended.Id, clock.GetUtcNow());
         Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
         var id = HandTimed(jobs, "dotnet build", (int)TwoHours.TotalSeconds);
         (await LookAgain(jobs, clock, id)).ShouldBeTrue("the job ended before its watch looked at it");
         sleep.Observe();
         return (jobs, clock, sleep, id);
     }
+
+    // The CPU time each job's tree has used, as the runner reads it at each look.
+    private Dictionary<string, TimeSpan> _cpu = [];
 
     // Ends a held job as the other job tests do, so the stop at the end of a test has nothing running to wait for.
     private Func<string, Task>? _gone;
@@ -43,8 +49,8 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
         // Nobody observes the clock after the jump: the job loop has to record the span itself, or it is killed on wake.
         clock.Advance(TimeSpan.FromHours(3));
         (await LookAgain(jobs, clock, id)).ShouldBeTrue("the job was stopped on wake");
-        // The loop's look is what records the span here (the cpu look it was waited on comes first in its pass, and it then waits on the fake
-        // clock for its next pass), so each wait steps the clock a second to wake it, and the credit is the span plus those seconds.
+        // The loop's look is what records the span here, right before its cpu look or its timeout read; the wait still steps the clock
+        // a second at a time should a pass come later, so the credit may be the span plus those seconds.
         await When(() =>
         {
             clock.Advance(TimeSpan.FromSeconds(1));
@@ -149,6 +155,33 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
         }, "the job loop did not record the span itself");
         Row(row.Id).SleptFor.ShouldBeInRange(TwoHours, TwoHours + TimeSpan.FromMinutes(1));
         await gone(row.Id);
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TheCpuAverageAcrossASleepIsTakenOverTheAwakeTimeOnly()
+    {
+        var (jobs, clock, sleep, id) = await Running();
+        // One core all along while awake: the tree's CPU time grows with the awake time, and not at all while the machine sleeps.
+        _cpu[id] = TimeSpan.Zero;
+        (await LookAgain(jobs, clock, id)).ShouldBeTrue("the job ended before its first CPU look");
+        var used = TimeSpan.Zero;
+
+        used += TimeSpan.FromMinutes(10);
+        _cpu[id] = used;
+        clock.Advance(TimeSpan.FromMinutes(10));
+        sleep.Observe();
+        (await LookAgain(jobs, clock, id)).ShouldBeTrue("the job ended before its look after ten awake minutes");
+        // The sleep: the clock's tick is an hour, so of three hours the first is awake and the last two slept. Nobody observes the clock but the job loop.
+        used += TimeSpan.FromHours(1);
+        _cpu[id] = used;
+        clock.Advance(TimeSpan.FromHours(3));
+        (await LookAgain(jobs, clock, id)).ShouldBeTrue("the job was stopped on wake");
+
+        Row(id).SleptFor.ShouldBeGreaterThanOrEqualTo(TwoHours);
+        // Counted over the whole three hours the average would read about a third of a core; over the awake time it is about one.
+        jobs.LoadOf(id).ShouldNotBeNull().CoresAverage.ShouldNotBeNull().ShouldBeInRange(0.95, 1.01);
+        await End(id);
         await jobs.StopAsync(CancellationToken.None);
     }
 

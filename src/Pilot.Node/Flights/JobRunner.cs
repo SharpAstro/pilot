@@ -1826,6 +1826,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     internal void Dispatch(Signal signal)
     {
+        // A dispatch before the sleep clock's own tick on wake: the span slept is counted first, so the long-job window (CheckLongJob) and a
+        // holder's time left (RemainingOf) read the jobs' run time awake, not the sleep (#1889).
+        Sleep?.Observe();
         // The estimates read every job row: worked out once per dispatch and kind, not per call.
         _estimates.Clear();
         _judgeable = null;
@@ -3634,6 +3637,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                             memory.Add(held);
                             heldNow = held;
                         }
+                        // A wake before the sleep clock's own tick: the span slept is counted first, right before the look reads the row's
+                        // SleptFor, so the CPU average is taken over awake time only (#1889).
+                        Sleep?.Observe();
                         // One read of the OS's process table for the CPU, no handle per process, at the look the memory is sampled at.
                         var lookAt = time.GetUtcNow();
                         var lookCpu = JobCpu is { } hook ? hook(job.Id) : ProcessTreeCpu.Of(process.Pid, coresTally);
@@ -3677,7 +3683,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                             break;
                         }
                     }
-                    // A wake before the sleep clock's own tick: the span slept is counted first, so the job is not stopped on wake (#1889).
+                    // Again right before the timeout is read: a sleep that began after the look above is counted too, so the job is not
+                    // stopped on wake (#1889).
                     Sleep?.Observe();
                     var left = TimeLeft(job);
                     if (left <= TimeSpan.Zero)

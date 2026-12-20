@@ -97,6 +97,41 @@ public sealed class SiblingLockTests : JobTestsBase
     }
 
     [Fact]
+    public async Task TheHoldersTimeLeftByPastRunsLeavesTheSleepOut()
+    {
+        var jobs = Runner(c => c.Contains("one") ? [Clone("DIR.Lib")] : [Clone("dir.lib")]);
+        var clock = _clock.ShouldNotBeNull();
+        var sleep = new SleepClock(_state, clock);
+        jobs.Sleep = sleep;
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
+        const string command = "echo 'one'; sleep 20";
+        // The same build took an hour before.
+        _state.PutJob(new JobRow
+        {
+            Id = "j0", Command = command, Cwd = _root, State = JobState.Succeeded, ExitCode = 0, LogPath = Path.Combine(_root, "j0.log"), Timeout = JobRunner.DefaultTimeout,
+            StartedAt = clock.GetUtcNow().AddHours(-3), EndedAt = clock.GetUtcNow().AddHours(-2), Told = true, MemoryKey = JobKey.Of(command, _root).ToString(),
+        });
+        var first = Hand(jobs, command);
+        await Until(first, j => j.State == JobState.Running);
+        sleep.Observe();
+        clock.Advance(TimeSpan.FromMinutes(10));
+        sleep.Observe();
+        // Two hours asleep, and nobody looks at the sleep clock after it: the dispatch counts the span before it says the holder's time left (#1889).
+        clock.Advance(TimeSpan.FromHours(2));
+        var second = Hand(jobs, "echo 'two'; sleep 20");
+
+        var step = Row(second).Step.ShouldNotBeNull();
+        step.ShouldContain($"waiting for job {first}'s build");
+        step.ShouldContain("left by past runs", customMessage: "ten minutes awake into an hour's build is not nearly done");
+        step.ShouldNotContain("nearly done");
+        foreach (var id in new[] { first, second })
+        {
+            jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id), Who = "controller" });
+        }
+        await Until(first, j => j.EndedAt is not null);
+    }
+
+    [Fact]
     public void PastBuildNeedsNoBuildingProcessAndALaterSegmentSeen()
     {
         const string command = "cd src && dotnet build X.slnx -c Release && dotnet test Y --no-build";

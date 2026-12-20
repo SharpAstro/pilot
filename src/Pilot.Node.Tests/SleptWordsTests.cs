@@ -50,6 +50,18 @@ public sealed class SleptWordsTests : IDisposable
     }
 
     [Fact]
+    public void TheQueueHolderIsHeldForItsAwakeTimeOnly()
+    {
+        var running = Row(default, TimeSpan.FromHours(2), ended: false);
+        JobRow[] jobs = [running, running with { Id = "j2", State = JobState.Queued, StartedAt = Start.AddMinutes(5) }];
+
+        var (holder, held) = JobQueue.Holder(jobs, Start.AddMinutes(133)).ShouldNotBeNull();
+        holder.Id.ShouldBe("j1");
+        held.ShouldBe(TimeSpan.FromMinutes(13), "the two hours the machine slept are not time the job held the queue");
+        JobQueue.HolderLine(jobs, Start.AddMinutes(133)).ShouldNotBeNull().ShouldEndWith("held for 13m 0s");
+    }
+
+    [Fact]
     public void AJobThatDidNotSleepSaysItsAwakeTimeAlone()
     {
         var row = Row(TimeSpan.FromMinutes(13), TimeSpan.Zero);
