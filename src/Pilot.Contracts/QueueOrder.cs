@@ -27,4 +27,12 @@ public static class QueueOrder
         var byLevel = IssuePriorities.Rank(levelA).CompareTo(IssuePriorities.Rank(levelB));
         return byLevel != 0 ? byLevel : Key(rankA).CompareTo(Key(rankB));
     }
+
+    /// <summary>
+    /// The one order of the flights inside one level, for the node's renumbering (<c>flight-order</c>) and the Planned list alike: the person's live place
+    /// (a placed flight before every unplaced one, by rank), then the flights whose only step left is their review (<see cref="QueuedFlight.ReviewNext"/>), then
+    /// age, then code. <see cref="QueuedFlight.Of"/> ends in the same tail, so the list, the node and admission cannot disagree.
+    /// </summary>
+    public static IEnumerable<T> Within<T>(IEnumerable<T> items, Func<T, int?> liveRank, Func<T, bool> reviewNext, Func<T, DateTimeOffset> since, Func<T, string> code) =>
+        items.OrderBy(x => Key(liveRank(x))).ThenBy(x => reviewNext(x) ? 0 : 1).ThenBy(since).ThenBy(code, StringComparer.Ordinal);
 }

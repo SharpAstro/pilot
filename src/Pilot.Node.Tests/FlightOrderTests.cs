@@ -44,6 +44,41 @@ public sealed class FlightOrderTests : LegCommanderTestsBase
         [.. _state.Flights().Where(f => f.QueuePlace is { } p && p.Level == level).OrderBy(f => f.QueuePlace?.Rank).Select(f => f.Code)];
 
     [Fact]
+    public async Task AnUnplacedLevelIsNumberedInTheOrderTheListShowsItReviewNextThenAge()
+    {
+        // TIA1 is oldest; TIA3 has only its review left (all legs done, PR open), so it goes ahead of the older TIA1 and TIA2; TIA4 is the flight placed.
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 1);
+        Put(3, IssuePriority.High, 2);
+        Put(4, IssuePriority.High, 3);
+        _state.PutFlight(Row(3) with { PullRequest = 7, PullRequestUrl = "https://github.com/SharpAstro/tianwen/pull/7", Queued = null });
+        _state.PutLeg(new LegRow { Flight = "TIA3", Name = "only", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Done });
+
+        var result = await Order("TIA4", "high", "after", "TIA1");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        // The others in the list's order are TIA3 (review-next), TIA1, TIA2; TIA4 goes after TIA1.
+        Order(IssuePriority.High).ShouldBe(["TIA3", "TIA1", "TIA4", "TIA2"]);
+        // The very order the Planned list sorts by, so the next read shows the flight where it was put.
+        QueueOrder.Within(_state.Flights().Where(f => f.QueuePlace is not null), f => QueueOrder.LiveRank(f.QueuePlace, IssuePriority.High),
+            f => QueuedFlight.ReviewNext(f, _state.Legs(f.Code)), f => f.CreatedAt, f => f.Code).Select(f => f.Code).ShouldBe(["TIA3", "TIA1", "TIA4", "TIA2"]);
+    }
+
+    [Fact]
+    public async Task AMoveBesideAPlacedFlightLandsWhereAskedWhateverIsQueued()
+    {
+        Put(1, IssuePriority.High, 0, state: FlightState.Flying);
+        Put(2, IssuePriority.High, 1);
+        Put(3, IssuePriority.High, 2);
+        (await Order("TIA2", "high")).Ok.ShouldBeTrue();
+
+        var result = await Order("TIA3", "high", "before", "TIA2");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        Order(IssuePriority.High).ShouldBe(["TIA3", "TIA2", "TIA1"]);
+    }
+
+    [Fact]
     public async Task AFlightGoesFirstInItsLevelWithNoNeighbour()
     {
         Put(1, IssuePriority.High, 0);
@@ -214,10 +249,13 @@ public sealed class FlightOrderTests : LegCommanderTestsBase
         var send = await _tracked.RunAsync(new CommandRequest { Verb = Verbs.FlightPriority, Target = Verbs.FlightTarget("TIA2"), Args = ["medium"], Who = "tests" }, Ct);
 
         send.Ok.ShouldBeTrue(send.Error);
-        // The stored place was made at High and stays on the row with no write, but at Medium it counts for nothing: TIA1 (High) leads.
-        Row(2).QueuePlace.ShouldBe(new QueuePlace(IssuePriority.High, 0));
-        QueueOrder.LiveRank(Row(2).QueuePlace, Row(2).IssuePriority).ShouldBeNull();
+        // The picker clears the place, so it cannot revive if the level returns; at Medium TIA1 (High) leads.
+        Row(2).QueuePlace.ShouldBeNull();
         QueuedFlight.Of(_state.Flights(), [], null).Select(q => q.Code).ShouldBe(["TIA1", "TIA2"]);
+
+        // A level changed some other way (GitHub, the label) leaves the place asleep: it counts for nothing at Medium.
+        _state.UpdateFlight("TIA1", f => f with { QueuePlace = new QueuePlace(IssuePriority.High, 0), IssuePriority = IssuePriority.Medium });
+        QueueOrder.LiveRank(Row(1).QueuePlace, Row(1).IssuePriority).ShouldBeNull();
     }
 
     [Fact]

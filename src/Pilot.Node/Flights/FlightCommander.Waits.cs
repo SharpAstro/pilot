@@ -36,7 +36,7 @@ public sealed partial class FlightCommander
             throw new FlightException($"{flight.Code}'s repo has no Priority field (or the token cannot read it); mark a priority flight with the '{IssuePriorities.Label}' label instead");
         }
         await tracker.SetPriorityAsync(flight.RepoPath, flight.Issue, level, cancellationToken);
-        state.UpdateFlight(flight.Code, f => f with { HasPriorityField = true, IssuePriority = level });
+        state.UpdateFlight(flight.Code, f => f with { HasPriorityField = true, IssuePriority = level, QueuePlace = null });
     }
 
     /// <summary>
@@ -88,9 +88,9 @@ public sealed partial class FlightCommander
         {
             await WriteLevelAsync(flight, level, cancellationToken);
         }
-        var group = state.Flights()
-            .Where(f => f.State != FlightState.Landed && !string.Equals(f.Code, flight.Code, StringComparison.OrdinalIgnoreCase) && QueuedFlight.LevelOf(f, admission) == level)
-            .OrderBy(f => QueueOrder.Key(QueueOrder.LiveRank(f.QueuePlace, level))).ThenBy(f => f.CreatedAt).ThenBy(f => f.Code, StringComparer.Ordinal)
+        var group = QueueOrder.Within(
+                state.Flights().Where(f => f.State != FlightState.Landed && !string.Equals(f.Code, flight.Code, StringComparison.OrdinalIgnoreCase) && QueuedFlight.LevelOf(f, admission) == level),
+                f => QueueOrder.LiveRank(f.QueuePlace, level), f => QueuedFlight.ReviewNext(f, state.Legs(f.Code)), f => f.CreatedAt, f => f.Code)
             .Select(f => f.Code).ToList();
         var at = neighbour is null ? 0 : group.FindIndex(c => string.Equals(c, neighbour.Code, StringComparison.OrdinalIgnoreCase)) + (before ? 0 : 1);
         group.Insert(at, flight.Code);

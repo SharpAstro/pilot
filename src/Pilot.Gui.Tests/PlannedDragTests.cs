@@ -18,8 +18,8 @@ public sealed class PlannedDragTests
     private static readonly NodeMark Se1 = HomeQueueCaptureTests.Se1;
     private static readonly NodeMark De1 = HomeQueueCaptureTests.De1;
 
-    // URGENT1 (0) | HIGHQUEUED (1) HIGHPLACED (2) HIGHOLD (3) | MED1 (4)
-    private static readonly string[] Order = ["URGENT1", "HIGHQUEUED", "HIGHPLACED", "HIGHOLD", "MED1"];
+    // URGENT1 (0) | HIGH1 (1) HIGH2 (2) HIGH3 (3) | MED1 (4)
+    private static readonly string[] Order = ["URGENT1", "HIGH1", "HIGH2", "HIGH3", "MED1"];
 
     private static ClickableRegion RowOf(PlannedOrderTests.Page page, int index) =>
         page.Regions().First(r => r is { Result: HitResult.ListItemHit { ListId: "flights" } hit } && hit.Index == index);
@@ -50,12 +50,12 @@ public sealed class PlannedDragTests
     public void ALeftPressOnTheGripLiftsTheFlightAndOtherButtonsLiftNothing()
     {
         using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen());
-        var grip = GripOf(page, "HIGHPLACED").ShouldNotBeNull();
+        var grip = GripOf(page, "HIGH2").ShouldNotBeNull();
         grip.OnPress.ShouldNotBeNull()(PressOn(grip, MouseButton.Right)).ShouldBeNull();
         page.View.Dragging.ShouldBeNull();
 
         grip.OnPress.ShouldNotBeNull()(PressOn(grip)).ShouldNotBeNull();
-        page.View.Dragging.ShouldBe("HIGHPLACED|");
+        page.View.Dragging.ShouldBe("HIGH2|");
         page.Sent.ShouldBeEmpty();
     }
 
@@ -64,12 +64,12 @@ public sealed class PlannedDragTests
     {
         using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen());
         var before = Enumerable.Range(0, 5).Select(i => RowOf(page, i).Y).ToArray();
-        var capture = Lift(page, "HIGHOLD");
+        var capture = Lift(page, "HIGH3");
 
         capture.Move(At(ListX, Lower(RowOf(page, 1))));
-        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: High, after HIGHQUEUED");
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: High, after HIGH1");
         page.Draw();
-        page.Texts().Select(t => t.Text).ShouldContain("Drop: High, after HIGHQUEUED");
+        page.Texts().Select(t => t.Text).ShouldContain("Drop: High, after HIGH1");
         Enumerable.Range(0, 5).Select(i => RowOf(page, i).Y).ShouldBe(before);
         page.Sent.ShouldBeEmpty();
         // The line is drawn on the edge of the row under the gap, in the ink the contrast test measures.
@@ -86,18 +86,18 @@ public sealed class PlannedDragTests
     public static TheoryData<string, string, string, string[]> Gaps => new()
     {
         // between two rows of a band: after the upper
-        { "HIGHOLD", "lower:1", "none", ["high", "after", "HIGHQUEUED"] },
+        { "HIGH3", "lower:1", "none", ["high", "after", "HIGH1"] },
         // just under a band header: before its first row
-        { "HIGHOLD", "upper:1", "none", ["high", "before", "HIGHQUEUED"] },
+        { "HIGH3", "upper:1", "none", ["high", "before", "HIGH1"] },
         // just above a header: after the last row of the band above
-        { "MED1", "lower:3", "none", ["high", "after", "HIGHOLD"] },
-        { "MED1", "headerUpper:4", "none", ["high", "after", "HIGHOLD"] },
-        { "MED1", "headerLower:1", "none", ["high", "before", "HIGHQUEUED"] },
+        { "MED1", "lower:3", "none", ["high", "after", "HIGH3"] },
+        { "MED1", "headerUpper:4", "none", ["high", "after", "HIGH3"] },
+        { "MED1", "headerLower:1", "none", ["high", "before", "HIGH1"] },
         // a band with none of the flight's node: the level alone
-        { "HIGHQUEUED", "lower:0", "urgent-de1", ["urgent"] },
-        // a merged list: the nearest flight of its own node (HIGHPLACED is DE1's)
-        { "MED1", "lower:1", "merged", ["high", "after", "HIGHQUEUED"] },
-        { "MED1", "lower:2", "merged", ["high", "before", "HIGHOLD"] },
+        { "HIGH1", "lower:0", "urgent-de1", ["urgent"] },
+        // a merged list: the nearest flight of its own node (HIGH2 is DE1's)
+        { "MED1", "lower:1", "merged", ["high", "after", "HIGH1"] },
+        { "MED1", "lower:2", "merged", ["high", "before", "HIGH3"] },
     };
 
     [Theory]
@@ -107,7 +107,7 @@ public sealed class PlannedDragTests
         var screen = nodes switch
         {
             "urgent-de1" => PlannedOrderTests.Screen(mark: (l, _) => l with { Node = l.Code == "URGENT1" ? De1 : Se1 }),
-            "merged" => PlannedOrderTests.Screen(mark: (l, _) => l with { Node = l.Code == "HIGHPLACED" ? De1 : Se1 }),
+            "merged" => PlannedOrderTests.Screen(mark: (l, _) => l with { Node = l.Code == "HIGH2" ? De1 : Se1 }),
             _ => PlannedOrderTests.Screen(),
         };
         using var page = PlannedOrderTests.Open(screen);
@@ -144,14 +144,14 @@ public sealed class PlannedDragTests
         // Its own place: the gap above it and the gap under it, and the gap under the flight above (the same place).
         foreach (var y in new[] { Upper(row), Lower(row), Lower(RowOf(page, 1)) })
         {
-            var capture = Lift(page, "HIGHPLACED");
+            var capture = Lift(page, "HIGH2");
             capture.Move(At(ListX, y));
             page.View.Drop.ShouldNotBeNull().Stays.ShouldBeTrue();
             page.View.Drop.Words.ShouldBe("Drop: stays where it is");
             capture.Release(At(ListX, y));
         }
         // Outside the list.
-        var outside = Lift(page, "HIGHPLACED");
+        var outside = Lift(page, "HIGH2");
         outside.Move(At(5f, 5f));
         page.View.Drop.ShouldBeNull();
         outside.Release(At(5f, 5f));
@@ -159,7 +159,7 @@ public sealed class PlannedDragTests
         page.View.Dragging.ShouldBeNull();
 
         // A right press lifts nothing, so there is no drag to drop.
-        var grip = GripOf(page, "HIGHPLACED").ShouldNotBeNull();
+        var grip = GripOf(page, "HIGH2").ShouldNotBeNull();
         grip.OnPress.ShouldNotBeNull()(PressOn(grip, MouseButton.Right)).ShouldBeNull();
         page.Sent.ShouldBeEmpty();
     }
@@ -170,7 +170,7 @@ public sealed class PlannedDragTests
         // DIR.Lib's DragCapture carries moves and a release only; the cancel of this drag is a release outside the list or on its own place.
         typeof(DragCapture).GetMethods().Select(m => m.Name).ShouldNotContain("Key");
         using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen());
-        var capture = Lift(page, "HIGHOLD");
+        var capture = Lift(page, "HIGH3");
         capture.Move(At(ListX, Lower(RowOf(page, 1))));
         capture.Release(At(2f, 2f));
         page.Sent.ShouldBeEmpty();
@@ -181,10 +181,10 @@ public sealed class PlannedDragTests
     public async Task ARefusalIsSaidTheRowStaysUntilANewSnapshotMovesItAndTheNodesOwnNodeGetsTheVerb()
     {
         using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(mark: (l, _) => l with { Node = Se1 }));
-        page.View.OnAction = a => { page.Sent.Add(a); return Task.FromResult<string?>("HIGHOLD is on hold"); };
+        page.View.OnAction = a => { page.Sent.Add(a); return Task.FromResult<string?>("HIGH3 is on hold"); };
         var answered = new TaskCompletionSource();
         page.View.Presses.Changed = () => answered.TrySetResult();
-        var capture = Lift(page, "HIGHOLD");
+        var capture = Lift(page, "HIGH3");
         var y = Upper(RowOf(page, 1));
         capture.Move(At(ListX, y));
         answered = new TaskCompletionSource();
@@ -193,14 +193,14 @@ public sealed class PlannedDragTests
         page.Sent.Single().Node.ShouldBe(Se1);
         var said = page.View.Said.ShouldNotBeNull();
         said.ShouldContain("refused");
-        said.ShouldContain("HIGHOLD is on hold");
+        said.ShouldContain("HIGH3 is on hold");
         page.Draw();
         page.View.Shown.Select(l => l.Code).ShouldBe(Order);
 
         // The node's next read puts it first of High: only then does the row move.
-        var moved = PlannedOrderTests.World().Select(f => f.Code == "HIGHOLD" ? f with { QueuePlace = new QueuePlace(IssuePriority.High, -1) } : f).ToArray();
+        var moved = PlannedOrderTests.World().Select(f => f.Code == "HIGH3" ? f with { QueuePlace = new QueuePlace(IssuePriority.High, -1) } : f).ToArray();
         page.View.Render(PlannedOrderTests.Screen(moved), new RectF32(0, 0, page.Width, page.Height));
-        page.View.Shown.Select(l => l.Code).ShouldBe(["URGENT1", "HIGHQUEUED", "HIGHOLD", "HIGHPLACED", "MED1"]);
+        page.View.Shown.Select(l => l.Code).ShouldBe(["URGENT1", "HIGH3", "HIGH1", "HIGH2", "MED1"]);
     }
 
     [Theory]
@@ -209,7 +209,7 @@ public sealed class PlannedDragTests
     public void NoGripUnderInPlayOrEverything(bool everything)
     {
         using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(), everything ? PlayChoice.Everything : PlayChoice.InPlay);
-        GripOf(page, "HIGHOLD").ShouldBeNull();
+        GripOf(page, "HIGH3").ShouldBeNull();
         page.Regions().Count(r => r is { Result: HitResult.ButtonHit hit } && hit.Action.StartsWith("flights:drag:", StringComparison.Ordinal)).ShouldBe(0);
     }
 
@@ -217,19 +217,19 @@ public sealed class PlannedDragTests
     public void NoGripWithAColumnSortInAReadOnlyWindowOrOnAStaleRowOrAWatchedNode()
     {
         using var sorted = PlannedOrderTests.Open(PlannedOrderTests.Screen());
-        GripOf(sorted, "HIGHOLD").ShouldNotBeNull();
+        GripOf(sorted, "HIGH3").ShouldNotBeNull();
         sorted.View.Table.RestoreSort(new ListTable.SortState("Flight", Descending: false));
-        GripOf(sorted, "HIGHOLD").ShouldBeNull();
+        GripOf(sorted, "HIGH3").ShouldBeNull();
 
         using var watching = PlannedOrderTests.Open(PlannedOrderTests.Screen(), command: false);
-        GripOf(watching, "HIGHOLD").ShouldBeNull();
+        GripOf(watching, "HIGH3").ShouldBeNull();
 
-        using var stale = PlannedOrderTests.Open(PlannedOrderTests.Screen(mark: (l, _) => l.Code == "HIGHOLD" ? l with { Stale = "SE1 has not answered" } : l));
-        GripOf(stale, "HIGHOLD").ShouldBeNull();
-        GripOf(stale, "HIGHPLACED").ShouldNotBeNull();
+        using var stale = PlannedOrderTests.Open(PlannedOrderTests.Screen(mark: (l, _) => l.Code == "HIGH3" ? l with { Stale = "SE1 has not answered" } : l));
+        GripOf(stale, "HIGH3").ShouldBeNull();
+        GripOf(stale, "HIGH2").ShouldNotBeNull();
 
         using var watched = PlannedOrderTests.Open(PlannedOrderTests.Screen(mark: (l, _) => l with { Node = De1 }), canSteer: false);
-        GripOf(watched, "HIGHOLD").ShouldBeNull();
+        GripOf(watched, "HIGH3").ShouldBeNull();
     }
 
     [Fact]
@@ -277,11 +277,11 @@ public sealed class PlannedDragTests
     public void MidDragDrawsWithNoTextOverTextAndIsCaptured(int width, bool night)
     {
         using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(), width: width, night: night);
-        var capture = Lift(page, "HIGHOLD");
+        var capture = Lift(page, "HIGH3");
         capture.Move(At(ListX, Lower(RowOf(page, 1))));
         page.Draw();
         TextOverlap.Faults(page.Arranged()).Select(f => f.Line).ShouldBeEmpty($"at {width} wide");
-        page.Texts().Select(t => t.Text).ShouldContain("Drop: High, after HIGHQUEUED");
+        page.Texts().Select(t => t.Text).ShouldContain("Drop: High, after HIGH1");
 
         var path = Path.Combine(Folder("planned-drag"), $"planned-drag-{width}-{(night ? "dark" : "light")}.png");
         File.WriteAllBytes(path, PngWriter.Encode(page.Renderer.Surface.Pixels, width, 900));

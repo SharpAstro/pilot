@@ -153,15 +153,13 @@ internal static class PlayRule
     public static bool IsInPlay(FlightLine line) => !IsDone(line) && !IsPlanned(line);
 
     /// <summary>
-    /// The flights in the order admission lets them go (#260): by level (<see cref="IssuePriorities.Rank"/>), then inside a level those it holds by their
-    /// place in their node's queue (<see cref="FlightLine.QueuedIndex"/>, nodes interleaved at the same place), then the rest by the person's place
-    /// (<see cref="QueueOrder.Key"/>, a placed flight before an unplaced one) and age. The sort is stable.
+    /// The flights in the order admission lets them go (#260): by level (<see cref="IssuePriorities.Rank"/>), then inside a level by
+    /// <see cref="QueueOrder.Within"/>, the same order the node numbers a level in when it takes a <c>flight-order</c>: the person's place (a placed flight
+    /// before an unplaced one), review-next, age, code. Whether the node holds a flight in its queue does not change where it stands.
     /// </summary>
     public static IReadOnlyList<FlightLine> AdmissionOrder(IEnumerable<FlightLine> lines) =>
-        [.. lines.OrderBy(l => IssuePriorities.Rank(l.Level))
-            .ThenBy(l => l.QueuedEntry is null ? 1 : 0)
-            .ThenBy(l => l.QueuedEntry is null ? QueueOrder.Key(l.QueueRank) : l.QueuedIndex)
-            .ThenBy(l => l.QueuedEntry is null ? l.Row.CreatedAt : default)];
+        [.. lines.GroupBy(l => IssuePriorities.Rank(l.Level)).OrderBy(g => g.Key)
+            .SelectMany(g => QueueOrder.Within(g, l => l.QueueRank, l => l.ReviewNext, l => l.Row.CreatedAt, l => l.Code))];
 
     /// <summary>The words of a band's header: the level's name, or No priority for the unset one.</summary>
     public static string BandName(IssuePriority? level) => level is { } l ? IssuePriorities.Name(l) : "No priority";

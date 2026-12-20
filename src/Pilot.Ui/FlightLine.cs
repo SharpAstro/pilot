@@ -66,6 +66,9 @@ internal sealed record FlightLine
     /// <summary>The person's place of the flight inside <see cref="Level"/> while it counts (<see cref="QueueOrder.LiveRank"/>); null for none.</summary>
     public int? QueueRank { get; init; }
 
+    /// <summary>Whether only the flight's review is left (<see cref="QueuedFlight.ReviewNext"/>); the tail of <see cref="QueueOrder.Within"/>.</summary>
+    public bool ReviewNext { get; init; }
+
     /// <summary>The mark on a priority flight's row and page (<see cref="FlightMarks.PriorityMark"/>); null for any other flight.</summary>
     public string? PriorityMark { get; init; }
 
@@ -281,7 +284,7 @@ internal sealed record FlightLine
         flights = flightRows;
         var byFlight = sessions.Where(s => s.Flight is not null).ToLookup(s => s.Flight ?? throw new InvalidOperationException("a session listed without its flight"), StringComparer.Ordinal);
         var legsOf = (legs ?? []).ToLookup(l => l.Flight, StringComparer.Ordinal);
-        return Order(flights.Select(f => (From(f, byFlight[f.Code].ToList(), now).Placed(legsOf[f.Code], now, flightRows, legRows) with { Legs = LegsText([.. legsOf[f.Code].OrderBy(l => l.Order)]), LegRows = [.. legsOf[f.Code].OrderBy(l => l.Order)] }).Admitted(queued.GetValueOrDefault(f.Code), admission, entries.GetValueOrDefault(f.Code))));
+        return Order(flights.Select(f => (From(f, byFlight[f.Code].ToList(), now).Placed(legsOf[f.Code], now, flightRows, legRows) with { Legs = LegsText([.. legsOf[f.Code].OrderBy(l => l.Order)]), LegRows = [.. legsOf[f.Code].OrderBy(l => l.Order)] }).Admitted(queued.GetValueOrDefault(f.Code), admission, entries.GetValueOrDefault(f.Code)) with { ReviewNext = QueuedFlight.ReviewNext(f, legsOf[f.Code]) }));
     }
 
     // What admission says of the flight: why it queues (a flight that is flying and says nothing else), and the priority mark.

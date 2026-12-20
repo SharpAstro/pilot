@@ -26,13 +26,13 @@ public sealed class PlannedOrderTests
             QueuePlace = place is { } rank ? new QueuePlace(level, rank) : null,
         };
 
-    // Three levels: Urgent (one), High (a queued one, a placed younger one, an unplaced older one), Medium (one).
+    // Three levels: Urgent (one), High (HIGH1 placed, HIGH2 unplaced and old, HIGH3 unplaced, younger and queued: the list's order), Medium (one).
     internal static FlightRow[] World() =>
     [
         Planned("MED1", IssuePriority.Medium, 1, queues: false),
-        Planned("HIGHOLD", IssuePriority.High, 50, queues: false),
-        Planned("HIGHPLACED", IssuePriority.High, 2, queues: false, place: 0),
-        Planned("HIGHQUEUED", IssuePriority.High, 3, queues: true),
+        Planned("HIGH2", IssuePriority.High, 50, queues: false),
+        Planned("HIGH1", IssuePriority.High, 2, queues: false, place: 0),
+        Planned("HIGH3", IssuePriority.High, 3, queues: true),
         Planned("URGENT1", IssuePriority.Urgent, 4, queues: true),
         FlightPlaceViewTests.Flight("FLYING"),
     ];
@@ -111,10 +111,24 @@ public sealed class PlannedOrderTests
     public void PlannedDrawsABandPerLevelInAdmissionOrderAPlacedFlightBeforeAnOlderUnplacedOneAndAQueuedOneByItsPlace()
     {
         var screen = Screen();
-        // Level first (Urgent, High, Medium), then inside High the queued flight (by its place in the queue), the placed one, the older unplaced one.
-        Codes(screen.Planned()).ShouldBe(["URGENT1", "HIGHQUEUED", "HIGHPLACED", "HIGHOLD", "MED1"]);
+        // Level first (Urgent, High, Medium), then inside High the placed flight, then the unplaced ones by age (queued or not).
+        Codes(screen.Planned()).ShouldBe(["URGENT1", "HIGH1", "HIGH2", "HIGH3", "MED1"]);
         using var page = Open(screen);
         page.Headers().ShouldBe(["Urgent · 1", "High · 3", "Medium · 1"]);
+    }
+
+    [Fact]
+    public void AReviewNextFlightGoesAheadOfOlderUnplacedOnesAndAfterAPlacedOneInOneOrderWithTheNode()
+    {
+        // HIGHRN has all its legs done and an open PR: the node's order for a level (QueueOrder.Within) puts it before the older unplaced HIGH2.
+        var flights = World().Append(Planned("HIGHRN", IssuePriority.High, 1, queues: false) with { PullRequest = 9, PullRequestUrl = "https://github.com/SharpAstro/pilot/pull/9" }).ToArray();
+        var legs = Legs(flights).Where(l => l.Flight != "HIGHRN").Append(FlightPlaceViewTests.Leg("HIGHRN", LegState.Done, 1, "a")).ToArray();
+        var admission = HomeQueueCaptureTests.Admission();
+        var lines = FlightLine.Build(flights, [], Now, legs, admission);
+        var shown = PlayRule.AdmissionOrder(lines.Where(l => l.Level == IssuePriority.High)).Select(l => l.Code).ToArray();
+        shown.ShouldBe(["HIGH1", "HIGHRN", "HIGH2", "HIGH3"]);
+        QueueOrder.Within(flights.Where(f => f.IssuePriority == IssuePriority.High), f => QueueOrder.LiveRank(f.QueuePlace, IssuePriority.High),
+            f => QueuedFlight.ReviewNext(f, legs.Where(l => l.Flight == f.Code)), f => f.CreatedAt, f => f.Code).Select(f => f.Code).ShouldBe(shown);
     }
 
     [Fact]
@@ -156,7 +170,7 @@ public sealed class PlannedOrderTests
         page.Draw();
         page.View.Banded.ShouldBeFalse();
         page.Headers().ShouldBeEmpty();
-        page.View.Shown.Select(l => l.Code).ShouldBe(["HIGHOLD", "HIGHPLACED", "HIGHQUEUED", "MED1", "URGENT1"]);
+        page.View.Shown.Select(l => l.Code).ShouldBe(["HIGH1", "HIGH2", "HIGH3", "MED1", "URGENT1"]);
     }
 
     [Fact]
@@ -173,40 +187,40 @@ public sealed class PlannedOrderTests
     public void MoveUpAndMoveDownSendOneFlightOrderWithTheBandsLevelAndTheNeighbour()
     {
         using var page = Open(Screen());
-        // HIGHPLACED is the middle of the High band (index 2).
+        // HIGH2 is the middle of the High band (index 2).
         var labels = page.MenuLabels(2);
         labels.ShouldContain(FlightAction.MoveUp);
         labels.ShouldContain(FlightAction.MoveDown);
 
         page.View.MenuItems.Single(i => i.Label == FlightAction.MoveUp).OnChoose.ShouldNotBeNull()();
         var up = page.Sent.Single();
-        (up.Verb, up.Target).ShouldBe((Verbs.FlightOrder, Verbs.FlightTarget("HIGHPLACED")));
-        up.Args.ShouldBe(["high", "before", "HIGHQUEUED"]);
+        (up.Verb, up.Target).ShouldBe((Verbs.FlightOrder, Verbs.FlightTarget("HIGH2")));
+        up.Args.ShouldBe(["high", "before", "HIGH1"]);
 
         page.MenuLabels(2);
         page.View.MenuItems.Single(i => i.Label == FlightAction.MoveDown).OnChoose.ShouldNotBeNull()();
         var down = page.Sent[^1];
         page.Sent.Count.ShouldBe(2);
         down.Verb.ShouldBe(Verbs.FlightOrder);
-        down.Args.ShouldBe(["high", "after", "HIGHOLD"]);
+        down.Args.ShouldBe(["high", "after", "HIGH3"]);
         // The list keeps the node's order: a send moves no row.
-        page.View.Shown.Select(l => l.Code).ShouldBe(["URGENT1", "HIGHQUEUED", "HIGHPLACED", "HIGHOLD", "MED1"]);
+        page.View.Shown.Select(l => l.Code).ShouldBe(["URGENT1", "HIGH1", "HIGH2", "HIGH3", "MED1"]);
     }
 
     [Fact]
     public void AMergedListNamesTheNeighbourOnTheFlightsOwnNodeAndSendsToThatNode()
     {
-        // The list reads URGENT1 SE1, HIGHQUEUED SE1, HIGHPLACED DE1, HIGHOLD SE1, MED1 DE1: HIGHQUEUED's next on SE1 is HIGHOLD, past DE1's row.
-        var screen = Screen(mark: (l, _) => l with { Node = l.Code is "HIGHPLACED" or "MED1" ? De1 : Se1 });
+        // The list reads URGENT1 SE1, HIGH1 SE1, HIGH2 DE1, HIGH3 SE1, MED1 DE1: HIGH1's next on SE1 is HIGH3, past DE1's row.
+        var screen = Screen(mark: (l, _) => l with { Node = l.Code is "HIGH2" or "MED1" ? De1 : Se1 });
         using var page = Open(screen);
         page.MenuLabels(1);
         page.View.MenuItems.Single(i => i.Label == FlightAction.MoveUp).IsEnabled.ShouldBeFalse();
         page.View.MenuItems.Single(i => i.Label == FlightAction.MoveDown).OnChoose.ShouldNotBeNull()();
         var sent = page.Sent.Single();
         sent.Node.ShouldBe(Se1);
-        sent.Args.ShouldBe(["high", "after", "HIGHOLD"]);
+        sent.Args.ShouldBe(["high", "after", "HIGH3"]);
 
-        // HIGHPLACED is the only High flight of DE1: nothing to move past on its node.
+        // HIGH2 is the only High flight of DE1: nothing to move past on its node.
         page.MenuLabels(2);
         page.View.MenuItems.Where(i => i.Label is FlightAction.MoveUp or FlightAction.MoveDown).ShouldAllBe(i => !i.IsEnabled);
         page.Sent.Count.ShouldBe(1);
@@ -216,7 +230,7 @@ public sealed class PlannedOrderTests
     public void TheEndOfABandForItsNodeIsDeadWithTheReason()
     {
         using var page = Open(Screen());
-        // URGENT1 is alone in its band: both dead. HIGHQUEUED is first of High; HIGHOLD is last.
+        // URGENT1 is alone in its band: both dead. HIGH1 is first of High; HIGH3 is last.
         page.MenuLabels(0);
         page.View.MenuItems.Where(i => i.Label is FlightAction.MoveUp or FlightAction.MoveDown).ShouldAllBe(i => !i.IsEnabled && i.Tooltip != null && i.Tooltip.Contains("Urgent"));
 
@@ -262,11 +276,11 @@ public sealed class PlannedOrderTests
 
         var answered = new TaskCompletionSource();
         page.View.Presses.Changed = () => answered.TrySetResult();
-        release.SetResult("HIGHPLACED is on hold");
+        release.SetResult("HIGH2 is on hold");
         await answered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-        page.View.Said.ShouldNotBeNull().ShouldContain("HIGHPLACED is on hold");
+        page.View.Said.ShouldNotBeNull().ShouldContain("HIGH2 is on hold");
         page.Draw();
-        page.View.Shown.Select(l => l.Code).ShouldBe(["URGENT1", "HIGHQUEUED", "HIGHPLACED", "HIGHOLD", "MED1"]);
+        page.View.Shown.Select(l => l.Code).ShouldBe(["URGENT1", "HIGH1", "HIGH2", "HIGH3", "MED1"]);
     }
 
     [Fact]
@@ -291,7 +305,7 @@ public sealed class PlannedOrderTests
         var headers = page.Texts().Where(t => BandWords.Any(w => t.Text.StartsWith(w, StringComparison.Ordinal)) && t.Text.Contains(" · ", StringComparison.Ordinal)).ToList();
         headers.Count.ShouldBe(3);
         headers.Select(h => h.Bounds.Height).Distinct().Count().ShouldBe(1);
-        var codes = page.Texts().Where(t => t.Text is "URGENT1" or "HIGHQUEUED" or "HIGHPLACED" or "HIGHOLD" or "MED1").OrderBy(t => t.Bounds.Y).ToList();
+        var codes = page.Texts().Where(t => t.Text is "URGENT1" or "HIGH1" or "HIGH2" or "HIGH3" or "MED1").OrderBy(t => t.Bounds.Y).ToList();
         codes.Count.ShouldBe(5);
         // Rows share one pitch inside a band (the header sits between bands only).
         (codes[2].Bounds.Y - codes[1].Bounds.Y).ShouldBe(codes[3].Bounds.Y - codes[2].Bounds.Y, 0.5f);
