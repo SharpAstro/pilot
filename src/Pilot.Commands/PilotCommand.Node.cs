@@ -117,12 +117,12 @@ public static partial class PilotCommand
                     p.GetValue(allowDay) is { Length: > 0 } day ? [p.GetValue(allowMore).ToString(System.Globalization.CultureInfo.InvariantCulture), day] : [p.GetValue(allowMore).ToString(System.Globalization.CultureInfo.InvariantCulture)],
                     who, ct, p.GetValue(actingOn)));
             // node label / node taint (#255): the node named first, as --node takes it (SE1, a host, host:port; this machine's own name for this node).
-            var labelNode = Arg("node", "The node to label: its name (SE1), a host, or host:port");
+            var labelNode = Arg("target", "The node to label: its name (SE1), a host, or host:port");
             var labelTexts = Words("label", "key=value to set a label (data/star-removal=C:/temp/e2), key- to remove one");
             var label = Action(new Command("label", "Set and remove a node's labels (gpu=rtx4090, os=windows); in force at once, kept in its settings file, and said to every client and peer; pilot nodes lists them")
                 { Arguments = { labelNode, labelTexts }, Options = { actingOn } },
                 (p, _, ct) => OnNamedNode(p.GetRequiredValue(labelNode), ct, client => Send(client, Verbs.LabelNode, Verbs.NodeTarget, p.GetValue(labelTexts) ?? [], who, ct, p.GetValue(actingOn))));
-            var taintNode = Arg("node", "The node to taint: its name (SE1), a host, or host:port");
+            var taintNode = Arg("target", "The node to taint: its name (SE1), a host, or host:port");
             var taintTexts = Words("taint", "key[=value]:NoSchedule to set a taint (gpu-training=true:NoSchedule), key- to remove one");
             var taint = Action(new Command("taint", "Set and remove a node's taints: a taint keeps away every flight that does not need its key; in force at once, kept in its settings file; pilot nodes lists them")
                 { Arguments = { taintNode, taintTexts }, Options = { actingOn } },
