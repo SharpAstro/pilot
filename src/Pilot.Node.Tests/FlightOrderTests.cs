@@ -1,0 +1,237 @@
+using Pilot.Contracts;
+using Pilot.Node.Flights;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>
+/// <c>flight-order</c> (pilot #260): puts a flight at a level and in the person's place inside it, before or after a neighbour or first, and
+/// numbers the level's flights of the node. Flights are rows put straight into the state, so no git, gh or process runs.
+/// </summary>
+public sealed class FlightOrderTests : LegCommanderTestsBase
+{
+    private static readonly DateTimeOffset T0 = new(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
+
+    // The base builds its commanders without a GitHub client, so this one has the tracker the verb writes through.
+    private readonly FlightCommander _tracked;
+
+    public FlightOrderTests() => _tracked = new FlightCommander(_state, new Planes(_git), TimeProvider.System, _workers, _github);
+
+    private async Task<CommandResult> Order(string code, params string[] args) =>
+        await _tracked.RunAsync(new CommandRequest { Verb = Verbs.FlightOrder, Target = Verbs.FlightTarget(code), Args = args, Who = "tests" }, Ct);
+
+    private void Put(int issue, IssuePriority? level, int ageMinutes = 0, FlightState state = FlightState.Flying, bool field = true) =>
+        _state.PutFlight(new FlightRow
+        {
+            Code = $"TIA{issue}",
+            Repo = "tianwen",
+            RepoPath = Repo,
+            Issue = issue,
+            Branch = $"flight/tia{issue}",
+            Worktree = Path.Combine(Repo, ".claude", "worktrees", $"tia{issue}"),
+            Base = "origin/main",
+            State = state,
+            CreatedAt = T0.AddMinutes(ageMinutes),
+            HasPriorityField = field,
+            IssuePriority = level,
+            Queued = state == FlightState.Landed ? null : "waits for the Opus cap",
+        });
+
+    private FlightRow Row(int issue) => _state.Flights().Single(f => f.Code == $"TIA{issue}");
+
+    private string[] Order(IssuePriority? level) =>
+        [.. _state.Flights().Where(f => f.QueuePlace is { } p && p.Level == level).OrderBy(f => f.QueuePlace?.Rank).Select(f => f.Code)];
+
+    [Fact]
+    public async Task AFlightGoesFirstInItsLevelWithNoNeighbour()
+    {
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 5);
+
+        var result = await Order("TIA2", "high");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        Order(IssuePriority.High).ShouldBe(["TIA2", "TIA1"]);
+        result.Made.ShouldBe("TIA2 now first at High, before TIA1");
+    }
+
+    [Fact]
+    public async Task AFlightGoesAfterANeighbourAndTheLevelIsRenumbered()
+    {
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 1);
+        Put(3, IssuePriority.High, 2);
+
+        var result = await Order("TIA1", "high", "after", "TIA2");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        Order(IssuePriority.High).ShouldBe(["TIA2", "TIA1", "TIA3"]);
+        Row(2).QueuePlace.ShouldBe(new QueuePlace(IssuePriority.High, 0));
+        Row(1).QueuePlace.ShouldBe(new QueuePlace(IssuePriority.High, 1));
+        Row(3).QueuePlace.ShouldBe(new QueuePlace(IssuePriority.High, 2));
+        result.Made.ShouldBe("TIA1 now after TIA2 at High");
+    }
+
+    [Fact]
+    public async Task AFlightGoesBeforeANeighbour()
+    {
+        Put(1, IssuePriority.Medium, 0);
+        Put(2, IssuePriority.Medium, 1);
+        Put(3, IssuePriority.Medium, 2);
+
+        var result = await Order("TIA3", "medium", "before", "TIA2");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        Order(IssuePriority.Medium).ShouldBe(["TIA1", "TIA3", "TIA2"]);
+        result.Made.ShouldBe("TIA3 now before TIA2 at Medium");
+    }
+
+    [Fact]
+    public async Task APlaceOfAnEarlierOrderKeepsItsWayAheadOfUnplacedFlights()
+    {
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 1);
+        Put(3, IssuePriority.High, 2);
+        (await Order("TIA3", "high")).Ok.ShouldBeTrue();
+
+        (await Order("TIA2", "high", "after", "TIA3")).Ok.ShouldBeTrue();
+
+        Order(IssuePriority.High).ShouldBe(["TIA3", "TIA2", "TIA1"]);
+    }
+
+    [Fact]
+    public async Task ALevelChangeIsWrittenThroughTheTrackerAndTheFlightIsPlacedAtTheNewLevel()
+    {
+        _github.HasPriorityField = true;
+        Put(1, IssuePriority.Low, 0);
+        Put(2, IssuePriority.Urgent, 1);
+
+        var result = await Order("TIA1", "urgent", "after", "TIA2");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        _github.PrioritySets.ShouldBe([(1, (IssuePriority?)IssuePriority.Urgent)]);
+        Row(1).IssuePriority.ShouldBe(IssuePriority.Urgent);
+        Order(IssuePriority.Urgent).ShouldBe(["TIA2", "TIA1"]);
+    }
+
+    [Fact]
+    public async Task ALevelOfNoneIsPlacedAmongTheUnsetFlights()
+    {
+        Put(1, null, 0);
+        Put(2, null, 1);
+
+        (await Order("TIA2", "none")).Ok.ShouldBeTrue();
+
+        Order(null as IssuePriority?).ShouldBe(["TIA2", "TIA1"]);
+        _github.PrioritySets.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ALevelChangeInARepoWithoutTheFieldIsRefusedNamingTheLabel()
+    {
+        Put(1, null, 0, field: false);
+
+        var result = await Order("TIA1", "high");
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("pilot: priority");
+        Row(1).QueuePlace.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task AnUnknownFlightIsRefused()
+    {
+        var result = await Order("TIA9", "high");
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("There is no flight TIA9");
+    }
+
+    [Fact]
+    public async Task ALandedFlightIsRefused()
+    {
+        Put(1, IssuePriority.High, 0, FlightState.Landed);
+
+        var result = await Order("TIA1", "high");
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("has landed");
+    }
+
+    [Fact]
+    public async Task TheFlightItselfAsNeighbourIsRefused()
+    {
+        Put(1, IssuePriority.High, 0);
+
+        var result = await Order("TIA1", "high", "before", "TIA1");
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("itself");
+        Row(1).QueuePlace.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ALandedUnknownOrOtherLevelNeighbourIsRefusedAndNothingIsWritten()
+    {
+        _github.HasPriorityField = true;
+        Put(1, IssuePriority.Low, 0);
+        Put(2, IssuePriority.High, 1, FlightState.Landed);
+        Put(3, IssuePriority.Medium, 2);
+
+        var landed = await Order("TIA1", "high", "after", "TIA2");
+        var unknown = await Order("TIA1", "high", "after", "TIA9");
+        var other = await Order("TIA1", "high", "after", "TIA3");
+
+        landed.Error.ShouldNotBeNull().ShouldContain("has landed");
+        unknown.Error.ShouldNotBeNull().ShouldContain("There is no flight TIA9");
+        other.Error.ShouldNotBeNull().ShouldContain("TIA3 is at Medium, not High");
+        _github.PrioritySets.ShouldBeEmpty();
+        Row(1).IssuePriority.ShouldBe(IssuePriority.Low);
+        Row(1).QueuePlace.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ABadShapeOfArgumentsIsRefused()
+    {
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 1);
+
+        (await Order("TIA1", "high", "next", "TIA2")).Error.ShouldNotBeNull().ShouldContain("before or after");
+        (await Order("TIA1", "high", "before")).Error.ShouldNotBeNull().ShouldContain("<level> [before|after <code>]");
+        (await Order("TIA1", "soon")).Error.ShouldNotBeNull().ShouldContain("urgent, high, medium, low or none");
+    }
+
+    [Fact]
+    public async Task APlaceStopsCountingOnceTheLevelIsSetAnotherWay()
+    {
+        _github.HasPriorityField = true;
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 1);
+        (await Order("TIA2", "high")).Ok.ShouldBeTrue();
+        QueuedFlight.Of(_state.Flights(), [], null).Select(q => q.Code).ShouldBe(["TIA2", "TIA1"]);
+
+        var send = await _tracked.RunAsync(new CommandRequest { Verb = Verbs.FlightPriority, Target = Verbs.FlightTarget("TIA2"), Args = ["medium"], Who = "tests" }, Ct);
+
+        send.Ok.ShouldBeTrue(send.Error);
+        // The stored place was made at High and stays on the row with no write, but at Medium it counts for nothing: TIA1 (High) leads.
+        Row(2).QueuePlace.ShouldBe(new QueuePlace(IssuePriority.High, 0));
+        QueueOrder.LiveRank(Row(2).QueuePlace, Row(2).IssuePriority).ShouldBeNull();
+        QueuedFlight.Of(_state.Flights(), [], null).Select(q => q.Code).ShouldBe(["TIA1", "TIA2"]);
+    }
+
+    [Fact]
+    public void TheQueueFollowsThePlaceInsideALevelAndNeverAboveAHigherOne()
+    {
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 1);
+        Put(3, IssuePriority.Urgent, 9);
+        _state.UpdateFlight("TIA2", f => f with { QueuePlace = new QueuePlace(IssuePriority.High, 0) });
+
+        QueuedFlight.Of(_state.Flights(), [], null).Select(q => q.Code).ShouldBe(["TIA3", "TIA2", "TIA1"]);
+
+        // A place made at another level counts for nothing.
+        _state.UpdateFlight("TIA2", f => f with { QueuePlace = new QueuePlace(IssuePriority.Low, 0) });
+        QueuedFlight.Of(_state.Flights(), [], null).Select(q => q.Code).ShouldBe(["TIA3", "TIA1", "TIA2"]);
+    }
+}

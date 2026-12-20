@@ -160,6 +160,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>plannerAsks</c> on a flight (#1929): nullable, and an older node that drops it only replaces the planner again, as it did before.
     /// Not bumped for <c>fixThreadsSaid</c> on a PR review row (pilot #1970): nullable, and an older node that drops it only says a reply to a live fixer once more.
     /// Not bumped for placement on a flight (#255): nullable, and an older node that drops it only loses the line saying where and why the flight was placed.
+    /// Not bumped for <c>queuePlace</c> on a flight (pilot #260): nullable, and an older node that drops it only loses the person's order inside a level; flights then go by level and age as before.
     /// </remarks>
     public const int StoreContract = 20;
 

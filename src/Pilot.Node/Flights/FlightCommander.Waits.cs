@@ -8,20 +8,24 @@ public sealed partial class FlightCommander
     private async Task<string> SetPriorityAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         var flight = Find(command.Target);
-        var word = command.Args.FirstOrDefault()?.Trim();
-        IssuePriority? level;
+        var level = ParseLevel(command.Args.FirstOrDefault());
+        await WriteLevelAsync(flight, level, cancellationToken);
+        return $"{flight.Code} priority {(level is { } l ? IssuePriorities.Name(l) : "cleared")}";
+    }
+
+    private static IssuePriority? ParseLevel(string? text)
+    {
+        var word = text?.Trim();
         if (string.Equals(word, "none", StringComparison.OrdinalIgnoreCase))
         {
-            level = null;
+            return null;
         }
-        else if (IssuePriorities.TryParse(word, out var parsed))
-        {
-            level = parsed;
-        }
-        else
-        {
-            throw new FlightException("priority is one of urgent, high, medium, low or none");
-        }
+        return IssuePriorities.TryParse(word, out var parsed) ? parsed : throw new FlightException("priority is one of urgent, high, medium, low or none");
+    }
+
+    /// <summary>Writes <paramref name="level"/> to the flight's issue through its tracker and puts it on the row; the one path <c>flight-priority</c> and <c>flight-order</c> share.</summary>
+    private async Task WriteLevelAsync(FlightRow flight, IssuePriority? level, CancellationToken cancellationToken)
+    {
         if (Trackers?.Of(flight.Tracker) is not { } tracker)
         {
             throw new FlightException($"{flight.Code} has no tracker to set a priority on");
@@ -33,8 +37,74 @@ public sealed partial class FlightCommander
         }
         await tracker.SetPriorityAsync(flight.RepoPath, flight.Issue, level, cancellationToken);
         state.UpdateFlight(flight.Code, f => f with { HasPriorityField = true, IssuePriority = level });
-        return $"{flight.Code} priority {(level is { } l ? IssuePriorities.Name(l) : "cleared")}";
     }
+
+    /// <summary>
+    /// <c>flight-order flight/&lt;code&gt; &lt;level&gt; [before|after &lt;code&gt;]</c> (pilot #260): the flight goes to the level (written as flight-priority writes it when
+    /// it differs) and before or after a neighbour of this node at that level, or first in the level with none. Every not-landed flight of the level then
+    /// carries its place, 0 to n-1.
+    /// </summary>
+    private async Task<string> OrderAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        var flight = Find(command.Target);
+        if (flight.State == FlightState.Landed)
+        {
+            throw new FlightException($"{flight.Code} has landed, so it has no place in the queue");
+        }
+        if (command.Args.Length is not (1 or 3))
+        {
+            throw new FlightException("flight-order takes a level and, optionally, before or after another flight: <level> [before|after <code>]");
+        }
+        var level = ParseLevel(command.Args[0]);
+        var admission = state.Admission();
+        var before = false;
+        FlightRow? neighbour = null;
+        if (command.Args.Length == 3)
+        {
+            before = command.Args[1].Trim().ToLowerInvariant() switch
+            {
+                "before" => true,
+                "after" => false,
+                _ => throw new FlightException($"say before or after, not {command.Args[1]}"),
+            };
+            var code = command.Args[2].Trim();
+            neighbour = state.Flights().FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase))
+                ?? throw new FlightException($"There is no flight {code} on this node to place {flight.Code} {(before ? "before" : "after")}");
+            if (string.Equals(neighbour.Code, flight.Code, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new FlightException($"{flight.Code} cannot go {(before ? "before" : "after")} itself; name another flight");
+            }
+            if (neighbour.State == FlightState.Landed)
+            {
+                throw new FlightException($"{neighbour.Code} has landed, so {flight.Code} cannot go {(before ? "before" : "after")} it; name a flight still waiting");
+            }
+            var theirs = QueuedFlight.LevelOf(neighbour, admission);
+            if (theirs != level)
+            {
+                throw new FlightException($"{neighbour.Code} is at {LevelText(theirs)}, not {LevelText(level)}; name a flight at {LevelText(level)} or set {flight.Code}'s level to {LevelText(theirs)}");
+            }
+        }
+        if (QueuedFlight.LevelOf(flight, admission) != level)
+        {
+            await WriteLevelAsync(flight, level, cancellationToken);
+        }
+        var group = state.Flights()
+            .Where(f => f.State != FlightState.Landed && !string.Equals(f.Code, flight.Code, StringComparison.OrdinalIgnoreCase) && QueuedFlight.LevelOf(f, admission) == level)
+            .OrderBy(f => QueueOrder.Key(QueueOrder.LiveRank(f.QueuePlace, level))).ThenBy(f => f.CreatedAt).ThenBy(f => f.Code, StringComparer.Ordinal)
+            .Select(f => f.Code).ToList();
+        var at = neighbour is null ? 0 : group.FindIndex(c => string.Equals(c, neighbour.Code, StringComparison.OrdinalIgnoreCase)) + (before ? 0 : 1);
+        group.Insert(at, flight.Code);
+        for (var rank = 0; rank < group.Count; rank++)
+        {
+            var place = new QueuePlace(level, rank);
+            state.UpdateFlight(group[rank], f => f with { QueuePlace = place });
+        }
+        return neighbour is null
+            ? $"{flight.Code} now first at {LevelText(level)}{(group.Count > 1 ? $", before {group[1]}" : "")}"
+            : $"{flight.Code} now {(before ? "before" : "after")} {neighbour.Code} at {LevelText(level)}";
+    }
+
+    private static string LevelText(IssuePriority? level) => level is { } l ? IssuePriorities.Name(l) : "no priority";
 
     private void FlyAnyway(CommandRequest command)
     {
