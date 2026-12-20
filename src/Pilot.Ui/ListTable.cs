@@ -31,6 +31,12 @@ internal sealed record ListColumn(string Header, Layout.Sizing Width, float? Dro
     /// <summary>Whether the first click sorts this column descending (a spend, a time), where an ascending sort suits a name.</summary>
     public bool DescendingFirst { get; init; }
 
+    /// <summary>
+    /// Whether the page leaves this column out before any other that drops (<see cref="Spare"/>): it shows only while the page holds the
+    /// whole table with it, so adding it never costs a page a column it showed before (<see cref="ListTable.Fit"/>).
+    /// </summary>
+    public bool DropsFirst { get; init; }
+
     /// <summary>A column of a fixed width, which a drag on the divider beside it resizes; dropped where the page is too narrow for all of them.</summary>
     public static ListColumn Fixed(string header, float width) => new(header, Layout.Sizing.Fixed(width)) { Squeezed = Optional(header, width) };
 
@@ -57,6 +63,12 @@ internal sealed record ListColumn(string Header, Layout.Sizing Width, float? Dro
     /// (DIR.Lib's table), and <see cref="ListTable"/> drops it below the dragged width.
     /// </summary>
     public static ListColumn Optional(string header, float width) => new(header, Layout.Sizing.Star(1f, 0f, width), width);
+
+    /// <summary>
+    /// An <see cref="Optional"/> column the page drops first: shown only once the page holds every other column at its whole width beside
+    /// it (When on Flights, which at 1280 wide would otherwise take Repo, Branch and Sessions with it).
+    /// </summary>
+    public static ListColumn Spare(string header, float width) => Optional(header, width) with { DropsFirst = true };
 }
 
 /// <summary>
@@ -134,21 +146,79 @@ internal sealed class ListTable
     /// <summary>
     /// <paramref name="columns"/> as the page can hold them: as declared while the room is there for each column that cannot be
     /// dropped at its width (a fixed column's, a star column's least), else each column as it says it is when squeezed. A narrower
-    /// page then has a narrower table, never one wider than itself.
+    /// page then has a narrower table, never one wider than itself. A column that drops first (<see cref="ListColumn.DropsFirst"/>) is
+    /// kept only while the page holds the whole table with it.
     /// </summary>
     public IReadOnlyList<ListColumn> Fit(IReadOnlyList<ListColumn> columns)
     {
         columns = Dragged(columns);
         if (PageWidth is not { } room)
         {
-            return columns;
+            return Spared(columns, null);
         }
         var shown = columns.Where(c => c.DropBelow is null).ToList();
         var needs = 2 * PageGutter + 2 * EndPad + StripeWidth + ColumnGap + shown.Sum(c => c.Width.IsFixed ? c.Width.Value : c.Width.Min) + Math.Max(0, shown.Count - 1) * ColumnGap;
         // Squeezed, the columns a narrow page drops are left out here, not left to collapse in the engine: a collapsed column's weight leaves the
         // header's star shares but not the divider row's, so a star column was wider under the dividers than in the header and a divider
         // landed on the next title (jobs at 1000 wide, 1.5 scale; PIL1053).
-        return needs <= room ? columns : [.. columns.Select((c, i) => (Column: c.Squeezed ?? c, Slot: i)).Where(c => c.Column.DropBelow is null).Select(c => c.Column with { Slot = c.Slot })];
+        return needs <= room ? Spared(columns, room) : [.. columns.Select((c, i) => (Column: c.Squeezed ?? c, Slot: i)).Where(c => c.Column.DropBelow is null).Select(c => c.Column with { Slot = c.Slot })];
+    }
+
+    // The columns that drop first left out unless the room holds the whole table with them (Whole). Left to the engine, a column short of
+    // its width drops in the same pass as every other one short of its own, since the stars share the room equally: When at 1280 on
+    // Flights took Repo, Branch and Sessions with it (PIL259), where without When all three had their widths. With the room not known
+    // they are left out, the side that never costs another column.
+    private IReadOnlyList<ListColumn> Spared(IReadOnlyList<ListColumn> columns, float? room)
+    {
+        if (!columns.Any(c => c.DropsFirst) || (room is { } width && Whole(columns) <= width))
+        {
+            return columns;
+        }
+        return [.. columns.Select((c, i) => c with { Slot = i }).Where(c => !c.DropsFirst)];
+    }
+
+    // The width the page needs to give every column its whole width: a fixed column its own and a capped star its cap (as dragged), and
+    // each star with no cap the widest cap, since the engine shares the stars' room equally and a capped column has its width only while
+    // its share reaches it. A capped star a drag in this window widened is not in that widest: DIR.Lib holds it at its width (its floor
+    // is its cap), whatever the shares come to. Counted there, a drag that trades Legs' width to Branch at 1500 wide left the table the
+    // same width but asked What for Branch's new width, so When went and What took its room back, moving the grip against the pointer.
+    private float Whole(IReadOnlyList<ListColumn> columns)
+    {
+        var pinned = Pinned();
+        var widest = 0f;
+        foreach (var column in columns)
+        {
+            if (column.Width is { IsStar: true, Max: > 0f } capped && !pinned.Contains(column.Header))
+            {
+                widest = Math.Max(widest, WidthOf(column.Header, capped.Max));
+            }
+        }
+        var sum = 0f;
+        foreach (var column in columns)
+        {
+            var width = column.Width;
+            sum += width.IsFixed ? WidthOf(column.Header, width.Value) : width.Max > 0f ? WidthOf(column.Header, width.Max) : Math.Max(width.Min, widest);
+        }
+        return 2 * PageGutter + 2 * EndPad + StripeWidth + ColumnGap + sum + (Math.Max(0, columns.Count - 1) * ColumnGap);
+    }
+
+    // The titles of the columns a drag in this window widened, which DIR.Lib pins at their width. The pins are by index into the
+    // columns the widths were last laid out for (_titles); a width read back from the settings file, or laid out again for other
+    // columns, has none, and its column is a capped star again.
+    private HashSet<string> Pinned()
+    {
+        var titles = new HashSet<string>(StringComparer.Ordinal);
+        if (Widths.Save().Pinned is { } pins)
+        {
+            for (var i = 0; i < pins.Length && i < _titles.Length; i++)
+            {
+                if (pins[i])
+                {
+                    titles.Add(_titles[i]);
+                }
+            }
+        }
+        return titles;
     }
 
     /// <summary>The widths a reader has dragged, which header and rows both read.</summary>

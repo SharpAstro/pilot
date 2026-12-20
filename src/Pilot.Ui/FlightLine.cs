@@ -216,6 +216,27 @@ internal sealed record FlightLine
     /// <summary>The state's detail as every page shows it: the stale mark first, then <see cref="RowDetail"/>.</summary>
     public string? ShownDetail => StaleMark is { } mark ? (RowDetail is null ? mark : $"{mark} · {RowDetail}") : RowDetail;
 
+    /// <summary>When the flight was opened, <c>opened Sat 19 Dec 11:00</c>: the shared words of <see cref="FlightEtas.Opened"/>, said against this line's own clock.</summary>
+    public string OpenedText => FlightEtas.Opened(Row, Now ?? Row.CreatedAt);
+
+    /// <summary>The estimate of the flight's legs (#259) against this line's own <see cref="Now"/>, never the machine clock; null with no clock or no estimate.</summary>
+    public FlightEta? Eta => Now is { } now ? FlightEtas.Of(Row, LegRows, now) : null;
+
+    /// <summary>The ETA in a few words for a row's second line, <c>ETA 16:40</c> (minute resolution, so it changes at most once a minute); null when there is none.</summary>
+    public string? EtaText => Eta is { } eta && Now is { } now ? $"ETA {LocalMoment.Of(eta.At, now)}" : null;
+
+    /// <summary>The ETA with its basis, <c>ETA 16:40 · 2 of 4 legs done, about 48 m a leg; legs' own time only, not waits, review or merge</c>; null when there is none.</summary>
+    public string? EtaLine => Eta is { } eta && Now is { } now ? FlightEtas.Line(eta, now) : null;
+
+    /// <summary>In a few words why there is no ETA (<c>no leg done yet</c>, <c>a leg failed</c>, <c>on hold</c>); null when there is one or nothing to estimate (landed).</summary>
+    public string? EtaWhy => Now is { } now ? FlightEtas.Why(Row, LegRows, now) : null;
+
+    /// <summary>What the flight page's facts say of the ETA: the line with its basis, or <c>no ETA: no leg done yet</c>; null for a landed flight.</summary>
+    public string? EtaFact => EtaLine ?? (EtaWhy is { } why ? $"no ETA: {why}" : null);
+
+    /// <summary>The When column's whole text on hover: when opened, then the ETA with its basis or why there is none.</summary>
+    public string WhenTip => EtaFact is { } fact ? $"{OpenedText}\n{fact}" : OpenedText;
+
     /// <summary>What its sessions have spent so far, <c>1,234,567 tokens so far</c>; null when the node has no spend for it.</summary>
     public string? TokensText => Row.Tokens is > 0 and var tokens ? FlightTokens.Text(tokens) : null;
 
