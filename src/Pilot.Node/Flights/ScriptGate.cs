@@ -28,6 +28,9 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer)
     /// <summary>What the sender is told to do about a refusal.</summary>
     private const string FixWords = "Fix the script, or add an '# evidence:' comment naming the thing and how it was shown safe (or a guard that exits first), and run it again.";
 
+    /// <summary>The one button of a session's script card: the session was told at once, so the card only has to be read.</summary>
+    private static readonly CardChoice[] ReadChoice = [new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" }];
+
     /// <summary>The exit code of a check that did not run because of its review.</summary>
     public const int NotRunExit = -1;
 
@@ -51,12 +54,12 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer)
             case ScriptVerdict.Refuse:
                 CloseOwn(CardKinds.ScriptRefused, subject, cwd, "refused again");
                 state.RaiseCard(CardBin.ForYou, CardKinds.ScriptRefused, subject, $"{handedBy}'s script in {FolderName(cwd)} was refused at line {result.Line}",
-                    DetailOf(new ScriptReviewRequest(script, shell, cwd, handedBy), result));
+                    DetailOf(new ScriptReviewRequest(script, shell, cwd, handedBy), result), ReadChoice);
                 return new GateOutcome(row, RefusalText(result));
             default:
                 CloseOwn(CardKinds.ScriptUnreviewed, subject, cwd, "reviewed again");
                 state.RaiseCard(CardBin.ForYou, CardKinds.ScriptUnreviewed, subject, $"{handedBy}'s script in {FolderName(cwd)} could not be reviewed, so it did not run",
-                    DetailOf(new ScriptReviewRequest(script, shell, cwd, handedBy), result));
+                    DetailOf(new ScriptReviewRequest(script, shell, cwd, handedBy), result), ReadChoice);
                 return new GateOutcome(row, UnreviewedText(result));
         }
     }
