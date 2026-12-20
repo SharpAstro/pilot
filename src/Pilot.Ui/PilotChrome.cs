@@ -1217,6 +1217,8 @@ internal sealed class PilotChrome<TSurface>
     {
         // A drag in flight takes Escape first: the router calls it off. The chrome's own Escape takers (the attachment viewer, the Settings search,
         // the chat's Stop, the For you bar's collapse) would otherwise see the key before it, and the pointer crossing the bar's strip mid-drag can open the bar.
+        // Known limit: a held Escape repeats after the cancel, and once the drag is cleared this guard stands aside, so the repeat can reach a chrome taker
+        // (the bar's collapse) before the router could swallow it. A tap is fine.
         if (evt is InputEvent.KeyDown { Key: InputKey.Escape } && (Flights.Dragging is not null || Ideas.Dragging is not null))
         {
             return false;
