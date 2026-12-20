@@ -239,7 +239,7 @@ public sealed record MachineProcess
     /// <summary>The folder it works in now; null where it cannot be read.</summary>
     public string? WorkingDirectory { get; init; }
 
-    /// <summary>Whose it is when the node started it or it is part of what the node started: a session's name, a job's id, or <c>watchtower</c>. Null for any other process.</summary>
+    /// <summary>Whose it is when the node started it or it is part of what the node started: a session's name, a job's id (a kept job's too), <c>watchtower</c>, or <c>node</c> for the node's own process. Null for any other process.</summary>
     public string? Owner { get; init; }
 }
 

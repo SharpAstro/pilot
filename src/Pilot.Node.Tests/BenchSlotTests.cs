@@ -22,6 +22,15 @@ public sealed class BenchSlotTests : JobTestsBase
         return id;
     }
 
+    private string HandKept(JobRunner jobs, string command)
+    {
+        var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.NodeTarget, Args = [Verbs.KeepArg, _root, "0", command], Who = "owner" }).Made.ShouldNotBeNull();
+        jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
+        return id;
+    }
+
+    private void Freeze(string id) => _state.PutJob(Row(id) with { PausedAt = DateTimeOffset.UtcNow, Step = "paused" });
+
     private static void Look(JobRunner jobs) => jobs.Dispatch(JobRunner.LookAgain.Instance);
 
     private JobRow Row(string id) => _state.Jobs().Single(j => j.Id == id);
@@ -150,6 +159,87 @@ public sealed class BenchSlotTests : JobTestsBase
     }
 
     [Fact]
+    public async Task ABenchBehindARunningKeptJobNamesItYieldsToOrdinaryJobsAndStartsOnceItEnds()
+    {
+        var (jobs, _, _, gone) = Idle(() => _cpu);
+        jobs.MaxRunning = 4;
+        var kept = HandKept(jobs, Sleep(30));
+        await Until(kept, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+
+        Row(bench).State.ShouldBe(JobState.Queued);
+        var step = Row(bench).Step.ShouldNotBeNull();
+        step.ShouldContain($"kept job {kept} is running, may run");
+        step.ShouldContain("other jobs run meanwhile");
+
+        var run = Hand(jobs, Sleep(30));
+        await Until(run, j => j.State == JobState.Running);
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        await gone(run);
+        await gone(kept);
+        Look(jobs);
+        (await Until(bench, j => j.State is JobState.Running or JobState.Succeeded)).Kind.ShouldBe(JobKind.Bench);
+    }
+
+    [Fact]
+    public async Task APausedKeptJobAndAPausedOrdinaryJobHoldNoBench()
+    {
+        var (jobs, _, _, gone) = Idle(() => _cpu);
+        jobs.MaxRunning = 4;
+        var kept = HandKept(jobs, Sleep(30));
+        await Until(kept, j => j.State == JobState.Running);
+        Freeze(kept);
+        var bench = HandBench(jobs, Sleep(30));
+        await Until(bench, j => j.State == JobState.Running);
+        await gone(bench);
+
+        var plain = Hand(jobs, Sleep(30));
+        await Until(plain, j => j.State == JobState.Running);
+        Freeze(plain);
+        var second = HandBench(jobs, Sleep(30));
+        await Until(second, j => j.State == JobState.Running);
+    }
+
+    [Fact]
+    public async Task ResumingAJobIsRefusedWhileABenchRunsAndAllowedOnceItEnded()
+    {
+        var (jobs, _, _, gone) = Idle(() => _cpu);
+        jobs.MaxRunning = 4;
+        var plain = Hand(jobs, Sleep(30));
+        await Until(plain, j => j.State == JobState.Running);
+        Freeze(plain);
+        var bench = HandBench(jobs, Sleep(30));
+        await Until(bench, j => j.State == JobState.Running);
+
+        var refused = jobs.Resume(new CommandRequest { Verb = Verbs.ResumeJob, Target = Verbs.JobTarget(plain), Who = "controller" });
+        refused.Error.ShouldNotBeNull().ShouldContain($"benchmark {bench} runs alone: resume job {plain} once it ends");
+        Row(plain).PausedAt.ShouldNotBeNull();
+
+        await gone(bench);
+        var allowed = jobs.Resume(new CommandRequest { Verb = Verbs.ResumeJob, Target = Verbs.JobTarget(plain), Who = "controller" });
+        (allowed.Error ?? "").ShouldNotContain("runs alone");
+    }
+
+    [Fact]
+    public async Task ABenchWaitingForABusyCpuWithNoOrdinaryJobRunningLetsAJobBehindItStart()
+    {
+        double? outside = 10;
+        _cpu = 60;
+        var (jobs, _, _, gone) = Idle(() => _cpu, () => outside);
+        jobs.MaxRunning = 4;
+        var bench = HandBench(jobs, Echo("bench"));
+        Row(bench).State.ShouldBe(JobState.Queued);
+        Row(bench).Step.ShouldNotBeNull().ShouldContain("quiet CPU");
+
+        var later = Hand(jobs, Sleep(30));
+        await Until(later, j => j.State == JobState.Running);
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        await gone(later);
+    }
+
+    [Fact]
     public async Task ABenchWaitingPastTheBoundForABusyCpuRingsOnceNamingTheProcessAndClosesWhenItStarts()
     {
         double? outside = 90;
@@ -195,6 +285,88 @@ public sealed class BenchSlotTests : JobTestsBase
         Busy().ShouldBeEmpty();
         // The bench's own end is told to its owner too, which on a fast runner can land before this look: only the ring says anything of the wait.
         said.Count(r => r.Args[0].Contains($"pilot job cancel {bench}", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ABenchPastTheBoundBehindARunningKeptJobOnAQuietCpuRingsOnceNamingItAndClosesWhenItStarts()
+    {
+        _cpu = 5;
+        var (jobs, clock, _, gone) = Idle(() => _cpu);
+        jobs.MaxRunning = 4;
+        var said = new List<CommandRequest>();
+        jobs.Say = (request, _) =>
+        {
+            said.Add(request);
+            return Task.FromResult(new CommandResult { Seq = 0, Verb = request.Verb, Target = request.Target, Who = request.Who, Ok = true });
+        };
+        var kept = HandKept(jobs, Sleep(30));
+        await Until(kept, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+        CardRow[] Busy() => [.. _state.Cards(openOnly: true).Where(c => c.Kind == JobRunner.BenchBusyKind)];
+
+        clock.Advance(TimeSpan.FromMinutes(29));
+        Look(jobs);
+        Busy().ShouldBeEmpty();
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Look(jobs);
+        Look(jobs);
+        var card = Busy().ShouldHaveSingleItem();
+        (card.Bin, card.Subject).ShouldBe((CardBin.Ring, Verbs.JobTarget(bench)));
+        card.Title.ShouldContain($"kept job {kept}");
+        card.Title.ShouldContain("may run");
+        var say = said.ShouldHaveSingleItem();
+        say.Args[0].ShouldContain($"kept job {kept}");
+        say.Args[0].ShouldContain("may run");
+        say.Args[0].ShouldContain("Other jobs run meanwhile");
+        say.Args[0].ShouldNotContain("quiet CPU");
+
+        await gone(kept);
+        Look(jobs);
+        (await Until(bench, j => j.State is JobState.Running or JobState.Succeeded)).Kind.ShouldBe(JobKind.Bench);
+        Busy().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ABenchPastTheBoundWaitingOnlyOnAnOrdinaryRunningJobRaisesNoBusyCard()
+    {
+        _cpu = 40;
+        var (jobs, clock, _, gone) = Idle(() => _cpu);
+        jobs.MaxRunning = 4;
+        var plain = Hand(jobs, Sleep(30));
+        await Until(plain, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+
+        clock.Advance(TimeSpan.FromMinutes(45));
+        Look(jobs);
+        Look(jobs);
+        _state.Cards(openOnly: true).Where(c => c.Kind == JobRunner.BenchBusyKind).ShouldBeEmpty();
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        await gone(plain);
+    }
+
+    [Fact]
+    public async Task ARunningKeptJobDoesNotHideABusyCpuFromTheBenchRing()
+    {
+        _cpu = 95;
+        var (jobs, clock, _, gone) = Idle(() => _cpu);
+        jobs.MaxRunning = 4;
+        var kept = HandKept(jobs, Sleep(30));
+        await Until(kept, j => j.State == JobState.Running);
+        _state.PutMachine(new MachineRow
+        {
+            SampledAt = clock.GetUtcNow(), CpuPercent = 95, Cores = 16, MemoryUsed = 1, MemoryTotal = 2, OwnedCpuPercent = 5,
+            Processes = [new MachineProcess { Pid = 4242, Name = "TianWen.Lib.Tests", CpuPercent = 80, MemoryBytes = 1 }],
+        });
+        HandBench(jobs, Echo("bench"));
+
+        clock.Advance(TimeSpan.FromMinutes(31));
+        Look(jobs);
+        var card = _state.Cards(openOnly: true).Single(c => c.Kind == JobRunner.BenchBusyKind);
+        card.Title.ShouldContain("95%");
+        card.Title.ShouldContain($"kept job {kept}");
+
+        await gone(kept);
     }
 
     [Fact]

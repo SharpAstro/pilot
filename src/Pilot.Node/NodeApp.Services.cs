@@ -577,11 +577,7 @@ public static partial class NodeApp
                             owners.Add((row.Role == SessionRole.Watchtower ? MachineSampler.WatchtowerOwner : row.Name, pid));
                         }
                     }
-                    foreach (var (id, pid) in jobs.RunningPids())
-                    {
-                        owners.Add((id, pid));
-                    }
-                    return owners;
+                    return MachineSampler.BuildOwners(owners, jobs.RunningPids(), Environment.ProcessId);
                 },
                 // The repos' drive, else the Claude profile's (one and the same on most machines).
                 DiskPath = () => options.RepoRoots.FirstOrDefault(Directory.Exists) ?? services.GetRequiredService<SessionTrackerOptions>().Profile.Root,

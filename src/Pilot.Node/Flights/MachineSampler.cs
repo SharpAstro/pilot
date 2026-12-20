@@ -73,6 +73,16 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
     /// <summary>The owner a watchtower session's processes are marked with, whatever the session is called.</summary>
     public const string WatchtowerOwner = "watchtower";
 
+    /// <summary>The owner the node's own process is marked with: its CPU is pilot's, never load outside pilot (PIL2009).</summary>
+    public const string NodeOwner = "node";
+
+    /// <summary>
+    /// The owner list the sampler gets: the live sessions' pids, the running jobs' pids and the node's own process, which a process under
+    /// no session or job still belongs to. <see cref="OwnerOf"/> finds the nearest root, so a session's or job's tree keeps its own owner.
+    /// </summary>
+    public static IReadOnlyList<(string Owner, int Pid)> BuildOwners(IEnumerable<(string Owner, int Pid)> sessions, IEnumerable<(string Owner, int Pid)> jobs, int nodePid) =>
+        [.. sessions, .. jobs, (NodeOwner, nodePid)];
+
     /// <summary>The wait before the first row: the CPU share needs two readings, and a few seconds of an interval is not worth waiting for.</summary>
     public TimeSpan FirstAfter { get; init; } = TimeSpan.FromSeconds(1);
 
