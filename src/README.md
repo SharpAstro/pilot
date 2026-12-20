@@ -1849,7 +1849,7 @@ The **Repos** page (Ctrl+5) is every tracked repo as a row (a repo is tracked as
 open PR of a flight; **All repos** in the header adds the rest under the node's roots). A repo row shows its main checkout
 (branch, clean or dirty, ahead and behind `origin/<default>`) and its open PRs (number and title, draft or ready, where the
 checks stand; a click opens the PR). A repo cloned on several nodes is still one row, by its GitHub owner/name: the row lists its nodes, its open PRs once, its flights summed (the split by node on hover) and its worst clone in words, and each node's clone is a sub-row under it with that clone's branch state, worktrees and flights, **New flight** starting on this node's clone; a repo with one clone looks as it always did. Right, or a click on the triangle, lists its worktrees (or its clones) under it as the Sessions page
-lists subagents (Left puts them away). A worktree row shows its branch, its diff against the default branch (files, `+`
+lists subagents (Left puts them away). A worktree row shows its branch, its folder (a `PlaneLink`: a click opens it in the file manager and a right-click offers Copy path; a worktree of another node is opened from that node's window, and its tooltip names that node), its diff against the default branch (files, `+`
 added, `-` removed), its flight (a click opens it on the Flights page), its PR, and three things derived from the feed the
 window already has, not from calls of their own: **the session** working in it (its folder, or any live session of its
 flight): `working`, `waiting` (on you), `idle` or `none`, with what it last said (what it waits on, its API error, or when it
