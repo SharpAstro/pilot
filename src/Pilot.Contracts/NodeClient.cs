@@ -213,6 +213,10 @@ public sealed class NodeClient : IDisposable
     public Task<ResponseEnvelope<JobLog>> GetJobLogAsync(string jobId, CancellationToken cancellationToken) =>
         GetEnvelopeAsync(NodeWire.JobLogRoute(jobId), PilotJsonContext.Default.ResponseEnvelopeJobLog, cancellationToken);
 
+    /// <summary><c>GET /api/v1/jobs/{id}</c>: one job's row, live or kept on the node's disk after it left the live state (#2038). A node older than wire 44 answers 404.</summary>
+    public Task<ResponseEnvelope<JobRow>> GetJobAsync(string jobId, CancellationToken cancellationToken) =>
+        GetEnvelopeAsync(NodeWire.JobRoute(jobId), PilotJsonContext.Default.ResponseEnvelopeJobRow, cancellationToken);
+
     /// <summary>A job's whole output, or with <paramref name="grep"/> only the matching lines (numbered) with <paramref name="context"/> lines around each.</summary>
     public Task<ResponseEnvelope<JobLog>> GetJobLogWholeAsync(string jobId, string? grep, int context, CancellationToken cancellationToken)
     {

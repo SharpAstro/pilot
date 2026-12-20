@@ -92,15 +92,34 @@ public sealed partial class SpendLedger
 {
     public const string FileName = "spend.jsonl";
 
+    /// <summary>
+    /// How far back from the ledger's clock a message is held in memory (#2038): the week window, which <see cref="SpendWindows.Resolve"/> never
+    /// starts more than 7 days back, plus a day. An older message is folded into the kept sums and dropped; <c>spend.jsonl</c> keeps it.
+    /// </summary>
+    public static readonly TimeSpan Window = TimeSpan.FromDays(8);
+
+    /// <summary>How often the held messages are scanned for those that left the window: a pass, not a scan on every <see cref="Record"/>.</summary>
+    public static readonly TimeSpan PruneEvery = TimeSpan.FromMinutes(5);
+
+    // While loading, a message is folded once it is this much older than the newest line read, so a message's later lines (they lie close
+    // together in the file) have all been seen first.
+    private static readonly TimeSpan LoadSlack = TimeSpan.FromDays(1);
+    private const int LoadFoldEvery = 4096;
+
     private readonly object _lock = new();
     private readonly string? _file;
+    private readonly TimeProvider _clock;
     private readonly Dictionary<string, SpendEntry> _entries = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _rounds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _pool = new(StringComparer.Ordinal);
+    private DateTimeOffset _nextPrune = DateTimeOffset.MinValue;
+    private int _poolLive;
 
-    /// <summary>A ledger in <paramref name="file"/>, read now if it is there; null keeps it in memory only.</summary>
-    public SpendLedger(string? file = null)
+    /// <summary>A ledger in <paramref name="file"/>, read now if it is there; null keeps it in memory only. <paramref name="time"/> is the clock the window is counted back from.</summary>
+    public SpendLedger(string? file = null, TimeProvider? time = null)
     {
         _file = file;
+        _clock = time ?? TimeProvider.System;
         Load();
     }
 
@@ -109,18 +128,42 @@ public sealed partial class SpendLedger
     /// <summary>Where this says what it would have said on stderr; nothing for one built without.</summary>
     public TextWriter Error { get; set; } = TextWriter.Null;
 
-    /// <summary>Every message held.</summary>
-    public IReadOnlyList<SpendEntry> Entries()
+    /// <summary>How many messages are held in memory now: never more than the window's (plus up to <see cref="PruneEvery"/> of them not yet dropped).</summary>
+    public int Held
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _entries.Count;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The held messages at or after <paramref name="from"/>: a copy of just those. Only the window is held, so a <paramref name="from"/> older than
+    /// <see cref="Window"/> reads the window; the sums answer anything about the whole history.
+    /// </summary>
+    public IReadOnlyList<SpendEntry> Since(DateTimeOffset from)
     {
         lock (_lock)
         {
-            return [.. _entries.Values];
+            var found = new List<SpendEntry>();
+            foreach (var entry in _entries.Values)
+            {
+                if (entry.At >= from)
+                {
+                    found.Add(entry);
+                }
+            }
+            return found;
         }
     }
 
     /// <summary>
     /// Takes a session's messages: the new ones, and those whose usage changed, are appended. A session keeps the round it
-    /// first had, however many go-arounds its leg has had since.
+    /// first had, however many go-arounds its leg has had since. A message older than the window that the ledger does not hold is
+    /// taken as one already folded away (a transcript read again from its start gives every message again), so it counts nowhere.
     /// </summary>
     /// <param name="round">The leg's go-around count now; used for a session the ledger has not seen.</param>
     /// <returns>Whether any message was new or changed (so <see cref="Version"/> moved).</returns>
@@ -129,9 +172,10 @@ public sealed partial class SpendLedger
         var text = new StringBuilder();
         lock (_lock)
         {
+            var cut = _clock.GetUtcNow() - Window;
             if (!_rounds.TryGetValue(sessionId, out var kept))
             {
-                _rounds[sessionId] = kept = round;
+                _rounds[Pooled(sessionId) ?? sessionId] = kept = round;
             }
             foreach (var message in messages)
             {
@@ -140,17 +184,90 @@ public sealed partial class SpendLedger
                 {
                     continue;
                 }
-                var entry = new SpendEntry(message.Id, sessionId, name, role.Flight, role.Leg, roleName, message.Model, message.Effort, kept, message.Usage, message.At ?? held?.At ?? now);
+                var at = message.At ?? held?.At ?? now;
+                if (held is null && at < cut)
+                {
+                    continue;
+                }
+                var entry = new SpendEntry(message.Id, Pooled(sessionId) ?? sessionId, Pooled(name), Pooled(role.Flight), Pooled(role.Leg), Pooled(roleName) ?? roleName,
+                    Pooled(message.Model), Pooled(message.Effort), kept, message.Usage, at);
                 _entries[message.Id] = entry;
-                _byFlight = null;
                 Account(held, entry);
                 text.Append(Line(entry)).Append('\n');
             }
+            Prune();
             if (text.Length > 0)
             {
                 Append(text.ToString());
             }
             return text.Length > 0;
+        }
+    }
+
+    // The one copy of a string every entry repeats (session, name, flight, leg, role, model, effort). A pool the ledger owns and rebuilds at each prune
+    // from what is still held, so it never keeps a string nothing refers to (string.Intern would, for the life of the process). Under _lock.
+    private string? Pooled(string? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+        if (_pool.TryGetValue(value, out var shared))
+        {
+            return shared;
+        }
+        _pool[value] = value;
+        return value;
+    }
+
+    // Drops the messages that left the window, at most once per PruneEvery: their sums are already kept, so nothing is lost by it. Under _lock.
+    private void Prune()
+    {
+        var now = _clock.GetUtcNow();
+        if (now < _nextPrune)
+        {
+            return;
+        }
+        _nextPrune = now + PruneEvery;
+        FoldBefore(now - Window);
+    }
+
+    private void FoldBefore(DateTimeOffset cut)
+    {
+        var dropped = false;
+        foreach (var (id, entry) in _entries)
+        {
+            if (entry.At < cut)
+            {
+                _entries.Remove(id);
+                dropped = true;
+            }
+        }
+        // Rebuilt only when the pool has doubled since the last rebuild (and holds a few thousand): a rebuild walks every held entry, so doing it at each
+        // prune would cost the whole window every few minutes for strings that are a few dozen bytes each.
+        if (!dropped || _pool.Count < Math.Max(4096, 2 * _poolLive))
+        {
+            return;
+        }
+        _pool.Clear();
+        foreach (var entry in _entries.Values)
+        {
+            _pool.TryAdd(entry.Session, entry.Session);
+            Keep(entry.Name);
+            Keep(entry.Flight);
+            Keep(entry.Leg);
+            Keep(entry.Role);
+            Keep(entry.Model);
+            Keep(entry.Effort);
+        }
+        _poolLive = _pool.Count;
+
+        void Keep(string? value)
+        {
+            if (value is not null)
+            {
+                _pool.TryAdd(value, value);
+            }
         }
     }
 
@@ -161,10 +278,22 @@ public sealed partial class SpendLedger
         {
             return null;
         }
-        SpendEntry[] inside;
+        // One pass over the held messages, summed into one small row per flight and per role: no copy of the messages.
+        var flights = new Dictionary<string, Tally>(StringComparer.Ordinal);
+        var roles = new Dictionary<string, Tally>(StringComparer.Ordinal);
+        Tally all = default;
         lock (_lock)
         {
-            inside = [.. _entries.Values.Where(e => e.At >= from && e.At < to)];
+            foreach (var e in _entries.Values)
+            {
+                if (e.At < from || e.At >= to)
+                {
+                    continue;
+                }
+                all.Add(e);
+                Bump(flights, e.Flight ?? "-", e);
+                Bump(roles, e.Role, e);
+            }
         }
         return new SpendReport
         {
@@ -172,12 +301,33 @@ public sealed partial class SpendLedger
             From = from,
             To = to,
             FromAccount = account,
-            Messages = inside.Length,
-            Tokens = inside.Sum(e => e.Tokens),
-            Weighted = inside.Sum(e => e.Usage.WeightedTwentieths) / 20,
-            Flights = Rows(inside, e => e.Flight ?? "-"),
-            Roles = Rows(inside, e => e.Role),
+            Messages = all.Count,
+            Tokens = all.Tokens,
+            Weighted = all.Twentieths / 20,
+            Flights = Rows(flights),
+            Roles = Rows(roles),
         };
+    }
+
+    private struct Tally
+    {
+        public long Count;
+        public long Tokens;
+        public long Twentieths;
+
+        public void Add(SpendEntry e)
+        {
+            Count++;
+            Tokens += e.Tokens;
+            Twentieths += e.Usage.WeightedTwentieths;
+        }
+    }
+
+    private static void Bump(Dictionary<string, Tally> by, string key, SpendEntry e)
+    {
+        by.TryGetValue(key, out var tally);
+        tally.Add(e);
+        by[key] = tally;
     }
 
     /// <summary>
@@ -190,81 +340,88 @@ public sealed partial class SpendLedger
         {
             return null;
         }
-        SpendEntry[] inside;
+        long total = 0;
+        Tally mine = default;
+        SpendEntry? last = null;
         lock (_lock)
         {
-            inside = [.. _entries.Values.Where(e => e.At >= from && e.At < to)];
+            foreach (var e in _entries.Values)
+            {
+                if (e.At < from || e.At >= to)
+                {
+                    continue;
+                }
+                total += e.Usage.WeightedTwentieths;
+                if (string.Equals(e.Flight, flight, StringComparison.OrdinalIgnoreCase) && string.Equals(e.Leg, leg, StringComparison.Ordinal))
+                {
+                    mine.Add(e);
+                    if (last is null || e.At >= last.At)
+                    {
+                        last = e;
+                    }
+                }
+            }
         }
-        var mine = inside.Where(e => string.Equals(e.Flight, flight, StringComparison.OrdinalIgnoreCase) && string.Equals(e.Leg, leg, StringComparison.Ordinal)).ToArray();
-        var total = inside.Sum(e => e.Usage.WeightedTwentieths);
-        if (mine.Length == 0 || total <= 0)
+        if (last is null || total <= 0)
         {
             return null;
         }
-        var last = mine.OrderBy(e => e.At).Last();
-        return new LegSpend(mine.Sum(e => e.Tokens), mine.Sum(e => e.Usage.WeightedTwentieths) * 100.0 / total, last.Model, last.Effort);
+        return new LegSpend(mine.Tokens, mine.Twentieths * 100.0 / total, last.Model, last.Effort);
     }
 
     private Dictionary<string, long>? _byFlight;
 
-    /// <summary>Every flight's tokens so far (keyed by code, case-insensitive), one pass over the ledger kept until a message changes it.</summary>
+    /// <summary>Every flight's tokens so far (keyed by code, case-insensitive), read from the per-flight sums and kept until a message changes them.</summary>
     public IReadOnlyDictionary<string, long> TokensByFlight()
     {
         lock (_lock)
         {
-            return _byFlight ??= _entries.Values.Where(e => e.Flight is not null)
-                .GroupBy(e => e.Flight ?? "", StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.Sum(e => e.Tokens), StringComparer.OrdinalIgnoreCase);
+            return _byFlight ??= _flightSums.ToDictionary(p => p.Key, p => p.Value.Tokens, StringComparer.OrdinalIgnoreCase);
         }
     }
 
     /// <summary>
-    /// What <paramref name="flight"/> has spent so far, in all and per leg and round: every message the ledger holds for it, so since
-    /// its first. Null for a flight the ledger holds nothing for.
+    /// What <paramref name="flight"/> has spent so far, in all and per leg and round: every message the ledger has had for it, so since
+    /// its first, read from the sums kept as the messages came in. Null for a flight the ledger has nothing for.
     /// </summary>
     public SpendFlightReport? FlightReport(string flight, DateTimeOffset now)
     {
-        SpendEntry[] mine;
         lock (_lock)
         {
-            mine = [.. _entries.Values.Where(e => string.Equals(e.Flight, flight, StringComparison.OrdinalIgnoreCase)).OrderBy(e => e.At)];
-        }
-        if (mine.Length == 0)
-        {
-            return null;
-        }
-        SpendRoundRow Round(int round, SpendEntry[] entries) => new() { Round = round, Messages = entries.Length, Tokens = entries.Sum(e => e.Tokens), Weighted = entries.Sum(e => e.Usage.WeightedTwentieths) / 20 };
-        return new SpendFlightReport
-        {
-            Flight = mine[0].Flight ?? flight,
-            From = mine[0].At,
-            To = now,
-            Messages = mine.Length,
-            Tokens = mine.Sum(e => e.Tokens),
-            Weighted = mine.Sum(e => e.Usage.WeightedTwentieths) / 20,
-            Legs =
-            [
-                .. mine.GroupBy(e => e.Leg ?? "-", StringComparer.Ordinal).Select(g =>
-                {
-                    var entries = g.ToArray();
-                    return new SpendLegRow
+            if (!_flightSums.TryGetValue(flight, out var sum) || sum.Messages == 0)
+            {
+                return null;
+            }
+            return new SpendFlightReport
+            {
+                Flight = sum.Name ?? flight,
+                From = sum.FirstAt,
+                To = now,
+                Messages = sum.Messages,
+                Tokens = sum.Tokens,
+                Weighted = sum.Twentieths / 20,
+                Legs =
+                [
+                    .. sum.Legs.Where(l => l.Value.Messages > 0).Select(l => new SpendLegRow
                     {
-                        Leg = g.Key,
-                        Messages = entries.Length,
-                        Tokens = entries.Sum(e => e.Tokens),
-                        Weighted = entries.Sum(e => e.Usage.WeightedTwentieths) / 20,
-                        Rounds = [.. entries.GroupBy(e => e.Round).OrderBy(r => r.Key).Select(r => Round(r.Key, [.. r]))],
-                    };
-                }),
-            ],
-        };
+                        Leg = l.Key,
+                        Messages = l.Value.Messages,
+                        Tokens = l.Value.Tokens,
+                        Weighted = l.Value.Twentieths / 20,
+                        Rounds = [.. l.Value.Rounds.Where(r => r.Value.Messages > 0).OrderBy(r => r.Key).Select(r => new SpendRoundRow
+                        {
+                            Round = r.Key, Messages = r.Value.Messages, Tokens = r.Value.Tokens, Weighted = r.Value.Twentieths / 20,
+                        })],
+                    }),
+                ],
+            };
+        }
     }
 
     // The rows of one grouping, the largest first. Shares are in tenths of a percent by the largest remainder, so they add up to 100.
-    private static SpendRow[] Rows(SpendEntry[] entries, Func<SpendEntry, string> key)
+    private static SpendRow[] Rows(Dictionary<string, Tally> by)
     {
-        var groups = entries.GroupBy(key, StringComparer.Ordinal)
-            .Select(g => (Key: g.Key, Count: g.LongCount(), Tokens: g.Sum(e => e.Tokens), Twentieths: g.Sum(e => e.Usage.WeightedTwentieths)))
+        var groups = by.Select(p => (Key: p.Key, Count: p.Value.Count, Tokens: p.Value.Tokens, Twentieths: p.Value.Twentieths))
             .OrderByDescending(g => g.Twentieths).ThenBy(g => g.Key, StringComparer.Ordinal)
             .ToArray();
         var total = groups.Sum(g => g.Twentieths);
@@ -295,11 +452,17 @@ public sealed partial class SpendLedger
         }
         try
         {
+            var newest = DateTimeOffset.MinValue;
+            var lines = 0;
             foreach (var line in File.ReadLines(_file))
             {
                 if (line.Length == 0)
                 {
                     continue;
+                }
+                if (++lines % LoadFoldEvery == 0)
+                {
+                    FoldBefore(newest - Window - LoadSlack);
                 }
                 try
                 {
@@ -313,10 +476,15 @@ public sealed partial class SpendLedger
                     }
                     else if (Parse(doc.RootElement) is { } entry)
                     {
+                        entry = Shared(entry);
                         _entries.TryGetValue(entry.Id, out var heldBefore);
                         _entries[entry.Id] = entry;
                         Account(heldBefore, entry);
                         _rounds.TryAdd(entry.Session, entry.Round);
+                        if (entry.At > newest)
+                        {
+                            newest = entry.At;
+                        }
                     }
                 }
                 catch (JsonException)
@@ -329,7 +497,16 @@ public sealed partial class SpendLedger
         {
             Error.WriteLine($"spend ledger: could not read {_file}: {ex.Message}");
         }
+        lock (_lock)
+        {
+            FoldBefore(_clock.GetUtcNow() - Window);
+            _nextPrune = _clock.GetUtcNow() + PruneEvery;
+        }
     }
+
+    // A loaded entry with its repeated strings taken from the pool.
+    private SpendEntry Shared(SpendEntry e) =>
+        e with { Session = Pooled(e.Session) ?? e.Session, Name = Pooled(e.Name), Flight = Pooled(e.Flight), Leg = Pooled(e.Leg), Role = Pooled(e.Role) ?? e.Role, Model = Pooled(e.Model), Effort = Pooled(e.Effort) };
 
     private void Append(string text)
     {

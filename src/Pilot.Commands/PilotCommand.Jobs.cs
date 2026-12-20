@@ -481,7 +481,13 @@ public static partial class PilotCommand
                 // A job still running or ended within the hour is in the in-play snapshot; one ended longer ago is history, asked for only then.
                 var wanted = p.GetValue(jobId);
                 var asked = await SnapshotAsync(client, ct, historyIf: s => s.Jobs.All(j => j.Id != wanted));
-                if (asked.Jobs.FirstOrDefault(j => j.Id == wanted) is not { } job)
+                var job = asked.Jobs.FirstOrDefault(j => j.Id == wanted);
+                if (job is null && await client.GetJobAsync(wanted ?? "", ct) is { Success: true, Response: { } kept })
+                {
+                    // The node took an ended job out of its live state (forget-ended-after) and keeps its row on disk beside the log.
+                    job = kept;
+                }
+                if (job is null)
                 {
                     await output.WriteLineAsync($"refused: there is no job {p.GetValue(jobId)}");
                     return 1;

@@ -39,6 +39,13 @@ public sealed class WatchtowerChat
     // Counted, not read: it is asked on the stream's reader before a kept rule's answer goes out.
     private int? FeedEnd() => SegmentsNow() is { Total: > 0 } feed ? feed.Total - 1 : null;
 
+    // A past watchtower's session id and what its transcript came to (entries, person lines): kept once read while its file keeps its length,
+    // dropped when it is the current one again (a resume). The book keeps few readers, so without this each poll parsed the rest again.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, TranscriptBook.Frozen> _past = new(StringComparer.Ordinal);
+
+    /// <summary>How many past watchtower transcripts are kept (their totals and person lines, never their entries).</summary>
+    internal int PastKept => _past.Count;
+
     // A past watchtower's session id whose transcript was not found, and when it was looked for.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _missing = new(StringComparer.Ordinal);
 
@@ -66,9 +73,11 @@ public sealed class WatchtowerChat
             // The part of the window that falls in this segment's own entries.
             var local = Math.Max(0, from - first);
             var want = Math.Min(take - entries.Count, segment.Count - local);
-            if (want > 0 && transcripts.Window(segment.Session, local, want) is { } read)
+            // Only the window a page reaches into is read (one parse, held by the capped book); a past one keeps its total, not its entries.
+            var part = want <= 0 ? null : transcripts.Window(segment.Session, local, want)?.Entries;
+            if (part is not null)
             {
-                entries.AddRange(read.Entries.Select((entry, i) => entry with { Index = first + local + i, Id = $"{segment.Session}:{entry.Id ?? $"i{local + i}"}" }));
+                entries.AddRange(part.Select((entry, i) => entry with { Index = first + local + i, Id = $"{segment.Session}:{entry.Id ?? $"i{local + i}"}" }));
             }
         }
 
@@ -157,6 +166,31 @@ public sealed class WatchtowerChat
             {
                 continue;
             }
+            if (past && _past.TryGetValue(session, out var known) && known.Holds())
+            {
+                // An ended generation's transcript does not grow: what it came to is kept, so a reader the book dropped is not parsed again at every poll.
+                var kept = segments.Count > 0;
+                segments.Add(new Segment(generation, session, total, kept, known.Total));
+                total += (kept ? 1 : 0) + known.Total;
+                continue;
+            }
+            if (past)
+            {
+                if (transcripts.Freeze(session) is not { } frozen)
+                {
+                    // Its file is gone (Claude Code cleaned it up): nothing of it is kept either.
+                    _past.TryRemove(session, out _);
+                    _missing[session] = now;
+                    continue;
+                }
+                _missing.TryRemove(session, out _);
+                _past[session] = frozen;
+                var kept = segments.Count > 0;
+                segments.Add(new Segment(generation, session, total, kept, frozen.Total));
+                total += (kept ? 1 : 0) + frozen.Total;
+                continue;
+            }
+            _past.TryRemove(session, out _);
             if (transcripts.Window(session, 0, 0) is not { } window)
             {
                 if (past)
@@ -279,7 +313,9 @@ public sealed class WatchtowerChat
         foreach (var segment in segments)
         {
             // The person's messages only, keyed as they were read: not every entry of the transcript copied and keyed again.
-            if (transcripts.PersonLines(segment.Session, segment.Count) is not { } lines)
+            // A past one's lines are those kept with its total (SegmentsNow made them this poll), not a reader the book may have dropped.
+            var lines = _past.TryGetValue(segment.Session, out var frozen) ? frozen.Lines.Where(l => l.Index < segment.Count).ToArray() : transcripts.PersonLines(segment.Session, segment.Count);
+            if (lines is null)
             {
                 continue;
             }

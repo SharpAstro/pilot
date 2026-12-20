@@ -114,6 +114,12 @@ public sealed class SessionTracker : BackgroundService
 
     private volatile bool _kicked;
 
+    /// <summary>
+    /// Told when a session's row turns ended or failed, and again when the row is forgotten: what the node keeps for the session alone
+    /// (its transcript readers, its MCP server) goes then, not when the row ages out. Called under the tracker's gate, so it only drops.
+    /// </summary>
+    public Action<SessionRow>? SessionGone { get; init; }
+
     /// <summary>The hooks sessions post: a row follows its session's latest one while the session runs.</summary>
     public HookBook Hooks { get; init; } = new();
 
@@ -586,6 +592,12 @@ public sealed class SessionTracker : BackgroundService
 
         var now = _time.GetUtcNow();
         var present = new HashSet<string>(StringComparer.Ordinal);
+        // A row stored before its folder was hidden (the summary's or the doing line's one-shots were rows for a day) is forgotten now,
+        // not left for EndedRetention (pilot #2038).
+        foreach (var hidden in _rows.Values.Where(r => _options.IsHidden(r.Cwd) && IsStreamSession?.Invoke(r.SessionId) != true).ToList())
+        {
+            Forget(hidden.Id, hidden.SessionId);
+        }
         foreach (var agent in listed)
         {
             TakeBack(agent, listed);
@@ -1142,6 +1154,10 @@ public sealed class SessionTracker : BackgroundService
         }
         if (row.State is SessionState.Ended or SessionState.Failed)
         {
+            if (!wasEnded)
+            {
+                SessionGone?.Invoke(row);
+            }
             // Its first end, not one the node made (those cancel their own jobs) and not a resume (a continuation owns the jobs):
             // noted here, and decided once the poll's whole listing is tracked, since a copy that continues it may be listed after it (#327).
             if (!wasEnded && !_stopped.ContainsKey(row.Id) && !_resumedAs.ContainsKey(row.Id)
@@ -1269,6 +1285,7 @@ public sealed class SessionTracker : BackgroundService
         }
         _justEnded.Remove(id);
         _confirmedEnded.TryRemove(id, out _);
+        var goneRow = _rows.GetValueOrDefault(id);
         _rows.Remove(id);
         _pids.TryRemove(id, out _);
         Attachments?.Remove(id);
@@ -1290,6 +1307,10 @@ public sealed class SessionTracker : BackgroundService
             _stale.Remove(sessionId);
         }
         _state.RemoveSession(id);
+        if (goneRow is not null)
+        {
+            SessionGone?.Invoke(goneRow);
+        }
     }
 
     /// <summary>

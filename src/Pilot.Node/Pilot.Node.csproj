@@ -23,9 +23,16 @@
          must read "System.GC.Server": false, which PinnedHeapTests checks. -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <!-- Compact a fragmented large object heap (#2038): a dump of the live node read the GC heap at 789 MB allocated against 483 MB live, the LOH
+         at 241 MB with 118 MB of it free. With ConserveMemory the GC compacts the LOH once its fragmentation passes the threshold, as
+         Pilot.Buddy already does. PinnedHeapTests checks bin's pilot-node.runtimeconfig.json carries it. -->
     <!-- The .Debug twins its graph takes (src/Directory.Build.targets): Console.Lib, and DIR.Lib which it names itself and Console.Lib needs. -->
     <SiblingDebugTwinIds>SharpAstro.DIR;SharpAstro.Console</SiblingDebugTwinIds>
   </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Pilot.Contracts\Pilot.Contracts.csproj" />

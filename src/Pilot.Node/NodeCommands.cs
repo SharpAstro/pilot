@@ -495,7 +495,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 var card = state.FindCard(id);
                 if (card is null)
                 {
-                    return state.Complete(command, $"There is no card {id}");
+                    return state.Complete(command, state.NoCardText(id));
                 }
                 if (card.State != CardState.Open)
                 {
@@ -938,7 +938,8 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     private CommandResult ShowCard(CommandRequest command)
     {
         var id = command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.CardTargetPrefix.Length..] : command.Target;
-        return state.FindCard(id) is { } card
+        // A card the node closed and dropped from its state (#2038) is read from the disk, so a page or command that asks for it by id still finds it.
+        return (state.FindCard(id) ?? state.FindDroppedCard(id)?.Card) is { } card
             ? state.Complete(command, null) with { Card = card }
             : state.Complete(command, $"card {id} is not on this node (it may be on another; try --node <name>, or pilot cards --all).", way: RefusalWays.NotHere);
     }
@@ -996,7 +997,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         var args = command.Args ?? [];
         if (card is null)
         {
-            return state.Complete(command, id is null ? $"this verb takes a card target, {Verbs.CardTargetPrefix}<id>, not {command.Target}" : $"There is no card {id}");
+            return state.Complete(command, id is null ? $"this verb takes a card target, {Verbs.CardTargetPrefix}<id>, not {command.Target}" : state.NoCardText(id));
         }
         if (card.State != CardState.Open)
         {
@@ -1390,7 +1391,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             var target = state.FindCard(id);
             if (target is null)
             {
-                return state.Complete(command, $"There is no card {id}");
+                return state.Complete(command, state.NoCardText(id));
             }
             if (target.State != CardState.Open)
             {

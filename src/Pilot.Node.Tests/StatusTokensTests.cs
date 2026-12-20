@@ -2,6 +2,7 @@ using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node;
 using Pilot.Node.Sessions;
+using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -24,7 +25,7 @@ public sealed class StatusTokensTests
 
     private static (NodeState State, SpendLedger Ledger) Node()
     {
-        var ledger = new SpendLedger();
+        var ledger = new SpendLedger(null, new ManualTime(At));
         var state = new NodeState(new InMemoryJournal(), TimeProvider.System) { TokensByFlight = ledger.TokensByFlight };
         state.PutFlight(Flight("TIA1", 1));
         state.PutFlight(Flight("TIA2", 2));
