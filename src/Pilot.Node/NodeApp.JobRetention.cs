@@ -5,6 +5,16 @@ namespace Pilot.Node;
 
 public static partial class NodeApp
 {
+    /// <summary>
+    /// What the node keeps for a session alone, its transcript reader and its MCP server, goes when its row ends or is forgotten (#2038).
+    /// One method for the node's wiring and SessionHoldersBoundTests, so dropping either call fails that test.
+    /// </summary>
+    internal static Action<SessionRow> SessionGoneOf(Pilot.Node.Sessions.TranscriptBook book, McpHttp http) => row =>
+    {
+        book.Forget(row.SessionId);
+        http.Sweep();
+    };
+
     /// <summary>Ended jobs and closed cards older than forget-ended-after leave the live state in batches, off the start path (#2038).</summary>
     private static void AddJobRetention(WebApplicationBuilder builder, NodeOptions options)
     {

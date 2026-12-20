@@ -32,11 +32,8 @@ public sealed class SessionHoldersBoundTests : IDisposable
         _http = new McpHttp(new NodeOptions(Path.Combine(_folder.FullName, "node.sock"), _folder.FullName, McpPort: NodeWire.DefaultMcpPort), _state, NullLogger<McpHttp>.Instance);
         _tracker = new SessionTracker(_state, _agents, _profile.Options(), () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance)
         {
-            SessionGone = row =>
-            {
-                _book.Forget(row.SessionId);
-                _http.Sweep();
-            },
+            // The node's own wiring (NodeApp.SessionGoneOf), so the test fails if production drops either call.
+            SessionGone = NodeApp.SessionGoneOf(_book, _http),
         };
     }
 
