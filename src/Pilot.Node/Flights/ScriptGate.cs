@@ -1,0 +1,161 @@
+using Pilot.Contracts;
+
+namespace Pilot.Node.Flights;
+
+/// <summary>What the gate decided for one script: it may run (with its review to keep on the row), or it is stopped with the words to answer with.</summary>
+/// <param name="Review">The review the job's row keeps; null for a script that was not reviewed (the person's own).</param>
+/// <param name="Stopped">Why nothing runs (refused, or the review could not be made); null when it may run.</param>
+public sealed record GateOutcome(ScriptReviewRow? Review, string? Stopped)
+{
+    public bool Runs => Stopped is null;
+
+    /// <summary>A script that is not reviewed at all: the person's own, or one the node composed.</summary>
+    public static GateOutcome Skipped { get; } = new(null, null);
+}
+
+/// <summary>
+/// The gate between a script and its start (#224): every job a session, an assistant or the watchtower hands the node, and every leg check,
+/// is reviewed by <see cref="IScriptReviewer"/> before it is queued. A refusal runs nothing and says the line and the reason; a review that
+/// cannot be made fails closed with a card. What skips the gate, by its caller and not here: the person's own CLI and the GUI
+/// (<see cref="StandingKind.Person"/>), the node's own steps (BuildSeed) and the plane-test and plane-build lines, which the node composes from
+/// CI's own commands rather than being handed them.
+/// </summary>
+public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer)
+{
+    /// <summary>The words a refusal's text starts with; a leg's failure cause is read back from them (<see cref="RefusalIn"/>).</summary>
+    public const string RefusedWords = "refused by the script review: ";
+
+    /// <summary>What the sender is told to do about a refusal.</summary>
+    private const string FixWords = "Fix the script, or add an '# evidence:' comment naming the thing and how it was shown safe (or a guard that exits first), and run it again.";
+
+    /// <summary>The exit code of a check that did not run because of its review.</summary>
+    public const int NotRunExit = -1;
+
+    /// <summary>
+    /// Reviews a job's <paramref name="line"/> for <paramref name="cwd"/>, handed over by <paramref name="handedBy"/>. <paramref name="sessionKey"/> is the
+    /// session's id (or name when it has no row), the subject of the cards; null for a sender that is no session.
+    /// </summary>
+    public async Task<GateOutcome> ForJobAsync(string line, string cwd, string handedBy, string? sessionKey, CancellationToken cancellationToken)
+    {
+        var (script, shell) = ShellScript.Resolved(line);
+        var result = await reviewer.ReviewAsync(new ScriptReviewRequest(script, shell, cwd, handedBy), cancellationToken);
+        var row = result.ToRow();
+        var subject = Verbs.SessionTargetPrefix + (sessionKey ?? handedBy);
+        switch (result.Verdict)
+        {
+            case ScriptVerdict.Run:
+                // A reviewed run from this session in this folder settles its refusal card.
+                CloseOwn(CardKinds.ScriptRefused, subject, cwd, $"{handedBy}'s script in {cwd} was reviewed and may run");
+                return new GateOutcome(row, null);
+            case ScriptVerdict.Refuse:
+                CloseOwn(CardKinds.ScriptRefused, subject, cwd, "refused again");
+                state.RaiseCard(CardBin.ForYou, CardKinds.ScriptRefused, subject, $"{handedBy}'s script in {FolderName(cwd)} was refused at line {result.Line}",
+                    DetailOf(new ScriptReviewRequest(script, shell, cwd, handedBy), result));
+                return new GateOutcome(row, RefusalText(result));
+            default:
+                CloseOwn(CardKinds.ScriptUnreviewed, subject, cwd, "reviewed again");
+                state.RaiseCard(CardBin.ForYou, CardKinds.ScriptUnreviewed, subject, $"{handedBy}'s script in {FolderName(cwd)} could not be reviewed, so it did not run",
+                    DetailOf(new ScriptReviewRequest(script, shell, cwd, handedBy), result));
+                return new GateOutcome(row, UnreviewedText(result));
+        }
+    }
+
+    /// <summary>
+    /// The failed run standing for a leg's <paramref name="command"/> when its review refuses it or cannot be made; null when it may run. A refused
+    /// check is a failed check (its tail names the line and the reason), and one that could not be reviewed also rings the flight in the ring bin.
+    /// </summary>
+    public async Task<CheckRun?> RefusalForCheckAsync(string command, string cwd, string? flight, string? leg, CancellationToken cancellationToken)
+    {
+        var (script, shell) = ShellScript.Resolved(command);
+        var handedBy = flight is { Length: > 0 } ? $"{flight}'s planner" : "the planner";
+        var request = new ScriptReviewRequest(script, shell, cwd, handedBy);
+        var result = await reviewer.ReviewAsync(request, cancellationToken);
+        if (result.Verdict == ScriptVerdict.Run)
+        {
+            return null;
+        }
+        var row = result.ToRow();
+        if (result.Verdict == ScriptVerdict.Refuse)
+        {
+            return new CheckRun(NotRunExit, RefusalText(result)) { Review = row };
+        }
+        if (flight is { Length: > 0 } && leg is { Length: > 0 })
+        {
+            var target = Verbs.LegTarget(flight, leg);
+            state.CloseCardsAbout(target, "reviewed again", CardKinds.ScriptUnreviewed);
+            state.RaiseCard(CardBin.Ring, CardKinds.ScriptUnreviewed, target, $"{flight}/{leg}'s check could not be reviewed, so it did not run",
+                DetailOf(request, result),
+                [new CardChoice { Label = Verbs.FreshWorker, Verb = Verbs.GoAround, Target = target, Args = ["the leg's check could not be reviewed; finish it again"] }]);
+        }
+        return new CheckRun(NotRunExit, UnreviewedText(result)) { Review = row };
+    }
+
+    /// <summary>A refusal's text: the line, its text, the reason and what to do.</summary>
+    public static string RefusalText(ScriptReviewResult result) =>
+        $"{RefusedWords}line {result.Line} ({result.LineText}): {result.Reason}. {FixWords}";
+
+    private static string UnreviewedText(ScriptReviewResult result) =>
+        $"the script review could not be made: {result.Reason}. Nothing ran.";
+
+    /// <summary>The refusal a check's tail names (<c>line 3 (rm -rf x): why</c>), or null when the tail holds none.</summary>
+    public static string? RefusalIn(string tail)
+    {
+        if (!tail.StartsWith(RefusedWords, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        var first = tail[RefusedWords.Length..].Split('\n', 2)[0].Trim();
+        var cut = first.IndexOf($". {FixWords}", StringComparison.Ordinal);
+        return cut >= 0 ? first[..cut] : first;
+    }
+
+    private static string DetailOf(ScriptReviewRequest request, ScriptReviewResult result)
+    {
+        var what = result.Verdict == ScriptVerdict.Refuse
+            ? $"Refused line {result.Line}: {result.LineText}\nReason: {result.Reason}"
+            : $"Not reviewed: {result.Reason}";
+        return $"{what}\n\nHanded over by: {request.HandedBy}\nShell: {request.Shell}\nFolder: {request.Cwd}\n\nScript:\n{request.Script}";
+    }
+
+    /// <summary>Closes this session's open cards of <paramref name="kind"/> for the folder <paramref name="cwd"/>.</summary>
+    private void CloseOwn(string kind, string subject, string cwd, string outcome)
+    {
+        foreach (var card in state.CardsOf(kind, subject).Where(c => c.State == CardState.Open && c.Detail is { } d && d.Contains($"\nFolder: {cwd}\n", StringComparison.Ordinal)))
+        {
+            state.CloseCard(card.Id, outcome, "node");
+        }
+    }
+
+    private static string FolderName(string cwd) => Path.GetFileName(cwd.TrimEnd('/', '\\')) is { Length: > 0 } name ? name : cwd;
+
+    /// <summary>
+    /// The lines a <c>run</c> command hands over, read from its arguments as <see cref="JobRunner.Run"/> reads them: the line to run, the line of a
+    /// <c>--restart-if</c>, and the folder. Null when the arguments are not a run's (too few words, no folder): <see cref="JobRunner.Run"/> refuses those itself.
+    /// </summary>
+    public static (string Line, string? RestartIf, string Cwd)? TargetsOf(string[] args)
+    {
+        var rest = args.AsSpan();
+        static bool Is(ReadOnlySpan<string> a, string word) => a.Length > 0 && a[0] == word;
+        if (Is(rest, Verbs.FailFastArg)) { rest = rest[1..]; }
+        if (rest.Length > 1 && rest[0] == Verbs.WholeSuiteArg) { rest = rest[2..]; }
+        if (Is(rest, Verbs.GuiArg)) { rest = rest[1..]; }
+        if (Is(rest, Verbs.KeepArg)) { rest = rest[1..]; }
+        string? restartIf = null;
+        while (rest.Length > 1 && rest[0] is Verbs.RestartIfArg or Verbs.RestartsArg or Verbs.StopFileArg or Verbs.WakeWhenArg or Verbs.WakeFileArg)
+        {
+            if (rest[0] == Verbs.RestartIfArg)
+            {
+                restartIf = rest[1];
+            }
+            rest = rest[2..];
+        }
+        if (Is(rest, Verbs.AloneArg)) { rest = rest[1..]; }
+        if (Is(rest, Verbs.LocalArg)) { rest = rest[1..]; }
+        if (rest.Length < 3)
+        {
+            return null;
+        }
+        var line = ShellLine.Join([.. rest[2..].ToArray()], OperatingSystem.IsWindows());
+        return line.Length == 0 ? null : (line, restartIf is { Length: > 0 } ? restartIf : null, rest[0]);
+    }
+}

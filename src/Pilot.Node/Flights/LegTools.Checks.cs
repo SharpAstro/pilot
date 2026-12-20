@@ -13,6 +13,9 @@ public sealed record CheckRun(int ExitCode, string Tail)
     /// <summary>Stopped by its running-time budget, not by its own exit.</summary>
     public bool StoppedByBudget { get; init; }
 
+    /// <summary>The script review that kept this check from running (#224): set only on a check refused or left unreviewed, whose tail names the line and the reason.</summary>
+    public ScriptReviewRow? Review { get; init; }
+
     /// <summary>The share (0 to 1) of the check's running time the machine's CPU was above 90%.</summary>
     public double Saturation { get; init; }
 
@@ -61,6 +64,12 @@ public interface ICheckRunner
     /// a failure of the check (pilot #819). A runner with no node behind it is never stopping.
     /// </summary>
     bool NodeStopping => false;
+
+    /// <summary>
+    /// The failed run that stands for a check the script review (#224) kept from running, or null when it may run. A runner with no review
+    /// never refuses. A caller that would send the check somewhere other than <see cref="RunAsync"/> (CI, PIL987) asks first.
+    /// </summary>
+    Task<CheckRun?> RefusalAsync(string command, string cwd, string? flight, string? leg, CancellationToken cancellationToken) => Task.FromResult<CheckRun?>(null);
 }
 
 /// <summary>
@@ -75,6 +84,23 @@ public sealed class JobCheckRunner(JobRunner jobs) : ICheckRunner
     public Task<CheckRun> RunAsync(string command, string cwd, CancellationToken cancellationToken, string? flight = null, string? leg = null,
         IReadOnlyDictionary<string, string>? environment = null) =>
         jobs.RunCheckAsync(flight ?? "", leg ?? "", command, cwd, jobs.CheckLimitFor(command, cwd), cancellationToken, environment);
+}
+
+/// <summary>
+/// Reviews each check line before the runner it wraps runs it (#224). A refused check, or one that could not be reviewed, is a failed
+/// <see cref="CheckRun"/> carrying the review, and the line is never started. The line is handed over by the flight's planner, so it is always reviewed
+/// (the person's CLI never reaches a check).
+/// </summary>
+public sealed class ReviewedCheckRunner(ICheckRunner inner, ScriptGate gate) : ICheckRunner
+{
+    public bool NodeStopping => inner.NodeStopping;
+
+    public Task<CheckRun?> RefusalAsync(string command, string cwd, string? flight, string? leg, CancellationToken cancellationToken) =>
+        gate.RefusalForCheckAsync(command, cwd, flight, leg, cancellationToken);
+
+    public async Task<CheckRun> RunAsync(string command, string cwd, CancellationToken cancellationToken, string? flight = null, string? leg = null,
+        IReadOnlyDictionary<string, string>? environment = null) =>
+        await RefusalAsync(command, cwd, flight, leg, cancellationToken) ?? await inner.RunAsync(command, cwd, cancellationToken, flight, leg, environment);
 }
 
 /// <summary>

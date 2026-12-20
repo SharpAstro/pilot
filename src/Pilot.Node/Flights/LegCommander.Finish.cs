@@ -555,7 +555,9 @@ public sealed partial class LegCommander
             {
                 // PIL987: with max-jobs auto a long check, or one that would wait here, may run on CI when it has room; its result is the check's.
                 // A check that stays here, or falls back, runs below as before and says why.
-                var onCi = await OnCiAsync(flight, leg, check, cancellationToken);
+                // #224: a check the script review refuses (or cannot review) runs nowhere, CI included, and is not retried below: it is a failed check whose tail names the line.
+                var reviewRefusal = await checks.RefusalAsync(check, flight.Worktree, flight.Code, leg.Name, cancellationToken);
+                var onCi = reviewRefusal is null ? await OnCiAsync(flight, leg, check, cancellationToken) : null;
                 // PIL987: the side and why, in the words the one function chose, kept on the rerun and the leg for every view; nothing under a fixed max-jobs.
                 if (onCi is not null && CiChecks is { Auto: true })
                 {
@@ -563,7 +565,11 @@ public sealed partial class LegCommander
                     state.PutLeg(leg);
                     seen = leg;
                 }
-                if (onCi?.Run is { } ciRun)
+                if (reviewRefusal is not null)
+                {
+                    run = reviewRefusal;
+                }
+                else if (onCi?.Run is { } ciRun)
                 {
                     run = ciRun;
                 }

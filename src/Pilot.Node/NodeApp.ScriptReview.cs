@@ -5,7 +5,7 @@ namespace Pilot.Node;
 
 public static partial class NodeApp
 {
-    /// <summary>The script review (#224): registered, with no caller yet.</summary>
+    /// <summary>The script review (#224): the reviewer, the gate in front of every job a session hands the node, and the reviewed leg check runner.</summary>
     private static void AddScriptReview(WebApplicationBuilder builder, NodeOptions options)
     {
         builder.Services.AddSingleton(new ScriptReviewCache(ScriptReviewCache.FileIn(options.DataFolder)));
@@ -17,5 +17,8 @@ public static partial class NodeApp
         {
             Ledger = services.GetRequiredService<SpendLedger>(),
         });
+        builder.Services.AddSingleton(services => new ScriptGate(services.GetRequiredService<NodeState>(), services.GetRequiredService<IScriptReviewer>()));
+        // Every LegCommander call site (Finish, Stale, Unrelated) reviews the line it runs, in place of the bare JobCheckRunner.
+        builder.Services.AddSingleton<ICheckRunner>(services => new ReviewedCheckRunner(new JobCheckRunner(services.GetRequiredService<JobRunner>()), services.GetRequiredService<ScriptGate>()));
     }
 }
