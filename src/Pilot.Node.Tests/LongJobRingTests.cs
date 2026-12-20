@@ -50,6 +50,29 @@ public sealed class LongJobRingTests : JobTestsBase
     }
 
     [Fact]
+    public async Task ABenchWaitingOnAnOrdinaryJobAndAKeptJobRaisesNoCardForTheOrdinaryJob()
+    {
+        UseFake();
+        var (jobs, clock, _, gone) = Idle();
+        jobs.MaxRunning = 4;
+        var first = Hand(jobs, Sleep(60));
+        var kept = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.NodeTarget, Args = [Verbs.KeepArg, _root, "0", Sleep(61)], Who = "owner" }).Made.ShouldNotBeNull();
+        jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == kept)));
+        var bench = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [Verbs.AloneArg, _root, "0", Echo("bench")], Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
+        jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == bench)));
+
+        clock.Advance(TimeSpan.FromMinutes(21));
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+
+        _state.Jobs().Single(j => j.Id == bench).State.ShouldBe(JobState.Queued);
+        LongCards(openOnly: false).ShouldBeEmpty();
+        await gone(first);
+        await gone(kept);
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     [Trait("Category", "Slow")]
     public async Task AJobPastTheWindowWithNothingQueuedBehindItRaisesNoCard()
     {

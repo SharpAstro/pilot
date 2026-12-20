@@ -97,7 +97,7 @@ public static class ChoiceConsequences
         ["stopped-unpushed|" + Verbs.Say] = "Tells the session to push its commits. You see the card close once they are on the remote.",
         ["session-waiting|" + Verbs.Say] = "Sends your words to the waiting session, which carries on from them. You see the card close once it works again.",
         ["job-told-unanswered|" + Verbs.Say] = "Tells the job's owner again that the job ended. You see it work on the result, or the card again.",
-        ["job-bench-busy|" + Verbs.Say] = "Tells the job's owner what holds the processor. You see the job start once it is free.",
+        ["job-bench-busy|" + Verbs.Say] = "Tells the benchmark's owner what it waits on (load, kept jobs and their limits). Other jobs run meanwhile; it starts once that ends.",
         ["job-untold|" + Verbs.Say] = "Tries to tell the job's owner once more. You see the card close if the words get through.",
     };
 
