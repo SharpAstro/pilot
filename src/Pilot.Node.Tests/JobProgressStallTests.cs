@@ -118,7 +118,7 @@ public sealed class JobProgressStallTests() : JobTestsBase(fakeLauncher: true)
 
         var row = _state.Jobs().Single(j => j.Id == first);
         row.ProgressSoFar().ShouldNotBeNull().ShouldContain("frames");
-        row.Step.ShouldNotContain("pilot: progress", Case.Insensitive, "a report line is never the step");
+        (row.Step ?? "").ShouldNotContain("pilot: progress", Case.Insensitive, "a report line is never the step");
 
         // The reading moved after the job's start, so the window starts again at the first look past it.
         clock.Advance(TimeSpan.FromMinutes(14));
