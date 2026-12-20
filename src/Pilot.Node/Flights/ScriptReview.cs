@@ -12,7 +12,7 @@ namespace Pilot.Node.Flights;
 
 /// <summary>A script the node is about to run, as the review is asked for it (#224).</summary>
 /// <param name="Script">The script text.</param>
-/// <param name="Shell">The shell the line really runs in, from <see cref="ShellScript.Resolved(string)"/>: <c>pwsh</c>, <c>git-bash &lt;path&gt;</c> or <c>/bin/sh</c>. The node never runs cmd.</param>
+/// <param name="Shell">The shell the line really runs in, from <see cref="ShellScript.Reviewed(string)"/>: <c>pwsh</c> on Windows (a <c>bash</c> head is a pwsh call of Git Bash there), <c>/bin/sh</c> elsewhere. The node never runs cmd.</param>
 /// <param name="Cwd">The full path of the folder it runs in.</param>
 /// <param name="HandedBy">Who handed it over (a session's name, a terminal).</param>
 public sealed record ScriptReviewRequest(string Script, string Shell, string Cwd, string HandedBy);
@@ -111,7 +111,15 @@ public sealed class ProcessShellSyntax : IShellSyntax
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
-    private const string PwshParse = "$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText($args[0]),[ref]$t,[ref]$e);foreach($x in $e){'{0}|{1}' -f $x.Extent.StartLineNumber,$x.Message}";
+    /// <summary>The variable that names the script file to the pwsh parser.</summary>
+    internal const string FileVariable = "PILOT_REVIEW_FILE";
+
+    /// <summary>
+    /// The pwsh that parses the file <see cref="FileVariable"/> names, and never runs it. The path is not an argument: with <c>-Command &lt;text&gt;</c>
+    /// pwsh appends every later argument to the command text, so a path given there was run as a command and <c>$args[0]</c> stayed empty (the
+    /// reviewed script ran before its review, PIL224's second go-around).
+    /// </summary>
+    internal const string PwshParse = "$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText($env:" + FileVariable + "),[ref]$t,[ref]$e);foreach($x in $e){'{0}|{1}' -f $x.Extent.StartLineNumber,$x.Message}";
 
     public async Task<SyntaxResult> CheckAsync(string script, string shell, CancellationToken cancellationToken)
     {
@@ -126,10 +134,11 @@ public sealed class ProcessShellSyntax : IShellSyntax
             var start = new ProcessStartInfo(program) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = folder };
             if (powershell)
             {
-                foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-Command", PwshParse, file })
+                foreach (var a in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", PwshParse })
                 {
                     start.ArgumentList.Add(a);
                 }
+                start.Environment[FileVariable] = file;
             }
             else
             {
@@ -223,7 +232,7 @@ public static partial class DestructiveScan
             {
                 found.Add(new DestructiveFinding(i + 1, text.Trim(), op, EvidenceFor(lines, i), guard));
             }
-            else if (ExitWord().IsMatch(CodeOf(text)))
+            else if (IsGuard(lines, i))
             {
                 guard = $"line {i + 1}: {text.Trim()}";
             }
@@ -244,6 +253,27 @@ public static partial class DestructiveScan
     }
 
     private static string CodeOf(string line) => line.TrimStart().StartsWith('#') ? "" : line;
+
+    /// <summary>
+    /// Whether line <paramref name="i"/> exits when a check fails: <c>test || exit 1</c>, <c>cmd -or exit</c>, <c>if ...; then exit 1</c> or
+    /// <c>if (...) { exit 1 }</c> on one line, or an <c>exit</c> alone on the line after an <c>if</c> that opens its block (<c>then</c> or <c>{</c>).
+    /// A bare word <c>exit</c> anywhere else (<c>echo exit</c>, an unconditional <c>exit 0</c>) is no guard. It is a hint for the prompt and for the
+    /// overrule, never proof the delete is safe: the model still reads the script.
+    /// </summary>
+    private static bool IsGuard(string[] lines, int i)
+    {
+        var code = CodeOf(lines[i]);
+        if (GuardedExit().IsMatch(code))
+        {
+            return true;
+        }
+        if (!ExitStatement().IsMatch(code))
+        {
+            return false;
+        }
+        var before = lines.Take(i).Select(CodeOf).LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
+        return OpensIf().IsMatch(before);
+    }
 
     /// <summary>The destructive operation a line holds, or null. Words are split by <see cref="MergeGuard.Split"/>.</summary>
     private static string? OpOf(string line, bool powershell)
@@ -312,8 +342,14 @@ public static partial class DestructiveScan
     [GeneratedRegex(@"#\s*evidence:\s*(\S.*)$", RegexOptions.IgnoreCase)]
     private static partial Regex EvidenceComment();
 
-    [GeneratedRegex(@"\bexit\b")]
-    private static partial Regex ExitWord();
+    [GeneratedRegex(@"(?:\|\||-or\b|\bthen\b|^\s*if\b.*\{)\s*exit\b", RegexOptions.IgnoreCase)]
+    private static partial Regex GuardedExit();
+
+    [GeneratedRegex(@"^\s*exit\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ExitStatement();
+
+    [GeneratedRegex(@"^(?:if\b.*(?:\bthen|\{)|then|\{)$", RegexOptions.IgnoreCase)]
+    private static partial Regex OpensIf();
 }
 
 /// <summary>What the model answered, in the fixed shape; the verdict is run or refuse.</summary>
@@ -342,7 +378,12 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
 
     private readonly ConcurrentDictionary<string, ScriptReviewResult> _kept = new(StringComparer.Ordinal);
     private readonly Lock _write = new();
-    private int _loaded;
+
+    /// <summary>
+    /// The file, read once and in full before any read or write of the cache goes on: a concurrent first read waits for it rather than seeing an
+    /// empty cache, and a <see cref="Put"/> can never be written over by an older verdict read after it.
+    /// </summary>
+    private Lazy<bool>? _loaded;
 
     public static string FileIn(string dataFolder) => Path.Combine(dataFolder, "script-reviews.json");
 
@@ -369,12 +410,12 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
 
     /// <summary>
     /// Keeps <paramref name="hash"/> as overruled by <paramref name="by"/> (#224): a run verdict whose source says so, so the same shell, folder and text runs with no review.
-    /// What the earlier verdict said is kept in the reason, for the row.
+    /// What the earlier verdict said is kept for the row: its reason, and the line and text it refused, so the row says which line was overruled.
     /// </summary>
     public ScriptReviewResult Overrule(string hash, string by, DateTimeOffset at)
     {
         var earlier = TryGet(hash);
-        var overruled = new ScriptReviewResult(ScriptVerdict.Run, null, null, earlier?.Reason, earlier?.EvidenceLines ?? [], 0, earlier?.Model, ReviewSource.RunAnyway, hash, at, by, at);
+        var overruled = new ScriptReviewResult(ScriptVerdict.Run, earlier?.Line, earlier?.LineText, earlier?.Reason, earlier?.EvidenceLines ?? [], 0, earlier?.Model, ReviewSource.RunAnyway, hash, at, by, at);
         Put(overruled);
         return overruled;
     }
@@ -397,28 +438,27 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
         }
     }
 
-    private void Load()
+    private void Load() =>
+        _ = LazyInitializer.EnsureInitialized(ref _loaded, () => new Lazy<bool>(ReadFile, LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+
+    private bool ReadFile()
     {
-        if (Interlocked.Exchange(ref _loaded, 1) == 1)
-        {
-            return;
-        }
         try
         {
             if (path is null || !File.Exists(path))
             {
-                return;
+                return true;
             }
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
             if (doc.RootElement.ValueKind != JsonValueKind.Array)
             {
-                return;
+                return true;
             }
             foreach (var item in doc.RootElement.EnumerateArray())
             {
                 if (ReadOne(item) is { } review)
                 {
-                    _kept[review.Hash] = review;
+                    _kept.TryAdd(review.Hash, review);
                 }
             }
         }
@@ -426,6 +466,7 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
         {
             // A broken file is an empty cache: the scripts are reviewed again.
         }
+        return true;
     }
 
     private static ScriptReviewResult? ReadOne(JsonElement item)

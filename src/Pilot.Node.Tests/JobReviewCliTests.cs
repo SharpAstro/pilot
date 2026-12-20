@@ -1,5 +1,6 @@
 using Pilot.Commands;
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
 
@@ -79,9 +80,18 @@ public sealed class JobReviewCliTests : IAsyncLifetime
     [Fact]
     public async Task AnOverruledJobSaysWhoOverruledItAndARunJobSaysItMayRun()
     {
-        var overruled = await ShowAsync("j902", new ScriptReviewRow { Verdict = "refuse", Line = 2, LineText = "git clean -fdx", Reason = "wipes the tree", Source = "runanyway", OverruledBy = "sebastian" });
-        overruled.ShouldContain("review: overruled (refuse, by runanyway), overruled by sebastian");
+        // The overruled row as the node writes it: the refusal kept, then Run anyway pressed on it.
+        var cache = new ScriptReviewCache(null);
+        var hash = ScriptReviewCache.HashOf("pwsh", _root, "git status\ngit clean -fdx");
+        var at = DateTimeOffset.UtcNow;
+        cache.Put(new ScriptReviewResult(ScriptVerdict.Refuse, 2, "git clean -fdx", "wipes the tree", [], 300, "haiku", ReviewSource.Model, hash, at));
+        var row = cache.Overrule(hash, "sebastian", at).ToRow();
+        row.Verdict.ShouldBe("run");
+
+        var overruled = await ShowAsync("j902", row);
+        overruled.ShouldContain("review: overruled (refused at line 2, by runanyway), overruled by sebastian");
         overruled.ShouldContain("review line 2: git clean -fdx");
+        overruled.ShouldContain("review reason: wipes the tree");
 
         var run = await ShowAsync("j903", new ScriptReviewRow { Verdict = "run", Source = "parser" });
         run.ShouldContain("review: reviewed (run, by parser)");

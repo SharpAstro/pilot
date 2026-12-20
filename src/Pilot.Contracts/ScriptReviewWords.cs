@@ -37,7 +37,9 @@ public static class ScriptReviewWords
         if (overruled)
         {
             var who = review.OverruledBy is { Length: > 0 } by ? $" by {by}" : "";
-            return new ReviewMark(ReviewKind.Overruled, "!", "overruled", $"overruled{who}" + (reason is null ? "" : $": {reason}"));
+            var refusedLine = review.Line is { } at ? $"line {at}" : null;
+            var said = string.Join(": ", new[] { refusedLine, reason }.OfType<string>());
+            return new ReviewMark(ReviewKind.Overruled, "!", "overruled", $"overruled{who}" + (said.Length == 0 ? "" : $": {said}"));
         }
         return verdict switch
         {
@@ -45,6 +47,18 @@ public static class ScriptReviewWords
             "refuse" => new ReviewMark(ReviewKind.Refused, "✕", "refused", (review.Line is { } line ? $"line {line}" + (reason is null ? "" : ": ") : "") + (reason ?? "refused")),
             _ => new ReviewMark(ReviewKind.Unreviewed, "?", "unreviewed", reason is null ? "the review could not be made" : $"not reviewed: {reason}"),
         };
+    }
+
+    /// <summary>
+    /// The verdict as the CLI and a job's detail say it: the mark's word, then in brackets the verdict and who gave it (<c>refused (refuse, by model)</c>).
+    /// An overruled row's verdict is the run the overrule wrote, so its brackets say what was overruled instead: <c>overruled (refused at line 3, by runanyway)</c>.
+    /// </summary>
+    public static string Verdict(ScriptReviewRow review, ReviewMark mark)
+    {
+        var what = mark.Kind == ReviewKind.Overruled
+            ? review.Line is { } line ? $"refused at line {line}" : "not reviewed"
+            : review.Verdict ?? "";
+        return $"{mark.Word} ({what}{(review.Source is { Length: > 0 } source ? $", by {source}" : "")})";
     }
 
     /// <summary>The job-line words after the mark: the refused line and its reason, or the reason alone; empty when there is none.</summary>
@@ -59,7 +73,7 @@ public static class ScriptReviewWords
         }
         var lines = new List<string>
         {
-            $"  review: {mark.Word} ({review.Verdict}{(review.Source is { Length: > 0 } source ? $", by {source}" : "")})"
+            $"  review: {Verdict(review, mark)}"
                 + (review.OverruledBy is { } by ? $", overruled by {by}{(review.OverruledAt is { } at ? $" at {at.ToLocalTime():yyyy-MM-dd HH:mm}" : "")}" : ""),
         };
         if (review.Line is { } line)

@@ -51,7 +51,11 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
     /// </summary>
     public async Task<GateOutcome> ForJobAsync(string line, string cwd, string handedBy, string? sessionKey, CancellationToken cancellationToken, string[]? runArgs = null)
     {
-        var (script, shell) = ShellScript.Resolved(line);
+        // A bash or sh line on a Windows machine with no Git Bash is not reviewed: JobRunner refuses it with GitBash.NotFound before anything runs.
+        if (ShellScript.Reviewed(line) is not var (script, shell))
+        {
+            return GateOutcome.Skipped;
+        }
         // The person overruled this very text, shell and folder: it runs with no review call, its row saying who overruled it.
         if (OverruleOf(script, shell, cwd) is { } overruledReview)
         {
@@ -96,7 +100,11 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
     /// </summary>
     public async Task<CheckRun?> RefusalForCheckAsync(string command, string cwd, string? flight, string? leg, CancellationToken cancellationToken)
     {
-        var (script, shell) = ShellScript.Resolved(command);
+        // A bash or sh check on a Windows machine with no Git Bash cannot run at all: a failed check saying so, with no review asked.
+        if (ShellScript.Reviewed(command) is not var (script, shell))
+        {
+            return new CheckRun(NotRunExit, GitBash.NotFound);
+        }
         var handedBy = flight is { Length: > 0 } ? $"{flight}'s planner" : "the planner";
         var request = new ScriptReviewRequest(script, shell, cwd, handedBy);
         // Overruled by the person (Run anyway): the check runs with no review call.
@@ -145,13 +153,20 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         return cut >= 0 ? first[..cut] : first;
     }
 
-    private static string DetailOf(ScriptReviewRequest request, ScriptReviewResult result)
+    internal static string DetailOf(ScriptReviewRequest request, ScriptReviewResult result)
     {
+        // The header is read back by its lines (RequestOf, CloseOwn): a reason or line text the model wrote over several lines is made one,
+        // so a line in it such as "Folder: ..." or a blank line then "Script:" cannot be read as the header's own.
+        var reason = OneLine(result.Reason);
         var what = result.Verdict == ScriptVerdict.Refuse
-            ? $"Refused line {result.Line}: {result.LineText}\nReason: {result.Reason}"
-            : $"Not reviewed: {result.Reason}";
+            ? $"Refused line {result.Line}: {OneLine(result.LineText)}\nReason: {reason}"
+            : $"Not reviewed: {reason}";
         return $"{what}\n\nHanded over by: {request.HandedBy}\nShell: {request.Shell}\nFolder: {request.Cwd}\n\nScript:\n{request.Script}";
     }
+
+    /// <summary><paramref name="text"/> on one line: each run of line breaks is a space.</summary>
+    internal static string OneLine(string? text) =>
+        string.Join(' ', (text ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 
     /// <summary>The request a card's detail records (<see cref="DetailOf"/>): its shell, folder and script; null for a detail that does not.</summary>
     public static ScriptReviewRequest? RequestOf(string? detail)

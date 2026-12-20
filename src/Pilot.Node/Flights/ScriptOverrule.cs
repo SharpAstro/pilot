@@ -51,7 +51,11 @@ public sealed class ScriptOverrule(NodeState state, ScriptReviewCache cache, Tim
         ScriptReviewResult? first = null;
         foreach (var handed in restartIf is null ? new[] { line } : [line, restartIf])
         {
-            var (script, shell) = ShellScript.Resolved(handed);
+            if (ShellScript.Reviewed(handed) is not var (script, shell))
+            {
+                // No Git Bash here: JobRunner refuses the run below, saying so.
+                continue;
+            }
             var overruled = cache.Overrule(ScriptReviewCache.HashOf(shell, cwd, script), by, at);
             first ??= overruled;
         }

@@ -879,7 +879,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     /// <summary>The facts a job's review adds to its detail: the verdict, the line, the reason, the evidence it relied on and the tokens (wrapped, never cut).</summary>
     private static IEnumerable<Layout.Node> ReviewFacts(ScriptReviewRow review, ReviewMark mark)
     {
-        yield return Fact("review", $"{mark.Glyph} {mark.Word} ({review.Verdict}{(review.Source is { Length: > 0 } source ? $", by {source}" : "")})", ReviewInk(mark.Kind), whole: true);
+        yield return Fact("review", $"{mark.Glyph} {ScriptReviewWords.Verdict(review, mark)}", ReviewInk(mark.Kind), whole: true);
         if (review.OverruledBy is { } by)
         {
             yield return Fact("overruled", $"by {by}{(review.OverruledAt is { } at ? $" at {at.ToLocalTime():yyyy-MM-dd HH:mm}" : "")}", Queued, whole: true);

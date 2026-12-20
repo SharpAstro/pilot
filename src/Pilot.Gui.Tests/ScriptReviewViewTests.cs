@@ -20,7 +20,8 @@ public sealed class ScriptReviewViewTests
     private const string LongReason = "it deletes everything under the home folder with a wildcard, and nothing in the script or in a comment shows the folder was checked or made by this script first, so it cannot be told safe";
 
     private static readonly ScriptReviewRow Refused = new() { Verdict = "refuse", Line = 3, LineText = "rm -rf $HOME/*", Reason = LongReason, EvidenceLines = ["cd $WORK", "# evidence: none"], Tokens = 640, Source = "model" };
-    private static readonly ScriptReviewRow Overruled = Refused with { Source = "runanyway", OverruledBy = "sebastian", OverruledAt = Live.At.AddMinutes(-2) };
+    /// <summary>An overruled row as <c>ScriptReviewCache.Overrule</c> writes it: verdict run, the refused line and its text kept, no tokens of its own.</summary>
+    private static readonly ScriptReviewRow Overruled = Refused with { Verdict = "run", Tokens = 0, Source = "runanyway", OverruledBy = "sebastian", OverruledAt = Live.At.AddMinutes(-2) };
     private static readonly ScriptReviewRow Ran = new() { Verdict = "run", Source = "parser", Reason = "no destructive command" };
 
     private static JobRow Job(string id, ScriptReviewRow? review) => new()
@@ -132,7 +133,10 @@ public sealed class ScriptReviewViewTests
 
         var overruled = Screen(Job("j3", Overruled));
         jobs.Select(overruled, overruled.Lines[0]);
-        string.Join(' ', Texts(Arrange(jobs, renderer, overruled, 1280f))).ShouldContain("by sebastian");
+        var overruledText = string.Join(' ', Texts(Arrange(jobs, renderer, overruled, 1280f)));
+        overruledText.ShouldContain("! overruled (refused at line 3, by runanyway)");
+        overruledText.ShouldContain("by sebastian");
+        overruledText.ShouldContain("3: rm -rf $HOME/*");
     }
 
     [Theory]
@@ -239,33 +243,35 @@ public sealed class ScriptReviewViewTests
         texts.ShouldContain(t => t.StartsWith("… ", StringComparison.Ordinal) && t.EndsWith("more lines", StringComparison.Ordinal));
     }
 
-    /// <summary>The jobs list with many rows with long reasons: the frame (tree and layout) costs about what rows without a review cost.</summary>
+    /// <summary>
+    /// The jobs list with many rows with long reasons builds about what rows without a review build: at most the mark's one line more per row, counted in
+    /// arranged nodes, which a loaded machine cannot change. The frame time is reported as a diagnostic only, never asserted.
+    /// </summary>
     [Fact]
     public void ManyRowsWithLongReasonsCostAboutWhatRowsWithoutAReviewCost()
     {
+        const int rows = 200;
         using var renderer = new RgbaImageRenderer(1, 1);
         var (_, jobs) = Chrome(renderer);
-        var plain = Screen([.. Enumerable.Range(1, 200).Select(n => Job($"j{n}", null))]);
-        var reviewed = Screen([.. Enumerable.Range(1, 200).Select(n => Job($"j{n}", n % 2 == 0 ? Refused : Overruled))]);
+        var plain = Screen([.. Enumerable.Range(1, rows).Select(n => Job($"j{n}", null))]);
+        var reviewed = Screen([.. Enumerable.Range(1, rows).Select(n => Job($"j{n}", n % 2 == 0 ? Refused : Overruled))]);
 
-        static double Median(Func<double> frame)
-        {
-            var times = Enumerable.Range(0, 5).Select(_ => frame()).Order().ToList();
-            return times[times.Count / 2];
-        }
-        double Frame(JobsScreen screen)
+        (int Nodes, double Ms) Frame(JobsScreen screen)
         {
             var watch = Stopwatch.StartNew();
-            Arrange(jobs, renderer, screen, 420f);
-            return watch.Elapsed.TotalMilliseconds;
+            var arranged = Arrange(jobs, renderer, screen, 420f);
+            return (arranged.Length, watch.Elapsed.TotalMilliseconds);
         }
 
         Frame(plain);
         Frame(reviewed);
-        var without = Median(() => Frame(plain));
-        var with = Median(() => Frame(reviewed));
-        TestContext.Current.SendDiagnosticMessage($"jobs list, 200 rows at 420 wide: {without:0.0} ms without a review, {with:0.0} ms with long reasons");
-        with.ShouldBeLessThan(without * 4 + 250, $"{with:0.0} ms with a review against {without:0.0} ms without");
+        var without = Frame(plain);
+        var with = Frame(reviewed);
+        TestContext.Current.SendDiagnosticMessage(
+            $"jobs list, {rows} rows at 420 wide: {without.Nodes} nodes in {without.Ms:0.0} ms without a review, {with.Nodes} nodes in {with.Ms:0.0} ms with long reasons");
+        // A reviewed row adds its mark's line (one text, in a row of its own): a long reason is one ellipsised text, never a node per word.
+        var extraPerRow = (with.Nodes - without.Nodes) / (double)rows;
+        extraPerRow.ShouldBeLessThanOrEqualTo(3, $"{with.Nodes} nodes with a review against {without.Nodes} without");
     }
 
     [Fact]
