@@ -125,8 +125,8 @@ public sealed record NewMilestoneSuggestion(string Title, string Description, in
     public override int GetHashCode() => HashCode.Combine(Title, Description, Issues.Length);
 }
 
-/// <summary>The answer to <see cref="Verbs.SuggestMilestones"/>: a suggestion per issue and the new milestones, which nothing has made yet; <see cref="Note"/> says why there is none.</summary>
-public sealed record MilestoneSuggestions(string Repo, ItemSuggestion[] Items, NewMilestoneSuggestion[] New, string? Note = null);
+/// <summary>The answer to <see cref="Verbs.SuggestMilestones"/>: a suggestion per issue and the new milestones, which nothing has made yet; <see cref="Note"/> says why there is none; <see cref="Node"/> is the machine that answered (null when unset).</summary>
+public sealed record MilestoneSuggestions(string Repo, ItemSuggestion[] Items, NewMilestoneSuggestion[] New, string? Note = null, string? Node = null);
 
 /// <summary>Issue targets: <c>issue/&lt;repo&gt;/#12</c>, the target of <see cref="Verbs.SetMilestone"/>.</summary>
 public static class IssueIds

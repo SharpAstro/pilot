@@ -11,6 +11,41 @@ namespace Pilot.Node.Tests;
 /// </summary>
 public sealed class MilestoneSuggestTests : IssueBoardFixture
 {
+    /// <summary>Keeps the command results the node appended, as the black box does.</summary>
+    private sealed class RecordingJournal : INodeJournal
+    {
+        private readonly InMemoryJournal _inner = new();
+
+        public List<CommandResult> Results { get; } = [];
+
+        public NodeHistory Load() => _inner.Load();
+
+        public void Append(NodeEvent nodeEvent, ReadOnlyMemory<byte> json)
+        {
+            if (nodeEvent is CommandResultEvent result)
+            {
+                Results.Add(result.Result);
+            }
+            _inner.Append(nodeEvent, json);
+        }
+    }
+
+    private readonly RecordingJournal _journal;
+    private readonly StringWriter _log = new();
+
+    public MilestoneSuggestTests() : this(new RecordingJournal())
+    {
+    }
+
+    private MilestoneSuggestTests(RecordingJournal journal) : base(journal)
+    {
+        _journal = journal;
+        Commander.Error = _log;
+        Commander.Machine = "SE1";
+    }
+
+    private string[] LogLines => [.. _log.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+
     private static string Issue(int number) => IssueIds.Target("pilot", number);
 
     private static string Unsorted => IssueIds.SectionTarget("pilot", Verbs.SectionUnsorted);
@@ -229,5 +264,94 @@ public sealed class MilestoneSuggestTests : IssueBoardFixture
         ClaudeMilestoneSuggester.Read("""{"nothing": 1}""", [1], ["v1"]).ShouldBeNull();
         ClaudeMilestoneSuggester.Read("not json", [1], ["v1"]).ShouldBeNull();
         ClaudeMilestoneSuggester.Read("{ broken", [1], ["v1"]).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task DecliningDropsTheKeptSuggestionAndALaterAcceptIsRefused()
+    {
+        SuggestRings();
+        await Run(Verbs.SuggestMilestones, Unsorted);
+        State.Issues().Single(i => i.Number == 1).Suggestion.ShouldNotBeNull();
+
+        var result = await Run(Verbs.DeclineMilestones, Issue(1));
+
+        result.Ok.ShouldBeTrue(result.Error);
+        result.Made.ShouldBe("pilot #1");
+        State.Issues().Single(i => i.Number == 1).Suggestion.ShouldBeNull();
+        State.Issues().Single(i => i.Number == 4).Suggestion.ShouldNotBeNull();
+        (await Run(Verbs.AcceptMilestones, Issue(1))).Error.ShouldNotBeNull().ShouldContain("no suggestion is kept");
+        GitHub.Moves.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task DecliningWithNoneKeptIsRefusedNamingTheIssueAndDeclinesNoneOfTheOthers()
+    {
+        SuggestRings();
+        await Run(Verbs.SuggestMilestones, Issue(1));
+
+        var refused = (await Run(Verbs.DeclineMilestones, Verbs.RepoTarget("pilot"), "1", "3")).Error.ShouldNotBeNull();
+
+        refused.ShouldContain("#3");
+        refused.ShouldNotContain("#1,");
+        State.Issues().Single(i => i.Number == 1).Suggestion.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task EachSuggestAcceptAndDeclineWritesOneNodeLogLineNamingVerbTargetWhoAndOutcome()
+    {
+        SuggestRings();
+        await Run(Verbs.SuggestMilestones, Issue(1));
+        Suggester.Fails = "it timed out";
+        await Run(Verbs.SuggestMilestones, Issue(3));
+        await Run(Verbs.AcceptMilestones, Issue(1));
+        await Run(Verbs.AcceptMilestones, Issue(1));
+        SuggestRings();
+        Suggester.Fails = null;
+        await Run(Verbs.SuggestMilestones, Issue(4));
+        await Run(Verbs.DeclineMilestones, Issue(4));
+
+        var lines = LogLines;
+        lines.Length.ShouldBe(6);
+        lines[0].ShouldBe($"suggest-milestones {Issue(1)}, asked by tests: #1 suggested v1");
+        lines[1].ShouldStartWith($"suggest-milestones {Issue(3)}, asked by tests: none: no suggestion: it timed out");
+        lines[2].ShouldBe($"accept-milestones {Issue(1)}, asked by tests: moved pilot #1");
+        lines[3].ShouldStartWith($"accept-milestones {Issue(1)}, asked by tests: refused: ");
+        lines[4].ShouldBe($"suggest-milestones {Issue(4)}, asked by tests: #4 suggested new Rings");
+        lines[5].ShouldBe($"decline-milestones {Issue(4)}, asked by tests: declined pilot #4");
+    }
+
+    [Fact]
+    public async Task AnAcceptThatCannotMoveAnIssueIsLoggedAsNotMoved()
+    {
+        SuggestRings();
+        await Run(Verbs.SuggestMilestones, Issue(1));
+        GitHub.ChangeElsewhere(Repo, 1, i => i with { Title = "Fix the GPU crash, reworded" });
+
+        await Run(Verbs.AcceptMilestones, Issue(1));
+
+        LogLines.Last().ShouldContain("not moved:");
+    }
+
+    [Fact]
+    public async Task TheBlackBoxHoldsTheSuggestsResultAndTheAnswerNamesTheNode()
+    {
+        SuggestRings();
+
+        var result = await Run(Verbs.SuggestMilestones, Issue(1));
+
+        result.Suggestions.ShouldNotBeNull().Node.ShouldBe("SE1");
+        State.Issues().Single(i => i.Number == 1).Suggestion.ShouldNotBeNull().Node.ShouldBe("SE1");
+        var recorded = _journal.Results.Single(r => r.Verb == Verbs.SuggestMilestones);
+        (recorded.Who, recorded.Target, recorded.Ok, recorded.Error).ShouldBe(("tests", Issue(1), true, null));
+        _journal.Results.Count(r => r.Verb == Verbs.SuggestMilestones).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ARepoTheNodeDoesNotReadIsRefusedNamingTheNode()
+    {
+        var refused = (await Run(Verbs.SuggestMilestones, IssueIds.Target("elsewhere", 1))).Error.ShouldNotBeNull();
+
+        refused.ShouldStartWith("SE1 does not read elsewhere: ");
+        LogLines.Single().ShouldContain("refused: SE1 does not read elsewhere");
     }
 }

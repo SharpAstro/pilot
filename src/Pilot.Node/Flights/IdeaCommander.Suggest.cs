@@ -18,7 +18,7 @@ public sealed partial class IdeaCommander
     {
         if (IssueIds.ReadTarget(command.Target) is { } issue)
         {
-            var (name, path) = await RepoOfAsync(issue.Repo, cancellationToken);
+            var (name, path) = await MilestoneRepoOfAsync(command.Verb, issue.Repo, cancellationToken);
             return (name, path, issue.Number);
         }
         if (IdeaIds.ReadTarget(command.Target) is { } idea)
@@ -26,6 +26,84 @@ public sealed partial class IdeaCommander
             return await ResolveAsync(idea.Repo, idea.Number, cancellationToken);
         }
         throw new FlightException($"{command.Verb} takes an issue target, {Verbs.IssueTargetPrefix}<repo>/#<issue number> (or an idea's, {Verbs.IdeaTargetPrefix}<repo>/I<n>), not {command.Target}");
+    }
+
+    /// <summary>
+    /// <see cref="RepoOfAsync"/>, but for the milestone verbs a repo this node does not read is refused naming the node: the suggestion is this node's, and another node may read the repo.
+    /// </summary>
+    private async Task<(string Name, string Path)> MilestoneRepoOfAsync(string verb, string given, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await RepoOfAsync(given, cancellationToken);
+        }
+        catch (FlightException ex) when (verb is Verbs.SuggestMilestones or Verbs.AcceptMilestones or Verbs.DeclineMilestones && Machine is { Length: > 0 } machine)
+        {
+            throw new FlightException($"{machine} does not read {given}: {ex.Message}");
+        }
+    }
+
+    /// <summary>What the node.log line says of an answer: each issue's result, or the refusal.</summary>
+    private static string MilestoneOutcome(CommandRequest command, CommandResult result)
+    {
+        if (result.Error is { } error)
+        {
+            return command.Verb == Verbs.AcceptMilestones && error.Contains("not moved:", StringComparison.Ordinal) ? error : $"refused: {error}";
+        }
+        switch (command.Verb)
+        {
+            case Verbs.SuggestMilestones when result.Suggestions is { } suggested:
+                var parts = suggested.Items.Select(i => $"#{i.Number.ToString(CultureInfo.InvariantCulture)} " + (i.Note is { } note
+                    ? $"none: {note}"
+                    : $"suggested {(i.NewMilestone is { } fresh ? $"new {fresh}" : i.Milestone)}")).ToList();
+                if (parts.Count == 0)
+                {
+                    parts.Add($"none: {suggested.Note}");
+                }
+                return string.Join("; ", parts);
+            case Verbs.AcceptMilestones:
+                return $"moved {result.Made}";
+            case Verbs.DeclineMilestones:
+                return $"declined {result.Made}";
+            default:
+                return "done";
+        }
+    }
+
+    /// <summary>
+    /// <c>decline-milestones issue/&lt;repo&gt;/#&lt;n&gt;</c> or <c>repo/&lt;repo&gt; &lt;n&gt;…</c>: the suggestion (or note) kept on each issue's row is dropped, so every
+    /// window sees the refusal and a later accept is refused. Nothing is written to GitHub. Each issue with none kept is refused by name, and the others are not declined.
+    /// </summary>
+    private async Task<CommandResult> DeclineMilestonesAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        string name;
+        int[] numbers;
+        var args = command.Args ?? [];
+        if (command.Target.StartsWith(Verbs.RepoTargetPrefix, StringComparison.Ordinal) && command.Target.Length > Verbs.RepoTargetPrefix.Length)
+        {
+            (name, _) = await MilestoneRepoOfAsync(command.Verb, command.Target[Verbs.RepoTargetPrefix.Length..], cancellationToken);
+            if (args.Length == 0)
+            {
+                throw new FlightException("decline-milestones on a repo needs the numbers of the issues to decline");
+            }
+            numbers = [.. args.Select(a => IssueIds.Parse(a)?.Number ?? throw new FlightException($"{a} is no issue: write #12 or 12"))];
+        }
+        else
+        {
+            var (repoName, _, number) = await IssueTargetAsync(command, cancellationToken);
+            (name, numbers) = (repoName, [number]);
+        }
+        numbers = [.. numbers.Distinct()];
+        var none = numbers.Where(n => state.SuggestionOf(name, n) is null).ToArray();
+        if (none.Length > 0)
+        {
+            throw new FlightException($"nothing is declined: no suggestion is kept for {string.Join(", ", none.Select(n => "#" + n.ToString(CultureInfo.InvariantCulture)))} of {name}");
+        }
+        foreach (var n in numbers)
+        {
+            state.ClearSuggestion(name, n);
+        }
+        return state.Complete(command, null, made: $"{name} {string.Join(' ', numbers.Select(n => "#" + n.ToString(CultureInfo.InvariantCulture)))}");
     }
 
     private async Task<MilestoneIssue> OpenIssueAsync(string name, string path, int number, CancellationToken cancellationToken)
@@ -92,7 +170,7 @@ public sealed partial class IdeaCommander
         string? note = null;
         if (IssueIds.ReadSection(command.Target) is { } section)
         {
-            (name, path) = await RepoOfAsync(section.Repo, cancellationToken);
+            (name, path) = await MilestoneRepoOfAsync(command.Verb, section.Repo, cancellationToken);
             var open = (await github.OpenMilestoneIssuesAsync(path, cancellationToken)).Where(i => i.Open)
                 .Where(i => section.Section == Verbs.SectionUnsorted
                     ? string.Equals(i.Milestone, IdeaIds.Milestone, StringComparison.OrdinalIgnoreCase)
@@ -106,7 +184,7 @@ public sealed partial class IdeaCommander
             if (issues.Length == 0)
             {
                 return state.Complete(command, null, made: name,
-                    suggestions: new MilestoneSuggestions(name, [], [], $"no open issue is {(section.Section == Verbs.SectionUnsorted ? $"in {IdeaIds.Milestone}" : "in no milestone")}"));
+                    suggestions: new MilestoneSuggestions(name, [], [], $"no open issue is {(section.Section == Verbs.SectionUnsorted ? $"in {IdeaIds.Milestone}" : "in no milestone")}", Machine));
             }
         }
         else
@@ -131,7 +209,7 @@ public sealed partial class IdeaCommander
             foreach (var issue in issues)
             {
                 var item = items.TryGetValue(issue.Number, out var one) ? one : new ItemSuggestion(issue.Number, issue.Title, null, null, "", issue.UpdatedAt, "no suggestion was made");
-                state.PutSuggestion(name, issue.Number, new IssueSuggestion(item, descriptions.TryGetValue(issue.Number, out var d) ? d : "", who, answered));
+                state.PutSuggestion(name, issue.Number, new IssueSuggestion(item, descriptions.TryGetValue(issue.Number, out var d) ? d : "", who, answered, Machine));
             }
             return state.Complete(command, null, made: name, suggestions: suggestions);
         }
@@ -139,7 +217,7 @@ public sealed partial class IdeaCommander
         CommandResult NoSuggestion(string why)
         {
             var items = issues.ToDictionary(i => i.Number, i => new ItemSuggestion(i.Number, i.Title, null, null, "", i.UpdatedAt, why));
-            return Reply(new MilestoneSuggestions(name, [], [], why), items, new Dictionary<int, string>());
+            return Reply(new MilestoneSuggestions(name, [], [], why, Machine), items, new Dictionary<int, string>());
         }
 
         MilestoneContext[] contexts;
@@ -200,7 +278,7 @@ public sealed partial class IdeaCommander
         }
         var groups = items.SelectMany(i => i.NewMilestone is { } newMilestone ? new[] { (Milestone: newMilestone, Item: i) } : []).GroupBy(x => x.Milestone, x => x.Item, StringComparer.OrdinalIgnoreCase)
             .Select(g => new NewMilestoneSuggestion(g.Key, descriptions[g.First().Number], [.. g.Select(i => i.Number)])).ToArray();
-        return Reply(new MilestoneSuggestions(name, [.. items], groups, note), byNumber, descriptions);
+        return Reply(new MilestoneSuggestions(name, [.. items], groups, note, Machine), byNumber, descriptions);
     }
 
     /// <summary>
@@ -216,7 +294,7 @@ public sealed partial class IdeaCommander
         var args = command.Args ?? [];
         if (command.Target.StartsWith(Verbs.RepoTargetPrefix, StringComparison.Ordinal) && command.Target.Length > Verbs.RepoTargetPrefix.Length)
         {
-            (name, path) = await RepoOfAsync(command.Target[Verbs.RepoTargetPrefix.Length..], cancellationToken);
+            (name, path) = await MilestoneRepoOfAsync(command.Verb, command.Target[Verbs.RepoTargetPrefix.Length..], cancellationToken);
             if (args.Length == 0)
             {
                 throw new FlightException($"accept-milestones on a repo needs {Verbs.AllArg}, or the numbers of the issues to accept");

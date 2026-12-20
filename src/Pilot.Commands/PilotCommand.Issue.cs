@@ -231,6 +231,19 @@ public static partial class PilotCommand
                         ? Send(client, Verbs.AcceptMilestones, IssueIds.Target(parsed[0].Repo, parsed[0].Number), [], who, ct)
                         : Send(client, Verbs.AcceptMilestones, Verbs.RepoTarget(parsed[0].Repo), [.. parsed.Select(i => i.Number.ToString(CultureInfo.InvariantCulture))], who, ct);
                 });
+            var issueDecline = Action(new Command("decline", "Drop the suggestion the node kept from pilot issue suggest for one issue or several; every window sees it go, and nothing is written to GitHub") { Arguments = { issueSuggestRefs }, Options = { issueRepo } },
+                (p, client, ct) =>
+                {
+                    var refs = p.GetValue(issueSuggestRefs) ?? [];
+                    if (refs.Length == 0)
+                    {
+                        throw new UsageException("name the issue to decline the suggestion of");
+                    }
+                    var parsed = refs.Select(r => ParseIssue(client, p, r)).ToArray();
+                    return parsed.Length == 1
+                        ? Send(client, Verbs.DeclineMilestones, IssueIds.Target(parsed[0].Repo, parsed[0].Number), [], who, ct)
+                        : Send(client, Verbs.DeclineMilestones, Verbs.RepoTarget(parsed[0].Repo), [.. parsed.Select(i => i.Number.ToString(CultureInfo.InvariantCulture))], who, ct);
+                });
             var issueInto = new Option<int?>("--into") { Description = "break-up: how many parts to ask for (two or more; a wish, Claude may propose another number)" };
             var issueSave = new Option<bool>("--save") { Description = "break-up: accept the proposal the last break-up showed: the first part replaces the issue, the others are made as new issues" };
             var issueDiscard = new Option<bool>("--discard") { Description = "break-up: forget the proposal the last break-up showed; nothing is written" };
@@ -275,7 +288,7 @@ public static partial class PilotCommand
                     }
                     return await Send(client, Verbs.BreakUpIssue, target, [], who, ct);
                 });
-            var issueCommand = new Command("issue", "Issues: create, milestone, priority, ready, suggest, accept, break-up") { Subcommands = { issueCreate, issueSetMilestone, issuePriority, issueReady, issueSuggest, issueAccept, issueBreakUp } };
+            var issueCommand = new Command("issue", "Issues: create, milestone, priority, ready, suggest, accept, decline, break-up") { Subcommands = { issueCreate, issueSetMilestone, issuePriority, issueReady, issueSuggest, issueAccept, issueDecline, issueBreakUp } };
 
             return issueCommand;
         }
