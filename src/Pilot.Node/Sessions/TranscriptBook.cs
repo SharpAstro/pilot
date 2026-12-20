@@ -20,8 +20,54 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
     /// <summary>How many a later read gives at most.</summary>
     public const int Page = 500;
 
+    /// <summary>How many readers the book keeps: the least recently read go first, and a dropped one is made again by the next read.</summary>
+    public const int MaxReaders = 32;
+
     private readonly Dictionary<string, Reader> _readers = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
+    private long _tick;
+
+    /// <summary>How many readers the book has made in all, a dropped one made again counted again (a test reads it: each made reader parses its transcript whole).</summary>
+    internal int ReadersMade { get; private set; }
+
+    /// <summary>How many readers the book holds now.</summary>
+    public int ReaderCount
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _readers.Count;
+            }
+        }
+    }
+
+    /// <summary>Whether the book holds a reader of the session's transcript or of one of its subagents'.</summary>
+    public bool Holds(string sessionId)
+    {
+        lock (_lock)
+        {
+            return _readers.Keys.Any(k => IsOf(k, sessionId));
+        }
+    }
+
+    /// <summary>
+    /// Drops the readers of an ended or forgotten session and of its subagents (keys <c>id/agent</c>); a later read makes one again,
+    /// so every read answers as before.
+    /// </summary>
+    public void Forget(string sessionId)
+    {
+        lock (_lock)
+        {
+            foreach (var key in _readers.Keys.Where(k => IsOf(k, sessionId)).ToList())
+            {
+                _readers.Remove(key);
+            }
+        }
+    }
+
+    private static bool IsOf(string key, string sessionId) =>
+        key.Length >= sessionId.Length && key.StartsWith(sessionId, StringComparison.Ordinal) && (key.Length == sessionId.Length || key[sessionId.Length] == '/');
 
     /// <summary>The entries after <paramref name="after"/> (its last <see cref="FirstRead"/> for a negative one), of the
     /// session's transcript or with <paramref name="agent"/> its subagent's; null when there is no such transcript.</summary>
@@ -75,6 +121,29 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
         }
     }
 
+    /// <summary>What an ended session's transcript came to when it was read: its file, the file's length then, its entry count and its person lines.</summary>
+    public sealed record Frozen(string Location, long Length, int Total, PersonLine[] Lines)
+    {
+        // The entries are not held: a page that reaches into this transcript reads its window through the capped book, so what a past
+        // watchtower costs the node is its person lines, not its whole parsed transcript.
+        /// <summary>Whether the file is still as long as when it was read (a transcript that grows is read again).</summary>
+        public bool Holds() => new FileInfo(Location) is { Exists: true } file && file.Length == Length;
+    }
+
+    /// <summary>Reads the session's transcript whole once and returns what the chat keeps of it; null when there is no such transcript.</summary>
+    public Frozen? Freeze(string sessionId)
+    {
+        lock (_lock)
+        {
+            if (ReaderFor(sessionId, null) is not { } reader)
+            {
+                return null;
+            }
+            var length = new FileInfo(reader.Location) is { Exists: true } file ? file.Length : 0;
+            return new Frozen(reader.Location, length, reader.Entries.Count, [.. reader.PersonLines]);
+        }
+    }
+
     /// <summary>
     /// <paramref name="take"/> entries of the session's transcript from <paramref name="from"/> (none for 0: its length alone),
     /// with how many it has, the question it waits on and what is queued for it; null when there is no such transcript.
@@ -114,8 +183,15 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
                 }
                 path = found;
             }
+            if (_readers.Count >= MaxReaders)
+            {
+                var oldest = _readers.MinBy(r => r.Value.LastRead).Key;
+                _readers.Remove(oldest);
+            }
             _readers[key] = reader = new Reader(path);
+            ReadersMade++;
         }
+        reader.LastRead = ++_tick;
         reader.Refresh();
         return reader;
     }
@@ -158,6 +234,12 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
         // The standing job (#1858) whose run's turn the entries being read belong to: set by the run's message, kept through tool results
         // and replies, and ended by the next prompt of any other kind.
         private string? _job;
+
+        /// <summary>When the book last read this reader, as its own counter's tick: the least recent is dropped first.</summary>
+        public long LastRead { get; set; }
+
+        /// <summary>The transcript file this reader reads.</summary>
+        public string Location => path;
 
         public List<TranscriptEntry> Entries { get; } = [];
 

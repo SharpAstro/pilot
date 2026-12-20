@@ -37,13 +37,13 @@ public sealed class SpendTests : IDisposable
     private static LegRow Leg(int goArounds) =>
         new() { Flight = "PIL515", Name = "ledger", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Flying, GoArounds = goArounds };
 
-    private SpendEntry Entry(SpendLedger ledger, string id) => ledger.Entries().Single(e => e.Id == id);
+    private SpendEntry Entry(SpendLedger ledger, string id) => ledger.Since(DateTimeOffset.MinValue).Single(e => e.Id == id);
 
     [Fact]
     public async Task EveryMessageIsCountedOnceByIdSubagentsIncludedAndAttributed()
     {
         _state.PutLeg(Leg(goArounds: 2));
-        var ledger = new SpendLedger();
+        var ledger = new SpendLedger(null, _time);
         var tracker = Tracker(ledger);
         _agents.Json = AgentRows.List(
             AgentRows.Background(AgentRows.SessionA, "du1-pil515-ledger", "working", pid: 4242, status: "busy"),
@@ -65,7 +65,7 @@ public sealed class SpendTests : IDisposable
         await tracker.PollAsync(Ct);
         await tracker.PollAsync(Ct);
 
-        ledger.Entries().Select(e => e.Id).Order().ShouldBe(["f1", "m1", "m2", "s1", "w1"]);
+        ledger.Since(DateTimeOffset.MinValue).Select(e => e.Id).Order().ShouldBe(["f1", "m1", "m2", "s1", "w1"]);
         var m1 = Entry(ledger, "m1");
         m1.Usage.ShouldBe(new MessageUsage(10, 0, 1_000, 50));
         m1.Session.ShouldBe(AgentRows.SessionA);
@@ -83,7 +83,7 @@ public sealed class SpendTests : IDisposable
     public async Task ASessionKeepsTheRoundItStartedInAndPlannersAndReviewersAreTold()
     {
         _state.PutLeg(Leg(goArounds: 1));
-        var ledger = new SpendLedger();
+        var ledger = new SpendLedger(null, _time);
         var tracker = Tracker(ledger);
         _agents.Json = AgentRows.List(
             AgentRows.Background(AgentRows.SessionA, "du1-pil515-ledger", "working", pid: 4242, status: "busy"),
@@ -113,21 +113,21 @@ public sealed class SpendTests : IDisposable
         _profile.Append(_profile.TranscriptPath(AgentRows.SessionA),
             Lines.Assistant("m1", input: 10, output: 5, at: "2026-10-18T09:00:00.000Z"),
             Lines.Assistant("m2", input: 20, output: 7, at: "2026-10-18T09:05:00.000Z"));
-        await Tracker(new SpendLedger(_ledgerFile)).PollAsync(Ct);
+        await Tracker(new SpendLedger(_ledgerFile, _time)).PollAsync(Ct);
         var written = File.ReadAllLines(_ledgerFile);
         written.Length.ShouldBe(2);
 
         // The node starts again: a new tracker reads the same transcripts, and the ledger holds what it held.
-        var restarted = new SpendLedger(_ledgerFile);
-        restarted.Entries().Select(e => (e.Id, e.Flight, e.Role)).Order().ShouldBe([("m1", "PIL515", "worker"), ("m2", "PIL515", "worker")]);
+        var restarted = new SpendLedger(_ledgerFile, _time);
+        restarted.Since(DateTimeOffset.MinValue).Select(e => (e.Id, e.Flight, e.Role)).Order().ShouldBe([("m1", "PIL515", "worker"), ("m2", "PIL515", "worker")]);
         await Tracker(restarted).PollAsync(Ct);
         File.ReadAllLines(_ledgerFile).ShouldBe(written);
 
         // And what came after is appended, with the first two untouched.
         _profile.Append(_profile.TranscriptPath(AgentRows.SessionA), Lines.Assistant("m3", input: 1, at: "2026-10-18T09:09:00.000Z"));
-        await Tracker(new SpendLedger(_ledgerFile)).PollAsync(Ct);
+        await Tracker(new SpendLedger(_ledgerFile, _time)).PollAsync(Ct);
         File.ReadAllLines(_ledgerFile).Length.ShouldBe(3);
-        new SpendLedger(_ledgerFile).Entries().Count.ShouldBe(3);
+        new SpendLedger(_ledgerFile, _time).Since(DateTimeOffset.MinValue).Count.ShouldBe(3);
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed class SpendTests : IDisposable
     {
         _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionA, "du1-pil515-ledger", "working", pid: 4242, status: "busy"));
         _profile.Append(_profile.TranscriptPath(AgentRows.SessionA), Lines.Assistant("m1", input: 10, at: "2026-10-18T09:00:00.000Z"));
-        var ledger = new SpendLedger(_ledgerFile);
+        var ledger = new SpendLedger(_ledgerFile, _time);
         var tracker = Tracker(ledger);
         await tracker.PollAsync(Ct);
 
@@ -146,12 +146,12 @@ public sealed class SpendTests : IDisposable
         await tracker.PollAsync(Ct);
 
         _state.Sessions().ShouldBeEmpty();
-        new SpendLedger(_ledgerFile).Entries().ShouldHaveSingleItem().Id.ShouldBe("m1");
+        new SpendLedger(_ledgerFile, _time).Since(DateTimeOffset.MinValue).ShouldHaveSingleItem().Id.ShouldBe("m1");
     }
 
-    private static SpendLedger Filled()
+    private SpendLedger Filled()
     {
-        var ledger = new SpendLedger();
+        var ledger = new SpendLedger(null, _time);
         var role = new SessionRoleInfo(SessionRole.Worker, "PIL1", "a", null);
         void Put(string id, string flight, string roleName, DateTimeOffset at, long output) =>
             ledger.Record("s-" + id, "n", role with { Flight = flight }, roleName, 0, [new SpendMessage(id, new MessageUsage(0, 0, 0, output), at, "m", "low")], at);
@@ -204,7 +204,7 @@ public sealed class SpendTests : IDisposable
     [Fact]
     public void SharesAddUpToOneHundredByFlightAndByRole()
     {
-        var ledger = new SpendLedger();
+        var ledger = new SpendLedger(null, _time);
         var at = new DateTimeOffset(2026, 10, 20, 11, 0, 0, TimeSpan.Zero);
         var n = 0;
         foreach (var (flight, roleName) in new[] { ("PIL1", "worker"), ("PIL2", "worker"), ("PIL3", "reviewer"), (null as string, "watchtower") })
@@ -222,13 +222,13 @@ public sealed class SpendTests : IDisposable
         report.Roles.Select(r => (r.Key, r.Share)).ShouldBe([("worker", 50d), ("reviewer", 25d), ("watchtower", 25d)]);
 
         // Thirds do not divide: the tenths are shared out so the rows still make 100.
-        var thirds = new SpendLedger();
+        var thirds = new SpendLedger(null, _time);
         for (var i = 0; i < 3; i++)
         {
             thirds.Record("t" + i, "n", new SessionRoleInfo(SessionRole.Worker, "F" + i, null, null), "worker", 0, [new SpendMessage("t" + i, new MessageUsage(1, 0, 0, 0), at, "m", null)], at);
         }
         thirds.Report("today", at, TimeZoneInfo.Utc, null).ShouldNotBeNull().Flights.Sum(r => r.Share).ShouldBe(100, 1e-9);
-        new SpendLedger().Report("today", at, TimeZoneInfo.Utc, null).ShouldNotBeNull().Flights.ShouldBeEmpty();
+        new SpendLedger(null, _time).Report("today", at, TimeZoneInfo.Utc, null).ShouldNotBeNull().Flights.ShouldBeEmpty();
     }
 
     [Fact]
@@ -249,7 +249,7 @@ public sealed class SpendTests : IDisposable
                 Lines.Assistant("m2", output: 100, at: Stamp(TimeSpan.FromSeconds(20))));
             _profile.Append(Path.Combine(folder, "claude", "projects", "proj-a", AgentRows.SessionB + ".jsonl"),
                 Lines.Assistant("f1", output: 200, at: Stamp(TimeSpan.FromSeconds(10))));
-            await WaitForAsync(() => node.App.Services.GetRequiredService<SpendLedger>().Entries().Count == 3);
+            await WaitForAsync(() => node.App.Services.GetRequiredService<SpendLedger>().Since(DateTimeOffset.MinValue).Count == 3);
 
             var shown = await Spend(node, "--window", "5h");
             shown.ShouldContain("by flight");

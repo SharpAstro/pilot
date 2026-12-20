@@ -15,12 +15,13 @@ namespace Pilot.Node.Tests;
 [Trait("Category", "Slow")]
 public sealed class SpendWasteMarkTests : LegHoldTestsBase
 {
-    private readonly SpendLedger _ledger = new();
+    private readonly SpendLedger _ledger;
     private readonly List<CommandRequest> _said = [];
     private readonly LegWatch _legWatch;
 
     public SpendWasteMarkTests()
     {
+        _ledger = new SpendLedger(null, _time);
         _legs.Ledger = _ledger;
         // The watch's says go to a session, which the tests only note; the rest is the commanders'.
         _legWatch = new LegWatch(_state, (command, cancellationToken) =>
@@ -97,7 +98,7 @@ public sealed class SpendWasteMarkTests : LegHoldTestsBase
         var at = _time.GetUtcNow();
         _ledger.Record(job + "-0000-4000-8000-000000000000", "du1-tia1-parser", new SessionRoleInfo(SessionRole.Worker, "TIA1", "parser", null), "worker", 0,
             [new SpendMessage("m1", new MessageUsage(0, 0, 0, 100), at, "claude-sonnet-5-5", "high")], at);
-        SpendWaste.Classify(_ledger.Entries(), _ledger.Marks()).ShouldHaveSingleItem().Kind.ShouldBe(WasteKinds.NoResult);
+        SpendWaste.Classify(_ledger.Since(DateTimeOffset.MinValue), _ledger.Marks()).ShouldHaveSingleItem().Kind.ShouldBe(WasteKinds.NoResult);
     }
 
     [Fact]
@@ -149,9 +150,13 @@ public sealed class SpendWasteMarkTests : LegHoldTestsBase
 [Trait("Category", "Slow")]
 public sealed class SpendWasteReviewMarkTests : ReviewTestsBase
 {
-    private readonly SpendLedger _ledger = new();
+    private readonly SpendLedger _ledger;
 
-    public SpendWasteReviewMarkTests() => _legs.Ledger = _ledger;
+    public SpendWasteReviewMarkTests()
+    {
+        _ledger = new SpendLedger();
+        _legs.Ledger = _ledger;
+    }
 
     private WasteMark[] Marks(string kind) => [.. _ledger.Marks().Where(m => m.Kind == kind)];
 
@@ -240,7 +245,7 @@ public sealed class SpendWasteReviewMarkTests : ReviewTestsBase
         var at = mark.At.AddSeconds(20);
         _ledger.Record("rev-2", Reviewer(flight.Code), new SessionRoleInfo(SessionRole.Reviewer, flight.Code, null, null), "reviewer", 0,
             [new SpendMessage("m1", new MessageUsage(0, 0, 0, 100), at, "claude-sonnet-5-5", "high")], at);
-        SpendWaste.Classify(_ledger.Entries(), _ledger.Marks()).ShouldHaveSingleItem().Kind.ShouldBe(WasteKinds.BaseMergeReview);
+        SpendWaste.Classify(_ledger.Since(DateTimeOffset.MinValue), _ledger.Marks()).ShouldHaveSingleItem().Kind.ShouldBe(WasteKinds.BaseMergeReview);
 
         // A commit of the leg's own, then a base merge: the review reads something new, so it is not marked.
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "changes", "## Earlier points\n| R1.1 | not addressed | |\n\n## Blocking\n- still no null check")).Error.ShouldBeNull();

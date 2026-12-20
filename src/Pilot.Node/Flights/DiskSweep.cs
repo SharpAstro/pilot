@@ -26,6 +26,9 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
     /// <summary>The folder of the per-session MCP configs that hold a token (<see cref="SessionMcpConfig.SessionsFolder"/>); null sweeps none.</summary>
     public string? McpSessionsFolder { get; init; }
 
+    /// <summary>The node's own jobs folder (logs and <c>&lt;id&gt;.artifacts</c>): artifact folders in it older than the scratch days go whether or not the job still has a row (#2038); null looks only at jobs in the state.</summary>
+    public string? JobLogsFolder { get; init; }
+
     /// <summary>Drops the endpoint's kept rows (<c>mcp-streams.json</c>) of every name not in the set; null keeps them all.</summary>
     public Func<IReadOnlySet<string>, int>? PruneMcpStreams { get; init; }
 
@@ -82,18 +85,30 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
             }
         }
 
-        // A job's artifacts go with its log: once it ended longer ago than the scratch days.
-        foreach (var job in state.LocalJobs().Where(j => j.EndedAt is { } ended && ended < cutoff && j.State is not (JobState.Queued or JobState.Running)))
+        // A job's artifacts go with its log: once it ended longer ago than the scratch days. Found by the folder, not by a row in the state:
+        // an ended job leaves the state after forget-ended-after (#2038), which may be sooner than the scratch days, and its folder stays.
+        var localJobs = state.LocalJobs();
+        var running = localJobs.Where(j => j.State is JobState.Queued or JobState.Running).Select(j => j.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        const string ArtifactsSuffix = ".artifacts";
+        var artifactFolders = localJobs.Where(j => j.EndedAt is { } ended && ended < cutoff && j.State is not (JobState.Queued or JobState.Running))
+            .Select(JobRunner.ArtifactsOf).Where(Directory.Exists);
+        if (JobLogsFolder is { } logs)
         {
-            var dir = JobRunner.ArtifactsOf(job);
-            if (Directory.Exists(dir))
+            artifactFolders = artifactFolders.Concat(Safe(() => Directory.EnumerateDirectories(logs, "*" + ArtifactsSuffix)).Where(d => Newest(d) < cutoff));
+        }
+        foreach (var dir in artifactFolders.Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var id = Path.GetFileName(dir)[..^ArtifactsSuffix.Length];
+            if (running.Contains(id))
             {
-                var size = DiskUsage.UniqueBytes(dir);
-                JobArtifacts.Sweep(dir);
-                if (!Directory.Exists(dir))
-                {
-                    bytes += size;
-                }
+                continue;
+            }
+            var size = DiskUsage.UniqueBytes(dir);
+            JobArtifacts.Sweep(dir);
+            if (!Directory.Exists(dir))
+            {
+                bytes += size;
             }
         }
 
@@ -555,7 +570,10 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
     public static long CloseMark(long threshold) => threshold + Math.Max(threshold / 10, 1L << 30);
 
     /// <summary>How long after the node closed a disk-low card a dip below the alert opens that same card again. Its own knob: a person's dismissal hold (<see cref="NodeState.DismissalHolds"/>) is a different rule.</summary>
-    public TimeSpan ReopenWithin { get; init; } = TimeSpan.FromDays(1);
+    public TimeSpan ReopenWithin { get; init; } = DefaultReopenWithin;
+
+    /// <summary>The default of <see cref="ReopenWithin"/>; the card retention sweep (#2038) keeps a closed card at least this long.</summary>
+    public static readonly TimeSpan DefaultReopenWithin = TimeSpan.FromDays(1);
 
     private void RingDisk(List<(string Name, string Path)> items)
     {

@@ -73,6 +73,9 @@ public sealed class ClaudeIdeaMerger : IIdeaMerger
 
     public const string Model = "haiku";
 
+    /// <summary>The node's own folder the call runs in (<see cref="Sessions.NodeFolders.OneShot"/>), hidden from the session list; the temp folder without one.</summary>
+    public string? Folder { get; init; }
+
     public static string Prompt(IdeaText mine, IdeaText github) => $$"""
         Two people edited the same idea, a GitHub issue: the first version is the one being saved now, the second is what GitHub has meanwhile.
         Combine the two versions into one. Change only what combining needs: never reword, expand or restructure either version, and keep each person's words as they are.
@@ -91,7 +94,7 @@ public sealed class ClaudeIdeaMerger : IIdeaMerger
         ClaudeRun run;
         try
         {
-            run = await ClaudeCli.RunAsync(["-p", "--model", Model], Prompt(mine, github), Path.GetTempPath(), Timeout, cancellationToken);
+            run = await ClaudeCli.RunAsync(["-p", "--model", Model], Prompt(mine, github), OneShotFolder.Of(Folder), Timeout, cancellationToken);
         }
         catch (Exception ex) when (ex is TimeoutException or FileNotFoundException or InvalidOperationException)
         {

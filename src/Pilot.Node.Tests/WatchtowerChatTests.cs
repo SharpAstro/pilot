@@ -93,6 +93,37 @@ public sealed partial class WatchtowerChatTests : IDisposable
     }
 
     [Fact]
+    public async Task FiftyPastGenerationsKeepOnlyTheirTotalsAndAPollParsesAtMostOneReaderPerGeneration()
+    {
+        const int generations = 50;
+        for (var g = 0; g < generations; g++)
+        {
+            var session = $"{g + 0x20000000:x8}-0000-4000-8000-000000000000";
+            (await _tower.RestartAsync($"brief {g}", Ct)).ShouldBeNull();
+            Row($"job{g:D5}", session, SessionState.Idle);
+            _profile.Append(_profile.TranscriptPath(session), Said("user", $"hello {g}"), Said("assistant", $"hi {g}"));
+            _time.Advance(TimeSpan.FromHours(3));
+            // Ended once the next watchtower begins.
+        }
+
+        var total = 0;
+        for (var poll = 0; poll < 10; poll++)
+        {
+            total = _chat.Page(-1).Total;
+        }
+
+        // Fifty transcripts of two entries and the dividers between them.
+        total.ShouldBe(generations * 2 + generations - 1);
+        // Memory over parses (#2038): a past generation keeps its total and person lines, not its entries, so a page that reaches into one reads its
+        // window through the book (capped at 32 readers). A first page spanning all 50 makes at most one reader per generation per poll, never more,
+        // and the totals are not parsed again (the first poll makes the rest, two readers for each: freeze, then window).
+        _book.ReadersMade.ShouldBeLessThanOrEqualTo(10 * (generations + 1) + generations);
+        // What is kept per past generation is its total and person lines (TranscriptBook.Frozen has no entries), one row each.
+        _chat.PastKept.ShouldBe(generations - 1);
+        typeof(TranscriptBook.Frozen).GetProperty("Entries").ShouldBeNull();
+    }
+
+    [Fact]
     public async Task TheFeedRunsAcrossTwoWatchtowersOldestFirstWithADividerWhereTheFreshOneBegan()
     {
         await TwoWatchtowersAsync();

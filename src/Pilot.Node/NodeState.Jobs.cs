@@ -34,12 +34,68 @@ public sealed partial class NodeState
         }
     }
 
-    /// <summary>The next job id, <c>j&lt;n&gt;</c>, never one used before.</summary>
+    // The highest job number (j<n>) ever given, kept in the state: from every job added, from the snapshot and from each removal event, so
+    // a job taken out of the state (#2038) never lets its id, and so its log and artifacts folder on disk, be used again.
+    private long _jobHighWater;
+
+    /// <summary>The highest job number given so far.</summary>
+    public long JobHighWater
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _jobHighWater;
+            }
+        }
+    }
+
+    private static long JobNumber(string id) => id.Length > 1 && id[0] == 'j' && long.TryParse(id.AsSpan(1), out var n) ? n : 0;
+
+    /// <summary>The next job id, <c>j&lt;n&gt;</c>, never one used before, whether its job is still in the state or not.</summary>
     public string NextJobId()
     {
         lock (_gate)
         {
-            return $"j{(_jobs.Count == 0 ? 1 : _jobs.Keys.Max(k => int.TryParse(k.AsSpan(1), out var n) ? n : 0) + 1)}";
+            // Taken now, not at the add: two ids asked before either row is put are still two.
+            _jobHighWater++;
+            return $"j{_jobHighWater}";
+        }
+    }
+
+    /// <summary>The rows of jobs taken out of the state, kept on disk beside their logs; null where the node keeps none (a test that drops no jobs).</summary>
+    public Flights.JobRecords? JobRecords { get; set; }
+
+    /// <summary>The job <paramref name="id"/>: live, else the row kept on disk after the node took it out of the state (#2038), else null.</summary>
+    public JobRow? FindJob(string id)
+    {
+        lock (_gate)
+        {
+            if (_jobs.TryGetValue(id, out var live))
+            {
+                return live;
+            }
+        }
+        return JobRecords?.Read(id);
+    }
+
+    /// <summary>
+    /// Takes the ended jobs <paramref name="ids"/> out of the live state through one journaled event: each row is written to disk first, then the event
+    /// goes out, so a crash between leaves files for jobs still live and nothing lost. A job that is gone, still queued or running is left. Returns how many went.
+    /// </summary>
+    public int RemoveJobs(IReadOnlyCollection<string> ids)
+    {
+        lock (_gate)
+        {
+            var records = JobRecords ?? throw new InvalidOperationException("this node keeps no job records");
+            var rows = ids.Select(id => _jobs.GetValueOrDefault(id)).OfType<JobRow>().Where(j => j.State is not (JobState.Queued or JobState.Running)).ToList();
+            if (rows.Count == 0)
+            {
+                return 0;
+            }
+            records.Save(rows);
+            Publish(new JobsRemovedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Ids = [.. rows.Select(r => r.Id)], HighestJobNumber = _jobHighWater });
+            return rows.Count;
         }
     }
 

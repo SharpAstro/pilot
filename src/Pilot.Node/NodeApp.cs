@@ -68,7 +68,7 @@ public static partial class NodeApp
         AddPackages(builder, logWriter);
         AddFlights(builder, options);
         AddRepos(builder, options, logWriter);
-        AddIdeas(builder, logWriter);
+        AddIdeas(builder, options, logWriter);
         AddNodePress(builder, logWriter);
         AddWakes(builder);
         AddInvestigator(builder, options, logWriter);
@@ -356,10 +356,14 @@ public static partial class NodeApp
         // A job's output, its end, for the Background tasks page; the whole is in its log, on this machine.
         // With its pid, the process tree under it and, when its wrapper has exited while a process it started holds it, that fact.
         // With ?all=1 its whole output instead (bounded), optionally only the lines matching ?grep=<regex> with ?context=<n> around each.
-        // state.Jobs() holds every job, history included, so an old job is found here too.
+        // A job the node took out of its live state (#2038) is found here too: FindJob reads its row from the disk, where its log is.
+        app.MapGet(NodeWire.JobPattern, (string id, NodeState state) =>
+            state.FindJob(id) is { } job
+                ? Results.Json(ResponseEnvelope<JobRow>.Ok(job), PilotJsonContext.Default.ResponseEnvelopeJobRow)
+                : Results.Json(ResponseEnvelope<JobRow>.Fail($"There is no job {id}", 404), PilotJsonContext.Default.ResponseEnvelopeJobRow, statusCode: 404));
         app.MapGet(NodeWire.JobLogPattern, (string id, string? all, string? grep, int? context, NodeState state, JobRunner jobs) =>
         {
-            if (state.Jobs().FirstOrDefault(j => j.Id == id) is not { } job)
+            if (state.FindJob(id) is not { } job)
             {
                 return Results.Json(ResponseEnvelope<JobLog>.Fail($"There is no job {id}", 404), PilotJsonContext.Default.ResponseEnvelopeJobLog, statusCode: 404);
             }
@@ -397,7 +401,7 @@ public static partial class NodeApp
         // One file a job left in its artifacts directory; a name that is not a plain file of that folder is refused.
         app.MapGet(NodeWire.JobArtifactPattern, (string id, string name, NodeState state) =>
         {
-            if (state.Jobs().FirstOrDefault(j => j.Id == id) is not { } job)
+            if (state.FindJob(id) is not { } job)
             {
                 return Results.NotFound();
             }

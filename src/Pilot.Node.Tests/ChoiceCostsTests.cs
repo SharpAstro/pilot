@@ -19,8 +19,10 @@ public sealed class ChoiceCostsTests
     private const string Opus = "claude-opus-5-5";
 
     private readonly ManualTime _time = new(Start);
-    private readonly SpendLedger _ledger = new();
+    private readonly SpendLedger _ledger;
     private readonly List<LegRow> _legs = [];
+
+    public ChoiceCostsTests() => _ledger = new SpendLedger(null, _time);
 
     private ChoiceCosts Costs() => new(_ledger, new RoleModels(null), _time);
 
