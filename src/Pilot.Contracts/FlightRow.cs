@@ -219,6 +219,9 @@ public sealed record FlightRow
     /// </summary>
     public string? RebaseOnly { get; init; }
 
+    /// <summary>Where and why the flight was placed (#255): set when it was made with <c>--on</c> or needs; null for a flight made with neither.</summary>
+    public FlightPlacement? Placement { get; init; }
+
     /// <summary>The PR's head as GitHub had it at the node's last look at it (#222); null before a look.</summary>
     public string? GitHubHead { get; init; }
 
@@ -1382,3 +1385,50 @@ public sealed record PlannerQuestion
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? NothingToPlan { get; init; }
 }
+
+/// <summary>
+/// Where a flight was placed and why (#255): the node it was made on, what it needed of that node, what gave it those needs, and the node the create was asked on
+/// when that was another. <see cref="Text"/> is the one line every client shows.
+/// </summary>
+public sealed record FlightPlacement
+{
+    /// <summary>The <see cref="Source"/> of a flight placed by the person's <c>--on</c>.</summary>
+    public const string OnOption = "--on";
+
+    /// <summary>The <see cref="Source"/> of needs the person gave with <c>--needs</c>.</summary>
+    public const string NeedsOption = "--needs";
+
+    /// <summary>The <see cref="Source"/> of needs the repo's org property <c>pilot-needs</c> gave.</summary>
+    public const string RepoProperty = "repo property pilot-needs";
+
+    /// <summary>The <see cref="Source"/> of needs the issue's <c>pilot needs:</c> labels gave.</summary>
+    public const string IssueLabel = "issue label";
+
+    /// <summary>Where it was placed: the machine prefix of the node that made it.</summary>
+    public required string Node { get; init; }
+
+    /// <summary>What it needed of the node, each as <c>key</c> or <c>key=value</c>; empty for a flight placed by <c>--on</c> alone.</summary>
+    public string[] Needs
+    {
+        get => field ?? [];
+        init => field = value ?? [];
+    }
+
+    /// <summary>What gave the placement: <see cref="OnOption"/>, <see cref="NeedsOption"/>, <see cref="RepoProperty"/>, <see cref="IssueLabel"/>, or two of the last two joined by a comma.</summary>
+    public required string Source { get; init; }
+
+    /// <summary>The node the create was asked on when it was not <see cref="Node"/>; null when the same.</summary>
+    public string? From { get; init; }
+
+    /// <summary>When it was placed; null on a row that did not say.</summary>
+    public DateTimeOffset? At { get; init; }
+
+    /// <summary>
+    /// The line for every client: <c>placed on DE1: needs data/star-removal</c>, <c>placed on DE1: needs gpu (repo property pilot-needs)</c> or <c>placed on DE1 by --on</c>.
+    /// Computed, so it never disagrees with the members.
+    /// </summary>
+    public string Text => Source == OnOption || Needs.Length == 0
+        ? $"placed on {Node} by {Source}"
+        : $"placed on {Node}: needs {string.Join(", ", Needs)}{(Source == NeedsOption ? "" : $" ({Source})")}";
+}
+

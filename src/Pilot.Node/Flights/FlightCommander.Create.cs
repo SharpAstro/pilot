@@ -133,6 +133,8 @@ public sealed partial class FlightCommander
         var unblocks = args.FirstOrDefault(a => a.StartsWith(Verbs.UnblocksFlag + "=", StringComparison.Ordinal))?[(Verbs.UnblocksFlag.Length + 1)..];
         var after = args.FirstOrDefault(a => a.StartsWith(Verbs.AfterFlag + "=", StringComparison.Ordinal))?[(Verbs.AfterFlag.Length + 1)..].Trim();
         args = [.. args.Where(a => a != Verbs.AnywayFlag && !a.StartsWith(Verbs.UnblocksFlag + "=", StringComparison.Ordinal) && !a.StartsWith(Verbs.AfterFlag + "=", StringComparison.Ordinal))];
+        var (placed, rest) = TakePlacement(args);
+        args = rest;
         if (after is { Length: 0 })
         {
             throw new FlightException($"{Verbs.AfterFlag} takes the code of the flight to wait for, as in {Verbs.AfterFlag} PIL6");
@@ -144,22 +146,39 @@ public sealed partial class FlightCommander
         // A bare number means the repo's tracker default (repo-trackers), keyed by the checkout's folder name.
         // A repo's name or owner/name (as pilot repos lists it) is resolved here; a rooted path stays a path.
         var givenPath = RepoByName.PathOf(command.Target[Verbs.RepoTargetPrefix.Length..], Repos);
-        var named = Path.GetFileName((await planes.MainCheckoutAsync(givenPath, cancellationToken) ?? givenPath).TrimEnd('/', '\\'));
+        var mainCheckout = await planes.MainCheckoutAsync(givenPath, cancellationToken);
+        var named = Path.GetFileName((mainCheckout ?? givenPath).TrimEnd('/', '\\'));
         var (parsed, parseError) = WorkItem.Parse(args[0], Models.TrackerOf(named));
         if (parsed is not { } item)
         {
             throw new FlightException($"create-flight: {parseError}");
         }
 
-        // Only a new flight is refused here: flying and held flights, legs, reviews and landings never come through here. In
-        // maintenance a node takes none of its own, and sends this one to a node of the fleet that takes it.
-        if (Models.Maintenance)
+        // The item's labels are read once: they say which node flies it (OtherNodeOf, below) and what it needs of its node (#255).
+        var itemLabels = mainCheckout is not null && Trackers?.Of(item.Tracker) is { } labelTracker
+            ? await labelTracker.LabelsAsync(mainCheckout, item.Id, cancellationToken)
+            : [];
+        var (needs, needsSource) = await NeedsOfAsync(placed, mainCheckout, itemLabels, cancellationToken);
+        var plan = new PlacementPlan(needs, needsSource, placed.On);
+
+        // Only a new flight is refused here: flying and held flights, legs, reviews and landings never come through here. A node in
+        // maintenance takes none of its own, and sends this one to a node of the fleet that takes it. So does a node that is not the one
+        // --on names, or that lacks what the flight needs or whose taints it does not tolerate (#255). A create another node routed here
+        // is never routed again: this node is its authority on its own labels and taints.
+        var localReason = placed.Routed ? RoutedReason(plan, placed) : plan.On is { } on && !string.Equals(on, Machine, StringComparison.OrdinalIgnoreCase) ? $"{Verbs.OnFlag} names {on}" : LocalReason(plan);
+        if (localReason is not null)
         {
             if (unblocks is not null)
             {
-                throw new FlightException($"{Verbs.UnblocksFlag} holds a leg of a flight on this node, which is in maintenance: make the flight when it is out of it");
+                throw new FlightException(Models.Maintenance
+                    ? $"{Verbs.UnblocksFlag} holds a leg of a flight on this node, which is in maintenance: make the flight when it is out of it"
+                    : $"{Verbs.UnblocksFlag} holds a leg of a flight on this node, which is not where this flight is placed ({localReason}): make it here, or without {Verbs.UnblocksFlag}");
             }
-            return await RouteAsync(command, item, cancellationToken);
+            if (placed.Routed)
+            {
+                throw new FlightException($"{Machine} cannot take this flight: {localReason}");
+            }
+            return await RouteAsync(args, command, item, plan, localReason, cancellationToken);
         }
 
         var path = givenPath;
@@ -206,7 +225,7 @@ public sealed partial class FlightCommander
         {
             throw new FlightException($"{peerFlight.Code} flies {item.Display} on {peerFlight.Node}: fly it there");
         }
-        var otherNode = await OtherNodeOfAsync(repoPath, item, cancellationToken);
+        var otherNode = OtherNodeIn(itemLabels);
         if (otherNode is not null && !anyway)
         {
             throw new FlightException($"{item.Noun} carries the label {PilotMarks.NodeLabel(otherNode)}: it is flying on {otherNode}, not on {Machine}. Fly it there, or give --anyway to create the flight here over {otherNode}'s label");
@@ -263,6 +282,7 @@ public sealed partial class FlightCommander
             Unblocks = unblocks,
             Connections = afterLocal is null ? [] : [afterLocal],
             PeerConnections = afterPeer is null ? [] : [afterPeer],
+            Placement = PlacementOf(plan, placed),
         }));
         if (unblocks is not null)
         {

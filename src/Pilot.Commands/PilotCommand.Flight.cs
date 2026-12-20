@@ -32,9 +32,11 @@ public static partial class PilotCommand
             var anyway = new Option<bool>(Verbs.AnywayFlag) { Description = "Create it although the issue carries another node's pilot node: label (says so on the issue), or although it already has a live flight (needs --why)" };
             var unblocks = new Option<string?>(Verbs.UnblocksFlag) { Description = "Make the flight to unblock a flying leg of any flight on this node, as PIL9/parser: that leg is held for it (its worker ends, its flight waits for this one) and starts again once this flight has landed" };
             var after = new Option<string?>(Verbs.AfterFlag) { Description = "Make the flight already held on that flight, as PIL6, of this node or a reachable one: nothing of it starts, not even its planner, until that flight has landed" };
+            var on = new Option<string?>(Verbs.OnFlag) { Description = "Make the flight on that node (this one or a reachable one, by its machine prefix as pilot nodes lists it): judged alone, over its taints. It overrides the repo property pilot-needs and the issue's pilot needs: labels" };
+            var needs = new Option<string[]>(Verbs.NeedsFlag) { Description = "What the node that flies it must have, key or key=value (repeatable), as gpu or data/star-removal: it is made on this node when it has it, else on the best willing peer that does, else refused naming the missing label. It overrides the repo property pilot-needs and the issue's pilot needs: labels", AllowMultipleArgumentsPerToken = false };
             // --why: --anyway overrides a gate, and the node refuses an override with no why naming the evidence (#926: the gate asked for
             // a --why the command did not take, and a --why typed anyway became title words).
-            var create = Action(new Command("create", "A flight on an issue of this repo, and its plane") { Arguments = { issue, title }, Options = { repo, anyway, unblocks, after, actingOn } },
+            var create = Action(new Command("create", "A flight on an issue of this repo, and its plane") { Arguments = { issue, title }, Options = { repo, anyway, unblocks, after, on, needs, actingOn } },
                 async (p, client, ct) =>
                 {
                     // An older node would read --after=<code> as title words and make a flight that waits for nothing: refused in words first.
@@ -43,10 +45,19 @@ public static partial class PilotCommand
                         await error.WriteLineAsync($"pilot: {old}");
                         return 2;
                     }
+                    // The same for --on and --needs, which an older node would read as title words and place nowhere in particular.
+                    var wanted = p.GetValue(needs) ?? [];
+                    if ((p.GetValue(on) is { Length: > 0 } || wanted.Length > 0) && PlacementWire.WireProblem(await client.GetNodeAsync(ct)) is { } older)
+                    {
+                        await error.WriteLineAsync($"pilot: {older}");
+                        return 2;
+                    }
                     return await Send(client, Verbs.CreateFlight, Verbs.RepoTarget(RepoPath(client, p.GetValue(repo), cwd)),
                         [p.GetRequiredValue(issue), .. p.GetValue(title) ?? [], .. p.GetValue(anyway) ? new[] { Verbs.AnywayFlag } : [],
                             .. p.GetValue(unblocks) is { Length: > 0 } leg ? new[] { $"{Verbs.UnblocksFlag}={leg}" } : [],
-                            .. p.GetValue(after) is { Length: > 0 } wait ? new[] { $"{Verbs.AfterFlag}={wait}" } : []], who, ct, p.GetValue(actingOn));
+                            .. p.GetValue(after) is { Length: > 0 } wait ? new[] { $"{Verbs.AfterFlag}={wait}" } : [],
+                            .. p.GetValue(on) is { Length: > 0 } node ? new[] { $"{Verbs.OnFlag}={node}" } : [],
+                            .. wanted.Select(n => $"{Verbs.NeedsFlag}={n}")], who, ct, p.GetValue(actingOn));
                 });
 
             var other = Arg("other", "The flight it waits for");

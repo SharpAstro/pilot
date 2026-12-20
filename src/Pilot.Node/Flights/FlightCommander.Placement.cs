@@ -1,0 +1,132 @@
+using Pilot.Contracts;
+
+namespace Pilot.Node.Flights;
+
+public sealed partial class FlightCommander
+{
+    private RepoNeedsCache? _needsCache;
+
+    /// <summary>What a create-flight says about where it goes, taken out of its arguments (#255).</summary>
+    /// <param name="On">The node named with <c>--on</c>; null when none.</param>
+    /// <param name="Needs">The needs given with <c>--needs</c>; none when none.</param>
+    /// <param name="PlacedFrom">Set by a node that routed the create here: the node it was first asked on.</param>
+    /// <param name="PlacedBy">Set by a node that routed the create here: what gave it its needs.</param>
+    private sealed record PlacementArgs(string? On, IReadOnlyList<NodeLabels.Need> Needs, string? PlacedFrom, string? PlacedBy)
+    {
+        public bool Routed => PlacedFrom is not null;
+    }
+
+    private static string? FlagValue(string[] args, string flag) =>
+        args.FirstOrDefault(a => a.StartsWith(flag + "=", StringComparison.Ordinal)) is { } found ? found[(flag.Length + 1)..].Trim() : null;
+
+    /// <summary>The placement arguments and the arguments without them, so they are never read as title words.</summary>
+    private static (PlacementArgs Placement, string[] Rest) TakePlacement(string[] args)
+    {
+        var on = FlagValue(args, Verbs.OnFlag);
+        if (on is { Length: 0 })
+        {
+            throw new FlightException($"{Verbs.OnFlag} takes the name of a node, as in {Verbs.OnFlag} DE1");
+        }
+        var needs = new List<NodeLabels.Need>();
+        foreach (var arg in args.Where(a => a.StartsWith(Verbs.NeedsFlag + "=", StringComparison.Ordinal)))
+        {
+            if (!NodeLabels.TryParseNeed(arg[(Verbs.NeedsFlag.Length + 1)..], out var need, out var error))
+            {
+                throw new FlightException($"{Verbs.NeedsFlag}: {error}");
+            }
+            needs.Add(need);
+        }
+        var placed = new PlacementArgs(on, needs, FlagValue(args, Verbs.PlacedFromFlag) is { Length: > 0 } from ? from : null, FlagValue(args, Verbs.PlacedByFlag) is { Length: > 0 } by ? by : null);
+        string[] flags = [Verbs.OnFlag, Verbs.NeedsFlag, Verbs.PlacedFromFlag, Verbs.PlacedByFlag];
+        return (placed, [.. args.Where(a => !flags.Any(f => a.StartsWith(f + "=", StringComparison.Ordinal)))]);
+    }
+
+    /// <summary>
+    /// What the flight needs and what said so: <c>--needs</c> when given (it replaces the rest, as does <c>--on</c> alone, which names the node and so needs nothing of it), else the
+    /// repo's <c>pilot-needs</c> property and the item's <c>pilot needs:</c> labels (<paramref name="labels"/>, read once by create). A routed create carries its needs and says by what.
+    /// </summary>
+    private async Task<(IReadOnlyList<NodeLabels.Need> Needs, string? Source)> NeedsOfAsync(PlacementArgs placed, string? repoPath, IReadOnlyList<string> labels, CancellationToken cancellationToken)
+    {
+        if (placed.Routed || placed.Needs.Count > 0 || placed.On is not null)
+        {
+            var source = placed.Routed ? placed.PlacedBy : placed.On is not null ? FlightPlacement.OnOption : FlightPlacement.NeedsOption;
+            return (placed.Needs, placed.Needs.Count > 0 || placed.On is not null ? source : null);
+        }
+        var warnings = new List<string>();
+        IReadOnlyList<NodeLabels.Need> property = [];
+        if (_needsCache is null && github is not null)
+        {
+            _needsCache = new RepoNeedsCache(github, time);
+        }
+        if (_needsCache is { } cache && repoPath is not null && RepoCatalog.GitHubOf(Path.Combine(repoPath, ".git")) is { } gitHub)
+        {
+            property = await cache.NeedsAsync(gitHub, warnings, cancellationToken);
+        }
+        var fromLabels = new List<NodeLabels.Need>();
+        foreach (var text in labels.Select(PilotMarks.NeedOf).OfType<string>())
+        {
+            if (NodeLabels.TryParseNeed(text, out var need, out var error))
+            {
+                fromLabels.Add(need);
+            }
+            else
+            {
+                warnings.Add($"the issue label '{PilotMarks.NeedsLabelPrefix}{text}' is left out: {error}");
+            }
+        }
+        foreach (var warning in warnings)
+        {
+            Error.WriteLine($"create-flight: {warning}");
+        }
+        var needs = property.Concat(fromLabels).DistinctBy(n => n.ToString(), StringComparer.Ordinal).ToList();
+        var sources = new List<string>();
+        if (property.Count > 0)
+        {
+            sources.Add(FlightPlacement.RepoProperty);
+        }
+        if (fromLabels.Count > 0)
+        {
+            sources.Add(FlightPlacement.IssueLabel);
+        }
+        return (needs, sources.Count == 0 ? null : string.Join(", ", sources));
+    }
+
+    /// <summary>How a create-flight is placed, resolved before anything is made.</summary>
+    /// <param name="Needs">What the flight needs of its node.</param>
+    /// <param name="Source">What gave the placement; null when there is none.</param>
+    /// <param name="On">The node named with <c>--on</c>; null when none.</param>
+    private sealed record PlacementPlan(IReadOnlyList<NodeLabels.Need> Needs, string? Source, string? On)
+    {
+        /// <summary>Whether the flight is placed at all: with <c>--on</c> or needs.</summary>
+        public bool Placed => On is not null || Needs.Count > 0;
+
+        /// <summary>The needs as the words a refusal and a placement say.</summary>
+        public string[] NeedTexts => [.. Needs.Select(n => n.ToString())];
+
+        public FleetAsk Ask => new(Needs, Placed, OverTaints: On is not null);
+    }
+
+    /// <summary>The line a person reads for why this node does not take the flight itself: <c>SE1 is in maintenance</c>, <c>SE1 has no label gpu</c>.</summary>
+    private string LocalSaid(string reason) =>
+        reason.StartsWith(FleetChoice.NoLabel, StringComparison.Ordinal) ? $"{Machine} has {reason}"
+        : reason.StartsWith(FleetChoice.Tainted, StringComparison.Ordinal) ? $"{Machine} is {reason}"
+        : reason == "in maintenance" ? $"{Machine} is in maintenance"
+        : $"{Machine} {reason}";
+
+    /// <summary>Why this node does not take a flight with <paramref name="plan"/> itself, or null when it does. Maintenance first, then what it lacks, then its taints.</summary>
+    private string? LocalReason(PlacementPlan plan) =>
+        Models.Maintenance ? "in maintenance" : FleetChoice.NodeFit(plan.Ask, Models.Labels, Models.Taints);
+
+    /// <summary>
+    /// Why this node refuses a create another node routed to it, or null when it takes it. This node is the authority on its own labels and taints:
+    /// maintenance, then what it lacks, then its taints, which <c>--on</c> (the person naming it) takes it over.
+    /// </summary>
+    private string? RoutedReason(PlacementPlan plan, PlacementArgs placed) =>
+        Models.Maintenance ? "in maintenance"
+        : FleetChoice.NodeFit(plan.Ask with { OverTaints = plan.Ask.OverTaints || placed.PlacedBy == FlightPlacement.OnOption }, Models.Labels, Models.Taints);
+
+    private FlightPlacement? PlacementOf(PlacementPlan plan, PlacementArgs placed) =>
+        plan.Placed && plan.Source is { } source
+            ? new FlightPlacement { Node = Machine, Needs = plan.NeedTexts, Source = source, From = placed.PlacedFrom, At = time.GetUtcNow() }
+            : null;
+}

@@ -420,6 +420,30 @@ public static class Verbs
     public const string AfterFlag = "--after";
 
     /// <summary>
+    /// <c>--on=&lt;node&gt;</c> on <c>create-flight</c> (#255): make the flight on that node (this one or a peer, judged alone: granted, reachable, out of maintenance, willing, with a
+    /// checkout), over its taints. Carried as one word, so it is never read as a title word.
+    /// </summary>
+    public const string OnFlag = "--on";
+
+    /// <summary>
+    /// <c>--needs=&lt;key[=value]&gt;</c> on <c>create-flight</c> (#255), repeatable: what the node that flies it must have (a label of that key, and value when given). It replaces the repo
+    /// property <c>pilot-needs</c> and the issue's <c>pilot needs:</c> labels. Carried as one word per need.
+    /// </summary>
+    public const string NeedsFlag = "--needs";
+
+    /// <summary>
+    /// <c>--placed-from=&lt;node&gt;</c> on <c>create-flight</c> (#255): sent by the node that routed the create, which the receiver records as where it was asked
+    /// first and never routes again. Not for a person to type.
+    /// </summary>
+    public const string PlacedFromFlag = "--placed-from";
+
+    /// <summary>
+    /// <c>--placed-by=&lt;source&gt;</c> on <c>create-flight</c> (#255): what gave the routed flight its needs (<see cref="FlightPlacement"/>'s source), so the receiver records
+    /// the same words. Not for a person to type.
+    /// </summary>
+    public const string PlacedByFlag = "--placed-by";
+
+    /// <summary>
     /// <c>land flight/&lt;code&gt;</c>: its work is in. Its worktree is removed when it is clean (never when it holds
     /// changes); its branch and code are kept, and flights connected to it are cleared.
     /// </summary>
