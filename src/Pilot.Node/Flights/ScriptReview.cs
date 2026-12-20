@@ -128,17 +128,11 @@ public sealed class ProcessShellSyntax : IShellSyntax
                 start.ArgumentList.Add(file);
             }
             using var process = Process.Start(start) ?? throw new InvalidOperationException($"{program} did not start");
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            limit.CancelAfter(Timeout);
-            var output = process.StandardOutput.ReadToEndAsync(limit.Token);
-            var error = process.StandardError.ReadToEndAsync(limit.Token);
-            try
+            var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var error = process.StandardError.ReadToEndAsync(cancellationToken);
+            // The shared bounded wait: it kills the tree when the parser outlasts the limit.
+            if (!await ProcessContainment.WaitForExitAsync(process, Timeout, TimeProvider.System, cancellationToken))
             {
-                await process.WaitForExitAsync(limit.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                process.Kill(entireProcessTree: true);
                 return new SyntaxResult(true, 0, null, "the shell's parser took too long");
             }
             var text = (await output).Trim();
