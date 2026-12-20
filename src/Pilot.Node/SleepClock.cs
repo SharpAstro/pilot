@@ -1,0 +1,95 @@
+using Pilot.Contracts;
+
+namespace Pilot.Node;
+
+/// <summary>
+/// Notices the time the machine slept (#1889) and gives it back to the jobs that ran across it, as a paused span is given back.
+/// The source is the node's own steady tick arriving late, not an OS counter: on SE1 (2026-12-21) Windows' biased minus unbiased interrupt time
+/// was 0.023 h since boot while Modern Standby (Kernel-Power 506 to 507) totalled 57.6 h, so <c>QueryUnbiasedInterruptTime</c> does not leave Modern
+/// Standby out. node.log had no line for over two hours of the sleep that killed j11842 (a 2 h build, stopped 133 minutes after its start): the node
+/// and its jobs were frozen, and its timers fire late on wake under Modern Standby, S3, hibernation and Linux suspend alike.
+/// So a tick more than <see cref="Tick"/> plus <see cref="Slack"/> after the last look means the machine slept from the last look plus
+/// <see cref="Tick"/> until now. The first look after the node starts records nothing: that gap is the node's downtime, not known to be sleep.
+/// Any reader of the clock may call <see cref="Observe"/> first (the job loop does), so a loop that wakes before this tick still sees the span counted.
+/// </summary>
+public sealed class SleepClock(NodeState state, TimeProvider time) : BackgroundService
+{
+    /// <summary>How often the clock looks.</summary>
+    public TimeSpan Tick { get; init; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>How late a tick may be before the gap counts as sleep.</summary>
+    public TimeSpan Slack { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>One line per span: the node's log. Nothing for one built without.</summary>
+    public TextWriter Error { get; set; } = TextWriter.Null;
+
+    private readonly object _lock = new();
+    private DateTimeOffset? _last;
+
+    /// <summary>Looks at the clock now: a gap past <see cref="Tick"/> plus <see cref="Slack"/> since the last look is recorded as slept and given to the jobs it ran across.</summary>
+    public void Observe() => Observe(time.GetUtcNow());
+
+    /// <summary>Looks at the clock as of <paramref name="now"/>.</summary>
+    public void Observe(DateTimeOffset now)
+    {
+        SleptSpan? span = null;
+        lock (_lock)
+        {
+            if (_last is { } last && now - last > Tick + Slack)
+            {
+                span = new SleptSpan(last + Tick, now);
+            }
+            if (_last is not { } held || now > held || span is not null)
+            {
+                _last = now;
+            }
+        }
+        if (span is { } slept)
+        {
+            Record(slept);
+        }
+    }
+
+    private void Record(SleptSpan span)
+    {
+        state.PutSlept(span);
+        Error.WriteLine($"slept: the machine slept {Format(span.To - span.From)} ({span.From:O} to {span.To:O}); running jobs are given that time back");
+        foreach (var job in state.LocalJobs())
+        {
+            // A job on a cloud VM ran on, a queued one had not started; CI and mirror rows are not in LocalJobs.
+            if (job.State != JobState.Running || job.BenchVm is not null)
+            {
+                continue;
+            }
+            var from = job.StartedAt > span.From ? job.StartedAt : span.From;
+            var to = span.To;
+            // A job paused before or inside the span was frozen anyway: that part is already given back as paused time.
+            if (job.PausedAt is { } pausedAt && pausedAt < to)
+            {
+                to = pausedAt;
+            }
+            if (to > from && state.Jobs().FirstOrDefault(j => j.Id == job.Id) is { } fresh)
+            {
+                state.PutJob(fresh with { SleptFor = fresh.SleptFor + (to - from) });
+            }
+        }
+    }
+
+    private static string Format(TimeSpan span) => span.TotalHours >= 1 ? $"{span.TotalHours:0.0} h" : $"{span.TotalMinutes:0.0} min";
+
+    protected override async Task ExecuteAsync(CancellationToken stopping)
+    {
+        try
+        {
+            Observe();
+            while (!stopping.IsCancellationRequested)
+            {
+                await Task.Delay(Tick, time, stopping);
+                Observe();
+            }
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+        }
+    }
+}

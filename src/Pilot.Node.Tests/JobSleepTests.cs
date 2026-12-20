@@ -1,0 +1,155 @@
+using Pilot.Contracts;
+using Pilot.Node.Flights;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>#1889: the time the machine slept is given back to the local jobs that ran across it, so a job is not killed at its timeout on wake.</summary>
+[Collection(JobsCollection.Name)]
+public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
+{
+    private static readonly TimeSpan TwoHours = TimeSpan.FromHours(2);
+
+    // A tick of an hour keeps the awake stretches of these tests one step each: a jump past an hour and a minute is a sleep.
+    private async Task<(JobRunner Jobs, Clock Clock, SleepClock Sleep, string Id)> Running()
+    {
+        UseFake();
+        var (jobs, clock, _, _) = Idle(cpuRead: NoteLook);
+        var sleep = new SleepClock(_state, clock) { Tick = TimeSpan.FromHours(1) };
+        jobs.Sleep = sleep;
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
+        var id = HandTimed(jobs, "dotnet build", (int)TwoHours.TotalSeconds);
+        (await LookAgain(jobs, clock, id)).ShouldBeTrue("the job ended before its watch looked at it");
+        sleep.Observe();
+        return (jobs, clock, sleep, id);
+    }
+
+    private JobRow Row(string id) => _state.Jobs().Single(j => j.Id == id);
+
+    [Fact]
+    public async Task TenAwakeMinutesAndTwoSleptHoursOnATwoHourTimeoutIsStillRunningWithTwoHoursSlept()
+    {
+        var (jobs, clock, sleep, id) = await Running();
+
+        clock.Advance(TimeSpan.FromMinutes(10));
+        sleep.Observe();
+        clock.Advance(TimeSpan.FromHours(3));
+        sleep.Observe();
+        (await LookAgain(jobs, clock, id)).ShouldBeTrue("the job was stopped on wake");
+
+        var row = Row(id);
+        (row.State, row.SleptFor).ShouldBe((JobState.Running, TwoHours));
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TwoHoursAndAMinuteAwakeIsStoppedAfterItsTimeoutWhateverItSlept()
+    {
+        var (jobs, clock, sleep, id) = await Running();
+
+        clock.Advance(TimeSpan.FromMinutes(10));
+        sleep.Observe();
+        clock.Advance(TimeSpan.FromHours(3));
+        sleep.Observe();
+        (await LookAgain(jobs, clock, id)).ShouldBeTrue("the job was stopped on wake");
+        clock.Advance(TimeSpan.FromMinutes(48));
+        sleep.Observe();
+        (await LookAgain(jobs, clock, id)).ShouldBeTrue("the job was stopped before its awake time was up");
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await When(() => Row(id).EndedAt is not null, "the job was not stopped once it had run its timeout awake");
+
+        var row = Row(id);
+        row.State.ShouldBe(JobState.Failed);
+        row.Error.ShouldNotBeNull().ShouldStartWith("stopped after its timeout of ");
+        row.SleptFor.ShouldBe(TwoHours);
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AJobPausedAcrossTheSleepGetsNoDoubleCredit()
+    {
+        var (jobs, clock, sleep, id) = await Running();
+
+        clock.Advance(TimeSpan.FromMinutes(10));
+        sleep.Observe();
+        _state.PutJob(Row(id) with { PausedAt = clock.GetUtcNow(), Step = "paused" });
+        clock.Advance(TimeSpan.FromHours(3));
+        sleep.Observe();
+
+        var row = Row(id);
+        row.SleptFor.ShouldBe(TimeSpan.Zero, "the span is already given back as paused time");
+        row.PausedAt.ShouldNotBeNull();
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AJobPausedInsideTheSleepIsCreditedOnlyTheTimeBeforeItsPause()
+    {
+        var (jobs, clock, sleep, id) = await Running();
+
+        clock.Advance(TimeSpan.FromMinutes(10));
+        sleep.Observe();
+        // The span runs from an hour after the last look to now; the job was frozen from 90 minutes into it, so only the first 30 minutes are the sleep's.
+        _state.PutJob(Row(id) with { PausedAt = clock.GetUtcNow().AddHours(1).AddMinutes(30), Step = "paused" });
+        clock.Advance(TimeSpan.FromHours(3));
+        sleep.Observe();
+
+        Row(id).SleptFor.ShouldBe(TimeSpan.FromMinutes(30));
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ACheckSleptAcrossItsLimitIsNotStopped()
+    {
+        UseFake();
+        var (jobs, clock, _, _) = Idle(cpuRead: NoteLook);
+        var sleep = new SleepClock(_state, clock) { Tick = TimeSpan.FromHours(1) };
+        jobs.Sleep = sleep;
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
+        var check = jobs.RunCheckAsync("TIA1", "parser", Sleep(60), _root, TimeSpan.FromMinutes(30), Ct);
+        var row = _state.Jobs().Single(j => j.Kind == JobKind.Check);
+        jobs.Dispatch(new JobRunner.HandedOver(row));
+        (await LookAgain(jobs, clock, row.Id)).ShouldBeTrue("the check ended before its watch looked at it");
+        sleep.Observe();
+
+        clock.Advance(TimeSpan.FromMinutes(10));
+        sleep.Observe();
+        clock.Advance(TimeSpan.FromHours(3));
+        sleep.Observe();
+        (await LookAgain(jobs, clock, row.Id)).ShouldBeTrue("the check was stopped on wake");
+
+        check.IsCompleted.ShouldBeFalse();
+        Row(row.Id).SleptFor.ShouldBe(TwoHours);
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public void AMirrorOfAnotherNodesJobAndAQueuedJobGetNoSleptTime()
+    {
+        var time = new Clock();
+        var sleep = new SleepClock(_state, time) { Tick = TimeSpan.FromHours(1) };
+        var start = time.GetUtcNow();
+        _state.PutJob(new JobRow
+        {
+            Id = "j900", Command = "dotnet build", Cwd = _root, State = JobState.Running, LogPath = "x.log", Timeout = TwoHours, StartedAt = start,
+            Node = "DE1", RemoteId = "j7",
+        });
+        _state.PutJob(new JobRow
+        {
+            Id = "j901", Command = "dotnet build", Cwd = _root, State = JobState.Queued, LogPath = "y.log", Timeout = TwoHours, StartedAt = start,
+        });
+        _state.PutJob(new JobRow
+        {
+            Id = "j902", Command = "dotnet build", Cwd = _root, State = JobState.Running, LogPath = "z.log", Timeout = TwoHours, StartedAt = start,
+        });
+
+        sleep.Observe(start);
+        sleep.Observe(start.AddHours(3));
+
+        Row("j900").SleptFor.ShouldBe(TimeSpan.Zero, "its process ran on, on the other node");
+        Row("j901").SleptFor.ShouldBe(TimeSpan.Zero, "it had not started");
+        Row("j902").SleptFor.ShouldBe(TwoHours, "a local running job is given the span back");
+    }
+}

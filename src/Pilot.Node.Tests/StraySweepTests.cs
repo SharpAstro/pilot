@@ -100,6 +100,27 @@ public sealed class StraySweepTests
     private CardRow[] Open(string kind) => [.. _state.Cards(openOnly: true).Where(c => c.Kind == kind)];
 
     [Fact]
+    public void AJobThatSleptIsNotOverItsLimitForTheTimeTheMachineSlept()
+    {
+        // #1889: three hours in, a ten-minute limit, but the machine slept 2 h 55 m of them: the job is 5 minutes in, not over.
+        _state.PutJob(new JobRow
+        {
+            Id = "j7", Command = "dotnet test", Cwd = Plane, State = JobState.Running, LogPath = @"C:\data\j7.log",
+            Timeout = TimeSpan.FromMinutes(10), StartedAt = Began, Pid = 500, ProcessStartedAt = Began, SleptFor = TimeSpan.FromMinutes(175),
+        });
+        _table.Add(500, 1, "pwsh.exe", Began);
+        _table.Add(501, 500, "testhost.exe", Began.AddMinutes(1), cpu: TimeSpan.FromHours(3), commandLine: @"testhost.exe --port 5000 C:\repos\pilot\Pilot.Node.Tests.dll");
+
+        _sweep.SweepOnce();
+
+        Open(StraySweep.Kind).ShouldBeEmpty();
+
+        _state.PutJob(_state.Jobs().Single(j => j.Id == "j7") with { SleptFor = TimeSpan.Zero });
+        _sweep.SweepOnce();
+        Open(StraySweep.Kind).ShouldNotBeEmpty("without the slept time the same job is over its limit");
+    }
+
+    [Fact]
     public void TheCardsEndButtonEndsTheNamedStrayOnThePersonsWordAndNeverAPidReusedSince()
     {
         OverLimitJob();

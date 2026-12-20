@@ -65,6 +65,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     public TurnOutage? Outage { get; set; }
 
+    /// <summary>
+    /// The clock that notices the time the machine slept (#1889): a job's timeout is pushed out by <see cref="JobRow.SleptFor"/> as by its paused time,
+    /// and the loop looks at it before it works out <see cref="TimeLeft"/>. Null (a bare runner) counts no sleep.
+    /// </summary>
+    public SleepClock? Sleep { get; set; }
+
     /// <summary>The node log's outcome for a tell that waits for sessions to take turns again.</summary>
     internal const string HeldOutcome = "held: sessions not taking turns";
 
@@ -3257,7 +3263,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var now = time.GetUtcNow();
         var row = state.Jobs().FirstOrDefault(j => j.Id == job.Id) ?? job;
         var paused = row.PausedFor + (row.PausedAt is { } since ? now - since : TimeSpan.Zero);
-        return job.StartedAt + job.Timeout + paused - now;
+        return job.StartedAt + job.Timeout + paused + row.SleptFor - now;
     }
 
     /// <summary>
@@ -3659,6 +3665,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                             break;
                         }
                     }
+                    // A wake before the sleep clock's own tick: the span slept is counted first, so the job is not stopped on wake (#1889).
+                    Sleep?.Observe();
                     var left = TimeLeft(job);
                     if (left <= TimeSpan.Zero)
                     {

@@ -155,6 +155,13 @@ public sealed record JobRow
     /// <summary>The time it has spent paused so far, not counting the span that is running now (<see cref="PausedAt"/>); its timeout is pushed out by this much.</summary>
     public TimeSpan PausedFor { get; init; }
 
+    /// <summary>
+    /// The time the machine slept while this job ran here (#1889), less any part it was paused: the node's own tick came late across it, and the job's
+    /// process was frozen with the machine. Its timeout is pushed out by this much, as by <see cref="PausedFor"/>; no other run time counts it.
+    /// Zero for a job whose process ran on (CI, a cloud VM, a mirror of another node's job) and on a row from before this.
+    /// </summary>
+    public TimeSpan SleptFor { get; init; }
+
     /// <summary>Whether its owner was told how it ended: false until the node said it, so a wake that failed shows.</summary>
     public bool Told { get; init; }
 
