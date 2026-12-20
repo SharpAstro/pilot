@@ -5,6 +5,16 @@ namespace Pilot.Node.Flights;
 
 public static partial class Briefs
 {
+    /// <summary>Whether a finding's body and a recorded question are one: their first lines match, since a round's report keeps only a bullet's first line.</summary>
+    private static bool SameQuestion(string body, string found)
+    {
+        var a = FirstLine(body);
+        var b = FirstLine(found);
+        return a.Contains(b, StringComparison.Ordinal) || b.Contains(a, StringComparison.Ordinal);
+
+        static string FirstLine(string s) => s.Split('\n', 2)[0].Trim();
+    }
+
     /// <summary>
     /// What a PR's fixer is told (#290): the reviewer's report and every finding, the repo's CI build and test, and the
     /// rules of working on a branch other people read. It starts in a worktree on the PR's own branch.
@@ -121,7 +131,7 @@ public static partial class Briefs
                 text.Append(ReviewFollowUp.Points(left));
             }
         }
-        var listedQuestions = ReviewFollowUp.Questions(review).Where(q => !asked.Any(f => f.Body.Contains(q.Found, StringComparison.Ordinal) || q.Found.Contains(f.Body, StringComparison.Ordinal))).ToArray();
+        var listedQuestions = ReviewFollowUp.Questions(review).Where(q => !asked.Any(f => SameQuestion(f.Body, q.Found))).ToArray();
         if (asked.Length > 0 || listedQuestions.Length > 0)
         {
             text.AppendLine();

@@ -132,6 +132,7 @@ public sealed class PrReviewPointsTests : PrReviewTestsBase
         (Row("acme/widget", 7).FollowUpPoints ?? []).ShouldBeEmpty();
         log.ToString().ShouldNotContain("review left");
         _github.Merged.ShouldHaveSingleItem();
+        _github.Labels[7].Keys.Where(k => k.StartsWith(PilotMarks.LabelPrefix, StringComparison.Ordinal)).ShouldBe([PilotMarks.Passed]);
     }
 
     [Fact]

@@ -53,6 +53,8 @@ public sealed class PrPointsToMakeTests
         ReviewFollowUp.Questions(review).Select(i => i.Found).ShouldBe(["question: is the cache cleared on logout?", "README.md:1 question: why two greetings?"]);
         ReviewPoints.IsQuestion("Question: why?").ShouldBeTrue();
         ReviewPoints.IsQuestion("a question: in the middle").ShouldBeFalse();
+        ReviewPoints.IsQuestion("`README.md:1` question: why?").ShouldBeTrue();
+        ReviewPoints.IsQuestion("**README.md:1:** question: why?").ShouldBeTrue();
     }
 
     [Fact]

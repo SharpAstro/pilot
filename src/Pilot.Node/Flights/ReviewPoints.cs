@@ -208,7 +208,7 @@ public static partial class ReviewPoints
     /// <summary>Whether a finding's text is a question: <c>question:</c> at its start or after a <c>path:line</c>, any case.</summary>
     public static bool IsQuestion(string? text) => text is not null && QuestionText().IsMatch(text.TrimStart('-', '*', ' '));
 
-    [GeneratedRegex(@"^(?:\S+:\d+:?\s+)?question:", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?:[`*]*\S+:\d+[`*:]*\s+)?question:", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex QuestionText();
 
     /// <summary>Whether a point is a question of design (a finding whose body starts <c>design:</c>), as the first read of a PR asks them (pilot #1855).</summary>

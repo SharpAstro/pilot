@@ -133,6 +133,21 @@ public sealed class FixerBriefTests
     }
 
     [Fact]
+    public void AMultiLineQuestionFindingAlsoRecordedInARoundIsListedOnce()
+    {
+        var question = Finding("question: is the null case reachable?\nIt is guarded in B.cs.");
+        var review = WithFindings(Finding("rename it"), question) with
+        {
+            Verdict = "comment",
+            Rounds = [new ReviewRound { Round = 1, Verdict = ReviewState.Passed, Findings = "Fine.\n\n## Not blocking\n- src/A.cs:12 question: is the null case reachable?\n- src/A.cs:12 rename it\n" }],
+        };
+
+        var brief = Briefs.FixPr(review, "feature", null).ReplaceLineEndings("\n");
+
+        brief.Split("question: is the null case").Length.ShouldBe(2);
+    }
+
+    [Fact]
     public void AReviewWithNoQuestionShowsNoQuestionsHeading()
     {
         var brief = Briefs.FixPr(WithFindings(Finding("rename it")), "feature", null);
