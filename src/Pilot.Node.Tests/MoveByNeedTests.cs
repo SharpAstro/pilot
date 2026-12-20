@@ -174,7 +174,9 @@ public sealed class MoveByNeedTests : FlightMoveTestsBase
         result.Ok.ShouldBeTrue(result.Error);
         var there = _state.Flights().Single();
         var placement = there.Placement.ShouldNotBeNull();
-        (placement.Node, placement.Needs, placement.Source).ShouldBe(("DE1", [Need], FlightPlacement.NeedsOption));
+        placement.Node.ShouldBe("DE1");
+        placement.Needs.ShouldBe([Need]);
+        placement.Source.ShouldBe(FlightPlacement.NeedsOption);
         there.MovedFrom.ShouldNotBeNull().From.ShouldBe("SE1");
     }
 
@@ -191,7 +193,7 @@ public sealed class MoveByNeedTests : FlightMoveTestsBase
         failure.ShouldContain($"no label {Need}");
         StayedWith(failure).Choices.Single().Verb.ShouldBe(Verbs.MoveFlight);
         _senderModels.Maintenance.ShouldBeTrue();
-        _sender.Cards(openOnly: true).Single(c => c.Kind == LegCommander.MoveFailedKind).Detail.ShouldNotBeNull().ShouldContain($"label DE1 {Need}");
+        _sender.Cards(openOnly: true).Single(c => c.Kind == LegCommander.MoveFailedKind).Detail.ShouldNotBeNull().ShouldContain($"DE1: no label {Need}");
         _peer.Sent.ShouldBeEmpty();
     }
 
