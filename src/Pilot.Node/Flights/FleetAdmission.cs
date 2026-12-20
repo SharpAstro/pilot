@@ -172,11 +172,13 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
             {
                 waits = waits.Append(new FlightWait(peer.Name, into, WaitKind.Fold));
             }
+            var level = f.HasPriorityField ? f.IssuePriority : IssuePriorities.HasLabel(f.GitHubLabel) ? IssuePriority.High : null;
             yield return new FleetFlight(peer.Name, f.Code, f.Repo, phase)
             {
                 Waits = [.. waits],
                 Priority = IssuePriorities.IsPriority(f.HasPriorityField, f.IssuePriority, f.GitHubLabel),
-                Level = f.HasPriorityField ? f.IssuePriority : IssuePriorities.HasLabel(f.GitHubLabel) ? IssuePriority.High : null,
+                Level = level,
+                Place = QueueOrder.LiveRank(f.QueuePlace, level),
                 Since = f.CreatedAt,
                 ReviewNext = AdmissionPhases.ReviewNext(f, legs),
             };

@@ -278,4 +278,16 @@ public sealed class AdmissionPhaseTests
         AdmissionPhases.Of(Flight(), [blocked], [], NoStarts, asking: false).ShouldBe(AdmissionPhase.Held);
         AdmissionPhases.Of(Flight(), [Session(SessionRole.Planner, "de1-pil1-plan")], [], NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
     }
+
+    [Fact]
+    public void APeersPlacedFlightReachesAdmissionWithItsPlaceThroughFlightsOf()
+    {
+        var placed = Flight() with { HasPriorityField = true, IssuePriority = IssuePriority.High, QueuePlace = new QueuePlace(IssuePriority.High, 2) };
+        var peer = Peer(placed, [], null);
+        peer.Level.ShouldBe(IssuePriority.High);
+        peer.Place.ShouldBe(2);
+        // A place made at another level than the flight's now does not count.
+        Peer(placed with { IssuePriority = IssuePriority.Low }, [], null).Place.ShouldBeNull();
+        Peer(Flight() with { HasPriorityField = true, IssuePriority = IssuePriority.High }, [], null).Place.ShouldBeNull();
+    }
 }

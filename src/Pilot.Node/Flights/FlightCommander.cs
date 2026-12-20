@@ -122,7 +122,7 @@ public sealed partial class FlightCommander(NodeState state, Planes planes, Time
     public const string ReceivedKind = "received";
 
     /// <summary>Whether <paramref name="verb"/> is one of these.</summary>
-    public static bool Handles(string verb) => verb is Verbs.CreateFlight or Verbs.ReceiveFlight or Verbs.Connect or Verbs.Disconnect or Verbs.Land or Verbs.FlyAnyway or Verbs.FlightPriority or Verbs.AdoptFlight or Verbs.WithdrawFlight or Verbs.BranchRetry or Verbs.FlightFollowUp or Verbs.EnsureFollowUps;
+    public static bool Handles(string verb) => verb is Verbs.CreateFlight or Verbs.ReceiveFlight or Verbs.Connect or Verbs.Disconnect or Verbs.Land or Verbs.FlyAnyway or Verbs.FlightPriority or Verbs.FlightOrder or Verbs.AdoptFlight or Verbs.WithdrawFlight or Verbs.BranchRetry or Verbs.FlightFollowUp or Verbs.EnsureFollowUps;
 
     /// <summary>How long a command waits for this commander's lock before it is answered as queued; a test sets it to milliseconds.</summary>
     public TimeSpan LockPatience { get; set; } = LockWait.Patience;
@@ -174,6 +174,9 @@ public sealed partial class FlightCommander(NodeState state, Planes planes, Time
                         break;
                     case Verbs.FlightPriority:
                         made = await SetPriorityAsync(command, cancellationToken);
+                        break;
+                    case Verbs.FlightOrder:
+                        made = await OrderAsync(command, cancellationToken);
                         break;
                 }
             }

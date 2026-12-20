@@ -54,6 +54,7 @@ public class EveryTextButtonIsABuilderButtonTests
         ("FlightsView.LegBlock.cs", "$\"flight:{line.Code}:wait:{item.Code}\"", LINK),
         ("FlightsView.Detail.cs", "$\"subtask:{code}:{leg}\"", LINK),
         ("FlightsView.Layout.cs", "action", LINK),
+        ("FlightsView.Drag.cs", "\"flights:drag:\" + DragKeyOf(line)", GLYPH),
         ("FlightsView.Map.cs", "\"map:zoom\"", CHIP),
         ("IdeasView.Board.cs", "$\"ideas:flight:{item.Key}\"", LINK),
         ("IdeasView.Board.cs", "hit + item.Key", GLYPH),

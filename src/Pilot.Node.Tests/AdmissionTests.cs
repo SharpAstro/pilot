@@ -143,6 +143,53 @@ public sealed class AdmissionTests
     }
 
     [Fact]
+    public void APlacedFlightGoesBeforeAnOlderUnplacedOneOfItsLevel()
+    {
+        var input = Repo(
+            Flight("TIA2", "tianwen", AdmissionPhase.Ready, age: 0) with { Level = IssuePriority.High },
+            Flight("TIA4", "tianwen", AdmissionPhase.Ready, age: 5) with { Level = IssuePriority.High, Place = 0 });
+        Admission.Decide(input, Start("TIA4")).ShouldBeOfType<AdmissionDecision.Admit>();
+        Admission.Decide(input, Start("TIA2")).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldContain("TIA4 goes first");
+    }
+
+    [Fact]
+    public void APlaceNeverLiftsAFlightAboveAHigherLevel()
+    {
+        var input = Repo(
+            Flight("TIA2", "tianwen", AdmissionPhase.Ready, age: 5) with { Level = IssuePriority.Urgent },
+            Flight("TIA4", "tianwen", AdmissionPhase.Ready, age: 0) with { Level = IssuePriority.High, Place = 0 });
+        Admission.Decide(input, Start("TIA2")).ShouldBeOfType<AdmissionDecision.Admit>();
+        Admission.Decide(input, Start("TIA4")).ShouldBeOfType<AdmissionDecision.Wait>();
+    }
+
+    [Fact]
+    public void APlaceIsAheadOfTheDependentsAndReviewNextRules()
+    {
+        // TIA3 waits for TIA6 and TIA4 is review-next, yet the person put TIA2 first in the level.
+        var input = Repo(
+            Flight("TIA2", "tianwen", AdmissionPhase.Ready, age: 9) with { Level = IssuePriority.High, Place = 0 },
+            Flight("TIA6", "tianwen", AdmissionPhase.Ready, age: 0) with { Level = IssuePriority.High, Place = 1 },
+            Flight("TIA4", "tianwen", AdmissionPhase.Ready, age: 1) with { Level = IssuePriority.High, ReviewNext = true },
+            Flight("TIA3", "tianwen", AdmissionPhase.Held, age: 2, waits: new FlightWait("DE1", "TIA6", WaitKind.Connection)) with { Level = IssuePriority.High });
+        Admission.Decide(input, Start("TIA2")).ShouldBeOfType<AdmissionDecision.Admit>();
+        Admission.Decide(input, Start("TIA6")).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldContain("TIA2 goes first");
+    }
+
+    [Fact]
+    public void APeersPlacedRowCarriesItsPlaceAndComparesByRank()
+    {
+        var row = new FlightRow
+        {
+            Code = "TIA7", Repo = "tianwen", RepoPath = "r", Issue = 7, Branch = "b", Worktree = "w", Base = "origin/main", State = FlightState.Flying, CreatedAt = T0,
+            HasPriorityField = true, IssuePriority = IssuePriority.High, QueuePlace = new QueuePlace(IssuePriority.High, 2),
+        };
+        QueueOrder.LiveRank(row.QueuePlace, row.IssuePriority).ShouldBe(2);
+        QueueOrder.Compare(IssuePriority.High, 2, IssuePriority.High, null).ShouldBeLessThan(0);
+        QueueOrder.Compare(IssuePriority.High, 2, IssuePriority.High, 3).ShouldBeLessThan(0);
+        QueueOrder.Compare(IssuePriority.Medium, 0, IssuePriority.High, null).ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
     public void WithoutDependentsTheOlderFlightGoesFirst()
     {
         var input = Repo(Flight("TIA2", "tianwen", AdmissionPhase.Ready, age: 0), Flight("TIA4", "tianwen", AdmissionPhase.Ready, age: 5));

@@ -23,7 +23,7 @@ internal static class DecisionSources
             Verbs.FinishLeg when AcceptWords.Contains(first, StringComparer.OrdinalIgnoreCase) => DecisionKinds.AcceptLeg,
             Verbs.Review when string.Equals(first, "pass", StringComparison.OrdinalIgnoreCase) => DecisionKinds.PassWithNotes,
             Verbs.Fold or Verbs.Separate or Verbs.ConnectOverlap => DecisionKinds.Overlap,
-            Verbs.FlightPriority => DecisionKinds.Priority,
+            Verbs.FlightPriority or Verbs.FlightOrder => DecisionKinds.Priority,
             Verbs.FixPr => DecisionKinds.Design,
             _ => null,
         };
@@ -45,6 +45,7 @@ internal static class DecisionSources
         Verbs.Separate => "Plan on its own",
         Verbs.ConnectOverlap => $"Connect to {command.Args.FirstOrDefault()}".Trim(),
         Verbs.FlightPriority => $"Priority {command.Args.FirstOrDefault()}".Trim(),
+        Verbs.FlightOrder => $"Order at {command.Args.FirstOrDefault()}".Trim(),
         _ => command.Verb,
     };
 
@@ -57,6 +58,7 @@ internal static class DecisionSources
         Verbs.PlanIdea => $"Plan {command.Target} although its design has no published version?",
         Verbs.FinishLeg => $"Take {command.Target} as done as it stands?",
         Verbs.FlightPriority => $"What priority is {command.Target}?",
+        Verbs.FlightOrder => $"Where does {command.Target} go in the queue?",
         _ => $"What of {command.Target}, overlapping another flight?",
     };
 

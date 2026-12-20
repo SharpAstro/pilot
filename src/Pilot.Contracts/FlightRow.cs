@@ -257,6 +257,13 @@ public sealed record FlightRow
     public IssuePriority? IssuePriority { get; init; }
 
     /// <summary>
+    /// The person's place among this node's flights of one level (pilot #260, <c>flight-order</c>); null when never placed. It counts only while the
+    /// flight's level still equals <see cref="QueuePlace.Level"/> (<see cref="QueueOrder.LiveRank"/>). Nullable and additive.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public QueuePlace? QueuePlace { get; init; }
+
+    /// <summary>
     /// Whether the flight's issue carries the <c>pilot: human verification</c> label as of the node's last start of the flight: its briefs then
     /// say how to note checks only a person can make. Optional and additive, so the wire version does not move.
     /// </summary>

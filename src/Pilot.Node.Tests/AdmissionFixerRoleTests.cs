@@ -27,4 +27,24 @@ public sealed class AdmissionFixerRoleTests
         gate.OwnSessions().Select(s => (s.Label, s.Role)).OrderBy(s => s.Label)
             .ShouldBe([("de1-fix-pilot-1", (AdmissionRole?)AdmissionRole.Fixer), ("de1-fix-pilot-2", AdmissionRole.Fixer)]);
     }
+
+    [Fact]
+    public void ThisNodesPlacedFlightReachesAdmissionInputWithItsPlace()
+    {
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        var row = new FlightRow
+        {
+            Code = "TIA4", Repo = "tianwen", RepoPath = "r", Issue = 4, Branch = "b", Worktree = "w", Base = "origin/main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UnixEpoch,
+            HasPriorityField = true, IssuePriority = IssuePriority.High, QueuePlace = new QueuePlace(IssuePriority.High, 3),
+        };
+        state.PutFlight(row);
+        state.PutFlight(row with { Code = "TIA5", Issue = 5, IssuePriority = IssuePriority.Low });
+        var models = new RoleModels(NodeSettings.With(new NodeSettings(), "opus-cap", ["5"]).Settings.ShouldNotBeNull());
+        var flights = new AdmissionGate(state, () => models, "DE1").Input().Flights;
+
+        flights.Single(f => f.Code == "TIA4").Place.ShouldBe(3);
+        flights.Single(f => f.Code == "TIA4").Level.ShouldBe(IssuePriority.High);
+        // TIA5 carries a place made at High while it is Low now: it does not count.
+        flights.Single(f => f.Code == "TIA5").Place.ShouldBeNull();
+    }
 }

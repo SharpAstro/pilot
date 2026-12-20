@@ -60,6 +60,15 @@ internal sealed record FlightLine
     /// <summary>PIL1780: the place of <see cref="QueuedEntry"/> in its node's <see cref="QueuedFlight.Of"/> order, the order admission lets the flights go; -1 for none.</summary>
     public int QueuedIndex { get; init; } = -1;
 
+    /// <summary>The level the flight ranks at in admission (<see cref="QueuedFlight.LevelOf"/>: the field's value, High for the label alone, else unset); the band Planned lists it in.</summary>
+    public IssuePriority? Level { get; init; }
+
+    /// <summary>The person's place of the flight inside <see cref="Level"/> while it counts (<see cref="QueueOrder.LiveRank"/>); null for none.</summary>
+    public int? QueueRank { get; init; }
+
+    /// <summary>Whether only the flight's review is left (<see cref="QueuedFlight.ReviewNext"/>); the tail of <see cref="QueueOrder.Within"/>.</summary>
+    public bool ReviewNext { get; init; }
+
     /// <summary>The mark on a priority flight's row and page (<see cref="FlightMarks.PriorityMark"/>); null for any other flight.</summary>
     public string? PriorityMark { get; init; }
 
@@ -275,7 +284,7 @@ internal sealed record FlightLine
         flights = flightRows;
         var byFlight = sessions.Where(s => s.Flight is not null).ToLookup(s => s.Flight ?? throw new InvalidOperationException("a session listed without its flight"), StringComparer.Ordinal);
         var legsOf = (legs ?? []).ToLookup(l => l.Flight, StringComparer.Ordinal);
-        return Order(flights.Select(f => (From(f, byFlight[f.Code].ToList(), now).Placed(legsOf[f.Code], now, flightRows, legRows) with { Legs = LegsText([.. legsOf[f.Code].OrderBy(l => l.Order)]), LegRows = [.. legsOf[f.Code].OrderBy(l => l.Order)] }).Admitted(queued.GetValueOrDefault(f.Code), admission, entries.GetValueOrDefault(f.Code))));
+        return Order(flights.Select(f => (From(f, byFlight[f.Code].ToList(), now).Placed(legsOf[f.Code], now, flightRows, legRows) with { Legs = LegsText([.. legsOf[f.Code].OrderBy(l => l.Order)]), LegRows = [.. legsOf[f.Code].OrderBy(l => l.Order)] }).Admitted(queued.GetValueOrDefault(f.Code), admission, entries.GetValueOrDefault(f.Code)) with { ReviewNext = QueuedFlight.ReviewNext(f, legsOf[f.Code]) }));
     }
 
     // What admission says of the flight: why it queues (a flight that is flying and says nothing else), and the priority mark.
@@ -286,6 +295,8 @@ internal sealed record FlightLine
         QueuedIndex = entry.Entry is null ? -1 : entry.Index,
         PriorityMark = FlightMarks.IsPriority(Row, admission) ? FlightMarks.PriorityMark : null,
         LevelMark = FlightMarks.LevelMark(Row),
+        Level = QueuedFlight.LevelOf(Row, admission),
+        QueueRank = QueueOrder.LiveRank(Row.QueuePlace, QueuedFlight.LevelOf(Row, admission)),
     };
 
     /// <summary>Lines in drawing order (<see cref="Build"/>'s), several nodes' merged.</summary>
