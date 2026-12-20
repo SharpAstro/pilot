@@ -76,24 +76,24 @@ public sealed partial class FlightCommander
     /// A create-flight this node does not take itself (<paramref name="localReason"/>: it is in maintenance, lacks what the flight needs, has a taint the flight does not
     /// tolerate, or <c>--on</c> names another node) made on the best willing node of the fleet instead (<see cref="FleetChoice"/>), or on the one <c>--on</c> names, judged alone,
     /// through that node's own create-flight with its own checkout of the repo. The one path for maintenance and for placement (#255). Says where it went on a Handled card
-    /// and in the result's way; with none willing, refuses naming each node and why it did not qualify.
+    /// and in the result's way; with none willing, refuses naming each node and why it did not qualify. <c>On</c> is the node that made it.
     /// </summary>
-    private async Task<(string Code, string? Way)> RouteAsync(string[] args, CommandRequest command, WorkItem item, PlacementPlan plan, string localReason, CancellationToken cancellationToken)
+    private async Task<(string Code, string Way, string On)> RouteAsync(string[] args, CommandRequest command, WorkItem item, PlacementPlan plan, string localReason, CancellationToken cancellationToken)
     {
         var onSelf = plan.On is { } named && string.Equals(named, Machine, StringComparison.OrdinalIgnoreCase);
         // A flight with no needs is still sent on past a taint it does not tolerate, and then carries --placed-from so the receiver never sends it on again.
         var carries = plan.Placed || localReason.StartsWith(FleetChoice.Tainted, StringComparison.Ordinal);
         var maintenanceOnly = !carries;
-        // The refusal's lead: a plain maintenance route says so, as it always has; a placed one says what no node has.
+        // The refusal's lead: a plain maintenance route says so, as it always has; a placed one says what no node has, or no willing node has when a node
+        // that has it did not take it for a reason of its own (FleetChoice.NeedsLead), and each node's reason follows.
         var local = maintenanceOnly || plan.On is not null ? null : $"{Machine}: {localReason}";
-        string Refusal(IEnumerable<string> why, string advice)
+        string Refusal(IEnumerable<string> why, string advice, IEnumerable<FleetVerdict> judged)
         {
             var said = string.Join("; ", local is null ? why : why.Prepend(local));
             var tail = advice.Length > 0 ? ". " + advice : "";
             return maintenanceOnly ? $"{Machine} is in maintenance: it takes no new flights, and no node of the fleet takes it either: {said}{tail}"
                 : plan.On is { } on ? $"{Verbs.OnFlag} {on}: {said}{tail}"
-                : plan.Needs.Count > 0 && (localReason.StartsWith(FleetChoice.NoLabel, StringComparison.Ordinal) || said.Contains(FleetChoice.NoLabel, StringComparison.Ordinal))
-                    ? $"no node has {string.Join(", ", plan.NeedTexts)}: {said}{tail}"
+                : FleetChoice.NeedsLead(plan.NeedTexts, judged.Select(v => v.Reason).Prepend(localReason)) is { } lead ? $"{lead}: {said}{tail}"
                 : $"no node takes this flight: {said}{tail}";
         }
         if (onSelf)
@@ -104,7 +104,10 @@ public sealed partial class FlightCommander
         var peers = Fleet?.PeersAsking() ?? [];
         if (peers.Count == 0)
         {
-            throw new FlightException(maintenanceOnly ? $"{Machine} is in maintenance: it takes no new flights" : Refusal([], ""));
+            // An --on naming another node of no fleet says so, as a move to a named node does, not a bare "--on DE1: " with nothing after it.
+            throw new FlightException(maintenanceOnly ? $"{Machine} is in maintenance: it takes no new flights"
+                : plan.On is { } onNode ? $"{Verbs.OnFlag} {onNode}: no such node among the fleet (this node knows no other node)"
+                : Refusal([], "", []));
         }
 
         // The repo is found on another node by its GitHub remote: the paths are each machine's own.
@@ -140,11 +143,13 @@ public sealed partial class FlightCommander
             try
             {
                 // The item resolved here is sent explicitly (sc-N or #N), so the peer's own repo-trackers cannot read it differently.
-                // A placed create carries its needs, its source and --on=<that node>: the peer records the placement with this node as where it was asked, never routes it
-                // again, and judges its own labels and taints against the needs.
+                // A placed create carries its needs and its source, and --on=<that node> only when the person gave --on: the peer records the placement with this
+                // node as where it was asked, never routes it again, and judges its own labels and taints against the needs, its taints tolerated over only by
+                // that --on (RoutedReason), never by this node's word that it looked fine from here.
                 string[] placement = !carries ? [] :
                 [
-                    .. plan.Placed ? [$"{Verbs.OnFlag}={verdict.Name}", .. plan.NeedTexts.Select(n => $"{Verbs.NeedsFlag}={n}")] : Array.Empty<string>(),
+                    .. plan.On is not null ? [$"{Verbs.OnFlag}={verdict.Name}"] : Array.Empty<string>(),
+                    .. plan.NeedTexts.Select(n => $"{Verbs.NeedsFlag}={n}"),
                     $"{Verbs.PlacedFromFlag}={Machine}",
                     .. plan.Placed ? [$"{Verbs.PlacedByFlag}={plan.Source ?? FlightPlacement.NeedsOption}"] : Array.Empty<string>(),
                 ];
@@ -166,11 +171,11 @@ public sealed partial class FlightCommander
             state.RaiseCard(CardBin.Handled, RoutedKind, Verbs.NodeTarget, way,
                 $"{(plan.On is not null ? $"{Verbs.OnFlag} {verdict.Name} was given, so" : $"{LocalSaid(localReason)}, so")} {item.Noun} of {gitHub ?? path} went to {verdict.Name}, which has {checkout}"
                 + (plan.Needs.Count > 0 ? $" (needs {string.Join(", ", plan.NeedTexts)})" : ""));
-            return (code, way);
+            return (code, way, verdict.Name);
         }
 
         var reasons = verdicts.Where(v => v.Reason is not null).Select(v => v.Said).OfType<string>().Concat(refused);
-        throw new FlightException(Refusal(reasons, FleetChoice.Advice(verdicts, gitHub, ask)));
+        throw new FlightException(Refusal(reasons, FleetChoice.Advice(verdicts, gitHub, ask), verdicts));
     }
 
     /// <summary>The peer's facts as far as they can be read: a peer that cannot be reached, or refuses the grant held for it, is judged for that.</summary>

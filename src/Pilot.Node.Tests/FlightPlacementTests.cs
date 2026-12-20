@@ -61,7 +61,8 @@ public sealed class FlightPlacementTests : LegHoldTestsBase
         result.Ok.ShouldBeTrue(result.Error);
         result.Way.ShouldNotBeNull().ShouldContain("DE1");
         var sent = de1.Sent.ShouldHaveSingleItem();
-        sent.Args.ShouldBe(["#5", "Work", $"{Verbs.OnFlag}=DE1", $"{Verbs.NeedsFlag}=data/star-removal", $"{Verbs.PlacedFromFlag}=SE1", $"{Verbs.PlacedByFlag}={FlightPlacement.NeedsOption}"]);
+        // No --on: the person named no node, so DE1 judges its own labels and taints against the need, as it would a create made on it.
+        sent.Args.ShouldBe(["#5", "Work", $"{Verbs.NeedsFlag}=data/star-removal", $"{Verbs.PlacedFromFlag}=SE1", $"{Verbs.PlacedByFlag}={FlightPlacement.NeedsOption}"]);
         _state.Flights().ShouldBeEmpty();
 
         // DE1 takes it: its own labels meet the need, and it records where the create was asked.
@@ -98,7 +99,8 @@ public sealed class FlightPlacementTests : LegHoldTestsBase
         var result = await Create(5, $"{Verbs.NeedsFlag}=data/star-removal");
 
         result.Ok.ShouldBeFalse();
-        result.Error.ShouldBe("no node has data/star-removal: SE1: no label data/star-removal; DE1: not willing (accept-fleet-flights is off). Turn accept-fleet-flights on for DE1.");
+        // DE1 is not willing, so whether it has the label is not what kept it: no willing node has it, and each node's own reason follows.
+        result.Error.ShouldBe("no willing node has data/star-removal: SE1: no label data/star-removal; DE1: not willing (accept-fleet-flights is off). Turn accept-fleet-flights on for DE1.");
         _state.Flights().ShouldBeEmpty();
     }
 
@@ -111,6 +113,8 @@ public sealed class FlightPlacementTests : LegHoldTestsBase
         var result = await Create(5, $"{Verbs.NeedsFlag}=gpu");
 
         result.Error.ShouldNotBeNull().ShouldContain("SE1: no label gpu; DE1: no label gpu");
+        // Every node lacks it, so no node has it.
+        result.Error.ShouldStartWith("no node has gpu: ");
         result.Error.ShouldContain("Label DE1");
     }
 
@@ -233,6 +237,90 @@ public sealed class FlightPlacementTests : LegHoldTestsBase
     }
 
     [Fact]
+    public async Task AFailedPropertyReadIsSaidInTheReplyAndOnACardForEveryCreateWhileItIsKept()
+    {
+        Node();
+        _github.RepoPropertiesFail = new FlightException("gh could not say");
+        var unread = $"the repo property {RepoNeeds.PropertyName} of {GitHub} could not be read, so the flight is made with no needs from it: gh could not say";
+
+        var first = await Create(5);
+
+        first.Ok.ShouldBeTrue(first.Error);
+        first.Way.ShouldBeNull("it was made here, and planned here");
+        first.Output.ShouldBe($"TIA5 was made without all its needs: {unread}");
+        var card = _state.Cards().Single(c => c.Kind == FlightCommander.NeedsUnreadKind);
+        (card.Bin, card.Subject, card.Title).ShouldBe((CardBin.ForYou, Verbs.FlightTarget("TIA5"), $"TIA5 was made without all its needs: {unread}"));
+        card.Detail.ShouldNotBeNull().ShouldContain("pilot flight move TIA5 <node>");
+
+        // The read is kept as unknown for a minute: the next create asks GitHub nothing and still says it, in its reply and on its own card.
+        var second = await Create(6);
+
+        second.Ok.ShouldBeTrue(second.Error);
+        _github.RepoPropertiesRead.ShouldBe(1);
+        second.Output.ShouldBe($"TIA6 was made without all its needs: {unread}");
+        _state.Cards().Where(c => c.Kind == FlightCommander.NeedsUnreadKind).Select(c => c.Subject).ShouldBe([Verbs.FlightTarget("TIA5"), Verbs.FlightTarget("TIA6")], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task AReadThatAnsweredSaysNothingAndAMalformedNeedIsSaid()
+    {
+        Node(labels: ["gpu=a100"]);
+        _github.RepoProperties[GitHub] = new Dictionary<string, string> { [RepoNeeds.PropertyName] = "gpu" };
+
+        var read = await Create(5);
+
+        read.Ok.ShouldBeTrue(read.Error);
+        read.Output.ShouldBeNull();
+        _state.Cards().ShouldNotContain(c => c.Kind == FlightCommander.NeedsUnreadKind);
+
+        _github.SetIssueLabels(6, PilotMarks.NeedsLabelPrefix + "bad need!");
+        var malformed = await Create(6);
+
+        malformed.Ok.ShouldBeTrue(malformed.Error);
+        malformed.Output.ShouldNotBeNull().ShouldStartWith($"TIA6 was made without all its needs: the issue label '{PilotMarks.NeedsLabelPrefix}bad need!' is left out");
+        _state.Cards().ShouldContain(c => c.Kind == FlightCommander.NeedsUnreadKind && c.Subject == Verbs.FlightTarget("TIA6"));
+    }
+
+    [Fact]
+    public async Task ARoutedCreateIsJudgedByTheReceiversOwnTaintsAndPlacedByTakesItOverNone()
+    {
+        // SE1's view of DE1 is stale: no taint. DE1's own settings carry one, and it judges the create by them.
+        Node();
+        var de1 = Willing("DE1", labels: ["gpu=a100"]);
+        _fleet.Peers.Add(de1);
+
+        var result = await Create(5, $"{Verbs.NeedsFlag}=gpu");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        var sent = de1.Sent.ShouldHaveSingleItem();
+        var refused = await ArriveOn("DE1", ["gpu=a100"], ["gpu-training=true:NoSchedule"], sent);
+        refused.Ok.ShouldBeFalse();
+        refused.Error.ShouldBe("DE1 cannot take this flight: tainted gpu-training=true (NoSchedule)");
+
+        // A sender's --placed-by=--on is provenance, never an override: without an --on naming DE1 its taint still keeps the flight away.
+        var forged = new CommandRequest { Verb = Verbs.CreateFlight, Target = "", Args = ["#6", "Work", $"{Verbs.NeedsFlag}=gpu", $"{Verbs.PlacedFromFlag}=SE1", $"{Verbs.PlacedByFlag}={FlightPlacement.OnOption}"], Who = "tests" };
+        (await ArriveOn("DE1", ["gpu=a100"], ["gpu-training=true:NoSchedule"], forged)).Error.ShouldBe("DE1 cannot take this flight: tainted gpu-training=true (NoSchedule)");
+
+        // An --on naming another node is refused, never routed again.
+        var elsewhere = forged with { Args = ["#6", "Work", $"{Verbs.OnFlag}=FH1", $"{Verbs.PlacedFromFlag}=SE1", $"{Verbs.PlacedByFlag}={FlightPlacement.OnOption}"] };
+        (await ArriveOn("DE1", [], [], elsewhere)).Error.ShouldBe("DE1 cannot take this flight: --on names FH1");
+        _state.Flights().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ALabelledPeerInMaintenanceMakesTheRefusalSayNoWillingNodeNotNoNode()
+    {
+        Node();
+        _fleet.Peers.Add(new Peer("DE1") { Labels = ["data/star-removal=C:/temp/e2"], AcceptsFleetFlights = true, Maintenance = true });
+
+        var result = await Create(5, $"{Verbs.NeedsFlag}=data/star-removal");
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldStartWith("no willing node has data/star-removal: SE1: no label data/star-removal; DE1: in maintenance");
+        result.Error.ShouldNotContain("no node has");
+    }
+
+    [Fact]
     public async Task AMaintenanceRouteHonoursTheNeeds()
     {
         Node(maintenance: true);
@@ -245,7 +333,9 @@ public sealed class FlightPlacementTests : LegHoldTestsBase
         result.Ok.ShouldBeTrue(result.Error);
         result.Way.ShouldBe("PIL180 is flying on BB1: SE1 is in maintenance");
         plain.Sent.ShouldBeEmpty();
-        gpu.Sent.ShouldHaveSingleItem().Args.ShouldContain($"{Verbs.OnFlag}=BB1");
+        var sent = gpu.Sent.ShouldHaveSingleItem();
+        sent.Args.ShouldContain($"{Verbs.NeedsFlag}=gpu");
+        sent.Args.ShouldNotContain($"{Verbs.OnFlag}=BB1", "the person named no node, so BB1 is not taken over its taints");
     }
 
     [Fact]
@@ -322,6 +412,8 @@ public sealed class FlightPlacementTests : LegHoldTestsBase
 
         public bool AcceptsFleetFlights { get; set; }
 
+        public bool Maintenance { get; init; }
+
         public string[] Labels { get; init; } = [];
 
         public string[] Taints { get; init; } = [];
@@ -333,7 +425,7 @@ public sealed class FlightPlacementTests : LegHoldTestsBase
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => Task.FromResult(new NodeInfo
         {
             WireVersion = Wire, Version = "0", MachineName = name, MachinePrefix = name, ProcessId = 1, StartedAt = DateTimeOffset.UtcNow,
-            DataFolder = "/data", SocketPath = "/sock", Stream = "s", AcceptsFleetFlights = AcceptsFleetFlights, Labels = Labels, Taints = Taints,
+            DataFolder = "/data", SocketPath = "/sock", Stream = "s", AcceptsFleetFlights = AcceptsFleetFlights, Maintenance = Maintenance, Labels = Labels, Taints = Taints,
         });
 
         public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) =>

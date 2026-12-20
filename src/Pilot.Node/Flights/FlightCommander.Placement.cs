@@ -44,13 +44,15 @@ public sealed partial class FlightCommander
     /// <summary>
     /// What the flight needs and what said so: <c>--needs</c> when given (it replaces the rest, as does <c>--on</c> alone, which names the node and so needs nothing of it), else the
     /// repo's <c>pilot-needs</c> property and the item's <c>pilot needs:</c> labels (<paramref name="labels"/>, read once by create). A routed create carries its needs and says by what.
+    /// <c>Unread</c> is what could not be read (the property, when GitHub did not answer) or was left out (a need that does not parse): the create says it in its reply
+    /// and on a card (<see cref="SayUnread"/>), so a flight made with fewer needs than it has is never made silently.
     /// </summary>
-    private async Task<(IReadOnlyList<NodeLabels.Need> Needs, string? Source)> NeedsOfAsync(PlacementArgs placed, string? repoPath, IReadOnlyList<string> labels, CancellationToken cancellationToken)
+    private async Task<(IReadOnlyList<NodeLabels.Need> Needs, string? Source, IReadOnlyList<string> Unread)> NeedsOfAsync(PlacementArgs placed, string? repoPath, IReadOnlyList<string> labels, CancellationToken cancellationToken)
     {
         if (placed.Routed || placed.Needs.Count > 0 || placed.On is not null)
         {
             var source = placed.Routed ? placed.PlacedBy : placed.On is not null ? FlightPlacement.OnOption : FlightPlacement.NeedsOption;
-            return (placed.Needs, placed.Needs.Count > 0 || placed.On is not null ? source : null);
+            return (placed.Needs, placed.Needs.Count > 0 || placed.On is not null ? source : null, []);
         }
         var warnings = new List<string>();
         IReadOnlyList<NodeLabels.Need> property = [];
@@ -88,7 +90,25 @@ public sealed partial class FlightCommander
         {
             sources.Add(FlightPlacement.IssueLabel);
         }
-        return (needs, sources.Count == 0 ? null : string.Join(", ", sources));
+        return (needs, sources.Count == 0 ? null : string.Join(", ", sources), warnings);
+    }
+
+    /// <summary>
+    /// What a create could not read of the flight's needs (#255), said where the person looks: a For-you card on the flight (on this node's target for one
+    /// made on another node), and the words of the create's reply, which this returns. Null when everything was read.
+    /// </summary>
+    private string? SayUnread(string code, string? madeOn, IReadOnlyList<string> unread)
+    {
+        if (unread.Count == 0)
+        {
+            return null;
+        }
+        var said = $"{code} was made without all its needs: {string.Join("; ", unread)}";
+        var move = madeOn is null ? $"pilot flight move {code} <node>" : $"pilot flight move {code} <node> on {madeOn}, which flies it";
+        state.RaiseCard(CardBin.ForYou, NeedsUnreadKind, madeOn is null ? Verbs.FlightTarget(code) : Verbs.NodeTarget,
+            $"{code} was made without all its needs: {LegCommander.OneLine(unread[0])}",
+            $"{said}.\n\nIts placement says only the needs that were read. If {code} needs a node's labels, move it to a node that has them: {move}.");
+        return said;
     }
 
     /// <summary>How a create-flight is placed, resolved before anything is made.</summary>
@@ -118,12 +138,13 @@ public sealed partial class FlightCommander
         Models.Maintenance ? "in maintenance" : FleetChoice.NodeFit(plan.Ask, Models.Labels, Models.Taints);
 
     /// <summary>
-    /// Why this node refuses a create another node routed to it, or null when it takes it. This node is the authority on its own labels and taints:
-    /// maintenance, then what it lacks, then its taints, which <c>--on</c> (the person naming it) takes it over.
+    /// Why this node refuses a create another node routed to it, or null when it takes it. This node is the authority on its own labels and taints, and judges
+    /// a routed create as it would one made on it: maintenance, then what it lacks, then its taints. Only <c>--on</c> naming this node takes it over its taints:
+    /// the person's own flag, carried as they gave it (a create placed by its needs carries none), the same word a create asked here would carry.
+    /// <c>--placed-by</c> is provenance only and tolerates nothing. An <c>--on</c> naming another node is refused, as a routed create is never routed again.
     /// </summary>
-    private string? RoutedReason(PlacementPlan plan, PlacementArgs placed) =>
-        Models.Maintenance ? "in maintenance"
-        : FleetChoice.NodeFit(plan.Ask with { OverTaints = plan.Ask.OverTaints || placed.PlacedBy == FlightPlacement.OnOption }, Models.Labels, Models.Taints);
+    private string? RoutedReason(PlacementPlan plan) =>
+        plan.On is { } on && !string.Equals(on, Machine, StringComparison.OrdinalIgnoreCase) ? $"{Verbs.OnFlag} names {on}" : LocalReason(plan);
 
     private FlightPlacement? PlacementOf(PlacementPlan plan, PlacementArgs placed) =>
         plan.Placed && plan.Source is { } source

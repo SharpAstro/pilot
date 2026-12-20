@@ -122,40 +122,78 @@ public sealed class PlacementShownTests
         chrome.LinkFleet();
         chrome.Night.On = night;
         chrome.Show(PilotPage.Fleet);
+        // The arrangement the page's own render made, its columns fitted to the room the chrome gives it, so the tree tested is the one painted
+        // (a tree arranged apart keeps every column at 700, which the page never draws there). The chrome's own live text check still sees it.
+        ImmutableArray<Layout.ArrangedNode<float>> arranged = [];
+        var inner = chrome.Fleet.Arranged;
+        chrome.Fleet.Arranged = nodes =>
+        {
+            arranged = nodes;
+            inner?.Invoke(nodes);
+        };
+        chrome.Render(new SessionsScreen([], "test", At), Screen(Flight()), null, null, new FleetScreen([line, plain], At), new RectF32(0, 0, width, 500));
+        arranged.ShouldNotBeEmpty();
 
-        var arranged = Layout.Engine.Arrange(chrome.Fleet.Tree(new FleetScreen([line, plain], At)), new Rect<float>(0, 0, width, 500), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
-
-        var leaves = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ToArray();
-        var labels = leaves.Where(a => ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value.StartsWith("labels: ", StringComparison.Ordinal)).ShouldHaveSingleItem();
-        var taints = leaves.Where(a => ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value.StartsWith("taints: ", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        // At 700 the page keeps only Node, Rings and the buttons; the lines are under the row, across the columns it keeps, at every width.
+        Texts(arranged).Contains("Account and usage").ShouldBe(width >= 1280, "the narrow page drops the account column, so the lines cannot live in it");
+        var leaves = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text } && a.Bounds.Width > 0f && a.Bounds.Height > 0f).ToArray();
+        static string Value(Layout.ArrangedNode<float> a) => ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value;
+        var labels = leaves.Where(a => Value(a).StartsWith("labels: ", StringComparison.Ordinal)).ShouldHaveSingleItem("the node with none draws no labels line");
+        var taints = leaves.Where(a => Value(a).StartsWith("taints: ", StringComparison.Ordinal)).ShouldHaveSingleItem("the node with none draws no taints line");
+        Value(labels).ShouldBe($"labels: {string.Join(", ", LongLabels)}");
+        Value(taints).ShouldBe($"taints: {string.Join(", ", Taints)}");
         // One size and gap for both, the taints under the labels and clear of them.
         labels.Bounds.Height.ShouldBe(taints.Bounds.Height);
         taints.Bounds.Y.ShouldBeGreaterThanOrEqualTo(labels.Bounds.Y + labels.Bounds.Height - 0.5f);
-        // Cut only by an ellipsis with the whole on hover: the line carries its whole text for the hover.
-        ((Layout.Content.Text)((Layout.Node.Leaf)labels.Node).Content).Value.ShouldBe($"labels: {string.Join(", ", LongLabels)}");
-        labels.Node.Tooltip.ShouldBe($"labels: {string.Join(", ", LongLabels)}");
-        taints.Node.Tooltip.ShouldBe($"taints: {string.Join(", ", Taints)}");
-        leaves.Count(a => ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value.StartsWith("labels: ", StringComparison.Ordinal)).ShouldBe(1, "the node with none draws no labels line");
-        // At 700 the Fleet page's own column headers overflow into each other (pre-existing, drawn by FleetView's header row and not by this flight's lines),
-        // so the whole-page overlap check holds from 1280 up and the narrow size is proved on the two new leaves themselves: below, one height, clear of the line above.
-        if (width >= 1280)
+        TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+
+        // Under the row's cells and inside the row: every other text of the row ends above the labels line, and the taints line ends inside the row's padding.
+        var rows = arranged.Where(a => a.Node.Hit is HitResult.ListItemHit).OrderBy(a => a.Bounds.Y).ToArray();
+        rows.Length.ShouldBe(2);
+        var placed = rows.Single(r => r.Bounds.Y <= labels.Bounds.Y && labels.Bounds.Y < r.Bounds.Y + r.Bounds.Height);
+        var unplaced = rows.Single(r => r != placed);
+        foreach (var other in leaves.Where(a => a != labels && a != taints && a.Bounds.Y >= placed.Bounds.Y && a.Bounds.Y < placed.Bounds.Y + placed.Bounds.Height))
         {
-            TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+            (other.Bounds.Y + other.Bounds.Height).ShouldBeLessThanOrEqualTo(labels.Bounds.Y + 0.5f, $"'{Value(other)}' ends above the labels line");
         }
-        // A cut is visible: a leaf narrower than its whole text is the engine's ellipsised one, and then the whole is on hover (asserted above); wider, it is drawn whole.
+        (taints.Bounds.Y + taints.Bounds.Height).ShouldBeLessThanOrEqualTo(placed.Bounds.Y + placed.Bounds.Height + 0.5f);
+        // The row keeps room for the two lines it draws and the node with none keeps none: the rows differ by those two lines and nothing else.
+        (placed.Bounds.Height - unplaced.Bounds.Height).ShouldBe(labels.Bounds.Height + taints.Bounds.Height, 0.5f);
+        // The lines start at the first column's edge, as the cells do, and end inside the page.
+        var machine = leaves.First(a => Value(a) == line.Machine);
+        labels.Bounds.X.ShouldBe(machine.Bounds.X, 0.5f);
+
+        // What is painted, not what the leaf holds: a line wider than its room is drawn cut to the room and ending in an ellipsis, with the whole on hover;
+        // one that fits is drawn whole.
         foreach (var leaf in new[] { labels, taints })
         {
-            var text = ((Layout.Content.Text)((Layout.Node.Leaf)leaf.Node).Content).Value;
-            var measured = renderer.MeasureText(text.AsSpan(), SessionsCapture.FontPath, 11f).Width;
-            (leaf.Bounds.Width >= measured - 0.5f || leaf.Node.Tooltip == text).ShouldBeTrue($"'{text}' is whole or cut with the whole on hover");
+            var content = (Layout.Content.Text)((Layout.Node.Leaf)leaf.Node).Content;
+            var (full, _) = renderer.MeasureText(content.Value.AsSpan(), SessionsCapture.FontPath, content.FontSize);
+            var (shown, size) = TextFit.ForWidth(renderer, content.Value, SessionsCapture.FontPath, null, content.FontSize, leaf.Bounds.Width, content.Trim);
+            if (full > leaf.Bounds.Width + 0.5f)
+            {
+                shown.ShouldEndWith("…", customMessage: $"'{content.Value}' is cut with an ellipsis at {width}");
+                shown.Length.ShouldBeLessThan(content.Value.Length);
+                leaf.Node.Tooltip.ShouldBe(content.Value, $"'{content.Value}' is whole on hover");
+            }
+            else
+            {
+                shown.ShouldBe(content.Value);
+            }
+            renderer.MeasureText(shown.AsSpan(), SessionsCapture.FontPath, size).Width.ShouldBeLessThanOrEqualTo(leaf.Bounds.Width + 0.5f);
             leaf.Bounds.X.ShouldBeGreaterThanOrEqualTo(0f);
             (leaf.Bounds.X + leaf.Bounds.Width).ShouldBeLessThanOrEqualTo(width + 0.5f);
+        }
+        if (width >= 1900)
+        {
+            // The wide page has room for the taints in full, where the account column had 280.
+            var whole = (Layout.Content.Text)((Layout.Node.Leaf)taints.Node).Content;
+            TextFit.ForWidth(renderer, whole.Value, SessionsCapture.FontPath, null, whole.FontSize, taints.Bounds.Width, whole.Trim).Text.ShouldBe(whole.Value);
         }
 
         // The PNGs go to the job's artifacts folder (the GUI lane's PILOT_JOB_ARTIFACTS) or PILOT_TEST_CAPTURE_DIR, never into the plane.
         if ((Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } art ? art : Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_DIR")) is { Length: > 0 } dir)
         {
-            chrome.Render(new SessionsScreen([], "test", At), Screen(Flight()), null, null, new FleetScreen([line, plain], At), new RectF32(0, 0, width, 500));
             Directory.CreateDirectory(dir);
             File.WriteAllBytes(Path.Combine(dir, $"placement-fleet-{width}-{(night ? "night" : "day")}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, width, 500));
         }

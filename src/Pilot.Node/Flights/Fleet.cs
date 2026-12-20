@@ -192,6 +192,24 @@ public static class FleetChoice
     public const string Tainted = "tainted ";
 
     /// <summary>
+    /// The lead of a refusal for a flight with <paramref name="needs"/> that no node took (#255), from each judged node's reason (null for one that was willing):
+    /// <c>no node has data/star-removal</c> only when every node lacks a label it needs, <c>no willing node has data/star-removal</c> when some lack it and the rest
+    /// did not take it for a reason of their own (maintenance, not willing, a taint, unreachable, a refusal on arrival), which the reasons after the lead name.
+    /// Null when no node lacks a label, or the flight needs nothing.
+    /// </summary>
+    public static string? NeedsLead(IReadOnlyCollection<string> needs, IEnumerable<string?> reasons)
+    {
+        var all = reasons.ToList();
+        if (needs.Count == 0 || !all.Any(Lacks))
+        {
+            return null;
+        }
+        return $"{(all.All(Lacks) ? "no node has" : "no willing node has")} {string.Join(", ", needs)}";
+
+        static bool Lacks(string? reason) => reason?.StartsWith(NoLabel, StringComparison.Ordinal) == true;
+    }
+
+    /// <summary>
     /// Why a node with these labels and taints does not fit <paramref name="ask"/>, or null when it does: <c>no label data/star-removal</c>, or
     /// <c>tainted gpu-training (NoSchedule)</c> (the taints are only judged when they are not tolerated over, and after the labels).
     /// </summary>

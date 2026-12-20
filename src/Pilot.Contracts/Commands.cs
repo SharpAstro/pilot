@@ -171,7 +171,11 @@ public sealed record CommandResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ArchivedFlight? ArchivedFlight { get; init; }
 
-    /// <summary>What a <c>plane-git</c> printed (status, a diff, a log, what a commit or merge did), capped; only in the reply, never on the stream or in the journal. Null for any other command.</summary>
+    /// <summary>
+    /// What a <c>plane-git</c> printed (status, a diff, a log, what a commit or merge did), capped, or what a <c>create-flight</c> could not read of the flight's
+    /// needs (#255: the repo property <c>pilot-needs</c> GitHub did not answer for, a need that did not parse); only in the reply, never on the stream or in the
+    /// journal. Null for any other command, and for a create that read everything.
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Output { get; init; }
 

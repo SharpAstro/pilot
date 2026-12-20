@@ -38,6 +38,7 @@ public static class RepoNeeds
 /// <summary>
 /// What each repo's <see cref="RepoNeeds.PropertyName"/> read last, kept like <see cref="RepoReviewModeCache"/> keeps a review mode: <see cref="KnownFor"/>
 /// when GitHub answered, <see cref="UnknownFor"/> when it did not (no needs then). A rate limit is not swallowed. In memory, on a <see cref="TimeProvider"/>.
+/// A read's warnings are kept with it and said again on every answer from it, so no create made while a failed read is kept goes without saying so.
 /// </summary>
 public sealed class RepoNeedsCache(IGitHub github, TimeProvider time)
 {
@@ -45,19 +46,28 @@ public sealed class RepoNeedsCache(IGitHub github, TimeProvider time)
 
     public static readonly TimeSpan UnknownFor = TimeSpan.FromMinutes(1);
 
-    private readonly ConcurrentDictionary<string, (IReadOnlyList<NodeLabels.Need> Needs, bool Known, DateTimeOffset At)> _read = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The words for a read GitHub did not answer: the flight is made with no needs from the property.</summary>
+    public static string Unread(string repo, string why) =>
+        $"the repo property {RepoNeeds.PropertyName} of {repo} could not be read, so the flight is made with no needs from it: {why}";
+
+    private readonly ConcurrentDictionary<string, (IReadOnlyList<NodeLabels.Need> Needs, bool Known, DateTimeOffset At, string[] Warnings)> _read = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// The needs of <paramref name="repo"/> (<c>owner/name</c>). <paramref name="warnings"/> gets what a person should read: a failed read (no needs then),
-    /// and a need that does not parse, said once per read, not per create.
+    /// and a need that does not parse, said on every answer, a kept one included, so each create the read serves says it.
     /// </summary>
     public async Task<IReadOnlyList<NodeLabels.Need>> NeedsAsync(string repo, ICollection<string> warnings, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         if (_read.TryGetValue(repo, out var read) && now - read.At < (read.Known ? KnownFor : UnknownFor))
         {
+            foreach (var kept in read.Warnings)
+            {
+                warnings.Add(kept);
+            }
             return read.Needs;
         }
+        var said = new List<string>();
         IReadOnlyDictionary<string, string>? properties;
         var known = true;
         try
@@ -68,10 +78,14 @@ public sealed class RepoNeedsCache(IGitHub github, TimeProvider time)
         {
             properties = null;
             known = false;
-            warnings.Add($"the repo property {RepoNeeds.PropertyName} of {repo} could not be read, so the flight is made with no needs from it: {ex.Message}");
+            said.Add(Unread(repo, ex.Message));
         }
-        var needs = RepoNeeds.Of(properties, warnings);
-        _read[repo] = (needs, known, now);
+        var needs = RepoNeeds.Of(properties, said);
+        _read[repo] = (needs, known, now, [.. said]);
+        foreach (var warning in said)
+        {
+            warnings.Add(warning);
+        }
         return needs;
     }
 }

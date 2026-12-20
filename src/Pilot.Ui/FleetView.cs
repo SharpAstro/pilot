@@ -956,8 +956,11 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         + PlacementLineHeight(line)
         + LastKnownUsageHeight(line);
 
-    // The labels line and the taints line each have a line of the account cell when the node has any (#255).
-    private static float PlacementLineHeight(FleetLine line) => (line.Labels.Length > 0 ? 16f : 0f) + (line.Taints.Length > 0 ? 16f : 0f);
+    // The labels line and the taints line under the row (PlacementLines) each have a line of their own when the node has any (#255), and none
+    // when it has none.
+    private const float PlacementLineHeightEach = 16f;
+
+    private static float PlacementLineHeight(FleetLine line) => (line.Labels.Length > 0 ? PlacementLineHeightEach : 0f) + (line.Taints.Length > 0 ? PlacementLineHeightEach : 0f);
 
     private Layout.Node Row(FleetLine line, int index)
     {
@@ -1034,10 +1037,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 // A reboot being made ready says its phase and how far on a line of its own, so it reads in full.
                 Layout.Builder.Text(line.RebootWord ?? "", 11f, Ringing).Selectable().Whole(line.RebootWord ?? "").RowH(line.Reboot is null ? 0f : 16f),
                 // A churning one says why, on a line of its own under the words.
-                Layout.Builder.Text(line.WatchtowerSummary ?? "", 11f, Ringing).Selectable().RowH(line.WatchtowerSummary is null ? 0f : 16f),
-                // What the node offers (labels) and refuses (taints) a flight's needs, one line each at the same size as the traffic lines; a long list ends in an ellipsis, the whole on hover.
-                PlacementLine("labels", line.Labels, line.LastKnown),
-                PlacementLine("taints", line.Taints, line.LastKnown)),
+                Layout.Builder.Text(line.WatchtowerSummary ?? "", 11f, Ringing).Selectable().RowH(line.WatchtowerSummary is null ? 0f : 16f)),
             SessionsCell(line),
             Layout.Builder.VStack(
                 Layout.Builder.Text(line.Flights, 13f, line.LastKnown ? Dim : Body).Selectable().Whole(line.Flights).RowH(22f),
@@ -1050,7 +1050,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 Presses.RefusalLine(line.Where, 11f, Ringing, 3) ?? Layout.Builder.Spacer().RowH(0f),
                 confirming ? RebootConfirmBlock(line) : Layout.Builder.Spacer().RowH(0f)),
         };
-        var row = Table.Row(FitColumns, Layout.Builder.Spacer().Bg(line.Connected ? Live : Away), cells)
+        var row = Table.Row(FitColumns, Layout.Builder.Spacer().Bg(line.Connected ? Live : Away), cells, under: PlacementLines(line))
             .RowH(RowHeightOf(line, confirming))
             .BgHover(RowHoverBg)
             .BgFocus(RowFocusBg)
@@ -1059,6 +1059,14 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         return index == Selected ? row.Bg(RowFocusBg) : (index & 1) == 1 ? row.Bg(RowAltBg) : row;
     }
 
+    // What the node offers (labels) and refuses (taints) a flight's needs (#255), one line each at the traffic lines' size, under the row across
+    // every column: a narrow page drops the account column but never these, and a wide one reads the list in full. A long list ends in an
+    // ellipsis, the whole on hover. Null for a node with neither, so its row keeps no room for them.
+    private static Layout.Node? PlacementLines(FleetLine line) =>
+        line.Labels.Length == 0 && line.Taints.Length == 0
+            ? null
+            : Layout.Builder.VStack(PlacementLine("labels", line.Labels, line.LastKnown), PlacementLine("taints", line.Taints, line.LastKnown));
+
     private static Layout.Node PlacementLine(string word, string[] items, bool lastKnown)
     {
         if (items.Length == 0)
@@ -1066,7 +1074,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             return Layout.Builder.Text("", 11f, Dim).RowH(0f);
         }
         var whole = $"{word}: {string.Join(", ", items)}";
-        return Layout.Builder.Text(whole, 11f, lastKnown ? Dim : Body).Selectable().Whole(whole).RowH(16f);
+        return Layout.Builder.Text(whole, 11f, lastKnown ? Dim : Body).Selectable().Whole(whole).RowH(PlacementLineHeightEach);
     }
 
     // The confirm step of Prepare to reboot: what it does in words that wrap, then Prepare (which sends) and Not now.

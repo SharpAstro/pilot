@@ -241,8 +241,11 @@ internal sealed class ListTable
     /// <paramref name="line"/>, when given, is the cells' own height, and the row is that line and its padding with no height of its
     /// own to set: the window draws <c>line + 2 * padY</c>, and a terminal, which gives a pixel-authored line a cell per 16 units and
     /// padding under 16 none, draws one row with nothing empty inside its fill (pilot #1077).
+    /// <paramref name="under"/>, when given, is drawn under the cells across every column, from the first column's edge to the last's,
+    /// with the stripe beside it: what belongs to the row whatever columns a narrow page keeps (a node's labels and taints, #255). Its
+    /// own height is its own, and the cells have what is left.
     /// </summary>
-    public Layout.Node Row(IReadOnlyList<ListColumn> columns, Layout.Node stripe, IReadOnlyList<Layout.Node> cells, float padY = 6f, float? line = null)
+    public Layout.Node Row(IReadOnlyList<ListColumn> columns, Layout.Node stripe, IReadOnlyList<Layout.Node> cells, float padY = 6f, float? line = null, Layout.Node? under = null)
     {
         columns = Dragged(columns);
         var specs = Lay(columns);
@@ -251,7 +254,12 @@ internal sealed class ListTable
         IReadOnlyList<Layout.Node> kept = columns.Any(c => c.Slot >= 0) ? [.. columns.Select(c => c.Slot < cells.Count ? cells[c.Slot] : Layout.Builder.Spacer())] : cells;
         var laid = ToArray(kept);
         var row = Layout.Builder.TableRow(specs, laid, in style, Widths);
-        return Layout.Builder.HStack(stripe.WFixed(StripeWidth).HStar(), line is { } height ? row.WStar().HFixed(height) : row.WStar().HStar())
+        var body = line is { } height ? row.WStar().HFixed(height) : row.WStar().HStar();
+        if (under is { } below)
+        {
+            body = line is null ? Layout.Builder.VStack(body, below.WStar()).WStar().HStar() : Layout.Builder.VStack(body, below.WStar()).WStar().HAuto();
+        }
+        return Layout.Builder.HStack(stripe.WFixed(StripeWidth).HStar(), body)
             .WithGap(ColumnGap)
             .Pad(EndPad, padY);
     }

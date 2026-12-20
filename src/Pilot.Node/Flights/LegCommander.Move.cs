@@ -272,11 +272,12 @@ public sealed partial class LegCommander
         if (willing.Count == 0)
         {
             var advice = FleetChoice.Advice(verdicts, gitHub, ask);
-            var lacks = needs.Count > 0 && verdicts.Any(v => v.Reason?.StartsWith(FleetChoice.NoLabel, StringComparison.Ordinal) == true);
+            // No node has what it needs only when every node lacks it; a node that has it but is in maintenance, not willing or tainted makes it no willing node (#255).
+            var lead = FleetChoice.NeedsLead([.. needs.Select(n => n.ToString())], verdicts.Select(v => v.Reason)) ?? "no node of the fleet takes it";
             return (null, Failed(flight, onlyTo, peers.Count == 0
                 ? "this node knows no other node of the fleet. Grant it one, or fly the flight on here."
                 : onlyTo is not null ? $"{string.Join("; ", verdicts.Select(v => v.Said))}{(advice.Length > 0 ? ". " + advice : ".")}"
-                : $"{(lacks ? $"no node has {string.Join(", ", needs)}" : "no node of the fleet takes it")} ({string.Join("; ", verdicts.Select(v => v.Said))}){(advice.Length > 0 ? ". " + advice : ".")}"), null);
+                : $"{lead} ({string.Join("; ", verdicts.Select(v => v.Said))}){(advice.Length > 0 ? ". " + advice : ".")}"), null);
         }
 
         // The node it is named for in a failure: the one chosen, when it is the only one willing.

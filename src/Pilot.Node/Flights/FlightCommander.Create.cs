@@ -14,17 +14,28 @@ public sealed partial class FlightCommander
             string? error = null;
             string? made = null;
             string? way = null;
+            string? unread = null;
             try
             {
-                (made, way) = command.Verb == Verbs.ReceiveFlight
-                    ? await ReceiveAsync(command, cancellationToken)
-                    : await CreateAsync(command, cancellationToken);
+                if (command.Verb == Verbs.ReceiveFlight)
+                {
+                    (made, way) = await ReceiveAsync(command, cancellationToken);
+                }
+                else
+                {
+                    (made, way, unread) = await CreateAsync(command, cancellationToken);
+                }
             }
             catch (FlightException ex)
             {
                 error = ex.Message;
             }
             result = state.Complete(command, error, way: way, made: made);
+            // What the create could not read of the flight's needs (#255) is in the reply only, as plane-git's output is: the card keeps it on the node.
+            if (error is null && unread is not null)
+            {
+                result = result with { Output = unread };
+            }
         }
         finally
         {
@@ -119,10 +130,10 @@ public sealed partial class FlightCommander
     }
 
     /// <summary>
-    /// Makes the flight; returns its code, which the result carries as what it made, and where it went when it was made
-    /// on another node (<see cref="CommandResult.Way"/>), else null.
+    /// Makes the flight; returns its code, which the result carries as what it made, where it went when it was made
+    /// on another node (<see cref="CommandResult.Way"/>), else null, and what it could not read of the flight's needs (<see cref="SayUnread"/>), else null.
     /// </summary>
-    private async Task<(string Code, string? Way)> CreateAsync(CommandRequest command, CancellationToken cancellationToken)
+    private async Task<(string Code, string? Way, string? Unread)> CreateAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         if (!command.Target.StartsWith(Verbs.RepoTargetPrefix, StringComparison.Ordinal) || command.Target.Length == Verbs.RepoTargetPrefix.Length)
         {
@@ -158,14 +169,14 @@ public sealed partial class FlightCommander
         var itemLabels = mainCheckout is not null && Trackers?.Of(item.Tracker) is { } labelTracker
             ? await labelTracker.LabelsAsync(mainCheckout, item.Id, cancellationToken)
             : [];
-        var (needs, needsSource) = await NeedsOfAsync(placed, mainCheckout, itemLabels, cancellationToken);
+        var (needs, needsSource, unread) = await NeedsOfAsync(placed, mainCheckout, itemLabels, cancellationToken);
         var plan = new PlacementPlan(needs, needsSource, placed.On);
 
         // Only a new flight is refused here: flying and held flights, legs, reviews and landings never come through here. A node in
         // maintenance takes none of its own, and sends this one to a node of the fleet that takes it. So does a node that is not the one
         // --on names, or that lacks what the flight needs or whose taints it does not tolerate (#255). A create another node routed here
-        // is never routed again: this node is its authority on its own labels and taints.
-        var localReason = placed.Routed ? RoutedReason(plan, placed) : plan.On is { } on && !string.Equals(on, Machine, StringComparison.OrdinalIgnoreCase) ? $"{Verbs.OnFlag} names {on}" : LocalReason(plan);
+        // is never routed again: this node is its authority on its own labels and taints, and judges it as one made here (RoutedReason).
+        var localReason = placed.Routed ? RoutedReason(plan) : plan.On is { } on && !string.Equals(on, Machine, StringComparison.OrdinalIgnoreCase) ? $"{Verbs.OnFlag} names {on}" : LocalReason(plan);
         if (localReason is not null)
         {
             if (unblocks is not null)
@@ -178,7 +189,8 @@ public sealed partial class FlightCommander
             {
                 throw new FlightException($"{Machine} cannot take this flight: {localReason}");
             }
-            return await RouteAsync(TakePlacement(command.Args ?? []).Others, command, item, plan, localReason, cancellationToken);
+            var (routed, routedWay, routedOn) = await RouteAsync(TakePlacement(command.Args ?? []).Others, command, item, plan, localReason, cancellationToken);
+            return (routed, routedWay, SayUnread(routed, routedOn, unread));
         }
 
         var path = givenPath;
@@ -297,7 +309,7 @@ public sealed partial class FlightCommander
             RaiseDuplicate(code, live, item, $"made anyway: {duplicateWhy}");
         }
         await LabelAsync(repoPath, item, code, otherNode, cancellationToken);
-        return (code, null);
+        return (code, null, SayUnread(code, null, unread));
     }
 
     /// <summary>The code the next flight on <paramref name="item"/> of <paramref name="repo"/> would get, for a message; the flight is coded again when it is made.</summary>

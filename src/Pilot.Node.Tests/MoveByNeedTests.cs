@@ -123,11 +123,30 @@ public sealed class MoveByNeedTests : FlightMoveTestsBase
 
         result.Ok.ShouldBeFalse();
         var said = result.Error.ShouldNotBeNull();
-        said.ShouldContain($"no node has {Need}");
+        // DE1 has the label and is only in maintenance, so it is no willing node that has it, not no node at all; each node's own reason follows.
+        said.ShouldContain($"no willing node has {Need}");
+        said.ShouldNotContain("no node has");
         said.ShouldContain("AB2: no label " + Need);
         said.ShouldContain("DE1: in maintenance");
         _peer.Sent.ShouldBeEmpty();
         OnSender.MoveFailure.ShouldBe(said);
+    }
+
+    [Fact]
+    public async Task WhenEveryNodeLacksTheLabelTheFailureSaysNoNodeHasIt()
+    {
+        FlyNeeding([Need]);
+        De1();
+        Other();
+
+        var result = await Move();
+
+        result.Ok.ShouldBeFalse();
+        var said = result.Error.ShouldNotBeNull();
+        said.ShouldContain($"no node has {Need} (");
+        said.ShouldContain("AB2: no label " + Need);
+        said.ShouldContain("DE1: no label " + Need);
+        _peer.Sent.ShouldBeEmpty();
     }
 
     [Fact]
