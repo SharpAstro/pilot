@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Pilot.Contracts;
 
 namespace Pilot.Node;
@@ -91,5 +92,25 @@ public sealed class SleepClock(NodeState state, TimeProvider time) : BackgroundS
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
         }
+    }
+}
+
+/// <summary>The node's registration of the <see cref="SleepClock"/>, kept out of NodeApp.Services.cs, which is at its size limit.</summary>
+public static class SleepClockRegistration
+{
+    /// <summary>
+    /// Registers the clock as a singleton and a hosted service (#1889). The slept spans survive a restart: the first request for the clock
+    /// has the state keep them in the data folder, and the job runner asks for it when it is made, so they are read before any job looks.
+    /// </summary>
+    public static IServiceCollection AddSleepClock(this IServiceCollection services)
+    {
+        services.AddSingleton(provider =>
+        {
+            var state = provider.GetRequiredService<NodeState>();
+            var log = provider.GetRequiredService<LogWriter>();
+            state.KeepSleptIn(new SleepSpansFile(SleepSpansFile.FileIn(provider.GetRequiredService<NodeOptions>().DataFolder)) { Error = log });
+            return new SleepClock(state, provider.GetRequiredService<TimeProvider>()) { Error = log };
+        });
+        return services.AddHostedService(provider => provider.GetRequiredService<SleepClock>());
     }
 }

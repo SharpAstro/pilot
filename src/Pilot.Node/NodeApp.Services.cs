@@ -73,7 +73,6 @@ public static partial class NodeApp
                         JobRecords = new JobRecords(options.DataFolder) { Error = logWriter },
                     };
                     state.KeepReadingsIn(new FiveHourReadingsFile(FiveHourReadingsFile.FileIn(options.DataFolder)) { Error = logWriter }); // the 5-hour readings survive a restart (#1459)
-                    state.KeepSleptIn(new SleepSpansFile(SleepSpansFile.FileIn(options.DataFolder)) { Error = logWriter }); // the slept spans survive a restart (#1889)
                     // A card about to ring goes to the brain first (PIL855); resolved at the first ring, as the brain needs the watchtower, which needs this state.
                     state.RingJudge = new RingJudge(state, () => services.GetRequiredService<IBrain>()) { Log = line => logWriter.WriteLine(line) };
                     return state;
@@ -677,9 +676,7 @@ public static partial class NodeApp
             };
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<JobRunner>());
-        // Notices the time the machine slept and gives it back to the jobs that ran across it (#1889).
-        builder.Services.AddSingleton(services => new SleepClock(services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>()) { Error = services.GetRequiredService<LogWriter>() });
-        builder.Services.AddHostedService(services => services.GetRequiredService<SleepClock>());
+        builder.Services.AddSleepClock();
         builder.Services.AddSingleton(services => new BenchRun(
             services.GetRequiredService<NodeState>(), services.GetRequiredService<NodeOptions>(), services.GetRequiredService<RepoCatalog>(), services.GetRequiredService<Planes>(),
             services.GetRequiredService<IGit>(), services.GetRequiredService<IGitHub>(), services.GetRequiredService<JobRunner>()));
