@@ -61,6 +61,7 @@ public class EveryTextButtonIsABuilderButtonTests
         ("IdeasView.Views.cs", "$\"ideas:tree-flight:{item.Key}\"", LINK),
         ("LinkedThing.cs", "$\"{hit}-remove:{id}\"", GLYPH),
         ("NewFlightWizard.cs", "\"wizard:close\"", GLYPH),
+        ("PlaneLink.cs", "action", LINK),
         ("PullRequestLink.cs", "action", LINK),
         ("PullRequestLink.cs", "action", LINK),
         ("PullRequestLink.cs", "browserAction ?? $\"{action}:browser\"", GLYPH),
