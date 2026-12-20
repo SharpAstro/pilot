@@ -6,7 +6,7 @@ namespace Pilot.Node;
 public sealed partial class NodeState
 {
     /// <summary>What the marks are read from now (<see cref="ChoiceAvailability.Facts"/>): taken once per pass, never per choice. Under the lock.</summary>
-    private ChoiceAvailability.Facts AvailabilityFacts() => new(_flights.Values, _legs.Values, _cards.Values, _sessions.Values);
+    private ChoiceAvailability.Facts AvailabilityFacts() => new(_flights.Values, _legs.Values, OpenCards(), _sessions.Values);
 
     /// <summary>
     /// <paramref name="choices"/> as they read against the flights and sessions the node holds now (<see cref="ChoiceAvailability.Apply"/>):
@@ -17,6 +17,11 @@ public sealed partial class NodeState
     /// </summary>
     private CardChoice[] Available(IReadOnlyList<CardChoice> choices, string? cardKind = null, ChoiceAvailability.Facts? facts = null)
     {
+        // A card with no choices has nothing to mark: no facts are built for it (they scan the flights, legs and open cards, once per raise).
+        if (choices.Count == 0)
+        {
+            return [];
+        }
         var put = ChoiceConsequences.Put(ChoiceAvailability.Apply(choices, facts ?? AvailabilityFacts(), cardKind), cardKind, FlightOfTarget);
         // A choice that starts a paid session also says what that costs (#955): read from the index built off the lock, never from the ledger here.
         return Costs is { } costs ? costs.Put(put, cardKind, new ChoiceCosts.Facts(FlightOfTarget, code => [.. _legs.Values.Where(l => l.Flight == code)], _usage)) : put;

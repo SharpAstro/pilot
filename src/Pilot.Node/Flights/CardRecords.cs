@@ -8,7 +8,7 @@ namespace Pilot.Node.Flights;
 /// folder, one <see cref="DroppedCardRow"/> per line, the month being the month the card was closed in. A command or page that asks for a card by id reads it from
 /// here (<see cref="Find"/>). A crash between the append and the event leaves a line for a card still live, which the next drop of it appends again; the newest line wins.
 /// </summary>
-public sealed class CardRecords(string dataFolder)
+public sealed class CardRecords(string dataFolder) : ICardRecords
 {
     private readonly object _gate = new();
 
