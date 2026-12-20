@@ -182,11 +182,11 @@ public sealed class JobsTests
     public void AJobThatSleptSaysSoBesideItsRunTimeAndNothingOverlaps()
     {
         var running = Job("j14", JobState.Running, Live.At.AddMinutes(-133), step: "Passed Parser.NestedGroups") with { SleptFor = TimeSpan.FromMinutes(120) };
-        var ended = Job("j13", JobState.Succeeded, Live.At.AddMinutes(-300), Live.At.AddMinutes(-20), exit: 0) with { SleptFor = TimeSpan.FromHours(4) + TimeSpan.FromMinutes(30) };
+        var ended = Job("j13", JobState.Succeeded, Live.At.AddMinutes(-300), Live.At.AddMinutes(-20), exit: 0) with { SleptFor = TimeSpan.FromHours(2) + TimeSpan.FromMinutes(30) };
         var screen = new JobsScreen(JobLine.Build([running, ended], Live.At), "live", Live.At);
 
         screen.Lines.Select(l => l.ToDumpLine()).ShouldContain(l => l.EndsWith("13m 0s (slept 2h 0m)"));
-        screen.Lines.Select(l => l.ToDumpLine()).ShouldContain(l => l.EndsWith("4h 10m (slept 4h 30m)"));
+        screen.Lines.Select(l => l.ToDumpLine()).ShouldContain(l => l.EndsWith("2h 10m (slept 2h 30m)"));
 
         var dir = Path.Combine(Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } d ? d : Path.GetTempPath(), "pilot-jobs-slept-captures");
         Directory.CreateDirectory(dir);
@@ -201,7 +201,7 @@ public sealed class JobsTests
                 TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty($"at {width}, night {night}");
                 var said = string.Join("\n", SentenceRuns.Texts(arranged.Select(a => a.Node)));
                 said.ShouldContain("(slept 2h 0m)", customMessage: $"the running job's whole Took text is drawn or hovered at {width}, night {night}");
-                said.ShouldContain("(slept 4h 30m)", customMessage: $"the ended job's whole Took text is drawn or hovered at {width}, night {night}");
+                said.ShouldContain("(slept 2h 30m)", customMessage: $"the ended job's whole Took text is drawn or hovered at {width}, night {night}");
                 jobs.Render(screen, new RectF32(0, 0, width, 300));
                 File.WriteAllBytes(Path.Combine(dir, $"jobs-slept-{width}-{(night ? "night" : "standard")}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, (int)width, 300));
             }
