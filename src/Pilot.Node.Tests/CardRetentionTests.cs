@@ -7,7 +7,7 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// #2038: closed cards older than forget-ended-after leave the live state through journaled events, are kept on disk where a card asked for by id is still found,
-/// and their ids never come back. In memory against a fake clock: no process, no wall-clock wait; the only files are the kept cards in a temp folder the test removes.
+/// and their ids never come back. In memory against a fake clock: no process, no wall-clock wait. The scale test keeps the dropped cards in memory (the disk store is proved by the small tests here and by StateBoundTests (Slow), the production-scale run); the tests that read a card back by id use the kept cards in a temp folder the test removes.
 /// </summary>
 public sealed class CardRetentionTests : IDisposable
 {
@@ -55,7 +55,7 @@ public sealed class CardRetentionTests : IDisposable
 
     private static readonly string[] Kinds = ["pr-fix-left", "watchtower-stopped", "session-compacted", "usage-high", "disk-swept", "update", "autopilot-ran"];
 
-    private NodeState Open(INodeJournal journal, Clock clock) => new(journal, clock) { CardRecords = new CardRecords(_root) };
+    private NodeState Open(INodeJournal journal, Clock clock, ICardRecords? records = null) => new(journal, clock) { CardRecords = records ?? new CardRecords(_root) };
 
     private static FlightRow Flight(string code) => new()
     {
@@ -71,7 +71,8 @@ public sealed class CardRetentionTests : IDisposable
     {
         var journal = new MemoryJournal();
         var clock = new Clock(Start);
-        var state = Open(journal, clock);
+        var records = new MemoryCardRecords();
+        var state = Open(journal, clock, records);
         var mirror = new NodeMirror();
         mirror.Apply(state.Snapshot());
         state.PutFlight(Flight("KEEP1"));
@@ -114,6 +115,8 @@ public sealed class CardRetentionTests : IDisposable
         var events = journal.Deltas.Skip(fed).OfType<CardsRemovedEvent>().ToList();
         events.Count.ShouldBe((int)Math.Ceiling(removed / 300.0));
         events.ShouldAllBe(e => e.Ids.Length <= 300);
+        // Every id a removal event names was saved before it.
+        events.SelectMany(e => e.Ids).ShouldAllBe(id => records.Has(id));
 
         foreach (var delta in journal.Deltas.Skip(fed))
         {
@@ -125,9 +128,9 @@ public sealed class CardRetentionTests : IDisposable
         var highest = all.Where(c => c.Id[0] == 'c').Max(c => int.Parse(c.Id[1..]));
         string NextNodeWide(NodeState s) => s.RaiseCard(CardBin.ForYou, "update", "node/fresh", "fresh").Id;
         var snapshot = state.Snapshot();
-        var replayed = Open(journal, clock);
+        var replayed = Open(journal, clock, records);
         replayed.Cards().Select(c => c.Id).Order().ToArray().ShouldBe(expected);
-        var reloaded = Open(new MemoryJournal { Snapshot = snapshot }, clock);
+        var reloaded = Open(new MemoryJournal { Snapshot = snapshot }, clock, records);
         reloaded.Cards().Select(c => c.Id).Order().ToArray().ShouldBe(expected);
         foreach (var each in new[] { state, replayed, reloaded })
         {

@@ -64,7 +64,7 @@ public sealed partial class NodeState
     }
 
     /// <summary>The rows of jobs taken out of the state, kept on disk beside their logs; null where the node keeps none (a test that drops no jobs).</summary>
-    public Flights.JobRecords? JobRecords { get; set; }
+    public Flights.IJobRecords? JobRecords { get; set; }
 
     /// <summary>The job <paramref name="id"/>: live, else the row kept on disk after the node took it out of the state (#2038), else null.</summary>
     public JobRow? FindJob(string id)
