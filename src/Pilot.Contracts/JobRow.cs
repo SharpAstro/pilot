@@ -413,8 +413,14 @@ public sealed record ScriptReviewRow
     /// <summary>The tokens the model call used; null when none was made.</summary>
     public long? Tokens { get; init; }
 
-    /// <summary><c>parser</c>, <c>model</c>, <c>cache</c> or <c>overruled</c>.</summary>
+    /// <summary><c>parser</c>, <c>model</c>, <c>cache</c>, <c>overruled</c> or <c>runanyway</c> (the person overruled the review).</summary>
     public string? Source { get; init; }
+
+    /// <summary>Who overruled the review with Run anyway (#224); null when nobody did.</summary>
+    public string? OverruledBy { get; init; }
+
+    /// <summary>When it was overruled.</summary>
+    public DateTimeOffset? OverruledAt { get; init; }
 }
 
 /// <summary>The end of a job's output, as the Background tasks page shows it: the whole is in <see cref="JobRow.LogPath"/>.</summary>

@@ -331,6 +331,12 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             {
                 return Get<Autopilot>().Ask(command);
             }
+            // An assistant's Run anyway overrules the script review (#224): with autopilot off it waits on the person's card (Allow runs it as them),
+            // with it on it runs at once and a Handled line says so.
+            if (command.Verb == Verbs.RunAnyway && !goalVerb && !watchtower.Models.Autopilot)
+            {
+                return Get<Autopilot>().Ask(command);
+            }
             command = command with { Autopilot = true };
         }
         // A choice a card's answer runs is recorded by that answer, once; a decision verb given straight is recorded here. An assistant's
@@ -579,6 +585,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return Raise(command);
         }
+        if (command.Verb == Verbs.RunAnyway)
+        {
+            return await Get<ScriptOverrule>().RunAsync(command, cancellationToken);
+        }
         if (command.Verb == Verbs.Investigated)
         {
             var args = command.Args ?? [];
@@ -626,7 +636,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 var gate = Get<ScriptGate>();
                 foreach (var script in restartIf is null ? new[] { line } : [line, restartIf])
                 {
-                    var outcome = await gate.ForJobAsync(script, cwd, command.Who, key, cancellationToken);
+                    var outcome = await gate.ForJobAsync(script, cwd, command.Who, key, cancellationToken, command.Args ?? []);
                     if (!outcome.Runs)
                     {
                         return state.Complete(command, outcome.Stopped);
@@ -1094,6 +1104,8 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         // A move again from the move-failed card stays open as it runs too, so a failure rewrites that card rather than doubling it.
         var inProgress = choice.Verb is Verbs.Merge or Verbs.RerunChecks or Verbs.GoAround && card.Kind is LegCommander.PrReady or LegCommander.MergeFailed
             || choice.Verb == Verbs.MoveFlight
+            // A Run anyway (#224) stays open while it runs, so an assistant's, which waits on a confirm card, leaves the script card as it was.
+            || choice.Verb == Verbs.RunAnyway
             // A start pressed on a start-cause card leaves the others listed: its line goes when it comes up (PIL191).
             || card.Kind == CardKinds.StartCause;
         // An in-progress choice is taken before it runs, so the card says on every client that it is underway, by whom and since when,

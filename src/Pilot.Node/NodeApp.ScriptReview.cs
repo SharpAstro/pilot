@@ -17,7 +17,9 @@ public static partial class NodeApp
         {
             Ledger = services.GetRequiredService<SpendLedger>(),
         });
-        builder.Services.AddSingleton(services => new ScriptGate(services.GetRequiredService<NodeState>(), services.GetRequiredService<IScriptReviewer>()));
+        builder.Services.AddSingleton(services => new ScriptGate(services.GetRequiredService<NodeState>(), services.GetRequiredService<IScriptReviewer>(), services.GetRequiredService<ScriptReviewCache>()));
+        builder.Services.AddSingleton(services => new ScriptOverrule(services.GetRequiredService<NodeState>(), services.GetRequiredService<ScriptReviewCache>(),
+            services.GetRequiredService<TimeProvider>(), services));
         // Every LegCommander call site (Finish, Stale, Unrelated) reviews the line it runs, in place of the bare JobCheckRunner.
         builder.Services.AddSingleton<ICheckRunner>(services => new ReviewedCheckRunner(new JobCheckRunner(services.GetRequiredService<JobRunner>()), services.GetRequiredService<ScriptGate>()));
     }

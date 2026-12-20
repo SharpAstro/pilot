@@ -54,7 +54,7 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     /// </summary>
     public static readonly IReadOnlySet<string> YourOnlyVerbs = new HashSet<string>(StringComparer.Ordinal)
     {
-        Verbs.Merge, Verbs.RerunChecks, Verbs.Ground, Verbs.Unground, Verbs.MoveFlight, Verbs.AdoptFlight, Verbs.Land, Verbs.Set, Verbs.Setup, Verbs.SetupRepo, Verbs.AnswerGrant, Verbs.RevokeGrant, Verbs.Update, Verbs.RestartNode, Verbs.Reboot, Verbs.Maintenance, Verbs.LiftLimit, Verbs.AllowInvestigations, Verbs.RestartWatchtower, Verbs.ChatNow, Verbs.WatchtowerModel, Verbs.SessionInterrupt, Verbs.EndStray, Verbs.EndPoller, Verbs.DoneChecked,
+        Verbs.Merge, Verbs.RerunChecks, Verbs.Ground, Verbs.Unground, Verbs.MoveFlight, Verbs.AdoptFlight, Verbs.Land, Verbs.Set, Verbs.Setup, Verbs.SetupRepo, Verbs.AnswerGrant, Verbs.RevokeGrant, Verbs.RunAnyway, Verbs.Update, Verbs.RestartNode, Verbs.Reboot, Verbs.Maintenance, Verbs.LiftLimit, Verbs.AllowInvestigations, Verbs.RestartWatchtower, Verbs.ChatNow, Verbs.WatchtowerModel, Verbs.SessionInterrupt, Verbs.EndStray, Verbs.EndPoller, Verbs.DoneChecked,
     };
 
     /// <summary>
@@ -211,6 +211,26 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         return choice is not null && choice.Label.StartsWith(Flights.Watchtower.RunLabelPrefix, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Whether <paramref name="command"/> is a Run anyway (#224): <see cref="Verbs.RunAnyway"/> itself, or the <c>answer</c> of an open script card with that choice. It overrules
+    /// the script review, so it is the person's: the watchtower, an investigator and a flight's session are refused it and the card stays; an assistant's is a confirm card unless
+    /// autopilot is on (NodeCommands.RunAsync).
+    /// </summary>
+    public static bool IsRunAnyway(CommandRequest command, NodeState state)
+    {
+        if (command.Verb == Verbs.RunAnyway)
+        {
+            return true;
+        }
+        if (command.Verb != Verbs.Answer || CardOf(command, state) is not { State: CardState.Open, Kind: CardKinds.ScriptRefused or CardKinds.ScriptUnreviewed } card)
+        {
+            return false;
+        }
+        var args = command.Args ?? [];
+        var choice = NodeCommands.FindChoice(card, string.Join(' ', args).Trim()) ?? (args.Length > 1 ? NodeCommands.FindChoice(card, args[0].Trim()) : null);
+        return choice?.Verb == Verbs.RunAnyway;
+    }
+
     /// <summary>What a session is told when it sends <see cref="Verbs.AnswerAsk"/>, by the verb or by the ask's card.</summary>
     public const string AskIsThePersons = $"{Verbs.AnswerAsk} is the person's: the watchtower's permission prompts and questions are theirs to answer, from the chat or its card";
 
@@ -265,6 +285,9 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
             // The Run of a refused command's card is the person's press: it runs what Claude Code just refused the watchtower.
             case not (StandingKind.Person or StandingKind.Grant) when IsRefusedRun(command, state):
                 return "Claude Code refused that very command for the watchtower, so its Run is the person's: press it on the card, or ask them to";
+            // The Run anyway of a refused or unreviewed script is the person's press (an assistant's is a confirm card, see NodeCommands.RunAsync); a refusal leaves the card open.
+            case StandingKind.Lookout or StandingKind.Investigator or StandingKind.FlightSession when IsRunAnyway(command, state):
+                return "Run anyway overrules the script review, so it is the person's: press it on the card, or ask them to";
             case StandingKind.Investigator when yourOnly:
                 return $"{command.Verb} is the controller's, not an investigator's: end with {Verbs.Investigated} ring and say what they need to do";
             case StandingKind.Investigator when command.Verb == Verbs.Raise && (command.Args ?? []) is ["ring", ..]:

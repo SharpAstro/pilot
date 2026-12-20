@@ -651,9 +651,10 @@ routed [Handled]
   (no choice names a verb in its raising call)
 
 script-refused [ForYou]
-  dismiss: Closes this card; nothing else runs and nothing is undone.
+  run-anyway: Overrules the script review for this text, shell and folder, and runs the script now. You see its job, or the leg's check, go ahead.
 
 script-unreviewed [ForYou|Ring]
+  run-anyway: Overrules the script review for this text, shell and folder, and runs the script now. You see its job, or the leg's check, go ahead.
   go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
 
 second-flight-made [Handled]

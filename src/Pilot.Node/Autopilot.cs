@@ -122,6 +122,10 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
 
     private static string RepoOf(string target) => target.StartsWith(Verbs.RepoTargetPrefix, StringComparison.Ordinal) ? target[Verbs.RepoTargetPrefix.Length..] : target;
 
+    /// <summary>The script card a Run anyway is on, in words: its title (the session and folder), or the card's target when it is gone.</summary>
+    private string ScriptCardOf(string target) =>
+        target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal) && state.FindCard(target[Verbs.CardTargetPrefix.Length..]) is { } card ? $"the script of '{card.Title}'" : target;
+
     private (string Ask, string Done) Describe(CommandRequest command) => Describe(command.Verb, command.Target, command.Args);
 
     /// <summary>The command in words, as asked (<c>merge #63 (TIA1)</c>) and as done (<c>merged #63 (TIA1)</c>).</summary>
@@ -149,6 +153,7 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
             Verbs.RestartWatchtower => ("restart the watchtower", "restarted the watchtower"),
             Verbs.AnswerGrant => ($"answer a LAN ask ({words})", $"answered a LAN ask ({words})"),
             Verbs.RevokeGrant => ($"revoke the LAN grant {words}", $"revoked the LAN grant {words}"),
+            Verbs.RunAnyway => ($"run {ScriptCardOf(target)} anyway, overruling its script review", $"ran {ScriptCardOf(target)} anyway, overruling its script review"),
             Verbs.Dismiss => ($"dismiss {target}", $"dismissed {target}"),
             Verbs.Answer => ($"answer {target}{(words.Length > 0 ? $" with '{words}'" : "")}", $"answered {target}{(words.Length > 0 ? $" with '{words}'" : "")}"),
             _ => ($"{verb} {target}", $"did {verb} {target}"),

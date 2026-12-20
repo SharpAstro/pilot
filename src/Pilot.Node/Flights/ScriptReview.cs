@@ -44,6 +44,9 @@ public enum ReviewSource
 
     /// <summary>The model said run, but the node's own scan found a destructive line with no evidence and no guard.</summary>
     Overruled,
+
+    /// <summary>The person pressed Run anyway on the refused or unreviewed script's card (#224): the text, shell and folder run without a review from then on.</summary>
+    RunAnyway,
 }
 
 /// <summary>One review's result.</summary>
@@ -53,6 +56,8 @@ public enum ReviewSource
 /// <param name="EvidenceLines">The evidence and guard lines the review relied on.</param>
 /// <param name="Tokens">What the model call used; zero for a parser verdict and a cache hit.</param>
 /// <param name="Hash">The cache key: SHA-256 of shell, folder and text.</param>
+/// <param name="OverruledBy">Who pressed Run anyway on it (#224); null for a verdict nobody overruled.</param>
+/// <param name="OverruledAt">When they did.</param>
 public sealed record ScriptReviewResult(
     ScriptVerdict Verdict,
     int? Line,
@@ -63,7 +68,9 @@ public sealed record ScriptReviewResult(
     string? Model,
     ReviewSource Source,
     string Hash,
-    DateTimeOffset At)
+    DateTimeOffset At,
+    string? OverruledBy = null,
+    DateTimeOffset? OverruledAt = null)
 {
     /// <summary>The row a job keeps of this review.</summary>
     public ScriptReviewRow ToRow() => new()
@@ -75,6 +82,8 @@ public sealed record ScriptReviewResult(
         EvidenceLines = [.. EvidenceLines],
         Tokens = Tokens,
         Source = Source.ToString().ToLowerInvariant(),
+        OverruledBy = OverruledBy,
+        OverruledAt = OverruledAt,
     };
 }
 
@@ -358,6 +367,18 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
         return _kept.TryGetValue(hash, out var kept) ? kept : null;
     }
 
+    /// <summary>
+    /// Keeps <paramref name="hash"/> as overruled by <paramref name="by"/> (#224): a run verdict whose source says so, so the same shell, folder and text runs with no review.
+    /// What the earlier verdict said is kept in the reason, for the row.
+    /// </summary>
+    public ScriptReviewResult Overrule(string hash, string by, DateTimeOffset at)
+    {
+        var earlier = TryGet(hash);
+        var overruled = new ScriptReviewResult(ScriptVerdict.Run, null, null, earlier?.Reason, earlier?.EvidenceLines ?? [], 0, earlier?.Model, ReviewSource.RunAnyway, hash, at, by, at);
+        Put(overruled);
+        return overruled;
+    }
+
     public void Put(ScriptReviewResult review)
     {
         if (review.Verdict == ScriptVerdict.Unreviewed)
@@ -432,7 +453,9 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
             Str(item, "model"),
             source,
             hash,
-            item.TryGetProperty("at", out var a) && a.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(a.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at) ? at : DateTimeOffset.MinValue);
+            item.TryGetProperty("at", out var a) && a.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(a.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at) ? at : DateTimeOffset.MinValue,
+            Str(item, "overruledBy"),
+            item.TryGetProperty("overruledAt", out var o) && o.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(o.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var overruledAt) ? overruledAt : null);
     }
 
     private static string? Str(JsonElement item, string name) =>
@@ -472,6 +495,14 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
                     json.WriteString("model", r.Model);
                     json.WriteString("source", r.Source.ToString().ToLowerInvariant());
                     json.WriteString("at", r.At.ToString("O", CultureInfo.InvariantCulture));
+                    if (r.OverruledBy is { } by)
+                    {
+                        json.WriteString("overruledBy", by);
+                    }
+                    if (r.OverruledAt is { } overruledAt)
+                    {
+                        json.WriteString("overruledAt", overruledAt.ToString("O", CultureInfo.InvariantCulture));
+                    }
                     json.WriteEndObject();
                 }
                 json.WriteEndArray();
@@ -509,7 +540,7 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
         var hash = ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script);
         if (cache.TryGet(hash) is { } kept)
         {
-            return kept with { Source = ReviewSource.Cache, Tokens = 0 };
+            return kept with { Source = kept.OverruledBy is null ? ReviewSource.Cache : kept.Source, Tokens = 0 };
         }
 
         var lines = Lines(request.Script);

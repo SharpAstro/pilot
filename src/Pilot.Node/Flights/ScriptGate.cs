@@ -20,8 +20,25 @@ public sealed record GateOutcome(ScriptReviewRow? Review, string? Stopped)
 /// (<see cref="StandingKind.Person"/>), the node's own steps (BuildSeed) and the plane-test and plane-build lines, which the node composes from
 /// CI's own commands rather than being handed them.
 /// </summary>
-public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer)
+public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, ScriptReviewCache? overruled = null)
 {
+    /// <summary>The kept overrules (Run anyway, #224) the gate looks at before it asks for a review; a gate made with none keeps them in memory only.</summary>
+    private readonly ScriptReviewCache _overruled = overruled ?? new ScriptReviewCache(null);
+
+    /// <summary>The label of the choice that overrules a refused or unreviewed script (#224); the verb is <see cref="Verbs.RunAnyway"/>.</summary>
+    public const string RunAnywayLabel = "Run anyway";
+
+    /// <summary>The overrule kept for <paramref name="script"/> in <paramref name="shell"/> and <paramref name="cwd"/>, as the review that lets it run; null when the person never overruled it.</summary>
+    private ScriptReviewResult? OverruleOf(string script, string shell, string cwd) =>
+        _overruled.TryGet(ScriptReviewCache.HashOf(shell, cwd, script)) is { OverruledBy: not null } kept ? kept : null;
+
+    /// <summary>Raises <paramref name="kind"/>'s card with Run anyway first: its target is the card's own id, which is only known once it is raised, and its args are the run's.</summary>
+    private void RaiseWithRunAnyway(CardBin bin, string kind, string subject, string title, string detail, CardChoice[] others, string[] runArgs)
+    {
+        var card = state.RaiseCard(bin, kind, subject, title, detail, others);
+        state.UpdateChoices(card.Id, [new CardChoice { Label = RunAnywayLabel, Verb = Verbs.RunAnyway, Target = Verbs.CardTarget(card.Id), Args = runArgs }, .. card.Choices]);
+    }
+
     /// <summary>The words a refusal's text starts with; a leg's failure cause is read back from them (<see cref="RefusalIn"/>).</summary>
     public const string RefusedWords = "refused by the script review: ";
 
@@ -35,9 +52,14 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer)
     /// Reviews a job's <paramref name="line"/> for <paramref name="cwd"/>, handed over by <paramref name="handedBy"/>. <paramref name="sessionKey"/> is the
     /// session's id (or name when it has no row), the subject of the cards; null for a sender that is no session.
     /// </summary>
-    public async Task<GateOutcome> ForJobAsync(string line, string cwd, string handedBy, string? sessionKey, CancellationToken cancellationToken)
+    public async Task<GateOutcome> ForJobAsync(string line, string cwd, string handedBy, string? sessionKey, CancellationToken cancellationToken, string[]? runArgs = null)
     {
         var (script, shell) = ShellScript.Resolved(line);
+        // The person overruled this very text, shell and folder: it runs with no review call, its row saying who overruled it.
+        if (OverruleOf(script, shell, cwd) is { } overruledReview)
+        {
+            return new GateOutcome(overruledReview.ToRow(), null);
+        }
         var result = await reviewer.ReviewAsync(new ScriptReviewRequest(script, shell, cwd, handedBy), cancellationToken);
         var row = result.ToRow();
         // One card per session and folder: the folder is part of the subject (under the session's, so its end closes them all).
@@ -50,16 +72,28 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer)
                 return new GateOutcome(row, null);
             case ScriptVerdict.Refuse:
                 CloseOwn(CardKinds.ScriptRefused, subject, cwd, "refused again");
-                state.RaiseCard(CardBin.ForYou, CardKinds.ScriptRefused, subject, $"{handedBy}'s script in {FolderName(cwd)} was refused at line {result.Line}",
-                    DetailOf(new ScriptReviewRequest(script, shell, cwd, handedBy), result),
-                    [new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" }]);
+                RaiseOrdinary(CardKinds.ScriptRefused, subject, $"{handedBy}'s script in {FolderName(cwd)} was refused at line {result.Line}",
+                    DetailOf(new ScriptReviewRequest(script, shell, cwd, handedBy), result), runArgs);
                 return new GateOutcome(row, RefusalText(result));
             default:
                 CloseOwn(CardKinds.ScriptUnreviewed, subject, cwd, "reviewed again");
-                state.RaiseCard(CardBin.ForYou, CardKinds.ScriptUnreviewed, subject, $"{handedBy}'s script in {FolderName(cwd)} could not be reviewed, so it did not run",
-                    DetailOf(new ScriptReviewRequest(script, shell, cwd, handedBy), result),
-                    [new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" }]);
+                RaiseOrdinary(CardKinds.ScriptUnreviewed, subject, $"{handedBy}'s script in {FolderName(cwd)} could not be reviewed, so it did not run",
+                    DetailOf(new ScriptReviewRequest(script, shell, cwd, handedBy), result), runArgs);
                 return new GateOutcome(row, UnreviewedText(result));
+        }
+    }
+
+    /// <summary>A session's script card: Mark it read, and Run anyway when the run's own arguments are known (a bench's lines are not, so its card only says what happened).</summary>
+    private void RaiseOrdinary(string kind, string subject, string title, string detail, string[]? runArgs)
+    {
+        CardChoice[] read = [new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" }];
+        if (runArgs is null)
+        {
+            state.RaiseCard(CardBin.ForYou, kind, subject, title, detail, read);
+        }
+        else
+        {
+            RaiseWithRunAnyway(CardBin.ForYou, kind, subject, title, detail, read, runArgs);
         }
     }
 
@@ -72,6 +106,11 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer)
         var (script, shell) = ShellScript.Resolved(command);
         var handedBy = flight is { Length: > 0 } ? $"{flight}'s planner" : "the planner";
         var request = new ScriptReviewRequest(script, shell, cwd, handedBy);
+        // Overruled by the person (Run anyway): the check runs with no review call.
+        if (OverruleOf(script, shell, cwd) is not null)
+        {
+            return null;
+        }
         var result = await reviewer.ReviewAsync(request, cancellationToken);
         if (result.Verdict == ScriptVerdict.Run)
         {
@@ -86,9 +125,9 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer)
         {
             var target = Verbs.LegTarget(flight, leg);
             state.CloseCardsAbout(target, "reviewed again", CardKinds.ScriptUnreviewed);
-            state.RaiseCard(CardBin.Ring, CardKinds.ScriptUnreviewed, target, $"{flight}/{leg}'s check could not be reviewed, so it did not run",
+            RaiseWithRunAnyway(CardBin.Ring, CardKinds.ScriptUnreviewed, target, $"{flight}/{leg}'s check could not be reviewed, so it did not run",
                 DetailOf(request, result),
-                [new CardChoice { Label = Verbs.FreshWorker, Verb = Verbs.GoAround, Target = target, Args = ["the leg's check could not be reviewed; finish it again"] }]);
+                [new CardChoice { Label = Verbs.FreshWorker, Verb = Verbs.GoAround, Target = target, Args = ["the leg's check could not be reviewed; finish it again"] }], []);
         }
         return new CheckRun(NotRunExit, UnreviewedText(result)) { Review = row };
     }
@@ -118,6 +157,21 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer)
             ? $"Refused line {result.Line}: {result.LineText}\nReason: {result.Reason}"
             : $"Not reviewed: {result.Reason}";
         return $"{what}\n\nHanded over by: {request.HandedBy}\nShell: {request.Shell}\nFolder: {request.Cwd}\n\nScript:\n{request.Script}";
+    }
+
+    /// <summary>The request a card's detail records (<see cref="DetailOf"/>): its shell, folder and script; null for a detail that does not.</summary>
+    public static ScriptReviewRequest? RequestOf(string? detail)
+    {
+        const string Marker = "\n\nScript:\n";
+        var at = detail?.IndexOf(Marker, StringComparison.Ordinal) ?? -1;
+        if (detail is null || at < 0)
+        {
+            return null;
+        }
+        string? Field(string name) => detail[..at].Split('\n').FirstOrDefault(l => l.StartsWith(name + ": ", StringComparison.Ordinal)) is { } l ? l[(name.Length + 2)..] : null;
+        return Field("Shell") is { } shell && Field("Folder") is { } folder && Field("Handed over by") is { } by
+            ? new ScriptReviewRequest(detail[(at + Marker.Length)..], shell, folder, by)
+            : null;
     }
 
     /// <summary>Closes this session's open cards of <paramref name="kind"/> for the folder <paramref name="cwd"/>.</summary>
