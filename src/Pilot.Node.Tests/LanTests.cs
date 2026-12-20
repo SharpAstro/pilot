@@ -440,6 +440,28 @@ public sealed class NodeTargetsTests
     }
 
     [Fact]
+    public async Task ANameWithAnSshEntryResolvesToItsForwardWithoutListeningOnTheLan()
+    {
+        var file = new SshNodeFile(Path.Combine(Path.GetTempPath(), "p2t", "ssh-" + Guid.NewGuid().ToString("N")[..8], "ssh-nodes.json"));
+        file.Update(list =>
+        {
+            list.Add(new SshNode("VM1", "me@vm1", 47745));
+            return true;
+        });
+        try
+        {
+            var resolved = await NodeTargets.ResolveAsync("vm1", TestContext.Current.CancellationToken, ssh: file,
+                discover: (_, _, _) => throw new InvalidOperationException("the LAN was listened to for a node that has an ssh entry"));
+
+            resolved.ShouldBe(("127.0.0.1:47745", false, (string?)null));
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(file.Path) ?? throw new InvalidOperationException("the ssh file has no folder"), recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ThisMachinesOwnHostIsItsSocketWithoutListeningOnTheLan()
     {
         var started = DateTimeOffset.UtcNow;

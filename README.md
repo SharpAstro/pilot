@@ -80,6 +80,8 @@ pilot flight create <issue> --repo <checkout>   # the flight, its plane made
 pilot flight plan <code>                  # a planner plans the legs; then they fly
 pilot flight merge <code> <head>          # once its review has passed and CI is green
 pilot nodes                               # the fleet; pilot --node <host:port> status reads another node
+pilot nodes add <name> --ssh user@host    # a node not on the LAN, reached over an ssh forward the node keeps; asks it for a grant
+pilot nodes remove <name>                 # drop it: the tunnel ends and its grant is forgotten
 pilot job <id> cancel [--force]           # stop a job; --force kills its whole process tree at once
 pilot mcp                                 # the same commands as an MCP server over stdio; an update hands the session to the new binary
                                           # every tool takes an optional node (DE1, a host, host:port) to run that call there; --repo is then that machine's path
