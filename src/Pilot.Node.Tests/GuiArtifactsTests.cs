@@ -108,11 +108,15 @@ public sealed class GuiArtifactsTests : JobTestsBase
         found.Status.ShouldBe(System.Net.HttpStatusCode.OK);
         found.ContentType.ShouldBe("image/png");
         found.Bytes.ShouldBe(Png);
-        foreach (var refused in new[] { up, slash, back, dots, absent })
+        foreach (var refused in new[] { up, slash, back, absent })
         {
             refused.Status.ShouldNotBe(System.Net.HttpStatusCode.OK);
             refused.Bytes.ShouldBeEmpty();
         }
+        // The client collapses the name ".." into the route of the job itself (#2038: the job row is served at /jobs/<id>), so that is answered as a job, never as a file:
+        // the artifact's bytes and its image type do not come back.
+        dots.Bytes.ShouldNotBe(Png);
+        dots.ContentType.ShouldNotBe("image/png");
         nojob.Status.ShouldBe(System.Net.HttpStatusCode.NotFound);
     }
 
