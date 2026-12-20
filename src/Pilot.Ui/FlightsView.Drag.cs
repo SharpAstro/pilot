@@ -3,8 +3,8 @@ using Pilot.Contracts;
 
 namespace Pilot.Ui;
 
-// The Planned list's drag (#260): a flight lifted by the grip at its row's start, dropped in a gap of the banded list. It shares RowDrag with the
-// ideas board. The insertion line is a border of the row beside the gap (no layout change), the words of what a drop does sit in a row reserved
+// The Planned list's drag (#260): a flight lifted by the grip at its row's start, dropped in a gap of the banded list. The drag is DIR.Lib's RowDrag, shared with the
+// ideas board, and Escape calls it off (nothing is sent). The insertion line is a border of the row beside the gap (no layout change), the words of what a drop does sit in a row reserved
 // under the table header, and the row stays where it is until the node's read moves it.
 internal sealed partial class FlightsView<TSurface>
 {
@@ -89,6 +89,12 @@ internal sealed partial class FlightsView<TSurface>
                 {
                     _ = RunOrder(FlightAction.Place(line, place.Level, place.Neighbour, place.After), line.Code);
                 }
+            },
+            () =>
+            {
+                _dragKey = null;
+                _drop = null;
+                Presses.Changed?.Invoke();
             });
 
     // A pointer near the list's top or bottom edge scrolls it, a step on each move (the moves drive it: no timer).
