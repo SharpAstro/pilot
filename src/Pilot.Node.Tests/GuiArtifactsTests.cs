@@ -108,11 +108,15 @@ public sealed class GuiArtifactsTests : JobTestsBase
         found.Status.ShouldBe(System.Net.HttpStatusCode.OK);
         found.ContentType.ShouldBe("image/png");
         found.Bytes.ShouldBe(Png);
-        foreach (var refused in new[] { up, slash, back, dots, absent })
+        foreach (var refused in new[] { up, slash, back, absent })
         {
             refused.Status.ShouldNotBe(System.Net.HttpStatusCode.OK);
             refused.Bytes.ShouldBeEmpty();
         }
+        // The client collapses the name ".." into the route of the job itself (#2038: the job row is served at /jobs/<id>), so that is answered as a job, never as a file:
+        // the artifact's bytes and its image type do not come back.
+        dots.Bytes.ShouldNotBe(Png);
+        dots.ContentType.ShouldNotBe("image/png");
         nojob.Status.ShouldBe(System.Net.HttpStatusCode.NotFound);
     }
 
@@ -205,6 +209,28 @@ public sealed class GuiArtifactsTests : JobTestsBase
 
         Directory.Exists(JobRunner.ArtifactsOf(old)).ShouldBeFalse();
         Directory.Exists(JobRunner.ArtifactsOf(fresh)).ShouldBeTrue();
+    }
+
+    // A job taken out of the state by the retention sweep (#2038) is no row any more, but its folder stays on disk until the scratch days pass.
+    [Fact]
+    public async Task ADroppedJobsArtifactsFolderGoesOnTheScratchDaysByItsAgeAndAFreshOneStays()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        var jobs = Path.Combine(_root, "node-jobs");
+        var folders = new[] { "j90", "j91" }.Select(id => Path.Combine(jobs, $"{id}.artifacts")).ToArray();
+        foreach (var dir in folders)
+        {
+            Directory.CreateDirectory(dir);
+            await File.WriteAllBytesAsync(Path.Combine(dir, "main.png"), Png, Ct);
+        }
+        File.SetLastWriteTimeUtc(Path.Combine(folders[0], "main.png"), DateTime.UtcNow.AddDays(-10));
+        Directory.SetLastWriteTimeUtc(folders[0], DateTime.UtcNow.AddDays(-10));
+
+        var sweep = new DiskSweep(Path.Combine(_root, "claude-jobs"), Path.Combine(_root, "tmp"), node.State, TimeProvider.System) { JobLogsFolder = jobs, ScratchDays = () => 2 };
+        await sweep.SweepAsync(Ct);
+
+        Directory.Exists(folders[0]).ShouldBeFalse();
+        Directory.Exists(folders[1]).ShouldBeTrue();
     }
 
     [Fact]

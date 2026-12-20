@@ -16,7 +16,7 @@ public sealed class SpendAlertTests : LegHoldTestsBase
 {
     private void Seed(long parser, long others)
     {
-        var ledger = new SpendLedger();
+        var ledger = new SpendLedger(null, _time);
         var at = Start - TimeSpan.FromHours(1);
         void Spend(string session, string flight, string leg, long output) =>
             ledger.Record(session, session, new SessionRoleInfo(SessionRole.Worker, flight, leg, null), "worker", 0,

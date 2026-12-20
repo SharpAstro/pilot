@@ -9,7 +9,7 @@ namespace Pilot.Commands;
 public static class NodeLabelsWire
 {
     /// <summary>The wire that first takes <see cref="Verbs.LabelNode"/> and <see cref="Verbs.TaintNode"/>.</summary>
-    public const int MinWire = 44;
+    public const int MinWire = 46;
 
     /// <summary>Why <paramref name="node"/> cannot take label-node or taint-node, or null when it can.</summary>
     public static string? WireProblem(NodeInfo node) =>

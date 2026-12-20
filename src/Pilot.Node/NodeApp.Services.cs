@@ -70,6 +70,7 @@ public static partial class NodeApp
                         Designs = () => services.GetRequiredService<Pilot.Node.Designs.DesignStore>().List(),
                         TokensByFlight = () => services.GetRequiredService<SpendLedger>().TokensByFlight(),
                         Archive = new FlightArchive(options.DataFolder) { Error = logWriter },
+                        JobRecords = new JobRecords(options.DataFolder) { Error = logWriter },
                     };
                     state.KeepReadingsIn(new FiveHourReadingsFile(FiveHourReadingsFile.FileIn(options.DataFolder)) { Error = logWriter }); // the 5-hour readings survive a restart (#1459)
                     // A card about to ring goes to the brain first (PIL855); resolved at the first ring, as the brain needs the watchtower, which needs this state.
@@ -100,8 +101,7 @@ public static partial class NodeApp
     private static void AddSessionBooks(WebApplicationBuilder builder, NodeOptions options)
     {
         builder.Services.AddSingleton<IClaudeAgents, ClaudeCliAgents>();
-        var relayFolder = RelayFolder(options);
-        builder.Services.AddSingleton(SessionTrackerOptions.FromEnvironment() with { HiddenFolders = [relayFolder] });
+        builder.Services.AddSingleton(SessionTrackerOptions.FromEnvironment() with { HiddenFolders = [.. Pilot.Node.Sessions.NodeFolders.Hidden(options.DataFolder)] });
         builder.Services.AddSingleton(_ => new ReportBook(ReportBook.FileIn(options.DataFolder)));
         builder.Services.AddSingleton(services => new HookBook { Reports = services.GetRequiredService<ReportBook>() });
         builder.Services.AddSingleton(services => new TranscriptBook(services.GetRequiredService<SessionTrackerOptions>().Profile));
@@ -192,6 +192,7 @@ public static partial class NodeApp
             services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>())
         {
             ScratchDays = () => services.GetRequiredService<RoleModels>().ScratchDays,
+            JobLogsFolder = Path.Combine(options.DataFolder, "jobs"),
             McpSessionsFolder = Path.Combine(options.DataFolder, SessionMcpConfig.SessionsFolder), PruneMcpStreams = names => services.GetRequiredService<McpHttp>().PruneStreams(names),
             LastMaintenance = () => services.GetRequiredService<IdleMaintenance>().Last,
             DiskAlertGb = () => services.GetRequiredService<RoleModels>().DiskAlertGb,
@@ -297,7 +298,7 @@ public static partial class NodeApp
             Error = logWriter,
             Account = () => services.GetRequiredService<NodeState>().Usage()?.Account?.Email,
         });
-        builder.Services.AddSingleton(_ => new SpendLedger(SpendLedger.FileIn(options.DataFolder)) { Error = logWriter });
+        builder.Services.AddSingleton(sp => new SpendLedger(SpendLedger.FileIn(options.DataFolder), sp.GetRequiredService<TimeProvider>()) { Error = logWriter });
         builder.Services.AddSingleton(services => new ClaudeWorkerLauncher(services.GetRequiredService<ClaudeTrust>(), services.GetRequiredService<StartOptionsBook>(),
             services.GetRequiredService<SessionLedger>(), options, services.GetRequiredService<SendTimings>(), ClaudeWorkerLauncher.BriefFolderIn(options.DataFolder),
             services.GetRequiredService<ClaudeJobRemoval>(), services.GetRequiredService<McpHttp>(), () => services.GetRequiredService<RoleModels>().McpTransport));
@@ -626,6 +627,7 @@ public static partial class NodeApp
                 Archived = () => services.GetRequiredService<NodeRowPublisher>().Tick(),
                 Error = services.GetRequiredService<LogWriter>(),
             });
+            AddJobRetention(builder, options);
             // Branches of flights that landed before the node deleted them at landing go in small batches, off the start path (PIL1101).
             builder.Services.AddHostedService(services => new LandedBranchSweep(services.GetRequiredService<NodeState>(), new LandedBranches(services.GetRequiredService<Planes>().Git), services.GetService<IGitHub>(), services.GetRequiredService<TimeProvider>())
             {
@@ -699,7 +701,7 @@ public static partial class NodeApp
     private static void AddSummaries(WebApplicationBuilder builder, NodeOptions options, LogWriter logWriter)
     {
         // Every summary is the one-off no-tools call of the summary model, never an ask of the watchtower, whose context it filled (#1412).
-        builder.Services.AddSingleton<ISummaryModel>(services => new ClaudeSummaryModel(Path.Combine(options.DataFolder, "summary"), services.GetRequiredService<RoleModels>()));
+        builder.Services.AddSingleton<ISummaryModel>(services => new ClaudeSummaryModel(Pilot.Node.Sessions.NodeFolders.Summary(options.DataFolder), services.GetRequiredService<RoleModels>()));
         builder.Services.AddSingleton(services => new Summaries(services.GetRequiredService<NodeState>(), services.GetRequiredService<ISummaryModel>(), services.GetRequiredService<TimeProvider>())
         {
             Machine = options.Machine,
@@ -719,7 +721,7 @@ public static partial class NodeApp
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<SummaryFollower>());
         // A flight's doing line (pilot #1854): Haiku writes it from what the node holds, and the follower keeps it current within doing-lines-per-hour.
-        builder.Services.AddSingleton<IDoingModel>(_ => new ClaudeDoingModel(Path.Combine(options.DataFolder, "doing")));
+        builder.Services.AddSingleton<IDoingModel>(_ => new ClaudeDoingModel(Pilot.Node.Sessions.NodeFolders.Doing(options.DataFolder)));
         builder.Services.AddSingleton(services => new DoingLines(services.GetRequiredService<NodeState>(), services.GetRequiredService<IDoingModel>(), services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<SpendLedger>(), id => services.GetRequiredService<TranscriptBook>().Read(id, -1)?.Entries));
         builder.Services.AddSingleton(services => new DoingFollower(services.GetRequiredService<NodeState>(), services.GetRequiredService<DoingLines>(), services.GetRequiredService<TimeProvider>())
@@ -831,6 +833,8 @@ public static partial class NodeApp
             // A session that ends on its own takes its queued jobs off the queue (#327).
             DropJobs = (owners, why) => services.GetRequiredService<JobRunner>().DropQueuedOf(owners, why),
             IsBeingReplaced = id => services.GetRequiredService<LegCommander>().IsBeingReplaced(id),
+            // What the node keeps for a session alone goes when its row ends or is forgotten (#2038).
+            SessionGone = SessionGoneOf(services.GetRequiredService<TranscriptBook>(), services.GetRequiredService<McpHttp>()),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<SessionTracker>());
         // The relay's throwaway session runs in a folder of the node's own, as v1's runs in its state folder.
@@ -843,5 +847,5 @@ public static partial class NodeApp
     }
 
     /// <summary>The relay's throwaway session runs in this folder of the node's own, as v1's runs in its state folder.</summary>
-    private static string RelayFolder(NodeOptions options) => Path.Combine(options.DataFolder, "relay");
+    private static string RelayFolder(NodeOptions options) => Pilot.Node.Sessions.NodeFolders.Relay(options.DataFolder);
 }

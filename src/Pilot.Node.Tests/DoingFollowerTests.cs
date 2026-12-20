@@ -68,13 +68,14 @@ public sealed class DoingFollowerTests
     private readonly GatedModel _model = new();
     private readonly DoingLines _lines;
     private readonly DoingFollower _follower;
-    private readonly SpendLedger _ledger = new();
+    private readonly SpendLedger _ledger;
     private List<TranscriptEntry> _talk = [Say(0, "Reading the code")];
     private int _perHour = 20;
     private bool _held;
 
     public DoingFollowerTests()
     {
+        _ledger = new SpendLedger(null, _time);
         _state = new NodeState(new InMemoryJournal(), _time);
         _lines = new DoingLines(_state, _model, _time, _ledger, _ => _talk);
         _follower = new DoingFollower(_state, _lines, _time) { PerHour = () => _perHour, Held = () => _held };

@@ -173,6 +173,18 @@ public sealed partial class RoleModels
         }
     }
 
+    /// <summary>How long an ended job stays in the live state (<see cref="NodeSettings.ForgetEndedAfterKey"/>); the default unless set, null when off.</summary>
+    public TimeSpan? ForgetEndedAfter
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _settings.ForgetEndedAfter is { } set ? (set == TimeSpan.Zero ? null : set) : NodeSettings.DefaultForgetEndedAfter;
+            }
+        }
+    }
+
     /// <summary>How often the idle-time disk sweep runs (<see cref="NodeSettings.MaintenanceEveryKey"/>); 24 hours unless set, null when off.</summary>
     public TimeSpan? MaintenanceEvery
     {

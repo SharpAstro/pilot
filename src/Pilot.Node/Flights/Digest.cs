@@ -314,7 +314,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         AddList(lines, "Escalated", escalated.Select(d => $"{d.Subject}: {d.Reason}").ToList());
         if (Ledger is { } ledger)
         {
-            var spent = ledger.Entries().Where(e => e.Role == "investigator" && e.At > since && e.At <= now).ToList();
+            var spent = ledger.Since(since).Where(e => e.Role == "investigator" && e.At > since && e.At <= now).ToList();
             lines.Add(spent.Count == 0
                 ? "  Investigator spend: none."
                 : $"  Investigator spend: {spent.Sum(e => e.Tokens):N0} tokens in {spent.Select(e => e.Session).Distinct().Count()} runs (the ledger prices no cost).");

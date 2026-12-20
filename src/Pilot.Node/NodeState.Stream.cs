@@ -173,7 +173,7 @@ public sealed partial class NodeState
         {
             _sessionsNewestFirst = null;
         }
-        else if (delta is JobAddedEvent or JobChangedEvent)
+        else if (delta is JobAddedEvent or JobChangedEvent or JobsRemovedEvent)
         {
             _jobsNewestFirst = null;
             _localJobsNewestFirst = null;
@@ -249,9 +249,20 @@ public sealed partial class NodeState
                 break;
             case JobAddedEvent added:
                 _jobs[added.Job.Id] = added.Job;
+                _jobHighWater = Math.Max(_jobHighWater, JobNumber(added.Job.Id));
                 break;
             case JobChangedEvent changed:
                 _jobs[changed.Job.Id] = changed.Job;
+                break;
+            case CardsRemovedEvent cardsGone:
+                ApplyCardsRemoved(cardsGone);
+                break;
+            case JobsRemovedEvent gone:
+                foreach (var id in gone.Ids)
+                {
+                    _jobs.Remove(id);
+                }
+                _jobHighWater = Math.Max(_jobHighWater, Math.Max(gone.HighestJobNumber ?? 0, gone.Ids.Select(JobNumber).DefaultIfEmpty(0).Max()));
                 break;
             case MergeAddedEvent added:
                 _merges[added.Merge.Flight] = added.Merge;
@@ -311,6 +322,12 @@ public sealed partial class NodeState
         {
             _legs[(leg.Flight, leg.Name)] = leg;
         }
+        // The marks of cards taken out of the state (#2038) come first: the live cards only raise them.
+        _nodeWideMax = Math.Max(_nodeWideMax, snapshot.CardHighWater ?? 0);
+        foreach (var (code, number) in snapshot.FlightCardHighWater ?? [])
+        {
+            _flightMax[code] = Math.Max(_flightMax.GetValueOrDefault(code), number);
+        }
         foreach (var card in snapshot.Cards ?? [])
         {
             // A card an older node wrote has no summary: it gets one from the same table, unless that table only describes its kind.
@@ -323,9 +340,11 @@ public sealed partial class NodeState
         _pullRequests = snapshot.PullRequests;
         _repos = snapshot.Repos;
         _node = snapshot.Node;
+        _jobHighWater = snapshot.JobHighWater ?? 0;
         foreach (var job in snapshot.Jobs ?? [])
         {
             _jobs[job.Id] = job;
+            _jobHighWater = Math.Max(_jobHighWater, JobNumber(job.Id));
         }
         foreach (var merge in snapshot.Merges ?? [])
         {
@@ -361,6 +380,9 @@ public sealed partial class NodeState
         Seq = _seq,
         At = _time.GetUtcNow(),
         Stream = Stream,
+        JobHighWater = _jobHighWater,
+        CardHighWater = _nodeWideMax,
+        FlightCardHighWater = _flightMax.Count == 0 ? null : new Dictionary<string, int>(_flightMax, StringComparer.OrdinalIgnoreCase),
         Sessions = sessionKept is null ? [.. _sessions.Values] : [.. _sessions.Values.Where(sessionKept)],
         Notes = [.. _notes],
         Flights = WithTokens([.. _flights.Values]),

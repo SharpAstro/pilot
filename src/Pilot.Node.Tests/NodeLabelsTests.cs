@@ -233,9 +233,9 @@ public sealed class NodeLabelsTests : IDisposable
     [Fact]
     public void PilotNodesPrintsALabelsLineAndATaintsLineOrNone()
     {
-        NodeTargets.LabelLines(new NodeInfo { WireVersion = 44, DataFolder = "d", SocketPath = "s", Stream = "x", ProcessId = 1, StartedAt = default, Version = "1", MachineName = "m", Labels = ["gpu=rtx4090", "os=windows"], Taints = ["gpu-training=true:NoSchedule"] })
+        NodeTargets.LabelLines(new NodeInfo { WireVersion = 46, DataFolder = "d", SocketPath = "s", Stream = "x", ProcessId = 1, StartedAt = default, Version = "1", MachineName = "m", Labels = ["gpu=rtx4090", "os=windows"], Taints = ["gpu-training=true:NoSchedule"] })
             .ShouldBe(["labels: gpu=rtx4090 os=windows", "taints: gpu-training=true:NoSchedule"]);
-        NodeTargets.LabelLines(new NodeInfo { WireVersion = 44, DataFolder = "d", SocketPath = "s", Stream = "x", ProcessId = 1, StartedAt = default, Version = "1", MachineName = "m", Labels = [], Taints = [] })
+        NodeTargets.LabelLines(new NodeInfo { WireVersion = 46, DataFolder = "d", SocketPath = "s", Stream = "x", ProcessId = 1, StartedAt = default, Version = "1", MachineName = "m", Labels = [], Taints = [] })
             .ShouldBe(["labels: none", "taints: none"]);
         NodeTargets.LabelLines(new NodeInfo { WireVersion = 43, DataFolder = "d", SocketPath = "s", Stream = "x", ProcessId = 1, StartedAt = default, Version = "1", MachineName = "m" })
             .ShouldBe(["labels: not said (an older node)", "taints: not said (an older node)"]);
@@ -246,6 +246,6 @@ public sealed class NodeLabelsTests : IDisposable
     public void AnOlderWireIsRefusedInWords()
     {
         NodeLabelsWire.WireProblem(new NodeInfo { WireVersion = 43, DataFolder = "d", SocketPath = "s", Stream = "x", ProcessId = 1, StartedAt = default, Version = "1", MachineName = "m" })
-            .ShouldNotBeNull().ShouldContain("44");
+            .ShouldNotBeNull().ShouldContain("46");
     }
 }

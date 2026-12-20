@@ -17,10 +17,14 @@ public sealed class DigestAutopilotTests
 
     private readonly ManualTime _time = new(Start);
     private readonly NodeState _state;
-    private readonly SpendLedger _ledger = new();
+    private readonly SpendLedger _ledger;
     private bool _on = true;
 
-    public DigestAutopilotTests() => _state = new NodeState(new InMemoryJournal(), _time);
+    public DigestAutopilotTests()
+    {
+        _state = new NodeState(new InMemoryJournal(), _time);
+        _ledger = new SpendLedger(null, _time);
+    }
 
     private string Detail(int maxLines = 15) =>
         new Digest(_state, _time) { Autopilot = () => _on, Ledger = _ledger, MaxLines = maxLines }.Compose(Start.AddHours(-12), Start.AddHours(1)).Detail;

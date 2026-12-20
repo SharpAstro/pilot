@@ -94,16 +94,25 @@ public sealed partial class SpendLedger
         {
             return null;
         }
-        SpendEntry[] all;
+        // Only the window's messages are copied; a session's earliest message (which may have left the memory) comes from the per-session sums.
+        SpendEntry[] inside;
         WasteMark[] marks;
+        Dictionary<string, SessionHead> heads;
         lock (_lock)
         {
-            all = [.. _entries.Values];
+            inside = [.. _entries.Values.Where(e => e.At >= from && e.At < to)];
             marks = [.. _marks];
+            heads = [];
+            foreach (var session in inside.Select(e => e.Session).Distinct(StringComparer.Ordinal))
+            {
+                if (_sessionSums.TryGetValue(session, out var sum))
+                {
+                    heads[session] = new SessionHead(sum.HeadName, sum.HeadRole, sum.HeadFlight, sum.HeadLeg, sum.HeadRound, sum.FirstAt);
+                }
+            }
         }
-        var windowTwentieths = all.Where(e => e.At >= from && e.At < to).Sum(e => e.Usage.WeightedTwentieths);
-        var rows = SpendWaste.Classify(all, marks)
-            .Where(w => w.Entry.At >= from && w.Entry.At < to)
+        var windowTwentieths = inside.Sum(e => e.Usage.WeightedTwentieths);
+        var rows = SpendWaste.Classify(inside, marks, session => heads.TryGetValue(session, out var head) ? head : null)
             .GroupBy(w => (w.Kind, w.Reason, w.Entry.Flight, w.Entry.Leg, w.Entry.Role, w.Entry.Model))
             .Select(g => (g.Key, Count: g.LongCount(), Tokens: g.Sum(w => w.Entry.Tokens), Twentieths: g.Sum(w => w.Entry.Usage.WeightedTwentieths)))
             .OrderByDescending(g => g.Twentieths).ThenBy(g => g.Key.Kind, StringComparer.Ordinal).ThenBy(g => g.Key.Reason, StringComparer.Ordinal)
@@ -153,6 +162,9 @@ public sealed partial class SpendLedger
             : null;
 }
 
+/// <summary>What a session's earliest message said it was, and when it came: what the waste rules judge the whole session by.</summary>
+public sealed record SessionHead(string? Name, string Role, string? Flight, string? Leg, int Round, DateTimeOffset First);
+
 /// <summary>One ledger entry the rules call waste, and under which kind and reason.</summary>
 public sealed record WasteEntry(SpendEntry Entry, string Kind, string Reason);
 
@@ -163,13 +175,22 @@ public static class SpendWaste
     private static readonly TimeSpan Lead = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan Slack = TimeSpan.FromMinutes(2);
 
-    public static IReadOnlyList<WasteEntry> Classify(IReadOnlyList<SpendEntry> entries, IReadOnlyList<WasteMark> marks)
+    /// <summary>The rules over <paramref name="entries"/> alone: a session's head and first time are those of its earliest message in the list.</summary>
+    public static IReadOnlyList<WasteEntry> Classify(IReadOnlyList<SpendEntry> entries, IReadOnlyList<WasteMark> marks) =>
+        Classify(entries, marks, _ => null);
+
+    /// <summary>
+    /// The rules over <paramref name="entries"/>; <paramref name="headOf"/> says what a session's earliest message was when the ledger kept it past the
+    /// list (a session whose first message left the window), else null and the earliest in the list stands in.
+    /// </summary>
+    public static IReadOnlyList<WasteEntry> Classify(IReadOnlyList<SpendEntry> entries, IReadOnlyList<WasteMark> marks, Func<string, SessionHead?> headOf)
     {
         var result = new List<WasteEntry>();
         foreach (var session in entries.GroupBy(e => e.Session, StringComparer.Ordinal))
         {
-            var first = session.Min(e => e.At);
-            if (Of(session.First(), first, session.Key, marks) is not var (kind, reason))
+            var earliest = session.OrderBy(e => e.At).First();
+            var head = headOf(session.Key) ?? new SessionHead(earliest.Name, earliest.Role, earliest.Flight, earliest.Leg, earliest.Round, earliest.At);
+            if (Of(head, session.Key, marks) is not var (kind, reason))
             {
                 continue;
             }
@@ -178,8 +199,9 @@ public static class SpendWaste
         return result;
     }
 
-    private static (string Kind, string Reason)? Of(SpendEntry head, DateTimeOffset first, string session, IReadOnlyList<WasteMark> marks)
+    private static (string Kind, string Reason)? Of(SessionHead head, string session, IReadOnlyList<WasteMark> marks)
     {
+        var first = head.First;
         // A start that failed again. A mark that names the session the failed start made (#533) counts that session only, and one that
         // names none (empty: no session came up) counts nothing, so another session of the same name is never taken for it. A mark from
         // before marks named it (null) is read by its time: the session of that name began within the half hour before the failure was

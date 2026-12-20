@@ -248,7 +248,7 @@ public sealed class DoingLines(NodeState state, IDoingModel model, TimeProvider 
 
     /// <summary>The calls for a doing line the ledger booked after <paramref name="from"/>, the refused answers too; a call that failed with no answer is not booked. Empty with no ledger.</summary>
     public IReadOnlyList<(string Flight, DateTimeOffset At)> CallsSince(DateTimeOffset from) =>
-        [.. (ledger?.Entries() ?? []).Where(e => e.At > from && e.Flight is not null && e.Session.StartsWith(BookedAs, StringComparison.Ordinal)).Select(e => (e.Flight ?? "", e.At))];
+        [.. (ledger?.Since(from) ?? []).Where(e => e.At > from && e.Flight is not null && e.Session.StartsWith(BookedAs, StringComparison.Ordinal)).Select(e => (e.Flight ?? "", e.At))];
 
     private void Book(string flight, SummaryAnswer answer)
     {

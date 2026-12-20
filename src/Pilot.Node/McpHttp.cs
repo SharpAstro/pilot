@@ -492,6 +492,35 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
     }
 
     /// <summary>
+    /// Drops the servers of sessions whose row ended, failed or is gone (called as the tracker sees a row end or go, and at each
+    /// <see cref="SessionFor"/>). The subscription store keeps a name's subscriptions while a row of the name lives, so a resumed
+    /// session gets them back; a name with no row left is forgotten. A call from a session after its server went makes a new one.
+    /// </summary>
+    public void Sweep()
+    {
+        var live = state.Sessions().Where(s => s.State is not (SessionState.Ended or SessionState.Failed)).ToList();
+        var all = state.Sessions();
+        foreach (var key in _sessions.Keys)
+        {
+            var running = live.Any(s => s.Name == key.Name && s.SessionId == key.Id);
+            if (!running && (key.Id is not null || live.Any(s => s.Name == key.Name)))
+            {
+                _sessions.TryRemove(key, out _);
+                if (!all.Any(s => s.Name == key.Name))
+                {
+                    _store.Forget(key.Name);
+                }
+            }
+        }
+    }
+
+    /// <summary>How many servers are held now (a test reads it).</summary>
+    internal int ServerCount => _sessions.Count;
+
+    /// <summary>Whether a server is held for the session id (a test reads it).</summary>
+    internal bool HoldsServerOf(string sessionId) => _sessions.Keys.Any(k => k.Id == sessionId);
+
+    /// <summary>
     /// The server for the session named <paramref name="name"/>, in its folder and as its id, as the node knows them now. A token
     /// proves a name, not a session: after a rename, or while two sessions share a name, the newest row of the name answers, and a
     /// name with no row runs from the data folder with no session id (a renamed session loses its plane).
@@ -499,19 +528,8 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
     internal McpEndpointSession SessionFor(string name)
     {
         var session = state.Sessions().Where(s => s.Name == name).OrderBy(s => s.Archived).ThenByDescending(s => s.StartedAt).FirstOrDefault();
-        // A session that ended (its row gone, or another now answering to the name) leaves no server behind.
-        var live = state.Sessions();
-        foreach (var key in _sessions.Keys)
-        {
-            if (!live.Any(s => s.Name == key.Name && s.SessionId == key.Id) && (key.Id is not null || live.Any(s => s.Name == key.Name)))
-            {
-                _sessions.TryRemove(key, out _);
-                if (!live.Any(s => s.Name == key.Name))
-                {
-                    _store.Forget(key.Name);
-                }
-            }
-        }
+        // A session that is gone leaves no server behind: its row ended, failed or was removed, or another now answers to its name.
+        Sweep();
         // A PR's fixer or reviewer works in its review's worktree (pilot #1933), whatever its row's Cwd reads: Claude Code records the main checkout for a
         // 'claude --bg -w' start, and a second fixer round under the same name asks before its own row exists. The worktree wins over the row, and a
         // server made earlier with another folder is moved to it, not kept.

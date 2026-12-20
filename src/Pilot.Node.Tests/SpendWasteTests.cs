@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Sessions;
+using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -21,7 +22,7 @@ public sealed class SpendWasteTests
 
     private static SpendLedger Seeded()
     {
-        var ledger = new SpendLedger();
+        var ledger = new SpendLedger(null, new ManualTime(Noon));
         // round: PIL1/a went round a second time on the review's findings
         Spend(ledger, "s-round", "du1-pil1-a", "PIL1", "a", "worker", 2, Noon.AddHours(-6), 500);
         ledger.Mark(new WasteMark(WasteKinds.Round, "PIL1", "a", null, null, 2, WasteReasons.Findings, Noon.AddHours(-6)));
@@ -77,7 +78,7 @@ public sealed class SpendWasteTests
     [Fact]
     public void SpendThatIsNotWasteIsNotListed()
     {
-        var ledger = new SpendLedger();
+        var ledger = new SpendLedger(null, new ManualTime(Noon));
         Spend(ledger, "w", "du1-pil6-a", "PIL6", "a", "worker", 0, Noon.AddHours(-2), 2_000);
         Spend(ledger, "r", "du1-pil6-review", "PIL6", null, "reviewer", 0, Noon.AddHours(-1), 700);
         Spend(ledger, "p", "du1-pil6-plan", "PIL6", null, "planner", 0, Noon.AddHours(-3), 100);
@@ -95,7 +96,7 @@ public sealed class SpendWasteTests
     [Fact]
     public void AFailureSoonAfterAnotherCountsOnlyTheSessionBegunSinceTheOneBefore()
     {
-        var ledger = new SpendLedger();
+        var ledger = new SpendLedger(null, new ManualTime(Noon));
         // Two failures ten minutes apart: the first attempt's session began inside the second's half hour but before the first failure.
         Spend(ledger, "try1", "du1-pil5-a", "PIL5", "a", "worker", 0, Noon.AddMinutes(-12), 1_000);
         Spend(ledger, "try2", "du1-pil5-a", "PIL5", "a", "worker", 0, Noon.AddMinutes(-1), 100);
@@ -109,7 +110,7 @@ public sealed class SpendWasteTests
     public void AFailureThatNamesItsSessionCountsThatSessionAndNotAnotherOfTheSameName()
     {
         // #533: an unrelated session of the same worker name begun inside the second failure's half hour is not the failed start's.
-        var ledger = new SpendLedger();
+        var ledger = new SpendLedger(null, new ManualTime(Noon));
         Spend(ledger, "try1", "du1-pil5-a", "PIL5", "a", "worker", 0, Noon.AddMinutes(-40), 1_000);
         Spend(ledger, "other", "du1-pil5-a", "PIL5", "a", "worker", 0, Noon.AddMinutes(-20), 300);
         Spend(ledger, "try2", "du1-pil5-a", "PIL5", "a", "worker", 0, Noon.AddMinutes(-1), 100);
@@ -123,7 +124,7 @@ public sealed class SpendWasteTests
     public void AFailureWhoseStartMadeNoSessionCountsNothing()
     {
         // A start refused before any session came up (an empty session) spent nothing, and no session of the name is taken for it.
-        var ledger = new SpendLedger();
+        var ledger = new SpendLedger(null, new ManualTime(Noon));
         Spend(ledger, "try1", "du1-pil5-a", "PIL5", "a", "worker", 0, Noon.AddMinutes(-12), 1_000);
         Spend(ledger, "other", "du1-pil5-a", "PIL5", "a", "worker", 0, Noon.AddMinutes(-1), 100);
         ledger.Mark(new WasteMark(WasteKinds.FailedStart, "PIL5", null, "du1-pil5-a", "", 0, "claude refused the start", Noon.AddMinutes(-10)));
@@ -146,7 +147,7 @@ public sealed class SpendWasteTests
     [Fact]
     public void RoundsAreSplitByReasonAndTheFirstRoundIsNotWaste()
     {
-        var ledger = new SpendLedger();
+        var ledger = new SpendLedger(null, new ManualTime(Noon));
         Spend(ledger, "first", "du1-pil1-a", "PIL1", "a", "worker", 0, Noon.AddHours(-5), 900);
         Spend(ledger, "second", "du1-pil1-a", "PIL1", "a", "worker", 1, Noon.AddHours(-4), 100);
         Spend(ledger, "third", "du1-pil1-a", "PIL1", "a", "worker", 2, Noon.AddHours(-3), 200);
@@ -164,16 +165,16 @@ public sealed class SpendWasteTests
         try
         {
             var file = SpendLedger.FileIn(folder);
-            var ledger = new SpendLedger(file);
+            var ledger = new SpendLedger(file, new ManualTime(Noon));
             Spend(ledger, "old", "du1-pil1-a", "PIL1", "a", "worker", 1, Noon.AddDays(-2), 500);
             Spend(ledger, "now", "du1-pil1-b", "PIL1", "b", "worker", 1, Noon.AddHours(-1), 100);
             ledger.Mark(new WasteMark(WasteKinds.Round, "PIL1", "a", null, null, 1, WasteReasons.Findings, Noon.AddDays(-2)));
             ledger.Mark(new WasteMark(WasteKinds.Round, "PIL1", "b", null, null, 1, WasteReasons.Nits, Noon.AddHours(-1)));
 
-            var restarted = new SpendLedger(file);
+            var restarted = new SpendLedger(file, new ManualTime(Noon));
 
             restarted.Marks().Count.ShouldBe(2);
-            restarted.Entries().Count.ShouldBe(2);
+            restarted.Since(DateTimeOffset.MinValue).Count.ShouldBe(2);
             Waste(restarted).Rows.Select(r => (r.Leg, r.Reason, r.Tokens)).ShouldBe([("b", "nits", 100L)]);
             restarted.Waste("fortnight", Noon, TimeZoneInfo.Utc, null).ShouldBeNull();
         }
