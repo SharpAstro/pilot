@@ -1,0 +1,314 @@
+using System.Diagnostics;
+using DIR.Lib;
+using Pilot.Contracts;
+using Pilot.Ui;
+using SharpAstro.Png;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Gui.Tests;
+
+/// <summary>
+/// #260 (leg planned-drag): a flight dragged by its grip in the banded Planned list. A press on the grip lifts it, a move draws the insertion line and says
+/// what a drop does (no row moves), and a release sends one flight-order to the flight's node with the band's level and the nearest flight of its own node.
+/// CPU-rendered from a sample snapshot; captures go to PILOT_TEST_CAPTURE or a job's artifacts, never the plane.
+/// </summary>
+public sealed class PlannedDragTests
+{
+    private static readonly NodeMark Se1 = HomeQueueCaptureTests.Se1;
+    private static readonly NodeMark De1 = HomeQueueCaptureTests.De1;
+
+    // URGENT1 (0) | HIGHQUEUED (1) HIGHPLACED (2) HIGHOLD (3) | MED1 (4)
+    private static readonly string[] Order = ["URGENT1", "HIGHQUEUED", "HIGHPLACED", "HIGHOLD", "MED1"];
+
+    private static ClickableRegion RowOf(PlannedOrderTests.Page page, int index) =>
+        page.Regions().First(r => r is { Result: HitResult.ListItemHit { ListId: "flights" } hit } && hit.Index == index);
+
+    private static ClickableRegion HeaderOf(PlannedOrderTests.Page page, int firstRow) =>
+        page.Regions().First(r => r is { Result: HitResult.ButtonHit hit } && hit.Action == FlightsView<RgbaImage>.BandHit + firstRow);
+
+    private static ClickableRegion? GripOf(PlannedOrderTests.Page page, string code) =>
+        page.Regions().Where(r => r is { Result: HitResult.ButtonHit hit } && hit.Action.StartsWith("flights:drag:" + code + "|", StringComparison.Ordinal)).Select(r => (ClickableRegion?)r).FirstOrDefault();
+
+    private static PointerPress PressOn(ClickableRegion grip, MouseButton button = MouseButton.Left) =>
+        new(grip.X + grip.Width / 2f, grip.Y + grip.Height / 2f, button, InputModifier.None, 1);
+
+    private static PointerMove At(float x, float y) => new(x, y, MouseButton.Left, InputModifier.None);
+
+    // The x of a pointer inside the list; the y of a row's upper or lower half, or of a header's.
+    private const float ListX = 400f;
+    private static float Upper(ClickableRegion r) => r.Y + 3f;
+    private static float Lower(ClickableRegion r) => r.Y + r.Height - 3f;
+
+    private static DragCapture Lift(PlannedOrderTests.Page page, string code)
+    {
+        var grip = GripOf(page, code) ?? throw new InvalidOperationException("no grip on " + code);
+        return grip.OnPress.ShouldNotBeNull()(PressOn(grip)).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void ALeftPressOnTheGripLiftsTheFlightAndOtherButtonsLiftNothing()
+    {
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen());
+        var grip = GripOf(page, "HIGHPLACED").ShouldNotBeNull();
+        grip.OnPress.ShouldNotBeNull()(PressOn(grip, MouseButton.Right)).ShouldBeNull();
+        page.View.Dragging.ShouldBeNull();
+
+        grip.OnPress.ShouldNotBeNull()(PressOn(grip)).ShouldNotBeNull();
+        page.View.Dragging.ShouldBe("HIGHPLACED|");
+        page.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AMoveOverAGapDrawsTheInsertionLineAndSaysWhatADropDoesWhileNoRowMoves()
+    {
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen());
+        var before = Enumerable.Range(0, 5).Select(i => RowOf(page, i).Y).ToArray();
+        var capture = Lift(page, "HIGHOLD");
+
+        capture.Move(At(ListX, Lower(RowOf(page, 1))));
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: High, after HIGHQUEUED");
+        page.Draw();
+        page.Texts().Select(t => t.Text).ShouldContain("Drop: High, after HIGHQUEUED");
+        Enumerable.Range(0, 5).Select(i => RowOf(page, i).Y).ShouldBe(before);
+        page.Sent.ShouldBeEmpty();
+        // The line is drawn on the edge of the row under the gap, in the ink the contrast test measures.
+        Pixel(page, 700, RowOf(page, 2).Y + 1f).ShouldBe(FlightsView<RgbaImage>.GapInk(Palette.Standard));
+    }
+
+    private static RGBAColor32 Pixel(PlannedOrderTests.Page page, int x, float y)
+    {
+        var pixels = page.Renderer.Surface.Pixels;
+        var at = ((int)y * (int)page.Width + x) * 4;
+        return new RGBAColor32(pixels[at], pixels[at + 1], pixels[at + 2], 0xff);
+    }
+
+    public static TheoryData<string, string, string, string[]> Gaps => new()
+    {
+        // between two rows of a band: after the upper
+        { "HIGHOLD", "lower:1", "none", ["high", "after", "HIGHQUEUED"] },
+        // just under a band header: before its first row
+        { "HIGHOLD", "upper:1", "none", ["high", "before", "HIGHQUEUED"] },
+        // just above a header: after the last row of the band above
+        { "MED1", "lower:3", "none", ["high", "after", "HIGHOLD"] },
+        { "MED1", "headerUpper:4", "none", ["high", "after", "HIGHOLD"] },
+        { "MED1", "headerLower:1", "none", ["high", "before", "HIGHQUEUED"] },
+        // a band with none of the flight's node: the level alone
+        { "HIGHQUEUED", "lower:0", "urgent-de1", ["urgent"] },
+        // a merged list: the nearest flight of its own node (HIGHPLACED is DE1's)
+        { "MED1", "lower:1", "merged", ["high", "after", "HIGHQUEUED"] },
+        { "MED1", "lower:2", "merged", ["high", "before", "HIGHOLD"] },
+    };
+
+    [Theory]
+    [MemberData(nameof(Gaps))]
+    public void AReleaseSendsOneFlightOrderWithTheBandsLevelAndTheRightNeighbour(string dragged, string gap, string nodes, string[] args)
+    {
+        var screen = nodes switch
+        {
+            "urgent-de1" => PlannedOrderTests.Screen(mark: (l, _) => l with { Node = l.Code == "URGENT1" ? De1 : Se1 }),
+            "merged" => PlannedOrderTests.Screen(mark: (l, _) => l with { Node = l.Code == "HIGHPLACED" ? De1 : Se1 }),
+            _ => PlannedOrderTests.Screen(),
+        };
+        using var page = PlannedOrderTests.Open(screen);
+        var capture = Lift(page, dragged);
+        var (kind, index) = (gap.Split(':')[0], int.Parse(gap.Split(':')[1], System.Globalization.CultureInfo.InvariantCulture));
+        var y = kind switch
+        {
+            "upper" => Upper(RowOf(page, index)),
+            "lower" => Lower(RowOf(page, index)),
+            "headerUpper" => Upper(HeaderOf(page, index)),
+            _ => Lower(HeaderOf(page, index)),
+        };
+        capture.Move(At(ListX, y));
+        capture.Release(At(ListX, y));
+
+        var sent = page.Sent.Single();
+        (sent.Verb, sent.Target).ShouldBe((Verbs.FlightOrder, Verbs.FlightTarget(dragged)));
+        sent.Args.ShouldBe(args);
+        if (nodes != "none")
+        {
+            sent.Node.ShouldBe(Se1);
+        }
+        page.View.Dragging.ShouldBeNull();
+        page.View.Drop.ShouldBeNull();
+        page.Draw();
+        page.View.Shown.Select(l => l.Code).ShouldBe(Order);
+    }
+
+    [Fact]
+    public void ADropOnItsOwnPlaceOutsideTheListOrAfterARightPressSendsNothing()
+    {
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen());
+        var row = RowOf(page, 2);
+        // Its own place: the gap above it and the gap under it, and the gap under the flight above (the same place).
+        foreach (var y in new[] { Upper(row), Lower(row), Lower(RowOf(page, 1)) })
+        {
+            var capture = Lift(page, "HIGHPLACED");
+            capture.Move(At(ListX, y));
+            page.View.Drop.ShouldNotBeNull().Stays.ShouldBeTrue();
+            page.View.Drop.Words.ShouldBe("Drop: stays where it is");
+            capture.Release(At(ListX, y));
+        }
+        // Outside the list.
+        var outside = Lift(page, "HIGHPLACED");
+        outside.Move(At(5f, 5f));
+        page.View.Drop.ShouldBeNull();
+        outside.Release(At(5f, 5f));
+        page.Sent.ShouldBeEmpty();
+        page.View.Dragging.ShouldBeNull();
+
+        // A right press lifts nothing, so there is no drag to drop.
+        var grip = GripOf(page, "HIGHPLACED").ShouldNotBeNull();
+        grip.OnPress.ShouldNotBeNull()(PressOn(grip, MouseButton.Right)).ShouldBeNull();
+        page.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void TheDragCaptureTakesNoKeysSoEscapeIsNotItsToCancelAndLettingGoOutsideCancels()
+    {
+        // DIR.Lib's DragCapture carries moves and a release only; the cancel of this drag is a release outside the list or on its own place.
+        typeof(DragCapture).GetMethods().Select(m => m.Name).ShouldNotContain("Key");
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen());
+        var capture = Lift(page, "HIGHOLD");
+        capture.Move(At(ListX, Lower(RowOf(page, 1))));
+        capture.Release(At(2f, 2f));
+        page.Sent.ShouldBeEmpty();
+        page.View.Dragging.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ARefusalIsSaidTheRowStaysUntilANewSnapshotMovesItAndTheNodesOwnNodeGetsTheVerb()
+    {
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(mark: (l, _) => l with { Node = Se1 }));
+        page.View.OnAction = a => { page.Sent.Add(a); return Task.FromResult<string?>("HIGHOLD is on hold"); };
+        var answered = new TaskCompletionSource();
+        page.View.Presses.Changed = () => answered.TrySetResult();
+        var capture = Lift(page, "HIGHOLD");
+        var y = Upper(RowOf(page, 1));
+        capture.Move(At(ListX, y));
+        answered = new TaskCompletionSource();
+        capture.Release(At(ListX, y));
+        await answered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        page.Sent.Single().Node.ShouldBe(Se1);
+        var said = page.View.Said.ShouldNotBeNull();
+        said.ShouldContain("refused");
+        said.ShouldContain("HIGHOLD is on hold");
+        page.Draw();
+        page.View.Shown.Select(l => l.Code).ShouldBe(Order);
+
+        // The node's next read puts it first of High: only then does the row move.
+        var moved = PlannedOrderTests.World().Select(f => f.Code == "HIGHOLD" ? f with { QueuePlace = new QueuePlace(IssuePriority.High, -1) } : f).ToArray();
+        page.View.Render(PlannedOrderTests.Screen(moved), new RectF32(0, 0, page.Width, page.Height));
+        page.View.Shown.Select(l => l.Code).ShouldBe(["URGENT1", "HIGHQUEUED", "HIGHOLD", "HIGHPLACED", "MED1"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NoGripUnderInPlayOrEverything(bool everything)
+    {
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(), everything ? PlayChoice.Everything : PlayChoice.InPlay);
+        GripOf(page, "HIGHOLD").ShouldBeNull();
+        page.Regions().Count(r => r is { Result: HitResult.ButtonHit hit } && hit.Action.StartsWith("flights:drag:", StringComparison.Ordinal)).ShouldBe(0);
+    }
+
+    [Fact]
+    public void NoGripWithAColumnSortInAReadOnlyWindowOrOnAStaleRowOrAWatchedNode()
+    {
+        using var sorted = PlannedOrderTests.Open(PlannedOrderTests.Screen());
+        GripOf(sorted, "HIGHOLD").ShouldNotBeNull();
+        sorted.View.Table.RestoreSort(new ListTable.SortState("Flight", Descending: false));
+        GripOf(sorted, "HIGHOLD").ShouldBeNull();
+
+        using var watching = PlannedOrderTests.Open(PlannedOrderTests.Screen(), command: false);
+        GripOf(watching, "HIGHOLD").ShouldBeNull();
+
+        using var stale = PlannedOrderTests.Open(PlannedOrderTests.Screen(mark: (l, _) => l.Code == "HIGHOLD" ? l with { Stale = "SE1 has not answered" } : l));
+        GripOf(stale, "HIGHOLD").ShouldBeNull();
+        GripOf(stale, "HIGHPLACED").ShouldNotBeNull();
+
+        using var watched = PlannedOrderTests.Open(PlannedOrderTests.Screen(mark: (l, _) => l with { Node = De1 }), canSteer: false);
+        GripOf(watched, "HIGHOLD").ShouldBeNull();
+    }
+
+    [Fact]
+    public void ThePointerNearTheListsEdgeScrollsItOnEachMoveAndOnlyThere()
+    {
+        var flights = Enumerable.Range(0, 60).Select(i => PlannedOrderTests.Planned("F" + i.ToString("00", System.Globalization.CultureInfo.InvariantCulture), IssuePriority.High, 100 - i, false)).ToArray();
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(flights), height: 700);
+        var capture = Lift(page, "F00");
+        var viewport = page.View.ListViewport;
+        var start = page.View.ListOffset;
+        capture.Move(At(ListX, viewport.Y + viewport.Height / 2f));
+        page.View.ListOffset.ShouldBe(start);
+        capture.Move(At(ListX, viewport.Y + viewport.Height - 4f));
+        capture.Move(At(ListX, viewport.Y + viewport.Height - 4f));
+        var down = page.View.ListOffset;
+        down.ShouldBeGreaterThan(start);
+        capture.Move(At(ListX, viewport.Y + 4f));
+        page.View.ListOffset.ShouldBeLessThan(down);
+    }
+
+    [Fact]
+    public void TheInsertionLineAndTheWordsHoldTheirContrastOnTheRowsTheyAreDrawnOverInLightAndDark()
+    {
+        foreach (var p in new[] { Palette.Standard, Palette.Night })
+        {
+            var ink = FlightsView<RgbaImage>.GapInk(p);
+            foreach (var ground in new[] { p.Ground, p.RowAltBg, p.RowFocusBg, p.RowHoverBg, p.HeaderBg })
+            {
+                Contrast.Ratio(ink, ground).ShouldBeGreaterThanOrEqualTo(3.0);
+            }
+            Contrast.Ratio(FlightsView<RgbaImage>.BandInk(p), p.HeaderBg).ShouldBeGreaterThanOrEqualTo(4.5);
+        }
+    }
+
+    private static string Folder(string leaf) =>
+        Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } capture ? Directory.CreateDirectory(capture).FullName
+        : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts ? Directory.CreateDirectory(Path.Combine(artifacts, leaf)).FullName
+        : PlannedOrderTests.CaptureFolder.Value;
+
+    [Theory]
+    [InlineData(760, false)]
+    [InlineData(760, true)]
+    [InlineData(1280, false)]
+    [InlineData(1280, true)]
+    public void MidDragDrawsWithNoTextOverTextAndIsCaptured(int width, bool night)
+    {
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(), width: width, night: night);
+        var capture = Lift(page, "HIGHOLD");
+        capture.Move(At(ListX, Lower(RowOf(page, 1))));
+        page.Draw();
+        TextOverlap.Faults(page.Arranged()).Select(f => f.Line).ShouldBeEmpty($"at {width} wide");
+        page.Texts().Select(t => t.Text).ShouldContain("Drop: High, after HIGHQUEUED");
+
+        var path = Path.Combine(Folder("planned-drag"), $"planned-drag-{width}-{(night ? "dark" : "light")}.png");
+        File.WriteAllBytes(path, PngWriter.Encode(page.Renderer.Surface.Pixels, width, 900));
+        TestContext.Current.SendDiagnosticMessage("capture: " + path);
+    }
+
+    [Fact]
+    public void FrameTimeWithSixtyPlannedRowsDuringADragIsRecorded()
+    {
+        var flights = Enumerable.Range(0, 60).Select(i => PlannedOrderTests.Planned("F" + i.ToString("00", System.Globalization.CultureInfo.InvariantCulture),
+            i < 20 ? IssuePriority.High : i < 40 ? IssuePriority.Medium : null, 100 - i, false)).ToArray();
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(flights), height: 900);
+        var capture = Lift(page, "F05");
+        const int frames = 30;
+        var watch = Stopwatch.StartNew();
+        for (var i = 0; i < frames; i++)
+        {
+            var row = RowOf(page, 3 + i % 8);
+            capture.Move(At(ListX, i % 2 == 0 ? Upper(row) : Lower(row)));
+            page.Draw();
+        }
+        watch.Stop();
+        var perFrame = watch.Elapsed.TotalMilliseconds / frames;
+        var line = $"planned drag, 60 rows: {perFrame:F1} ms per move and frame over {frames} frames";
+        TestContext.Current.SendDiagnosticMessage(line);
+        File.WriteAllText(Path.Combine(Folder("planned-drag"), "frame-time.txt"), line);
+        // Loose: a CPU render on a loaded machine; the number is what is recorded.
+        perFrame.ShouldBeLessThan(500d);
+    }
+}

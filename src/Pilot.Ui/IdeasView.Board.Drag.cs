@@ -14,14 +14,13 @@ internal sealed partial class IdeasView<TSurface>
     // milestone asks the node. Letting go anywhere else, or on the section it is in, asks nothing.
     internal DragCapture? BeginDrag(BoardItem item, PointerPress press)
     {
-        if (press.Button != MouseButton.Left || Send is null)
-        {
-            return null;
-        }
-        _dragging = item.Key;
-        _dropOn = null;
-        Changed?.Invoke();
-        return new DragCapture(
+        return RowDrag.Begin(press, Send is not null,
+            () =>
+            {
+                _dragging = item.Key;
+                _dropOn = null;
+                Changed?.Invoke();
+            },
             move =>
             {
                 var over = SectionAt(move.X, move.Y)?.Key;

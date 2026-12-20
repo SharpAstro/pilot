@@ -19,7 +19,7 @@ public sealed class PlannedOrderTests
     private static readonly NodeMark Se1 = HomeQueueCaptureTests.Se1;
     private static readonly NodeMark De1 = HomeQueueCaptureTests.De1;
 
-    private static FlightRow Planned(string code, IssuePriority? level, int age, bool queues, int? place = null) =>
+    internal static FlightRow Planned(string code, IssuePriority? level, int age, bool queues, int? place = null) =>
         FlightPlaceViewTests.Flight(code, queued: queues ? HomeQueueCaptureTests.OpusSlot : null) with
         {
             HasPriorityField = true, IssuePriority = level, CreatedAt = Live.At.AddHours(-age),
@@ -27,7 +27,7 @@ public sealed class PlannedOrderTests
         };
 
     // Three levels: Urgent (one), High (a queued one, a placed younger one, an unplaced older one), Medium (one).
-    private static FlightRow[] World() =>
+    internal static FlightRow[] World() =>
     [
         Planned("MED1", IssuePriority.Medium, 1, queues: false),
         Planned("HIGHOLD", IssuePriority.High, 50, queues: false),
@@ -40,7 +40,7 @@ public sealed class PlannedOrderTests
     private static LegRow[] Legs(IEnumerable<FlightRow> flights) =>
         [.. flights.Select(f => FlightPlaceViewTests.Leg(f.Code, f.Code == "FLYING" ? LegState.Flying : LegState.Planned, 1, "a"))];
 
-    private static FlightsScreen Screen(FlightRow[]? flights = null, Func<FlightLine, int, FlightLine>? mark = null)
+    internal static FlightsScreen Screen(FlightRow[]? flights = null, Func<FlightLine, int, FlightLine>? mark = null)
     {
         flights ??= World();
         var admission = HomeQueueCaptureTests.Admission();
@@ -50,7 +50,7 @@ public sealed class PlannedOrderTests
 
     private static string[] Codes(FlightsScreen screen) => [.. screen.Lines.Select(l => l.Code)];
 
-    private sealed record Page(RgbaImageRenderer Renderer, FlightsView<RgbaImage> View, FlightsScreen Screen, List<FlightAction> Sent, float Width, float Height) : IDisposable
+    internal sealed record Page(RgbaImageRenderer Renderer, FlightsView<RgbaImage> View, FlightsScreen Screen, List<FlightAction> Sent, float Width, float Height) : IDisposable
     {
         public void Dispose() => Renderer.Dispose();
 
@@ -81,13 +81,13 @@ public sealed class PlannedOrderTests
     }
 
     // Outside a job the captures go to one temp folder, as HomeQueueCaptureTests does, never the plane.
-    private static readonly Lazy<string> CaptureFolder = new(() => Directory.CreateTempSubdirectory("pilot-planned-bands-").FullName);
+    internal static readonly Lazy<string> CaptureFolder = new(() => Directory.CreateTempSubdirectory("pilot-planned-bands-").FullName);
 
     private static readonly string[] BandWords = ["Urgent", "High", "Medium", "Low", "No priority"];
 
     private static string TempFile() => Path.Combine(Path.GetTempPath(), "pilot-planned-" + Guid.NewGuid().ToString("N"), "gui.json");
 
-    private static Page Open(FlightsScreen screen, PlayChoice choice = PlayChoice.Planned, float width = 1280, float height = 900, bool night = false, bool command = true,
+    internal static Page Open(FlightsScreen screen, PlayChoice choice = PlayChoice.Planned, float width = 1280, float height = 900, bool night = false, bool command = true,
         bool canSteer = true)
     {
         var file = TempFile();

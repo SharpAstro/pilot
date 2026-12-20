@@ -63,6 +63,14 @@ internal sealed record FlightAction(string Label, string Verb, string Target, st
     public static FlightAction Move(FlightLine line, string neighbour, bool up) =>
         new(up ? MoveUp : MoveDown, Verbs.FlightOrder, Verbs.FlightTarget(line.Code), [LevelWord(line.Level), up ? "before" : "after", neighbour]) { Node = line.Node };
 
+    /// <summary>
+    /// A drop on the Planned list (#260): the flight at <paramref name="level"/>, <paramref name="after"/> or before <paramref name="neighbour"/> (a flight of its own
+    /// node there), or first in the level with no neighbour. Sent to the flight's own node, as Move up and Move down are.
+    /// </summary>
+    public static FlightAction Place(FlightLine line, IssuePriority? level, string? neighbour, bool after) =>
+        new($"Move {line.Code} to {PlayRule.BandName(level)}", Verbs.FlightOrder, Verbs.FlightTarget(line.Code),
+            neighbour is null ? [LevelWord(level)] : [LevelWord(level), after ? "after" : "before", neighbour]) { Node = line.Node };
+
     /// <summary>The words of the entry that moves a flight up in its band.</summary>
     public const string MoveUp = "Move up";
 
