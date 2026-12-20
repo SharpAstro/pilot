@@ -83,6 +83,7 @@ public static class NodeCommandLine
             DefaultValueFactory = _ => 0,
         };
         var lanPort = new Option<int>("--lan-port") { Description = $"The TCP port for the LAN; {NodeWire.DefaultLanPort} by default", DefaultValueFactory = _ => NodeWire.DefaultLanPort };
+        var lanLoopback = new Option<bool>("--lan-loopback") { Description = "With --lan: listen on this machine's loopback only and announce nothing, for a node reached over SSH (pilot nodes add --ssh)" };
         var localOnly = new Option<bool>(LocalOnlyMode.Argument)
         {
             Description = $"Bind nothing but the socket, whatever --lan says (also {LocalOnlyVariable}=1): for a node an agent starts, which the firewall would otherwise ask about",
@@ -247,7 +248,7 @@ public static class NodeCommandLine
 
         var root = new RootCommand("pilot's node: one per machine, the one writer of its flights, legs, cards and sessions")
         {
-            Options = { socket, data, machine, noWatchtower, watchtowerFolder, lan, lanPort, localOnly, maxJobs, jobMemory, updatePolicy, updateChannel, releaseFeed, repoRoot, after },
+            Options = { socket, data, machine, noWatchtower, watchtowerFolder, lan, lanPort, lanLoopback, localOnly, maxJobs, jobMemory, updatePolicy, updateChannel, releaseFeed, repoRoot, after },
             Subcommands = { hook, mergeGuard, hooks, autostart, watchdog, setup, reviewCost },
         };
         root.SetAction(async (parseResult, ct) =>
@@ -265,7 +266,7 @@ public static class NodeCommandLine
             var lanIgnored = wantsLan && !mode.MayBindTheNetwork && parseResult.GetResult(lan) is { Implicit: false };
             var options = new NodeOptions(socketPath, Path.GetFullPath(parseResult.GetValue(data) ?? NodeSocket.DefaultDataFolder), MachinePrefix: parseResult.GetValue(machine),
                 Watchtower: !parseResult.GetValue(noWatchtower), WatchtowerFolderGiven: parseResult.GetValue(watchtowerFolder),
-                Lan: wantsLan, LanPort: parseResult.GetValue(lanPort), McpPort: NodeWire.DefaultMcpPort, HooksPort: NodeWire.DefaultHooksPort,
+                Lan: wantsLan, LanPort: parseResult.GetValue(lanPort), LanLoopbackOnly: parseResult.GetValue(lanLoopback), McpPort: NodeWire.DefaultMcpPort, HooksPort: NodeWire.DefaultHooksPort,
                 MaxJobs: parseResult.GetValue(maxJobs), JobMemoryGigabytes: parseResult.GetValue(jobMemory),
                 UpdatePolicy: UpdatePolicies.Parse(parseResult.GetValue(updatePolicy)) ?? UpdatePolicy.Auto,
                 UpdateChannel: UpdateChannels.Parse(parseResult.GetValue(updateChannel)) ?? UpdateChannel.Stable,
@@ -283,6 +284,7 @@ public static class NodeCommandLine
             }
             Said(NodeSettings.LanKey, lan);
             Said(NodeSettings.LanPortKey, lanPort);
+            Said(NodeSettings.LanLoopbackKey, lanLoopback);
             Said(NodeSettings.MachineKey, machine);
             Said(NodeSettings.RepoRootsKey, repoRoot);
             Said(NodeSettings.UpdatePolicyKey, updatePolicy);

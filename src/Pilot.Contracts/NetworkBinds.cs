@@ -17,5 +17,5 @@ public static class NetworkBinds
     public static string Refusal(string what) =>
         $"A test process may not bind beyond loopback ({what}). Every such bind goes through Pilot.Contracts.NetworkBinds: "
         + "give the test a fake transport (Pilot.Commands.LanTransports.Factory, set for the test and restored after) or, for a node, "
-        + "NodeOptions with LanLoopbackOnly: true and LanAnnounce: false (NodeHarness does this).";
+        + "NodeOptions with LanLoopbackOnly: true (the lan-loopback setting; a node reached over SSH binds so) and LanAnnounce: false (NodeHarness does this).";
 }

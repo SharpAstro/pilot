@@ -19,6 +19,7 @@ public sealed record NodeSettings
 
     public const string LanKey = "lan";
     public const string LanPortKey = "lan-port";
+    public const string LanLoopbackKey = "lan-loopback";
     public const string MachineKey = "machine";
     public const string RepoRootsKey = "repo-roots";
     public const string UpdatePolicyKey = "update-policy";
@@ -267,7 +268,7 @@ public sealed record NodeSettings
 
     /// <summary>Every key, in the order the Settings page shows them: the node's own, then a range per role.</summary>
     public static IReadOnlyList<string> Keys { get; } =
-        [LanKey, MachineKey, RepoRootsKey, UpdateChannelKey, UpdatePolicyKey, MaxJobsKey, JobsPerRepoKey, GuiSlotsKey, JobMemoryKey, HeavyMemoryKey, JobPriorityKey, JobPlaneOutputKey, JobBuildCacheKey, LanPortKey, StartLimitKey, PriorityReposKey, PriorityStartLimitKey, WeekLimitKey, WeekPaceKey, SpendAlertKey, WatchtowerCompactShareKey, WatchtowerChatMessagesKey, WatchtowerCompactIdleKey, WatchtowerCompactAboveKey, MergeMethodKey, ToastsKey, McpTransportKey, MaintenanceKey, AcceptFleetFlightsKey, AutopilotKey, ReviewDeepFirstKey, UserSkillsKey, ShortcutTokenKey, RepoTrackersKey, NoAutoMergeReposKey, OpusCapKey, ReviewLimitKey, DoingLinesPerHourKey, OneFlightPerRepoKey, SubTaskReposKey, MergeBatchKey, PrWatchIdleKey, AdoptAfterKey, ArchiveLandedAfterKey, ForgetEndedAfterKey, MaintenanceEveryKey, MaintenanceIdleKey, RebootBoundKey, PackageAgeDaysKey, GitPruneDaysKey, MaintenancePruneHoursKey, DeleteLandedBranchesKey, MaxGoAroundsKey, ScratchDaysKey, DesignerKeepKey, DiskAlertGbKey, FlightCiRedRunsKey, FlightCiJobsKey, AutopilotCiGrantsKey, AutopilotStallMinutesKey, AutopilotInvestigationsKey, StaleFlightHoursKey, StalePrHoursKey, StaleRecheckHoursKey, StaleCardHoursKey, StaleHoldsKey, StaleUnreachableHoursKey,
+        [LanKey, MachineKey, RepoRootsKey, UpdateChannelKey, UpdatePolicyKey, MaxJobsKey, JobsPerRepoKey, GuiSlotsKey, JobMemoryKey, HeavyMemoryKey, JobPriorityKey, JobPlaneOutputKey, JobBuildCacheKey, LanPortKey, LanLoopbackKey, StartLimitKey, PriorityReposKey, PriorityStartLimitKey, WeekLimitKey, WeekPaceKey, SpendAlertKey, WatchtowerCompactShareKey, WatchtowerChatMessagesKey, WatchtowerCompactIdleKey, WatchtowerCompactAboveKey, MergeMethodKey, ToastsKey, McpTransportKey, MaintenanceKey, AcceptFleetFlightsKey, AutopilotKey, ReviewDeepFirstKey, UserSkillsKey, ShortcutTokenKey, RepoTrackersKey, NoAutoMergeReposKey, OpusCapKey, ReviewLimitKey, DoingLinesPerHourKey, OneFlightPerRepoKey, SubTaskReposKey, MergeBatchKey, PrWatchIdleKey, AdoptAfterKey, ArchiveLandedAfterKey, ForgetEndedAfterKey, MaintenanceEveryKey, MaintenanceIdleKey, RebootBoundKey, PackageAgeDaysKey, GitPruneDaysKey, MaintenancePruneHoursKey, DeleteLandedBranchesKey, MaxGoAroundsKey, ScratchDaysKey, DesignerKeepKey, DiskAlertGbKey, FlightCiRedRunsKey, FlightCiJobsKey, AutopilotCiGrantsKey, AutopilotStallMinutesKey, AutopilotInvestigationsKey, StaleFlightHoursKey, StalePrHoursKey, StaleRecheckHoursKey, StaleCardHoursKey, StaleHoldsKey, StaleUnreachableHoursKey,
          .. BenchKeys, .. RoleModels.Roles.Select(RoleModels.RangeKey), SummaryModelKey, WorkerLadderKey];
 
     /// <summary>Whether <paramref name="key"/> is a role's range (<see cref="RoleModels"/>).</summary>
@@ -397,6 +398,9 @@ public sealed record NodeSettings
     public (BenchCloud? Cloud, string? Why) BenchCloudRegardless() => BenchCloud.From(this, respectSwitch: false);
 
     public int? LanPort { get; init; }
+
+    /// <summary>Listen on the machine's loopback only and announce nothing, for a node reached over SSH; null is off.</summary>
+    public bool? LanLoopback { get; init; }
 
     public string? Machine { get; init; }
 
@@ -679,6 +683,7 @@ public sealed record NodeSettings
                     JobBuildCacheKey => JsonValue.Create(JobBuildCache),
                     BenchCloudKey => JsonValue.Create(BenchCloudOn),
                     LanPortKey => JsonValue.Create(LanPort),
+                    LanLoopbackKey => JsonValue.Create(LanLoopback),
                     MaxJobsKey => LimitNode(MaxJobs, JobLimit.MaxJobsAutoCeiling),
                     MaxGoAroundsKey => JsonValue.Create(MaxGoArounds),
                     ScratchDaysKey => JsonValue.Create(ScratchDays),
@@ -751,6 +756,7 @@ public sealed record NodeSettings
         JobPlaneOutputKey => JobPlaneOutput is { } planeOutput ? [planeOutput ? "on" : "off"] : null,
         JobBuildCacheKey => JobBuildCache is { } buildCache ? [buildCache ? "on" : "off"] : null,
         LanPortKey => LanPort is { } port ? [port.ToString(CultureInfo.InvariantCulture)] : null,
+        LanLoopbackKey => LanLoopback is { } loopback ? [loopback ? "on" : "off"] : null,
         ShortcutTokenKey => ShortcutToken is { } token ? [token] : null,
         BenchCloudKey => BenchCloudOn is { } cloudOn ? [cloudOn ? "on" : "off"] : null,
         BenchSubscriptionKey => BenchSubscription is { } subscription ? [subscription] : null,
@@ -834,6 +840,14 @@ public sealed record NodeSettings
                     "off" or "false" or "no" => (settings with { Lan = false }, null),
                     _ => (null, "lan takes on or off"),
                 };
+            case LanLoopbackKey:
+                if (clear)
+                {
+                    return (settings with { LanLoopback = null }, null);
+                }
+                return OnOff(One()) is { } lanLoopback
+                    ? (settings with { LanLoopback = lanLoopback }, null)
+                    : (null, "lan-loopback takes on or off");
             case MaintenanceKey:
                 if (clear)
                 {
@@ -1633,6 +1647,7 @@ public static class NodeSettingsMerge
         {
             Lan = Free(NodeSettings.LanKey) && saved.Lan is { } lan ? lan : options.Lan,
             LanPort = Free(NodeSettings.LanPortKey) && saved.LanPort is { } port ? port : options.LanPort,
+            LanLoopbackOnly = Free(NodeSettings.LanLoopbackKey) && saved.LanLoopback is { } loopback ? loopback : options.LanLoopbackOnly,
             MachinePrefix = Free(NodeSettings.MachineKey) && saved.Machine is { } machine ? machine : options.MachinePrefix,
             RepoRootsGiven = Free(NodeSettings.RepoRootsKey) && saved.RepoRoots is { Count: > 0 } roots ? roots : options.RepoRootsGiven,
             UpdatePolicy = Free(NodeSettings.UpdatePolicyKey) && saved.UpdatePolicy is { } policy ? policy : options.UpdatePolicy,

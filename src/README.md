@@ -2455,6 +2455,13 @@ grants stay this machine's, and so does answering or revoking a grant. Tokens ar
 `LanGrants`); over plain HTTP one can be read off the wire, so this closes "anyone who can reach the port", not a
 hostile network.
 
+**lan-loopback** (setting, or `pilot-node --lan --lan-loopback`; off by default, shown only while `lan` is on) makes the node
+listen on `lan-port` on this machine's loopback only (127.0.0.1 and ::1, never every address) and announce nothing: no
+beacon, no firewall rule, and `pilot-node setup` makes none. It is for a node reached over SSH, as on a cloud VM, so
+watching is then for whoever can log in to the machine. A command over the forward still arrives on loopback TCP, which
+the node treats as remote, so it still needs a grant. It is the far side of `pilot nodes add --ssh` (a later leg adds
+that command). A change takes the restart `lan-port` takes.
+
 **WSL2:** LAN discovery does not cross WSL2's default NAT networking. A node running inside WSL2 is not seen by
 `pilot nodes` from Windows or the LAN, because the beacon does not leave the WSL2 virtual network. Reach such a node by
 its address instead: the WSL2 address (`ip addr` inside WSL2, usually `172.x.x.x`), as `pilot connect <wsl-ip>:47731`

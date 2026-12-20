@@ -177,7 +177,9 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         checks.Add(UserSkillsCheck());
 
         var lanWanted = options.Saved?.Lan ?? options.Lan;
-        checks.Add(options.Lan
+        checks.Add(options.Lan && options.LanLoopbackOnly
+            ? new SetupCheck { Key = LanKey, Title = "On the LAN", Ok = true, Line = $"listening on port {options.LanPort} on this machine's loopback only, for SSH, announcing nothing" }
+            : options.Lan
             ? new SetupCheck { Key = LanKey, Title = "On the LAN", Ok = true, Line = $"listening on port {options.LanPort} and announcing itself as {options.Machine}" }
             : options.LocalOnly
                 ? new SetupCheck { Key = LanKey, Title = "On the LAN", Ok = false, Line = "this node was started local-only (by a GUI, or for an agent): the node that starts at logon is the one on the LAN" }
@@ -1311,6 +1313,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
     /// <summary>Why the node makes no firewall rule, or null when it wants them: a local-only node or one with the LAN off listens beyond loopback on nothing.</summary>
     public string? FirewallWhyNone() =>
         options.LocalOnly ? "this node is local-only: it listens on no LAN port, so it needs no firewall rule"
+        : (options.Lan && options.LanLoopbackOnly) || (options.Saved?.Lan ?? options.Lan) && (options.Saved?.LanLoopback ?? false) ? "the node listens on this machine's loopback only (lan-loopback), so it needs no firewall rule"
         : !(options.Saved?.Lan ?? options.Lan) ? "the LAN is off: the node listens on no LAN port, so it needs no firewall rule"
         : null;
 

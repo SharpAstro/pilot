@@ -55,7 +55,7 @@ public static partial class NodeApp
                 }
                 else if (!options.LocalOnly)
                 {
-                    // A test node: loopback stands in for the LAN, and a loopback listener never asks the firewall.
+                    // A test node, or a node reached over SSH (lan-loopback): loopback only, and a loopback listener never asks the firewall.
                     kestrel.ListenLocalhost(options.LanPort);
                 }
             }
