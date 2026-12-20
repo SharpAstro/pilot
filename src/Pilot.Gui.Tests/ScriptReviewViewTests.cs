@@ -1,0 +1,300 @@
+using System.Diagnostics;
+using DIR.Lib;
+using Layout = DIR.Lib.Layout;
+using Pilot.Contracts;
+using Pilot.Ui;
+using SharpAstro.Png;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Gui.Tests;
+
+/// <summary>
+/// The script review where jobs and cards are (#224), drawn on the CPU from sample rows with the clock fixed at <see cref="Live.At"/>: the job line's mark for
+/// run, refused, overruled and none, in light and dark; a long reason at 420 and 1280 wide with nothing over text and the whole of it on hover; the job's
+/// detail; and the script card's code with the refused line marked in the gutter and tinted, its ink measured against that tint. Captures for the PR are written
+/// beside PILOT_TEST_CAPTURE when it is set.
+/// </summary>
+public sealed class ScriptReviewViewTests
+{
+    private const string LongReason = "it deletes everything under the home folder with a wildcard, and nothing in the script or in a comment shows the folder was checked or made by this script first, so it cannot be told safe";
+
+    private static readonly ScriptReviewRow Refused = new() { Verdict = "refuse", Line = 3, LineText = "rm -rf $HOME/*", Reason = LongReason, EvidenceLines = ["cd $WORK", "# evidence: none"], Tokens = 640, Source = "model" };
+    private static readonly ScriptReviewRow Overruled = Refused with { Source = "runanyway", OverruledBy = "sebastian", OverruledAt = Live.At.AddMinutes(-2) };
+    private static readonly ScriptReviewRow Ran = new() { Verdict = "run", Source = "parser", Reason = "no destructive command" };
+
+    private static JobRow Job(string id, ScriptReviewRow? review) => new()
+    {
+        Id = id,
+        Command = $"bash cleanup-{id}.sh",
+        Cwd = "/r/orbit",
+        Owner = "c3d4e5f6",
+        OwnerName = "xy1-orb204-parser",
+        Flight = "ORB204",
+        Leg = "parser",
+        State = JobState.Succeeded,
+        ExitCode = 0,
+        LogPath = $"/data/jobs/{id}.log",
+        Timeout = TimeSpan.FromHours(1),
+        StartedAt = Live.At.AddMinutes(-9),
+        EndedAt = Live.At.AddMinutes(-8),
+        Told = true,
+        Review = review,
+    };
+
+    private static JobsScreen Screen(params JobRow[] rows) => new(JobLine.Build(rows, Live.At), "live", Live.At);
+
+    private static JobRow[] FourStates() => [Job("j1", Ran), Job("j2", Refused), Job("j3", Overruled), Job("j4", null)];
+
+    private static (PilotChrome<RgbaImage> Chrome, JobsView<RgbaImage> Jobs) Chrome(RgbaImageRenderer renderer)
+    {
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        chrome.Play.ShowEverything();
+        return (chrome, chrome.Jobs);
+    }
+
+    private static System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> Arrange(JobsView<RgbaImage> jobs, RgbaImageRenderer renderer, JobsScreen screen, float width) =>
+        Layout.Engine.Arrange(jobs.Tree(screen), new Rect<float>(0, 0, width, 900), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+
+    private static string[] Texts(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> arranged) =>
+        [.. arranged.Select(a => (a.Node as Layout.Node.Leaf)?.Content is Layout.Content.Text t ? t.Value.Trim() : null).OfType<string>()];
+
+    private static IDisposable Theme(bool dark) => Palette.StandardForCapture(null, dark);
+
+    [Fact]
+    public void TheMarkIsAGlyphAndAWordForRunRefusedOverruledAndNothingForAnOldRow()
+    {
+        ScriptReviewWords.MarkOf(Ran).ShouldBe(new ReviewMark(ReviewKind.Run, "✓", "reviewed", "reviewed: it may run (no destructive command)"));
+        ScriptReviewWords.MarkOf(Refused)?.Kind.ShouldBe(ReviewKind.Refused);
+        ScriptReviewWords.MarkOf(Refused)?.Glyph.ShouldBe("✕");
+        ScriptReviewWords.MarkOf(Overruled)?.Kind.ShouldBe(ReviewKind.Overruled);
+        ScriptReviewWords.MarkOf(Overruled)?.Brief.ShouldStartWith("overruled by sebastian");
+        ScriptReviewWords.MarkOf(new ScriptReviewRow { Verdict = "unreviewed", Reason = "claude timed out" })?.Kind.ShouldBe(ReviewKind.Unreviewed);
+        // An old row, a job the person handed over, and a row whose review is empty: no mark.
+        ScriptReviewWords.MarkOf(null).ShouldBeNull();
+        ScriptReviewWords.MarkOf(new ScriptReviewRow()).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheJobLinesMarkSaysRunRefusedOverruledOrNothingInLightAndDark(bool dark)
+    {
+        using var theme = Theme(dark);
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var (_, jobs) = Chrome(renderer);
+
+        var texts = Texts(Arrange(jobs, renderer, Screen(FourStates()), 1280f));
+
+        texts.Count(t => t == "✓ reviewed").ShouldBe(1);
+        texts.Count(t => t.StartsWith("✕ refused", StringComparison.Ordinal)).ShouldBe(1);
+        texts.Count(t => t.StartsWith("! overruled", StringComparison.Ordinal)).ShouldBe(1);
+        // The old row has no mark: three of the four rows say anything of a review. (The first job's open detail has its own "review" fact, worded apart.)
+        texts.Count(t => t == "✓ reviewed" || t.Contains("refused ·", StringComparison.Ordinal) || t.Contains("overruled ·", StringComparison.Ordinal)).ShouldBe(3, string.Join(" | ", texts));
+        TextOverlap.Faults(Arrange(jobs, renderer, Screen(FourStates()), 1280f)).Select(f => f.Line).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(420f, true)]
+    [InlineData(1280f, true)]
+    [InlineData(420f, false)]
+    [InlineData(1280f, false)]
+    public void ALongReasonEndsInAnEllipsisWithTheWholeOfItOnHoverAndNothingIsOverText(float width, bool dark)
+    {
+        using var theme = Theme(dark);
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var (_, jobs) = Chrome(renderer);
+        var arranged = Arrange(jobs, renderer, Screen(FourStates()), width);
+
+        // The table's fixed State column is wider than a 420 page and is the jobs page's own, not the review's: the review's texts are what is held to the page.
+        static bool IsReview(string s) => s.Contains("reviewed", StringComparison.Ordinal) || s.Contains("refused", StringComparison.Ordinal) || s.Contains("overruled", StringComparison.Ordinal) || s.Contains("line 3", StringComparison.Ordinal);
+        TextOverlap.Faults(arranged).Select(f => f.Line).Where(IsReview).ShouldBeEmpty();
+        arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && IsReview(t.Value)).ShouldAllBe(a => a.Bounds.X + a.Bounds.Width <= width + 0.5f);
+        // The whole reason is the hover of the refused row's mark, whatever the width cuts of the line itself.
+        arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain(t => t.StartsWith("✕ refused: line 3: ", StringComparison.Ordinal) && t.Contains(LongReason, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ARefusedJobsDetailShowsTheVerdictTheLineTheReasonTheEvidenceAndTheTokens()
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var (_, jobs) = Chrome(renderer);
+        var screen = Screen(Job("j2", Refused));
+        jobs.Select(screen, screen.Lines[0]);
+
+        var text = string.Join(' ', Texts(Arrange(jobs, renderer, screen, 1280f)));
+
+        text.ShouldContain("✕ refused (refuse, by model)");
+        text.ShouldContain("3: rm -rf $HOME/*");
+        text.ShouldContain("it deletes everything");
+        text.ShouldContain("# evidence: none");
+        text.ShouldContain("640");
+
+        var overruled = Screen(Job("j3", Overruled));
+        jobs.Select(overruled, overruled.Lines[0]);
+        string.Join(' ', Texts(Arrange(jobs, renderer, overruled, 1280f))).ShouldContain("by sebastian");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheMarksInkReadsAtFourPointFiveOnEveryRowBackground(bool dark)
+    {
+        using var theme = Theme(dark);
+        Palette.Current = Palette.Standard;
+        var p = Palette.Current;
+        foreach (var kind in Enum.GetValues<ReviewKind>())
+        {
+            var ink = JobsView<RgbaImage>.ReviewInk(kind);
+            foreach (var ground in new[] { p.Ground, p.RowAltBg, p.RowHoverBg, p.RowFocusBg, p.RowFocusHoverBg })
+            {
+                Contrast.Ratio(ink, ground).ShouldBeGreaterThanOrEqualTo(Contrast.AA, $"{kind} on {ground}, dark={dark}");
+            }
+        }
+    }
+
+    private static CardRow ScriptCard(string kind = CardKinds.ScriptRefused, string script = "set -e\ncd $WORK\nrm -rf $HOME/*\necho done") => new()
+    {
+        Id = "c801", Bin = CardBin.ForYou, Kind = kind, Subject = "session/xy1-orb204-parser/ab12cd34", State = CardState.Open, At = Live.At,
+        Title = kind == CardKinds.ScriptRefused ? "xy1-orb204-parser's script in orbit was refused at line 3" : "xy1-orb204-parser's script in orbit could not be reviewed, so it did not run",
+        Summary = "The script review refused a script and nothing ran.",
+        Detail = (kind == CardKinds.ScriptRefused ? $"Refused line 3: rm -rf $HOME/*\nReason: {LongReason}" : "Not reviewed: claude timed out")
+            + $"\n\nHanded over by: xy1-orb204-parser\nShell: bash\nFolder: /r/orbit\n\nScript:\n{script}",
+        Choices = [new CardChoice { Label = "Overrule and run", Verb = Verbs.RunAnyway, Target = "card/c801" }],
+    };
+
+    private static System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> ArrangeCard(CardRow card, float width, RgbaImageRenderer renderer)
+    {
+        var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Clock = () => Live.At.AddMinutes(1) };
+        view.ToggleDetail(card.Id);
+        return Layout.Engine.Arrange(view.Tree(CardsScreen.From([card])), new Rect<float>(0, 0, width, 3000), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+    }
+
+    [Theory]
+    [InlineData(420f, true)]
+    [InlineData(1280f, true)]
+    [InlineData(420f, false)]
+    [InlineData(1280f, false)]
+    public void TheCardDrawsTheScriptWithTheRefusedLineMarkedInTheGutterAndNothingOverText(float width, bool dark)
+    {
+        using var theme = Theme(dark);
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var arranged = ArrangeCard(ScriptCard(), width, renderer);
+        var texts = Texts(arranged);
+
+        // One marker, on the refused line, and the numbers of the four lines.
+        texts.Count(t => t == ScriptCodeView.Marker).ShouldBe(1);
+        new[] { "1", "2", "3", "4" }.ShouldAllBe(n => texts.Contains(n));
+        string.Join(' ', texts).ShouldContain("rm -rf $HOME/*");
+        string.Join(' ', texts).ShouldContain("Refused line 3");
+        TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+        arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ShouldAllBe(a => a.Bounds.X + a.Bounds.Width <= width + 0.5f);
+    }
+
+    [Fact]
+    public void AnUnreviewedCardDrawsTheScriptWithNoMarkerBecauseNoLineIsNamed()
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var texts = Texts(ArrangeCard(ScriptCard(CardKinds.ScriptUnreviewed), 800f, renderer));
+
+        texts.Count(t => t == ScriptCodeView.Marker).ShouldBe(0);
+        string.Join(' ', texts).ShouldContain("Not reviewed: claude timed out");
+        texts.ShouldContain("4");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheScriptsInkReadsAtFourPointFiveOnItsGroundAndOnTheRefusedTintAndTheTintIsSeen(bool dark)
+    {
+        var p = dark ? Palette.BuiltIn : Palette.BuiltInLight;
+        var ground = ScriptCodeView.Ground(p);
+        var tint = ScriptCodeView.Tint(p);
+
+        foreach (var bg in new[] { ground, tint })
+        {
+            Contrast.Ratio(ScriptCodeView.Ink(p, bg), bg).ShouldBeGreaterThanOrEqualTo(Contrast.AA, $"ink, dark={dark}");
+            Contrast.Ratio(ScriptCodeView.Quiet(p, bg), bg).ShouldBeGreaterThanOrEqualTo(Contrast.AA, $"numbers, dark={dark}");
+        }
+        // The tint is a second cue beside the marker: it must differ from the ground, though colour alone never carries the meaning.
+        tint.ShouldNotBe(ground);
+    }
+
+    [Fact]
+    public void ALongScriptShowsTheWindowRoundTheRefusedLineAndCountsTheRest()
+    {
+        ScriptCodeView.WindowOf(10, 3).ShouldBe((1, 10));
+        var (first, last) = ScriptCodeView.WindowOf(500, 300);
+        (last - first + 1).ShouldBe(ScriptCodeView.Window);
+        first.ShouldBeLessThanOrEqualTo(300);
+        last.ShouldBeGreaterThanOrEqualTo(300);
+        ScriptCodeView.WindowOf(500, 499).Last.ShouldBe(500);
+        ScriptCodeView.WindowOf(500, null).First.ShouldBe(1);
+
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var script = string.Join('\n', Enumerable.Range(1, 500).Select(n => n == 300 ? "rm -rf $HOME/*" : $"echo step {n}"));
+        var card = ScriptCard(script: script) with { Detail = $"Refused line 300: rm -rf $HOME/*\nReason: {LongReason}\n\nHanded over by: x\nShell: bash\nFolder: /r/orbit\n\nScript:\n{script}" };
+        var texts = Texts(ArrangeCard(card, 800f, renderer));
+        texts.ShouldContain(t => t.StartsWith("… ", StringComparison.Ordinal) && t.EndsWith("earlier lines", StringComparison.Ordinal));
+        texts.ShouldContain(t => t.StartsWith("… ", StringComparison.Ordinal) && t.EndsWith("more lines", StringComparison.Ordinal));
+    }
+
+    /// <summary>The jobs list with many rows with long reasons: the frame (tree and layout) costs about what rows without a review cost.</summary>
+    [Fact]
+    public void ManyRowsWithLongReasonsCostAboutWhatRowsWithoutAReviewCost()
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var (_, jobs) = Chrome(renderer);
+        var plain = Screen([.. Enumerable.Range(1, 200).Select(n => Job($"j{n}", null))]);
+        var reviewed = Screen([.. Enumerable.Range(1, 200).Select(n => Job($"j{n}", n % 2 == 0 ? Refused : Overruled))]);
+
+        static double Median(Func<double> frame)
+        {
+            var times = Enumerable.Range(0, 5).Select(_ => frame()).Order().ToList();
+            return times[times.Count / 2];
+        }
+        double Frame(JobsScreen screen)
+        {
+            var watch = Stopwatch.StartNew();
+            Arrange(jobs, renderer, screen, 420f);
+            return watch.Elapsed.TotalMilliseconds;
+        }
+
+        Frame(plain);
+        Frame(reviewed);
+        var without = Median(() => Frame(plain));
+        var with = Median(() => Frame(reviewed));
+        TestContext.Current.SendDiagnosticMessage($"jobs list, 200 rows at 420 wide: {without:0.0} ms without a review, {with:0.0} ms with long reasons");
+        with.ShouldBeLessThan(without * 4 + 250, $"{with:0.0} ms with a review against {without:0.0} ms without");
+    }
+
+    [Fact]
+    public void CapturesOfTheJobsListAndTheScriptCardAreWrittenWhenAskedFor()
+    {
+        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } capture)
+        {
+            return;
+        }
+        var folder = Path.GetDirectoryName(capture) ?? ".";
+        foreach (var dark in new[] { true, false })
+        {
+            using var theme = Theme(dark);
+            foreach (var width in new[] { 420u, 1280u })
+            {
+                const int height = 520;
+                using var jobsShot = new RgbaImageRenderer(width, height);
+                var (_, jobs) = Chrome(jobsShot);
+                var screen = Screen(FourStates());
+                jobs.Select(screen, screen.Lines.First(l => l.Id == "j2"));
+                jobs.Render(screen, new RectF32(0, 0, width, height));
+                File.WriteAllBytes(Path.Combine(folder, $"script-review-jobs-{(dark ? "dark" : "light")}-{width}.png"), PngWriter.Encode(jobsShot.Surface.Pixels, (int)width, height));
+
+                using var cardShot = new RgbaImageRenderer(width, height);
+                var view = new CardsView<RgbaImage>(cardShot) { FontPath = SessionsCapture.FontPath, Clock = () => Live.At.AddMinutes(1) };
+                view.ToggleDetail("c801");
+                view.Render(CardsScreen.From([ScriptCard()]), new RectF32(0, 0, width, height));
+                File.WriteAllBytes(Path.Combine(folder, $"script-review-card-{(dark ? "dark" : "light")}-{width}.png"), PngWriter.Encode(cardShot.Surface.Pixels, (int)width, height));
+            }
+        }
+    }
+}

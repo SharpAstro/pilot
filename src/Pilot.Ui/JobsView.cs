@@ -822,7 +822,13 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
                 ? Top(Layout.Builder.VStack(
                     Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command).RowH(22f),
                     Layout.Builder.Text(runsOn, 11f, Dim).Selectable().WithTooltip($"{runsOn}: pilot job {line.Row.RemoteId} --node {line.Row.Node}").RowH(18f)))
-                : Top(Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command)),
+                : ScriptReviewWords.MarkOf(line.Row.Review) is { } reviewed
+                    // The review's mark under the command (#224): a glyph and a word in ink that reads on every row background, then the line and reason;
+                    // it ends in an ellipsis in a narrow column and the whole of it is on hover.
+                    ? Top(Layout.Builder.VStack(
+                        Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command).RowH(22f),
+                        ReviewMarkLine(reviewed).RowH(18f)))
+                    : Top(Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command)),
             Top(Layout.Builder.Text(line.For, 13f, Dim).Selectable().WithLegTip(line.For, leg)),
             Layout.Builder.VStack(
                 DoingOf(line) is { } doing
@@ -850,6 +856,51 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             .WithTooltip(ChipBrief.Text(ChipBrief.Job(line)));
         // The selection stated as a background too: a terminal paints no focus of its own, and on pixels it is the focus colour.
         return index == Selected ? row.Bg(RowFocusBg) : (index & 1) == 1 ? row.Bg(RowAltBg) : row;
+    }
+
+    /// <summary>The colour a review's mark is drawn in: its state's colour, mixed toward the page's ink until it reads at 4.5:1 on every background a row is drawn on.</summary>
+    internal static RGBAColor32 ReviewInk(ReviewKind kind)
+    {
+        var ink = kind switch { ReviewKind.Run => Succeeded, ReviewKind.Refused => Failed, _ => Queued };
+        foreach (var ground in new[] { Ground, RowAltBg, RowHoverBg, RowFocusBg, RowFocusHoverBg })
+        {
+            ink = Contrast.Readable(ink, ground, Bright);
+        }
+        return ink;
+    }
+
+    /// <summary>The review's one line on a job row: <c>✕ refused · line 3: why</c>; a run says only <c>✓ reviewed</c>. The whole text is on hover.</summary>
+    internal static Layout.Node ReviewMarkLine(ReviewMark mark)
+    {
+        var text = mark.Kind == ReviewKind.Run ? $"{mark.Glyph} {mark.Word}" : $"{mark.Glyph} {mark.Word} · {mark.Brief}";
+        return Layout.Builder.Text(text, 11f, ReviewInk(mark.Kind)).Selectable().WithTooltip($"{mark.Glyph} {mark.Word}: {mark.Brief}");
+    }
+
+    /// <summary>The facts a job's review adds to its detail: the verdict, the line, the reason, the evidence it relied on and the tokens (wrapped, never cut).</summary>
+    private static IEnumerable<Layout.Node> ReviewFacts(ScriptReviewRow review, ReviewMark mark)
+    {
+        yield return Fact("review", $"{mark.Glyph} {mark.Word} ({review.Verdict}{(review.Source is { Length: > 0 } source ? $", by {source}" : "")})", ReviewInk(mark.Kind), whole: true);
+        if (review.OverruledBy is { } by)
+        {
+            yield return Fact("overruled", $"by {by}{(review.OverruledAt is { } at ? $" at {at.ToLocalTime():yyyy-MM-dd HH:mm}" : "")}", Queued, whole: true);
+        }
+        if (review.Line is { } line)
+        {
+            yield return WrappedFact("line", $"{line}: {review.LineText}", Body);
+        }
+        if (review.Reason is { Length: > 0 } reason)
+        {
+            yield return WrappedFact("reason", reason, Body);
+        }
+        if (review.EvidenceLines is { Length: > 0 } evidence)
+        {
+            // One paragraph a line, each wrapped: an evidence line is a line of the script, whose own breaks are kept.
+            yield return Layout.Builder.VStack(Label("evidence").Selectable().RowH(20f), WrappedProse.Lines(evidence, 12f, Dim).HAuto()).HAuto();
+        }
+        if (review.Tokens is { } tokens)
+        {
+            yield return Fact("tokens", tokens.ToString(System.Globalization.CultureInfo.InvariantCulture), Dim);
+        }
     }
 
     /// <summary>The followed log of <paramref name="line"/>'s job, or null while another job is followed or none was read yet.</summary>
@@ -890,6 +941,10 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         if (line.Side is { } side)
         {
             facts.Add(WrappedFact("side", side, Body));
+        }
+        if (job.Review is { } review && ScriptReviewWords.MarkOf(review) is { } reviewMark)
+        {
+            facts.AddRange(ReviewFacts(review, reviewMark));
         }
         if (job.State == JobState.Queued && job.Step is { } waits)
         {
