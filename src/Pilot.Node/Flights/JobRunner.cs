@@ -69,7 +69,21 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// The clock that notices the time the machine slept (#1889): a job's timeout is pushed out by <see cref="JobRow.SleptFor"/> as by its paused time,
     /// and the loop looks at it before it works out <see cref="TimeLeft"/>. Null (a bare runner) counts no sleep.
     /// </summary>
-    public SleepClock? Sleep { get; set; }
+    public SleepClock? Sleep
+    {
+        get => _sleep;
+        set
+        {
+            _sleep = value;
+            // The credit is a read-modify-write of a job's row, so it is written under the lock the runner's own writes take.
+            if (value is not null)
+            {
+                value.RowLock = _rowLock;
+            }
+        }
+    }
+
+    private SleepClock? _sleep;
 
     /// <summary>The node log's outcome for a tell that waits for sessions to take turns again.</summary>
     internal const string HeldOutcome = "held: sessions not taking turns";

@@ -24,6 +24,9 @@ public sealed class SleepClock(NodeState state, TimeProvider time) : BackgroundS
     /// <summary>One line per span: the node's log. Nothing for one built without.</summary>
     public TextWriter Error { get; set; } = TextWriter.Null;
 
+    /// <summary>The lock the job runner writes a job's row under; the credit is a read-modify-write of that row, so it takes the same lock and loses no change of the runner's.</summary>
+    public object RowLock { get; set; } = new();
+
     private readonly object _lock = new();
     private DateTimeOffset? _last;
 
@@ -33,9 +36,10 @@ public sealed class SleepClock(NodeState state, TimeProvider time) : BackgroundS
     /// <summary>Looks at the clock as of <paramref name="now"/>.</summary>
     public void Observe(DateTimeOffset now)
     {
-        SleptSpan? span = null;
+        // The credit is written inside the lock: a second look (the job loop's) waits for it, so it never reads a job's time left before the span is given back.
         lock (_lock)
         {
+            SleptSpan? span = null;
             if (_last is { } last && now - last > Tick + Slack)
             {
                 span = new SleptSpan(last + Tick, now);
@@ -44,10 +48,10 @@ public sealed class SleepClock(NodeState state, TimeProvider time) : BackgroundS
             {
                 _last = now;
             }
-        }
-        if (span is { } slept)
-        {
-            Record(slept);
+            if (span is { } slept)
+            {
+                Record(slept);
+            }
         }
     }
 
@@ -55,24 +59,36 @@ public sealed class SleepClock(NodeState state, TimeProvider time) : BackgroundS
     {
         state.PutSlept(span);
         Error.WriteLine($"slept: the machine slept {Format(span.To - span.From)} ({span.From:O} to {span.To:O}); running jobs are given that time back");
-        foreach (var job in state.LocalJobs())
+        foreach (var listed in state.LocalJobs())
         {
-            // A job on a cloud VM ran on, a queued one had not started; CI and mirror rows are not in LocalJobs.
-            if (job.State != JobState.Running || job.BenchVm is not null)
+            lock (RowLock)
             {
-                continue;
+                // The row as it is under the runner's lock, not as it was listed: a pause or a step written meanwhile is kept.
+                if (state.Jobs().FirstOrDefault(j => j.Id == listed.Id) is { } job)
+                {
+                    Credit(job, span);
+                }
             }
-            var from = job.StartedAt > span.From ? job.StartedAt : span.From;
-            var to = span.To;
-            // A job paused before or inside the span was frozen anyway: that part is already given back as paused time.
-            if (job.PausedAt is { } pausedAt && pausedAt < to)
-            {
-                to = pausedAt;
-            }
-            if (to > from && state.Jobs().FirstOrDefault(j => j.Id == job.Id) is { } fresh)
-            {
-                state.PutJob(fresh with { SleptFor = fresh.SleptFor + (to - from) });
-            }
+        }
+    }
+
+    private void Credit(JobRow job, SleptSpan span)
+    {
+        // A job on a cloud VM ran on, a queued one had not started; CI and mirror rows are not in LocalJobs.
+        if (job.State != JobState.Running || job.BenchVm is not null)
+        {
+            return;
+        }
+        var from = job.StartedAt > span.From ? job.StartedAt : span.From;
+        var to = span.To;
+        // A job paused before or inside the span was frozen anyway: that part is already given back as paused time.
+        if (job.PausedAt is { } pausedAt && pausedAt < to)
+        {
+            to = pausedAt;
+        }
+        if (to > from)
+        {
+            state.PutJob(job with { SleptFor = job.SleptFor + (to - from) });
         }
     }
 
