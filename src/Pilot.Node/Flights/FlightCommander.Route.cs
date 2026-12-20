@@ -81,7 +81,9 @@ public sealed partial class FlightCommander
     private async Task<(string Code, string? Way)> RouteAsync(string[] args, CommandRequest command, WorkItem item, PlacementPlan plan, string localReason, CancellationToken cancellationToken)
     {
         var onSelf = plan.On is { } named && string.Equals(named, Machine, StringComparison.OrdinalIgnoreCase);
-        var maintenanceOnly = !plan.Placed;
+        // A flight with no needs is still sent on past a taint it does not tolerate, and then carries --placed-from so the receiver never sends it on again.
+        var carries = plan.Placed || localReason.StartsWith(FleetChoice.Tainted, StringComparison.Ordinal);
+        var maintenanceOnly = !carries;
         // The refusal's lead: a plain maintenance route says so, as it always has; a placed one says what no node has.
         var local = maintenanceOnly || plan.On is not null ? null : $"{Machine}: {localReason}";
         string Refusal(IEnumerable<string> why, string advice)
@@ -117,7 +119,7 @@ public sealed partial class FlightCommander
         {
             throw new FlightException($"{Verbs.OnFlag} {plan.On}: no such node among {string.Join(", ", facts.Select(f => f.Facts.Name))}");
         }
-        var ask = maintenanceOnly ? FleetAsk.None : plan.Ask;
+        var ask = maintenanceOnly ? FleetAsk.None : new FleetAsk(plan.Needs, carries, OverTaints: plan.On is not null);
         var verdicts = FleetChoice.Judge(judged.Select(f => f.Facts), gitHub, ask);
         var refused = new List<string>();
         foreach (var verdict in verdicts.Where(v => v.Reason is null))
@@ -140,10 +142,11 @@ public sealed partial class FlightCommander
                 // The item resolved here is sent explicitly (sc-N or #N), so the peer's own repo-trackers cannot read it differently.
                 // A placed create carries its needs, its source and --on=<that node>: the peer records the placement with this node as where it was asked, never routes it
                 // again, and judges its own labels and taints against the needs.
-                string[] placement = !plan.Placed ? [] :
+                string[] placement = !carries ? [] :
                 [
-                    $"{Verbs.OnFlag}={verdict.Name}", .. plan.NeedTexts.Select(n => $"{Verbs.NeedsFlag}={n}"),
-                    $"{Verbs.PlacedFromFlag}={Machine}", $"{Verbs.PlacedByFlag}={plan.Source ?? FlightPlacement.NeedsOption}",
+                    .. plan.Placed ? [$"{Verbs.OnFlag}={verdict.Name}", .. plan.NeedTexts.Select(n => $"{Verbs.NeedsFlag}={n}")] : Array.Empty<string>(),
+                    $"{Verbs.PlacedFromFlag}={Machine}",
+                    .. plan.Placed ? [$"{Verbs.PlacedByFlag}={plan.Source ?? FlightPlacement.NeedsOption}"] : Array.Empty<string>(),
                 ];
                 string[] sent = [item.Display, .. args.Skip(1), .. placement];
                 result = await peer.SendAsync(command with { Target = Verbs.RepoTarget(checkout), Args = sent }, cancellationToken);

@@ -20,7 +20,7 @@ public sealed partial class FlightCommander
         args.FirstOrDefault(a => a.StartsWith(flag + "=", StringComparison.Ordinal)) is { } found ? found[(flag.Length + 1)..].Trim() : null;
 
     /// <summary>The placement arguments and the arguments without them, so they are never read as title words.</summary>
-    private static (PlacementArgs Placement, string[] Rest) TakePlacement(string[] args)
+    private static (PlacementArgs Placement, string[] Others) TakePlacement(string[] args)
     {
         var on = FlagValue(args, Verbs.OnFlag);
         if (on is { Length: 0 })
