@@ -830,11 +830,7 @@ public static partial class NodeApp
             DropJobs = (owners, why) => services.GetRequiredService<JobRunner>().DropQueuedOf(owners, why),
             IsBeingReplaced = id => services.GetRequiredService<LegCommander>().IsBeingReplaced(id),
             // What the node keeps for a session alone goes when its row ends or is forgotten (#2038).
-            SessionGone = row =>
-            {
-                services.GetRequiredService<TranscriptBook>().Forget(row.SessionId);
-                services.GetRequiredService<McpHttp>().Sweep();
-            },
+            SessionGone = row => { services.GetRequiredService<TranscriptBook>().Forget(row.SessionId); services.GetRequiredService<McpHttp>().Sweep(); },
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<SessionTracker>());
         // The relay's throwaway session runs in a folder of the node's own, as v1's runs in its state folder.
