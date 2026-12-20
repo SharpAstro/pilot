@@ -62,7 +62,7 @@ internal sealed partial class PageData
             ["pilot", "tianwen"], "live from the node", at)
         {
             Milestones = [new MilestoneRow { Repo = "pilot", Number = 11, Title = "Ideas", OpenIssues = open }, new MilestoneRow { Repo = "pilot", Number = 12, Title = "Next", OpenIssues = 1 }],
-            Issues = [Issue(381, "Ideas pane", "Ideas", readiness), Issue(390, "Other work", milestone), Issue(391, "More work", "Next")],
+            Issues = [Issue(381, "Ideas pane", "Ideas", readiness), Issue(390, "Other work", milestone), Issue(391, "More work", "Next") with { Suggestion = new IssueSuggestion(new ItemSuggestion(391, "More work", "Next", null, "it continues the Next work", Now), "", "ada", Now, "DE1") }],
             Flights = [new FlightRow
             {
                 Code = "PIL381", Repo = "pilot", RepoPath = "C:/repos/pilot", Issue = 381, FromIdea = flightIdea, Branch = "flight/pil381", Worktree = "C:/repos/pilot/.claude/worktrees/pil381",

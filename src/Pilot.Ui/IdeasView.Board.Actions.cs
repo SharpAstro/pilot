@@ -163,13 +163,16 @@ internal sealed partial class IdeasView<TSurface>
     }
 
     /// <summary>Asks the node where the item belongs: an open milestone or a new one, which nothing moves into until it is accepted.</summary>
-    internal Task SuggestAsync(BoardItem item) => AskAsync("suggest:" + item.Key, [(item.Repo, item.Target)], Label(item));
+    internal Task SuggestAsync(BoardItem item) => AskAsync("suggest:" + item.Key, [(item.Repo, item.Target, [item.Key])], Label(item));
 
     /// <summary>Asks the node where each item of the section belongs, once for each repo its items are in.</summary>
     internal Task SuggestSectionAsync(BoardSection section) =>
-        AskAsync("suggest:" + section.Key, [.. section.Repos.Select(repo => (repo, IssueIds.SectionTarget(repo, section.Kind == BoardSectionKind.Unsorted ? Verbs.SectionUnsorted : Verbs.NoMilestone)))], section.Title);
+        AskAsync("suggest:" + section.Key,
+            [.. section.Repos.Select(repo => (repo, IssueIds.SectionTarget(repo, section.Kind == BoardSectionKind.Unsorted ? Verbs.SectionUnsorted : Verbs.NoMilestone),
+                (IReadOnlyList<string>)[.. section.Items.Where(i => string.Equals(i.Repo, repo, StringComparison.OrdinalIgnoreCase)).Select(i => i.Key)]))], section.Title);
 
-    private async Task AskAsync(string busy, IEnumerable<(string Repo, string Target)> asks, string what)
+    // The node's row keeps the answer (a suggestion, or its note saying why none); what a press adds is only how it failed, kept on each item asked about.
+    private async Task AskAsync(string busy, IEnumerable<(string Repo, string Target, IReadOnlyList<string> Keys)> asks, string what)
     {
         if (Send is null || !Begin(busy))
         {
@@ -178,19 +181,15 @@ internal sealed partial class IdeasView<TSurface>
         Changed?.Invoke();
         try
         {
-            foreach (var (repo, target) in asks)
+            foreach (var (_, target, keys) in asks)
             {
-                var reply = await RunAsync(Verbs.SuggestMilestones, target, []);
-                if (reply is null)
+                Forget(keys);
+                var why = await TryAsync(Verbs.SuggestMilestones, target, [], reply => reply.Suggestions?.Note);
+                if (why is not null)
                 {
-                    continue;
+                    Fail(keys, why);
+                    Say($"no milestone suggested for {what}: {why}", refusal: true);
                 }
-                if (!reply.Ok)
-                {
-                    Say($"no milestone suggested for {what}: {reply.Error}", refusal: true);
-                    continue;
-                }
-                Keep(repo, reply.Suggestions);
             }
         }
         finally
@@ -199,45 +198,58 @@ internal sealed partial class IdeasView<TSurface>
         }
     }
 
-    private void Keep(string repo, MilestoneSuggestions? answer)
+    private void Forget(IEnumerable<string> keys) => ImmutableInterlocked.Update(ref _failed, held => held.RemoveRange(keys));
+
+    private void Fail(IEnumerable<string> keys, string why) => ImmutableInterlocked.Update(ref _failed, held => held.SetItems(keys.Select(k => KeyValuePair.Create(k, why))));
+
+    /// <summary>
+    /// Sends the verb and returns why it did not come to an answer: the node's refusal, no reply (also a press the helper ignored), or a send that
+    /// threw; null when the node took it. A reply that is Ok but carries a whole-answer note is said, not failed (the row keeps the note per item).
+    /// </summary>
+    private async Task<string?> TryAsync(string verb, string target, string[] args, Func<IdeaReply, string?>? note = null)
     {
-        if (answer is null)
+        IdeaReply? reply;
+        try
         {
-            return;
+            reply = await RunAsync(verb, target, args);
         }
-        foreach (var item in answer.Items)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ImmutableInterlocked.Update(ref _suggestions, held => held.SetItem(BoardItem.KeyOf(repo, item.Number), item));
+            return ex.Message;
         }
-        ImmutableInterlocked.Update(ref _groups, held => held.SetItem(repo.ToLowerInvariant(),
-            [.. (held.GetValueOrDefault(repo.ToLowerInvariant()) ?? []).Where(g => answer.New.All(n => !string.Equals(n.Title, g.Title, StringComparison.OrdinalIgnoreCase))), .. answer.New]));
-        if (answer.Note is { Length: > 0 } note)
+        if (reply is null)
         {
-            Say(note, refusal: answer.Items.Length == 0);
+            return "the node did not answer";
         }
+        if (!reply.Ok)
+        {
+            return reply.Error is { Length: > 0 } error ? error : "the node refused it";
+        }
+        if (note?.Invoke(reply) is { Length: > 0 } said)
+        {
+            Say(said, refusal: reply.Suggestions is { Items.Length: 0 });
+        }
+        return null;
     }
 
     /// <summary>Accepts the node's suggestion for the item: the node makes the milestone if it is new, and moves the issue; the row follows the node's read.</summary>
     internal async Task AcceptAsync(BoardItem item)
     {
         var busy = "accept:" + item.Key;
-        if (!_suggestions.TryGetValue(item.Key, out var suggestion) || !Actionable(suggestion) || Send is null || !Begin(busy))
+        if (item.Suggestion is not { } kept || !Actionable(kept.Item) || Send is null || !Begin(busy))
         {
             return;
         }
+        Forget([item.Key]);
         Changed?.Invoke();
         try
         {
-            var reply = await RunAsync(Verbs.AcceptMilestones, item.Target, []);
-            if (reply is null)
+            var why = await TryAsync(Verbs.AcceptMilestones, item.Target, []);
+            if (why is not null)
             {
-                return;
+                Fail([item.Key], why);
             }
-            if (reply.Ok)
-            {
-                ImmutableInterlocked.TryRemove(ref _suggestions, item.Key, out _);
-            }
-            Say(reply.Ok ? $"the node moved {Label(item)} to {Where(suggestion)}" : $"{Label(item)} not moved: {reply.Error}", !reply.Ok);
+            Say(why is null ? $"the node moved {Label(item)} to {Where(kept.Item)}" : $"{Label(item)} not moved: {why}", why is not null);
         }
         finally
         {
@@ -258,21 +270,17 @@ internal sealed partial class IdeasView<TSurface>
         {
             foreach (var repo in section.Repos)
             {
-                var items = section.Items.Where(i => string.Equals(i.Repo, repo, StringComparison.OrdinalIgnoreCase) && _suggestions.TryGetValue(i.Key, out var s) && Actionable(s)).ToList();
+                var items = section.Items.Where(i => string.Equals(i.Repo, repo, StringComparison.OrdinalIgnoreCase) && Actionable(i)).ToList();
                 if (items.Count == 0)
                 {
                     continue;
                 }
-                var reply = await RunAsync(Verbs.AcceptMilestones, Verbs.RepoTarget(repo), [.. items.Select(i => i.Number).Order().Select(n => n.ToString(CultureInfo.InvariantCulture))]);
-                if (reply is null)
+                var why = await TryAsync(Verbs.AcceptMilestones, Verbs.RepoTarget(repo), [.. items.Select(i => i.Number).Order().Select(n => n.ToString(CultureInfo.InvariantCulture))]);
+                if (why is not null)
                 {
-                    continue;
+                    Fail(items.Select(i => i.Key), why);
                 }
-                if (reply.Ok)
-                {
-                    ImmutableInterlocked.Update(ref _suggestions, held => held.RemoveRange(items.Select(i => i.Key)));
-                }
-                Say(reply.Ok ? $"the node moved {items.Count} {(items.Count == 1 ? "issue" : "issues")} of {repo}" : $"not all moved: {reply.Error}", !reply.Ok);
+                Say(why is null ? $"the node moved {items.Count} {(items.Count == 1 ? "issue" : "issues")} of {repo}" : $"not all moved: {why}", why is not null);
             }
         }
         finally
@@ -281,11 +289,29 @@ internal sealed partial class IdeasView<TSurface>
         }
     }
 
-    /// <summary>Drops the node's suggestion for the item; nothing is sent, and the item is left out of Accept all.</summary>
-    internal void Decline(BoardItem item)
+    /// <summary>Asks the node to drop its suggestion (or note) for the item (<c>decline-milestones</c>); the row follows the node's read, so every window sees it gone, and nothing is accepted.</summary>
+    internal async Task DeclineAsync(BoardItem item)
     {
-        ImmutableInterlocked.TryRemove(ref _suggestions, item.Key, out _);
+        var busy = "decline:" + item.Key;
+        if (Send is null || !Begin(busy))
+        {
+            return;
+        }
+        Forget([item.Key]);
         Changed?.Invoke();
+        try
+        {
+            var why = await TryAsync(Verbs.DeclineMilestones, item.Target, []);
+            if (why is not null)
+            {
+                Fail([item.Key], why);
+                Say($"{Label(item)} suggestion not declined: {why}", refusal: true);
+            }
+        }
+        finally
+        {
+            End(busy);
+        }
     }
 
     /// <summary>

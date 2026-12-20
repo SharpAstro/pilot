@@ -1113,6 +1113,24 @@ public sealed class IdeasPaneTests
         ],
     };
 
+    private static readonly MilestoneSuggestions TwoSuggested = new("pilot",
+    [
+        new ItemSuggestion(20, "Loose issue", "v2.3", null, "it touches the split", Updated.AddMinutes(20)),
+        new ItemSuggestion(21, "Another loose one", null, "Observatory", "dome work", Updated.AddMinutes(21)),
+    ], [new NewMilestoneSuggestion("Observatory", "Dome and roof control", [21])]);
+
+    // The screen as the node's read gives it once it kept the answer on each issue's row (the board draws from the rows, not from a reply).
+    private static IdeasScreen Kept(IdeasScreen screen, MilestoneSuggestions answer, string node = "DE1") =>
+        screen with
+        {
+            Issues = [.. screen.Issues.Select(i => answer.Items.FirstOrDefault(s => s.Number == i.Number) is { } item
+                ? i with { Suggestion = new IssueSuggestion(item, answer.New.FirstOrDefault(n => n.Title == item.NewMilestone)?.Description ?? "", "ada", Live.At, node) }
+                : i)],
+        };
+
+    private static IdeasScreen Mapped(IdeasScreen screen, int number, Func<IssueRow, IssueRow> change) =>
+        screen with { Issues = [.. screen.Issues.Select(i => i.Number == number && i.Repo == "pilot" ? change(i) : i)] };
+
     private static ClickableRegion Region(List<ClickableRegion> regions, string action) =>
         regions.First(r => r.Result is HitResult.ButtonHit b && b.Action == action);
 
@@ -1292,32 +1310,32 @@ public sealed class IdeasPaneTests
     public async Task ASectionsSuggestionsAreAcceptedOneByOneDeclinedOrAllAtOnceAndNothingMovesBefore()
     {
         using var renderer = new RgbaImageRenderer(1280, 1400);
-        var suggestions = new MilestoneSuggestions("pilot",
-        [
-            new ItemSuggestion(20, "Loose issue", "v2.3", null, "it touches the split", Updated.AddMinutes(20)),
-            new ItemSuggestion(21, "Another loose one", null, "Observatory", "dome work", Updated.AddMinutes(21)),
-        ], [new NewMilestoneSuggestion("Observatory", "Dome and roof control", [21])]);
-        var (chrome, sent, tasks) = Chrome(renderer, new IdeaReply(true, Suggestions: suggestions));
+        var (chrome, sent, tasks) = Chrome(renderer, new IdeaReply(true, Suggestions: TwoSuggested));
         var screen = BoardScreen();
 
         Click(Regions(chrome, screen), "ideas:suggest-section:none");
         await Task.WhenAll(tasks);
         (sent.Last().Verb, sent.Last().Target).ShouldBe((Verbs.SuggestMilestones, "section/pilot/none"));
+        // The node kept the answer on the rows; the board draws from them.
+        screen = Kept(screen, TwoSuggested);
         var spoken = Spoken(renderer, chrome, screen, 1280);
-        spoken.ShouldContain("Suggested: v2.3 (it touches the split)");
-        spoken.ShouldContain("Suggested: new milestone Observatory (dome work)");
+        spoken.ShouldContain("Suggested by DE1: v2.3 (it touches the split)");
+        spoken.ShouldContain("Suggested by DE1: new milestone Observatory (dome work)");
         spoken.ShouldContain("New milestone “Observatory”: Dome and roof control (#21)");
         // Nothing moved: the issues are still in No milestone, and no move was sent.
         chrome.Ideas.Board.Sections.Single(s => s.Key == "none").Items.Count.ShouldBe(2);
         sent.Any(s => s.Verb == Verbs.SetMilestone || s.Verb == Verbs.AcceptMilestones).ShouldBeFalse();
 
-        // ✗ drops one suggestion and sends nothing; Accept all then takes the one that is left.
-        var before = sent.Count;
+        // The decline asks the node to drop it and accepts nothing; the row follows the node's read, then Accept all takes the one left.
         var regions = Regions(chrome, screen);
         Actions(regions).ShouldContain("ideas:accept:pilot#20");
         Actions(regions).ShouldContain("ideas:accept-all:none");
+        tasks.Clear();
         Click(regions, "ideas:reject:pilot#21");
-        sent.Count.ShouldBe(before);
+        await Task.WhenAll(tasks);
+        (sent.Last().Verb, sent.Last().Target).ShouldBe((Verbs.DeclineMilestones, "issue/pilot/#21"));
+        sent.Any(s => s.Verb == Verbs.AcceptMilestones).ShouldBeFalse();
+        screen = Mapped(screen, 21, i => i with { Suggestion = null });
         Actions(Regions(chrome, screen)).ShouldNotContain("ideas:accept:pilot#21");
         Actions(Regions(chrome, screen)).ShouldNotContain("ideas:accept-all:none");
 
@@ -1327,15 +1345,106 @@ public sealed class IdeasPaneTests
         (sent.Last().Verb, sent.Last().Target).ShouldBe((Verbs.AcceptMilestones, "issue/pilot/#20"));
         chrome.Ideas.Said.ShouldBe("the node moved #20 to v2.3");
 
-        // Accept all sends the numbers still held (a declined one is not among them).
-        tasks.Clear();
-        Click(Regions(chrome, screen), "ideas:suggest-section:none");
-        await Task.WhenAll(tasks);
+        // Accept all sends the numbers whose rows still hold an actionable suggestion.
+        screen = Kept(BoardScreen(), TwoSuggested);
         tasks.Clear();
         Click(Regions(chrome, screen), "ideas:accept-all:none");
         await Task.WhenAll(tasks);
         (sent.Last().Verb, sent.Last().Target).ShouldBe((Verbs.AcceptMilestones, "repo/pilot"));
         sent.Last().Args.ShouldBe(["20", "21"]);
+    }
+
+    [Fact]
+    public void AFreshViewOfARowHoldingAKeptSuggestionShowsItWithAcceptAndDecline()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var (chrome, sent, _) = Chrome(renderer);
+        var screen = Kept(BoardScreen(), TwoSuggested);
+        var regions = Regions(chrome, screen);
+        Spoken(renderer, chrome, screen, 1280).ShouldContain("Suggested by DE1: v2.3 (it touches the split)");
+        Actions(regions).ShouldContain("ideas:accept:pilot#20");
+        Actions(regions).ShouldContain("ideas:reject:pilot#20");
+        sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ARowMarkedSuggestingShowsSuggestingAndNoSuggestButton()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var (chrome, _, _) = Chrome(renderer);
+        var screen = Mapped(BoardScreen(), 20, i => i with { Suggesting = new IssueSuggesting("ada", Live.At) });
+        var regions = Regions(chrome, screen);
+        Actions(regions).ShouldNotContain("ideas:suggest:pilot#20");
+        Actions(regions).ShouldContain("ideas:suggest:pilot#21");
+        Spoken(renderer, chrome, screen, 1280).ShouldContain("Suggesting…");
+    }
+
+    [Fact]
+    public void ANoteSaysWhyNoneAndNamesTheNodeAndCanBeDismissed()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var (chrome, _, _) = Chrome(renderer);
+        var note = new ItemSuggestion(20, "x", null, null, "", Updated, "no open milestone fits");
+        var screen = Mapped(BoardScreen(), 20, i => i with { Suggestion = new IssueSuggestion(note, "", "ada", Live.At, "DE1") });
+        var regions = Regions(chrome, screen);
+        Spoken(renderer, chrome, screen, 1280).ShouldContain("No milestone suggested by DE1: no open milestone fits");
+        Actions(regions).ShouldContain("ideas:reject:pilot#20");
+        Actions(regions).ShouldNotContain("ideas:accept:pilot#20");
+    }
+
+    [Fact]
+    public async Task ARefusedPressANodeThatThrowsAndAnAcceptTheNodeRefusesEachLeaveFailedOnTheItem()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var screen = BoardScreen();
+        var (chrome, _, tasks) = Chrome(renderer, new IdeaReply(false, "claude is not signed in"));
+        Click(Regions(chrome, screen), "ideas:suggest:pilot#20");
+        await Task.WhenAll(tasks);
+        Spoken(renderer, chrome, screen, 1280).ShouldContain("Failed: claude is not signed in");
+
+        foreach (Exception thrown in new Exception[] { new HttpRequestException("node down"), new ArgumentException("odd") })
+        {
+            (chrome, _, tasks) = Chrome(renderer);
+            chrome.Ideas.Send = (_, _, _, _) => throw thrown;
+            Click(Regions(chrome, screen), "ideas:suggest:pilot#21");
+            await Task.WhenAll(tasks);
+            Spoken(renderer, chrome, screen, 1280).ShouldContain("Failed: " + thrown.Message);
+        }
+
+        (chrome, _, tasks) = Chrome(renderer, new IdeaReply(false, "the issue changed"));
+        var kept = Kept(screen, TwoSuggested);
+        Click(Regions(chrome, kept), "ideas:accept:pilot#20");
+        await Task.WhenAll(tasks);
+        Spoken(renderer, chrome, kept, 1280).ShouldContain("Failed: the issue changed");
+    }
+
+    [Fact]
+    public async Task SuggestPressedWhileReadyRunsOnTheSameItemIsStillSent()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var (chrome, sent, tasks) = Chrome(renderer);
+        var gate = new TaskCompletionSource<IdeaReply>();
+        chrome.Ideas.Send = (verb, target, args, _) =>
+        {
+            sent.Add((verb, target, args));
+            return verb == Verbs.CheckReady ? gate.Task : Task.FromResult(new IdeaReply(true));
+        };
+        var screen = BoardScreen();
+        Click(Regions(chrome, screen), "ideas:ready:pilot#20");
+        Click(Regions(chrome, screen), "ideas:suggest:pilot#20");
+        sent.Select(s => s.Verb).ShouldBe([Verbs.CheckReady, Verbs.SuggestMilestones]);
+        gate.SetResult(new IdeaReply(true));
+        await Task.WhenAll(tasks);
+    }
+
+    [Fact]
+    public void TheSuggestionTextIsAtLeast4Point5To1AgainstItsTintInBothPalettes()
+    {
+        foreach (var p in new[] { Palette.Standard, Palette.Night })
+        {
+            var (tint, ink) = IdeasView<RgbaImage>.SuggestionColours(p);
+            Contrast.Ratio(ink, tint).ShouldBeGreaterThanOrEqualTo(4.5);
+        }
     }
 
     [Fact]
@@ -1475,17 +1584,13 @@ public sealed class IdeasPaneTests
     [Theory]
     [InlineData(480f)]
     [InlineData(1280f)]
-    public async Task TheBoardDrawsNoTextOverTextAtNarrowAndWideWidthsWithLongTitlesAndEverySuggestionOpen(float width)
+    public void TheBoardDrawsNoTextOverTextAtNarrowAndWideWidthsWithLongTitlesAndEverySuggestionOpen(float width)
     {
         using var renderer = new RgbaImageRenderer(1280, 900);
-        var (chrome, _, tasks) = Chrome(renderer, new IdeaReply(true, Suggestions: new MilestoneSuggestions("pilot",
-        [
-            new ItemSuggestion(20, "Loose issue", "v2.3", null, "it touches the split", Updated.AddMinutes(20)),
-            new ItemSuggestion(21, "Another loose one", null, "Observatory", "dome work", Updated.AddMinutes(21)),
-        ], [new NewMilestoneSuggestion("Observatory", "Dome and roof control", [21])])));
-        var screen = BoardScreen() with { Issues = [.. BoardScreen().Issues.Select(i => i.Number == 381 ? i with { Title = LongTitle } : i)] };
-        Click(Regions(chrome, screen), "ideas:suggest-section:none");
-        await Task.WhenAll(tasks);
+        var (chrome, _, _) = Chrome(renderer);
+        var screen = Kept(BoardScreen() with { Issues = [.. BoardScreen().Issues.Select(i => i.Number == 381 ? i with { Title = LongTitle } : i)] }, TwoSuggested);
+        screen = Mapped(screen, 12, i => i with { Suggestion = new IssueSuggestion(new ItemSuggestion(12, "x", null, null, "", Updated, "a long note why none fits, " + LongTitle), "", "ada", Live.At, "DE1") });
+        screen = Mapped(screen, 14, i => i with { Suggestion = new IssueSuggestion(new ItemSuggestion(14, "x", "v2.3", null, LongTitle, Updated), "", "ada", Live.At, "DE1") });
         // Both panes shown whole, so every row is held against its neighbours.
         chrome.Ideas.SplitExtent = 2600f;
         chrome.Ideas.ShowFolded = true;
@@ -1498,24 +1603,17 @@ public sealed class IdeasPaneTests
     }
 
     [Fact]
-    public async Task CapturesOfTheBoardListAtNarrowAndWideSizesInBothPalettes()
+    public void CapturesOfTheBoardListAtNarrowAndWideSizesInBothPalettes()
     {
         var dir = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_DIR");
-        var suggestions = new MilestoneSuggestions("pilot",
-        [
-            new ItemSuggestion(20, "Loose issue", "v2.3", null, "it touches the split", Updated.AddMinutes(20)),
-            new ItemSuggestion(21, "Another loose one", null, "Observatory", "dome work", Updated.AddMinutes(21)),
-        ], [new NewMilestoneSuggestion("Observatory", "Dome and roof control", [21])]);
         foreach (var (size, width, height) in new[] { ("narrow", 480, 1100), ("wide", 1280, 1000) })
         {
             foreach (var night in new[] { false, true })
             {
                 using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
-                var (chrome, _, tasks) = Chrome(renderer, new IdeaReply(true, Suggestions: suggestions));
+                var (chrome, _, _) = Chrome(renderer);
                 chrome.Night.On = night;
-                var screen = BoardScreen();
-                Click(Regions(chrome, screen), "ideas:suggest-section:none");
-                await Task.WhenAll(tasks);
+                var screen = Mapped(Kept(BoardScreen(), TwoSuggested), 14, i => i with { Suggestion = new IssueSuggestion(new ItemSuggestion(14, "x", null, null, "", Updated, "nothing in v2.3 or Rings fits"), "", "ada", Live.At, "DE1") });
                 chrome.Ideas.OpenOn(screen.Ideas.First(i => i.Number == 380), IdeasView<RgbaImage>.Mode.Drop);
                 chrome.Ideas.Close();
                 Draw(chrome, screen, width, height);
@@ -2025,21 +2123,13 @@ public sealed class IdeasPaneTests
     }
 
     [Fact]
-    public async Task TheTreeGridsSectionRowsKeepTheSuggestionsAndAcceptAllOfTheList()
+    public void TheTreeGridsSectionRowsKeepTheSuggestionsAndAcceptAllOfTheList()
     {
         using var renderer = new RgbaImageRenderer(1280, 1400);
-        var suggestions = new MilestoneSuggestions("pilot",
-        [
-            new ItemSuggestion(20, "Loose issue", "v2.3", null, "it touches the split", Updated.AddMinutes(20)),
-            new ItemSuggestion(21, "Another loose one", null, "Observatory", "dome work", Updated.AddMinutes(21)),
-        ], [new NewMilestoneSuggestion("Observatory", "Dome and roof control", [21])]);
-        var (chrome, sent, tasks) = Chrome(renderer, new IdeaReply(true, Suggestions: suggestions));
+        var (chrome, sent, _) = Chrome(renderer);
         chrome.Ideas.ViewMode = IdeasViewMode.Tree;
-        var screen = BoardScreen();
+        var screen = Kept(BoardScreen(), TwoSuggested);
         chrome.Ideas.DetailSplit = 1000f;
-        Click(Regions(chrome, screen), "ideas:suggest-section:none");
-        await Task.WhenAll(tasks);
-        (sent.Last().Verb, sent.Last().Target).ShouldBe((Verbs.SuggestMilestones, "section/pilot/none"));
         var spoken = Spoken(renderer, chrome, screen, 1280);
         spoken.ShouldContain("New milestone “Observatory”: Dome and roof control (#21)");
         Actions(Regions(chrome, screen)).ShouldContain("ideas:accept-all:none");

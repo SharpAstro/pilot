@@ -218,12 +218,20 @@ public sealed class IdeasRowKeepTests
         using var page = new Page(mode);
         var screen = IdeasFrameCostTests.DeSized();
         var item = page.Target(screen);
-        page.Reply = new IdeaReply(true, Suggestions: new MilestoneSuggestions(item.Repo, [new ItemSuggestion(item.Idea.ShouldNotBeNull().Number, item.Title, "Milestone 1", null, "SUGGESTREASON", item.UpdatedAt)], []));
+        var asked = new ItemSuggestion(item.Idea.ShouldNotBeNull().Number, item.Title, "Milestone 1", null, "SUGGESTREASON", item.UpdatedAt);
+        page.Reply = new IdeaReply(true, Suggestions: new MilestoneSuggestions(item.Repo, [asked], []));
         page.Tasks.Add(page.View.SuggestAsync(item));
         await page.Release();
-        page.Frame(screen).ShouldBe(1);
-        page.Spoken(screen).ShouldContain("SUGGESTREASON");
-        page.Frame(screen).ShouldBe(0);
+        // The node keeps the answer on the issue's row (the idea's own issue), which the next read carries; the row is drawn from it.
+        var kept = screen with
+        {
+            Issues = [.. screen.Issues, new IssueRow { Repo = item.Repo, Number = asked.Number, Title = item.Title, Milestone = IdeaIds.Milestone, UpdatedAt = item.UpdatedAt,
+                Suggestion = new IssueSuggestion(asked, "", "ada", screen.AsOf, "DE1") }],
+        };
+        // The tree grid's row is keyed on the item's whole content, so it rebuilds with its detail; the list and the canvas rebuild the one row.
+        page.Frame(kept).ShouldBe(mode == IdeasViewMode.Tree ? 2 : 1);
+        page.Spoken(kept).ShouldContain("SUGGESTREASON");
+        page.Frame(kept).ShouldBe(0);
     }
 
     [Theory]
