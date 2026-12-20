@@ -143,6 +143,12 @@ internal static class StatusMarkdown
             {
                 line.Add(Text(branchText));
             }
+            var asOf = now ?? DateTimeOffset.UtcNow;
+            line.Add(Text(FlightEtas.Opened(flight, asOf, zone)));
+            if (FlightEtas.LineOf(flight, snapshot.Legs, asOf, zone) is { } etaLine)
+            {
+                line.Add(Text(etaLine));
+            }
             if (flight.Placement is { } placement)
             {
                 line.Add(Text(placement.Text));
@@ -170,14 +176,18 @@ internal static class StatusMarkdown
             var legs = snapshot.Legs.Where(l => l.Flight == flight.Code).OrderBy(l => l.Order).ToList();
             if (legs.Count > 0)
             {
-                text.AppendLine("| # | Leg | State | Steps | Worker |");
-                text.AppendLine("|--:|-----|-------|------:|--------|");
+                text.AppendLine("| # | Leg | State | Steps | Worker | Started | Finished |");
+                text.AppendLine("|--:|-----|-------|------:|--------|---------|----------|");
                 foreach (var leg in legs)
                 {
                     var legState = FlightWaiting.LegState(leg) + (leg.GoArounds > 0 ? $", go-around {leg.GoArounds}" : "") + (Verbs.AttemptOf(leg) is { } attempt ? $", {attempt}" : "");
                     var steps = leg.Checklist.Length == 0 ? "" : $"{leg.Checklist.Count(i => i.Done)}/{leg.Checklist.Length}";
                     var worker = leg.Worker is { } w && leg.State == LegState.Flying ? Text(w) : "";
-                    text.AppendLine($"| {leg.Order} | {Text(leg.Name)} | {Text(legState)} | {steps} | {worker} |");
+                    var started = leg.StartedAt is { } at ? LocalMoment.Of(at, asOf, zone) : "";
+                    var finished = leg.FinishedAt is { } end && leg.State == LegState.Done
+                        ? $"{LocalMoment.Of(end, asOf, zone)}{(leg.StartedAt is { } begun ? $", took {Waited.Coarse(end - begun)}" : "")}"
+                        : "";
+                    text.AppendLine($"| {leg.Order} | {Text(leg.Name)} | {Text(legState)} | {steps} | {worker} | {started} | {finished} |");
                 }
                 text.AppendLine();
             }
