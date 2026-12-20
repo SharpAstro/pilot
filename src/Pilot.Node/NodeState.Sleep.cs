@@ -37,9 +37,16 @@ public sealed partial class NodeState
         _sleptFile?.Save(kept);
     }
 
+    /// <summary>
+    /// Run before every read of the slept spans: the sleep clock's look (#1889). On wake every overdue timer fires together, so a stall or stale reader
+    /// that runs before the clock's own tick would take the whole sleep as quiet time; this has the span counted first. Null with no clock.
+    /// </summary>
+    public Action? BeforeSleptRead { get; set; }
+
     /// <summary>The spans the machine slept, oldest first.</summary>
     public SleptSpan[] Slept()
     {
+        BeforeSleptRead?.Invoke();
         lock (_gate)
         {
             return [.. _slept];
@@ -49,6 +56,7 @@ public sealed partial class NodeState
     /// <summary>The time the machine slept between <paramref name="from"/> and <paramref name="to"/>: each span's overlap with that window, summed.</summary>
     public TimeSpan SleptBetween(DateTimeOffset from, DateTimeOffset to)
     {
+        BeforeSleptRead?.Invoke();
         lock (_gate)
         {
             return _slept.Aggregate(TimeSpan.Zero, (sum, s) => sum + s.Overlap(from, to));

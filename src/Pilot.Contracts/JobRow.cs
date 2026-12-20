@@ -236,7 +236,7 @@ public sealed record JobRow
         State != JobState.Running ? null : Progress is { } progress ? progress.Words() : TestsSoFar();
 
     /// <summary>
-    /// The time a running job has left at its rate so far (#262): its running time (less <see cref="PausedFor"/>) times (Total minus Done) over Done.
+    /// The time a running job has left at its rate so far (#262): its running time (less <see cref="PausedFor"/> and <see cref="SleptFor"/>) times (Total minus Done) over Done.
     /// Null without a total, unless 0 &lt; Done &lt;= Total, and once it ended.
     /// </summary>
     public TimeSpan? TimeLeft(DateTimeOffset now)
@@ -245,7 +245,7 @@ public sealed record JobRow
         {
             return null;
         }
-        var ran = now - StartedAt - PausedFor;
+        var ran = now - StartedAt - PausedFor - SleptFor;
         if (ran <= TimeSpan.Zero)
         {
             return null;

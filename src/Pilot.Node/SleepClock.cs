@@ -11,7 +11,9 @@ namespace Pilot.Node;
 /// and its jobs were frozen, and its timers fire late on wake under Modern Standby, S3, hibernation and Linux suspend alike.
 /// So a tick more than <see cref="Tick"/> plus <see cref="Slack"/> after the last look means the machine slept from the last look plus
 /// <see cref="Tick"/> until now. The first look after the node starts records nothing: that gap is the node's downtime, not known to be sleep.
-/// Any reader of the clock may call <see cref="Observe()"/> first (the job loop does), so a loop that wakes before this tick still sees the span counted.
+/// Any reader of the clock may call <see cref="Observe()"/> first (the job loop does, and every read of <see cref="NodeState.Slept"/> does through
+/// <see cref="NodeState.BeforeSleptRead"/>), so a loop that wakes before this tick still sees the span counted.
+/// A node tick stalled past that (a long GC, thread-pool starvation, a forward wall-clock correction) reads as sleep too, and extends the jobs' deadlines by the stall.
 /// </summary>
 public sealed class SleepClock(NodeState state, TimeProvider time) : BackgroundService
 {
@@ -125,7 +127,10 @@ public static class SleepClockRegistration
             var state = provider.GetRequiredService<NodeState>();
             var log = provider.GetRequiredService<LogWriter>();
             state.KeepSleptIn(new SleepSpansFile(SleepSpansFile.FileIn(provider.GetRequiredService<NodeOptions>().DataFolder)) { Error = log });
-            return new SleepClock(state, provider.GetRequiredService<TimeProvider>()) { Error = log };
+            var clock = new SleepClock(state, provider.GetRequiredService<TimeProvider>()) { Error = log };
+            // Every reader of the spans (the leg watch, the stale watch, the digest) looks at the clock first, so none runs ahead of it on wake.
+            state.BeforeSleptRead = clock.Observe;
+            return clock;
         });
         return services.AddHostedService(provider => provider.GetRequiredService<SleepClock>());
     }

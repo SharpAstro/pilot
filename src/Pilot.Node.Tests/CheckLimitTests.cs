@@ -88,16 +88,16 @@ public class CheckLimitTests
     }
 
     [Fact]
-    public void ASleptPassCountsItsWholeTimeAsBeforeSinceOnlyThePauseIsTakenOut()
+    public void ASleptPassCountsOnlyItsAwakeTime()
     {
-        // #1889: SleptFor pushes a job's deadline out and is in no other run time, so a pass that slept an hour reads as 40 m + 60 m.
+        // #1889: a pass that slept an hour ran 40 m awake, so one sleep does not lift the budget to the ceiling.
         var slept = Run(40, id: "jslept") with { SleptFor = TimeSpan.FromHours(1) };
         slept = slept with { StartedAt = slept.StartedAt.AddHours(-1) };
 
         var limit = For([slept]);
 
-        limit.Slowest.ShouldBe(TimeSpan.FromMinutes(100));
-        limit.Limit.ShouldBe(CheckLimit.Ceiling);
+        limit.Slowest.ShouldBe(TimeSpan.FromMinutes(40));
+        limit.Limit.ShouldBe(TimeSpan.FromMinutes(60));
     }
 
     [Fact]

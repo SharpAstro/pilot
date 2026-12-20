@@ -67,11 +67,11 @@ public static partial class PilotCommand
         var end = job.Error is { } error ? $": {error}"
             : job.State == JobState.Running ? string.Concat(job.ProgressSoFar() is { } done ? $" · {done}" : "", job.FailuresSoFar() is { } failing ? $" · {failing}" : "")
             : "";
-        var took = job.RanAwake(DateTimeOffset.UtcNow);
+        var took = job.RanWords(DateTimeOffset.UtcNow);
         var told = job.EndedAt is not null && job.Owner is not null && !job.Told ? ", owner not told" : "";
         var vm = job.Kind == JobKind.Bench && BenchText.Vm(job.BenchVm) is { } where ? $"  · {where}" : "";
         var onNode = job.RunsOn is { } runsOn ? $"  {runsOn}" : "";
-        return $"{job.Id}{onNode}  {state}{end}  {job.Command}  ({job.OwnerName ?? "terminal"}, {(int)took.TotalMinutes}m{(job.SleptWords is { } slept ? $" {slept}" : "")}{told}){(job.Shell is { Length: > 0 } shell ? $"  [{shell}]" : "")}{(job.Step is { } step ? $"  · {step}" : "")}{vm}{(CheckSides.Words(job, legs ?? []) is { } side ? $"  · {side}" : "")}{(CheckSides.RunUrl(job) is { } runUrl ? $"  {runUrl}" : "")}";
+        return $"{job.Id}{onNode}  {state}{end}  {job.Command}  ({job.OwnerName ?? "terminal"}, {took}{told}){(job.Shell is { Length: > 0 } shell ? $"  [{shell}]" : "")}{(job.Step is { } step ? $"  · {step}" : "")}{vm}{(CheckSides.Words(job, legs ?? []) is { } side ? $"  · {side}" : "")}{(CheckSides.RunUrl(job) is { } runUrl ? $"  {runUrl}" : "")}";
     }
 
     /// <summary>

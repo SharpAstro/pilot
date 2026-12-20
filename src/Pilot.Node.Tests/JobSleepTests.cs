@@ -40,8 +40,8 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
 
         clock.Advance(TimeSpan.FromMinutes(10));
         sleep.Observe();
+        // Nobody observes the clock after the jump: the job loop has to record the span itself, or it is killed on wake.
         clock.Advance(TimeSpan.FromHours(3));
-        sleep.Observe();
         (await LookAgain(jobs, clock, id)).ShouldBeTrue("the job was stopped on wake");
 
         var row = Row(id);
@@ -129,8 +129,8 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
 
         clock.Advance(TimeSpan.FromMinutes(10));
         sleep.Observe();
+        // No Observe after the jump: the job loop records the span itself.
         clock.Advance(TimeSpan.FromHours(3));
-        sleep.Observe();
         (await LookAgain(jobs, clock, row.Id)).ShouldBeTrue($"the check was stopped on wake: {Row(row.Id).State} step={Row(row.Id).Step} error={Row(row.Id).Error} exit={Row(row.Id).ExitCode} ended={Row(row.Id).EndedAt:O} now={clock.GetUtcNow():O}, slept {Row(row.Id).SleptFor}");
 
         check.IsCompleted.ShouldBeFalse();

@@ -70,7 +70,7 @@ public sealed class SleptWordsTests : IDisposable
         var row = Row(TimeSpan.FromMinutes(133), TimeSpan.FromMinutes(120));
 
         StaleLegs.Table([row], null, "dotnet test", readLogs: false).ShouldContain("13m 0s (slept 2h 0m)");
-        global::Pilot.Commands.PilotCommand.JobLine(row).ShouldContain("13m (slept 2h 0m)");
+        global::Pilot.Commands.PilotCommand.JobLine(row).ShouldContain("13m 0s (slept 2h 0m)");
         global::Pilot.Commands.PilotCommand.JobLine(Row(TimeSpan.FromMinutes(13), TimeSpan.Zero)).ShouldNotContain("slept");
     }
 

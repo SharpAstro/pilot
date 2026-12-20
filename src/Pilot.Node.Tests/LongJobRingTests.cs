@@ -101,6 +101,8 @@ public sealed class LongJobRingTests : JobTestsBase
         var row = new JobRow { Id = "j1", Command = "c", Cwd = "d", State = JobState.Running, LogPath = "l", Timeout = TimeSpan.FromHours(3), StartedAt = DateTimeOffset.UnixEpoch.AddHours(1) };
         (row with { Progress = new JobProgress { Done = 1, Total = 4 } }).TimeLeft(now).ShouldBe(TimeSpan.FromMinutes(180));
         (row with { PausedFor = TimeSpan.FromMinutes(30), Progress = new JobProgress { Done = 1, Total = 4 } }).TimeLeft(now).ShouldBe(TimeSpan.FromMinutes(90));
+        // #1889: a 2 h sleep is not run time, so 10 awake minutes at 25% leave 30 minutes, not 150.
+        (row with { StartedAt = now.AddMinutes(-130), SleptFor = TimeSpan.FromHours(2), Progress = new JobProgress { Done = 1, Total = 4 } }).TimeLeft(now).ShouldBe(TimeSpan.FromMinutes(30));
         (row with { Progress = new JobProgress { Done = 0, Total = 4 } }).TimeLeft(now).ShouldBeNull();
         (row with { Progress = new JobProgress { Done = 5, Total = 4 } }).TimeLeft(now).ShouldBeNull();
         (row with { Progress = new JobProgress { Done = 1 } }).TimeLeft(now).ShouldBeNull();

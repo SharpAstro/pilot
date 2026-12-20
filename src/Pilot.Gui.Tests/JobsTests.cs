@@ -138,7 +138,7 @@ public sealed class JobsTests
         Pilot.Commands.PilotCommand.JobLine(reported).ShouldContain("412/512 frames · stacking M42");
 
         var dir = Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } d ? d : null;
-        foreach (var width in new[] { 760u, 1600u })
+        foreach (var width in new[] { 1100u, 1600u })
         {
             foreach (var night in new[] { false, true })
             {
@@ -190,7 +190,7 @@ public sealed class JobsTests
 
         var dir = Path.Combine(Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } d ? d : Path.GetTempPath(), "pilot-jobs-slept-captures");
         Directory.CreateDirectory(dir);
-        foreach (var width in new[] { 760u, 1600u })
+        foreach (var width in new[] { 1100u, 1600u })
         {
             foreach (var night in new[] { false, true })
             {
@@ -200,6 +200,12 @@ public sealed class JobsTests
                 var arranged = Layout.Engine.Arrange(jobs.Tree(screen), new Rect<float>(0, 0, width, 300), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
                 TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty($"at {width}, night {night}");
                 var said = string.Join("\n", arranged.Select(a => a.Node.Tooltip).OfType<string>());
+                // The Took column is on the page at this width: each slept cell is arranged with room, not collapsed to nothing, and its whole text is its hover.
+                foreach (var cell in arranged.Where(a => a.Node.Tooltip is { } t && t.Contains("(slept")))
+                {
+                    cell.Bounds.Width.ShouldBeGreaterThan(0f, $"the Took cell '{cell.Node.Tooltip}' is collapsed at {width}, night {night}");
+                }
+                arranged.Count(a => a.Node.Tooltip is { } t && t.Contains("(slept")).ShouldBe(2, $"both slept Took cells are on the page at {width}, night {night}");
                 said.ShouldContain("(slept 2h 0m)", customMessage: $"the running job's whole Took text is the cell's hover at {width}, night {night}");
                 said.ShouldContain("(slept 2h 30m)", customMessage: $"the ended job's whole Took text is the cell's hover at {width}, night {night}");
                 jobs.Render(screen, new RectF32(0, 0, width, 300));

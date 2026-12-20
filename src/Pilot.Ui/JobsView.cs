@@ -255,7 +255,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     private const float ForWidth = 170f;
     private const float StateWidth = 220f;
     private const float StartedWidth = 110f;
-    private const float TookWidth = 170f;
+    private const float TookWidth = 90f;
     private const float NodeWidth = 64f;
     // What a page too narrow for the table leaves the columns that cannot be dropped: their words end in an ellipsis; and the command, which
     // then takes most of the room, by its weight.

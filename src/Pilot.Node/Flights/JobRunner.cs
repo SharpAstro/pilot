@@ -1993,7 +1993,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         foreach (var id in _running.Keys)
         {
             if (state.Jobs().FirstOrDefault(j => j.Id == id) is not { State: JobState.Running, Kind: not JobKind.Bench, PausedAt: null, Kept: null } job
-                || now - job.StartedAt < LongJobWindow
+                || now - job.StartedAt - job.SleptFor < LongJobWindow
                 || OfLandedFlight(job)
                 || _longJobTold.ContainsKey(id))
             {
@@ -2907,14 +2907,14 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             .Where(j => j.State == JobState.Succeeded && j.MemoryKey == key && j.EndedAt is not null)
             .OrderByDescending(j => j.EndedAt)
             .Take(5)
-            .Select(j => j.EndedAt is { } end ? (end - j.StartedAt - j.PausedFor).Ticks : null as long?)
+            .Select(j => j.EndedAt is { } end ? (end - j.StartedAt - j.PausedFor - j.SleptFor).Ticks : null as long?)
             .OfType<long>()
             .ToList();
         if (took.Count == 0)
         {
             return "";
         }
-        var left = TimeSpan.FromTicks(JobMemory.Median(took)) - (time.GetUtcNow() - holder.StartedAt);
+        var left = TimeSpan.FromTicks(JobMemory.Median(took)) - (time.GetUtcNow() - holder.StartedAt - holder.SleptFor);
         return left > TimeSpan.Zero ? $", about {Took(left)} left by past runs" : ", past runs say it is nearly done";
     }
 
@@ -3638,7 +3638,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                         var lookAt = time.GetUtcNow();
                         var lookCpu = JobCpu is { } hook ? hook(job.Id) : ProcessTreeCpu.Of(process.Pid, coresTally);
                         var watched = state.Jobs().FirstOrDefault(j => j.Id == job.Id);
-                        var pausedTotal = watched is null ? TimeSpan.Zero : watched.PausedFor + (watched.PausedAt is { } pausedSince ? lookAt - pausedSince : TimeSpan.Zero);
+                        var pausedTotal = watched is null ? TimeSpan.Zero : watched.PausedFor + watched.SleptFor + (watched.PausedAt is { } pausedSince ? lookAt - pausedSince : TimeSpan.Zero);
                         cores.Look(lookAt, lookCpu, pausedTotal);
                         _load[job.Id] = new JobLoad(cores.CoresAverage, heldNow);
                         if (job.Kind == JobKind.Check && (MachineCpu is { } cpuNow ? cpuNow() : state.Machine()?.CpuPercent) is { } cpu)

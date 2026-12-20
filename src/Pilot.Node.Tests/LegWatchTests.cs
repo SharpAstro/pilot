@@ -2382,6 +2382,22 @@ public sealed class LegWatchTests
     }
 
     [Fact]
+    public async Task AWakeBeforeTheSleepClocksTickIsNotAWorkerGoneQuietAsNobodyObservedTheJump()
+    {
+        // The clock's own tick has not run: the leg watch's read of the spans has the clock look first (NodeState.BeforeSleptRead).
+        var clock = new SleepClock(_state, _time) { Tick = TimeSpan.FromMinutes(1) };
+        _state.BeforeSleptRead = clock.Observe;
+        clock.Observe();
+        Worker(SessionState.Idle);
+        _time.Advance(TimeSpan.FromHours(2));
+
+        await _watch.LookAsync(Ct);
+
+        _said.ShouldBeEmpty();
+        _state.Slept().ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task AShowUpGraceThatPassedOnlyAsleepRingsNothing()
     {
         HookWorkers();
