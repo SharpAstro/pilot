@@ -534,6 +534,10 @@ public static partial class PilotCommand
                 if (job.Progress is { } reading && reading.Words() is { } readingWords)
                 {
                     await output.WriteLineAsync($"  progress: {readingWords} (read by {reading.Source ?? "the node"}{(reading.MovedAt is { } movedAt ? $", last moved {movedAt.ToLocalTime():HH:mm:ss}" : "")})");
+                    if (job.TimeLeftWords(DateTimeOffset.UtcNow) is { } leftWords)
+                    {
+                        await output.WriteLineAsync($"  {leftWords}");
+                    }
                 }
                 await output.WriteLineAsync($"  {JobLog.ReadWith(job.Id, "its whole output")}");
                 if (job.ArtifactsNote is { } artifactsNote)

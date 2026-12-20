@@ -1992,8 +1992,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 ? $"job {id} of {owner} has run {Took(now - job.StartedAt)}; a job behind it waited {Took(longest)}"
                 : $"job {id} of {owner} has run {Took(now - job.StartedAt)}; {counted.Count} jobs wait, longest {Took(longest)}";
             var waiting = string.Join(", ", counted.Select(q => $"{q.Id} ({q.OwnerName ?? q.Owner ?? "the node"}, waited {Took(JobOrder.Waited(q, now))})"));
+            // #262: the ring says how far the job is and the time left at its rate, when it reads them.
+            var reading = job.ProgressSoFar() is { } words
+                ? $" It reads {words}{(job.TimeLeftWords(now) is { } left ? $", {left}" : "")}."
+                : "";
             state.RaiseCard(CardBin.Ring, LongJobKind, Verbs.JobTarget(id), title,
-                $"`{job.Command}` is run by {owner}; {counted.Count} waiting past the window are held by it: {waiting}.",
+                $"`{job.Command}` is run by {owner}; {counted.Count} waiting past the window are held by it: {waiting}.{reading}",
                 [new CardChoice { Label = $"Cancel job {id}", Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id) }]);
         }
     }
@@ -2332,12 +2336,19 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 continue;
             }
+            var progress = state.Jobs().FirstOrDefault(j => j.Id == id)?.Progress;
             // A reading that fell means a process ended: that is work too, so the window starts again.
             if (!_cpuMarks.TryGetValue(id, out var mark) || cpu < mark.Last || cpu - mark.Cpu >= IdleCpu)
             {
                 // It has worked since the window began: the window starts again.
                 _cpuMarks[id] = (now, cpu, cpu);
                 state.CloseCardsAbout(subject, "the job used CPU again", IdleKind);
+            }
+            else if (progress is { MovedAt: { } moved } && moved > mark.At)
+            {
+                // #262: the job reported progress since the window began (a GPU run reads near idle): it works, so the window starts again.
+                _cpuMarks[id] = (now, cpu, cpu);
+                state.CloseCardsAbout(subject, "the job reported progress", IdleKind);
             }
             else if (Remember(id, mark, cpu) && _queue.Count == 0)
             {
@@ -2353,13 +2364,19 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 // closes one: an investigator's quiet outcome on a job-idle card cannot happen today. If job-idle ever goes to the ring,
                 // widen NodeState.IsInvestigatorsSettling to job subjects.
                 state.RaiseCard(CardBin.ForYou, IdleKind, subject, $"job {id} holds the slot but has used next to no CPU for {Took(now - mark.At)}",
-                    $"`{job.Command}` is run by {job.OwnerName ?? job.Owner ?? "the node"}; {_queue.Count} wait behind it: {waiting}. It may only be waiting on something; the owner can wait with `pilot leg wait` instead.",
+                    $"`{job.Command}` is run by {job.OwnerName ?? job.Owner ?? "the node"}; {_queue.Count} wait behind it: {waiting}. {LastReading(progress, now)} It may only be waiting on something; the owner can wait with `pilot leg wait` instead.",
                     [new CardChoice { Label = "Cancel the job", Verb = Verbs.CancelJob, Target = subject }],
                     summary: $"Job {id} holds the machine's slot and does almost nothing while {_queue.Count} wait behind it: cancel it if it is only waiting.",
                     cause: subject);
             }
         }
     }
+
+    /// <summary>What the job-idle card says of the progress reading: the last one and how long ago it moved, or that the job reported none (#262).</summary>
+    private static string LastReading(JobProgress? progress, DateTimeOffset now) =>
+        progress is { MovedAt: { } moved } && progress.Words() is { } words
+            ? $"Its last progress reading, {words}, moved {Took(now - moved)} ago."
+            : "The job reported no progress.";
 
     /// <summary>Notes the latest reading beside the window's mark, so a later one that is lower shows a process ended. Always true.</summary>
     private bool Remember(string id, (DateTimeOffset At, TimeSpan Cpu, TimeSpan Last) mark, TimeSpan cpu)

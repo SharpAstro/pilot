@@ -208,6 +208,24 @@ public sealed record JobRow
         State != JobState.Running ? null : Progress is { } progress ? progress.Words() : TestsSoFar();
 
     /// <summary>
+    /// The time a running job has left at its rate so far (#262): its running time (less <see cref="PausedFor"/>) times (Total minus Done) over Done.
+    /// Null without a total, unless 0 &lt; Done &lt;= Total, and once it ended.
+    /// </summary>
+    public TimeSpan? TimeLeft(DateTimeOffset now)
+    {
+        if (State != JobState.Running || Progress is not { Total: { } total, Done: var done } || done <= 0 || done > total)
+        {
+            return null;
+        }
+        var ran = now - StartedAt - PausedFor;
+        return ran <= TimeSpan.Zero ? null : ran * ((total - done) / done);
+    }
+
+    /// <summary>The estimate of <see cref="TimeLeft"/> in words (<c>about 12 min left at its rate</c>); null when none.</summary>
+    public string? TimeLeftWords(DateTimeOffset now) =>
+        TimeLeft(now) is { } left ? $"about {Math.Max(1, (int)Math.Round(left.TotalMinutes))} min left at its rate" : null;
+
+    /// <summary>
     /// The job's progress reading, set by the node's readers (<see cref="JobProgress"/>); null while none has read anything, and on a row from before this.
     /// Optional, so <see cref="NodeWire.Version"/> stays: an older node drops it and only loses the reading until the next step write.
     /// </summary>
