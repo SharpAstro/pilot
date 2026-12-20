@@ -920,18 +920,19 @@ public sealed class StopGateTests : IDisposable
     private static SessionRow NodeRow(string name) => Row(AgentRows.SessionA, SessionState.Idle) with { Name = name, Leg = "parser" };
 
     [Theory]
-    [InlineData("se1-tia7-parser", true)]
-    [InlineData("se1-tia7-parser", false)]
-    [InlineData("se1-tia7-parser-validate", true)]
-    [InlineData("se1-tia7-parser-validate", false)]
-    [InlineData("se1-tia7-parser-ticker", true)]
-    [InlineData("se1-tia7-parser-ticker", false)]
-    public async Task ANodeStartedSessionOfADoneLegIsNeverNudgedOrRungWhateverTheNodeDoesNext(string name, bool opensPr)
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task ANodeStartedSessionOfADoneLegIsNeverNudgedOrRungWhateverTheNodeDoesNext(bool planner, bool opensPr)
     {
         // The COD127 sequence (pilot #2024): last leg done, no PR, the done leg's session stops, again with stop_hook_active, is told once more, stops twice more.
+        // The row's shape is what makes it node-started: a leg's session (worker, validator, ticker) or the flight's planner, which has no leg.
         var gate = Gate(opensPr);
         EveryLegDone();
-        _state.PutSession(NodeRow(name));
+        _state.PutSession(planner
+            ? Row(AgentRows.SessionA, SessionState.Idle) with { Name = "se1-tia7-plan", Role = SessionRole.Planner }
+            : NodeRow("se1-tia7-parser"));
         PushPlane();
         CommitFile("a.txt");
 
@@ -1001,6 +1002,7 @@ public sealed class StopGateTests : IDisposable
         CommitFile("b.txt");
         (await Decide(Plane)).ShouldNotBeNull().ShouldContain("add b.txt");
         (await Decide(Plane, active: true)).ShouldBeNull();
-        UnpushedRings().ShouldNotBeEmpty();
+        // A fresh ring for the new commits: one now names both commits (the first named one), so the new head was rung for, not let through.
+        UnpushedRings().ShouldContain(r => r.Title.Contains("2 commits", StringComparison.Ordinal));
     }
 }

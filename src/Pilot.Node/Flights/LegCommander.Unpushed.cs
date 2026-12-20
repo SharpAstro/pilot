@@ -60,8 +60,8 @@ public sealed partial class LegCommander
         }
     }
 
-    // A sweep meets the same head again and again: the fetch is for the head and the minute, not for every call. Returns the plane's HEAD.
-    private async Task<string> FetchOriginCopyAsync(FlightRow flight, CancellationToken cancellationToken)
+    // A sweep meets the same head again and again: the fetch is for the head and the minute, not for every call.
+    private async Task FetchOriginCopyAsync(FlightRow flight, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         var planeHead = (await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken)).Output.Trim();
@@ -70,7 +70,6 @@ public sealed partial class LegCommander
             await git.RunAsync(["fetch", "--quiet", "origin", $"+refs/heads/{flight.Branch}:refs/remotes/origin/{flight.Branch}"], flight.Worktree, cancellationToken);
             _unpushedFetched[flight.Code] = (planeHead, now);
         }
-        return planeHead;
     }
 
     /// <summary>
