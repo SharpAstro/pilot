@@ -179,13 +179,16 @@ internal sealed class ListTable
 
     // The width the page needs to give every column its whole width: a fixed column its own and a capped star its cap (as dragged), and
     // each star with no cap the widest cap, since the engine shares the stars' room equally and a capped column has its width only while
-    // its share reaches it.
+    // its share reaches it. A capped star a drag in this window widened is not in that widest: DIR.Lib holds it at its width (its floor
+    // is its cap), whatever the shares come to. Counted there, a drag that trades Legs' width to Branch at 1500 wide left the table the
+    // same width but asked What for Branch's new width, so When went and What took its room back, moving the grip against the pointer.
     private float Whole(IReadOnlyList<ListColumn> columns)
     {
+        var pinned = Pinned();
         var widest = 0f;
         foreach (var column in columns)
         {
-            if (column.Width is { IsStar: true, Max: > 0f } capped)
+            if (column.Width is { IsStar: true, Max: > 0f } capped && !pinned.Contains(column.Header))
             {
                 widest = Math.Max(widest, WidthOf(column.Header, capped.Max));
             }
@@ -197,6 +200,25 @@ internal sealed class ListTable
             sum += width.IsFixed ? WidthOf(column.Header, width.Value) : width.Max > 0f ? WidthOf(column.Header, width.Max) : Math.Max(width.Min, widest);
         }
         return 2 * PageGutter + 2 * EndPad + StripeWidth + ColumnGap + sum + (Math.Max(0, columns.Count - 1) * ColumnGap);
+    }
+
+    // The titles of the columns a drag in this window widened, which DIR.Lib pins at their width. The pins are by index into the
+    // columns the widths were last laid out for (_titles); a width read back from the settings file, or laid out again for other
+    // columns, has none, and its column is a capped star again.
+    private HashSet<string> Pinned()
+    {
+        var titles = new HashSet<string>(StringComparer.Ordinal);
+        if (Widths.Save().Pinned is { } pins)
+        {
+            for (var i = 0; i < pins.Length && i < _titles.Length; i++)
+            {
+                if (pins[i])
+                {
+                    titles.Add(_titles[i]);
+                }
+            }
+        }
+        return titles;
     }
 
     /// <summary>The widths a reader has dragged, which header and rows both read.</summary>
