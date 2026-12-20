@@ -297,9 +297,13 @@ internal sealed partial class FlightsView<TSurface>
             {
                 items.Add(new DropdownItem<string>($"Open PR #{flight.PullRequest}", "pr") { OnChoose = () => open(url) });
             }
-            if (flight.State != FlightState.Landed)
+            if (PlaneLink.HasPlane(flight))
             {
-                items.Add(new DropdownItem<string>("Open its plane's folder", "plane") { OnChoose = () => open(flight.Worktree) });
+                // A plane of another node is on that node's machine: shown and dead, with the words PlaneLink's tooltip says.
+                // Inside `OnOpen is { } open`, PlaneLink.CanOpenHere is false only for a plane of another node.
+                items.Add(line.Node is { Here: false } there
+                    ? DropdownItem<string>.Disabled("Open its plane's folder", "plane", PlaneLink.ElsewhereTip(there, flight.Worktree))
+                    : new DropdownItem<string>("Open its plane's folder", "plane") { OnChoose = () => open(flight.Worktree) });
             }
             items.Add(new DropdownItem<string>("Open its repo's folder", "repo") { OnChoose = () => open(flight.RepoPath) });
         }

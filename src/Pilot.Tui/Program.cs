@@ -567,7 +567,13 @@ chrome.LinkRepos(shown => page = shown);
 chrome.LinkPullRequests(shown => page = shown);
 // The Fleet page's "N waiting on you" opens those sessions on the Sessions page.
 chrome.LinkFleet(shown => page = shown);
-repos.OnOpen = location => DashboardCommands.Open(location);
+repos.OnOpen = location =>
+{
+    if (!DashboardCommands.Open(location))
+    {
+        chrome.SayOpenMissed(location);
+    }
+};
 pullRequests.OnOpen = location => DashboardCommands.Open(location);
 // The session menu's New flight in its repo: the Flights page, with the wizard open on it.
 sessions.OnNewFlight = repo =>
