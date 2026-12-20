@@ -284,7 +284,7 @@ internal sealed partial class FlightsView<TSurface>
             var color = isPaused ? Held : job.State switch { JobState.Running => Flying, JobState.Queued => Held, JobState.Succeeded => Landed, _ => Failed };
             var waiting = job.State == JobState.Queued && job.Step is { } step ? $" ({step})" : "";
             var failing = job.State == JobState.Running && job.FailuresSoFar() is { } so ? $" · {so}" : "";
-            var done = job.TestsSoFar() is { } tests ? $" · {tests}" : "";
+            var done = job.ProgressSoFar() is { } tests ? $" · {tests}" : "";
             var runsOn = job.RunsOn is { } where ? $" {where}" : "";
             legs.Add(DetailLine($"job {job.Id}{runsOn} {(isPaused ? "paused" : job.State.ToString().ToLowerInvariant())}{waiting}{done}{failing}: {job.Command}", failing.Length > 0 ? Failed : color));
         }

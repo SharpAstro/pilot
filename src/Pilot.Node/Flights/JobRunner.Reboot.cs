@@ -57,7 +57,7 @@ public sealed partial class JobRunner
             again = Unpaused(current, at) with
             {
                 State = JobState.Queued, EndedAt = null, Error = null, ExitCode = null, Pid = null, ProcessStartedAt = null, ScriptPath = null, Held = null,
-                Step = "stopped for a reboot; queued again", StoppedForRebootAt = at, TestsDone = 0, TestsTotal = null, HoldIdleSince = null,
+                Step = "stopped for a reboot; queued again", StoppedForRebootAt = at, TestsDone = 0, TestsTotal = null, Progress = null, HoldIdleSince = null,
                 QueuedAt = current.QueuedAt ?? current.StartedAt,
             };
             state.PutJob(again);

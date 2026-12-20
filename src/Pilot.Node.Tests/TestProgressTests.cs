@@ -89,10 +89,10 @@ public sealed class TestProgressTests
     {
         var running = Job("j9", "dotnet test", JobState.Running, 496, null);
 
-        (running with { TestsDone = 0 }).TestsSoFar().ShouldBeNull();
-        (running with { TestsDone = 312 }).TestsSoFar().ShouldBe("312/496 tests");
-        (running with { TestsDone = 500 }).TestsSoFar().ShouldBe("500 tests");
-        (running with { TestsDone = 12, TestsTotal = null }).TestsSoFar().ShouldBe("12 tests");
-        (running with { State = JobState.Succeeded, TestsDone = 496 }).TestsSoFar().ShouldBeNull();
+        (running with { TestsDone = 0 }).ProgressSoFar().ShouldBeNull();
+        (running with { TestsDone = 312 }).ProgressSoFar().ShouldBe("312/496 tests");
+        (running with { TestsDone = 500 }).ProgressSoFar().ShouldBe("500 tests");
+        (running with { TestsDone = 12, TestsTotal = null }).ProgressSoFar().ShouldBe("12 tests");
+        (running with { State = JobState.Succeeded, TestsDone = 496 }).ProgressSoFar().ShouldBeNull();
     }
 }

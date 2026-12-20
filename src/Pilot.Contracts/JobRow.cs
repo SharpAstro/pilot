@@ -195,10 +195,50 @@ public sealed record JobRow
     /// How far a running test job is, in a few words: <c>312/496 tests</c>, or <c>312 tests</c> where no total is known or the run has passed it;
     /// null before its first result.
     /// </summary>
-    public string? TestsSoFar() =>
+    private string? TestsSoFar() =>
         State != JobState.Running || TestsDone == 0 ? null
         : TestsTotal is { } total && TestsDone <= total ? $"{TestsDone}/{total} tests"
         : $"{TestsDone} tests";
+
+    /// <summary>
+    /// How far a running job is, in the one wording every page and the CLI use (#262): <c>412/512 frames · stacking M42</c>, <c>57%</c>, <c>312/496 tests</c>;
+    /// null once it ended, and before anything was read. A row with no <see cref="Progress"/> (one from before it) keeps the test words of <see cref="TestsDone"/>.
+    /// </summary>
+    public string? ProgressSoFar() =>
+        State != JobState.Running ? null : Progress is { } progress ? progress.Words() : TestsSoFar();
+
+    /// <summary>
+    /// The time a running job has left at its rate so far (#262): its running time (less <see cref="PausedFor"/>) times (Total minus Done) over Done.
+    /// Null without a total, unless 0 &lt; Done &lt;= Total, and once it ended.
+    /// </summary>
+    public TimeSpan? TimeLeft(DateTimeOffset now)
+    {
+        if (State != JobState.Running || Progress is not { Total: { } total, Done: var done } || done <= 0 || done > total)
+        {
+            return null;
+        }
+        var ran = now - StartedAt - PausedFor;
+        if (ran <= TimeSpan.Zero)
+        {
+            return null;
+        }
+        // In double minutes, so a huge total (a job printing 1/1000000000) gives no estimate instead of a TimeSpan overflow.
+        var minutes = ran.TotalMinutes * ((total - done) / done);
+        return double.IsFinite(minutes) && minutes <= MaxTimeLeft.TotalMinutes ? TimeSpan.FromMinutes(minutes) : null;
+    }
+
+    /// <summary>The longest time left <see cref="TimeLeft"/> still states; a longer one is no estimate worth showing.</summary>
+    private static readonly TimeSpan MaxTimeLeft = TimeSpan.FromDays(365);
+
+    /// <summary>The estimate of <see cref="TimeLeft"/> in words (<c>about 12 min left at its rate</c>); null when none.</summary>
+    public string? TimeLeftWords(DateTimeOffset now) =>
+        TimeLeft(now) is { } left ? $"about {Math.Max(1, (int)Math.Round(left.TotalMinutes))} min left at its rate" : null;
+
+    /// <summary>
+    /// The job's progress reading, set by the node's readers (<see cref="JobProgress"/>); null while none has read anything, and on a row from before this.
+    /// Optional, so <see cref="NodeWire.Version"/> stays: an older node drops it and only loses the reading until the next step write.
+    /// </summary>
+    public JobProgress? Progress { get; init; }
 
     /// <summary>How many build errors the node has read in the job's output so far, kept apart from failed tests.</summary>
     public int BuildErrors { get; init; }

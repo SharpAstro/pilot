@@ -267,6 +267,30 @@ public class StalenessTests
     }
 
     [Fact]
+    public void AFlyingLegWithARunningJobNamesTheJobAndItsReading()
+    {
+        var running = Job("j12", "DIR178", "main", JobState.Running, TimeSpan.FromMinutes(40)) with
+        {
+            Progress = new JobProgress { Done = 412, Total = 512, Unit = "frames", State = "stacking M42" },
+        };
+        var item = Read([Flight(age: TimeSpan.FromHours(19))], [Leg("DIR178")], jobs: [running]).Stale.ShouldHaveSingleItem();
+        item.WaitsOn.ShouldBe("leg main flying, job j12 running: 412/512 frames · stacking M42");
+        item.Action.ShouldContain("pilot job j12");
+
+        var quiet = Read([Flight(age: TimeSpan.FromHours(19))], [Leg("DIR178")], jobs: [running with { Progress = null }]).Stale.ShouldHaveSingleItem();
+        quiet.WaitsOn.ShouldBe("leg main flying, job j12 running");
+    }
+
+    [Fact]
+    public void ARecheckingLegWithARunningJobNamesItsReading()
+    {
+        var recheck = new LegRecheck { Check = "dotnet test", Since = Now - TimeSpan.FromHours(3) };
+        var running = Job("j12", "DIR178", "main", JobState.Running, TimeSpan.FromMinutes(40)) with { Progress = new JobProgress { Done = 57, Total = 100, Unit = JobProgress.PercentUnit } };
+        var item = Read([Flight(age: TimeSpan.FromHours(4))], [Leg("DIR178", recheck: recheck)], jobs: [running]).Stale.Single(i => i.Kind == StaleKind.Leg);
+        item.WaitsOn.ShouldBe("job j12, running: 57%");
+    }
+
+    [Fact]
     public void ADir178LikeFlightSaysItsTimelineAndCause()
     {
         var review = new ReviewRow
