@@ -95,6 +95,25 @@ public sealed class ReReviewTests : ReviewTestsBase
     }
 
     [Fact]
+    public void AReReviewBriefListsAnEarlierQuestionAsOneAndSaysItEndsNotWorkAQuestion()
+    {
+        var asked = Round1 with { Findings = "## Blocking\n- question: is the null case reachable?\n- A is wrong\n" };
+        var again = new Briefs.ReReview(Round2, new Briefs.PlaneState("c1 fix", "x.cs | 2")) { Rounds = [asked, Round2] };
+        var flightBrief = Briefs.Review(BriefFlight, [], new Briefs.PlaneState("", ""), "pilot", again: again);
+        var prBrief = Briefs.ReviewPr(
+            new PrReviewRow { Repo = "acme/widget", Number = 7, Url = "u", Base = "main", Head = "4f2c9a01d6e8", ClonePath = "/r", Worktree = "/w", Reviewer = "r", State = PrReviewState.Reviewing, StartedAt = DateTimeOffset.UnixEpoch },
+            new Briefs.PlaneState("", ""), null, "pilot", earlier: [asked, Round2]);
+
+        foreach (var brief in new[] { flightBrief, prBrief })
+        {
+            brief.ShouldContain("(question, blocking): question: is the null case reachable?");
+            brief.ShouldContain("- R1.2 (blocking): A is wrong");
+            brief.ShouldContain("`not work: a question`");
+            brief.ShouldContain("never `addressed` because the code changed after it");
+        }
+    }
+
+    [Fact]
     public void AReReviewBriefListsTheLeftPointsUnderTheirRoundAndSaysHowTheyEnd()
     {
         var r2 = Round2 with { LeftPoints = ["Other.cs:5 loop is slow"] };
