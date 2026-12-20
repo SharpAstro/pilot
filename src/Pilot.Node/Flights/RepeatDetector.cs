@@ -58,6 +58,8 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         "watchtower-down", "watchtower-refused", "push-unsent", "watchtower-churning", "watchtower-still-full", "store", "designer-say-failed",
         "node-down", "node-in-job", "node-restart-loop", "busy-process", "stray-process", "poller-caller", "toasts-broken",
         "job-idle", "job-long", "job-told-unanswered", "job-untold",
+        // The script review could not be made (no claude, a timeout, an unreadable answer): the same cause twice is one to find (#224).
+        CardKinds.ScriptUnreviewed,
         // A repo or a design out of its limits.
         "pilot-md-too-long", "design-oversize",
     };
@@ -79,6 +81,8 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         CardKinds.SessionWaiting, "worker-waiting", "owner-decision", "pr-review-design", "assistant-ask", "watchtower-ask", "grant-asked",
         // A planner's question, or its report that the flight has nothing to plan (#1929): a question to the person, one card per ask, not a fault.
         LegCommander.NothingToPlanKind, "planner-asks",
+        // A refused script is the review working: a session may hand over another script the review refuses, one card each (#224).
+        CardKinds.ScriptRefused,
         "person-session", "idea-conflict", "idea-repo", "ready-to-lay", "maintenance-first-run", "reboot-ready",
         // A machine restart by Windows Update comes back by design (#1765).
         "machine-restart",
