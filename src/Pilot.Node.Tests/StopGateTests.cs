@@ -1002,7 +1002,10 @@ public sealed class StopGateTests : IDisposable
         CommitFile("b.txt");
         (await Decide(Plane)).ShouldNotBeNull().ShouldContain("add b.txt");
         (await Decide(Plane, active: true)).ShouldBeNull();
-        // A fresh ring for the new commits: one now names both commits (the first named one), so the new head was rung for, not let through.
-        UnpushedRings().ShouldContain(r => r.Title.Contains("2 commits", StringComparison.Ordinal));
+        // The new head was rung for (the card is one per flight, so it stays the same card), and is then let through at those commits like the first.
+        UnpushedRings().ShouldHaveSingleItem().Id.ShouldBe(ring.Id);
+        (await Decide(Plane)).ShouldBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        UnpushedRings().ShouldHaveSingleItem().Id.ShouldBe(ring.Id);
     }
 }

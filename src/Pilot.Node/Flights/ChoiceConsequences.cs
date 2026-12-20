@@ -94,7 +94,7 @@ public static class ChoiceConsequences
         ["worker-idle|" + Verbs.Say] = "Nudges the idle worker with a message. You see it working again, or the card again if it stays quiet.",
         ["worker-failed|" + Verbs.Say] = "Tells the failed worker to try again from its last commit. You see it working again, or the card again if it fails.",
         ["stopped-uncommitted|" + Verbs.Say] = "Tells the session to commit what it left. You see the card close once the plane is clean.",
-        ["stopped-unpushed|" + Verbs.Say] = "Tells the session once more what to do about the commits: finish the leg while one is flying, or run flight_pr when none is. You see the card close once they are on the remote.",
+        ["stopped-unpushed|" + Verbs.Say] = "Tells the session once more how to get its commits out: finish the leg while one flies, else run flight_pr. You see the card close once they are on origin.",
         ["session-waiting|" + Verbs.Say] = "Sends your words to the waiting session, which carries on from them. You see the card close once it works again.",
         ["job-told-unanswered|" + Verbs.Say] = "Tells the job's owner again that the job ended. You see it work on the result, or the card again.",
         ["job-bench-busy|" + Verbs.Say] = "Tells the benchmark's owner what it waits on (load, kept jobs and their limits). Other jobs run meanwhile; it starts once that ends.",
