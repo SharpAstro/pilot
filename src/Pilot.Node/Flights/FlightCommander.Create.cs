@@ -178,7 +178,7 @@ public sealed partial class FlightCommander
             {
                 throw new FlightException($"{Machine} cannot take this flight: {localReason}");
             }
-            return await RouteAsync(args, command, item, plan, localReason, cancellationToken);
+            return await RouteAsync(TakePlacement(command.Args ?? []).Others, command, item, plan, localReason, cancellationToken);
         }
 
         var path = givenPath;
