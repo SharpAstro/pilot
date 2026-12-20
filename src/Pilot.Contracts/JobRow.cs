@@ -218,8 +218,17 @@ public sealed record JobRow
             return null;
         }
         var ran = now - StartedAt - PausedFor;
-        return ran <= TimeSpan.Zero ? null : ran * ((total - done) / done);
+        if (ran <= TimeSpan.Zero)
+        {
+            return null;
+        }
+        // In double minutes, so a huge total (a job printing 1/1000000000) gives no estimate instead of a TimeSpan overflow.
+        var minutes = ran.TotalMinutes * ((total - done) / done);
+        return double.IsFinite(minutes) && minutes <= MaxTimeLeft.TotalMinutes ? TimeSpan.FromMinutes(minutes) : null;
     }
+
+    /// <summary>The longest time left <see cref="TimeLeft"/> still states; a longer one is no estimate worth showing.</summary>
+    private static readonly TimeSpan MaxTimeLeft = TimeSpan.FromDays(365);
 
     /// <summary>The estimate of <see cref="TimeLeft"/> in words (<c>about 12 min left at its rate</c>); null when none.</summary>
     public string? TimeLeftWords(DateTimeOffset now) =>

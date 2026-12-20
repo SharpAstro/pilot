@@ -161,6 +161,25 @@ public sealed class JobProgressTests() : JobTestsBase(fakeLauncher: true)
     }
 
     [Fact]
+    public void ANonAsciiNumberIsNoReportAndNeverThrows()
+    {
+        Reported("pilot: progress \u0663/\u0664 frames").ShouldBeNull();
+        Reported("pilot: progress \u0665\u0666%").ShouldBeNull();
+        ReportedProgress.IsReport("pilot: progress \u0663/\u0664 frames").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ATimeLeftThatCannotFitATimeSpanIsNoEstimate()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddMinutes(21);
+        var huge = Job("j8", "x", JobState.Running, new JobProgress { Done = 1, Total = 1_000_000_000, Unit = "bytes" });
+        Should.NotThrow(() => huge.TimeLeft(now)).ShouldBeNull();
+        huge.TimeLeftWords(now).ShouldBeNull();
+        var infinite = Job("j7", "x", JobState.Running, new JobProgress { Done = 1, Total = double.PositiveInfinity, Unit = "bytes" });
+        infinite.TimeLeft(now).ShouldBeNull();
+    }
+
+    [Fact]
     public void AReportLineIsNeverTheStep()
     {
         ReportedProgress.IsReport("pilot: progress 3/4 frames").ShouldBeTrue();

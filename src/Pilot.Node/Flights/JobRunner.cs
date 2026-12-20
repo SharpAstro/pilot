@@ -3532,7 +3532,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 }
                 // The step, put on the stream now and then: a long run shows it is alive, without a delta per line.
                 var now = time.GetUtcNow();
-                if (now - lastStep >= StepEvery && line.Trim().Length > 0 && !IsShellHeader(line, job) && !ReportedProgress.IsReport(line))
+                var isReport = ReportedProgress.IsReport(line);
+                if (now - lastStep >= StepEvery && line.Trim().Length > 0 && !IsShellHeader(line, job))
                 {
                     lastStep = now;
                     lock (_rowLock)
@@ -3540,8 +3541,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                         // The row as it is now (a pause may have marked it), and a paused job's step stays "paused".
                         if (state.Jobs().FirstOrDefault(j => j.Id == job.Id) is { PausedAt: null, State: JobState.Running } current)
                         {
-                            // The tests read so far ride on the same write (#263): no delta per test.
-                            state.PutJob(current with { Step = RestartTag(current) + HoldTag(job) + Clip(line), TestsDone = progress.Done, Progress = readers.Current });
+                            // The tests read so far ride on the same write (#263): no delta per test. A report line (#262) writes the
+                            // reading on the same rate limit but is never a step, so a job that only reports still carries its reading.
+                            state.PutJob(isReport
+                                ? current with { TestsDone = progress.Done, Progress = readers.Current }
+                                : current with { Step = RestartTag(current) + HoldTag(job) + Clip(line), TestsDone = progress.Done, Progress = readers.Current });
                         }
                     }
                 }

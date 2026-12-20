@@ -97,7 +97,8 @@ public sealed partial class ReportedProgress : IJobProgressReader
 
     private static double Number(Match match, string group) => double.Parse(match.Groups[group].Value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
 
-    private const string Num = @"\d+(?:\.\d+)?";
+    // ASCII digits only: \d also matches other Unicode digits, which double.Parse rejects.
+    private const string Num = @"[0-9]+(?:\.[0-9]+)?";
 
     [GeneratedRegex(@"^\s*pilot: progress (?<n>" + Num + @")%(?:: (?<s>\S.*?))?\s*$")]
     private static partial Regex Percent();

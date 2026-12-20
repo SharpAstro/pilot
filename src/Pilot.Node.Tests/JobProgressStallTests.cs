@@ -103,6 +103,35 @@ public sealed class JobProgressStallTests() : JobTestsBase(fakeLauncher: true)
     }
 
     [Fact]
+    public async Task AJobThatOnlyPrintsReportLinesCarriesItsReadingOnTheRowAndRaisesNoIdleCard()
+    {
+        UseFake();
+        var (jobs, clock, cpu, gone) = Idle();
+        clock.VirtualTimers = true;
+        jobs.Say = (command, _) => Task.FromResult(_state.Complete(command, null));
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds("pilot: progress 100/512 frames: stacking M42", "pilot: progress 412/512 frames: stacking M42"));
+        var first = Hand(jobs, "stack M42");
+        Hand(jobs, "later");
+        cpu[first] = TimeSpan.Zero;
+
+        await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == first).Progress is not null, "a report line never wrote the reading to the row"), TimeSpan.FromSeconds(11));
+
+        var row = _state.Jobs().Single(j => j.Id == first);
+        row.ProgressSoFar().ShouldNotBeNull().ShouldContain("frames");
+        row.Step.ShouldNotContain("pilot: progress", Case.Insensitive, "a report line is never the step");
+
+        // The reading moved after the job's start, so the window starts again at the first look past it.
+        clock.Advance(TimeSpan.FromMinutes(14));
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+
+        IdleCards(openOnly: false).ShouldBeEmpty("the job's reading moved, whatever its CPU");
+        await gone(first);
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public void TheWorkerBriefNamesTheReportLine()
     {
         var text = Briefs.WorkerVerbsSection("pilot");
