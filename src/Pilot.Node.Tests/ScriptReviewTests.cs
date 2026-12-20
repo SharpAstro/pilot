@@ -143,7 +143,7 @@ public sealed class ScriptReviewTests
         review.Source.ShouldBe(ReviewSource.Parser);
         review.Line.ShouldBe(2);
         review.LineText.ShouldBe("ls");
-        review.Reason.ShouldContain("Missing closing '}'");
+        review.Reason.ShouldNotBeNull().ShouldContain("Missing closing '}'");
         model.Calls.ShouldBeEmpty();
     }
 
@@ -298,7 +298,7 @@ public sealed class ScriptReviewTests
         var review = await reviewer.ReviewAsync(Plain, TestContext.Current.CancellationToken);
 
         review.Verdict.ShouldBe(ScriptVerdict.Unreviewed);
-        review.Reason.ShouldContain("60 s");
+        review.Reason.ShouldNotBeNull().ShouldContain("60 s");
     }
 
     [Fact]
@@ -308,7 +308,7 @@ public sealed class ScriptReviewTests
         var review = await reviewer.ReviewAsync(Plain, TestContext.Current.CancellationToken);
 
         review.Verdict.ShouldBe(ScriptVerdict.Unreviewed);
-        review.Reason.ShouldContain("not on PATH");
+        review.Reason.ShouldNotBeNull().ShouldContain("not on PATH");
     }
 
     [Fact]
@@ -318,7 +318,7 @@ public sealed class ScriptReviewTests
         var review = await reviewer.ReviewAsync(Plain, TestContext.Current.CancellationToken);
 
         review.Verdict.ShouldBe(ScriptVerdict.Unreviewed);
-        review.Reason.ShouldContain("boom");
+        review.Reason.ShouldNotBeNull().ShouldContain("boom");
     }
 
     [Fact]
