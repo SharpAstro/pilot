@@ -214,12 +214,7 @@ public static partial class NodeApp
         });
         builder.Services.AddSingleton(services => new Planes(services.GetRequiredService<IGit>(), services.GetRequiredService<RemovalQueue>()) { Error = logWriter });
         builder.Services.AddSingleton(services => new BackgroundTaskBook(services.GetRequiredService<SessionTrackerOptions>().Profile, services.GetRequiredService<TimeProvider>()));
-        builder.Services.AddSingleton(services => new StopGate(services.GetRequiredService<NodeState>(), services.GetRequiredService<Planes>(),
-            services.GetService<TimeProvider>(), services.GetService<BackgroundTaskBook>())
-        {
-            // Resolved lazily, as the Watchtower's WillStartItself is, so no service cycle forms (pilot #2024).
-            OpensPrItself = code => services.GetRequiredService<LegCommander>().OpensPrItself(code),
-        });
+        AddStopGate(builder);
         builder.Services.AddSingleton<PermissionGate>();
         builder.Services.AddSingleton(new Attachments(options.DataFolder));
     }
