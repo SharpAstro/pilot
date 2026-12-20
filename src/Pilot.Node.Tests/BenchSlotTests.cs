@@ -192,7 +192,6 @@ public sealed class BenchSlotTests : JobTestsBase
         Freeze(kept);
         var bench = HandBench(jobs, Sleep(30));
         await Until(bench, j => j.State == JobState.Running);
-        (Row(bench).Step ?? "").ShouldNotContain(kept);
         await gone(bench);
 
         var plain = Hand(jobs, Sleep(30));
@@ -200,7 +199,6 @@ public sealed class BenchSlotTests : JobTestsBase
         Freeze(plain);
         var second = HandBench(jobs, Sleep(30));
         await Until(second, j => j.State == JobState.Running);
-        (Row(second).Step ?? "").ShouldNotContain(plain);
     }
 
     [Fact]

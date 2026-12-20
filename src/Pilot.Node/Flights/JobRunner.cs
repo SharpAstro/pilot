@@ -80,7 +80,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>The For-you card for a running job that has used next to no CPU while others queue behind it.</summary>
     public const string IdleKind = "job-idle";
 
-    /// <summary>The Ring card for a queued benchmark that has waited past <see cref="BenchQuietWait"/> for a quiet CPU.</summary>
+    /// <summary>The Ring card for a queued benchmark that has waited past <see cref="BenchQuietWait"/> for a quiet CPU or for a running kept job.</summary>
     public const string BenchBusyKind = "job-bench-busy";
 
     /// <summary>How long a queued benchmark waits for a quiet CPU before its owner is rung and told why the CPU is busy.</summary>
@@ -2087,7 +2087,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var owner = head.OwnerName ?? head.Owner ?? "the node";
         var meanwhile = "Other jobs run meanwhile, and it starts once that ends.";
         state.RaiseCard(CardBin.Ring, BenchBusyKind, subject, $"benchmark {head.Id} has waited {waited}: {why}",
-            $"`{head.Command}` ({owner}) waits for a quiet CPU ({BenchQuietCpu:0}% or less) and for kept jobs to end. {meanwhile} Cancel the benchmark with `pilot job cancel {head.Id}` if it should not wait.");
+            $"`{head.Command}` ({owner}) waits for {string.Join(" and for ", new[] { busy ? $"a quiet CPU ({BenchQuietCpu:0}% or less)" : null, kept.Count > 0 ? (kept.Count == 1 ? "a kept job to end" : "kept jobs to end") : null }.OfType<string>())}. {meanwhile} Cancel the benchmark with `pilot job cancel {head.Id}` if it should not wait.");
         if (head.Owner is not null && Say is not null)
         {
             var text = $"Your benchmark {head.Id} (`{head.Command}`) has waited {waited}: {why}. {meanwhile} Cancel it with 'pilot job cancel {head.Id}' if it should not wait.";
