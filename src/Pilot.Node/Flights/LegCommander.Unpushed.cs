@@ -24,7 +24,52 @@ public sealed partial class LegCommander
     {
         _unpushedRaised.TryRemove(flight.Code, out _);
         _unpushedFetched.TryRemove(flight.Code, out _);
-        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), "pushed", UnpushedHeadKind);
+        // A stopped-unpushed ring (StopGate) is about the flight or one of its legs: the push it asked for is done, whoever's session it rang for (#2024).
+        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), "pushed", UnpushedHeadKind, StopGate.UnpushedKind);
+    }
+
+    /// <summary>
+    /// The minute sweep's look at the flights holding an open stopped-unpushed card (only those, so a quiet node asks git nothing): the card
+    /// closes once its flight landed or is gone, its plane is gone, or its plane holds no commit past origin's copy of the branch, so a push
+    /// by hand or from another clone closes it too (#2024). It raises nothing and nudges nobody; a plane git cannot read keeps its card.
+    /// </summary>
+    private async Task CloseUnpushedRingsAsync(CancellationToken cancellationToken)
+    {
+        var codes = state.Cards(openOnly: true).Where(c => c.Kind == StopGate.UnpushedKind)
+            .Select(c => Verbs.FlightCodeOf(c.Subject)?.Split('/')[0]).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        foreach (var code in codes)
+        {
+            var subject = Verbs.FlightTarget(code);
+            if (state.Flights().FirstOrDefault(f => f.Code == code) is not { } flight || flight.State is FlightState.Landed || !Directory.Exists(flight.Worktree))
+            {
+                state.CloseCardsAbout(subject, "pushed", StopGate.UnpushedKind);
+                continue;
+            }
+            try
+            {
+                await FetchOriginCopyAsync(flight, cancellationToken);
+                if (await planes.UnpushedAsync(flight.Worktree, flight.Branch, cancellationToken) is { Count: 0 })
+                {
+                    state.CloseCardsAbout(subject, "pushed", StopGate.UnpushedKind);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // A plane git cannot read keeps its card.
+            }
+        }
+    }
+
+    // A sweep meets the same head again and again: the fetch is for the head and the minute, not for every call.
+    private async Task FetchOriginCopyAsync(FlightRow flight, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var planeHead = (await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken)).Output.Trim();
+        if (!_unpushedFetched.TryGetValue(flight.Code, out var fetched) || fetched.Head != planeHead || now - fetched.At >= UnpushedFetchGrace)
+        {
+            await git.RunAsync(["fetch", "--quiet", "origin", $"+refs/heads/{flight.Branch}:refs/remotes/origin/{flight.Branch}"], flight.Worktree, cancellationToken);
+            _unpushedFetched[flight.Code] = (planeHead, now);
+        }
     }
 
     /// <summary>
@@ -40,14 +85,7 @@ public sealed partial class LegCommander
         {
             return null;
         }
-        // A sweep meets the same head again and again: the fetch is for the head and the minute, not for every call.
-        var now = time.GetUtcNow();
-        var planeHead = (await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken)).Output.Trim();
-        if (!_unpushedFetched.TryGetValue(flight.Code, out var fetched) || fetched.Head != planeHead || now - fetched.At >= UnpushedFetchGrace)
-        {
-            await git.RunAsync(["fetch", "--quiet", "origin", $"+refs/heads/{flight.Branch}:refs/remotes/origin/{flight.Branch}"], flight.Worktree, cancellationToken);
-            _unpushedFetched[flight.Code] = (planeHead, now);
-        }
+        await FetchOriginCopyAsync(flight, cancellationToken);
         var unpushed = await planes.UnpushedAsync(flight.Worktree, flight.Branch, cancellationToken);
         if (unpushed is null)
         {
@@ -56,7 +94,7 @@ public sealed partial class LegCommander
         if (unpushed.Count == 0)
         {
             _unpushedRaised.TryRemove(flight.Code, out _);
-            state.CloseCardsAbout(subject, "pushed", UnpushedHeadKind);
+            state.CloseCardsAbout(subject, "pushed", UnpushedHeadKind, StopGate.UnpushedKind);
             return null;
         }
         var count = $"{unpushed.Count} commit{(unpushed.Count == 1 ? "" : "s")}";
