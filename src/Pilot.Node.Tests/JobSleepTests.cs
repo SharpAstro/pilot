@@ -81,6 +81,8 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
         var row = Row(id);
         row.SleptFor.ShouldBe(TimeSpan.Zero, "the span is already given back as paused time");
         row.PausedAt.ShouldNotBeNull();
+        // Thawed before the stop, as a resume would: the fake process is never frozen, so there is nothing for the stop to thaw.
+        _state.PutJob(row with { PausedAt = null });
         await jobs.StopAsync(CancellationToken.None);
     }
 
@@ -97,6 +99,7 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
         sleep.Observe();
 
         Row(id).SleptFor.ShouldBe(TimeSpan.FromMinutes(30));
+        _state.PutJob(Row(id) with { PausedAt = null });
         await jobs.StopAsync(CancellationToken.None);
     }
 
