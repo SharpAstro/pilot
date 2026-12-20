@@ -40,6 +40,12 @@ public sealed record FlightMove
     /// </summary>
     public RebootFileText[]? RebootFiles { get; init; }
 
+    /// <summary>
+    /// Whether the person named this node (<c>pilot flight move &lt;code&gt; &lt;node&gt;</c>, #255): the receiver then judges the flight's needs over its taints, as a flight created with
+    /// <c>--on</c> is. Null (as from an older sender) and false judge the taints too.
+    /// </summary>
+    public bool? Named { get; init; }
+
     /// <summary>Whether <paramref name="card"/> is about the flight <paramref name="code"/> (the flight itself or one of its legs).</summary>
     public static bool IsAbout(CardRow card, string code) =>
         string.Equals(card.Subject, Verbs.FlightTarget(code), StringComparison.Ordinal)

@@ -314,6 +314,11 @@ public static partial class PilotCommand
             {
                 await output.WriteLineAsync(told);
             }
+            if (verb == Verbs.CreateFlight && result.Output is { Length: > 0 } unread)
+            {
+                // What the node could not read of the flight's needs (#255): the flight is made, maybe on a node that lacks what it needs, and a card keeps this too.
+                await output.WriteLineAsync($"note: {unread}");
+            }
             if (verb == Verbs.CreateFlight && result.Way is { Length: > 0 } routed)
             {
                 // Made on another node of the fleet, as this one is in maintenance: its code is not in this node's flights, so there is

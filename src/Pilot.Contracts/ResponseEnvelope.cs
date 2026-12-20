@@ -48,6 +48,12 @@ public sealed record NodeInfo
     /// <summary>Whether the node is in maintenance (<c>pilot settings set maintenance on</c>): it takes no new flight, and says so to a create-flight; what is already flying carries on.</summary>
     public bool Maintenance { get; init; }
 
+    /// <summary>The node's labels (#255) as <c>key=value</c> texts, sorted (<see cref="NodeLabels"/>); null from an older node, empty when it has none.</summary>
+    public string[]? Labels { get; init; }
+
+    /// <summary>The node's taints (#255) as <c>key[=value]:NoSchedule</c> texts, sorted; null from an older node, empty when it has none.</summary>
+    public string[]? Taints { get; init; }
+
     /// <summary>A reboot being made ready (<c>pilot node reboot request</c>, #916), in a line ("Preparing to reboot: 2 of 5 saved"); null with none.</summary>
     public string? Reboot { get; init; }
 

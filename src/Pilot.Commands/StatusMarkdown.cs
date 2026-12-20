@@ -143,6 +143,10 @@ internal static class StatusMarkdown
             {
                 line.Add(Text(branchText));
             }
+            if (flight.Placement is { } placement)
+            {
+                line.Add(Text(placement.Text));
+            }
             if (flight.Tokens is > 0 and var tokens)
             {
                 line.Add($"{tokens.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} tokens so far");

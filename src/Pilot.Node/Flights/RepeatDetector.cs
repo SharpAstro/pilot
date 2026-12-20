@@ -79,6 +79,9 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         CardKinds.SessionWaiting, "worker-waiting", "owner-decision", "pr-review-design", "assistant-ask", "watchtower-ask", "grant-asked",
         // A planner's question, or its report that the flight has nothing to plan (#1929): a question to the person, one card per ask, not a fault.
         LegCommander.NothingToPlanKind, "planner-asks",
+        // A flight made without all its needs (#255): the person's choice for that create (withdraw it or keep it), one card per create. Its
+        // usual cause, GitHub not answering for the repo property, is outside the node, as the GitHub-unreachable card is.
+        FlightCommander.NeedsUnreadKind,
         "person-session", "idea-conflict", "idea-repo", "ready-to-lay", "maintenance-first-run", "reboot-ready",
         // A machine restart by Windows Update comes back by design (#1765).
         "machine-restart",

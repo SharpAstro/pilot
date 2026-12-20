@@ -314,6 +314,10 @@ move-failed [Ring]
 moved-away [Handled]
   (no choice names a verb in its raising call)
 
+needs-unread [ForYou|Handled]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+  withdraw-flight: Withdraws the flight and frees its code and folder. You see it gone from the board.
+
 network-rerun [Handled]
   (no choice names a verb in its raising call)
 

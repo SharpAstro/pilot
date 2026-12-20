@@ -266,6 +266,11 @@ public abstract class FlightMoveTestsBase : IAsyncDisposable
 
         public string? Checkout { get; init; }
 
+        /// <summary>The labels and taints DE1 says it has (#255), as the receiver's own settings hold them.</summary>
+        public string[] Labels { get; set; } = [];
+
+        public string[] Taints { get; set; } = [];
+
         public Func<Task>? BeforeReceive { get; set; }
 
         public Action? AfterReceive { get; set; }
@@ -275,7 +280,7 @@ public abstract class FlightMoveTestsBase : IAsyncDisposable
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => Task.FromResult(new NodeInfo
         {
             WireVersion = NodeWire.Version, Version = "0", MachineName = "DE1", MachinePrefix = "DE1", ProcessId = 1, StartedAt = DateTimeOffset.UtcNow,
-            DataFolder = "/data", SocketPath = "/sock", Stream = "s", Maintenance = Maintenance, AcceptsFleetFlights = true,
+            DataFolder = "/data", SocketPath = "/sock", Stream = "s", Maintenance = Maintenance, AcceptsFleetFlights = true, Labels = Labels, Taints = Taints,
         });
 
         public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) =>

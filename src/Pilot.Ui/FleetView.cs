@@ -152,6 +152,21 @@ internal sealed record FleetLine
     /// <summary>How slow the node's commands were over the last hour, the slowest verb's p95 (<c>commands p95 1.2 s</c>); null when none ran or the node does not say.</summary>
     public string? Commands { get; init; }
 
+    /// <summary>The node's labels (#255) as <c>key=value</c> texts; empty for a node that has none, an older one, or one never reached.</summary>
+    public string[] Labels { get; init => field = value ?? []; } = [];
+
+    /// <summary>The node's taints (#255) as <c>key[=value]:NoSchedule</c> texts; empty as <see cref="Labels"/>.</summary>
+    public string[] Taints { get; init => field = value ?? []; } = [];
+
+    /// <summary>The labels and taints in one line, <c>labels: gpu=rtx4090, os=windows · taints: gpu-training=true:NoSchedule</c>; null with neither.</summary>
+    public string? PlacementWords => (Labels.Length, Taints.Length) switch
+    {
+        (0, 0) => null,
+        (_, 0) => $"labels: {string.Join(", ", Labels)}",
+        (0, _) => $"taints: {string.Join(", ", Taints)}",
+        _ => $"labels: {string.Join(", ", Labels)} · taints: {string.Join(", ", Taints)}",
+    };
+
     /// <summary>The node's watchtower in words (<see cref="Pilot.Commands.WatchtowerWords.Line"/>);<c>—</c> for a node not reached, null for one that keeps none.</summary>
     public string? Watchtower { get; init; }
 
@@ -205,7 +220,8 @@ internal sealed record FleetLine
         + (JobFailing is { } failing ? " | " + failing : "")
         + (Watchtower is { } watchtower ? " | " + watchtower : "") + (WatchtowerMark is { } mark ? " | " + mark : "")
         + (WatchtowerSummary is { } summary ? " | " + summary : "")
-        + (Traffic is { } traffic ? " | " + traffic : "");
+        + (Traffic is { } traffic ? " | " + traffic : "")
+        + (PlacementWords is { } placement ? " | " + placement : "");
 
     /// <summary>The traffic row in words: the node's HTTP is exact, what its git and gh children moved is an upper estimate (unknown off Windows).</summary>
     public static string TrafficWords(NodeTrafficRow row)
@@ -246,6 +262,8 @@ internal sealed record FleetLine
             Traffic = (summary.Connected || lastKnown) && summary.Node?.Traffic is { } traffic ? TrafficWords(traffic) : null,
             GhCalls = summary.Connected || lastKnown ? summary.Node?.GhCalls : null,
             Commands = (summary.Connected || lastKnown) ? Pilot.Contracts.CommandTimingRow.Slowest(summary.Node?.CommandTimings) : null,
+            Labels = (summary.Connected || lastKnown) && summary.Node?.Labels is { } labels ? labels : [],
+            Taints = (summary.Connected || lastKnown) && summary.Node?.Taints is { } taints ? taints : [],
             Account = summary.Account ?? (summary.Connected || lastKnown ? "account unknown" : "—"),
             Usage = summary.Usage ?? "",
             // A node heard and quiet keeps its last words (dimmed, dated); one never heard has none, and its dashes say so.
@@ -935,7 +953,14 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         + (line.Reboot is null ? 0f : 16f)
         + line.TrafficLines.Length * 16f
         + (line.GhShort is null ? 0f : 16f)
+        + PlacementLineHeight(line)
         + LastKnownUsageHeight(line);
+
+    // The labels line and the taints line under the row (PlacementLines) each have a line of their own when the node has any (#255), and none
+    // when it has none.
+    private const float PlacementLineHeightEach = 16f;
+
+    private static float PlacementLineHeight(FleetLine line) => (line.Labels.Length > 0 ? PlacementLineHeightEach : 0f) + (line.Taints.Length > 0 ? PlacementLineHeightEach : 0f);
 
     private Layout.Node Row(FleetLine line, int index)
     {
@@ -1025,13 +1050,31 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 Presses.RefusalLine(line.Where, 11f, Ringing, 3) ?? Layout.Builder.Spacer().RowH(0f),
                 confirming ? RebootConfirmBlock(line) : Layout.Builder.Spacer().RowH(0f)),
         };
-        var row = Table.Row(FitColumns, Layout.Builder.Spacer().Bg(line.Connected ? Live : Away), cells)
+        var row = Table.Row(FitColumns, Layout.Builder.Spacer().Bg(line.Connected ? Live : Away), cells, under: PlacementLines(line))
             .RowH(RowHeightOf(line, confirming))
             .BgHover(RowHoverBg)
             .BgFocus(RowFocusBg)
             .BgFocusHover(RowFocusHoverBg)
             .Clickable(new HitResult.ListItemHit(ListId, index), _ => ListCursor.MoveTo(index));
         return index == Selected ? row.Bg(RowFocusBg) : (index & 1) == 1 ? row.Bg(RowAltBg) : row;
+    }
+
+    // What the node offers (labels) and refuses (taints) a flight's needs (#255), one line each at the traffic lines' size, under the row across
+    // every column: a narrow page drops the account column but never these, and a wide one reads the list in full. A long list ends in an
+    // ellipsis, the whole on hover. Null for a node with neither, so its row keeps no room for them.
+    private static Layout.Node? PlacementLines(FleetLine line) =>
+        line.Labels.Length == 0 && line.Taints.Length == 0
+            ? null
+            : Layout.Builder.VStack(PlacementLine("labels", line.Labels, line.LastKnown), PlacementLine("taints", line.Taints, line.LastKnown));
+
+    private static Layout.Node PlacementLine(string word, string[] items, bool lastKnown)
+    {
+        if (items.Length == 0)
+        {
+            return Layout.Builder.Text("", 11f, Dim).RowH(0f);
+        }
+        var whole = $"{word}: {string.Join(", ", items)}";
+        return Layout.Builder.Text(whole, 11f, lastKnown ? Dim : Body).Selectable().Whole(whole).RowH(PlacementLineHeightEach);
     }
 
     // The confirm step of Prepare to reboot: what it does in words that wrap, then Prepare (which sends) and Not now.

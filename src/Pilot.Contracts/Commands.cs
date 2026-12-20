@@ -171,7 +171,11 @@ public sealed record CommandResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ArchivedFlight? ArchivedFlight { get; init; }
 
-    /// <summary>What a <c>plane-git</c> printed (status, a diff, a log, what a commit or merge did), capped; only in the reply, never on the stream or in the journal. Null for any other command.</summary>
+    /// <summary>
+    /// What a <c>plane-git</c> printed (status, a diff, a log, what a commit or merge did), capped, or what a <c>create-flight</c> could not read of the flight's
+    /// needs (#255: the repo property <c>pilot-needs</c> GitHub did not answer for, a need that did not parse); only in the reply, never on the stream or in the
+    /// journal. Null for any other command, and for a create that read everything.
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Output { get; init; }
 
@@ -418,6 +422,36 @@ public static class Verbs
     /// of it starts, not even its planner, until that flight has landed. A landed flight is nothing to wait for. Carried as one word, so it is never read as a title word.
     /// </summary>
     public const string AfterFlag = "--after";
+
+    /// <summary>
+    /// <c>--on=&lt;node&gt;</c> on <c>create-flight</c> (#255): make the flight on that node (this one or a peer, judged alone: granted, reachable, out of maintenance, willing, with a
+    /// checkout), over its taints. Carried as one word, so it is never read as a title word.
+    /// </summary>
+    public const string OnFlag = "--on";
+
+    /// <summary>
+    /// <c>--needs=&lt;key[=value]&gt;</c> on <c>create-flight</c> (#255), repeatable: what the node that flies it must have (a label of that key, and value when given). It replaces the repo
+    /// property <c>pilot-needs</c> and the issue's <c>pilot needs:</c> labels. Carried as one word per need.
+    /// </summary>
+    public const string NeedsFlag = "--needs";
+
+    /// <summary>
+    /// <c>--to=&lt;node&gt;</c> on <c>move-flight</c> (#255): hand the flight to that node alone, judged by the flight's needs over its taints (the person named it). Carried as one word.
+    /// A node below the wire that takes it would ignore it and pick another, so the client sends it only to a node at <c>PlacementWire.MinWire</c> or newer.
+    /// </summary>
+    public const string ToFlag = "--to";
+
+    /// <summary>
+    /// <c>--placed-from=&lt;node&gt;</c> on <c>create-flight</c> (#255): sent by the node that routed the create, which the receiver records as where it was asked
+    /// first and never routes again. Not for a person to type.
+    /// </summary>
+    public const string PlacedFromFlag = "--placed-from";
+
+    /// <summary>
+    /// <c>--placed-by=&lt;source&gt;</c> on <c>create-flight</c> (#255): what gave the routed flight its needs (<see cref="FlightPlacement"/>'s source), so the receiver records
+    /// the same words. Not for a person to type.
+    /// </summary>
+    public const string PlacedByFlag = "--placed-by";
 
     /// <summary>
     /// <c>land flight/&lt;code&gt;</c>: its work is in. Its worktree is removed when it is clean (never when it holds
@@ -861,6 +895,18 @@ public static class Verbs
     /// flies or a job runs. <c>--dry-run</c> measures each step and removes nothing.
     /// </summary>
     public const string Maintenance = "maintenance";
+
+    /// <summary>
+    /// <c>label-node node key=value|key-…</c> (#255): sets and removes the node's labels (<c>gpu=rtx4090</c>, <c>data/star-removal=C:/temp/e2</c>), in force
+    /// at once and kept in its settings file. The person's alone; a LAN grant takes it, so a peer is labelled from any machine.
+    /// </summary>
+    public const string LabelNode = "label-node";
+
+    /// <summary>
+    /// <c>taint-node node key[=value]:NoSchedule|key-…</c> (#255): sets and removes the node's taints (<c>gpu-training=true:NoSchedule</c>), in force at
+    /// once; a taint keeps away every flight that does not need its key. The person's alone; a LAN grant takes it.
+    /// </summary>
+    public const string TaintNode = "taint-node";
 
     /// <summary>
     /// <c>set node &lt;key&gt; [value…]</c>: saves a setting in the node's settings file (no value, or <c>default</c>, takes

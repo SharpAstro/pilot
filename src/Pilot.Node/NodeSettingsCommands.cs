@@ -43,6 +43,101 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
     /// <summary>Runs the setup checks again now and keeps them as the page's cache, as a fix does; <c>setup-repo</c> calls it after its machine fixes.</summary>
     public async Task RefreshChecksAsync(CancellationToken cancellationToken) => await ChecksAsync(fresh: true, cancellationToken);
 
+    /// <summary><c>label-node node key=value|key-…</c> (#255): sets and removes labels, in force at once; the answer says the labels as they are now.</summary>
+    public CommandResult LabelNode(CommandRequest command)
+    {
+        var args = command.Args ?? [];
+        if (args.Length == 0)
+        {
+            return state.Complete(command, $"label-node takes one or more labels, each {NodeLabels.LabelForm}");
+        }
+        var saved = NodeSettings.Read(options.SettingsFile);
+        var labels = NodeLabels.ReadLabels(saved.Labels);
+        var notes = new List<string>();
+        foreach (var arg in args)
+        {
+            if (NodeLabels.IsRemoval(arg, out var key))
+            {
+                if (!NodeLabels.ValidKey(key))
+                {
+                    return state.Complete(command, $"'{arg}' is not a label: use {NodeLabels.LabelForm}");
+                }
+                notes.Add(labels.Remove(key) ? $"{key} removed" : $"{key} was not set");
+            }
+            else if (NodeLabels.TryParseLabel(arg, out var label, out var error))
+            {
+                labels[label.Key] = label.Value;
+                notes.Add($"{label} set");
+            }
+            else
+            {
+                return state.Complete(command, error);
+            }
+        }
+        var said = NodeLabels.Say(labels);
+        var updated = saved with { Labels = said.Length == 0 ? null : said };
+        if (Save(command, updated) is { } failed)
+        {
+            return failed;
+        }
+        return state.Complete(command, null, way: $"{string.Join("; ", notes)}, and in force now; labels: {(said.Length == 0 ? "none" : string.Join(' ', said))}");
+    }
+
+    /// <summary><c>taint-node node key[=value]:NoSchedule|key-…</c> (#255): sets and removes taints, in force at once; the answer says the taints as they are now.</summary>
+    public CommandResult TaintNode(CommandRequest command)
+    {
+        var args = command.Args ?? [];
+        if (args.Length == 0)
+        {
+            return state.Complete(command, $"taint-node takes one or more taints, each {NodeLabels.TaintForm}");
+        }
+        var saved = NodeSettings.Read(options.SettingsFile);
+        var taints = NodeLabels.ReadTaints(saved.Taints).ToDictionary(t => t.Key, StringComparer.Ordinal);
+        var notes = new List<string>();
+        foreach (var arg in args)
+        {
+            if (NodeLabels.IsRemoval(arg, out var key))
+            {
+                if (!NodeLabels.ValidKey(key))
+                {
+                    return state.Complete(command, $"'{arg}' is not a taint: use {NodeLabels.TaintForm}");
+                }
+                notes.Add(taints.Remove(key) ? $"{key} removed" : $"{key} was not set");
+            }
+            else if (NodeLabels.TryParseTaint(arg, out var taint, out var error))
+            {
+                taints[taint.Key] = taint;
+                notes.Add($"{taint} set");
+            }
+            else
+            {
+                return state.Complete(command, error);
+            }
+        }
+        var said = NodeLabels.Say([.. taints.Values]);
+        var updated = saved with { Taints = said.Length == 0 ? null : said };
+        if (Save(command, updated) is { } failed)
+        {
+            return failed;
+        }
+        return state.Complete(command, null, way: $"{string.Join("; ", notes)}, and in force now; taints: {(said.Length == 0 ? "none" : string.Join(' ', said))}");
+    }
+
+    // Writes the file and puts it in force at once (no restart): the node's row and info read them from the role models.
+    private CommandResult? Save(CommandRequest command, NodeSettings updated)
+    {
+        try
+        {
+            updated.Write(options.SettingsFile);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return state.Complete(command, $"{options.SettingsFile} could not be written: {ex.Message}");
+        }
+        roles.Apply(updated);
+        return null;
+    }
+
     /// <summary><c>set node &lt;key&gt; [value…]</c>: saves it, then restarts the node to run with it.</summary>
     public CommandResult Set(CommandRequest command)
     {
