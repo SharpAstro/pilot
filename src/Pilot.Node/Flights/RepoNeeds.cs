@@ -46,9 +46,13 @@ public sealed class RepoNeedsCache(IGitHub github, TimeProvider time)
 
     public static readonly TimeSpan UnknownFor = TimeSpan.FromMinutes(1);
 
+    private const string CouldNotBeRead = "could not be read, so the flight is made with no needs from it";
+
     /// <summary>The words for a read GitHub did not answer: the flight is made with no needs from the property.</summary>
-    public static string Unread(string repo, string why) =>
-        $"the repo property {RepoNeeds.PropertyName} of {repo} could not be read, so the flight is made with no needs from it: {why}";
+    public static string Unread(string repo, string why) => $"the repo property {RepoNeeds.PropertyName} of {repo} {CouldNotBeRead}: {why}";
+
+    /// <summary>Whether <paramref name="warning"/> is <see cref="Unread"/>'s, a read GitHub did not answer, not a need that did not parse.</summary>
+    public static bool IsUnread(string warning) => warning.Contains(CouldNotBeRead, StringComparison.Ordinal);
 
     private readonly ConcurrentDictionary<string, (IReadOnlyList<NodeLabels.Need> Needs, bool Known, DateTimeOffset At, string[] Warnings)> _read = new(StringComparer.OrdinalIgnoreCase);
 

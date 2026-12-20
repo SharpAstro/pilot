@@ -227,7 +227,7 @@ internal static class CardKindCatalog
         new("branch-kept", "ForYou|Handled", [FlightCommanderLand, "Flights/LandedBranchSweep.cs"], "LandingBranchTests.ALandedFlightWhoseLocalBranchIsOneCommitPastTheMergedHeadKeepsItAndRaisesOneCardNamingTheCommit"),
         new("folded", "Handled", [FlightCommanderLand], "OverlapTests.FoldRetiresTheAskingFlightLandedAndMarkedFoldedWithNoLegsAndItsPlaneGoneButItsBranchKept"),
         new("routed", "Handled", [FlightCommanderRoute], "FleetRoutingTests.ARoutedFlightIsMadeOnTheWillingPeerWithItsOwnCheckoutAndSaysWhere"),
-        new("needs-unread", "ForYou", [FlightCommanderPlacement], "FlightPlacementTests.AFailedPropertyReadIsSaidInTheReplyAndOnACardForEveryCreateWhileItIsKept"),
+        new("needs-unread", "ForYou|Handled", [FlightCommanderPlacement], "FlightPlacementTests.AFailedPropertyReadIsSaidInTheReplyAndOnACardForEveryCreateWhileItIsKept"),
         new("connection-withdrawn", "Handled", [FlightCommanderConnect], "WithdrawFlightTests.WithdrawingTheMiddleOfAChainLeavesTheNextWaitingForTheFirst"),
         new("connection-released", "Handled", [FlightCommanderConnect], "ConnectReleaseTests.ALandWithoutAPrReleasesTheWaiterFromThatFlightOnly"),
         new("archive-held", "Handled", ["Flights/FlightArchiveSweep.cs"], "FlightArchiveSweepTests.AFlightWhoseWorktreeExistsOrWhichHasAnOpenCardIsHeldBackAndTheLineSaysWhyExactlyOnce"),

@@ -94,8 +94,9 @@ public sealed partial class FlightCommander
     }
 
     /// <summary>
-    /// What a create could not read of the flight's needs (#255), said where the person looks: a For-you card on the flight (on this node's target for one
-    /// made on another node), and the words of the create's reply, which this returns. Null when everything was read.
+    /// What a create could not read of the flight's needs (#255), said where the person looks: the words of the create's reply, which this returns, and a card.
+    /// A flight made here gets a For-you card on it that offers to withdraw it, while it has done no work, so it can be made again with <c>--needs</c>; one made
+    /// on another node gets a Handled line here, as that node holds it. Null when everything was read.
     /// </summary>
     private string? SayUnread(string code, string? madeOn, IReadOnlyList<string> unread)
     {
@@ -104,10 +105,22 @@ public sealed partial class FlightCommander
             return null;
         }
         var said = $"{code} was made without all its needs: {string.Join("; ", unread)}";
-        var move = madeOn is null ? $"pilot flight move {code} <node>" : $"pilot flight move {code} <node> on {madeOn}, which flies it";
-        state.RaiseCard(CardBin.ForYou, NeedsUnreadKind, madeOn is null ? Verbs.FlightTarget(code) : Verbs.NodeTarget,
-            $"{code} was made without all its needs: {LegCommander.OneLine(unread[0])}",
-            $"{said}.\n\nIts placement says only the needs that were read. If {code} needs a node's labels, move it to a node that has them: {move}.");
+        // The title stays short (a card's title is cut past its length): what went wrong, the whole of it in the body.
+        var why = unread.Any(RepoNeedsCache.IsUnread) ? $"{RepoNeeds.PropertyName} could not be read" : "a need did not parse";
+        if (madeOn is null)
+        {
+            state.RaiseCard(CardBin.ForYou, NeedsUnreadKind, Verbs.FlightTarget(code), $"{code} was made without all its needs: {why}",
+                $"{said}.\n\nIts placement says only the needs that were read, so it may fly on a node that lacks one. If it needs one, make it again with --needs once it is withdrawn, or move it to a node that has it: pilot flight move {code} <node>.",
+                [
+                    new CardChoice { Label = $"Withdraw {code}", Verb = Verbs.WithdrawFlight, Target = Verbs.FlightTarget(code), Args = ["made without all its needs, to be made again with --needs"] },
+                    new CardChoice { Label = "Keep it as made", Verb = Verbs.Dismiss, Target = "" },
+                ]);
+        }
+        else
+        {
+            state.RaiseCard(CardBin.Handled, NeedsUnreadKind, Verbs.NodeTarget, $"{code} went to {madeOn} without all its needs: {why}",
+                $"{said}.\n\n{madeOn} flies it and holds its placement. If it needs one, move it there: pilot flight move {code} <node>, on {madeOn}.");
+        }
         return said;
     }
 

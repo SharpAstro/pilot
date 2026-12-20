@@ -249,8 +249,11 @@ public sealed class FlightPlacementTests : LegHoldTestsBase
         first.Way.ShouldBeNull("it was made here, and planned here");
         first.Output.ShouldBe($"TIA5 was made without all its needs: {unread}");
         var card = _state.Cards().Single(c => c.Kind == FlightCommander.NeedsUnreadKind);
-        (card.Bin, card.Subject, card.Title).ShouldBe((CardBin.ForYou, Verbs.FlightTarget("TIA5"), $"TIA5 was made without all its needs: {unread}"));
-        card.Detail.ShouldNotBeNull().ShouldContain("pilot flight move TIA5 <node>");
+        (card.Bin, card.Subject, card.Title).ShouldBe((CardBin.ForYou, Verbs.FlightTarget("TIA5"), $"TIA5 was made without all its needs: {RepoNeeds.PropertyName} could not be read"));
+        card.Detail.ShouldNotBeNull().ShouldContain(unread);
+        card.Detail.ShouldContain("pilot flight move TIA5 <node>");
+        // What the person can do with it: withdraw it while it has done no work, to make it again with --needs, or keep it.
+        card.Choices.Select(c => (c.Label, c.Verb, c.Target)).ShouldBe([("Withdraw TIA5", Verbs.WithdrawFlight, Verbs.FlightTarget("TIA5")), ("Keep it as made", Verbs.Dismiss, "")]);
 
         // The read is kept as unknown for a minute: the next create asks GitHub nothing and still says it, in its reply and on its own card.
         var second = await Create(6);
