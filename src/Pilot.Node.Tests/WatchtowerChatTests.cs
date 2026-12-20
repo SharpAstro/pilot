@@ -93,6 +93,32 @@ public sealed partial class WatchtowerChatTests : IDisposable
     }
 
     [Fact]
+    public async Task FiftyPastGenerationsAreEachParsedAtMostOnceAcrossTenPolls()
+    {
+        const int generations = 50;
+        for (var g = 0; g < generations; g++)
+        {
+            var session = $"{g + 0x20000000:x8}-0000-4000-8000-000000000000";
+            (await _tower.RestartAsync($"brief {g}", Ct)).ShouldBeNull();
+            Row($"job{g:D5}", session, SessionState.Idle);
+            _profile.Append(_profile.TranscriptPath(session), Said("user", $"hello {g}"), Said("assistant", $"hi {g}"));
+            _time.Advance(TimeSpan.FromHours(3));
+            // Ended once the next watchtower begins.
+        }
+
+        var total = 0;
+        for (var poll = 0; poll < 10; poll++)
+        {
+            total = _chat.Page(-1).Total;
+        }
+
+        // Fifty transcripts of two entries and the dividers between them.
+        total.ShouldBe(generations * 2 + generations - 1);
+        // Each transcript got one reader in all: the book holds 32, so without the kept totals each poll would make the rest again.
+        _book.ReadersMade.ShouldBeLessThanOrEqualTo(generations + 1);
+    }
+
+    [Fact]
     public async Task TheFeedRunsAcrossTwoWatchtowersOldestFirstWithADividerWhereTheFreshOneBegan()
     {
         await TwoWatchtowersAsync();

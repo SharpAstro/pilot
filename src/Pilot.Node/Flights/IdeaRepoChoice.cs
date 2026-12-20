@@ -63,6 +63,9 @@ public sealed class ClaudeIdeaRepoChooser(Attachments? attachments = null) : IId
 
     public const string Model = "haiku";
 
+    /// <summary>The node's own folder the call runs in (<see cref="Sessions.NodeFolders.OneShot"/>), hidden from the session list; the temp folder without one.</summary>
+    public string? Folder { get; init; }
+
     /// <param name="copies">The local files of the idea's images the node holds (at note time, the uploaded markers' copies), which Claude may Read.</param>
     public static string Prompt(IdeaText text, IReadOnlyList<RepoOption> repos, string? context, IReadOnlyList<string>? copies = null) => $$"""
         Choose the repo a new idea belongs in. Use the names, types and paths of the repos below, what the idea mentions, and the context the person was in.
@@ -86,7 +89,7 @@ public sealed class ClaudeIdeaRepoChooser(Attachments? attachments = null) : IId
         var copies = IdeaImagePrompt.Copies(text.Body, attachments);
         try
         {
-            run = await ClaudeCli.RunAsync(IdeaImagePrompt.Args(Model, copies, attachments), Prompt(text, repos, context, copies), System.IO.Path.GetTempPath(), Timeout, cancellationToken);
+            run = await ClaudeCli.RunAsync(IdeaImagePrompt.Args(Model, copies, attachments), Prompt(text, repos, context, copies), OneShotFolder.Of(Folder), Timeout, cancellationToken);
         }
         catch (Exception ex) when (ex is TimeoutException or FileNotFoundException or InvalidOperationException)
         {

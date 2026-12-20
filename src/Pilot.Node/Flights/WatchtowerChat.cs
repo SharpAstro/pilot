@@ -39,6 +39,9 @@ public sealed class WatchtowerChat
     // Counted, not read: it is asked on the stream's reader before a kept rule's answer goes out.
     private int? FeedEnd() => SegmentsNow() is { Total: > 0 } feed ? feed.Total - 1 : null;
 
+    // A past watchtower's session id and the entries its transcript holds: kept once read, dropped when it is the current one again (a resume).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _pastTotals = new(StringComparer.Ordinal);
+
     // A past watchtower's session id whose transcript was not found, and when it was looked for.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _missing = new(StringComparer.Ordinal);
 
@@ -157,6 +160,14 @@ public sealed class WatchtowerChat
             {
                 continue;
             }
+            if (past && _pastTotals.TryGetValue(session, out var known))
+            {
+                // An ended generation's transcript does not grow: its total is kept, so a reader the book dropped is not parsed again at every poll.
+                var kept = segments.Count > 0;
+                segments.Add(new Segment(generation, session, total, kept, known));
+                total += (kept ? 1 : 0) + known;
+                continue;
+            }
             if (transcripts.Window(session, 0, 0) is not { } window)
             {
                 if (past)
@@ -166,6 +177,14 @@ public sealed class WatchtowerChat
                 continue;
             }
             _missing.TryRemove(session, out _);
+            if (past)
+            {
+                _pastTotals[session] = window.Total;
+            }
+            else
+            {
+                _pastTotals.TryRemove(session, out _);
+            }
             var divider = segments.Count > 0;
             segments.Add(new Segment(generation, session, total, divider, window.Total));
             total += (divider ? 1 : 0) + window.Total;

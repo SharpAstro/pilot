@@ -68,7 +68,7 @@ public static partial class NodeApp
         AddPackages(builder, logWriter);
         AddFlights(builder, options);
         AddRepos(builder, options, logWriter);
-        AddIdeas(builder, logWriter);
+        AddIdeas(builder, options, logWriter);
         AddNodePress(builder, logWriter);
         AddWakes(builder);
         AddInvestigator(builder, options, logWriter);

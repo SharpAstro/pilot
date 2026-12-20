@@ -454,4 +454,39 @@ public sealed class SessionTrackerTests : IDisposable
         var row = _state.Sessions().Single();
         (row.Role, row.Name).ShouldBe((SessionRole.AdHoc, "someones-job"));
     }
+
+    private static string Escaped(string path) => path.Replace("\\", "\\\\", StringComparison.Ordinal);
+
+    [Fact]
+    public async Task AListingOfOneShotsInTheSummaryAndDoingFoldersMakesNoRow()
+    {
+        var data = Path.Combine(Path.GetTempPath(), "pilot-hidden-" + Guid.NewGuid().ToString("N"));
+        var tracker = new SessionTracker(_state, _agents, _profile.Options() with { HiddenFolders = [.. NodeFolders.Hidden(data)] }, () => false, _time, NullLogger<SessionTracker>.Instance);
+        _agents.Json = AgentRows.List(
+            AgentRows.Background("a0000001-0000-4000-8000-000000000000", "summary", "working", pid: 7001, status: "busy", cwd: Escaped(NodeFolders.Summary(data))),
+            AgentRows.Background("a0000002-0000-4000-8000-000000000000", "doing", "working", pid: 7002, status: "busy", cwd: Escaped(NodeFolders.Doing(data))),
+            AgentRows.Background("a0000003-0000-4000-8000-000000000000", "idea", "working", pid: 7003, status: "busy", cwd: Escaped(NodeFolders.OneShot(data))),
+            AgentRows.Background("a0000004-0000-4000-8000-000000000000", "se1-real", "working", pid: 7004, status: "busy"));
+
+        await tracker.PollAsync(Ct);
+
+        _state.Sessions().Select(r => r.Name).ShouldBe(["se1-real"]);
+    }
+
+    [Fact]
+    public async Task RowsAlreadyStoredForAHiddenFolderAreForgottenAtTheNextPoll()
+    {
+        var data = Path.Combine(Path.GetTempPath(), "pilot-hidden-" + Guid.NewGuid().ToString("N"));
+        var tracker = new SessionTracker(_state, _agents, _profile.Options() with { HiddenFolders = [.. NodeFolders.Hidden(data)] }, () => false, _time, NullLogger<SessionTracker>.Instance);
+        _state.PutSession(new SessionRow
+        {
+            Id = "a0000009", SessionId = "a0000009-0000-4000-8000-000000000000", Name = "summary", Kind = SessionKind.Background, Cwd = NodeFolders.Summary(data),
+            Role = SessionRole.Worker, ContextTokens = 0, ContextWindow = 1, State = SessionState.Ended, SpendWeighted = 0, StartedAt = DateTimeOffset.UnixEpoch,
+        });
+        _agents.Json = "[]";
+
+        await tracker.PollAsync(Ct);
+
+        _state.Sessions().ShouldBeEmpty();
+    }
 }
