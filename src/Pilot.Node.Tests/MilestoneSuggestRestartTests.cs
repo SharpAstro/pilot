@@ -30,6 +30,7 @@ public sealed class MilestoneSuggestRestartTests : IssueBoardFixture
     {
         _folder = folder;
         _journal = journal;
+        Commander.Machine = "SE1";
     }
 
     public override void Dispose()
@@ -83,6 +84,31 @@ public sealed class MilestoneSuggestRestartTests : IssueBoardFixture
     }
 
     [Fact]
+    public async Task TheFirstOfTwoSuggestsByTheSameAskerLeavesTheSecondsMarkUntilItAnswers()
+    {
+        var first = new TaskCompletionSource();
+        var second = new TaskCompletionSource();
+        Suggester.Answer = _ => new SuggestAnswer([new SuggestedItem(3, "v2", null, "next")], []);
+
+        Suggester.Gate = first.Task;
+        var one = Run(Verbs.SuggestMilestones, Issue(3));
+        await Suggester.Entries.WaitAsync(Ct);
+        Suggester.Gate = second.Task;
+        var two = Run(Verbs.SuggestMilestones, Issue(3));
+        await Suggester.Entries.WaitAsync(Ct);
+
+        first.SetResult();
+        (await one).Ok.ShouldBeTrue();
+        var between = State.Issues().Single(i => i.Number == 3);
+        between.Suggesting.ShouldNotBeNull("the second suggest by the same asker is still running").AskedBy.ShouldBe("tests");
+        between.Suggestion.ShouldNotBeNull().Item.Milestone.ShouldBe("v2");
+
+        second.SetResult();
+        (await two).Ok.ShouldBeTrue();
+        State.Issues().Single(i => i.Number == 3).Suggesting.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task AMarkLeftByARestartBecomesTheNoteAndIsCleared()
     {
         var release = new TaskCompletionSource();
@@ -96,7 +122,9 @@ public sealed class MilestoneSuggestRestartTests : IssueBoardFixture
 
         var row = reloaded.Issues().Single(i => i.Number == 3);
         row.Suggesting.ShouldBeNull();
-        row.Suggestion.ShouldNotBeNull().Item.Note.ShouldBe("the node restarted before Claude answered: suggest again");
+        var note = row.Suggestion.ShouldNotBeNull();
+        note.Item.Note.ShouldBe("the node restarted before Claude answered: suggest again");
+        note.Node.ShouldBe("SE1", "the restart note names the node that was asked");
         // The old node is dead (its journal is closed): let its suggestion end so nothing is left hanging; its write into the closed journal is the death.
         release.SetResult();
         await Should.ThrowAsync<ObjectDisposedException>(async () => await running);

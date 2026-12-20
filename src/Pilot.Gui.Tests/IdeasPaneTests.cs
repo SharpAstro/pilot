@@ -1419,6 +1419,23 @@ public sealed class IdeasPaneTests
     }
 
     [Fact]
+    public async Task ANewerAnswerFromAnotherWindowReplacesAnOldFailedText()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var screen = BoardScreen();
+        var (chrome, _, tasks) = Chrome(renderer, new IdeaReply(false, "claude is not signed in"));
+        Click(Regions(chrome, screen), "ideas:suggest:pilot#20");
+        await Task.WhenAll(tasks);
+        Spoken(renderer, chrome, screen, 1280).ShouldContain("Failed: claude is not signed in");
+
+        // Another window's suggest is answered and kept on the row: the board shows that answer, not the old failure.
+        var answered = Kept(screen, TwoSuggested);
+        var spoken = Spoken(renderer, chrome, answered, 1280);
+        spoken.ShouldNotContain("Failed: claude is not signed in");
+        spoken.ShouldContain("Suggested by DE1");
+    }
+
+    [Fact]
     public async Task SuggestPressedWhileReadyRunsOnTheSameItemIsStillSent()
     {
         using var renderer = new RgbaImageRenderer(1280, 1400);

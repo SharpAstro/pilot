@@ -195,11 +195,13 @@ public sealed partial class IdeaCommander
         }
 
         var who = command.Who;
+        // This run's own id: its answer clears only the mark it wrote, never one a later suggest of the same issue put on the row.
+        var run = Guid.NewGuid().ToString("N");
         // The mark goes on each row before Claude is asked, so every window sees it and a restart finds it. A repo the node does not watch has no rows yet: read the board first.
-        if (state.PutSuggesting(name, issues.Select(i => i.Number), who, Machine) is { Length: > 0 })
+        if (state.PutSuggesting(name, issues.Select(i => i.Number), who, run, Machine) is { Length: > 0 })
         {
             await RefreshBoardAsync(name, path, cancellationToken);
-            state.PutSuggesting(name, issues.Select(i => i.Number), who, Machine);
+            state.PutSuggesting(name, issues.Select(i => i.Number), who, run, Machine);
         }
 
         // Every outcome is written to every row: the suggestion, or a note saying why there is none.
@@ -209,7 +211,7 @@ public sealed partial class IdeaCommander
             foreach (var issue in issues)
             {
                 var item = items.TryGetValue(issue.Number, out var one) ? one : new ItemSuggestion(issue.Number, issue.Title, null, null, "", issue.UpdatedAt, "no suggestion was made");
-                state.PutSuggestion(name, issue.Number, new IssueSuggestion(item, descriptions.TryGetValue(issue.Number, out var d) ? d : "", who, answered, Machine));
+                state.PutSuggestion(name, issue.Number, new IssueSuggestion(item, descriptions.TryGetValue(issue.Number, out var d) ? d : "", who, answered, Machine), run);
             }
             return state.Complete(command, null, made: name, suggestions: suggestions);
         }

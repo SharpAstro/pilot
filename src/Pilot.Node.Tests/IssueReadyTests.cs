@@ -36,10 +36,14 @@ internal sealed class FakeMilestoneSuggester : IMilestoneSuggester
     /// <summary>Completed when a suggestion has been asked for and waits at <see cref="Gate"/>.</summary>
     public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>Released once for each suggestion asked for, so a test can wait for a second one too.</summary>
+    public SemaphoreSlim Entries { get; } = new(0);
+
     public async Task<SuggestAnswer> SuggestAsync(SuggestItem[] items, MilestoneContext[] open, string repoPath, CancellationToken cancellationToken)
     {
         Asked.Add(items);
         Entered.TrySetResult();
+        Entries.Release();
         if (Gate is { } gate)
         {
             await gate.WaitAsync(cancellationToken);

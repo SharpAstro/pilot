@@ -90,8 +90,11 @@ public sealed record IssueRow
 /// </summary>
 public sealed record IssueSuggestion(ItemSuggestion Item, string NewDescription, string AskedBy, DateTimeOffset AnsweredAt, string? Node = null);
 
-/// <summary>An issue Claude is being asked to suggest a milestone for: who asked and since when.</summary>
-public sealed record IssueSuggesting(string AskedBy, DateTimeOffset Since, string? Node = null);
+/// <summary>
+/// An issue Claude is being asked to suggest a milestone for: who asked, since when, the machine asking and the run's own id (<see cref="Run"/>,
+/// null on a mark an older node wrote), so the answer of one suggest clears only its own mark and not that of a later one still running.
+/// </summary>
+public sealed record IssueSuggesting(string AskedBy, DateTimeOffset Since, string? Node = null, string? Run = null);
 
 /// <summary>
 /// Whether an issue (or idea) is ready to become a flight: one leg-sized goal, tests that can be named, no open questions. Kept on the
