@@ -20,6 +20,12 @@ internal static class PlaneLink
     /// <summary>Whether the plane can be opened here: a host with an opener, and a plane of this node.</summary>
     public static bool CanOpenHere(NodeMark? node, Action<string>? open) => open is not null && IsHere(node);
 
+    /// <summary>Whether a flight has a plane to show: it has not landed and names a worktree. The one rule of the flight's page, its row's panel and its menu.</summary>
+    public static bool HasPlane(FlightRow flight) => flight.State != FlightState.Landed && flight.Worktree.Length > 0;
+
+    /// <summary>The folder's own name, the text of a plane's link (the whole path is its tooltip).</summary>
+    public static string NameOf(string path) => Path.GetFileName(path.TrimEnd('/', '\\')) is { Length: > 0 } name ? name : path;
+
     /// <summary>The words of a plane of another node, which this window cannot open (<see cref="FileOpening"/>'s, for a folder).</summary>
     public static string ElsewhereTip(NodeMark node, string path) =>
         $"{path} is on {node.Name}'s machine, not this one. Open it from {node.Name}'s own window.";

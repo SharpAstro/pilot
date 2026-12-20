@@ -318,6 +318,12 @@ internal sealed partial class FlightsView<TSurface>
         // The facts and who is working lead what scrolls, as the summary does: they wrap onto as many lines as the page needs, and
         // above the scroll they pushed the page's foot past the window's.
         List<Layout.Node> scrolled = [FlowRow.Of(3f, 14f, facts), FlowRow.Of(5f, 10f, WhoWorks(line))];
+        if (PlaneLink.HasPlane(flight))
+        {
+            // The plane (PIL261), a line of its own under the facts: a folder name has no spaces to wrap at, so in the facts' flow a long one ran past the
+            // page's edge; here it is one line ending in an ellipsis with the whole path on hover, and a click opens the folder in the file manager.
+            scrolled.Insert(1, PlaneNode(line, $"flight:{line.Code}:plane", "plane ").RowH(20f));
+        }
         scrolled.AddRange(SessionRows(line, detail.Sessions, null));
         // The checklist leads the legs' detail: one line a leg, each opening its block below, then what a person added in the tracker.
         if (Checklist(line, detail) is { } checklist)

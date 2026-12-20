@@ -87,4 +87,142 @@ public sealed class FlightPlaneLinkTests
             Palette.Current = was;
         }
     }
+
+    private const string Short = "tia1611";
+    private const string ShortPath = "/r/tianwen/.claude/worktrees/tia1611";
+
+    private sealed record Page(PilotChrome<RgbaImage> Chrome, RgbaImageRenderer Renderer, FlightsScreen Screen, List<string> Opened, float Width) : IDisposable
+    {
+        public void Dispose() => Renderer.Dispose();
+
+        public List<ClickableRegion> Regions()
+        {
+            var regions = new List<ClickableRegion>();
+            Chrome.Flights.CollectPaintedRegions(regions);
+            return regions;
+        }
+
+        public ClickableRegion? Hit(string action) => Regions().Cast<ClickableRegion?>().SingleOrDefault(r => r!.Value.Result is HitResult.ButtonHit b && b.Action == action);
+
+        public void Draw() => Chrome.Render(new SessionsScreen([], "test", Now), Screen, new RectF32(0, 0, Width, 800));
+
+        public System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> Arranged() =>
+            Layout.Engine.Arrange(Chrome.Flights.Tree(Screen), new Rect<float>(0, 0, Width, 800), new PixelMeasureContext<RgbaImage>(Renderer, SessionsCapture.FontPath, 1f));
+    }
+
+    private static Page Open(FlightRow flight, NodeMark? node = null, bool detail = true, float width = 1600f)
+    {
+        var renderer = new RgbaImageRenderer((uint)width, 800);
+        var opened = new List<string>();
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        chrome.Flights.OnOpen = opened.Add;
+        chrome.Flights.CopyText = _ => { };
+        // A landed flight is outside In play, so the list shows everything for the panel of one.
+        var play = new PlayFilter();
+        play.ShowEverything();
+        chrome.Flights.Play = play;
+        var page = new Page(chrome, renderer, Screen(flight, node), opened, width);
+        chrome.Show(PilotPage.Flights);
+        page.Draw();
+        if (detail)
+        {
+            chrome.Flights.OpenDetail("TIA1611");
+        }
+        page.Draw();
+        page.Draw();
+        return page;
+    }
+
+    private static readonly NodeMark Other = new("de1", "de1", "DE1", Here: false);
+
+    [Fact]
+    public void AFlyingFlightsPageHasAPlaneLinkBesideItsPlaceAndAClickOpensItsWorktree()
+    {
+        using var page = Open(Flight(Short));
+
+        page.Hit("flight:TIA1611:plane").ShouldNotBeNull().OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
+
+        page.Opened.ShouldBe([ShortPath]);
+        var said = page.Arranged().Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value).ToList();
+        said.ShouldContain(t => t.StartsWith("plane " + Short, StringComparison.Ordinal));
+        said.ShouldContain(t => t.Contains("flight/tia1611", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ARowsPanelHasThePlaneLinkFirstInItsArtifactsColumnAndAClickOpensItsWorktree()
+    {
+        using var page = Open(Flight(Short), detail: false);
+
+        page.Hit("flight:TIA1611:panel-plane").ShouldNotBeNull().OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
+
+        page.Opened.ShouldBe([ShortPath]);
+    }
+
+    [Fact]
+    public void ALandedFlightShowsNoPlaneAndItsPanelStillSaysThereIsNothingToLookAt()
+    {
+        using var page = Open(Flight(Short, FlightState.Landed), detail: false);
+
+        page.Hit("flight:TIA1611:panel-plane").ShouldBeNull();
+        page.Hit("flight:TIA1611:plane").ShouldBeNull();
+        page.Arranged().Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>()
+            .Select(t => t.Value).ShouldContain("nothing to look at yet");
+    }
+
+    [Fact]
+    public void AFlightOfAnotherNodeShowsItsPlaneUnclickableWithThatNodeInTheTooltip()
+    {
+        using var page = Open(Flight(Short), Other);
+
+        page.Hit("flight:TIA1611:plane").ShouldBeNull();
+        page.Arranged().Select(a => a.Node.Tooltip).OfType<string>()
+            .ShouldContain(t => t.Contains(ShortPath, StringComparison.Ordinal) && t.Contains("DE1's machine", StringComparison.Ordinal));
+        page.Opened.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void TheMenusPlaneEntryIsOfferedHereAndDisabledWithItsWhyForAnotherNode()
+    {
+        using var here = Open(Flight(Short));
+        var line = here.Screen.Lines.Single();
+        here.Chrome.Flights.OpenMenu(line, 0, new PointerPress(40f, 40f, MouseButton.Right, InputModifier.None, 1));
+        var entry = here.Chrome.Flights.MenuItems.Single(i => i.Label == "Open its plane's folder");
+        entry.IsEnabled.ShouldBeTrue();
+        entry.OnChoose.ShouldNotBeNull()();
+        here.Opened.ShouldBe([ShortPath]);
+
+        using var away = Open(Flight(Short), Other);
+        away.Chrome.Flights.OpenMenu(away.Screen.Lines.Single(), 0, new PointerPress(40f, 40f, MouseButton.Right, InputModifier.None, 1));
+        var dead = away.Chrome.Flights.MenuItems.Single(i => i.Label == "Open its plane's folder");
+        dead.IsEnabled.ShouldBeFalse();
+        dead.Tooltip.ShouldNotBeNull().ShouldContain("DE1's machine");
+    }
+
+    [Fact]
+    public void HoveringThePlaneLinkLeavesEveryOtherTextAndClickableRegionWhereItWas()
+    {
+        using var page = Open(Flight(Short));
+        var before = page.Arranged().Select(a => (a.Node.GetType(), a.Bounds)).ToList();
+        var regions = page.Regions().Select(r => (r.X, r.Y, r.Width, r.Height)).ToList();
+        var at = page.Hit("flight:TIA1611:plane").ShouldNotBeNull();
+
+        page.Chrome.Flights.Pointer = (at.X + at.Width / 2f, at.Y + at.Height / 2f);
+        page.Draw();
+
+        page.Arranged().Select(a => (a.Node.GetType(), a.Bounds)).ToList().ShouldBe(before);
+        page.Regions().Select(r => (r.X, r.Y, r.Width, r.Height)).ToList().ShouldBe(regions);
+    }
+
+    [Fact]
+    public void ALongPlaneNameAtNarrowWidthKeepsItsWholePathOnHoverAndOverlapsNoText()
+    {
+        foreach (var detail in new[] { true, false })
+        {
+            using var page = Open(Flight(), detail: detail, width: 760f);
+
+            var arranged = page.Arranged();
+            arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain($"Open /r/tianwen/.claude/worktrees/{LongName} in the file manager");
+            TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+        }
+    }
 }
