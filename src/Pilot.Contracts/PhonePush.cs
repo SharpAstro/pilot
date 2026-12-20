@@ -51,7 +51,7 @@ public static class PhonePush
             ["worker-stopped", "merged-hold", "worker-ended", "worker-idle", "worker-failed", "worker-missing", "worker-never-turned", "review-stalled", "validation-stalled",
              "plan-stalled", "planner-asks", "nothing-to-plan", "leg-no-go", "start-cause", "start-failed", "next-step", "overlap", "pilot-md-too-long", "stopped-uncommitted", "stopped-unpushed",
              "package-late", "pr-ready-restore-failed", "stray-session", "review-changes", "drop-unexplained", "pr-ready", "pr-checks-failed", "failure-alert",
-             "autopilot-merge-refused", "job-told-unanswered", "job-bench-busy", "job-long", "job-untold"]),
+             "autopilot-merge-refused", "job-told-unanswered", "job-bench-busy", "job-long", "job-untold", "script-unreviewed"]),
         new(PhoneVerdict.Never, "the watchtower is the one that pushes, and it is not running: the desktop toast and the card say so",
             ["watchtower-down", "watchtower-stopped"]),
         new(PhoneVerdict.Never, "needs nothing of the person: the digest is a summary, not a decision",

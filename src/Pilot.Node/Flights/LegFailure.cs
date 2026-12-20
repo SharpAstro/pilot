@@ -37,6 +37,10 @@ public static partial class LegFailure
             {
                 return new Reading($"its check runs a wrong command: unknown switch {unknown.Switch}", [], [], true);
             }
+            if (ScriptGate.RefusalIn(tail) is { } refusedLine)
+            {
+                return new Reading($"its check was refused by the script review: {refusedLine}", [], [], true);
+            }
             var files = new List<string>();
             var projects = new List<string>();
             foreach (Match m in ErrorFile().Matches(tail))

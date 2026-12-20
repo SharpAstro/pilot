@@ -277,6 +277,13 @@ public sealed record JobRow
     public BenchVm? BenchVm { get; init; }
 
     /// <summary>
+    /// What the node's review of the job's script said before it ran (#224): the verdict, the line and the reason, the evidence it relied on. Null for a job
+    /// not reviewed and on a row from before this. Optional, so <see cref="NodeWire.Version"/> stays: an older node drops it when it compacts the snapshot and
+    /// only loses what the review said, so <c>FileJournal.StoreContract</c> is not bumped.
+    /// </summary>
+    public ScriptReviewRow? Review { get; init; }
+
+    /// <summary>
     /// The failures read so far in a line: <c>1 failed so far (BranchShapeTests.ARebase)</c>, <c>2 errors so far (CS0234 in A.cs)</c>,
     /// or both; null while there are none.
     /// </summary>
@@ -383,6 +390,37 @@ public sealed record KeptJob
             && int.TryParse(k, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out restart)
             && int.TryParse(n, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out of);
     }
+}
+
+/// <summary>The node's review of a job's script (#224), as a row keeps it. Every member is nullable or defaulted, so a row from before it reads as an empty review.</summary>
+public sealed record ScriptReviewRow
+{
+    /// <summary><c>run</c>, <c>refuse</c> or <c>unreviewed</c>.</summary>
+    public string? Verdict { get; init; }
+
+    /// <summary>The 1-based line a refusal names; null for a run.</summary>
+    public int? Line { get; init; }
+
+    /// <summary>The text of that line.</summary>
+    public string? LineText { get; init; }
+
+    /// <summary>Why it was refused, or why it could not be reviewed.</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>The evidence and guard lines the review relied on.</summary>
+    public string[]? EvidenceLines { get; init; }
+
+    /// <summary>The tokens the model call used; null when none was made.</summary>
+    public long? Tokens { get; init; }
+
+    /// <summary><c>parser</c>, <c>model</c>, <c>cache</c>, <c>overruled</c> or <c>runanyway</c> (the person overruled the review).</summary>
+    public string? Source { get; init; }
+
+    /// <summary>Who overruled the review with Run anyway (#224); null when nobody did.</summary>
+    public string? OverruledBy { get; init; }
+
+    /// <summary>When it was overruled.</summary>
+    public DateTimeOffset? OverruledAt { get; init; }
 }
 
 /// <summary>The end of a job's output, as the Background tasks page shows it: the whole is in <see cref="JobRow.LogPath"/>.</summary>

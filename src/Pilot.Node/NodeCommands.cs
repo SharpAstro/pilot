@@ -331,6 +331,12 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             {
                 return Get<Autopilot>().Ask(command);
             }
+            // An assistant's Run anyway overrules the script review (#224): with autopilot off it waits on the person's card (Allow runs it as them),
+            // with it on it runs at once and a Handled line says so.
+            if (command.Verb == Verbs.RunAnyway && !goalVerb && !watchtower.Models.Autopilot)
+            {
+                return Get<Autopilot>().Ask(command);
+            }
             command = command with { Autopilot = true };
         }
         // A choice a card's answer runs is recorded by that answer, once; a decision verb given straight is recorded here. An assistant's
@@ -579,6 +585,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return Raise(command);
         }
+        if (command.Verb == Verbs.RunAnyway)
+        {
+            return await Get<ScriptOverrule>().RunAsync(command, cancellationToken);
+        }
         if (command.Verb == Verbs.Investigated)
         {
             var args = command.Args ?? [];
@@ -616,7 +626,25 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
 
                 return await Get<JobRunner>().HandOverAsync(command, Get<FlightCommander>().Fleet, cancellationToken);
             }
-            return Get<JobRunner>().Run(command);
+            // Reviewed before it is queued when a session, an assistant or the watchtower hands it over; the person's own CLI and GUI skip it,
+            // as do the node's own steps (PlaneVerbs' plane-test and plane-build lines, BuildSeed), which never come through here (#224).
+            ScriptReviewRow? review = null;
+            if (ReviewedSender(command) && ScriptGate.TargetsOf(command.Args ?? []) is var (line, restartIf, cwd) && Directory.Exists(cwd))
+            {
+                var key = command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.SessionTargetPrefix.Length..]
+                    : state.Sessions().FirstOrDefault(s => s.Name == command.Who)?.Id;
+                var gate = Get<ScriptGate>();
+                foreach (var script in restartIf is null ? new[] { line } : [line, restartIf])
+                {
+                    var outcome = await gate.ForJobAsync(script, cwd, command.Who, key, cancellationToken, command.Args ?? []);
+                    if (!outcome.Runs)
+                    {
+                        return state.Complete(command, outcome.Stopped);
+                    }
+                    review ??= outcome.Review;
+                }
+            }
+            return Get<JobRunner>().Run(command, review);
         }
         if (command.Verb is Verbs.PlaneTest or Verbs.PlaneBuild)
         {
@@ -628,7 +656,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.Bench)
         {
-            return await Get<BenchRun>().RunAsync(command, cancellationToken);
+            return await Get<BenchRun>().RunAsync(command, cancellationToken, ReviewedSender(command) ? Get<ScriptGate>() : null);
         }
         if (command.Verb == Verbs.CancelJob)
         {
@@ -889,6 +917,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     /// status, diff, log or fetch), plane-test, plane-build, or a run (one for another node included). The session is the command's own,
     /// else the <c>session/&lt;id&gt;</c> target's.
     /// </summary>
+    /// <summary>Whether what <paramref name="command"/> hands the node to run is reviewed first (#224): any sender but the person (their CLI or the GUI) and the node itself.</summary>
+    private bool ReviewedSender(CommandRequest command) =>
+        command.PersonsWord is null && command.Who != "node"
+        && Standing.Of(command, state, Get<Watchtower>().Name, Get<Watchtower>().ActingForPerson).Kind != StandingKind.Person;
+
     private void NoteWork(CommandRequest command)
     {
         var works = command.Verb switch
@@ -1080,6 +1113,8 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         // A move again from the move-failed card stays open as it runs too, so a failure rewrites that card rather than doubling it.
         var inProgress = choice.Verb is Verbs.Merge or Verbs.RerunChecks or Verbs.GoAround && card.Kind is LegCommander.PrReady or LegCommander.MergeFailed
             || choice.Verb == Verbs.MoveFlight
+            // A Run anyway (#224) stays open while it runs, so an assistant's, which waits on a confirm card, leaves the script card as it was.
+            || choice.Verb == Verbs.RunAnyway
             // A start pressed on a start-cause card leaves the others listed: its line goes when it comes up (PIL191).
             || card.Kind == CardKinds.StartCause;
         // An in-progress choice is taken before it runs, so the card says on every client that it is underway, by whom and since when,

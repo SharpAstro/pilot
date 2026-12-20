@@ -1109,7 +1109,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     }
 
     /// <summary><c>run session/&lt;id&gt;|node &lt;cwd&gt; &lt;timeout seconds&gt; &lt;command…&gt;</c>: starts the job; its id is the result's <c>Made</c>.</summary>
-    public CommandResult Run(CommandRequest command)
+    /// <param name="review">The script review the line passed (#224), kept on the job's row; null for a run that was not reviewed (the person's own, the node's own).</param>
+    public CommandResult Run(CommandRequest command, ScriptReviewRow? review = null)
     {
         var args = command.Args ?? [];
         // A leading --alone asks for the node to itself (a benchmark); the rest is as for any run.
@@ -1407,6 +1408,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             FailFast = failFast || failFastCheck,
             WholeSuite = wholeSuiteWhy,
             Gui = gui ? true : null,
+            Review = review,
             Kept = keep ? new KeptJob { RestartIf = restartIf, MaxRestarts = restartIf is null ? null : restartsGiven ?? KeptJob.DefaultRestarts, StopFile = stopFile, WakeWhen = wakeWhen, WakeFile = wakeFile } : null,
         };
         job = job with { QueuedAt = job.StartedAt };

@@ -1711,7 +1711,24 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             {
                 // Wraps within the panel, three lines at most (eight on a merge's); an explicit newline stays a break.
                 var cap = DetailLinesOf(card);
-                if (card.Kind != CardKinds.WatchtowerAsk && (full || summary is not null) && CardMarkdown.Has(detail))
+                if (card.Kind is CardKinds.ScriptRefused or CardKinds.ScriptUnreviewed && ScriptReviewWords.ParseCard(card.Detail) is { } script)
+                {
+                    // The refused or unreviewed script (#224): what was found, then the script as code, the refused line marked in the gutter and tinted.
+                    var found = new List<string>();
+                    if (script.Line is { } refusedLine)
+                    {
+                        found.Add($"Refused line {refusedLine}: {script.LineText}");
+                    }
+                    if (script.Reason is { Length: > 0 } why)
+                    {
+                        found.Add(script.Line is null ? $"Not reviewed: {why}" : $"Reason: {why}");
+                    }
+                    found.Add($"Handed over by: {script.HandedBy}");
+                    lines.Add(WrappedProse.Lines(found, 11f, Body, legs: legs));
+                    lines.Add(Layout.Builder.Spacer().RowH(4f));
+                    lines.Add(ScriptCodeView.Of(script, Palette.Current));
+                }
+                else if (card.Kind != CardKinds.WatchtowerAsk && (full || summary is not null) && CardMarkdown.Has(detail))
                 {
                     // Written as markdown (a review's headings, tables and code), drawn as markdown, not flattened (#1441). Only behind a fold the
                     // person opened, or on the full card: a card with no summary shows its detail at once, and that stays capped prose.

@@ -493,6 +493,11 @@ public static partial class PilotCommand
                     return 1;
                 }
                 await output.WriteLineAsync(JobLine(job, asked.Legs));
+                // What the node's script review said before it ran (#224): verdict and source, the line, the reason, the evidence it relied on.
+                foreach (var review in ScriptReviewWords.Lines(job.Review))
+                {
+                    await output.WriteLineAsync(review);
+                }
                 if (job.IsMirror)
                 {
                     // A mirror row holds no log or process here: say where the job is and how to read it there, and stop.

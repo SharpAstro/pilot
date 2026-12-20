@@ -540,6 +540,13 @@ public static class Verbs
     public const string HoldForFollowUp = "hold-for-follow-up";
 
     /// <summary>
+    /// <c>run-anyway card/&lt;id&gt;</c> (#224): the person overrules the script review of a script-refused or script-unreviewed card. The same text, shell and folder runs
+    /// from then on without a review; a session's job is queued as that session's, a leg's check runs again. The person's alone: an assistant's is a confirm card unless
+    /// autopilot is on, and the watchtower, an investigator and a flight's session are refused it (<c>Standing.Refusal</c>).
+    /// </summary>
+    public const string RunAnyway = "run-anyway";
+
+    /// <summary>
     /// <c>merge flight/&lt;code&gt; &lt;head&gt; [squash|rebase|merge]</c>: the flight's PR merged on GitHub, guarded on the head
     /// the controller reviewed, then the flight landed.
     /// </summary>

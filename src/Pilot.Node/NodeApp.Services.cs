@@ -306,7 +306,6 @@ public static partial class NodeApp
             services.GetRequiredService<ClaudeJobState>(), services.GetRequiredService<TimeProvider>()) { Reboot = services.GetRequiredService<RebootHold>() });
         builder.Services.AddSingleton<IWorkerLauncher>(services => services.GetRequiredService<LoggingWorkerLauncher>());
         builder.Services.AddHostedService(services => new StartWatch(services.GetRequiredService<IWorkerLauncher>()));
-        builder.Services.AddSingleton<ICheckRunner, JobCheckRunner>();
         builder.Services.AddSingleton<IGitHub, GhCli>();
         // The CI capacity (PIL987): the count read from GitHub when asked, the reservations this node keeps for the fleet, and who the keeper is.
         builder.Services.AddSingleton(services => new CiCountReader(services.GetRequiredService<IGitHub>(), services.GetRequiredService<TimeProvider>()));
