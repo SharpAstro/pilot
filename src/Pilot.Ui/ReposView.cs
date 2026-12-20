@@ -52,6 +52,13 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private static RGBAColor32 Waiting => Palette.Current.Held;
     private static RGBAColor32 Failing => Palette.Current.Failed;
     private static RGBAColor32 Link => Palette.Current.Link;
+
+    /// <summary>
+    /// The plane link's colour: the palette's link where it reads 4.5:1 on a worktree row and on its hover fill, else its brightest ink (the night palette's
+    /// link is a pure red that reaches only 3:1 there); the mark after the text still says it opens elsewhere.
+    /// </summary>
+    internal static RGBAColor32 PlaneInk(Palette palette) =>
+        Contrast.Ratio(palette.Link, palette.PanelBg) >= 4.5 && Contrast.Ratio(palette.Link, palette.RowHoverBg) >= 4.5 ? palette.Link : palette.Bright;
     private static (RGBAColor32 Bg, RGBAColor32 Hover) Lit => UiThemes.LitNow;
 
     private readonly ListScrollController _scroll = new() { Mode = ScrollBarMode.Interactive };
@@ -787,7 +794,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 Layout.Builder.Spacer().WFixed(Indent(depth)),
                 Layout.Builder.VStack(
                         Layout.Builder.Text($"↳ {worktree.Branch}", 13f, Body).Selectable().RowH(22f),
-                        PlaneLink.Of(_links, $"repo:{repo.Key}:plane:{worktree.Name}", worktree.Name, worktree.Status.Path, worktree.Node ?? repo.Node, OnOpen, Link, Dim, RowHoverBg).RowH(18f))
+                        PlaneLink.Of(_links, $"repo:{repo.Key}:plane:{worktree.Name}", worktree.Name, worktree.Status.Path, worktree.Node ?? repo.Node, OnOpen, PlaneInk(Palette.Current), Dim, RowHoverBg).RowH(18f))
                     .WStar()),
             ListTable.Top(Layout.Builder.Text(worktree.DiffStat, 13f, worktree.Status.Dirty ? Waiting : Body).Selectable()),
             session,

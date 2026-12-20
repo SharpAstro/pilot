@@ -137,7 +137,7 @@ public sealed class PlaneLinkTests
         using var renderer = new RgbaImageRenderer(1600, 500);
         var (chrome, screen, opened) = Open(renderer, new NodeMark("de1", "de1", "DE1", Here: false));
 
-        Link(chrome, screen, "pil1").ShouldBeNull();
+        Regions(chrome).Any(r => r.Result is HitResult.ButtonHit b && b.Action == Key(screen, "pil1")).ShouldBeFalse();
         var tips = Arranged(chrome, screen, renderer, 1600f).Select(a => a.Node.Tooltip).OfType<string>().ToList();
         tips.ShouldContain(t => t.Contains(Here, StringComparison.Ordinal) && t.Contains("DE1's machine", StringComparison.Ordinal) && t.Contains("DE1's own window", StringComparison.Ordinal));
         opened.ShouldBeEmpty();
@@ -190,8 +190,9 @@ public sealed class PlaneLinkTests
     {
         foreach (var palette in new[] { Palette.Standard, Palette.Night })
         {
-            Ratio(palette.Link, palette.PanelBg).ShouldBeGreaterThanOrEqualTo(4.5, "link on the worktree row");
-            Ratio(palette.Link, palette.RowHoverBg).ShouldBeGreaterThanOrEqualTo(4.5, "link on the row's hover fill");
+            var ink = ReposView<RgbaImage>.PlaneInk(palette);
+            Ratio(ink, palette.PanelBg).ShouldBeGreaterThanOrEqualTo(4.5, "link on the worktree row");
+            Ratio(ink, palette.RowHoverBg).ShouldBeGreaterThanOrEqualTo(4.5, "link on the row's hover fill");
         }
     }
 
