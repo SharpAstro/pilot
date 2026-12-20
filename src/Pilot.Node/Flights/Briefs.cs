@@ -30,6 +30,35 @@ public static partial class Briefs
         text.AppendLine("Check the folder you work in for changes not committed or not pushed first, then carry on from its next step.");
     }
 
+    /// <summary>
+    /// The placement section of a placed flight's worker, validator and planner briefs (#255): the node it was placed on, what it needs, and the values of
+    /// the labels those needs read on this machine, so a path a need names is looked for here and nowhere else (TIA1781's validator looked for C:/temp/e2
+    /// on the wrong node). Nothing for a flight with no placement.
+    /// </summary>
+    internal static void AppendPlacement(System.Text.StringBuilder text, FlightRow flight, IReadOnlyDictionary<string, string>? nodeLabels)
+    {
+        if (flight.Placement is not { } placement)
+        {
+            return;
+        }
+        var needs = FlightNeeds.Of(flight);
+        var values = needs.Where(n => nodeLabels is not null && nodeLabels.ContainsKey(n.Key))
+            .Select(n => $"{n.Key}={nodeLabels?[n.Key]}").ToList();
+        text.AppendLine();
+        text.AppendLine("## Where this flight was placed");
+        text.AppendLine(needs.Count > 0
+            ? $"This flight was placed on {placement.Node} because it needs {string.Join(", ", needs)}."
+            : $"This flight was placed on {placement.Node} ({placement.Source}).");
+        if (values.Count > 0)
+        {
+            text.AppendLine($"On this machine {string.Join(", ", values)}: look for the paths its needs name here, never on another node, and never reach another node with `pilot run --node` for them.");
+        }
+        else if (needs.Count > 0)
+        {
+            text.AppendLine("Look for the paths its needs name on this machine, never on another node, and never reach another node with `pilot run --node` for them.");
+        }
+    }
+
     /// <summary>How a worker runs the CLI: its path, quoted when it holds a space, and the node's socket when it is not the default.</summary>
     public static string Run(string? cli, string? socket)
     {

@@ -597,25 +597,9 @@ public static partial class NodeApp
             builder.Services.AddSingleton(services => new PollerSweep(services.GetRequiredService<NodeState>(), services.GetRequiredService<CommandCallers>(), OsProcessTable.Instance, services.GetRequiredService<TimeProvider>()) { LivePids = () => services.GetRequiredService<SessionTracker>().LivePids().Select(p => p.Pid).ToList(), KnownOf = services.GetRequiredService<JobRunner>().KnownOf });
             builder.Services.AddHostedService(services => services.GetRequiredService<PollerSweep>());
             // The node's own row rides the same tick of the clock (a settings change has no event to hook).
-            builder.Services.AddSingleton(services =>
+            builder.Services.AddSingleton(services => new NodeRowPublisher(services.GetRequiredService<NodeState>(), () => OwnRow(services), services.GetRequiredService<TimeProvider>())
             {
-                var state = services.GetRequiredService<NodeState>();
-                var models = services.GetRequiredService<RoleModels>();
-                var watchtower = services.GetRequiredService<Watchtower>();
-                return new NodeRowPublisher(state, () => new NodeRow
-                {
-                    Maintenance = models.Maintenance, Autopilot = models.Autopilot,
-                    AcceptsFleetFlights = models.AcceptsFleetFlights,
-                    Account = state.Usage()?.Account,
-                    CanRunGui = services.GetRequiredService<JobRunner>().GuiWhy() is null,
-                    GuiReason = services.GetRequiredService<JobRunner>().GuiWhy(),
-                    ArchivedFlights = state.ArchivedFlightCount(), IdeasRead = state.IdeasRead,
-                    Watchtower = watchtower.Health(),
-                    Reboot = services.GetRequiredService<RebootPrep>().Row(),
-                }, services.GetRequiredService<TimeProvider>())
-                {
-                    Logger = services.GetService<ILogger<NodeRowPublisher>>(),
-                };
+                Logger = services.GetService<ILogger<NodeRowPublisher>>(),
             });
             builder.Services.AddHostedService(services => services.GetRequiredService<NodeRowPublisher>());
             // Landed flights past archive-landed-after are archived in small batches, off the start path (PIL1083).

@@ -14,6 +14,12 @@ public sealed record NodeRow
 
     public bool AcceptsFleetFlights { get; init; }
 
+    /// <summary>The node's labels (#255) as <c>key=value</c> texts, sorted; null from an older node, which a client reads as none.</summary>
+    public string[]? Labels { get; init; }
+
+    /// <summary>The node's taints (#255) as <c>key[=value]:NoSchedule</c> texts, sorted; null from an older node.</summary>
+    public string[]? Taints { get; init; }
+
     public AccountRow? Account { get; init; }
 
     /// <summary>Whether the node can run GUI jobs (<see cref="NodeInfo.CanRunGui"/>); null from an older node.</summary>
@@ -46,7 +52,10 @@ public sealed record NodeRow
     /// </summary>
     public static bool Differs(NodeRow held, NodeRow next) =>
         held.Maintenance != next.Maintenance || held.Autopilot != next.Autopilot || held.AcceptsFleetFlights != next.AcceptsFleetFlights
-        || held.Account != next.Account || held.CanRunGui != next.CanRunGui || held.GuiReason != next.GuiReason || held.ArchivedFlights != next.ArchivedFlights || held.IdeasRead != next.IdeasRead || !RebootRow.Same(held.Reboot, next.Reboot) || WatchtowerDiffers(held.Watchtower, next.Watchtower);
+        || !SameTexts(held.Labels, next.Labels) || !SameTexts(held.Taints, next.Taints) || held.Account != next.Account || held.CanRunGui != next.CanRunGui || held.GuiReason != next.GuiReason || held.ArchivedFlights != next.ArchivedFlights || held.IdeasRead != next.IdeasRead || !RebootRow.Same(held.Reboot, next.Reboot) || WatchtowerDiffers(held.Watchtower, next.Watchtower);
+
+    // None and an older node's null are the same thing said twice.
+    private static bool SameTexts(string[]? held, string[]? next) => (held ?? []).AsSpan().SequenceEqual(next ?? []);
 
     private static bool WatchtowerDiffers(WatchtowerHealth? held, WatchtowerHealth? next) =>
         held is null || next is null

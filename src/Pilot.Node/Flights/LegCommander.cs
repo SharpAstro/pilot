@@ -468,7 +468,7 @@ public sealed partial class LegCommander(
         {
             try
             {
-                (made, error) = await MoveAsync(moving.Code, cancellationToken);
+                (made, error) = await MoveAsync(moving.Code, cancellationToken, onlyTo: NamedNode(command));
             }
             catch (FlightException ex)
             {

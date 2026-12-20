@@ -201,8 +201,11 @@ internal sealed record FlightLine
     /// <summary>Why the move failed, as the node worded it (what happened, what to do); null when <see cref="MoveMark"/> is.</summary>
     public string? MoveFailure => MoveMark is null ? null : Row.MoveFailure;
 
-    /// <summary>Where a flight another node handed over came from, <c>moved from SE1 after leg parser</c>; null for a flight made here.</summary>
-    public string? Provenance => Row.MovedFrom?.Text;
+    /// <summary>
+    /// Where a flight was placed and why, then where another node handed it over from, in one line:
+    /// <c>placed on DE1: needs data/star-removal; moved from SE1 after leg parser</c>. Null for a flight with neither.
+    /// </summary>
+    public string? Provenance => string.Join("; ", new[] { Row.Placement?.Text, Row.MovedFrom?.Text }.OfType<string>()) is { Length: > 0 } text ? text : null;
 
     /// <summary>
     /// The state's detail as a row's State column shows it (its stale mark is under its code): the move mark, then what holds the

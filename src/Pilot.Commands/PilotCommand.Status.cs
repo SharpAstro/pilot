@@ -197,6 +197,10 @@ public static partial class PilotCommand
             var level = flight.HasPriorityField && flight.IssuePriority is { } set ? $", priority {IssuePriorities.Name(set).ToLowerInvariant()}" : "";
             text.AppendLine($"{flight.Code}  {flight.Title ?? flight.Item.Noun}  ({flight.Repo} {flight.Item.Display}, {state}{level})");
             text.AppendLine($"  plane {flight.Worktree} on {flight.Branch}{(flight.PullRequestUrl is { } url ? $", PR {url}" : "")}{(FlightWaiting.BranchText(flight) is { } branchText ? $"; {branchText}" : "")}");
+            if (flight.Placement is { } placement)
+            {
+                text.AppendLine($"  {placement.Text}");
+            }
             if (flight.Doing is { } doing)
             {
                 text.AppendLine($"  {DoingText.Line(doing, zone, now)}");

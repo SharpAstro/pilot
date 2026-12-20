@@ -527,6 +527,18 @@ public sealed record NodeSettings
     /// <summary>The fleet's role ranges by key, kept apart from this node's own (<see cref="Roles"/>), which win over them.</summary>
     public IReadOnlyDictionary<string, string>? FleetRoles { get; init; }
 
+    /// <summary>The file's member holding the node's labels (#255), as <c>key=value</c> texts: set by <c>pilot node label</c>, not by a settings key.</summary>
+    public const string LabelsField = "labels";
+
+    /// <summary>The file's member holding the node's taints (#255), as <c>key[=value]:NoSchedule</c> texts: set by <c>pilot node taint</c>, not by a settings key.</summary>
+    public const string TaintsField = "taints";
+
+    /// <summary>The node's labels as <see cref="NodeLabels.Say(IReadOnlyDictionary{string, string})"/> says them; null reads as none (an older file has none).</summary>
+    public string[]? Labels { get; init; }
+
+    /// <summary>The node's taints as <see cref="NodeLabels.Say(IReadOnlyList{NodeLabels.Taint})"/> says them; null reads as none.</summary>
+    public string[]? Taints { get; init; }
+
     /// <summary>These settings with the fleet's range for <paramref name="key"/> set to <paramref name="values"/> (none, or <c>default</c>, takes it out), or why not.</summary>
     public static (NodeSettings? Settings, string? Error) WithFleet(NodeSettings settings, string key, IReadOnlyList<string> values)
     {
@@ -593,8 +605,12 @@ public sealed record NodeSettings
                 }
             }
         }
+        settings = settings with { Labels = ReadTexts(root[LabelsField]), Taints = ReadTexts(root[TaintsField]) };
         return Migrated(settings, root);
     }
+
+    private static string[]? ReadTexts(JsonNode? node) =>
+        node is JsonArray { Count: > 0 } array ? [.. array.Select(n => n is JsonValue v && v.TryGetValue<string>(out var text) ? text : null).OfType<string>()] : null;
 
     // A reviewer pinned to Sonnet (reviewer-model) with no reviewer-deep-* keys migrates to sonnet..opus-high: its deep reviews
     // now run on the built-in max, on purpose, as the settlement of the sonnet-versus-opus mismatch.
@@ -695,6 +711,14 @@ public sealed record NodeSettings
                 fleet[key] = JsonValue.Create(range);
             }
             root[FleetRangesField] = fleet;
+        }
+        if (Labels is { Length: > 0 })
+        {
+            root[LabelsField] = new JsonArray([.. Labels.Select(v => (JsonNode?)JsonValue.Create(v))]);
+        }
+        if (Taints is { Length: > 0 })
+        {
+            root[TaintsField] = new JsonArray([.. Taints.Select(v => (JsonNode?)JsonValue.Create(v))]);
         }
         Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(file)));
         var temp = file + ".tmp";

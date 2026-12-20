@@ -21,6 +21,38 @@ public static partial class PilotCommand
     }
     private sealed partial class BuildContext
     {
+        // This machine's own node over its socket, for pilot nodes when the LAN beacon does not carry it; null when none answers.
+        private async Task<NodeInfo?> ThisNodeAsync(CancellationToken ct)
+        {
+            try
+            {
+                using var client = new NodeClient(NodeSocket.Resolve(hereSocket));
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                limit.CancelAfter(TimeSpan.FromSeconds(2));
+                return await client.GetNodeAsync(limit.Token);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or System.Net.Sockets.SocketException or System.Text.Json.JsonException or OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                return null;
+            }
+        }
+
+        // Runs run on the node a named argument names (as --node takes it), refusing in words one below the wire that has the verbs.
+        private async Task<int> OnNamedNode(string named, CancellationToken ct, Func<NodeClient, Task<int>> run)
+        {
+            var (target, here, unknown) = await NodeTargets.ResolveAsync(named, ct);
+            if (unknown is not null)
+            {
+                throw new UsageException(unknown);
+            }
+            using var client = await NodeTargets.ConnectAsync(target, hereSocket, ct, here: here);
+            if (NodeLabelsWire.WireProblem(await client.GetNodeAsync(ct)) is { } old)
+            {
+                throw new UsageException(old);
+            }
+            return await run(client);
+        }
+
         /// <summary>Makes the update, node, nodes, connect, grants, settings and logs: this node and the LAN.</summary>
         internal (Command, Command, Command, Command, Command, Command, Command) NodeCommands()
         {
@@ -84,14 +116,36 @@ public static partial class PilotCommand
                 (p, client, ct) => Send(client, Verbs.AllowInvestigations, Verbs.NodeTarget,
                     p.GetValue(allowDay) is { Length: > 0 } day ? [p.GetValue(allowMore).ToString(System.Globalization.CultureInfo.InvariantCulture), day] : [p.GetValue(allowMore).ToString(System.Globalization.CultureInfo.InvariantCulture)],
                     who, ct, p.GetValue(actingOn)));
-            var nodeCommand = new Command("node", "This machine's pilot node") { Subcommands = { nodeRestart, reboot, maintenance, liftLimit, allowInvestigations } };
+            // node label / node taint (#255): the node named first, as --node takes it (SE1, a host, host:port; this machine's own name for this node).
+            var labelNode = Arg("target", "The node to label: its name (SE1), a host, or host:port");
+            var labelTexts = Words("label", "key=value to set a label (data/star-removal=C:/temp/e2), key- to remove one");
+            var label = Action(new Command("label", "Set and remove a node's labels (gpu=rtx4090, os=windows); in force at once, kept in its settings file, and said to every client and peer; pilot nodes lists them")
+                { Arguments = { labelNode, labelTexts }, Options = { actingOn } },
+                (p, _, ct) => OnNamedNode(p.GetRequiredValue(labelNode), ct, client => Send(client, Verbs.LabelNode, Verbs.NodeTarget, p.GetValue(labelTexts) ?? [], who, ct, p.GetValue(actingOn))));
+            var taintNode = Arg("target", "The node to taint: its name (SE1), a host, or host:port");
+            var taintTexts = Words("taint", "key[=value]:NoSchedule to set a taint (gpu-training=true:NoSchedule), key- to remove one");
+            var taint = Action(new Command("taint", "Set and remove a node's taints: a taint keeps away every flight that does not need its key; in force at once, kept in its settings file; pilot nodes lists them")
+                { Arguments = { taintNode, taintTexts }, Options = { actingOn } },
+                (p, _, ct) => OnNamedNode(p.GetRequiredValue(taintNode), ct, client => Send(client, Verbs.TaintNode, Verbs.NodeTarget, p.GetValue(taintTexts) ?? [], who, ct, p.GetValue(actingOn))));
+            var nodeCommand = new Command("node", "This machine's pilot node") { Subcommands = { nodeRestart, reboot, maintenance, liftLimit, allowInvestigations, label, taint } };
 
             // the LAN: find nodes, ask one for control, and see or take back what this node has granted
             var nodes = new Command("nodes", "The pilot nodes announcing themselves on the LAN");
             nodes.SetAction(async (_, ct) =>
             {
                 var peers = await NodeTargets.DiscoverAsync(TimeSpan.FromSeconds(3), ct);
-                if (peers.Count == 0)
+                // This node, when discovery does not hear itself (no --lan): its own socket says what it is.
+                var heardItself = peers.Any(peer => peer.Properties.TryGetValue("machine", out var machine) && string.Equals(machine, Environment.MachineName, StringComparison.OrdinalIgnoreCase));
+                if (!heardItself && await ThisNodeAsync(ct) is { } mine)
+                {
+                    await output.WriteLineAsync($"this machine  {mine.MachinePrefix}  ({mine.MachineName})");
+                    await output.WriteLineAsync("  " + NodeTargets.WatchtowerLine(mine.Watchtower, DateTimeOffset.UtcNow));
+                    foreach (var line in NodeTargets.LabelLines(mine))
+                    {
+                        await output.WriteLineAsync("  " + line);
+                    }
+                }
+                else if (peers.Count == 0)
                 {
                     await output.WriteLineAsync("no pilot node announced itself on the LAN within 3 s (a node announces with pilot-node --lan)");
                     return 0;
@@ -105,7 +159,12 @@ public static partial class PilotCommand
                         // and not announced, so the line does not say the node will run them; its pilot status does (the review of #1084).
                         await output.WriteLineAsync($"  desktop: {(gui == "yes" ? "an interactive one, for GUI jobs (its pilot status says whether its GUI lane is on)" : "none interactive (no GUI jobs)")}");
                     }
-                    await output.WriteLineAsync("  " + await NodeTargets.WatchtowerLineAsync($"{peer.EndPoint}", TimeSpan.FromSeconds(2), ct));
+                    var info = await NodeTargets.InfoAsync($"{peer.EndPoint}", TimeSpan.FromSeconds(2), ct);
+                    await output.WriteLineAsync("  " + (info is null ? "watchtower: not reached (the node did not answer)" : NodeTargets.WatchtowerLine(info.Watchtower, DateTimeOffset.UtcNow)));
+                    foreach (var line in NodeTargets.LabelLines(info))
+                    {
+                        await output.WriteLineAsync("  " + line);
+                    }
                 }
                 return 0;
             });

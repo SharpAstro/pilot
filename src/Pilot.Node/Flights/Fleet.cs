@@ -134,8 +134,22 @@ public sealed record FleetLoad(UsageRow? Usage, FlightRow[] Flights, PrReviewRow
 /// <param name="FailingSince">For an unreachable peer: when it began failing, from the presence ledger; null when not known.</param>
 /// <param name="LastAsked">For an unreachable peer: when it was last asked and failed; null when not known.</param>
 /// <param name="Error">For an unreachable peer: the error of that ask; null when not known.</param>
+/// <param name="Labels">The peer's labels as it says them (<c>key=value</c>, #255); null when it did not say (an older node).</param>
+/// <param name="Taints">The peer's taints as it says them (<c>key=value:NoSchedule</c>, #255); null when it did not say.</param>
 public sealed record FleetPeerFacts(string Name, bool Reached, bool Granted, bool Maintenance, bool AcceptsFleetFlights, string? Checkout, double? Headroom, int InTheAir, string? Account = null, int? WireVersion = null,
-    DateTimeOffset? FailingSince = null, DateTimeOffset? LastAsked = null, string? Error = null);
+    DateTimeOffset? FailingSince = null, DateTimeOffset? LastAsked = null, string? Error = null, string[]? Labels = null, string[]? Taints = null);
+
+/// <summary>
+/// What a create-flight asks of the node that takes it (#255), beyond a willing node with a checkout.
+/// </summary>
+/// <param name="Needs">What the node must have: a label (and value) or a taint of each key.</param>
+/// <param name="CarriesPlacement">Whether the routed create-flight carries <c>--on</c>/<c>--needs</c>, which a peer below <see cref="Pilot.Commands.PlacementWire.MinWire"/> would read as title words.</param>
+/// <param name="OverTaints">Whether taints are tolerated (the person named the node with <c>--on</c>).</param>
+public sealed record FleetAsk(IReadOnlyList<NodeLabels.Need> Needs, bool CarriesPlacement, bool OverTaints = false)
+{
+    /// <summary>No needs and nothing carried: a plain maintenance route.</summary>
+    public static readonly FleetAsk None = new([], false);
+}
 
 /// <summary>A peer judged: willing, or why not.</summary>
 /// <param name="Reason">Why it does not qualify; null when it does.</param>
@@ -157,13 +171,60 @@ public static class FleetChoice
         : null;
 
     /// <summary>Why <paramref name="peer"/> does not qualify, checked in the order that what is read first decides what can be read next; null when it does.</summary>
-    public static string? Reason(FleetPeerFacts peer, string? gitHub) =>
+    public static string? Reason(FleetPeerFacts peer, string? gitHub, FleetAsk? ask = null) =>
         !peer.Granted ? (peer.Reached ? NodeClient.RefusedHeldGrant(peer.Name) : "no grant")
         : !peer.Reached ? Unreachable(peer)
         : peer.Maintenance ? "in maintenance"
         : !peer.AcceptsFleetFlights ? "not willing (accept-fleet-flights is off)"
         : peer.Checkout is null ? (gitHub is null ? "no checkout (this repo has no GitHub remote to find it by)" : $"no checkout of {gitHub}")
-        : null;
+        : ask is { CarriesPlacement: true } && peer.WireVersion is { } wire && wire < Pilot.Commands.PlacementWire.MinWire
+            ? $"{OlderWire} (wire {wire}, --on and --needs need {Pilot.Commands.PlacementWire.MinWire}) that would take them as title words and place the flight nowhere in particular: update the node first"
+        : ask is null ? null
+        : NodeFit(ask, NodeLabels.ReadLabels(peer.Labels), NodeLabels.ReadTaints(peer.Taints));
+
+    /// <summary>The start of the reason for a peer too old to take the placement arguments.</summary>
+    public const string OlderWire = "runs an older pilot";
+
+    /// <summary>The start of a reason for a node without a label a flight needs.</summary>
+    public const string NoLabel = "no label ";
+
+    /// <summary>The start of a reason for a node whose taint the flight does not tolerate.</summary>
+    public const string Tainted = "tainted ";
+
+    /// <summary>
+    /// The lead of a refusal for a flight with <paramref name="needs"/> that no node took (#255), from each judged node's reason (null for one that was willing):
+    /// <c>no node has data/star-removal</c> only when every node lacks a label it needs, <c>no willing node has data/star-removal</c> when some lack it and the rest
+    /// did not take it for a reason of their own (maintenance, not willing, a taint, unreachable, a refusal on arrival), which the reasons after the lead name.
+    /// Null when no node lacks a label, or the flight needs nothing.
+    /// </summary>
+    public static string? NeedsLead(IReadOnlyCollection<string> needs, IEnumerable<string?> reasons)
+    {
+        var all = reasons.ToList();
+        if (needs.Count == 0 || !all.Any(Lacks))
+        {
+            return null;
+        }
+        return $"{(all.All(Lacks) ? "no node has" : "no willing node has")} {string.Join(", ", needs)}";
+
+        static bool Lacks(string? reason) => reason?.StartsWith(NoLabel, StringComparison.Ordinal) == true;
+    }
+
+    /// <summary>
+    /// Why a node with these labels and taints does not fit <paramref name="ask"/>, or null when it does: <c>no label data/star-removal</c>, or
+    /// <c>tainted gpu-training (NoSchedule)</c> (the taints are only judged when they are not tolerated over, and after the labels).
+    /// </summary>
+    public static string? NodeFit(FleetAsk ask, IReadOnlyDictionary<string, string> labels, IReadOnlyList<NodeLabels.Taint> taints)
+    {
+        if (NodeLabels.Missing(ask.Needs, labels, taints) is { } missing)
+        {
+            return NoLabel + missing;
+        }
+        if (!ask.OverTaints && NodeLabels.Untolerated(ask.Needs, taints) is { } taint)
+        {
+            return $"{Tainted}{taint.Key}{(taint.Value.Length > 0 ? "=" + taint.Value : "")} ({NodeLabels.NoSchedule})";
+        }
+        return null;
+    }
 
     private static string Time(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) + " UTC";
 
@@ -188,21 +249,31 @@ public static class FleetChoice
     /// refused grant, out of maintenance or accept-fleet-flights on only for those reasons, move again once an unreachable node answers, clone the
     /// repo for no checkout. Empty when no reason has advice.
     /// </summary>
-    public static string Advice(IEnumerable<FleetVerdict> verdicts, string? gitHub)
+    public static string Advice(IEnumerable<FleetVerdict> verdicts, string? gitHub, FleetAsk? ask = null)
     {
         var refused = new List<string>();
         var maintenance = new List<string>();
         var unwilling = new List<string>();
         var unreachable = new List<string>();
         var noCheckout = new List<string>();
-        foreach (var v in verdicts.Where(v => v.Reason is not null))
+        var unlabelled = new List<string>();
+        var tainted = new List<string>();
+        var older = new List<string>();
+        foreach (var v in verdicts)
         {
+            if (v.Reason is not { } reason)
+            {
+                continue;
+            }
             var f = v.Facts;
             var bucket = !f.Granted ? (f.Reached ? refused : null)
                 : !f.Reached ? unreachable
                 : f.Maintenance ? maintenance
                 : !f.AcceptsFleetFlights ? unwilling
-                : noCheckout;
+                : f.Checkout is null ? noCheckout
+                : reason.StartsWith(OlderWire, StringComparison.Ordinal) ? older
+                : reason.StartsWith(Tainted, StringComparison.Ordinal) ? tainted
+                : unlabelled;
             bucket?.Add(v.Name);
         }
         var clauses = new List<string>();
@@ -226,6 +297,18 @@ public static class FleetChoice
         {
             clauses.Add(gitHub is null ? $"clone the repo on {string.Join(", ", noCheckout)}" : $"clone {gitHub} on {string.Join(", ", noCheckout)}");
         }
+        if (older.Count > 0)
+        {
+            clauses.Add($"update {string.Join(", ", older)}");
+        }
+        if (unlabelled.Count > 0)
+        {
+            clauses.Add($"label {string.Join(", ", unlabelled)} (pilot node label <node> {(ask is { Needs.Count: > 0 } ? string.Join(" ", ask.Needs) : "key=value")})");
+        }
+        if (tainted.Count > 0)
+        {
+            clauses.Add($"name {string.Join(", ", tainted)} with --on or take its taint off");
+        }
         return clauses.Count == 0 ? "" : char.ToUpperInvariant(clauses[0][0]) + string.Join("; ", clauses)[1..] + ".";
     }
 
@@ -233,9 +316,9 @@ public static class FleetChoice
     /// Every peer judged, the willing first: by more headroom (a peer with no figures last), then fewer flights in the air, then
     /// name; those that do not qualify after them, by name.
     /// </summary>
-    public static IReadOnlyList<FleetVerdict> Judge(IEnumerable<FleetPeerFacts> peers, string? gitHub)
+    public static IReadOnlyList<FleetVerdict> Judge(IEnumerable<FleetPeerFacts> peers, string? gitHub, FleetAsk? ask = null)
     {
-        var verdicts = peers.Select(p => new FleetVerdict(p.Name, Reason(p, gitHub), p)).ToList();
+        var verdicts = peers.Select(p => new FleetVerdict(p.Name, Reason(p, gitHub, ask), p)).ToList();
         return
         [
             .. verdicts.Where(v => v.Reason is null)

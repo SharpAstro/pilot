@@ -758,6 +758,14 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return Get<NodeSettingsCommands>().Set(command);
         }
+        if (command.Verb == Verbs.LabelNode)
+        {
+            return Get<NodeSettingsCommands>().LabelNode(command);
+        }
+        if (command.Verb == Verbs.TaintNode)
+        {
+            return Get<NodeSettingsCommands>().TaintNode(command);
+        }
         if (command.Verb == Verbs.Setup)
         {
             return await Get<NodeSettingsCommands>().SetupAsync(command, cancellationToken);

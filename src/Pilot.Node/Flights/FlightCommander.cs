@@ -109,6 +109,9 @@ public sealed partial class FlightCommander(NodeState state, Planes planes, Time
     /// <summary>The Handled card that says a flight went to another node, as this one is in maintenance.</summary>
     public const string RoutedKind = "routed";
 
+    /// <summary>The For-you card that says a flight was made without all its needs: the repo property <c>pilot-needs</c> could not be read, or a need did not parse (#255).</summary>
+    public const string NeedsUnreadKind = "needs-unread";
+
     /// <summary>The For-you card that offers to withdraw the newer of two live flights on one issue (PIL1111).</summary>
     public const string DuplicateFlightsKind = "duplicate-flights";
 

@@ -243,7 +243,7 @@ public sealed partial class LegCommander
         var validator = ValidatorName(flight, leg);
         var target = Verbs.LegTarget(flight.Code, leg.Name);
         var rebootFile = RebootFileOfRole(flight, "validator");
-        var brief = Briefs.Validate(flight, leg, legs, Briefs.Run(Cli, Socket), options.Machine, BriefedAs(rebootFile));
+        var brief = Briefs.Validate(flight, leg, legs, Briefs.Run(Cli, Socket), options.Machine, BriefedAs(rebootFile), Models.Labels);
         var model = Models.Model(RoleModels.Worker);
         Launching(LegsKey(flight.Code), $"{validator}, to check {flight.Code}/{leg.Name} against the tree", target,
             new CardChoice { Label = "Start the leg again", Verb = Verbs.StartLeg, Target = target },
@@ -368,7 +368,7 @@ public sealed partial class LegCommander
                 }
                 // Read before the launcher is asked: from entering() on a command waits only StartAnswerWithin for the start.
                 var reboot = RebootFileOf(flight);
-                var brief = Briefs.For(flight, leg, legs, plane: plane, cli: Cli, socket: Socket, resumed: resumed, machine: options.Machine, pilotMd: await PilotMdOfAsync(flight), reboot: BriefedAs(reboot), design: DesignRefOf(flight));
+                var brief = Briefs.For(flight, leg, legs, plane: plane, cli: Cli, socket: Socket, resumed: resumed, machine: options.Machine, pilotMd: await PilotMdOfAsync(flight), reboot: BriefedAs(reboot), design: DesignRefOf(flight), nodeLabels: Models.Labels);
                 entering();
                 return ReadOnStart(reboot, await workers.StartAsync(new WorkerStart(worker, flight.RepoPath, PlaneOf(flight), brief, attemptModel, attemptEffort, Reason: SessionStartReasons.LegLaunch), CancellationToken.None));
             },
