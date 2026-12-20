@@ -281,7 +281,10 @@ public static partial class ReviewFollowUp
     public static bool IsRouted(Item item) => item.Kind is ReviewPoints.DeferReason.OtherRepo or ReviewPoints.DeferReason.OwnerDecision;
 
     /// <summary>The points a fixer is told to make, and the node acts on: <see cref="Pending"/> minus the routed ones. The one list the brief and the node share.</summary>
-    public static IReadOnlyList<Item> ToMake(PrReviewRow review) => [.. Pending(review).Where(i => !IsRouted(i))];
+    public static IReadOnlyList<Item> ToMake(PrReviewRow review) => [.. Pending(review).Where(i => !IsRouted(i) && !ReviewPoints.IsQuestion(i.Found))];
+
+    /// <summary>The pending, not routed items that ask rather than assert (<c>question:</c>, pilot #1971): left to the author in its thread, never made by a fixer.</summary>
+    public static IReadOnlyList<Item> Questions(PrReviewRow review) => [.. Pending(review).Where(i => !IsRouted(i) && ReviewPoints.IsQuestion(i.Found))];
 
     /// <summary>
     /// The points a fixer had its round on and the review still holds deferred (larger than the PR, or left with no reason): acted on, not

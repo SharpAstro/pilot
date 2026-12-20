@@ -43,6 +43,8 @@ public sealed partial class PrReviews
                     }, call => call(), cancellationToken);
                 fresh = [.. fresh.Except(routed)];
             }
+            // A question goes to the author in its thread and starts no fixer (pilot #1971): it is no point to make.
+            fresh = [.. fresh.Where(i => !ReviewPoints.IsQuestion(i.Found))];
             if (fresh.Count == 0)
             {
                 // What a fixer had its round on and answered deferred is never made on this PR and never filed: it goes on the PR as one comment, once.

@@ -41,6 +41,21 @@ public sealed class PrPointsToMakeTests
     }
 
     [Fact]
+    public void AQuestionIsNoPointToMakeBareOrAfterAPathAndLineButANitIs()
+    {
+        var review = new PrReviewRow
+        {
+            Repo = "acme/widget", Number = 7, Url = "https://github.com/acme/widget/pull/7", Base = "main", Head = "abc1234", ClonePath = "c:/w", Worktree = "c:/w/review", Reviewer = "rev", State = PrReviewState.Reviewed, StartedAt = DateTimeOffset.UnixEpoch, Verdict = "comment",
+            Rounds = [new ReviewRound { Round = 1, Verdict = ReviewState.Passed, Findings = "Fine.\n\n## Not blocking\n- question: is the cache cleared on logout?\n- README.md:1 question: why two greetings?\n- README.md:2 the title could be shorter\n" }],
+        };
+
+        ReviewFollowUp.ToMake(review).Select(i => i.Found).ShouldBe(["README.md:2 the title could be shorter"]);
+        ReviewFollowUp.Questions(review).Select(i => i.Found).ShouldBe(["question: is the cache cleared on logout?", "README.md:1 question: why two greetings?"]);
+        ReviewPoints.IsQuestion("Question: why?").ShouldBeTrue();
+        ReviewPoints.IsQuestion("a question: in the middle").ShouldBeFalse();
+    }
+
+    [Fact]
     public void ThePassingBriefListsTheSamePointsAsTheList()
     {
         var brief = Briefs.FixPr(Passing(), "fix/widget", null);

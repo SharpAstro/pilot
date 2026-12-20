@@ -690,7 +690,8 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   never shows up, with **Review again**, and a session idle on a job of its own is compacted (see Compaction). Its
   brief is the flight reviewer's with no Done-when: read the PR's description and discussion and the whole diff against
   `origin/<base>`, check each claim against the tree rather than the diff, never assert a defect it cannot prove (a
-  doubt is a question), name each finding's file and line, change and post nothing, and keep to one session.
+  doubt is a finding that starts `question:`; it goes to the author in its thread and starts no fixer on a passing
+  review, pilot #1971; a `design:` finding is the controller's), name each finding's file and line, change and post nothing, and keep to one session.
   Claude Code starts no background session in a folder never trusted, so the clone cache needs `claude` run in
   `<data>/clones` once (which covers every clone made there); a start refused for it says so, and leaves no worktree.
 - **The verdict.** From its worktree the reviewer says `pilot review approve|changes|comment "<summary>" --finding

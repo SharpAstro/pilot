@@ -113,6 +113,49 @@ public sealed class PrReviewPointsTests : PrReviewTestsBase
     }
 
     [Fact]
+    public async Task ACommentWithOnlyQuestionsStartsNoFixerRingsNoFixFailedCardAndMerges()
+    {
+        _github.Login = "ada";
+        (await Run(Verbs.ReviewPr, Pr7, "controller")).Error.ShouldBeNull();
+        _github.Queue = GhAnswers.MergeQueue("idle", _widgetHead);
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 1, 1);
+        var log = new StringWriter();
+        _reviews.Error = log;
+
+        (await Run(Verbs.PrVerdict, Pr7, Row("acme/widget", 7).Reviewer, "comment", "Fine.",
+            "README.md:1 question: is the greeting meant to be empty?", "README.md:2 Question: why no test?")).Error.ShouldBeNull();
+        await _reviews.SweepAsync(Ct);
+
+        _state.Cards(openOnly: true).Count(c => c.Kind == PrReviews.FixFailedKind).ShouldBe(0);
+        _github.IssuesCreated.ShouldBeEmpty();
+        _github.IssueComments.Where(c => c.Number == 7 && c.Body.Contains("review left")).ShouldBeEmpty();
+        (Row("acme/widget", 7).FollowUpPoints ?? []).ShouldBeEmpty();
+        log.ToString().ShouldNotContain("review left");
+        _github.Merged.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AQuestionAndANitAskForAFixerOnTheNitsKeyOnly()
+    {
+        _github.Login = "ada";
+        (await Run(Verbs.ReviewPr, Pr7, "controller")).Error.ShouldBeNull();
+        _github.Queue = GhAnswers.MergeQueue("idle", _widgetHead);
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 1, 1);
+        var log = new StringWriter();
+        _reviews.Error = log;
+
+        (await Run(Verbs.PrVerdict, Pr7, Row("acme/widget", 7).Reviewer, "comment", "Fine.",
+            "README.md:1 question: is the greeting meant to be empty?", "README.md:2 the title could be shorter")).Error.ShouldBeNull();
+        await _reviews.SweepAsync(Ct);
+
+        var made = ReviewFollowUp.ToMake(Row("acme/widget", 7)).Select(i => i.Key).ToArray();
+        made.Length.ShouldBe(1);
+        log.ToString().ShouldContain($"review left {made[0]}");
+        log.ToString().ShouldNotContain(", N1.");
+        _github.Merged.ShouldBeEmpty("the merge waits for the nit to be made");
+    }
+
+    [Fact]
     public async Task PointsLeftPastThePrsFixRoundsGoOnThePrAsOneCommentAndItMerges()
     {
         var reviewer = await ReReview();
