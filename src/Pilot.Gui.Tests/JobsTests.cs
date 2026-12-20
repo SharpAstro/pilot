@@ -185,8 +185,8 @@ public sealed class JobsTests
         var ended = Job("j13", JobState.Succeeded, Live.At.AddMinutes(-300), Live.At.AddMinutes(-20), exit: 0) with { SleptFor = TimeSpan.FromHours(2) + TimeSpan.FromMinutes(30) };
         var screen = new JobsScreen(JobLine.Build([running, ended], Live.At), "live", Live.At);
 
-        screen.Lines.Select(l => l.ToDumpLine()).ShouldContain(l => l.EndsWith("13m 0s (slept 2h 0m)"));
-        screen.Lines.Select(l => l.ToDumpLine()).ShouldContain(l => l.EndsWith("2h 10m (slept 2h 30m)"));
+        screen.Lines.Select(l => l.ToDumpLine()).ShouldContain(l => l.Contains("| 13m 0s (slept 2h 0m)"));
+        screen.Lines.Select(l => l.ToDumpLine()).ShouldContain(l => l.Contains("| 2h 10m (slept 2h 30m)"));
 
         var dir = Path.Combine(Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } d ? d : Path.GetTempPath(), "pilot-jobs-slept-captures");
         Directory.CreateDirectory(dir);
