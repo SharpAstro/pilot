@@ -60,7 +60,7 @@ public sealed class StaleLegTests
         var rows = card.Detail.ShouldNotBeNull().Split('\n');
         rows.Length.ShouldBe(4);
         rows[1].ShouldContain("j1");
-        rows[1].ShouldContain("4 m");
+        rows[1].ShouldContain("4m 0s");
         rows[1].ShouldContain("failed");
         rows[1].ShouldContain("ParserTests.Parses (the flight's)");
         rows[2].ShouldContain("EphemerisTests.Loads (not this flight's)");
