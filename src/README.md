@@ -327,6 +327,8 @@ default branch: every leg flies on it in order and it lands as one PR. A session
 to its flight, however it was started; a worker's name says it too (`du1-tia1611-parser`, with the machine's
 prefix, `--machine` or `PILOT_MACHINE`, else from its name).
 
+A flight's page and its row's panel show its plane (`plane <folder name>`, the same `PlaneLink` as the Repos page), and a click opens the folder in the file manager; a landed flight shows none, and a plane of another node is dim with that node in its tooltip, its menu entry "Open its plane's folder" disabled with the same words.
+
 | Command | What it does |
 | --- | --- |
 | `create-flight repo/<path> <item> [title…]` | Codes the flight and makes its plane; `<path>` may be any checkout of the repo, a worktree included. `<item>` is a GitHub issue (`254`, `#254`) or a Shortcut story (`sc-101645` or its `app.shortcut.com/<org>/story/N` URL); see **Trackers**. Without a title it takes the item's; the result names the code it made. `--after=<code>` (PIL1853, wire 41) makes it already Held on that flight, of this node (live or archived) or of a reachable peer: it is put in state connected and settled in one write, so no look sees it Flying, and nothing of it starts, not even its planner (the planner stays Queued under the PIL1222 wait) until that flight has landed, when the sweep releases it and starts the planner. An unknown code, or one that waits for the flight whose leg `--unblocks` holds, is refused before a plane is made; a flight that has landed is nothing to wait for. The CLI refuses an older node in words (`AfterFlagWire`), which would take `--after=…` as title words. In maintenance the argument goes on to the node the create is routed to, which looks the flight up as its peer. |
