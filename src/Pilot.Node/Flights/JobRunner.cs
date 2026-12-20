@@ -3501,6 +3501,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         // When a fail-fast job read its first failed test, and the test it was stopped at.
         DateTimeOffset? failedAt = null;
         string? stoppedAt = null;
+        var readingPending = false;
 
         void Follow(bool final)
         {
@@ -3546,10 +3547,36 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                             state.PutJob(isReport
                                 ? current with { TestsDone = progress.Done, Progress = readers.Current }
                                 : current with { Step = RestartTag(current) + HoldTag(job) + Clip(line), TestsDone = progress.Done, Progress = readers.Current });
+                            readingPending = false;
                         }
                     }
                 }
+                else if (isReport)
+                {
+                    // Read inside the rate limit: a job that goes quiet after its last report line prints nothing to carry it, so the next look writes it.
+                    readingPending = true;
+                }
             }
+        }
+
+        // A report line the rate limit held back is written at the first look past the limit, line or no line (the race of run 50653857854:
+        // both report lines read in one look at an unmoved clock, then no line ever came to carry the reading to the row).
+        void WritePendingReading()
+        {
+            var now = time.GetUtcNow();
+            if (!readingPending || now - lastStep < StepEvery)
+            {
+                return;
+            }
+            lastStep = now;
+            lock (_rowLock)
+            {
+                if (state.Jobs().FirstOrDefault(j => j.Id == job.Id) is { PausedAt: null, State: JobState.Running } current)
+                {
+                    state.PutJob(current with { TestsDone = progress.Done, Progress = readers.Current });
+                }
+            }
+            readingPending = false;
         }
 
         using (var limit = CancellationTokenSource.CreateLinkedTokenSource(_stopping))
@@ -3596,6 +3623,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                     // Sampled before the exit file is looked at: a process that was gone by now has left its exit file, if it was going to.
                     var alive = process.IsAlive();
                     Follow(final: false);
+                    WritePendingReading();
                     if (ReadExit(exitPath) is { } code)
                     {
                         exitCode = code;
