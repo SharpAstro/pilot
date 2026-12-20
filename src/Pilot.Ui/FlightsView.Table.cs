@@ -291,12 +291,12 @@ internal sealed partial class FlightsView<TSurface>
                 DetailTip(Layout.Builder.Text(line.RowDetail ?? "", 11f, failed ? P.FailedText : line.Place is not (FlightPlace.Flying or FlightPlace.Landed or FlightPlace.Moved) && line.Stale is null ? Body : Dim).RowH(18f), line)),
             LegsCell(line, landed),
             ListTable.Top(Layout.Builder.Text(line.Branch, 12f, dim)),
-            // Opened on the first line, the ETA on the second (the row's existing two-line grid); the whole text with the ETA's basis on hover.
+            // Body, not Dim: Dim is under 4.5:1 on a selected row in night. Opened on the first line, the ETA on the second (the row's existing two-line grid); the whole text with the ETA's basis on hover.
             (line.EtaText is { } eta
                 ? Layout.Builder.VStack(
-                    Layout.Builder.Text(line.OpenedText, 12f, dim).RowH(22f),
-                    Layout.Builder.Text(eta, 11f, dim).RowH(18f))
-                : ListTable.Top(Layout.Builder.Text(line.OpenedText, 12f, dim))).WithTooltip(line.WhenTip),
+                    Layout.Builder.Text(line.OpenedText, 12f, Body).RowH(22f),
+                    Layout.Builder.Text(eta, 11f, Body).RowH(18f))
+                : ListTable.Top(Layout.Builder.Text(line.OpenedText, 12f, Body))).WithTooltip(line.WhenTip),
             line.TokensText is { } spent
                 ? Layout.Builder.VStack(
                     Layout.Builder.Text(line.Sessions, 13f, landed ? Dim : Body).RowH(22f),
