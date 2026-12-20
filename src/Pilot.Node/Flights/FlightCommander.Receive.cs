@@ -68,6 +68,12 @@ public sealed partial class FlightCommander
             throw new FlightException($"{Machine} has no checkout of {gitHub}");
         }
 
+        // The flight's needs follow it (#255): this node is the authority on its own labels and taints, judged before anything is made.
+        if (FleetChoice.NodeFit(new FleetAsk(FlightNeeds.Of(sent), false, OverTaints: move.Named == true), Models.Labels, Models.Taints) is { } unfit)
+        {
+            throw new FlightException($"{code} needs {string.Join(", ", FlightNeeds.Of(sent))}: {LocalSaid(unfit)}");
+        }
+
         // The flight's reboot files go into this node's reboot folder before the flight can start, so its next session is briefed from them as it was there.
         var filesIn = TakeRebootFiles(move);
         var plane = await planes.MakeFromBranchAsync(repoPath, code, sent.Branch, sent.Base, cancellationToken);
@@ -80,6 +86,8 @@ public sealed partial class FlightCommander
             Worktree = plane.Worktree,
             Base = plane.Base,
             MovedFrom = moved,
+            // Placed here now; what it needs and what said so stay, and MovedFrom says where it came from.
+            Placement = sent.Placement is { } placement ? placement with { Node = Machine } : null,
         };
         // A held flight's waits were sent as waits on nodes (the sender's flights among them): one naming this node is a flight of its own,
         // so the flight is settled here, and flies at once when what it waited for has already landed here.

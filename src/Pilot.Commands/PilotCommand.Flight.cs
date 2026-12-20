@@ -75,8 +75,19 @@ public static partial class PilotCommand
             var priority = Action(new Command("priority", "Set the Priority field of the flight's issue (none clears it)") { Arguments = { code, level } },
                 (p, client, ct) => Send(client, Verbs.FlightPriority, Verbs.FlightTarget(p.GetRequiredValue(code)), [p.GetRequiredValue(level)], who, ct));
 
-            var move = Action(new Command("move", "Hand the flight to the best willing node of the fleet: its plane is pushed and checked, and this node stops flying it") { Arguments = { code }, Options = { actingOn } },
-                (p, client, ct) => Send(client, Verbs.MoveFlight, Verbs.FlightTarget(p.GetRequiredValue(code)), [], who, ct, p.GetValue(actingOn)));
+            var moveTo = new Argument<string?>("node") { Description = "The node to hand it to (as pilot nodes lists it), judged alone over its taints; without it, the best willing node that has what the flight needs", Arity = ArgumentArity.ZeroOrOne };
+            var move = Action(new Command("move", "Hand the flight to the best willing node of the fleet that meets its needs, or to the node named: its plane is pushed and checked, and this node stops flying it") { Arguments = { code, moveTo }, Options = { actingOn } },
+                async (p, client, ct) =>
+                {
+                    // An older node would ignore --to and pick another node than the one named.
+                    var named = p.GetValue(moveTo);
+                    if (named is { Length: > 0 } && PlacementWire.MoveWireProblem(await client.GetNodeAsync(ct)) is { } older)
+                    {
+                        await error.WriteLineAsync($"pilot: {older}");
+                        return 2;
+                    }
+                    return await Send(client, Verbs.MoveFlight, Verbs.FlightTarget(p.GetRequiredValue(code)), named is { Length: > 0 } ? [$"{Verbs.ToFlag}={named}"] : [], who, ct, p.GetValue(actingOn));
+                });
 
             var adoptFrom = new Option<string>("--from") { Description = "The node whose flight this is: it has been silent longer than adopt-after, and this node holds its last copy of the flight", Required = true };
             var adopt = Action(new Command("adopt", "Take over a flight whose node is down: its plane is made from the branch it pushed, its legs and PR come from the last copy of that node, and the issue and PR say so") { Arguments = { code }, Options = { adoptFrom, actingOn } },

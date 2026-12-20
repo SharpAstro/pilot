@@ -17,4 +17,10 @@ public static class PlacementWire
         node.WireVersion >= MinWire
             ? null
             : $"that node runs an older pilot (wire {node.WireVersion}, --on and --needs need {MinWire}) that would take them as title words and place the flight nowhere in particular: update the node first";
+
+    /// <summary>Why <paramref name="node"/> cannot take <c>pilot flight move &lt;code&gt; &lt;node&gt;</c>, or null when it can: an older node ignores <c>--to</c> and picks another node.</summary>
+    public static string? MoveWireProblem(NodeInfo node) =>
+        node.WireVersion >= MinWire
+            ? null
+            : $"that node runs an older pilot (wire {node.WireVersion}, naming the node to move to needs {MinWire}) that would ignore it and move the flight to another node: update the node first";
 }

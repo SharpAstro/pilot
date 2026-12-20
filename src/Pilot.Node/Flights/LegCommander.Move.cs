@@ -52,12 +52,34 @@ public sealed partial class LegCommander
     {
         if (command.Verb != Verbs.MoveFlight
             || state.Flights().FirstOrDefault(f => string.Equals(f.Code, CodeOf(command.Target), StringComparison.OrdinalIgnoreCase)) is not { } flight
-            || NotYetToMove(flight) is not { } notYet)
+            || (NotYetToMove(flight) ?? UnknownNode(command)) is not { } notYet)
         {
             return null;
         }
         Error.WriteLine($"move-flight {flight.Code}, asked by {command.Who}: refused: {notYet}");
         return notYet;
+    }
+
+    /// <summary>The node a move-flight names with <c>--to</c>, or null when it names none.</summary>
+    internal static string? NamedNode(CommandRequest command) =>
+        (command.Args ?? []).FirstOrDefault(a => a.StartsWith(Verbs.ToFlag + "=", StringComparison.Ordinal)) is { } arg && arg[(Verbs.ToFlag.Length + 1)..] is { Length: > 0 } node ? node : null;
+
+    private static bool IsNode(IFleetPeer peer, string node) =>
+        string.Equals(peer.Name, node, StringComparison.OrdinalIgnoreCase) || string.Equals(peer.Endpoint, node, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Why the node a move names cannot be it, from what is known without asking a peer (this node itself, or one the fleet does not hold); null when none is named or it may be.</summary>
+    private string? UnknownNode(CommandRequest command)
+    {
+        if (NamedNode(command) is not { } node)
+        {
+            return null;
+        }
+        if (string.Equals(node, options.Machine, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"{node} is this node: the flight already flies here";
+        }
+        var known = flights.Fleet?.Peers() ?? [];
+        return known.Any(p => IsNode(p, node)) ? null : $"no such node {node} among {(known.Count == 0 ? "the fleet (this node knows no other node)" : string.Join(", ", known.Select(p => p.Name)))}";
     }
 
     /// <summary>
@@ -138,7 +160,7 @@ public sealed partial class LegCommander
     /// when it is not to move yet (<see cref="NotYetToMove"/>), changing nothing. Returns what moved (<c>TIA1 moved to DE1 after leg parser</c>),
     /// or why the move failed, which is then on the flight and on a card as well: the flight stays here, flown from here alone.
     /// </summary>
-    public async Task<(string? Moved, string? Failure)> MoveAsync(string code, CancellationToken cancellationToken, bool sweep = false, RebootMove? reboot = null)
+    public async Task<(string? Moved, string? Failure)> MoveAsync(string code, CancellationToken cancellationToken, bool sweep = false, RebootMove? reboot = null, string? onlyTo = null)
     {
         // A move whose outcome is not known is asked about first: the other node may well have the flight, which is then moved, not moved again.
         if (state.Flights().Any(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase) && f.MoveUnknown is not null)
@@ -158,7 +180,7 @@ public sealed partial class LegCommander
             }
             // From here, under the lock, no session of the flight starts until it is moved or the move has failed.
             moving = _moving.TryAdd(flight.Code, true);
-            var (to, failure, unknown) = await OffLockAsync(null, () => HandOverAsync(flight, sweep, reboot, cancellationToken));
+            var (to, failure, unknown) = await OffLockAsync(null, () => HandOverAsync(flight, sweep, reboot, onlyTo, cancellationToken));
             if (to is null && failure is null)
             {
                 // The sweep's own move with no node worth moving to: the flight waits here, held as maintenance holds it, and no one is
@@ -211,7 +233,7 @@ public sealed partial class LegCommander
     /// (<see cref="FleetChoice"/>), the plane made safe, and the flight sent to each willing node in turn until one takes it. The node
     /// that took it, or null and why not.
     /// </summary>
-    private async Task<(string? To, string? Failure, FlightMoveUnknown? Unknown)> HandOverAsync(FlightRow flight, bool sweep, RebootMove? reboot, CancellationToken outer)
+    private async Task<(string? To, string? Failure, FlightMoveUnknown? Unknown)> HandOverAsync(FlightRow flight, bool sweep, RebootMove? reboot, string? onlyTo, CancellationToken outer)
     {
         // A reboot's move is bounded: a peer that does not answer by the bound is a move whose outcome is not known, never a machine that is not ready.
         using var budget = reboot is { } bounded ? new CancellationTokenSource(bounded.Bound, time) : new CancellationTokenSource();
@@ -220,8 +242,19 @@ public sealed partial class LegCommander
         var gitHub = RepoCatalog.GitHubOf(Path.Combine(flight.RepoPath, ".git"));
         // A person waits on a move by hand and on a reboot's move: an away peer is asked once. The sweep's own move skips it with no network attempt.
         var peers = (sweep ? flights.Fleet?.Peers() : flights.Fleet?.PeersAsking()) ?? [];
+        // The flight's needs follow it (#255): a node is judged by them and by its taints, over the taints when the person named it, and a named node alone.
+        var needs = FlightNeeds.Of(flight);
+        var ask = new FleetAsk(needs, false, OverTaints: onlyTo is not null);
+        if (onlyTo is not null)
+        {
+            peers = [.. peers.Where(p => IsNode(p, onlyTo))];
+            if (peers.Count == 0)
+            {
+                return (null, Failed(flight, onlyTo, $"no such node {onlyTo}"), null);
+            }
+        }
         var facts = await Task.WhenAll(peers.Select(p => FlightCommander.ReadPeerAsync(p, gitHub, time.GetUtcNow(), cancellationToken, (flights.Fleet as PresenceFleet)?.Presence)));
-        var verdicts = FleetChoice.Judge(facts.Select(f => f.Facts), gitHub);
+        var verdicts = FleetChoice.Judge(facts.Select(f => f.Facts), gitHub, ask);
         var willing = verdicts.Where(v => v.Reason is null).ToList();
         if (sweep)
         {
@@ -229,30 +262,34 @@ public sealed partial class LegCommander
             // gains nothing. With none willing, or none on another account, there is nothing to report: null and null, and no card.
             var mine = state.Usage()?.Account?.Email;
             willing = [.. willing.Where(v => mine is null || !string.Equals(v.Facts.Account, mine, StringComparison.OrdinalIgnoreCase))];
-            if (willing.Count == 0)
+            // A flight that needs something no node has stays here and says so, with the missing label: that is a failure to move, not a quiet look.
+            var noneMeets = needs.Count > 0 && verdicts.Count > 0 && verdicts.All(v => v.Reason is not null) && verdicts.Any(v => v.Reason is { } r && (r.StartsWith(FleetChoice.NoLabel, StringComparison.Ordinal) || r.StartsWith(FleetChoice.Tainted, StringComparison.Ordinal)));
+            if (willing.Count == 0 && !noneMeets)
             {
                 return (null, null, null);
             }
         }
         if (willing.Count == 0)
         {
-            var advice = FleetChoice.Advice(verdicts, gitHub);
-            return (null, Failed(flight, null, peers.Count == 0
+            var advice = FleetChoice.Advice(verdicts, gitHub, ask);
+            var lacks = needs.Count > 0 && verdicts.Any(v => v.Reason?.StartsWith(FleetChoice.NoLabel, StringComparison.Ordinal) == true);
+            return (null, Failed(flight, onlyTo, peers.Count == 0
                 ? "this node knows no other node of the fleet. Grant it one, or fly the flight on here."
-                : $"no node of the fleet takes it ({string.Join("; ", verdicts.Select(v => v.Said))}){(advice.Length > 0 ? ". " + advice : ".")}"), null);
+                : onlyTo is not null ? $"{string.Join("; ", verdicts.Select(v => v.Said))}{(advice.Length > 0 ? ". " + advice : ".")}"
+                : $"{(lacks ? $"no node has {string.Join(", ", needs)}" : "no node of the fleet takes it")} ({string.Join("; ", verdicts.Select(v => v.Said))}){(advice.Length > 0 ? ". " + advice : ".")}"), null);
         }
 
         // The node it is named for in a failure: the one chosen, when it is the only one willing.
-        var named = willing.Count == 1 ? willing[0].Name : null;
+        var onlyOne = willing.Count == 1 ? willing[0].Name : null;
         if (await MakeSafeAsync(flight, cancellationToken) is { } unsafePlane)
         {
-            return (null, Failed(flight, named ?? willing[0].Name, unsafePlane), null);
+            return (null, Failed(flight, onlyOne ?? willing[0].Name, unsafePlane), null);
         }
 
         var move = FlightMoves.Gather(state, flight.Code, options.Machine);
         // What is the sender's alone does not go: the failure of an earlier try, and its card. The head is what origin was read back to hold.
         var head = await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken);
-        move = move with { RebootFiles = reboot is { Files.Count: > 0 } carrying ? [.. carrying.Files] : null, Head = head.Ok ? head.Output.Trim() : null, Flight = WaitsFromAfar(move.Flight with { MoveFailure = null, MoveUnknown = null }), Cards = [.. move.Cards.Where(c => c.Kind != MoveFailedKind)] };
+        move = move with { RebootFiles = reboot is { Files.Count: > 0 } carrying ? [.. carrying.Files] : null, Head = head.Ok ? head.Output.Trim() : null, Named = onlyTo is null ? null : true, Flight = WaitsFromAfar(move.Flight with { MoveFailure = null, MoveUnknown = null }), Cards = [.. move.Cards.Where(c => c.Kind != MoveFailedKind)] };
         var refused = new List<string>();
         foreach (var verdict in willing)
         {
@@ -296,7 +333,7 @@ public sealed partial class LegCommander
             }
             return (null, $"{flight.Code} may have moved to {verdict.Name}: {lost}. {flight.Code} stays here and is flown by nobody until {verdict.Name} says whether it holds it (asked again every sweep, and settled {MoveSettle.TotalMinutes:0} min after it was sent), or move it again.", unknown);
         }
-        return (null, Failed(flight, named, $"{string.Join("; ", refused)}. Put that right there, or move it again."), null);
+        return (null, Failed(flight, onlyOne, $"{string.Join("; ", refused)}. Put that right there, or move it again."), null);
     }
 
     /// <summary>
