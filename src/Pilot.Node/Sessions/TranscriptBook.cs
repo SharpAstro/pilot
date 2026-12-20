@@ -122,7 +122,7 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
     }
 
     /// <summary>What an ended session's transcript came to when it was read: its file, the file's length then, its entry count and its person lines.</summary>
-    public sealed record Frozen(string Location, long Length, int Total, PersonLine[] Lines)
+    public sealed record Frozen(string Location, long Length, int Total, PersonLine[] Lines, TranscriptEntry[] Entries)
     {
         /// <summary>Whether the file is still as long as when it was read (a transcript that grows is read again).</summary>
         public bool Holds() => new FileInfo(Location) is { Exists: true } file && file.Length == Length;
@@ -138,7 +138,7 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
                 return null;
             }
             var length = new FileInfo(reader.Location) is { Exists: true } file ? file.Length : 0;
-            return new Frozen(reader.Location, length, reader.Entries.Count, [.. reader.PersonLines]);
+            return new Frozen(reader.Location, length, reader.Entries.Count, [.. reader.PersonLines], [.. reader.Entries]);
         }
     }
 

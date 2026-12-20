@@ -70,9 +70,13 @@ public sealed class WatchtowerChat
             // The part of the window that falls in this segment's own entries.
             var local = Math.Max(0, from - first);
             var want = Math.Min(take - entries.Count, segment.Count - local);
-            if (want > 0 && transcripts.Window(segment.Session, local, want) is { } read)
+            // A past one's entries come from what was kept of it (SegmentsNow made it this poll), not a reader the book may have dropped.
+            var part = want <= 0 ? null
+                : _past.TryGetValue(segment.Session, out var frozen) ? frozen.Entries.Skip(local).Take(want).ToArray()
+                : transcripts.Window(segment.Session, local, want)?.Entries;
+            if (part is not null)
             {
-                entries.AddRange(read.Entries.Select((entry, i) => entry with { Index = first + local + i, Id = $"{segment.Session}:{entry.Id ?? $"i{local + i}"}" }));
+                entries.AddRange(part.Select((entry, i) => entry with { Index = first + local + i, Id = $"{segment.Session}:{entry.Id ?? $"i{local + i}"}" }));
             }
         }
 
