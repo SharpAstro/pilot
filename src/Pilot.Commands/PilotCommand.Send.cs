@@ -237,6 +237,10 @@ public static partial class PilotCommand
             {
                 await output.WriteLineAsync($"moved: {accepted}");
             }
+            if (verb == Verbs.DeclineMilestones && result.Made is { Length: > 0 } declined)
+            {
+                await output.WriteLineAsync($"declined: {declined}");
+            }
             if (verb == Verbs.BreakUpIssue && result.BreakUp is { } broken)
             {
                 BreakUpCache.Write(target, broken);

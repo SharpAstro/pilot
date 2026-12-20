@@ -114,6 +114,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>queuedAt</c> on a flight and a leg (PIL1749): nullable, and an older node that drops it only loses the as-of time of a queued reason; nothing breaks.
     /// Not bumped for <c>admittedAt</c> on a flight (PIL1321): it is nullable, and an older node that drops it when it compacts the snapshot only loses the
     /// stop of the CI red clock after a queue wait, so the clock counts as it did before; nothing breaks, so there is no reason to refuse the store.
+    /// Not bumped for <c>suggestion</c> and <c>suggesting</c> on an issue row (pilot #512): both are nullable, and an older node that drops them when it compacts the snapshot only loses the kept milestone suggestions; nothing breaks, so there is no reason to refuse the store.
     /// Not bumped for <c>releasedAt</c> on a flight (PIL1458): it is nullable, and an older node that drops it when it compacts the snapshot only loses where a released flight's
     /// stale clock starts, so it reads that flight from its creation as before; nothing breaks, so there is no reason to refuse the store.
     /// Not bumped for <c>queuedSince</c> and <c>queuedBehind</c> on a flight (PIL1190): both are nullable, and an older node that drops them when it compacts the snapshot only loses

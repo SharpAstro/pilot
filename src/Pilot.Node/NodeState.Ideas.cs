@@ -72,20 +72,105 @@ public sealed partial class NodeState
     /// <summary>
     /// Puts the open issues of one repo (<paramref name="repo"/>, its folder name) as just read, leaving every other repo's as they are:
     /// a delta with all the issues when they differ, nothing when they are the same. A row read keeps the readiness the issue's row had
-    /// (<see cref="PutReadiness"/>): GitHub does not know it, so a read never takes it away.
+    /// (<see cref="PutReadiness"/>): GitHub does not know it, so a read never takes it away. It keeps the suggestion and the Suggesting mark the same way,
+    /// except that a suggestion made from an older <c>updated_at</c> than the read's turns from actionable into a note saying so (never a silent drop).
     /// </summary>
     public void PutIssues(string repo, IEnumerable<IssueRow> read)
     {
         lock (_gate)
         {
-            var kept = _issues.Where(i => i.Readiness is not null && string.Equals(i.Repo, repo, StringComparison.OrdinalIgnoreCase)).ToDictionary(i => i.Number, i => i.Readiness);
+            var held = _issues.Where(i => string.Equals(i.Repo, repo, StringComparison.OrdinalIgnoreCase) && (i.Readiness is not null || i.Suggestion is not null || i.Suggesting is not null))
+                .ToDictionary(i => i.Number);
             var next = IssueIds.OrderIssues([.. _issues.Where(i => !string.Equals(i.Repo, repo, StringComparison.OrdinalIgnoreCase)),
-                .. read.Select(i => i.Readiness is null && kept.TryGetValue(i.Number, out var readiness) ? i with { Readiness = readiness } : i)]).ToArray();
+                .. read.Select(i => held.TryGetValue(i.Number, out var row) ? KeepAcrossRead(i, row) : i)]).ToArray();
             // Age moves with the clock alone: a read that changes nothing else is no delta.
             if (next.Length != _issues.Length || next.Zip(_issues).Any(pair => pair.First with { Age = "" } != pair.Second with { Age = "" }))
             {
                 Publish(new IssuesChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Issues = next });
             }
+        }
+    }
+
+    // What a read of GitHub leaves of the row it replaces: the node's own answers (GitHub does not know them).
+    private static IssueRow KeepAcrossRead(IssueRow read, IssueRow row)
+    {
+        var suggestion = read.Suggestion ?? row.Suggestion;
+        if (read.Suggestion is null && suggestion is { } kept && IsActionable(kept) && read.UpdatedAt > kept.Item.UpdatedAt)
+        {
+            suggestion = kept with { Item = kept.Item with { Milestone = null, NewMilestone = null, Note = $"#{read.Number} changed on GitHub after it was suggested: suggest again" } };
+        }
+        return read with { Readiness = read.Readiness ?? row.Readiness, Suggestion = suggestion, Suggesting = read.Suggesting ?? row.Suggesting };
+    }
+
+    /// <summary>Whether a kept suggestion can be accepted: it names a milestone and carries no note saying why not.</summary>
+    public static bool IsActionable(IssueSuggestion suggestion) =>
+        suggestion.Item.Note is null && (suggestion.Item.Milestone is not null || suggestion.Item.NewMilestone is not null);
+
+    // Changes the rows of <paramref name="repo"/> numbered in <paramref name="numbers"/> through <paramref name="change"/>, one delta when any row differs.
+    // Returns the numbers that have no row. Called with the gate not held.
+    private int[] ChangeRows(string repo, IEnumerable<int> numbers, Func<IssueRow, IssueRow> change)
+    {
+        lock (_gate)
+        {
+            var next = (IssueRow[])_issues.Clone();
+            var missing = new List<int>();
+            var differs = false;
+            foreach (var number in numbers.Distinct())
+            {
+                var at = Array.FindIndex(next, i => i.Number == number && string.Equals(i.Repo, repo, StringComparison.OrdinalIgnoreCase));
+                if (at < 0)
+                {
+                    missing.Add(number);
+                    continue;
+                }
+                var changed = change(next[at]);
+                if (changed != next[at])
+                {
+                    next[at] = changed;
+                    differs = true;
+                }
+            }
+            if (differs)
+            {
+                Publish(new IssuesChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Issues = next });
+            }
+            return [.. missing];
+        }
+    }
+
+    /// <summary>
+    /// Marks the issues <paramref name="numbers"/> of <paramref name="repo"/> as being suggested for by <paramref name="who"/> under the run
+    /// <paramref name="run"/> (a delta for each row that changes); returns the numbers the node has no row for. Each run writes its own mark, over
+    /// any earlier one, so the answer of the earlier run leaves it standing.
+    /// </summary>
+    public int[] PutSuggesting(string repo, IEnumerable<int> numbers, string who, string run, string? node = null)
+    {
+        var since = _time.GetUtcNow();
+        return ChangeRows(repo, numbers, row => row.Suggesting is { } mark && mark.Run == run ? row : row with { Suggesting = new IssueSuggesting(who, since, node, run) });
+    }
+
+    /// <summary>
+    /// Keeps <paramref name="kept"/>, the answer of the run <paramref name="run"/>, on the row of issue <paramref name="number"/> and clears its
+    /// Suggesting mark when that mark is the run's own; false when the node has no row for it.
+    /// </summary>
+    public bool PutSuggestion(string repo, int number, IssueSuggestion kept, string run) =>
+        ChangeRows(repo, [number], row => row with
+        {
+            Suggestion = kept,
+            // Only the mark this answer was asked under is cleared: a second suggest still running on the issue, by anyone, keeps its own.
+            Suggesting = row.Suggesting is { } mark && mark.Run != run ? mark : null,
+        }).Length == 0;
+
+    /// <summary>Drops the suggestion and the Suggesting mark of issue <paramref name="number"/> (it was accepted, or moved); false when the node has no row for it.</summary>
+    public bool ClearSuggestion(string repo, int number) =>
+        ChangeRows(repo, [number], row => row with { Suggestion = null, Suggesting = null }).Length == 0;
+
+    /// <summary>The suggestion kept on the row of issue <paramref name="number"/>; null when there is no row or none kept.</summary>
+    public IssueSuggestion? SuggestionOf(string repo, int number)
+    {
+        lock (_gate)
+        {
+            return _issues.FirstOrDefault(i => i.Number == number && string.Equals(i.Repo, repo, StringComparison.OrdinalIgnoreCase))?.Suggestion;
         }
     }
 

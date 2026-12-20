@@ -94,6 +94,20 @@ public sealed partial class NodeState
                 Hold(delta.Seq, Serialize(delta));
             }
         }
+        // A suggest-milestones the node stopped in the middle of (pilot #512): Claude's answer died with the process, so the mark becomes a note saying so.
+        // Turned in memory, like the rechecks below; the next delta of the issues writes it out.
+        if (_issues.Any(i => i.Suggesting is not null))
+        {
+            _issues = [.. _issues.Select(i => i.Suggesting is { } mark
+                ? i with
+                {
+                    Suggesting = null,
+                    Suggestion = new IssueSuggestion(
+                        new ItemSuggestion(i.Number, i.Title, null, null, "", i.UpdatedAt, "the node restarted before Claude answered: suggest again"),
+                        "", mark.AskedBy, time.GetUtcNow(), mark.Node)
+                }
+                : i)];
+        }
         // The strays the stored machine row names are the previous node's reading, not this one's (pilot #943: SE1's status listed 154,
         // wininit and lsass among them, for minutes after a restart, while `pilot strays` said none): none until this node's sweep names any.
         // Turned in memory, as the rechecks below are, so a status read before the first sweep shows none.

@@ -30,10 +30,25 @@ internal sealed class FakeMilestoneSuggester : IMilestoneSuggester
 
     public List<SuggestItem[]> Asked { get; } = [];
 
-    public Task<SuggestAnswer> SuggestAsync(SuggestItem[] items, MilestoneContext[] open, string repoPath, CancellationToken cancellationToken)
+    /// <summary>When set, a suggestion waits for it before it answers: the test holds Claude at work.</summary>
+    public Task? Gate { get; set; }
+
+    /// <summary>Completed when a suggestion has been asked for and waits at <see cref="Gate"/>.</summary>
+    public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Released once for each suggestion asked for, so a test can wait for a second one too.</summary>
+    public SemaphoreSlim Entries { get; } = new(0);
+
+    public async Task<SuggestAnswer> SuggestAsync(SuggestItem[] items, MilestoneContext[] open, string repoPath, CancellationToken cancellationToken)
     {
         Asked.Add(items);
-        return Fails is { } why ? throw new FlightException(why) : Task.FromResult(Answer?.Invoke(items) ?? new SuggestAnswer([], []));
+        Entered.TrySetResult();
+        Entries.Release();
+        if (Gate is { } gate)
+        {
+            await gate.WaitAsync(cancellationToken);
+        }
+        return Fails is { } why ? throw new FlightException(why) : Answer?.Invoke(items) ?? new SuggestAnswer([], []);
     }
 }
 
@@ -43,7 +58,7 @@ public abstract class IssueBoardFixture : IDisposable
     protected static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "p2r-" + Guid.NewGuid().ToString("N")[..8]);
-    internal readonly NodeState State = new(new InMemoryJournal(), TimeProvider.System);
+    internal readonly NodeState State;
     private readonly SeededRepos _repos;
     internal readonly FakeGitHub GitHub = new();
     internal readonly FakeIssueReadinessChecker Checker = new();
@@ -51,14 +66,13 @@ public abstract class IssueBoardFixture : IDisposable
     internal readonly FakeIssueSplitter Splitter = new();
     internal readonly IdeaCommander Commander;
 
-    protected IssueBoardFixture()
+    /// <summary>A board on a node whose state is kept in <paramref name="journal"/> (an in-memory one when none is given).</summary>
+    protected IssueBoardFixture(INodeJournal? journal = null)
     {
+        State = new NodeState(journal ?? new InMemoryJournal(), TimeProvider.System);
         _repos = new SeededRepos(_root);
         _repos.Seed("pilot", remoteUrl: "https://github.com/SharpAstro/pilot.git");
-        var planes = _repos.Planes();
-        var flights = new FlightCommander(State, planes, TimeProvider.System, github: GitHub);
-        var catalog = new RepoCatalog(State, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root]));
-        Commander = new IdeaCommander(State, planes, catalog, GitHub, new FakeIdeaMerger(), new FakeIdeaTidier(), new FakeIdeaRepoChooser(), flights, TimeProvider.System, null, Checker, Suggester, Splitter);
+        Commander = CommanderOver(State);
         GitHub.AddMilestone(Repo, IdeaIds.Milestone, openIssues: 3);
         GitHub.AddMilestone(Repo, "v1", new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero), "The GPU work", openIssues: 1);
         GitHub.AddMilestone(Repo, "v2");
@@ -71,9 +85,18 @@ public abstract class IssueBoardFixture : IDisposable
         GitHub.AddIssue(Repo, "Shipped already", "v1", open: false);
     }
 
+    /// <summary>A commander of its own over <paramref name="state"/>, on this board's repos, GitHub and fakes: what a restarted node builds over the state it reloaded.</summary>
+    internal IdeaCommander CommanderOver(NodeState state)
+    {
+        var planes = _repos.Planes();
+        var flights = new FlightCommander(state, planes, TimeProvider.System, github: GitHub);
+        var catalog = new RepoCatalog(state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root]));
+        return new IdeaCommander(state, planes, catalog, GitHub, new FakeIdeaMerger(), new FakeIdeaTidier(), new FakeIdeaRepoChooser(), flights, TimeProvider.System, null, Checker, Suggester, Splitter);
+    }
+
     protected string Repo => Path.Combine(_root, "pilot");
 
-    public void Dispose()
+    public virtual void Dispose()
     {
         _repos.Dispose();
         GC.SuppressFinalize(this);

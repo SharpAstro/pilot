@@ -20,7 +20,7 @@ internal enum BoardSectionKind
 /// One open idea or issue as the board lists it, whichever row it came from: an idea (<see cref="Idea"/> is set) has its Markdown body shown, an
 /// issue is a compact row. <see cref="Readiness"/> and <see cref="Flight"/> are the node's, read from the issue's row either way.
 /// </summary>
-internal sealed record BoardItem(string Repo, int Number, string Title, string Body, string Url, string Age, string Who, string? Flight, IssueReadiness? Readiness, DateTimeOffset UpdatedAt, IdeaRow? Idea, bool Pinned = false, IssuePriority? Priority = null)
+internal sealed record BoardItem(string Repo, int Number, string Title, string Body, string Url, string Age, string Who, string? Flight, IssueReadiness? Readiness, DateTimeOffset UpdatedAt, IdeaRow? Idea, bool Pinned = false, IssuePriority? Priority = null, IssueSuggestion? Suggestion = null, IssueSuggesting? Suggesting = null)
 {
     /// <summary>What names the item in the view's own state: <c>pilot#381</c>.</summary>
     public string Key => KeyOf(Repo, Number);
@@ -100,6 +100,9 @@ internal sealed record IdeasBoard(IReadOnlyList<BoardSection> Sections)
         IssueReadiness? ReadinessOf(string repo, int number) =>
             screen.Issues.FirstOrDefault(i => i.Number == number && string.Equals(i.Repo, repo, StringComparison.OrdinalIgnoreCase))?.Readiness;
 
+        IssueRow? RowOf(string repo, int number) =>
+            screen.Issues.FirstOrDefault(i => i.Number == number && string.Equals(i.Repo, repo, StringComparison.OrdinalIgnoreCase));
+
         bool PinnedIssue(string repo, int number) =>
             screen.Issues.Any(i => i.Number == number && i.Pinned && string.Equals(i.Repo, repo, StringComparison.OrdinalIgnoreCase));
 
@@ -111,12 +114,12 @@ internal sealed record IdeasBoard(IReadOnlyList<BoardSection> Sections)
             [.. items.OrderByDescending(b => b.Pinned).ThenBy(b => IssuePriorities.Rank(b.Priority))];
 
         var unsorted = IdeaIds.Order(screen.Ideas).Where(i => i.State == IdeaState.Noted && i.Number > 0)
-            .Select(i => new BoardItem(i.Repo, i.Number, i.Title, i.Body, i.Url, i.Age, i.Origin, null, ReadinessOf(i.Repo, i.Number), i.UpdatedAt, i, i.Pinned || PinnedIssue(i.Repo, i.Number), i.Priority ?? PriorityIssue(i.Repo, i.Number)))
+            .Select(i => new BoardItem(i.Repo, i.Number, i.Title, i.Body, i.Url, i.Age, i.Origin, null, ReadinessOf(i.Repo, i.Number), i.UpdatedAt, i, i.Pinned || PinnedIssue(i.Repo, i.Number), i.Priority ?? PriorityIssue(i.Repo, i.Number), RowOf(i.Repo, i.Number)?.Suggestion, RowOf(i.Repo, i.Number)?.Suggesting))
             .ToList();
         unsorted = Ordered(unsorted);
         var sections = new List<BoardSection> { new(BoardSectionKind.Unsorted, "Unsorted (Ideas)", "", null, unsorted) };
 
-        BoardItem Of(IssueRow i) => new(i.Repo, i.Number, i.Title, i.Body, i.Url, i.Age, i.Author, i.Flight, i.Readiness, i.UpdatedAt, null, i.Pinned, i.Priority);
+        BoardItem Of(IssueRow i) => new(i.Repo, i.Number, i.Title, i.Body, i.Url, i.Age, i.Author, i.Flight, i.Readiness, i.UpdatedAt, null, i.Pinned, i.Priority, i.Suggestion, i.Suggesting);
         var inIdeas = (IssueRow i) => string.Equals(i.Milestone, IdeaIds.Milestone, StringComparison.OrdinalIgnoreCase);
 
         // Issues in no milestone, by repo then newest first: the node's own order.

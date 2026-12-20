@@ -132,7 +132,6 @@ internal sealed partial class IdeasView<TSurface>
 
         var (ideas, board) = BoardOf(screen);
         _board = board;
-        Prune(board);
         if (_showIdea is { } wanted)
         {
             _showIdea = null;
