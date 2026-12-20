@@ -163,6 +163,8 @@ public sealed partial class LegCommander
         // A landed or archived flight is never primed again: its kept read goes (#1403), so the maps do not grow with every flight ever flown.
         ForgetLandedPrimes();
         SweepGitHubOutageCard();
+        // A stopped-unpushed card whose branch is on origin by any push closes here (#2024); with none open this asks git nothing.
+        await CloseUnpushedRingsAsync(cancellationToken);
         // The peers are read and the node that keeps the Opus count is told what this one runs, so a slot freed anywhere is seen before the starts below ask.
         try
         {

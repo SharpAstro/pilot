@@ -297,6 +297,80 @@ public sealed class UnpushedHeadTests : IDisposable
         Cards().ShouldBeEmpty();
     }
 
+    private CardRow[] Rings() => [.. _state.Cards(openOnly: true).Where(c => c.Kind == StopGate.UnpushedKind)];
+
+    private void RingAbout(string target) =>
+        _state.RaiseCard(CardBin.Ring, StopGate.UnpushedKind, target, "a session stopped with 1 commit not on origin", "told once");
+
+    [Fact]
+    public async Task AStoppedUnpushedCardAboutALegClosesWhenTheNodesOpenPrPushes()
+    {
+        MakePlane("COD127", unpushed: true);
+        Flight("COD127", 127, LegState.Done, passed: true);
+        RingAbout(Verbs.LegTarget("COD127", "a"));
+        Rings().ShouldHaveSingleItem();
+
+        (await As("gui", Verbs.OpenPr, Verbs.FlightTarget("COD127"))).Error.ShouldBeNull();
+
+        _git.Pushes.ShouldBe(1);
+        Rings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AHandPushClosesTheRingAtTheNextSweepAndAnUnpushedCommitKeepsIt()
+    {
+        MakePlane("TIA72", unpushed: true);
+        Flight("TIA72", 72, LegState.Done, passed: true);
+        RingAbout(Verbs.FlightTarget("TIA72"));
+
+        await _legs.AdvanceAllAsync(Ct);
+        Rings().ShouldHaveSingleItem();
+
+        PushPlane("TIA72");
+        _time.Advance(TimeSpan.FromSeconds(40));
+        CommitFix2("TIA72");
+        await _legs.AdvanceAllAsync(Ct);
+        Rings().ShouldHaveSingleItem();
+
+        PushPlane("TIA72");
+        _time.Advance(TimeSpan.FromSeconds(40));
+        await _legs.AdvanceAllAsync(Ct);
+        Rings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ALandedFlightsAndAGonePlanesRingCloseAtTheSweep()
+    {
+        MakePlane("TIA72", unpushed: true);
+        Flight("TIA72", 72, LegState.Done, passed: true);
+        _state.PutFlight(_state.Flights().Single(f => f.Code == "TIA72") with { State = FlightState.Landed });
+        RingAbout(Verbs.FlightTarget("TIA72"));
+        Flight("TIA73", 73, LegState.Done, passed: true);
+        RingAbout(Verbs.LegTarget("TIA73", "a"));
+
+        await _legs.AdvanceAllAsync(Ct);
+
+        Rings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ASweepWithNoStoppedUnpushedCardRunsNoFetch()
+    {
+        MakePlane("TIA72", unpushed: true);
+        Flight("TIA72", 72, LegState.Done, passed: true);
+
+        await _legs.AdvanceAllAsync(Ct);
+
+        _git.Fetches.ShouldBe(0);
+    }
+
+    private void CommitFix2(string code)
+    {
+        File.WriteAllText(Path.Combine(Plane(code), "fix2.txt"), "more\n");
+        _repos.Run(Plane(code), "add", ".");
+        _repos.Run(Plane(code), "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "more");
+    }
+
     [Fact]
     public async Task ASecondSweepInsideTheGraceFetchesNothingAndOneAfterItOrOnANewHeadFetchesAgain()
     {
