@@ -94,9 +94,12 @@ public sealed class SshTunnelsTests : IDisposable
     {
         public Action? OnWake { get; private set; }
 
+        public TaskCompletionSource Subscribed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public IDisposable Subscribe(Action onWake)
         {
             OnWake = onWake;
+            Subscribed.TrySetResult();
             return new Gone();
         }
 
@@ -217,11 +220,12 @@ public sealed class SshTunnelsTests : IDisposable
         var keeper = Keeper(wake: wake);
         using var stopping = new CancellationTokenSource();
 
-        // The subscription is made before the loop's first await, so StartAsync has made it when it returns. With no entry the loop then waits
-        // on its signal alone (no timer), and the stop ends the wait.
+        // The subscription is made before the loop's first await, but the host may run the loop on another thread, so the test waits for the
+        // subscription itself (with a deadline). With no entry the loop then waits on its signal alone (no timer), and the stop ends the wait.
         await keeper.StartAsync(stopping.Token);
         try
         {
+            await wake.Subscribed.Task.WaitAsync(TimeSpan.FromSeconds(10));
             wake.OnWake.ShouldNotBeNull();
         }
         finally
