@@ -5,7 +5,7 @@ namespace Pilot.Node;
 
 public sealed partial class NodeState
 {
-    /// <summary>The closed cards taken out of the state, kept on disk (#2038); null where the node keeps none (a test that drops no cards).</summary>
+    /// <summary>The closed cards taken out of the state, kept in the card store (<see cref="ICardRecords"/>: on disk in the node); null where the node keeps none (a test that drops no cards).</summary>
     public ICardRecords? CardRecords { get; set; }
 
     /// <summary>

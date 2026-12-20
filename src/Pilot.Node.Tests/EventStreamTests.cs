@@ -129,7 +129,7 @@ public sealed class EventStreamTests
     [Fact]
     public void ANodeReplayedFromMoreDeltasThanItRetainsResumesFromTheLastOnesAndSnapshotsForOlder()
     {
-        // The journal holds 10 deltas; the node retains 4, so only those 4 are serialised and held on the replay.
+        // The journal holds 10 deltas; the node retains 4. What is held is the same with or without the replay serialising the older 6 (so this guards that the held tail and the snapshot fallback stay right; the saved serialisation is not observable here).
         var journal = new InMemoryJournal();
         var before = new NodeState(journal, TimeProvider.System);
         for (var i = 0; i < 10; i++)

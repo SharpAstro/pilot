@@ -115,7 +115,7 @@ public sealed class CardRetentionTests : IDisposable
         var events = journal.Deltas.Skip(fed).OfType<CardsRemovedEvent>().ToList();
         events.Count.ShouldBe((int)Math.Ceiling(removed / 300.0));
         events.ShouldAllBe(e => e.Ids.Length <= 300);
-        // Every id a removal event names was saved before it.
+        // Every id a removal event names is in the store by the end; that each was saved before its event is the Save-then-drop order in the code, proved with the disk store by the small tests.
         events.SelectMany(e => e.Ids).ShouldAllBe(id => records.Has(id));
 
         foreach (var delta in journal.Deltas.Skip(fed))

@@ -82,7 +82,7 @@ public sealed partial class NodeState
             Restore(snapshot);
         }
         // Only the last _retainedDeltas are kept by the hold, so only those are serialised.
-        var replayed = history.Deltas.ToList();
+        var replayed = history.Deltas;
         var firstHeld = Math.Max(0, replayed.Count - retainedDeltas);
         for (var i = 0; i < replayed.Count; i++)
         {
