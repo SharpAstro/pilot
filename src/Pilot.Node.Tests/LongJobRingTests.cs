@@ -49,6 +49,64 @@ public sealed class LongJobRingTests : JobTestsBase
         await jobs.StopAsync(CancellationToken.None);
     }
 
+    private async Task<CardRow?> RingWith(JobProgress? reading)
+    {
+        UseFake();
+        var (jobs, clock, _, gone) = Idle();
+        var first = Hand(jobs, "stack M42");
+        Hand(jobs, "later");
+        clock.Advance(TimeSpan.FromMinutes(21));
+        if (reading is not null)
+        {
+            _state.PutJob(_state.Jobs().Single(j => j.Id == first) with { Progress = reading });
+        }
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+        var card = LongCards().SingleOrDefault();
+        await gone(first);
+        await jobs.StopAsync(CancellationToken.None);
+        return card;
+    }
+
+    [Fact]
+    public async Task TheRingStatesTheReadingAndTheTimeLeftAtItsRate()
+    {
+        var card = await RingWith(new JobProgress { Done = 100, Total = 400, Unit = "frames", MovedAt = DateTimeOffset.UnixEpoch });
+
+        // 21 minutes for a quarter: 63 minutes to go.
+        (card.ShouldNotBeNull().Detail ?? "").ShouldContain("100/400 frames");
+        (card.Detail ?? "").ShouldContain("about 63 min left at its rate");
+    }
+
+    [Fact]
+    public async Task TheRingStatesNoTimeLeftWithoutATotalOrWithNothingDone()
+    {
+        var noTotal = await RingWith(new JobProgress { Done = 100, Unit = "frames" });
+        (noTotal.ShouldNotBeNull().Detail ?? "").ShouldContain("100 frames");
+        (noTotal.Detail ?? "").ShouldNotContain("min left");
+    }
+
+    [Fact]
+    public async Task TheRingIsUnchangedForAJobWithNoReading()
+    {
+        var card = await RingWith(null);
+
+        (card.ShouldNotBeNull().Detail ?? "").ShouldNotContain("It reads");
+        (card.Detail ?? "").ShouldNotContain("min left");
+    }
+
+    [Fact]
+    public void TheTimeLeftIsKnownOnlyWithATotalAndDoneAboveZeroWithinIt()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddHours(2);
+        var row = new JobRow { Id = "j1", Command = "c", Cwd = "d", State = JobState.Running, LogPath = "l", Timeout = TimeSpan.FromHours(3), StartedAt = DateTimeOffset.UnixEpoch.AddHours(1) };
+        (row with { Progress = new JobProgress { Done = 1, Total = 4 } }).TimeLeft(now).ShouldBe(TimeSpan.FromMinutes(180));
+        (row with { PausedFor = TimeSpan.FromMinutes(30), Progress = new JobProgress { Done = 1, Total = 4 } }).TimeLeft(now).ShouldBe(TimeSpan.FromMinutes(90));
+        (row with { Progress = new JobProgress { Done = 0, Total = 4 } }).TimeLeft(now).ShouldBeNull();
+        (row with { Progress = new JobProgress { Done = 5, Total = 4 } }).TimeLeft(now).ShouldBeNull();
+        (row with { Progress = new JobProgress { Done = 1 } }).TimeLeft(now).ShouldBeNull();
+        row.TimeLeft(now).ShouldBeNull();
+    }
+
     [Fact]
     public async Task ABenchWaitingOnAnOrdinaryJobAndAKeptJobRaisesNoCardForTheOrdinaryJob()
     {
