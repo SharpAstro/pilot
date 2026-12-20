@@ -143,6 +143,46 @@ public sealed class JobProgressStallTests() : JobTestsBase(fakeLauncher: true)
     }
 
     [Fact]
+    public async Task AReadingReadWhileTheRowIsPausedIsKeptAndWrittenAtTheFirstLookPastTheLimitAfterTheResume()
+    {
+        UseFake();
+        var (jobs, clock, cpu, gone) = Idle(cpuRead: NoteLook);
+        clock.VirtualTimers = true;
+        jobs.Say = (command, _) => Task.FromResult(_state.Complete(command, null));
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
+        var first = Hand(jobs, "stack M42");
+        Hand(jobs, "later");
+        cpu[first] = TimeSpan.Zero;
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue($"job {first} ended before its watch looked at it");
+
+        var job = Fake.Job(first);
+        job.Print("pilot: progress 100/512 frames: stacking M42");
+        await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == first).ProgressSoFar() == "100/512 frames · stacking M42", "reading A never reached the row"), TimeSpan.FromSeconds(11));
+
+        // Paused as BenchSlotTests.Freeze does it, then a report line read while paused.
+        var pausedAt = clock.GetUtcNow();
+        _state.PutJob(_state.Jobs().Single(j => j.Id == first) with { PausedAt = pausedAt, Step = "paused" });
+        job.Print("pilot: progress 412/512 frames: stacking M42");
+
+        // Past the step limit, two looks of the watch: its turn past the limit has run. The paused row still carries A.
+        clock.Advance(jobs.StepEvery);
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        _state.Jobs().Single(j => j.Id == first).ProgressSoFar().ShouldBe("100/512 frames · stacking M42", "a paused row is not written");
+
+        // Resumed: the first look past the limit writes the kept reading, though the job printed nothing since.
+        _state.PutJob(_state.Jobs().Single(j => j.Id == first) with { PausedAt = null, PausedFor = clock.GetUtcNow() - pausedAt });
+        clock.Advance(jobs.StepEvery);
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        _state.Jobs().Single(j => j.Id == first).ProgressSoFar().ShouldBe("412/512 frames · stacking M42", "the reading read while paused was dropped");
+
+        await gone(first);
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public void TheWorkerBriefNamesTheReportLine()
     {
         var text = Briefs.WorkerVerbsSection("pilot");

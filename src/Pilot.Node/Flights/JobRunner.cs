@@ -3536,7 +3536,6 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 var isReport = ReportedProgress.IsReport(line);
                 if (now - lastStep >= StepEvery && line.Trim().Length > 0 && !IsShellHeader(line, job))
                 {
-                    lastStep = now;
                     lock (_rowLock)
                     {
                         // The row as it is now (a pause may have marked it), and a paused job's step stays "paused".
@@ -3547,7 +3546,15 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                             state.PutJob(isReport
                                 ? current with { TestsDone = progress.Done, Progress = readers.Current }
                                 : current with { Step = RestartTag(current) + HoldTag(job) + Clip(line), TestsDone = progress.Done, Progress = readers.Current });
+                            lastStep = now;
                             readingPending = false;
+                        }
+                        else if (isReport)
+                        {
+                            // Kept, not dropped: a paused job resumed quiet prints no line to carry this reading, so the first look
+                            // past the limit after the resume writes it (WritePendingReading). lastStep stays put on a skipped write,
+                            // so that look is the first one after the resume, not a fresh limit counted from the pause.
+                            readingPending = true;
                         }
                     }
                 }
@@ -3568,15 +3575,17 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 return;
             }
-            lastStep = now;
             lock (_rowLock)
             {
                 if (state.Jobs().FirstOrDefault(j => j.Id == job.Id) is { PausedAt: null, State: JobState.Running } current)
                 {
                     state.PutJob(current with { TestsDone = progress.Done, Progress = readers.Current });
+                    lastStep = now;
+                    // Cleared only when the row got it: a paused row keeps the reading pending until a resume (a paused job resumed
+                    // quiet prints no line to carry it).
+                    readingPending = false;
                 }
             }
-            readingPending = false;
         }
 
         using (var limit = CancellationTokenSource.CreateLinkedTokenSource(_stopping))
