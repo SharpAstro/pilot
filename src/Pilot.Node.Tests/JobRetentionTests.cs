@@ -7,7 +7,7 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// #2038: ended jobs older than forget-ended-after leave the live state through journaled events, are kept on disk beside their logs, and their ids never
-/// come back. In memory against a fake clock: no process, no wall-clock wait; the only files are the kept rows in a temp folder the test removes.
+/// come back. In memory against a fake clock: no process, no wall-clock wait. The scale test keeps the dropped rows in memory (the disk store is proved by the small tests here and by StateBoundTests (Slow), which is the production-scale run); the tests that read a row back use the kept rows in a temp folder the test removes.
 /// </summary>
 public sealed class JobRetentionTests : IDisposable
 {
@@ -64,7 +64,7 @@ public sealed class JobRetentionTests : IDisposable
         CreatedAt = Start, PullRequest = null, ReviewRounds = [],
     };
 
-    private NodeState Open(INodeJournal journal, DateTimeOffset now) => new(journal, new FakeTime(now)) { JobRecords = new JobRecords(_root) };
+    private NodeState Open(INodeJournal journal, DateTimeOffset now, IJobRecords? records = null) => new(journal, new FakeTime(now)) { JobRecords = records ?? new JobRecords(_root) };
 
     // 10,000 jobs, one every 8.64 minutes over 60 days: every 500th still running, every 777th of a flight that is in the state, j9000 named by a leg.
     private static (JobRow[] Jobs, DateTimeOffset Now) Make(Func<int, JobState, DateTimeOffset, string?, JobRow> job)
@@ -87,7 +87,8 @@ public sealed class JobRetentionTests : IDisposable
     {
         var journal = new MemoryJournal();
         var (rows, now) = Make(Job);
-        var state = Open(journal, now);
+        var records = new MemoryJobRecords();
+        var state = Open(journal, now, records);
         var mirror = new NodeMirror();
         mirror.Apply(state.Snapshot());
         state.PutFlight(Flight("KEEP1"));
@@ -117,6 +118,8 @@ public sealed class JobRetentionTests : IDisposable
         var events = journal.Deltas.Skip(fed).OfType<JobsRemovedEvent>().ToList();
         events.Count.ShouldBe((int)Math.Ceiling(removed / 300.0));
         events.ShouldAllBe(e => e.Ids.Length <= 300);
+        // Every id a removal event names is in the store by the end; that each was saved before its event is the Save-then-drop order in the code, proved with the disk store by the small tests.
+        events.SelectMany(e => e.Ids).ShouldAllBe(id => records.Has(id));
 
         // The mirror drops them as the node does.
         foreach (var delta in journal.Deltas.Skip(fed))
@@ -128,10 +131,10 @@ public sealed class JobRetentionTests : IDisposable
         // Ids never come back: after the drop, after a journal replay and after a snapshot reload.
         var snapshot = state.Snapshot();
         state.NextJobId().ShouldBe($"j{JobCount + 1}");
-        var replayed = Open(journal, now);
+        var replayed = Open(journal, now, records);
         replayed.Jobs().Select(j => j.Id).Order().ToArray().ShouldBe(expected);
         replayed.NextJobId().ShouldBe($"j{JobCount + 1}");
-        var fromSnapshot = Open(new MemoryJournal { Snapshot = snapshot }, now);
+        var fromSnapshot = Open(new MemoryJournal { Snapshot = snapshot }, now, records);
         fromSnapshot.Jobs().Select(j => j.Id).Order().ToArray().ShouldBe(expected);
         fromSnapshot.NextJobId().ShouldBe($"j{JobCount + 1}");
 

@@ -81,11 +81,18 @@ public sealed partial class NodeState
         {
             Restore(snapshot);
         }
-        foreach (var delta in history.Deltas)
+        // Only the last _retainedDeltas are kept by the hold, so only those are serialised.
+        var replayed = history.Deltas;
+        var firstHeld = Math.Max(0, replayed.Count - retainedDeltas);
+        for (var i = 0; i < replayed.Count; i++)
         {
+            var delta = replayed[i];
             ApplyToState(delta);
             _seq = delta.Seq;
-            Hold(delta.Seq, Serialize(delta));
+            if (i >= firstHeld)
+            {
+                Hold(delta.Seq, Serialize(delta));
+            }
         }
         // The strays the stored machine row names are the previous node's reading, not this one's (pilot #943: SE1's status listed 154,
         // wininit and lsass among them, for minutes after a restart, while `pilot strays` said none): none until this node's sweep names any.

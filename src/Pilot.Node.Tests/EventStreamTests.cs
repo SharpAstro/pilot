@@ -127,6 +127,60 @@ public sealed class EventStreamTests
     }
 
     [Fact]
+    public void ANodeReplayedFromMoreDeltasThanItRetainsResumesFromTheLastOnesAndSnapshotsForOlder()
+    {
+        // The journal holds 10 deltas; the node retains 4. What is held is the same with or without the replay serialising the older 6 (so this guards that the held tail and the snapshot fallback stay right; the saved serialisation is not observable here).
+        var journal = new InMemoryJournal();
+        var before = new NodeState(journal, TimeProvider.System);
+        for (var i = 0; i < 10; i++)
+        {
+            before.PutSession(Row($"e{i:D7}", SessionState.Working));
+        }
+        var last = before.Seq;
+        var replayed = new NodeState(journal, TimeProvider.System, retainedDeltas: 4);
+        replayed.Seq.ShouldBe(last);
+
+        var inside = new CountingSink();
+        using (replayed.Subscribe(last - 4, replayed.Stream, inside))
+        {
+            inside.Snapshots.ShouldBe(0);
+            inside.Messages.ShouldBe(4);
+        }
+
+        var older = new CountingSink();
+        using (replayed.Subscribe(last - 5, replayed.Stream, older))
+        {
+            older.Snapshots.ShouldBe(1);
+            older.Messages.ShouldBe(0);
+        }
+    }
+
+    private sealed class CountingSink : INodeEventSink
+    {
+        public int Snapshots { get; private set; }
+
+        public int Messages { get; private set; }
+
+        public int Capacity => 1000;
+
+        public bool TryWrite(byte[] message)
+        {
+            Messages++;
+            return true;
+        }
+
+        public bool TryWriteSnapshot(SnapshotEvent snapshot)
+        {
+            Snapshots++;
+            return true;
+        }
+
+        public void Overflowed()
+        {
+        }
+    }
+
+    [Fact]
     public async Task ASnapshotLongerThanManyReadSegmentsArrivesWhole()
     {
         // The stream reads a message into 64 KB pooled segments and parses them as one sequence (pilot #1443): a snapshot of

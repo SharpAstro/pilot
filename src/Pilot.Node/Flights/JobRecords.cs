@@ -8,7 +8,7 @@ namespace Pilot.Node.Flights;
 /// data folder. <c>pilot job &lt;id&gt;</c> and the job's log and artifact routes read a dropped job from here. A row is written before the event that drops it,
 /// so a crash between leaves a file for a job still live, which the next drop overwrites.
 /// </summary>
-public sealed class JobRecords(string dataFolder)
+public sealed class JobRecords(string dataFolder) : IJobRecords
 {
     /// <summary>Where this says what it would have said on stderr: the node's log, nothing for one built without.</summary>
     public TextWriter Error { get; set; } = TextWriter.Null;
