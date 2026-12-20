@@ -146,6 +146,19 @@ public sealed class JobProgressTests() : JobTestsBase(fakeLauncher: true)
     }
 
     [Fact]
+    public void AnArrowLineThatNamesNoAssemblyIsNoBuiltProject()
+    {
+        var reader = new BuildProgress(null);
+        reader.Read("epoch -> 3", At);
+        reader.Read("  stage -> stacking", At);
+        reader.Current.ShouldBeNull("a line naming no .dll or .exe is no built project");
+
+        reader.Read(@"  Proj -> C:\out\Proj.dll", At);
+        reader.Read(@"  Proj -> C:\out\Proj.dll", At);
+        reader.Current.ShouldNotBeNull().Done.ShouldBe(1, "an MSBuild output line counts its project once");
+    }
+
+    [Fact]
     public void TheWordsAreOneWordingForEveryReading()
     {
         var running = Job("j9", "x", JobState.Running);

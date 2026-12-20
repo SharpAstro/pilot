@@ -143,6 +143,7 @@ public sealed partial class BuildProgress(int? expected) : IJobProgressReader
             .Select(j => (int?)(j.Progress?.Done ?? 0))
             .FirstOrDefault();
 
-    [GeneratedRegex(@"^\s*(?<p>\S+) -> \S")]
+    // The target must be an assembly path (.dll or .exe), so a line such as `epoch -> 3` from another kind of job is no built project.
+    [GeneratedRegex(@"^\s*(?<p>\S+) -> \S.*\.(?:dll|exe)\s*$", RegexOptions.IgnoreCase)]
     private static partial Regex Built();
 }
