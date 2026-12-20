@@ -1516,6 +1516,40 @@ public sealed class IdeasPaneTests
     }
 
     [Fact]
+    public void EscapeCallsOffTheBoardsDragEvenWithTheForYouBarOverThePageAndTheReleaseAfterItAsksNothing()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 1400);
+        var (chrome, sent, _) = Chrome(renderer);
+        var screen = BoardScreen();
+        chrome.Ideas.SplitExtent = 200f;
+        chrome.Notifications.State = BarStates.Over;
+        var router = new InputRouter(chrome.Ideas.Ui, new BackgroundTaskTracker(), () => { }) { Widgets = () => chrome.Widgets };
+        // The window's order: the chrome first, then the router.
+        bool Window(InputEvent evt) => chrome.HandleInput(evt) || router.Handle(evt);
+
+        var grip = Region(Regions(chrome, screen), "ideas:drag:pilot#20");
+        Window(new InputEvent.MouseDown(grip.X + 2, grip.Y + 2)).ShouldBeTrue();
+        chrome.Ideas.Dragging.ShouldBe("pilot#20");
+        var target = Region(Regions(chrome, screen), "ideas:section:m:pilot/v2.3");
+        Window(new InputEvent.MouseMove(target.X + 20, target.Y + 4)).ShouldBeTrue();
+        Draw(chrome, screen);
+        Spoken(renderer, chrome, screen, 1280).ShouldContain("Drop to move it into v2.3");
+
+        Window(new InputEvent.KeyDown(InputKey.Escape)).ShouldBeTrue();
+        chrome.Ideas.Dragging.ShouldBeNull();
+        Draw(chrome, screen);
+        Spoken(renderer, chrome, screen, 1280).ShouldNotContain("Drop to move it into v2.3");
+        chrome.Notifications.State.ShouldBe(BarStates.Over);
+
+        Window(new InputEvent.MouseUp(target.X + 20, target.Y + 4));
+        sent.ShouldBeEmpty();
+
+        // The first Escape was the drag's; a second one is the bar's, which collapses.
+        Window(new InputEvent.KeyDown(InputKey.Escape)).ShouldBeTrue();
+        chrome.Notifications.State.ShouldNotBe(BarStates.Over);
+    }
+
+    [Fact]
     public async Task ADropThatTheNodeRefusesIsSaidAndADropOnNothingOrItsOwnSectionAsksNothing()
     {
         using var renderer = new RgbaImageRenderer(1280, 1400);

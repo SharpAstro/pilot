@@ -165,16 +165,85 @@ public sealed class PlannedDragTests
     }
 
     [Fact]
-    public void TheDragCaptureTakesNoKeysSoEscapeIsNotItsToCancelAndLettingGoOutsideCancels()
+    public void EscapeCallsOffTheDragAndSendsNothingAndLettingGoOutsideSendsNothing()
     {
-        // DIR.Lib's DragCapture carries moves and a release only; the cancel of this drag is a release outside the list or on its own place.
-        typeof(DragCapture).GetMethods().Select(m => m.Name).ShouldNotContain("Key");
         using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen());
+        var router = new InputRouter(page.View.Ui, new BackgroundTaskTracker(), () => { }) { Widgets = () => [page.View] };
+        var grip = GripOf(page, "HIGH3").ShouldNotBeNull();
+        var gap = Lower(RowOf(page, 1));
+        router.Handle(new InputEvent.MouseDown(grip.X + grip.Width / 2f, grip.Y + grip.Height / 2f)).ShouldBeTrue();
+        page.View.Dragging.ShouldNotBeNull();
+        router.Handle(new InputEvent.MouseMove(ListX, gap)).ShouldBeTrue();
+        page.View.Drop.ShouldNotBeNull();
+
+        router.Handle(new InputEvent.KeyDown(InputKey.Escape)).ShouldBeTrue();
+        page.View.Dragging.ShouldBeNull();
+        page.View.Drop.ShouldBeNull();
+        page.Draw();
+        page.Texts().Select(t => t.Text).ShouldContain(FlightsView<RgbaImage>.DragHint);
+        page.Sent.ShouldBeEmpty();
+
+        // The release of the cancelled button is swallowed: it sends nothing.
+        router.Handle(new InputEvent.MouseUp(ListX, gap));
+        page.Sent.ShouldBeEmpty();
+        page.View.Dragging.ShouldBeNull();
+
+        // Lifted again and let go outside the list sends nothing either.
         var capture = Lift(page, "HIGH3");
-        capture.Move(At(ListX, Lower(RowOf(page, 1))));
+        capture.Move(At(ListX, gap));
         capture.Release(At(2f, 2f));
         page.Sent.ShouldBeEmpty();
         page.View.Dragging.ShouldBeNull();
+    }
+
+    [Fact]
+    public void EscapeCallsOffAPlannedDragEvenWithTheForYouBarOverThePageAndTheReleaseAfterItSendsNothing()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 900);
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        var sent = new List<FlightAction>();
+        chrome.Flights.Mode = FlightsViewMode.List;
+        chrome.Flights.CanCommand = true;
+        chrome.Flights.OnAction = a => { sent.Add(a); return Task.FromResult<string?>(null); };
+        chrome.Play.ShowPlanned();
+        chrome.Show(PilotPage.Flights);
+        var screen = PlannedOrderTests.Screen();
+        chrome.Notifications.State = BarStates.Over;
+        var router = new InputRouter(chrome.Flights.Ui, new BackgroundTaskTracker(), () => { }) { Widgets = () => chrome.Widgets };
+        // The window's order (Program.cs): the chrome first, then the router.
+        bool Window(InputEvent evt) => chrome.HandleInput(evt) || router.Handle(evt);
+
+        List<ClickableRegion> Regions()
+        {
+            chrome.Render(new SessionsScreen([], "test", FlightPlaceViewTests.Now), screen, null, null, null, new RectF32(0, 0, 1280, 900));
+            var regions = new List<ClickableRegion>();
+            chrome.Flights.CollectPaintedRegions(regions);
+            return regions;
+        }
+
+        var painted = Regions();
+        var grip = painted.First(r => r is { Result: HitResult.ButtonHit hit } && hit.Action.StartsWith("flights:drag:HIGH3|", StringComparison.Ordinal));
+        var above = painted.First(r => r is { Result: HitResult.ListItemHit { ListId: "flights" } hit } && hit.Index == 1);
+        var gap = Lower(above);
+        Window(new InputEvent.MouseDown(grip.X + grip.Width / 2f, grip.Y + grip.Height / 2f)).ShouldBeTrue();
+        chrome.Flights.Dragging.ShouldNotBeNull();
+        Window(new InputEvent.MouseMove(ListX, gap)).ShouldBeTrue();
+        chrome.Flights.Drop.ShouldNotBeNull();
+
+        Window(new InputEvent.KeyDown(InputKey.Escape)).ShouldBeTrue();
+        chrome.Flights.Dragging.ShouldBeNull();
+        chrome.Flights.Drop.ShouldBeNull();
+        chrome.Notifications.State.ShouldBe(BarStates.Over);
+        sent.ShouldBeEmpty();
+
+        // The release of the cancelled button is swallowed: it sends nothing.
+        Window(new InputEvent.MouseUp(ListX, gap));
+        sent.ShouldBeEmpty();
+
+        // The first Escape was the drag's; a second one is the bar's, which collapses.
+        Regions();
+        Window(new InputEvent.KeyDown(InputKey.Escape)).ShouldBeTrue();
+        chrome.Notifications.State.ShouldNotBe(BarStates.Over);
     }
 
     [Fact]
