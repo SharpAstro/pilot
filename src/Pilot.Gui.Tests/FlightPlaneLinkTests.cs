@@ -102,7 +102,7 @@ public sealed class FlightPlaneLinkTests
             return regions;
         }
 
-        public ClickableRegion? Hit(string action) => Regions().Cast<ClickableRegion?>().SingleOrDefault(r => r!.Value.Result is HitResult.ButtonHit b && b.Action == action);
+        public ClickableRegion? Hit(string action) => Regions().Where(r => r.Result is HitResult.ButtonHit b && b.Action == action).Select(r => (ClickableRegion?)r).SingleOrDefault();
 
         public void Draw() => Chrome.Render(new SessionsScreen([], "test", Now), Screen, new RectF32(0, 0, Width, 800));
 
