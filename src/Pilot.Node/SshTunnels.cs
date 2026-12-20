@@ -88,7 +88,8 @@ public sealed class SshLauncher : ITunnelLauncher
         {
             try
             {
-                await _process.WaitForExitAsync().ConfigureAwait(false);
+                // The shared exit wait (never Process.WaitForExitAsync directly); it ends with the process, and End kills it.
+                await ProcessContainment.WaitForExitAsync(_process, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
             {
