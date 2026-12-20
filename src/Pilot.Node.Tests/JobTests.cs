@@ -230,6 +230,46 @@ public abstract class JobTestsBase : IDisposable
         }
     }
 
+    // The looks of the watches Idle's cpuRead seam (#2050) tells (NoteLook), and the ends a test tells (NoteEnded): what LookAgain waits on.
+    private readonly System.Threading.Channels.Channel<(string Id, DateTimeOffset At, bool Ended)> _looks =
+        System.Threading.Channels.Channel.CreateUnbounded<(string Id, DateTimeOffset At, bool Ended)>();
+
+    /// <summary>Pass as <c>Idle(cpuRead: NoteLook)</c> to have <see cref="LookAgain"/> wait on a job's looks at its tree.</summary>
+    private protected void NoteLook(string id, DateTimeOffset at) => _looks.Writer.TryWrite((id, at, false));
+
+    /// <summary>Tells <see cref="LookAgain"/> that job <paramref name="id"/> ended (a runner's BeforeEndedRow), so a wait on it ends false and not at the ceiling.</summary>
+    private protected void NoteEnded(string id, DateTimeOffset at) => _looks.Writer.TryWrite((id, at, true));
+
+    /// <summary>
+    /// Moves the clock on by the watch's tree interval and waits until <paramref name="id"/>'s watch has looked at its tree at that time or
+    /// later (true), or the job has ended (false). A watch checks the job's timeout after each look, so two looks in a row prove the turn of
+    /// the first found time left. The watch sets its step clock (<c>lastStep</c>) before its first look, so after this a test
+    /// knows the time the step limit counts from, and no advance can land before the watch has looked. The test dispatches nothing meanwhile, so
+    /// the read is the watch's and not <c>CheckIdle</c>'s. Needs <see cref="NoteLook"/> on the runner's <c>Idle(cpuRead: ...)</c>. No timer, no
+    /// spin: a channel read, bounded by <see cref="WaitCeiling"/>, failing naming the job.
+    /// </summary>
+    private protected async Task<bool> LookAgain(JobRunner jobs, Clock clock, string id)
+    {
+        clock.Advance(jobs.TreeEvery);
+        var since = clock.GetUtcNow();
+        using var ceiling = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        ceiling.CancelAfter(WaitCeiling);
+        try
+        {
+            await foreach (var (seen, at, ended) in _looks.Reader.ReadAllAsync(ceiling.Token))
+            {
+                if (seen == id && (ended || at >= since))
+                {
+                    return !ended;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!Ct.IsCancellationRequested)
+        {
+        }
+        throw new TimeoutException($"job {id}'s watch did not look at its tree at {since:O} or later within {WaitCeiling}, nor did the job end");
+    }
+
     private protected Task<JobRow> Ended(string id) =>
         Until(id, job => job is { EndedAt: not null } && (job.Owner is null || job.Told || _refuse is not null));
 

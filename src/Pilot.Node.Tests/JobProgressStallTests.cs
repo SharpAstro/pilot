@@ -106,27 +106,38 @@ public sealed class JobProgressStallTests() : JobTestsBase(fakeLauncher: true)
     public async Task AJobThatOnlyPrintsReportLinesCarriesItsReadingOnTheRowAndRaisesNoIdleCard()
     {
         UseFake();
-        var (jobs, clock, cpu, gone) = Idle();
+        var (jobs, clock, cpu, gone) = Idle(cpuRead: NoteLook);
         clock.VirtualTimers = true;
         jobs.Say = (command, _) => Task.FromResult(_state.Complete(command, null));
-        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds("pilot: progress 100/512 frames: stacking M42", "pilot: progress 412/512 frames: stacking M42"));
+        // The job prints nothing until the test has seen the state each line follows, so no order of the watch's look, its Follow, the fake's
+        // print and the test's advance can change what a line meets: no assertion depends on where an advance lands.
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
         var first = Hand(jobs, "stack M42");
         Hand(jobs, "later");
         cpu[first] = TimeSpan.Zero;
-
-        await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == first).Progress is not null, "a report line never wrote the reading to the row"), TimeSpan.FromSeconds(11));
-
-        var row = _state.Jobs().Single(j => j.Id == first);
-        row.ProgressSoFar().ShouldNotBeNull().ShouldContain("frames");
-        (row.Step ?? "").ShouldNotContain("pilot: progress", Case.Insensitive, "a report line is never the step");
-
-        // The reading moved after the job's start, so the window starts again at the first look past it.
-        clock.Advance(TimeSpan.FromMinutes(14));
+        // The window's mark is set before any reading (at the start), so the no-card assertion below needs the reading to have moved it.
         jobs.Dispatch(JobRunner.LookAgain.Instance);
-        clock.Advance(TimeSpan.FromMinutes(2));
+        var mark = clock.GetUtcNow();
+
+        // The watch sets its step clock before its first look: past this the step limit counts from a time the test knows, and no advance
+        // below can land before the watch has looked.
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue($"job {first} ended before its watch looked at it: {_state.Jobs().Single(j => j.Id == first).State}");
+
+        var job = Fake.Job(first);
+        job.Print("pilot: progress 100/512 frames: stacking M42");
+        await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == first).ProgressSoFar() == "100/512 frames · stacking M42", "the first report line never wrote its reading to the row"), TimeSpan.FromSeconds(11));
+        (_state.Jobs().Single(j => j.Id == first).Step ?? "").ShouldNotContain("pilot: progress", Case.Insensitive, "a report line is never the step");
+
+        // The running row carries the latest reading.
+        job.Print("pilot: progress 412/512 frames: stacking M42");
+        await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == first).ProgressSoFar() == "412/512 frames · stacking M42", "the second report line never wrote its reading to the row"), TimeSpan.FromSeconds(11));
+
+        // The reading moved after the mark, so the window starts again at the first look past it: 16 minutes on, no card.
+        _state.Jobs().Single(j => j.Id == first).Progress.ShouldNotBeNull().MovedAt.ShouldNotBeNull().ShouldBeGreaterThan(mark);
+        clock.Advance(mark.AddMinutes(16) - clock.GetUtcNow());
         jobs.Dispatch(JobRunner.LookAgain.Instance);
 
-        IdleCards(openOnly: false).ShouldBeEmpty("the job's reading moved, whatever its CPU");
+        IdleCards(openOnly: false).ShouldBeEmpty("the job's reading moved since the window began, whatever its CPU");
         await gone(first);
         await jobs.StopAsync(CancellationToken.None);
     }

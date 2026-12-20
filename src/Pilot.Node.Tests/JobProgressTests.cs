@@ -201,32 +201,46 @@ public sealed class JobProgressTests() : JobTestsBase(fakeLauncher: true)
         ReportedProgress.IsReport("Restore step 1 done").ShouldBeFalse();
     }
 
-    private (JobRunner Jobs, Clock Clock, FakeJobLauncher Launcher, string Id) RunsOn(params string[] lines)
+    /// <summary>
+    /// A job that prints nothing, once its watch has looked at its tree (<see cref="JobTestsBase.LookAgain"/>): the watch set its step clock
+    /// before that look, so the test prints each line only after it has seen the state the line before led to, and no order of the watch's
+    /// Follow, the fake's print and the test's advance changes what a line meets.
+    /// </summary>
+    private async Task<(Clock Clock, FakeJobLauncher.FakeJob Job, string Id)> RunsAndLooked()
     {
         UseFake();
-        var (jobs, clock, _, _) = Idle();
+        var (jobs, clock, _, _) = Idle(cpuRead: NoteLook);
         clock.VirtualTimers = true;
         jobs.Say = (command, _) => Task.FromResult(_state.Complete(command, null));
-        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds(lines));
-        return (jobs, clock, Fake, Hand(jobs, "stack M42"));
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
+        var id = Hand(jobs, "stack M42");
+        (await LookAgain(jobs, clock, id)).ShouldBeTrue($"job {id} ended before its watch looked at it: {_state.Jobs().Single(j => j.Id == id).State}");
+        return (clock, Fake.Job(id), id);
     }
 
     [Fact]
     public async Task ARunningJobsRowCarriesTheReadingAfterAStepWriteAndTheEndedRowTheFinalOne()
     {
-        var (_, clock, launcher, id) = RunsOn("pilot: progress 100/512 frames: stacking M42", "Registered frame 100", "pilot: progress 412/512 frames: stacking M42");
+        var (clock, job, id) = await RunsAndLooked();
+        JobRow Row() => _state.Jobs().Single(j => j.Id == id);
 
-        await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == id).Progress is not null, "no step write carried the reading"), TimeSpan.FromSeconds(11));
+        // The first line read was a report line: it writes the reading on the rate limit and never becomes the step.
+        job.Print("pilot: progress 100/512 frames: stacking M42");
+        await AdvanceUntil(clock, When(() => Row().ProgressSoFar() == "100/512 frames · stacking M42", "the first report line never wrote its reading to the row"), TimeSpan.FromSeconds(11));
+        (Row().Step ?? "").ShouldNotContain("pilot: progress", Case.Insensitive, "a report line is never the step");
 
-        var running = _state.Jobs().Single(j => j.Id == id);
-        running.ProgressSoFar().ShouldBe("100/512 frames · stacking M42", "the step write carries the reading read so far, not the lines after it");
-        // The first line read was a report line: it wrote the reading and used the rate limit, and never became the step.
-        (running.Step ?? "").ShouldNotContain("pilot: progress", Case.Insensitive, "a report line is never the step");
+        // A plain line is a step only past StepEvery since the last write (a line read inside the limit is none, and is not kept pending),
+        // so the clock is moved past it first and the line printed after. The step write carries the reading so far, 100/512.
+        clock.Advance(TimeSpan.FromSeconds(11));
+        job.Print("Registered frame 100");
+        await AdvanceUntil(clock, When(() => Row().Step == "Registered frame 100", "no step write carried the reading"), TimeSpan.FromSeconds(1));
+        Row().ProgressSoFar().ShouldBe("100/512 frames · stacking M42", "the step write carries the reading read so far, not the lines after it");
 
-        launcher.Exit(id, 0);
-        await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == id) is { EndedAt: not null, Told: true }, "the job never ended told"), TimeSpan.FromSeconds(1));
+        job.Print("pilot: progress 412/512 frames: stacking M42");
+        Fake.ShouldNotBeNull().Exit(id, 0);
+        await AdvanceUntil(clock, When(() => Row() is { EndedAt: not null, Told: true }, "the job never ended told"), TimeSpan.FromSeconds(1));
 
-        var ended = _state.Jobs().Single(j => j.Id == id);
+        var ended = Row();
         ended.State.ShouldBe(JobState.Succeeded);
         ended.Progress.ShouldNotBeNull().Words().ShouldBe("412/512 frames · stacking M42");
         ended.Step.ShouldBe("Registered frame 100");
