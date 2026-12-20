@@ -261,7 +261,7 @@ public sealed class SshNodesCliTests
         (entry.Name, entry.Target, entry.LocalPort, entry.RemotePort).ShouldBe(("VM1", "me@vm1", rig.LocalPort, NodeWire.DefaultLanPort));
         var card = rig.Far.State.Cards(openOnly: true).Single(c => c.Kind == NodeLan.AskedKind);
         card.Title.ShouldStartWith("se1-cli asks");
-        output.ToString().ShouldContain($"to allow it from here: ssh me@vm1 pilot answer {card.Id} {card.Choices[0].Label}");
+        output.ToString().ShouldContain($"to allow it from here: ssh me@vm1 pilot answer {card.Id} \"{card.Choices[0].Label}\"");
 
         await rig.Far.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct);
         (await adding).ShouldBe(0, output.ToString());
@@ -295,7 +295,7 @@ public sealed class SshNodesCliTests
         var (exit, listing) = await rig.CliAsync("nodes");
         exit.ShouldBe(0, listing);
         listing.ShouldContain($"VM1  via ssh me@vm1 ({rig.Forward})  tunnel up");
-        listing.ShouldContain("watchtower:");
+        listing.ShouldContain("no watchtower kept");
         listing.ShouldContain("labels:");
         listing.IndexOf("no pilot node announced", StringComparison.Ordinal).ShouldBeLessThan(listing.IndexOf("VM1  via ssh", StringComparison.Ordinal));
 
