@@ -410,6 +410,7 @@ public sealed class PrReviewTests1 : PrReviewTestsBase
         start.Brief.ShouldContain("git diff origin/main...HEAD");
         start.Brief.ShouldContain("against the tree");
         start.Brief.ShouldContain("Never assert a defect you cannot prove");
+        start.Brief.ShouldContain(ReviewPoints.QuestionPrefix);
         start.Brief.ShouldContain("review <verdict>");
         start.Brief.ShouldContain("--finding \"<path:line> <what is wrong>\"");
         start.Brief.ShouldContain("the change");

@@ -401,7 +401,7 @@ public sealed class StopGateTests : IDisposable
         ring.Bin.ShouldBe(CardBin.Ring);
         ring.Subject.ShouldBe(Verbs.LegTarget("TIA7", "parser"));
         var choice = ring.Choices.ShouldHaveSingleItem();
-        choice.Label.ShouldBe("Tell it to push");
+        choice.Label.ShouldBe("Tell it once more");
         choice.Verb.ShouldBe(Verbs.Say);
         choice.Target.ShouldBe(Verbs.SessionTarget(AgentRows.SessionA));
         CardSummaries.Usable(ring.Summary.ShouldNotBeNull()).ShouldBeTrue();
@@ -901,5 +901,111 @@ public sealed class StopGateTests : IDisposable
         var outside = new StringWriter();
         (await HookCommands.HookAsync(node.SocketPath, new MemoryStream(Encoding.UTF8.GetBytes(StopJson(Repo))), outside, patient)).ShouldBe(0);
         outside.ToString().ShouldBeEmpty();
+    }
+
+    private bool _opensPr;
+
+    private StopGate Gate(bool opensPr)
+    {
+        _opensPr = opensPr;
+        return new StopGate(_state, _repos.Planes(), _clock) { OpensPrItself = code => code == "TIA7" && _opensPr };
+    }
+
+    private Task<string?> DecideWith(StopGate gate, bool active = false) =>
+        gate.DecideAsync(JsonDocument.Parse(StopJson(Plane, active)).RootElement, Ct);
+
+    private void EveryLegDone() =>
+        _state.PutLeg(new LegRow { Flight = "TIA7", Name = "parser", Order = 1, Goal = "parse", DoneWhen = "it parses", State = LegState.Done });
+
+    private static SessionRow NodeRow(string name) => Row(AgentRows.SessionA, SessionState.Idle) with { Name = name, Leg = "parser" };
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task ANodeStartedSessionOfADoneLegIsNeverNudgedOrRungWhateverTheNodeDoesNext(bool planner, bool opensPr)
+    {
+        // The COD127 sequence (pilot #2024): last leg done, no PR, the done leg's session stops, again with stop_hook_active, is told once more, stops twice more.
+        // The row's shape is what makes it node-started: a leg's session (worker, validator, ticker) or the flight's planner, which has no leg.
+        var gate = Gate(opensPr);
+        EveryLegDone();
+        _state.PutSession(planner
+            ? Row(AgentRows.SessionA, SessionState.Idle) with { Name = "se1-tia7-plan", Role = SessionRole.Planner }
+            : NodeRow("se1-tia7-parser"));
+        PushPlane();
+        CommitFile("a.txt");
+
+        (await DecideWith(gate)).ShouldBeNull();
+        (await DecideWith(gate, active: true)).ShouldBeNull();
+        (await DecideWith(gate)).ShouldBeNull();
+        (await DecideWith(gate, active: true)).ShouldBeNull();
+        (await DecideWith(gate, active: true)).ShouldBeNull();
+        UnpushedRings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ASessionWithNoRowIsLetThroughWhileTheNodeOpensThePrItself()
+    {
+        var gate = Gate(true);
+        EveryLegDone();
+        PushPlane();
+        CommitFile("a.txt");
+
+        (await DecideWith(gate)).ShouldBeNull();
+        (await DecideWith(gate, active: true)).ShouldBeNull();
+        UnpushedRings().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ASessionWithNoRowGetsTheFlightPrNudgeThenOneRingWhenTheNodeDoesNotOpenThePr()
+    {
+        var gate = Gate(false);
+        EveryLegDone();
+        PushPlane();
+        CommitFile("a.txt");
+
+        (await DecideWith(gate)).ShouldNotBeNull().ShouldContain("mcp__pilot__flight_pr TIA7");
+        (await DecideWith(gate, active: true)).ShouldBeNull();
+
+        var ring = UnpushedRings().ShouldHaveSingleItem();
+        var choice = ring.Choices.ShouldHaveSingleItem();
+        choice.Label.ShouldBe("Tell it once more");
+        foreach (var text in new[] { choice.Label, ring.Summary.ShouldNotBeNull(), ring.Detail ?? "" })
+        {
+            text.ShouldNotContain("push", Case.Insensitive);
+            text.ShouldNotContain("flight_pr");
+        }
+        // The answer is one ring: the tell restarts the turn, and the stops at the same commits are let through.
+        (await DecideWith(gate)).ShouldBeNull();
+        (await DecideWith(gate, active: true)).ShouldBeNull();
+        UnpushedRings().ShouldHaveSingleItem().Id.ShouldBe(ring.Id);
+    }
+
+    [Fact]
+    public async Task ASessionRungOnceIsLetThroughAtTheSameCommitsAndANewCommitStartsAFreshNudge()
+    {
+        // A known session that is not the flying leg's own, with the leg flying: nudged, rung once, then let through at the same commits.
+        PushPlane();
+        CommitFile("a.txt");
+        FlyWithWorker(OtherJob, SessionState.Ended);
+
+        (await Decide(Plane)).ShouldNotBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        var ring = UnpushedRings().ShouldHaveSingleItem();
+
+        (await Decide(Plane)).ShouldBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        UnpushedRings().ShouldHaveSingleItem().Id.ShouldBe(ring.Id);
+
+        CommitFile("b.txt");
+        (await Decide(Plane)).ShouldNotBeNull().ShouldContain("add b.txt");
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        // The new head was rung for (the card is one per flight, so it stays the same card), and is then let through at those commits like the first.
+        UnpushedRings().ShouldHaveSingleItem().Id.ShouldBe(ring.Id);
+        (await Decide(Plane)).ShouldBeNull();
+        (await Decide(Plane, active: true)).ShouldBeNull();
+        UnpushedRings().ShouldHaveSingleItem().Id.ShouldBe(ring.Id);
     }
 }

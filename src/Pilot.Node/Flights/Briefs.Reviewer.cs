@@ -191,7 +191,8 @@ public static partial class Briefs
             }
             foreach (var p in mine)
             {
-                text.AppendLine($"- {p.Id} ({(p.Blocking ? "blocking" : "not blocking")}): {p.Text}");
+                var kind = ReviewPoints.IsQuestion(p.Text) ? "question, " : "";
+                text.AppendLine($"- {p.Id} ({kind}{(p.Blocking ? "blocking" : "not blocking")}): {p.Text}");
             }
             foreach (var p in left.Where(p => p.Round == round.Round))
             {
@@ -222,6 +223,10 @@ public static partial class Briefs
         text.AppendLine($"  `deferred: larger than the {what}` holds only for a point that needs a design or a plan of its own. A fixer that deferred a test, a rename, a comment,");
         text.AppendLine("  a doc line, a guard or a refactor of the files it touched as larger has not addressed it: answer it `not addressed`, so the next round makes it.");
         text.AppendLine("- `not addressed`: no fix and no reason. This blocks the merge.");
+        if (ReviewPoints.ToAnswer(again.Rounds, false).Any(p => ReviewPoints.IsQuestion(p.Text)))
+        {
+            text.AppendLine("A point marked (question, ...) asked and asserted nothing: it ends `not work: a question` with the answer the code, its thread or the author gave, never `addressed` because the code changed after it (pilot #1971).");
+        }
         text.AppendLine("\"Still open\", \"unchanged\", \"for later\" and \"to do\" with no reason are refused: a point is settled or it blocks. A point you do not");
         text.AppendLine("mention is refused too, by name.");
         if (ReviewPoints.LeftPoints(again.Rounds).Count > 0)

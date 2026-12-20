@@ -108,4 +108,88 @@ public sealed class WillStartItselfTests : LegCommanderTestsBase
 
         _legs.WillStartItself("PIL9", "leg1").ShouldBeFalse();
     }
+
+    private void DoneLegs(LegState second = LegState.Done, PackageWait? hold = null)
+    {
+        _state.PutLeg(new LegRow { Flight = "PIL9", Name = "leg1", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Done });
+        _state.PutLeg(new LegRow { Flight = "PIL9", Name = "leg2", Order = 2, Goal = "g", DoneWhen = "d", State = second, Hold = hold });
+    }
+
+    [Fact]
+    public void TheNodeOpensThePrOfAFlightWithEveryLegDoneAndNoPr()
+    {
+        Fly();
+        DoneLegs();
+
+        _legs.OpensPrItself("PIL9").ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(LegState.Planned)]
+    [InlineData(LegState.Flying)]
+    [InlineData(LegState.Failed)]
+    public void ALegNotDoneKeepsTheNodeFromOpeningThePr(LegState second)
+    {
+        Fly();
+        DoneLegs(second);
+
+        _legs.OpensPrItself("PIL9").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ALegHeldForAPackageKeepsTheNodeFromOpeningThePr()
+    {
+        Fly();
+        DoneLegs(hold: new PackageWait { Id = "Some.Pkg", Line = "1.0", Producer = "SharpAstro/Other#1", Since = At });
+
+        _legs.OpensPrItself("PIL9").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AFlightWithNoLegsIsNotOpenedByTheNode()
+    {
+        Fly();
+
+        _legs.OpensPrItself("PIL9").ShouldBeFalse();
+        _legs.OpensPrItself("PIL404").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AFlightWithAPrOpenIsNotOpenedAgain()
+    {
+        Fly();
+        DoneLegs();
+        _state.PutFlight(_state.Flights().Single(f => f.Code == "PIL9") with { PullRequest = 5 });
+
+        _legs.OpensPrItself("PIL9").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AHeldOrMovingFlightOrANodeInMaintenanceOpensNoPr()
+    {
+        Fly(hold: new FlightOnHold { Reason = "owner", Since = At, By = "owner" });
+        DoneLegs();
+        _legs.OpensPrItself("PIL9").ShouldBeFalse();
+
+        _state.PutFlight(_state.Flights().Single(f => f.Code == "PIL9") with { OnHold = null, MoveUnknown = new FlightMoveUnknown { To = "DE1", Endpoint = "de1:7000", Since = At } });
+        _legs.OpensPrItself("PIL9").ShouldBeFalse();
+
+        _state.PutFlight(_state.Flights().Single(f => f.Code == "PIL9") with { MoveUnknown = null });
+        _legs.OpensPrItself("PIL9").ShouldBeTrue();
+        _legs.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, ["on"]).Settings.ShouldNotBeNull());
+        _legs.OpensPrItself("PIL9").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void APendingOverlapAnswerOrAReadyToLayCardKeepsTheNodeFromOpeningThePr()
+    {
+        Fly(overlaps: [new OverlapRow { Other = "PIL2", Pick = Verbs.OverlapPickFold, Why = "same goal", Answer = OverlapAnswer.Pending, At = At }]);
+        DoneLegs();
+        _legs.OpensPrItself("PIL9").ShouldBeFalse();
+
+        _state.PutFlight(_state.Flights().Single(f => f.Code == "PIL9") with { Overlaps = [] });
+        _legs.OpensPrItself("PIL9").ShouldBeTrue();
+        _state.RaiseCard(CardBin.ForYou, LegCommander.ReadyToLayKind, Verbs.FlightTarget("PIL9"), "PIL9 is ready to lay", "removed", []);
+        _legs.OpensPrItself("PIL9").ShouldBeFalse();
+    }
 }
