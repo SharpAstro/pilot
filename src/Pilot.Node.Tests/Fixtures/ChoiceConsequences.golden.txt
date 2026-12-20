@@ -651,7 +651,7 @@ routed [Handled]
   (no choice names a verb in its raising call)
 
 script-refused [ForYou]
-  run-anyway: Overrules the script review for this text, shell and folder, and runs the script now. You see its job, or the leg's check, go ahead.
+  dismiss: Closes this card; nothing else runs and nothing is undone.
 
 script-unreviewed [ForYou|Ring]
   run-anyway: Overrules the script review for this text, shell and folder, and runs the script now. You see its job, or the leg's check, go ahead.
