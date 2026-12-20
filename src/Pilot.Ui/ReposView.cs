@@ -54,11 +54,14 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private static RGBAColor32 Link => Palette.Current.Link;
 
     /// <summary>
-    /// The plane link's colour: the palette's link where it reads 4.5:1 on a worktree row and on its hover fill, else its brightest ink (the night palette's
-    /// link is a pure red that reaches only 3:1 there); the mark after the text still says it opens elsewhere.
+    /// The plane link's colour: the palette's link where it reads 4.5:1 on a worktree row and on its hover fill, else its brightest ink, else (the night
+    /// palette is red only: its link and ink reach 3.4:1) its pure red; the mark after the text still says it opens elsewhere.
     /// </summary>
-    internal static RGBAColor32 PlaneInk(Palette palette) =>
-        Contrast.Ratio(palette.Link, palette.PanelBg) >= 4.5 && Contrast.Ratio(palette.Link, palette.RowHoverBg) >= 4.5 ? palette.Link : palette.Bright;
+    internal static RGBAColor32 PlaneInk(Palette palette)
+    {
+        bool Reads(RGBAColor32 c) => Contrast.Ratio(c, palette.PanelBg) >= 4.5 && Contrast.Ratio(c, palette.RowHoverBg) >= 4.5;
+        return Reads(palette.Link) ? palette.Link : Reads(palette.Bright) ? palette.Bright : palette.FailedText;
+    }
     private static (RGBAColor32 Bg, RGBAColor32 Hover) Lit => UiThemes.LitNow;
 
     private readonly ListScrollController _scroll = new() { Mode = ScrollBarMode.Interactive };
