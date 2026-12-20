@@ -330,7 +330,13 @@ public interface IWakeSignal
 /// The production wake signal: the network changing. No power event is used, since after Modern Standby (or a sleep) the adapter comes back up and
 /// raises these, they are in the box on every platform and they are AOT-safe, with no Win32 call or package.
 /// </summary>
-public sealed class NetworkWakeSignal : IWakeSignal
+/// <remarks>
+/// Its name must not end in <c>Signal</c> (#2044): DIR.Lib's SignalDirectoryGenerator takes every public, non-abstract <c>*Signal</c> type in an
+/// assembly that references DIR.Lib.SignalBus as a bus signal and, in a Debug build, emits <c>SignalDirectory</c> for it. Named
+/// <c>NetworkWakeSignal</c> (PIL1890), it made the Debug publish on main fail with CS0101/CS0111: the node's Debug build got <c>SignalDirectory</c> twice.
+/// NoPublicSignalTypeTests keeps such a name out of Pilot.Node.
+/// </remarks>
+public sealed class NetworkWake : IWakeSignal
 {
     public IDisposable Subscribe(Action onWake)
     {

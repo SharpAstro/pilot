@@ -283,7 +283,7 @@ public static partial class NodeApp
                 // Where each held node announces itself now, when this node runs LAN discovery; else the last address it answered at.
                 services.GetService<LAN.Lib.LanDiscovery>() is { } lan ? () => lan.PeersOf(NodeWire.LanService) : null),
             services.GetRequiredService<PeerPresence>()));
-        builder.Services.AddHostedService(services => new PeerProbe(services.GetRequiredService<PresenceFleet>(), services.GetRequiredService<TimeProvider>(), new NetworkWakeSignal(), line => services.GetRequiredService<RollingLog>().Write(line)));
+        builder.Services.AddHostedService(services => new PeerProbe(services.GetRequiredService<PresenceFleet>(), services.GetRequiredService<TimeProvider>(), new NetworkWake(), line => services.GetRequiredService<RollingLog>().Write(line)));
         builder.Services.AddSingleton(services => new FleetCopy(FleetCopy.FileIn(options.DataFolder), services.GetRequiredService<TimeProvider>()) { Error = services.GetRequiredService<LogWriter>() });
         builder.Services.AddHostedService(services => new FleetCopyWatch(services.GetRequiredService<FlightCommander>(), services.GetRequiredService<TimeProvider>()) { Error = services.GetRequiredService<LogWriter>() });
     }
