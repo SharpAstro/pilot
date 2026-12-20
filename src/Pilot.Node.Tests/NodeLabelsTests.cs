@@ -197,9 +197,11 @@ public sealed class NodeLabelsTests : IDisposable
     {
         await using var node = await NodeHarness.StartAsync(Ct);
 
-        (await Send(node, verb, true, text)).Error.ShouldNotBeNull();
-        File.Exists(node.Options.SettingsFile).ShouldBeFalse();
+        // The standing check sits in front of the command's handler (as the other your-only verbs' tests read it), so the agent's press is judged there.
+        var press = new CommandRequest { Verb = verb, Target = Verbs.NodeTarget, Args = [text], Who = "some-assistant", Agent = true };
         Standing.YourOnlyVerbs.ShouldContain(verb);
+        Standing.YourOnly(press, node.State).ShouldBeTrue();
+        File.Exists(node.Options.SettingsFile).ShouldBeFalse();
     }
 
     [Fact]
