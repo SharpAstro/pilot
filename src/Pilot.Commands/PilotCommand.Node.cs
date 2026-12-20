@@ -199,7 +199,7 @@ public static partial class PilotCommand
             if (row is not { State: TunnelStates.Up })
             {
                 var why = row is null ? "the node did not say the tunnel's state" : $"tunnel {row.State}{(row.Error is { Length: > 0 } error ? ": " + error : "")}";
-                await output.WriteLineAsync($"the tunnel to {sshTarget} is not up after {TunnelWait.TotalSeconds:0} s ({why}); the entry is kept and the node keeps trying; pilot nodes remove {name} drops it");
+                await output.WriteLineAsync($"the tunnel to {sshTarget} is not up after {TunnelWait.TotalSeconds:0} s ({why}); the entry is kept; once a node that keeps tunnels (the one started at logon) runs here it keeps trying; pilot nodes remove {name} drops it");
                 return 1;
             }
             var forward = entry.Local;
@@ -361,7 +361,9 @@ public static partial class PilotCommand
                 {
                     var row = mine?.Tunnels?.FirstOrDefault(t => string.Equals(t.Name, ssh.Name, StringComparison.OrdinalIgnoreCase));
                     var tunnel = row is null
-                        ? "tunnel not kept (no node answers on this machine to keep it)"
+                        ? (mine is null ? "tunnel not kept (no node answers on this machine to keep it)"
+                            : mine.Tunnels is null ? "tunnel not kept (the node answering here keeps no tunnels: it is local-only or older; the node started at logon keeps them)"
+                            : "tunnel not yet kept (this machine's node has not taken up the entry)")
                         : $"tunnel {row.State} since {row.Since.ToLocalTime():HH:mm}{(row.State != TunnelStates.Up && row.Error is { Length: > 0 } why ? ": " + why : "")}";
                     await output.WriteLineAsync($"{ssh.Name}  via ssh {ssh.Target} ({ssh.Local})  {tunnel}");
                     var info = await NodeTargets.InfoAsync(ssh.Local, TimeSpan.FromSeconds(2), ct);

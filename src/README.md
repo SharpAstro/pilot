@@ -2487,7 +2487,7 @@ A node on a machine that is not on the LAN, such as a cloud VM, is reached throu
 
 Seeing it: the Fleet page of the GUI and the TUI watches such a node as it watches a LAN node, before and after its grant. Its
 row says `ssh me@vm` where a LAN node says `host:port`, with the forward (`127.0.0.1:<port>`) on hover. While this machine's node
-says the tunnel is not up, the node shows unreachable with the tunnel's words in its down colour, `tunnel down since 10:12: <ssh's
+says the tunnel is not up, the node shows unreachable with the tunnel's words in its status line, `tunnel down since 10:12: <ssh's
 error>` or `no node at the far end since 10:12`, a long error ending in an ellipsis with the whole on hover; it reads live again
 once the tunnel is back. An up tunnel adds no words.
 

@@ -211,7 +211,6 @@ internal sealed record FleetLine
     /// <summary>The role ranges the node runs with (#599), each with its source; empty for a node not heard or an older one.</summary>
     public RoleRangeInfo[] Ranges { get; init => field = value ?? []; } = [];
 
-    /// <summary>The status as the lines it is drawn on: a last-known one is two (when last heard, then why), so each reads in full; any other is one.</summary>
     /// <summary>The <c>ssh</c> target a node is reached through (<c>me@vm</c>); null for a node reached any other way.</summary>
     public string? Via { get; init; }
 
@@ -229,6 +228,7 @@ internal sealed record FleetLine
         _ => null,
     };
 
+    /// <summary>The status as the lines it is drawn on: a last-known one is two (when last heard, then why), so each reads in full; any other is one.</summary>
     public string[] StateLines => LastKnown && State.IndexOf(" (", StringComparison.Ordinal) is > 0 and var cut ? [State[..cut], State[(cut + 1)..]] : [State];
 
     public string ToDumpLine() => string.Join(" | ", Machine, Where + (Here ? " (this window)" : ""), State, Account, Usage.Length == 0 ? "-" : Usage, Sessions, Flights, Jobs,

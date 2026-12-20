@@ -95,6 +95,7 @@ public sealed class SshLauncher : ITunnelLauncher
             {
                 // The process is gone either way.
             }
+            _process.Dispose();
             _exited.TrySetResult();
         }
 

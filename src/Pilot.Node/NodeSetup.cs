@@ -153,6 +153,19 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         _ => null,
     };
 
+    /// <summary>The On the LAN line of the checklist; runs no process.</summary>
+    public SetupCheck LanCheck()
+    {
+        var lanWanted = options.Saved?.Lan ?? options.Lan;
+        return options.Lan && options.LanLoopbackOnly
+            ? new SetupCheck { Key = LanKey, Title = "On the LAN", Ok = true, Line = $"listening on port {options.LanPort} on this machine's loopback only, for SSH, announcing nothing" }
+            : options.Lan
+            ? new SetupCheck { Key = LanKey, Title = "On the LAN", Ok = true, Line = $"listening on port {options.LanPort} and announcing itself as {options.Machine}" }
+            : options.LocalOnly
+                ? new SetupCheck { Key = LanKey, Title = "On the LAN", Ok = false, Line = "this node was started local-only (by a GUI, or for an agent): the node that starts at logon is the one on the LAN" }
+                : new SetupCheck { Key = LanKey, Title = "On the LAN", Ok = false, Line = lanWanted ? "saved as on; it applies when the node restarts" : "off: other machines cannot see this node", Fix = lanWanted ? null : "Turn on" };
+    }
+
     /// <summary>The checklist as it stands now.</summary>
     public IReadOnlyList<SetupCheck> Checks()
     {
@@ -177,13 +190,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         checks.Add(UserSkillsCheck());
 
         var lanWanted = options.Saved?.Lan ?? options.Lan;
-        checks.Add(options.Lan && options.LanLoopbackOnly
-            ? new SetupCheck { Key = LanKey, Title = "On the LAN", Ok = true, Line = $"listening on port {options.LanPort} on this machine's loopback only, for SSH, announcing nothing" }
-            : options.Lan
-            ? new SetupCheck { Key = LanKey, Title = "On the LAN", Ok = true, Line = $"listening on port {options.LanPort} and announcing itself as {options.Machine}" }
-            : options.LocalOnly
-                ? new SetupCheck { Key = LanKey, Title = "On the LAN", Ok = false, Line = "this node was started local-only (by a GUI, or for an agent): the node that starts at logon is the one on the LAN" }
-                : new SetupCheck { Key = LanKey, Title = "On the LAN", Ok = false, Line = lanWanted ? "saved as on; it applies when the node restarts" : "off: other machines cannot see this node", Fix = lanWanted ? null : "Turn on" });
+        checks.Add(LanCheck());
 
         if (OperatingSystem.IsWindows())
         {

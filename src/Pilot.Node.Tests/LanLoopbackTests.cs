@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Shouldly;
@@ -89,9 +88,10 @@ public sealed class LanLoopbackTests
     [Fact]
     public async Task NoLanDiscoveryIsRegistered()
     {
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: FreePort());
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: FreePort(), lanAnnounce: true);
 
-        node.App.Services.GetServices<IHostedService>().ShouldNotContain(s => s.GetType().Name.Contains("LanDiscovery", StringComparison.Ordinal));
+        // Asked to announce, a loopback-only node still starts no discovery (it would also fail NetworkBinds.Check in a test process).
+        node.App.Services.GetService<LAN.Lib.LanDiscovery>().ShouldBeNull();
     }
 
     [Fact]
@@ -104,5 +104,19 @@ public sealed class LanLoopbackTests
         new NodeSetup(new NodeOptions("/s", "/d", Lan: true), "/opt/pilot-node", "/c").FirewallWhyNone().ShouldBeNull();
         new NodeSetup(new NodeOptions("/s", "/d", Lan: true, Saved: new NodeSettings { Lan = true, LanLoopback = true }), "/opt/pilot-node", "/c")
             .FirewallWhyNone().ShouldNotBeNull().ShouldContain("loopback only");
+    }
+
+    [Fact]
+    public void TheSetupChecklistSaysLoopbackOnlyForSsh()
+    {
+        var loopback = new NodeSetup(new NodeOptions("/s", "/d", Lan: true, LanPort: 7777, LanLoopbackOnly: true), "/opt/pilot-node", "/c").LanCheck();
+        loopback.Ok.ShouldBeTrue();
+        loopback.Line.ShouldContain("loopback only, for SSH, announcing nothing");
+        loopback.Line.ShouldContain("7777");
+
+        var plain = new NodeSetup(new NodeOptions("/s", "/d", Lan: true, LanPort: 7777, MachinePrefix: "ab1"), "/opt/pilot-node", "/c").LanCheck();
+        plain.Ok.ShouldBeTrue();
+        plain.Line.ShouldContain("announcing itself as");
+        plain.Line.ShouldNotContain("loopback");
     }
 }

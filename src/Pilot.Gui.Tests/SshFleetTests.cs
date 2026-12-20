@@ -69,7 +69,7 @@ public sealed class SshFleetTests
     }
 
     [Fact]
-    public void ADownTunnelAndANoNodeTunnelSayTheirWordsWithTheirErrorInTheDownColourState()
+    public void ADownTunnelAndANoNodeTunnelSayTheirWordsWithTheirErrorInTheStatusLine()
     {
         var down = FleetLine.From(Vm1.Local, here: false, canCommand: true, null, Summary("vm1", connected: false, heard: false), Live.At, Vm1, Tunnel(TunnelStates.Down, "Permission denied (publickey)"));
         down.State.ShouldBe($"tunnel down since {Hhmm}: Permission denied (publickey)");
