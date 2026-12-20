@@ -106,27 +106,129 @@ public sealed class JobProgressStallTests() : JobTestsBase(fakeLauncher: true)
     public async Task AJobThatOnlyPrintsReportLinesCarriesItsReadingOnTheRowAndRaisesNoIdleCard()
     {
         UseFake();
-        var (jobs, clock, cpu, gone) = Idle();
+        var (jobs, clock, cpu, gone) = Idle(cpuRead: NoteLook);
         clock.VirtualTimers = true;
         jobs.Say = (command, _) => Task.FromResult(_state.Complete(command, null));
-        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds("pilot: progress 100/512 frames: stacking M42", "pilot: progress 412/512 frames: stacking M42"));
+        // The job prints nothing until the test has seen the state each line follows, so no order of the watch's look, its Follow, the fake's
+        // print and the test's advance can change what a line meets: no assertion depends on where an advance lands.
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
         var first = Hand(jobs, "stack M42");
         Hand(jobs, "later");
         cpu[first] = TimeSpan.Zero;
-
-        await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == first).Progress is not null, "a report line never wrote the reading to the row"), TimeSpan.FromSeconds(11));
-
-        var row = _state.Jobs().Single(j => j.Id == first);
-        row.ProgressSoFar().ShouldNotBeNull().ShouldContain("frames");
-        (row.Step ?? "").ShouldNotContain("pilot: progress", Case.Insensitive, "a report line is never the step");
-
-        // The reading moved after the job's start, so the window starts again at the first look past it.
-        clock.Advance(TimeSpan.FromMinutes(14));
+        // The window's mark is set before any reading (at the start), so the no-card assertion below needs the reading to have moved it.
         jobs.Dispatch(JobRunner.LookAgain.Instance);
-        clock.Advance(TimeSpan.FromMinutes(2));
+        var mark = clock.GetUtcNow();
+
+        // The watch sets its step clock before its first look: past this the step limit counts from a time the test knows, and no advance
+        // below can land before the watch has looked.
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue($"job {first} ended before its watch looked at it: {_state.Jobs().Single(j => j.Id == first).State}");
+
+        var job = Fake.Job(first);
+        job.Print("pilot: progress 100/512 frames: stacking M42");
+        await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == first).ProgressSoFar() == "100/512 frames · stacking M42", "the first report line never wrote its reading to the row"), TimeSpan.FromSeconds(11));
+        (_state.Jobs().Single(j => j.Id == first).Step ?? "").ShouldNotContain("pilot: progress", Case.Insensitive, "a report line is never the step");
+
+        // The running row carries the latest reading.
+        job.Print("pilot: progress 412/512 frames: stacking M42");
+        await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == first).ProgressSoFar() == "412/512 frames · stacking M42", "the second report line never wrote its reading to the row"), TimeSpan.FromSeconds(11));
+
+        // The reading moved after the mark, so the window starts again at the first look past it: 16 minutes on, no card.
+        _state.Jobs().Single(j => j.Id == first).Progress.ShouldNotBeNull().MovedAt.ShouldNotBeNull().ShouldBeGreaterThan(mark);
+        clock.Advance(mark.AddMinutes(16) - clock.GetUtcNow());
         jobs.Dispatch(JobRunner.LookAgain.Instance);
 
-        IdleCards(openOnly: false).ShouldBeEmpty("the job's reading moved, whatever its CPU");
+        IdleCards(openOnly: false).ShouldBeEmpty("the job's reading moved since the window began, whatever its CPU");
+        await gone(first);
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AReadingReadWhileTheRowIsPausedIsKeptAndWrittenAtTheFirstLookPastTheLimitAfterTheResume()
+    {
+        UseFake();
+        var (jobs, clock, cpu, gone) = Idle(cpuRead: NoteLook);
+        clock.VirtualTimers = true;
+        jobs.Say = (command, _) => Task.FromResult(_state.Complete(command, null));
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
+        var first = Hand(jobs, "stack M42");
+        Hand(jobs, "later");
+        cpu[first] = TimeSpan.Zero;
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue($"job {first} ended before its watch looked at it");
+
+        var job = Fake.Job(first);
+        job.Print("pilot: progress 100/512 frames: stacking M42");
+        await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == first).ProgressSoFar() == "100/512 frames · stacking M42", "reading A never reached the row"), TimeSpan.FromSeconds(11));
+
+        // Paused as BenchSlotTests.Freeze does it, then a report line read while paused. Printed after the pause and past the limit, so
+        // this test takes the path where the line is read past the limit on the paused row (the next test takes the inside-the-limit one).
+        var pausedAt = clock.GetUtcNow();
+        _state.PutJob(_state.Jobs().Single(j => j.Id == first) with { PausedAt = pausedAt, Step = "paused" });
+        job.Print("pilot: progress 412/512 frames: stacking M42");
+
+        // Past the step limit, two looks of the watch: its turn past the limit has run. The paused row still carries A.
+        clock.Advance(jobs.StepEvery);
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        _state.Jobs().Single(j => j.Id == first).ProgressSoFar().ShouldBe("100/512 frames · stacking M42", "a paused row is not written");
+
+        // Resumed: the first look past the limit writes the kept reading, though the job printed nothing since.
+        // No further StepEvery is added: the looks move the clock only a few seconds, so a write here comes at the first look after the
+        // resume (lastStep stayed put on the skipped write), not at a fresh limit counted from the pause.
+        _state.PutJob(_state.Jobs().Single(j => j.Id == first) with { PausedAt = null, PausedFor = clock.GetUtcNow() - pausedAt });
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        _state.Jobs().Single(j => j.Id == first).ProgressSoFar().ShouldBe("412/512 frames · stacking M42", "the reading read while paused was dropped");
+
+        await gone(first);
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AReadingReadInsideTheLimitAndPausedBeforeTheLimitPassesIsWrittenAtTheFirstLookAfterTheResume()
+    {
+        UseFake();
+        var (jobs, clock, cpu, gone) = Idle(cpuRead: NoteLook);
+        clock.VirtualTimers = true;
+        jobs.Say = (command, _) => Task.FromResult(_state.Complete(command, null));
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
+        var first = Hand(jobs, "stack M42");
+        Hand(jobs, "later");
+        cpu[first] = TimeSpan.Zero;
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue($"job {first} ended before its watch looked at it");
+
+        // Reading A is printed only once the clock is one StepEvery past the watch's step clock (set before its first look, so at or
+        // before now minus StepEvery), so whichever turn reads it is past the limit and writes it at once, at the time it read it. Two looks
+        // later its turn has run and the clock is exactly 2 * TreeEvery past that advance: no AdvanceUntil, which can step over the limit
+        // again after A's write and leave B read past it on a running row (j15907).
+        var job = Fake.Job(first);
+        clock.Advance(jobs.StepEvery);
+        job.Print("pilot: progress 100/512 frames: stacking M42");
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        var a = _state.Jobs().Single(j => j.Id == first);
+        a.ProgressSoFar().ShouldBe("100/512 frames · stacking M42", "reading A never reached the row");
+        var aMoved = a.Progress.ShouldNotBeNull().MovedAt.ShouldNotBeNull();
+        (clock.GetUtcNow() - aMoved).ShouldBeLessThan(jobs.StepEvery - 2 * jobs.TreeEvery, "the clock ran ahead of A's write, so B would be read past the limit");
+
+        // Line B is read inside the limit (at most 4 TreeEvery past A's write, under StepEvery) and kept pending; only then is the row paused.
+        job.Print("pilot: progress 412/512 frames: stacking M42");
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        var pausedAt = clock.GetUtcNow();
+        _state.PutJob(_state.Jobs().Single(j => j.Id == first) with { PausedAt = pausedAt, Step = "paused" });
+
+        clock.Advance(jobs.StepEvery);
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        _state.Jobs().Single(j => j.Id == first).ProgressSoFar().ShouldBe("100/512 frames · stacking M42", "a paused row is not written");
+
+        _state.PutJob(_state.Jobs().Single(j => j.Id == first) with { PausedAt = null, PausedFor = clock.GetUtcNow() - pausedAt });
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        _state.Jobs().Single(j => j.Id == first).ProgressSoFar().ShouldBe("412/512 frames · stacking M42", "the reading kept pending was dropped by the paused look");
+
         await gone(first);
         await jobs.StopAsync(CancellationToken.None);
     }
