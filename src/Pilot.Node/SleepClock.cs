@@ -10,7 +10,7 @@ namespace Pilot.Node;
 /// and its jobs were frozen, and its timers fire late on wake under Modern Standby, S3, hibernation and Linux suspend alike.
 /// So a tick more than <see cref="Tick"/> plus <see cref="Slack"/> after the last look means the machine slept from the last look plus
 /// <see cref="Tick"/> until now. The first look after the node starts records nothing: that gap is the node's downtime, not known to be sleep.
-/// Any reader of the clock may call <see cref="Observe"/> first (the job loop does), so a loop that wakes before this tick still sees the span counted.
+/// Any reader of the clock may call <see cref="Observe()"/> first (the job loop does), so a loop that wakes before this tick still sees the span counted.
 /// </summary>
 public sealed class SleepClock(NodeState state, TimeProvider time) : BackgroundService
 {
