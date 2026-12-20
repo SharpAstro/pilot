@@ -478,6 +478,23 @@ public sealed partial class LegCommander
         => !Models.Maintenance && state.Flights().FirstOrDefault(f => f.Code == code) is { } current && SweepAdvances(current)
             && Due(current)?.Step is { Verb: Verbs.StartLeg } step && step.Target == Verbs.LegTarget(code, legName);
 
+    /// <summary>
+    /// Whether the node will open flight <paramref name="code"/>'s PR itself (pilot #2024): it is not in maintenance, the sweep advances the
+    /// flight, no PR is open, every leg is done (none planned, flying, failed or held for a package), no overlap answer is pending and no
+    /// ready-to-lay card is open (#1839). A start-gate hold on the open-PR step leaves it true (the gate holds when, not whether), and so do
+    /// the moments <see cref="Due"/> reads as busy (a finish's leg-end check, a session starting, the PR being opened): they pass.
+    /// </summary>
+    public bool OpensPrItself(string code)
+    {
+        if (Models.Maintenance || state.Flights().FirstOrDefault(f => f.Code == code) is not { } current || !SweepAdvances(current) || current.PullRequest is not null)
+        {
+            return false;
+        }
+        var legs = state.Legs(code);
+        return legs.Length > 0 && legs.All(l => l.State == LegState.Done && l.Hold is null)
+            && !current.Overlaps.Any(o => o.Answer == OverlapAnswer.Pending) && !ReadyToLayOpen(code);
+    }
+
     private sealed record DueStep(CommandRequest? Step);
 
     // The model the sweep's next step runs on, for the gate's model cap (PIL1510). A leg's start asks with the exact model StartLegAsync
