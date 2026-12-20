@@ -11,6 +11,8 @@ namespace Pilot.Node.Flights;
 public sealed partial class IdeaCommander
 {
     // By repo name (lower case) and then issue number: what the last break-up proposed, until it is accepted or proposed again.
+    private readonly Lock _keptGate = new();
+
     private readonly Dictionary<string, Dictionary<int, BreakUpProposal>> _keptBreakUps = [];
 
     private static string Num(int n) => "#" + n.ToString(CultureInfo.InvariantCulture);

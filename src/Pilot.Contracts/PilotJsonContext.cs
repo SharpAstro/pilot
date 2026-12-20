@@ -123,6 +123,8 @@ namespace Pilot.Contracts;
 [JsonSerializable(typeof(MaintenanceKept))]
 [JsonSerializable(typeof(MilestoneSuggestions))]
 [JsonSerializable(typeof(ItemSuggestion))]
+[JsonSerializable(typeof(IssueSuggestion))]
+[JsonSerializable(typeof(IssueSuggesting))]
 [JsonSerializable(typeof(NewMilestoneSuggestion))]
 [JsonSerializable(typeof(BlackBoxLine))]
 [JsonSerializable(typeof(DecisionRow))]

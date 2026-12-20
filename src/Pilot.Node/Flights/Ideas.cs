@@ -106,6 +106,9 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
     /// <summary>Where this says how long each step of noting an idea took: the node's log (pilot #416), nothing for one built without.</summary>
     public TextWriter Error { get; set; } = TextWriter.Null;
 
+    /// <summary>This node's machine name, which the milestone verbs name in an answer and in a refusal (PIL512); null for one built without.</summary>
+    public string? Machine { get; set; }
+
     /// <summary>The copies of the images pasted into ideas, which are filed on GitHub with the idea; none for one built without.</summary>
     public Attachments? Attachments { get; set; }
 
@@ -150,9 +153,20 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
     }
 
     public static bool Handles(string verb) => verb is Verbs.NoteIdea or Verbs.PlanIdea or Verbs.DropIdea or Verbs.EditIdea or Verbs.TidyIdea or Verbs.SaveTidyIdea or Verbs.MoveIdea or Verbs.FoldIdea or Verbs.ProposeMilestone or Verbs.SetMilestone or Verbs.PinIssue or Verbs.MarkDesign or Verbs.DesignFromIdea or Verbs.SetPriority
-        or Verbs.CheckReady or Verbs.SuggestMilestones or Verbs.AcceptMilestones or Verbs.BreakUpIssue or Verbs.AcceptBreakUp;
+        or Verbs.CheckReady or Verbs.SuggestMilestones or Verbs.AcceptMilestones or Verbs.DeclineMilestones or Verbs.BreakUpIssue or Verbs.AcceptBreakUp;
 
     public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        var result = await RunVerbAsync(command, cancellationToken);
+        if (command.Verb is Verbs.SuggestMilestones or Verbs.AcceptMilestones or Verbs.DeclineMilestones)
+        {
+            // Two asks for one thing (a click and a command) are told apart only here: who asked, of what, and what each was answered (as #451 does for move-flight).
+            await Error.WriteLineAsync($"{command.Verb} {command.Target}, asked by {command.Who}: {MilestoneOutcome(command, result)}");
+        }
+        return result;
+    }
+
+    private async Task<CommandResult> RunVerbAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("Ideas");
         // Proposing, checking and suggesting write nothing to GitHub, so they must not queue behind (or hold up) the verbs that do: they run Claude for minutes.
@@ -167,6 +181,18 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
                     Verbs.BreakUpIssue => await BreakUpIssueAsync(command, cancellationToken),
                     _ => await ProposeAsync(command, cancellationToken),
                 };
+            }
+            catch (FlightException ex)
+            {
+                return state.Complete(command, ex.Message);
+            }
+        }
+        if (command.Verb == Verbs.DeclineMilestones)
+        {
+            // It writes nothing to GitHub, so it does not queue behind the verbs that do.
+            try
+            {
+                return await DeclineMilestonesAsync(command, cancellationToken);
             }
             catch (FlightException ex)
             {

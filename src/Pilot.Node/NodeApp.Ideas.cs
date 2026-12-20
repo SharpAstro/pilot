@@ -19,6 +19,7 @@ public static partial class NodeApp
         {
             var ideas = ActivatorUtilities.CreateInstance<IdeaCommander>(services);
             ideas.Error = logWriter;
+            ideas.Machine = options.Machine;
             ideas.Attachments = services.GetRequiredService<Attachments>();
             ideas.Designs = services.GetRequiredService<Pilot.Node.Designs.DesignStore>();
             ideas.Designer = services.GetRequiredService<Pilot.Node.Designs.Designers>();

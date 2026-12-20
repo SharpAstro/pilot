@@ -1101,6 +1101,12 @@ public static class Verbs
     /// </summary>
     public const string AcceptMilestones = "accept-milestones";
 
+    /// <summary>
+    /// <c>decline-milestones issue/&lt;repo&gt;/#&lt;n&gt;</c>, or <c>decline-milestones repo/&lt;repo&gt; &lt;n&gt;…</c>: the suggestion (or note) kept for each issue is
+    /// dropped from its row, so every window sees the refusal. Nothing is written to GitHub. An issue with none kept is refused by name.
+    /// </summary>
+    public const string DeclineMilestones = "decline-milestones";
+
     /// <summary>What a section target starts with: <c>section/&lt;repo&gt;/unsorted</c> (see <see cref="IssueIds.SectionTarget"/>).</summary>
     public const string SectionTargetPrefix = "section/";
 

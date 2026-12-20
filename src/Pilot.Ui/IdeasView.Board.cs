@@ -35,8 +35,14 @@ internal sealed partial class IdeasView<TSurface>
     // What the node answered to a verb, kept until its own read of the row says the same; busy verbs are "<verb>:<item or section>".
     private ImmutableHashSet<string> _busy = [];
     private ImmutableDictionary<string, IssueReadiness> _readiness = ImmutableDictionary<string, IssueReadiness>.Empty;
-    private ImmutableDictionary<string, ItemSuggestion> _suggestions = ImmutableDictionary<string, ItemSuggestion>.Empty;
-    private ImmutableDictionary<string, NewMilestoneSuggestion[]> _groups = ImmutableDictionary<string, NewMilestoneSuggestion[]>.Empty;
+    // Why a milestone press on an item did not end in the node's row holding an answer (a refusal, no reply, a thrown send): the node's own
+    // row is the one source for a suggestion, so only what the node never kept is held here, beside the item, until the next press.
+    // A failure is held with the answer the item's row held when it failed: a newer answer (from another window) replaces it, so the old failure no longer shows.
+    private ImmutableDictionary<string, string> _failed = ImmutableDictionary<string, string>.Empty;
+    private ImmutableDictionary<string, DateTimeOffset?> _failedOn = ImmutableDictionary<string, DateTimeOffset?>.Empty;
+
+    private string? FailureOf(BoardItem item) =>
+        _failed.TryGetValue(item.Key, out var why) && (!_failedOn.TryGetValue(item.Key, out var on) || on == item.Suggestion?.AnsweredAt) ? why : null;
     private string? _dragging;
     private string? _dropOn;
 
@@ -94,18 +100,6 @@ internal sealed partial class IdeasView<TSurface>
 
     internal static string ChatAboutText(BoardItem item) => $"About {item.Repo} #{item.Number.ToString(CultureInfo.InvariantCulture)}: {item.Title}\n{item.Url}\n";
 
-    // A suggestion belongs to the issue as it was read: one the board no longer holds, or that GitHub changed since, is gone.
-    private void Prune(IdeasBoard board)
-    {
-        foreach (var (key, suggestion) in _suggestions)
-        {
-            if (board.Find(key) is not { } item || item.UpdatedAt != suggestion.UpdatedAt)
-            {
-                ImmutableInterlocked.TryRemove(ref _suggestions, key, out _);
-            }
-        }
-    }
-
     /// <summary>When each readiness answer this view holds itself (a Ready? press) was checked: what a frame watch counts "checked 12s ago" from.</summary>
     internal IReadOnlyList<DateTimeOffset> ToldAt() => [.. _readiness.Values.Select(r => r.CheckedAt)];
 
@@ -123,6 +117,8 @@ internal sealed partial class IdeasView<TSurface>
         _readiness.TryGetValue(item.Key, out var told) && (item.Readiness is null || told.CheckedAt >= item.Readiness.CheckedAt) ? told : item.Readiness;
 
     private static bool Actionable(ItemSuggestion s) => s.Milestone is not null || s.NewMilestone is not null;
+
+    private static bool Actionable(BoardItem item) => item.Suggestion is { } kept && Actionable(kept.Item);
 
     private static string Where(ItemSuggestion s) => s.Milestone ?? $"new milestone {s.NewMilestone}";
 
@@ -250,20 +246,19 @@ internal sealed partial class IdeasView<TSurface>
         }
     }
 
-    // The new milestones suggested for this section's issues, and Accept all for what is still suggested.
+    // The new milestones suggested for this section's issues (read from the items' kept suggestions), and Accept all for what is still suggested.
     private IEnumerable<Layout.Node> SuggestionRows(BoardSection section)
     {
-        var held = section.Items.Where(i => _suggestions.TryGetValue(i.Key, out var s) && Actionable(s)).ToList();
-        var numbers = held.Select(i => i.Key).ToHashSet();
+        var held = section.Items.Where(Actionable).ToList();
         foreach (var repo in section.Repos)
         {
-            foreach (var group in _groups.GetValueOrDefault(repo.ToLowerInvariant()) ?? [])
+            var groups = held.Where(i => string.Equals(i.Repo, repo, StringComparison.OrdinalIgnoreCase) && i.Suggestion is { Item.NewMilestone: { Length: > 0 } })
+                .GroupBy(i => i.Suggestion?.Item.NewMilestone ?? "", StringComparer.OrdinalIgnoreCase);
+            foreach (var group in groups)
             {
-                var inside = group.Issues.Where(n => numbers.Contains(BoardItem.KeyOf(repo, n))).ToList();
-                if (inside.Count > 0)
-                {
-                    yield return WrappedProse.Of($"New milestone “{group.Title}”: {group.Description} ({string.Join(", ", inside.Select(n => "#" + n.ToString(CultureInfo.InvariantCulture)))})", 12f, P.Body).WStar();
-                }
+                var goal = group.Select(i => i.Suggestion?.NewDescription).FirstOrDefault(d => d is { Length: > 0 });
+                var numbers = string.Join(", ", group.Select(i => "#" + i.Number.ToString(CultureInfo.InvariantCulture)));
+                yield return WrappedProse.Of($"New milestone “{group.Key}”: {goal} ({numbers})", 12f, P.Body).WStar();
             }
         }
         if (held.Count > 1 && Send is not null)
@@ -393,7 +388,8 @@ internal sealed partial class IdeasView<TSurface>
             // An item already in a real milestone has its place; only an idea or an issue with no milestone is asked about.
             if ((section ?? _board.SectionOf(item.Key)) is not { Kind: BoardSectionKind.Milestone })
             {
-                yield return IsBusy("suggest:" + item.Key)
+                // The node's own mark says Claude is working on it; between the click and that mark, the press's own working state.
+                yield return item.Suggesting is not null || IsBusy("suggest:" + item.Key)
                     ? CardsView<TSurface>.Dead("Suggesting…")
                     : Layout.Builder.Button(SuggestLabel, Layout.ButtonKind.Standard, () => Run(() => SuggestAsync(item), $"suggest a milestone for {Label(item)}"), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:suggest:{item.Key}"));
             }
@@ -454,27 +450,85 @@ internal sealed partial class IdeasView<TSurface>
         }
     }
 
-    // The node's suggestion for the item: where it would go and why, with Accept and ✗; or why it has none.
+    /// <summary>
+    /// The tint of the block a suggestion is drawn in and the ink its words are in, from the palette on: the row's colour leaned toward the link
+    /// colour, with the body colour on it; where that cannot reach 4.5:1 (the night palette's dim red body ink) the lean is lessened and a brighter
+    /// ink of the palette taken, so the words read in both palettes.
+    /// </summary>
+    internal static (RGBAColor32 Tint, RGBAColor32 Ink) SuggestionColours(Palette p)
+    {
+        var best = (Tint: p.RowAltBg, Ink: p.Body, Ratio: 0.0);
+        foreach (var lean in new[] { 0.16, 0.10, 0.05, 0.02 })
+        {
+            var tint = Contrast.Mix(p.RowAltBg, p.Link, lean);
+            foreach (var ink in new[] { p.Body, p.Bright, p.Held, p.Failed })
+            {
+                var ratio = Contrast.Ratio(ink, tint);
+                if (ratio >= 4.5)
+                {
+                    return (tint, ink);
+                }
+                if (ratio > best.Ratio)
+                {
+                    best = (tint, ink, ratio);
+                }
+            }
+        }
+        return (best.Tint, best.Ink);
+    }
+
+    /// <summary>What the block says of a kept suggestion: where, why and which node answered, or why there is none.</summary>
+    internal static string SuggestionText(IssueSuggestion kept)
+    {
+        var by = kept.Node is { Length: > 0 } node ? " by " + node : "";
+        if (!Actionable(kept.Item))
+        {
+            return $"No milestone suggested{by}: {(kept.Item.Note is { Length: > 0 } note ? note : "none fits")}";
+        }
+        return $"Suggested{by}: {Where(kept.Item)}" + (kept.Item.Reason.Length > 0 ? $" ({kept.Item.Reason})" : "");
+    }
+
+    // The node's suggestion for the item, from its row: where it would go and why, with Accept and decline, or why it has none (decline
+    // dismisses it); or, when no answer was kept, why the press failed. Always in one block of body text on a tinted panel.
     private IEnumerable<Layout.Node> SuggestionOf(BoardItem item)
     {
-        if (!_suggestions.TryGetValue(item.Key, out var suggestion))
+        if (item.Suggesting is not null)
         {
             yield break;
         }
-        if (!Actionable(suggestion))
+        if (item.Suggestion is not { } kept)
         {
-            yield return WrappedProse.Of($"No milestone suggested: {(suggestion.Note is { Length: > 0 } note ? note : "none fits")}", 12f, P.Dim).WStar();
+            if (FailureOf(item) is { } why && !IsBusy("suggest:" + item.Key))
+            {
+                yield return Block(WrappedProse.Of($"Failed: {why}", 13f, SuggestionColours(P).Ink).WStar());
+            }
             yield break;
         }
-        yield return WrappedProse.Of($"Suggested: {Where(suggestion)}" + (suggestion.Reason.Length > 0 ? $" ({suggestion.Reason})" : ""), 12f, P.Body).WStar();
-        var busy = "accept:" + item.Key;
-        yield return Layout.Builder.WrapH(
-                IsBusy(busy)
+        var parts = new List<Layout.Node> { WrappedProse.Of(SuggestionText(kept), 13f, SuggestionColours(P).Ink).WStar() };
+        if (FailureOf(item) is { } failed && !IsBusy("accept:" + item.Key) && !IsBusy("decline:" + item.Key))
+        {
+            parts.Add(WrappedProse.Of($"Failed: {failed}", 13f, SuggestionColours(P).Ink).WStar());
+        }
+        if (Send is not null)
+        {
+            var buttons = new List<Layout.Node>();
+            if (Actionable(kept.Item))
+            {
+                var accepting = "accept:" + item.Key;
+                buttons.Add(IsBusy(accepting)
                     ? CardsView<TSurface>.Dead("Accepting…")
-                    : Layout.Builder.Button("Accept", Layout.ButtonKind.Standard, () => Run(() => AcceptAsync(item), $"accept {Where(suggestion)} for {Label(item)}"), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:accept:{item.Key}")),
-                Layout.Builder.Button("✗", Layout.ButtonKind.Standard, () => Decline(item), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:reject:{item.Key}")).WithTooltip("Decline this suggestion"))
-            .WithGap(8f).WStar();
+                    : Layout.Builder.Button("Accept", Layout.ButtonKind.Standard, () => Run(() => AcceptAsync(item), $"accept {Where(kept.Item)} for {Label(item)}"), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:accept:{item.Key}")));
+            }
+            buttons.Add(IsBusy("decline:" + item.Key)
+                ? CardsView<TSurface>.Dead("Declining…")
+                : Layout.Builder.Button("✗", Layout.ButtonKind.Standard, () => Run(() => DeclineAsync(item), $"decline the suggestion for {Label(item)}"), UiThemes.Current, hit: new HitResult.ButtonHit($"ideas:reject:{item.Key}")).WithTooltip("Decline this suggestion"));
+            parts.Add(Layout.Builder.WrapH([.. buttons]).WithGap(8f).WStar());
+        }
+        yield return Block([.. parts]);
     }
+
+    private Layout.Node Block(params Layout.Node[] parts) =>
+        Layout.Builder.VStack(parts).WithGap(6f).Pad(8f, 6f).Bg(SuggestionColours(P).Tint).WStar().HAuto();
 
     // ---- Verbs ----
 

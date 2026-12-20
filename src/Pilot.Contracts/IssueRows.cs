@@ -74,7 +74,27 @@ public sealed record IssueRow
     /// <summary>What the last <see cref="Verbs.CheckReady"/> found: whether the issue is ready to fly as a flight, and why not; null when it was never checked.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IssueReadiness? Readiness { get; init; }
+
+    /// <summary>What the last <see cref="Verbs.SuggestMilestones"/> proposed for the issue, or why it did not (<see cref="ItemSuggestion.Note"/>); null when none was made. Kept on the row so it survives a restart and every window sees it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IssueSuggestion? Suggestion { get; init; }
+
+    /// <summary>Set from the moment the node accepts a <see cref="Verbs.SuggestMilestones"/> until its answer is kept: Claude is working on this issue; null otherwise.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IssueSuggesting? Suggesting { get; init; }
 }
+
+/// <summary>
+/// A milestone suggestion kept on an issue's row: the <see cref="Item"/> (actionable, or a note saying why not), the goal of the new milestone it names
+/// (<see cref="NewDescription"/>), who asked, when it was answered and the machine that answered (<see cref="Node"/>, null when unset).
+/// </summary>
+public sealed record IssueSuggestion(ItemSuggestion Item, string NewDescription, string AskedBy, DateTimeOffset AnsweredAt, string? Node = null);
+
+/// <summary>
+/// An issue Claude is being asked to suggest a milestone for: who asked, since when, the machine asking and the run's own id (<see cref="Run"/>,
+/// null on a mark an older node wrote), so the answer of one suggest clears only its own mark and not that of a later one still running.
+/// </summary>
+public sealed record IssueSuggesting(string AskedBy, DateTimeOffset Since, string? Node = null, string? Run = null);
 
 /// <summary>
 /// Whether an issue (or idea) is ready to become a flight: one leg-sized goal, tests that can be named, no open questions. Kept on the
@@ -108,8 +128,8 @@ public sealed record NewMilestoneSuggestion(string Title, string Description, in
     public override int GetHashCode() => HashCode.Combine(Title, Description, Issues.Length);
 }
 
-/// <summary>The answer to <see cref="Verbs.SuggestMilestones"/>: a suggestion per issue and the new milestones, which nothing has made yet; <see cref="Note"/> says why there is none.</summary>
-public sealed record MilestoneSuggestions(string Repo, ItemSuggestion[] Items, NewMilestoneSuggestion[] New, string? Note = null);
+/// <summary>The answer to <see cref="Verbs.SuggestMilestones"/>: a suggestion per issue and the new milestones, which nothing has made yet; <see cref="Note"/> says why there is none; <see cref="Node"/> is the machine that answered (null when unset).</summary>
+public sealed record MilestoneSuggestions(string Repo, ItemSuggestion[] Items, NewMilestoneSuggestion[] New, string? Note = null, string? Node = null);
 
 /// <summary>Issue targets: <c>issue/&lt;repo&gt;/#12</c>, the target of <see cref="Verbs.SetMilestone"/>.</summary>
 public static class IssueIds

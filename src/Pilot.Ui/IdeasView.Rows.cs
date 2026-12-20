@@ -54,7 +54,7 @@ internal sealed partial class IdeasView<TSurface>
     private const string DetailRows = "detail:";
 
     private sealed record ItemKey(ItemContent Item, BoardSectionKind Kind, bool Compact, bool Grip, string? Flight, IssueReadiness? Readiness, string? ReadyAge,
-        ItemSuggestion? Suggestion, int Busy, bool Dragging, bool PriorityOpen, int Handlers, string? Pending, (string Hit, bool Refused)? Mark, string? Refusal, string? Doing,
+        string? Failed, int Busy, bool Dragging, bool PriorityOpen, int Handlers, string? Pending, (string Hit, bool Refused)? Mark, string? Refusal, string? Doing,
         string Notices, string Pictures, Same Palette, Same Current, Same Theme);
 
     private sealed record TreeKey(ItemContent Item, bool Odd, bool Selected, bool Dragging, bool Grip, string Columns, string? Flight, IssueReadiness? Readiness, int Handlers,
@@ -67,7 +67,7 @@ internal sealed partial class IdeasView<TSurface>
         (Send is not null ? 1 : 0) | (OnChatAbout is not null ? 2 : 0) | (OnDesign is not null ? 4 : 0) | (OnFlight is not null ? 8 : 0) | (OnOpen is not null ? 16 : 0) | (Cells ? 32 : 0);
 
     // The verbs that can be working on an item, one bit each, as the row's buttons read them (Buttons, ReadinessRows, SuggestionOf).
-    private static readonly string[] BusyVerbs = ["ready:", "suggest:", "pin:", "flight:", "accept:", "priority:", "design-mark:"];
+    private static readonly string[] BusyVerbs = ["ready:", "suggest:", "pin:", "flight:", "accept:", "priority:", "design-mark:", "decline:"];
 
     private int BusyOf(BoardItem item)
     {
@@ -113,7 +113,7 @@ internal sealed partial class IdeasView<TSurface>
         var mark = pressKey is null ? null : Presses.MarkOf(pressKey);
         var key = new ItemKey(new ItemContent(item), section.Kind, compact, GripShown, FlightCodeOf(item), readiness,
             readiness is null ? null : _screen.AsOf == default ? "" : IdeaIds.Age(readiness.CheckedAt, _screen.AsOf),
-            _suggestions.GetValueOrDefault(item.Key), BusyOf(item), _dragging == item.Key, _priorityOpen.Contains(item.Key), HandlersOf(),
+            FailureOf(item), BusyOf(item), _dragging == item.Key, _priorityOpen.Contains(item.Key), HandlersOf(),
             pressKey is null ? null : Presses.PendingOf(pressKey), mark is { } m ? (m.Hit, m.Refused) : null, pressKey is null ? null : Presses.RefusedOf(pressKey),
             pressKey is null ? null : _doing.GetValueOrDefault(pressKey), idea is null ? "" : NoticesKey(idea), PicturesOf(idea),
             new Same(P), new Same(Palette.Current), new Same(UiThemes.Current));

@@ -87,9 +87,9 @@ internal sealed partial class IdeasView<TSurface>
         return reply;
     }
 
-    // A board action on a target (a repo or an item): the same helper, keyed by the target, so it works at once and takes no second press.
+    // A board action on a target (a repo or an item): the same helper, keyed by the verb and the target, so it works at once and takes no second press of the same verb (a Suggest during a running Ready? on the item is a different key).
     private Task<IdeaReply?> RunAsync(string verb, string target, string[] args) =>
-        RunAsync($"board:{target}", $"ideas:board:{verb}:{target}", "working", verb, target, args);
+        RunAsync($"board:{verb}:{target}", $"ideas:board:{verb}:{target}", "working", verb, target, args);
 
     private Task<IdeaReply?> RunAsync(IdeaRow idea, string hit, string word, string verb, string[] args) =>
         RunAsync(KeyOf(idea), hit, word, verb, TargetOf(idea), args);
