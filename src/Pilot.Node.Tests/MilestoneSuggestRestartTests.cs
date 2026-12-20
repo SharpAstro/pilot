@@ -103,6 +103,31 @@ public sealed class MilestoneSuggestRestartTests : IssueBoardFixture
     }
 
     [Fact]
+    public async Task AnUnexpectedExceptionFromClaudeLeavesANoteAndNoMark()
+    {
+        Suggester.Answer = _ => throw new InvalidOperationException("claude could not start");
+
+        var result = await Run(Verbs.SuggestMilestones, Issue(3));
+
+        result.Ok.ShouldBeTrue(result.Error);
+        var row = State.Issues().Single(i => i.Number == 3);
+        row.Suggesting.ShouldBeNull();
+        row.Suggestion.ShouldNotBeNull().Item.Note.ShouldNotBeNull().ShouldContain("claude could not start");
+    }
+
+    [Fact]
+    public async Task AReadOlderThanTheSuggestionKeepsIt()
+    {
+        Suggester.Answer = _ => new SuggestAnswer([new SuggestedItem(3, "v2", null, "next")], []);
+        await Run(Verbs.SuggestMilestones, Issue(3));
+        var suggestion = State.Issues().Single(i => i.Number == 3).Suggestion.ShouldNotBeNull();
+
+        State.PutIssues("pilot", State.Issues().Where(i => i.Repo == "pilot").Select(i => i.Number == 3 ? i with { Suggestion = null, UpdatedAt = i.UpdatedAt.AddMinutes(-1) } : i with { Suggestion = null }));
+
+        State.Issues().Single(i => i.Number == 3).Suggestion.ShouldBe(suggestion);
+    }
+
+    [Fact]
     public async Task AReadWithTheSameUpdatedAtKeepsTheSuggestionAndANewerOneTurnsItIntoANote()
     {
         Suggester.Answer = _ => new SuggestAnswer([new SuggestedItem(3, "v2", null, "next")], []);

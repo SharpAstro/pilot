@@ -95,7 +95,7 @@ public sealed partial class NodeState
     private static IssueRow KeepAcrossRead(IssueRow read, IssueRow row)
     {
         var suggestion = read.Suggestion ?? row.Suggestion;
-        if (read.Suggestion is null && suggestion is { } kept && IsActionable(kept) && kept.Item.UpdatedAt != read.UpdatedAt)
+        if (read.Suggestion is null && suggestion is { } kept && IsActionable(kept) && read.UpdatedAt > kept.Item.UpdatedAt)
         {
             suggestion = kept with { Item = kept.Item with { Milestone = null, NewMilestone = null, Note = $"#{read.Number} changed on GitHub after it was suggested: suggest again" } };
         }
@@ -139,15 +139,20 @@ public sealed partial class NodeState
     }
 
     /// <summary>Marks the issues <paramref name="numbers"/> of <paramref name="repo"/> as being suggested for by <paramref name="who"/> (a delta for each row that changes); returns the numbers the node has no row for.</summary>
-    public int[] PutSuggesting(string repo, IEnumerable<int> numbers, string who)
+    public int[] PutSuggesting(string repo, IEnumerable<int> numbers, string who, string? node = null)
     {
         var since = _time.GetUtcNow();
-        return ChangeRows(repo, numbers, row => row.Suggesting is { } mark && mark.AskedBy == who ? row : row with { Suggesting = new IssueSuggesting(who, since) });
+        return ChangeRows(repo, numbers, row => row.Suggesting is { } mark && mark.AskedBy == who ? row : row with { Suggesting = new IssueSuggesting(who, since, node) });
     }
 
     /// <summary>Keeps <paramref name="kept"/> on the row of issue <paramref name="number"/> and clears its Suggesting mark; false when the node has no row for it.</summary>
     public bool PutSuggestion(string repo, int number, IssueSuggestion kept) =>
-        ChangeRows(repo, [number], row => row with { Suggestion = kept, Suggesting = null }).Length == 0;
+        ChangeRows(repo, [number], row => row with
+        {
+            Suggestion = kept,
+            // Only the mark this answer was asked under is cleared: a second suggest still running on the issue keeps its own.
+            Suggesting = row.Suggesting is { } mark && (mark.AskedBy != kept.AskedBy || mark.Since > kept.AnsweredAt) ? mark : null,
+        }).Length == 0;
 
     /// <summary>Drops the suggestion and the Suggesting mark of issue <paramref name="number"/> (it was accepted, or moved); false when the node has no row for it.</summary>
     public bool ClearSuggestion(string repo, int number) =>

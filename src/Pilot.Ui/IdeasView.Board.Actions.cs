@@ -198,9 +198,19 @@ internal sealed partial class IdeasView<TSurface>
         }
     }
 
-    private void Forget(IEnumerable<string> keys) => ImmutableInterlocked.Update(ref _failed, held => held.RemoveRange(keys));
+    private void Forget(IEnumerable<string> keys)
+    {
+        var all = keys.ToArray();
+        ImmutableInterlocked.Update(ref _failed, held => held.RemoveRange(all));
+        ImmutableInterlocked.Update(ref _failedOn, held => held.RemoveRange(all));
+    }
 
-    private void Fail(IEnumerable<string> keys, string why) => ImmutableInterlocked.Update(ref _failed, held => held.SetItems(keys.Select(k => KeyValuePair.Create(k, why))));
+    private void Fail(IEnumerable<string> keys, string why)
+    {
+        var all = keys.ToArray();
+        ImmutableInterlocked.Update(ref _failed, held => held.SetItems(all.Select(k => KeyValuePair.Create(k, why))));
+        ImmutableInterlocked.Update(ref _failedOn, held => held.SetItems(all.Select(k => KeyValuePair.Create(k, _board.Find(k)?.Suggestion?.AnsweredAt))));
+    }
 
     /// <summary>
     /// Sends the verb and returns why it did not come to an answer: the node's refusal, no reply (also a press the helper ignored), or a send that

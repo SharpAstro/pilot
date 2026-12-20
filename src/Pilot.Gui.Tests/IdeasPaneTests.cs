@@ -1445,6 +1445,12 @@ public sealed class IdeasPaneTests
             var (tint, ink) = IdeasView<RgbaImage>.SuggestionColours(p);
             Contrast.Ratio(ink, tint).ShouldBeGreaterThanOrEqualTo(4.5);
         }
+        // The light desktop palette goes through the same function.
+        using (Palette.StandardForCapture(null, dark: false))
+        {
+            var (tint, ink) = IdeasView<RgbaImage>.SuggestionColours(Palette.Standard);
+            Contrast.Ratio(ink, tint).ShouldBeGreaterThanOrEqualTo(4.5);
+        }
     }
 
     [Fact]

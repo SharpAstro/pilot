@@ -113,7 +113,7 @@ internal sealed partial class IdeasView<TSurface>
         var mark = pressKey is null ? null : Presses.MarkOf(pressKey);
         var key = new ItemKey(new ItemContent(item), section.Kind, compact, GripShown, FlightCodeOf(item), readiness,
             readiness is null ? null : _screen.AsOf == default ? "" : IdeaIds.Age(readiness.CheckedAt, _screen.AsOf),
-            _failed.GetValueOrDefault(item.Key), BusyOf(item), _dragging == item.Key, _priorityOpen.Contains(item.Key), HandlersOf(),
+            FailureOf(item), BusyOf(item), _dragging == item.Key, _priorityOpen.Contains(item.Key), HandlersOf(),
             pressKey is null ? null : Presses.PendingOf(pressKey), mark is { } m ? (m.Hit, m.Refused) : null, pressKey is null ? null : Presses.RefusedOf(pressKey),
             pressKey is null ? null : _doing.GetValueOrDefault(pressKey), idea is null ? "" : NoticesKey(idea), PicturesOf(idea),
             new Same(P), new Same(Palette.Current), new Same(UiThemes.Current));

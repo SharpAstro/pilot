@@ -196,10 +196,10 @@ public sealed partial class IdeaCommander
 
         var who = command.Who;
         // The mark goes on each row before Claude is asked, so every window sees it and a restart finds it. A repo the node does not watch has no rows yet: read the board first.
-        if (state.PutSuggesting(name, issues.Select(i => i.Number), who) is { Length: > 0 })
+        if (state.PutSuggesting(name, issues.Select(i => i.Number), who, Machine) is { Length: > 0 })
         {
             await RefreshBoardAsync(name, path, cancellationToken);
-            state.PutSuggesting(name, issues.Select(i => i.Number), who);
+            state.PutSuggesting(name, issues.Select(i => i.Number), who, Machine);
         }
 
         // Every outcome is written to every row: the suggestion, or a note saying why there is none.
@@ -220,6 +220,23 @@ public sealed partial class IdeaCommander
             return Reply(new MilestoneSuggestions(name, [], [], why, Machine), items, new Dictionary<int, string>());
         }
 
+        // The mark must not outlive the work: every exit, a cancel and any unexpected exception included, leaves a note on the rows.
+        try
+        {
+            return await AnswerAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            NoSuggestion("the suggestion was cancelled: suggest again");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return NoSuggestion($"no suggestion: {ex.Message}");
+        }
+
+        async Task<CommandResult> AnswerAsync()
+        {
         MilestoneContext[] contexts;
         try
         {
@@ -241,12 +258,6 @@ public sealed partial class IdeaCommander
         catch (FlightException ex)
         {
             return NoSuggestion($"no suggestion: {ex.Message}");
-        }
-        catch (OperationCanceledException)
-        {
-            // The mark must not outlive the work: a cancelled suggestion leaves a note, not a row that says Claude is still at it.
-            NoSuggestion("the suggestion was cancelled: suggest again");
-            throw;
         }
 
         var items = new List<ItemSuggestion>();
@@ -279,6 +290,7 @@ public sealed partial class IdeaCommander
         var groups = items.SelectMany(i => i.NewMilestone is { } newMilestone ? new[] { (Milestone: newMilestone, Item: i) } : []).GroupBy(x => x.Milestone, x => x.Item, StringComparer.OrdinalIgnoreCase)
             .Select(g => new NewMilestoneSuggestion(g.Key, descriptions[g.First().Number], [.. g.Select(i => i.Number)])).ToArray();
         return Reply(new MilestoneSuggestions(name, [.. items], groups, note, Machine), byNumber, descriptions);
+        }
     }
 
     /// <summary>

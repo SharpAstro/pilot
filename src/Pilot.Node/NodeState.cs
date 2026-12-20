@@ -104,7 +104,7 @@ public sealed partial class NodeState
                     Suggesting = null,
                     Suggestion = new IssueSuggestion(
                         new ItemSuggestion(i.Number, i.Title, null, null, "", i.UpdatedAt, "the node restarted before Claude answered: suggest again"),
-                        "", mark.AskedBy, time.GetUtcNow())
+                        "", mark.AskedBy, time.GetUtcNow(), mark.Node)
                 }
                 : i)];
         }

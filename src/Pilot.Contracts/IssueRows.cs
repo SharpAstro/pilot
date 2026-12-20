@@ -91,7 +91,7 @@ public sealed record IssueRow
 public sealed record IssueSuggestion(ItemSuggestion Item, string NewDescription, string AskedBy, DateTimeOffset AnsweredAt, string? Node = null);
 
 /// <summary>An issue Claude is being asked to suggest a milestone for: who asked and since when.</summary>
-public sealed record IssueSuggesting(string AskedBy, DateTimeOffset Since);
+public sealed record IssueSuggesting(string AskedBy, DateTimeOffset Since, string? Node = null);
 
 /// <summary>
 /// Whether an issue (or idea) is ready to become a flight: one leg-sized goal, tests that can be named, no open questions. Kept on the

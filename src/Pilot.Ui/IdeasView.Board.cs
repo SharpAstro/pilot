@@ -37,7 +37,12 @@ internal sealed partial class IdeasView<TSurface>
     private ImmutableDictionary<string, IssueReadiness> _readiness = ImmutableDictionary<string, IssueReadiness>.Empty;
     // Why a milestone press on an item did not end in the node's row holding an answer (a refusal, no reply, a thrown send): the node's own
     // row is the one source for a suggestion, so only what the node never kept is held here, beside the item, until the next press.
+    // A failure is held with the answer the item's row held when it failed: a newer answer (from another window) replaces it, so the old failure no longer shows.
     private ImmutableDictionary<string, string> _failed = ImmutableDictionary<string, string>.Empty;
+    private ImmutableDictionary<string, DateTimeOffset?> _failedOn = ImmutableDictionary<string, DateTimeOffset?>.Empty;
+
+    private string? FailureOf(BoardItem item) =>
+        _failed.TryGetValue(item.Key, out var why) && (!_failedOn.TryGetValue(item.Key, out var on) || on == item.Suggestion?.AnsweredAt) ? why : null;
     private string? _dragging;
     private string? _dropOn;
 
@@ -493,14 +498,14 @@ internal sealed partial class IdeasView<TSurface>
         }
         if (item.Suggestion is not { } kept)
         {
-            if (_failed.TryGetValue(item.Key, out var why) && !IsBusy("suggest:" + item.Key))
+            if (FailureOf(item) is { } why && !IsBusy("suggest:" + item.Key))
             {
                 yield return Block(WrappedProse.Of($"Failed: {why}", 13f, SuggestionColours(P).Ink).WStar());
             }
             yield break;
         }
         var parts = new List<Layout.Node> { WrappedProse.Of(SuggestionText(kept), 13f, SuggestionColours(P).Ink).WStar() };
-        if (_failed.TryGetValue(item.Key, out var failed) && !IsBusy("accept:" + item.Key) && !IsBusy("decline:" + item.Key))
+        if (FailureOf(item) is { } failed && !IsBusy("accept:" + item.Key) && !IsBusy("decline:" + item.Key))
         {
             parts.Add(WrappedProse.Of($"Failed: {failed}", 13f, SuggestionColours(P).Ink).WStar());
         }
