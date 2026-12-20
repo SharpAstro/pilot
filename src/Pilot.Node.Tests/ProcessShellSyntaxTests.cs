@@ -90,10 +90,12 @@ public sealed class ProcessShellSyntaxTests : IDisposable
     {
         var shell = PosixShell();
 
+        // The file ends inside the if: bash (Git Bash) and dash (/bin/sh on Ubuntu) both name line 4, where the missing fi is due. An exact line, so a
+        // fallback to line 1 for a form ReadBash cannot read fails here (dash's did on ubuntu CI, PIL224's third go-around).
         var result = await new ProcessShellSyntax().CheckAsync("echo one\nif [ -f x ]; then\n  echo two\n", shell, Ct);
 
         result.Ok.ShouldBeFalse();
-        result.Line.ShouldBeGreaterThanOrEqualTo(2);
+        result.Line.ShouldBe(4);
     }
 
     [Fact]

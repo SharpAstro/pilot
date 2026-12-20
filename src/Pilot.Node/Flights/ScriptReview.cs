@@ -107,7 +107,7 @@ public interface IShellSyntax
 /// The real syntax check: pwsh by <c>[System.Management.Automation.Language.Parser]::ParseInput</c>, bash and sh by <c>-n</c> (Git Bash as
 /// <see cref="GitBash"/> resolves it on Windows). The script is written to a temp file outside any plane and deleted after.
 /// </summary>
-public sealed class ProcessShellSyntax : IShellSyntax
+public sealed partial class ProcessShellSyntax : IShellSyntax
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
@@ -181,15 +181,29 @@ public sealed class ProcessShellSyntax : IShellSyntax
         }
     }
 
-    /// <summary>The line and message of bash's <c>file: line 3: syntax error ...</c>; line 1 when it names none.</summary>
+    /// <summary>
+    /// The line and message of the shell's first error line: bash's <c>file: line 4: syntax error ...</c>, or dash's <c>file: 4: Syntax error: ...</c>
+    /// (dash is <c>/bin/sh</c> on Debian and Ubuntu, where the review of a Linux node runs; reading only bash's form named line 1 for every dash error,
+    /// PIL224's third go-around). Line 1 when it names none.
+    /// </summary>
     internal static SyntaxResult ReadBash(string error, string file)
     {
         var first = error.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "syntax error";
-        var match = Regex.Match(first, @"line (\d+):\s*(.*)$");
+        // The file's own path is cut off first, so a drive letter's colon (C:\...) cannot be read as the line's.
+        var said = first.StartsWith(file + ":", StringComparison.Ordinal) ? first[(file.Length + 1)..] : first;
+        var match = BashError().Match(said) is { Success: true } bash ? bash : DashError().Match(said);
         return match.Success
             ? new SyntaxResult(false, int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), match.Groups[2].Value)
             : new SyntaxResult(false, 1, first.Replace(file, "script", StringComparison.Ordinal));
     }
+
+    /// <summary>Bash's <c>line 4: syntax error: unexpected end of file</c>.</summary>
+    [GeneratedRegex(@"\bline (\d+):\s*(.*)$")]
+    private static partial Regex BashError();
+
+    /// <summary>Dash's <c>4: Syntax error: end of file unexpected (expecting "fi")</c>, after the file's path or a name for it.</summary>
+    [GeneratedRegex(@"^(?:.*?:)?\s*(\d+):\s*(.*)$")]
+    private static partial Regex DashError();
 
     private static string BashProgram(string shell)
     {

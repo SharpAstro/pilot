@@ -478,6 +478,30 @@ public sealed class ScriptReviewTests
         overruled.Reason.ShouldBe("no evidence");
     }
 
+    private const string LinuxFile = "/tmp/pilot-script-review/0f3a.sh";
+    private const string WindowsFile = @"C:\Users\me\AppData\Local\Temp\pilot-script-review\0f3a.sh";
+
+    /// <summary>
+    /// The shell's error text read into a line, with no process: bash's <c>line 4:</c> (Git Bash on Windows) and dash's bare <c>4:</c> (<c>/bin/sh</c>
+    /// on Ubuntu, read as line 1 before PIL224's third go-around), each after a Linux path and a Windows one whose drive colon is no line.
+    /// </summary>
+    [Theory]
+    [InlineData(LinuxFile + ": line 4: syntax error: unexpected end of file from `if' command on line 2", LinuxFile, 4, "syntax error: unexpected end of file from `if' command on line 2")]
+    [InlineData(WindowsFile + ": line 2: syntax error near unexpected token `fi'\n" + WindowsFile + ": line 2: `fi'", WindowsFile, 2, "syntax error near unexpected token `fi'")]
+    [InlineData(LinuxFile + ": 4: Syntax error: end of file unexpected (expecting \"fi\")", LinuxFile, 4, "Syntax error: end of file unexpected (expecting \"fi\")")]
+    [InlineData(WindowsFile + ": 7: Syntax error: \"fi\" unexpected", WindowsFile, 7, "Syntax error: \"fi\" unexpected")]
+    [InlineData("sh: 3: Syntax error: \"done\" unexpected", LinuxFile, 3, "Syntax error: \"done\" unexpected")]
+    public void TheShellsErrorNamesItsLineInBashAndInDash(string error, string file, int line, string message)
+    {
+        ProcessShellSyntax.ReadBash(error, file).ShouldBe(new SyntaxResult(false, line, message));
+    }
+
+    [Fact]
+    public void AnErrorThatNamesNoLineIsLineOneWithThePathReplaced()
+    {
+        ProcessShellSyntax.ReadBash(LinuxFile + ": Permission denied", LinuxFile).ShouldBe(new SyntaxResult(false, 1, "script: Permission denied"));
+    }
+
     [Fact]
     public async Task AConcurrentFirstReadSeesTheFilesVerdictsAndAPutIsNeverWrittenOverByThem()
     {
