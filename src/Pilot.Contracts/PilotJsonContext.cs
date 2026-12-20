@@ -80,6 +80,7 @@ namespace Pilot.Contracts;
 [JsonSerializable(typeof(MachineStray))]
 [JsonSerializable(typeof(JobRow))]
 [JsonSerializable(typeof(JobArtifact))]
+[JsonSerializable(typeof(ScriptReviewRow))]
 [JsonSerializable(typeof(BenchVm))]
 [JsonSerializable(typeof(ReviewRound))]
 [JsonSerializable(typeof(ReviewPointAnswer))]

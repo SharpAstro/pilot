@@ -702,6 +702,16 @@ public static partial class NodeApp
     private static void AddSummaries(WebApplicationBuilder builder, NodeOptions options, LogWriter logWriter)
     {
         // Every summary is the one-off no-tools call of the summary model, never an ask of the watchtower, whose context it filled (#1412).
+        // The script review (#224): registered, with no caller yet.
+        builder.Services.AddSingleton(new ScriptReviewCache(ScriptReviewCache.FileIn(options.DataFolder)));
+        builder.Services.AddSingleton<IShellSyntax, ProcessShellSyntax>();
+        builder.Services.AddSingleton<IScriptModel, ClaudeScriptModel>();
+        builder.Services.AddSingleton<IScriptReviewer>(services => new ClaudeScriptReviewer(
+            services.GetRequiredService<IShellSyntax>(), services.GetRequiredService<IScriptModel>(), services.GetRequiredService<ScriptReviewCache>(),
+            services.GetRequiredService<TimeProvider>(), Path.Combine(options.DataFolder, "script-review"))
+        {
+            Ledger = services.GetRequiredService<SpendLedger>(),
+        });
         builder.Services.AddSingleton<ISummaryModel>(services => new ClaudeSummaryModel(Path.Combine(options.DataFolder, "summary"), services.GetRequiredService<RoleModels>()));
         builder.Services.AddSingleton(services => new Summaries(services.GetRequiredService<NodeState>(), services.GetRequiredService<ISummaryModel>(), services.GetRequiredService<TimeProvider>())
         {

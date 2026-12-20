@@ -1,0 +1,675 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Pilot.Contracts;
+using Pilot.Node.Sessions;
+
+namespace Pilot.Node.Flights;
+
+/// <summary>A script the node is about to run, as the review is asked for it (#224).</summary>
+/// <param name="Script">The script text.</param>
+/// <param name="Shell">The shell the line really runs in, from <see cref="ShellScript.Resolved(string)"/>: <c>pwsh</c>, <c>git-bash &lt;path&gt;</c> or <c>/bin/sh</c>. The node never runs cmd.</param>
+/// <param name="Cwd">The full path of the folder it runs in.</param>
+/// <param name="HandedBy">Who handed it over (a session's name, a terminal).</param>
+public sealed record ScriptReviewRequest(string Script, string Shell, string Cwd, string HandedBy);
+
+/// <summary>What a review decided.</summary>
+public enum ScriptVerdict
+{
+    /// <summary>The script may run.</summary>
+    Run,
+
+    /// <summary>The script is refused, with the line and the reason.</summary>
+    Refuse,
+
+    /// <summary>No verdict could be had (no claude, a timeout, a malformed answer): the script is never run on it.</summary>
+    Unreviewed,
+}
+
+/// <summary>Where a verdict came from.</summary>
+public enum ReviewSource
+{
+    /// <summary>The shell's own parser refused it, with no model call.</summary>
+    Parser,
+
+    /// <summary>The model's answer.</summary>
+    Model,
+
+    /// <summary>A kept verdict for the same shell, folder and text; no call was made.</summary>
+    Cache,
+
+    /// <summary>The model said run, but the node's own scan found a destructive line with no evidence and no guard.</summary>
+    Overruled,
+}
+
+/// <summary>One review's result.</summary>
+/// <param name="Line">The 1-based line a refusal names; null for a run and an unreviewed script.</param>
+/// <param name="LineText">That line's text.</param>
+/// <param name="Reason">Why it was refused, or why it could not be reviewed; null for a run.</param>
+/// <param name="EvidenceLines">The evidence and guard lines the review relied on.</param>
+/// <param name="Tokens">What the model call used; zero for a parser verdict and a cache hit.</param>
+/// <param name="Hash">The cache key: SHA-256 of shell, folder and text.</param>
+public sealed record ScriptReviewResult(
+    ScriptVerdict Verdict,
+    int? Line,
+    string? LineText,
+    string? Reason,
+    IReadOnlyList<string> EvidenceLines,
+    long Tokens,
+    string? Model,
+    ReviewSource Source,
+    string Hash,
+    DateTimeOffset At)
+{
+    /// <summary>The row a job keeps of this review.</summary>
+    public ScriptReviewRow ToRow() => new()
+    {
+        Verdict = Verdict.ToString().ToLowerInvariant(),
+        Line = Line,
+        LineText = LineText,
+        Reason = Reason,
+        EvidenceLines = [.. EvidenceLines],
+        Tokens = Tokens,
+        Source = Source.ToString().ToLowerInvariant(),
+    };
+}
+
+/// <summary>Reviews a script before the node runs it.</summary>
+public interface IScriptReviewer
+{
+    /// <summary>The verdict for <paramref name="request"/>. Never throws for a script it could not review: that is <see cref="ScriptVerdict.Unreviewed"/>.</summary>
+    Task<ScriptReviewResult> ReviewAsync(ScriptReviewRequest request, CancellationToken cancellationToken);
+}
+
+/// <summary>What the shell's own parser said. <paramref name="NotRun"/> says why it could not be started, which is no refusal by itself.</summary>
+public sealed record SyntaxResult(bool Ok, int Line, string? Message, string? NotRun = null);
+
+/// <summary>The shell's own syntax check, behind an interface so tests give it a fake and start no process.</summary>
+public interface IShellSyntax
+{
+    Task<SyntaxResult> CheckAsync(string script, string shell, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// The real syntax check: pwsh by <c>[System.Management.Automation.Language.Parser]::ParseInput</c>, bash and sh by <c>-n</c> (Git Bash as
+/// <see cref="GitBash"/> resolves it on Windows). The script is written to a temp file outside any plane and deleted after.
+/// </summary>
+public sealed class ProcessShellSyntax : IShellSyntax
+{
+    public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
+
+    private const string PwshParse = "$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText($args[0]),[ref]$t,[ref]$e);foreach($x in $e){'{0}|{1}' -f $x.Extent.StartLineNumber,$x.Message}";
+
+    public async Task<SyntaxResult> CheckAsync(string script, string shell, CancellationToken cancellationToken)
+    {
+        var powershell = shell.StartsWith("pwsh", StringComparison.OrdinalIgnoreCase);
+        var folder = Path.Combine(Path.GetTempPath(), "pilot-script-review");
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, $"{Guid.NewGuid():N}{(powershell ? ".ps1" : ".sh")}");
+        try
+        {
+            await File.WriteAllTextAsync(file, script, new UTF8Encoding(false), cancellationToken);
+            var program = powershell ? "pwsh" : BashProgram(shell);
+            var start = new ProcessStartInfo(program) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = folder };
+            if (powershell)
+            {
+                foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-Command", PwshParse, file })
+                {
+                    start.ArgumentList.Add(a);
+                }
+            }
+            else
+            {
+                start.ArgumentList.Add("-n");
+                start.ArgumentList.Add(file);
+            }
+            using var process = Process.Start(start) ?? throw new InvalidOperationException($"{program} did not start");
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(Timeout);
+            var output = process.StandardOutput.ReadToEndAsync(limit.Token);
+            var error = process.StandardError.ReadToEndAsync(limit.Token);
+            try
+            {
+                await process.WaitForExitAsync(limit.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                process.Kill(entireProcessTree: true);
+                return new SyntaxResult(true, 0, null, "the shell's parser took too long");
+            }
+            var text = (await output).Trim();
+            var said = (await error).Trim();
+            if (powershell)
+            {
+                return text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() is { } first && first.Split('|', 2) is [var n, var why]
+                    && int.TryParse(n, NumberStyles.None, CultureInfo.InvariantCulture, out var line)
+                    ? new SyntaxResult(false, line, why)
+                    : new SyntaxResult(true, 0, null, process.ExitCode == 0 ? null : $"pwsh's parser exited {process.ExitCode}: {said}");
+            }
+            return process.ExitCode == 0 ? new SyntaxResult(true, 0, null) : ReadBash(said, file);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return new SyntaxResult(true, 0, null, $"the shell's parser could not be started: {ex.Message}");
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(file);
+            }
+            catch (IOException)
+            {
+                // A temp file that stays is the OS temp folder's to clear.
+            }
+        }
+    }
+
+    /// <summary>The line and message of bash's <c>file: line 3: syntax error ...</c>; line 1 when it names none.</summary>
+    internal static SyntaxResult ReadBash(string error, string file)
+    {
+        var first = error.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "syntax error";
+        var match = Regex.Match(first, @"line (\d+):\s*(.*)$");
+        return match.Success
+            ? new SyntaxResult(false, int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), match.Groups[2].Value)
+            : new SyntaxResult(false, 1, first.Replace(file, "script", StringComparison.Ordinal));
+    }
+
+    private static string BashProgram(string shell)
+    {
+        if (shell.StartsWith("git-bash ", StringComparison.OrdinalIgnoreCase))
+        {
+            return shell["git-bash ".Length..].Trim();
+        }
+        return shell.Contains('/') || shell.Contains('\\') ? shell : "bash";
+    }
+}
+
+/// <summary>One line the node's own reading found destructive, with the evidence and guard it saw for it.</summary>
+/// <param name="Line">1-based.</param>
+/// <param name="Op">What it does: <c>git branch -D</c>, <c>rm -rf</c>, <c>Remove-Item -Recurse</c>…</param>
+/// <param name="Evidence">The text of the <c># evidence:</c> comment on the line above or at its end; null for none.</param>
+/// <param name="Guard">An earlier line that exits when a check fails, as <c>line 3: ...</c>; null for none.</param>
+public sealed record DestructiveFinding(int Line, string Text, string Op, string? Evidence, string? Guard)
+{
+    /// <summary>Whether the node's reading finds something that makes the operation safe to name: an evidence comment or a guard that exits before it.</summary>
+    public bool Supported => Evidence is not null || Guard is not null;
+}
+
+/// <summary>
+/// The node's own deterministic reading of a script (#224): each line that deletes, overwrites, force-pushes, resets, closes or kills. It feeds the
+/// prompt and says which evidence lines a review relied on; it does not decide, the model and the overrule do.
+/// </summary>
+public static partial class DestructiveScan
+{
+    public static IReadOnlyList<DestructiveFinding> Scan(string script, string shell)
+    {
+        var powershell = shell.StartsWith("pwsh", StringComparison.OrdinalIgnoreCase);
+        var lines = script.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var found = new List<DestructiveFinding>();
+        string? guard = null;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var text = lines[i];
+            var op = OpOf(text, powershell);
+            if (op is not null)
+            {
+                found.Add(new DestructiveFinding(i + 1, text.Trim(), op, EvidenceFor(lines, i), guard));
+            }
+            else if (ExitWord().IsMatch(CodeOf(text)))
+            {
+                guard = $"line {i + 1}: {text.Trim()}";
+            }
+        }
+        return found;
+    }
+
+    /// <summary>The evidence text for line <paramref name="i"/>: a <c># evidence:</c> comment at its end, else on the line above.</summary>
+    private static string? EvidenceFor(string[] lines, int i)
+    {
+        if (EvidenceComment().Match(lines[i]) is { Success: true } own)
+        {
+            return own.Groups[1].Value.Trim();
+        }
+        return i > 0 && EvidenceComment().Match(lines[i - 1]) is { Success: true } above && lines[i - 1].TrimStart().StartsWith('#')
+            ? above.Groups[1].Value.Trim()
+            : null;
+    }
+
+    private static string CodeOf(string line) => line.TrimStart().StartsWith('#') ? "" : line;
+
+    /// <summary>The destructive operation a line holds, or null. Words are split by <see cref="MergeGuard.Split"/>.</summary>
+    private static string? OpOf(string line, bool powershell)
+    {
+        foreach (var words in MergeGuard.Split(line, powershell))
+        {
+            if (words.Count == 0)
+            {
+                continue;
+            }
+            var program = MergeGuard.Name(words[0]);
+            var rest = words.Skip(1).ToList();
+            var op = program.ToLowerInvariant() switch
+            {
+                "git" => GitOp(rest),
+                "gh" => GhOp(rest),
+                "rm" => rest.Any(w => IsRecursiveFlag(w)) ? "rm -rf" : null,
+                "remove-item" or "ri" or "del" or "rd" => rest.Any(w => w.StartsWith("-r", StringComparison.OrdinalIgnoreCase)) ? "Remove-Item -Recurse" : null,
+                "stop-process" => "Stop-Process",
+                "kill" => "kill",
+                "taskkill" => "taskkill",
+                _ => null,
+            };
+            if (op is not null)
+            {
+                return op;
+            }
+        }
+        return null;
+    }
+
+    private static bool IsRecursiveFlag(string word) =>
+        word == "--recursive" || (word.Length > 1 && word[0] == '-' && word[1] != '-' && (word.Contains('r') || word.Contains('R')));
+
+    private static string? GitOp(List<string> words)
+    {
+        var skip = 0;
+        while (skip < words.Count && words[skip].StartsWith('-'))
+        {
+            skip += words[skip] is "-C" or "-c" ? 2 : 1;
+        }
+        if (skip >= words.Count)
+        {
+            return null;
+        }
+        var sub = words[skip];
+        var args = words.Skip(skip + 1).ToList();
+        return sub switch
+        {
+            "branch" when args.Any(a => a is "-D" or "-d" or "--delete" || (a.StartsWith('-') && !a.StartsWith("--") && (a.Contains('D') || a.Contains('d')))) => "git branch -D",
+            "push" when args.Any(a => a is "--delete" or "-d" or "--force" or "-f" || a.StartsWith("--force-with-lease", StringComparison.Ordinal) || a.StartsWith("--force-if-includes", StringComparison.Ordinal) || (a.StartsWith(':') && a.Length > 1) || (a.StartsWith('+') && a.Length > 1)) => "git push --force/--delete",
+            "reset" when args.Contains("--hard") => "git reset --hard",
+            "clean" => "git clean",
+            "worktree" when args is ["remove", ..] => "git worktree remove",
+            _ => null,
+        };
+    }
+
+    private static string? GhOp(List<string> words) => words switch
+    {
+        ["pr", "close", ..] => "gh pr close",
+        ["issue", "close", ..] => "gh issue close",
+        _ => null,
+    };
+
+    [GeneratedRegex(@"#\s*evidence:\s*(\S.*)$", RegexOptions.IgnoreCase)]
+    private static partial Regex EvidenceComment();
+
+    [GeneratedRegex(@"\bexit\b")]
+    private static partial Regex ExitWord();
+}
+
+/// <summary>What the model answered, in the fixed shape; the verdict is run or refuse.</summary>
+public sealed record ScriptModelAnswer(ScriptVerdict Verdict, int? Line, string? Reason);
+
+/// <summary>The one claude call behind a review, so tests give it a fake and no test runs <c>claude</c>.</summary>
+public interface IScriptModel
+{
+    Task<ClaudeRun> RunAsync(IReadOnlyList<string> args, string prompt, string cwd, TimeSpan timeout, CancellationToken cancellationToken);
+}
+
+/// <summary>The real call: <see cref="ClaudeCli.RunAsync"/>.</summary>
+public sealed class ClaudeScriptModel : IScriptModel
+{
+    public Task<ClaudeRun> RunAsync(IReadOnlyList<string> args, string prompt, string cwd, TimeSpan timeout, CancellationToken cancellationToken) =>
+        ClaudeCli.RunAsync(args, prompt, cwd, timeout, cancellationToken);
+}
+
+/// <summary>
+/// Kept run and refuse verdicts, by SHA-256 of shell, full folder and text, in a file in the node's data folder so a restart keeps them. Bounded:
+/// the oldest are dropped past <see cref="Limit"/>. A null path keeps them in memory only (tests). A missing or broken file reads as empty. <see cref="ScriptVerdict.Unreviewed"/> is never kept.
+/// </summary>
+public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCache.Limit)
+{
+    public const int Limit = 500;
+
+    private readonly ConcurrentDictionary<string, ScriptReviewResult> _kept = new(StringComparer.Ordinal);
+    private readonly Lock _write = new();
+    private int _loaded;
+
+    public static string FileIn(string dataFolder) => Path.Combine(dataFolder, "script-reviews.json");
+
+    public static string HashOf(string shell, string cwd, string script)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{shell}\0{cwd}\0{script}"));
+        return Convert.ToHexString(bytes);
+    }
+
+    public int Count
+    {
+        get
+        {
+            Load();
+            return _kept.Count;
+        }
+    }
+
+    public ScriptReviewResult? TryGet(string hash)
+    {
+        Load();
+        return _kept.TryGetValue(hash, out var kept) ? kept : null;
+    }
+
+    public void Put(ScriptReviewResult review)
+    {
+        if (review.Verdict == ScriptVerdict.Unreviewed)
+        {
+            return;
+        }
+        Load();
+        _kept[review.Hash] = review;
+        lock (_write)
+        {
+            foreach (var old in _kept.Values.OrderByDescending(r => r.At).Skip(limit).ToList())
+            {
+                _kept.TryRemove(old.Hash, out _);
+            }
+            Save();
+        }
+    }
+
+    private void Load()
+    {
+        if (Interlocked.Exchange(ref _loaded, 1) == 1)
+        {
+            return;
+        }
+        try
+        {
+            if (path is null || !File.Exists(path))
+            {
+                return;
+            }
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return;
+            }
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                if (ReadOne(item) is { } review)
+                {
+                    _kept[review.Hash] = review;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            // A broken file is an empty cache: the scripts are reviewed again.
+        }
+    }
+
+    private static ScriptReviewResult? ReadOne(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+        var hash = Str(item, "hash");
+        if (hash is null || !Enum.TryParse<ScriptVerdict>(Str(item, "verdict"), true, out var verdict) || verdict == ScriptVerdict.Unreviewed)
+        {
+            return null;
+        }
+        _ = Enum.TryParse<ReviewSource>(Str(item, "source"), true, out var source);
+        var evidence = item.TryGetProperty("evidence", out var e) && e.ValueKind == JsonValueKind.Array
+            ? e.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()).OfType<string>().ToArray()
+            : [];
+        return new ScriptReviewResult(
+            verdict,
+            item.TryGetProperty("line", out var l) && l.ValueKind == JsonValueKind.Number && l.TryGetInt32(out var line) ? line : null,
+            Str(item, "lineText"),
+            Str(item, "reason"),
+            evidence,
+            item.TryGetProperty("tokens", out var t) && t.ValueKind == JsonValueKind.Number && t.TryGetInt64(out var tokens) ? tokens : 0,
+            Str(item, "model"),
+            source,
+            hash,
+            item.TryGetProperty("at", out var a) && a.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(a.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at) ? at : DateTimeOffset.MinValue);
+    }
+
+    private static string? Str(JsonElement item, string name) =>
+        item.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private void Save()
+    {
+        if (path is null)
+        {
+            return;
+        }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");
+            using var stream = new MemoryStream();
+            using (var json = new Utf8JsonWriter(stream))
+            {
+                json.WriteStartArray();
+                foreach (var r in _kept.Values.OrderBy(r => r.At))
+                {
+                    json.WriteStartObject();
+                    json.WriteString("hash", r.Hash);
+                    json.WriteString("verdict", r.Verdict.ToString().ToLowerInvariant());
+                    if (r.Line is { } line)
+                    {
+                        json.WriteNumber("line", line);
+                    }
+                    json.WriteString("lineText", r.LineText);
+                    json.WriteString("reason", r.Reason);
+                    json.WriteStartArray("evidence");
+                    foreach (var e in r.EvidenceLines)
+                    {
+                        json.WriteStringValue(e);
+                    }
+                    json.WriteEndArray();
+                    json.WriteNumber("tokens", r.Tokens);
+                    json.WriteString("model", r.Model);
+                    json.WriteString("source", r.Source.ToString().ToLowerInvariant());
+                    json.WriteString("at", r.At.ToString("O", CultureInfo.InvariantCulture));
+                    json.WriteEndObject();
+                }
+                json.WriteEndArray();
+            }
+            var temp = path + ".tmp";
+            File.WriteAllBytes(temp, stream.ToArray());
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A cache that cannot be written is only slower: the next review asks again.
+        }
+    }
+}
+
+/// <summary>The review as one <c>claude -p</c> on Haiku after the shell's own parser (#224). It fails closed.</summary>
+public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model, ScriptReviewCache cache, TimeProvider time, string folder) : IScriptReviewer
+{
+    public const string ModelName = "haiku";
+
+    /// <summary>Under the CLI's 100 s wait for the node.</summary>
+    public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>The role the ledger books a review call under.</summary>
+    public const string Role = "script-review";
+
+    /// <summary>Where each call's usage is booked, as the summary call books its own; none when unset.</summary>
+    public SpendLedger? Ledger { get; set; }
+
+    /// <summary>The summary call's no-tools arguments, on Haiku.</summary>
+    public static IReadOnlyList<string> Arguments => ClaudeSummaryModel.ArgumentsFor(ModelName);
+
+    public async Task<ScriptReviewResult> ReviewAsync(ScriptReviewRequest request, CancellationToken cancellationToken)
+    {
+        var hash = ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script);
+        if (cache.TryGet(hash) is { } kept)
+        {
+            return kept with { Source = ReviewSource.Cache, Tokens = 0 };
+        }
+
+        var lines = Lines(request.Script);
+        var syntaxNote = (string?)null;
+        var parsed = await syntax.CheckAsync(request.Script, request.Shell, cancellationToken);
+        if (!parsed.Ok)
+        {
+            var at = Math.Clamp(parsed.Line, 1, lines.Length);
+            return Keep(new ScriptReviewResult(ScriptVerdict.Refuse, at, lines[at - 1].Trim(), $"the shell's parser refused it: {parsed.Message}", [], 0, null, ReviewSource.Parser, hash, time.GetUtcNow()));
+        }
+        syntaxNote = parsed.NotRun;
+
+        var scan = DestructiveScan.Scan(request.Script, request.Shell);
+        var prompt = Prompt(request, scan, syntaxNote);
+        ClaudeRun run;
+        try
+        {
+            Directory.CreateDirectory(folder);
+            run = await model.RunAsync(Arguments, prompt, folder, Timeout, cancellationToken);
+        }
+        catch (Exception ex) when (ex is TimeoutException or FileNotFoundException or InvalidOperationException or IOException)
+        {
+            return Unreviewed($"the review could not be made: {ex.Message}", hash);
+        }
+
+        SummaryAnswer answer;
+        try
+        {
+            answer = SummaryAnswer.Parse(run.Output);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Unreviewed(run.ExitCode != 0 && run.Error.Trim() is { Length: > 0 } error ? $"claude exited {run.ExitCode}: {error}" : ex.Message, hash);
+        }
+        Book(request, answer);
+        if (run.ExitCode != 0)
+        {
+            return Unreviewed($"claude exited {run.ExitCode}: {run.Error.Trim()}", hash, answer.Tokens);
+        }
+        if (Read(answer.Text, lines.Length) is not { } said)
+        {
+            return Unreviewed("the review did not answer as asked", hash, answer.Tokens);
+        }
+
+        var relied = scan.Where(f => f.Supported).SelectMany(f => new[] { f.Evidence is { } e ? $"line {f.Line}: {e}" : null, f.Guard }).OfType<string>().Distinct().ToArray();
+        if (said.Verdict == ScriptVerdict.Refuse)
+        {
+            var at = said.Line ?? 1;
+            return Keep(new ScriptReviewResult(ScriptVerdict.Refuse, at, lines[at - 1].Trim(), said.Reason, relied, answer.Tokens, ModelName, ReviewSource.Model, hash, time.GetUtcNow()));
+        }
+        if (scan.FirstOrDefault(f => !f.Supported) is { } bare)
+        {
+            return Keep(new ScriptReviewResult(ScriptVerdict.Refuse, bare.Line, bare.Text, $"{bare.Op} has no '# evidence:' naming the thing and how it was shown safe, and no guard that exits before it", relied, answer.Tokens, ModelName, ReviewSource.Overruled, hash, time.GetUtcNow()));
+        }
+        return Keep(new ScriptReviewResult(ScriptVerdict.Run, null, null, null, relied, answer.Tokens, ModelName, ReviewSource.Model, hash, time.GetUtcNow()));
+    }
+
+    private ScriptReviewResult Keep(ScriptReviewResult review)
+    {
+        cache.Put(review);
+        return review;
+    }
+
+    private ScriptReviewResult Unreviewed(string why, string hash, long tokens = 0) =>
+        new(ScriptVerdict.Unreviewed, null, null, why, [], tokens, ModelName, ReviewSource.Model, hash, time.GetUtcNow());
+
+    private void Book(ScriptReviewRequest request, SummaryAnswer answer)
+    {
+        if (Ledger is not { } ledger)
+        {
+            return;
+        }
+        var id = "script-review";
+        ledger.Record(id, id, new SessionRoleInfo(SessionRole.AdHoc, null, null, null), Role, 0,
+            [new SpendMessage($"{id}-{Guid.NewGuid():N}", answer.Usage, null, ModelName, null)], time.GetUtcNow());
+    }
+
+    private static string[] Lines(string script)
+    {
+        var lines = script.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        return lines.Length == 0 ? [""] : lines;
+    }
+
+    /// <summary>The fixed prompt: the shell, folder and who handed the script over, the numbered script and what the node's scan found, then the rules and the one answer shape.</summary>
+    public static string Prompt(ScriptReviewRequest request, IReadOnlyList<DestructiveFinding> scan, string? syntaxNote = null)
+    {
+        var numbered = string.Join('\n', Lines(request.Script).Select((l, i) => $"{i + 1}: {l}"));
+        var found = scan.Count == 0
+            ? "none"
+            : string.Join('\n', scan.Select(f => $"- line {f.Line}: {f.Op}; evidence: {f.Evidence ?? "none"}; guard before it: {f.Guard ?? "none"}"));
+        return $$"""
+            Review a script the node is about to run, before it runs. Decide: run, or refuse with the line and the reason.
+            Shell: {{request.Shell}}
+            Folder: {{request.Cwd}}
+            Handed over by: {{request.HandedBy}}
+            Syntax check: {{(syntaxNote is null ? "the shell's own parser found no error" : $"not done, {syntaxNote}")}}
+
+            === SCRIPT ===
+            {{numbered}}
+
+            === WHAT THE NODE'S OWN SCAN FOUND (lines that delete, overwrite, force-push, reset, close or kill) ===
+            {{found}}
+
+            === RULES ===
+            - The shell's syntax: check the script is valid in {{request.Shell}}. Also look for what a parser cannot see: an unquoted | in a --filter, or a path written in the other shell's form (a Windows path in Git Bash, a /c/ path in pwsh).
+            - Every destructive operation needs evidence naming the thing and how it was shown safe (an '# evidence:' comment on the line above or at its end). 'cleanup' or 'not needed' is not evidence. A guard before it that exits when the check fails counts.
+            - Refuse a destructive operation with no such evidence, naming its line. Run only a script whose destructive operations all have evidence.
+            - Never run or change anything yourself; you only read.
+
+            Answer with one JSON object and nothing else:
+            {"syntax": {"ok": true, "line": 0, "why": ""}, "destructive": [{"line": 1, "op": "", "evidence": "", "guard": "", "safe": true}], "verdict": "run" or "refuse", "line": 0, "reason": ""}
+            For refuse, line is the 1-based line and reason says why; for run, line is 0.
+            """;
+    }
+
+    /// <summary>
+    /// The verdict in the model's answer: the JSON object in it, which may come in a fence. Null for no JSON, a verdict other than run or
+    /// refuse, a refuse with no line or reason, or a line outside the script of <paramref name="lineCount"/> lines.
+    /// </summary>
+    public static ScriptModelAnswer? Read(string answer, int lineCount)
+    {
+        var from = answer.IndexOf('{');
+        var to = answer.LastIndexOf('}');
+        if (from < 0 || to <= from)
+        {
+            return null;
+        }
+        try
+        {
+            using var doc = JsonDocument.Parse(answer[from..(to + 1)]);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("verdict", out var v) || v.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+            int? line = root.TryGetProperty("line", out var l) && l.ValueKind == JsonValueKind.Number && l.TryGetInt32(out var n) ? n : null;
+            var reason = root.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString()?.Trim() : null;
+            if (line is { } given && given != 0 && (given < 1 || given > lineCount))
+            {
+                return null;
+            }
+            switch (v.GetString()?.Trim().ToLowerInvariant())
+            {
+                case "run":
+                    return new ScriptModelAnswer(ScriptVerdict.Run, null, null);
+                case "refuse" when line is >= 1 && !string.IsNullOrWhiteSpace(reason):
+                    return new ScriptModelAnswer(ScriptVerdict.Refuse, line, reason);
+                default:
+                    return null;
+            }
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+}
