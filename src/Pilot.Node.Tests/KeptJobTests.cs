@@ -146,7 +146,8 @@ public sealed class KeptJobTests : JobTestsBase
 
         var row = Row(bench);
         row.State.ShouldBe(JobState.Queued);
-        row.Step.ShouldNotBeNull().ShouldContain(kept);
+        row.Step.ShouldNotBeNull().ShouldContain($"kept job {kept} is running, may run");
+        row.Step.ShouldNotBeNull().ShouldContain("other jobs run meanwhile");
     }
 
     [Fact]
@@ -189,29 +190,28 @@ public sealed class KeptJobTests : JobTestsBase
     {
         PutAdHoc("ad000001");
         var (jobs, _, _) = Quiet();
+        jobs.SiblingsOf = job => job.Command.Contains("shared", StringComparison.Ordinal) ? ["C:/clones/Lib"] : [];
         var kept = HandKept(jobs, Sleep(60), target: Verbs.SessionTarget("ad000001"));
         await Until(kept, j => j.State == JobState.Running);
         _state.PutJob(Row(kept) with { Flight = "TIA1" });
-        var plain = HandPlain(jobs, Sleep(62));
+        var plain = HandPlain(jobs, Sleep(62) + "; echo shared");
         await Until(plain, j => j.State == JobState.Running);
-        var bench = Hand(jobs, [Verbs.AloneArg], Sleep(63));
-        // A kept job queued for real behind the benchmark, also owned by the session.
-        var queuedAfterBench = HandKept(jobs, Sleep(64), target: Verbs.SessionTarget("ad000001"));
-        Row(queuedAfterBench).State.ShouldBe(JobState.Queued);
+        // A kept job of the same session, held in the queue by the sibling hold behind the plain job.
+        var queuedKept = HandKept(jobs, Sleep(64) + "; echo shared", target: Verbs.SessionTarget("ad000001"));
+        Row(queuedKept).State.ShouldBe(JobState.Queued);
 
         jobs.CancelOwnedBy(["ad000001"], "session stop").ShouldBe(0);
         jobs.CancelFor("TIA1", ["ad000001"], "landing").ShouldBe(0);
         jobs.CancelRunningFor("TIA1", "hold").ShouldBe(0);
         jobs.DropQueuedOf(["ad000001"], "replaced").ShouldBe(0);
         Row(kept).State.ShouldBe(JobState.Running);
-        Row(queuedAfterBench).State.ShouldBe(JobState.Queued);
+        Row(queuedKept).State.ShouldBe(JobState.Queued);
 
         // Only its own cancel ends it, and the owner is told as of any job's end.
         jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(kept), Who = "owner" }).Ok.ShouldBeTrue();
         var ended = await Until(kept, j => j.EndedAt is not null);
         ended.State.ShouldBe(JobState.Cancelled);
         ended.Error.ShouldNotBeNull().ShouldContain("cancelled by owner");
-        bench.ShouldNotBeNull();
     }
 
     [Fact]

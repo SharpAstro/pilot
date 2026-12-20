@@ -40,7 +40,7 @@ public sealed partial class PrReviews
                     // read from there); a borrowed one is found again by its branch.
                     state.PutPrReview(review with
                     {
-                        Fixer = null, FixerJob = null, FixerResumedJob = null, FixerClaimsLookedJob = null, FixingConflict = null,
+                        Fixer = null, FixerJob = null, FixerResumedJob = null, FixerClaimsLookedJob = null, FixThreadsSaid = null, FixingConflict = null,
                         FixerDue = true, FixerDueConflict = review.FixingConflict,
                         FixLeftWorktree = review.FixWorktreeBorrowed == true ? null : review.FixWorktree ?? review.FixLeftWorktree,
                         FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null,

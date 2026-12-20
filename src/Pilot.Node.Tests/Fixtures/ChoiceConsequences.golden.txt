@@ -209,7 +209,7 @@ issue-left-open [ForYou]
   (no choice names a verb in its raising call)
 
 job-bench-busy [Ring]
-  say: Tells the job's owner what holds the processor. You see the job start once it is free.
+  say: Tells the benchmark's owner what it waits on (load, kept jobs and their limits). Other jobs run meanwhile; it starts once that ends.
 
 job-idle [ForYou]
   cancel-job: Cancels the running job. It stops at once and the next job in the queue starts.

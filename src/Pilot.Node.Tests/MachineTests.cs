@@ -241,6 +241,22 @@ public sealed class MachineTests
     }
 
     [Fact]
+    public void MachineTheNodesOwnProcessIsPilotsWhileASessionOrJobKeepsItsOwnOwner()
+    {
+        // 10 is the node, 11 a stray child of it under no session or job, 100 a session under the node, 200 a job under it, 210 the job's child; 900 someone else's.
+        var parents = new Dictionary<int, int> { [10] = 1, [11] = 10, [100] = 10, [200] = 10, [210] = 200, [900] = 1 };
+        var owners = MachineSampler.BuildOwners([("se1-x", 100)], [("j7", 200)], 10);
+        var roots = owners.ToDictionary(o => o.Pid, o => o.Owner);
+
+        owners.ShouldContain((MachineSampler.NodeOwner, 10));
+        MachineSampler.OwnerOf(10, parents, roots).ShouldBe(MachineSampler.NodeOwner);
+        MachineSampler.OwnerOf(11, parents, roots).ShouldBe(MachineSampler.NodeOwner);
+        MachineSampler.OwnerOf(100, parents, roots).ShouldBe("se1-x");
+        MachineSampler.OwnerOf(210, parents, roots).ShouldBe("j7");
+        MachineSampler.OwnerOf(900, parents, roots).ShouldBeNull();
+    }
+
+    [Fact]
     public void MachineOwnedCpuSumsEveryOwnedProcessBeyondTheTopFive()
     {
         // A job (200) with eight small children at 5% each of one core's 20 s, a big outsider (900), and an unrelated idle one.

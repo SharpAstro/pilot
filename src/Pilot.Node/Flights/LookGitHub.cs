@@ -310,6 +310,7 @@ internal sealed class LookGitHub(IGitHub inner, PrPollSchedule? schedule = null)
     public Task CommentIssueAsync(string repoPath, int number, string body, CancellationToken cancellationToken) => inner.CommentIssueAsync(repoPath, number, body, cancellationToken);
     public Task<IReadOnlyList<PrComment>> IssueCommentsAsync(string repoPath, int number, CancellationToken cancellationToken) => inner.IssueCommentsAsync(repoPath, number, cancellationToken);
     public Task<IReadOnlyList<PrComment>> PrCommentsAsync(string repoPath, int number, CancellationToken cancellationToken) => inner.PrCommentsAsync(repoPath, number, cancellationToken);
+    public Task<IReadOnlyList<ReviewThread>?> ReviewThreadsAsync(string repoPath, int number, CancellationToken cancellationToken) => inner.ReviewThreadsAsync(repoPath, number, cancellationToken);
     public Task<SubTask> CreateSubIssueAsync(string repoPath, int parent, string title, string? body, CancellationToken cancellationToken) => inner.CreateSubIssueAsync(repoPath, parent, title, body, cancellationToken);
     public Task CloseSubIssueAsync(string repoPath, int number, string comment, CancellationToken cancellationToken) => inner.CloseSubIssueAsync(repoPath, number, comment, cancellationToken);
     public Task<SubTaskItem[]> SubIssuesAsync(string repoPath, int parent, CancellationToken cancellationToken) => inner.SubIssuesAsync(repoPath, parent, cancellationToken);
