@@ -46,13 +46,16 @@ public sealed record NodeRow
     /// </summary>
     public RebootRow? Reboot { get; init; }
 
+    /// <summary>The SSH tunnels this node keeps to the nodes of <c>ssh-nodes.json</c>, each with its state and last error; null with none, and from an older node.</summary>
+    public TunnelRow[]? Tunnels { get; init; }
+
     /// <summary>
     /// Whether <paramref name="next"/> says something the held row does not: the watchtower's context size, median lifetime and
     /// summary move with the clock and are left out, so only a state, start, count, churn or end reason is a change.
     /// </summary>
     public static bool Differs(NodeRow held, NodeRow next) =>
         held.Maintenance != next.Maintenance || held.Autopilot != next.Autopilot || held.AcceptsFleetFlights != next.AcceptsFleetFlights
-        || !SameTexts(held.Labels, next.Labels) || !SameTexts(held.Taints, next.Taints) || held.Account != next.Account || held.CanRunGui != next.CanRunGui || held.GuiReason != next.GuiReason || held.ArchivedFlights != next.ArchivedFlights || held.IdeasRead != next.IdeasRead || !RebootRow.Same(held.Reboot, next.Reboot) || WatchtowerDiffers(held.Watchtower, next.Watchtower);
+        || !SameTexts(held.Labels, next.Labels) || !SameTexts(held.Taints, next.Taints) || held.Account != next.Account || held.CanRunGui != next.CanRunGui || held.GuiReason != next.GuiReason || held.ArchivedFlights != next.ArchivedFlights || held.IdeasRead != next.IdeasRead || !RebootRow.Same(held.Reboot, next.Reboot) || !TunnelRow.Same(held.Tunnels, next.Tunnels) || WatchtowerDiffers(held.Watchtower, next.Watchtower);
 
     // None and an older node's null are the same thing said twice.
     private static bool SameTexts(string[]? held, string[]? next) => (held ?? []).AsSpan().SequenceEqual(next ?? []);

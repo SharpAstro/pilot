@@ -211,6 +211,23 @@ internal sealed record FleetLine
     /// <summary>The role ranges the node runs with (#599), each with its source; empty for a node not heard or an older one.</summary>
     public RoleRangeInfo[] Ranges { get; init => field = value ?? []; } = [];
 
+    /// <summary>The <c>ssh</c> target a node is reached through (<c>me@vm</c>); null for a node reached any other way.</summary>
+    public string? Via { get; init; }
+
+    /// <summary>The loopback address of the SSH forward this node is watched at (<c>127.0.0.1:50123</c>); null when not reached over SSH.</summary>
+    public string? Forward { get; init; }
+
+    /// <summary>Where the row says the node is reached: <c>ssh me@vm</c> for a node over SSH, else <see cref="Where"/>. <see cref="Where"/> stays the key (the forward) that commands and presses are found by.</summary>
+    public string WhereWords => Via is { } target ? $"ssh {target}" : Where;
+
+    /// <summary>The words of a tunnel that is not up, <c>tunnel down since 10:12: Connection refused</c> or <c>no node at the far end since 10:12</c>; null for an up or a starting tunnel and for a node not over SSH.</summary>
+    public static string? TunnelWords(TunnelRow? tunnel) => tunnel switch
+    {
+        { State: TunnelStates.Down } t => $"tunnel down since {t.Since.ToLocalTime():HH:mm}{(t.Error is { Length: > 0 } e ? ": " + e : "")}",
+        { State: TunnelStates.NoNode } t => $"no node at the far end since {t.Since.ToLocalTime():HH:mm}{(t.Error is { Length: > 0 } e ? ": " + e : "")}",
+        _ => null,
+    };
+
     /// <summary>The status as the lines it is drawn on: a last-known one is two (when last heard, then why), so each reads in full; any other is one.</summary>
     public string[] StateLines => LastKnown && State.IndexOf(" (", StringComparison.Ordinal) is > 0 and var cut ? [State[..cut], State[(cut + 1)..]] : [State];
 
@@ -231,9 +248,11 @@ internal sealed record FleetLine
         return $"node http {Mb(row.HttpIn)}/{Mb(row.HttpOut)} MB/h (in/out) · git+gh {children}";
     }
 
-    public static FleetLine From(string where, bool here, bool canCommand, string? announcedAs, NodeSummary summary, DateTimeOffset? now = null)
+    public static FleetLine From(string where, bool here, bool canCommand, string? announcedAs, NodeSummary summary, DateTimeOffset? now = null, SshNode? ssh = null, TunnelRow? tunnel = null)
     {
         var lastKnown = !summary.Connected && summary.Node is not null;
+        // While this window's node says the tunnel is not up, its words stand in for the plain retrying ones.
+        var tunnelWords = ssh is null || summary.Connected ? null : TunnelWords(tunnel);
         var health = summary.Connected ? summary.Node?.Watchtower : null;
         string Counted(string none, params (int N, string Word)[] counts) =>
             counts.Where(c => c.N > 0).Select(c => $"{c.N} {c.Word}").ToArray() is { Length: > 0 } parts ? string.Join(" · ", parts) : none;
@@ -242,10 +261,13 @@ internal sealed record FleetLine
             Where = where,
             Here = here,
             CanCommand = canCommand,
-            Machine = summary.Node is { } node ? (node.MachinePrefix.Length > 0 ? $"{node.MachinePrefix} · {node.MachineName}" : node.MachineName) : announcedAs ?? where,
+            Machine = summary.Node is { } node ? (node.MachinePrefix.Length > 0 ? $"{node.MachinePrefix} · {node.MachineName}" : node.MachineName) : announcedAs ?? ssh?.Name ?? where,
             State = summary.Connected ? "live"
-                : lastKnown ? $"last heard {(summary.DownSince is { } since ? since.ToLocalTime().ToString("HH:mm") : "earlier")} (restarting or unreachable; retrying{(summary.RetryEvery is { } every ? $" every {every.TotalSeconds:0} s" : "")})"
+                : lastKnown ? $"last heard {(summary.DownSince is { } since ? since.ToLocalTime().ToString("HH:mm") : "earlier")} ({tunnelWords ?? $"restarting or unreachable; retrying{(summary.RetryEvery is { } every ? $" every {every.TotalSeconds:0} s" : "")}"})"
+                : tunnelWords is not null ? tunnelWords
                 : summary.Status.StartsWith("waiting", StringComparison.Ordinal) ? "no answer yet: " + summary.Status : summary.Status.Replace($"no node on {where}: ", ""),
+            Via = ssh?.Target,
+            Forward = ssh?.Local,
             LastKnown = lastKnown,
             LastHeard = lastKnown ? summary.DownSince : null,
             Connected = summary.Connected,
@@ -486,6 +508,14 @@ internal sealed class FleetWatch : IAsyncDisposable
         }
     }
 
+    private IReadOnlyList<SshNode> _ssh = [];
+
+    /// <summary>
+    /// Says which watched endpoints are SSH forwards (<c>ssh-nodes.json</c>, PIL672), so their rows read <c>ssh me@vm</c> and take the tunnel's words;
+    /// the nodes themselves are known through <c>Know</c> with <see cref="HeldView.Known"/>.
+    /// </summary>
+    public void KnowSsh(IReadOnlyList<SshNode> ssh) => Volatile.Write(ref _ssh, ssh);
+
     /// <summary>Knows these nodes from now on: <c>host:port</c>, with the name a node announced when it did.</summary>
     public void Know(IEnumerable<(string Endpoint, string? Name)> nodes) => Know(nodes.Select(n => (n.Endpoint, n.Name, (string?)null)));
 
@@ -552,7 +582,9 @@ internal sealed class FleetWatch : IAsyncDisposable
             }
             var isHere = string.Equals(endpoint, hereWhere, StringComparison.OrdinalIgnoreCase);
             var machineName = HeldView.NameOf(summary, machine);
-            lines.Add(FleetLine.From(endpoint, here: isHere, canCommand(endpoint, machineName), name, summary, now) with { HeldName = machineName });
+            var ssh = Volatile.Read(ref _ssh).FirstOrDefault(s => string.Equals(s.Local, endpoint, StringComparison.OrdinalIgnoreCase));
+            var tunnel = ssh is null ? null : here.Node?.Tunnels?.FirstOrDefault(t => string.Equals(t.Name, ssh.Name, StringComparison.OrdinalIgnoreCase));
+            lines.Add(FleetLine.From(endpoint, here: isHere, canCommand(endpoint, machineName), name, summary, now, ssh, tunnel) with { HeldName = machineName });
         }
         // An old entry (no name) whose address no row is reached at may be a node that moved: a row of a name with no grant is told of it.
         var reached = lines.Where(l => l.Connected).Select(l => l.Where).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1005,18 +1037,25 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 buttons.Add(NodeButton(line, "Prepare to reboot", "reboot-ask", "asking…", () => { _confirmingReboot = line.Where; Presses.Changed?.Invoke(); }));
             }
         }
-        var where = line.Here ? $"{line.Where} · this window" : line.CanCommand ? line.Where : line.ConnectAgain is { } again ? $"{line.Where} · {again}" : $"{line.Where} · watch only";
+        var reached = line.WhereWords;
+        var where = line.Here ? $"{reached} · this window" : line.CanCommand ? reached : line.ConnectAgain is { } again ? $"{reached} · {again}" : $"{reached} · watch only";
+        // A node over SSH says its forward on hover, the one place the loopback address shows.
+        var whereWhole = line.Forward is { } forward ? $"{where} (forward {forward})" : where;
         var rings = line.Rings == 0 ? "—" : $"{line.Rings} ringing";
         var cells = new List<Layout.Node>
         {
             Layout.Builder.VStack(
                 Layout.Builder.Text(line.Machine, 15f, line.Connected ? Bright : Dim).Selectable().Whole(line.Machine).RowH(22f),
-                Layout.Builder.Text(where, 11f, Dim).Selectable().Whole(where).RowH(18f),
+                Layout.Builder.Text(where, 11f, Dim).Selectable().Whole(whereWhole).RowH(18f),
                 Layout.Builder.Text(line.TrafficLines is [var http, ..] ? http : "", 11f, Dim).Selectable().RowH(line.TrafficLines.Length > 0 ? 16f : 0f),
                 Layout.Builder.Text(line.TrafficLines is [_, var children, ..] ? children : "", 11f, Dim).Selectable().RowH(line.TrafficLines.Length > 1 ? 16f : 0f),
                 Layout.Builder.Text(line.TrafficLines is [_, _, var commands, ..] ? commands : "", 11f, Dim).Selectable().RowH(line.TrafficLines.Length > 2 ? 16f : 0f),
                 // The gh window has a row of its own, so it neither displaces the commands line nor runs past the column; the whole line is on hover.
-                line.GhShort is { } ghShort && line.GhCalls is { } ghCalls ? Layout.Builder.Text(ghShort, 11f, Dim).Selectable().Whole(ghCalls).RowH(16f) : Layout.Builder.Text("", 11f, Dim).RowH(0f)),
+                line.GhShort is { } ghShort && line.GhCalls is { } ghCalls ? Layout.Builder.Text(ghShort, 11f, Dim).Selectable().Whole(ghCalls).RowH(16f) : Layout.Builder.Text("", 11f, Dim).RowH(0f),
+                // A page too narrow for the account column drops the status with it, and a node that cannot be reached must still say why (a tunnel
+                // that is down, PIL672): the status lines then stand under the node's name, each ending in an ellipsis with the whole on hover.
+                StateUnderName(line, 0),
+                StateUnderName(line, 1)),
             Layout.Builder.VStack(
                 Layout.Builder.Text(line.Account, 13f, line.LastKnown ? Dim : Body).Selectable().Whole(line.Account).RowH(22f),
                 line.Maintenance || line.AutopilotWord is not null || line.WatchtowerMark is not null
@@ -1030,8 +1069,9 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                     : Layout.Builder.Text(line.Connected ? line.Usage : "", 11f, Dim).Selectable().RowH(18f),
                 // An unreachable node's last known usage and its status (when last heard, why) each have a line of their own, so they read in full.
                 Layout.Builder.Text(line.Connected ? "" : line.Usage, 11f, Dim).Selectable().RowH(LastKnownUsageHeight(line)),
-                Layout.Builder.Text(line.Connected ? "" : line.StateLines[0], 11f, Dim).Selectable().RowH(line.Connected ? 0f : 16f),
-                Layout.Builder.Text(line.StateLines.Length > 1 ? line.StateLines[1] : "", 11f, Dim).Selectable().RowH(line.StateLines.Length > 1 ? 16f : 0f),
+                // A long state (a tunnel's error) ends in an ellipsis with the whole on hover.
+                Layout.Builder.Text(line.Connected ? "" : line.StateLines[0], 11f, Dim).Selectable().Whole(line.StateLines[0]).RowH(line.Connected ? 0f : 16f),
+                Layout.Builder.Text(line.StateLines.Length > 1 ? line.StateLines[1] : "", 11f, Dim).Selectable().Whole(line.StateLines.Length > 1 ? line.StateLines[1] : "").RowH(line.StateLines.Length > 1 ? 16f : 0f),
                 // Its own line, so a narrow column clips this one and not the marks above.
                 Layout.Builder.Text(line.Watchtower ?? "", 11f, line.WatchtowerChurning ? Ringing : Dim).Selectable().RowH(16f),
                 // A reboot being made ready says its phase and how far on a line of its own, so it reads in full.
@@ -1057,6 +1097,14 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             .BgFocusHover(RowFocusHoverBg)
             .Clickable(new HitResult.ListItemHit(ListId, index), _ => ListCursor.MoveTo(index));
         return index == Selected ? row.Bg(RowFocusBg) : (index & 1) == 1 ? row.Bg(RowAltBg) : row;
+    }
+
+    // The status line under the node's name, only while the account column that holds it is dropped (see Row).
+    private Layout.Node StateUnderName(FleetLine line, int index)
+    {
+        var shown = !line.Connected && index < line.StateLines.Length && !FitColumns.Any(c => c.Header == "Account and usage");
+        var text = shown ? line.StateLines[index] : "";
+        return Layout.Builder.Text(text, 11f, Dim).Selectable().Whole(text).RowH(shown ? 16f : 0f);
     }
 
     // What the node offers (labels) and refuses (taints) a flight's needs (#255), one line each at the traffic lines' size, under the row across

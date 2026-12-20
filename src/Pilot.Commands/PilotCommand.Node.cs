@@ -7,6 +7,9 @@ namespace Pilot.Commands;
 
 public static partial class PilotCommand
 {
+    /// <summary>What <c>pilot nodes</c> hears the LAN with in place of the real beacon listen: a test's fixed list that opens no socket.</summary>
+    internal static NodeTargets.PeerDiscovery? PeerDiscoveryOverride { get; set; }
+
     /// <summary>A text file's lines, read alongside a writer that still has it open (the log is being appended to).</summary>
     private static async Task<List<string>> ReadLinesAsync(string path, CancellationToken ct)
     {
@@ -51,6 +54,189 @@ public static partial class PilotCommand
                 throw new UsageException(old);
             }
             return await run(client);
+        }
+
+        /// <summary>
+        /// Asks the node behind <paramref name="remote"/> (at <paramref name="target"/>, called <paramref name="name"/>) for a grant, as pilot connect and pilot nodes add
+        /// both do: its person allows it on a card there, and the token is kept under <paramref name="name"/> with <paramref name="target"/> as its address.
+        /// With <paramref name="sshTarget"/> the card's Allow is also said as the ssh line that answers it from here.
+        /// </summary>
+        private async Task<int> AskForGrantAsync(NodeClient remote, string target, string name, string label, string? sshTarget, CancellationToken ct)
+        {
+            var held = new HeldGrants(NodeTargets.TokenFile);
+            string? answerLine = null;
+            var result = await LanAsk.RunAsync(
+                target,
+                async token =>
+                {
+                    var asked = await remote.AskGrantAsync(label, token);
+                    if (asked is not { Success: true, Response: { } ticket })
+                    {
+                        return new LanAskOffer(null, asked.Error);
+                    }
+                    if (sshTarget is not null)
+                    {
+                        // Watching needs no grant: the card the ask rang is found among the node's open cards by the ask id its Allow choice carries.
+                        var snapshot = await SnapshotAsync(remote, token);
+                        if (snapshot.Cards.FirstOrDefault(c => c.State == CardState.Open && c.Choices.Length > 0 && c.Choices[0].Args.Contains(ticket.Id)) is { } card)
+                        {
+                            var allow = card.Choices[0].Label;
+                            answerLine = $"to allow it from here: ssh {sshTarget} pilot answer {card.Id} {(allow.Any(char.IsWhiteSpace) ? $"\"{allow}\"" : allow)}";
+                        }
+                    }
+                    return new LanAskOffer(ticket.Id);
+                },
+                async (id, token) =>
+                {
+                    var read = await remote.GrantTicketAsync(id, token);
+                    var outcome = read.Response?.Outcome switch
+                    {
+                        "accepted" => LanInviteOutcome.Accepted,
+                        "declined" => LanInviteOutcome.Declined,
+                        "withdrawn" => LanInviteOutcome.Withdrawn,
+                        "unknown" => LanInviteOutcome.Unknown,
+                        _ => LanInviteOutcome.Pending,
+                    };
+                    return new LanAskReading(outcome, read.Response?.Token);
+                },
+                held.Named(name),
+                clock,
+                asked: () =>
+                {
+                    output.WriteLine($"asked {target} as {label}: a card rings there for its person to Allow or Deny");
+                    if (answerLine is not null)
+                    {
+                        output.WriteLine(answerLine);
+                    }
+                },
+                cancellationToken: ct);
+            switch (result.Outcome)
+            {
+                case LanAskOutcome.Accepted:
+                    await output.WriteLineAsync($"allowed: commands go to {name} ({target}) with --node {name} (or PILOT_NODE={name}); the grant is kept under that name, wherever it is reached");
+                    return 0;
+                case LanAskOutcome.Declined:
+                    await output.WriteLineAsync($"denied by {target}'s person");
+                    return 1;
+                case LanAskOutcome.Lapsed:
+                    await output.WriteLineAsync($"the ask lapsed on {target}; ask again");
+                    return 1;
+                case LanAskOutcome.Refused:
+                    await output.WriteLineAsync($"refused: {result.Error}");
+                    return 1;
+                default:
+                    await output.WriteLineAsync($"no answer from {target} within 5 minutes; ask again when its person is there");
+                    return 1;
+            }
+        }
+
+        /// <summary>How long <c>nodes add</c> waits for this machine's node to say the tunnel is up.</summary>
+        private static readonly TimeSpan TunnelWait = TimeSpan.FromSeconds(30);
+
+        private async Task<int> NodesAddAsync(string name, string sshTarget, int? remotePort, int? localPort, string? askAs, CancellationToken ct)
+        {
+            if (SshNodeFile.RefusalOf(sshTarget) is { } refusal)
+            {
+                await output.WriteLineAsync($"refused: {refusal}");
+                return 1;
+            }
+            foreach (var port in new[] { remotePort, localPort }.OfType<int>())
+            {
+                if (port is < 1 or > 65535)
+                {
+                    await output.WriteLineAsync($"refused: {port} is not a port");
+                    return 1;
+                }
+            }
+            var file = NodeTargets.SshFile;
+            var entries = file.Read();
+            if (entries.FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)) is { } already)
+            {
+                await output.WriteLineAsync($"refused: {already.Name} is already added (via ssh {already.Target}); pilot nodes remove {already.Name} first");
+                return 1;
+            }
+            if (localPort is { } wanted && entries.FirstOrDefault(e => e.LocalPort == wanted) is { } clash)
+            {
+                await output.WriteLineAsync($"refused: local port {wanted} is the forward of {clash.Name}");
+                return 1;
+            }
+            var local = localPort ?? NodeTargets.FreeLocalPort(entries);
+            if (local is null)
+            {
+                await output.WriteLineAsync("refused: no free loopback port from 47741 up");
+                return 1;
+            }
+            // The tunnel is this machine's node's to keep: without one answering there is nothing to keep it.
+            if (await ThisNodeAsync(ct) is null)
+            {
+                await output.WriteLineAsync($"refused: no node answers on this machine, and the node keeps the tunnel: start it, then pilot nodes add {name} --ssh {sshTarget}");
+                return 1;
+            }
+            var entry = new SshNode(name, sshTarget, remotePort ?? NodeWire.DefaultLanPort, local.Value);
+            file.Update(list =>
+            {
+                list.Add(entry);
+                return true;
+            });
+            // Reads the tunnel's row once a second until it is up, 30 s at most, on the command's clock.
+            var until = clock.GetUtcNow() + TunnelWait;
+            TunnelRow? row = null;
+            while (true)
+            {
+                if (await ThisNodeAsync(ct) is not { } here)
+                {
+                    file.Update(list => list.RemoveAll(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)) > 0);
+                    await output.WriteLineAsync($"refused: the node on this machine stopped answering, and it keeps the tunnel; {name} is not added");
+                    return 1;
+                }
+                row = here.Tunnels?.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (row is { State: TunnelStates.Up } || clock.GetUtcNow() >= until)
+                {
+                    break;
+                }
+                await Task.Delay(TimeSpan.FromSeconds(1), clock, ct);
+            }
+            if (row is not { State: TunnelStates.Up })
+            {
+                var why = row is null ? "the node did not say the tunnel's state" : $"tunnel {row.State}{(row.Error is { Length: > 0 } error ? ": " + error : "")}";
+                await output.WriteLineAsync($"the tunnel to {sshTarget} is not up after {TunnelWait.TotalSeconds:0} s ({why}); the entry is kept; once a node that keeps tunnels (the one started at logon) runs here it keeps trying; pilot nodes remove {name} drops it");
+                return 1;
+            }
+            var forward = entry.Local;
+            var far = await NodeTargets.InfoAsync(forward, TimeSpan.FromSeconds(5), ct);
+            var given = far is null ? null : far.MachinePrefix is { Length: > 0 } prefix ? prefix : far.MachineName;
+            if (given is null || !string.Equals(given, name, StringComparison.OrdinalIgnoreCase))
+            {
+                file.Update(list => list.RemoveAll(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)) > 0);
+                await output.WriteLineAsync(given is null
+                    ? $"refused: no node answered through {forward}; {name} is not added"
+                    : $"refused: the node behind ssh {sshTarget} is called {given}, not {name}; {name} is not added (pilot nodes add {given} --ssh {sshTarget})");
+                return 1;
+            }
+            await output.WriteLineAsync($"{name} added: ssh {sshTarget}, forward {forward}");
+            var label = askAs ?? $"{Environment.UserName}@{Environment.MachineName}".ToLowerInvariant();
+            using var remote = NodeClient.Remote(forward);
+            return await AskForGrantAsync(remote, forward, name, label, sshTarget, ct);
+        }
+
+        private async Task<int> NodesRemoveAsync(string name)
+        {
+            var file = NodeTargets.SshFile;
+            var removed = false;
+            file.Update(list =>
+            {
+                removed = list.RemoveAll(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)) > 0;
+                return removed;
+            });
+            if (!removed)
+            {
+                var names = file.Read().Select(e => e.Name).ToArray();
+                await output.WriteLineAsync($"refused: {name} was not added over SSH; {(names.Length == 0 ? "none is" : "those are: " + string.Join(", ", names))}");
+                return 1;
+            }
+            var forgot = NodeTargets.Forget(name);
+            await output.WriteLineAsync($"removed {name}: the node ends its tunnel; {(forgot ? "the grant held under that name is forgotten" : "no grant was held under that name")}");
+            return 0;
         }
 
         /// <summary>Makes the update, node, nodes, connect, grants, settings and logs: this node and the LAN.</summary>
@@ -130,13 +316,18 @@ public static partial class PilotCommand
             var nodeCommand = new Command("node", "This machine's pilot node") { Subcommands = { nodeRestart, reboot, maintenance, liftLimit, allowInvestigations, label, taint } };
 
             // the LAN: find nodes, ask one for control, and see or take back what this node has granted
-            var nodes = new Command("nodes", "The pilot nodes announcing themselves on the LAN");
-            nodes.SetAction(async (_, ct) =>
+            var nodes = new Command("nodes", "The pilot nodes on the LAN and over SSH (nodes add <name> --ssh <target> adds one that is not on the LAN, nodes remove <name> drops it)");
+            nodes.SetAction(async (parse, ct) =>
             {
-                var peers = await NodeTargets.DiscoverAsync(TimeSpan.FromSeconds(3), ct);
+                hereSocket = parse.GetValue(socket);
+                var peers = PeerDiscoveryOverride is { } heard
+                    ? await heard(TimeSpan.FromSeconds(3), ct, null)
+                    : await NodeTargets.DiscoverAsync(TimeSpan.FromSeconds(3), ct);
+                var sshNodes = NodeTargets.SshFile.Read();
                 // This node, when discovery does not hear itself (no --lan): its own socket says what it is.
                 var heardItself = peers.Any(peer => peer.Properties.TryGetValue("machine", out var machine) && string.Equals(machine, Environment.MachineName, StringComparison.OrdinalIgnoreCase));
-                if (!heardItself && await ThisNodeAsync(ct) is { } mine)
+                var mine = !heardItself || sshNodes.Count > 0 ? await ThisNodeAsync(ct) : null;
+                if (!heardItself && mine is not null)
                 {
                     await output.WriteLineAsync($"this machine  {mine.MachinePrefix}  ({mine.MachineName})");
                     await output.WriteLineAsync("  " + NodeTargets.WatchtowerLine(mine.Watchtower, DateTimeOffset.UtcNow));
@@ -148,7 +339,6 @@ public static partial class PilotCommand
                 else if (peers.Count == 0)
                 {
                     await output.WriteLineAsync("no pilot node announced itself on the LAN within 3 s (a node announces with pilot-node --lan)");
-                    return 0;
                 }
                 foreach (var peer in peers)
                 {
@@ -166,8 +356,43 @@ public static partial class PilotCommand
                         await output.WriteLineAsync("  " + line);
                     }
                 }
+                // The nodes reached over SSH, each through the forward this machine's node keeps: its tunnel's state, then what the node says of itself.
+                foreach (var ssh in sshNodes)
+                {
+                    var row = mine?.Tunnels?.FirstOrDefault(t => string.Equals(t.Name, ssh.Name, StringComparison.OrdinalIgnoreCase));
+                    var tunnel = row is null
+                        ? (mine is null ? "tunnel not kept (no node answers on this machine to keep it)"
+                            : mine.Tunnels is null ? "tunnel not kept (the node answering here keeps no tunnels: it is local-only or older; the node started at logon keeps them)"
+                            : "tunnel not yet kept (this machine's node has not taken up the entry)")
+                        : $"tunnel {row.State} since {row.Since.ToLocalTime():HH:mm}{(row.State != TunnelStates.Up && row.Error is { Length: > 0 } why ? ": " + why : "")}";
+                    await output.WriteLineAsync($"{ssh.Name}  via ssh {ssh.Target} ({ssh.Local})  {tunnel}");
+                    var info = await NodeTargets.InfoAsync(ssh.Local, TimeSpan.FromSeconds(2), ct);
+                    await output.WriteLineAsync("  " + (info is null ? "watchtower: not reached (the node did not answer)" : NodeTargets.WatchtowerLine(info.Watchtower, DateTimeOffset.UtcNow)));
+                    foreach (var line in NodeTargets.LabelLines(info))
+                    {
+                        await output.WriteLineAsync("  " + line);
+                    }
+                }
                 return 0;
             });
+
+            var addName = Arg("name", "The node's machine name, as pilot nodes and --node call it");
+            var addSsh = new Option<string>("--ssh") { Description = "What ssh is given: user@host, or a host name from your ssh config", Required = true };
+            var addRemotePort = new Option<int?>("--remote-port") { Description = "The port the node serves its LAN API on over there (default 47731)" };
+            var addLocalPort = new Option<int?>("--local-port") { Description = "The loopback port here the forward listens on (default: the first free one from 47741)" };
+            var addAs = new Option<string?>("--as") { Description = "Who to ask as, as its card and every command will say; else user@machine" };
+            var nodesAdd = new Command("add", "Add a node reached over SSH: this machine's node keeps an ssh port forward to it, and it is asked for a grant as pilot connect does")
+                { Arguments = { addName }, Options = { addSsh, addRemotePort, addLocalPort, addAs } };
+            nodesAdd.SetAction((p, ct) =>
+            {
+                hereSocket = p.GetValue(socket);
+                return NodesAddAsync(p.GetRequiredValue(addName), p.GetRequiredValue(addSsh), p.GetValue(addRemotePort), p.GetValue(addLocalPort), p.GetValue(addAs), ct);
+            });
+            var removeName = Arg("name", "The node's name, from pilot nodes");
+            var nodesRemove = new Command("remove", "Drop a node added over SSH: its tunnel ends and the grant held for it is forgotten") { Arguments = { removeName } };
+            nodesRemove.SetAction((p, _) => NodesRemoveAsync(p.GetRequiredValue(removeName)));
+            nodes.Subcommands.Add(nodesAdd);
+            nodes.Subcommands.Add(nodesRemove);
 
             var endpoint = Arg("node", "The node, host:port");
             var askAs = new Option<string?>("--as") { Description = "Who to ask as, as its card and every command will say; else user@machine" };
@@ -192,48 +417,7 @@ public static partial class PilotCommand
                         return 1;
                     }
                     var label = p.GetValue(askAs) ?? $"{Environment.UserName}@{Environment.MachineName}".ToLowerInvariant();
-                    var result = await LanAsk.RunAsync(
-                        target,
-                        async token =>
-                        {
-                            var asked = await remote.AskGrantAsync(label, token);
-                            return asked is { Success: true, Response: { } ticket } ? new LanAskOffer(ticket.Id) : new LanAskOffer(null, asked.Error);
-                        },
-                        async (id, token) =>
-                        {
-                            var read = await remote.GrantTicketAsync(id, token);
-                            var outcome = read.Response?.Outcome switch
-                            {
-                                "accepted" => LanInviteOutcome.Accepted,
-                                "declined" => LanInviteOutcome.Declined,
-                                "withdrawn" => LanInviteOutcome.Withdrawn,
-                                "unknown" => LanInviteOutcome.Unknown,
-                                _ => LanInviteOutcome.Pending,
-                            };
-                            return new LanAskReading(outcome, read.Response?.Token);
-                        },
-                        held.Named(name),
-                        clock,
-                        asked: () => output.WriteLine($"asked {target} as {label}: a card rings there for its person to Allow or Deny"),
-                        cancellationToken: ct);
-                    switch (result.Outcome)
-                    {
-                        case LanAskOutcome.Accepted:
-                            await output.WriteLineAsync($"allowed: commands go to {name} ({target}) with --node {name} (or PILOT_NODE={name}); the grant is kept under that name, wherever it is reached");
-                            return 0;
-                        case LanAskOutcome.Declined:
-                            await output.WriteLineAsync($"denied by {target}'s person");
-                            return 1;
-                        case LanAskOutcome.Lapsed:
-                            await output.WriteLineAsync($"the ask lapsed on {target}; ask again");
-                            return 1;
-                        case LanAskOutcome.Refused:
-                            await output.WriteLineAsync($"refused: {result.Error}");
-                            return 1;
-                        default:
-                            await output.WriteLineAsync($"no answer from {target} within 5 minutes; ask again when its person is there");
-                            return 1;
-                    }
+                    return await AskForGrantAsync(remote, target, name, label, sshTarget: null, ct);
                 });
 
             var grants = Action(new Command("grants", "The control this node has granted to machines on the LAN"), async (_, client, ct) =>

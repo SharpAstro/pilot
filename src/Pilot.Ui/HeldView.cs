@@ -26,10 +26,20 @@ internal sealed class HeldView(IReadOnlyList<HeldGrant> entries)
     /// The nodes to watch: every held entry at its hint, except one whose name the LAN announces at another address (that node moved, and is
     /// watched where it is now), and every node heard on the LAN with its machine name.
     /// </summary>
-    internal static IEnumerable<(string Endpoint, string? Name, string? Machine)> Known(IReadOnlyList<HeldGrant> entries, IReadOnlyList<LanNode> lan) =>
-        entries.Where(e => e.Address.Length > 0 && !lan.Any(n => Same(n.Machine, e.Name) && !Same(n.Endpoint, e.Address)))
+    /// <remarks>
+    /// An <paramref name="ssh"/> entry (a node reached over an SSH forward, PIL672) is watched at its forward under its name, as a LAN node is,
+    /// without a grant. A held grant of the same name is not watched a second time at its hint: the forward wins, unless the LAN announces that node
+    /// now (the same order <c>HeldTokenFleet</c> uses), in which case the LAN's address is the one watched and the forward is left out.
+    /// </remarks>
+    internal static IEnumerable<(string Endpoint, string? Name, string? Machine)> Known(IReadOnlyList<HeldGrant> entries, IReadOnlyList<LanNode> lan, IReadOnlyList<SshNode>? ssh = null)
+    {
+        ssh ??= [];
+        var forwards = ssh.Where(s => !lan.Any(n => Same(n.Machine, s.Name))).ToList();
+        return entries.Where(e => e.Address.Length > 0 && !lan.Any(n => Same(n.Machine, e.Name) && !Same(n.Endpoint, e.Address)) && !forwards.Any(s => Same(s.Name, e.Name)))
             .Select(e => (e.Address, (string?)null, e.Name))
+            .Concat(forwards.Select(s => (s.Local, (string?)null, (string?)s.Name)))
             .Concat(lan.Select(n => (n.Endpoint, (string?)n.Name, n.Machine)));
+    }
 
     public bool Holds(string where, string? name) => Find(where, name) is not null;
 

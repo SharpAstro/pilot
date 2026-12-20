@@ -110,6 +110,9 @@ public sealed record NodeInfo
 
     /// <summary>The node's GC figures as of its last collection: pinned object heap, LOH and their free space, committed (#794). Optional, so older nodes and clients ignore it.</summary>
     public NodeHeapRow? Heap { get; init; }
+
+    /// <summary>The SSH tunnels this node keeps to the nodes of <c>ssh-nodes.json</c>, each with its state and last error; null with none and from an older node. Optional, so older nodes and clients ignore it.</summary>
+    public TunnelRow[]? Tunnels { get; init; }
 }
 
 /// <summary>A role's effective range on a node (<c>sonnet-high..opus-medium</c>) and where it comes from (<see cref="SettingSources"/>).</summary>

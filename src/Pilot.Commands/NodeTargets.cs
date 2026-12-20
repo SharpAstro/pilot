@@ -23,6 +23,33 @@ public static class NodeTargets
         ? file
         : Path.Combine(NodeSocket.DefaultDataFolder, "client-grants.json");
 
+    /// <summary>The nodes added over SSH (<c>ssh-nodes.json</c> in this user's data folder, or <c>PILOT_SSH_NODES</c>, a test's own).</summary>
+    public static SshNodeFile SshFile => SshNodeFile.In(NodeSocket.DefaultDataFolder);
+
+    /// <summary>The first loopback port from 47741 up that no entry of <paramref name="used"/> forwards on and that binds now; null when none does within 200 ports.</summary>
+    public static int? FreeLocalPort(IReadOnlyList<SshNode> used)
+    {
+        for (var port = 47741; port < 47741 + 200; port++)
+        {
+            if (used.Any(e => e.LocalPort == port))
+            {
+                continue;
+            }
+            try
+            {
+                var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
+                probe.Start();
+                probe.Stop();
+                return port;
+            }
+            catch (System.Net.Sockets.SocketException)
+            {
+                // Taken by another program: the next one.
+            }
+        }
+        return null;
+    }
+
     /// <summary>
     /// The node <paramref name="node"/> (or <c>PILOT_NODE</c>) names on the LAN, else this machine's on <paramref name="socket"/>.
     /// <paramref name="here"/> is a name <see cref="ResolveAsync"/> found to be this machine's: its socket, whatever <c>PILOT_NODE</c> says.
@@ -51,7 +78,7 @@ public static class NodeTargets
     /// SE1's node without a word, and a flight meant for DE1 was checked on SE1's disk.
     /// </summary>
     public static async Task<(string? Node, bool Here, string? Why)> ResolveAsync(string? node, CancellationToken cancellationToken,
-        TimeSpan? listen = null, TimeProvider? time = null, PeerDiscovery? discover = null)
+        TimeSpan? listen = null, TimeProvider? time = null, PeerDiscovery? discover = null, SshNodeFile? ssh = null)
     {
         var window = listen ?? DefaultListen;
         discover ??= (w, ct, enough) => DiscoverAsync(w, ct, enough, time);
@@ -64,6 +91,11 @@ public static class NodeTargets
         if (string.Equals(target, Environment.MachineName, StringComparison.OrdinalIgnoreCase))
         {
             return (null, true, null);
+        }
+        // A node added over SSH is at its forward on this machine's loopback: no LAN listen.
+        if ((ssh ?? SshFile).Read().FirstOrDefault(e => string.Equals(e.Name, target, StringComparison.OrdinalIgnoreCase)) is { } forwarded)
+        {
+            return (forwarded.Local, false, null);
         }
         // A name this user holds a grant under finds that grant: the node is reached at the address it announces now (its beacon's
         // machine property), else at the hint it last answered at.

@@ -2457,6 +2457,43 @@ grants stay this machine's, and so does answering or revoking a grant. Tokens ar
 `LanGrants`); over plain HTTP one can be read off the wire, so this closes "anyone who can reach the port", not a
 hostile network.
 
+**lan-loopback** (setting, or `pilot-node --lan --lan-loopback`; off by default, shown only while `lan` is on) makes the node
+listen on `lan-port` on this machine's loopback only (127.0.0.1 and ::1, never every address) and announce nothing: no
+beacon, no firewall rule, and `pilot-node setup` makes none. It is for a node reached over SSH, as on a cloud VM, so
+watching is then for whoever can log in to the machine. A command over the forward still arrives on loopback TCP, which
+the node treats as remote, so it still needs a grant. It is the far side of `pilot nodes add --ssh` (below). A change
+takes the restart `lan-port` takes.
+
+### Nodes over SSH
+
+A node on a machine that is not on the LAN, such as a cloud VM, is reached through an SSH port forward.
+
+1. **On the far machine** (the VM), `pilot settings set lan on` and `pilot settings set lan-loopback on`, then restart its node.
+   It then serves on its own loopback only and announces nothing.
+2. **On this machine**, `pilot nodes add VM1 --ssh me@vm`. `me@vm` is what `ssh` is given: `user@host`, or a host alias of your
+   own ssh config. The name is the machine name the far node reports; a different one is refused.
+3. **What this machine's node then keeps** (entries live in `<data>/ssh-nodes.json`, which `nodes add` and `nodes remove` edit):
+   an `ssh -N -L` from a loopback port here to the far node's loopback port, with `BatchMode=yes`, `ExitOnForwardFailure=yes` and
+   a keep-alive. When ssh exits the node starts it again after a growing back-off, which starts over once a tunnel has stayed up
+   for a while; when the machine wakes from sleep it ends and restarts every tunnel at once, as the old connection is dead
+   even when ssh has not noticed; and it probes the far node through the forward, so a tunnel that is up but has no node at the
+   far end says so. Each tunnel's state, since when and last error is on the node's row (`NodeRow.Tunnels`) and in `pilot nodes`.
+4. **Allow the grant.** `nodes add` asks the far node for a grant through the forward as `pilot connect` does, and prints the
+   line that answers the card from here, `ssh me@vm pilot answer <card> <Allow choice>`; run it (or Allow the card on the far
+   node). Until then the node is watched, as any node is, but not commanded.
+
+`ssh` itself is yours: it needs a **key or an agent** (BatchMode asks no password), and the **host key accepted once by hand**
+(run `ssh me@vm` once). A failure says ssh's own line with what to do for a known one.
+
+Seeing it: the Fleet page of the GUI and the TUI watches such a node as it watches a LAN node, before and after its grant. Its
+row says `ssh me@vm` where a LAN node says `host:port`, with the forward (`127.0.0.1:<port>`) on hover. While this machine's node
+says the tunnel is not up, the node shows unreachable with the tunnel's words in its status line, `tunnel down since 10:12: <ssh's
+error>` or `no node at the far end since 10:12`, a long error ending in an ellipsis with the whole on hover; it reads live again
+once the tunnel is back. An up tunnel adds no words.
+
+The far node does **not** see this machine as a peer: there is no reverse tunnel, so a node over SSH is watched and commanded
+from here and never the other way round.
+
 **WSL2:** LAN discovery does not cross WSL2's default NAT networking. A node running inside WSL2 is not seen by
 `pilot nodes` from Windows or the LAN, because the beacon does not leave the WSL2 virtual network. Reach such a node by
 its address instead: the WSL2 address (`ip addr` inside WSL2, usually `172.x.x.x`), as `pilot connect <wsl-ip>:47731`

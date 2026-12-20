@@ -94,6 +94,7 @@ internal sealed class NodeHarness : IAsyncDisposable
     /// <param name="retainedDeltas">How many deltas the node holds for a resuming client.</param>
     /// <param name="holdFirstListing">Keeps the session tracker's first poll waiting until the test releases it.</param>
     /// <param name="lanPort">Listens on the LAN too, on this port, announcing nothing, and on loopback only (no firewall prompt): a client on loopback stands in for one on another machine.</param>
+    /// <param name="lanAnnounce">Asks for LAN discovery too; with the loopback-only bind of <paramref name="lanPort"/> the node must still register none (a test of that).</param>
     /// <param name="localOnly">Starts the node local-only, as <c>--local-only</c> does, whatever <paramref name="lanPort"/> asks for.</param>
     /// <param name="folder">A folder to start on (a disposed node's, to start its successor on the same socket path and data); default a new temp one.</param>
     /// <param name="machine">The node's machine prefix (two harness nodes of one fleet need two); default the one this machine has.</param>
@@ -101,7 +102,7 @@ internal sealed class NodeHarness : IAsyncDisposable
     /// <param name="journal">The node's store in place of its files in the data folder: one the test can make fail.</param>
     /// <param name="git">The git the node runs in place of git itself: the in-memory model for a test that is about what the node decides (#952).</param>
     /// <param name="jobLauncher">What starts the node's jobs in place of real shells: an in-memory <c>FakeJobLauncher</c> (#933).</param>
-    public static async Task<NodeHarness> StartAsync(CancellationToken cancellationToken, int retainedDeltas = NodeState.DefaultRetainedDeltas, bool holdFirstListing = false, bool watchtower = false, int? lanPort = null, bool localOnly = false, string? folder = null, NodeTraffic? traffic = null, string? machine = null, INodeJournal? journal = null, Pilot.Node.Flights.IJobLauncher? jobLauncher = null, Pilot.Node.Flights.IGit? git = null, Pilot.Node.Flights.JobPriority? jobPriority = null, int? olderWire = null, IReadOnlyList<string>? repoRoots = null, NodeSettings? saved = null, JobLimit? maxJobs = null)
+    public static async Task<NodeHarness> StartAsync(CancellationToken cancellationToken, int retainedDeltas = NodeState.DefaultRetainedDeltas, bool holdFirstListing = false, bool watchtower = false, int? lanPort = null, bool localOnly = false, string? folder = null, NodeTraffic? traffic = null, string? machine = null, INodeJournal? journal = null, Pilot.Node.Flights.IJobLauncher? jobLauncher = null, Pilot.Node.Flights.IGit? git = null, Pilot.Node.Flights.JobPriority? jobPriority = null, int? olderWire = null, IReadOnlyList<string>? repoRoots = null, NodeSettings? saved = null, JobLimit? maxJobs = null, ITunnelLauncher? tunnelLauncher = null, TunnelProbe? tunnelProbe = null, bool lanAnnounce = false)
     {
         // Short: a socket path must fit in 107 bytes, and the temp folder on Windows is already long.
         // An existing folder is a restart: the node starts on the data an earlier one left (see StopKeepingFolderAsync).
@@ -114,7 +115,7 @@ internal sealed class NodeHarness : IAsyncDisposable
         // The test starting the node, whose every request the node serves on Kestrel's threads, which carry no test: see OwnerFilter.
         var owner = TestEnvironment.CurrentTest();
         var options = new NodeOptions(Path.Combine(folder, NodeSocket.DefaultFileName), Path.Combine(folder, "data"), retainedDeltas, MachinePrefix: machine, Watchtower: watchtower,
-            Lan: lanPort is not null, LanPort: lanPort ?? NodeWire.DefaultLanPort, LanAnnounce: false, LocalOnly: localOnly, LanLoopbackOnly: lanPort is not null, MachineSampling: false, JobPriority: jobPriority ?? Pilot.Node.Flights.JobPriority.BelowNormal,
+            Lan: lanPort is not null, LanPort: lanPort ?? NodeWire.DefaultLanPort, LanAnnounce: lanAnnounce, LocalOnly: localOnly, LanLoopbackOnly: lanPort is not null, MachineSampling: false, JobPriority: jobPriority ?? Pilot.Node.Flights.JobPriority.BelowNormal,
             RepoRootsGiven: repoRoots, Saved: saved, MaxJobs: maxJobs);
         if (!NodeSocket.TryValidate(options.SocketPath, out var tooLong))
         {
@@ -193,6 +194,19 @@ internal sealed class NodeHarness : IAsyncDisposable
                 if (jobLauncher is not null)
                 {
                     builder.Services.AddSingleton(jobLauncher);
+                }
+                // Nor starts ssh: a test node keeps SSH tunnels only when its test gives a launcher (and a probe, else it asks through the forward).
+                if (tunnelLauncher is not null)
+                {
+                    builder.Services.AddSingleton(tunnelLauncher);
+                    if (tunnelProbe is not null)
+                    {
+                        builder.Services.AddSingleton(tunnelProbe);
+                    }
+                }
+                else
+                {
+                    builder.Services.AddSingleton(new NoSshTunnels());
                 }
                 if (owner is not null)
                 {

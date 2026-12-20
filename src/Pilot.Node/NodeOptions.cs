@@ -22,7 +22,7 @@ namespace Pilot.Node;
 /// <param name="LocalOnly">Whether the node was started to bind nothing but its socket, whatever the settings say about the LAN.</param>
 /// <param name="HooksPort">The loopback TCP port it serves Claude Code's HTTP hooks on (#1811), behind a bearer token; 0 serves none (a test node). A port another program holds is skipped, said in the log.</param>
 /// <param name="McpPort">The loopback TCP port it serves pilot's MCP server on over HTTP (#1385); 0 serves none (a test node). A port another program holds is skipped, said in the log, and the sessions stay on stdio.</param>
-/// <param name="LanLoopbackOnly">For tests: the LAN port binds on loopback only, which stands in for the LAN, and a loopback listener never asks the firewall.</param>
+/// <param name="LanLoopbackOnly">The LAN port binds on loopback only and nothing is announced (the <c>lan-loopback</c> setting of a node reached over SSH; tests use it too, where loopback stands in for the LAN): a loopback listener never asks the firewall.</param>
 public sealed record NodeOptions(
     string SocketPath, string DataFolder, int RetainedDeltas = NodeState.DefaultRetainedDeltas, string? MachinePrefix = null, bool Watchtower = true, string? WatchtowerFolderGiven = null,
     bool Lan = false, int LanPort = NodeWire.DefaultLanPort, bool LanAnnounce = true, JobLimit? MaxJobs = null, double JobMemoryGigabytes = 0, Pilot.Node.Flights.JobPriority JobPriority = Pilot.Node.Flights.JobPriority.BelowNormal,

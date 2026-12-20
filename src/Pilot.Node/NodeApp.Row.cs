@@ -20,6 +20,7 @@ public static partial class NodeApp
             ArchivedFlights = state.ArchivedFlightCount(), IdeasRead = state.IdeasRead,
             Watchtower = services.GetRequiredService<Watchtower>().Health(),
             Reboot = services.GetRequiredService<RebootPrep>().Row(),
+            Tunnels = services.GetService<SshTunnels>()?.Rows(),
         };
     }
 }

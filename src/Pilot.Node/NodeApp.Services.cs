@@ -281,8 +281,23 @@ public static partial class NodeApp
                 ? grants
                 : Path.Combine(options.DataFolder, "client-grants.json"),
                 // Where each held node announces itself now, when this node runs LAN discovery; else the last address it answered at.
-                services.GetService<LAN.Lib.LanDiscovery>() is { } lan ? () => lan.PeersOf(NodeWire.LanService) : null),
+                services.GetService<LAN.Lib.LanDiscovery>() is { } lan ? () => lan.PeersOf(NodeWire.LanService) : null,
+                ssh: SshNodeFile.In(options.DataFolder)),
             services.GetRequiredService<PeerPresence>()));
+        // The SSH forwards to the nodes of ssh-nodes.json (PIL672): none in a local-only node, and a test node only when its test gives a launcher.
+        if (!options.LocalOnly)
+        {
+            builder.Services.AddSingleton(services => new SshTunnels(SshNodeFile.In(options.DataFolder),
+                services.GetService<ITunnelLauncher>() ?? new SshLauncher(), services.GetService<TunnelProbe>() ?? SshTunnels.AskNodeAsync,
+                services.GetRequiredService<TimeProvider>(), Path.Combine(options.DataFolder, "ssh-tunnels.pids.json"), services.GetService<IWakeSignal>() ?? new NetworkWake(),
+                line => services.GetRequiredService<RollingLog>().Write(line))
+            {
+                Changed = () => services.GetService<NodeRowPublisher>()?.Tick(),
+                // A test node registers NoSshTunnels unless its test gives a launcher: it never starts ssh.
+                Enabled = services.GetService<NoSshTunnels>() is null,
+            });
+            builder.Services.AddHostedService(services => services.GetRequiredService<SshTunnels>());
+        }
         builder.Services.AddHostedService(services => new PeerProbe(services.GetRequiredService<PresenceFleet>(), services.GetRequiredService<TimeProvider>(), new NetworkWake(), line => services.GetRequiredService<RollingLog>().Write(line)));
         builder.Services.AddSingleton(services => new FleetCopy(FleetCopy.FileIn(options.DataFolder), services.GetRequiredService<TimeProvider>()) { Error = services.GetRequiredService<LogWriter>() });
         builder.Services.AddHostedService(services => new FleetCopyWatch(services.GetRequiredService<FlightCommander>(), services.GetRequiredService<TimeProvider>()) { Error = services.GetRequiredService<LogWriter>() });
@@ -430,7 +445,7 @@ public static partial class NodeApp
         builder.Services.AddSingleton<Autopilot>();
         builder.Services.AddSingleton<NodeCommands>();
         builder.Services.AddSingleton<NodeLan>();
-        if (options.Lan && options.LanAnnounce)
+        if (options.Lan && options.LanAnnounce && !options.LanLoopbackOnly)
         {
             NetworkBinds.Check("the node's LAN discovery (UDP, every interface) with LanAnnounce on");
             builder.Services.AddLanDiscovery(lan =>
