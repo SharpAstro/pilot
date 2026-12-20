@@ -863,6 +863,18 @@ public static class Verbs
     public const string Maintenance = "maintenance";
 
     /// <summary>
+    /// <c>label-node node key=value|key-…</c> (#255): sets and removes the node's labels (<c>gpu=rtx4090</c>, <c>data/star-removal=C:/temp/e2</c>), in force
+    /// at once and kept in its settings file. The person's alone; a LAN grant takes it, so a peer is labelled from any machine.
+    /// </summary>
+    public const string LabelNode = "label-node";
+
+    /// <summary>
+    /// <c>taint-node node key[=value]:NoSchedule|key-…</c> (#255): sets and removes the node's taints (<c>gpu-training=true:NoSchedule</c>), in force at
+    /// once; a taint keeps away every flight that does not need its key. The person's alone; a LAN grant takes it.
+    /// </summary>
+    public const string TaintNode = "taint-node";
+
+    /// <summary>
     /// <c>set node &lt;key&gt; [value…]</c>: saves a setting in the node's settings file (no value, or <c>default</c>, takes
     /// it out); the node restarts to run with it at once; jobs carry on under the next node. This machine only.
     /// </summary>

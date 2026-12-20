@@ -224,6 +224,8 @@ public static partial class NodeApp
                 SocketPath = options.SocketPath,
                 Stream = state.Stream,
                 Maintenance = models.Maintenance,
+                Labels = NodeLabels.Say(models.Labels),
+                Taints = NodeLabels.Say(models.Taints),
                 Reboot = reboot.Headline,
                 RebootRequest = reboot.Row(),
                 Autopilot = models.Autopilot,
@@ -457,7 +459,8 @@ public static partial class NodeApp
 
             // From the LAN, under its grant: named by it, so it can pass for nobody here (the watchtower least), and never
             // handing out or taking away grants, nor changing the node's settings or setup, which this machine's person does:
-            // but for maintenance, which the Fleet row menu puts a node in or out of from anywhere.
+            // but for maintenance, which the Fleet row menu puts a node in or out of from anywhere; label-node and taint-node (#255) are not
+            // on this list, so a person labels a peer from any machine under its grant.
             if (context.Items[NodeLan.GrantLabelKey] is string grant)
             {
                 if (command.Verb is Verbs.AnswerGrant or Verbs.RevokeGrant or Verbs.Set or Verbs.Setup or Verbs.SetupRepo && !MaintenanceSwitch(command))
