@@ -111,7 +111,7 @@ public sealed class JobRetentionSweep(NodeState state, TimeProvider time) : Back
         }
         foreach (var flight in state.Flights())
         {
-            Add(flight.ReviewerJob);
+            Add(flight.Review?.ReviewerJob);
         }
         foreach (var review in state.PrReviews())
         {
