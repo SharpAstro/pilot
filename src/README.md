@@ -1645,6 +1645,8 @@ yields instead (its step says `other jobs run meanwhile`, and the jobs behind it
 busy, when a running kept job is among what it waits for, or when no ordinary job runs and the CPU is still busy: holding
 the queue then drains nothing. A paused job counts for none of this. While a bench runs, `resume-job` of any other job
 is refused (`benchmark <id> runs alone: resume job <id> once it ends`), since nothing may thaw beside its measurement.
+A bench still queued after 30 minutes (`BenchQuietWait`) rings its owner once (`job-bench-busy`) with what it waits on: outside load,
+the busiest processes, and kept jobs by id with how long each may run. Jobs behind it run meanwhile, and cancelling the bench is the owner's choice.
 
 `pilot bench <repo> (--ref <ref> | --baseline <ref> --candidate <ref>) [--fetch <cmd>] [--pr <n>] [--timeout 2h] -- <command...>`
 is that job made for a repo. The node updates the repo from origin, checks each ref out in a short-path **detached

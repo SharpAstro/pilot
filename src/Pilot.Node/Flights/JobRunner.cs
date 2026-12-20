@@ -2019,8 +2019,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     }
 
     /// <summary>
-    /// A benchmark at the head of the queue that has waited past <see cref="BenchQuietWait"/> with nothing of pilot's running and the
-    /// CPU still busy rings its owner once (a Ring card on the job, and one say) naming why. The card closes when the bench starts
+    /// A benchmark at the head of the queue that has waited past <see cref="BenchQuietWait"/> still waiting on a busy CPU (with no ordinary job running) or a running kept job rings its owner once (a Ring card on the job, and one say) naming why. The card closes when the bench starts
     /// or leaves the queue, or the CPU reads quiet; the bench keeps its place (the owner decides).
     /// </summary>
     private void CheckBenchBusy()
@@ -2049,34 +2048,49 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var outside = OutsideCpu();
         // Load outside pilot keeps the CPU busy whether or not pilot's jobs run (they start behind a yielding bench); the total
         // reading only counts while nothing of pilot's runs, since otherwise it is pilot's own jobs the bench waits on.
-        var busy = (outside is { } o && o > BenchQuietCpu) || (_running.IsEmpty && cpuNow is { } c && c > BenchQuietCpu);
-        if (!busy)
+        var rows = state.Jobs();
+        var live = LiveRunning().Select(id => rows.FirstOrDefault(j => j.Id == id)).OfType<JobRow>().ToList();
+        var kept = live.Where(j => j.Kept is not null).ToList();
+        var ordinary = live.Count - kept.Count;
+        var busy = (outside is { } o && o > BenchQuietCpu) || (ordinary == 0 && cpuNow is { } c && c > BenchQuietCpu);
+        if (!busy && kept.Count == 0)
         {
-            state.CloseCardsAbout(subject, "the CPU is quiet again", BenchBusyKind);
+            state.CloseCardsAbout(subject, "nothing holds the benchmark but jobs that end on their own", BenchBusyKind);
             return;
         }
         if (head.QueuedAt is not { } queuedAt || time.GetUtcNow() - queuedAt <= BenchQuietWait || !_benchBusyTold.TryAdd(head.Id, 0))
         {
             return;
         }
-        var names = state.Machine()?.OutsideNames() ?? [];
         var parts = new List<string>();
-        if (cpuNow is { } cpu)
+        if (kept.Count > 0)
         {
-            parts.Add($"the CPU is at {cpu:0}% now");
+            var each = kept.Select(k => $"{k.Id} (may run {Took(k.Timeout)})").ToList();
+            parts.Add($"kept {(each.Count == 1 ? "job" : "jobs")} {(each.Count == 1 ? each[0] : string.Join(", ", each[..^1]) + " and " + each[^1])} {(each.Count == 1 ? "is" : "are")} running");
         }
-        if (outside is { } share)
+        if (busy)
         {
-            parts.Add($"{share:0}% of it is outside pilot");
+            var names = state.Machine()?.OutsideNames() ?? [];
+            var cpu = new List<string>();
+            if (cpuNow is { } now)
+            {
+                cpu.Add($"the CPU is at {now:0}% now");
+            }
+            if (outside is { } share)
+            {
+                cpu.Add($"{share:0}% of it is outside pilot");
+            }
+            parts.Add((cpu.Count > 0 ? string.Join(", ", cpu) : "the CPU is busy") + (names.Length > 0 ? ", the busiest being " + string.Join(", ", names) : ""));
         }
-        var why = (parts.Count > 0 ? string.Join(", ", parts) : "the CPU is busy") + (names.Length > 0 ? ", the busiest being " + string.Join(", ", names) : "");
+        var why = string.Join("; ", parts);
         var waited = Took(time.GetUtcNow() - queuedAt);
         var owner = head.OwnerName ?? head.Owner ?? "the node";
-        state.RaiseCard(CardBin.Ring, BenchBusyKind, subject, $"benchmark {head.Id} has waited {waited} for a quiet CPU: {why}",
-            $"`{head.Command}` ({owner}) waits until the CPU is at {BenchQuietCpu:0}% or less. Cancel it with `pilot job cancel {head.Id}` or let it keep waiting.");
+        var meanwhile = "Other jobs run meanwhile, and it starts once that ends.";
+        state.RaiseCard(CardBin.Ring, BenchBusyKind, subject, $"benchmark {head.Id} has waited {waited}: {why}",
+            $"`{head.Command}` ({owner}) waits for a quiet CPU ({BenchQuietCpu:0}% or less) and for kept jobs to end. {meanwhile} Cancel the benchmark with `pilot job cancel {head.Id}` if it should not wait.");
         if (head.Owner is not null && Say is not null)
         {
-            var text = $"Your benchmark {head.Id} (`{head.Command}`) has waited {waited} for a quiet CPU: {why}. Cancel it with 'pilot job cancel {head.Id}', or keep waiting.";
+            var text = $"Your benchmark {head.Id} (`{head.Command}`) has waited {waited}: {why}. {meanwhile} Cancel it with 'pilot job cancel {head.Id}' if it should not wait.";
             var target = WakeTarget(head.Owner, head.OwnerName);
             _ = SayQuietlyAsync(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(target), Args = [text], Who = LegWatch.Who });
         }
