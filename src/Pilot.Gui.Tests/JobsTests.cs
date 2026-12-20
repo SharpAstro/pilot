@@ -153,7 +153,7 @@ public sealed class JobsTests
                     jobs.Render(screen, new RectF32(0, 0, width, 300));
                     if (dir is not null)
                     {
-                        File.WriteAllBytes(Path.Combine(dir, $"jobs-progress-{name}-{width}-{(night ? "night" : "standard")}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, width, 300));
+                        File.WriteAllBytes(Path.Combine(dir, $"jobs-progress-{name}-{width}-{(night ? "night" : "standard")}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, (int)width, 300));
                     }
                 }
             }
