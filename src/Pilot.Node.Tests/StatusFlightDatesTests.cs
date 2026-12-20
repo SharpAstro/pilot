@@ -80,6 +80,7 @@ public sealed class StatusFlightDatesTests
         var lines = PilotCommand.Status(Snapshot(Flight(), OneDoneOneFlyingOnePlanned), zone: Zone, now: Now).Split('\n').Select(l => l.TrimEnd('\r')).ToList();
 
         var plane = lines.FindIndex(l => l.StartsWith("  plane "));
+        // Placement and doing lines, when a flight has them, come first; this flight has neither.
         lines[plane + 1].ShouldStartWith("  opened ");
         lines[plane + 2].ShouldStartWith("  ETA ");
     }

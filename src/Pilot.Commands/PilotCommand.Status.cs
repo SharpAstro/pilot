@@ -198,11 +198,6 @@ public static partial class PilotCommand
             text.AppendLine($"{flight.Code}  {flight.Title ?? flight.Item.Noun}  ({flight.Repo} {flight.Item.Display}, {state}{level})");
             text.AppendLine($"  plane {flight.Worktree} on {flight.Branch}{(flight.PullRequestUrl is { } url ? $", PR {url}" : "")}{(FlightWaiting.BranchText(flight) is { } branchText ? $"; {branchText}" : "")}");
             var asOf = now ?? DateTimeOffset.UtcNow;
-            text.AppendLine($"  {FlightEtas.Opened(flight, asOf, zone)}");
-            if (FlightEtas.LineOf(flight, snapshot.Legs, asOf, zone) is { } etaLine)
-            {
-                text.AppendLine($"  {etaLine}");
-            }
             if (flight.Placement is { } placement)
             {
                 text.AppendLine($"  {placement.Text}");
@@ -210,6 +205,11 @@ public static partial class PilotCommand
             if (flight.Doing is { } doing)
             {
                 text.AppendLine($"  {DoingText.Line(doing, zone, now)}");
+            }
+            text.AppendLine($"  {FlightEtas.Opened(flight, asOf, zone)}");
+            if (FlightEtas.LineOf(flight, snapshot.Legs, asOf, zone) is { } etaLine)
+            {
+                text.AppendLine($"  {etaLine}");
             }
             foreach (var followUp in flight.RepoFollowUps)
             {
