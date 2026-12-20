@@ -145,6 +145,10 @@ public sealed partial class PrReviews
             await EndFixerAsync(review, cancellationToken);
             return;
         }
+        if ((read.Head.Length == 0 || string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase)) && await RelayThreadsAsync(pr, review, cancellationToken))
+        {
+            return;
+        }
         if (read.Head.Length > 0 && !string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase))
         {
             // A fixer started on a passing review has had its go at the points its brief listed (ReviewFollowUp.ToMake, the same list): they are
@@ -774,7 +778,7 @@ public sealed partial class PrReviews
         state.CloseCardsAbout(Verbs.PrTarget(review.Repo, review.Number), "the fixer ended", FixLeftKind);
         if (Of(PrRef.Of(review.Repo, review.Number)) is { } latest)
         {
-            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixerClaimsLookedJob = null, FixingConflict = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixResumedHead = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
+            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixerClaimsLookedJob = null, FixThreadsSaid = null, FixingConflict = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixResumedHead = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
         }
         return true;
     }
