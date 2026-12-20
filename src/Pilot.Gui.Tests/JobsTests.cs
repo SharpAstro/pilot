@@ -199,9 +199,9 @@ public sealed class JobsTests
                 chrome.Night.On = night;
                 var arranged = Layout.Engine.Arrange(jobs.Tree(screen), new Rect<float>(0, 0, width, 300), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
                 TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty($"at {width}, night {night}");
-                var said = string.Join("\n", SentenceRuns.Texts(arranged.Select(a => a.Node)));
-                said.ShouldContain("(slept 2h 0m)", customMessage: $"the running job's whole Took text is drawn or hovered at {width}, night {night}");
-                said.ShouldContain("(slept 2h 30m)", customMessage: $"the ended job's whole Took text is drawn or hovered at {width}, night {night}");
+                var said = string.Join("\n", arranged.Select(a => a.Node.Tooltip).OfType<string>());
+                said.ShouldContain("(slept 2h 0m)", customMessage: $"the running job's whole Took text is the cell's hover at {width}, night {night}");
+                said.ShouldContain("(slept 2h 30m)", customMessage: $"the ended job's whole Took text is the cell's hover at {width}, night {night}");
                 jobs.Render(screen, new RectF32(0, 0, width, 300));
                 File.WriteAllBytes(Path.Combine(dir, $"jobs-slept-{width}-{(night ? "night" : "standard")}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, (int)width, 300));
             }
