@@ -92,3 +92,159 @@ public sealed class FlightEtaCaptureTests
         new FileInfo(path).Length.ShouldBeGreaterThan(0);
     }
 }
+
+/// <summary>
+/// A flight's dates and ETA on the Flights row and page (pilot #259): the words are <see cref="FlightLine"/>'s, which read the shared helper, so the row, the page
+/// and <c>pilot status</c> say one thing. CPU-rendered; the captures are <see cref="FlightEtaCaptureTests"/>.
+/// </summary>
+public sealed class FlightEtaViewTests
+{
+    private static FlightLine Of(string code) => FlightEtaWorld.Lines().Single(l => l.Code == code);
+
+    private static FlightsView<RgbaImage> View(RgbaImageRenderer renderer, bool night = false) =>
+        new(renderer) { FontPath = SessionsCapture.FontPath, Mode = FlightsViewMode.List, Night = new NightSwitch { On = night } };
+
+    private static (string Text, IReadOnlyList<TextFault> Faults) Look(int width, float dpi = 1f, string? open = null)
+    {
+        using var renderer = new RgbaImageRenderer((uint)width, 1400);
+        var view = View(renderer);
+        view.DpiScale = dpi;
+        var screen = new FlightsScreen(FlightEtaWorld.Lines(), "test", FlightEtaWorld.Now);
+        var rect = new RectF32(0, 0, width, 1400);
+        view.Render(screen, rect);
+        if (open is not null)
+        {
+            view.OpenDetail(open);
+            view.Render(screen, rect);
+        }
+        var arranged = Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, width, 1400), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, dpi));
+        return (ArrangedText.Concat(arranged), TextOverlap.Faults(arranged));
+    }
+
+    [Fact]
+    public void TheRowsWordsAreTheHelpersAgainstTheLinesOwnClock()
+    {
+        var flying = Of("ETA001");
+        flying.OpenedText.ShouldBe(FlightEtas.Opened(flying.Row, FlightEtaWorld.Now));
+        flying.EtaLine.ShouldBe(FlightEtas.LineOf(flying.Row, flying.LegRows, FlightEtaWorld.Now));
+        flying.EtaText.ShouldNotBeNull().ShouldStartWith("ETA ");
+        flying.EtaLine.ShouldNotBeNull().ShouldContain("2 of 4 legs done");
+        flying.WhenTip.ShouldBe($"{flying.OpenedText}\n{flying.EtaLine}");
+
+        Of("ETA002").EtaText.ShouldBeNull();
+        Of("ETA002").EtaFact.ShouldBe("no ETA: no leg done yet");
+        var landed = Of("ETA003");
+        landed.EtaText.ShouldBeNull();
+        landed.EtaFact.ShouldBeNull();
+        landed.WhenTip.ShouldBe(landed.OpenedText);
+    }
+
+    [Fact]
+    public void TheListShowsWhenWithTheOpenedMomentAndTheEtaOfAFlightThatHasOne()
+    {
+        var (text, _) = Look(1400);
+        text.ShouldContain("When");
+        text.ShouldContain(Of("ETA001").OpenedText);
+        text.ShouldContain(Of("ETA001").EtaText ?? "");
+        text.ShouldContain(Of("ETA003").OpenedText);
+        text.Split("ETA ").Length.ShouldBe(2, "only the one flight with an estimate says an ETA on its row");
+    }
+
+    [Fact]
+    public void TheWhenColumnSortsByOpenedAndIsDroppedOnANarrowWindowAsRepoAndBranchAre()
+    {
+        using var renderer = new RgbaImageRenderer(1400, 800);
+        var view = View(renderer);
+        var screen = new FlightsScreen(FlightEtaWorld.Lines(), "test", FlightEtaWorld.Now);
+        var bounds = new RectF32(0, 0, 1400, 800);
+        view.Render(screen, bounds);
+        void Click()
+        {
+            var regions = new List<ClickableRegion>();
+            view.CollectPaintedRegions(regions);
+            regions.Single(r => r.Result is HitResult.ButtonHit b && b.Action == "flights:table:When").OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
+            view.Render(screen, bounds);
+        }
+        Click();
+        view.Shown.Select(l => l.Code).ShouldBe(["ETA002", "ETA001", "ETA003"], "newest opened first at the first click");
+        Click();
+        view.Shown.Select(l => l.Code).ShouldBe(["ETA003", "ETA001", "ETA002"]);
+
+        var (narrow, faults) = Look(420);
+        narrow.ShouldNotContain("When");
+        narrow.ShouldNotContain("Branch");
+        faults.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void TheFlightPageSaysOpenedTheEtaWithItsBasisOrWhyThereIsNone()
+    {
+        var (text, _) = Look(1300, open: "ETA001");
+        text.ShouldContain(Of("ETA001").OpenedText);
+        text.ShouldContain(Of("ETA001").EtaLine ?? "");
+        text.ShouldContain(FlightEtas.BasisScope);
+
+        Look(1300, open: "ETA002").Text.ShouldContain("no ETA: no leg done yet");
+        var landed = Look(1300, open: "ETA003").Text;
+        landed.ShouldContain(Of("ETA003").OpenedText);
+        landed.ShouldNotContain("ETA");
+    }
+
+    [Fact]
+    public void EachLegBlockSaysItsStartAndFinishAndHowLongItTook()
+    {
+        var detail = FlightDetail.From(Of("ETA001"), FlightEtaWorld.Now);
+        detail.Legs[0].Times.ShouldNotBeNull().ShouldContain("took 45 m");
+        detail.Legs[1].Times.ShouldNotBeNull().ShouldContain("finished");
+        detail.Legs[2].Times.ShouldNotBeNull().ShouldNotContain("finished");
+        detail.Legs[3].Times.ShouldBeNull("nothing before it starts");
+        var (text, _) = Look(1300, open: "ETA001");
+        text.ShouldContain(detail.Legs[0].Times ?? "");
+        text.ShouldContain(detail.Legs[2].Times ?? "");
+    }
+
+    [Fact]
+    public void TheDumpWritesTheDatesAndTheEtaOrWhyNone()
+    {
+        var dump = FlightDetail.From(Of("ETA001"), FlightEtaWorld.Now).ToDump();
+        dump.ShouldContain(Of("ETA001").OpenedText);
+        dump.ShouldContain(Of("ETA001").EtaLine ?? "");
+        dump.ShouldContain("started");
+        dump.ShouldContain("took 45 m");
+        FlightDetail.From(Of("ETA002"), FlightEtaWorld.Now).ToDump().ShouldContain("no ETA: no leg done yet");
+        FlightDetail.From(Of("ETA003"), FlightEtaWorld.Now).ToDump().ShouldNotContain("ETA");
+    }
+
+    [Fact]
+    public void AnUnchangedRowBuildsNothingAndTheEtaWordsChangeAtMostOncePerMinute()
+    {
+        var a = Of("ETA001");
+        var (flights, legs) = FlightEtaWorld.World();
+        FlightLine At(TimeSpan later) => FlightLine.Build(flights, [], FlightEtaWorld.Now + later, legs).Single(l => l.Code == "ETA001");
+        At(TimeSpan.FromSeconds(10)).WhenTip.ShouldBe(a.WhenTip.Replace(a.EtaLine ?? "", At(TimeSpan.FromSeconds(10)).EtaLine ?? ""));
+        At(TimeSpan.FromSeconds(10)).EtaText.ShouldBe(a.EtaText);
+    }
+
+    [Theory]
+    [InlineData(700, 1.5f)]
+    [InlineData(1300, 1f)]
+    [InlineData(1900, 1.25f)]
+    public void NoTextOverTextOnTheListOrThePage(int width, float dpi)
+    {
+        Look(width, dpi).Faults.ShouldBeEmpty($"the list at {width}/{dpi}");
+        Look(width, dpi, "ETA001").Faults.ShouldBeEmpty($"the page at {width}/{dpi}");
+        Look(width, dpi, "ETA002").Faults.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void TheNewTextsHoldFourAndAHalfToOneOnEveryRowBackgroundInBothPalettes()
+    {
+        foreach (var (name, p) in new[] { ("standard", Palette.Standard), ("night", Palette.Night) })
+        {
+            foreach (var (bg, on) in new[] { (p.Ground, p.Dim), (p.RowAltBg, p.Dim), (p.RowFocusBg, p.Dim), (p.RowFocusHoverBg, p.Dim), (p.RowHoverBg, p.Dim), (p.FailedBg, p.Body), (p.FailedFocusBg, p.Body) })
+            {
+                Contrast.Ratio(on, bg).ShouldBeGreaterThanOrEqualTo(Contrast.AA, $"{name}: the When texts on {bg}");
+            }
+        }
+    }
+}
