@@ -606,8 +606,7 @@ public static partial class NodeApp
                 return new NodeRowPublisher(state, () => new NodeRow
                 {
                     Maintenance = models.Maintenance, Autopilot = models.Autopilot,
-                    AcceptsFleetFlights = models.AcceptsFleetFlights,
-                    Labels = NodeLabels.Say(models.Labels), Taints = NodeLabels.Say(models.Taints),
+                    AcceptsFleetFlights = models.AcceptsFleetFlights, Labels = NodeLabels.Say(models.Labels), Taints = NodeLabels.Say(models.Taints),
                     Account = state.Usage()?.Account,
                     CanRunGui = services.GetRequiredService<JobRunner>().GuiWhy() is null,
                     GuiReason = services.GetRequiredService<JobRunner>().GuiWhy(),
