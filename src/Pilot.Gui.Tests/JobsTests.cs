@@ -138,7 +138,7 @@ public sealed class JobsTests
         Pilot.Commands.PilotCommand.JobLine(reported).ShouldContain("412/512 frames · stacking M42");
 
         var dir = Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } d ? d : null;
-        foreach (var width in new[] { 760u, 1600u })
+        foreach (var width in new[] { 1100u, 1600u })
         {
             foreach (var night in new[] { false, true })
             {
@@ -171,6 +171,47 @@ public sealed class JobsTests
         lines[2].ToDumpLine().ShouldBe("j13 | dotnet test j13 | ORB204/parser | failed (exit 1) | 40m ago | 5m 0s | owner not told");
         lines[3].ToDumpLine().ShouldBe("j12 | dotnet test j12 | a terminal | succeeded (exit 0) | 1h ago | 1m 0s");
         Screen().Summary.ShouldBe("4 jobs · 1 running · 1 queued");
+    }
+
+    /// <summary>
+    /// #1889: a job that slept says so beside its run time awake, in the one wording of <see cref="JobRow.RanWords"/>, whole in its column (it ends in
+    /// an ellipsis with the whole text on hover when the column is short) and nothing overlaps, narrow and wide, standard and night. The captures
+    /// go to PILOT_JOB_ARTIFACTS, else the temp folder, never the plane.
+    /// </summary>
+    [Fact]
+    public void AJobThatSleptSaysSoBesideItsRunTimeAndNothingOverlaps()
+    {
+        var running = Job("j14", JobState.Running, Live.At.AddMinutes(-133), step: "Passed Parser.NestedGroups") with { SleptFor = TimeSpan.FromMinutes(120) };
+        var ended = Job("j13", JobState.Succeeded, Live.At.AddMinutes(-300), Live.At.AddMinutes(-20), exit: 0) with { SleptFor = TimeSpan.FromHours(2) + TimeSpan.FromMinutes(30) };
+        var screen = new JobsScreen(JobLine.Build([running, ended], Live.At), "live", Live.At);
+
+        screen.Lines.Select(l => l.ToDumpLine()).ShouldContain(l => l.Contains("| 13m 0s (slept 2h 0m)"));
+        screen.Lines.Select(l => l.ToDumpLine()).ShouldContain(l => l.Contains("| 2h 10m (slept 2h 30m)"));
+
+        var dir = Path.Combine(Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } d ? d : Path.GetTempPath(), "pilot-jobs-slept-captures");
+        Directory.CreateDirectory(dir);
+        foreach (var width in new[] { 1100u, 1600u })
+        {
+            foreach (var night in new[] { false, true })
+            {
+                using var renderer = new RgbaImageRenderer(width, 300);
+                var (chrome, jobs) = Chrome(renderer);
+                chrome.Night.On = night;
+                var arranged = Layout.Engine.Arrange(jobs.Tree(screen), new Rect<float>(0, 0, width, 300), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+                TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty($"at {width}, night {night}");
+                var said = string.Join("\n", arranged.Select(a => a.Node.Tooltip).OfType<string>());
+                // The Took column is on the page at this width: each slept cell is arranged with room, not collapsed to nothing, and its whole text is its hover.
+                foreach (var cell in arranged.Where(a => a.Node.Tooltip is { } t && t.Contains("(slept")))
+                {
+                    cell.Bounds.Width.ShouldBeGreaterThan(0f, $"the Took cell '{cell.Node.Tooltip}' is collapsed at {width}, night {night}");
+                }
+                arranged.Count(a => a.Node.Tooltip is { } t && t.Contains("(slept")).ShouldBeGreaterThanOrEqualTo(2, $"both slept Took cells are on the page at {width}, night {night}");
+                said.ShouldContain("(slept 2h 0m)", customMessage: $"the running job's whole Took text is the cell's hover at {width}, night {night}");
+                said.ShouldContain("(slept 2h 30m)", customMessage: $"the ended job's whole Took text is the cell's hover at {width}, night {night}");
+                jobs.Render(screen, new RectF32(0, 0, width, 300));
+                File.WriteAllBytes(Path.Combine(dir, $"jobs-slept-{width}-{(night ? "night" : "standard")}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, (int)width, 300));
+            }
+        }
     }
 
     [Fact]

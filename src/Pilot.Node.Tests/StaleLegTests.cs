@@ -60,7 +60,7 @@ public sealed class StaleLegTests
         var rows = card.Detail.ShouldNotBeNull().Split('\n');
         rows.Length.ShouldBe(4);
         rows[1].ShouldContain("j1");
-        rows[1].ShouldContain("4 m");
+        rows[1].ShouldContain("4m 0s");
         rows[1].ShouldContain("failed");
         rows[1].ShouldContain("ParserTests.Parses (the flight's)");
         rows[2].ShouldContain("EphemerisTests.Loads (not this flight's)");
@@ -95,5 +95,17 @@ public sealed class StaleLegTests
         await _watch.LookAsync(Ct);
 
         Stale().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ALegFlyingSevenHoursOfWhichTwoSleptIsNotStaleByMostFlyingButOneFlyingSevenAwakeIs()
+    {
+        var leg = new LegRow { Flight = "TIA1", Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Flying, StartedAt = Start };
+        var now = Start + TimeSpan.FromHours(7);
+        var slept = new[] { new SleptSpan(Start + TimeSpan.FromHours(2), Start + TimeSpan.FromHours(4)) };
+
+        StaleLegs.Why(leg, [], now, slept).ShouldBeNull();
+        StaleLegs.Why(leg, [], now).ShouldNotBeNull();
+        StaleLegs.Why(leg, [], now + TimeSpan.FromHours(2), slept).ShouldNotBeNull().ShouldContain("(slept 2 h 0 m)");
     }
 }

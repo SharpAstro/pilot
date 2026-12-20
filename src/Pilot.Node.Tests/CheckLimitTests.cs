@@ -88,6 +88,19 @@ public class CheckLimitTests
     }
 
     [Fact]
+    public void ASleptPassCountsOnlyItsAwakeTime()
+    {
+        // #1889: a pass that slept an hour ran 40 m awake, so one sleep does not lift the budget to the ceiling.
+        var slept = Run(40, id: "jslept") with { SleptFor = TimeSpan.FromHours(1) };
+        slept = slept with { StartedAt = slept.StartedAt.AddHours(-1) };
+
+        var limit = For([slept]);
+
+        limit.Slowest.ShouldBe(TimeSpan.FromMinutes(40));
+        limit.Limit.ShouldBe(TimeSpan.FromMinutes(60));
+    }
+
+    [Fact]
     public void TheBasisNamesTheMinutesRoundedAsTheCheckMessagesDo()
     {
         var limit = For([Run(23, id: "j23")]);

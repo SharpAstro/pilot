@@ -2363,4 +2363,51 @@ public sealed class LegWatchTests
         nudge.ShouldContain("is not finished yet");
         nudge.ShouldContain("session report blocked");
     }
+
+    // ---- the machine's sleep is not a worker gone quiet (#1889) ----
+
+    [Fact]
+    public async Task AWorkerIdleTenMinutesThatWereAllAsleepIsNotNudgedButOneIdleTenAwakeIs()
+    {
+        Worker(SessionState.Idle);
+        _state.PutSlept(new SleptSpan(Start, Start + TimeSpan.FromMinutes(10)));
+        _time.Advance(TimeSpan.FromMinutes(10));
+
+        await _watch.LookAsync(Ct);
+        _said.ShouldBeEmpty();
+
+        _time.Advance(_watch.IdleGrace + TimeSpan.FromMinutes(1));
+        await _watch.LookAsync(Ct);
+        _said.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AWakeBeforeTheSleepClocksTickIsNotAWorkerGoneQuietAsNobodyObservedTheJump()
+    {
+        // The clock's own tick has not run: the leg watch's read of the spans has the clock look first (NodeState.BeforeSleptRead).
+        var clock = new SleepClock(_state, _time) { Tick = TimeSpan.FromMinutes(1) };
+        _state.BeforeSleptRead = clock.Observe;
+        clock.Observe();
+        Worker(SessionState.Idle);
+        _time.Advance(TimeSpan.FromHours(2));
+
+        await _watch.LookAsync(Ct);
+
+        _said.ShouldBeEmpty();
+        _state.Slept().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AShowUpGraceThatPassedOnlyAsleepRingsNothing()
+    {
+        HookWorkers();
+        Silent("a1b2c3d4");
+        _state.PutSlept(new SleptSpan(Start, Start + TimeSpan.FromMinutes(30)));
+        _time.Advance(TimeSpan.FromMinutes(30));
+
+        await _watch.LookAsync(Ct);
+
+        _restartedWorkers.ShouldBeEmpty();
+        Open().ShouldBeEmpty();
+    }
 }

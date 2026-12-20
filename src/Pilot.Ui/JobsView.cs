@@ -116,7 +116,7 @@ internal sealed record JobLine
             _ => job.ProgressSoFar() is { } done ? job.Step is { } step ? $"{done} · {step}" : done : job.Step,
         },
         Started = SessionLine.Ago(now - (job.State == JobState.Queued ? job.QueuedAt ?? job.StartedAt : job.StartedAt)),
-        Took = job.State == JobState.Queued ? "" : Duration((job.EndedAt ?? now) - job.StartedAt),
+        Took = job.State == JobState.Queued ? "" : job.RanWords(now),
         Untold = job.EndedAt is not null && job.Owner is not null && !job.Told,
     };
 
@@ -799,7 +799,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         ["For"] = l => l.For,
         ["State"] = l => (l.Row.State switch { JobState.Running => 0, JobState.Queued => 1, _ => 2 }, l.State),
         ["Started"] = l => l.Row.State == JobState.Queued ? l.Row.QueuedAt ?? l.Row.StartedAt : l.Row.StartedAt,
-        ["Took"] = l => l.Row.State == JobState.Queued ? TimeSpan.Zero : (l.Row.EndedAt ?? DateTimeOffset.UtcNow) - l.Row.StartedAt,
+        ["Took"] = l => l.Row.State == JobState.Queued ? TimeSpan.Zero : l.Row.RanAwake(DateTimeOffset.UtcNow),
     };
 
     private static Layout.Node Top(Layout.Node content) => ListTable.Top(content);
@@ -839,7 +839,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
                 // The state column can be narrower than the stuck line: it ends in an ellipsis and says the whole of it on hover.
                 (stuck is null ? Layout.Builder.Text(line.StateDetail ?? "", 11f, Dim).Selectable() : Layout.Builder.Text(stuck, 11f, Queued).Selectable().WithTooltip(stuck)).RowH(18f)),
             Top(Layout.Builder.Text(line.Started, 13f, Dim).Selectable()),
-            Top(Layout.Builder.Text(line.Took, 13f, ended ? Dim : Body).Selectable()),
+            Top(Layout.Builder.Text(line.Took, 13f, ended ? Dim : Body).Selectable().Whole(line.Took)),
         };
         if (marked)
         {

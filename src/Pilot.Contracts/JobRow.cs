@@ -155,6 +155,34 @@ public sealed record JobRow
     /// <summary>The time it has spent paused so far, not counting the span that is running now (<see cref="PausedAt"/>); its timeout is pushed out by this much.</summary>
     public TimeSpan PausedFor { get; init; }
 
+    /// <summary>
+    /// The time the machine slept while this job ran here (#1889), less any part it was paused: the node's own tick came late across it, and the job's
+    /// process was frozen with the machine. Its timeout is pushed out by this much, as by <see cref="PausedFor"/>; no other run time counts it.
+    /// Zero for a job whose process ran on (CI, a cloud VM, a mirror of another node's job) and on a row from before this.
+    /// </summary>
+    public TimeSpan SleptFor { get; init; }
+
+    /// <summary>
+    /// How long the job ran awake (#1889): from <see cref="StartedAt"/> to <see cref="EndedAt"/> (or <paramref name="now"/> while it runs), less the time it
+    /// slept (<see cref="SleptFor"/>). Never negative. The paused span stays in it, as every page has always counted it.
+    /// </summary>
+    public TimeSpan RanAwake(DateTimeOffset now)
+    {
+        var ran = (EndedAt ?? now) - StartedAt - SleptFor;
+        return ran < TimeSpan.Zero ? TimeSpan.Zero : ran;
+    }
+
+    /// <summary>
+    /// A job's run time in the one wording every page, <c>pilot jobs</c> and the node's tells share (#1889): its awake time, then the sleep beside it when
+    /// it slept (<c>13m 0s (slept 2h 0m)</c>), else the awake time alone.
+    /// </summary>
+    public string RanWords(DateTimeOffset now) =>
+        SleptWords is { } slept ? $"{JobQueue.Duration(RanAwake(now))} {slept}" : JobQueue.Duration(RanAwake(now));
+
+    /// <summary>The sleep beside a run time (<c>(slept 2h 0m)</c>); null when the job did not sleep.</summary>
+    [JsonIgnore]
+    public string? SleptWords => SleptFor > TimeSpan.Zero ? $"(slept {JobQueue.Duration(SleptFor)})" : null;
+
     /// <summary>Whether its owner was told how it ended: false until the node said it, so a wake that failed shows.</summary>
     public bool Told { get; init; }
 
@@ -208,7 +236,7 @@ public sealed record JobRow
         State != JobState.Running ? null : Progress is { } progress ? progress.Words() : TestsSoFar();
 
     /// <summary>
-    /// The time a running job has left at its rate so far (#262): its running time (less <see cref="PausedFor"/>) times (Total minus Done) over Done.
+    /// The time a running job has left at its rate so far (#262): its running time (less <see cref="PausedFor"/> and <see cref="SleptFor"/>) times (Total minus Done) over Done.
     /// Null without a total, unless 0 &lt; Done &lt;= Total, and once it ended.
     /// </summary>
     public TimeSpan? TimeLeft(DateTimeOffset now)
@@ -217,7 +245,7 @@ public sealed record JobRow
         {
             return null;
         }
-        var ran = now - StartedAt - PausedFor;
+        var ran = now - StartedAt - PausedFor - SleptFor;
         if (ran <= TimeSpan.Zero)
         {
             return null;

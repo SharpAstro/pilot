@@ -105,7 +105,7 @@ public sealed class StaleWatch(NodeState state, TimeProvider time) : BackgroundS
     public async Task TickAsync(CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var reading = Staleness.Read(state.Flights(), state.Legs(), state.Cards(), state.Jobs(), state.PullRequests(), now, Bounds(), time.LocalTimeZone);
+        var reading = Staleness.Read(state.Flights(), state.Legs(), state.Cards(), state.Jobs(), state.PullRequests(), now, Bounds(), time.LocalTimeZone, state.Slept());
 
         foreach (var legacy in state.Cards(openOnly: true).Where(c => c.Kind == LegacyReminderKind))
         {

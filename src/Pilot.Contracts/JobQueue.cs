@@ -6,7 +6,8 @@ namespace Pilot.Contracts;
 public static class JobQueue
 {
     /// <summary>
-    /// The running job holding the slot while another waits its turn (the one running longest), with how long it has run;
+    /// The running job holding the slot while another waits its turn (the one running longest), with how long it has run awake (#1889: the time
+    /// the machine slept is left out, as <see cref="JobRow.RanAwake"/> leaves it);
     /// null with nothing queued, or nothing running to wait behind (a job short of memory waits on the machine, not on one job).
     /// </summary>
     public static (JobRow Job, TimeSpan Held)? Holder(IEnumerable<JobRow> jobs, DateTimeOffset now)
@@ -18,7 +19,7 @@ public static class JobQueue
             return null;
         }
         return all.Where(j => j.State == JobState.Running && j.Kept is null).OrderBy(j => j.StartedAt).FirstOrDefault() is { } job
-            ? (job, now - job.StartedAt)
+            ? (job, job.RanAwake(now))
             : null;
     }
 

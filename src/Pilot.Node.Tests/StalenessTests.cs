@@ -590,4 +590,41 @@ public class StalenessTests
         reading.Stale.ShouldContain(i => i.Kind == StaleKind.Unreachable);
         reading.Stale.ShouldNotContain(i => i.Kind == StaleKind.Flight);
     }
+
+    // ---- the machine's sleep is not a leg gone stale (#1889) ----
+
+    private static SleptSpan[] Slept(TimeSpan before, TimeSpan length) => [new SleptSpan(Now - before, Now - before + length)];
+
+    private StalenessReading ReadSlept(FlightRow[] flights, LegRow[] legs, SleptSpan[] slept) =>
+        Staleness.Read(flights, legs, [], [], null, Now, Bounds, TimeZoneInfo.Utc, slept);
+
+    [Fact]
+    public void ALegRecheckingTwoHoursFiveOfWhichTwoHoursSleptIsNeitherStaleNorNearing()
+    {
+        var recheck = new LegRecheck { Check = "dotnet test", Since = Now - TimeSpan.FromMinutes(125) };
+        var reading = ReadSlept([Flight(age: TimeSpan.FromMinutes(130))], [Leg("DIR178", recheck: recheck)], Slept(TimeSpan.FromMinutes(120), TimeSpan.FromHours(2)));
+        reading.Stale.ShouldBeEmpty();
+        reading.Nearing.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ALegRecheckingPastItsBoundAwakeIsStaleAndItsTextNamesTheSleptPart()
+    {
+        var awake = TimeSpan.FromHours(Bounds.RecheckHours) + TimeSpan.FromMinutes(30);
+        var recheck = new LegRecheck { Check = "dotnet test", Since = Now - awake - TimeSpan.FromHours(2) };
+        var reading = ReadSlept([Flight(age: awake + TimeSpan.FromHours(3))], [Leg("DIR178", recheck: recheck)], Slept(awake + TimeSpan.FromHours(1), TimeSpan.FromHours(2)));
+        var item = reading.Stale.Single(i => i.Kind == StaleKind.Leg);
+        item.AgeText.ShouldEndWith("(slept 2 h)");
+        item.Cause.ShouldContain("(slept 2 h)");
+        item.Age.ShouldBe(awake);
+    }
+
+    [Fact]
+    public void AFlightIdleAcrossASleepIsNotNearingAndItsIdleIsAwakeTime()
+    {
+        var open = TimeSpan.FromHours(Bounds.FlightHours) + TimeSpan.FromHours(1);
+        var reading = ReadSlept([Flight(age: open)], [Leg("DIR178")], Slept(open - TimeSpan.FromHours(1), open - TimeSpan.FromHours(2)));
+        reading.Stale.ShouldBeEmpty();
+        reading.Nearing.ShouldBeEmpty();
+    }
 }

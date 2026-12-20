@@ -68,6 +68,29 @@ public sealed class LongJobRingTests : JobTestsBase
     }
 
     [Fact]
+    public async Task AJobAwakeTenMinutesAndAsleepTwoHoursRaisesNoCard()
+    {
+        UseFake();
+        var (jobs, clock, _, gone) = Idle();
+        var sleep = new SleepClock(_state, clock);
+        jobs.Sleep = sleep;
+        var first = Hand(jobs, "stack M42");
+        var second = Hand(jobs, "later");
+        sleep.Observe();
+        clock.Advance(TimeSpan.FromMinutes(10));
+        sleep.Observe();
+        // The machine sleeps two hours, and nobody looks at the sleep clock after it: the dispatch has to count the span itself (#1889).
+        clock.Advance(TimeSpan.FromHours(2));
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+
+        _state.Jobs().Single(j => j.Id == first).SleptFor.ShouldBeGreaterThan(TimeSpan.FromHours(1.9));
+        _state.Jobs().Single(j => j.Id == second).State.ShouldBe(JobState.Queued);
+        LongCards(openOnly: false).ShouldBeEmpty("a job awake ten minutes has not held its slot past the window");
+        await gone(first);
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TheRingStatesTheReadingAndTheTimeLeftAtItsRate()
     {
         var card = await RingWith(new JobProgress { Done = 100, Total = 400, Unit = "frames", MovedAt = DateTimeOffset.UnixEpoch });
@@ -101,6 +124,8 @@ public sealed class LongJobRingTests : JobTestsBase
         var row = new JobRow { Id = "j1", Command = "c", Cwd = "d", State = JobState.Running, LogPath = "l", Timeout = TimeSpan.FromHours(3), StartedAt = DateTimeOffset.UnixEpoch.AddHours(1) };
         (row with { Progress = new JobProgress { Done = 1, Total = 4 } }).TimeLeft(now).ShouldBe(TimeSpan.FromMinutes(180));
         (row with { PausedFor = TimeSpan.FromMinutes(30), Progress = new JobProgress { Done = 1, Total = 4 } }).TimeLeft(now).ShouldBe(TimeSpan.FromMinutes(90));
+        // #1889: a 2 h sleep is not run time, so 10 awake minutes at 25% leave 30 minutes, not 150.
+        (row with { StartedAt = now.AddMinutes(-130), SleptFor = TimeSpan.FromHours(2), Progress = new JobProgress { Done = 1, Total = 4 } }).TimeLeft(now).ShouldBe(TimeSpan.FromMinutes(30));
         (row with { Progress = new JobProgress { Done = 0, Total = 4 } }).TimeLeft(now).ShouldBeNull();
         (row with { Progress = new JobProgress { Done = 5, Total = 4 } }).TimeLeft(now).ShouldBeNull();
         (row with { Progress = new JobProgress { Done = 1 } }).TimeLeft(now).ShouldBeNull();

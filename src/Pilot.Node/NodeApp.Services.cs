@@ -668,6 +668,7 @@ public static partial class NodeApp
                 BuildCache = nodeOptions.Saved?.JobBuildCache ?? NodeSettings.JobBuildCacheDefault,
                 EndedForGood = id => services.GetRequiredService<SessionTracker>().IsEndedForGood(id),
                 Outage = services.GetRequiredService<TurnOutage>(),
+                Sleep = services.GetRequiredService<SleepClock>(),
                 EndedAfterTurn = id => services.GetRequiredService<SessionTracker>().EndedAfterFinishedTurn(id),
                 // A job's end is told to its owner only once the tracker has listed the sessions (pilot #810), as the watchtower waits.
                 Ready = () => services.GetRequiredService<SessionTracker>().FirstPoll,
@@ -675,6 +676,7 @@ public static partial class NodeApp
             };
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<JobRunner>());
+        builder.Services.AddSleepClock();
         builder.Services.AddSingleton(services => new BenchRun(
             services.GetRequiredService<NodeState>(), services.GetRequiredService<NodeOptions>(), services.GetRequiredService<RepoCatalog>(), services.GetRequiredService<Planes>(),
             services.GetRequiredService<IGit>(), services.GetRequiredService<IGitHub>(), services.GetRequiredService<JobRunner>()));

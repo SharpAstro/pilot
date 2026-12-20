@@ -616,7 +616,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
             }
             // A paused job runs on the clock too, but its limit is pushed out by the time it was frozen.
             var paused = job.PausedFor + (job.PausedAt is { } since ? now - since : TimeSpan.Zero);
-            jobs.Add(new StrayJob(job.Id, pid, job.ProcessStartedAt ?? job.StartedAt, job.Timeout + paused, null, job.EndedAt, KnownOf(job.Id)));
+            jobs.Add(new StrayJob(job.Id, pid, job.ProcessStartedAt ?? job.StartedAt, job.Timeout + paused + job.SleptFor, null, job.EndedAt, KnownOf(job.Id)));
         }
         return jobs;
     }

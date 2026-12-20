@@ -18,7 +18,7 @@ public static class StaleLegs
     public static readonly TimeSpan MostFlying = TimeSpan.FromHours(6);
 
     /// <summary>Why the leg is stale, or null when it is under both limits.</summary>
-    public static string? Why(LegRow leg, IEnumerable<JobRow> checks, DateTimeOffset now)
+    public static string? Why(LegRow leg, IEnumerable<JobRow> checks, DateTimeOffset now, IReadOnlyList<SleptSpan>? slept = null)
     {
         if (leg.GoArounds > MostGoArounds)
         {
@@ -26,8 +26,9 @@ public static class StaleLegs
         }
         // The first start: the earliest of its own start and its check jobs, in case a go-around moved the leg's start forward.
         var first = checks.Select(j => (DateTimeOffset?)j.StartedAt).Append(leg.StartedAt).Min();
-        return first is { } started && now - started > MostFlying
-            ? $"it has been flying {Waited.Say(now - started)} since it started"
+        // Awake time only (#1889): a sleep does not make a leg stale.
+        return first is { } started && AwakeTime.Between(started, now, slept) > MostFlying
+            ? $"it has been flying {AwakeTime.Say(started, now, slept, Waited.Say)} since it started"
             : null;
     }
 
@@ -45,7 +46,7 @@ public static class StaleLegs
         var text = new StringBuilder("job | started | duration | result | failed\n");
         foreach (var job in jobs.OrderBy(j => j.StartedAt))
         {
-            var duration = job.EndedAt is { } end ? Waited.Say(end - job.StartedAt) : "running";
+            var duration = job.EndedAt is not null ? job.RanWords(job.EndedAt.Value) : "running";
             var result = job.State switch
             {
                 JobState.Succeeded => "passed",

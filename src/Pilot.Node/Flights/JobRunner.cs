@@ -65,6 +65,26 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     public TurnOutage? Outage { get; set; }
 
+    /// <summary>
+    /// The clock that notices the time the machine slept (#1889): a job's timeout is pushed out by <see cref="JobRow.SleptFor"/> as by its paused time,
+    /// and the loop looks at it before it works out <see cref="TimeLeft"/>. Null (a bare runner) counts no sleep.
+    /// </summary>
+    public SleepClock? Sleep
+    {
+        get => _sleep;
+        set
+        {
+            _sleep = value;
+            // The credit is a read-modify-write of a job's row, so it is written under the lock the runner's own writes take.
+            if (value is not null)
+            {
+                value.RowLock = _rowLock;
+            }
+        }
+    }
+
+    private SleepClock? _sleep;
+
     /// <summary>The node log's outcome for a tell that waits for sessions to take turns again.</summary>
     internal const string HeldOutcome = "held: sessions not taking turns";
 
@@ -641,10 +661,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                     $"told {row.ToldAt:HH:mm:ss} ({row.ToldWay}) and again {row.RetoldAt:HH:mm:ss} ({row.RetoldWay}); its session ({target.Id}) is idle and has not answered either");
                 continue;
             }
-            var took = rowEnded - row.StartedAt;
             var how = HowOf(row);
             var lead = waits is null ? "" : $" and {waits}";
-            var text = $"Repeat: you were told this {Took(now - rowTold)} ago and have not acted on it{lead}. Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
+            var text = $"Repeat: you were told this {Took(now - rowTold)} ago and have not acted on it{lead}. Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {row.RanWords(rowEnded)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
             string way;
             try
             {
@@ -845,10 +864,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
             var window = windows.First(w => InWindow(rowTold, w) || row.RetoldAt is { } at && InWindow(at, w));
             var how = HowOf(row);
-            var took = rowEnded - row.StartedAt;
             var predecessor = replacement is null ? "" : $"Your predecessor {ownerRow.Name} ({ownerRow.Id}), the session you replaced, started this job; its result is passed on to you.\n";
             var text = $"{predecessor}Redo: sessions were not taking turns from {window.Since.ToLocalTime():HH:mm} to {window.Until.ToLocalTime():HH:mm}, so the earlier tell of this probably never reached you. "
-                + $"Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
+                + $"Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {row.RanWords(rowEnded)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
             string way;
             try
             {
@@ -1808,6 +1826,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// </summary>
     internal void Dispatch(Signal signal)
     {
+        // A dispatch before the sleep clock's own tick on wake: the span slept is counted first, so the long-job window (CheckLongJob) and a
+        // holder's time left (RemainingOf) read the jobs' run time awake, not the sleep (#1889).
+        Sleep?.Observe();
         // The estimates read every job row: worked out once per dispatch and kind, not per call.
         _estimates.Clear();
         _judgeable = null;
@@ -1975,7 +1996,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         foreach (var id in _running.Keys)
         {
             if (state.Jobs().FirstOrDefault(j => j.Id == id) is not { State: JobState.Running, Kind: not JobKind.Bench, PausedAt: null, Kept: null } job
-                || now - job.StartedAt < LongJobWindow
+                || now - job.StartedAt - job.SleptFor < LongJobWindow
                 || OfLandedFlight(job)
                 || _longJobTold.ContainsKey(id))
             {
@@ -1989,8 +2010,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var owner = job.OwnerName ?? job.Owner ?? "the node";
             var longest = counted.Max(q => JobOrder.Waited(q, now));
             var title = counted.Count == 1
-                ? $"job {id} of {owner} has run {Took(now - job.StartedAt)}; a job behind it waited {Took(longest)}"
-                : $"job {id} of {owner} has run {Took(now - job.StartedAt)}; {counted.Count} jobs wait, longest {Took(longest)}";
+                ? $"job {id} of {owner} has run {job.RanWords(now)}; a job behind it waited {Took(longest)}"
+                : $"job {id} of {owner} has run {job.RanWords(now)}; {counted.Count} jobs wait, longest {Took(longest)}";
             var waiting = string.Join(", ", counted.Select(q => $"{q.Id} ({q.OwnerName ?? q.Owner ?? "the node"}, waited {Took(JobOrder.Waited(q, now))})"));
             // #262: the ring says how far the job is and the time left at its rate, when it reads them.
             var reading = job.ProgressSoFar() is { } words
@@ -2889,14 +2910,14 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             .Where(j => j.State == JobState.Succeeded && j.MemoryKey == key && j.EndedAt is not null)
             .OrderByDescending(j => j.EndedAt)
             .Take(5)
-            .Select(j => j.EndedAt is { } end ? (end - j.StartedAt - j.PausedFor).Ticks : null as long?)
+            .Select(j => j.EndedAt is { } end ? (end - j.StartedAt - j.PausedFor - j.SleptFor).Ticks : null as long?)
             .OfType<long>()
             .ToList();
         if (took.Count == 0)
         {
             return "";
         }
-        var left = TimeSpan.FromTicks(JobMemory.Median(took)) - (time.GetUtcNow() - holder.StartedAt);
+        var left = TimeSpan.FromTicks(JobMemory.Median(took)) - (time.GetUtcNow() - holder.StartedAt - holder.SleptFor);
         return left > TimeSpan.Zero ? $", about {Took(left)} left by past runs" : ", past runs say it is nearly done";
     }
 
@@ -3257,7 +3278,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var now = time.GetUtcNow();
         var row = state.Jobs().FirstOrDefault(j => j.Id == job.Id) ?? job;
         var paused = row.PausedFor + (row.PausedAt is { } since ? now - since : TimeSpan.Zero);
-        return job.StartedAt + job.Timeout + paused - now;
+        return job.StartedAt + job.Timeout + paused + row.SleptFor - now;
     }
 
     /// <summary>
@@ -3616,11 +3637,14 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                             memory.Add(held);
                             heldNow = held;
                         }
+                        // A wake before the sleep clock's own tick: the span slept is counted first, right before the look reads the row's
+                        // SleptFor, so the CPU average is taken over awake time only (#1889).
+                        Sleep?.Observe();
                         // One read of the OS's process table for the CPU, no handle per process, at the look the memory is sampled at.
                         var lookAt = time.GetUtcNow();
                         var lookCpu = JobCpu is { } hook ? hook(job.Id) : ProcessTreeCpu.Of(process.Pid, coresTally);
                         var watched = state.Jobs().FirstOrDefault(j => j.Id == job.Id);
-                        var pausedTotal = watched is null ? TimeSpan.Zero : watched.PausedFor + (watched.PausedAt is { } pausedSince ? lookAt - pausedSince : TimeSpan.Zero);
+                        var pausedTotal = watched is null ? TimeSpan.Zero : watched.PausedFor + watched.SleptFor + (watched.PausedAt is { } pausedSince ? lookAt - pausedSince : TimeSpan.Zero);
                         cores.Look(lookAt, lookCpu, pausedTotal);
                         _load[job.Id] = new JobLoad(cores.CoresAverage, heldNow);
                         if (job.Kind == JobKind.Check && (MachineCpu is { } cpuNow ? cpuNow() : state.Machine()?.CpuPercent) is { } cpu)
@@ -3659,6 +3683,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                             break;
                         }
                     }
+                    // Again right before the timeout is read: a sleep that began after the look above is counted too, so the job is not
+                    // stopped on wake (#1889).
+                    Sleep?.Observe();
                     var left = TimeLeft(job);
                     if (left <= TimeSpan.Zero)
                     {
@@ -4174,7 +4201,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
             state.PutJob(row with { Owner = session.Id, OwnerName = session.Name, Flight = session.Flight, Leg = session.Leg, Told = true, ToldAt = time.GetUtcNow(), ToldWay = $"followed by {session.Name}" });
             state.CloseCardsAbout(Verbs.JobTarget(id), $"followed by {session.Name}", KeptEndedKind);
-            return state.Complete(command, null, way: $"it ended with nobody following it, and you are told now: {KeptStand(row)} after {Took((row.EndedAt ?? time.GetUtcNow()) - row.StartedAt)}. {JobLog.ReadWith(id, "its whole output")}");
+            return state.Complete(command, null, way: $"it ended with nobody following it, and you are told now: {KeptStand(row)} after {row.RanWords(time.GetUtcNow())}. {JobLog.ReadWith(id, "its whole output")}");
         }
     }
 
@@ -4443,7 +4470,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         // PIL1382: an early notice still held is dropped, one already saying is waited for: this tell is the one message.
         await SupersedeEarlyNoticeAsync(job.Id);
-        var took = (job.EndedAt ?? time.GetUtcNow()) - job.StartedAt;
+        var took = job.RanWords(time.GetUtcNow());
         var how = HowOf(job);
         // The first build error or failed test is named here too: the early notice that this tell supersedes said it, and the
         // last 12 lines of a real run (a test summary, many errors) need not hold it.
@@ -4462,7 +4489,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var lines = (job.State == JobState.Failed ? CompileErrorBlock(job) : "") + (last is { Length: > 0 } ? "\nIts last lines:\n" + string.Join('\n', last.TakeLast(12)) : "");
         var rerun = _rerunNotes.TryGetValue(job.Id, out var note) ? $" ({note})" : "";
         var onPeer = job.IsMirror ? $" on {job.Node}, as {job.RemoteId} there" : "";
-        var text = $"Your job {job.Id} (`{job.Command}`, in {job.Cwd}{onPeer}) {how}{rerun}, after {Took(took)}.{lines}\n{JobLog.ReadWith(job, "the whole output")}. Carry on from here.";
+        var text = $"Your job {job.Id} (`{job.Command}`, in {job.Cwd}{onPeer}) {how}{rerun}, after {took}.{lines}\n{JobLog.ReadWith(job, "the whole output")}. Carry on from here.";
         if (Ready is not null)
         {
             // Pilot #810: the judgement of the owner below reads the session rows, and until the tracker's first poll those are the
