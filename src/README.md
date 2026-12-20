@@ -690,7 +690,8 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   never shows up, with **Review again**, and a session idle on a job of its own is compacted (see Compaction). Its
   brief is the flight reviewer's with no Done-when: read the PR's description and discussion and the whole diff against
   `origin/<base>`, check each claim against the tree rather than the diff, never assert a defect it cannot prove (a
-  doubt is a question), name each finding's file and line, change and post nothing, and keep to one session.
+  doubt is a finding that starts `question:`; it goes to the author in its thread and starts no fixer on a passing
+  review, pilot #1971; a `design:` finding is the controller's), name each finding's file and line, change and post nothing, and keep to one session.
   Claude Code starts no background session in a folder never trusted, so the clone cache needs `claude` run in
   `<data>/clones` once (which covers every clone made there); a start refused for it says so, and leaves no worktree.
 - **The verdict.** From its worktree the reviewer says `pilot review approve|changes|comment "<summary>" --finding
@@ -795,7 +796,10 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   the report and every finding, the repo's CI build and test (`-c Release` for a SharpAstro repo), and to merge
   `origin/<base>` in rather than rebase, push without force, comment on the PR once with each finding and its fix, and
   end its turn. On anyone else's PR a For-you `pr-fix-offer` card has a **Fix it** choice (`fix-pr pr/<owner>/<repo>#<n>`)
-  that starts the same fixer. A finding the reviewer starts with `design:` is a question for the author with its options
+  that starts the same fixer. A finding written `question:` is no point to make: the fixer's brief lists it apart, under "Questions the review asked
+  (not points to make)", with its thread's replies and resolution, and it ends "not work" with the answer when the code or its thread answers it, else the PR
+  comment says it is left for the author; no change is made on its words (pilot #1971). A re-review marks an earlier question point as a question and answers it
+  `not work: a question`, never `addressed` because the code changed. A finding the reviewer starts with `design:` is a question for the author with its options
   listed, each saying what criterion it `misses:` (the PR's issue ACs, the PR description, the repo docs the PR touches).
   When exactly one option reaches the criteria the node decides it (a `DecisionByKinds.Node` decision, mirrored by
   `DesignDecisionMirror`, recorded and posted) and the fixer starts or the last leg goes round, as for an answered

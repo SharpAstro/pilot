@@ -105,4 +105,53 @@ public sealed class FixerBriefTests
         plain.ShouldNotContain("reply by");
         plain.ShouldNotContain("the author's word on that point");
     }
+
+    [Theory]
+    [InlineData("changes")]
+    [InlineData("pass")]
+    public void AQuestionFindingIsListedApartWithItsReplyAndNotAsAPointToMake(string verdict)
+    {
+        var question = Finding("question: is the null case reachable?");
+        var plain = Finding("rename it");
+        var thread = new FindingThread(question, [new ThreadReply("comment:6", "ada", "no, the caller guards it", DateTimeOffset.UnixEpoch)], true, "ada", "resolved:T2");
+
+        var brief = Briefs.FixPr(WithFindings(plain, question) with { Verdict = verdict }, "feature", null, threads: [thread]).ReplaceLineEndings("\n");
+
+        var findings = brief.IndexOf("Its findings, each a place and what is wrong:", StringComparison.Ordinal);
+        var heading = brief.IndexOf("Questions the review asked (not points to make):", StringComparison.Ordinal);
+        findings.ShouldBeGreaterThanOrEqualTo(0);
+        heading.ShouldBeGreaterThan(findings);
+        brief.Substring(findings, heading - findings).ShouldNotContain("question: is the null case");
+        brief.Substring(findings, heading - findings).ShouldContain("- src/A.cs:12 rename it");
+        brief.Substring(heading).ShouldContain("- src/A.cs:12 question: is the null case reachable?\n  - reply by ada: no, the caller guards it\n  - this thread is resolved by ada");
+        brief.Split("question: is the null case").Length.ShouldBe(2);
+        brief.ShouldContain("A question is answered, not made.");
+        brief.ShouldContain("ends \"not work\" with the answer");
+        brief.ShouldContain("left for the author");
+        brief.ShouldContain("Make no change on a question's own words");
+        brief.ShouldNotContain("\u2014");
+    }
+
+    [Fact]
+    public void AMultiLineQuestionFindingAlsoRecordedInARoundIsListedOnce()
+    {
+        var question = Finding("question: is the null case reachable?\nIt is guarded in B.cs.");
+        var review = WithFindings(Finding("rename it"), question) with
+        {
+            Verdict = "comment",
+            Rounds = [new ReviewRound { Round = 1, Verdict = ReviewState.Passed, Findings = "Fine.\n\n## Not blocking\n- src/A.cs:12 question: is the null case reachable?\n- src/A.cs:12 rename it\n" }],
+        };
+
+        var brief = Briefs.FixPr(review, "feature", null).ReplaceLineEndings("\n");
+
+        brief.Split("question: is the null case").Length.ShouldBe(2);
+    }
+
+    [Fact]
+    public void AReviewWithNoQuestionShowsNoQuestionsHeading()
+    {
+        var brief = Briefs.FixPr(WithFindings(Finding("rename it")), "feature", null);
+
+        brief.ShouldNotContain("Questions the review asked");
+    }
 }
