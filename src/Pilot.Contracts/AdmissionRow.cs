@@ -45,7 +45,8 @@ public sealed record QueuedFlight(string Code, string? Title, string Why, bool P
     public string? MarkName() => this is { FromField: true, Level: { } level } ? IssuePriorities.Name(level).ToLowerInvariant() : Priority ? "priority" : null;
 
     /// <summary>
-    /// The flights waiting for admission, by Priority (Urgent, High, Medium, unset, Low), then the flights whose only step left is their
+    /// The flights waiting for admission, by Priority (Urgent, High, Medium, unset, Low), then the person's place inside the level
+    /// (<see cref="QueueOrder"/>, <c>flight-order</c>), then the flights whose only step left is their
     /// review (<see cref="ReviewNext"/>, #1521), then in the order they formed; the one read every client shows, in the order admission
     /// lets them go. Admission also puts the flights others wait for (its dependents count, which AdmissionGate makes from each flight's
     /// Connections, PeerConnections and PackageWaits, a peer's flights included) before the review-next ones; this read does not take those
@@ -62,10 +63,12 @@ public sealed record QueuedFlight(string Code, string? Title, string Why, bool P
             {
                 var why = x.Why ?? throw new InvalidOperationException($"flight {x.Flight.Code} passed the queued filter with no reason");
                 var priority = admission?.Priority.Contains(x.Flight.Code) == true;
-                return (Queued: new QueuedFlight(x.Flight.Code, x.Flight.Title, why, priority, x.Flight.CreatedAt, LevelOf(x.Flight, admission), x.Flight.HasPriorityField, FlightPhases.QueuedAtOf(x.Flight, all.Where(l => l.Flight == x.Flight.Code))),
-                    ReviewNext: ReviewNext(x.Flight, all.Where(l => l.Flight == x.Flight.Code)));
+                var level = LevelOf(x.Flight, admission);
+                return (Queued: new QueuedFlight(x.Flight.Code, x.Flight.Title, why, priority, x.Flight.CreatedAt, level, x.Flight.HasPriorityField, FlightPhases.QueuedAtOf(x.Flight, all.Where(l => l.Flight == x.Flight.Code))),
+                    ReviewNext: ReviewNext(x.Flight, all.Where(l => l.Flight == x.Flight.Code)),
+                    Place: QueueOrder.LiveRank(x.Flight.QueuePlace, level));
             })
-            .OrderBy(x => IssuePriorities.Rank(x.Queued.Level)).ThenBy(x => x.ReviewNext ? 0 : 1).ThenBy(x => x.Queued.Since)
+            .OrderBy(x => IssuePriorities.Rank(x.Queued.Level)).ThenBy(x => QueueOrder.Key(x.Place)).ThenBy(x => x.ReviewNext ? 0 : 1).ThenBy(x => x.Queued.Since)
             .Select(x => x.Queued)];
     }
 

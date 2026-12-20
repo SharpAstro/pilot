@@ -355,6 +355,13 @@ public static class Verbs
     public const string FlightPriority = "flight-priority";
 
     /// <summary>
+    /// <c>flight-order flight/&lt;code&gt; &lt;urgent|high|medium|low|none&gt; [before|after &lt;code&gt;]</c> (pilot #260): puts the flight at that level (writing the
+    /// issue's Priority field as <see cref="FlightPriority"/> does when the level changes) and before or after another flight of this node at that level, or
+    /// first in the level with no neighbour named. The place is stored on <see cref="FlightRow.QueuePlace"/> and admission takes it inside the level.
+    /// </summary>
+    public const string FlightOrder = "flight-order";
+
+    /// <summary>
     /// <c>receive-flight flight/&lt;code&gt; &lt;FlightMove as JSON&gt;</c> (#376): another node of the fleet hands this one a flight, with its whole
     /// record (<see cref="FlightMove"/>). Only under a LAN grant, and only by a node that is not in maintenance and has
     /// <c>accept-fleet-flights</c> on. The node makes the plane from the pushed branch, puts the flight, its legs and its open

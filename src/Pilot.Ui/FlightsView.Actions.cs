@@ -42,6 +42,57 @@ internal sealed partial class FlightsView<TSurface>
     /// <summary>The press key of a flight's priority pick (apart from the flight's own, so the pill reads busy alone).</summary>
     internal static string PriorityKey(string code) => $"{code}:priority";
 
+    /// <summary>The press key of a flight's Move up or Move down (apart from the flight's own, so it blocks none of its actions).</summary>
+    internal static string OrderKey(string code) => $"{code}:order";
+
+    /// <summary>Sends a Move up or Move down through <see cref="Presses"/> on its own key; the row moves only when the node's read does.</summary>
+    internal Task RunOrder(FlightAction action, string code)
+    {
+        if (OnAction is not { } send || Presses.PendingOf(OrderKey(code)) is not null)
+        {
+            return Task.CompletedTask;
+        }
+        Say($"{action.Label}…");
+        return PressedAsync();
+
+        async Task PressedAsync()
+        {
+            var refused = await Presses.PressAsync(OrderKey(code), $"flight:{code}:order", _ => send(action), say: why => $"refused: {action.Label}: {why}");
+            Say(refused ?? $"ok: {action.Label}");
+            Presses.Changed?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// The Move up and Move down entries of <paramref name="line"/> at <paramref name="index"/> of the banded list: each names the neighbour on the flight's
+    /// own node inside its band (rows of other nodes are skipped), and is dead with the reason at the band's end, for a stale row or while one is pending.
+    /// </summary>
+    private IEnumerable<DropdownItem<string>> MoveItems(FlightLine line, int index)
+    {
+        var lines = _screen.Lines;
+        string? Neighbour(int step)
+        {
+            for (var i = index + step; i >= 0 && i < lines.Count && lines[i].Level == line.Level; i += step)
+            {
+                if ((lines[i].Node?.Key ?? "") == (line.Node?.Key ?? ""))
+                {
+                    return lines[i].Code;
+                }
+            }
+            return null;
+        }
+        var band = PlayRule.BandName(line.Level);
+        foreach (var up in new[] { true, false })
+        {
+            var neighbour = Neighbour(up ? -1 : 1);
+            var action = FlightAction.Move(line, neighbour ?? "", up);
+            yield return line.Stale is not null ? DropdownItem<string>.Disabled(action.Label, action.Key, StaleWhy(line))
+                : neighbour is null ? DropdownItem<string>.Disabled(action.Label, action.Key, up ? $"{line.Code} is first of its node's flights at {band}" : $"{line.Code} is last of its node's flights at {band}")
+                : Presses.PendingOf(OrderKey(line.Code)) is not null ? DropdownItem<string>.Disabled(action.Label, action.Key, "a move of this flight is still pending")
+                : new DropdownItem<string>(action.Label, action.Key) { OnChoose = () => _ = RunOrder(action, line.Code) };
+        }
+    }
+
     private readonly HashSet<string> _priorityOpen = [];
 
     private void TogglePriority(string code)
@@ -220,6 +271,10 @@ internal sealed partial class FlightsView<TSurface>
                 items.Add(line.Stale is not null
                     ? DropdownItem<string>.Disabled(label, action.Verb, StaleWhy(line))
                     : new DropdownItem<string>(label, action.Verb) { OnChoose = () => Choose(action, flight.Code) });
+            }
+            if (Banded && index >= 0 && index < _screen.Lines.Count && _screen.Lines[index].Code == flight.Code)
+            {
+                items.AddRange(MoveItems(line, index));
             }
             if (WaitForOffered(line))
             {

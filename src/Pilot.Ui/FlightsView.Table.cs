@@ -30,7 +30,7 @@ internal sealed partial class FlightsView<TSurface>
         return (known.Stripped, known.Brief, known.Legs, known.Next);
     }
 
-    private sealed record RowKey(FlightLine Line, string Brief, LegTip? Legs, LegTip? Next, int Index, bool Selected, bool Marked, string Columns, Same Palette, Same Theme, object? PullRequest, bool CanAsk, string? AskPending, string When);
+    private sealed record RowKey(FlightLine Line, string Brief, LegTip? Legs, LegTip? Next, int Index, bool Selected, bool Marked, string Columns, Same Palette, Same Theme, object? PullRequest, bool CanAsk, string? AskPending, string When, bool Grip, bool Ghost, int GapEdge);
 
     private Layout.Node Header(FlightsScreen screen)
     {
@@ -116,32 +116,58 @@ internal sealed partial class FlightsView<TSurface>
         }
 
         var marked = screen.Lines.Any(l => l.Node is not null);
-        var columns = Table.Fit(Columns(marked, screen.Lines.Any(l => l.Stale is not null || l.StaleSummary is not null)));
-        var rows = new Layout.Node[screen.Lines.Count];
+        var grips = GripsShown;
+        var columns = Table.Fit(Columns(marked, screen.Lines.Any(l => l.Stale is not null || l.StaleSummary is not null), grips));
+        var banded = Banded;
+        var rows = new List<Layout.Node>(screen.Lines.Count + 5);
         var shape = _shape.Of(columns, Table.Saved);
         var palette = new Same(Palette.Current);
         var theme = new Same(UiThemes.Current);
         var canOpenPr = OnPullRequest is not null;
-        for (var i = 0; i < rows.Length; i++)
+        for (var i = 0; i < screen.Lines.Count; i++)
         {
             var line = screen.Lines[i];
+            // Under Planned a header opens each level's band (a header is no flight row: it has no list item, so the cursor steps over it).
+            if (banded && (i == 0 || screen.Lines[i - 1].Level != line.Level))
+            {
+                rows.Add(BandHeader(line.Level, screen.Lines.Count(l => l.Level == line.Level), i));
+            }
             // Everything Row reads: the line, its place (parity, selection), the columns, the palette and theme, the PR the chip shows, and the Ask button's
             // state. The handlers read state when they run.
             var asks = CanAsk(line);
             var (stripped, brief, legsTip, nextTip) = Content(line);
             var key = new RowKey(stripped, brief, legsTip, nextTip, i, i == Selected, marked, shape, palette, theme, canOpenPr ? PullRequestLinks.RowOf(PullRequests, line.Row) : null,
-                asks, asks ? Presses.PendingOf(AskKey(line.Code)) : null, line.WhenTip);
+                asks, asks ? Presses.PendingOf(AskKey(line.Code)) : null, line.WhenTip, DragOffered(line), _dragKey == DragKeyOf(line), GapEdge(i, screen.Lines.Count));
             var at = i;
-            rows[i] = _kept.Row(line.Code + "|" + (line.Node?.Name ?? ""), key, _ => Row(line, at, marked, columns));
+            rows.Add(_kept.Row(line.Code + "|" + (line.Node?.Name ?? ""), key, _ => Row(line, at, marked, columns)));
         }
         _kept.EndFrame();
 
+        var head = Table.Header(columns, Scale, NightOrNull);
         return Layout.Builder.VStack(
-                Table.Header(columns, Scale, NightOrNull),
-                Layout.Builder.VStack(rows).WithScroll(_scroll).Stretch().ListOf(ListCursor, ListId))
+                [head, .. (grips ? new[] { DropWordsRow() } : []),
+                Layout.Builder.VStack([.. rows]).WithScroll(_scroll).Stretch().ListOf(ListCursor, ListId)])
             .Pad(Gutter, 8f)
             .Stretch();
     }
+
+    /// <summary>Whether the list is drawn in bands (#260): the table under Planned with no column sort, which is the order admission takes.</summary>
+    internal bool Banded => !GridShown && !CanvasShown && Play is { Choice: PlayChoice.Planned } && Table.Sort is null;
+
+    /// <summary>The height of a band's header: one line, the same for every band.</summary>
+    internal const float BandHeaderHeight = 28f;
+
+    /// <summary>The ink of a band's header words: whichever of Bright, Ground, black and white reads best on the header ground (Bright alone is under 4.5:1 on it in one palette).</summary>
+    internal static RGBAColor32 BandInk(Palette p) =>
+        new[] { p.Bright, p.Ground, new RGBAColor32(0, 0, 0, 0xff), new RGBAColor32(0xff, 0xff, 0xff, 0xff) }.MaxBy(c => Contrast.Ratio(c, p.HeaderBg));
+
+    /// <summary>The header of one level's band: its name and how many flights it holds, on the header ground in <see cref="BandInk"/>.</summary>
+    private Layout.Node BandHeader(IssuePriority? level, int count, int firstRow) =>
+        Layout.Builder.HStack(Layout.Builder.Spacer().WFixed(ListTable.StripeWidth).HStar(),
+                Layout.Builder.Text($"{PlayRule.BandName(level)} · {count}", 13f, BandInk(P)).WStar())
+            .WithGap(8f).RowH(BandHeaderHeight).Bg(P.HeaderBg)
+            // Painted so a drag can tell where the header is; it takes no press.
+            .Pressable(new HitResult.ButtonHit(BandHit + firstRow), _ => null);
 
     /// <summary>
     /// The list's columns, header and rows both over them: Node only while the page merges several nodes. A stale row's mark sits
@@ -150,11 +176,11 @@ internal sealed partial class FlightsView<TSurface>
     /// column): it shows only on a window that holds every other column whole beside it, so at 1280 the list keeps Repo,
     /// Branch and Sessions as it did before When was added.
     /// </summary>
-    private static IReadOnlyList<ListColumn> Columns(bool marked, bool stale)
+    private static IReadOnlyList<ListColumn> Columns(bool marked, bool stale, bool grip)
     {
         var columns = new List<ListColumn>
         {
-            Sorted(ListColumn.Fixed("Flight", stale ? StaleCodeWidth : CodeWidth, CodeMin)),
+            Sorted(ListColumn.Fixed("Flight", (stale ? StaleCodeWidth : CodeWidth) + (grip ? GripWidth : 0f), CodeMin + (grip ? GripWidth : 0f))),
             Sorted(new ListColumn("What", Layout.Sizing.Star(1f, 0f), WhatDropBelow)),
             Sorted(ListColumn.Optional("Repo", WhereWidth)),
             Sorted(ListColumn.Fixed("State", StateWidth, StateMin)),
@@ -305,6 +331,11 @@ internal sealed partial class FlightsView<TSurface>
                     Whole(Layout.Builder.Text(spent, 11f, dim).RowH(18f), spent, 0))
                 : ListTable.Top(Layout.Builder.Text(line.Sessions, 13f, landed ? Dim : Body)),
         };
+        // The grip of a draggable Planned row sits before its code, in the Flight column.
+        if (Grip(line) is { } grip)
+        {
+            cells[0] = Layout.Builder.HStack(ListTable.Top(grip), cells[0].WStar()).WithGap(0f);
+        }
         if (marked)
         {
             cells.Insert(0, ListTable.Top(Layout.Builder.Text(line.Node?.Name ?? "", 13f, landed ? Dim : Body).Whole(line.Node?.Name)));
@@ -331,6 +362,14 @@ internal sealed partial class FlightsView<TSurface>
                 OpenDetail(line.Code);
             });
         // The selection stated as a background too: a terminal paints no focus of its own, and on pixels it is the focus colour.
-        return index == Selected ? row.Bg(failed ? P.FailedFocusBg : RowFocusBg) : failed ? row.Bg(P.FailedBg) : (index & 1) == 1 ? row.Bg(RowAltBg) : row;
+        row = _dragKey == DragKeyOf(line) ? row.Bg(P.GhostBg)
+            : index == Selected ? row.Bg(failed ? P.FailedFocusBg : RowFocusBg) : failed ? row.Bg(P.FailedBg) : (index & 1) == 1 ? row.Bg(RowAltBg) : row;
+        // The insertion line of a drag: a border of this row at the gap, so nothing moves.
+        return GapEdge(index, _screen.Lines.Count) switch
+        {
+            1 => row.BorderTop(GapInk(P), GapLineHeight),
+            2 => row.BorderBottom(GapInk(P), GapLineHeight),
+            _ => row,
+        };
     }
 }

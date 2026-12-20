@@ -85,6 +85,9 @@ public sealed record FleetFlight(string Node, string Code, string Repo, Admissio
     /// <summary>The issue's Priority field, where the repo has it; the label counts as High where it does not. Orders the queue before the dependents rule and age.</summary>
     public IssuePriority? Level { get; init; }
 
+    /// <summary>The person's place inside its level while it counts (<see cref="QueueOrder.LiveRank"/>, pilot #260); null for none. Orders the queue after the Level and before the dependents rule.</summary>
+    public int? Place { get; init; }
+
     /// <summary>Its legs are all done and its PR waits only for its review to start (#1521): it goes before a flight whose next step is a leg, a go-around or a planner, after the Level and the dependents rule.</summary>
     public bool ReviewNext { get; init; }
 
@@ -312,11 +315,11 @@ public static class Admission
         _ => "its plane is up",
     };
 
-    // Ordered first: by Priority (Urgent, High, Medium, unset, Low), then the flights most others wait for, then the flights whose only
+    // Ordered first: by Priority (Urgent, High, Medium, unset, Low), then the person's place inside the level (QueueOrder, shared with QueuedFlight.Of), then the flights most others wait for, then the flights whose only
     // step left is their review (#1521: the step closest to landing, and a passed review frees the repo), then the older, then by code.
     private static IComparer<FleetFlight> Ranking(Dictionary<string, int> dependents) => Comparer<FleetFlight>.Create((a, b) =>
     {
-        var byLevel = IssuePriorities.Rank(a.Level).CompareTo(IssuePriorities.Rank(b.Level));
+        var byLevel = QueueOrder.Compare(a.Level, a.Place, b.Level, b.Place);
         if (byLevel != 0)
         {
             return byLevel;

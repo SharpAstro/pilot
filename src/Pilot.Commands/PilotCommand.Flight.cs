@@ -75,6 +75,22 @@ public static partial class PilotCommand
             var priority = Action(new Command("priority", "Set the Priority field of the flight's issue (none clears it)") { Arguments = { code, level } },
                 (p, client, ct) => Send(client, Verbs.FlightPriority, Verbs.FlightTarget(p.GetRequiredValue(code)), [p.GetRequiredValue(level)], who, ct));
 
+            var orderBefore = new Option<string?>("--before") { Description = "Put the flight just before this flight of the node, which must be at the level named" };
+            var orderAfter = new Option<string?>("--after") { Description = "Put the flight just after this flight of the node, which must be at the level named" };
+            var order = Action(new Command("order", "Put the flight at a level (writing the issue's Priority field when it changes) and in your place among this node's flights of that level: first in it, or before or after the flight named. Admission takes the place inside the level; it drops when the level is changed another way") { Arguments = { code, level }, Options = { orderBefore, orderAfter } },
+                async (p, client, ct) =>
+                {
+                    var beforeCode = p.GetValue(orderBefore);
+                    var afterCode = p.GetValue(orderAfter);
+                    if (beforeCode is { Length: > 0 } && afterCode is { Length: > 0 })
+                    {
+                        await error.WriteLineAsync("pilot: give --before or --after, not both");
+                        return 2;
+                    }
+                    var place = beforeCode is { Length: > 0 } ? new[] { "before", beforeCode } : afterCode is { Length: > 0 } ? ["after", afterCode] : Array.Empty<string>();
+                    return await Send(client, Verbs.FlightOrder, Verbs.FlightTarget(p.GetRequiredValue(code)), [p.GetRequiredValue(level), .. place], who, ct);
+                });
+
             var moveTo = new Argument<string?>("node") { Description = "The node to hand it to (as pilot nodes lists it), judged alone over its taints; without it, the best willing node that has what the flight needs", Arity = ArgumentArity.ZeroOrOne };
             var move = Action(new Command("move", "Hand the flight to the best willing node of the fleet that meets its needs, or to the node named: its plane is pushed and checked, and this node stops flying it") { Arguments = { code, moveTo }, Options = { actingOn } },
                 async (p, client, ct) =>
@@ -228,7 +244,7 @@ public static partial class PilotCommand
                         : throw new UsageException("archive takes a flight's code, or --landed");
                 });
             var flight = new Command("flight", "Flights: create, plan, check what they touch, overlap, connect, disconnect, fly past a package wait, open a PR, review, merge, land")
-                { Subcommands = { create, planFlight, designReplan, planned, touches, overlap, nothingToPlan, separate, connectOverlap, connect, disconnect, fly, priority, move, adopt, pr, reviewStart, allowRound, ciBudget, branchRetry, hold, clear, noteEnd, ground, unground, merge, land, withdraw, archive } };
+                { Subcommands = { create, planFlight, designReplan, planned, touches, overlap, nothingToPlan, separate, connectOverlap, connect, disconnect, fly, priority, order, move, adopt, pr, reviewStart, allowRound, ciBudget, branchRetry, hold, clear, noteEnd, ground, unground, merge, land, withdraw, archive } };
 
             return flight;
         }
