@@ -514,6 +514,33 @@ public sealed record JobsRemovedEvent : NodeEvent
     public long? HighestJobNumber { get; init; }
 }
 
+/// <summary>
+/// Closed cards the node took out of its live state (#2038): many at once, so a first sweep over thousands never makes one event per card. Each card was
+/// written to disk before this event (<c>cards/&lt;month&gt;.jsonl</c> in the node's data folder), so a command asking for it by id still finds it. The ids are never
+/// used again: the highest numbers among them travel in the event.
+/// </summary>
+public sealed record CardsRemovedEvent : NodeEvent
+{
+    /// <summary>The <see cref="CardRow.Id"/> of each card to remove.</summary>
+    public required string[] Ids { get; init; }
+
+    /// <summary>The highest node-wide card number among the removed cards (<c>c&lt;n&gt;</c>), null when none was one.</summary>
+    public int? HighestNodeWide { get; init; }
+
+    /// <summary>The highest number per flight code among the removed cards (<c>&lt;code&gt;c&lt;n&gt;</c>); null when none was a flight's.</summary>
+    public Dictionary<string, int>? HighestPerFlight { get; init; }
+}
+
+/// <summary>A closed card kept on the node's disk after it left the live state (#2038): the card and when it was dropped.</summary>
+public sealed record DroppedCardRow
+{
+    /// <summary>The card as it was when it was dropped.</summary>
+    public required CardRow Card { get; init; }
+
+    /// <summary>When the node took it out of its live state.</summary>
+    public required DateTimeOffset DroppedAt { get; init; }
+}
+
 /// <summary>One file in a job's artifacts directory: its name (no folders) and size in bytes.</summary>
 public sealed record JobArtifact
 {

@@ -35,6 +35,7 @@ namespace Pilot.Contracts;
 [JsonDerivedType(typeof(JobAddedEvent), "jobAdded")]
 [JsonDerivedType(typeof(JobChangedEvent), "jobChanged")]
 [JsonDerivedType(typeof(JobsRemovedEvent), "jobsRemoved")]
+[JsonDerivedType(typeof(CardsRemovedEvent), "cardsRemoved")]
 [JsonDerivedType(typeof(MergeAddedEvent), "mergeAdded")]
 [JsonDerivedType(typeof(MergeChangedEvent), "mergeChanged")]
 [JsonDerivedType(typeof(MergeRemovedEvent), "mergeRemoved")]
@@ -196,6 +197,12 @@ public sealed record SnapshotEvent : NodeEvent
 
     /// <summary>The highest job number (<c>j&lt;n&gt;</c>) the node has given, kept in the state so a job taken out of it never lets its id come back (#2038). Null from an older node: the live rows then say it.</summary>
     public long? JobHighWater { get; init; }
+
+    /// <summary>The highest node-wide card number (<c>c&lt;n&gt;</c>) the node has given, kept in the state so a card taken out of it never lets its id come back (#2038). Null from an older node: the live cards then say it.</summary>
+    public int? CardHighWater { get; init; }
+
+    /// <summary>The highest card number per flight code (<c>&lt;code&gt;c&lt;n&gt;</c>) the node has given, for the same reason as <see cref="CardHighWater"/>. Null from an older node.</summary>
+    public Dictionary<string, int>? FlightCardHighWater { get; init; }
 
     /// <summary>The summary of each scope the node has made one of (<see cref="SummaryRow"/>). Not required, for the same reason as <see cref="Flights"/>.</summary>
     public SummaryRow[] Summaries

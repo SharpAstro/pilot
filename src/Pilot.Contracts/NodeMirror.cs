@@ -245,7 +245,7 @@ public sealed class NodeMirror
             throw new InvalidOperationException($"Delta {nodeEvent.Seq} arrived after {Seq}: the stream skipped or repeated");
         }
 
-        if (Fleet && nodeEvent is NoteAddedEvent or CardAddedEvent or CardChangedEvent or JobAddedEvent or JobChangedEvent or JobsRemovedEvent or MergeAddedEvent or MergeChangedEvent
+        if (Fleet && nodeEvent is NoteAddedEvent or CardAddedEvent or CardChangedEvent or JobAddedEvent or JobChangedEvent or JobsRemovedEvent or CardsRemovedEvent or MergeAddedEvent or MergeChangedEvent
             or MergeRemovedEvent or IdeasChangedEvent or IdeaMovedEvent or MilestonesChangedEvent or IssuesChangedEvent or SummaryChangedEvent
             or AdmissionChangedEvent or FollowUpsChangedEvent or MachineChangedEvent or ReposChangedEvent)
         {
@@ -327,6 +327,12 @@ public sealed class NodeMirror
                 break;
             case CardChangedEvent changed:
                 _cards[changed.Card.Id] = changed.Card;
+                break;
+            case CardsRemovedEvent gone:
+                foreach (var id in gone.Ids)
+                {
+                    _cards.Remove(id);
+                }
                 break;
             case JobAddedEvent added:
                 _jobs[added.Job.Id] = added.Job;

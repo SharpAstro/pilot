@@ -214,6 +214,11 @@ public sealed record NodeSettings
     /// <summary>How long an ended job (and a closed card) stays in the live state before the node takes it out, keeping it on disk (#2038); <see cref="TimeSpan.Zero"/> saved means off.</summary>
     public const string ForgetEndedAfterKey = "forget-ended-after";
     public static readonly TimeSpan DefaultForgetEndedAfter = TimeSpan.FromDays(3);
+    /// <summary>
+    /// The longest hold that reads a closed card (#2038): a person's dismissal and an investigator's settling keep a cause from ringing again for <c>NodeState.DismissalHolds</c>, and the disk
+    /// sweep opens a card it closed again within its reopen window, both a day. <see cref="ForgetEndedAfterKey"/> cannot be set below it, or a card a hold still needs would be gone.
+    /// </summary>
+    public static readonly TimeSpan LongestCardHold = TimeSpan.FromDays(1);
     /// <summary>How often the idle-time disk sweep runs (PIL1102; not <see cref="MaintenanceKey"/>, the reboot mode); <see cref="TimeSpan.Zero"/> saved means off.</summary>
     public const string MaintenanceEveryKey = "maintenance-every";
     public static readonly TimeSpan DefaultMaintenanceEvery = TimeSpan.FromHours(24);
@@ -1295,9 +1300,9 @@ public sealed record NodeSettings
                 {
                     return (settings with { ForgetEndedAfter = TimeSpan.Zero }, null);
                 }
-                return ParseDuration(One(), days: true) is { } forget && forget >= TimeSpan.FromHours(1) && forget <= TimeSpan.FromDays(365)
+                return ParseDuration(One(), days: true) is { } forget && forget >= LongestCardHold && forget <= TimeSpan.FromDays(365)
                     ? (settings with { ForgetEndedAfter = forget }, null)
-                    : (null, "forget-ended-after takes how long an ended job stays in the live state before the node takes it out (it stays on disk beside its log), 1 hour to 365 days, as 12h or 3d (a bare number is minutes), or off to keep them");
+                    : (null, "forget-ended-after takes how long an ended job or a closed card stays in the live state before the node takes it out (it stays on disk), 1 day to 365 days (a day is how long a dismissal holds a card from ringing again, and the longest of the holds on a closed card, so a shorter time is refused), as 24h or 3d, or off to keep them");
             case WeekPaceKey:
             {
                 var raw = clear ? "off" : One();

@@ -555,7 +555,10 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
     public static long CloseMark(long threshold) => threshold + Math.Max(threshold / 10, 1L << 30);
 
     /// <summary>How long after the node closed a disk-low card a dip below the alert opens that same card again. Its own knob: a person's dismissal hold (<see cref="NodeState.DismissalHolds"/>) is a different rule.</summary>
-    public TimeSpan ReopenWithin { get; init; } = TimeSpan.FromDays(1);
+    public TimeSpan ReopenWithin { get; init; } = DefaultReopenWithin;
+
+    /// <summary>The default of <see cref="ReopenWithin"/>; the card retention sweep (#2038) keeps a closed card at least this long.</summary>
+    public static readonly TimeSpan DefaultReopenWithin = TimeSpan.FromDays(1);
 
     private void RingDisk(List<(string Name, string Path)> items)
     {
