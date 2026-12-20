@@ -146,7 +146,9 @@ internal sealed partial class FlightsView<TSurface>
     /// <summary>
     /// The list's columns, header and rows both over them: Node only while the page merges several nodes. A stale row's mark sits
     /// under its code, so the Flight column is wide enough for it while one shows. Repo is dropped on a narrow window, as
-    /// Branch and Sessions are: as a fixed column it ran into What at 760 wide and overprinted it.
+    /// Branch and Sessions are: as a fixed column it ran into What at 760 wide and overprinted it. When drops first (a spare
+    /// column): it shows only on a window that holds every other column whole beside it, so at 1280 the list keeps Repo,
+    /// Branch and Sessions as it did before When was added.
     /// </summary>
     private static IReadOnlyList<ListColumn> Columns(bool marked, bool stale)
     {
@@ -158,7 +160,7 @@ internal sealed partial class FlightsView<TSurface>
             Sorted(ListColumn.Fixed("State", StateWidth, StateMin)),
             Sorted(ListColumn.Fixed("Legs", LegsWidth), descendingFirst: true),
             Sorted(ListColumn.Optional("Branch", BranchWidth)),
-            Sorted(ListColumn.Optional("When", WhenWidth), descendingFirst: true),
+            Sorted(ListColumn.Spare("When", WhenWidth), descendingFirst: true),
             Sorted(ListColumn.Optional("Sessions", SessionsWidth), descendingFirst: true),
         };
         if (marked)

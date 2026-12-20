@@ -110,6 +110,12 @@ public sealed class FlightEtaViewTests
 
     private static (string Text, IReadOnlyList<TextFault> Faults) Look(int width, float dpi = 1f, string? open = null)
     {
+        var arranged = Arrange(width, dpi, open);
+        return (ArrangedText.Concat(arranged), TextOverlap.Faults(arranged));
+    }
+
+    private static System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> Arrange(int width, float dpi = 1f, string? open = null)
+    {
         using var renderer = new RgbaImageRenderer((uint)width, 1400);
         var view = View(renderer);
         view.DpiScale = dpi;
@@ -121,8 +127,7 @@ public sealed class FlightEtaViewTests
             view.OpenDetail(open);
             view.Render(screen, rect);
         }
-        var arranged = Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, width, 1400), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, dpi));
-        return (ArrangedText.Concat(arranged), TextOverlap.Faults(arranged));
+        return Layout.Engine.Arrange(view.Tree(screen), new Rect<float>(0, 0, width, 1400), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, dpi));
     }
 
     [Fact]
@@ -178,6 +183,37 @@ public sealed class FlightEtaViewTests
         narrow.ShouldNotContain("When");
         narrow.ShouldNotContain("Branch");
         faults.ShouldBeEmpty();
+    }
+
+    // The list's titles, as the arranged tree draws them.
+    private static readonly string[] OtherTitles = ["Flight", "What", "Repo", "State", "Legs", "Branch", "Sessions"];
+
+    [Theory]
+    [InlineData(1280)]
+    [InlineData(1440)]
+    public void WhenDropsFirstSoAWindowShortOfTheWholeTableKeepsEveryColumnItShowedBefore(int width)
+    {
+        var arranged = Arrange(width);
+        var runs = ArrangedText.Runs(arranged);
+        foreach (var title in OtherTitles)
+        {
+            runs.ShouldContain(title, $"at {width} wide the list keeps {title}, as it did before the When column");
+        }
+        runs.ShouldNotContain("When", $"at {width} wide When is the one column left out");
+        TextOverlap.Faults(arranged).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AWindowThatHoldsTheWholeTableShowsWhenBesideEveryOtherColumn()
+    {
+        var arranged = Arrange(1460);
+        var runs = ArrangedText.Runs(arranged);
+        foreach (var title in OtherTitles.Append("When"))
+        {
+            runs.ShouldContain(title);
+        }
+        runs.ShouldContain(Of("WHN001").OpenedText);
+        TextOverlap.Faults(arranged).ShouldBeEmpty();
     }
 
     [Fact]
