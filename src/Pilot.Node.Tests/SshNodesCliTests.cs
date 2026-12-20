@@ -214,11 +214,11 @@ public sealed class SshNodesCliTests
             return (await adding, output.ToString());
         }
 
-        /// <summary>This machine's node's row of the tunnel to <paramref name="name"/>, or null; the wait ends at the test's cancellation or 30 s.</summary>
+        /// <summary>This machine's node's row of the tunnel to <paramref name="name"/>, or null; the wait ends at the test's cancellation or 20 s.</summary>
         public async Task<TunnelRow?> WaitTunnelAsync(string name, Func<TunnelRow?, bool> wanted)
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-            limit.CancelAfter(TimeSpan.FromSeconds(30));
+            limit.CancelAfter(TimeSpan.FromSeconds(20));
             while (true)
             {
                 var row = (await Home.Client.GetNodeAsync(limit.Token)).Tunnels?.FirstOrDefault(t => t.Name == name);
