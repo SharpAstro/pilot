@@ -136,7 +136,8 @@ public sealed class PlacementShownTests
         leaves.Count(a => ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value.StartsWith("labels: ", StringComparison.Ordinal)).ShouldBe(1, "the node with none draws no labels line");
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
 
-        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_DIR") is { Length: > 0 } dir)
+        // The PNGs go to the job's artifacts folder (the GUI lane's PILOT_JOB_ARTIFACTS) or PILOT_TEST_CAPTURE_DIR, never into the plane.
+        if ((Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } art ? art : Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_DIR")) is { Length: > 0 } dir)
         {
             chrome.Render(new SessionsScreen([], "test", At), Screen(Flight()), null, null, new FleetScreen([line, plain], At), new RectF32(0, 0, width, 500));
             Directory.CreateDirectory(dir);
