@@ -160,7 +160,8 @@ public sealed class JobProgressStallTests() : JobTestsBase(fakeLauncher: true)
         job.Print("pilot: progress 100/512 frames: stacking M42");
         await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == first).ProgressSoFar() == "100/512 frames · stacking M42", "reading A never reached the row"), TimeSpan.FromSeconds(11));
 
-        // Paused as BenchSlotTests.Freeze does it, then a report line read while paused.
+        // Paused as BenchSlotTests.Freeze does it, then a report line read while paused. Printed after the pause and past the limit, so
+        // this test takes the path where the line is read past the limit on the paused row (the next test takes the inside-the-limit one).
         var pausedAt = clock.GetUtcNow();
         _state.PutJob(_state.Jobs().Single(j => j.Id == first) with { PausedAt = pausedAt, Step = "paused" });
         job.Print("pilot: progress 412/512 frames: stacking M42");
@@ -172,11 +173,51 @@ public sealed class JobProgressStallTests() : JobTestsBase(fakeLauncher: true)
         _state.Jobs().Single(j => j.Id == first).ProgressSoFar().ShouldBe("100/512 frames · stacking M42", "a paused row is not written");
 
         // Resumed: the first look past the limit writes the kept reading, though the job printed nothing since.
+        // No further StepEvery is added: the looks move the clock only a few seconds, so a write here comes at the first look after the
+        // resume (lastStep stayed put on the skipped write), not at a fresh limit counted from the pause.
         _state.PutJob(_state.Jobs().Single(j => j.Id == first) with { PausedAt = null, PausedFor = clock.GetUtcNow() - pausedAt });
-        clock.Advance(jobs.StepEvery);
         (await LookAgain(jobs, clock, first)).ShouldBeTrue();
         (await LookAgain(jobs, clock, first)).ShouldBeTrue();
         _state.Jobs().Single(j => j.Id == first).ProgressSoFar().ShouldBe("412/512 frames · stacking M42", "the reading read while paused was dropped");
+
+        await gone(first);
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AReadingReadInsideTheLimitAndPausedBeforeTheLimitPassesIsWrittenAtTheFirstLookAfterTheResume()
+    {
+        UseFake();
+        var (jobs, clock, cpu, gone) = Idle(cpuRead: NoteLook);
+        clock.VirtualTimers = true;
+        jobs.Say = (command, _) => Task.FromResult(_state.Complete(command, null));
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
+        var first = Hand(jobs, "stack M42");
+        Hand(jobs, "later");
+        cpu[first] = TimeSpan.Zero;
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue($"job {first} ended before its watch looked at it");
+
+        var job = Fake.Job(first);
+        job.Print("pilot: progress 100/512 frames: stacking M42");
+        await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == first).ProgressSoFar() == "100/512 frames · stacking M42", "reading A never reached the row"), TimeSpan.FromSeconds(11));
+
+        // Line B is read inside the limit (the clock has not moved past it since A's write) and kept pending; only then is the row paused.
+        job.Print("pilot: progress 412/512 frames: stacking M42");
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        var pausedAt = clock.GetUtcNow();
+        _state.PutJob(_state.Jobs().Single(j => j.Id == first) with { PausedAt = pausedAt, Step = "paused" });
+
+        clock.Advance(jobs.StepEvery);
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        _state.Jobs().Single(j => j.Id == first).ProgressSoFar().ShouldBe("100/512 frames · stacking M42", "a paused row is not written");
+
+        _state.PutJob(_state.Jobs().Single(j => j.Id == first) with { PausedAt = null, PausedFor = clock.GetUtcNow() - pausedAt });
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        _state.Jobs().Single(j => j.Id == first).ProgressSoFar().ShouldBe("412/512 frames · stacking M42", "the reading kept pending was dropped by the paused look");
 
         await gone(first);
         await jobs.StopAsync(CancellationToken.None);

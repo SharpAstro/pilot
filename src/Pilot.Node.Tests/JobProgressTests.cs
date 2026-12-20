@@ -234,7 +234,7 @@ public sealed class JobProgressTests() : JobTestsBase(fakeLauncher: true)
         clock.Advance(TimeSpan.FromSeconds(11));
         job.Print("Registered frame 100");
         await AdvanceUntil(clock, When(() => Row().Step == "Registered frame 100", "no step write carried the reading"), TimeSpan.FromSeconds(1));
-        Row().ProgressSoFar().ShouldBe("100/512 frames · stacking M42", "the step write carries the reading read so far, not the lines after it");
+        Row().ProgressSoFar().ShouldBe("100/512 frames · stacking M42", "the step write carries the reading read so far (the order-free version prints the later line only after this write, so it no longer shows the later line is left out)");
 
         job.Print("pilot: progress 412/512 frames: stacking M42");
         Fake.ShouldNotBeNull().Exit(id, 0);
