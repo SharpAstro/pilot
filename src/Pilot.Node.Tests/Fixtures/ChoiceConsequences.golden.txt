@@ -692,7 +692,7 @@ stopped-uncommitted [Ring]
   "Tell it to delete them" (say Delete these untracked files): Tells the session to delete the files it left; they are lost. You see the card close once the plane is clean.
 
 stopped-unpushed [Ring]
-  say: Tells the session to push its commits. You see the card close once they are on the remote.
+  say: Tells the session once more how to get its commits out: finish the leg while one flies, else run flight_pr. You see the card close once they are on origin.
 
 store [Ring|ForYou]
   note-idea: Keeps the words as an idea; nothing runs. You see it in the ideas list.

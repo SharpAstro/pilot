@@ -22,8 +22,8 @@ namespace Pilot.Node.Flights;
 /// A clean plane whose HEAD holds commits not on origin/&lt;flight branch&gt; gets the same once-then-ring treatment (kind <see cref="UnpushedKind"/>),
 /// but only for a branch pushed before (its tracking ref exists: before the first push, unpushed commits are normal) and never
 /// for a leg on 'leg wait', and never for the flying leg's own current worker or ticker: its finish pushes the commits, and LegWatch's idle
-/// ladder (IdleGrace, its nudges, worker-idle) catches a worker that stopped without finishing (#1834). The words name the way up PILOT.md allows: a worker never pushes; the node does when the leg finishes,
-/// or mcp__pilot__flight_pr &lt;code&gt; for a flight with no flying leg.
+/// ladder (IdleGrace, its nudges, worker-idle) catches a worker that stopped without finishing (#1834). The node pushes when the leg finishes. With no leg flying and every leg done, a node-started session
+/// (a worker, validator, ticker or planner) is never nudged or rung for: the node's open-PR step or its review start pushes (pilot #2024).
 /// Nothing is left behind starts here, before a leg finishes or a flight lands.
 /// </summary>
 /// <remarks>
@@ -33,6 +33,15 @@ namespace Pilot.Node.Flights;
 /// </remarks>
 public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time = null, BackgroundTaskBook? background = null)
 {
+    /// <summary>
+    /// Whether the node opens a flight's PR itself (<c>LegCommander.OpensPrItself</c>, pilot #2024): false when unset. A session the node
+    /// did not start is let through when it is true, since the node's open-PR step pushes.
+    /// </summary>
+    public Func<string, bool> OpensPrItself { get; init; } = _ => false;
+
+    /// <summary>The newest unpushed commit each session (its row id, else the hook's session id) was rung for, per flight: a later stop at the same commits is let through (pilot #2024).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Session, string Flight), string> _rungAt = new();
+
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     /// <summary>The gate's own start: the turn start of a session whose previous stop it never saw, so an older tell never counts (#1705).</summary>
@@ -149,7 +158,7 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
     /// A branch never pushed, a leg on 'leg wait' and a plane with every commit up say nothing (the last closes the open ring).
     /// The flying leg's own current worker or ticker is told nothing and rung for nothing, and an open card is left as it is (a push still
     /// closes it): the leg's finish pushes the commits, and LegWatch's idle ladder catches a worker that stopped without finishing (#1834).
-    /// A session the node has no row for, a non-current session and a flight with no flying leg (the flight_pr way) keep the nudge then ring.
+    /// A session the node has no row for or a non-current session keeps the nudge then ring, once per newest unpushed commit; with no leg flying, a node-started session is let through and any other only when the node will not open the PR itself (pilot #2024).
     /// </summary>
     private async Task<string?> DecideUnpushedAsync(FlightRow flight, string sessionId, string subject, JsonElement hook, CancellationToken cancellationToken)
     {
@@ -180,21 +189,59 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
         {
             return null;
         }
+        var flying = state.Legs(flight.Code).Any(l => l.State == LegState.Flying);
+        var row = KnownRow(sessionId);
+        var rungKey = (row?.Id ?? sessionId, flight.Code);
+        var newest = unpushed[0];
+        if (!flying)
+        {
+            // Every leg is done. A session the node started for this flight is never told to push or run flight_pr (PILOT.md forbids both):
+            // the node's own open-PR step, or its review start at an unread head, pushes. Any other session is let through while the node opens the PR.
+            if (NodeStartedFor(row, flight.Code) || OpensPrItself(flight.Code))
+            {
+                return null;
+            }
+        }
+        // One ring per answer: a session already rung at these commits is let through, and its open card stays until a push closes it.
+        if (_rungAt.TryGetValue(rungKey, out var rungFor) && rungFor == newest)
+        {
+            return null;
+        }
         var count = $"{unpushed.Count} commit{(unpushed.Count == 1 ? "" : "s")}";
-        var way = state.Legs(flight.Code).Any(l => l.State == LegState.Flying)
-            ? "A worker never pushes: finish the leg ('pilot leg finish done ...'), on which the node pushes the branch"
-            : $"A worker never pushes: no leg is flying, so run mcp__pilot__flight_pr {flight.Code}, which pushes the branch";
+        var way = flying
+            ? "Finish the leg ('pilot leg finish done ...'), on which the node pushes the branch"
+            : $"No leg is flying, so run mcp__pilot__flight_pr {flight.Code}, which pushes the branch";
         var reason = $"{count} in {flight.Worktree} not on origin/{flight.Branch} ({string.Join("; ", unpushed.Take(3))}{(unpushed.Count > 3 ? "; ..." : "")}). {way}; never a bare git push.";
         if (hook.TryGetProperty("stop_hook_active", out var active) && active.ValueKind == JsonValueKind.True)
         {
+            PruneRung();
+            _rungAt[rungKey] = newest;
             state.RaiseCard(CardBin.Ring, UnpushedKind, subject, $"{flight.Code}: a session stopped with {count} not on origin/{flight.Branch}",
-                "it was told once how to get them up and stopped again, so the node will not tell it a third time by itself",
-                [new CardChoice { Label = "Tell it to push", Verb = Verbs.Say, Target = Verbs.SessionTarget(sessionId), Args = [reason] }],
-                summary: $"The worker of {flight.Code} was told once that {count} {(unpushed.Count == 1 ? "is" : "are")} not on origin and stopped again. It can be told once more; the commits stay in the plane until the node pushes them.");
+                "it was told once and stopped again, so the node will not tell it a third time by itself",
+                [new CardChoice { Label = "Tell it once more", Verb = Verbs.Say, Target = Verbs.SessionTarget(sessionId), Args = [reason] }],
+                summary: $"A session of {flight.Code} was told once that {count} {(unpushed.Count == 1 ? "is" : "are")} not on origin and stopped again. It can be told once more; the commits stay in the plane until they are on origin.");
             return null;
         }
         return Decision(reason);
     }
+
+    /// <summary>Drops the entries of sessions whose row ended and of flights that landed, so the map stays bounded as <see cref="_lastStop"/> does (a session with no row has none to end: its entry goes with its flight).</summary>
+    private void PruneRung()
+    {
+        var ended = state.Sessions().Where(s => s.State == SessionState.Ended).SelectMany(s => new[] { s.Id, s.SessionId }).ToHashSet(StringComparer.Ordinal);
+        foreach (var key in _rungAt.Keys.Where(k => ended.Contains(k.Session) || state.Flights().All(f => f.Code != k.Flight || f.State == FlightState.Landed)).ToList())
+        {
+            _rungAt.TryRemove(key, out _);
+        }
+    }
+
+    /// <summary>The session's row by the hook's id, its row id or an earlier id; null when the node has none.</summary>
+    private SessionRow? KnownRow(string sessionId) => state.Sessions().FirstOrDefault(s => s.SessionId == sessionId || s.Id == sessionId
+        || (s.EarlierSessionIds?.Contains(sessionId, StringComparer.Ordinal) ?? false));
+
+    /// <summary>Whether the row is a session the node started for the flight: a worker, validator or ticker of a leg, or its planner (a row naming the flight with a leg or the planner role).</summary>
+    private static bool NodeStartedFor(SessionRow? row, string flight) =>
+        row is { Flight: { } f } && f == flight && (row.Leg is not null || row.Role == SessionRole.Planner);
 
     /// <summary>
     /// Whether <paramref name="sessionId"/> is a known session that is not the flying leg's current worker or ticker, while that leg has a
