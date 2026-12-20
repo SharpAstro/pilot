@@ -299,10 +299,11 @@ public sealed class RemoteJobFollowTests : IDisposable
 
         _peer.Snapshot(There(JobState.Queued, step: "waits for a slot"));
         await Until(() => Row().Step == "waits for a slot", "the peer's queued step");
-        _peer.Push(There(JobState.Running, step: "Passed 5 of 20") with { TestsDone = 5, TestsTotal = 20, TestsFailed = 1, FirstTestFailed = "Parser.Eats" });
+        _peer.Push(There(JobState.Running, step: "Passed 5 of 20") with { TestsDone = 5, TestsTotal = 20, TestsFailed = 1, FirstTestFailed = "Parser.Eats", Progress = new JobProgress { Done = 5, Total = 20, Unit = "tests", Source = JobProgress.SourceTests } });
         await Until(() => Row().State == JobState.Running, "the running state");
         var running = Row();
         (running.Step, running.TestsDone, running.TestsTotal, running.TestsFailed, running.FirstTestFailed, running.StartedAt).ShouldBe(("Passed 5 of 20", 5, 20, 1, "Parser.Eats", Noon.AddSeconds(5)));
+        running.Progress.ShouldNotBeNull().Words().ShouldBe("5/20 tests", "the mirror row carries the peer's reading");
         // Its own id, node, remote id and owner stay.
         (running.Id, running.Node, running.RemoteId, running.Owner, running.Flight, running.Leg).ShouldBe(("j7", "BB1", "j9", OwnerId, "TIA1", "parser"));
 

@@ -117,6 +117,49 @@ public sealed class JobsTests
         }
     }
 
+    /// <summary>
+    /// #262: a job that reports its own progress reads the same as a test job, one wording, then its last line. Nothing overlaps at a
+    /// narrow and a wide window, and the test job's words are the ones #263 shipped. With PILOT_JOB_ARTIFACTS set, the page is written
+    /// before (no reading) and after at 760 and 1600 wide in the standard and the night palette, for the PR.
+    /// </summary>
+    [Fact]
+    public void AJobThatReportsItsProgressSaysHowFarItIsBeforeItsLastLineAndNothingOverlaps()
+    {
+        const string Last = "Registered frame 412 of M42_L_0412.fit";
+        var reported = Job("j14", JobState.Running, Live.At.AddMinutes(-11), step: Last)
+            with { Progress = new JobProgress { Done = 412, Total = 512, Unit = "frames", State = "stacking M42", Source = JobProgress.SourceJob } };
+        JobsScreen Of(JobRow row) => new(JobLine.Build([row, Job("j12", JobState.Succeeded, Live.At.AddMinutes(-60), Live.At.AddMinutes(-59), owner: null, exit: 0)], Live.At), "live", Live.At);
+
+        Of(reported).Lines[0].ToDumpLine().ShouldBe($"j14 | dotnet test j14 | ORB204/parser | running (412/512 frames · stacking M42 · {Last}) | 11m ago | 11m 0s");
+        Of(reported with { Progress = null }).Lines[0].ToDumpLine().ShouldContain($"running ({Last})");
+        // The test job's words stay exactly.
+        Of(Job("j15", JobState.Running, Live.At.AddMinutes(-11), step: "Passed Parser.NestedGroups") with { TestsDone = 312, TestsTotal = 496 })
+            .Lines[0].ToDumpLine().ShouldContain("running (312/496 tests · Passed Parser.NestedGroups)");
+        Pilot.Commands.PilotCommand.JobLine(reported).ShouldContain("412/512 frames · stacking M42");
+
+        var dir = Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } d ? d : null;
+        foreach (var width in new[] { 760u, 1600u })
+        {
+            foreach (var night in new[] { false, true })
+            {
+                foreach (var (name, row) in new[] { ("before", reported with { Progress = null }), ("after", reported) })
+                {
+                    using var renderer = new RgbaImageRenderer(width, 300);
+                    var (chrome, jobs) = Chrome(renderer);
+                    chrome.Night.On = night;
+                    var screen = Of(row);
+                    var arranged = Layout.Engine.Arrange(jobs.Tree(screen), new Rect<float>(0, 0, width, 300), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+                    TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty($"{name} at {width}, night {night}");
+                    jobs.Render(screen, new RectF32(0, 0, width, 300));
+                    if (dir is not null)
+                    {
+                        File.WriteAllBytes(Path.Combine(dir, $"jobs-progress-{name}-{width}-{(night ? "night" : "standard")}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, (int)width, 300));
+                    }
+                }
+            }
+        }
+    }
+
     [Fact]
     public void JobsShowRunningThenQueuedThenTheEndedLastEndedFirstEachInWords()
     {

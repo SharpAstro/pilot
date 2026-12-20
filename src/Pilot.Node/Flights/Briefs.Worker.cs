@@ -283,7 +283,9 @@ public static partial class Briefs
         "  Push and rebase are not verbs: the node pushes the branch, and the base comes in by a merge.\n" +
         $"- A command meant for another node is `{run} run --node <name> --cwd <full path on that node> -- <command>`; it never falls back to this machine.\n" +
         $"  `{run} test`, `{run} build` and `{run} git` find the plane by this machine's folder, so they run here only.\n" +
-        $"- Raw shell is for reading files. For any other long command use `{run} run -- <command>`.\n";
+        $"- Raw shell is for reading files. For any other long command use `{run} run -- <command>`.\n" +
+        "- A long script, training or stacking run you write or run prints `pilot: progress <done>/<total> <unit>: <state>` lines (or `pilot: state <words>`), flushed,\n" +
+        "  so the node shows how far it is and does not take a quiet CPU for a stall.\n";
 
     /// <summary>
     /// The brief's section for a connected consumer whose producers' packages are up (<see cref="FlightRow.PackagePins"/>): its leg bumps

@@ -484,6 +484,12 @@ public static class Staleness
         }
         if (legs.FirstOrDefault(l => l.State == LegState.Flying) is { } flying)
         {
+            // #262: a flying leg whose job runs says the job and its reading, so a long job reads as working.
+            if (jobs.FirstOrDefault(j => !j.IsMirror && j.Flight == flight.Code && (j.Leg is null || j.Leg == flying.Name) && j.State == JobState.Running) is { } flyingJob)
+            {
+                var said = flyingJob.ProgressSoFar() is { } reading ? $": {reading}" : "";
+                return ($"leg {flying.Name} flying, job {flyingJob.Id} running{said}", $"look at job {flyingJob.Id} (pilot job {flyingJob.Id}), or ask its worker how it goes (mcp__pilot__say {flight.Code}/{flying.Name})");
+            }
             return ($"leg {flying.Name} flying", $"ask its worker how it goes (mcp__pilot__say {flight.Code}/{flying.Name})");
         }
         if (legs.FirstOrDefault(l => l.State == LegState.Planned) is { } planned)
@@ -510,7 +516,8 @@ public static class Staleness
         }
         if (mine is { State: JobState.Running } running)
         {
-            return ($"job {running.Id}, running", $"wait for job {running.Id} to end (pilot job {running.Id})");
+            var said = running.ProgressSoFar() is { } reading ? $": {reading}" : "";
+            return ($"job {running.Id}, running{said}", $"wait for job {running.Id} to end (pilot job {running.Id})");
         }
         return ("its recheck job, which the node does not list", $"finish the leg again (pilot leg finish done) or go around {flight.Code}/{leg.Name}");
     }

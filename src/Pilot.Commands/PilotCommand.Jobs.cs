@@ -65,7 +65,7 @@ public static partial class PilotCommand
             state = $"paused since {pausedAt.ToLocalTime():HH:mm}";
         }
         var end = job.Error is { } error ? $": {error}"
-            : job.State == JobState.Running ? string.Concat(job.TestsSoFar() is { } done ? $" · {done}" : "", job.FailuresSoFar() is { } failing ? $" · {failing}" : "")
+            : job.State == JobState.Running ? string.Concat(job.ProgressSoFar() is { } done ? $" · {done}" : "", job.FailuresSoFar() is { } failing ? $" · {failing}" : "")
             : "";
         var took = (job.EndedAt ?? DateTimeOffset.UtcNow) - job.StartedAt;
         var told = job.EndedAt is not null && job.Owner is not null && !job.Told ? ", owner not told" : "";
@@ -529,6 +529,14 @@ public static partial class PilotCommand
                     if (job.Kept is { StopAskedBy: { } stopBy })
                     {
                         await output.WriteLineAsync($"  stop asked by {stopBy}{(job.Kept.StopAskedAt is { } stopAt ? $" at {stopAt.ToLocalTime():HH:mm}" : "")}: it ends at its safe point and is not restarted");
+                    }
+                }
+                if (job.Progress is { } reading && reading.Words() is { } readingWords)
+                {
+                    await output.WriteLineAsync($"  progress: {readingWords} (read by {reading.Source ?? "the node"}{(reading.MovedAt is { } movedAt ? $", last moved {movedAt.ToLocalTime():HH:mm:ss}" : "")})");
+                    if (job.TimeLeftWords(DateTimeOffset.UtcNow) is { } leftWords)
+                    {
+                        await output.WriteLineAsync($"  {leftWords}");
                     }
                 }
                 await output.WriteLineAsync($"  {JobLog.ReadWith(job.Id, "its whole output")}");

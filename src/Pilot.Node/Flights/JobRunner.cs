@@ -1992,8 +1992,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 ? $"job {id} of {owner} has run {Took(now - job.StartedAt)}; a job behind it waited {Took(longest)}"
                 : $"job {id} of {owner} has run {Took(now - job.StartedAt)}; {counted.Count} jobs wait, longest {Took(longest)}";
             var waiting = string.Join(", ", counted.Select(q => $"{q.Id} ({q.OwnerName ?? q.Owner ?? "the node"}, waited {Took(JobOrder.Waited(q, now))})"));
+            // #262: the ring says how far the job is and the time left at its rate, when it reads them.
+            var reading = job.ProgressSoFar() is { } words
+                ? $" It reads {words}{(job.TimeLeftWords(now) is { } left ? $", {left}" : "")}."
+                : "";
             state.RaiseCard(CardBin.Ring, LongJobKind, Verbs.JobTarget(id), title,
-                $"`{job.Command}` is run by {owner}; {counted.Count} waiting past the window are held by it: {waiting}.",
+                $"`{job.Command}` is run by {owner}; {counted.Count} waiting past the window are held by it: {waiting}.{reading}",
                 [new CardChoice { Label = $"Cancel job {id}", Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id) }]);
         }
     }
@@ -2182,7 +2186,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 : $"started ahead of {passed.Count} held job{(passed.Count == 1 ? "" : "s")} ({string.Join(", ", passed.Select(j => j.Id))}) because it shares no sibling clone, build or session order with them";
             NoteRecheckQueued(next, null);
             // The total it is expected to reach is what the last run of the same command counted (#263): read once, at its start.
-            if (Start(next with { State = JobState.Running, Step = step, StartedAt = time.GetUtcNow(), HoldIdleSince = null, TestsDone = 0, TestsTotal = TestProgress.Expected(state.LocalJobs(), next.Command) }) is { } failed)
+            if (Start(next with { State = JobState.Running, Step = step, StartedAt = time.GetUtcNow(), HoldIdleSince = null, TestsDone = 0, Progress = null, TestsTotal = TestProgress.Expected(state.LocalJobs(), next.Command) }) is { } failed)
             {
                 var ended = next with { State = JobState.Failed, Error = $"it did not start: {failed}", EndedAt = time.GetUtcNow() };
                 _tried[next.Id] = 0;
@@ -2332,12 +2336,19 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 continue;
             }
+            var progress = state.Jobs().FirstOrDefault(j => j.Id == id)?.Progress;
             // A reading that fell means a process ended: that is work too, so the window starts again.
             if (!_cpuMarks.TryGetValue(id, out var mark) || cpu < mark.Last || cpu - mark.Cpu >= IdleCpu)
             {
                 // It has worked since the window began: the window starts again.
                 _cpuMarks[id] = (now, cpu, cpu);
                 state.CloseCardsAbout(subject, "the job used CPU again", IdleKind);
+            }
+            else if (progress is { MovedAt: { } moved } && moved > mark.At)
+            {
+                // #262: the job reported progress since the window began (a GPU run reads near idle): it works, so the window starts again.
+                _cpuMarks[id] = (now, cpu, cpu);
+                state.CloseCardsAbout(subject, "the job reported progress", IdleKind);
             }
             else if (Remember(id, mark, cpu) && _queue.Count == 0)
             {
@@ -2353,13 +2364,19 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 // closes one: an investigator's quiet outcome on a job-idle card cannot happen today. If job-idle ever goes to the ring,
                 // widen NodeState.IsInvestigatorsSettling to job subjects.
                 state.RaiseCard(CardBin.ForYou, IdleKind, subject, $"job {id} holds the slot but has used next to no CPU for {Took(now - mark.At)}",
-                    $"`{job.Command}` is run by {job.OwnerName ?? job.Owner ?? "the node"}; {_queue.Count} wait behind it: {waiting}. It may only be waiting on something; the owner can wait with `pilot leg wait` instead.",
+                    $"`{job.Command}` is run by {job.OwnerName ?? job.Owner ?? "the node"}; {_queue.Count} wait behind it: {waiting}. {LastReading(progress, now)} It may only be waiting on something; the owner can wait with `pilot leg wait` instead.",
                     [new CardChoice { Label = "Cancel the job", Verb = Verbs.CancelJob, Target = subject }],
                     summary: $"Job {id} holds the machine's slot and does almost nothing while {_queue.Count} wait behind it: cancel it if it is only waiting.",
                     cause: subject);
             }
         }
     }
+
+    /// <summary>What the job-idle card says of the progress reading: the last one and how long ago it moved, or that the job reported none (#262).</summary>
+    private static string LastReading(JobProgress? progress, DateTimeOffset now) =>
+        progress is { MovedAt: { } moved } && progress.Words() is { } words
+            ? $"Its last progress reading, {words}, moved {Took(now - moved)} ago."
+            : "The job reported no progress.";
 
     /// <summary>Notes the latest reading beside the window's mark, so a later one that is lower shows a process ended. Always true.</summary>
     private bool Remember(string id, (DateTimeOffset At, TimeSpan Cpu, TimeSpan Last) mark, TimeSpan cpu)
@@ -3109,7 +3126,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     /// <summary>A job's step from its last lines: the last non-empty one, but never the shell header, so a job that wrote nothing has no step rather than its shell.</summary>
     private static string? StepOf(string[] lines, JobRow job) =>
-        lines.LastOrDefault(l => l.Trim().Length > 0 && !IsShellHeader(l, job)) is { } l ? Clip(l) : null;
+        lines.LastOrDefault(l => l.Trim().Length > 0 && !IsShellHeader(l, job) && !ReportedProgress.IsReport(l)) is { } l ? Clip(l) : null;
 
     /// <summary>
     /// Ends a job's whole tree: by its group first (Windows: the named job object; Linux: the systemd scope, when there is one), which holds a descendant whose parent already exited
@@ -3479,10 +3496,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
         var failures = new TestFailures();
         var empty = new EmptyFilter();
-        var progress = new TestProgress();
+        var progress = new TestProgress { ExpectedTotal = job.TestsTotal };
+        var readers = new JobProgressReaders(progress, job, state.LocalJobs());
         // When a fail-fast job read its first failed test, and the test it was stopped at.
         DateTimeOffset? failedAt = null;
         string? stoppedAt = null;
+        var readingPending = false;
 
         void Follow(bool final)
         {
@@ -3494,7 +3513,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 }
                 var failure = failures.Read(line);
                 empty.Read(line);
-                progress.Read(line);
+                var readAt = time.GetUtcNow();
+                readers.Read(line, readAt);
                 // A fail-fast job's tail ends with its first failed test's report: what came after is cut short by the stop, and
                 // other tests' reports read in the same look would push why it failed out of the tail.
                 if (!(job.FailFast && failures.PastFirstReport))
@@ -3513,6 +3533,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 }
                 // The step, put on the stream now and then: a long run shows it is alive, without a delta per line.
                 var now = time.GetUtcNow();
+                var isReport = ReportedProgress.IsReport(line);
                 if (now - lastStep >= StepEvery && line.Trim().Length > 0 && !IsShellHeader(line, job))
                 {
                     lastStep = now;
@@ -3521,12 +3542,41 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                         // The row as it is now (a pause may have marked it), and a paused job's step stays "paused".
                         if (state.Jobs().FirstOrDefault(j => j.Id == job.Id) is { PausedAt: null, State: JobState.Running } current)
                         {
-                            // The tests read so far ride on the same write (#263): no delta per test.
-                            state.PutJob(current with { Step = RestartTag(current) + HoldTag(job) + Clip(line), TestsDone = progress.Done });
+                            // The tests read so far ride on the same write (#263): no delta per test. A report line (#262) writes the
+                            // reading on the same rate limit but is never a step, so a job that only reports still carries its reading.
+                            state.PutJob(isReport
+                                ? current with { TestsDone = progress.Done, Progress = readers.Current }
+                                : current with { Step = RestartTag(current) + HoldTag(job) + Clip(line), TestsDone = progress.Done, Progress = readers.Current });
+                            readingPending = false;
                         }
                     }
                 }
+                else if (isReport)
+                {
+                    // Read inside the rate limit: a job that goes quiet after its last report line prints nothing to carry it, so the next look writes it.
+                    readingPending = true;
+                }
             }
+        }
+
+        // A report line the rate limit held back is written at the first look past the limit, line or no line (the race of run 50653857854:
+        // both report lines read in one look at an unmoved clock, then no line ever came to carry the reading to the row).
+        void WritePendingReading()
+        {
+            var now = time.GetUtcNow();
+            if (!readingPending || now - lastStep < StepEvery)
+            {
+                return;
+            }
+            lastStep = now;
+            lock (_rowLock)
+            {
+                if (state.Jobs().FirstOrDefault(j => j.Id == job.Id) is { PausedAt: null, State: JobState.Running } current)
+                {
+                    state.PutJob(current with { TestsDone = progress.Done, Progress = readers.Current });
+                }
+            }
+            readingPending = false;
         }
 
         using (var limit = CancellationTokenSource.CreateLinkedTokenSource(_stopping))
@@ -3573,6 +3623,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                     // Sampled before the exit file is looked at: a process that was gone by now has left its exit file, if it was going to.
                     var alive = process.IsAlive();
                     Follow(final: false);
+                    WritePendingReading();
                     if (ReadExit(exitPath) is { } code)
                     {
                         exitCode = code;
@@ -3718,7 +3769,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 {
                     row = latest with { State = JobState.Failed, Error = "its process ended without leaving an exit code" };
                 }
-                row = row with { Step = StepOf(last, job), EndedAt = endedAt, TestsDone = progress.Done, TestsTotal = progress.Total };
+                row = row with { Step = StepOf(last, job), EndedAt = endedAt, TestsDone = progress.Done, TestsTotal = progress.Total, Progress = readers.Current };
                 if (artifactFiles is not null || artifactsNote is not null)
                 {
                     row = row with { Artifacts = artifactFiles, ArtifactsNote = artifactsNote };
