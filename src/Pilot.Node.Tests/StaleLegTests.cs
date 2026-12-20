@@ -106,6 +106,6 @@ public sealed class StaleLegTests
 
         StaleLegs.Why(leg, [], now, slept).ShouldBeNull();
         StaleLegs.Why(leg, [], now).ShouldNotBeNull();
-        StaleLegs.Why(leg, [], now + TimeSpan.FromHours(2), slept).ShouldNotBeNull().ShouldContain("(slept 2 h)");
+        StaleLegs.Why(leg, [], now + TimeSpan.FromHours(2), slept).ShouldNotBeNull().ShouldContain("(slept 2 h 0 m)");
     }
 }
