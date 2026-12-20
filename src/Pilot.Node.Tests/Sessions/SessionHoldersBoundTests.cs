@@ -52,8 +52,8 @@ public sealed class SessionHoldersBoundTests : IDisposable
 
     private void WriteTranscript(int i) =>
         _profile.Append(_profile.TranscriptPath(IdOf(i)),
-            $$"""{"type":"user","timestamp":"2026-10-20T09:00:00Z","message":{"role":"user","content":"hello {{i}}"}}""",
-            $$"""{"type":"assistant","timestamp":"2026-10-20T09:00:01Z","message":{"role":"assistant","content":[{"type":"text","text":"hi {{i}}"}]}}""");
+            "{\"type\":\"user\",\"timestamp\":\"2026-10-20T09:00:00Z\",\"message\":{\"role\":\"user\",\"content\":\"hello " + i + "\"}}",
+            "{\"type\":\"assistant\",\"timestamp\":\"2026-10-20T09:00:01Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi " + i + "\"}]}}");
 
     [Fact]
     public async Task FiveHundredSessionsLeaveNoReaderAndNoServerBehindOnceEnded()

@@ -121,6 +121,27 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
         }
     }
 
+    /// <summary>What an ended session's transcript came to when it was read: its file, the file's length then, its entry count and its person lines.</summary>
+    public sealed record Frozen(string Location, long Length, int Total, PersonLine[] Lines)
+    {
+        /// <summary>Whether the file is still as long as when it was read (a transcript that grows is read again).</summary>
+        public bool Holds() => new FileInfo(Location) is { Exists: true } file && file.Length == Length;
+    }
+
+    /// <summary>Reads the session's transcript whole once and returns what the chat keeps of it; null when there is no such transcript.</summary>
+    public Frozen? Freeze(string sessionId)
+    {
+        lock (_lock)
+        {
+            if (ReaderFor(sessionId, null) is not { } reader)
+            {
+                return null;
+            }
+            var length = new FileInfo(reader.Location) is { Exists: true } file ? file.Length : 0;
+            return new Frozen(reader.Location, length, reader.Entries.Count, [.. reader.PersonLines]);
+        }
+    }
+
     /// <summary>
     /// <paramref name="take"/> entries of the session's transcript from <paramref name="from"/> (none for 0: its length alone),
     /// with how many it has, the question it waits on and what is queued for it; null when there is no such transcript.
@@ -214,6 +235,9 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
 
         /// <summary>When the book last read this reader, as its own counter's tick: the least recent is dropped first.</summary>
         public long LastRead { get; set; }
+
+        /// <summary>The transcript file this reader reads.</summary>
+        public string Location => path;
 
         public List<TranscriptEntry> Entries { get; } = [];
 

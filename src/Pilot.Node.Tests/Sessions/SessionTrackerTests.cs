@@ -477,12 +477,13 @@ public sealed class SessionTrackerTests : IDisposable
     public async Task RowsAlreadyStoredForAHiddenFolderAreForgottenAtTheNextPoll()
     {
         var data = Path.Combine(Path.GetTempPath(), "pilot-hidden-" + Guid.NewGuid().ToString("N"));
-        var tracker = new SessionTracker(_state, _agents, _profile.Options() with { HiddenFolders = [.. NodeFolders.Hidden(data)] }, () => false, _time, NullLogger<SessionTracker>.Instance);
         _state.PutSession(new SessionRow
         {
             Id = "a0000009", SessionId = "a0000009-0000-4000-8000-000000000000", Name = "summary", Kind = SessionKind.Background, Cwd = NodeFolders.Summary(data),
             Role = SessionRole.Worker, ContextTokens = 0, ContextWindow = 1, State = SessionState.Ended, SpendWeighted = 0, StartedAt = DateTimeOffset.UnixEpoch,
         });
+        // Made after the row is stored: a tracker takes the rows stored when it starts.
+        var tracker = new SessionTracker(_state, _agents, _profile.Options() with { HiddenFolders = [.. NodeFolders.Hidden(data)] }, () => false, _time, NullLogger<SessionTracker>.Instance);
         _agents.Json = "[]";
 
         await tracker.PollAsync(Ct);

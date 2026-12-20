@@ -39,8 +39,9 @@ public sealed class WatchtowerChat
     // Counted, not read: it is asked on the stream's reader before a kept rule's answer goes out.
     private int? FeedEnd() => SegmentsNow() is { Total: > 0 } feed ? feed.Total - 1 : null;
 
-    // A past watchtower's session id and the entries its transcript holds: kept once read, dropped when it is the current one again (a resume).
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _pastTotals = new(StringComparer.Ordinal);
+    // A past watchtower's session id and what its transcript came to (entries, person lines): kept once read while its file keeps its length,
+    // dropped when it is the current one again (a resume). The book keeps few readers, so without this each poll parsed the rest again.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, TranscriptBook.Frozen> _past = new(StringComparer.Ordinal);
 
     // A past watchtower's session id whose transcript was not found, and when it was looked for.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _missing = new(StringComparer.Ordinal);
@@ -160,14 +161,29 @@ public sealed class WatchtowerChat
             {
                 continue;
             }
-            if (past && _pastTotals.TryGetValue(session, out var known))
+            if (past && _past.TryGetValue(session, out var known) && known.Holds())
             {
-                // An ended generation's transcript does not grow: its total is kept, so a reader the book dropped is not parsed again at every poll.
+                // An ended generation's transcript does not grow: what it came to is kept, so a reader the book dropped is not parsed again at every poll.
                 var kept = segments.Count > 0;
-                segments.Add(new Segment(generation, session, total, kept, known));
-                total += (kept ? 1 : 0) + known;
+                segments.Add(new Segment(generation, session, total, kept, known.Total));
+                total += (kept ? 1 : 0) + known.Total;
                 continue;
             }
+            if (past)
+            {
+                if (transcripts.Freeze(session) is not { } frozen)
+                {
+                    _missing[session] = now;
+                    continue;
+                }
+                _missing.TryRemove(session, out _);
+                _past[session] = frozen;
+                var kept = segments.Count > 0;
+                segments.Add(new Segment(generation, session, total, kept, frozen.Total));
+                total += (kept ? 1 : 0) + frozen.Total;
+                continue;
+            }
+            _past.TryRemove(session, out _);
             if (transcripts.Window(session, 0, 0) is not { } window)
             {
                 if (past)
@@ -177,14 +193,6 @@ public sealed class WatchtowerChat
                 continue;
             }
             _missing.TryRemove(session, out _);
-            if (past)
-            {
-                _pastTotals[session] = window.Total;
-            }
-            else
-            {
-                _pastTotals.TryRemove(session, out _);
-            }
             var divider = segments.Count > 0;
             segments.Add(new Segment(generation, session, total, divider, window.Total));
             total += (divider ? 1 : 0) + window.Total;
@@ -298,7 +306,9 @@ public sealed class WatchtowerChat
         foreach (var segment in segments)
         {
             // The person's messages only, keyed as they were read: not every entry of the transcript copied and keyed again.
-            if (transcripts.PersonLines(segment.Session, segment.Count) is not { } lines)
+            // A past one's lines are those kept with its total (SegmentsNow made them this poll), not a reader the book may have dropped.
+            var lines = _past.TryGetValue(segment.Session, out var frozen) ? frozen.Lines.Where(l => l.Index < segment.Count).ToArray() : transcripts.PersonLines(segment.Session, segment.Count);
+            if (lines is null)
             {
                 continue;
             }
