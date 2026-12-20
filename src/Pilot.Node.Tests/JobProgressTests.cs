@@ -187,7 +187,7 @@ public sealed class JobProgressTests() : JobTestsBase(fakeLauncher: true)
         await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == id).Progress is not null, "no step write carried the reading"), TimeSpan.FromSeconds(11));
 
         var running = _state.Jobs().Single(j => j.Id == id);
-        running.ProgressSoFar().ShouldBe("412/512 frames · stacking M42");
+        running.ProgressSoFar().ShouldBe("100/512 frames · stacking M42", "the step write carries the reading read so far, not the lines after it");
         running.Step.ShouldBe("Registered frame 100", "a report line is never the step");
 
         launcher.Exit(id, 0);
