@@ -22,7 +22,7 @@ public static partial class Briefs
 
     /// <param name="socket">The node's socket when it is not the default one: the CLI is told it, or it would ask another node.</param>
     /// <param name="reboot">The flight's reboot file (#916), where it will be once read, and its text: what the session before the reboot wrote down.</param>
-    public static string For(FlightRow flight, LegRow leg, IReadOnlyList<LegRow> legs, string? why = null, PlaneState? plane = null, string? cli = null, string? socket = null, string? resumed = null, string? machine = null, string? update = null, string? pilotMd = null, (string File, string Text)? reboot = null, DesignRef? design = null)
+    public static string For(FlightRow flight, LegRow leg, IReadOnlyList<LegRow> legs, string? why = null, PlaneState? plane = null, string? cli = null, string? socket = null, string? resumed = null, string? machine = null, string? update = null, string? pilotMd = null, (string File, string Text)? reboot = null, DesignRef? design = null, IReadOnlyDictionary<string, string>? nodeLabels = null)
     {
         var run = Run(cli, socket);
         var text = new StringBuilder();
@@ -156,6 +156,7 @@ public static partial class Briefs
             }
         }
 
+        AppendPlacement(text, flight, nodeLabels);
         AppendReboot(text, reboot);
 
         if (flight.HumanVerification)

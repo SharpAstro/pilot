@@ -13,7 +13,7 @@ public static partial class Briefs
     /// The planner's brief: read the issue and the code, and plan the flight's legs as the node flies them (one worker each,
     /// in order, on one branch), then say <c>planned</c>. It writes no code.
     /// </summary>
-    public static string Plan(FlightRow flight, IReadOnlyList<LegRow> legs, string run, string? machine = null, string? pilotMd = null, DesignRef? design = null, LegRow? correct = null, (string File, string Text)? reboot = null, PlannerQuestion? asked = null)
+    public static string Plan(FlightRow flight, IReadOnlyList<LegRow> legs, string run, string? machine = null, string? pilotMd = null, DesignRef? design = null, LegRow? correct = null, (string File, string Text)? reboot = null, PlannerQuestion? asked = null, IReadOnlyDictionary<string, string>? nodeLabels = null)
     {
         var text = new StringBuilder();
         var title = flight.Title is { Length: > 0 } t ? $": {t}" : "";
@@ -198,6 +198,7 @@ public static partial class Briefs
         text.AppendLine("## When the legs are planned");
         text.AppendLine($"`{run} flight planned {flight.Code} \"<the plan in a line or two: why these legs, in this order>\"`. It shows the");
         text.AppendLine("controller the legs with a button to start the first. Then end your turn with the same line.");
+        AppendPlacement(text, flight, nodeLabels);
         AppendReboot(text, reboot);
         return text.ToString();
     }

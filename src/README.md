@@ -429,6 +429,21 @@ One function, `FlightPlaces.Of` (`Pilot.Contracts`), says where a flight is, and
 
 Landed and moved flights keep their own words (`landed`, `moved to DE1`). Each word carries what is next, what it waits for and since when. The counts say the same words, zero counts left out: `2 flying · 3 at the gate · 1 on layover`.
 
+### Placement: node labels, taints and a flight's needs (#255)
+
+A node says what it has with **labels** and what it keeps flights away with **taints**; a flight says what it **needs**. A flight is made on a node that has what it needs.
+
+- **Labels** are `key=value` (`gpu=rtx4090`, `data/star-removal=C:/temp/e2`, `os=windows`; a bare `key` is allowed). Keys take letters, digits and `. _ - /`. `pilot node label <node> key=value` sets one and `key-` removes it.
+- **Taints** are `key[=value]:NoSchedule` (`gpu-training=true:NoSchedule`); only `NoSchedule` exists. `pilot node taint <node> key[=value]:NoSchedule` sets one and `key-` removes it.
+- Both are kept in the node's settings file, in force at once with no restart, and said by the node to every client and peer. `pilot nodes` lists them and the Fleet page shows them on a line each under the node's row (a long list ends in an ellipsis, the whole on hover).
+- **Needs** are `key` or `key=value` (the value compared ignoring case). A need is met by a label of its key (and value) or by a taint of its key. `pilot flight create <issue> --needs key[=value]` (repeatable) gives them; with no `--needs` the repo's org custom property `pilot-needs` (`gpu,data/star-removal`) and the issue's `pilot needs: <need>` labels give them.
+- `--on <node>` places the flight on that node by name, whatever its taints. Without it the flight goes to a node that meets the needs.
+- **A taint is tolerated** by a flight whose needs name the taint's key: a flight that does not need `gpu-training` is never placed on a node tainted `gpu-training`, and one that does need it may be.
+- **The refusal:** no node meeting the needs is a refusal that names the missing label (`no label data/star-removal`) or the taint (`tainted gpu-training=true (NoSchedule)`).
+- **Moves honour needs:** `pilot flight move <code> [<node>]` and every automatic move (the maintenance sweep, a reboot's) go only to a node that meets the flight's needs and whose taints it tolerates, and the receiver checks its own labels and records the placement.
+- **Provenance:** the flight row records where it was placed and why (`FlightPlacement`), and the Flights page, the flight's page, Home and `pilot status` say it in one line: `placed on DE1: needs data/star-removal`, with where it came from when it moved: `placed on DE1: needs data/star-removal; moved from SE1 after leg parser`.
+- **Briefs:** the worker, validator and planner of a placed flight are told the node, the needs and the values of the labels they read on this machine, so a path a need names is looked for here, never on another node. A flight with no placement gets no such section.
+
 ### The window's choice: In play, Planned or Everything
 
 One bar in the header of the Home, Sessions, Flights and Background tasks pages chooses what the window lists (#1894). It is one choice for the whole window, kept in the GUI's `gui.json` as a word (`in-play`, `planned`, `everything`); an older file's `inPlay` true or false reads as In play or Everything, and an unknown value as In play.
