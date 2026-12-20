@@ -13,14 +13,6 @@ public sealed partial class IdeaCommander
     /// <summary>How many issues of a section are suggested for at once: what Claude can weigh in one answer.</summary>
     public const int SectionLimit = 25;
 
-    /// <summary>A suggestion kept for <see cref="Verbs.AcceptMilestones"/>: the issue's, and the goal of the new milestone it names, if any.</summary>
-    private sealed record Kept(ItemSuggestion Item, string NewDescription);
-
-    private readonly Lock _keptGate = new();
-
-    // By repo name (lower case) and then issue number: what the last suggestion proposed, until it is accepted or suggested again.
-    private readonly Dictionary<string, Dictionary<int, Kept>> _kept = [];
-
     /// <summary>The repo and issue number an issue or idea target names; refused for any other.</summary>
     private async Task<(string Name, string Path, int Number)> IssueTargetAsync(CommandRequest command, CancellationToken cancellationToken)
     {
@@ -124,6 +116,32 @@ public sealed partial class IdeaCommander
             issues = [await OpenIssueAsync(name, path, number, cancellationToken)];
         }
 
+        var who = command.Who;
+        // The mark goes on each row before Claude is asked, so every window sees it and a restart finds it. A repo the node does not watch has no rows yet: read the board first.
+        if (state.PutSuggesting(name, issues.Select(i => i.Number), who) is { Length: > 0 })
+        {
+            await RefreshBoardAsync(name, path, cancellationToken);
+            state.PutSuggesting(name, issues.Select(i => i.Number), who);
+        }
+
+        // Every outcome is written to every row: the suggestion, or a note saying why there is none.
+        CommandResult Reply(MilestoneSuggestions suggestions, IReadOnlyDictionary<int, ItemSuggestion> items, IReadOnlyDictionary<int, string> descriptions)
+        {
+            var answered = time.GetUtcNow();
+            foreach (var issue in issues)
+            {
+                var item = items.TryGetValue(issue.Number, out var one) ? one : new ItemSuggestion(issue.Number, issue.Title, null, null, "", issue.UpdatedAt, "no suggestion was made");
+                state.PutSuggestion(name, issue.Number, new IssueSuggestion(item, descriptions.TryGetValue(issue.Number, out var d) ? d : "", who, answered));
+            }
+            return state.Complete(command, null, made: name, suggestions: suggestions);
+        }
+
+        CommandResult NoSuggestion(string why)
+        {
+            var items = issues.ToDictionary(i => i.Number, i => new ItemSuggestion(i.Number, i.Title, null, null, "", i.UpdatedAt, why));
+            return Reply(new MilestoneSuggestions(name, [], [], why), items, new Dictionary<int, string>());
+        }
+
         MilestoneContext[] contexts;
         try
         {
@@ -131,11 +149,11 @@ public sealed partial class IdeaCommander
         }
         catch (FlightException ex)
         {
-            return state.Complete(command, null, made: name, suggestions: new MilestoneSuggestions(name, [], [], $"the milestones could not be read: {ex.Message}"));
+            return NoSuggestion($"the milestones could not be read: {ex.Message}");
         }
         if (suggester is null)
         {
-            return state.Complete(command, null, made: name, suggestions: new MilestoneSuggestions(name, [], [], "no suggestion: this node has no one to suggest with"));
+            return NoSuggestion("no suggestion: this node has no one to suggest with");
         }
         SuggestAnswer answer;
         try
@@ -144,11 +162,18 @@ public sealed partial class IdeaCommander
         }
         catch (FlightException ex)
         {
-            return state.Complete(command, null, made: name, suggestions: new MilestoneSuggestions(name, [], [], $"no suggestion: {ex.Message}"));
+            return NoSuggestion($"no suggestion: {ex.Message}");
+        }
+        catch (OperationCanceledException)
+        {
+            // The mark must not outlive the work: a cancelled suggestion leaves a note, not a row that says Claude is still at it.
+            NoSuggestion("the suggestion was cancelled: suggest again");
+            throw;
         }
 
         var items = new List<ItemSuggestion>();
-        var kept = new Dictionary<int, Kept>();
+        var byNumber = new Dictionary<int, ItemSuggestion>();
+        var descriptions = new Dictionary<int, string>();
         foreach (var issue in issues)
         {
             var one = answer.Items.FirstOrDefault(i => i.Number == issue.Number);
@@ -168,25 +193,14 @@ public sealed partial class IdeaCommander
             else
             {
                 item = new ItemSuggestion(issue.Number, issue.Title, one.Milestone, one.NewMilestone, one.Reason, issue.UpdatedAt);
-                kept[issue.Number] = new Kept(item, answer.New.FirstOrDefault(n => string.Equals(n.Title, one.NewMilestone, StringComparison.OrdinalIgnoreCase))?.Description ?? "");
+                descriptions[issue.Number] = answer.New.FirstOrDefault(n => string.Equals(n.Title, one.NewMilestone, StringComparison.OrdinalIgnoreCase))?.Description ?? "";
             }
             items.Add(item);
+            byNumber[issue.Number] = item;
         }
         var groups = items.SelectMany(i => i.NewMilestone is { } newMilestone ? new[] { (Milestone: newMilestone, Item: i) } : []).GroupBy(x => x.Milestone, x => x.Item, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new NewMilestoneSuggestion(g.Key, kept[g.First().Number].NewDescription, [.. g.Select(i => i.Number)])).ToArray();
-        lock (_keptGate)
-        {
-            var forRepo = _kept.TryGetValue(name.ToLowerInvariant(), out var held) ? held : _kept[name.ToLowerInvariant()] = [];
-            foreach (var issue in issues)
-            {
-                forRepo.Remove(issue.Number);
-            }
-            foreach (var (number, suggestion) in kept)
-            {
-                forRepo[number] = suggestion;
-            }
-        }
-        return state.Complete(command, null, made: name, suggestions: new MilestoneSuggestions(name, [.. items], groups, note));
+            .Select(g => new NewMilestoneSuggestion(g.Key, descriptions[g.First().Number], [.. g.Select(i => i.Number)])).ToArray();
+        return Reply(new MilestoneSuggestions(name, [.. items], groups, note), byNumber, descriptions);
     }
 
     /// <summary>
@@ -217,20 +231,34 @@ public sealed partial class IdeaCommander
             (name, path, numbers) = (repoName, repoPath, new[] { number });
         }
 
-        Kept[] chosen;
         var failed = new List<string>();
-        lock (_keptGate)
+        // The suggestions are read from the issues' rows, so they are there after a restart and in every window.
+        var rows = state.Issues().Where(i => string.Equals(i.Repo, name, StringComparison.OrdinalIgnoreCase)).ToDictionary(i => i.Number);
+        IssueSuggestion? SuggestionOf(int number) => rows.TryGetValue(number, out var row) ? row.Suggestion : null;
+        IssueSuggestion[] chosen;
+        if (numbers is null)
         {
-            var forRepo = _kept.TryGetValue(name.ToLowerInvariant(), out var held) ? held : [];
-            if (numbers is null)
+            chosen = [.. rows.OrderBy(r => r.Key).Select(r => r.Value.Suggestion).OfType<IssueSuggestion>().Where(NodeState.IsActionable)];
+        }
+        else
+        {
+            var picked = new List<IssueSuggestion>();
+            foreach (var n in numbers.Distinct())
             {
-                chosen = [.. forRepo.OrderBy(k => k.Key).Select(k => k.Value)];
+                if (SuggestionOf(n) is not { } kept)
+                {
+                    failed.Add($"#{n} (no suggestion is kept for it: suggest-milestones first)");
+                }
+                else if (!NodeState.IsActionable(kept))
+                {
+                    failed.Add($"#{n} (its suggestion is only a note, nothing to accept: {kept.Item.Note})");
+                }
+                else
+                {
+                    picked.Add(kept);
+                }
             }
-            else
-            {
-                chosen = [.. numbers.Distinct().Where(n => forRepo.ContainsKey(n)).Select(n => forRepo[n])];
-                failed.AddRange(numbers.Distinct().Where(n => !forRepo.ContainsKey(n)).Select(n => $"#{n} (no suggestion is kept for it: suggest-milestones first)"));
-            }
+            chosen = [.. picked];
         }
         if (chosen.Length == 0)
         {
@@ -243,8 +271,9 @@ public sealed partial class IdeaCommander
         var errors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var moved = new List<int>();
         var changed = false;
-        foreach (var (item, description) in chosen)
+        foreach (var suggestion in chosen)
         {
+            var (item, description) = (suggestion.Item, suggestion.NewDescription);
             var number = item.Number;
             try
             {
@@ -279,13 +308,7 @@ public sealed partial class IdeaCommander
                 await MoveToMilestoneAsync(name, path, number, target, item.UpdatedAt, refresh: false, cancellationToken);
                 moved.Add(number);
                 changed = true;
-                lock (_keptGate)
-                {
-                    if (_kept.TryGetValue(name.ToLowerInvariant(), out var held))
-                    {
-                        held.Remove(number);
-                    }
-                }
+                state.ClearSuggestion(name, number);
             }
             catch (FlightException ex)
             {

@@ -87,6 +87,26 @@ public sealed class MilestoneSuggestTests : IssueBoardFixture
         suggestions.Note.ShouldNotBeNull().ShouldContain("it timed out");
         (await Run(Verbs.AcceptMilestones, Verbs.RepoTarget("pilot"), Verbs.AllArg)).Error.ShouldNotBeNull().ShouldContain("suggest-milestones first");
         GitHub.Moves.ShouldBeEmpty();
+        // The reason is on each row, for every window to read, and the mark is gone.
+        var rows = State.Issues().Where(i => i.Number is 1 or 4 or 6).ToArray();
+        rows.ShouldAllBe(r => r.Suggesting == null && r.Suggestion != null && r.Suggestion.Item.Note != null && r.Suggestion.Item.Note.Contains("it timed out"));
+    }
+
+    [Fact]
+    public async Task AKeptSuggestionIsOnTheRowOfItsIssueAndAcceptingANoteIsRefusedNamingTheIssueAndWhy()
+    {
+        Suggester.Answer = _ => new SuggestAnswer([new SuggestedItem(1, "v1", null, "gpu")], []);
+        await Run(Verbs.SuggestMilestones, Unsorted);
+
+        var kept = State.Issues().Single(i => i.Number == 1).Suggestion.ShouldNotBeNull();
+        (kept.Item.Milestone, kept.AskedBy).ShouldBe(("v1", "tests"));
+        var note = State.Issues().Single(i => i.Number == 4).Suggestion.ShouldNotBeNull();
+        note.Item.Note.ShouldBe("Claude gave no suggestion for it");
+
+        var refused = (await Run(Verbs.AcceptMilestones, Issue(4))).Error.ShouldNotBeNull();
+        refused.ShouldContain("#4");
+        refused.ShouldContain("Claude gave no suggestion for it");
+        GitHub.Moves.ShouldBeEmpty();
     }
 
     [Fact]
