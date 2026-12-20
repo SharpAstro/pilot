@@ -15,7 +15,8 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
     private async Task<(JobRunner Jobs, Clock Clock, SleepClock Sleep, string Id)> Running()
     {
         UseFake();
-        var (jobs, clock, _, _) = Idle(cpuRead: NoteLook);
+        var (jobs, clock, _, gone) = Idle(cpuRead: NoteLook);
+        _gone = gone;
         var sleep = new SleepClock(_state, clock) { Tick = TimeSpan.FromHours(1) };
         jobs.Sleep = sleep;
         Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
@@ -24,6 +25,11 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
         sleep.Observe();
         return (jobs, clock, sleep, id);
     }
+
+    // Ends a held job as the other job tests do, so the stop at the end of a test has nothing running to wait for.
+    private Func<string, Task>? _gone;
+
+    private async Task End(string id) => await _gone.ShouldNotBeNull()(id);
 
     private JobRow Row(string id) => _state.Jobs().Single(j => j.Id == id);
 
@@ -40,6 +46,7 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
 
         var row = Row(id);
         (row.State, row.SleptFor).ShouldBe((JobState.Running, TwoHours));
+        await End(id);
         await jobs.StopAsync(CancellationToken.None);
     }
 
@@ -83,6 +90,7 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
         row.PausedAt.ShouldNotBeNull();
         // Thawed before the stop, as a resume would: the fake process is never frozen, so there is nothing for the stop to thaw.
         _state.PutJob(row with { PausedAt = null });
+        await End(id);
         await jobs.StopAsync(CancellationToken.None);
     }
 
@@ -100,6 +108,7 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
 
         Row(id).SleptFor.ShouldBe(TimeSpan.FromMinutes(30));
         _state.PutJob(Row(id) with { PausedAt = null });
+        await End(id);
         await jobs.StopAsync(CancellationToken.None);
     }
 
@@ -107,7 +116,7 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
     public async Task ACheckSleptAcrossItsLimitIsNotStopped()
     {
         UseFake();
-        var (jobs, clock, _, _) = Idle(cpuRead: NoteLook);
+        var (jobs, clock, _, gone) = Idle(cpuRead: NoteLook);
         var sleep = new SleepClock(_state, clock) { Tick = TimeSpan.FromHours(1) };
         jobs.Sleep = sleep;
         Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
@@ -125,6 +134,7 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
 
         check.IsCompleted.ShouldBeFalse();
         Row(row.Id).SleptFor.ShouldBe(TwoHours);
+        await gone(row.Id);
         await jobs.StopAsync(CancellationToken.None);
     }
 
