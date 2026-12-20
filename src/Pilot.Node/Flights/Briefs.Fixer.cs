@@ -66,24 +66,31 @@ public static partial class Briefs
             text.AppendLine("Read it first. Apply it with `git apply --3way` only what still answers the review's points on the head you are on now, never what this head already does, and leave the patch file where it is.");
         }
         var news = (threads ?? []).Where(t => t.HasNews).ToArray();
-        if (review.Findings.Length > 0)
+        void AppendThread(PrFinding finding)
+        {
+            if (news.FirstOrDefault(t => t.Finding == finding) is { } thread)
+            {
+                foreach (var reply in thread.Replies)
+                {
+                    text.AppendLine($"  - reply by {(reply.Author.Length > 0 ? reply.Author : "someone")}: {reply.Body.Trim().ReplaceLineEndings(" ")}");
+                }
+                if (thread.Resolved)
+                {
+                    text.AppendLine($"  - this thread is resolved{(thread.ResolvedBy is { Length: > 0 } by ? $" by {by}" : "")}");
+                }
+            }
+        }
+        // A finding written 'question:' asks, it asserts nothing: it is listed apart below, never as a point to make (pilot #1971).
+        var asked = review.Findings.Where(f => ReviewPoints.IsQuestion(f.Body)).ToArray();
+        var asserted = review.Findings.Where(f => !ReviewPoints.IsQuestion(f.Body)).ToArray();
+        if (asserted.Length > 0)
         {
             text.AppendLine();
             text.AppendLine("Its findings, each a place and what is wrong:");
-            foreach (var finding in review.Findings)
+            foreach (var finding in asserted)
             {
                 text.AppendLine($"- {finding.Path}:{finding.Line} {finding.Body}");
-                if (news.FirstOrDefault(t => t.Finding == finding) is { } thread)
-                {
-                    foreach (var reply in thread.Replies)
-                    {
-                        text.AppendLine($"  - reply by {(reply.Author.Length > 0 ? reply.Author : "someone")}: {reply.Body.Trim().ReplaceLineEndings(" ")}");
-                    }
-                    if (thread.Resolved)
-                    {
-                        text.AppendLine($"  - this thread is resolved{(thread.ResolvedBy is { Length: > 0 } by ? $" by {by}" : "")}");
-                    }
-                }
+                AppendThread(finding);
             }
         }
         if (review.Rounds is { Length: > 1 } rounds && rounds.OrderBy(r => r.Round).Last() is { Answers: { Length: > 0 } answers } latest)
@@ -114,6 +121,23 @@ public static partial class Briefs
                 text.Append(ReviewFollowUp.Points(left));
             }
         }
+        var listedQuestions = ReviewFollowUp.Questions(review).Where(q => !asked.Any(f => f.Body.Contains(q.Found, StringComparison.Ordinal) || q.Found.Contains(f.Body, StringComparison.Ordinal))).ToArray();
+        if (asked.Length > 0 || listedQuestions.Length > 0)
+        {
+            text.AppendLine();
+            text.AppendLine("Questions the review asked (not points to make):");
+            foreach (var finding in asked)
+            {
+                text.AppendLine($"- {finding.Path}:{finding.Line} {finding.Body}");
+                AppendThread(finding);
+            }
+            foreach (var question in listedQuestions)
+            {
+                text.AppendLine($"- {question.Found}");
+            }
+            text.AppendLine("A question is answered, not made. It ends \"not work\" with the answer when the code or its thread answers it; otherwise your PR comment says it is left for the author.");
+            text.AppendLine("Make no change on a question's own words, however it is phrased.");
+        }
         var questions = review.Findings.Where(f => f.Body.StartsWith(PrReviews.DesignPrefix, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (questions.Length > 0 && review.DesignAnswer is { Length: > 0 } answer)
         {
@@ -135,10 +159,10 @@ public static partial class Briefs
         text.AppendLine("Make each change asked for, in the tree as it stands: check a finding against the code before you act on it, and if");
         text.AppendLine("it does not hold say so in your comment rather than change anything for it. Add or adjust a test where the");
         text.AppendLine("finding was a behaviour.");
-        text.AppendLine("Every point of the review ends one of four ways, and your comment says which for each: made (with where); not work (with why: it asks for nothing);");
+        text.AppendLine("Every point to make (not a question above) ends one of four ways, and your comment says which for each: made (with where); not work (with why: it asks for nothing);");
         text.AppendLine("the node's own (a point about the PR body, title or a label, which the node sets, not you); or deferred, for one of three reasons only: another repo,");
         text.AppendLine("the owner's decision, or larger than the PR. \"Left\" with free text is no end: the reviewer refuses it, and a deferred point is put on the PR as a comment.");
-        text.AppendLine("Make every point you can, the not-blocking ones too: a deferred point waits for a flight of its own, and the owner wants");
+        text.AppendLine("Make every point you can (a question is no point), the not-blocking ones too: a deferred point waits for a flight of its own, and the owner wants");
         text.AppendLine("them fixed, not filed. \"Larger than the PR\" is only for a point that needs a design or a plan of its own (a new feature, a new subsystem);");
         text.AppendLine("a test, a rename, a comment, a doc line, an error message, a guard or a refactor of the files you touch is made here, however many there are.");
         if (news.Length > 0)
