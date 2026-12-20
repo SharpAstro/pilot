@@ -1,5 +1,6 @@
 using Pilot.Commands;
 using Pilot.Contracts;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Xunit;
 
@@ -228,6 +229,19 @@ public sealed class NodeLabelsTests : IDisposable
 
         info.Labels.ShouldBe(["os=windows"]);
         info.Taints.ShouldBe(["gpu-training=true:NoSchedule"]);
+
+        // The row the node publishes to every client is built by the node's own factory: tick it and read it.
+        // (A test node runs no machine sampling, so the publisher is not hosted: it is given the node's own row factory and ticked by hand.)
+        var publisher = new NodeRowPublisher(node.State, () => NodeApp.OwnRow(node.App.Services), TimeProvider.System);
+        publisher.Tick();
+        node.State.Node().ShouldNotBeNull().Labels.ShouldNotBeNull().ShouldContain("os=windows");
+        node.State.Node().ShouldNotBeNull().Taints.ShouldNotBeNull().ShouldContain("gpu-training=true:NoSchedule");
+
+        await Send(node, Verbs.LabelNode, false, "os-");
+        await Send(node, Verbs.TaintNode, false, "gpu-training-");
+        publisher.Tick();
+        (node.State.Node().ShouldNotBeNull().Labels ?? []).ShouldNotContain("os=windows");
+        (node.State.Node().ShouldNotBeNull().Taints ?? []).ShouldBeEmpty();
     }
 
     [Fact]

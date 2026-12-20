@@ -91,4 +91,16 @@ public class PlacementBriefTests
             .ShouldContain("placed on DE1: needs data/star-removal");
         StatusMarkdown.Build(snapshot with { Flights = [Placed with { Placement = null }] }).ShouldNotContain("placed on");
     }
+
+    [Fact]
+    public void PlainPilotStatusSaysThePlacementUnderTheFlightsLineAndNothingForAnUnplacedOne()
+    {
+        var snapshot = new SnapshotEvent
+        {
+            Seq = 1, At = DateTimeOffset.UnixEpoch, Stream = "s", Notes = [], Sessions = [], Flights = [Placed],
+        };
+
+        PilotCommand.Status(snapshot).ShouldContain("placed on DE1: needs data/star-removal");
+        PilotCommand.Status(snapshot with { Flights = [Placed with { Placement = null }] }).ShouldNotContain("placed on");
+    }
 }

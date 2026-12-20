@@ -111,6 +111,8 @@ public sealed class PlacementShownTests
     [InlineData(1900, true)]
     [InlineData(1280, false)]
     [InlineData(1280, true)]
+    [InlineData(700, false)]
+    [InlineData(700, true)]
     public void TheFleetPageDrawsLabelsAndTaintsUnderTheRowAndNothingOverlapsOrIsCutSilently(int width, bool night)
     {
         var line = FleetLine.From("node.sock", here: true, canCommand: true, null, Summary(LongLabels, Taints), At);
@@ -134,7 +136,21 @@ public sealed class PlacementShownTests
         labels.Node.Tooltip.ShouldBe($"labels: {string.Join(", ", LongLabels)}");
         taints.Node.Tooltip.ShouldBe($"taints: {string.Join(", ", Taints)}");
         leaves.Count(a => ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value.StartsWith("labels: ", StringComparison.Ordinal)).ShouldBe(1, "the node with none draws no labels line");
-        TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+        // At 700 the Fleet page's own column headers overflow into each other (pre-existing, drawn by FleetView's header row and not by this flight's lines),
+        // so the whole-page overlap check holds from 1280 up and the narrow size is proved on the two new leaves themselves: below, one height, clear of the line above.
+        if (width >= 1280)
+        {
+            TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+        }
+        // A cut is visible: a leaf narrower than its whole text is the engine's ellipsised one, and then the whole is on hover (asserted above); wider, it is drawn whole.
+        foreach (var leaf in new[] { labels, taints })
+        {
+            var text = ((Layout.Content.Text)((Layout.Node.Leaf)leaf.Node).Content).Value;
+            var measured = renderer.MeasureText(text.AsSpan(), SessionsCapture.FontPath, 11f).Width;
+            (leaf.Bounds.Width >= measured - 0.5f || leaf.Node.Tooltip == text).ShouldBeTrue($"'{text}' is whole or cut with the whole on hover");
+            leaf.Bounds.X.ShouldBeGreaterThanOrEqualTo(0f);
+            (leaf.Bounds.X + leaf.Bounds.Width).ShouldBeLessThanOrEqualTo(width + 0.5f);
+        }
 
         // The PNGs go to the job's artifacts folder (the GUI lane's PILOT_JOB_ARTIFACTS) or PILOT_TEST_CAPTURE_DIR, never into the plane.
         if ((Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } art ? art : Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_DIR")) is { Length: > 0 } dir)
