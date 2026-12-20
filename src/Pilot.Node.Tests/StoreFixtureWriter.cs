@@ -34,7 +34,7 @@ public static class StoreFixtureWriter
 
         using (var journal = new FileJournal(folder, version: version))
         {
-            var state = new NodeState(journal, new StepClock(Start)) { Archive = new Pilot.Node.Flights.FlightArchive(folder) };
+            var state = new NodeState(journal, new StepClock(Start)) { Archive = new Pilot.Node.Flights.FlightArchive(folder), JobRecords = new Pilot.Node.Flights.JobRecords(folder) };
 
             // The snapshot: every kind of record, put as the node puts it.
             FillSnapshot(state, sample);
@@ -153,6 +153,8 @@ public static class StoreFixtureWriter
         // Jobs, PR reviews and merges: added, changed, removed.
         state.PutJob(Job("j900", JobState.Running));
         state.PutJob(Job("j900", JobState.Succeeded) with { EndedAt = Start.AddHours(5), ExitCode = 0 });
+        // An ended job taken out of the state for the disk (contract 19, #2038): the jobsRemoved delta, its row kept beside the log.
+        state.RemoveJobs(["j900"]);
         state.PutPrReview(PrReview(11, PrReviewState.Reviewing));
         state.PutPrReview(PrReview(11, PrReviewState.Reviewed));
         state.PutMerge(Merge("PIL3", MergeEntryState.Waiting, 2));

@@ -126,11 +126,12 @@ public sealed class JobRetentionTests : IDisposable
         mirror.Jobs.Keys.Order().ToArray().ShouldBe(expected);
 
         // Ids never come back: after the drop, after a journal replay and after a snapshot reload.
+        var snapshot = state.Snapshot();
         state.NextJobId().ShouldBe($"j{JobCount + 1}");
         var replayed = Open(journal, now);
         replayed.Jobs().Select(j => j.Id).Order().ToArray().ShouldBe(expected);
         replayed.NextJobId().ShouldBe($"j{JobCount + 1}");
-        var fromSnapshot = Open(new MemoryJournal { Snapshot = state.Snapshot() }, now);
+        var fromSnapshot = Open(new MemoryJournal { Snapshot = snapshot }, now);
         fromSnapshot.Jobs().Select(j => j.Id).Order().ToArray().ShouldBe(expected);
         fromSnapshot.NextJobId().ShouldBe($"j{JobCount + 1}");
 
