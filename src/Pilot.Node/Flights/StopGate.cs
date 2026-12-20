@@ -219,7 +219,7 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
             state.RaiseCard(CardBin.Ring, UnpushedKind, subject, $"{flight.Code}: a session stopped with {count} not on origin/{flight.Branch}",
                 "it was told once and stopped again, so the node will not tell it a third time by itself",
                 [new CardChoice { Label = "Tell it once more", Verb = Verbs.Say, Target = Verbs.SessionTarget(sessionId), Args = [reason] }],
-                summary: $"A session of {flight.Code} was told once that {count} {(unpushed.Count == 1 ? "is" : "are")} not on origin and stopped again. It can be told once more; the commits stay in the plane until a push (the node's or a person's) puts them up.");
+                summary: $"A session of {flight.Code} was told once that {count} {(unpushed.Count == 1 ? "is" : "are")} not on origin and stopped again. It can be told once more; the commits stay in the plane until they are on origin.");
             return null;
         }
         return Decision(reason);
