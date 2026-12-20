@@ -119,8 +119,9 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
         var (jobs, clock, _, gone) = Idle(cpuRead: NoteLook);
         var sleep = new SleepClock(_state, clock) { Tick = TimeSpan.FromHours(1) };
         jobs.Sleep = sleep;
+        jobs.BeforeEndedRow = ended => NoteEnded(ended.Id, clock.GetUtcNow());
         Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
-        var check = jobs.RunCheckAsync("TIA1", "parser", Sleep(60), _root, TimeSpan.FromMinutes(30), Ct);
+        var check =jobs.RunCheckAsync("TIA1", "parser", Sleep(60), _root, TwoHours, Ct);
         var row = _state.Jobs().Single(j => j.Kind == JobKind.Check);
         jobs.Dispatch(new JobRunner.HandedOver(row));
         (await LookAgain(jobs, clock, row.Id)).ShouldBeTrue("the check ended before its watch looked at it");
@@ -130,7 +131,7 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
         sleep.Observe();
         clock.Advance(TimeSpan.FromHours(3));
         sleep.Observe();
-        (await LookAgain(jobs, clock, row.Id)).ShouldBeTrue("the check was stopped on wake");
+        (await LookAgain(jobs, clock, row.Id)).ShouldBeTrue($"the check was stopped on wake: {Row(row.Id).State} step={Row(row.Id).Step} error={Row(row.Id).Error} exit={Row(row.Id).ExitCode} ended={Row(row.Id).EndedAt:O} now={clock.GetUtcNow():O}, slept {Row(row.Id).SleptFor}");
 
         check.IsCompleted.ShouldBeFalse();
         Row(row.Id).SleptFor.ShouldBe(TwoHours);
