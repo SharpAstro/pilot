@@ -61,16 +61,27 @@ public static class FlightEtas
     /// A leg's times: <c>started 09:14 · finished 10:02, took 48 m</c> when done, <c>started 09:14</c> while it flies (or failed or planned again
     /// with a start); null before a start. A done leg with no start says only when it finished.
     /// </summary>
-    public static string? LegTimes(LegRow leg, DateTimeOffset now, TimeZoneInfo? zone = null)
-    {
-        if (leg.StartedAt is not { } started)
+    public static string? LegTimes(LegRow leg, DateTimeOffset now, TimeZoneInfo? zone = null) =>
+        LegTimeParts(leg, now, zone) switch
         {
-            return leg.State == LegState.Done && leg.FinishedAt is { } onlyFinish ? $"finished {LocalMoment.Of(onlyFinish, now, zone)}" : null;
-        }
-        var start = $"started {LocalMoment.Of(started, now, zone)}";
-        return leg.State == LegState.Done && leg.FinishedAt is { } finished
-            ? $"{start} · finished {LocalMoment.Of(finished, now, zone)}, took {Waited.Coarse(finished - started)}"
-            : start;
+            ({ } started, { } finished) => $"started {started} · finished {finished}",
+            ({ } started, null) => $"started {started}",
+            (null, { } finished) => $"finished {finished}",
+            _ => null,
+        };
+
+    /// <summary>
+    /// The two parts <see cref="LegTimes"/> joins, for a surface that shows them apart (the status markdown's Started and Finished cells):
+    /// <c>Started</c> is the start moment, or null before a start; <c>Finished</c> is the finish moment, with <c>, took 48 m</c> when the leg has
+    /// a start, and only for a done leg.
+    /// </summary>
+    public static (string? Started, string? Finished) LegTimeParts(LegRow leg, DateTimeOffset now, TimeZoneInfo? zone = null)
+    {
+        var started = leg.StartedAt is { } begun ? LocalMoment.Of(begun, now, zone) : null;
+        var finished = leg.State == LegState.Done && leg.FinishedAt is { } end
+            ? $"{LocalMoment.Of(end, now, zone)}{(leg.StartedAt is { } from ? $", took {Waited.Coarse(end - from)}" : "")}"
+            : null;
+        return (started, finished);
     }
 
     /// <summary>The ETA line with its basis: <c>ETA 16:40 · 2 of 4 legs done, about 48 m a leg; legs' own time only, not waits, review or merge</c>.</summary>

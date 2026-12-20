@@ -64,6 +64,21 @@ public sealed class StatusFlightDatesTests
     }
 
     [Fact]
+    public void ADoneLegWithNoStartFillsOnlyTheFinishedCellAndTheTextSaysOnlyWhenItFinished()
+    {
+        // Both outputs read FlightEtas.LegTimeParts, so they agree on a done leg the node never saw start.
+        var snapshot = Snapshot(Flight(), Leg(1, LegState.Done, finished: Now.AddHours(-3).AddMinutes(48)), Leg(2, LegState.Planned));
+
+        var text = PilotCommand.Status(snapshot, zone: Zone, now: Now);
+        text.ShouldContain("finished 11:48");
+        text.ShouldNotContain("started");
+        text.ShouldNotContain("took");
+
+        var table = StatusMarkdown.Build(snapshot, zone: Zone, now: Now).Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
+        table.Single(l => l.StartsWith("| 1 |")).ShouldEndWith("|  | 11:48 |");
+    }
+
+    [Fact]
     public void BothOutputsPrintTheEtaWithItsBasisForAFlightWithATimedDoneLegAndLegsLeft()
     {
         // Pace 48 m; one flying for 10 m (38 m to go) and one planned: 14:00 local + 38 m + 48 m = 15:26.

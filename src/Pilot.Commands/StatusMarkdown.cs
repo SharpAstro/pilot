@@ -183,10 +183,10 @@ internal static class StatusMarkdown
                     var legState = FlightWaiting.LegState(leg) + (leg.GoArounds > 0 ? $", go-around {leg.GoArounds}" : "") + (Verbs.AttemptOf(leg) is { } attempt ? $", {attempt}" : "");
                     var steps = leg.Checklist.Length == 0 ? "" : $"{leg.Checklist.Count(i => i.Done)}/{leg.Checklist.Length}";
                     var worker = leg.Worker is { } w && leg.State == LegState.Flying ? Text(w) : "";
-                    var started = leg.StartedAt is { } at ? LocalMoment.Of(at, asOf, zone) : "";
-                    var finished = leg.FinishedAt is { } end && leg.State == LegState.Done
-                        ? $"{LocalMoment.Of(end, asOf, zone)}{(leg.StartedAt is { } begun ? $", took {Waited.Coarse(end - begun)}" : "")}"
-                        : "";
+                    // One rule for a leg's times: the text status, the Flights page and the dump read the same parts.
+                    var (startedAt, finishedAt) = FlightEtas.LegTimeParts(leg, asOf, zone);
+                    var started = startedAt ?? "";
+                    var finished = finishedAt ?? "";
                     text.AppendLine($"| {leg.Order} | {Text(leg.Name)} | {Text(legState)} | {steps} | {worker} | {started} | {finished} |");
                 }
                 text.AppendLine();
