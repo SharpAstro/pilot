@@ -1140,17 +1140,23 @@ internal sealed class PilotChrome<TSurface>
         link is { Node: null, Kind: PilotLinkKind.Card, CardId: not null } && Chat.Node is { Here: false } other ? OpenLink(link with { Node = other.Name }) : OpenLink(link);
 
     // What a file link's off-thread work said, to be posted as a toast on the render thread at the next frame's look (the toasts are not thread-safe).
-    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _fileSays = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(string Title, string Said)> _fileSays = new();
 
     /// <summary>Says <paramref name="said"/> in a toast, as a missed link is said; callable from any thread, posted at the next <see cref="ObserveEvents"/>.</summary>
-    internal void SayFile(string said) => _fileSays.Enqueue(said);
+    internal void SayFile(string said) => _fileSays.Enqueue((FileOpening.Title, said));
+
+    /// <summary>
+    /// Says in a toast that <paramref name="location"/> (a plane's folder or a PR's link, from the Repos page's one opener) did not open, titled by
+    /// <see cref="FileOpening.MissedTitle"/>; callable from any thread, as <see cref="SayFile"/>.
+    /// </summary>
+    internal void SayOpenMissed(string location) => _fileSays.Enqueue((FileOpening.MissedTitle(location), $"{location} did not open."));
 
     private void PostFileSays(DateTimeOffset now)
     {
-        while (_fileSays.TryDequeue(out var said))
+        while (_fileSays.TryDequeue(out var missed))
         {
             Notifications.Open = false;
-            Notifications.PostEvent(new PilotEvent(PilotEventKind.FileLinkMissed, "file", FileOpening.Title, said, NotificationSeverity.Warn, null), null, now);
+            Notifications.PostEvent(new PilotEvent(PilotEventKind.FileLinkMissed, "file", missed.Title, missed.Said, NotificationSeverity.Warn, null), null, now);
         }
     }
 

@@ -291,6 +291,10 @@ internal sealed partial class FlightsView<TSurface>
 
         var artifacts = new List<Layout.Node> { Label("artifacts").RowH(20f) };
         var all = line.LegRows.SelectMany(l => l.Artifacts.Select(a => (Leg: l.Name, Artifact: a))).OrderByDescending(x => x.Artifact.At).Take(5).ToList();
+        if (PlaneLink.HasPlane(flight))
+        {
+            artifacts.Add(PlaneNode(line, $"flight:{line.Code}:panel-plane", "plane ").RowH(20f));
+        }
         if (flight.PullRequestUrl is { } url)
         {
             artifacts.Add(PullRequestLink(line, url, $"pr:{line.Code}"));
@@ -303,7 +307,7 @@ internal sealed partial class FlightsView<TSurface>
         {
             artifacts.Add(Link($"{artifact.Title} ({leg})", artifact.Location, $"artifact:{line.Code}:{artifact.Title}", line.TipOf(leg)));
         }
-        if (all.Count == 0 && flight.PullRequestUrl is null && marks.ReviewUrl is null)
+        if (all.Count == 0 && !PlaneLink.HasPlane(flight) && flight.PullRequestUrl is null && marks.ReviewUrl is null)
         {
             artifacts.Add(Layout.Builder.Text("nothing to look at yet", 12f, Dim).RowH(20f));
         }
@@ -351,6 +355,11 @@ internal sealed partial class FlightsView<TSurface>
         { Warning: not null } or { Pending: not null } => Held,
         _ => flight.Review?.StatusState switch { "success" => Flying, "failure" => Held, _ => Dim },
     };
+
+    // The flight's plane as PlaneLink draws it, the text "<prefix><folder name>" (PIL261): one rule and one component for every page.
+    private Layout.Node PlaneNode(FlightLine line, string action, string prefix) =>
+        PlaneLink.Of(_links, action, prefix + PlaneLink.NameOf(line.Row.Worktree), line.Row.Worktree, line.Node, OnOpen,
+            ReposView<TSurface>.PlaneInk(Palette.Current), Dim, RowHoverBg, 12f);
 
     // A line of the panel: one row, ending in an ellipsis where the column is narrower than it, with the whole of it on hover.
     private static Layout.Node DetailLine(string text, RGBAColor32 color) => Layout.Builder.Text(text, 12f, color).Selectable().WithTooltip(text).RowH(20f);
