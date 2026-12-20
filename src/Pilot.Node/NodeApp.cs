@@ -212,7 +212,7 @@ public static partial class NodeApp
         var startedAt = DateTimeOffset.UtcNow;
         var version = typeof(NodeApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
 
-        app.MapGet(NodeWire.NodeRoute, (NodeOptions options, NodeState state, RoleModels models, Watchtower watchtower, AdmissionGate slots, NodeTraffic traffic, SendTimings timings, CommandTimings commandTimings, Func<NodeHeapRow> heap, RebootPrep reboot, JobRunner jobRunner, CiCountReader ciReader, CiReservations ciReservations, TimeProvider timeProvider) => Results.Json(
+        app.MapGet(NodeWire.NodeRoute, (NodeOptions options, NodeState state, RoleModels models, Watchtower watchtower, AdmissionGate slots, NodeTraffic traffic, SendTimings timings, CommandTimings commandTimings, Func<NodeHeapRow> heap, RebootPrep reboot, JobRunner jobRunner, CiCountReader ciReader, CiReservations ciReservations, TimeProvider timeProvider, IServiceProvider services) => Results.Json(
             ResponseEnvelope<NodeInfo>.Ok(new NodeInfo
             {
                 WireVersion = NodeWire.Version,
@@ -247,6 +247,7 @@ public static partial class NodeApp
                 SendTimings = timings.Rows(),
                 CommandTimings = commandTimings.Rows(),
                 Heap = heap(),
+                Tunnels = services.GetService<SshTunnels>()?.Rows(),
             }),
             PilotJsonContext.Default.ResponseEnvelopeNodeInfo));
 

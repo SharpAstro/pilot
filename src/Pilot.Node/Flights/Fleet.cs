@@ -338,7 +338,9 @@ public static class FleetChoice
 /// </summary>
 /// <param name="tokenFile">The held grants.</param>
 /// <param name="heard">The nodes heard announcing themselves on the LAN now; null when this node does not run discovery.</param>
-public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>>? heard = null, TimeProvider? time = null) : IFleet
+/// <param name="time">The clock of the peers' load streams.</param>
+/// <param name="ssh">The nodes reached through an SSH forward: a grant named like an entry is reached at the entry's forward when it announces nothing on the LAN.</param>
+public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>>? heard = null, TimeProvider? time = null, SshNodeFile? ssh = null) : IFleet
 {
     // Each peer's load, from a stream kept open (#1445): by name, address and token, so a peer heard at a new address or under a new grant
     // gets a stream of its own and the old one closes when nobody asks of it.
@@ -387,21 +389,27 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
     {
         var file = new HeldGrantFile(tokenFile);
         var announced = heard?.Invoke() ?? [];
+        // Read with the grants, each call: a node added to ssh-nodes.json is reached at once.
+        var forwards = ssh?.Read() ?? [];
         var peers = new List<IFleetPeer>();
         foreach (var grant in file.Read().OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
         {
             var now = grant.Name is null ? null
                 : announced.FirstOrDefault(p => string.Equals(p.Properties.GetValueOrDefault("machine"), grant.Name, StringComparison.OrdinalIgnoreCase))?.EndPoint.ToString().ToLowerInvariant();
-            var endpoint = now ?? grant.Address;
+            // The LAN address it announces now, else its SSH forward, else the hint: a laptop away from home reaches its VM through the tunnel.
+            var forward = now is null && grant.Name is not null
+                ? forwards.FirstOrDefault(f => string.Equals(f.Name, grant.Name, StringComparison.OrdinalIgnoreCase))?.Local
+                : null;
+            var endpoint = now ?? forward ?? grant.Address;
             if (endpoint.Length > 0)
             {
-                peers.Add(new RemotePeer(file, grant, endpoint, LoadsOf(grant, endpoint)));
+                peers.Add(new RemotePeer(file, grant, endpoint, LoadsOf(grant, endpoint), forward is not null));
             }
         }
         return peers;
     }
 
-    private sealed class RemotePeer(HeldGrantFile file, HeldGrant grant, string endpoint, PeerLoadStream loads) : IFleetPeer
+    private sealed class RemotePeer(HeldGrantFile file, HeldGrant grant, string endpoint, PeerLoadStream loads, bool viaForward = false) : IFleetPeer
     {
         public string Endpoint { get; } = endpoint;
 
@@ -569,7 +577,8 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         /// <summary>The peer answered at <see cref="Endpoint"/>: that is its hint from now on, when the entry was not already there.</summary>
         private void KeepHint()
         {
-            if (grant.Name is null || string.Equals(grant.Address, Endpoint, StringComparison.OrdinalIgnoreCase))
+            // An SSH forward is a loopback address on this machine only: it is never the hint, which stays the node's own address.
+            if (viaForward || grant.Name is null || string.Equals(grant.Address, Endpoint, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
