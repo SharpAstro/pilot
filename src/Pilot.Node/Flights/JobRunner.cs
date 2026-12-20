@@ -661,10 +661,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                     $"told {row.ToldAt:HH:mm:ss} ({row.ToldWay}) and again {row.RetoldAt:HH:mm:ss} ({row.RetoldWay}); its session ({target.Id}) is idle and has not answered either");
                 continue;
             }
-            var took = rowEnded - row.StartedAt;
             var how = HowOf(row);
             var lead = waits is null ? "" : $" and {waits}";
-            var text = $"Repeat: you were told this {Took(now - rowTold)} ago and have not acted on it{lead}. Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
+            var text = $"Repeat: you were told this {Took(now - rowTold)} ago and have not acted on it{lead}. Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {row.RanWords(rowEnded)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
             string way;
             try
             {
@@ -865,10 +864,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
             var window = windows.First(w => InWindow(rowTold, w) || row.RetoldAt is { } at && InWindow(at, w));
             var how = HowOf(row);
-            var took = rowEnded - row.StartedAt;
             var predecessor = replacement is null ? "" : $"Your predecessor {ownerRow.Name} ({ownerRow.Id}), the session you replaced, started this job; its result is passed on to you.\n";
             var text = $"{predecessor}Redo: sessions were not taking turns from {window.Since.ToLocalTime():HH:mm} to {window.Until.ToLocalTime():HH:mm}, so the earlier tell of this probably never reached you. "
-                + $"Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {Took(took)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
+                + $"Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {row.RanWords(rowEnded)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
             string way;
             try
             {
@@ -2009,8 +2007,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var owner = job.OwnerName ?? job.Owner ?? "the node";
             var longest = counted.Max(q => JobOrder.Waited(q, now));
             var title = counted.Count == 1
-                ? $"job {id} of {owner} has run {Took(now - job.StartedAt)}; a job behind it waited {Took(longest)}"
-                : $"job {id} of {owner} has run {Took(now - job.StartedAt)}; {counted.Count} jobs wait, longest {Took(longest)}";
+                ? $"job {id} of {owner} has run {job.RanWords(now)}; a job behind it waited {Took(longest)}"
+                : $"job {id} of {owner} has run {job.RanWords(now)}; {counted.Count} jobs wait, longest {Took(longest)}";
             var waiting = string.Join(", ", counted.Select(q => $"{q.Id} ({q.OwnerName ?? q.Owner ?? "the node"}, waited {Took(JobOrder.Waited(q, now))})"));
             // #262: the ring says how far the job is and the time left at its rate, when it reads them.
             var reading = job.ProgressSoFar() is { } words
@@ -4196,7 +4194,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
             state.PutJob(row with { Owner = session.Id, OwnerName = session.Name, Flight = session.Flight, Leg = session.Leg, Told = true, ToldAt = time.GetUtcNow(), ToldWay = $"followed by {session.Name}" });
             state.CloseCardsAbout(Verbs.JobTarget(id), $"followed by {session.Name}", KeptEndedKind);
-            return state.Complete(command, null, way: $"it ended with nobody following it, and you are told now: {KeptStand(row)} after {Took((row.EndedAt ?? time.GetUtcNow()) - row.StartedAt)}. {JobLog.ReadWith(id, "its whole output")}");
+            return state.Complete(command, null, way: $"it ended with nobody following it, and you are told now: {KeptStand(row)} after {row.RanWords(time.GetUtcNow())}. {JobLog.ReadWith(id, "its whole output")}");
         }
     }
 
@@ -4465,7 +4463,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         // PIL1382: an early notice still held is dropped, one already saying is waited for: this tell is the one message.
         await SupersedeEarlyNoticeAsync(job.Id);
-        var took = (job.EndedAt ?? time.GetUtcNow()) - job.StartedAt;
+        var took = job.RanWords(time.GetUtcNow());
         var how = HowOf(job);
         // The first build error or failed test is named here too: the early notice that this tell supersedes said it, and the
         // last 12 lines of a real run (a test summary, many errors) need not hold it.
@@ -4484,7 +4482,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var lines = (job.State == JobState.Failed ? CompileErrorBlock(job) : "") + (last is { Length: > 0 } ? "\nIts last lines:\n" + string.Join('\n', last.TakeLast(12)) : "");
         var rerun = _rerunNotes.TryGetValue(job.Id, out var note) ? $" ({note})" : "";
         var onPeer = job.IsMirror ? $" on {job.Node}, as {job.RemoteId} there" : "";
-        var text = $"Your job {job.Id} (`{job.Command}`, in {job.Cwd}{onPeer}) {how}{rerun}, after {Took(took)}.{lines}\n{JobLog.ReadWith(job, "the whole output")}. Carry on from here.";
+        var text = $"Your job {job.Id} (`{job.Command}`, in {job.Cwd}{onPeer}) {how}{rerun}, after {took}.{lines}\n{JobLog.ReadWith(job, "the whole output")}. Carry on from here.";
         if (Ready is not null)
         {
             // Pilot #810: the judgement of the owner below reads the session rows, and until the tracker's first poll those are the

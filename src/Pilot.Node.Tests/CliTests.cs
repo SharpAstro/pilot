@@ -432,6 +432,18 @@ public sealed partial class CliTests : IAsyncLifetime
         global::Pilot.Commands.PilotCommand.JobLine(job).ShouldContain("bench");
     }
 
+    [Fact]
+    public void ASleptJobsLineSaysSlept()
+    {
+        var job = new JobRow
+        {
+            Id = "j7", Command = "echo hi", Cwd = "/r", State = JobState.Succeeded, LogPath = "/l", Timeout = TimeSpan.FromHours(1),
+            StartedAt = new DateTimeOffset(2026, 12, 20, 9, 0, 0, TimeSpan.Zero), EndedAt = new DateTimeOffset(2026, 12, 20, 11, 13, 0, TimeSpan.Zero),
+            SleptFor = TimeSpan.FromHours(2),
+        };
+        global::Pilot.Commands.PilotCommand.JobLine(job).ShouldContain("13m (slept 2h 0m)");
+    }
+
     /// <summary>--local after --alone reaches the node and stays on the job's row, so a later leg that sends a bench to a cloud VM can route on it (#823).</summary>
     [Fact]
     public async Task PilotRunAloneLocalSendsTheLocalFlagAndTheBenchJobKeepsItOnItsRow()

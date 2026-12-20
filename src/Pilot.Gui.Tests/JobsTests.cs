@@ -173,6 +173,41 @@ public sealed class JobsTests
         Screen().Summary.ShouldBe("4 jobs · 1 running · 1 queued");
     }
 
+    /// <summary>
+    /// #1889: a job that slept says so beside its run time awake, in the one wording of <see cref="JobRow.RanWords"/>, whole in its column (it ends in
+    /// an ellipsis with the whole text on hover when the column is short) and nothing overlaps, narrow and wide, standard and night. The captures
+    /// go to PILOT_JOB_ARTIFACTS, else the temp folder, never the plane.
+    /// </summary>
+    [Fact]
+    public void AJobThatSleptSaysSoBesideItsRunTimeAndNothingOverlaps()
+    {
+        var running = Job("j14", JobState.Running, Live.At.AddMinutes(-133), step: "Passed Parser.NestedGroups") with { SleptFor = TimeSpan.FromMinutes(120) };
+        var ended = Job("j13", JobState.Succeeded, Live.At.AddMinutes(-300), Live.At.AddMinutes(-20), exit: 0) with { SleptFor = TimeSpan.FromHours(4) + TimeSpan.FromMinutes(30) };
+        var screen = new JobsScreen(JobLine.Build([running, ended], Live.At), "live", Live.At);
+
+        screen.Lines.Select(l => l.ToDumpLine()).ShouldContain(l => l.EndsWith("13m 0s (slept 2h 0m)"));
+        screen.Lines.Select(l => l.ToDumpLine()).ShouldContain(l => l.EndsWith("4h 10m (slept 4h 30m)"));
+
+        var dir = Path.Combine(Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } d ? d : Path.GetTempPath(), "pilot-jobs-slept-captures");
+        Directory.CreateDirectory(dir);
+        foreach (var width in new[] { 760u, 1600u })
+        {
+            foreach (var night in new[] { false, true })
+            {
+                using var renderer = new RgbaImageRenderer(width, 300);
+                var (chrome, jobs) = Chrome(renderer);
+                chrome.Night.On = night;
+                var arranged = Layout.Engine.Arrange(jobs.Tree(screen), new Rect<float>(0, 0, width, 300), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+                TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty($"at {width}, night {night}");
+                var said = Cells(arranged);
+                said.ShouldContain("(slept 2h 0m)", customMessage: $"the running job's whole Took text is drawn or hovered at {width}, night {night}");
+                said.ShouldContain("(slept 4h 30m)", customMessage: $"the ended job's whole Took text is drawn or hovered at {width}, night {night}");
+                jobs.Render(screen, new RectF32(0, 0, width, 300));
+                File.WriteAllBytes(Path.Combine(dir, $"jobs-slept-{width}-{(night ? "night" : "standard")}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, (int)width, 300));
+            }
+        }
+    }
+
     [Fact]
     public void ARunningJobWithAFailureSaysSoInRedAndNothingOverlaps()
     {

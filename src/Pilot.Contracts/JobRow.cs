@@ -162,6 +162,27 @@ public sealed record JobRow
     /// </summary>
     public TimeSpan SleptFor { get; init; }
 
+    /// <summary>
+    /// How long the job ran awake (#1889): from <see cref="StartedAt"/> to <see cref="EndedAt"/> (or <paramref name="now"/> while it runs), less the time it
+    /// slept (<see cref="SleptFor"/>). Never negative. The paused span stays in it, as every page has always counted it.
+    /// </summary>
+    public TimeSpan RanAwake(DateTimeOffset now)
+    {
+        var ran = (EndedAt ?? now) - StartedAt - SleptFor;
+        return ran < TimeSpan.Zero ? TimeSpan.Zero : ran;
+    }
+
+    /// <summary>
+    /// A job's run time in the one wording every page, <c>pilot jobs</c> and the node's tells share (#1889): its awake time, then the sleep beside it when
+    /// it slept (<c>13m 0s (slept 2h 0m)</c>), else the awake time alone.
+    /// </summary>
+    public string RanWords(DateTimeOffset now) =>
+        SleptWords is { } slept ? $"{JobQueue.Duration(RanAwake(now))} {slept}" : JobQueue.Duration(RanAwake(now));
+
+    /// <summary>The sleep beside a run time (<c>(slept 2h 0m)</c>); null when the job did not sleep.</summary>
+    [JsonIgnore]
+    public string? SleptWords => SleptFor > TimeSpan.Zero ? $"(slept {JobQueue.Duration(SleptFor)})" : null;
+
     /// <summary>Whether its owner was told how it ended: false until the node said it, so a wake that failed shows.</summary>
     public bool Told { get; init; }
 

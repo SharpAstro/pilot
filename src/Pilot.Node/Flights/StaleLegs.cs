@@ -46,7 +46,7 @@ public static class StaleLegs
         var text = new StringBuilder("job | started | duration | result | failed\n");
         foreach (var job in jobs.OrderBy(j => j.StartedAt))
         {
-            var duration = job.EndedAt is { } end ? Waited.Say(end - job.StartedAt) : "running";
+            var duration = job.EndedAt is not null ? job.RanWords(job.EndedAt.Value) : "running";
             var result = job.State switch
             {
                 JobState.Succeeded => "passed",
