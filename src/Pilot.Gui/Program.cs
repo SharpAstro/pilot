@@ -1371,7 +1371,10 @@ if (feed is not null)
         {
             clients?.Refresh();
             Volatile.Write(ref held, new HeldView(Pilot.Commands.NodeTargets.Held().Entries));
-            fleetWatch.Know(HeldView.Known(held.Entries, chrome.Flights.Lan?.Nodes ?? []));
+            // The ssh-nodes.json entries are read with the grants, here off the render thread.
+            var sshNodes = Pilot.Commands.NodeTargets.SshFile.Read();
+            fleetWatch.KnowSsh(sshNodes);
+            fleetWatch.Know(HeldView.Known(held.Entries, chrome.Flights.Lan?.Nodes ?? [], sshNodes));
         },
         () => Volatile.Read(ref lightShown), Ask, Say, chrome.Page, cts.Token);
     builder.Tokens = () => spendReads?.Tokens;
