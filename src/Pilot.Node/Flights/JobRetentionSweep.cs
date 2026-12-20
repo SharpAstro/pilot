@@ -26,9 +26,6 @@ public sealed class JobRetentionSweep(NodeState state, TimeProvider time) : Back
     /// <summary>How long an ended job stays in the state, read at each sweep; null is off.</summary>
     public Func<TimeSpan?> After { get; init; } = () => NodeSettings.DefaultForgetEndedAfter;
 
-    /// <summary>Told after each batch, so a count shown from the state follows.</summary>
-    public Action? Removed { get; init; }
-
     public TextWriter Error { get; set; } = TextWriter.Null;
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
@@ -76,7 +73,6 @@ public sealed class JobRetentionSweep(NodeState state, TimeProvider time) : Back
         {
             cancellationToken.ThrowIfCancellationRequested();
             removed += state.RemoveJobs(due.GetRange(at, Math.Min(Batch, due.Count - at)));
-            Removed?.Invoke();
             if (at + Batch < due.Count)
             {
                 if (Pause > TimeSpan.Zero)

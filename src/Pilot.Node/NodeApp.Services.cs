@@ -192,6 +192,7 @@ public static partial class NodeApp
             services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>())
         {
             ScratchDays = () => services.GetRequiredService<RoleModels>().ScratchDays,
+            JobLogsFolder = Path.Combine(options.DataFolder, "jobs"),
             McpSessionsFolder = Path.Combine(options.DataFolder, SessionMcpConfig.SessionsFolder), PruneMcpStreams = names => services.GetRequiredService<McpHttp>().PruneStreams(names),
             LastMaintenance = () => services.GetRequiredService<IdleMaintenance>().Last,
             DiskAlertGb = () => services.GetRequiredService<RoleModels>().DiskAlertGb,

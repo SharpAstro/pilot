@@ -46,20 +46,27 @@ public sealed class CardRecords(string dataFolder)
             {
                 try
                 {
-                    foreach (var line in File.ReadLines(file).Reverse())
+                    // Read forward, one line at a time; only a line holding the whole quoted id is parsed (c1 never matches inside c123), and the last hit wins.
+                    var quoted = $"\"id\":\"{id}\"";
+                    DroppedCardRow? exact = null;
+                    foreach (var line in File.ReadLines(file))
                     {
-                        if (!line.Contains(id, StringComparison.OrdinalIgnoreCase) || JsonSerializer.Deserialize(line, PilotJsonContext.Default.DroppedCardRow) is not { } row)
+                        if (!line.Contains(quoted, StringComparison.OrdinalIgnoreCase) || JsonSerializer.Deserialize(line, PilotJsonContext.Default.DroppedCardRow) is not { } row)
                         {
                             continue;
                         }
                         if (row.Card.Id == id)
                         {
-                            return row;
+                            exact = row;
                         }
-                        if (string.Equals(row.Card.Id, id, StringComparison.OrdinalIgnoreCase))
+                        else if (string.Equals(row.Card.Id, id, StringComparison.OrdinalIgnoreCase))
                         {
-                            caseless ??= row;
+                            caseless = row;
                         }
+                    }
+                    if (exact is not null)
+                    {
+                        return exact;
                     }
                 }
                 catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)

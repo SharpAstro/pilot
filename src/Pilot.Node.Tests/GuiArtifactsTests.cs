@@ -211,6 +211,28 @@ public sealed class GuiArtifactsTests : JobTestsBase
         Directory.Exists(JobRunner.ArtifactsOf(fresh)).ShouldBeTrue();
     }
 
+    // A job taken out of the state by the retention sweep (#2038) is no row any more, but its folder stays on disk until the scratch days pass.
+    [Fact]
+    public async Task ADroppedJobsArtifactsFolderGoesOnTheScratchDaysByItsAgeAndAFreshOneStays()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        var jobs = Path.Combine(_root, "node-jobs");
+        var folders = new[] { "j90", "j91" }.Select(id => Path.Combine(jobs, $"{id}.artifacts")).ToArray();
+        foreach (var dir in folders)
+        {
+            Directory.CreateDirectory(dir);
+            await File.WriteAllBytesAsync(Path.Combine(dir, "main.png"), Png, Ct);
+        }
+        File.SetLastWriteTimeUtc(Path.Combine(folders[0], "main.png"), DateTime.UtcNow.AddDays(-10));
+        Directory.SetLastWriteTimeUtc(folders[0], DateTime.UtcNow.AddDays(-10));
+
+        var sweep = new DiskSweep(Path.Combine(_root, "claude-jobs"), Path.Combine(_root, "tmp"), node.State, TimeProvider.System) { JobLogsFolder = jobs, ScratchDays = () => 2 };
+        await sweep.SweepAsync(Ct);
+
+        Directory.Exists(folders[0]).ShouldBeFalse();
+        Directory.Exists(folders[1]).ShouldBeTrue();
+    }
+
     [Fact]
     [Trait("Category", "Invariant")]
     public void PilotMdSaysHowALegAsksForTheGuiLaneAndHasNoEmDash()

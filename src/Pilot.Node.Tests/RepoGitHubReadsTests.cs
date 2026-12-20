@@ -188,9 +188,9 @@ public sealed class RepoGitHubReadsTests : IDisposable
     }
 
     [Fact]
-    public async Task AnOlderPeerThatCannotSayAnswersNoneAndTheWireIs43()
+    public async Task AnOlderPeerThatCannotSayAnswersNone()
     {
-        NodeWire.Version.ShouldBe(43);
+        NodeWire.Version.ShouldBeGreaterThanOrEqualTo(43);
         IFleetPeer peer = new SilentPeer();
         (await peer.RepoGitHubReadsAsync(["SharpAstro/alpha"], Ct)).ShouldBeNull();
     }

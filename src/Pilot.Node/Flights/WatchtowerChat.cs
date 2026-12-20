@@ -43,6 +43,9 @@ public sealed class WatchtowerChat
     // dropped when it is the current one again (a resume). The book keeps few readers, so without this each poll parsed the rest again.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, TranscriptBook.Frozen> _past = new(StringComparer.Ordinal);
 
+    /// <summary>How many past watchtower transcripts are kept (their totals and person lines, never their entries).</summary>
+    internal int PastKept => _past.Count;
+
     // A past watchtower's session id whose transcript was not found, and when it was looked for.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _missing = new(StringComparer.Ordinal);
 
@@ -70,10 +73,8 @@ public sealed class WatchtowerChat
             // The part of the window that falls in this segment's own entries.
             var local = Math.Max(0, from - first);
             var want = Math.Min(take - entries.Count, segment.Count - local);
-            // A past one's entries come from what was kept of it (SegmentsNow made it this poll), not a reader the book may have dropped.
-            var part = want <= 0 ? null
-                : _past.TryGetValue(segment.Session, out var frozen) ? frozen.Entries.Skip(local).Take(want).ToArray()
-                : transcripts.Window(segment.Session, local, want)?.Entries;
+            // Only the window a page reaches into is read (one parse, held by the capped book); a past one keeps its total, not its entries.
+            var part = want <= 0 ? null : transcripts.Window(segment.Session, local, want)?.Entries;
             if (part is not null)
             {
                 entries.AddRange(part.Select((entry, i) => entry with { Index = first + local + i, Id = $"{segment.Session}:{entry.Id ?? $"i{local + i}"}" }));
@@ -177,6 +178,8 @@ public sealed class WatchtowerChat
             {
                 if (transcripts.Freeze(session) is not { } frozen)
                 {
+                    // Its file is gone (Claude Code cleaned it up): nothing of it is kept either.
+                    _past.TryRemove(session, out _);
                     _missing[session] = now;
                     continue;
                 }

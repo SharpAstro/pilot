@@ -30,9 +30,6 @@ public sealed class CardRetentionSweep(NodeState state, TimeProvider time) : Bac
     /// <summary>The window of <see cref="DiskSweep"/>'s reopen of a card the node closed; a card closed within it may be opened again, so it stays.</summary>
     public TimeSpan ReopenWithin { get; init; } = DiskSweep.DefaultReopenWithin;
 
-    /// <summary>Told after each batch, so a count shown from the state follows.</summary>
-    public Action? Removed { get; init; }
-
     public TextWriter Error { get; set; } = TextWriter.Null;
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
@@ -74,7 +71,6 @@ public sealed class CardRetentionSweep(NodeState state, TimeProvider time) : Bac
         {
             cancellationToken.ThrowIfCancellationRequested();
             removed += state.RemoveCards(due.GetRange(at, Math.Min(Batch, due.Count - at)), cutoff);
-            Removed?.Invoke();
             if (at + Batch < due.Count)
             {
                 if (Pause > TimeSpan.Zero)
