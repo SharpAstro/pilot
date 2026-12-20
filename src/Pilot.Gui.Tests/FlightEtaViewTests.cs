@@ -4,6 +4,7 @@ using Pilot.Ui;
 using SharpAstro.Png;
 using Shouldly;
 using Xunit;
+using Layout = DIR.Lib.Layout;
 
 namespace Pilot.Gui.Tests;
 
