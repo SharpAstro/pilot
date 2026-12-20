@@ -8,7 +8,7 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>The <c>pilot</c> CLI against a real node: one direct flight flown from it alone, and its refusals.</summary>
-public sealed class CliTests : IAsyncLifetime
+public sealed partial class CliTests : IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

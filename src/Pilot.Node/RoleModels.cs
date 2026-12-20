@@ -560,6 +560,30 @@ public sealed partial class RoleModels
         }
     }
 
+    /// <summary>The node's labels (#255), key to value, as set by <c>pilot node label</c>: in force at once, read by the placement code.</summary>
+    public IReadOnlyDictionary<string, string> Labels
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return NodeLabels.ReadLabels(_settings.Labels);
+            }
+        }
+    }
+
+    /// <summary>The node's taints (#255), as set by <c>pilot node taint</c>: in force at once, read by the placement code.</summary>
+    public IReadOnlyList<NodeLabels.Taint> Taints
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return NodeLabels.ReadTaints(_settings.Taints);
+            }
+        }
+    }
+
     /// <summary>The Shortcut token the settings hold (<see cref="NodeSettings.ShortcutTokenKey"/>), in force at once; null when none is saved.</summary>
     public string? ShortcutToken
     {

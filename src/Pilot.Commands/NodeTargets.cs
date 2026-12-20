@@ -141,23 +141,39 @@ public static class NodeTargets
     /// </summary>
     public static async Task<string> WatchtowerLineAsync(string endpoint, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        if (!NodeClient.IsEndpoint(endpoint, out var target))
+        if (!NodeClient.IsEndpoint(endpoint, out _))
         {
             return "watchtower: not reached (no address)";
+        }
+        return await InfoAsync(endpoint, timeout, cancellationToken) is { } info
+            ? WatchtowerLine(info.Watchtower, DateTimeOffset.UtcNow)
+            : "watchtower: not reached (the node did not answer)";
+    }
+
+    /// <summary>What the node at <paramref name="endpoint"/> says it is (<c>GET /api/v1/node</c>, no grant needed), asked with <paramref name="timeout"/>; null when it does not answer.</summary>
+    public static async Task<NodeInfo?> InfoAsync(string endpoint, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        if (!NodeClient.IsEndpoint(endpoint, out var target))
+        {
+            return null;
         }
         try
         {
             using var remote = NodeClient.Remote(target);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(timeout);
-            var info = await remote.GetNodeAsync(limit.Token);
-            return WatchtowerLine(info.Watchtower, DateTimeOffset.UtcNow);
+            return await remote.GetNodeAsync(limit.Token);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or System.Text.Json.JsonException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            return "watchtower: not reached (the node did not answer)";
+            return null;
         }
     }
+
+    /// <summary>The labels and taints lines <c>pilot nodes</c> prints under a node (#255): each its texts, or <c>none</c>; an older node, which says neither, is said so.</summary>
+    public static string[] LabelLines(NodeInfo? info) => info is null ? [] : info.Labels is null && info.Taints is null
+        ? ["labels: not said (an older node)", "taints: not said (an older node)"]
+        : [$"labels: {(info.Labels is { Length: > 0 } labels ? string.Join(' ', labels) : "none")}", $"taints: {(info.Taints is { Length: > 0 } taints ? string.Join(' ', taints) : "none")}"];
 
     /// <summary>A node's watchtower for <c>pilot nodes</c>, the churning mark after it.</summary>
     public static string WatchtowerLine(WatchtowerHealth? health, DateTimeOffset now) =>

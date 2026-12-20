@@ -231,7 +231,7 @@ public sealed partial class LegCommander
                 await planes.CatchUpAsync(flight.Worktree, flight.Base, CancellationToken.None);
                 // Read at the launch, not at the command: an answer given while the start waited in a queue or behind a gate is on the flight by now.
                 var asked = state.Flights().FirstOrDefault(f => string.Equals(f.Code, flight.Code, StringComparison.OrdinalIgnoreCase))?.PlannerAsks;
-                var brief = Briefs.Plan(flight, state.Legs(flight.Code), Briefs.Run(Cli, Socket), options.Machine, await PilotMdOfAsync(flight), DesignRefOf(flight), toCorrect, BriefedAs(rebootFile), asked);
+                var brief = Briefs.Plan(flight, state.Legs(flight.Code), Briefs.Run(Cli, Socket), options.Machine, await PilotMdOfAsync(flight), DesignRefOf(flight), toCorrect, BriefedAs(rebootFile), asked, Models.Labels);
                 entering();
                 return ReadOnStart(rebootFile, await workers.StartAsync(new WorkerStart(planner, flight.RepoPath, PlaneOf(flight), brief, Models.Model(RoleModels.Planner), Models.Effort(RoleModels.Planner), Reason: SessionStartReasons.Planner), CancellationToken.None));
             },

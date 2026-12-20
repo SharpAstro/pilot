@@ -88,6 +88,16 @@ public static class PilotMarks
     public const string NodeLabelPrefix = "pilot node: ";
 
     /// <summary>
+    /// The prefix of a label that says what an issue or story needs of the node that flies it (<c>pilot needs: data/star-removal</c>, #255). Plain like
+    /// <see cref="NodeLabelPrefix"/>, not starting with <see cref="LabelPrefix"/>, so a review's label change does not replace it.
+    /// </summary>
+    public const string NeedsLabelPrefix = "pilot needs: ";
+
+    /// <summary>The need a <c>pilot needs:</c> label names (<c>gpu</c>, <c>data/star-removal=C:/temp/e2</c>), or null when it is no needs label.</summary>
+    public static string? NeedOf(string label) =>
+        label.StartsWith(NeedsLabelPrefix, StringComparison.Ordinal) && label.Length > NeedsLabelPrefix.Length ? label[NeedsLabelPrefix.Length..].Trim() : null;
+
+    /// <summary>
     /// Put on an issue (or idea) from the Ideas pane to keep it at the top of its section. It is a GitHub label, not node state, so every
     /// node and machine sees it. Deliberately plain, not starting with <see cref="LabelPrefix"/> (<c>pilot: </c>), whose labels are a
     /// PR's and are replaced as a set by a review's label change: a pin must survive that.

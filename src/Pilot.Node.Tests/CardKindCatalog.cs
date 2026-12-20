@@ -45,6 +45,7 @@ internal static class CardKindCatalog
     private const string FlightCommanderReceive = "Flights/FlightCommander.Receive.cs";
     private const string FlightCommanderAdopt = "Flights/FlightCommander.Adopt.cs";
     private const string FlightCommanderRoute = "Flights/FlightCommander.Route.cs";
+    private const string FlightCommanderPlacement = "Flights/FlightCommander.Placement.cs";
     private const string Move = "Flights/LegCommander.Move.cs";
     private const string Checks = "Flights/PrChecks.cs";
     private const string Reviews = "Flights/PrReviews.cs";
@@ -226,6 +227,7 @@ internal static class CardKindCatalog
         new("branch-kept", "ForYou|Handled", [FlightCommanderLand, "Flights/LandedBranchSweep.cs"], "LandingBranchTests.ALandedFlightWhoseLocalBranchIsOneCommitPastTheMergedHeadKeepsItAndRaisesOneCardNamingTheCommit"),
         new("folded", "Handled", [FlightCommanderLand], "OverlapTests.FoldRetiresTheAskingFlightLandedAndMarkedFoldedWithNoLegsAndItsPlaneGoneButItsBranchKept"),
         new("routed", "Handled", [FlightCommanderRoute], "FleetRoutingTests.ARoutedFlightIsMadeOnTheWillingPeerWithItsOwnCheckoutAndSaysWhere"),
+        new("needs-unread", "ForYou|Handled", [FlightCommanderPlacement], "FlightPlacementTests.AFailedPropertyReadIsSaidInTheReplyAndOnACardForEveryCreateWhileItIsKept"),
         new("connection-withdrawn", "Handled", [FlightCommanderConnect], "WithdrawFlightTests.WithdrawingTheMiddleOfAChainLeavesTheNextWaitingForTheFirst"),
         new("connection-released", "Handled", [FlightCommanderConnect], "ConnectReleaseTests.ALandWithoutAPrReleasesTheWaiterFromThatFlightOnly"),
         new("archive-held", "Handled", ["Flights/FlightArchiveSweep.cs"], "FlightArchiveSweepTests.AFlightWhoseWorktreeExistsOrWhichHasAnOpenCardIsHeldBackAndTheLineSaysWhyExactlyOnce"),

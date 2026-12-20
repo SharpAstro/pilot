@@ -175,6 +175,7 @@ public static partial class CardSummaries
             "issue-left-open" => "A landed flight's issue is still open on GitHub. Close it by hand; its work is in the merged PR.",
             FlightCommander.FoldedKind => $"{what} was folded into another flight, whose planner now plans its points. Nothing to do.",
             FlightCommander.RoutedKind => "A new flight was made on another node because this one is in maintenance. Nothing to do.",
+            FlightCommander.NeedsUnreadKind => $"{what} was made without all its needs: GitHub did not answer for the repo property pilot-needs, or a need did not parse, so it may fly on a node that lacks one. Nothing to do if it needs none of them.",
             FlightCommander.ConnectionWithdrawnKind => "A flight waited for a flight that was then withdrawn, so it took over that flight's own waits and flies once none is left. Nothing to do.",
             FlightCommander.ConnectionReleasedKind => "A flight that waited for another flight no longer does, because that flight landed. Nothing to do.",
             FlightArchiveSweep.SummaryKind => "One archive sweep finished: how many landed flights it archived and how many it held back, with the held ones counted by reason. Nothing to do.",
