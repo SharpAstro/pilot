@@ -2405,14 +2405,37 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 var who = names.Length > 0 ? ": " + string.Join(", ", names) : "";
                 return new Hold($"a benchmark waits for a quiet CPU ({now}{outside:0}% outside pilot{who}; {BenchQuietCpu:0}% at most); other jobs run meanwhile", []);
             }
-            if (!_running.IsEmpty)
+            var live = LiveRunning();
+            if (live.Count > 0)
             {
                 // Named, not "another job" (PIL759's review, #762): a benchmark behind a benchmark says which one it waits for.
-                var ids = _running.Keys.Order(StringComparer.Ordinal).ToList();
-                return new Hold(state.Jobs().FirstOrDefault(j => j.Kind == JobKind.Bench && ids.Contains(j.Id)) is { } bench
-                    ? $"a benchmark runs alone: benchmark {bench.Id} is running"
-                    : ids.Count == 1 ? $"a benchmark runs alone: job {ids[0]} is running"
-                    : $"a benchmark runs alone: {ids.Count} jobs are running ({string.Join(", ", ids.Take(3))}{(ids.Count > 3 ? " and more" : "")})", ids);
+                // A paused job is frozen and uses no CPU, so it is no one the bench waits for (PIL2009).
+                var rows = state.Jobs();
+                var keptRows = live.Select(id => rows.FirstOrDefault(j => j.Id == id)).OfType<JobRow>().Where(j => j.Kept is not null).ToList();
+                var ids = live.Where(id => keptRows.All(k => k.Id != id)).ToList();
+                if (keptRows.Count == 0)
+                {
+                    return new Hold(rows.FirstOrDefault(j => j.Kind == JobKind.Bench && ids.Contains(j.Id)) is { } bench
+                        ? $"a benchmark runs alone: benchmark {bench.Id} is running"
+                        : ids.Count == 1 ? $"a benchmark runs alone: job {ids[0]} is running"
+                        : $"a benchmark runs alone: {ids.Count} jobs are running ({string.Join(", ", ids.Take(3))}{(ids.Count > 3 ? " and more" : "")})", ids);
+                }
+                var parts = new List<string>();
+                if (rows.FirstOrDefault(j => j.Kind == JobKind.Bench && ids.Contains(j.Id)) is { } running)
+                {
+                    parts.Add($"benchmark {running.Id} is running");
+                }
+                else if (ids.Count == 1)
+                {
+                    parts.Add($"job {ids[0]} is running");
+                }
+                else if (ids.Count > 1)
+                {
+                    parts.Add($"{ids.Count} jobs are running ({string.Join(", ", ids.Take(3))}{(ids.Count > 3 ? " and more" : "")})");
+                }
+                parts.AddRange(keptRows.Select(k => $"kept job {k.Id} is running, may run {Took(k.Timeout)}"));
+                // The ids are the kept jobs only: cancelling an ordinary job would not start a bench that still waits for a kept one.
+                return new Hold($"a benchmark waits: {string.Join("; ", parts)}; other jobs run meanwhile", [.. keptRows.Select(k => k.Id)]);
             }
             return cpuNow is { } cpu && cpu > BenchQuietCpu
                 ? new Hold($"a benchmark waits for a quiet CPU ({cpu:0}% now, {BenchQuietCpu:0}% at most)", [])
@@ -2865,7 +2888,34 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// Whether a queued benchmark yields to the jobs behind it: the CPU outside pilot is above <see cref="BenchQuietCpu"/>, so draining
     /// pilot's own jobs would not quieten it. No reading means no yield (the benchmark holds the node as before).
     /// </summary>
-    private bool BenchYields(JobRow job) => job.Kind == JobKind.Bench && OutsideCpu() is { } outside && outside > BenchQuietCpu;
+    private bool BenchYields(JobRow job)
+    {
+        if (job.Kind != JobKind.Bench)
+        {
+            return false;
+        }
+        if (OutsideCpu() is { } outside && outside > BenchQuietCpu)
+        {
+            return true;
+        }
+        var rows = state.Jobs();
+        var live = LiveRunning().Select(id => rows.FirstOrDefault(j => j.Id == id)).OfType<JobRow>().ToList();
+        // A running kept job ends on its own time, perhaps hours off: holding the queue for it drains nothing (PIL2009).
+        if (live.Any(j => j.Kept is not null))
+        {
+            return true;
+        }
+        // No ordinary job running and still waiting (a busy CPU): the queue held behind it would drain nothing either.
+        var cpuNow = MachineCpu is { } read ? read() : state.Machine()?.CpuPercent;
+        return live.Count == 0 && cpuNow is { } cpu && cpu > BenchQuietCpu;
+    }
+
+    /// <summary>The running jobs that are not paused: a paused job is frozen, uses no CPU and holds nothing a benchmark waits for.</summary>
+    private List<string> LiveRunning()
+    {
+        var rows = state.Jobs();
+        return [.. _running.Keys.Where(id => rows.FirstOrDefault(j => j.Id == id) is not { PausedAt: not null }).Order(StringComparer.Ordinal)];
+    }
 
     // Worked out once per dispatch and kind: an estimate reads every job row. Cleared at the start of each dispatch, which is one thread.
     private readonly Dictionary<string, MemoryEstimate> _estimates = new(StringComparer.Ordinal);
@@ -3146,6 +3196,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             if (pause == (row.PausedAt is not null))
             {
                 return state.Complete(command, pause ? $"job {id} is already paused" : $"job {id} is not paused");
+            }
+            if (!pause && state.Jobs().FirstOrDefault(j => j.Kind == JobKind.Bench && j.Id != id && j.State == JobState.Running && _running.ContainsKey(j.Id)) is { } bench)
+            {
+                // A bench starts beside a paused job, so nothing may thaw beside its measurement (PIL2009).
+                return state.Complete(command, $"benchmark {bench.Id} runs alone: resume job {id} once it ends");
             }
             var now = time.GetUtcNow();
             if (SignalTree(id, process, stop: pause) == 0)

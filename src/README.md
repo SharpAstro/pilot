@@ -1585,8 +1585,9 @@ branch before any worker goes in, and lands one that is already gone.
 record, not a new job kind) for work that has to hold all night, a long training or a soak. It may run up to 72 h (24 h
 by default, `--timeout` sets it; every other job stays capped at 8 h), takes none of the load rules' places (no max-jobs
 slot, no jobs-per-repo share, no heavy place) and starts whatever the free memory, and a running kept job counts as
-nothing running for the memory rule. A bench still runs alone and says it waits for the kept job; a sibling or build
-hold still applies. It outlives the session that queued it: a session's end, a landed flight and `DropQueuedOf` leave it
+nothing running for the memory rule. A bench still waits for a running kept job (its step names the job and how long it may run), but
+holds nothing behind it meanwhile: the jobs behind it start, since a kept job may run for hours. A paused job (running, but
+frozen) does not hold a bench; a sibling or build hold still applies. It outlives the session that queued it: a session's end, a landed flight and `DropQueuedOf` leave it
 alone, and only `pilot job <id> cancel` (or its timeout) ends it. It is never rung for as idle, a long job, a runaway or
 a slot hog, and a busy process under its wrapper raises no card. `--keep` is refused with `--alone` or `--gui`, from a
 Worker, Reviewer, Planner or Fixer session (a kept job outlives its flight), and by a node below wire 38. `pilot jobs`
@@ -1639,6 +1640,11 @@ CPU is near idle (15 % or less, `JobRunner.BenchQuietCpu`), and then **holds the
 starts while it runs (their steps say `a benchmark (<id>) holds the node`), and the queue picks up again when it ends.
 A benchmark, queued or running, never holds a leg start: new leg workers, planners, reviewers and PR fixers start as
 admission allows. One bench job runs at a time.
+A queued bench holds the other jobs only while ordinary running jobs are in its way, which end on their own. It
+yields instead (its step says `other jobs run meanwhile`, and the jobs behind it start) when the CPU outside pilot is
+busy, when a running kept job is among what it waits for, or when no ordinary job runs and the CPU is still busy: holding
+the queue then drains nothing. A paused job counts for none of this. While a bench runs, `resume-job` of any other job
+is refused (`benchmark <id> runs alone: resume job <id> once it ends`), since nothing may thaw beside its measurement.
 
 `pilot bench <repo> (--ref <ref> | --baseline <ref> --candidate <ref>) [--fetch <cmd>] [--pr <n>] [--timeout 2h] -- <command...>`
 is that job made for a repo. The node updates the repo from origin, checks each ref out in a short-path **detached

@@ -146,7 +146,8 @@ public sealed class KeptJobTests : JobTestsBase
 
         var row = Row(bench);
         row.State.ShouldBe(JobState.Queued);
-        row.Step.ShouldNotBeNull().ShouldContain(kept);
+        row.Step.ShouldNotBeNull().ShouldContain($"kept job {kept} is running, may run");
+        row.Step.ShouldNotBeNull().ShouldContain("other jobs run meanwhile");
     }
 
     [Fact]
@@ -195,16 +196,17 @@ public sealed class KeptJobTests : JobTestsBase
         var plain = HandPlain(jobs, Sleep(62));
         await Until(plain, j => j.State == JobState.Running);
         var bench = Hand(jobs, [Verbs.AloneArg], Sleep(63));
-        // A kept job queued for real behind the benchmark, also owned by the session.
+        // A kept job handed over behind the benchmark, also owned by the session. The bench waits for the running kept job and so yields (PIL2009): it starts.
         var queuedAfterBench = HandKept(jobs, Sleep(64), target: Verbs.SessionTarget("ad000001"));
-        Row(queuedAfterBench).State.ShouldBe(JobState.Queued);
+        Row(bench).State.ShouldBe(JobState.Queued);
+        Row(queuedAfterBench).State.ShouldBe(JobState.Running);
 
         jobs.CancelOwnedBy(["ad000001"], "session stop").ShouldBe(0);
         jobs.CancelFor("TIA1", ["ad000001"], "landing").ShouldBe(0);
         jobs.CancelRunningFor("TIA1", "hold").ShouldBe(0);
         jobs.DropQueuedOf(["ad000001"], "replaced").ShouldBe(0);
         Row(kept).State.ShouldBe(JobState.Running);
-        Row(queuedAfterBench).State.ShouldBe(JobState.Queued);
+        Row(queuedAfterBench).State.ShouldBe(JobState.Running);
 
         // Only its own cancel ends it, and the owner is told as of any job's end.
         jobs.Cancel(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(kept), Who = "owner" }).Ok.ShouldBeTrue();
