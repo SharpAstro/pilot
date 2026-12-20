@@ -73,6 +73,9 @@ internal sealed record LegDetail
     /// <summary>The attempt and the model and effort its current worker started on, from the leg row (<c>redo 3, on Opus</c>); null before a worker starts.</summary>
     public string? Attempt { get; init; }
 
+    /// <summary>When it started and finished and how long it took (<see cref="FlightEtas.LegTimes"/>); null before it starts.</summary>
+    public string? Times { get; init; }
+
     public required string Goal { get; init; }
 
     public required string DoneWhen { get; init; }
@@ -135,6 +138,7 @@ internal sealed record LegDetail
         State = leg.Hold is not null ? "holding" : leg.Recheck is { Outcome: null } && leg.State == LegState.Flying ? FlightWaiting.LegState(leg) : leg.Wait is { } wait && leg.State == LegState.Flying ? FlightWaiting.WaitText(wait) : leg.State.ToString().ToLowerInvariant(),
         GoArounds = leg.GoArounds > 0 ? $"go-around {leg.GoArounds}" : null,
         Attempt = AttemptOf(leg),
+        Times = FlightEtas.LegTimes(leg, now),
         Goal = leg.Goal,
         DoneWhen = leg.DoneWhen,
         Check = string.IsNullOrWhiteSpace(leg.Check) ? null : leg.Check,
@@ -231,7 +235,11 @@ internal sealed record FlightDetail
     /// <summary>The page as a dump writes it, one line per leg, step and artifact.</summary>
     public string ToDump()
     {
-        var lines = new List<string> { Line.ToDumpLine() };
+        var lines = new List<string> { Line.ToDumpLine(), Line.OpenedText };
+        if (Line.EtaFact is { } eta)
+        {
+            lines.Add(eta);
+        }
         if (Checklist.Count > 0)
         {
             lines.Add($"checklist: {Checklist.Count(c => c.Done)}/{Checklist.Count} legs done");
@@ -251,6 +259,10 @@ internal sealed record FlightDetail
         foreach (var leg in Legs)
         {
             lines.Add($"{leg.Order}. {leg.Name} | {string.Join(" · ", new[] { leg.State, leg.StepsText, leg.GoArounds, leg.Attempt }.OfType<string>())}");
+            if (leg.Times is { } times)
+            {
+                lines.Add($"   {times}");
+            }
             lines.Add($"   goal: {leg.Goal}");
             lines.Add($"   done when: {leg.DoneWhen}");
             if (leg.Side is { } side)

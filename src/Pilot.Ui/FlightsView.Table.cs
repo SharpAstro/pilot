@@ -30,7 +30,7 @@ internal sealed partial class FlightsView<TSurface>
         return (known.Stripped, known.Brief, known.Legs, known.Next);
     }
 
-    private sealed record RowKey(FlightLine Line, string Brief, LegTip? Legs, LegTip? Next, int Index, bool Selected, bool Marked, string Columns, Same Palette, Same Theme, object? PullRequest, bool CanAsk, string? AskPending);
+    private sealed record RowKey(FlightLine Line, string Brief, LegTip? Legs, LegTip? Next, int Index, bool Selected, bool Marked, string Columns, Same Palette, Same Theme, object? PullRequest, bool CanAsk, string? AskPending, string When);
 
     private Layout.Node Header(FlightsScreen screen)
     {
@@ -130,7 +130,7 @@ internal sealed partial class FlightsView<TSurface>
             var asks = CanAsk(line);
             var (stripped, brief, legsTip, nextTip) = Content(line);
             var key = new RowKey(stripped, brief, legsTip, nextTip, i, i == Selected, marked, shape, palette, theme, canOpenPr ? PullRequestLinks.RowOf(PullRequests, line.Row) : null,
-                asks, asks ? Presses.PendingOf(AskKey(line.Code)) : null);
+                asks, asks ? Presses.PendingOf(AskKey(line.Code)) : null, line.WhenTip);
             var at = i;
             rows[i] = _kept.Row(line.Code + "|" + (line.Node?.Name ?? ""), key, _ => Row(line, at, marked, columns));
         }
@@ -158,6 +158,7 @@ internal sealed partial class FlightsView<TSurface>
             Sorted(ListColumn.Fixed("State", StateWidth, StateMin)),
             Sorted(ListColumn.Fixed("Legs", LegsWidth), descendingFirst: true),
             Sorted(ListColumn.Optional("Branch", BranchWidth)),
+            Sorted(ListColumn.Optional("When", WhenWidth), descendingFirst: true),
             Sorted(ListColumn.Optional("Sessions", SessionsWidth), descendingFirst: true),
         };
         if (marked)
@@ -186,6 +187,7 @@ internal sealed partial class FlightsView<TSurface>
         ["State"] = l => (l.StateRank, l.State),
         ["Legs"] = l => (l.LegRows.Count(r => r.State == LegState.Done), l.LegRows.Count),
         ["Branch"] = l => l.Branch ?? "",
+        ["When"] = l => l.Row.CreatedAt,
         ["Sessions"] = l => l.Sessions.Length > 0 && char.IsDigit(l.Sessions[0]) ? int.Parse(l.Sessions.Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture) : 0,
     };
 
@@ -289,6 +291,12 @@ internal sealed partial class FlightsView<TSurface>
                 DetailTip(Layout.Builder.Text(line.RowDetail ?? "", 11f, failed ? P.FailedText : line.Place is not (FlightPlace.Flying or FlightPlace.Landed or FlightPlace.Moved) && line.Stale is null ? Body : Dim).RowH(18f), line)),
             LegsCell(line, landed),
             ListTable.Top(Layout.Builder.Text(line.Branch, 12f, dim)),
+            // Opened on the first line, the ETA on the second (the row's existing two-line grid); the whole text with the ETA's basis on hover.
+            (line.EtaText is { } eta
+                ? Layout.Builder.VStack(
+                    Layout.Builder.Text(line.OpenedText, 12f, dim).RowH(22f),
+                    Layout.Builder.Text(eta, 11f, dim).RowH(18f))
+                : ListTable.Top(Layout.Builder.Text(line.OpenedText, 12f, dim))).WithTooltip(line.WhenTip),
             line.TokensText is { } spent
                 ? Layout.Builder.VStack(
                     Layout.Builder.Text(line.Sessions, 13f, landed ? Dim : Body).RowH(22f),

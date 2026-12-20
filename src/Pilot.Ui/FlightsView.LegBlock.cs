@@ -84,6 +84,11 @@ internal sealed partial class FlightsView<TSurface>
         {
             head.Add(Layout.Builder.Text(attempt, 12f, Dim).WAuto().Selectable());
         }
+        if (leg.Times is { } times)
+        {
+            // Started, finished and how long it took (#259), wrapped by the head's FlowRow, never cut.
+            head.Add(WrappedProse.Of(times, 12f, Dim, selectable: true).WAuto());
+        }
 
         var rows = new List<Layout.Node> { FlowRow.Of(4f, 12f, head) };
         if (leg.Session is { } current)

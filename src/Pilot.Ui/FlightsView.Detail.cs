@@ -190,6 +190,12 @@ internal sealed partial class FlightsView<TSurface>
             // The table's words for its legs, and its tip: the leg they name, by the row and not by the words.
             WrappedProse.Of(line.Legs, 12f, Dim, selectable: true).WAuto().WithLegTip(null, line.LegsTip),
         };
+        // When it was opened and the ETA with its basis, or in a few words why there is none (#259): the words of FlightLine, wrapped whole.
+        facts.Add(WrappedProse.Of(line.OpenedText, 12f, Dim, selectable: true).WAuto());
+        if (line.EtaFact is { } etaFact)
+        {
+            facts.Add(WrappedProse.Of(etaFact, 12f, Dim, selectable: true).WAuto());
+        }
         if (flight.FromIdea is { Length: > 0 } fromIdea)
         {
             // The idea it was promoted from: the same issue, so its id is the flight's issue number.
