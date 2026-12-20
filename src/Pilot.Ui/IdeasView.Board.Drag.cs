@@ -11,7 +11,7 @@ internal sealed partial class IdeasView<TSurface>
     // ---- Drag ----
 
     // The handle's press: the item is lifted (its row dims), the section under the pointer lights as it passes, and letting go on a
-    // milestone asks the node. Letting go anywhere else, or on the section it is in, asks nothing.
+    // milestone asks the node. Letting go anywhere else, or on the section it is in, asks nothing. Escape calls the drag off too, also asking nothing.
     internal DragCapture? BeginDrag(BoardItem item, PointerPress press)
     {
         return RowDrag.Begin(press, Send is not null,
@@ -40,6 +40,12 @@ internal sealed partial class IdeasView<TSurface>
                 {
                     Run(() => MoveToAsync(item, target), $"move {Label(item)} to {target.Title}");
                 }
+            },
+            () =>
+            {
+                _dragging = null;
+                _dropOn = null;
+                Changed?.Invoke();
             });
     }
 

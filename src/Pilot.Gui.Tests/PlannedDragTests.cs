@@ -165,13 +165,32 @@ public sealed class PlannedDragTests
     }
 
     [Fact]
-    public void TheDragCaptureTakesNoKeysSoEscapeIsNotItsToCancelAndLettingGoOutsideCancels()
+    public void EscapeCallsOffTheDragAndSendsNothingAndLettingGoOutsideSendsNothing()
     {
-        // DIR.Lib's DragCapture carries moves and a release only; the cancel of this drag is a release outside the list or on its own place.
-        typeof(DragCapture).GetMethods().Select(m => m.Name).ShouldNotContain("Key");
         using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen());
+        var router = new InputRouter(page.View.Ui, new BackgroundTaskTracker(), () => { }) { Widgets = () => [page.View] };
+        var grip = GripOf(page, "HIGH3").ShouldNotBeNull();
+        var gap = Lower(RowOf(page, 1));
+        router.Handle(new InputEvent.MouseDown(grip.X + grip.Width / 2f, grip.Y + grip.Height / 2f)).ShouldBeTrue();
+        page.View.Dragging.ShouldNotBeNull();
+        router.Handle(new InputEvent.MouseMove(ListX, gap)).ShouldBeTrue();
+        page.View.Drop.ShouldNotBeNull();
+
+        router.Handle(new InputEvent.KeyDown(InputKey.Escape)).ShouldBeTrue();
+        page.View.Dragging.ShouldBeNull();
+        page.View.Drop.ShouldBeNull();
+        page.Draw();
+        page.Texts().Select(t => t.Text).ShouldContain(FlightsView<RgbaImage>.DragHint);
+        page.Sent.ShouldBeEmpty();
+
+        // The release of the cancelled button is swallowed: it sends nothing.
+        router.Handle(new InputEvent.MouseUp(ListX, gap));
+        page.Sent.ShouldBeEmpty();
+        page.View.Dragging.ShouldBeNull();
+
+        // Lifted again and let go outside the list sends nothing either.
         var capture = Lift(page, "HIGH3");
-        capture.Move(At(ListX, Lower(RowOf(page, 1))));
+        capture.Move(At(ListX, gap));
         capture.Release(At(2f, 2f));
         page.Sent.ShouldBeEmpty();
         page.View.Dragging.ShouldBeNull();

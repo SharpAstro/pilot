@@ -1215,6 +1215,13 @@ internal sealed class PilotChrome<TSurface>
     /// </summary>
     public bool HandleInput(InputEvent evt)
     {
+        // A drag in flight takes Escape first: the router calls it off. The chrome's own Escape takers (the attachment viewer, the Settings search,
+        // the chat's Stop, the For you bar's collapse) would otherwise see the key before it, and the pointer crossing the bar's strip mid-drag can open the bar.
+        if (evt is InputEvent.KeyDown { Key: InputKey.Escape } && (Flights.Dragging is not null || Ideas.Dragging is not null))
+        {
+            return false;
+        }
+
         // A press on the rail's bell opens the Notifications page, and a press on a toast opens what it is about, ahead of the page beneath.
         if (evt is InputEvent.MouseDown { Button: MouseButton.Left } down && Gallery.Viewing is null && PressNotification(NotificationsLayer.HitTest(down.X, down.Y)))
         {
