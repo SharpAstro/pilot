@@ -17,6 +17,9 @@ internal static class FileOpening
     /// <summary>The words over a toast about a file that did not open.</summary>
     public const string Title = "That file did not open";
 
+    /// <summary>The words over a toast about a folder (a plane's) that did not open.</summary>
+    public const string FolderTitle = "That folder did not open";
+
     /// <summary>Opens the file on this machine, with its real disk and editor.</summary>
     public static string? Open(FileRequest request) => Open(request, File.Exists, EditorOpen.Choose, EditorOpen.Start);
 

@@ -787,7 +787,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 Layout.Builder.Spacer().WFixed(Indent(depth)),
                 Layout.Builder.VStack(
                         Layout.Builder.Text($"↳ {worktree.Branch}", 13f, Body).Selectable().RowH(22f),
-                        Layout.Builder.Text(worktree.Name, 11f, Dim).Selectable().RowH(18f))
+                        PlaneLink.Of(_links, $"repo:{repo.Key}:plane:{worktree.Name}", worktree.Name, worktree.Status.Path, worktree.Node ?? repo.Node, OnOpen, Link, Dim, RowHoverBg).RowH(18f))
                     .WStar()),
             ListTable.Top(Layout.Builder.Text(worktree.DiffStat, 13f, worktree.Status.Dirty ? Waiting : Body).Selectable()),
             session,

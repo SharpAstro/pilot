@@ -66,9 +66,9 @@ internal sealed class LinkMenu
 
     /// <summary>
     /// <paramref name="link"/> with the menu on its right press, for <paramref name="url"/>: the one place a view says a link has
-    /// a menu. A link of a host with no clipboard is returned as it is.
+    /// a menu. A link of a host with no clipboard is returned as it is. <paramref name="copyLabel"/> says what the entry copies (Copy path for a folder).
     /// </summary>
-    public Layout.Node OnLink(Layout.Node link, string url)
+    public Layout.Node OnLink(Layout.Node link, string url, string copyLabel = CopyLabel)
     {
         if (CopyText is null)
         {
@@ -83,20 +83,20 @@ internal sealed class LinkMenu
                 link = link.Bg(FocusBg);
             }
         }
-        return link.WithContextMenu(at => Open(url, at));
+        return link.WithContextMenu(at => Open(url, at, copyLabel));
     }
 
     /// <summary>Puts the keyboard on the link whose hit has <paramref name="action"/>, or takes it off with null.</summary>
     public void Focus(string? action) => Focused = action;
 
     /// <summary>Opens the menu where <paramref name="at"/> was pressed, with Copy URL for <paramref name="url"/>.</summary>
-    public void Open(string url, PointerPress at) => OpenAt(url, at.X, at.Y);
+    public void Open(string url, PointerPress at, string copyLabel = CopyLabel) => OpenAt(url, at.X, at.Y, copyLabel);
 
     /// <summary>Opens the menu where <paramref name="at"/> was pressed on selected text, with Copy for the selection alone.</summary>
     public void OpenSelection(PointerPress at) => OpenAt(null, at.X, at.Y);
 
     // The entries, in order: Copy URL for a link, and Copy for the text selected on the page, if any is.
-    private void OpenAt(string? url, float x, float y)
+    private void OpenAt(string? url, float x, float y, string copyLabel = CopyLabel)
     {
         if (CopyText is not { } copy)
         {
@@ -105,7 +105,7 @@ internal sealed class LinkMenu
         var items = new List<DropdownItem<string>>();
         if (url is not null)
         {
-            items.Add(new DropdownItem<string>(CopyLabel, "copy-url") { OnChoose = () => Copied(url, copy, x, y) });
+            items.Add(new DropdownItem<string>(copyLabel, "copy-url") { OnChoose = () => Copied(url, copy, x, y) });
         }
         if (SelectedText?.Invoke() is { Length: > 0 } selected)
         {
