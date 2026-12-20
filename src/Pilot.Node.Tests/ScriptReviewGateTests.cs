@@ -193,7 +193,8 @@ public sealed class ScriptReviewGateTests : IAsyncLifetime
         outcome.Runs.ShouldBeFalse();
         outcome.Stopped.ShouldNotBeNull().ShouldContain("the script review could not be made");
         var card = state.Cards(openOnly: true).ShouldHaveSingleItem();
-        (card.Kind, card.Subject).ShouldBe((CardKinds.ScriptUnreviewed, "session/a1b2"));
+        card.Kind.ShouldBe(CardKinds.ScriptUnreviewed);
+        card.Subject.ShouldStartWith("session/a1b2/");
     }
 
     [Fact]

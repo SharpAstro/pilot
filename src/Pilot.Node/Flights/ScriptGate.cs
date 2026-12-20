@@ -40,7 +40,8 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer)
         var (script, shell) = ShellScript.Resolved(line);
         var result = await reviewer.ReviewAsync(new ScriptReviewRequest(script, shell, cwd, handedBy), cancellationToken);
         var row = result.ToRow();
-        var subject = Verbs.SessionTargetPrefix + (sessionKey ?? handedBy);
+        // One card per session and folder: the folder is part of the subject (under the session's, so its end closes them all).
+        var subject = $"{Verbs.SessionTargetPrefix}{sessionKey ?? handedBy}/{ScriptReviewCache.HashOf("", cwd, "")[..8].ToLowerInvariant()}";
         switch (result.Verdict)
         {
             case ScriptVerdict.Run:
