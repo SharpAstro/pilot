@@ -341,7 +341,12 @@ public abstract class JobTestsBase : IDisposable
     }
 
     // The runner is not started: the test is the dispatcher, so nothing else touches its queue, and the clock and the CPU are the test's.
-    private protected (JobRunner Jobs, Clock Clock, Dictionary<string, TimeSpan> Cpu, Func<string, Task> Gone) Idle(Func<double?>? machineCpu = null, Func<double?>? outsideCpu = null, Func<long?>? freeMemory = null)
+    /// <param name="cpuRead">
+    /// Told each read of a job's CPU, with the job's id and the clock's time then: its watch's look at its tree (once per <see cref="JobRunner.TreeEvery"/>
+    /// of this clock), or the idle check of a running job not paused. A test that must know a job's watch has come round waits on it (#2050).
+    /// </param>
+    private protected (JobRunner Jobs, Clock Clock, Dictionary<string, TimeSpan> Cpu, Func<string, Task> Gone) Idle(Func<double?>? machineCpu = null, Func<double?>? outsideCpu = null, Func<long?>? freeMemory = null,
+        Action<string, DateTimeOffset>? cpuRead = null)
     {
         var clock = new Clock();
         var cpu = new Dictionary<string, TimeSpan>();
@@ -352,7 +357,11 @@ public abstract class JobTestsBase : IDisposable
             FreeMemory = freeMemory ?? (() => null),
             IdleWindow = TimeSpan.FromMinutes(15),
             IdleCpu = TimeSpan.FromSeconds(5),
-            JobCpu = id => cpu.TryGetValue(id, out var used) ? used : null,
+            JobCpu = id =>
+            {
+                cpuRead?.Invoke(id, clock.GetUtcNow());
+                return cpu.TryGetValue(id, out var used) ? used : null;
+            },
             MachineCpu = machineCpu,
             MachineOutsideCpu = outsideCpu,
         };

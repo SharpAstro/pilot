@@ -58,7 +58,7 @@ public sealed class BenchRun(NodeState state, NodeOptions options, RepoCatalog r
     private sealed record Spec(string Repo, string? Ref, string? Baseline, string? Candidate, string? Fetch, int? Pr, TimeSpan Timeout, string[] Command, bool Local = false);
 
     /// <summary>Queues the benchmark; its result's <c>Made</c> is the job's id. The post follows when the job ends.</summary>
-    public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken)
+    public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken, ScriptGate? gate = null)
     {
         if (Parse(command.Args ?? []) is not { } spec)
         {
@@ -98,6 +98,20 @@ public sealed class BenchRun(NodeState state, NodeOptions options, RepoCatalog r
         else if (command.Target != Verbs.NodeTarget)
         {
             return state.Complete(command, $"bench takes a session to wake ({Verbs.SessionTargetPrefix}<id>) or the node, not {command.Target}");
+        }
+
+        // A session's bench command is reviewed as a job's line is (#224): the fetch step and the benchmark command it is handed, before any worktree is
+        // made, with the repo as the folder. The person's own bench (no gate) skips it.
+        if (gate is not null)
+        {
+            foreach (var handed in new[] { spec.Fetch, ShellLine.Join(spec.Command, OperatingSystem.IsWindows()) }.OfType<string>().Where(h => h.Length > 0))
+            {
+                var outcome = await gate.ForJobAsync(handed, repo.Path, command.Who, owner?.Id, cancellationToken);
+                if (!outcome.Runs)
+                {
+                    return state.Complete(command, outcome.Stopped);
+                }
+            }
         }
 
         // The repo is brought up to date, so a ref that is a branch of origin is read as it stands there.

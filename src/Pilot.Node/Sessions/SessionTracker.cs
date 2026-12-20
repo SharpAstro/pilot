@@ -1167,6 +1167,8 @@ public sealed class SessionTracker : BackgroundService
             }
             // The stop that did not take has taken after all: its card has nothing left to ask.
             _state.CloseCardsAbout(Verbs.SessionTarget(row.Id), "the session is seen ended", SessionMessenger.StopUnconfirmedKind);
+            // Its script review cards (#224) have nothing left to ask of an ended session.
+            _state.CloseCardsAbout(Verbs.SessionTarget(row.Id), "the session is seen ended", CardKinds.ScriptRefused, CardKinds.ScriptUnreviewed);
         }
     }
 

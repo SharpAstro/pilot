@@ -65,6 +65,9 @@ internal sealed class NodeHarness : IAsyncDisposable
     /// <summary>Leg checks: what they say is the test's.</summary>
     public FakeChecks Checks { get; private init; } = new();
 
+    /// <summary>The script review (#224): passes every script by default and starts no claude; a test of the review gives it a decision.</summary>
+    internal FakeScriptReviewer Reviewer { get; private init; } = new();
+
     /// <summary>The summary's model call: what it answers is the test's; never run.</summary>
     public FakeSummaryModel Summary { get; private init; } = new();
 
@@ -126,6 +129,7 @@ internal sealed class NodeHarness : IAsyncDisposable
         var delivery = new FakeSessionDelivery(agents);
         var workers = new FakeWorkers();
         var checks = new FakeChecks();
+        var reviewer = new FakeScriptReviewer();
         var github = new FakeGitHub();
         var nuget = new FakeNuGetFeed();
         var summary = new FakeSummaryModel();
@@ -160,6 +164,8 @@ internal sealed class NodeHarness : IAsyncDisposable
                 // Nor starts a worker, runs a check or calls GitHub: git, on a repo of the test's own, is real.
                 builder.Services.AddSingleton<Pilot.Node.Flights.IWorkerLauncher>(workers);
                 builder.Services.AddSingleton<Pilot.Node.Flights.ICheckRunner>(checks);
+                // Nor starts claude to review a script: every script passes unless the test decides (#224, process-start guard #933).
+                builder.Services.AddSingleton<Pilot.Node.Flights.IScriptReviewer>(reviewer);
                 builder.Services.AddSingleton<Pilot.Node.Flights.IGitHub>(github);
                 // Nor reads GitHub's budget with gh at a quarter-hour edge: a test across one started gh outside Category=Slow (pilot #1575's merge group).
                 builder.Services.AddSingleton(NoBudgetRead);
@@ -225,7 +231,7 @@ internal sealed class NodeHarness : IAsyncDisposable
             // test's PutFlight ran worktree list, status and more in the test's own repo while it recorded git runs (#1950).
             await app.Services.GetRequiredService<Pilot.Node.Flights.RepoWatch>().FirstPass.WaitAsync(cancellationToken);
             Took("repo watch's first pass", phase);
-            return new NodeHarness(app, held, folder, options, agents, delivery) { Workers = workers, Checks = checks, GitHub = github, NuGet = nuget, Summary = summary, Milestoner = milestoner, Splitter = splitter, PrPacing = prPacing, Sent = sent, StopReport = stopReport };
+            return new NodeHarness(app, held, folder, options, agents, delivery) { Workers = workers, Checks = checks, Reviewer = reviewer, GitHub = github, NuGet = nuget, Summary = summary, Milestoner = milestoner, Splitter = splitter, PrPacing = prPacing, Sent = sent, StopReport = stopReport };
         }
         catch
         {

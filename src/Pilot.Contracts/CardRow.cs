@@ -260,6 +260,12 @@ public sealed record CardChoice
 /// <summary>Kinds of card a client treats specially, matched by word (<see cref="CardRow.Kind"/>).</summary>
 public static class CardKinds
 {
+    /// <summary>A session's job the script review refused (#224): a For-you card naming the session, the folder and the refused line; one per session and folder, closed by a later reviewed run from that session in that folder or by the session's end.</summary>
+    public const string ScriptRefused = "script-refused";
+
+    /// <summary>A script the review could not be made for (no claude, a timeout, a malformed answer), so nothing ran (#224): in the Ring bin for a leg's check, For-you for a session's job.</summary>
+    public const string ScriptUnreviewed = "script-unreviewed";
+
     /// <summary>The ring of a flight whose CI stopped (no progress, red too long, a self-made trigger), which stops its pushes until the owner answers; a client names it beside the flight (#1529).</summary>
     public const string CiCap = "ci-cap";
 

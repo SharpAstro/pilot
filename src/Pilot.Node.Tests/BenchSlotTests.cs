@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
@@ -29,7 +30,53 @@ public sealed class BenchSlotTests : JobTestsBase
         return id;
     }
 
-    private void Freeze(string id) => _state.PutJob(Row(id) with { PausedAt = DateTimeOffset.UtcNow, Step = "paused" });
+    /// <summary>
+    /// Marks a running job paused, as <see cref="JobRunner.Pause"/> marks it, stamped on the runner's clock (#2050). A fake job has no process
+    /// to suspend, so the product's pause would refuse it, and the row is put here. The stamp was the wall clock once: the test's clock sits weeks
+    /// before it, so the paused span read as minus several weeks, the job's timeout had run out, and its watch killed it at its next look
+    /// (<see cref="JobRunner.FollowEvery"/> on, which a slow runner reached before the test read the row) and its ended row dropped PausedAt.
+    /// </summary>
+    private void Freeze(Clock clock, string id) => _state.PutJob(Row(id) with { PausedAt = clock.GetUtcNow(), Step = "paused" });
+
+    // What the watches did, in order: a look at a job's tree (and the idle check's read of a running job not paused), at the clock's time,
+    // and a job's end.
+    private readonly Channel<(string Id, DateTimeOffset At, bool Ended)> _looks = Channel.CreateUnbounded<(string Id, DateTimeOffset At, bool Ended)>();
+
+    /// <summary>The runner of <see cref="JobTestsBase.Idle"/>, four slots, its watches' looks and its jobs' ends told to <see cref="LookAgain"/>.</summary>
+    private (JobRunner Jobs, Clock Clock, Func<string, Task> Gone) Watched()
+    {
+        var (jobs, clock, _, gone) = Idle(() => _cpu, cpuRead: (id, at) => _looks.Writer.TryWrite((id, at, false)));
+        jobs.BeforeEndedRow = row => _looks.Writer.TryWrite((row.Id, clock.GetUtcNow(), true));
+        jobs.MaxRunning = 4;
+        return (jobs, clock, gone);
+    }
+
+    /// <summary>
+    /// Moves the clock on by the watch's tree interval and waits until <paramref name="id"/>'s watch has looked at its tree at that time or
+    /// later (true), or the job has ended (false). A watch checks the job's timeout after each look, so two looks in a row prove the turn of
+    /// the first found time left. Bounded by <see cref="JobTestsBase.WaitCeiling"/>, failing naming the job.
+    /// </summary>
+    private async Task<bool> LookAgain(JobRunner jobs, Clock clock, string id)
+    {
+        clock.Advance(jobs.TreeEvery);
+        var since = clock.GetUtcNow();
+        using var ceiling = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        ceiling.CancelAfter(WaitCeiling);
+        try
+        {
+            await foreach (var (seen, at, ended) in _looks.Reader.ReadAllAsync(ceiling.Token))
+            {
+                if (seen == id && (ended || at >= since))
+                {
+                    return !ended;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!Ct.IsCancellationRequested)
+        {
+        }
+        throw new TimeoutException($"job {id}'s watch did not look at its tree at {since:O} or later within {WaitCeiling}, nor did the job end");
+    }
 
     private static void Look(JobRunner jobs) => jobs.Dispatch(JobRunner.LookAgain.Instance);
 
@@ -185,40 +232,51 @@ public sealed class BenchSlotTests : JobTestsBase
     [Fact]
     public async Task APausedKeptJobAndAPausedOrdinaryJobHoldNoBench()
     {
-        var (jobs, _, _, gone) = Idle(() => _cpu);
-        jobs.MaxRunning = 4;
+        var (jobs, clock, gone) = Watched();
         var kept = HandKept(jobs, Sleep(30));
         await Until(kept, j => j.State == JobState.Running);
-        Freeze(kept);
+        Freeze(clock, kept);
         var bench = HandBench(jobs, Sleep(30));
         await Until(bench, j => j.State == JobState.Running);
+        // Started beside the paused job, which runs on paused: not after it ended.
+        Row(kept).ShouldSatisfyAllConditions(r => r.State.ShouldBe(JobState.Running), r => r.PausedAt.ShouldNotBeNull());
         await gone(bench);
 
         var plain = Hand(jobs, Sleep(30));
         await Until(plain, j => j.State == JobState.Running);
-        Freeze(plain);
+        Freeze(clock, plain);
         var second = HandBench(jobs, Sleep(30));
         await Until(second, j => j.State == JobState.Running);
+        Row(plain).ShouldSatisfyAllConditions(r => r.State.ShouldBe(JobState.Running), r => r.PausedAt.ShouldNotBeNull());
+
+        await gone(second);
+        await gone(plain);
+        await gone(kept);
     }
 
     [Fact]
     public async Task ResumingAJobIsRefusedWhileABenchRunsAndAllowedOnceItEnded()
     {
-        var (jobs, _, _, gone) = Idle(() => _cpu);
-        jobs.MaxRunning = 4;
+        var (jobs, clock, gone) = Watched();
         var plain = Hand(jobs, Sleep(30));
         await Until(plain, j => j.State == JobState.Running);
-        Freeze(plain);
+        Freeze(clock, plain);
         var bench = HandBench(jobs, Sleep(30));
         await Until(bench, j => j.State == JobState.Running);
 
+        // #2050: the paused job's watch comes round twice, so its timeout has been checked against the pause at least once. A pause stamped
+        // off the runner's clock failed here every time: the first turn timed the job out and its ended row dropped PausedAt.
+        (await LookAgain(jobs, clock, plain)).ShouldBeTrue($"job {plain} ended before its watch looked at it paused: {Row(plain).State}, {Row(plain).Error}");
+        (await LookAgain(jobs, clock, plain)).ShouldBeTrue($"job {plain}'s watch ended it after looking at it paused: {Row(plain).State}, {Row(plain).Error}");
+
         var refused = jobs.Resume(new CommandRequest { Verb = Verbs.ResumeJob, Target = Verbs.JobTarget(plain), Who = "controller" });
         refused.Error.ShouldNotBeNull().ShouldContain($"benchmark {bench} runs alone: resume job {plain} once it ends");
-        Row(plain).PausedAt.ShouldNotBeNull();
+        Row(plain).ShouldSatisfyAllConditions(r => r.State.ShouldBe(JobState.Running), r => r.PausedAt.ShouldNotBeNull());
 
         await gone(bench);
         var allowed = jobs.Resume(new CommandRequest { Verb = Verbs.ResumeJob, Target = Verbs.JobTarget(plain), Who = "controller" });
         (allowed.Error ?? "").ShouldNotContain("runs alone");
+        await gone(plain);
     }
 
     [Fact]

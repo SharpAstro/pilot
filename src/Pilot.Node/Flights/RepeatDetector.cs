@@ -58,6 +58,8 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         "watchtower-down", "watchtower-refused", "push-unsent", "watchtower-churning", "watchtower-still-full", "store", "designer-say-failed",
         "node-down", "node-in-job", "node-restart-loop", "busy-process", "stray-process", "poller-caller", "toasts-broken",
         "job-idle", "job-long", "job-told-unanswered", "job-untold",
+        // The script review could not be made (no claude, a timeout, an unreadable answer): the same cause twice is one to find (#224).
+        CardKinds.ScriptUnreviewed,
         // A repo or a design out of its limits.
         "pilot-md-too-long", "design-oversize",
     };
@@ -82,6 +84,8 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         // A flight made without all its needs (#255): the person's choice for that create (withdraw it or keep it), one card per create. Its
         // usual cause, GitHub not answering for the repo property, is outside the node, as the GitHub-unreachable card is.
         FlightCommander.NeedsUnreadKind,
+        // A refused script is the review working: a session may hand over another script the review refuses, one card each (#224).
+        CardKinds.ScriptRefused,
         "person-session", "idea-conflict", "idea-repo", "ready-to-lay", "maintenance-first-run", "reboot-ready",
         // A machine restart by Windows Update comes back by design (#1765).
         "machine-restart",

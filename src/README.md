@@ -2864,6 +2864,24 @@ user holds a token for (the token file `pilot connect` writes) each with **Forge
 rows in the merged lists turn watch-only with Connect offered, from the next fleet tick (Forget asks for it at once).
 `pilot grants` and `pilot revoke` do as before.
 
+## Script review
+
+Every job a session, an assistant, the lookout or the watchtower hands the node (`run`, a kept job's `--restart-if` line, `bench`'s fetch and
+command) and every leg check is reviewed before it runs (#224). `ScriptGate` asks `IScriptReviewer`: the shell's own parser first, then one Haiku
+call with a fixed prompt. A destructive line (`rm -rf`, `Remove-Item -Recurse`, `git branch -D`, a force push, `git reset --hard`, `gh pr close`, a
+kill) needs an `# evidence:` comment naming the thing and how it was shown safe, or a guard that exits before it.
+
+- **Run:** the job queues as before and its row keeps the review (`JobRow.Review`).
+- **Refuse:** nothing runs. A session's run is answered at once with the line and the reason, and a For-you card (`script-refused`) names the
+  session, folder and line: one per session and folder, closed by a later reviewed run from it in that folder or by its end. A leg check becomes a
+  failed `CheckRun` (its `Review` member set, its tail naming the line), which the finish does not retry; the leg-failed ring's cause names the line.
+- **Skips:** the person's own CLI and the GUI (`Standing.Person`), the node's own steps, and the `plane-test` and `plane-build` lines the node
+  composes from CI's commands. An `--on-node` hand-over is reviewed by the node that receives it.
+- **Cache:** run and refuse verdicts are kept by SHA-256 of shell, folder and text (`script-reviews.json`, at most 500), so a repeat of the same
+  text in the same folder makes no call.
+- **Fails closed:** no claude, a timeout or a malformed answer is `Unreviewed`, never run, and raises `script-unreviewed` (For-you for a job, the
+  ring bin for a leg check). It is never cached.
+
 ## Who may do what
 
 The node cannot tell its person from any Claude session on the machine by the socket alone, so a command says who sends it

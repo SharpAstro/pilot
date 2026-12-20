@@ -104,6 +104,19 @@ public sealed class PlaneVerbsTests : IAsyncLifetime
         output.ShouldContain("End your turn now: the node tells you how it ended");
     }
 
+    /// <summary>The line the node composes from CI's own commands is not one a session handed over, so the script review (#224) skips it.</summary>
+    [Fact]
+    public async Task TheComposedTestLineIsNotSentToTheScriptReview()
+    {
+        Node.Reviewer.Decide = r => FakeScriptReviewer.Refuse(r, 1, "everything is refused here");
+
+        var (exit, output) = await Pilot(Plane, "test", "FooTests");
+
+        exit.ShouldBe(0, output);
+        Node.Reviewer.Calls.ShouldBeEmpty();
+        Jobs().ShouldHaveSingleItem().Review.ShouldBeNull();
+    }
+
     [Fact]
     public async Task NamesInSeveralProjectsQueueAJobEachWithOnlyTheTermsThatProjectHolds()
     {

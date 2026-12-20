@@ -163,7 +163,7 @@ public sealed class ChoiceAvailabilityWalkTests : IClassFixture<ChoiceAvailabili
     private static readonly HashSet<string> NotFlightOrLeg =
     [
         Verbs.Say, Verbs.Tell, Verbs.DoneChecked, Verbs.Set, Verbs.AllowInvestigations, Verbs.Update, Verbs.NoteIdea, Verbs.AnswerGrant, Verbs.EndPoller, Verbs.EndStray, Verbs.RestartWatchtower,
-        Verbs.EndSession, Verbs.Stop, Verbs.CancelJob, Verbs.Dismiss, Verbs.Setup,
+        Verbs.EndSession, Verbs.Stop, Verbs.CancelJob, Verbs.Dismiss, Verbs.Setup, Verbs.RunAnyway,
     ];
 
     [Fact]

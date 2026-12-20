@@ -95,6 +95,34 @@ public sealed partial class ShellScript : IDisposable
     /// <summary><see cref="Prepared(string)"/> with the Git Bash a test names; null means none was found.</summary>
     internal static string Prepared(string command, string? gitBash) => Resolved(command, gitBash, resolve: false).Line;
 
+    /// <summary>The shell name a script review gives a line read as POSIX sh, off Windows (<see cref="For"/> runs it by <c>/bin/sh -c</c>).</summary>
+    public const string UnixShell = "/bin/sh";
+
+    /// <summary>
+    /// The text the script review reads for <paramref name="command"/> and the language it is written in (#224), on this machine: off Windows the line
+    /// as written, in <see cref="UnixShell"/>; on Windows the line the script file holds (<see cref="Resolved(string)"/>), which is always pwsh text,
+    /// a <c>bash</c> or <c>sh</c> head included (it is rewritten to a pwsh call of Git Bash, so the bash body is a quoted argument of it).
+    /// Null on Windows for a line that needs Git Bash where none is found: nothing is reviewed, and the line is refused by
+    /// <see cref="GitBash.Refusal(string)"/> where it would run. Never throws.
+    /// </summary>
+    public static (string Script, string Shell)? Reviewed(string command) =>
+        Reviewed(command, OperatingSystem.IsWindows(), OperatingSystem.IsWindows() && GitBash.NeedsGitBash(Unwrap(command)) ? GitBash.Resolve() : null);
+
+    /// <summary><see cref="Reviewed(string)"/> with the machine as parameters, so a test names a Linux node or a Windows one with or without Git Bash.</summary>
+    internal static (string Script, string Shell)? Reviewed(string command, bool windows, string? gitBash)
+    {
+        if (!windows)
+        {
+            return (command, UnixShell);
+        }
+        var line = Unwrap(command);
+        if (!GitBash.NeedsGitBash(line))
+        {
+            return (line, ShellName(null));
+        }
+        return gitBash is null ? null : (GitBash.Rewrite(line, gitBash), ShellName(null));
+    }
+
     /// <summary>What a job's row and log header say ran it on Windows: <c>pwsh</c>, or <c>git-bash &lt;path&gt;</c>.</summary>
     public static string ShellName(string? gitBash) => gitBash is null ? "pwsh" : $"git-bash {gitBash}";
 

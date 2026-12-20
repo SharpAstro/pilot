@@ -40,7 +40,7 @@ public sealed class ToastTier
         "review-notes-cap", "notes-unmade", "review-loop", "stray-session", "review-changes", "drop-unexplained", "pr-ready",
         "pr-checks-failed", "not-landed", "failure-alert", "autopilot-merge-refused", "pr-review-design", "pr-review-no-fixer",
         "pr-fix-capped", "watchtower-refused", "investigator-ring", "investigator-bound", "grant-asked", "update",
-        "job-told-unanswered", "job-long", "job-untold",
+        "job-told-unanswered", "job-long", "job-untold", "script-unreviewed",
     ];
 
     private static readonly Dictionary<string, ToastTier> Table = Build();

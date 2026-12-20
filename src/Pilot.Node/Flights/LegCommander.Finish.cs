@@ -555,7 +555,9 @@ public sealed partial class LegCommander
             {
                 // PIL987: with max-jobs auto a long check, or one that would wait here, may run on CI when it has room; its result is the check's.
                 // A check that stays here, or falls back, runs below as before and says why.
-                var onCi = await OnCiAsync(flight, leg, check, cancellationToken);
+                // #224: a check the script review refuses (or cannot review) runs nowhere, CI included, and is not retried below: it is a failed check whose tail names the line.
+                var reviewRefusal = await checks.RefusalAsync(check, flight.Worktree, flight.Code, leg.Name, cancellationToken);
+                var onCi = reviewRefusal is null ? await OnCiAsync(flight, leg, check, cancellationToken) : null;
                 // PIL987: the side and why, in the words the one function chose, kept on the rerun and the leg for every view; nothing under a fixed max-jobs.
                 if (onCi is not null && CiChecks is { Auto: true })
                 {
@@ -563,7 +565,11 @@ public sealed partial class LegCommander
                     state.PutLeg(leg);
                     seen = leg;
                 }
-                if (onCi?.Run is { } ciRun)
+                if (reviewRefusal is not null)
+                {
+                    run = reviewRefusal;
+                }
+                else if (onCi?.Run is { } ciRun)
                 {
                     run = ciRun;
                 }
@@ -812,39 +818,6 @@ public sealed partial class LegCommander
         if (state.Legs(code).FirstOrDefault(l => l.Name == name) is { Recheck: not null } now)
         {
             state.PutLeg(now with { Recheck = outcome is null ? null : now.Recheck with { Outcome = outcome } });
-        }
-    }
-
-    // The flights whose answered design question is sending a leg round now: that go-around may take a done leg, as the answer is the person's word.
-    private readonly ConcurrentDictionary<string, byte> _answeredDesign = new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// A PR review's design question on a flight's PR, answered: the flight's last leg goes round with <paramref name="why"/> (the
-    /// question and its answer), even when it is done. It is the go-around command itself, so the cap on rounds, the held loop and
-    /// the taking back of an armed merge all hold. Null when it went round; else why not.
-    /// </summary>
-    public async Task<string?> AnsweredDesignAsync(string code, string why, string? who, string? personsWord, CancellationToken cancellationToken)
-    {
-        if (state.Legs(code).OrderBy(l => l.Order).LastOrDefault() is not { } last)
-        {
-            return $"{code} has no leg to send round";
-        }
-        _answeredDesign[code] = 0;
-        try
-        {
-            var result = await RunAsync(new CommandRequest
-            {
-                Verb = Verbs.GoAround,
-                Target = Verbs.LegTarget(code, last.Name),
-                Args = [why],
-                Who = who is { Length: > 0 } ? who : "node",
-                PersonsWord = personsWord,
-            }, cancellationToken).ToEndAsync(cancellationToken);
-            return result.Error;
-        }
-        finally
-        {
-            _answeredDesign.TryRemove(code, out _);
         }
     }
 }
