@@ -43,6 +43,8 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
         // Nobody observes the clock after the jump: the job loop has to record the span itself, or it is killed on wake.
         clock.Advance(TimeSpan.FromHours(3));
         (await LookAgain(jobs, clock, id)).ShouldBeTrue("the job was stopped on wake");
+        // The loop's look is what records the span here (the cpu look it was waited on comes first in its pass), so wait for the credit.
+        await When(() => Row(id).SleptFor == TwoHours, "the job loop did not record the span itself");
 
         var row = Row(id);
         (row.State, row.SleptFor).ShouldBe((JobState.Running, TwoHours));
@@ -134,6 +136,7 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
         (await LookAgain(jobs, clock, row.Id)).ShouldBeTrue($"the check was stopped on wake: {Row(row.Id).State} step={Row(row.Id).Step} error={Row(row.Id).Error} exit={Row(row.Id).ExitCode} ended={Row(row.Id).EndedAt:O} now={clock.GetUtcNow():O}, slept {Row(row.Id).SleptFor}");
 
         check.IsCompleted.ShouldBeFalse();
+        await When(() => Row(row.Id).SleptFor == TwoHours, "the job loop did not record the span itself");
         Row(row.Id).SleptFor.ShouldBe(TwoHours);
         await gone(row.Id);
         await jobs.StopAsync(CancellationToken.None);
