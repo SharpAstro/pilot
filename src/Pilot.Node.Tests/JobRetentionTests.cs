@@ -7,7 +7,7 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// #2038: ended jobs older than forget-ended-after leave the live state through journaled events, are kept on disk beside their logs, and their ids never
-/// come back. In memory against a fake clock: no process, no wall-clock wait. The scale test keeps the dropped rows in memory (the disk store is proved by the small tests here and by StateBoundTests (Slow), the production-scale run); the tests that read a row back use the kept rows in a temp folder the test removes.
+/// come back. In memory against a fake clock: no process, no wall-clock wait. The scale test keeps the dropped rows in memory (the disk store is proved by the small tests here and by StateBoundTests (Slow), which is the production-scale run); the tests that read a row back use the kept rows in a temp folder the test removes.
 /// </summary>
 public sealed class JobRetentionTests : IDisposable
 {

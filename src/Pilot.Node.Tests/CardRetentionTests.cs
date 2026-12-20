@@ -7,7 +7,7 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// #2038: closed cards older than forget-ended-after leave the live state through journaled events, are kept on disk where a card asked for by id is still found,
-/// and their ids never come back. In memory against a fake clock: no process, no wall-clock wait. The scale test keeps the dropped cards in memory (the disk store is proved by the small tests here and by StateBoundTests (Slow), the production-scale run); the tests that read a card back by id use the kept cards in a temp folder the test removes.
+/// and their ids never come back. In memory against a fake clock: no process, no wall-clock wait. The scale test keeps the dropped cards in memory (the disk store is proved by the small tests here and by StateBoundTests (Slow), which is the production-scale run); the tests that read a card back by id use the kept cards in a temp folder the test removes.
 /// </summary>
 public sealed class CardRetentionTests : IDisposable
 {
