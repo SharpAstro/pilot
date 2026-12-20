@@ -153,9 +153,16 @@ internal static class PlayRule
     public static bool IsInPlay(FlightLine line) => !IsDone(line) && !IsPlanned(line);
 
     /// <summary>
-    /// The flights in the order admission lets them go: those it holds by their place in their node's queue (<see cref="FlightLine.QueuedIndex"/>, nodes
-    /// interleaved at the same place), then the rest as they came. The sort is stable.
+    /// The flights in the order admission lets them go (#260): by level (<see cref="IssuePriorities.Rank"/>), then inside a level those it holds by their
+    /// place in their node's queue (<see cref="FlightLine.QueuedIndex"/>, nodes interleaved at the same place), then the rest by the person's place
+    /// (<see cref="QueueOrder.Key"/>, a placed flight before an unplaced one) and age. The sort is stable.
     /// </summary>
     public static IReadOnlyList<FlightLine> AdmissionOrder(IEnumerable<FlightLine> lines) =>
-        [.. lines.OrderBy(l => l.QueuedEntry is null ? 1 : 0).ThenBy(l => l.QueuedEntry is null ? 0 : l.QueuedIndex)];
+        [.. lines.OrderBy(l => IssuePriorities.Rank(l.Level))
+            .ThenBy(l => l.QueuedEntry is null ? 1 : 0)
+            .ThenBy(l => l.QueuedEntry is null ? QueueOrder.Key(l.QueueRank) : l.QueuedIndex)
+            .ThenBy(l => l.QueuedEntry is null ? l.Row.CreatedAt : default)];
+
+    /// <summary>The words of a band's header: the level's name, or No priority for the unset one.</summary>
+    public static string BandName(IssuePriority? level) => level is { } l ? IssuePriorities.Name(l) : "No priority";
 }

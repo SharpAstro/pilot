@@ -60,6 +60,12 @@ internal sealed record FlightLine
     /// <summary>PIL1780: the place of <see cref="QueuedEntry"/> in its node's <see cref="QueuedFlight.Of"/> order, the order admission lets the flights go; -1 for none.</summary>
     public int QueuedIndex { get; init; } = -1;
 
+    /// <summary>The level the flight ranks at in admission (<see cref="QueuedFlight.LevelOf"/>: the field's value, High for the label alone, else unset); the band Planned lists it in.</summary>
+    public IssuePriority? Level { get; init; }
+
+    /// <summary>The person's place of the flight inside <see cref="Level"/> while it counts (<see cref="QueueOrder.LiveRank"/>); null for none.</summary>
+    public int? QueueRank { get; init; }
+
     /// <summary>The mark on a priority flight's row and page (<see cref="FlightMarks.PriorityMark"/>); null for any other flight.</summary>
     public string? PriorityMark { get; init; }
 
@@ -286,6 +292,8 @@ internal sealed record FlightLine
         QueuedIndex = entry.Entry is null ? -1 : entry.Index,
         PriorityMark = FlightMarks.IsPriority(Row, admission) ? FlightMarks.PriorityMark : null,
         LevelMark = FlightMarks.LevelMark(Row),
+        Level = QueuedFlight.LevelOf(Row, admission),
+        QueueRank = QueueOrder.LiveRank(Row.QueuePlace, QueuedFlight.LevelOf(Row, admission)),
     };
 
     /// <summary>Lines in drawing order (<see cref="Build"/>'s), several nodes' merged.</summary>

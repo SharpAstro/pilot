@@ -23,7 +23,7 @@ internal sealed record FlightAction(string Label, string Verb, string Target, st
     public bool Confirm { get; init; }
 
     /// <summary>What names the action's button: its verb, and the other flight where several share a verb (one Remove wait for each connection).</summary>
-    public string Key => Verb is Verbs.Disconnect or Verbs.FlightPriority && Args.Length > 0 ? $"{Verb}:{Args[0]}" : Verb;
+    public string Key => Verb is Verbs.FlightOrder && Args.Length > 1 ? $"{Verb}:{Args[1]}" : Verb is Verbs.Disconnect or Verbs.FlightPriority && Args.Length > 0 ? $"{Verb}:{Args[0]}" : Verb;
 
     /// <summary>The start of the message it puts in the chat's box, for the person to finish; null when it is not said in the chat.</summary>
     public string? ChatMessage { get; init; }
@@ -55,6 +55,19 @@ internal sealed record FlightAction(string Label, string Verb, string Target, st
             return (level, new FlightAction(label, Verbs.FlightPriority, target, [word]) { Node = line.Node });
         })];
     }
+
+    /// <summary>The words flight-order takes for a level: urgent, high, medium, low, or none for the unset one.</summary>
+    public static string LevelWord(IssuePriority? level) => level is { } l ? IssuePriorities.Name(l).ToLowerInvariant() : "none";
+
+    /// <summary>Move up (before the flight above) or Move down (after the one below) inside the level's band on the flight's own node (#260).</summary>
+    public static FlightAction Move(FlightLine line, string neighbour, bool up) =>
+        new(up ? MoveUp : MoveDown, Verbs.FlightOrder, Verbs.FlightTarget(line.Code), [LevelWord(line.Level), up ? "before" : "after", neighbour]) { Node = line.Node };
+
+    /// <summary>The words of the entry that moves a flight up in its band.</summary>
+    public const string MoveUp = "Move up";
+
+    /// <summary>The words of the entry that moves a flight down in its band.</summary>
+    public const string MoveDown = "Move down";
 
     /// <summary>The actions open to <paramref name="line"/>'s flight now, in the order a controller reaches for them.</summary>
     public static IReadOnlyList<FlightAction> For(FlightLine line)
