@@ -195,10 +195,23 @@ public sealed record JobRow
     /// How far a running test job is, in a few words: <c>312/496 tests</c>, or <c>312 tests</c> where no total is known or the run has passed it;
     /// null before its first result.
     /// </summary>
-    public string? TestsSoFar() =>
+    private string? TestsSoFar() =>
         State != JobState.Running || TestsDone == 0 ? null
         : TestsTotal is { } total && TestsDone <= total ? $"{TestsDone}/{total} tests"
         : $"{TestsDone} tests";
+
+    /// <summary>
+    /// How far a running job is, in the one wording every page and the CLI use (#262): <c>412/512 frames · stacking M42</c>, <c>57%</c>, <c>312/496 tests</c>;
+    /// null once it ended, and before anything was read. A row with no <see cref="Progress"/> (one from before it) keeps the test words of <see cref="TestsDone"/>.
+    /// </summary>
+    public string? ProgressSoFar() =>
+        State != JobState.Running ? null : Progress is { } progress ? progress.Words() : TestsSoFar();
+
+    /// <summary>
+    /// The job's progress reading, set by the node's readers (<see cref="JobProgress"/>); null while none has read anything, and on a row from before this.
+    /// Optional, so <see cref="NodeWire.Version"/> stays: an older node drops it and only loses the reading until the next step write.
+    /// </summary>
+    public JobProgress? Progress { get; init; }
 
     /// <summary>How many build errors the node has read in the job's output so far, kept apart from failed tests.</summary>
     public int BuildErrors { get; init; }

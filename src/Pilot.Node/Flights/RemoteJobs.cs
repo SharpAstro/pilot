@@ -393,6 +393,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
             EndedAt = ended ? there.EndedAt ?? now : null,
             ExitCode = there.ExitCode,
             Error = there.Error,
+            Progress = there.Progress,
             TestsDone = there.TestsDone,
             TestsTotal = there.TestsTotal,
             TestsFailed = there.TestsFailed,

@@ -2182,7 +2182,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 : $"started ahead of {passed.Count} held job{(passed.Count == 1 ? "" : "s")} ({string.Join(", ", passed.Select(j => j.Id))}) because it shares no sibling clone, build or session order with them";
             NoteRecheckQueued(next, null);
             // The total it is expected to reach is what the last run of the same command counted (#263): read once, at its start.
-            if (Start(next with { State = JobState.Running, Step = step, StartedAt = time.GetUtcNow(), HoldIdleSince = null, TestsDone = 0, TestsTotal = TestProgress.Expected(state.LocalJobs(), next.Command) }) is { } failed)
+            if (Start(next with { State = JobState.Running, Step = step, StartedAt = time.GetUtcNow(), HoldIdleSince = null, TestsDone = 0, Progress = null, TestsTotal = TestProgress.Expected(state.LocalJobs(), next.Command) }) is { } failed)
             {
                 var ended = next with { State = JobState.Failed, Error = $"it did not start: {failed}", EndedAt = time.GetUtcNow() };
                 _tried[next.Id] = 0;
@@ -3109,7 +3109,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     /// <summary>A job's step from its last lines: the last non-empty one, but never the shell header, so a job that wrote nothing has no step rather than its shell.</summary>
     private static string? StepOf(string[] lines, JobRow job) =>
-        lines.LastOrDefault(l => l.Trim().Length > 0 && !IsShellHeader(l, job)) is { } l ? Clip(l) : null;
+        lines.LastOrDefault(l => l.Trim().Length > 0 && !IsShellHeader(l, job) && !ReportedProgress.IsReport(l)) is { } l ? Clip(l) : null;
 
     /// <summary>
     /// Ends a job's whole tree: by its group first (Windows: the named job object; Linux: the systemd scope, when there is one), which holds a descendant whose parent already exited
@@ -3479,7 +3479,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
         var failures = new TestFailures();
         var empty = new EmptyFilter();
-        var progress = new TestProgress();
+        var progress = new TestProgress { ExpectedTotal = job.TestsTotal };
+        var readers = new JobProgressReaders(progress, job, state.LocalJobs());
         // When a fail-fast job read its first failed test, and the test it was stopped at.
         DateTimeOffset? failedAt = null;
         string? stoppedAt = null;
@@ -3494,7 +3495,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 }
                 var failure = failures.Read(line);
                 empty.Read(line);
-                progress.Read(line);
+                var readAt = time.GetUtcNow();
+                readers.Read(line, readAt);
                 // A fail-fast job's tail ends with its first failed test's report: what came after is cut short by the stop, and
                 // other tests' reports read in the same look would push why it failed out of the tail.
                 if (!(job.FailFast && failures.PastFirstReport))
@@ -3513,7 +3515,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 }
                 // The step, put on the stream now and then: a long run shows it is alive, without a delta per line.
                 var now = time.GetUtcNow();
-                if (now - lastStep >= StepEvery && line.Trim().Length > 0 && !IsShellHeader(line, job))
+                if (now - lastStep >= StepEvery && line.Trim().Length > 0 && !IsShellHeader(line, job) && !ReportedProgress.IsReport(line))
                 {
                     lastStep = now;
                     lock (_rowLock)
@@ -3522,7 +3524,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                         if (state.Jobs().FirstOrDefault(j => j.Id == job.Id) is { PausedAt: null, State: JobState.Running } current)
                         {
                             // The tests read so far ride on the same write (#263): no delta per test.
-                            state.PutJob(current with { Step = RestartTag(current) + HoldTag(job) + Clip(line), TestsDone = progress.Done });
+                            state.PutJob(current with { Step = RestartTag(current) + HoldTag(job) + Clip(line), TestsDone = progress.Done, Progress = readers.Current });
                         }
                     }
                 }
@@ -3718,7 +3720,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 {
                     row = latest with { State = JobState.Failed, Error = "its process ended without leaving an exit code" };
                 }
-                row = row with { Step = StepOf(last, job), EndedAt = endedAt, TestsDone = progress.Done, TestsTotal = progress.Total };
+                row = row with { Step = StepOf(last, job), EndedAt = endedAt, TestsDone = progress.Done, TestsTotal = progress.Total, Progress = readers.Current };
                 if (artifactFiles is not null || artifactsNote is not null)
                 {
                     row = row with { Artifacts = artifactFiles, ArtifactsNote = artifactsNote };

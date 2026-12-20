@@ -65,7 +65,7 @@ public static partial class PilotCommand
             state = $"paused since {pausedAt.ToLocalTime():HH:mm}";
         }
         var end = job.Error is { } error ? $": {error}"
-            : job.State == JobState.Running ? string.Concat(job.TestsSoFar() is { } done ? $" · {done}" : "", job.FailuresSoFar() is { } failing ? $" · {failing}" : "")
+            : job.State == JobState.Running ? string.Concat(job.ProgressSoFar() is { } done ? $" · {done}" : "", job.FailuresSoFar() is { } failing ? $" · {failing}" : "")
             : "";
         var took = (job.EndedAt ?? DateTimeOffset.UtcNow) - job.StartedAt;
         var told = job.EndedAt is not null && job.Owner is not null && !job.Told ? ", owner not told" : "";

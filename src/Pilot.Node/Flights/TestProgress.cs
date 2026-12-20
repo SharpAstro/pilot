@@ -9,8 +9,10 @@ namespace Pilot.Node.Flights;
 /// check showed only running, passed or failed; it now shows done of total, the total being what the last run of the same command counted.
 /// The node runs a test with the console logger at normal verbosity (<see cref="TestRunReporting"/>), which prints a line per test.
 /// </summary>
-public sealed partial class TestProgress
+public sealed partial class TestProgress : IJobProgressReader
 {
+    private DateTimeOffset? _movedAt;
+
     private int _totalTests;
     private int _totalSummaries;
     private bool _sawTotalTests;
@@ -23,6 +25,30 @@ public sealed partial class TestProgress
     /// the "Passed!  - ... Total: N" lines. Null until a summary is read, so a run that was cut short has none.
     /// </summary>
     public int? Total => _sawTotalTests ? _totalTests : _totalSummaries > 0 ? _totalSummaries : null;
+
+    /// <summary>The expected total a run is shown against while it has read no summary: what the last run of the same command counted (#263).</summary>
+    public int? ExpectedTotal { get; init; }
+
+    /// <summary>The tests read so far as a progress reading, against its summary's total or the expected one; null before the first result.</summary>
+    public JobProgress? Current => Done == 0 ? null : new JobProgress
+    {
+        Done = Done,
+        Total = Total ?? ExpectedTotal,
+        Unit = "tests",
+        Source = JobProgress.SourceTests,
+        MovedAt = _movedAt,
+    };
+
+    /// <summary>Reads one line of the job's output, noting when the count moved.</summary>
+    public void Read(string line, DateTimeOffset now)
+    {
+        var before = Done;
+        Read(line);
+        if (Done != before)
+        {
+            _movedAt = now;
+        }
+    }
 
     /// <summary>Reads one line of the job's output.</summary>
     public void Read(string line)
