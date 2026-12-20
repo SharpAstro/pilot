@@ -70,6 +70,7 @@ public static partial class NodeApp
                         Designs = () => services.GetRequiredService<Pilot.Node.Designs.DesignStore>().List(),
                         TokensByFlight = () => services.GetRequiredService<SpendLedger>().TokensByFlight(),
                         Archive = new FlightArchive(options.DataFolder) { Error = logWriter },
+                        JobRecords = new JobRecords(options.DataFolder) { Error = logWriter },
                     };
                     state.KeepReadingsIn(new FiveHourReadingsFile(FiveHourReadingsFile.FileIn(options.DataFolder)) { Error = logWriter }); // the 5-hour readings survive a restart (#1459)
                     // A card about to ring goes to the brain first (PIL855); resolved at the first ring, as the brain needs the watchtower, which needs this state.
@@ -624,6 +625,7 @@ public static partial class NodeApp
                 Archived = () => services.GetRequiredService<NodeRowPublisher>().Tick(),
                 Error = services.GetRequiredService<LogWriter>(),
             });
+            AddJobRetention(builder);
             // Branches of flights that landed before the node deleted them at landing go in small batches, off the start path (PIL1101).
             builder.Services.AddHostedService(services => new LandedBranchSweep(services.GetRequiredService<NodeState>(), new LandedBranches(services.GetRequiredService<Planes>().Git), services.GetService<IGitHub>(), services.GetRequiredService<TimeProvider>())
             {

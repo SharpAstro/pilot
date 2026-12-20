@@ -715,7 +715,7 @@ internal sealed class NodeFeed : IAsyncDisposable
         FlightRow[]? flights = snapshot || next is FlightAddedEvent or FlightChangedEvent or FlightArchivedEvent or FlightWithdrawnEvent ? [.. _mirror.Flights.Values] : null;
         LegRow[]? legs = snapshot || next is LegAddedEvent or LegChangedEvent or LegRemovedEvent or FlightArchivedEvent or FlightWithdrawnEvent ? [.. _mirror.Legs.Values] : null;
         CardRow[]? cards = snapshot || next is SnapshotHistoryEvent or CardAddedEvent or CardChangedEvent or FlightArchivedEvent or FlightWithdrawnEvent ? [.. _mirror.Cards.Values] : null;
-        JobRow[]? jobs = snapshot || next is SnapshotHistoryEvent or JobAddedEvent or JobChangedEvent ? [.. _mirror.Jobs.Values] : null;
+        JobRow[]? jobs = snapshot || next is SnapshotHistoryEvent or JobAddedEvent or JobChangedEvent or JobsRemovedEvent ? [.. _mirror.Jobs.Values] : null;
         SummaryRow[]? summaries = snapshot || next is SummaryChangedEvent ? [.. _mirror.Summaries.Values] : null;
         var usage = _mirror.Usage;
         var machine = _mirror.Machine;

@@ -34,6 +34,7 @@ namespace Pilot.Contracts;
 [JsonDerivedType(typeof(FollowUpsChangedEvent), "followUpsChanged")]
 [JsonDerivedType(typeof(JobAddedEvent), "jobAdded")]
 [JsonDerivedType(typeof(JobChangedEvent), "jobChanged")]
+[JsonDerivedType(typeof(JobsRemovedEvent), "jobsRemoved")]
 [JsonDerivedType(typeof(MergeAddedEvent), "mergeAdded")]
 [JsonDerivedType(typeof(MergeChangedEvent), "mergeChanged")]
 [JsonDerivedType(typeof(MergeRemovedEvent), "mergeRemoved")]
@@ -192,6 +193,9 @@ public sealed record SnapshotEvent : NodeEvent
     /// A live node leaves it null, and the window reads the spend routes instead.
     /// </summary>
     public SpendSnapshot? Spend { get; init; }
+
+    /// <summary>The highest job number (<c>j&lt;n&gt;</c>) the node has given, kept in the state so a job taken out of it never lets its id come back (#2038). Null from an older node: the live rows then say it.</summary>
+    public long? JobHighWater { get; init; }
 
     /// <summary>The summary of each scope the node has made one of (<see cref="SummaryRow"/>). Not required, for the same reason as <see cref="Flights"/>.</summary>
     public SummaryRow[] Summaries

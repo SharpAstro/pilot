@@ -173,7 +173,7 @@ public sealed partial class NodeState
         {
             _sessionsNewestFirst = null;
         }
-        else if (delta is JobAddedEvent or JobChangedEvent)
+        else if (delta is JobAddedEvent or JobChangedEvent or JobsRemovedEvent)
         {
             _jobsNewestFirst = null;
             _localJobsNewestFirst = null;
@@ -249,9 +249,17 @@ public sealed partial class NodeState
                 break;
             case JobAddedEvent added:
                 _jobs[added.Job.Id] = added.Job;
+                _jobHighWater = Math.Max(_jobHighWater, JobNumber(added.Job.Id));
                 break;
             case JobChangedEvent changed:
                 _jobs[changed.Job.Id] = changed.Job;
+                break;
+            case JobsRemovedEvent gone:
+                foreach (var id in gone.Ids)
+                {
+                    _jobs.Remove(id);
+                }
+                _jobHighWater = Math.Max(_jobHighWater, Math.Max(gone.HighestJobNumber ?? 0, gone.Ids.Select(JobNumber).DefaultIfEmpty(0).Max()));
                 break;
             case MergeAddedEvent added:
                 _merges[added.Merge.Flight] = added.Merge;
@@ -323,9 +331,11 @@ public sealed partial class NodeState
         _pullRequests = snapshot.PullRequests;
         _repos = snapshot.Repos;
         _node = snapshot.Node;
+        _jobHighWater = snapshot.JobHighWater ?? 0;
         foreach (var job in snapshot.Jobs ?? [])
         {
             _jobs[job.Id] = job;
+            _jobHighWater = Math.Max(_jobHighWater, JobNumber(job.Id));
         }
         foreach (var merge in snapshot.Merges ?? [])
         {
@@ -361,6 +371,7 @@ public sealed partial class NodeState
         Seq = _seq,
         At = _time.GetUtcNow(),
         Stream = Stream,
+        JobHighWater = _jobHighWater,
         Sessions = sessionKept is null ? [.. _sessions.Values] : [.. _sessions.Values.Where(sessionKept)],
         Notes = [.. _notes],
         Flights = WithTokens([.. _flights.Values]),

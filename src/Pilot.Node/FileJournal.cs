@@ -143,6 +143,8 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Bumped to 18 for <c>ci</c> on a job row (PIL987): a leg's check that runs on GitHub's CI is a row with no process, no log and no slot here. An older node drops
     /// <c>ci</c> when it compacts the snapshot, and would then read the row as a running local check: it would count it in its slots, show it as a local job, and end
     /// it as lost at its next recovery while the run goes on, with nothing to cancel it.
+    /// Bumped to 19 for the <c>jobsRemoved</c> event (#2038) and <c>jobHighWater</c> on the snapshot: an older node cannot read the event, and one that dropped the high-water mark
+    /// would give a job id again whose folder, log and kept row are on disk.
     /// Not bumped for <c>side</c> on a job row, <c>checkSide</c> and <c>checkUrl</c> on a leg, nor <c>side</c> on a leg's recheck (PIL987): all nullable, and an older node
     /// that drops them only loses the words of which side a check ran on and why, and the link to its CI run; nothing breaks.
     /// Not bumped for <c>ciWaitSince</c> and <c>ciWaitWhy</c> on a flight (PIL987): nullable, and an older node that drops them only loses the line "waits for CI" until
@@ -155,7 +157,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>plannerAsks</c> on a flight (#1929): nullable, and an older node that drops it only replaces the planner again, as it did before.
     /// Not bumped for <c>fixThreadsSaid</c> on a PR review row (pilot #1970): nullable, and an older node that drops it only says a reply to a live fixer once more.
     /// </remarks>
-    public const int StoreContract = 18;
+    public const int StoreContract = 19;
 
     private static readonly byte[] NewLine = "\n"u8.ToArray();
 

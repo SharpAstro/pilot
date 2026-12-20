@@ -500,6 +500,20 @@ public sealed record JobChangedEvent : NodeEvent
     public required JobRow Job { get; init; }
 }
 
+/// <summary>
+/// Ended jobs the node took out of its live state (#2038): many at once, so a first sweep over thousands never makes one event per job. Each row was
+/// written to disk beside the job's log before this event, so <c>pilot job &lt;id&gt;</c> still answers for it. The job ids are never used again:
+/// <see cref="HighestJobNumber"/> is the highest <c>j&lt;n&gt;</c> number the node has given so far.
+/// </summary>
+public sealed record JobsRemovedEvent : NodeEvent
+{
+    /// <summary>The <see cref="JobRow.Id"/> of each row to remove.</summary>
+    public required string[] Ids { get; init; }
+
+    /// <summary>The highest job number given so far, so a node replaying the journal or loading a snapshot goes on past every id it ever gave. Null in a mirror's view when an older node sent none.</summary>
+    public long? HighestJobNumber { get; init; }
+}
+
 /// <summary>One file in a job's artifacts directory: its name (no folders) and size in bytes.</summary>
 public sealed record JobArtifact
 {
