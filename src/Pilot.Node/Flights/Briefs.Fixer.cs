@@ -172,7 +172,7 @@ public static partial class Briefs
         text.AppendLine("Every point to make (not a question above) ends one of four ways, and your comment says which for each: made (with where); not work (with why: it asks for nothing);");
         text.AppendLine("the node's own (a point about the PR body, title or a label, which the node sets, not you); or deferred, for one of three reasons only: another repo,");
         text.AppendLine("the owner's decision, or larger than the PR. \"Left\" with free text is no end: the reviewer refuses it, and a deferred point is put on the PR as a comment.");
-        text.AppendLine("Make every point you can (a question is no point), the not-blocking ones too: a deferred point waits for a flight of its own, and the owner wants");
+        text.AppendLine("A question is no point to make. Make every point you can, the not-blocking ones too: a deferred point waits for a flight of its own, and the owner wants");
         text.AppendLine("them fixed, not filed. \"Larger than the PR\" is only for a point that needs a design or a plan of its own (a new feature, a new subsystem);");
         text.AppendLine("a test, a rename, a comment, a doc line, an error message, a guard or a refactor of the files you touch is made here, however many there are.");
         if (news.Length > 0)
