@@ -33,11 +33,12 @@ public sealed class DoingLineTests
     private readonly ManualTime _time = new(Start);
     private readonly NodeState _state;
     private readonly FakeDoingModel _model = new();
-    private readonly SpendLedger _ledger = new();
+    private readonly SpendLedger _ledger;
     private List<TranscriptEntry> _talk = [];
 
     public DoingLineTests()
     {
+        _ledger = new SpendLedger(null, _time);
         _state = new NodeState(new InMemoryJournal(), _time);
         Lines = new DoingLines(_state, _model, _time, _ledger, _ => _talk);
     }
@@ -208,7 +209,7 @@ public sealed class DoingLineTests
         await Lines.MakeAsync("PIL1", Ct);
         _model.Answer = new SummaryAnswer("", 5, null) { Usage = new MessageUsage(5, 0, 0, 0) };
         (await Lines.MakeAsync("PIL1", Ct)).Doing.ShouldBeNull();
-        var entries = _ledger.Entries();
+        var entries = _ledger.Since(DateTimeOffset.MinValue);
         entries.Count.ShouldBe(2);
         entries.ShouldAllBe(e => e.Role == "summary" && e.Flight == "PIL1" && e.Model == "haiku");
         entries.Sum(e => e.Tokens).ShouldBe(1005);

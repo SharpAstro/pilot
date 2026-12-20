@@ -196,6 +196,8 @@ public sealed class PinnedHeapTests
         var config = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "pilot-node.runtimeconfig.json"));
         config.ShouldContain("\"System.GC.Server\": false");
         config.ShouldContain("\"System.GC.Concurrent\": true");
+        // #2038: a fragmented large object heap is compacted rather than kept committed.
+        config.ShouldContain("\"System.GC.ConserveMemory\"");
     }
 
     /// <summary>The pinned object heap's live bytes (size less free space) after full blocking collections.</summary>

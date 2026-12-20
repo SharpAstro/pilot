@@ -200,20 +200,20 @@ public sealed class SummaryTests
     public async Task AMadeSummaryIsBookedInTheLedgerAndAFailedOneIsNot()
     {
         Fill();
-        var ledger = new Pilot.Node.Sessions.SpendLedger();
+        var ledger = new Pilot.Node.Sessions.SpendLedger(null, _time);
         _summaries.Ledger = ledger;
         _model.Answer = new SummaryAnswer("## Needs you\nNothing.\n\n## Where it is\nFine.", 42, null) { Usage = new MessageUsage(40, 0, 0, 2) };
 
         (await _summaries.MakeAsync(SummaryRow.FleetScope, Ct)).Error.ShouldBeNull();
 
-        var entries = ledger.Entries();
+        var entries = ledger.Since(DateTimeOffset.MinValue);
         entries.Count.ShouldBe(1);
         entries[0].Role.ShouldBe(Summaries.Role);
         entries[0].Tokens.ShouldBe(42);
 
         _model.Fails = new InvalidOperationException("claude printed nothing");
         (await _summaries.MakeAsync(SummaryRow.FleetScope, Ct)).Error.ShouldNotBeNull();
-        ledger.Entries().Count.ShouldBe(1);
+        ledger.Since(DateTimeOffset.MinValue).Count.ShouldBe(1);
     }
 
     /// <summary>

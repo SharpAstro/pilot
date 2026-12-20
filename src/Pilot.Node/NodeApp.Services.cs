@@ -297,7 +297,7 @@ public static partial class NodeApp
             Error = logWriter,
             Account = () => services.GetRequiredService<NodeState>().Usage()?.Account?.Email,
         });
-        builder.Services.AddSingleton(_ => new SpendLedger(SpendLedger.FileIn(options.DataFolder)) { Error = logWriter });
+        builder.Services.AddSingleton(sp => new SpendLedger(SpendLedger.FileIn(options.DataFolder), sp.GetRequiredService<TimeProvider>()) { Error = logWriter });
         builder.Services.AddSingleton(services => new ClaudeWorkerLauncher(services.GetRequiredService<ClaudeTrust>(), services.GetRequiredService<StartOptionsBook>(),
             services.GetRequiredService<SessionLedger>(), options, services.GetRequiredService<SendTimings>(), ClaudeWorkerLauncher.BriefFolderIn(options.DataFolder),
             services.GetRequiredService<ClaudeJobRemoval>(), services.GetRequiredService<McpHttp>(), () => services.GetRequiredService<RoleModels>().McpTransport));
