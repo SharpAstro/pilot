@@ -198,11 +198,21 @@ public sealed class JobProgressStallTests() : JobTestsBase(fakeLauncher: true)
         jobs.Dispatch(JobRunner.LookAgain.Instance);
         (await LookAgain(jobs, clock, first)).ShouldBeTrue($"job {first} ended before its watch looked at it");
 
+        // Reading A is printed only once the clock is one StepEvery past the watch's step clock (set before its first look, so at or
+        // before now minus StepEvery), so whichever turn reads it is past the limit and writes it at once, at the time it read it. Two looks
+        // later its turn has run and the clock is exactly 2 * TreeEvery past that advance: no AdvanceUntil, which can step over the limit
+        // again after A's write and leave B read past it on a running row (j15907).
         var job = Fake.Job(first);
+        clock.Advance(jobs.StepEvery);
         job.Print("pilot: progress 100/512 frames: stacking M42");
-        await AdvanceUntil(clock, When(() => _state.Jobs().Single(j => j.Id == first).ProgressSoFar() == "100/512 frames · stacking M42", "reading A never reached the row"), TimeSpan.FromSeconds(11));
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        (await LookAgain(jobs, clock, first)).ShouldBeTrue();
+        var a = _state.Jobs().Single(j => j.Id == first);
+        a.ProgressSoFar().ShouldBe("100/512 frames · stacking M42", "reading A never reached the row");
+        var aMoved = a.Progress.ShouldNotBeNull().MovedAt.ShouldNotBeNull();
+        (clock.GetUtcNow() - aMoved).ShouldBeLessThan(jobs.StepEvery - 2 * jobs.TreeEvery, "the clock ran ahead of A's write, so B would be read past the limit");
 
-        // Line B is read inside the limit (the clock has not moved past it since A's write) and kept pending; only then is the row paused.
+        // Line B is read inside the limit (at most 4 TreeEvery past A's write, under StepEvery) and kept pending; only then is the row paused.
         job.Print("pilot: progress 412/512 frames: stacking M42");
         (await LookAgain(jobs, clock, first)).ShouldBeTrue();
         (await LookAgain(jobs, clock, first)).ShouldBeTrue();
