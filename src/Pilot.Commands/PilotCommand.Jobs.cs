@@ -531,6 +531,10 @@ public static partial class PilotCommand
                         await output.WriteLineAsync($"  stop asked by {stopBy}{(job.Kept.StopAskedAt is { } stopAt ? $" at {stopAt.ToLocalTime():HH:mm}" : "")}: it ends at its safe point and is not restarted");
                     }
                 }
+                if (job.Progress is { } reading && reading.Words() is { } readingWords)
+                {
+                    await output.WriteLineAsync($"  progress: {readingWords} (read by {reading.Source ?? "the node"}{(reading.MovedAt is { } movedAt ? $", last moved {movedAt.ToLocalTime():HH:mm:ss}" : "")})");
+                }
                 await output.WriteLineAsync($"  {JobLog.ReadWith(job.Id, "its whole output")}");
                 if (job.ArtifactsNote is { } artifactsNote)
                 {
