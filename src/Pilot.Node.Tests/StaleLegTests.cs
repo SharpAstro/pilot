@@ -96,4 +96,16 @@ public sealed class StaleLegTests
 
         Stale().ShouldBeEmpty();
     }
+
+    [Fact]
+    public void ALegFlyingSevenHoursOfWhichTwoSleptIsNotStaleByMostFlyingButOneFlyingSevenAwakeIs()
+    {
+        var leg = new LegRow { Flight = "TIA1", Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Flying, StartedAt = Start };
+        var now = Start + TimeSpan.FromHours(7);
+        var slept = new[] { new SleptSpan(Start + TimeSpan.FromHours(2), Start + TimeSpan.FromHours(4)) };
+
+        StaleLegs.Why(leg, [], now, slept).ShouldBeNull();
+        StaleLegs.Why(leg, [], now).ShouldNotBeNull();
+        StaleLegs.Why(leg, [], now + TimeSpan.FromHours(2), slept).ShouldNotBeNull().ShouldContain("(slept 2 h)");
+    }
 }

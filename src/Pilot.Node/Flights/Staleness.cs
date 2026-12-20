@@ -115,9 +115,12 @@ public static class Staleness
 {
     public static StalenessReading Read(
         IReadOnlyList<FlightRow> flights, IReadOnlyList<LegRow> legs, IReadOnlyList<CardRow> cards, IReadOnlyList<JobRow> jobs,
-        PullRequestsRow? pullRequests, DateTimeOffset now, StaleBounds bounds, TimeZoneInfo? zone = null)
+        PullRequestsRow? pullRequests, DateTimeOffset now, StaleBounds bounds, TimeZoneInfo? zone = null, IReadOnlyList<SleptSpan>? slept = null)
     {
         zone ??= TimeZoneInfo.Local;
+        // Every age below is awake time (#1889): the span the machine slept is left out and named after the age.
+        TimeSpan Awake(DateTimeOffset from) => AwakeTime.Between(from, now, slept);
+        string Aged(DateTimeOffset from) => AwakeTime.Say(from, now, slept, Say);
         var stale = new List<StaleItem>();
         var nearing = new List<StaleItem>();
 
@@ -140,7 +143,7 @@ public static class Staleness
             var flightCards = cards.Where(c => c.Subject == Verbs.FlightTarget(flight.Code) || c.Subject.StartsWith(Verbs.FlightTarget(flight.Code) + "/", StringComparison.Ordinal)).ToList();
             var (events, last) = Events(flight, mine, flightCards, pullRequests, zone);
             var lastMove = last.At;
-            var idle = now - lastMove;
+            var idle = Awake(lastMove);
             string[] Timeline() => [.. events.Where(e => e.At >= lastMove).OrderBy(e => e.At).Select(e => $"{Local(e.At, zone)} {e.Text}")];
 
             // The flight open too long, and not moving: one that moved within half the bound (a leg started minutes ago) is at work, not
@@ -150,7 +153,7 @@ public static class Staleness
             // admission, so a later wait (an Opus-cap wait mid-flight) overwrites it, which errs toward fewer stale readings.
             // PIL1458: a release from a Held state (ReleasedAt) restarts it too, the latest of the three.
             var clockStart = new[] { flight.CreatedAt, flight.AdmittedAt ?? flight.CreatedAt, flight.ReleasedAt ?? flight.CreatedAt }.Max();
-            var openFor = now - clockStart;
+            var openFor = Awake(clockStart);
             var (waits, action) = Waits(flight, mine, flightCards, jobs, pullRequests, flights);
             // A flight waiting its turn for admission is in line, not stuck: no flight item (a stuck holder has its own). Nor is one held on
             // a connected flight still waited on (PIL1458): the flight it connects from has its own line when stuck.
@@ -159,10 +162,10 @@ public static class Staleness
             {
                 Add(new StaleItem
                 {
-                    Kind = StaleKind.Flight, Subject = flight.Code, Flight = flight.Code, Age = openFor, AgeText = Say(openFor), WaitsOn = waits, Action = action,
+                    Kind = StaleKind.Flight, Subject = flight.Code, Flight = flight.Code, Age = openFor, AgeText = Aged(clockStart), WaitsOn = waits, Action = action,
                     Timeline = Timeline(), Cause = clockStart > flight.CreatedAt
-                        ? $"open {Say(openFor)} since {(flight.ReleasedAt is { } rel && rel >= clockStart ? "it was released" : "its turn came")}, created {Say(now - flight.CreatedAt)} ago, waiting on {waits}"
-                        : $"open {Say(openFor)}, waiting on {waits}", Bound = Hours(bounds.FlightHours), Idle = idle,
+                        ? $"open {Aged(clockStart)} since {(flight.ReleasedAt is { } rel && rel >= clockStart ? "it was released" : "its turn came")}, created {Aged(flight.CreatedAt)} ago, waiting on {waits}"
+                        : $"open {Aged(clockStart)}, waiting on {waits}", Bound = Hours(bounds.FlightHours), Idle = idle,
                 }, TimeSpan.FromHours(bounds.FlightHours));
             }
 
@@ -170,11 +173,12 @@ public static class Staleness
             if (!parked && flight.PullRequest is { } number && PullRequestFor(flight, pullRequests) is var pr && IsGreen(pr) && OpenSince(flight, pr, flightCards) is { } opened)
             {
                 // A PR that waited out a hold is not stale the moment it is released: it counts from the later of its opening and the release.
-                var prAge = now - (flight.ReleasedAt is { } released && released > opened ? released : opened);
+                var prFrom = flight.ReleasedAt is { } released && released > opened ? released : opened;
+                var prAge = Awake(prFrom);
                 Add(new StaleItem
                 {
-                    Kind = StaleKind.PullRequest, Subject = $"{flight.Code} PR #{number}", Flight = flight.Code, Age = prAge, AgeText = Say(prAge), WaitsOn = waits, Action = action,
-                    Timeline = Timeline(), Cause = $"PR #{number} has been open {Say(prAge)} with green CI, waiting on {waits}", Bound = Hours(bounds.PrHours), Idle = idle,
+                    Kind = StaleKind.PullRequest, Subject = $"{flight.Code} PR #{number}", Flight = flight.Code, Age = prAge, AgeText = Aged(prFrom), WaitsOn = waits, Action = action,
+                    Timeline = Timeline(), Cause = $"PR #{number} has been open {Aged(prFrom)} with green CI, waiting on {waits}", Bound = Hours(bounds.PrHours), Idle = idle,
                 }, TimeSpan.FromHours(bounds.PrHours));
             }
 
@@ -186,11 +190,11 @@ public static class Staleness
             if (timeouts.Count > 0 && bounds.Holds > 0 && flight.Holding is { } heldNow)
             {
                 var since = heldNow.Since;
-                var holdAge = now - since;
+                var holdAge = Awake(since);
                 var half = (bounds.Holds + 1) / 2;
                 var item = new StaleItem
                 {
-                    Kind = StaleKind.Hold, Subject = flight.Code, Flight = flight.Code, Age = holdAge, AgeText = Say(holdAge), WaitsOn = waits, Action = action,
+                    Kind = StaleKind.Hold, Subject = flight.Code, Flight = flight.Code, Age = holdAge, AgeText = Aged(since), WaitsOn = waits, Action = action,
                     Timeline = Timeline(),
                     Cause = $"its hold passed the timeout {timeouts.Count} {(timeouts.Count == 1 ? "time" : "times")}, waiting on {waits}",
                     Bound = bounds.Holds == 1 ? "1 hold" : $"{bounds.Holds} holds",
@@ -214,13 +218,13 @@ public static class Staleness
                 {
                     continue;
                 }
-                var off = now - unreachableSince;
+                var off = Awake(unreachableSince);
                 var disconnect = $"disconnect {flight.Code} from {peer.Code} (mcp__pilot__flight_disconnect {flight.Code} {peer.Code}), or bring {peer.Node} back onto the LAN";
                 Add(new StaleItem
                 {
-                    Kind = StaleKind.Unreachable, Subject = flight.Code, Flight = flight.Code, Age = off, AgeText = Say(off),
+                    Kind = StaleKind.Unreachable, Subject = flight.Code, Flight = flight.Code, Age = off, AgeText = Aged(unreachableSince),
                     WaitsOn = $"{peer.Code} on {peer.Node}, which has not been on the LAN since {Local(peer.UnreachableSince.Value, zone)}", Action = disconnect,
-                    Timeline = Timeline(), Cause = $"{peer.Node} has been unreachable for {Say(off)}, so {flight.Code} is held on {peer.Code}", Idle = idle,
+                    Timeline = Timeline(), Cause = $"{peer.Node} has been unreachable for {Aged(unreachableSince)}, so {flight.Code} is held on {peer.Code}", Idle = idle,
                     Bound = Hours(bounds.UnreachableHours),
                 }, TimeSpan.FromHours(bounds.UnreachableHours));
                 break;
@@ -233,7 +237,7 @@ public static class Staleness
             {
                 var checks = jobs.Where(j => j.Kind == JobKind.Check
                     && string.Equals(j.Flight, leg.Flight, StringComparison.OrdinalIgnoreCase) && string.Equals(j.Leg, leg.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
-                if (StaleLegs.Why(leg, checks, now) is not { } why)
+                if (StaleLegs.Why(leg, checks, now, slept) is not { } why)
                 {
                     continue;
                 }
@@ -242,10 +246,10 @@ public static class Staleness
                 var card = cards.FirstOrDefault(c => c.Kind == LegWatch.LegStale && c.Subject == $"{Verbs.FlightTarget(flight.Code)}/{leg.Name}");
                 var table = card?.Detail ?? (checks.Length == 0 ? "no check has run for this leg yet" : StaleLegs.Table(checks, null, leg.Check ?? "", readLogs: false));
                 var first = checks.Select(j => (DateTimeOffset?)j.StartedAt).Append(leg.StartedAt).Min() ?? flight.CreatedAt;
-                var legAge = now - first;
+                var legAge = Awake(first);
                 stale.Add(new StaleItem
                 {
-                    Kind = StaleKind.LegStale, Subject = subject, Flight = flight.Code, Age = legAge, AgeText = Say(legAge), WaitsOn = waits, Action = action,
+                    Kind = StaleKind.LegStale, Subject = subject, Flight = flight.Code, Age = legAge, AgeText = Aged(first), WaitsOn = waits, Action = action,
                     Timeline = Timeline(), Cause = $"{subject} is stale: {why}{(card is null ? "" : $" (card {card.Id})")}", Detail = $"Its check runs:\n{table}",
                     Bound = $"{StaleLegs.MostGoArounds.ToString(CultureInfo.InvariantCulture)} go-arounds or {Say(StaleLegs.MostFlying)}",
                 });
@@ -258,12 +262,12 @@ public static class Staleness
                 {
                     continue;
                 }
-                var age = now - recheck.Since;
+                var age = Awake(recheck.Since);
                 var (legWaits, legAction) = RecheckWaits(flight, leg, jobs);
                 Add(new StaleItem
                 {
-                    Kind = StaleKind.Leg, Subject = $"{flight.Code}/{leg.Name}", Flight = flight.Code, Age = age, AgeText = Say(age), WaitsOn = legWaits, Action = legAction,
-                    Timeline = Timeline(), Cause = $"rechecking `{recheck.Check}` for {Say(age)}, waiting on {legWaits}", Bound = Hours(bounds.RecheckHours), Idle = idle,
+                    Kind = StaleKind.Leg, Subject = $"{flight.Code}/{leg.Name}", Flight = flight.Code, Age = age, AgeText = Aged(recheck.Since), WaitsOn = legWaits, Action = legAction,
+                    Timeline = Timeline(), Cause = $"rechecking `{recheck.Check}` for {Aged(recheck.Since)}, waiting on {legWaits}", Bound = Hours(bounds.RecheckHours), Idle = idle,
                 }, TimeSpan.FromHours(bounds.RecheckHours));
             }
         }
@@ -271,15 +275,15 @@ public static class Staleness
         // A card ringing too long.
         foreach (var card in cards.Where(c => c is { Bin: CardBin.Ring, State: CardState.Open }))
         {
-            var age = now - card.At;
+            var age = Awake(card.At);
             var choice = card.Choices.FirstOrDefault()?.Label;
             Add(new StaleItem
             {
-                Kind = StaleKind.Card, Subject = card.Id, Flight = FlightOf(card.Subject), Age = age, AgeText = Say(age),
+                Kind = StaleKind.Card, Subject = card.Id, Flight = FlightOf(card.Subject), Age = age, AgeText = Aged(card.At),
                 WaitsOn = $"you: card {card.Id} rings, {card.Title}",
                 Action = choice is null ? $"answer or dismiss card {card.Id} (pilot cards)" : $"press \"{choice}\" on card {card.Id}, or dismiss it",
                 Timeline = [$"{Local(card.At, zone)} card {card.Id} raised: {card.Title}"],
-                Cause = $"card {card.Id} ({card.Kind}) has rung for {Say(age)} with no answer", Bound = Hours(bounds.CardHours),
+                Cause = $"card {card.Id} ({card.Kind}) has rung for {Aged(card.At)} with no answer", Bound = Hours(bounds.CardHours),
             }, TimeSpan.FromHours(bounds.CardHours));
         }
 
@@ -538,7 +542,7 @@ public static class StaleSection
 
     /// <summary>What the node holds, read against <paramref name="bounds"/>.</summary>
     public static IReadOnlyList<StaleItem> Read(NodeState state, DateTimeOffset now, StaleBounds bounds, TimeZoneInfo? zone = null) =>
-        Staleness.Read(state.Flights(), state.Legs(), state.Cards(), state.Jobs(), state.PullRequests(), now, bounds, zone).Stale;
+        Staleness.Read(state.Flights(), state.Legs(), state.Cards(), state.Jobs(), state.PullRequests(), now, bounds, zone, state.Slept()).Stale;
 
     /// <summary>One item in a line: its age, what it waits on, the action that moves it and the quoted summary.</summary>
     public static string Line(StaleItem item, IReadOnlyList<FlightRow>? flights = null)

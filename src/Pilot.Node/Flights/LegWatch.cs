@@ -318,7 +318,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             }
             if (worker is null)
             {
-                if (leg.StartedAt is { } started && now - started > ShowUpGrace)
+                if (leg.StartedAt is { } started && Quiet(now, started) > ShowUpGrace)
                 {
                     Ring(leg, Missing, $"{Name(leg)}'s worker {leg.Worker} never showed up, {Ago(now, started)} after it started",
                         $"started as job {leg.WorkerJob}, and no session of that id is running on this machine, so there is nobody to say anything to"
@@ -398,7 +398,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     }
                     // Spoken to just now (a recheck outcome, a wait's wake, a held finish's refusal): the say resumes it, and it is judged
                     // again past the grace. When that tell failed and rang by itself, no second card is raised beside it.
-                    if (_wokenAt.TryGetValue(workerJob, out var toldAt) && now - toldAt < IdleGrace)
+                    if (_wokenAt.TryGetValue(workerJob, out var toldAt) && Quiet(now, toldAt) < IdleGrace)
                     {
                         break;
                     }
@@ -792,7 +792,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             }
             var checks = state.Jobs().Where(j => j.Kind == JobKind.Check
                 && string.Equals(j.Flight, leg.Flight, StringComparison.OrdinalIgnoreCase) && string.Equals(j.Leg, leg.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (StaleLegs.Why(leg, checks, now) is not { } why)
+            if (StaleLegs.Why(leg, checks, now, state.Slept()) is not { } why)
             {
                 continue;
             }
@@ -987,7 +987,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         {
             since = spoken;
         }
-        if (now - since < IdleGrace)
+        if (Quiet(now, since) < IdleGrace)
         {
             return;
         }
@@ -1126,7 +1126,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         {
             // A ticker start that fails is rung once, and by the ladder only: the watch's start has no command waiting on it, so
             // Launching raises no start-failed card of its own, and once the grace passes the ladder's worker-idle ring is the only one.
-            return now - tried < ShowUpGrace;
+            return Quiet(now, tried) < ShowUpGrace;
         }
         string? head;
         try
@@ -1199,18 +1199,18 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         // asked for on top of what it was told. Past the idle grace without a turn of its own, it is stopped as any other. The hold is
         // deliberately that simple: an ended ticker is held for up to IdleGrace after ANY tell of it (_wokenAt is written only by the node's
         // tells), not only after a tell of a rerun's outcome, and never longer, so a ticker that really stopped is stopped at most that late.
-        var told = _wokenAt.TryGetValue(job, out var toldAt) && now - toldAt < IdleGrace;
+        var told = _wokenAt.TryGetValue(job, out var toldAt) && Quiet(now, toldAt) < IdleGrace;
         var ticker = $"{Name(leg)}'s ticker";
         string? why = row switch
         {
-            null when now - seen > ShowUpGrace => "its session never showed up",
+            null when Quiet(now, seen) > ShowUpGrace => "its session never showed up",
             null => null,
             { State: SessionState.Failed } => "its session failed",
             { State: SessionState.Ended } or { Gone: true } => told || waiting ? null : "its session ended",
-            _ when NoTurnYet(row) => now - row.StartedAt > FirstTurnGrace ? "it never took a turn" : null,
+            _ when NoTurnYet(row) => Quiet(now, row.StartedAt) > FirstTurnGrace ? "it never took a turn" : null,
             { State: SessionState.Working or SessionState.Waiting } => null,
             _ when waiting => null,
-            _ => now - since >= IdleGrace ? $"it went idle {Ago(now, since)} ago" : null,
+            _ => Quiet(now, since) >= IdleGrace ? $"it went idle {Ago(now, since)} ago" : null,
         };
         if (why is null || !_tickerRung.Add(job))
         {
@@ -1478,7 +1478,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             return;
         }
         var compacted = _compactedFull.TryGetValue(job, out var at);
-        var spent = _compactRefused.Contains(job) || (compacted && _compactedWhen.TryGetValue(job, out var when) && now - when >= CompactWait);
+        var spent = _compactRefused.Contains(job) || (compacted && _compactedWhen.TryGetValue(job, out var when) && Quiet(now, when) >= CompactWait);
         if (compacted && !spent && !(worker.LastResponseAt > (at ?? DateTimeOffset.MinValue)))
         {
             // Compacted and the compaction has not answered yet (and is not spent): nothing to nudge, nothing to replace.
@@ -1613,11 +1613,11 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             var idleWithoutAnswer = false;
             string? why = twice is not null ? $"its validator never took a turn after two starts: {twice}" : row switch
             {
-                null when now - startedAt > ShowUpGrace => $"started {Ago(now, startedAt)} ago and never showed up",
+                null when Quiet(now, startedAt) > ShowUpGrace => $"started {Ago(now, startedAt)} ago and never showed up",
                 null => null,
                 { State: SessionState.Working or SessionState.Waiting } => null,
                 { State: SessionState.Failed } => "it failed",
-                _ when now - idleSince >= IdleGrace => IdleArm($"it stopped {Ago(now, idleSince)} ago without its GO or NO-GO", out idleWithoutAnswer),
+                _ when Quiet(now, idleSince) >= IdleGrace => IdleArm($"it stopped {Ago(now, idleSince)} ago without its GO or NO-GO", out idleWithoutAnswer),
                 _ => null,
             };
             if (idleWithoutAnswer && row is not null)
@@ -1633,7 +1633,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                         continue;
                     }
                 }
-                else if (now - told.At < IdleGrace)
+                else if (Quiet(now, told.At) < IdleGrace)
                 {
                     continue;
                 }
@@ -1676,12 +1676,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         foreach (var (subject, session) in waiting)
         {
             var since = session.WaitingSince ?? session.LastResponseAt ?? session.StartedAt;
-            if (now - since < CardAfter)
+            if (Quiet(now, since) < CardAfter)
             {
                 continue;
             }
             var carded = cards.Where(c => c.Kind == CardKinds.SessionWaiting && c.Subject == subject && c.At >= since).ToArray();
-            var rings = session.Kind == SessionKind.Background && session.WaitingSince is { } at && now - at > RingAfter;
+            var rings = session.Kind == SessionKind.Background && session.WaitingSince is { } at && Quiet(now, at) > RingAfter;
             // Rung already, dismissed by its person (the node closes only its own For-you card on the way to a ring), held open for an
             // investigator or settled by one (PIL1927): the look neither closes that card nor raises another for the same wait.
             if (carded.Any(c => c.Bin == CardBin.Ring || c is { State: CardState.Closed, ClosedBy: not "node" } || NodeState.IsInvestigatorsSettling(c)
@@ -1749,11 +1749,11 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             : new[] { row.LastResponseAt ?? row.StartedAt, wait.Spoken ?? DateTimeOffset.MinValue }.Max();
         string? why = row switch
         {
-            null when now - startedAt > ShowUpGrace => $"started {Ago(now, startedAt)} ago and never showed up",
+            null when Quiet(now, startedAt) > ShowUpGrace => $"started {Ago(now, startedAt)} ago and never showed up",
             null => null,
             { State: SessionState.Working or SessionState.Waiting } => null,
             { State: SessionState.Failed } => "it failed",
-            _ when now - idleSince >= IdleGrace => $"it stopped {Ago(now, idleSince)} ago without its verdict",
+            _ when Quiet(now, idleSince) >= IdleGrace => $"it stopped {Ago(now, idleSince)} ago without its verdict",
             _ => null,
         };
         if (row is { State: SessionState.Working })
@@ -1766,7 +1766,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         }
         var (tries, at) = _reviewStalls.TryGetValue(subject, out var acted) ? acted : (0, DateTimeOffset.MinValue);
         // What was done last is given the grace to work before the next step.
-        if (now - at < IdleGrace)
+        if (Quiet(now, at) < IdleGrace)
         {
             return;
         }
@@ -1822,7 +1822,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// to redo (and only past <see cref="FirstTurnGrace"/> from its start, as any first-turn restart): it was started inside the outage's window, or its restart was held by the outage. Once per job.
     /// </summary>
     private bool RedoNow(string key, string job, DateTimeOffset startedAt, DateTimeOffset now) =>
-        _redoWindow is { } window && !_redone.Contains(job) && now - startedAt > FirstTurnGrace
+        _redoWindow is { } window && !_redone.Contains(job) && Quiet(now, startedAt) > FirstTurnGrace
         && ((startedAt >= window.Since && startedAt <= window.Until) || (_outageHeld.TryGetValue(key, out var held) && held == job));
 
     /// <summary>A live session that has shown no first turn: no context and no response yet. The one rule for planners, workers, validators and reviewers.</summary>
@@ -1878,7 +1878,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         if (has && acted.Seen == 1 && acted.Job == job)
         {
             // Stopped and a fresh one asked for: given the grace to appear, then rung for as one that could not be started.
-            if (now - acted.At <= FirstTurnGrace)
+            if (Quiet(now, acted.At) <= FirstTurnGrace)
             {
                 return (true, null);
             }
@@ -1891,7 +1891,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             _firstTurns[key] = (2, job, now);
             return (row is not null, $"the {what} of {name} took no first turn and was stopped, and a fresh one did not appear in {Ago(now, acted.At)}");
         }
-        if (since is not { } at || now - at <= FirstTurnGrace)
+        if (since is not { } at || Quiet(now, at) <= FirstTurnGrace)
         {
             return (has && acted.Seen >= 2 && row is not null && NoTurnYet(row), null);
         }
@@ -2027,7 +2027,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     await Error.WriteLineAsync($"leg watch: redoing {flight.Code}'s planner after an outage failed, its own ladder goes on: {ex.Message}");
                 }
             }
-            if (neverSince is { } since && now - since > FirstTurnGrace)
+            if (neverSince is { } since && Quiet(now, since) > FirstTurnGrace)
             {
                 Outage.Observe(subject, now);
                 if (Outage.IsOpen)
@@ -2084,13 +2084,13 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             var coming = pending || PlannerStarting(flight.Code);
             string? why = coming ? null : planner switch
             {
-                null when now - clock > PlanGrace => $"it has had no legs and no planner for {Ago(now, clock)}",
+                null when Quiet(now, clock) > PlanGrace => $"it has had no legs and no planner for {Ago(now, clock)}",
                 null => null,
                 { State: SessionState.Working or SessionState.Waiting } => null,
                 { State: SessionState.Failed } => "its planner failed before planning any legs",
                 { State: SessionState.Ended } => "its planner ended without planning any legs",
                 { State: SessionState.Idle, Gone: true } => "its planner was stopped without planning any legs",
-                _ when now - (planner.LastResponseAt ?? planner.StartedAt) >= IdleGrace => $"its planner stopped {Ago(now, planner.LastResponseAt ?? planner.StartedAt)} ago without planning any legs",
+                _ when Quiet(now, planner.LastResponseAt ?? planner.StartedAt) >= IdleGrace => $"its planner stopped {Ago(now, planner.LastResponseAt ?? planner.StartedAt)} ago without planning any legs",
                 _ => null,
             };
             if (why is null)
@@ -2103,7 +2103,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 continue;
             }
             var (tries, at) = _planStalls.TryGetValue(subject, out var acted) ? acted : (0, DateTimeOffset.MinValue);
-            if (now - at < IdleGrace)
+            if (Quiet(now, at) < IdleGrace)
             {
                 continue;
             }
@@ -2996,9 +2996,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         return why;
     }
 
-    private static string Ago(DateTimeOffset now, DateTimeOffset then)
-    {
-        var span = now - then;
-        return span.TotalHours >= 1 ? $"{span.TotalHours:0.#} h" : $"{Math.Max(1, (int)span.TotalMinutes)} min";
-    }
+    /// <summary>The time since <paramref name="since"/> the machine was awake (#1889): what every quiet-time grace is compared with, so a sleep is not a worker gone quiet.
+    /// Clocks against an outside time (a usage reset, a wait's --until, a held finish's Until) stay on the wall clock and do not use it.</summary>
+    private TimeSpan Quiet(DateTimeOffset now, DateTimeOffset since) => AwakeTime.Between(since, now, state.Slept());
+
+    private string Ago(DateTimeOffset now, DateTimeOffset then) => AwakeTime.Say(then, now, state.Slept(), Short);
+
+    private static string Short(TimeSpan span) =>
+        span.TotalHours >= 1 ? $"{span.TotalHours:0.#} h" : $"{Math.Max(1, (int)span.TotalMinutes)} min";
 }
