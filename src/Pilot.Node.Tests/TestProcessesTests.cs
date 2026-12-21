@@ -52,6 +52,61 @@ public sealed partial class TestProcessesTests
     }
 
     [Fact]
+    [Trait("Category", "Slow")] // starts a real sleeping pwsh stand-in
+    public void AHeldPidCannotBeHandedOnWhileHeld()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "pid reuse through an open handle is a Windows rule");
+
+        int pid;
+        using (var start = Process.Start(new ProcessStartInfo("pwsh", ["-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 120"])
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        }).ShouldNotBeNull())
+        {
+            pid = start.Id; // the start's own handle goes with this block, so only Hold keeps the pid
+        }
+
+        var held = TestProcesses.Hold(pid);
+        try
+        {
+            held.ShouldNotBeNull();
+
+            // End it from another Process object, as a cleanup does, and let that one go too.
+            TestProcesses.KillTree(pid, DateTimeOffset.UtcNow).ShouldBeTrue();
+
+            // The proof that the pid cannot be handed on while held: a dead process is still openable by its pid only while a handle is open.
+            CanOpen(pid).ShouldBeTrue("Hold keeps a kernel handle open, so Windows cannot give the pid to another process");
+
+            held.Dispose();
+            held = null;
+            CanOpen(pid).ShouldBeFalse("with the last handle closed the pid is free");
+        }
+        finally
+        {
+            held?.Dispose();
+        }
+    }
+
+    private static bool CanOpen(int pid)
+    {
+        const uint QueryLimitedInformation = 0x1000;
+        var handle = OpenProcess(QueryLimitedInformation, false, pid);
+        if (handle == IntPtr.Zero)
+        {
+            return false;
+        }
+        CloseHandle(handle);
+        return true;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [Fact]
     [Trait("Category", "Invariant")]
     public void NoTestKillsAProcessItOpenedByPidOutsideTheHelper()
     {

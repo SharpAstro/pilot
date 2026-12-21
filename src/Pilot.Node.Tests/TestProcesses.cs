@@ -60,7 +60,18 @@ internal static class TestProcesses
     {
         try
         {
-            return Process.GetProcessById(pid);
+            var process = Process.GetProcessById(pid);
+            try
+            {
+                // GetProcessById opens nothing; reading SafeHandle opens the kernel handle that keeps the pid from being handed on.
+                _ = process.SafeHandle;
+                return process;
+            }
+            catch
+            {
+                process.Dispose();
+                throw;
+            }
         }
         catch (Exception ex) when (IsGone(ex))
         {
