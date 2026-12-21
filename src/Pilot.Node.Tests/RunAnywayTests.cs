@@ -118,7 +118,7 @@ public sealed class RunAnywayTests : IAsyncLifetime
         Node.State.Jobs().ShouldHaveSingleItem().Review.ShouldNotBeNull().OverruledBy.ShouldBe("the person");
         var again = await Send(Command(Verbs.Run, Verbs.NodeTarget, Assistant, true, _root, "0", Encoded));
         again.Ok.ShouldBeTrue(again.Error);
-        Node.State.Jobs().Count.ShouldBe(2);
+        Node.State.Jobs().Length.ShouldBe(2);
     }
 
     private sealed class Syntax : IShellSyntax

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Sessions;
 using Shouldly;
