@@ -478,9 +478,9 @@ public class TestTimeLimitTests
     public void TheMessageSaysTheProcessCpuJitAndAssembliesOverTheWindow()
     {
         var readings = new StallReadings(S(20), TimeSpan.Zero, TimeSpan.Zero, 4, 4, 0, TimeSpan.Zero, [],
-            ProcessCpu: S(3.1), JitMethods: 5120, JitTime: S(9.8), Assemblies: 41);
+            ProcessCpu: S(4), JitMethods: 5120, JitTime: S(9.8), Assemblies: 41);
         var line = SlowMessage(readings);
-        line.ShouldContain("process CPU 3.1 s over the window (0.16 cores)");
+        line.ShouldContain("process CPU 4.0 s over the window (0.20 cores)");
         line.ShouldContain("JIT 5,120 methods in 9.8 s");
         line.ShouldContain("41 assemblies loaded");
     }
