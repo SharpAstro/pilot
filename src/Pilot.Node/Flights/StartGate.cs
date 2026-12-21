@@ -269,6 +269,14 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         HoldBecause(key, limit, weekLimit, kind, subject, what, paceMargin, model) is not null;
 
     /// <summary>
+    /// What <see cref="HoldBecause"/> would hold a start on right now, in its order, read-only: for a reader that must not take or say a start (#2075).
+    /// It rings no week, refreshes no hold, prunes nothing, raises no card, writes no said line, and never asks <see cref="CheckOutage"/>, which
+    /// would spend the outage's probe; an open outage answers with <see cref="OutageHold"/>'s words instead.
+    /// </summary>
+    public StartHeld? WouldHold(double limit, double? paceMargin = null, string? model = null) =>
+        CheckLimit(model) ?? Check(limit) ?? CheckPace(paceMargin) ?? OutageHold();
+
+    /// <summary>
     /// <see cref="Hold"/> that says why: the <see cref="StartHeld"/> that holds the start, or null when it goes ahead. The Handled card is
     /// raised once per start and window as for <see cref="Hold"/>: a hold of the same identity says itself again only when it rises in rank
     /// (blind, then projection, then plain), and a start is taken only when the caller says so (<see cref="Taken"/>), as a later guard may still hold what the gate let through.

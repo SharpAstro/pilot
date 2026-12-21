@@ -686,6 +686,83 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         _github.Merged.ShouldBeEmpty();
     }
 
+    // The gate runs on the commander's real clock, so its usage is put in real time (#2075).
+    private void GateWindow(double used, double? earlier = null, bool authoritative = false)
+    {
+        var resets = DateTimeOffset.UtcNow.AddHours(3);
+        if (earlier is { } before)
+        {
+            _state.PutUsage(new UsageRow { FiveHour = new UsageWindow { UsedPercent = before, ResetsAt = resets }, ReadAt = DateTimeOffset.UtcNow - StartGate.RateNeedsSpan - TimeSpan.FromMinutes(5) });
+        }
+        _state.PutUsage(new UsageRow { FiveHour = new UsageWindow { UsedPercent = used, ResetsAt = resets }, ReadAt = DateTimeOffset.UtcNow }, authoritative);
+    }
+
+    private async Task<(FlightRow Flight, ManualTime Clock, PrChecks Checks)> GateHeldHold(string issue)
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed(issue, Notes);
+        _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg).State.ShouldBe(LegState.Planned);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
+        return (flight, clock, TimedChecks(clock, live: true));
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AReviewNotesLegTheStartGateHoldsRingsNothingAndClosesAnOpenTimeoutCardNamingTheGate()
+    {
+        var (flight, clock, checks) = await GateHeldHold("71");
+        GateWindow(99);
+        var card = RaiseTimeoutCard(flight.Code);
+        clock.Advance(LegCommander.DefaultHoldingBound + TimeSpan.FromMinutes(15));
+
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        _state.Cards(openOnly: false).Single(c => c.Id == card.Id).Outcome.ShouldNotBeNull().ShouldContain("start gate");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task TheBoundCountsFromWhenTheStartGateLetsGoOfTheLeg()
+    {
+        var (flight, clock, checks) = await GateHeldHold("72");
+        GateWindow(99);
+        clock.Advance(LegCommander.DefaultHoldingBound + TimeSpan.FromMinutes(15));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        // The gate lets go and the leg stays unstarted: the bound counts from this look.
+        GateWindow(10, authoritative: true);
+        _legs.StartGateHolds(F(flight.Code), _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg)).ShouldBeNull();
+        await checks.LookAsync(Ct);
+        clock.Advance(TimeSpan.FromMinutes(29));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+        Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind).Summary.ShouldNotBeNull().ShouldContain($"{LegCommander.ReviewNotesLeg} leg was planned and never started");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AProjectedPaceHoldOnTheStartGateAlsoRingsNothing()
+    {
+        var (flight, clock, checks) = await GateHeldHold("73");
+        _legs.Gate = new StartGate(_state, TimeProvider.System) { Pace = () => true };
+        GateWindow(46, earlier: 40);
+        _legs.StartGateHolds(F(flight.Code), _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg)).ShouldNotBeNull().Projected.ShouldBeTrue();
+        clock.Advance(LegCommander.DefaultHoldingBound + TimeSpan.FromMinutes(15));
+
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task ABoundCountsFromTheReleaseOfAFlightHeldForAnotherFlight()
