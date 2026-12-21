@@ -125,6 +125,13 @@ public sealed class StartGate(NodeState state, TimeProvider time)
     /// </summary>
     public const double RateNeedsRise = 2;
 
+    /// <summary>
+    /// Whether the window's pace holds a start (<see cref="NodeSettings.FiveHourPaceKey"/>), read at each check so a change of the setting is in force at once.
+    /// False holds a start only once the window is spent to the limit: neither the projection of its recent pace nor the blind hold of a node with no
+    /// pace yet holds one. The owner, 2026-12-21: a 15-minute burst at 10 % of a fresh window projected 118 % and held every start for hours.
+    /// </summary>
+    public Func<bool> Pace { get; init; } = () => NodeSettings.FiveHourPaceDefault;
+
     /// <summary>When the node started, so a gate with no pace of the window yet holds starts for <see cref="BlindFor"/> (#1459); null holds no blind start.</summary>
     public DateTimeOffset? StartedAt { get; init; }
 
@@ -166,6 +173,11 @@ public sealed class StartGate(NodeState state, TimeProvider time)
             return new StartHeld(
                 string.Create(CultureInfo.InvariantCulture, $"the 5-hour window is {window.UsedPercent:0} % spent (the limit is {limit:0} %); it goes on after {resets.ToLocalTime():HH:mm}"),
                 resets);
+        }
+        // With the pace off (five-hour-pace off), only the plain limit above holds: no projection, and no blind hold for want of one.
+        if (!Pace())
+        {
+            return null;
         }
         var readings = state.FiveHourReadings();
         FiveHourReading? from = null;
