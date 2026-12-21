@@ -311,8 +311,18 @@ public sealed class TimePacedFramesTests
         await rig.Open(PilotPage.Sessions, cost: TimeSpan.FromMilliseconds(100), builderPace: () => TimeSpan.FromSeconds(3));
         (await rig.NextLook()).ShouldBeTrue("the first build");
 
-        var failure = await Should.ThrowAsync<ShouldAssertException>(() => IdleMinute(rig));
+        // Caught by hand: Shouldly's own Throw helpers pass a ShouldAssertException on instead of returning it.
+        ShouldAssertException? failure = null;
+        try
+        {
+            await IdleMinute(rig);
+        }
+        catch (ShouldAssertException e)
+        {
+            failure = e;
+        }
 
+        failure.ShouldNotBeNull("the idle minute fails at once on the disagreeing paces, not with a timeout");
         failure.Message.ShouldContain("3000 ms", Case.Sensitive, "the builder's interval");
         failure.Message.ShouldContain("2000 ms", Case.Sensitive, "the test's interval");
     }
