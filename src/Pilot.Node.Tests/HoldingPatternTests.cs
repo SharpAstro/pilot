@@ -220,6 +220,74 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
     }
 
+    // The store's times are real (_state runs on TimeProvider.System), so the hold's Since goes back past the bound and the checks' clock starts at the real now.
+    // The quiet-since time is the latest of the hold's start and the reviews' and legs' ends, which the setup stamped at the real now, so those go back too.
+    private void BackdateHold(string code, int minutes = 31)
+    {
+        var back = DateTimeOffset.UtcNow - TimeSpan.FromMinutes(minutes);
+        _state.UpdateFlight(code, f => f with
+        {
+            Holding = f.Holding.ShouldNotBeNull() with { Since = back },
+            AdmittedAt = f.AdmittedAt is null ? null : back,
+            Review = f.Review is { FinishedAt: not null } r ? r with { FinishedAt = back } : f.Review,
+        });
+        foreach (var leg in _state.Legs(code).Where(l => l.FinishedAt is not null))
+        {
+            _state.PutLeg(leg with { FinishedAt = back });
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AKeepWaitingIsReadBackFromTheStoreSoARestartRingsNothingInsideTheBoundOfTheAnswer()
+    {
+        NodeAdvances();
+        var flight = await Reviewed("40", Notes);
+        BackdateHold(flight.Code);
+        var clock = new ManualTime(DateTimeOffset.UtcNow);
+        var first = TimedChecks(clock, live: true);
+        clock.Advance(first.RestartGrace);
+        await first.LookAsync(Ct);
+        var card = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        _state.CloseCard(card.Id, "waiting for the watchtower", "de1-watchtower");
+
+        // A restart: a fresh PrChecks has no _holdingRung, so the card alone says when the answer was.
+        var restarted = TimedChecks(clock, live: true);
+        clock.Advance(TimeSpan.FromMinutes(10));
+        await restarted.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        clock.Advance(TimeSpan.FromMinutes(21));
+        await restarted.LookAsync(Ct);
+        Open().ShouldContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AKeepWaitingGivenLateWaitsAWholeBoundFromTheAnswer()
+    {
+        NodeAdvances();
+        var flight = await Reviewed("41", Notes);
+        BackdateHold(flight.Code, 61);
+        // The ring is 20 minutes before the answer: the clock starts that far behind the real now, where the close lands.
+        var clock = new ManualTime(DateTimeOffset.UtcNow - TimeSpan.FromMinutes(20));
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(checks.RestartGrace);
+        await checks.LookAsync(Ct);
+        var card = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        clock.Advance(TimeSpan.FromMinutes(20));
+        _state.CloseCard(card.Id, "waiting for the watchtower", "de1-watchtower");
+        // Thirty minutes from the ring is only ten from the answer.
+        clock.Advance(TimeSpan.FromMinutes(11));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        clock.Advance(TimeSpan.FromMinutes(20));
+        await checks.LookAsync(Ct);
+        Open().ShouldContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task ALaterRoundsNewNotesAreRecordedAndHoldNothingNorAreFiled()
@@ -684,6 +752,121 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         var ring = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
         ring.Summary.ShouldNotBeNull().ShouldContain($"{LegCommander.ReviewNotesLeg} leg was planned and never started");
         _github.Merged.ShouldBeEmpty();
+    }
+
+    // The gate runs on the commander's real clock, so its usage is put in real time (#2075).
+    private void GateWindow(double used, double? earlier = null, bool authoritative = false)
+    {
+        var resets = DateTimeOffset.UtcNow.AddHours(3);
+        if (earlier is { } before)
+        {
+            _state.PutUsage(new UsageRow { FiveHour = new UsageWindow { UsedPercent = before, ResetsAt = resets }, ReadAt = DateTimeOffset.UtcNow - StartGate.RateNeedsSpan - TimeSpan.FromMinutes(5) });
+        }
+        _state.PutUsage(new UsageRow { FiveHour = new UsageWindow { UsedPercent = used, ResetsAt = resets }, ReadAt = DateTimeOffset.UtcNow }, authoritative);
+    }
+
+    private async Task<(FlightRow Flight, ManualTime Clock, PrChecks Checks)> GateHeldHold(string issue)
+    {
+        NodeAdvances();
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await Reviewed(issue, Notes);
+        _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg).State.ShouldBe(LegState.Planned);
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since);
+        return (flight, clock, TimedChecks(clock, live: true));
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AReviewNotesLegTheStartGateHoldsRingsNothingAndClosesAnOpenTimeoutCardNamingTheGate()
+    {
+        var (flight, clock, checks) = await GateHeldHold("71");
+        GateWindow(99);
+        var card = RaiseTimeoutCard(flight.Code);
+        clock.Advance(LegCommander.DefaultHoldingBound + TimeSpan.FromMinutes(15));
+
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+        _state.Cards(openOnly: false).Single(c => c.Id == card.Id).Outcome.ShouldNotBeNull().ShouldContain("start gate");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task TheBoundCountsFromWhenTheStartGateLetsGoOfTheLeg()
+    {
+        var (flight, clock, checks) = await GateHeldHold("72");
+        GateWindow(99);
+        clock.Advance(LegCommander.DefaultHoldingBound + TimeSpan.FromMinutes(15));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        // The gate lets go and the leg stays unstarted: the bound counts from this look.
+        GateWindow(10, authoritative: true);
+        _legs.StartGateHolds(F(flight.Code), _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg)).ShouldBeNull();
+        await checks.LookAsync(Ct);
+        clock.Advance(TimeSpan.FromMinutes(29));
+        await checks.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+        Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind).Summary.ShouldNotBeNull().ShouldContain($"{LegCommander.ReviewNotesLeg} leg was planned and never started");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AGateThatLetGoWhileTheNodeWasDownLeavesTheSweepTheRestartGrace()
+    {
+        var (flight, _, _) = await GateHeldHold("74");
+        // A restart long past the bound, with the gate open and the leg not yet started by the sweep.
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since + LegCommander.DefaultHoldingBound + TimeSpan.FromHours(1));
+        var restarted = TimedChecks(clock, live: true);
+
+        await restarted.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        // A leg still unstarted past the grace is neglect.
+        clock.Advance(restarted.RestartGrace);
+        await restarted.LookAsync(Ct);
+        await restarted.LookAsync(Ct);
+        Open().ShouldContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ATimeoutCardTheNodeClosedItselfIsNoKeepWaiting()
+    {
+        NodeAdvances();
+        var flight = await Reviewed("42", Notes);
+        BackdateHold(flight.Code);
+        var card = RaiseTimeoutCard(flight.Code);
+        _state.CloseCard(card.Id, "the hold is moving", "node");
+
+        var clock = new ManualTime(DateTimeOffset.UtcNow);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(checks.RestartGrace);
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+
+        Open().ShouldContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AProjectedPaceHoldOnTheStartGateAlsoRingsNothing()
+    {
+        var (flight, clock, checks) = await GateHeldHold("73");
+        _legs.Gate = new StartGate(_state, TimeProvider.System) { Pace = () => true };
+        GateWindow(46, earlier: 40);
+        _legs.StartGateHolds(F(flight.Code), _state.Legs(flight.Code).Single(l => l.Name == LegCommander.ReviewNotesLeg)).ShouldNotBeNull().Projected.ShouldBeTrue();
+        clock.Advance(LegCommander.DefaultHoldingBound + TimeSpan.FromMinutes(15));
+
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
     }
 
     [Fact]

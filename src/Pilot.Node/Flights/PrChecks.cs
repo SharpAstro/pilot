@@ -1124,7 +1124,43 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
     public Func<bool>? WatchtowerLive { get; set; }
 
     // When the holding-timeout card of a hold (flight code and Holding.Since) was last raised: once per hold, again only a bound after a Wait.
+    // In memory only; the store adds what a restart empties (#2075, #2076): the hold's latest holding-timeout card, counted from its close
+    // (the Keep waiting answer) or from its At while open, so the wait runs a whole bound from the answer. A card the node closed itself (the hold
+    // was moving, or ended) is no answer and counts for nothing.
     private readonly Dictionary<string, DateTimeOffset> _holdingRung = new(StringComparer.Ordinal);
+
+    // The later of the in-memory ring time and the latest holding-timeout card of this hold in the store; null when neither knows one.
+    private DateTimeOffset? WaitedFrom(string key, string subject, DateTimeOffset holdSince)
+    {
+        DateTimeOffset? latest = _holdingRung.TryGetValue(key, out var rung) ? rung : null;
+        foreach (var c in state.CardsOf(LegCommander.HoldingTimeoutKind, subject))
+        {
+            if (c.At < holdSince || (c.State != CardState.Open && c.ClosedBy == "node"))
+            {
+                continue;
+            }
+            var at = c.State == CardState.Open ? c.At : c.ClosedAt ?? c.At;
+            if (latest is not { } l || at > l)
+            {
+                latest = at;
+            }
+        }
+        return latest;
+    }
+
+    // The last time a look saw the start gate hold a hold's own leg (same key as _holdingRung), so the bound counts from when the gate lets go (#2075).
+    // In memory only: a restart empties it. A gate still holding is seen again at the next look; one that let go while the node was down is
+    // covered by RestartGrace.
+    private readonly Dictionary<string, DateTimeOffset> _gateHeldAt = new(StringComparer.Ordinal);
+
+    // When these checks were built, which is the node's start.
+    private readonly DateTimeOffset _startedAt = time.GetUtcNow();
+
+    /// <summary>
+    /// How long after the node's start a hold whose leg is Planned rings nothing: the gate may have let go while the node was down, and a look
+    /// can come before the sweep that starts the leg (<see cref="FlightAdvance"/>: one at start, the next a minute on) (#2075).
+    /// </summary>
+    public TimeSpan RestartGrace { get; init; } = TimeSpan.FromMinutes(2);
 
     /// <summary>
     /// A flight in a holding pattern holds while its review-notes leg makes the fixes. A hold no leg makes the fixes of is settled by the node
@@ -1155,6 +1191,12 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             }
         }
         cards.RemoveAll(c => closedHere.Contains(c.Id));
+        // Drop a gate stamp whose flight no longer has that hold.
+        var liveHolds = flights.Where(f => f.Holding is not null).Select(f => $"{f.Code} {f.Holding?.Since.UtcTicks}").ToHashSet(StringComparer.Ordinal);
+        foreach (var stale in _gateHeldAt.Keys.Where(k => !liveHolds.Contains(k)).ToList())
+        {
+            _gateHeldAt.Remove(stale);
+        }
         foreach (var flight in flights.Where(f => f is { State: not FlightState.Landed and not FlightState.Held, Holding: not null, PullRequest: not null, OnHold: null }))
         {
             if (flight.Holding is not { } holding)
@@ -1187,6 +1229,11 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             {
                 continue;
             }
+            // The first looks after a start leave a Planned leg to the sweep (see RestartGrace).
+            if (holder is { State: LegState.Planned } && now - _startedAt < RestartGrace)
+            {
+                continue;
+            }
             // A hold no leg makes the fixes of (By is the node) is the node's to settle: it plans the review-notes leg, rings the owner once
             // when it cannot, or releases the hold when every note has an end (pilot #1271: no watchtower grace, no taking of the hold).
             var legHeld = holding.By is { Length: > 0 } heldBy && heldBy != "node";
@@ -1199,7 +1246,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             // the reviewed head on the flight's review. A card a person dismissed rings nothing, as before.
             if (now - since < HoldingBound
                 || cards.Any(c => c.Subject == subject)
-                || (_holdingRung.TryGetValue(key, out var rung) && now - rung < HoldingBound)
+                || (WaitedFrom(key, subject, holding.Since) is { } rung && now - rung < HoldingBound)
                 || HoldingHead(subject, flight) is not { } head)
             {
                 continue;
@@ -1223,7 +1270,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
     /// What moves a hold now, and since when nothing has. Moving (a reason, else null): the hold's leg is Flying or Planned and queued by admission,
     /// the flight's review is Reviewing, a reviewer start is out, the flight itself waits in admission, the leg is done and the fresh review waits for
     /// the 5-hour window or a slot, the CI budget stopped the flight's pushes, or an open review-notes cap card asks the owner (the last three, #1468). Quiet since the latest of the hold's start,
-    /// the flight's last admission, its release from a wait on another flight (Held to Flying, <see cref="FlightRow.ReleasedAt"/>, #1940), the end of the owner's hold (<see cref="FlightRow.OffHoldAt"/>, #1940), the hold's leg's end and the review's end, so the leg's own flying and waiting is not counted. The holder is the
+    /// the flight's last admission, its release from a wait on another flight (Held to Flying, <see cref="FlightRow.ReleasedAt"/>, #1940), the end of the owner's hold (<see cref="FlightRow.OffHoldAt"/>, #1940), the hold's leg's end and the review's end, so the leg's own flying and waiting is not counted. A Planned holder the start gate holds now also moves (#2075, asked read-only), and the bound counts from the last look that saw the gate hold it (in memory; after a restart a gate still holding is seen again at the next look, and one that let go has <see cref="RestartGrace"/> for the sweep to start the leg). The holder is the
     /// hold's leg while it is still Planned or Flying (the ring's why is then 'planned and never started').
     /// </summary>
     private (string? Moving, DateTimeOffset Since, LegRow? Holder) HoldProgress(FlightRow flight, FlightHolding holding, DateTimeOffset now)
@@ -1232,7 +1279,15 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         var holder = leg is { State: LegState.Flying or LegState.Planned } ? leg : null;
         var since = holding.Since;
         var pause = legs?.GitHubPauseOf(flight.Code);
-        foreach (var at in new[] { flight.AdmittedAt, flight.ReleasedAt, flight.OffHoldAt, leg?.FinishedAt, flight.Review?.FinishedAt, pause })
+        // Asked read-only (#2075): a Planned holder the start gate holds now is waiting, not neglected; the bound counts from when the gate last held it.
+        var gateKey = $"{flight.Code} {holding.Since.UtcTicks}";
+        StartHeld? gateHeld = holder is { State: LegState.Planned } && legs is not null ? legs.StartGateHolds(flight, holder) : null;
+        if (gateHeld is not null)
+        {
+            _gateHeldAt[gateKey] = now;
+        }
+        DateTimeOffset? gateSeen = _gateHeldAt.TryGetValue(gateKey, out var seen) ? seen : null;
+        foreach (var at in new[] { flight.AdmittedAt, flight.ReleasedAt, flight.OffHoldAt, leg?.FinishedAt, flight.Review?.FinishedAt, pause, gateSeen })
         {
             if (at is { } t && t > since)
             {
@@ -1244,6 +1299,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             { State: LegState.Flying } => $"its {holder.Name} leg is flying",
             { State: LegState.Planned } when pause is { } until && now < until => $"its {holder.Name} leg waits for GitHub's pause to end",
             { State: LegState.Planned, Queued: { } queued } => $"its {holder.Name} leg is next, {AdmissionReasons.Short(queued)}",
+            { State: LegState.Planned } when gateHeld is not null => $"its {holder.Name} leg waits for the start gate: {gateHeld.Say}",
             _ when flight.Review is { State: ReviewState.Reviewing } => "its review is running",
             _ when legs?.Starting(flight.Code) == true => "a start is out",
             _ when flight.Queued is { } waits => $"the flight waits in admission: {waits}",
