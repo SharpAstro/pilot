@@ -397,6 +397,82 @@ public sealed class StartGateTests : IDisposable
         _gate.Check(90).ShouldBeNull();
     }
 
+    // five-hour-pace off (the owner, 2026-12-21): the window's pace holds nothing, neither as a projection nor blind; the plain limit still holds.
+    private StartGate PaceOff(DateTimeOffset? startedAt = null) => new(_state, _time) { Pace = () => false, StartedAt = startedAt };
+
+    [Fact]
+    public void WithThePaceOffAClimbHeadingPastTheLimitHoldsNothing()
+    {
+        Climb(86);
+
+        _gate.Check(90).ShouldNotBeNull().Projected.ShouldBeTrue();
+        PaceOff().Check(90).ShouldBeNull();
+    }
+
+    [Fact]
+    public void WithThePaceOffANodeJustStartedNearTheLimitHoldsNothingBlind()
+    {
+        Reading(78, _time.GetUtcNow() + TimeSpan.FromHours(2));
+
+        Blind().Check(90).ShouldNotBeNull().Blind.ShouldBeTrue();
+        PaceOff(_time.GetUtcNow()).Check(90).ShouldBeNull();
+    }
+
+    [Fact]
+    public void WithThePaceOffAWindowSpentToTheLimitStillHolds()
+    {
+        var resets = Climb(91);
+
+        var held = PaceOff().Check(90).ShouldNotBeNull();
+        held.Projected.ShouldBeFalse();
+        held.Resets.ShouldBe(resets);
+        held.Say.ShouldBe($"the 5-hour window is 91 % spent (the limit is 90 %); it goes on after {resets.ToLocalTime():HH:mm}");
+    }
+
+    [Fact]
+    public void ThePaceIsReadAtEachCheckSoAChangeOfTheSettingIsInForceAtOnce()
+    {
+        Climb(86);
+        var pace = true;
+        var gate = new StartGate(_state, _time) { Pace = () => pace };
+
+        gate.Check(90).ShouldNotBeNull();
+        pace = false;
+        gate.Check(90).ShouldBeNull();
+        pace = true;
+        gate.Check(90).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void WithThePaceOffTheSnapshotSaysNoHold()
+    {
+        Climb(86);
+
+        _gate.CurrentHold().ShouldNotBeNull().Projected.ShouldBe(true);
+        PaceOff().CurrentHold().ShouldBeNull();
+    }
+
+    [Fact]
+    public void FiveHourPaceIsOnUnlessSetOffTakesOnOrOffAndKeepsItInTheFile()
+    {
+        NodeSettings.Keys.ShouldContain(NodeSettings.FiveHourPaceKey);
+        NodeSettings.FiveHourPaceDefault.ShouldBeTrue();
+        new NodeSettings().FiveHourPace.ShouldBeNull();
+        new RoleModels(new NodeSettings()).FiveHourPace.ShouldBeTrue();
+
+        var off = NodeSettings.With(new NodeSettings(), NodeSettings.FiveHourPaceKey, ["off"]).Settings.ShouldNotBeNull();
+        off.FiveHourPace.ShouldBe(false);
+        new RoleModels(off).FiveHourPace.ShouldBeFalse();
+        NodeSettings.With(new NodeSettings(), NodeSettings.FiveHourPaceKey, ["on"]).Settings.ShouldNotBeNull().FiveHourPace.ShouldBe(true);
+        NodeSettings.With(off, NodeSettings.FiveHourPaceKey, ["default"]).Settings.ShouldNotBeNull().FiveHourPace.ShouldBeNull();
+        NodeSettings.With(new NodeSettings(), NodeSettings.FiveHourPaceKey, ["maybe"]).Error.ShouldBe("five-hour-pace takes on or off");
+
+        Directory.CreateDirectory(_data);
+        var file = Path.Combine(_data, "settings.json");
+        off.Write(file);
+        NodeSettings.Read(file).FiveHourPace.ShouldBe(false);
+    }
+
     // A gate whose node started now: it has no pace of the window until its readings span RateNeedsSpan.
     private StartGate Blind() => new(_state, _time) { StartedAt = _time.GetUtcNow() };
 

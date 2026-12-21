@@ -333,7 +333,7 @@ public static partial class NodeApp
             var gate = new StartGate(services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>())
             {
                 Outage = services.GetRequiredService<TurnOutage>(), Reboot = services.GetRequiredService<RebootHold>(),
-                StatusLimit = services.GetRequiredService<RoleModels>().StartLimit,
+                StatusLimit = services.GetRequiredService<RoleModels>().StartLimit, Pace = () => services.GetRequiredService<RoleModels>().FiveHourPace,
                 Machine = options.Machine, StartedAt = services.GetRequiredService<TimeProvider>().GetUtcNow(), PeerAccounts = () => services.GetRequiredService<AdmissionGate>().Fleet.Cached.Peers.Select(p => (p.Name, p.Load.Usage?.Account?.Email)), // StartedAt: the TimeProvider's now as the gate is built, which is as the node starts its sweeps
             };
             services.GetRequiredService<NodeState>().HoldSource = gate.CurrentHold;

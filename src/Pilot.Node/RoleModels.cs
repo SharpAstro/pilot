@@ -340,6 +340,18 @@ public sealed partial class RoleModels
         }
     }
 
+    /// <summary>Whether the 5-hour window's pace holds a start (<see cref="NodeSettings.FiveHourPaceKey"/>): <see cref="NodeSettings.FiveHourPaceDefault"/> unless set.</summary>
+    public bool FiveHourPace
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _settings.FiveHourPace ?? NodeSettings.FiveHourPaceDefault;
+            }
+        }
+    }
+
     /// <summary>Whether <paramref name="repo"/> is a priority repo (<see cref="NodeSettings.PriorityReposKey"/>): its reviews are never lightened below standard.</summary>
     public bool IsPriority(string repo)
     {
