@@ -11,6 +11,20 @@ namespace Pilot.Node.Flights;
 /// </summary>
 public sealed partial class LegCommander
 {
+    // The limit, week pace and model a leg's start asks the gate with: one place, so the sweep's start and the read-only look agree (#2075).
+    private (double Limit, double? Pace, string? Model) LegStartGateArguments(FlightRow flight, LegRow leg) =>
+        (Models.StartLimitFor(flight.Repo), Models.WeekPaceFor(flight.Repo), Models.WorkerFor(leg.Model, leg.Effort, leg.GoArounds + 1).Model);
+
+    /// <summary>
+    /// Why the start gate holds this leg's start right now, asked read-only (<see cref="StartGate.WouldHold"/>: no card, no said line, no outage
+    /// probe spent); null when it would go ahead (#2075).
+    /// </summary>
+    public StartHeld? StartGateHolds(FlightRow flight, LegRow leg)
+    {
+        var (limit, pace, model) = LegStartGateArguments(flight, leg);
+        return Gate.WouldHold(limit, pace, model);
+    }
+
     private async Task StartAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         var (flight, leg) = LegOf(command.Target);
@@ -30,7 +44,8 @@ public sealed partial class LegCommander
         Gate.RingWeek(Models.WeekLimit);
         if (!IsPersonsStart(flight, command))
         {
-            if (Gate.HoldBecause($"{Verbs.StartLeg} {Verbs.LegTarget(flight.Code, leg.Name)}", Models.StartLimitFor(flight.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(flight.Code), $"{flight.Code} waits to start {leg.Name}", Models.WeekPaceFor(flight.Repo), Models.WorkerFor(leg.Model, leg.Effort, leg.GoArounds + 1).Model) is { } held)
+            var (limit, pace, model) = LegStartGateArguments(flight, leg);
+            if (Gate.HoldBecause($"{Verbs.StartLeg} {Verbs.LegTarget(flight.Code, leg.Name)}", limit, Models.WeekLimit, NextStepKind, Verbs.FlightTarget(flight.Code), $"{flight.Code} waits to start {leg.Name}", pace, model) is { } held)
             {
                 throw new FlightException($"{Gate.HeldAnswer(held)}; the node starts {flight.Code}/{leg.Name} by itself once the gate lets it");
             }
@@ -432,8 +447,9 @@ public sealed partial class LegCommander
         {
             // Held by a spent 5-hour window, the leg stays planned and validated: the sweep starts its worker once it resets.
             StartHeld? heldBy = null;
+            var (startLimit, startPace, startModel) = LegStartGateArguments(flight, leg);
             if (flight.State == FlightState.Flying
-                && (heldBy = Gate.HoldBecause($"{Verbs.StartLeg} {target}", Models.StartLimitFor(flight.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(flight.Code), $"{flight.Code} waits to start {leg.Name}", Models.WeekPaceFor(flight.Repo), Models.WorkerFor(leg.Model, leg.Effort, leg.GoArounds + 1).Model)) is null
+                && (heldBy = Gate.HoldBecause($"{Verbs.StartLeg} {target}", startLimit, Models.WeekLimit, NextStepKind, Verbs.FlightTarget(flight.Code), $"{flight.Code} waits to start {leg.Name}", startPace, startModel)) is null
                 && state.Legs(flight.Code).All(l => l.State != LegState.Flying))
             {
                 StartWorker(flight, done, state.Legs(flight.Code));
