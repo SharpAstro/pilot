@@ -118,13 +118,8 @@ public static class ProcessStall
 
     private static long _starts;
 
-    private static int _assemblies = CountAndHook();
-
-    private static int CountAndHook()
-    {
-        AppDomain.CurrentDomain.AssemblyLoad += static (_, _) => Interlocked.Increment(ref _assemblies);
-        return AppDomain.CurrentDomain.GetAssemblies().Length;
-    }
+    /// <summary>Assemblies loaded so far, read from the runtime each time: a hooked counter seeded from a count could lose or double-count a load that happened between the two.</summary>
+    private static int CountAssemblies() => AppDomain.CurrentDomain.GetAssemblies().Length;
 
     /// <summary>Counts one child process begun; the tests' process-start hook calls it before each start.</summary>
     public static void NoteStart() => Interlocked.Increment(ref _starts);
@@ -133,7 +128,7 @@ public static class ProcessStall
     public static StallRuntime ReadRuntime() => new(ThreadPool.ThreadCount, ThreadPool.PendingWorkItemCount, GC.GetTotalPauseDuration(),
         Environment.CpuUsage.TotalTime, Monitor.LockContentionCount, ThreadPool.CompletedWorkItemCount, Interlocked.Read(ref _starts),
         StallIo.ReadProcess(), StallIo.ReadDisk(Now()),
-        System.Runtime.JitInfo.GetCompiledMethodCount(), System.Runtime.JitInfo.GetCompilationTime(), Volatile.Read(ref _assemblies));
+        System.Runtime.JitInfo.GetCompiledMethodCount(), System.Runtime.JitInfo.GetCompilationTime(), CountAssemblies());
 
     /// <summary>Queues <paramref name="work"/> on the global pool queue, as a test's own tasks would be.</summary>
     public static void QueueToPool(Action work) => ThreadPool.UnsafeQueueUserWorkItem(static a => a(), work, preferLocal: false);

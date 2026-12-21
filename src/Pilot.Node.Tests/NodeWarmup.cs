@@ -19,11 +19,10 @@ namespace Pilot.Node.Tests;
 /// not the test's, so it is paid here once, outside every test, and printed as one <c>node warm-up:</c> line on stderr.
 /// </para>
 /// <para>
-/// Order: xunit.v3 initialises an assembly fixture when the first test that needs it is about to run, and in this assembly every test
-/// class that asks for it (NodeWarmupTests) gets it before its own construction; for the other classes the fixture is created at the
-/// start of the assembly's run by the runner, ahead of any <see cref="Xunit.v3.BeforeAfterTestAttribute.Before"/> of a test. A test
-/// proves the order for its own window (NodeWarmupTests). The warm-up starts no real process: one harness node, whose fakes answer
-/// everything, one command over its socket, one PR look.
+/// Order: xunit.v3 builds an assembly fixture once, before the first test of the assembly that is about to run, and not at the first
+/// test that asks for it. So it has finished before any test's own window opens, whichever class that test is in (NodeWarmupTests
+/// gets it as a constructor argument and so also sees its result). A test proves the order for its own window (NodeWarmupTests).
+/// The warm-up starts no real process: one harness node, whose fakes answer everything, one command over its socket, one PR look.
 /// </para>
 /// A failure is written to stderr and swallowed: the tests then run as before and pay the cold start themselves.
 /// </summary>
@@ -56,7 +55,12 @@ public sealed class NodeWarmup : IAsyncLifetime
             {
                 var set = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Who = "gui", Args = ["no-auto-merge-repos", "tianwen"] }, ct);
                 Mark("command");
-                _ = set;
+                if (!(set.Success && set.Response is { Ok: true }))
+                {
+                    // A refused command would leave the command path cold; say so as a failure instead of a quiet success.
+                    throw new InvalidOperationException($"the warm-up command was refused: {set.Response?.Error ?? set.Error}");
+                }
+
                 await node.App.Services.GetRequiredService<PrChecks>().LookAsync(ct);
                 Mark("PR look");
             }
@@ -87,6 +91,9 @@ public sealed class NodeWarmup : IAsyncLifetime
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
+    /// <summary>A warm-up longer than this is itself a finding: it says so on its line, so a slow runner shows in the log and not only in a test's window.</summary>
+    public static readonly TimeSpan SlowAfter = TimeSpan.FromSeconds(10);
+
     /// <summary>The process's work between two readings, as leg 1's slow-test message gives it.</summary>
     internal static WarmupReadings Readings(StallSample start, StallSample end) => new(
         end.At - start.At,
@@ -101,7 +108,8 @@ public sealed class NodeWarmup : IAsyncLifetime
         var inv = CultureInfo.InvariantCulture;
         var parts = string.Join(", ", phases.Select(p => $"{p.Name} {p.Took.TotalSeconds.ToString("F1", inv)} s"));
         var cores = r.Window > TimeSpan.Zero ? r.Cpu.TotalSeconds / r.Window.TotalSeconds : 0;
-        return $"node warm-up: {r.Window.TotalSeconds.ToString("F1", inv)} s ({parts}); process CPU {r.Cpu.TotalSeconds.ToString("F1", inv)} s ({cores.ToString("F2", inv)} cores), "
+        var slow = r.Window > SlowAfter ? $" SLOW (over {SlowAfter.TotalSeconds.ToString("F0", inv)} s, the runner or the node start is slower than usual)" : "";
+        return $"node warm-up: {r.Window.TotalSeconds.ToString("F1", inv)} s{slow} ({parts}); process CPU {r.Cpu.TotalSeconds.ToString("F1", inv)} s ({cores.ToString("F2", inv)} cores), "
             + $"JIT {r.JitMethods.ToString("N0", inv)} methods in {r.JitTime.TotalSeconds.ToString("F1", inv)} s, {r.Assemblies.ToString("N0", inv)} assemblies loaded";
     }
 }

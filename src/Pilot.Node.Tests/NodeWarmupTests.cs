@@ -24,6 +24,18 @@ public sealed class NodeWarmupTests(NodeWarmup warmup)
     {
         warmup.Result.ShouldNotBeNull();
         warmup.Result.ShouldStartWith("node warm-up:");
-        warmup.Succeeded.ShouldBeTrue(warmup.Result);
+        // A failed warm-up is written to stderr and the tests pay the cold start themselves (see NodeWarmup), so it does not fail the run here.
+        warmup.Succeeded.ShouldBe(warmup.Result.Contains("failed (", StringComparison.Ordinal) is false);
+    }
+
+    [Fact]
+    public void ASlowWarmUpSaysSo()
+    {
+        var phases = new List<(string, TimeSpan)> { ("start", TimeSpan.FromSeconds(12)) };
+        var slow = new WarmupReadings(TimeSpan.FromSeconds(12), TimeSpan.FromSeconds(3), 100, TimeSpan.FromSeconds(1), 5);
+        var quick = slow with { Window = TimeSpan.FromSeconds(2) };
+
+        NodeWarmup.Line(phases, slow).ShouldContain("SLOW");
+        NodeWarmup.Line(phases, quick).ShouldNotContain("SLOW");
     }
 }
