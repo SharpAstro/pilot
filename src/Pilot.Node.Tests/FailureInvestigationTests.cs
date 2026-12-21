@@ -162,7 +162,7 @@ public sealed class FailureInvestigationTests
         _flights.ShouldHaveSingleItem();
         var comment = _github.IssueComments.ShouldHaveSingleItem();
         comment.Body.ShouldContain("tianwen#74 (TIA74)");
-        comment.Body.ShouldContain("force-cancelled");
+        comment.Body.ShouldContain("was cancelled while its step");
         comment.Body.ShouldNotContain("Assertion message");
     }
 

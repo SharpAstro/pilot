@@ -157,7 +157,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
     private async Task<FailureLook> LookAsync(FailureSite site, long runId, string? runUrl, string[] jobs, string log, string? workflow, Func<Task<string[]>> changedFiles, CancellationToken cancellationToken,
         IReadOnlyList<ForceCancelledJob>? forceCancelled = null)
     {
-        var look = await LookAtTestsAsync(site, runId, runUrl, jobs, log, workflow, changedFiles, cancellationToken);
+        var look = await LookAtTestsAsync(site, runId, runUrl, jobs, log, workflow, changedFiles, cancellationToken, forceCancelled is { Count: > 0 });
         if (forceCancelled is not { Count: > 0 })
         {
             return look;
@@ -197,7 +197,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         return $"Run {runId}{(runUrl is { Length: > 0 } ? $" ({runUrl})" : "")}: the job {job.Name} was cancelled while its step \"{job.Step}\" was still running, started {started}, cancelled {ended}{after}. Its step and job timeouts did not act and GitHub kept no log.";
     }
 
-    private async Task<FailureLook> LookAtTestsAsync(FailureSite site, long runId, string? runUrl, string[] jobs, string log, string? workflow, Func<Task<string[]>> changedFiles, CancellationToken cancellationToken)
+    private async Task<FailureLook> LookAtTestsAsync(FailureSite site, long runId, string? runUrl, string[] jobs, string log, string? workflow, Func<Task<string[]>> changedFiles, CancellationToken cancellationToken, bool ciFault = false)
     {
         var tests = FailureSignature.Tests(log);
         var found = new List<Found>();
@@ -217,6 +217,11 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             // passing test's "Error output" heading was filed as another's failure, and the base's run misread the same way stood as proof).
             if (!FailureSignature.NamesAFailure(log))
             {
+                if (ciFault)
+                {
+                    // The run's one fault is a force-cancelled job, filed as a CI fault: its gate's exit line names nothing more.
+                    return FailureLook.Nothing;
+                }
                 await Error.WriteLineAsync($"failures: {site.Name}{(site.Pr is { } pr ? $" #{pr}" : "")}: the failed run's log names no failed test and no error past a step's exit code, so it could not be read and nothing was filed as not the PR's");
                 return FailureLook.Nothing;
             }
