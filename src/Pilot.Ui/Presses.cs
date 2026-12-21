@@ -134,6 +134,7 @@ internal sealed class Presses
         {
             return null;
         }
+        // Accepted: a press on another button of the row drops the first one's wait (the shared _pending dims the whole row meanwhile anyway).
         ImmutableInterlocked.TryRemove(ref _waits, key, out _);
         NoteRefused(key, null);
         ImmutableInterlocked.TryRemove(ref _marks, key, out _);
@@ -179,8 +180,32 @@ internal sealed class Presses
             // Armed before the outcome redraw, so whoever waits on that redraw (a page test's gate) finds the lapse timer in place.
             ArmLapse(key, mark, 0);
         }
+        if (changed is not null && refused is null && stateAtPress is not null && TakenFor > TimeSpan.Zero)
+        {
+            ArmTakenLapse(key);
+        }
         changed?.Invoke();
         return refused;
+    }
+
+    // The wait's label depends on TakenFor ending, so one more redraw comes then: a lost read cannot leave the working words up until something else draws.
+    private void ArmTakenLapse(string key)
+    {
+        var self = new System.Runtime.CompilerServices.StrongBox<ITimer>();
+        var timer = Time.CreateTimer(_ =>
+        {
+            var mine = self.Value;
+            ImmutableInterlocked.Update(ref _lapses, d => d.TryGetValue(key + "#taken", out var held) && ReferenceEquals(held, mine) ? d.Remove(key + "#taken") : d);
+            mine?.Dispose();
+            Changed?.Invoke();
+        }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        self.Value = timer;
+        ImmutableInterlocked.AddOrUpdate(ref _lapses, key + "#taken", timer, (_, old) =>
+        {
+            old.Dispose();
+            return timer;
+        });
+        timer.Change(TakenFor + TimeSpan.FromMilliseconds(1), Timeout.InfiniteTimeSpan);
     }
 
     // A timer that fires before MarkOf says the window ended (the timer queue ticks coarsely against the timestamp, #1778) waits out the rest
@@ -292,6 +317,19 @@ internal sealed class Presses
             ClearTaken(key);
         }
         return MarkOf(key) is { } mark && mark.Hit == hit && mark.Refused ? Mark(true) : idle();
+    }
+
+    /// <summary>
+    /// Drops the taken wait of <paramref name="key"/> unless its button is one of <paramref name="drawn"/> (the hits just built for it, none when the
+    /// row or band is gone). A wait whose button vanished with its outcome would otherwise sit until <see cref="TakenFor"/> and capture the next,
+    /// unrelated button that has the same hit and state (a new reboot request after a cancelled one). A press with the node now is left alone.
+    /// </summary>
+    public void KeepWaitFor(string key, params string[] drawn)
+    {
+        if (PendingOf(key) is null && Volatile.Read(ref _waits).TryGetValue(key, out var wait) && Array.IndexOf(drawn, wait.Hit) < 0)
+        {
+            ClearTaken(key);
+        }
     }
 
     /// <summary>

@@ -950,7 +950,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         Sorted(ListColumn.Fixed("Rings", RingsWidth, RingsMin), descendingFirst: true),
         // The buttons take what the other columns leave, never less than ButtonsWidth: since DIR.Lib 11.134 a button's label ends in an ellipsis at its
         // room instead of running over the button's edge, and in pilot-tui (8 units a column) a one-row button keeps a cell of padding and a cell of
-        // ring each side, so "Take out of maintenance" needs 27 columns and its working words ("Taking out of maintenance…") 32, where ButtonsWidth is 22. A fixed column left that
+        // ring each side, so "Take out of maintenance" needs 27 columns and its working words ("Taking out of maintenance…", 26 characters) 30, where ButtonsWidth is 22. A fixed column left that
         // room empty past the table's end; a page too narrow for the table still narrows the column to ButtonsMin, the whole label on hover.
         ListColumn.Star("", ButtonsWidth, ButtonsMin),
     ];
@@ -1057,6 +1057,26 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                     pressed => CardsView<TSurface>.Dead(pressed ? "Preparing to reboot…" : "Prepare to reboot"), RebootState(line)));
             }
         }
+        // A wait whose button is not among the ones just built (its outcome removed it: the request gone, the node connected or forgotten) goes now, so
+        // it cannot capture a later button with the same hit and state inside TakenFor.
+        var built = new List<string>();
+        if (!line.CanCommand && OnConnect is not null)
+        {
+            built.Add($"fleet:{line.Where}:connect");
+        }
+        if (line.CanForget && OnForget is not null)
+        {
+            built.Add($"fleet:{line.Where}:forget");
+        }
+        if (line.CanSetMaintenance && OnMaintenance is not null)
+        {
+            built.Add($"fleet:{line.Where}:maintenance");
+        }
+        if (line.CanReboot && OnReboot is not null)
+        {
+            built.Add(line.Reboot is { } asked ? $"fleet:{line.Where}:reboot-" + RebootBand.VerbOf(asked) : $"fleet:{line.Where}:reboot-request");
+        }
+        Presses.KeepWaitFor(line.Where, [.. built]);
         var reached = line.WhereWords;
         var where = line.Here ? $"{reached} · this window" : line.CanCommand ? reached : line.ConnectAgain is { } again ? $"{reached} · {again}" : $"{reached} · watch only";
         // A node over SSH says its forward on hover, the one place the loopback address shows.

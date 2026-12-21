@@ -307,6 +307,54 @@ public sealed class RebootBandTests
         CellWords(Arranged()).ShouldNotContain("Resuming sessions…");
     }
 
+    [Fact]
+    public async Task ARowsCancelWaitDoesNotCaptureTheNextRequest()
+    {
+        using var vessel = new RgbaImageRenderer(1, 1);
+        var fleet = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)).Fleet;
+        var clock = new FakeClock();
+        fleet.Presses.Time = clock;
+        var node = new LateNode();
+        fleet.OnReboot = (line, verb) => node.Ask($"{verb} {line.Where}");
+        var screen = new FleetScreen([FleetLine.From("node.sock", here: true, canCommand: true, null, Summary(Phased(RebootRow.Preparing)))], At);
+        ImmutableArray<Layout.ArrangedNode<int>> Arranged() => Layout.Engine.Arrange(fleet.Tree(screen), new Rect<int>(0, 0, 300, 200), CellMeasureContext.PixelAuthored);
+        bool Has() => Arranged().Any(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == "fleet:node.sock:reboot-cancel");
+
+        var pill = Arranged().First(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == "fleet:node.sock:reboot-cancel");
+        CellLayout.HitTest(Arranged(), pill.Bounds.X + 1, pill.Bounds.Y);
+        node.Answer(null);
+        await Until(() => fleet.Presses.PendingOf("node.sock") is null);
+        CellWords(Arranged()).ShouldContain("Cancelling reboot…");
+
+        screen = new FleetScreen([FleetLine.From("node.sock", here: true, canCommand: true, null, Summary())], At);
+        CellWords(Arranged()).ShouldContain("Prepare to reboot");
+        clock.Advance(TimeSpan.FromSeconds(5));
+        screen = new FleetScreen([FleetLine.From("node.sock", here: true, canCommand: true, null, Summary(Phased(RebootRow.Preparing)))], At);
+        Has().ShouldBeTrue();
+        CellWords(Arranged()).ShouldNotContain("Cancelling reboot…");
+    }
+
+    /// <summary>A cancelled request's wait goes with its band: a new request in the same phase gets the idle Cancel reboot, not a dead one.</summary>
+    [Fact]
+    public async Task ACancelWaitDoesNotCaptureTheNextRequestOnTheBand()
+    {
+        using var renderer = new RgbaImageRenderer(900, 800);
+        var clock = new FakeClock();
+        var presses = new Presses { Time = clock };
+        const string hit = "home:reboot:cancel";
+        bool HasHit(RebootRow row) => Arrange(Page(row, Palette.Standard, 900, presses), renderer, 900).Any(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == hit);
+
+        HasHit(Phased(RebootRow.Preparing)).ShouldBeTrue();
+        await presses.PressAsync(RebootBand.PressKey, hit, _ => Task.FromResult<string?>(null), TestContext.Current.CancellationToken, stateAtPress: "reboot:" + RebootRow.Preparing);
+        // The row loses its request: the page draws no band.
+        RebootBand.Gone(presses, "home:");
+        clock.Advance(TimeSpan.FromSeconds(5));
+        var words = Texts(Arrange(Page(Phased(RebootRow.Preparing), Palette.Standard, 900, presses), renderer, 900)).Select(t => t.Text).ToList();
+        words.ShouldContain("Cancel reboot");
+        words.ShouldNotContain("Cancelling reboot…");
+        HasHit(Phased(RebootRow.Preparing)).ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData(RebootRow.Preparing, "home:reboot:cancel", "Cancel reboot", "Cancelling reboot…")]
     [InlineData(RebootRow.Rebooted, "home:reboot:done", "Resume sessions", "Resuming sessions…")]
