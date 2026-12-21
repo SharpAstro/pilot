@@ -62,7 +62,7 @@ public sealed class RepoSetupTests
         await Task.Yield();
         second.IsCompleted.ShouldBeFalse();
         held.SetResult();
-        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
         _github.FieldsCreated.ShouldBe(1);
         _github.LabelsEnsured.Count.ShouldBe(5);
