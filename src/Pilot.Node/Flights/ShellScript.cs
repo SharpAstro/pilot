@@ -112,8 +112,10 @@ public sealed partial class ShellScript : IDisposable
             return new WindowsLine(line, null, ShellName(null));
         }
         var path = (resolve ? GitBash.Resolve() : gitBash) ?? throw new InvalidOperationException(GitBash.NotFound);
-        var folder = Path.GetDirectoryName(path);
-        var pathLine = string.IsNullOrEmpty(folder) ? "" : $"$env:PATH = {PwshQuote(folder)} + [System.IO.Path]::PathSeparator + $env:PATH\n";
+        // Cut at the last \ or / on any host: Path.GetDirectoryName splits only on / on Linux, where a test hands a Windows path.
+        var cut = Math.Max(path.LastIndexOf('\\'), path.LastIndexOf('/'));
+        var folder = cut > 0 ? path[..cut] : null;
+        var pathLine = folder is null ? "" : $"$env:PATH = {PwshQuote(folder)} + [System.IO.Path]::PathSeparator + $env:PATH\n";
         var ps = $"{pathLine}& {PwshQuote(path)} {PwshQuote(Path.ChangeExtension(ps1, ".sh"))}";
         return new WindowsLine(ps, ShText(line), ShellName(path));
     }
