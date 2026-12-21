@@ -71,29 +71,98 @@ public sealed class GitBashTests
     [InlineData("pwsh -c 'bash -c x'", false)]
     public void OnlyALineHeadedByBashOrShNeedsGitBash(string line, bool needs) => GitBash.NeedsGitBash(line).ShouldBe(needs);
 
+    private static readonly string Ps1 = Path.Combine(Path.GetTempPath(), "fake-jobs", "j1.ps1");
+
     [Fact]
-    public void TheHeadIsRewrittenToACallOfGitBashAndTheRestIsLeftAsItIs()
+    public void TheScriptLineRunsGitBashOnTheShFileAndHoldsNoneOfTheBashText()
     {
-        GitBash.Rewrite("bash -c 'echo hi'", @"C:\Program Files\Git\bin\bash.exe").ShouldBe(@"& 'C:\Program Files\Git\bin\bash.exe' -c 'echo hi'");
-        GitBash.Rewrite("sh.exe -lc 'a && b'", "/g/bash.exe").ShouldBe("& '/g/bash.exe' -lc 'a && b'");
-        GitBash.Rewrite("dotnet test", "/g/bash.exe").ShouldBe("dotnet test");
+        var windows = ShellScript.Windows("bash -c 'echo hi'", Ps1, GitBashExe);
+
+        windows.Line.ShouldContain($"& '{GitBashExe}' '{Path.ChangeExtension(Ps1, ".sh")}'");
+        windows.Line.ShouldNotContain("echo hi");
+        windows.ShText.ShouldBe("bash -c 'echo hi'\n");
+        windows.Shell.ShouldBe($"git-bash {GitBashExe}");
+        ShellScript.Body(windows.Line).ShouldContain("\nif ($?) { exit 0 }");
     }
 
     [Fact]
-    public void TheScriptLineHoldsTheGitBashPathNotTheBareName()
+    public void TheShHoldsTheLineByteForByteQuotingAndAllCrlfAsLfWithNoBom()
     {
-        var script = ShellScript.Body(ShellScript.Prepared("bash -c 'echo hi'", GitBashExe));
+        var quoting = "bash -c 'echo it'\\''s' && echo '\"'\"'x'\"'\"''";
+        var long_ = "bash -c '" + new string('x', 9000) + "'";
+        var dir = Path.Combine(Path.GetTempPath(), "gb-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var ps1 = Path.Combine(dir, "j.ps1");
+            ShellScript.WriteSh(ps1, ShellScript.Windows(quoting, ps1, GitBashExe).ShText).ShouldBe(Path.Combine(dir, "j.sh"));
+            File.ReadAllText(Path.Combine(dir, "j.sh")).ShouldBe(quoting + "\n");
+            ShellScript.WriteSh(ps1, ShellScript.Windows(long_, ps1, GitBashExe).ShText);
+            File.ReadAllText(Path.Combine(dir, "j.sh")).ShouldBe(long_ + "\n");
+            ShellScript.WriteSh(ps1, ShellScript.Windows("bash -c 'a\r\nb'\r\n", ps1, GitBashExe).ShText);
+            var bytes = File.ReadAllBytes(Path.Combine(dir, "j.sh"));
+            bytes.Take(3).ShouldNotBe([(byte)0xEF, (byte)0xBB, (byte)0xBF]);
+            System.Text.Encoding.UTF8.GetString(bytes).ShouldBe("bash -c 'a\nb'\n");
+            ShellScript.Windows(long_, ps1, GitBashExe).Line.Length.ShouldBeLessThan(500);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 
-        script.ShouldStartWith($"& '{GitBashExe}' -c 'echo hi'\n");
+    [Fact]
+    public void TheScriptPutsTheResolvedBashsOwnFolderFirstOnPath()
+    {
+        var usrBin = @"C:\Program Files\Git\usr\bin\bash.exe";
+
+        var line = ShellScript.Windows("sh -c 'uname -s'", Ps1, usrBin).Line;
+
+        line.ShouldStartWith(@"$env:PATH = 'C:\Program Files\Git\usr\bin' + [System.IO.Path]::PathSeparator + $env:PATH");
+        line.ShouldContain($"& '{usrBin}'");
+    }
+
+    [Fact]
+    public void APwshLineWritesNoShFile()
+    {
+        var windows = ShellScript.Windows("dotnet test", Ps1, null);
+
+        (windows.Line, windows.ShText, windows.Shell).ShouldBe(("dotnet test", null, "pwsh"));
+        ShellScript.WriteSh(Ps1, windows.ShText).ShouldBeNull();
+    }
+
+    [Fact]
+    public void TheShFilesAreDeletedWithTheirPs1()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "gb-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var ps1 = Path.Combine(dir, "j.ps1");
+            string[] files = [ps1, Path.Combine(dir, "j.run.ps1"), Path.Combine(dir, "j.cond.ps1"), Path.Combine(dir, "j.sh"), Path.Combine(dir, "j.cond.sh")];
+            foreach (var file in files)
+            {
+                File.WriteAllText(file, "x");
+            }
+
+            DetachedShell.DeleteScripts(ps1);
+
+            files.Where(File.Exists).ShouldBeEmpty();
+            DetachedShell.WindowsWrapper(ps1, files[1], "e", condition: files[2]).ShouldContain($"'{files[3]}', '{files[2]}', '{files[4]}'");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Fact]
     public void ALineThatNeedsGitBashWhereThereIsNoneFailsWithWhy()
     {
-        var ex = Should.Throw<InvalidOperationException>(() => ShellScript.Prepared("bash -c 'echo hi'", null));
+        var ex = Should.Throw<InvalidOperationException>(() => ShellScript.Windows("bash -c 'echo hi'", Ps1, null));
 
         ex.Message.ShouldBe(GitBash.NotFound);
-        ShellScript.Prepared("dotnet test", null).ShouldBe("dotnet test");
+        ShellScript.Windows("dotnet test", Ps1, null).Line.ShouldBe("dotnet test");
     }
 
     [Fact]
@@ -120,13 +189,21 @@ public sealed class GitBashTests
         Directory.CreateDirectory(dir);
         try
         {
+            string checkSh;
             using (var check = ShellScript.For("bash -c 'echo hi'", dir))
             {
-                File.ReadAllText(check.Script.ShouldNotBeNull()).ShouldContain($"& '{gitBash}' -c 'echo hi'");
+                checkSh = Path.ChangeExtension(check.Script.ShouldNotBeNull(), ".sh");
+                File.ReadAllText(check.Script).ShouldContain($"& '{gitBash}' '{checkSh}'");
+                File.ReadAllText(checkSh).ShouldBe("bash -c 'echo hi'\n");
             }
+            File.Exists(checkSh).ShouldBeFalse();
             var log = Path.Combine(dir, "j.log");
-            using var job = DetachedShell.For("j1", "bash -c 'echo hi'", dir, log, log + ".exit");
-            File.ReadAllText(job.Script.ShouldNotBeNull()).ShouldContain($"& '{gitBash}' -c 'echo hi'");
+            var job = DetachedShell.For("j1", "bash -c 'echo hi'", dir, log, log + ".exit");
+            var jobSh = Path.ChangeExtension(job.Script.ShouldNotBeNull(), ".sh");
+            File.ReadAllText(job.Script).ShouldContain($"& '{gitBash}' '{jobSh}'");
+            File.ReadAllText(jobSh).ShouldBe("bash -c 'echo hi'\n");
+            job.Dispose();
+            File.Exists(jobSh).ShouldBeFalse();
             gitBash.ShouldNotContain("System32", Case.Insensitive);
         }
         finally
@@ -156,5 +233,55 @@ public sealed class GitBashJobTests : JobTestsBase
         (job.State, job.ExitCode).ShouldBe((Pilot.Contracts.JobState.Succeeded, 0), log);
         (log.Contains("MINGW", StringComparison.Ordinal) || log.Contains("MSYS", StringComparison.Ordinal)).ShouldBeTrue(log);
         log.ShouldNotContain("Linux");
+    }
+
+    private static bool CannotRunBash => OperatingSystem.IsWindows() && GitBash.Resolve() is null;
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ABashLineOver8186CharactersUsingEscapedQuotesRunsWholeWithItsExitCode()
+    {
+        if (CannotRunBash)
+        {
+            return;
+        }
+        var body = new System.Text.StringBuilder("bash -c '");
+        for (var i = 0; i < 400; i++)
+        {
+            body.Append($"echo line{i} \"it'\\''s\" padding padding padding; ");
+        }
+        body.Append("echo \"it'\\''s\"; echo last-line-ran; exit 7'");
+        var line = body.ToString();
+        line.Length.ShouldBeGreaterThan(8186);
+
+        var made = Run(line);
+
+        made.Ok.ShouldBeTrue(made.Error);
+        var job = await Ended(made.Made.ShouldNotBeNull());
+        var log = ReadLog(job.LogPath);
+        log.ShouldContain("it's");
+        log.ShouldContain("last-line-ran");
+        (job.State, job.ExitCode).ShouldBe((Pilot.Contracts.JobState.Failed, 7), log);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AMultiWordBashJobKeepsAnApostrophe()
+    {
+        if (CannotRunBash)
+        {
+            return;
+        }
+        var made = _jobs.Run(new Pilot.Contracts.CommandRequest
+        {
+            Verb = Pilot.Contracts.Verbs.Run, Target = "session/a1b2c3d4", Who = "se1-tia1-parser",
+            Args = [_root, "0", "bash", "-c", "echo \"it's\""],
+        });
+
+        made.Ok.ShouldBeTrue(made.Error);
+        var job = await Ended(made.Made.ShouldNotBeNull());
+        var log = ReadLog(job.LogPath);
+        (job.State, job.ExitCode).ShouldBe((Pilot.Contracts.JobState.Succeeded, 0), log);
+        log.ShouldContain("it's");
     }
 }

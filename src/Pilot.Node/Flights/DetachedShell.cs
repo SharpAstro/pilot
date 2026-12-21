@@ -32,7 +32,7 @@ public sealed class DetachedShell : IDisposable
     /// </summary>
     public string Shell { get; }
 
-    /// <summary>The script files a Windows job runs from: deleted on <see cref="Dispose"/>, and by the wrapper when it ends.</summary>
+    /// <summary>The script files a Windows job runs from (the .ps1 first, then any .sh a bash line is written to): deleted on <see cref="Dispose"/>, and by the wrapper when it ends.</summary>
     public IReadOnlyList<string> Scripts => _files;
 
     /// <summary>The line's own script, which the row keeps (<see cref="Pilot.Contracts.JobRow.ScriptPath"/>) so a later node can delete it with its wrapper; null on Linux.</summary>
@@ -55,19 +55,29 @@ public sealed class DetachedShell : IDisposable
         var inner = Path.ChangeExtension(logPath, ".ps1");
         var outer = WrapperOf(inner);
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
-        var (line, shell) = ShellScript.Resolved(command);
+        var windows = ShellScript.Windows(command, inner);
+        var (line, shell) = (windows.Line, windows.Shell);
         // The shell is the first line of the log, written by the script before the line's own output.
         // A notice (the job's one line to its reader, see PlaneOutput.NoBuildNotice) follows it.
         var noticeLine = notice is null ? "" : $"Write-Output {Quote(notice)}\n";
         File.WriteAllText(inner, Utf8Output + "\n" + $"Write-Output {Quote(ShellScript.LogHeader(shell))}\n" + noticeLine + ShellScript.Body(line), utf8);
         var files = new List<string> { inner, outer };
+        if (ShellScript.WriteSh(inner, windows.ShText) is { } sh)
+        {
+            files.Add(sh);
+        }
         string? condition = null;
         if (loop is not null)
         {
-            // The condition is a script of its own, built as the line's is: a bash or sh head runs Git Bash, never WSL.
+            // The condition is a script of its own, built as the line's is: a bash or sh head is a .sh run by Git Bash, never WSL.
             condition = ConditionOf(inner);
-            File.WriteAllText(condition, Utf8Output + "\n" + ShellScript.Body(ShellScript.Prepared(loop.Condition)), utf8);
+            var cond = ShellScript.Windows(loop.Condition, condition);
+            File.WriteAllText(condition, Utf8Output + "\n" + ShellScript.Body(cond.Line), utf8);
             files.Add(condition);
+            if (ShellScript.WriteSh(condition, cond.ShText) is { } condSh)
+            {
+                files.Add(condSh);
+            }
         }
         File.WriteAllText(outer, WindowsWrapper(inner, outer, exitPath, extra, loop, condition), utf8);
         return new DetachedShell([.. files], shell, () => StartWindows(outer, cwd, jobId, logPath, priority));
@@ -84,7 +94,8 @@ public sealed class DetachedShell : IDisposable
     {
         if (script is not null)
         {
-            Delete([script, WrapperOf(script), ConditionOf(script)]);
+            var condition = ConditionOf(script);
+            Delete([script, WrapperOf(script), condition, ShellScript.ShOf(script), ShellScript.ShOf(condition)]);
         }
     }
 
@@ -107,7 +118,14 @@ public sealed class DetachedShell : IDisposable
     {
         var run = $"& pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {Quote(inner)}\n" +
             "$code = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 1 }\n";
-        var cleanup = condition is null ? $"{Quote(inner)}, {Quote(outer)}" : $"{Quote(inner)}, {Quote(outer)}, {Quote(condition)}";
+        // The .sh files of a bash or sh headed line and condition sit beside their .ps1; Remove-Item -Force is quiet about one that is not there.
+        var names = new List<string> { inner, outer, ShellScript.ShOf(inner) };
+        if (condition is not null)
+        {
+            names.Add(condition);
+            names.Add(ShellScript.ShOf(condition));
+        }
+        var cleanup = string.Join(", ", names.Select(Quote));
         var tail =
             $"[System.IO.File]::WriteAllText({Quote(exitPath + ".tmp")}, \"$code\")\n" +
             $"Move-Item -LiteralPath {Quote(exitPath + ".tmp")} -Destination {Quote(exitPath)} -Force\n" +

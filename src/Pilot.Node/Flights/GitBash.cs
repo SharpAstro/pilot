@@ -84,13 +84,6 @@ public static partial class GitBash
     public static bool NeedsGitBash(string line) => Head().IsMatch(line);
 
     /// <summary>
-    /// The line with its <c>bash</c> or <c>sh</c> head replaced by a pwsh call of <paramref name="gitBash"/> (<c>&amp; '&lt;path&gt;'</c>),
-    /// the rest unchanged; a line that does not start so is returned as it is.
-    /// </summary>
-    public static string Rewrite(string line, string gitBash) =>
-        Head().Replace(line, m => $"{m.Groups["lead"].Value}& '{gitBash.Replace("'", "''", StringComparison.Ordinal)}'", 1);
-
-    /// <summary>
     /// The refusal for <paramref name="line"/>, or null: only on Windows, for a line that needs Git Bash where none is found
     /// (<paramref name="gitBash"/> is what <see cref="Resolve()"/> said).
     /// </summary>

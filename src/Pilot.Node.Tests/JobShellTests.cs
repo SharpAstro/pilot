@@ -59,7 +59,7 @@ public sealed class JobShellTests : JobTestsBase
         ShellScript.ShellName(null).ShouldBe("pwsh");
         ShellScript.ShellName(@"C:\Program Files\Git\bin\bash.exe").ShouldBe(@"git-bash C:\Program Files\Git\bin\bash.exe");
         ShellScript.LogHeader("pwsh").ShouldBe("shell: pwsh");
-        ShellScript.Resolved("dotnet test").ShouldBe(("dotnet test", "pwsh"));
+        ShellScript.Windows("dotnet test", "j.ps1").ShouldBe(new ShellScript.WindowsLine("dotnet test", null, "pwsh"));
     }
 
     [Fact]
@@ -171,5 +171,39 @@ public sealed class JobShellTests : JobTestsBase
         Count(log, "ran").ShouldBe(1, log);
         log.ShouldNotContain("pilot: kept job restart");
         (job.State, job.ExitCode).ShouldBe((JobState.Failed, 1), log);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AKeptJobWhoseRestartIfIsABashLineRunsItsLineOnce()
+    {
+        if (OperatingSystem.IsWindows() && GitBash.Resolve() is null)
+        {
+            return;
+        }
+        var made = RunKept(Echo("ran", exit: 1), "bash -c 'exit 1'", restarts: 3);
+
+        made.Ok.ShouldBeTrue(made.Error);
+        var job = await Ended(made.Made.ShouldNotBeNull());
+        var log = ReadLog(job.LogPath);
+        Count(log, "ran").ShouldBe(1, log);
+        log.ShouldNotContain("pilot: kept job restart");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AKeptJobWhoseRestartIfBashLineSaysGoOnRunsAgainSoItsShFileRan()
+    {
+        if (OperatingSystem.IsWindows() && GitBash.Resolve() is null)
+        {
+            return;
+        }
+        var made = RunKept(Echo("ran", exit: 3), "bash -c 'exit 0'", restarts: 1);
+
+        made.Ok.ShouldBeTrue(made.Error);
+        var job = await Ended(made.Made.ShouldNotBeNull());
+        var log = ReadLog(job.LogPath);
+        Count(log, "ran").ShouldBe(2, log);
+        log.ShouldContain("pilot: kept job restart 1 of 1 after exit 3");
     }
 }

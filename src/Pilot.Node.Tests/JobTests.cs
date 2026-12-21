@@ -2413,6 +2413,22 @@ public sealed class ShellLineTests
     }
 
     [Fact]
+    public void ABashHeadedLineIsQuotedForShOnWindowsToo()
+    {
+        string[] words = ["bash", "-c", "echo it's"];
+
+        Pilot.Node.Flights.ShellLine.Join(words, windows: false).ShouldBe(@"bash -c 'echo it'\''s'");
+        Pilot.Node.Flights.ShellLine.Join(words, windows: true).ShouldBe("bash -c 'echo it''s'");
+        // The job's helper picks sh quoting for a bash head on Windows (where the line goes to a .sh), and the machine's own quoting otherwise.
+        Pilot.Node.Flights.ShellLine.JoinForJob(words).ShouldBe(@"bash -c 'echo it'\''s'");
+        Pilot.Node.Flights.ShellLine.JoinForJob(["sh", "-c", "echo it's"]).ShouldBe(@"sh -c 'echo it'\''s'");
+        Pilot.Node.Flights.ShellLine.JoinForJob(["echo", "it's"])
+            .ShouldBe(OperatingSystem.IsWindows() ? "echo 'it''s'" : @"echo 'it'\''s'");
+        Pilot.Node.Flights.ShellLine.JoinForJob(["pwsh", "-c", "echo it's"])
+            .ShouldBe(OperatingSystem.IsWindows() ? "pwsh -c 'echo it''s'" : @"pwsh -c 'echo it'\''s'");
+    }
+
+    [Fact]
     public void OneWordIsACommandLineAlready() =>
         Pilot.Node.Flights.ShellLine.Join(["dotnet test --filter \"A|B\" && echo done"], windows: true).ShouldBe("dotnet test --filter \"A|B\" && echo done");
 }

@@ -12,7 +12,7 @@ namespace Pilot.Node.Flights;
 
 /// <summary>A script the node is about to run, as the review is asked for it (#224).</summary>
 /// <param name="Script">The script text.</param>
-/// <param name="Shell">The shell the line really runs in, from <see cref="ShellScript.Reviewed(string)"/>: <c>pwsh</c> on Windows (a <c>bash</c> head is a pwsh call of Git Bash there), <c>/bin/sh</c> elsewhere. The node never runs cmd.</param>
+/// <param name="Shell">The shell the line really runs in, from <see cref="ShellScript.Reviewed(string)"/>: <c>pwsh</c> on Windows, or <c>git-bash &lt;path&gt;</c> for a <c>bash</c> or <c>sh</c> head (its text is the .sh Git Bash runs), <c>/bin/sh</c> elsewhere. The node never runs cmd.</param>
 /// <param name="Cwd">The full path of the folder it runs in.</param>
 /// <param name="HandedBy">Who handed it over (a session's name, a terminal).</param>
 public sealed record ScriptReviewRequest(string Script, string Shell, string Cwd, string HandedBy);
