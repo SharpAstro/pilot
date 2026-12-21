@@ -376,6 +376,10 @@ internal sealed class HomeView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             blocks.Add(RebootBand.Build<TSurface>(reboot, Palette.Current, OnReboot, "home:", Presses));
             blocks.Add(Layout.Builder.Spacer().RowH(8f));
         }
+        else
+        {
+            RebootBand.Gone(Presses, "home:");
+        }
         // The summary of the nodes the window shows comes first: it is what the person came to read.
         if (Summary is { } board && _card.Build(board, board.Shelf.Fleet(Nodes), Palette.Current, screen.Flights.AsOf, Legs) is { } card)
         {

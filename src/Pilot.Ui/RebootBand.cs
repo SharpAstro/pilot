@@ -97,8 +97,11 @@ internal static class RebootBand
             var verb = VerbOf(row);
             var label = LabelOf(row);
             var hit = ActionId(idPrefix, verb);
-            Layout.Node Idle() => Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => Press(presses, hit, verb, send), UiThemes.Current, hit: new HitResult.ButtonHit(hit));
-            var button = (presses is null ? Idle() : presses.Button(PressKey, hit, Idle, pressed => CardsView<TSurface>.Dead(pressed ? $"{label} …" : label))).RowH(ButtonHeight);
+            var working = verb == "done" ? "Resuming sessions…" : "Cancelling reboot…";
+            var state = "reboot:" + (row.Phase ?? "preparing");
+            presses?.KeepWaitFor(PressKey, hit);
+            Layout.Node Idle() => Layout.Builder.Button(label, Layout.ButtonKind.Standard, () => Press(presses, hit, verb, send, state), UiThemes.Current, hit: new HitResult.ButtonHit(hit));
+            var button = (presses is null ? Idle() : presses.WaitingButton(PressKey, hit, Idle, pressed => CardsView<TSurface>.Dead(pressed ? working : label), state)).RowH(ButtonHeight);
             if (presses?.RefusalLine(PressKey, 11f, p.FailedText, 3) is { } refusal)
             {
                 button = Layout.Builder.VStack(button, refusal).WAuto();
@@ -113,14 +116,24 @@ internal static class RebootBand
         return Layout.Builder.Grid(columns.Count, [.. cells]).WithColumns([.. columns]).WithAutoRows().Bg(p.PanelBg).WStar().HAuto();
     }
 
+    /// <summary>Called by a page on a draw with no request: the band's button is gone, so a wait of its press goes with it.</summary>
+    public static void Gone(Presses? presses, string idPrefix)
+    {
+        // Only the wait of this page's own button (its hit starts with the page's prefix): another page may share the Presses.
+        if (presses?.WaitingOf(PressKey) is { } hit && hit.StartsWith(ActionId(idPrefix, ""), StringComparison.Ordinal))
+        {
+            presses.KeepWaitFor(PressKey);
+        }
+    }
+
     // The press says it is working at once (through Presses) and the node's refusal stays beside the button.
-    private static void Press(Presses? presses, string hit, string verb, Func<string, Task<string?>> send)
+    private static void Press(Presses? presses, string hit, string verb, Func<string, Task<string?>> send, string state)
     {
         if (presses is null)
         {
             _ = send(verb);
             return;
         }
-        _ = presses.PressAsync(PressKey, hit, _ => send(verb));
+        _ = presses.PressAsync(PressKey, hit, _ => send(verb), stateAtPress: state);
     }
 }
