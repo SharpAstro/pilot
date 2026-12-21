@@ -385,6 +385,12 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
     /// </summary>
     public static readonly TimeSpan HandOverBudget = TimeSpan.FromSeconds(100);
 
+    /// <summary>
+    /// How long a peer has to answer a write (create-flight and the rest): create-flight runs 6.6 to 10.6 s on a busy node (p95 about 11 s), so the
+    /// read budget gave up on a peer that was making the flight. Two tries of this fit under the sender's own reply deadline (90 s).
+    /// </summary>
+    public static readonly TimeSpan WriteBudget = TimeSpan.FromSeconds(30);
+
     public IReadOnlyList<IFleetPeer> Peers()
     {
         var file = new HeldGrantFile(tokenFile);
@@ -545,14 +551,33 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
 
         public async Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken)
         {
-            var limit = command.Verb == Verbs.ReceiveFlight ? HandOverBudget : ReadBudget;
-            var envelope = await WithClientAsync((client, ct) => client.SendAsync(command, ct), cancellationToken, limit).ConfigureAwait(false);
+            var allowed = command.Verb == Verbs.ReceiveFlight ? HandOverBudget : WriteBudget;
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            budget.CancelAfter(allowed);
+            using var client = NodeClient.Remote(Endpoint, grant.Token, grant.Name);
+            ResponseEnvelope<CommandResult> envelope;
+            try
+            {
+                envelope = await client.SendAsync(command, budget.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The handler's own connect timeout (5 s) is a cancellation with a TimeoutException inside, before the budget fired: never connected.
+                throw budget.IsCancellationRequested && !PeerCommands.IsNeverDelivered(ex)
+                    ? new PeerAnswerLateException(Name, allowed)
+                    : new PeerNeverDeliveredException(Name, "connection timed out", ex);
+            }
+            catch (Exception ex) when (ex is not PeerNeverDeliveredException && PeerCommands.IsNeverDelivered(ex))
+            {
+                throw new PeerNeverDeliveredException(Name, ex.Message, ex);
+            }
+            KeepHint();
             if (envelope.StatusCode is 401 or 403)
             {
                 // Only this node's own held token was sent: its refusal is the answer, and no other entry's is tried.
                 return new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Seq = 0, Ok = false, Error = NodeClient.RefusedHeldGrant(Name) };
             }
-            return envelope.Response ?? throw new HttpRequestException($"{Name} refused {command.Verb}: {envelope.Error}");
+            return envelope.Response ?? throw new PeerRefusedException($"{Name} refused {command.Verb}: {envelope.Error}");
         }
 
         private async Task<T> WithClientAsync<T>(Func<NodeClient, CancellationToken, Task<T>> read, CancellationToken cancellationToken, TimeSpan? limit = null)

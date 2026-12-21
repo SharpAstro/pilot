@@ -310,6 +310,11 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
                 presence.Answered(Name);
                 return answer;
             }
+            catch (PeerAnswerLateException)
+            {
+                // A late answer to a write: the peer connected and took it, so it is no failure of the peer and starts no away clock.
+                throw;
+            }
             catch (Exception ex) when (FleetAdmission.Unreachable(ex))
             {
                 Failed(ex, cancellationToken);

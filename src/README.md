@@ -2793,6 +2793,15 @@ sweep (`LegCommander.AdvanceAsync`, the minute's `AdvanceAllAsync`, and the mome
   and its `pilot node:` label taken off the item (the receiver adds its own). `pilot status` and the Flights page say `moved to DE1`
   in place of `landed`, and a flight that waits for it keeps waiting. A flight that moved away may come back to the node it left
   (the receiver replaces the moved-away row, see above).
+- **A write to a peer (pilot #2067).** A command this node hands to a peer (create-flight routing first) goes through `PeerCommands`: it carries a
+  request id scoped to that peer (`<the caller's id, or a minted one>@<peer>`), gets `HeldTokenFleet.WriteBudget` (30 s, past create-flight's
+  p95 of about 11 s, so two tries fit under the sender's own 90 s reply deadline) in place of the 8 s read budget, and when its answer is late
+  (or the connection drops after it was made) it is asked once more by the same id: the peer runs a command once and hands the repeat the first
+  run's answer. A late answer is not a failure of the peer (it connected), so it starts no away clock. The person is told what the peer did:
+  a made flight by its code; a refusal as a refusal; a peer silent on both tries as `DE1 took create-flight and has not answered within 60 s: it
+  may have done it; pilot status --node DE1 shows whether it did`, with the create sent to no other node; a `Waiting` answer as taken and still
+  being made; and `unreachable (why)` only for a peer that could not be connected to (refused, host not found, the 5 s connect timeout, or
+  away), which is when the next willing node is tried.
 - **A reply that did not come.** A receive-flight has its own budget on the wire (`HeldTokenFleet.HandOverBudget`, 100 s, past the
   receiver's 90 s reply deadline), not the 8 s of a read, and the receiver answers before its advance runs. The sender takes only an
   Ok answer with no `Waiting` as taken. An answer that is `Waiting` ("still running"), a timeout, or a dropped connection is an

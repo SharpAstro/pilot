@@ -247,6 +247,22 @@ public sealed class PeerPresenceTests
     }
 
     [Fact]
+    public async Task A_late_answer_to_a_write_leaves_the_peer_not_failing_and_a_never_delivered_one_marks_it()
+    {
+        var (peer, fleet, presence, _) = Setup();
+        peer.Down = false;
+        peer.Answers = _ => throw new PeerAnswerLateException("LE1", TimeSpan.FromSeconds(30));
+        var command = new CommandRequest { Verb = Verbs.CreateFlight, Target = "repo/x", Who = "tests" };
+
+        await Should.ThrowAsync<PeerAnswerLateException>(() => fleet.Peers()[0].SendAsync(command, Ct));
+        presence.FailureOf("LE1").ShouldBeNull();
+
+        peer.Answers = _ => throw new PeerNeverDeliveredException("LE1", "connection refused");
+        await Should.ThrowAsync<PeerNeverDeliveredException>(() => fleet.Peers()[0].SendAsync(command, Ct));
+        presence.FailureOf("LE1").ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task A_call_on_an_away_peer_throws_an_IOException_at_once()
     {
         var (peer, fleet, presence, admission) = Setup();
