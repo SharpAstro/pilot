@@ -2423,6 +2423,12 @@ takes the start once the window has reset, with no one asking again. A flight of
 `priority-start-limit` (98 % unless set) for all of these, a session of no flight (the watchtower) the plain limit. The
 limits are read at each start, so a saved setting counts at once, with no restart.
 
+`five-hour-pace` (on unless set) is the switch for the pace. Set off, the gate holds a start only once the window is spent to
+the limit: neither the projection of its last 15 minutes nor the blind hold of a node just started holds one, and `pilot status`
+shows no hold until then. The window can then run out before its reset, so it is for a person who would rather spend it than
+wait: on 2026-12-21 a 15-minute burst at 10 % of a fresh window projected 118 % and held every start on DE1 for hours. Like
+the limits, it is read at each check and counts at once.
+
 - **No figures, or ones older than 30 minutes, hold nothing:** a node that cannot see the window starts as before. So
   does a window whose reset has passed.
 - **A held reviewer keeps no review.** The PR is open and its review is none, so no old pass lets the merge by a head

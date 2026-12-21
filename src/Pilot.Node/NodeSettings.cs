@@ -49,6 +49,11 @@ public sealed record NodeSettings
     public const string PriorityReposKey = "priority-repos";
     public const string WeekLimitKey = "week-limit";
     public const string WeekPaceKey = "week-pace";
+    /// <summary>Whether the 5-hour window's pace holds a start (<see cref="Pilot.Node.Flights.StartGate.Check"/>): on, a start waits while the window is heading past
+    /// the start limit at its recent pace; off, it waits only once the window is spent to the limit.</summary>
+    public const string FiveHourPaceKey = "five-hour-pace";
+    /// <summary>What <see cref="FiveHourPaceKey"/> is when the settings file does not say: on, as the gate always held on the pace before the setting.</summary>
+    public const bool FiveHourPaceDefault = true;
     public const string SpendAlertKey = "spend-alert";
     public const string WatchtowerCompactShareKey = "watchtower-compact-share";
     public const string WatchtowerChatMessagesKey = "watchtower-chat-messages";
@@ -268,7 +273,7 @@ public sealed record NodeSettings
 
     /// <summary>Every key, in the order the Settings page shows them: the node's own, then a range per role.</summary>
     public static IReadOnlyList<string> Keys { get; } =
-        [LanKey, MachineKey, RepoRootsKey, UpdateChannelKey, UpdatePolicyKey, MaxJobsKey, JobsPerRepoKey, GuiSlotsKey, JobMemoryKey, HeavyMemoryKey, JobPriorityKey, JobPlaneOutputKey, JobBuildCacheKey, LanPortKey, LanLoopbackKey, StartLimitKey, PriorityReposKey, PriorityStartLimitKey, WeekLimitKey, WeekPaceKey, SpendAlertKey, WatchtowerCompactShareKey, WatchtowerChatMessagesKey, WatchtowerCompactIdleKey, WatchtowerCompactAboveKey, MergeMethodKey, ToastsKey, McpTransportKey, MaintenanceKey, AcceptFleetFlightsKey, AutopilotKey, ReviewDeepFirstKey, UserSkillsKey, ShortcutTokenKey, RepoTrackersKey, NoAutoMergeReposKey, OpusCapKey, ReviewLimitKey, DoingLinesPerHourKey, OneFlightPerRepoKey, SubTaskReposKey, MergeBatchKey, PrWatchIdleKey, AdoptAfterKey, ArchiveLandedAfterKey, ForgetEndedAfterKey, MaintenanceEveryKey, MaintenanceIdleKey, RebootBoundKey, PackageAgeDaysKey, GitPruneDaysKey, MaintenancePruneHoursKey, DeleteLandedBranchesKey, MaxGoAroundsKey, ScratchDaysKey, DesignerKeepKey, DiskAlertGbKey, FlightCiRedRunsKey, FlightCiJobsKey, AutopilotCiGrantsKey, AutopilotStallMinutesKey, AutopilotInvestigationsKey, StaleFlightHoursKey, StalePrHoursKey, StaleRecheckHoursKey, StaleCardHoursKey, StaleHoldsKey, StaleUnreachableHoursKey,
+        [LanKey, MachineKey, RepoRootsKey, UpdateChannelKey, UpdatePolicyKey, MaxJobsKey, JobsPerRepoKey, GuiSlotsKey, JobMemoryKey, HeavyMemoryKey, JobPriorityKey, JobPlaneOutputKey, JobBuildCacheKey, LanPortKey, LanLoopbackKey, StartLimitKey, FiveHourPaceKey, PriorityReposKey, PriorityStartLimitKey, WeekLimitKey, WeekPaceKey, SpendAlertKey, WatchtowerCompactShareKey, WatchtowerChatMessagesKey, WatchtowerCompactIdleKey, WatchtowerCompactAboveKey, MergeMethodKey, ToastsKey, McpTransportKey, MaintenanceKey, AcceptFleetFlightsKey, AutopilotKey, ReviewDeepFirstKey, UserSkillsKey, ShortcutTokenKey, RepoTrackersKey, NoAutoMergeReposKey, OpusCapKey, ReviewLimitKey, DoingLinesPerHourKey, OneFlightPerRepoKey, SubTaskReposKey, MergeBatchKey, PrWatchIdleKey, AdoptAfterKey, ArchiveLandedAfterKey, ForgetEndedAfterKey, MaintenanceEveryKey, MaintenanceIdleKey, RebootBoundKey, PackageAgeDaysKey, GitPruneDaysKey, MaintenancePruneHoursKey, DeleteLandedBranchesKey, MaxGoAroundsKey, ScratchDaysKey, DesignerKeepKey, DiskAlertGbKey, FlightCiRedRunsKey, FlightCiJobsKey, AutopilotCiGrantsKey, AutopilotStallMinutesKey, AutopilotInvestigationsKey, StaleFlightHoursKey, StalePrHoursKey, StaleRecheckHoursKey, StaleCardHoursKey, StaleHoldsKey, StaleUnreachableHoursKey,
          .. BenchKeys, .. RoleModels.Roles.Select(RoleModels.RangeKey), SummaryModelKey, WorkerLadderKey];
 
     /// <summary>Whether <paramref name="key"/> is a role's range (<see cref="RoleModels"/>).</summary>
@@ -465,6 +470,9 @@ public sealed record NodeSettings
     public string? McpTransport { get; init; }
 
     public double? StartLimit { get; init; }
+
+    /// <summary>Whether the 5-hour window's pace holds a start (<see cref="FiveHourPaceKey"/>); <see cref="FiveHourPaceDefault"/> unless set.</summary>
+    public bool? FiveHourPace { get; init; }
 
     public double? PriorityStartLimit { get; init; }
 
@@ -681,6 +689,7 @@ public sealed record NodeSettings
                     WorkerLadderKey => JsonValue.Create(WorkerLadder),
                     JobPlaneOutputKey => JsonValue.Create(JobPlaneOutput),
                     JobBuildCacheKey => JsonValue.Create(JobBuildCache),
+                    FiveHourPaceKey => JsonValue.Create(FiveHourPace),
                     BenchCloudKey => JsonValue.Create(BenchCloudOn),
                     LanPortKey => JsonValue.Create(LanPort),
                     LanLoopbackKey => JsonValue.Create(LanLoopback),
@@ -795,6 +804,7 @@ public sealed record NodeSettings
         ToastsKey => Toasts is { } toasts ? [toasts] : null,
         McpTransportKey => McpTransport is { } transport ? [transport] : null,
         StartLimitKey => StartLimit is { } limit ? [limit.ToString(CultureInfo.InvariantCulture)] : null,
+        FiveHourPaceKey => FiveHourPace is { } fivePace ? [fivePace ? "on" : "off"] : null,
         PriorityStartLimitKey => PriorityStartLimit is { } high ? [high.ToString(CultureInfo.InvariantCulture)] : null,
         WeekLimitKey => WeekLimit is { } week ? [week.ToString(CultureInfo.InvariantCulture)] : null,
         PrWatchIdleKey => PrWatchIdle is { } idle ? [DurationText(idle)] : null,
@@ -968,6 +978,14 @@ public sealed record NodeSettings
                 return OnOff(One()) is { } planeOut
                     ? (settings with { JobPlaneOutput = planeOut }, null)
                     : (null, "job-plane-output takes on or off");
+            case FiveHourPaceKey:
+                if (clear)
+                {
+                    return (settings with { FiveHourPace = null }, null);
+                }
+                return OnOff(One()) is { } fivePaceOn
+                    ? (settings with { FiveHourPace = fivePaceOn }, null)
+                    : (null, "five-hour-pace takes on or off");
             case JobBuildCacheKey:
                 if (clear)
                 {
