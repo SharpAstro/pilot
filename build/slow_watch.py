@@ -1,0 +1,296 @@
+#!/usr/bin/env python
+"""Run a command under a sampler and a watchdog, so a hang leaves evidence a force-cancel cannot erase (pilot #1986).
+
+    python build/slow_watch.py --interval 60 --deadline 900 --label "slow (windows-latest, m-to-z)" \
+        --file src/Pilot.Node.Tests/TestResults/watch/samples.txt --dump-dir src/Pilot.Node.Tests/TestResults/still-running \
+        -- dotnet test ...
+
+Sampler: every --interval seconds one line to stdout (and appended to --file): free physical memory and commit, the machine's
+process count, and for the test-host tree (testhost, dotnet, git, gh, pwsh, claude) its count, summed working set and handles,
+plus the 3 largest processes by working set. Inside GitHub Actions the same lines also go to one check run named --label,
+created at the first sample already completed with conclusion neutral (so nothing waits on it or fails over it) and rewritten
+each sample, through `gh api` with GH_TOKEN. Outside Actions, or when GitHub refuses, one stderr line says so and the watch goes on.
+
+Watchdog: at --deadline seconds the process list is printed, the test hosts are dumped (dotnet-dump, best effort, bounded), the
+whole tree is killed and the exit code is 124. A child that ends first is never touched; its exit code is passed through.
+Waits are timed waits on the child's exit. stdlib only.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+TREE_NAMES = ("testhost", "dotnet", "git", "gh", "pwsh", "claude")
+DUMP_BOUND_SECONDS = 120
+SUMMARY_LIMIT = 60000
+
+
+def is_tree_process(name):
+    """True for a process of the test-host tree: its name (without .exe) is one of TREE_NAMES or starts with testhost."""
+    base = re.sub(r"\.exe$", "", name.lower())
+    return base in TREE_NAMES or base.startswith("testhost")
+
+
+def format_sample(stamp, mem, procs):
+    """One sample line. mem: dict(free_mb, commit_mb) (None for unknown); procs: list of dict(pid, name, ws, handles)."""
+    def mb(value):
+        return "?" if value is None else str(int(value))
+
+    tree = [p for p in procs if is_tree_process(p["name"])]
+    ws = sum(p["ws"] for p in tree) // (1024 * 1024)
+    handles = sum(p["handles"] for p in tree)
+    top = sorted(procs, key=lambda p: p["ws"], reverse=True)[:3]
+    tops = ", ".join(f"{p['name']}({p['pid']}) {p['ws'] // (1024 * 1024)}MB" for p in top)
+    return (f"{stamp} free={mb(mem.get('free_mb'))}MB commit={mb(mem.get('commit_mb'))}MB procs={len(procs)} "
+            f"tree={len(tree)} tree_ws={ws}MB tree_handles={handles} top3=[{tops}]")
+
+
+def head_sha(env):
+    """The commit a check run belongs to: a pull_request's head, not github.sha (the merge commit the PR never shows)."""
+    return env.get("PR_HEAD_SHA") or env.get("GITHUB_SHA") or ""
+
+
+def check_run_payload(label, sha, lines, done=False):
+    """The body of the one check run: completed and neutral from the first sample, so nothing waits on it or fails over it."""
+    text = "\n".join(lines)
+    if len(text) > SUMMARY_LIMIT:
+        text = text[-SUMMARY_LIMIT:]
+    return {
+        "name": label,
+        "head_sha": sha,
+        "status": "completed",
+        "conclusion": "neutral",
+        "output": {
+            "title": f"{len(lines)} samples" + (" (finished)" if done else ""),
+            "summary": "```\n" + text + "\n```",
+        },
+    }
+
+
+def watch_deadline(started, now, deadline):
+    """Seconds left until the deadline, never negative."""
+    return max(0.0, deadline - (now - started))
+
+
+class Reporter:
+    """The GitHub check run channel. Says once on stderr when it cannot work and never raises."""
+
+    def __init__(self, label, env, run=subprocess.run, err=sys.stderr):
+        self.label, self.env, self.run, self.err = label, env, run, err
+        self.check_id = None
+        self.dead = False
+        self.repo = env.get("GITHUB_REPOSITORY", "")
+        self.sha = head_sha(env)
+        if env.get("GITHUB_ACTIONS") != "true" or not env.get("GH_TOKEN") or not self.repo or not self.sha:
+            self._give_up("not in GitHub Actions with GH_TOKEN, so no check run")
+
+    def _give_up(self, why):
+        if not self.dead:
+            self.dead = True
+            print(f"slow_watch: {why}; continuing without the GitHub channel", file=self.err, flush=True)
+
+    def push(self, lines, done=False):
+        if self.dead:
+            return
+        payload = check_run_payload(self.label, self.sha, lines, done)
+        if self.check_id is None:
+            args = ["gh", "api", "-X", "POST", f"repos/{self.repo}/check-runs", "--input", "-"]
+        else:
+            payload.pop("head_sha")
+            payload.pop("name")
+            args = ["gh", "api", "-X", "PATCH", f"repos/{self.repo}/check-runs/{self.check_id}", "--input", "-"]
+        try:
+            r = self.run(args, input=json.dumps(payload), capture_output=True, text=True, timeout=30)
+            if r.returncode != 0:
+                self._give_up(f"GitHub refused the check run ({(r.stderr or '').strip()[:200]})")
+                return
+            if self.check_id is None:
+                self.check_id = json.loads(r.stdout)["id"]
+        except Exception as e:  # the channel never fails the step
+            self._give_up(f"the check run call failed ({e})")
+
+
+def read_processes_linux():
+    procs = []
+    page = os.sysconf("SC_PAGE_SIZE")
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                stat = f.read()
+            name = stat[stat.index("(") + 1:stat.rindex(")")]
+            with open(f"/proc/{pid}/statm") as f:
+                rss = int(f.read().split()[1]) * page
+            try:
+                handles = len(os.listdir(f"/proc/{pid}/fd"))
+            except OSError:
+                handles = 0
+            procs.append({"pid": int(pid), "name": name, "ws": rss, "handles": handles})
+        except (OSError, ValueError):
+            continue
+    return procs
+
+
+def read_memory_linux():
+    info = {}
+    with open("/proc/meminfo") as f:
+        for line in f:
+            k, _, v = line.partition(":")
+            info[k] = int(v.split()[0]) // 1024
+    committed = info.get("Committed_AS")
+    return {"free_mb": info.get("MemAvailable"), "commit_mb": committed}
+
+
+def read_processes_windows():
+    script = "Get-Process | ForEach-Object { \"$($_.Id)|$($_.ProcessName)|$($_.WorkingSet64)|$($_.HandleCount)\" }"
+    out = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True, timeout=60).stdout
+    procs = []
+    for line in out.splitlines():
+        parts = line.strip().split("|")
+        if len(parts) == 4 and parts[0].isdigit():
+            procs.append({"pid": int(parts[0]), "name": parts[1], "ws": int(parts[2] or 0), "handles": int(parts[3] or 0)})
+    return procs
+
+
+def read_memory_windows():
+    import ctypes
+
+    class Status(ctypes.Structure):
+        _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong), ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong), ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong), ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+    s = Status()
+    s.dwLength = ctypes.sizeof(Status)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s))
+    mb = 1024 * 1024
+    return {"free_mb": s.ullAvailPhys // mb, "commit_mb": (s.ullTotalPageFile - s.ullAvailPageFile) // mb}
+
+
+def read_machine():
+    try:
+        if os.name == "nt":
+            return read_memory_windows(), read_processes_windows()
+        return read_memory_linux(), read_processes_linux()
+    except Exception as e:
+        print(f"slow_watch: sampling failed ({e})", file=sys.stderr, flush=True)
+        return {}, []
+
+
+def kill_tree(child):
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(child.pid)], capture_output=True, timeout=60)
+    else:
+        import signal
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except OSError:
+            child.kill()
+    try:
+        child.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def dump_hosts(dump_dir, procs, run=subprocess.run):
+    """Best effort, bounded: a mini dump of each test host. Returns the number of dumps attempted."""
+    hosts = [p for p in procs if re.sub(r"\.exe$", "", p["name"].lower()) in ("testhost", "dotnet") and p["pid"] != os.getpid()]
+    tool = shutil.which("dotnet-dump") or os.path.join(os.path.expanduser("~"), ".dotnet", "tools", "dotnet-dump")
+    if not shutil.which("dotnet-dump") and not os.path.exists(tool) and not os.path.exists(tool + ".exe"):
+        try:
+            run(["dotnet", "tool", "install", "--global", "dotnet-dump"], capture_output=True, text=True, timeout=DUMP_BOUND_SECONDS)
+        except Exception as e:
+            print(f"slow_watch: dotnet-dump not installed ({e})", file=sys.stderr, flush=True)
+    os.makedirs(dump_dir, exist_ok=True)
+    budget_end = time.monotonic() + DUMP_BOUND_SECONDS
+    tried = 0
+    for h in hosts:
+        left = budget_end - time.monotonic()
+        if left <= 0:
+            break
+        tried += 1
+        out = os.path.join(dump_dir, f"{h['name']}-{h['pid']}.dmp")
+        try:
+            r = run([tool, "collect", "--process-id", str(h["pid"]), "--type", "Mini", "--output", out],
+                    capture_output=True, text=True, timeout=min(left, 60))
+            print(f"slow_watch: dump of {h['name']}({h['pid']}): exit {r.returncode}", flush=True)
+        except Exception as e:
+            print(f"slow_watch: dump of {h['name']}({h['pid']}) failed ({e})", flush=True)
+    return tried
+
+
+def watch(command, interval, deadline, label, sample_file, dump_dir, env=None, clock=time.monotonic, sampler=read_machine,
+          reporter=None, popen=subprocess.Popen, dumper=dump_hosts, killer=kill_tree, out=sys.stdout, err=sys.stderr):
+    env = os.environ if env is None else env
+    reporter = reporter or Reporter(label, env)
+    if sample_file:
+        os.makedirs(os.path.dirname(os.path.abspath(sample_file)), exist_ok=True)
+    kwargs = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    child = popen(command, **kwargs)
+    started = clock()
+    lines = []
+
+    def sample():
+        mem, procs = sampler()
+        line = format_sample(time.strftime("%H:%M:%SZ", time.gmtime()), mem, procs)
+        lines.append(line)
+        print(line, file=out, flush=True)
+        if sample_file:
+            with open(sample_file, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        reporter.push(lines)
+        return procs
+
+    while True:
+        procs = sample()
+        left = watch_deadline(started, clock(), deadline)
+        if left <= 0:
+            print(f"slow_watch: watchdog: the command ran past its {deadline}s deadline; dumping and killing the tree", file=err, flush=True)
+            for p in sorted(procs, key=lambda p: p["ws"], reverse=True):
+                if is_tree_process(p["name"]):
+                    print(f"  {p['pid']} {p['name']} ws={p['ws'] // (1024 * 1024)}MB handles={p['handles']}", file=out, flush=True)
+            try:
+                dumper(dump_dir, procs)
+            except Exception as e:
+                print(f"slow_watch: dump failed ({e})", file=err, flush=True)
+            killer(child)
+            lines.append(f"watchdog: killed after {deadline}s")
+            reporter.push(lines, done=True)
+            return 124
+        try:
+            code = child.wait(timeout=min(interval, left))
+            lines.append(f"command exited {code}")
+            reporter.push(lines, done=True)
+            return code
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--" not in argv:
+        print("usage: slow_watch.py [options] -- command...", file=sys.stderr)
+        return 2
+    i = argv.index("--")
+    command = argv[i + 1:]
+    p = argparse.ArgumentParser()
+    p.add_argument("--interval", type=float, default=60)
+    p.add_argument("--deadline", type=float, default=900)
+    p.add_argument("--label", default="slow samples")
+    p.add_argument("--file", default="")
+    p.add_argument("--dump-dir", default="TestResults/still-running")
+    a = p.parse_args(argv[:i])
+    if not command:
+        print("slow_watch.py: no command after --", file=sys.stderr)
+        return 2
+    return watch(command, a.interval, a.deadline, a.label, a.file, a.dump_dir)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
