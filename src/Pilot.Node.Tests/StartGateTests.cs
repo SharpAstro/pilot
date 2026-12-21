@@ -131,14 +131,21 @@ public sealed class StartGateTests : IDisposable
     }
 
     [Fact]
-    public void TheReadOnlyLookRaisesNoCardBeforeHoldBecauseSaysItsOneLine()
+    public void AProjectedHoldReadReadOnlyIsStillSaidByHoldBecauseAtItsOwnRank()
     {
-        _state.PutUsage(new UsageRow { ReadAt = _time.GetUtcNow(), FiveHour = new UsageWindow { UsedPercent = 97, ResetsAt = Start.AddHours(2) } });
-        _gate.WouldHold(90).ShouldNotBeNull();
-        _gate.WouldHold(90).ShouldNotBeNull();
+        var resets = Climb(86);
+        _gate.WouldHold(90).ShouldNotBeNull().Projected.ShouldBeTrue();
         Cards("worker-start").ShouldBeEmpty();
+
+        _gate.HoldBecause("k", 90, 100, "worker-start", "flight/TIA9", "TIA9 waits").ShouldNotBeNull().Projected.ShouldBeTrue();
+        Cards("worker-start").ShouldHaveSingleItem();
+
+        // Looked at read-only once it is a plain hold, the rise in rank is still HoldBecause's to say.
+        Reading(97, resets);
+        _gate.WouldHold(90).ShouldNotBeNull().Projected.ShouldBeFalse();
+        Cards("worker-start").ShouldHaveSingleItem();
         _gate.HoldBecause("k", 90, 100, "worker-start", "flight/TIA9", "TIA9 waits").ShouldNotBeNull();
-        Cards("worker-start").Length.ShouldBe(1);
+        Cards("worker-start").Length.ShouldBe(2);
     }
 
     [Fact]

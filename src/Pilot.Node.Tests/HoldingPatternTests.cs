@@ -245,7 +245,9 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         var flight = await Reviewed("40", Notes);
         BackdateHold(flight.Code);
         var clock = new ManualTime(DateTimeOffset.UtcNow);
-        await TimedChecks(clock, live: true).LookAsync(Ct);
+        var first = TimedChecks(clock, live: true);
+        clock.Advance(first.RestartGrace);
+        await first.LookAsync(Ct);
         var card = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
         _state.CloseCard(card.Id, "waiting for the watchtower", "de1-watchtower");
 
@@ -270,6 +272,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         // The ring is 20 minutes before the answer: the clock starts that far behind the real now, where the close lands.
         var clock = new ManualTime(DateTimeOffset.UtcNow - TimeSpan.FromMinutes(20));
         var checks = TimedChecks(clock, live: true);
+        clock.Advance(checks.RestartGrace);
         await checks.LookAsync(Ct);
         var card = Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind);
 
@@ -810,6 +813,44 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         await checks.LookAsync(Ct);
         await checks.LookAsync(Ct);
         Open().Single(c => c.Kind == LegCommander.HoldingTimeoutKind).Summary.ShouldNotBeNull().ShouldContain($"{LegCommander.ReviewNotesLeg} leg was planned and never started");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AGateThatLetGoWhileTheNodeWasDownLeavesTheSweepTheRestartGrace()
+    {
+        var (flight, _, _) = await GateHeldHold("74");
+        // A restart long past the bound, with the gate open and the leg not yet started by the sweep.
+        var clock = new ManualTime(F(flight.Code).Holding.ShouldNotBeNull().Since + LegCommander.DefaultHoldingBound + TimeSpan.FromHours(1));
+        var restarted = TimedChecks(clock, live: true);
+
+        await restarted.LookAsync(Ct);
+        Open().ShouldNotContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+
+        // A leg still unstarted past the grace is neglect.
+        clock.Advance(restarted.RestartGrace);
+        await restarted.LookAsync(Ct);
+        await restarted.LookAsync(Ct);
+        Open().ShouldContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ATimeoutCardTheNodeClosedItselfIsNoKeepWaiting()
+    {
+        NodeAdvances();
+        var flight = await Reviewed("42", Notes);
+        BackdateHold(flight.Code);
+        var card = RaiseTimeoutCard(flight.Code);
+        _state.CloseCard(card.Id, "the hold is moving", "node");
+
+        var clock = new ManualTime(DateTimeOffset.UtcNow);
+        var checks = TimedChecks(clock, live: true);
+        clock.Advance(checks.RestartGrace);
+        await checks.LookAsync(Ct);
+        await checks.LookAsync(Ct);
+
+        Open().ShouldContain(c => c.Kind == LegCommander.HoldingTimeoutKind);
     }
 
     [Fact]
