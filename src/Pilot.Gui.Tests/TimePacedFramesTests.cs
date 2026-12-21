@@ -67,7 +67,8 @@ public sealed class TimePacedFramesTests
         }
 
         // `heardAgo` is how long ago the row was last heard from (5 s, a word that turns by the second, unless a test says otherwise).
-        public async Task Open(PilotPage page, bool withRow = true, TimeSpan? cost = null, TimeSpan? heardAgo = null)
+        // `builderPace` replaces the pace the builder reads (set before it starts), for a test where it disagrees with the schedule's.
+        public async Task Open(PilotPage page, bool withRow = true, TimeSpan? cost = null, TimeSpan? heardAgo = null, Func<TimeSpan?>? builderPace = null)
         {
             _feed = new NodeFeed(Here.Open, "node.sock", TimeSpan.FromMilliseconds(20), nodeInfo: _ => Task.FromResult(Info()));
             _fleet = new FleetWatch(_ => throw new InvalidOperationException("no other node is known to this test"));
@@ -98,13 +99,53 @@ public sealed class TimePacedFramesTests
                     Declarations++;
                     Schedule.TimeDrivenInterval = turn;
                 },
-                Pace = () => Schedule.TimeDrivenInterval is { } turn ? Schedule.PacedForCost(turn) : null,
+                Pace = builderPace ?? (() => Schedule.TimeDrivenInterval is { } turn ? Schedule.PacedForCost(turn) : null),
             };
             _builder.Looked += built => Looks.Writer.TryWrite(built);
             _running = _builder.Start();
         }
 
-        public Task<bool> NextLook() => Looks.Reader.ReadAsync(Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        // The clock's time at the last look the test took: the test is the only thread that moves the clock, so it is the builder's look time.
+        public DateTimeOffset LastLook { get; private set; }
+
+        public async Task<bool> NextLook()
+        {
+            var built = await Looks.Reader.ReadAsync(Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            LastLook = Clock.GetUtcNow();
+            return built;
+        }
+
+        // One step of the builder's pace, read from the builder and not computed on this thread: waits until the builder has armed its timer, checks that
+        // timer's due against the interval the test expects, moves the clock to 1 ms short of it (no look), then 1 ms (a look). The step moves the clock once the
+        // builder has armed its timer, not once it has parked: the builder may still be in its moved-hand check (PageBuilder.WaitAsync re-reads the clock
+        // after arming) when the first move is made, and a builder woken by a look may arm again during the second move. The fence in FakeClock.Advance
+        // and FakeTimer.Arm covers both moves. A disagreement of the two paces fails here by name.
+        public async Task<bool> Step(TimeSpan expected)
+        {
+            DateTimeOffset due;
+            try
+            {
+                due = await Clock.NextArmedAsync().WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            }
+            catch (TimeoutException)
+            {
+                throw new TimeoutException($"the builder never parked after its look at {LastLook:HH:mm:ss.fff}; clock {Clock.GetUtcNow():HH:mm:ss.fff}, armed {Clock.Armed}");
+            }
+            var armedFor = due - LastLook;
+            armedFor.TotalMilliseconds.ShouldBe(expected.TotalMilliseconds,
+                $"the builder parked for {armedFor.TotalMilliseconds:0} ms after its look at {LastLook:HH:mm:ss.fff} but the test expects {expected.TotalMilliseconds:0} ms");
+            Clock.Advance(due - Clock.GetUtcNow() - TimeSpan.FromMilliseconds(1));
+            NoLookYet().ShouldBeTrue($"nothing is looked at before {expected.TotalMilliseconds:0} ms have passed since the last look");
+            Clock.Advance(TimeSpan.FromMilliseconds(1));
+            try
+            {
+                return await NextLook();
+            }
+            catch (TimeoutException)
+            {
+                throw new TimeoutException($"no look at {Clock.GetUtcNow():HH:mm:ss.fff} (the builder's armed due {due:HH:mm:ss.fff}, armed {Clock.Armed}) after a step of {expected.TotalMilliseconds:0} ms");
+            }
+        }
 
         // Nothing was looked at: the builder is asleep until its next due time, which the fake clock has not reached.
         public bool NoLookYet() => !Looks.Reader.TryPeek(out _);
@@ -146,7 +187,16 @@ public sealed class TimePacedFramesTests
 
     // The interval the builder looks at now: the page's declared turn, stretched for cost, or the look of a page with no clock word. A row's "ago" that has
     // run past a minute shows minutes only, so the turn (and with it this interval) grows during the minute, as the builder's does.
-    private static TimeSpan LookEvery(Rig rig) => rig.Declared is { } turn ? rig.Schedule.PacedForCost(turn) : PageBuilder<RgbaImage>.NoClockLook;
+    // Capped as PageBuilder.IdleWait caps it: at the fleet look, and at a second while the update light shows.
+    private static TimeSpan LookEvery(Rig rig)
+    {
+        var wait = rig.Declared is { } turn ? rig.Schedule.PacedForCost(turn) : PageBuilder<RgbaImage>.NoClockLook;
+        if (wait > PageBuilder<RgbaImage>.FleetLook)
+        {
+            wait = PageBuilder<RgbaImage>.FleetLook;
+        }
+        return wait > PageBuilder<RgbaImage>.Look && rig.Light is not null ? PageBuilder<RgbaImage>.Look : wait;
+    }
 
     // Steps the fake clock by one look at a time, up to a minute, awaiting each look the builder makes at its due time; returns the looks and builds made,
     // and the shortest interval between looks.
@@ -160,21 +210,8 @@ public sealed class TimePacedFramesTests
         {
             var every = LookEvery(rig);
             shortest = every < shortest ? every : shortest;
-            // Up to a millisecond short of the due time nothing is looked at; at it, one look is.
-            rig.Clock.Advance(every - TimeSpan.FromMilliseconds(1));
-            rig.NoLookYet().ShouldBeTrue($"nothing is looked at before {every.TotalSeconds:0.#} s have passed since the last look");
-            rig.Clock.Advance(TimeSpan.FromMilliseconds(1));
             looks++;
-            bool built;
-            try
-            {
-                built = await rig.NextLook();
-            }
-            catch (TimeoutException)
-            {
-                throw new TimeoutException($"no look at {rig.Clock.GetUtcNow():HH:mm:ss.fff} after {elapsed.TotalSeconds:0.###} s of {every.TotalSeconds:0.###} s steps; looks so far {looks}; declared {rig.Declared}");
-            }
-            if (built)
+            if (await rig.Step(every))
             {
                 builds++;
             }
@@ -263,11 +300,33 @@ public sealed class TimePacedFramesTests
         (await rig.NextLook()).ShouldBeTrue("the first build");
         for (var i = 0; i < 4; i++)
         {
-            rig.Clock.Advance(Second - TimeSpan.FromMilliseconds(1));
-            rig.NoLookYet().ShouldBeTrue();
-            rig.Clock.Advance(TimeSpan.FromMilliseconds(1));
-            await rig.NextLook();
+            await rig.Step(LookEvery(rig));
         }
+        LookEvery(rig).ShouldBe(Second, "the light caps the 2 s pace at a second");
+    }
+
+    [Fact]
+    public async Task A_builder_pace_that_disagrees_with_the_schedules_fails_the_idle_minute_at_once_naming_both()
+    {
+        await using var rig = new Rig();
+        // The builder keeps 3 s while the schedule (a 100 ms full frame, a 1 s turn) paces 2 s.
+        await rig.Open(PilotPage.Sessions, cost: TimeSpan.FromMilliseconds(100), builderPace: () => TimeSpan.FromSeconds(3));
+        (await rig.NextLook()).ShouldBeTrue("the first build");
+
+        // Caught by hand: Shouldly's own Throw helpers pass a ShouldAssertException on instead of returning it.
+        ShouldAssertException? failure = null;
+        try
+        {
+            await IdleMinute(rig);
+        }
+        catch (ShouldAssertException e)
+        {
+            failure = e;
+        }
+
+        failure.ShouldNotBeNull("the idle minute fails at once on the disagreeing paces, not with a timeout");
+        failure.Message.ShouldContain("3000 ms", Case.Sensitive, "the builder's interval");
+        failure.Message.ShouldContain("2000 ms", Case.Sensitive, "the test's interval");
     }
 
     [Fact]
@@ -282,10 +341,7 @@ public sealed class TimePacedFramesTests
         var before = rig.FleetLooks;
         for (var i = 0; i < 4; i++)
         {
-            rig.Clock.Advance(PageBuilder<RgbaImage>.FleetLook - TimeSpan.FromMilliseconds(1));
-            rig.NoLookYet().ShouldBeTrue();
-            rig.Clock.Advance(TimeSpan.FromMilliseconds(1));
-            (await rig.NextLook()).ShouldBeTrue($"look {i + 1} comes at the fleet look, not at the minute");
+            (await rig.Step(LookEvery(rig))).ShouldBeTrue($"look {i + 1} comes at the fleet look, not at the minute");
             (rig.FleetLooks - before).ShouldBe(i + 1, "each look past the fleet look looks at the fleet");
         }
     }

@@ -23,6 +23,49 @@ public sealed class FakeClockTests
     }
 
     [Fact]
+    public async Task NextArmedAsyncGivesTheDueOfATimerArmedBeforeTheAsk()
+    {
+        var clock = new FakeClock();
+        var start = clock.GetUtcNow();
+        using var later = clock.CreateTimer(_ => { }, null, Second * 9, Timeout.InfiniteTimeSpan);
+        using var sooner = clock.CreateTimer(_ => { }, null, Second * 3, Timeout.InfiniteTimeSpan);
+
+        var due = await clock.NextArmedAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        due.ShouldBe(start + Second * 3, "the earliest armed due");
+    }
+
+    [Fact]
+    public async Task NextArmedAsyncGivesTheDueOfTheNextArmingWhenNoneIsArmed()
+    {
+        var clock = new FakeClock();
+        var start = clock.GetUtcNow();
+        using var timer = clock.CreateTimer(_ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+
+        var asked = clock.NextArmedAsync();
+        asked.IsCompleted.ShouldBeFalse("nothing is armed yet");
+        timer.Change(Second * 4, Timeout.InfiniteTimeSpan);
+
+        (await asked.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).ShouldBe(start + Second * 4);
+    }
+
+    [Fact]
+    public async Task NextArmedAsyncIgnoresAnInfiniteArmAndADisarm()
+    {
+        var clock = new FakeClock();
+        var start = clock.GetUtcNow();
+        using var timer = clock.CreateTimer(_ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+
+        var asked = clock.NextArmedAsync();
+        timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        timer.Dispose();
+        asked.IsCompleted.ShouldBeFalse("an infinite due and a disarm are not an arming");
+
+        using var real = clock.CreateTimer(_ => { }, null, Second * 2, Timeout.InfiniteTimeSpan);
+        (await asked.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).ShouldBe(start + Second * 2);
+    }
+
+    [Fact]
     public void ATimerDisposedFromAnotherTimersCallbackDuringAdvanceDoesNotFire()
     {
         var clock = new FakeClock();
@@ -66,6 +109,24 @@ public sealed class FakeClockTests
 
         seenAtFire.ShouldBeGreaterThanOrEqualTo(before);
         clock.GetUtcNow().ShouldBe(before + Second);
+    }
+
+    // Guards the rescan after the hand moves, which predates the fence (#2014): this test also passes on the FakeClock before the fence,
+    // because the fence closes a store-buffer reordering between two threads that no single-threaded test can force. It stays as the
+    // behavioural half (a timer armed between the scan and the move is fired); the fence itself is argued in the comment in FakeClock.Advance.
+    [Fact]
+    public void ATimerArmedBetweenAdvancesFirstScanAndItsMoveIsFiredByTheRescan()
+    {
+        var clock = new FakeClock();
+        var fired = 0;
+        ITimer? late = null;
+        // Armed by "another thread" after the scan found nothing and before the hand moves: due by the target, so the rescan must fire it.
+        clock.AfterNextScan(() => late = clock.CreateTimer(_ => fired++, null, Second, Timeout.InfiniteTimeSpan));
+
+        clock.Advance(Second * 5);
+
+        fired.ShouldBe(1);
+        late.ShouldNotBeNull().Dispose();
     }
 
     [Fact]
