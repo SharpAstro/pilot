@@ -231,14 +231,21 @@ public sealed class SpendTests : IDisposable
         new SpendLedger(null, _time).Report("today", at, TimeZoneInfo.Utc, null).ShouldNotBeNull().Flights.ShouldBeEmpty();
     }
 
+    // 12:00:30 UTC: the clock never moves, so no minute edge can fall between two calls; it is 12 hours from either
+    // midnight, so no day edge can reach the today window, and the stamps 30, 20 and 10 s before it are all in that day.
+    private static readonly DateTimeOffset PinnedNow = new(2026, 10, 20, 12, 0, 30, TimeSpan.Zero);
+
     [Fact]
     public async Task PilotSpendShowsTheWindowsEdgesAndSharesAndTheLedgerSurvivesTheNodesRestart()
     {
-        var node = await NodeHarness.StartAsync(Ct);
+        // The clock never moves: both nodes read the pinned instant, so no minute or midnight edge splits a window (#2003, #2041).
+        // The first poll is held until the transcripts are written, as the tracker polls again only when the clock moves.
+        var clock = new ManualTime(PinnedNow);
+        var now = PinnedNow;
+        var node = await NodeHarness.StartAsync(Ct, holdFirstListing: true, time: clock);
         string folder = node.Folder;
         try
         {
-            var now = DateTimeOffset.UtcNow;
             Directory.CreateDirectory(Path.Combine(folder, "claude", "projects", "proj-a"));
             node.Agents.Json = AgentRows.List(
                 AgentRows.Background(AgentRows.SessionA, "du1-pil515-ledger", "working", pid: 4242, status: "busy"),
@@ -249,6 +256,7 @@ public sealed class SpendTests : IDisposable
                 Lines.Assistant("m2", output: 100, at: Stamp(TimeSpan.FromSeconds(20))));
             _profile.Append(Path.Combine(folder, "claude", "projects", "proj-a", AgentRows.SessionB + ".jsonl"),
                 Lines.Assistant("f1", output: 200, at: Stamp(TimeSpan.FromSeconds(10))));
+            node.Agents.ReleaseFirstListing();
             await WaitForAsync(() => node.App.Services.GetRequiredService<SpendLedger>().Since(DateTimeOffset.MinValue).Count == 3);
 
             var shown = await Spend(node, "--window", "5h");
@@ -256,26 +264,29 @@ public sealed class SpendTests : IDisposable
             shown.ShouldContain("by role");
 
             await node.StopKeepingFolderAsync();
-            node = await NodeHarness.StartAsync(Ct, folder: folder);
+            node = await NodeHarness.StartAsync(Ct, folder: folder, time: clock);
             // Nothing is listed now, and the transcripts are not read: the ledger alone answers.
             foreach (var window in new[] { "5h", "today", "week" })
             {
                 var report = (await node.Client.GetSpendAsync(window, Ct)).Response.ShouldNotBeNull();
+                var (from, to) = window switch
+                {
+                    "5h" => (now.AddHours(-5), now),
+                    "week" => (now.AddDays(-7), now),
+                    _ => (new DateTimeOffset(now.Date, TimeSpan.Zero), new DateTimeOffset(now.Date.AddDays(1), TimeSpan.Zero)),
+                };
+                report.From.ShouldBe(from);
+                report.To.ShouldBe(to);
                 var range = $"{report.From.ToLocalTime():yyyy-MM-dd HH:mm} to {report.To.ToLocalTime():yyyy-MM-dd HH:mm}";
                 var text = await Spend(node, "--window", window);
 
-                // The two sessions of the test node are in every window: the clock is the machine's and they are seconds old.
-                // (Across local midnight the today window may miss them; the run is then repeated by the next one.)
-                if (window != "today" || report.Messages > 0)
-                {
-                    report.Messages.ShouldBe(3);
-                    report.Flights.Select(r => (r.Key, r.Tokens, r.Share)).ShouldBe([("PIL515", 400, 66.7), ("-", 200, 33.3)]);
-                    report.Roles.Select(r => (r.Key, r.Tokens, r.Share)).ShouldBe([("worker", 400, 66.7), ("fixer", 200, 33.3)]);
-                    text.ShouldContain("by flight, " + range);
-                    text.ShouldContain("by role, " + range);
-                    text.ShouldContain("PIL515");
-                    text.ShouldContain("66.7 %");
-                }
+                report.Messages.ShouldBe(3);
+                report.Flights.Select(r => (r.Key, r.Tokens, r.Share)).ShouldBe([("PIL515", 400, 66.7), ("-", 200, 33.3)]);
+                report.Roles.Select(r => (r.Key, r.Tokens, r.Share)).ShouldBe([("worker", 400, 66.7), ("fixer", 200, 33.3)]);
+                text.ShouldContain("by flight, " + range);
+                text.ShouldContain("by role, " + range);
+                text.ShouldContain("PIL515");
+                text.ShouldContain("66.7 %");
                 text.ShouldStartWith("spend, ");
                 text.ShouldContain(range);
             }
