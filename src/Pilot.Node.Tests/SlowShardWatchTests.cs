@@ -101,6 +101,15 @@ public sealed class SlowShardWatchTests
     }
 
     [Fact]
+    public void TheStillRunningStepDumpsTheTestAssemblysRunner()
+    {
+        // The hung tests' stacks are in the runner (Pilot.Node.Tests under testhost), not in testhost (#1986 round 3).
+        var hosts = Step(SlowJob(), "What is still running").Single(l => l.TrimStart().StartsWith("$hosts =", StringComparison.Ordinal));
+        hosts.ShouldContain(@"^Pilot\.Node\.Test");
+        hosts.ShouldContain("^testhost");
+    }
+
+    [Fact]
     public void TheUploadTakesTheSamplesFile()
     {
         string.Join("\n", Step(SlowJob(), "Upload the hang dump")).ShouldContain("TestResults/watch/samples.txt");

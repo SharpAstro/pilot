@@ -290,11 +290,12 @@ jobs:
       if: failure() || cancelled()
       shell: pwsh
       run: |
-        Get-Process | Where-Object { $_.ProcessName -match 'dotnet|testhost|pwsh|git|gh|claude' } |
+        Get-Process | Where-Object { $_.ProcessName -match 'dotnet|testhost|Pilot\.Node\.Test|pwsh|git|gh|claude' } |
           Select-Object Id, ProcessName, StartTime, CPU, @{ n = 'CommandLine'; e = { $_.CommandLine } } | Format-List | Out-String -Width 400
         # A test host still alive after its step ran out is the hang no single test named: its stacks are dumped beside --blame-hang's,
         # so the upload below takes them (#1611's to-do). Best effort: a dump that fails says so and the job's own failure stands.
-        $hosts = @(Get-Process | Where-Object { $_.ProcessName -match '^testhost' -or ($_.ProcessName -eq 'dotnet' -and $_.CommandLine -match 'testhost|Pilot\.Node\.Tests') })
+        # The test assembly's runner (Pilot.Node.Tests under testhost; Linux cuts the name to 15 characters) holds the hung tests' stacks (#1986).
+        $hosts = @(Get-Process | Where-Object { $_.ProcessName -match '^testhost|^Pilot\.Node\.Test' -or ($_.ProcessName -eq 'dotnet' -and $_.CommandLine -match 'testhost|Pilot\.Node\.Tests') })
         if ($hosts.Count -gt 0) {
           dotnet tool install --global dotnet-dump 2>&1 | Out-Host
           $env:PATH = "$env:PATH$([IO.Path]::PathSeparator)$(Join-Path $HOME '.dotnet' 'tools')"

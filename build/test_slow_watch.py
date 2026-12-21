@@ -161,14 +161,19 @@ class WatchTests(unittest.TestCase):
         self.assertIn("testhost", out)
 
 
-# The #1986 shape of a slow shard's machine: the watch (python, 100) runs dotnet test (4242), which runs the test host; the Build
-# step of the same job left an MSBuild node and the compiler server, and the runner has its own dotnet. Only 4242's tree is dumped.
+# The #1986 shape of a slow shard's machine: the watch (python, 100) runs dotnet test (4242), which runs the test host; the test
+# host runs the test assembly's runner (Pilot.Node.Tests, xunit.v3's VSTest adapter, as job j14808 saw it) with its console, and
+# the tests start git; the Build step of the same job left an MSBuild node and the compiler server, and the runner has its own
+# dotnet. Only 4242's tree is dumped, and of it only what may run .NET.
 MACHINE = [
     proc(100, "python", 20, ppid=1),
     proc(4242, "dotnet", 200, ppid=100),
     proc(5000, "testhost", 900, ppid=4242),
     proc(5001, "git", 5, ppid=5000),
     proc(5002, "dotnet", 50, ppid=5000),
+    proc(5003, "Pilot.Node.Tests", 220, ppid=5000),
+    proc(5004, "conhost", 7, ppid=5000),
+    proc(5005, "git-remote-https.exe", 3, ppid=5001),
     proc(700, "dotnet", 400, ppid=1),       # MSBuild node from the Build step
     proc(701, "dotnet", 300, ppid=1),       # VBCSCompiler server
     proc(702, "testhost.x64", 100, ppid=1), # a test host that is not the command's
@@ -177,10 +182,26 @@ MACHINE = [
 
 class DumpTargetTests(unittest.TestCase):
     def test_descendants_follow_the_parent_links(self):
-        self.assertEqual([5000, 5001, 5002], [p["pid"] for p in w.descendants(MACHINE, 4242)])
+        self.assertEqual([5000, 5001, 5002, 5003, 5004, 5005], [p["pid"] for p in w.descendants(MACHINE, 4242)])
 
-    def test_only_the_commands_tree_testhost_first(self):
-        self.assertEqual([5000, 5002], [p["pid"] for p in w.dump_candidates(MACHINE, 4242)])
+    def test_only_the_commands_tree_testhost_first_then_the_runner(self):
+        # The runner holds the hung tests' stacks, so it is dumped (#1986 round 3); conhost and git are not .NET and are not.
+        self.assertEqual([5000, 5003, 5002], [p["pid"] for p in w.dump_candidates(MACHINE, 4242)])
+
+    def test_a_process_outside_the_tree_or_not_dotnet_is_never_a_candidate(self):
+        pids = {p["pid"] for p in w.dump_candidates(MACHINE, 4242)}
+        for outside in (100, 4242, 700, 701, 702):
+            self.assertNotIn(outside, pids)
+        for not_dotnet in (5001, 5004, 5005):
+            self.assertNotIn(not_dotnet, pids)
+
+    def test_the_listing_shows_the_commands_whole_tree_then_the_other_test_hosts(self):
+        lines = w.watchdog_listing(MACHINE, 4242)
+        self.assertEqual("the command's tree (7):", lines[0])
+        self.assertEqual(["4242", "5000", "5001", "5002", "5003", "5004", "5005"], [l.split()[0] for l in lines[1:8]])
+        self.assertIn("  5003 Pilot.Node.Tests ws=220MB handles=10", lines)
+        self.assertEqual("other test-host processes (3):", lines[8])
+        self.assertEqual(["700", "701", "702"], [l.split()[0] for l in lines[9:]])
 
     def test_no_parent_links_dumps_nothing_rather_than_everything(self):
         flat = [dict(p, ppid=None) for p in MACHINE]
@@ -208,23 +229,23 @@ class DumpBudgetTests(unittest.TestCase):
         tried, calls, clock = self.run_dump(installed=False)
         self.assertEqual(["dotnet", "tool", "install", "--global", "dotnet-dump"], calls[0][0])
         self.assertEqual(w.DUMP_BUDGET_SECONDS, calls[0][1])
-        self.assertEqual([5000, 5002], tried)
+        self.assertEqual([5000, 5003], tried)        # 40 s install, 40 s testhost, the runner gets the 10 s left
         self.assertLessEqual(clock.t, w.DUMP_BUDGET_SECONDS)
         for _, timeout in calls:
             self.assertGreater(timeout, 0)
 
     def test_dumps_stop_when_the_budget_is_spent(self):
         tried, calls, clock = self.run_dump(installed=True, step=60)
-        self.assertEqual([5000, 5002], tried)        # 60 s, then the 30 s left
+        self.assertEqual([5000, 5003], tried)        # 60 s, then the 30 s left
         self.assertEqual(30, calls[1][1])
         self.assertLessEqual(clock.t, w.DUMP_BUDGET_SECONDS)
         tried, calls, clock = self.run_dump(installed=False, step=60)
         self.assertEqual([5000], tried)              # the install took 60 of the 90 s
         self.assertLessEqual(clock.t, w.DUMP_BUDGET_SECONDS)
 
-    def test_the_test_host_is_dumped_first(self):
+    def test_the_test_host_is_dumped_first_then_the_runner(self):
         _, calls, _ = self.run_dump(installed=True, step=1)
-        self.assertEqual(["5000", "5002"], [c[0][c[0].index("--process-id") + 1] for c in calls])
+        self.assertEqual(["5000", "5003", "5002"], [c[0][c[0].index("--process-id") + 1] for c in calls])
 
     def test_the_watchdog_ends_before_the_steps_limit(self):
         # The workflow runs the watch with --deadline 900 under `timeout-minutes: 20`; SlowShardWatchTests holds those two numbers.

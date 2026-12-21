@@ -11,8 +11,9 @@ plus the 3 largest processes by working set. Inside GitHub Actions the same line
 created at the first sample already completed with conclusion neutral (so nothing waits on it or fails over it) and rewritten
 each sample, through `gh api` with GH_TOKEN. Outside Actions, or when GitHub refuses, one stderr line says so and the watch goes on.
 
-Watchdog: at --deadline seconds the process list is printed, the command's own test hosts are dumped (dotnet-dump, best effort;
-only the child's descendants, testhost first), the whole tree is killed and the exit code is 124. Everything after the deadline
+Watchdog: at --deadline seconds the command's own tree and the other test-host processes are printed, the command's .NET
+processes are dumped (dotnet-dump, best effort; only the child's descendants: testhost first, then the test assembly's own runner,
+which holds the hung tests' stacks, then dotnet), the whole tree is killed and the exit code is 124. Everything after the deadline
 shares one budget (WATCHDOG_WORST_SECONDS) so the watch ends before its step's 20 minute limit; see the constants. A child that ends first is never touched; its exit code is passed through.
 Waits are timed waits on the child's exit. stdlib only.
 """
@@ -26,6 +27,10 @@ import sys
 import time
 
 TREE_NAMES = ("testhost", "dotnet", "git", "gh", "pwsh", "claude")
+# Processes a test run starts that are never .NET, so never worth a dump: conhost is a console, the rest are tools the tests or the
+# shell start. Every other descendant of the command is tried, since the test assembly's runner is named after the assembly
+# (Pilot.Node.Tests under testhost with xunit.v3's VSTest adapter) and cannot be listed by name. A git helper (git-remote-https) counts as git.
+NOT_DOTNET = ("conhost", "git", "gh", "pwsh", "powershell", "bash", "sh", "cmd", "claude", "python", "node")
 # The watchdog's one budget, so a deadline of 900 s ends well inside the step's `timeout-minutes: 20` (1200 s). After the last
 # wait the watch takes one sample (pwsh Get-Process at most SAMPLE_BOUND, then the check run push at most PUSH_BOUND), then the
 # dotnet-dump install and the dumps share DUMP_BUDGET counted from the watchdog's start, then the kill (taskkill and the wait for the
@@ -42,7 +47,7 @@ SUMMARY_LIMIT = 60000
 
 def is_tree_process(name):
     """True for a process of the test-host tree: its name (without .exe) is one of TREE_NAMES or starts with testhost."""
-    base = re.sub(r"\.exe$", "", name.lower())
+    base = base_name(name)
     return base in TREE_NAMES or base.startswith("testhost")
 
 
@@ -235,24 +240,48 @@ def descendants(procs, root_pid):
     return found
 
 
-def dump_candidates(procs, root_pid):
-    """What the watchdog dumps: the command's own descendants that run .NET, the test hosts first, then the other dotnet ones.
-    Never a process outside the command's tree (the Build step's MSBuild nodes and compiler server are not the hang)."""
-    def base(p):
-        return re.sub(r"\.exe$", "", p["name"].lower())
+def base_name(name):
+    """A process name without .exe, lower case."""
+    return re.sub(r"\.exe$", "", name.lower())
 
-    tree = [p for p in descendants(procs, root_pid) if p["pid"] != os.getpid()]
-    hosts = [p for p in tree if base(p).startswith("testhost")]
-    others = [p for p in tree if base(p) == "dotnet"]
-    return hosts + others
+
+def is_not_dotnet(name):
+    """True for a process that is clearly not .NET (NOT_DOTNET, or a git helper), so a dump of it would only spend the budget."""
+    base = base_name(name)
+    return base in NOT_DOTNET or base.startswith("git-")
+
+
+def dump_candidates(procs, root_pid):
+    """What the watchdog dumps: the command's own descendants that may run .NET. The test hosts first, then every other one (the
+    test assembly's runner, where the hung tests' stacks are), then dotnet (the CLI and vstest.console). Nothing that is clearly not
+    .NET (conhost, git, a shell), and never a process outside the command's tree (the Build step's MSBuild nodes and compiler server
+    are not the hang)."""
+    tree = [p for p in descendants(procs, root_pid) if p["pid"] != os.getpid() and not is_not_dotnet(p["name"])]
+    hosts = [p for p in tree if base_name(p["name"]).startswith("testhost")]
+    dotnet = [p for p in tree if base_name(p["name"]) == "dotnet"]
+    runners = [p for p in tree if p not in hosts and p not in dotnet]
+    return hosts + runners + dotnet
+
+
+def watchdog_listing(procs, root_pid):
+    """The lines the watchdog prints before it dumps: the command's own tree (the command, then every descendant nearest first,
+    whatever its name, so the test assembly's runner shows), then the other test-host processes on the machine by working set."""
+    def line(p):
+        return f"  {p['pid']} {p['name']} ws={p['ws'] // (1024 * 1024)}MB handles={p['handles']}"
+
+    tree = [p for p in procs if p["pid"] == root_pid] + descendants(procs, root_pid)
+    mine = {p["pid"] for p in tree}
+    rest = [p for p in sorted(procs, key=lambda p: p["ws"], reverse=True) if is_tree_process(p["name"]) and p["pid"] not in mine]
+    return ([f"the command's tree ({len(tree)}):"] + [line(p) for p in tree]
+            + [f"other test-host processes ({len(rest)}):"] + [line(p) for p in rest])
 
 
 def dump_hosts(dump_dir, procs, root_pid, until, run=subprocess.run, clock=time.monotonic, err=sys.stderr, out=sys.stdout):
-    """Best effort: a mini dump of each of the command's test hosts, all of it (the dotnet-dump install included) ending by
-    `until` on `clock`. Returns the pids it tried."""
+    """Best effort: a mini dump of each of dump_candidates, all of it (the dotnet-dump install included) ending by `until` on
+    `clock`. Returns the pids it tried."""
     hosts = dump_candidates(procs, root_pid)
     if not hosts:
-        print("slow_watch: no test host under the command to dump", file=out, flush=True)
+        print("slow_watch: no .NET process under the command to dump", file=out, flush=True)
         return []
     tool = shutil.which("dotnet-dump") or os.path.join(os.path.expanduser("~"), ".dotnet", "tools", "dotnet-dump")
     if not shutil.which("dotnet-dump") and not os.path.exists(tool) and not os.path.exists(tool + ".exe"):
@@ -309,9 +338,8 @@ def watch(command, interval, deadline, label, sample_file, dump_dir, env=None, c
         left = watch_deadline(started, clock(), deadline)
         if left <= 0:
             print(f"slow_watch: watchdog: the command ran past its {deadline}s deadline; dumping and killing the tree", file=err, flush=True)
-            for p in sorted(procs, key=lambda p: p["ws"], reverse=True):
-                if is_tree_process(p["name"]):
-                    print(f"  {p['pid']} {p['name']} ws={p['ws'] // (1024 * 1024)}MB handles={p['handles']}", file=out, flush=True)
+            for listed in watchdog_listing(procs, child.pid):
+                print(listed, file=out, flush=True)
             try:
                 dumper(dump_dir, procs, child.pid, clock() + DUMP_BUDGET_SECONDS)
             except Exception as e:
