@@ -251,10 +251,37 @@ public sealed class TestTimeLimitAttribute : BeforeAfterTestAttribute
             readings.Append(", sampler thread late up to ").Append(Short(r.MaxTickLate)).Append(" (").Append(Seconds(r.LateTicks)).Append(" above ").Append(Short(ProcessStall.LagThreshold)).Append(')');
         }
 
+        if (WorkText(r) is { } work)
+        {
+            readings.Append(", ").Append(work);
+        }
+
         var alsoSlow = AlsoSlowText(r.AlsoSlow);
         return verdict.IsStall
             ? $"process stall: {Seconds(verdict.Lost)} lost to {verdict.Cause.Describe()}, also slow at the time: {alsoSlow}. {readings}."
             : $"{readings}; also slow at the time: {alsoSlow}.";
+    }
+
+    /// <summary>The process's CPU, the JIT's work and the assemblies loaded over the window, e.g. <c>process CPU 3.1 s over the window (0.15 cores), JIT 5,120 methods in 9.8 s, 41 assemblies loaded</c>; null when none is known.</summary>
+    internal static string? WorkText(StallReadings r)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var parts = new List<string>();
+        if (r.ProcessCpu is { } cpu)
+        {
+            var cores = r.Window > TimeSpan.Zero ? $" ({(cpu.TotalSeconds / r.Window.TotalSeconds).ToString("F2", inv)} cores)" : "";
+            parts.Add($"process CPU {Seconds(cpu)} over the window{cores}");
+        }
+        if (r.JitMethods is { } methods)
+        {
+            parts.Add($"JIT {methods.ToString("N0", inv)} methods" + (r.JitTime is { } time ? $" in {Seconds(time)}" : ""));
+        }
+        if (r.Assemblies is { } assemblies)
+        {
+            parts.Add($"{assemblies.ToString("N0", inv)} assemblies loaded");
+        }
+
+        return parts.Count == 0 ? null : string.Join(", ", parts);
     }
 
     /// <summary>The disk readings as words, e.g. <c>disk by this process: 1,204 reads (5.6 MB), 389 writes (12.0 MB); page faults 4,321 (12 hard); the machine's disks busy 87% of the window, 340 ms a transfer</c>; null when none is known.</summary>

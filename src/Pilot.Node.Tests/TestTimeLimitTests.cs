@@ -466,4 +466,66 @@ public class TestTimeLimitTests
         reading.Threads.ShouldBeGreaterThanOrEqualTo(1);
         reading.At.ShouldBeGreaterThanOrEqualTo(samples[0].At);
     }
+
+    private static string SlowMessage(StallReadings readings)
+    {
+        var lines = new List<string>();
+        TestTimeLimitAttribute.Check("C", "M", false, S(20), S(5), TestTimeMode.Report, lines.Add, readings);
+        return lines.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void TheMessageSaysTheProcessCpuJitAndAssembliesOverTheWindow()
+    {
+        var readings = new StallReadings(S(20), TimeSpan.Zero, TimeSpan.Zero, 4, 4, 0, TimeSpan.Zero, [],
+            ProcessCpu: S(3.1), JitMethods: 5120, JitTime: S(9.8), Assemblies: 41);
+        var line = SlowMessage(readings);
+        line.ShouldContain("process CPU 3.1 s over the window (0.16 cores)");
+        line.ShouldContain("JIT 5,120 methods in 9.8 s");
+        line.ShouldContain("41 assemblies loaded");
+    }
+
+    [Fact]
+    public void TheMessageLeavesOutReadingsItDoesNotHave()
+    {
+        var readings = new StallReadings(S(20), TimeSpan.Zero, TimeSpan.Zero, 4, 4, 0, TimeSpan.Zero, []);
+        var line = SlowMessage(readings);
+        line.ShouldNotContain("process CPU");
+        line.ShouldNotContain("JIT");
+        line.ShouldNotContain("assemblies loaded");
+
+        var some = readings with { JitMethods = 12 };
+        var text = SlowMessage(some);
+        text.ShouldContain("JIT 12 methods");
+        text.ShouldNotContain("JIT 12 methods in");
+    }
+
+    [Fact]
+    public void SummariseTakesTheWindowsDifferenceOfCpuJitAndAssemblies()
+    {
+        var start = Sample(0) with { Cpu = S(1), JitMethods = 100, JitTime = S(1), Assemblies = 10 };
+        var end = Sample(10) with { Cpu = S(4), JitMethods = 600, JitTime = S(3.5), Assemblies = 25 };
+        var readings = ProcessStall.Summarise([], start, end, []);
+        readings.ProcessCpu.ShouldBe(S(3));
+        readings.JitMethods.ShouldBe(500);
+        readings.JitTime.ShouldBe(S(2.5));
+        readings.Assemblies.ShouldBe(15);
+
+        var none = ProcessStall.Summarise([], Sample(0), Sample(10), []);
+        none.ProcessCpu.ShouldBeNull();
+        none.JitMethods.ShouldBeNull();
+        none.Assemblies.ShouldBeNull();
+    }
+
+    [Fact]
+    public void TwoMarksAroundTheFirstCallOfAMethodSeeTheJitCountMove()
+    {
+        var before = ProcessStall.Shared.Take();
+        FirstCalledOnlyHere().ShouldBe(42);
+        var after = ProcessStall.Shared.Take();
+        (after.JitMethods - before.JitMethods).ShouldBeGreaterThanOrEqualTo(1);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static int FirstCalledOnlyHere() => 42;
 }
