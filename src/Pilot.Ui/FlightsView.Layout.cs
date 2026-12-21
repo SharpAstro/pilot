@@ -206,6 +206,11 @@ internal sealed partial class FlightsView<TSurface>
         // The wizard, or an open flight's page, takes the flights' place; the header stays.
         var body = Wizard.IsOpen ? Wizard.Tree() : open is not null ? DetailPage(FlightDetail.From(open, screen.AsOf, Spend.FirstOrDefault(s => s.Flight == open.Code), Decisions.GetValueOrDefault(open.Code), (whole ?? screen).Lines)) : _archivedOpen ? ArchivedBody(screen) : Main(screen);
         var parts = new List<Layout.Node> { Header(screen) };
+        if (Wizard.IsOpen || open is not null || _archivedOpen || Reboot is null)
+        {
+            // No band on this draw: a wait of its press goes with its button.
+            RebootBand.Gone(Presses, "flights:");
+        }
         if (!Wizard.IsOpen && open is null && !_archivedOpen)
         {
             if (Reboot is { } reboot)

@@ -187,6 +187,114 @@ public sealed class PressesTests
         presses.DoneLine("k", 11f).ShouldBeNull();
     }
 
+    private static string Said(Layout.Node node) => node is Layout.Node.Leaf { Content: Layout.Content.Text text } ? text.Value : "?";
+
+    private static Layout.Node Waiting(Presses presses, string state) =>
+        presses.WaitingButton("k", "k:go", () => Layout.Builder.Text("idle", 12f, default), pressed => Layout.Builder.Text(pressed ? "working" : "dimmed", 12f, default), state);
+
+    /// <summary>A press whose outcome is a new state of the row keeps its working words while the row still reads the state of the press: never done, until the row differs.</summary>
+    [Fact]
+    public async Task ATakenPressWaitsForTheRowToDifferAndNeverShowsDone()
+    {
+        var clock = new FakeClock();
+        var presses = new Presses { Time = clock };
+        Said(Waiting(presses, "a")).ShouldBe("idle");
+        await presses.PressAsync("k", "k:go", _ => Task.FromResult<string?>(null), Ct, stateAtPress: "a");
+
+        Said(Waiting(presses, "a")).ShouldBe("working");
+        presses.WaitingOf("k").ShouldBe("k:go");
+        clock.Advance(presses.DoneFor + TimeSpan.FromSeconds(1));
+        Said(Waiting(presses, "a")).ShouldBe("working");
+        clock.Advance(presses.TakenFor - presses.DoneFor - TimeSpan.FromSeconds(2));
+        Said(Waiting(presses, "a")).ShouldBe("working");
+
+        // The row differs: the idle button of the new state, and the taken mark is gone.
+        Said(Waiting(presses, "b")).ShouldBe("idle");
+        presses.IsTaken("k").ShouldBeFalse();
+        presses.WaitingOf("k").ShouldBeNull();
+        Said(Waiting(presses, "a")).ShouldBe("idle");
+    }
+
+    [Fact]
+    public async Task ATakenWaitLapsesAfterTakenForSoALostReadLeavesNoDeadButton()
+    {
+        var clock = new FakeClock();
+        var presses = new Presses { Time = clock };
+        await presses.PressAsync("k", "k:go", _ => Task.FromResult<string?>(null), Ct, stateAtPress: "a");
+        clock.Advance(presses.TakenFor - TimeSpan.FromSeconds(1));
+        Said(Waiting(presses, "a")).ShouldBe("working");
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Said(Waiting(presses, "a")).ShouldBe("idle");
+    }
+
+    /// <summary>A wait whose button was not drawn (its outcome removed it) is gone, so the same state coming back inside TakenFor finds the idle button.</summary>
+    [Fact]
+    public async Task AWaitWhoseButtonVanishedIsDroppedAndDoesNotCaptureALaterButton()
+    {
+        var clock = new FakeClock();
+        var presses = new Presses { Time = clock };
+        await presses.PressAsync("k", "k:go", _ => Task.FromResult<string?>(null), Ct, stateAtPress: "a");
+        Said(Waiting(presses, "a")).ShouldBe("working");
+
+        presses.KeepWaitFor("k", "k:other");
+        presses.WaitingOf("k").ShouldBeNull();
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Said(Waiting(presses, "a")).ShouldBe("idle");
+
+        // A button of the wait that is drawn keeps it.
+        await presses.PressAsync("k", "k:go", _ => Task.FromResult<string?>(null), Ct, stateAtPress: "a");
+        presses.KeepWaitFor("k", "k:go");
+        presses.WaitingOf("k").ShouldBe("k:go");
+    }
+
+    [Fact]
+    public async Task ATakenWaitAsksForARedrawWhenTakenForEnds()
+    {
+        var clock = new FakeClock();
+        var redraws = 0;
+        var presses = new Presses { Time = clock, Changed = () => Interlocked.Increment(ref redraws) };
+        await presses.PressAsync("k", "k:go", _ => Task.FromResult<string?>(null), Ct, stateAtPress: "a");
+        var before = redraws;
+        clock.Advance(presses.TakenFor - TimeSpan.FromSeconds(1));
+        redraws.ShouldBe(before + 1, "the DoneFor lapse only");
+        clock.Advance(TimeSpan.FromSeconds(1) + TimeSpan.FromMilliseconds(1));
+        redraws.ShouldBe(before + 2);
+        Said(Waiting(presses, "a")).ShouldBe("idle");
+    }
+
+    /// <summary>The taken lapse timer firing a little before TakenFor ends (#1778's coarse timer queue) waits out the rest, then redraws to the idle button.</summary>
+    [Fact]
+    public async Task ATakenLapseTimerThatFiresEarlyRedrawsOnceTheWaitHasTrulyLapsed()
+    {
+        var clock = new FakeClock();
+        var redraws = 0;
+        var presses = new Presses { Time = clock, DoneFor = TimeSpan.Zero, Changed = () => Interlocked.Increment(ref redraws) };
+        await presses.PressAsync("k", "k:go", _ => Task.FromResult<string?>(null), Ct, stateAtPress: "a");
+        var before = redraws;
+        clock.Armed.ShouldBe(1, "the taken lapse only");
+
+        clock.Advance(presses.TakenFor - TimeSpan.FromMilliseconds(5));
+        clock.FireNextEarly();
+        redraws.ShouldBe(before, "fired early: the wait still holds, so no redraw yet");
+        Said(Waiting(presses, "a")).ShouldBe("working");
+        clock.Armed.ShouldBe(1, "re-armed for the rest");
+
+        clock.Advance(TimeSpan.FromMilliseconds(5));
+        redraws.ShouldBe(before + 1);
+        Said(Waiting(presses, "a")).ShouldBe("idle");
+        clock.Armed.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ARefusedPressOfAWaitingButtonIsMarkedRefusedAndWaitsForNothing()
+    {
+        var presses = new Presses { Time = new FakeClock() };
+        await presses.PressAsync("k", "k:go", _ => Task.FromResult<string?>("not yours"), Ct, stateAtPress: "a");
+        Said(Waiting(presses, "a")).ShouldBe("refused");
+        presses.WaitingOf("k").ShouldBeNull();
+        presses.RefusedOf("k").ShouldBe("not yours");
+    }
+
     /// <summary>The timer queue ticks coarsely against the timestamp (#1778): a lapse timer firing early waits out the rest, then redraws.</summary>
     [Fact]
     public async Task ALapseTimerThatFiresEarlyRedrawsOnceTheWindowHasTrulyLapsed()

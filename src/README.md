@@ -1831,6 +1831,12 @@ is pressed, takes no second press, then shows the taking at once or the refusal 
 (`ButtonFeedbackTests`) arranges every page and fails on a node-bound button made without it; the buttons it lists as local-only
 (navigation, folds, links) each say why they need none.
 
+A button whose outcome is a new state of its row (Put into or Take out of maintenance, Connect, Forget, Prepare to reboot, Cancel reboot,
+Resume sessions on a Fleet row, and the Cancel or Resume button of the reboot band on Home and Flights) is made through
+`Presses.WaitingButton`: once the node took the press it keeps its capitalised working words (Putting into maintenance…, Cancelling
+reboot…, Resuming sessions…), dimmed with no hit and never the done mark, until the row shows a different state, and the wait is capped by
+the taken window (`TakenFor`, 2 minutes) so a lost read leaves no dead button. A refusal is still marked refused, with the node's words.
+
 `pilot-gui` flies a flight on its own. The rail has **Sessions** (every Claude session on the machine: model, effort,
 context against its window, last response, state, spend, usage in the header; a bar to say something to the selected
 one) and **Flights**. On Flights the selected flight shows its legs (steps, go-arounds), its review, its PR and
