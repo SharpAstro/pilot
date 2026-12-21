@@ -116,8 +116,9 @@ public sealed class TimePacedFramesTests
         }
 
         // One step of the builder's pace, read from the builder and not computed on this thread: waits until the builder is parked on its timer, checks that
-        // timer's due against the interval the test expects, moves the clock to 1 ms short of it (no look), then 1 ms (a look). The clock is never moved
-        // while the builder arms, and a disagreement of the two paces fails here by name.
+        // timer's due against the interval the test expects, moves the clock to 1 ms short of it (no look), then 1 ms (a look). The builder is parked
+        // (not arming) when the clock first moves, as the step waits for its timer before moving; a builder woken by a look may arm again while the
+        // second 1 ms move is made, and the arming is fenced in FakeClock for that. A disagreement of the two paces fails here by name.
         public async Task<bool> Step(TimeSpan expected)
         {
             DateTimeOffset due;

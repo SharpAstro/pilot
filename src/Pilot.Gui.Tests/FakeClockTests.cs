@@ -111,6 +111,9 @@ public sealed class FakeClockTests
         clock.GetUtcNow().ShouldBe(before + Second);
     }
 
+    // Guards the rescan after the hand moves, which predates the fence (#2014): this test also passes on the FakeClock before the fence,
+    // because the fence closes a store-buffer reordering between two threads that no single-threaded test can force. It stays as the
+    // behavioural half (a timer armed between the scan and the move is fired); the fence itself is argued in the comment in FakeClock.Advance.
     [Fact]
     public void ATimerArmedBetweenAdvancesFirstScanAndItsMoveIsFiredByTheRescan()
     {
