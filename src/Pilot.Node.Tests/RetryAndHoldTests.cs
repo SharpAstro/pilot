@@ -151,7 +151,11 @@ public sealed class RetryAndHoldTests : IDisposable
         // The first occurrence: filed once as a CI fault, and the PR is queued again once.
         _github.IssuesCreated.ShouldHaveSingleItem().Title.ShouldContain("force-cancelled");
         _github.Merged.ShouldBe([(71, Head('a'), "squash")]);
-        RetriedLine().Detail.ShouldNotBeNull().ShouldContain("TIA901 investigates");
+        var retried = RetriedLine();
+        retried.Detail.ShouldNotBeNull().ShouldContain("TIA901 investigates");
+        retried.Detail.ShouldContain("CI fault");
+        retried.Detail.ShouldNotContain("a test the PR does not touch");
+        retried.Title.ShouldNotContain("failing test");
         _alerts.HoldOf("TIA71").ShouldBeNull();
         _github.Queue = null;
 
@@ -164,7 +168,13 @@ public sealed class RetryAndHoldTests : IDisposable
         ForceCancelledRun(74, queue: false, 5062);
         await _checks.LookAsync(Ct);
 
-        Open(FailureAlerts.AlertKind).ShouldHaveSingleItem().Title.ShouldContain("2 flights held");
+        var alert = Open(FailureAlerts.AlertKind).ShouldHaveSingleItem();
+        alert.Title.ShouldContain("2 flights held");
+        alert.Title.ShouldContain("force-cancelled");
+        alert.Title.ShouldContain("CI fault");
+        alert.Title.ShouldNotContain("Run ");
+        alert.Detail.ShouldNotBeNull().ShouldNotContain("Assertion message");
+        alert.Detail.ShouldNotContain("a test the PR does not touch");
         _alerts.HoldOf("TIA71").ShouldNotBeNull();
         _alerts.HoldOf("TIA74").ShouldNotBeNull();
         _github.IssuesCreated.Count.ShouldBe(1);

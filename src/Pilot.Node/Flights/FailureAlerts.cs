@@ -86,7 +86,11 @@ public sealed class FailureAlert
     public long Run { get; set; }
 
     /// <summary>How the failure reads on a card: the test's short name, or the error line.</summary>
-    public string Short => Test.Length > 0 ? FailureSignature.ShortOf(FailureSignature.NameOf(Test)) : LegCommander.OneLine(Message);
+    public string Short => Test.Length > 0 ? FailureSignature.ShortOf(FailureSignature.NameOf(Test))
+        : CiFault ? Signature[FailureInvestigations.CiFaultMark.Length..] : LegCommander.OneLine(Message);
+
+    /// <summary>True for a fault of CI itself (a force-cancelled job), whose signature carries the CI-fault mark.</summary>
+    public bool CiFault => Signature.StartsWith(FailureInvestigations.CiFaultMark, StringComparison.Ordinal);
 }
 
 /// <summary>
@@ -317,6 +321,15 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
         var named = finding.Investigation.Length > 0 ? $"{finding.Investigation} investigates" : $"{site.Name}#{finding.Issue} investigates";
         var place = site.Flight is { Length: > 0 } flight ? $"{flight}'s PR #{site.Pr}" : $"{site.Name}#{site.Pr}";
         var subject = site.Flight is { Length: > 0 } code ? Verbs.FlightTarget(code) : Verbs.PrTarget(site.Repo, site.Pr ?? 0);
+        if (finding.Signature.StartsWith(FailureInvestigations.CiFaultMark, StringComparison.Ordinal))
+        {
+            state.RaiseCard(CardBin.Handled, RetriedKind, subject, $"{place}: {what} once; CI cancelled a job",
+                $"{test} {Where(site.Where)} at {CommitRefs.Short(site.Head)}, a CI fault, and {named}. The cause is to be found, filed as {site.Name}#{finding.Issue}"
+                + (finding.Investigation.Length > 0 ? $" and flown as {finding.Investigation}" : "")
+                + $". The PR is retried once so it is not blocked; a rerun that passes does not settle it, and if it comes again the tower goes on alert and the flights hit by it are held until {(finding.Investigation.Length > 0 ? finding.Investigation : "the investigation")} lands.",
+                link: site.PrUrl);
+            return;
+        }
         state.RaiseCard(CardBin.Handled, RetriedKind, subject, $"{place}: {what} once; the failing test is not its own",
             $"{test} failed {Where(site.Where)} at {CommitRefs.Short(site.Head)}, a test the PR does not touch, and {named}. It is a bug with a cause to find, filed as {site.Name}#{finding.Issue}"
             + (finding.Investigation.Length > 0 ? $" and flown as {finding.Investigation}" : "")
@@ -332,7 +345,9 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
     };
 
     private static string ShortOf(FailureFinding finding) =>
-        finding.Test.Length > 0 ? FailureSignature.ShortOf(FailureSignature.NameOf(finding.Test)) : LegCommander.OneLine(finding.Message);
+        finding.Test.Length > 0 ? FailureSignature.ShortOf(FailureSignature.NameOf(finding.Test))
+        : finding.Signature.StartsWith(FailureInvestigations.CiFaultMark, StringComparison.Ordinal) ? finding.Signature[FailureInvestigations.CiFaultMark.Length..]
+        : LegCommander.OneLine(finding.Message);
 
     /// <summary>
     /// A re-queue of a flight's PR through the landing routine (<see cref="LegCommander.LandPrAsync"/>) at <paramref name="head"/>, by the
@@ -421,18 +436,26 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
     {
         var subject = Verbs.FlightTarget(alert.Investigation);
         var held = alert.Holds.Count;
-        var title = $"{alert.Short} fails again: the tower is on alert, {alert.Investigation} investigates"
+        var title = $"{alert.Short} {(alert.CiFault ? "again, a CI fault" : "fails again")}: the tower is on alert, {alert.Investigation} investigates"
             + (held > 0 ? $", {held} {(held == 1 ? "flight" : "flights")} held" : "")
             + (alert.Listed.Count > 0 ? $", {alert.Listed.Count} hand {(alert.Listed.Count == 1 ? "PR" : "PRs")} listed" : "");
         var lines = new List<string>
         {
-            $"{alert.Short} failed a second time in a PR that does not touch it ({Where(site.Where)}), so the tower is on alert: the cause is being looked for in {alert.Investigation} ({alert.Repo}#{alert.Issue}, priority high).",
+            alert.CiFault
+                ? $"{alert.Short} happened a second time ({Where(site.Where)}): a CI fault, not a test, so the tower is on alert and the cause is being looked for in {alert.Investigation} ({alert.Repo}#{alert.Issue}, priority high). A rerun that passes does not settle it."
+                : $"{alert.Short} failed a second time in a PR that does not touch it ({Where(site.Where)}), so the tower is on alert: the cause is being looked for in {alert.Investigation} ({alert.Repo}#{alert.Issue}, priority high).",
             "",
-            $"Test: {(alert.Test.Length > 0 ? alert.Test : "none, an error line")}",
-            $"Assertion message: {alert.Message}",
-            "",
-            held > 0 ? "Held, with no go-around, re-queue or rerun until the investigation lands:" : "Held: none.",
         };
+        if (!alert.CiFault)
+        {
+            lines.Add($"Test: {(alert.Test.Length > 0 ? alert.Test : "none, an error line")}");
+            lines.Add($"Assertion message: {alert.Message}");
+            lines.Add("");
+        }
+        lines.AddRange(new[]
+        {
+            held > 0 ? "Held, with no go-around, re-queue or rerun until the investigation lands:" : "Held: none.",
+        });
         lines.AddRange(alert.Holds.Select(h => $"- {h.Flight}{(h.Pr is { } pr ? $" (PR #{pr})" : "")}, failed {Where(h.Where)} at {CommitRefs.Short(h.Head)}"));
         if (alert.Listed.Count > 0)
         {
@@ -442,7 +465,7 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
         lines.Add("");
         lines.Add($"When {alert.Investigation} lands each hold is released: a queue removal is re-queued, failed CI is run again, a leg check is run again.");
         var detail = string.Join('\n', lines);
-        var summary = $"{alert.Short} has failed in more than one PR that does not touch it. {alert.Investigation} looks for the cause; the flights it hit are held, with no go-around, re-queue or rerun, until it lands. Nothing to do unless the investigation should come first: Make it urgent says so.";
+        var summary = $"{alert.Short} {(alert.CiFault ? "has happened in more than one PR, a CI fault" : "has failed in more than one PR that does not touch it")}. {alert.Investigation} looks for the cause; the flights it hit are held, with no go-around, re-queue or rerun, until it lands. Nothing to do unless the investigation should come first: Make it urgent says so.";
         if (!opened && state.Cards(openOnly: true).FirstOrDefault(c => c.Id == alert.Card) is { } card)
         {
             state.UpdateCard(card.Id, title, detail, card.Choices, card.Link, summary: summary);
