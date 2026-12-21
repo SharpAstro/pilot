@@ -629,7 +629,22 @@ public static partial class MergeGuard
     internal const string ScopeClose = "\0)";
 
     /// <summary><see cref="Split"/> with <see cref="ScopeOpen"/> and <see cref="ScopeClose"/> parts where a subshell or command substitution starts and ends.</summary>
-    internal static List<List<string>> Parse(string command, bool powershell)
+    internal static List<List<string>> Parse(string command, bool powershell) => Tokenize(command, powershell, null);
+
+    /// <summary>
+    /// <see cref="Parse"/>'s reading with what it drops, for <see cref="OpaqueScan"/>: each word's line, whether a part's stdin is the part
+    /// before it (a pipe), redirections as words of their own, and a <c>$( ... )</c>, <c>&lt;( ... )</c> or backtick pair (in PowerShell any
+    /// parentheses) kept on the word it stands in instead of splitting it. The same tokenizer, so both read quoting, comments and heredocs alike.
+    /// </summary>
+    /// <param name="line">The line of the caller's text that a 1-based line of <paramref name="command"/> is on.</param>
+    internal static List<ShellPart> Trace(string command, bool powershell, Func<int, int> line)
+    {
+        var trace = new Tracer(command, powershell, line);
+        Tokenize(command, powershell, trace);
+        return trace.Parts;
+    }
+
+    private static List<List<string>> Tokenize(string command, bool powershell, Tracer? trace)
     {
         var escape = powershell ? '`' : '\\';
         var parts = new List<List<string>>();
@@ -640,10 +655,17 @@ public static partial class MergeGuard
         char quote = '\0';
         var pending = new List<(string Word, bool Tabs)>();
 
+        // Every character of a word goes through here, so a trace knows its line and whether it was quoted.
+        void Put(char ch, int at)
+        {
+            word.Append(ch);
+            trace?.Put(ch, at, quote != '\0');
+        }
         void EndWord()
         {
             if (inWord)
             {
+                trace?.EndWord(word.ToString());
                 words.Add(word.ToString());
                 word.Clear();
                 inWord = false;
@@ -657,16 +679,45 @@ public static partial class MergeGuard
                 parts.Add(words);
                 words = [];
             }
+            trace?.EndPart();
         }
 
         for (var i = 0; i < command.Length; i++)
         {
             var c = command[i];
+            if (trace is not null && quote != '\'')
+            {
+                // A substitution stays on the word it stands in, and a redirection is a word of its own; both only in a trace.
+                if (trace.Substitution(command, i, quote) is { } end)
+                {
+                    inWord = true;
+                    i = end;
+                    continue;
+                }
+                if (quote == '\0' && c is '<' or '>' && !(powershell && c == '<' && i + 1 < command.Length && command[i + 1] == '#')
+                    && !(c == '<' && i + 1 < command.Length && command[i + 1] == '<' && !(i + 2 < command.Length && command[i + 2] == '<')))
+                {
+                    if (c == '>' && inWord && word.ToString() is var fd && (fd == "&" || fd.All(char.IsAsciiDigit)))
+                    {
+                        // The 2 of 2> and the & of &> are the operator's, not a word.
+                        trace.DropWord();
+                        word.Clear();
+                        inWord = false;
+                    }
+                    else
+                    {
+                        fd = "";
+                        EndWord();
+                    }
+                    i = trace.Redirect(command, i, fd);
+                    continue;
+                }
+            }
             if (quote == '\'')
             {
                 if (c == '\'' && powershell && i + 1 < command.Length && command[i + 1] == '\'')
                 {
-                    word.Append(command[++i]);
+                    Put(command[++i], i);
                 }
                 else if (c == '\'')
                 {
@@ -674,14 +725,14 @@ public static partial class MergeGuard
                 }
                 else
                 {
-                    word.Append(c);
+                    Put(c, i);
                 }
             }
             else if (quote == '"')
             {
                 if (c == '"' && powershell && i + 1 < command.Length && command[i + 1] == '"')
                 {
-                    word.Append(command[++i]);
+                    Put(command[++i], i);
                 }
                 else if (c == '"')
                 {
@@ -694,7 +745,7 @@ public static partial class MergeGuard
                 }
                 else if (c == escape && i + 1 < command.Length && (powershell || command[i + 1] is '"' or '\\' or '$' or '`'))
                 {
-                    word.Append(command[++i]);
+                    Put(command[++i], i);
                 }
                 else if (c == '$' && i + 1 < command.Length && command[i + 1] == '(' && SubstitutionEnd(command, i + 2, powershell) is >= 0 and var close)
                 {
@@ -714,7 +765,7 @@ public static partial class MergeGuard
                 }
                 else
                 {
-                    word.Append(c);
+                    Put(c, i);
                 }
             }
             else if (c == '#' && !inWord)
@@ -733,6 +784,7 @@ public static partial class MergeGuard
             else if (powershell && c == '@' && HereString(command, i) is { } here)
             {
                 // A PowerShell here-string is one quoted word, whatever quotes or lines are in it.
+                trace?.PutHereString(here.Text, i);
                 word.Append(here.Text);
                 inWord = true;
                 i = here.End;
@@ -741,12 +793,14 @@ public static partial class MergeGuard
             {
                 EndWord();
                 pending.Add(heredoc.Delimiter);
+                trace?.Heredoc(heredoc.Delimiter);
                 i = heredoc.End;
             }
             else if (c == '\n' && pending.Count > 0)
             {
                 // The body of a heredoc is text for the program's stdin, not commands: skip to the line that ends it.
                 EndPart();
+                trace?.HeredocBodies(command, i + 1);
                 i = SkipHeredocBodies(command, i + 1, pending) - 1;
                 pending.Clear();
             }
@@ -754,6 +808,7 @@ public static partial class MergeGuard
             {
                 quote = c;
                 inWord = true;
+                trace?.Quote(i);
             }
             else if (c == escape && i + 1 < command.Length)
             {
@@ -769,14 +824,14 @@ public static partial class MergeGuard
                 }
                 else
                 {
-                    word.Append(command[++i]);
+                    Put(command[++i], i);
                     inWord = true;
                 }
             }
             else if (!powershell && c == '&' && (word.Length > 0 && word[^1] is '>' or '<' || i + 1 < command.Length && command[i + 1] == '>'))
             {
                 // The & of a redirection (2>&1, >&2, &>file) is no separator: the words after it are still this command's.
-                word.Append(c);
+                Put(c, i);
                 inWord = true;
             }
             else if (c is '(' or ')')
@@ -794,6 +849,7 @@ public static partial class MergeGuard
             else if (c is ';' or '|' or '&' or '\n' or '\r' || powershell && c is '{' or '}')
             {
                 EndPart();
+                trace?.Separator(command, i);
             }
             else if (char.IsWhiteSpace(c))
             {
@@ -801,7 +857,7 @@ public static partial class MergeGuard
             }
             else
             {
-                word.Append(c);
+                Put(c, i);
                 inWord = true;
             }
         }
