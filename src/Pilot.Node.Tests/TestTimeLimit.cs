@@ -78,6 +78,13 @@ namespace Pilot.Node.Tests;
 /// the 23 <c>LegCommanderTestsBase</c> classes ran. The same whole suite on the merged head (j4491, 5005 tests, 14.1 min) had 0
 /// process stalls and 0 slow-test lines. Only the tests that are about git itself still start it.
 /// </para>
+/// <para>
+/// #2010 (CI run 50454727779, attempt 1, windows-latest): MergeFixtureCardTests took past the limit because the first 25 s of the test
+/// process were slow (the first 100 tests took 47 s against 6 to 11 s in 17 other windows runs) and the process's first
+/// <c>NodeApp.Build</c> took 13.0 s against under 1 s, with no pool lag or GC. Whichever test builds a node first holds the process's cold
+/// start, so the cold start is now paid once by <see cref="NodeWarmup"/>, an assembly fixture, outside every test's window, and printed
+/// as a <c>node warm-up:</c> line on stderr; the test gets no Slow trait and the limit does not change.
+/// </para>
 /// </summary>
 [AttributeUsage(AttributeTargets.Assembly | AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false)]
 public sealed class TestTimeLimitAttribute : BeforeAfterTestAttribute
