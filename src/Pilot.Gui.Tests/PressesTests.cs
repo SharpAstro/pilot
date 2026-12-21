@@ -262,6 +262,29 @@ public sealed class PressesTests
         Said(Waiting(presses, "a")).ShouldBe("idle");
     }
 
+    /// <summary>The taken lapse timer firing a little before TakenFor ends (#1778's coarse timer queue) waits out the rest, then redraws to the idle button.</summary>
+    [Fact]
+    public async Task ATakenLapseTimerThatFiresEarlyRedrawsOnceTheWaitHasTrulyLapsed()
+    {
+        var clock = new FakeClock();
+        var redraws = 0;
+        var presses = new Presses { Time = clock, DoneFor = TimeSpan.Zero, Changed = () => Interlocked.Increment(ref redraws) };
+        await presses.PressAsync("k", "k:go", _ => Task.FromResult<string?>(null), Ct, stateAtPress: "a");
+        var before = redraws;
+        clock.Armed.ShouldBe(1, "the taken lapse only");
+
+        clock.Advance(presses.TakenFor - TimeSpan.FromMilliseconds(5));
+        clock.FireNextEarly();
+        redraws.ShouldBe(before, "fired early: the wait still holds, so no redraw yet");
+        Said(Waiting(presses, "a")).ShouldBe("working");
+        clock.Armed.ShouldBe(1, "re-armed for the rest");
+
+        clock.Advance(TimeSpan.FromMilliseconds(5));
+        redraws.ShouldBe(before + 1);
+        Said(Waiting(presses, "a")).ShouldBe("idle");
+        clock.Armed.ShouldBe(0);
+    }
+
     [Fact]
     public async Task ARefusedPressOfAWaitingButtonIsMarkedRefusedAndWaitsForNothing()
     {

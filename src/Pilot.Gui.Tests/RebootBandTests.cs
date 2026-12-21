@@ -355,6 +355,84 @@ public sealed class RebootBandTests
         HasHit(Phased(RebootRow.Preparing)).ShouldBeTrue();
     }
 
+    /// <summary>
+    /// The pages, not the band: a draw of Home with no request drops the wait of its Cancel press, so the next request's band has the idle
+    /// Cancel reboot with its hit (HomeView's no-request branch calls RebootBand.Gone).
+    /// </summary>
+    [Fact]
+    public async Task HomeDrawnWithNoRequestDropsTheCancelWaitSoTheNextRequestHasItsButton()
+    {
+        using var renderer = new RgbaImageRenderer(900, 800);
+        var clock = new FakeClock();
+        var home = new HomeView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Reboot = Phased(RebootRow.Preparing), OnReboot = Taken.By<string>(_ => { }) };
+        home.Presses.Time = clock;
+        const string hit = "home:reboot:cancel";
+        ImmutableArray<Layout.ArrangedNode<float>> Draw() => Arrange(home.Tree(EmptyHome()), renderer, 900);
+
+        Draw().Any(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == hit).ShouldBeTrue();
+        await home.Presses.PressAsync(RebootBand.PressKey, hit, _ => Task.FromResult<string?>(null), TestContext.Current.CancellationToken, stateAtPress: "reboot:" + RebootRow.Preparing);
+        Said(Texts(Draw())).ShouldContain("Cancelling reboot…");
+
+        // The cancel took: the node's row has no request, and Home draws no band.
+        home.Reboot = null;
+        Draw();
+        // A new request in the same phase, well inside TakenFor.
+        clock.Advance(TimeSpan.FromSeconds(5));
+        home.Reboot = Phased(RebootRow.Preparing);
+        var arranged = Draw();
+        var words = Texts(arranged).Select(t => t.Text).ToList();
+        words.ShouldContain("Cancel reboot");
+        words.ShouldNotContain("Cancelling reboot…");
+        arranged.Any(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == hit).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// As on Home, for Flights: a draw with no request, and a draw with a flight's page open (which takes the band's place), each drop the wait of
+    /// the band's Cancel press, so the next request's band on the list has the idle Cancel reboot with its hit.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FlightsDrawnWithoutItsBandDropsTheCancelWaitSoTheNextRequestHasItsButton(bool openFlight)
+    {
+        using var renderer = new RgbaImageRenderer(900, 800);
+        var clock = new FakeClock();
+        var flights = new FlightsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Mode = FlightsViewMode.List, Reboot = Phased(RebootRow.Preparing), OnReboot = Taken.By<string>(_ => { }) };
+        flights.Presses.Time = clock;
+        var flight = new FlightRow
+        {
+            Code = "PIL777", Repo = "pilot", RepoPath = "/r/pilot", Issue = 777, Title = "A flight", Branch = "flight/pil777",
+            Worktree = "/r/pilot/.claude/worktrees/pil777", Base = "origin/main", State = FlightState.Flying, CreatedAt = At,
+        };
+        var screen = new FlightsScreen([.. FlightLine.Build([flight], [], At)], "sample", At);
+        const string hit = "flights:reboot:cancel";
+        ImmutableArray<Layout.ArrangedNode<float>> Draw() => Arrange(flights.Tree(screen), renderer, 900);
+
+        Draw().Any(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == hit).ShouldBeTrue();
+        await flights.Presses.PressAsync(RebootBand.PressKey, hit, _ => Task.FromResult<string?>(null), TestContext.Current.CancellationToken, stateAtPress: "reboot:" + RebootRow.Preparing);
+        Said(Texts(Draw())).ShouldContain("Cancelling reboot…");
+
+        if (openFlight)
+        {
+            // The flight's page takes the list's place, and with it the band's: the request is still there, its button is not drawn.
+            flights.OpenDetail("PIL777");
+            Draw();
+            flights.CloseDetail();
+        }
+        else
+        {
+            flights.Reboot = null;
+            Draw();
+            flights.Reboot = Phased(RebootRow.Preparing);
+        }
+        clock.Advance(TimeSpan.FromSeconds(5));
+        var arranged = Draw();
+        var words = Texts(arranged).Select(t => t.Text).ToList();
+        words.ShouldContain("Cancel reboot");
+        words.ShouldNotContain("Cancelling reboot…");
+        arranged.Any(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == hit).ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData(RebootRow.Preparing, "home:reboot:cancel", "Cancel reboot", "Cancelling reboot…")]
     [InlineData(RebootRow.Rebooted, "home:reboot:done", "Resume sessions", "Resuming sessions…")]

@@ -189,23 +189,50 @@ internal sealed class Presses
     }
 
     // The wait's label depends on TakenFor ending, so one more redraw comes then: a lost read cannot leave the working words up until something else draws.
+    // As ArmLapse: a timer that fires before IsTaken says the window ended (the timer queue ticks coarsely, #1778) waits out the rest and redraws then;
+    // a newer press (a new taken mark) or a read that cleared the wait ends the chain, and the hops are capped so it ends with its owner.
     private void ArmTakenLapse(string key)
     {
+        if (Volatile.Read(ref _taken).TryGetValue(key, out var at))
+        {
+            ArmTakenLapse(key, at, 0);
+        }
+    }
+
+    private void ArmTakenLapse(string key, long at, int hop)
+    {
+        var lapseKey = key + "#taken";
+        var rest = TakenFor - Time.GetElapsedTime(at);
+        if (rest < TimeSpan.Zero)
+        {
+            rest = TimeSpan.Zero;
+        }
+        // Rounded up to whole milliseconds: a sub-millisecond delay is 0 and would fire at once, again and again.
+        rest = TimeSpan.FromMilliseconds(Math.Ceiling(rest.TotalMilliseconds));
         var self = new System.Runtime.CompilerServices.StrongBox<ITimer>();
         var timer = Time.CreateTimer(_ =>
         {
             var mine = self.Value;
-            ImmutableInterlocked.Update(ref _lapses, d => d.TryGetValue(key + "#taken", out var held) && ReferenceEquals(held, mine) ? d.Remove(key + "#taken") : d);
+            ImmutableInterlocked.Update(ref _lapses, d => d.TryGetValue(lapseKey, out var held) && ReferenceEquals(held, mine) ? d.Remove(lapseKey) : d);
             mine?.Dispose();
+            if (!Volatile.Read(ref _taken).TryGetValue(key, out var now) || now != at || !Volatile.Read(ref _waits).ContainsKey(key))
+            {
+                return;
+            }
+            if (hop < MaxLapseHops && Time.GetElapsedTime(at) < TakenFor)
+            {
+                ArmTakenLapse(key, at, hop + 1);
+                return;
+            }
             Changed?.Invoke();
         }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         self.Value = timer;
-        ImmutableInterlocked.AddOrUpdate(ref _lapses, key + "#taken", timer, (_, old) =>
+        ImmutableInterlocked.AddOrUpdate(ref _lapses, lapseKey, timer, (_, old) =>
         {
             old.Dispose();
             return timer;
         });
-        timer.Change(TakenFor + TimeSpan.FromMilliseconds(1), Timeout.InfiniteTimeSpan);
+        timer.Change(rest, Timeout.InfiniteTimeSpan);
     }
 
     // A timer that fires before MarkOf says the window ended (the timer queue ticks coarsely against the timestamp, #1778) waits out the rest
