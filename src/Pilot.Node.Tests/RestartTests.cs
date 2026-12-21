@@ -126,18 +126,8 @@ public sealed class RestartTests
         }
     }
 
-    private static void KillProcess(int pid)
-    {
-        try
-        {
-            using var process = System.Diagnostics.Process.GetProcessById(pid);
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            // Gone already.
-        }
-    }
+    /// <summary>Ends <paramref name="pid"/> only if it is still the process the caller learned by <paramref name="knownBy"/> (#1990).</summary>
+    private static void KillProcess(int pid, DateTimeOffset knownBy) => TestProcesses.KillTree(pid, knownBy);
 
     [Fact]
     [Trait("Category", "Slow")]

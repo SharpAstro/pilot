@@ -454,7 +454,7 @@ public sealed class NodeWatchdogTests
     public async Task KillingTheSleepingStandInStartsANewOneWithinAMinute()
     {
         var data = Directory.CreateTempSubdirectory("p2x-wd-").FullName;
-        var started = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        var started = new System.Collections.Concurrent.ConcurrentQueue<(int Pid, DateTimeOffset KnownBy)>();
         var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
@@ -464,9 +464,10 @@ public sealed class NodeWatchdogTests
             var watchdog = new NodeWatchdog(host, TimeProvider.System).RunAsync(cts.Token);
             await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), cts.Token); // budget: a pwsh stand-in starts in about a second
             var clock = Stopwatch.StartNew();
-            using (var first = Process.GetProcessById(started.First()))
+            var (firstPid, firstKnown) = started.First();
+            using (var first = Process.GetProcessById(firstPid))
             {
-                first.Kill(entireProcessTree: true);
+                TestProcesses.KillTree(firstPid, firstKnown).ShouldBeTrue();
                 await ExitWait.ForAsync(first, "the first stand-in node", cts.Token);
             }
 
@@ -481,23 +482,16 @@ public sealed class NodeWatchdogTests
         {
             // The host set it in this process's environment for the node it starts; nothing else in the test host may inherit it.
             Environment.SetEnvironmentVariable(NodeWatchdog.Variable, null);
-            foreach (var pid in started)
+            foreach (var (pid, known) in started)
             {
-                try
-                {
-                    using var left = Process.GetProcessById(pid);
-                    left.Kill(entireProcessTree: true);
-                }
-                catch (ArgumentException)
-                {
-                    // already gone
-                }
+                // Only a process that is still the one StartNode returned: a pid reused since is another test's (#1990).
+                TestProcesses.KillTree(pid, known);
             }
             Directory.Delete(data, recursive: true);
         }
     }
 
-    private sealed class StandInHost(string path, IReadOnlyList<string> args, string data, System.Collections.Concurrent.ConcurrentQueue<int> started, TaskCompletionSource firstStarted, TaskCompletionSource second)
+    private sealed class StandInHost(string path, IReadOnlyList<string> args, string data, System.Collections.Concurrent.ConcurrentQueue<(int Pid, DateTimeOffset KnownBy)> started, TaskCompletionSource firstStarted, TaskCompletionSource second)
         : RealWatchdogHost(path, args, Path.Combine(data, "none.sock"), data, () => true)
     {
         // No node socket in the stand-in's world: nothing ever answers, so the grace runs out and the node is started again.
@@ -508,7 +502,7 @@ public sealed class NodeWatchdogTests
             var pid = base.StartNode(how);
             if (pid is { } p)
             {
-                started.Enqueue(p);
+                started.Enqueue((p, DateTimeOffset.UtcNow));
                 if (started.Count == 1)
                 {
                     firstStarted.TrySetResult();

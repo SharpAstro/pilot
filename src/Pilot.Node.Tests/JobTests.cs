@@ -729,10 +729,12 @@ public sealed class JobTests1 : JobTestsBase
             ? $"$p = Start-Process pwsh -ArgumentList '-NoProfile','-Command','Start-Sleep 600' -NoNewWindow -PassThru; Set-Content '{pidFile}' $p.Id; echo 'started'"
             : $"sleep 600 & echo $! > '{pidFile}'; echo 'started'";
         int? pid = null;
+        var pidKnownBy = DateTimeOffset.MaxValue;
         try
         {
             var id = Run(leftBehind).Made.ShouldNotBeNull();
             pid = await PidIn(pidFile);
+            pidKnownBy = DateTimeOffset.UtcNow;
 
             var job = await Ended(id);
 
@@ -741,10 +743,9 @@ public sealed class JobTests1 : JobTestsBase
         }
         finally
         {
-            if (pid is { } left && IsAlive(left))
+            if (pid is { } left)
             {
-                using var process = System.Diagnostics.Process.GetProcessById(left);
-                process.Kill(entireProcessTree: true);
+                TestProcesses.KillTree(left, pidKnownBy);
             }
         }
     }
@@ -906,11 +907,8 @@ public sealed class JobTests1 : JobTestsBase
         tree.Stuck.ShouldBeNull();
 
         // Only the wrapper is killed: the child lives on, holding the log, and the row still says running.
-        using (var wrapper = System.Diagnostics.Process.GetProcessById(running.Pid.Value))
-        {
-            wrapper.Kill();
-            wrapper.WaitForExit();
-        }
+        // The wrapper was seen alive in the tree read just above, so it is known by now (#1990).
+        TestProcesses.KillTree(running.Pid.Value, DateTimeOffset.UtcNow, entireProcessTree: false).ShouldBeTrue();
         for (var i = 0; i < 300 && Log().Stuck is null; i++)
         {
             await Task.Delay(50, Ct);
@@ -2140,6 +2138,7 @@ public sealed class JobTests3 : JobTestsBase
         var running = node.Jobs.RunCheckAsync("TIA1", "one", Grandchild(marker), _root, TimeSpan.FromMinutes(30), Ct);
         var waiting = node.Jobs.RunCheckAsync("TIA1", "two", Echo("never"), _root, TimeSpan.FromMinutes(30), Ct);
         var child = await GrandchildPid(marker, running);
+        var childKnownBy = DateTimeOffset.UtcNow;
         var rows = node.State.Jobs().Where(j => j.Kind == JobKind.Check).ToList();
         rows.Count.ShouldBe(2);
         // Picked by leg, not by the order the rows come back in. The grandchild's marker proves the process started, not that the
@@ -2176,14 +2175,7 @@ public sealed class JobTests3 : JobTestsBase
             // Left behind on purpose by the node; this test ends them so nothing outlives the run.
             JobKiller.Kill(runningRow);
             JobKiller.Kill(job);
-            try
-            {
-                using var left = System.Diagnostics.Process.GetProcessById(child);
-                left.Kill(entireProcessTree: true);
-            }
-            catch (ArgumentException)
-            {
-            }
+            TestProcesses.KillTree(child, childKnownBy);
         }
     }
 
@@ -2198,6 +2190,7 @@ public sealed class JobTests3 : JobTestsBase
             ? $"$p = Start-Process pwsh -ArgumentList '-NoProfile','-Command','Start-Sleep 120' -PassThru -NoNewWindow; Set-Content -Path '{marker}' -Value $p.Id; $end = (Get-Date).AddMinutes(2); while (-not (Test-Path '{flag}') -and (Get-Date) -lt $end) {{ Start-Sleep -Milliseconds 200 }}; exit 7"
             : $"sleep 120 & echo $! > '{marker}'; i=0; while [ ! -e '{flag}' ] && [ $i -lt 600 ]; do sleep 0.2; i=$((i+1)); done; exit 7";
         int child = 0;
+        var childKnownBy = DateTimeOffset.MaxValue;
         JobRow? check = null;
         JobRow? kept = null;
         try
@@ -2206,6 +2199,7 @@ public sealed class JobTests3 : JobTestsBase
             {
                 var run = first.Jobs.RunCheckAsync("TIA1", "one", command, _root, TimeSpan.FromMinutes(30), Ct);
                 child = await GrandchildPid(marker, run);
+                childKnownBy = DateTimeOffset.UtcNow;
                 check = await first.UntilAsync(first.State.Jobs().Single(j => j.Kind == JobKind.Check).Id, j => j.State == JobState.Running, Ct);
                 await first.StopAsync();
                 await Should.ThrowAsync<OperationCanceledException>(run.WaitAsync(WaitCeiling, Ct));
@@ -2236,14 +2230,7 @@ public sealed class JobTests3 : JobTestsBase
             }
             if (child != 0)
             {
-                try
-                {
-                    using var left = System.Diagnostics.Process.GetProcessById(child);
-                    left.Kill(entireProcessTree: true);
-                }
-                catch (ArgumentException)
-                {
-                }
+                TestProcesses.KillTree(child, childKnownBy);
             }
         }
     }
