@@ -11,6 +11,7 @@ internal sealed class FakeClock : TimeProvider
         set => Volatile.Write(ref _ticks, value.UtcTicks);
     }
     // Swapped whole, so a builder thread arming a timer while the test thread moves the clock never meets a list changing under it.
+    // Read with Volatile.Read in Advance, so the rescan after the hand moved is not served from a stale copy.
     private global::System.Collections.Immutable.ImmutableList<FakeTimer> _timers = global::System.Collections.Immutable.ImmutableList<FakeTimer>.Empty;
 
     public override DateTimeOffset GetUtcNow() => _now;
@@ -21,13 +22,14 @@ internal sealed class FakeClock : TimeProvider
     public override long GetTimestamp() => _now.UtcTicks;
 
     /// <summary>How many timers are armed and not yet fired.</summary>
-    public int Armed => _timers.Count(t => t.DueTicks != NotArmed);
+    public int Armed => Volatile.Read(ref _timers).Count(t => t.DueTicks != NotArmed);
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var timer = new FakeTimer(this, callback, state);
-        timer.Arm(DueAt(dueTime));
+        // Listed before it is armed: a due time set on a timer Advance cannot see yet would be one its rescan could never fire.
         global::System.Collections.Immutable.ImmutableInterlocked.Update(ref _timers, list => list.Add(timer));
+        timer.Arm(DueAt(dueTime));
         return timer;
     }
 
@@ -79,6 +81,11 @@ internal sealed class FakeClock : TimeProvider
     /// </summary>
     public Task MoveWhileArming(TimeSpan dueTime, TimeSpan by) => MoveWhileArming(due => due == dueTime, by);
 
+    private Action? _afterScan;
+
+    /// <summary>A test seam: runs once, in the next <see cref="Advance"/>, after its scan found nothing due and before it moves the hand to its target.</summary>
+    public void AfterNextScan(Action action) => Volatile.Write(ref _afterScan, action);
+
     /// <summary>Moves the clock on, firing each armed timer that comes due on the way, earliest first.</summary>
     public void Advance(TimeSpan by)
     {
@@ -88,7 +95,7 @@ internal sealed class FakeClock : TimeProvider
             // Each timer's due time is read once, as one atomic long: another thread may disarm it (dispose) or re-arm it at any moment.
             FakeTimer? next = null;
             var nextDue = NotArmed;
-            foreach (var t in _timers)
+            foreach (var t in Volatile.Read(ref _timers))
             {
                 var due = t.DueTicks;
                 if (due <= to && due < nextDue)
@@ -99,8 +106,16 @@ internal sealed class FakeClock : TimeProvider
             }
             if (next is null)
             {
+                Interlocked.Exchange(ref _afterScan, null)?.Invoke();
                 // A timer another thread armed while the hand was still short of the target is due by it and was missed by the scan above:
                 // the hand is put on the target first, and the timers are scanned once more with it there.
+                //
+                // Why both sides need a full fence (the store-buffer, or Dekker, pair; the .NET memory model, which orders acquire and release
+                // but not a store against a later load of another location): the arming thread stores the due time and then reads the hand
+                // (PageBuilder.WaitAsync's moved-hand check); this thread moves the hand and then reads the due times. With plain release stores
+                // both could read the old value, so the builder parks and the rescan sees NotArmed: a fire nobody makes. FakeTimer.Arm
+                // publishes with Interlocked.Exchange and the hand moves by CompareExchange, both full fences, so either the arming thread
+                // sees the moved hand or this rescan sees the armed due.
                 if (Volatile.Read(ref _ticks) >= to)
                 {
                     return;
@@ -139,7 +154,7 @@ internal sealed class FakeClock : TimeProvider
         {
             FakeTimer? next = null;
             var nextDue = NotArmed;
-            foreach (var t in _timers)
+            foreach (var t in Volatile.Read(ref _timers))
             {
                 var due = t.DueTicks;
                 if (due < nextDue)
@@ -167,7 +182,9 @@ internal sealed class FakeClock : TimeProvider
 
         public long DueTicks => Volatile.Read(ref _dueTicks);
 
-        public void Arm(long ticks) => Volatile.Write(ref _dueTicks, ticks);
+        // A full fence, not a release store: the arming thread reads the clock's hand next, and that store-then-load must not be reordered
+        // against the hand's move and rescan in Advance (see the comment there).
+        public void Arm(long ticks) => Interlocked.Exchange(ref _dueTicks, ticks);
 
         /// <summary>Takes the timer from <paramref name="dueTicks"/> to not armed; false when it changed since that was read.</summary>
         public bool Claim(long dueTicks) => Interlocked.CompareExchange(ref _dueTicks, NotArmed, dueTicks) == dueTicks;

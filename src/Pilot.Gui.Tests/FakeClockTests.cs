@@ -69,6 +69,21 @@ public sealed class FakeClockTests
     }
 
     [Fact]
+    public void ATimerArmedBetweenAdvancesFirstScanAndItsMoveIsFiredByTheRescan()
+    {
+        var clock = new FakeClock();
+        var fired = 0;
+        ITimer? late = null;
+        // Armed by "another thread" after the scan found nothing and before the hand moves: due by the target, so the rescan must fire it.
+        clock.AfterNextScan(() => late = clock.CreateTimer(_ => fired++, null, Second, Timeout.InfiniteTimeSpan));
+
+        clock.Advance(Second * 5);
+
+        fired.ShouldBe(1);
+        late.ShouldNotBeNull().Dispose();
+    }
+
+    [Fact]
     public async Task ATimerArmedWithAMoveMadeWhileArmingCountsItsDueTimeFromTheMovedHandAndTheHookIsOneShot()
     {
         var clock = new FakeClock();
