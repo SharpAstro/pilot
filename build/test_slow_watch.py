@@ -3,6 +3,7 @@ import subprocess
 import sys
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, __file__.rsplit("build", 1)[0] + "build")
 import slow_watch as w  # noqa: E402
@@ -10,8 +11,8 @@ import slow_watch as w  # noqa: E402
 MB = 1024 * 1024
 
 
-def proc(pid, name, ws_mb, handles=10):
-    return {"pid": pid, "name": name, "ws": ws_mb * MB, "handles": handles}
+def proc(pid, name, ws_mb, handles=10, ppid=None):
+    return {"pid": pid, "ppid": ppid, "name": name, "ws": ws_mb * MB, "handles": handles}
 
 
 class FakeClock:
@@ -52,7 +53,7 @@ def run_watch(ends_at, code=0, interval=60, deadline=900):
     rep = FakeReporter()
     result = w.watch(["x"], interval, deadline, "label", "", "dumps", env={}, clock=clock,
                      sampler=lambda: ({"free_mb": 1000, "commit_mb": 2000}, [proc(1, "testhost", 500), proc(2, "bash", 5)]),
-                     reporter=rep, popen=lambda *a, **k: child, dumper=lambda d, p: dumped.append(d),
+                     reporter=rep, popen=lambda *a, **k: child, dumper=lambda d, p, root, until: dumped.append((d, root, until)),
                      killer=lambda c: killed.append(c), out=out, err=err)
     return result, killed, dumped, out.getvalue(), err.getvalue(), rep, clock
 
@@ -153,11 +154,82 @@ class WatchTests(unittest.TestCase):
         result, killed, dumped, out, err, rep, clock = run_watch(ends_at=None, deadline=900)
         self.assertEqual(124, result)
         self.assertEqual(1, len(killed))
-        self.assertEqual(["dumps"], dumped)
+        self.assertEqual([("dumps", 4242, 900 + w.DUMP_BUDGET_SECONDS)], dumped)
         self.assertIn("watchdog", err)
         self.assertIn("900s deadline", err)
         self.assertEqual(900, clock.t)
         self.assertIn("testhost", out)
+
+
+# The #1986 shape of a slow shard's machine: the watch (python, 100) runs dotnet test (4242), which runs the test host; the Build
+# step of the same job left an MSBuild node and the compiler server, and the runner has its own dotnet. Only 4242's tree is dumped.
+MACHINE = [
+    proc(100, "python", 20, ppid=1),
+    proc(4242, "dotnet", 200, ppid=100),
+    proc(5000, "testhost", 900, ppid=4242),
+    proc(5001, "git", 5, ppid=5000),
+    proc(5002, "dotnet", 50, ppid=5000),
+    proc(700, "dotnet", 400, ppid=1),       # MSBuild node from the Build step
+    proc(701, "dotnet", 300, ppid=1),       # VBCSCompiler server
+    proc(702, "testhost.x64", 100, ppid=1), # a test host that is not the command's
+]
+
+
+class DumpTargetTests(unittest.TestCase):
+    def test_descendants_follow_the_parent_links(self):
+        self.assertEqual([5000, 5001, 5002], [p["pid"] for p in w.descendants(MACHINE, 4242)])
+
+    def test_only_the_commands_tree_testhost_first(self):
+        self.assertEqual([5000, 5002], [p["pid"] for p in w.dump_candidates(MACHINE, 4242)])
+
+    def test_no_parent_links_dumps_nothing_rather_than_everything(self):
+        flat = [dict(p, ppid=None) for p in MACHINE]
+        self.assertEqual([], w.dump_candidates(flat, 4242))
+
+
+class DumpBudgetTests(unittest.TestCase):
+    def run_dump(self, installed, step=40):
+        clock = FakeClock()
+        calls = []
+
+        def run(args, **kw):
+            calls.append((list(args), kw["timeout"]))
+            clock.t += min(step, kw["timeout"])
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(w.shutil, "which", return_value="dotnet-dump" if installed else None), \
+                mock.patch.object(w.os.path, "exists", return_value=False), \
+                mock.patch.object(w.os, "makedirs"):
+            tried = w.dump_hosts("d", MACHINE, 4242, until=w.DUMP_BUDGET_SECONDS, run=run, clock=clock,
+                                 err=io.StringIO(), out=io.StringIO())
+        return tried, calls, clock
+
+    def test_install_counts_against_the_same_budget(self):
+        tried, calls, clock = self.run_dump(installed=False)
+        self.assertEqual(["dotnet", "tool", "install", "--global", "dotnet-dump"], calls[0][0])
+        self.assertEqual(w.DUMP_BUDGET_SECONDS, calls[0][1])
+        self.assertEqual([5000, 5002], tried)
+        self.assertLessEqual(clock.t, w.DUMP_BUDGET_SECONDS)
+        for _, timeout in calls:
+            self.assertGreater(timeout, 0)
+
+    def test_dumps_stop_when_the_budget_is_spent(self):
+        tried, calls, clock = self.run_dump(installed=True, step=60)
+        self.assertEqual([5000, 5002], tried)        # 60 s, then the 30 s left
+        self.assertEqual(30, calls[1][1])
+        self.assertLessEqual(clock.t, w.DUMP_BUDGET_SECONDS)
+        tried, calls, clock = self.run_dump(installed=False, step=60)
+        self.assertEqual([5000], tried)              # the install took 60 of the 90 s
+        self.assertLessEqual(clock.t, w.DUMP_BUDGET_SECONDS)
+
+    def test_the_test_host_is_dumped_first(self):
+        _, calls, _ = self.run_dump(installed=True, step=1)
+        self.assertEqual(["5000", "5002"], [c[0][c[0].index("--process-id") + 1] for c in calls])
+
+    def test_the_watchdog_ends_before_the_steps_limit(self):
+        # The workflow runs the watch with --deadline 900 under `timeout-minutes: 20`; SlowShardWatchTests holds those two numbers.
+        self.assertLess(900 + w.WATCHDOG_WORST_SECONDS, 20 * 60)
+        self.assertEqual(w.KILL_BOUND_SECONDS, w.KILL_TASKKILL_SECONDS + w.KILL_WAIT_SECONDS)
 
 
 if __name__ == "__main__":

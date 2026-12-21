@@ -11,8 +11,9 @@ plus the 3 largest processes by working set. Inside GitHub Actions the same line
 created at the first sample already completed with conclusion neutral (so nothing waits on it or fails over it) and rewritten
 each sample, through `gh api` with GH_TOKEN. Outside Actions, or when GitHub refuses, one stderr line says so and the watch goes on.
 
-Watchdog: at --deadline seconds the process list is printed, the test hosts are dumped (dotnet-dump, best effort, bounded), the
-whole tree is killed and the exit code is 124. A child that ends first is never touched; its exit code is passed through.
+Watchdog: at --deadline seconds the process list is printed, the command's own test hosts are dumped (dotnet-dump, best effort;
+only the child's descendants, testhost first), the whole tree is killed and the exit code is 124. Everything after the deadline
+shares one budget (WATCHDOG_WORST_SECONDS) so the watch ends before its step's 20 minute limit; see the constants. A child that ends first is never touched; its exit code is passed through.
 Waits are timed waits on the child's exit. stdlib only.
 """
 import argparse
@@ -25,7 +26,17 @@ import sys
 import time
 
 TREE_NAMES = ("testhost", "dotnet", "git", "gh", "pwsh", "claude")
-DUMP_BOUND_SECONDS = 120
+# The watchdog's one budget, so a deadline of 900 s ends well inside the step's `timeout-minutes: 20` (1200 s). After the last
+# wait the watch takes one sample (pwsh Get-Process at most SAMPLE_BOUND, then the check run push at most PUSH_BOUND), then the
+# dotnet-dump install and the dumps share DUMP_BUDGET counted from the watchdog's start, then the kill (taskkill and the wait for the
+# child) at most KILL_BOUND, then the last push. Worst case 900 + 90 + 90 + 45 + 30 = 1155 s.
+SAMPLE_BOUND_SECONDS = 60
+PUSH_BOUND_SECONDS = 30
+DUMP_BUDGET_SECONDS = 90
+KILL_TASKKILL_SECONDS = 30
+KILL_WAIT_SECONDS = 15
+KILL_BOUND_SECONDS = KILL_TASKKILL_SECONDS + KILL_WAIT_SECONDS
+WATCHDOG_WORST_SECONDS = SAMPLE_BOUND_SECONDS + PUSH_BOUND_SECONDS + DUMP_BUDGET_SECONDS + KILL_BOUND_SECONDS + PUSH_BOUND_SECONDS
 SUMMARY_LIMIT = 60000
 
 
@@ -104,7 +115,7 @@ class Reporter:
             payload.pop("name")
             args = ["gh", "api", "-X", "PATCH", f"repos/{self.repo}/check-runs/{self.check_id}", "--input", "-"]
         try:
-            r = self.run(args, input=json.dumps(payload), capture_output=True, text=True, timeout=30)
+            r = self.run(args, input=json.dumps(payload), capture_output=True, text=True, timeout=PUSH_BOUND_SECONDS)
             if r.returncode != 0:
                 self._give_up(f"GitHub refused the check run ({(r.stderr or '').strip()[:200]})")
                 return
@@ -124,13 +135,14 @@ def read_processes_linux():
             with open(f"/proc/{pid}/stat") as f:
                 stat = f.read()
             name = stat[stat.index("(") + 1:stat.rindex(")")]
+            ppid = int(stat[stat.rindex(")") + 1:].split()[1])
             with open(f"/proc/{pid}/statm") as f:
                 rss = int(f.read().split()[1]) * page
             try:
                 handles = len(os.listdir(f"/proc/{pid}/fd"))
             except OSError:
                 handles = 0
-            procs.append({"pid": int(pid), "name": name, "ws": rss, "handles": handles})
+            procs.append({"pid": int(pid), "ppid": ppid, "name": name, "ws": rss, "handles": handles})
         except (OSError, ValueError):
             continue
     return procs
@@ -147,13 +159,15 @@ def read_memory_linux():
 
 
 def read_processes_windows():
-    script = "Get-Process | ForEach-Object { \"$($_.Id)|$($_.ProcessName)|$($_.WorkingSet64)|$($_.HandleCount)\" }"
-    out = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True, timeout=60).stdout
+    script = "Get-Process | ForEach-Object { \"$($_.Id)|$($_.ProcessName)|$($_.WorkingSet64)|$($_.HandleCount)|$($_.Parent.Id)\" }"
+    out = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True,
+                         timeout=SAMPLE_BOUND_SECONDS).stdout
     procs = []
     for line in out.splitlines():
         parts = line.strip().split("|")
-        if len(parts) == 4 and parts[0].isdigit():
-            procs.append({"pid": int(parts[0]), "name": parts[1], "ws": int(parts[2] or 0), "handles": int(parts[3] or 0)})
+        if len(parts) == 5 and parts[0].isdigit():
+            ppid = int(parts[4]) if parts[4].isdigit() else None
+            procs.append({"pid": int(parts[0]), "ppid": ppid, "name": parts[1], "ws": int(parts[2] or 0), "handles": int(parts[3] or 0)})
     return procs
 
 
@@ -184,8 +198,12 @@ def read_machine():
 
 
 def kill_tree(child):
+    """Bounded by KILL_BOUND_SECONDS: taskkill (or the process group's SIGKILL), then a short wait for the child."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(child.pid)], capture_output=True, timeout=60)
+        try:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(child.pid)], capture_output=True, timeout=KILL_TASKKILL_SECONDS)
+        except subprocess.TimeoutExpired:
+            child.kill()
     else:
         import signal
         try:
@@ -193,35 +211,74 @@ def kill_tree(child):
         except OSError:
             child.kill()
     try:
-        child.wait(timeout=30)
+        child.wait(timeout=KILL_WAIT_SECONDS)
     except subprocess.TimeoutExpired:
         pass
 
 
-def dump_hosts(dump_dir, procs, run=subprocess.run):
-    """Best effort, bounded: a mini dump of each test host. Returns the number of dumps attempted."""
-    hosts = [p for p in procs if re.sub(r"\.exe$", "", p["name"].lower()) in ("testhost", "dotnet") and p["pid"] != os.getpid()]
+def descendants(procs, root_pid):
+    """The processes below root_pid in procs (by ppid), nearest first. A pid reused under a dead parent is not followed past root."""
+    children = {}
+    for p in procs:
+        if p.get("ppid") is not None:
+            children.setdefault(p["ppid"], []).append(p)
+    found, frontier, seen = [], [root_pid], {root_pid}
+    while frontier:
+        nxt = []
+        for pid in frontier:
+            for c in children.get(pid, []):
+                if c["pid"] not in seen:
+                    seen.add(c["pid"])
+                    found.append(c)
+                    nxt.append(c["pid"])
+        frontier = nxt
+    return found
+
+
+def dump_candidates(procs, root_pid):
+    """What the watchdog dumps: the command's own descendants that run .NET, the test hosts first, then the other dotnet ones.
+    Never a process outside the command's tree (the Build step's MSBuild nodes and compiler server are not the hang)."""
+    def base(p):
+        return re.sub(r"\.exe$", "", p["name"].lower())
+
+    tree = [p for p in descendants(procs, root_pid) if p["pid"] != os.getpid()]
+    hosts = [p for p in tree if base(p).startswith("testhost")]
+    others = [p for p in tree if base(p) == "dotnet"]
+    return hosts + others
+
+
+def dump_hosts(dump_dir, procs, root_pid, until, run=subprocess.run, clock=time.monotonic, err=sys.stderr, out=sys.stdout):
+    """Best effort: a mini dump of each of the command's test hosts, all of it (the dotnet-dump install included) ending by
+    `until` on `clock`. Returns the pids it tried."""
+    hosts = dump_candidates(procs, root_pid)
+    if not hosts:
+        print("slow_watch: no test host under the command to dump", file=out, flush=True)
+        return []
     tool = shutil.which("dotnet-dump") or os.path.join(os.path.expanduser("~"), ".dotnet", "tools", "dotnet-dump")
     if not shutil.which("dotnet-dump") and not os.path.exists(tool) and not os.path.exists(tool + ".exe"):
-        try:
-            run(["dotnet", "tool", "install", "--global", "dotnet-dump"], capture_output=True, text=True, timeout=DUMP_BOUND_SECONDS)
-        except Exception as e:
-            print(f"slow_watch: dotnet-dump not installed ({e})", file=sys.stderr, flush=True)
-    os.makedirs(dump_dir, exist_ok=True)
-    budget_end = time.monotonic() + DUMP_BOUND_SECONDS
-    tried = 0
-    for h in hosts:
-        left = budget_end - time.monotonic()
+        left = until - clock()
         if left <= 0:
-            break
-        tried += 1
-        out = os.path.join(dump_dir, f"{h['name']}-{h['pid']}.dmp")
+            print("slow_watch: no budget left to install dotnet-dump", file=err, flush=True)
+            return []
         try:
-            r = run([tool, "collect", "--process-id", str(h["pid"]), "--type", "Mini", "--output", out],
-                    capture_output=True, text=True, timeout=min(left, 60))
-            print(f"slow_watch: dump of {h['name']}({h['pid']}): exit {r.returncode}", flush=True)
+            run(["dotnet", "tool", "install", "--global", "dotnet-dump"], capture_output=True, text=True, timeout=left)
         except Exception as e:
-            print(f"slow_watch: dump of {h['name']}({h['pid']}) failed ({e})", flush=True)
+            print(f"slow_watch: dotnet-dump not installed ({e})", file=err, flush=True)
+    os.makedirs(dump_dir, exist_ok=True)
+    tried = []
+    for h in hosts:
+        left = until - clock()
+        if left <= 0:
+            print(f"slow_watch: dump budget spent; {len(hosts) - len(tried)} not dumped", file=err, flush=True)
+            break
+        tried.append(h["pid"])
+        path = os.path.join(dump_dir, f"{h['name']}-{h['pid']}.dmp")
+        try:
+            r = run([tool, "collect", "--process-id", str(h["pid"]), "--type", "Mini", "--output", path],
+                    capture_output=True, text=True, timeout=min(left, 60))
+            print(f"slow_watch: dump of {h['name']}({h['pid']}): exit {r.returncode}", file=out, flush=True)
+        except Exception as e:
+            print(f"slow_watch: dump of {h['name']}({h['pid']}) failed ({e})", file=out, flush=True)
     return tried
 
 
@@ -256,7 +313,7 @@ def watch(command, interval, deadline, label, sample_file, dump_dir, env=None, c
                 if is_tree_process(p["name"]):
                     print(f"  {p['pid']} {p['name']} ws={p['ws'] // (1024 * 1024)}MB handles={p['handles']}", file=out, flush=True)
             try:
-                dumper(dump_dir, procs)
+                dumper(dump_dir, procs, child.pid, clock() + DUMP_BUDGET_SECONDS)
             except Exception as e:
                 print(f"slow_watch: dump failed ({e})", file=err, flush=True)
             killer(child)
