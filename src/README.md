@@ -2940,6 +2940,9 @@ Every job a session, an assistant, the lookout or the watchtower hands the node 
 command) and every leg check is reviewed before it runs (#224). `ScriptGate` asks `IScriptReviewer`: the shell's own parser first, then one Haiku
 call with a fixed prompt. A destructive line (`rm -rf`, `Remove-Item -Recurse`, `git branch -D`, a force push, `git reset --hard`, `gh pr close`, a
 kill) needs an `# evidence:` comment naming the thing and how it was shown safe, or a guard that exits before it.
+A line that runs something the script decoded (`base64 -d | bash`, `pwsh -EncodedCommand`) is refused with no model call, whatever a kept run
+said, because nobody can read what runs (#2073): write the script out as plain text, or press Overrule and run on the card. Decoded data that is
+never run is not held.
 
 - **Run:** the job queues as before and its row keeps the review (`JobRow.Review`).
 - **Refuse:** nothing runs. A session's run is answered at once with the line and the reason, and a For-you card (`script-refused`) names the

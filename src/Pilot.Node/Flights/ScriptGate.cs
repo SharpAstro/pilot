@@ -42,6 +42,9 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
     /// <summary>What the sender is told to do about a refusal.</summary>
     private const string FixWords = "Fix the script, or add an '# evidence:' comment naming the thing and how it was shown safe (or a guard that exits first), and run it again.";
 
+    /// <summary>The way out of a script the check cannot read (#2073): the evidence words would not help, as the check cannot see what runs.</summary>
+    private const string PlainTextWords = "Write the script out as plain text in the job, so the check can read it (a bash line runs from a .sh file, so long scripts and quoting work), or the person presses Overrule and run on the card.";
+
     /// <summary>The exit code of a check that did not run because of its review.</summary>
     public const int NotRunExit = -1;
 
@@ -136,7 +139,7 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
 
     /// <summary>A refusal's text: the line, its text, the reason and what to do.</summary>
     public static string RefusalText(ScriptReviewResult result) =>
-        $"{RefusedWords}line {result.Line} ({result.LineText}): {result.Reason}. {FixWords}";
+        $"{RefusedWords}line {result.Line} ({result.LineText}): {result.Reason}. {(result.Source == ReviewSource.Unreadable ? PlainTextWords : FixWords)}";
 
     private static string UnreviewedText(ScriptReviewResult result) =>
         $"the script review could not be made: {result.Reason}. Nothing ran.";
@@ -149,8 +152,14 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
             return null;
         }
         var first = tail[RefusedWords.Length..].Split('\n', 2)[0].Trim();
-        var cut = first.IndexOf($". {FixWords}", StringComparison.Ordinal);
-        return cut >= 0 ? first[..cut] : first;
+        foreach (var words in new[] { FixWords, PlainTextWords })
+        {
+            if (first.IndexOf($". {words}", StringComparison.Ordinal) is var cut and >= 0)
+            {
+                return first[..cut];
+            }
+        }
+        return first;
     }
 
     internal static string DetailOf(ScriptReviewRequest request, ScriptReviewResult result)
@@ -158,6 +167,10 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         // The header is read back by its lines (RequestOf, CloseOwn): a reason or line text the model wrote over several lines is made one,
         // so a line in it such as "Folder: ..." or a blank line then "Script:" cannot be read as the header's own.
         var reason = OneLine(result.Reason);
+        if (result.Source == ReviewSource.Unreadable)
+        {
+            reason = $"{reason}. {PlainTextWords}";
+        }
         var what = result.Verdict == ScriptVerdict.Refuse
             ? $"Refused line {result.Line}: {OneLine(result.LineText)}\nReason: {reason}"
             : $"Not reviewed: {reason}";

@@ -102,6 +102,38 @@ public sealed class RunAnywayTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AHeldDecodedScriptRunsByOverruleAndRunAndTheSameTextRunsFromThenOn()
+    {
+        const string Encoded = "echo ZWNobyBoaQ== | base64 -d | bash";
+        var reviewer = new ClaudeScriptReviewer(new Syntax(), new Model(), Node.App.Services.GetRequiredService<ScriptReviewCache>(), TimeProvider.System,
+            Path.Combine(_root, "never-created-review"));
+        Node.Reviewer.Decide = r => reviewer.ReviewAsync(r, Ct).GetAwaiter().GetResult();
+        var held = await Send(Command(Verbs.Run, Verbs.NodeTarget, Assistant, true, _root, "0", Encoded));
+        held.Ok.ShouldBeFalse();
+        var card = Node.State.Cards(openOnly: true).ShouldHaveSingleItem();
+
+        var pressed = await Send(Command(Verbs.RunAnyway, Verbs.CardTarget(card.Id), "gui", false));
+
+        pressed.Ok.ShouldBeTrue(pressed.Error);
+        Node.State.Jobs().ShouldHaveSingleItem().Review.ShouldNotBeNull().OverruledBy.ShouldBe("the person");
+        var again = await Send(Command(Verbs.Run, Verbs.NodeTarget, Assistant, true, _root, "0", Encoded));
+        again.Ok.ShouldBeTrue(again.Error);
+        Node.State.Jobs().Count.ShouldBe(2);
+    }
+
+    private sealed class Syntax : IShellSyntax
+    {
+        public Task<SyntaxResult> CheckAsync(string script, string shell, CancellationToken cancellationToken) => Task.FromResult(new SyntaxResult(true, 0, null));
+    }
+
+    // The held script never reaches the model.
+    private sealed class Model : IScriptModel
+    {
+        public Task<ClaudeRun> RunAsync(IReadOnlyList<string> args, string prompt, string cwd, TimeSpan timeout, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("no model call was expected");
+    }
+
+    [Fact]
     public async Task APressAnswerOfTheCardChoiceByThePersonRunsItToo()
     {
         var card = await RefusedAsync();
