@@ -14,12 +14,12 @@ namespace Pilot.Node.Tests;
 /// <param name="Starts">Child processes begun so far, as the tests' process-start hook saw them (<see cref="ProcessStall.NoteStart"/>).</param>
 public readonly record struct StallSample(TimeSpan At, TimeSpan PoolLag, int Threads, long Queue, TimeSpan GcPause,
     TimeSpan Cpu = default, long Contention = 0, long Completed = 0, TimeSpan TickLate = default, long Starts = 0,
-    ProcessIo Io = default, DiskActivity? Disk = null);
+    ProcessIo Io = default, DiskActivity? Disk = null, long JitMethods = 0, TimeSpan JitTime = default, int Assemblies = 0);
 
 /// <summary>What the runtime reports about itself: the pool's thread count and queue length, total GC pause time, the process's CPU time, monitor lock waits, pool items finished and child processes begun, all so far.</summary>
 public readonly record struct StallRuntime(int Threads, long Queue, TimeSpan GcPause,
     TimeSpan Cpu = default, long Contention = 0, long Completed = 0, long Starts = 0,
-    ProcessIo Io = default, DiskActivity? Disk = null);
+    ProcessIo Io = default, DiskActivity? Disk = null, long JitMethods = 0, TimeSpan JitTime = default, int Assemblies = 0);
 
 /// <summary>
 /// A test's window on the sampler's clock. <paramref name="End"/> is null while the test still runs. A test running at
@@ -46,13 +46,18 @@ public sealed record AlsoSlow(string Name, TimeSpan Elapsed, bool Running, bool 
 /// <param name="MaxTickLate">The latest the sampler's own thread woke over the window.</param>
 /// <param name="Io">What this process and the machine's disks did over the whole window (pilot #1794); null when a window has no readings of it.</param>
 /// <param name="StallIo">The same, summed over the spans while the pool lagged; null when the pool did not lag.</param>
+/// <param name="ProcessCpu">CPU time the whole process used over the whole window; null when not known.</param>
+/// <param name="JitMethods">Methods the JIT compiled over the window (process-wide); null when not known.</param>
+/// <param name="JitTime">Time the JIT spent compiling over the window; null when not known.</param>
+/// <param name="Assemblies">Assemblies loaded over the window; null when not known.</param>
 /// <param name="StallStarts">Child processes begun while the pool lagged. A start is a synchronous call that holds its thread (and, on Windows, the runtime's one create-process lock) until the process exists.</param>
 public sealed record StallReadings(
     TimeSpan Window, TimeSpan MaxPoolLag, TimeSpan PoolStall, int MinThreads, int MaxThreads, long MaxQueue,
     TimeSpan GcPause, IReadOnlyList<AlsoSlow> AlsoSlow,
     TimeSpan StallCpu = default, long StallContention = 0, long StallCompleted = 0,
     TimeSpan LateTicks = default, TimeSpan MaxTickLate = default, long StallStarts = 0,
-    IoDelta? Io = null, IoDelta? StallIo = null)
+    IoDelta? Io = null, IoDelta? StallIo = null,
+    TimeSpan? ProcessCpu = null, long? JitMethods = null, TimeSpan? JitTime = null, int? Assemblies = null)
 {
     /// <summary>The time the process lost: the larger of the pool stall and the GC pause (a GC pause also stalls the pool, so they are not added).</summary>
     public TimeSpan Lost => PoolStall > GcPause ? PoolStall : GcPause;
@@ -113,13 +118,17 @@ public static class ProcessStall
 
     private static long _starts;
 
+    /// <summary>Assemblies loaded so far, read from the runtime each time: a hooked counter seeded from a count could lose or double-count a load that happened between the two.</summary>
+    private static int CountAssemblies() => AppDomain.CurrentDomain.GetAssemblies().Length;
+
     /// <summary>Counts one child process begun; the tests' process-start hook calls it before each start.</summary>
     public static void NoteStart() => Interlocked.Increment(ref _starts);
 
     /// <summary>The runtime's counters right now.</summary>
     public static StallRuntime ReadRuntime() => new(ThreadPool.ThreadCount, ThreadPool.PendingWorkItemCount, GC.GetTotalPauseDuration(),
         Environment.CpuUsage.TotalTime, Monitor.LockContentionCount, ThreadPool.CompletedWorkItemCount, Interlocked.Read(ref _starts),
-        StallIo.ReadProcess(), StallIo.ReadDisk(Now()));
+        StallIo.ReadProcess(), StallIo.ReadDisk(Now()),
+        System.Runtime.JitInfo.GetCompiledMethodCount(), System.Runtime.JitInfo.GetCompilationTime(), CountAssemblies());
 
     /// <summary>Queues <paramref name="work"/> on the global pool queue, as a test's own tasks would be.</summary>
     public static void QueueToPool(Action work) => ThreadPool.UnsafeQueueUserWorkItem(static a => a(), work, preferLocal: false);
@@ -202,7 +211,11 @@ public static class ProcessStall
             inside.Max(s => s.TickLate),
             stallStarts,
             IoDelta.Between(start.Io, start.Disk, end.Io, end.Disk),
-            stallIo.Count == 0 ? null : IoDelta.Sum(stallIo));
+            stallIo.Count == 0 ? null : IoDelta.Sum(stallIo),
+            Positive(end.Cpu - start.Cpu) is var cpu && end.Cpu > TimeSpan.Zero ? cpu : null,
+            end.JitMethods > 0 ? Math.Max(0, end.JitMethods - start.JitMethods) : null,
+            end.JitMethods > 0 ? Positive(end.JitTime - start.JitTime) : null,
+            end.Assemblies > 0 ? Math.Max(0, end.Assemblies - start.Assemblies) : null);
     }
 
     internal static TimeSpan Positive(TimeSpan time) => time > TimeSpan.Zero ? time : TimeSpan.Zero;
@@ -329,7 +342,7 @@ public sealed class StallSampler
             _lastTick = now;
 
             var runtime = _read();
-            Add(new StallSample(at, lag, runtime.Threads, runtime.Queue, runtime.GcPause, runtime.Cpu, runtime.Contention, runtime.Completed, tickLate, runtime.Starts, runtime.Io, runtime.Disk));
+            Add(new StallSample(at, lag, runtime.Threads, runtime.Queue, runtime.GcPause, runtime.Cpu, runtime.Contention, runtime.Completed, tickLate, runtime.Starts, runtime.Io, runtime.Disk, runtime.JitMethods, runtime.JitTime, runtime.Assemblies));
 
             if (_probe is null)
             {
@@ -354,7 +367,7 @@ public sealed class StallSampler
         }
 
         var runtime = _read();
-        return new StallSample(now, lag, runtime.Threads, runtime.Queue, runtime.GcPause, runtime.Cpu, runtime.Contention, runtime.Completed, Starts: runtime.Starts, Io: runtime.Io, Disk: runtime.Disk);
+        return new StallSample(now, lag, runtime.Threads, runtime.Queue, runtime.GcPause, runtime.Cpu, runtime.Contention, runtime.Completed, Starts: runtime.Starts, Io: runtime.Io, Disk: runtime.Disk, JitMethods: runtime.JitMethods, JitTime: runtime.JitTime, Assemblies: runtime.Assemblies);
     }
 
     /// <summary>The samples kept, oldest first.</summary>
