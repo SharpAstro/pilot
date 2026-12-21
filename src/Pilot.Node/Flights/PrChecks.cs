@@ -1124,7 +1124,28 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
     public Func<bool>? WatchtowerLive { get; set; }
 
     // When the holding-timeout card of a hold (flight code and Holding.Since) was last raised: once per hold, again only a bound after a Wait.
+    // In memory only; the store adds what a restart empties (#2075, #2076): the hold's latest holding-timeout card, counted from its close
+    // (the Keep waiting answer) or from its At while open, so the wait runs a whole bound from the answer.
     private readonly Dictionary<string, DateTimeOffset> _holdingRung = new(StringComparer.Ordinal);
+
+    // The later of the in-memory ring time and the latest holding-timeout card of this hold in the store; null when neither knows one.
+    private DateTimeOffset? WaitedFrom(string key, string subject, DateTimeOffset holdSince)
+    {
+        DateTimeOffset? latest = _holdingRung.TryGetValue(key, out var rung) ? rung : null;
+        foreach (var c in state.CardsOf(LegCommander.HoldingTimeoutKind, subject))
+        {
+            if (c.At < holdSince)
+            {
+                continue;
+            }
+            var at = c.State == CardState.Open ? c.At : c.ClosedAt ?? c.At;
+            if (latest is not { } l || at > l)
+            {
+                latest = at;
+            }
+        }
+        return latest;
+    }
 
     // The last time a look saw the start gate hold a hold's own leg (same key as _holdingRung), so the bound counts from when the gate lets go (#2075).
     // In memory only: a restart empties it, and a gate still holding is seen again at the next look.
@@ -1209,7 +1230,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             // the reviewed head on the flight's review. A card a person dismissed rings nothing, as before.
             if (now - since < HoldingBound
                 || cards.Any(c => c.Subject == subject)
-                || (_holdingRung.TryGetValue(key, out var rung) && now - rung < HoldingBound)
+                || (WaitedFrom(key, subject, holding.Since) is { } rung && now - rung < HoldingBound)
                 || HoldingHead(subject, flight) is not { } head)
             {
                 continue;

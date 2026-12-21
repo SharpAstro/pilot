@@ -1027,7 +1027,7 @@ look. A restore that fails (gh could not reach api.github.com, any exception) is
 afresh, and is tried again at the next look. Past `PrChecks.HoldingBound` of failing, one Ring card (`pr-ready-restore-failed`) names the
 error; it closes when the restore works or the flight leaves that state (a queued PR included). A holding flight with unmade notes is left
 to the settle (#1400): the sweep raises it no card and no restored line, and only hands its notes to the next review-notes leg or the cap or
-notes-unmade card. The holding-timeout card still rings past `HoldingBound` and merges the reviewed head.
+notes-unmade card. The holding-timeout card still rings past `HoldingBound` and merges the reviewed head. A Keep waiting is read back from the card in the store, so a node restart does not ring the hold again inside `HoldingBound` of the answer (#2076).
 
 ## Designs
 
