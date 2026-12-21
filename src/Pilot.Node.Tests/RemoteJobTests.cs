@@ -128,6 +128,79 @@ public sealed class RemoteJobTests : JobTestsBase
         x.State.Jobs().ShouldHaveSingleItem();
     }
 
+    /// <summary>A peer whose first <paramref name="late"/> sends run on the harness node and then throw the late-answer exception, as a peer that took the command does past the write budget.</summary>
+    private sealed class LatePeer(NodeHarness node, int late) : IFleetPeer
+    {
+        private readonly TestPeer _inner = new(node);
+
+        public List<string?> Ids { get; } = [];
+
+        public string Name => _inner.Name;
+
+        public string Endpoint => _inner.Endpoint;
+
+        public bool HasGrant => true;
+
+        public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public async Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken)
+        {
+            Ids.Add(command.RequestId);
+            var answer = await _inner.SendAsync(command, cancellationToken);
+            if (Ids.Count <= late)
+            {
+                throw new PeerAnswerLateException(Name, TimeSpan.FromSeconds(8));
+            }
+            return answer;
+        }
+    }
+
+    [Fact]
+    public async Task ARunWhoseAnswerIsLateIsAskedAgainByItsIdAndMakesOneJobThereAndOneMirrorRowHere()
+    {
+        await using var x = await PeerNodeAsync();
+        var peer = new LatePeer(x, late: 1);
+
+        var result = await _jobs.HandOverAsync(HandOver(x, x.Folder, Echo("late"), requestId: "req-late"), new ListFleet(peer), Ct);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        peer.Ids.ShouldBe(["req-late@BB1", "req-late@BB1"]);
+        x.State.Jobs().ShouldHaveSingleItem();
+        _state.Jobs().ShouldHaveSingleItem().Node.ShouldBe("BB1");
+    }
+
+    [Fact]
+    public async Task ARunWhosePeerIsSilentOnTheRepeatSaysItTookTheRunAndNamesPilotJobsAndMakesNoMirrorRow()
+    {
+        await using var x = await PeerNodeAsync();
+        var peer = new LatePeer(x, late: 2);
+
+        var result = await _jobs.HandOverAsync(HandOver(x, x.Folder, Echo("silent"), requestId: "req-silent"), new ListFleet(peer), Ct);
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("took the run");
+        result.Error.ShouldContain("pilot jobs --node BB1");
+        result.Error.ShouldNotContain("Nothing is known to be running");
+        _state.Jobs().ShouldBeEmpty();
+        x.State.Jobs().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task ARunSentWithNoRequestIdReachesThePeerWithAMintedIdEndingAtThePeer()
+    {
+        await using var x = await PeerNodeAsync();
+        var peer = new LatePeer(x, late: 0);
+
+        var result = await _jobs.HandOverAsync(HandOver(x, x.Folder, Echo("minted")), new ListFleet(peer), Ct);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        peer.Ids.ShouldHaveSingleItem().ShouldNotBeNull().ShouldEndWith("@BB1");
+    }
+
     [Fact]
     public async Task ThePeersRefusalForAMissingFolderNamesTheMachineAndCwdAndLeavesNoMirrorRow()
     {

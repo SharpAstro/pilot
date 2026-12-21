@@ -94,6 +94,7 @@ public abstract class PrMarksTestsBase : IDisposable
     private protected async Task<FlightRow> Opened()
     {
         (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "controller", "1", "Flight 1")).Ok.ShouldBeTrue();
+        await _flights.WhenAdvancedAsync();
         var flight = _state.Flights().Single();
         (await Run(Verbs.PlanLeg, Verbs.FlightTarget(flight.Code), "controller", "name=parser", "goal=Do it", "done-when=It is done", "item=The step")).Ok.ShouldBeTrue();
         (await Run(Verbs.StartLeg, Verbs.LegTarget(flight.Code, "parser"), "controller")).Error.ShouldBeNull();

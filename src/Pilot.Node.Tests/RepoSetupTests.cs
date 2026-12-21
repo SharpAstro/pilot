@@ -52,6 +52,24 @@ public sealed class RepoSetupTests
     }
 
     [Fact]
+    public async Task ASecondSetupOfARepoWhoseFirstIsStillRunningWaitsForItAndMakesNothingMore()
+    {
+        var setup = new RepoSetup(_state);
+        var held = _github.EnsureHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var first = Setup(setup);
+        var second = Setup(setup);
+        await Task.Yield();
+        second.IsCompleted.ShouldBeFalse();
+        held.SetResult();
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        _github.FieldsCreated.ShouldBe(1);
+        _github.LabelsEnsured.Count.ShouldBe(5);
+        Titles(RepoSetup.ReportKind).Count().ShouldBe(1);
+    }
+
+    [Fact]
     public async Task AnOrgWhoseTokenCannotMakeFieldsGetsAHandledCardAndTheLabelAndSetupFinishes()
     {
         _github.FieldCreateFails = "Resource not accessible by personal access token";
@@ -83,6 +101,7 @@ public sealed class RepoSetupTests
         var result = await commander.RunAsync(new CommandRequest { Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(repo), Args = ["71", "kept"], Who = "tests" }, Ct);
 
         result.Ok.ShouldBeTrue(result.Error);
+        await commander.WhenAdvancedAsync();
         _state.Flights().Single().State.ShouldBe(FlightState.Flying);
         _github.LabelsEnsured.Select(e => e.Label).ShouldContain(PilotMarks.Priority);
     }

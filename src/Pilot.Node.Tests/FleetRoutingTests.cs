@@ -265,6 +265,78 @@ public sealed class FleetRoutingTests : IDisposable
         current.Sent.ShouldHaveSingleItem().Args.ShouldBe(["#1611", "Parser", $"{Verbs.AfterFlag}=PIL6"]);
     }
 
+    [Fact]
+    public async Task APeerThatMadeTheFlightButAnsweredLateIsAskedAgainByTheSameIdAndSaysItsCode()
+    {
+        var late = Willing("DE1");
+        var other = Willing("AA1", used: 50);
+        var calls = 0;
+        late.Behave = command => ++calls == 1
+            ? throw new PeerAnswerLateException("DE1", TimeSpan.FromSeconds(30))
+            : new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = true, Made = "PIL2003", Seq = 1 };
+        _fleet.Peers.AddRange([late, other]);
+
+        var result = await Create("1611", "Parser");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        result.Made.ShouldBe("PIL2003");
+        result.Way.ShouldBe("PIL2003 is flying on DE1: SE1 is in maintenance");
+        late.Sent.Count.ShouldBe(2);
+        late.Sent.Select(s => s.RequestId).Distinct().ShouldHaveSingleItem().ShouldEndWith("@DE1");
+        other.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APeerSilentOnBothTriesIsSaidToHaveTakenItAndNoOtherNodeIsSentIt()
+    {
+        var silent = Willing("DE1");
+        var other = Willing("AA1", used: 50);
+        silent.Behave = _ => throw new PeerAnswerLateException("DE1", TimeSpan.FromSeconds(30));
+        _fleet.Peers.AddRange([silent, other]);
+
+        var result = await Create("1611", "Parser");
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("DE1 took create-flight and has not answered within 60 s");
+        result.Error.ShouldContain("pilot status --node DE1");
+        result.Error.ShouldNotContain("unreachable");
+        silent.Sent.Count.ShouldBe(2);
+        other.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AWaitingAnswerReadsAsStillRunningAndNoOtherNodeIsSentIt()
+    {
+        var slow = Willing("DE1");
+        var other = Willing("AA1", used: 50);
+        slow.Behave = command => new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = true, Waiting = "still running", Seq = 1 };
+        _fleet.Peers.AddRange([slow, other]);
+
+        var result = await Create("1611", "Parser");
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("still making it");
+        result.Error.ShouldContain("pilot status --node DE1");
+        result.Error.ShouldNotContain("refused it");
+        slow.Sent.ShouldHaveSingleItem();
+        other.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APeerWhoseConnectionIsRefusedAtSendIsUnreachableAndTheNextNodeIsTried()
+    {
+        var down = Willing("DE1");
+        var next = Willing("AA1", used: 50);
+        down.Behave = _ => throw new PeerNeverDeliveredException("DE1", "connection refused");
+        _fleet.Peers.AddRange([down, next]);
+
+        var result = await Create("1611", "Parser");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        result.Way.ShouldBe("PIL180 is flying on AA1: SE1 is in maintenance");
+        down.Sent.ShouldHaveSingleItem();
+    }
+
     private sealed class FakeFleet : IFleet
     {
         public List<IFleetPeer> Peers { get; } = [];
@@ -308,7 +380,7 @@ public sealed class FleetRoutingTests : IDisposable
         {
             if (Unreachable)
             {
-                throw new HttpRequestException("connection refused");
+                throw new HttpRequestException(HttpRequestError.ConnectionError, "connection refused");
             }
         }
 
@@ -334,10 +406,17 @@ public sealed class FleetRoutingTests : IDisposable
             return Task.FromResult(new FleetLoad(Usage, Flights, PrReviews));
         }
 
+        /// <summary>When set, answers (or throws for) each send, in place of the plain answer.</summary>
+        public Func<CommandRequest, CommandResult>? Behave { get; set; }
+
         public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken)
         {
             Reach();
             Sent.Add(command);
+            if (Behave is { } behave)
+            {
+                return Task.FromResult(behave(command));
+            }
             return Task.FromResult(new CommandResult
             {
                 Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = Refuse is null, Error = Refuse, Made = Refuse is null ? "PIL180" : null, Seq = 1,

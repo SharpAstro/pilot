@@ -37,12 +37,33 @@ public sealed class RepoSetup(NodeState state)
 
     private readonly ConcurrentDictionary<string, bool> _done = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>One setup per repo at a time: a second caller waits for the first and then sees <c>_done</c> (the label write runs off the create's reply, so creates no longer serialise it).</summary>
     public async Task EnsureAsync(ITracker tracker, string repoPath, string code, CancellationToken cancellationToken)
     {
         if (_done.ContainsKey(repoPath))
         {
             return;
         }
+        var gate = _gates.GetOrAdd(repoPath, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_done.ContainsKey(repoPath))
+            {
+                return;
+            }
+            await EnsureCoreAsync(tracker, repoPath, code, cancellationToken);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task EnsureCoreAsync(ITracker tracker, string repoPath, string code, CancellationToken cancellationToken)
+    {
         List<string> made = [];
         List<string> had = [];
         var clean = true;

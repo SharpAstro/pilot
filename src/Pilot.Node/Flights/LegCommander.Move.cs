@@ -315,7 +315,7 @@ public sealed partial class LegCommander
                 // Past its reply deadline the other node answers "still running": it has not said it took the flight, and may yet.
                 lost = $"it was still taking it when its reply deadline passed ({result.Waiting})";
             }
-            catch (Exception ex) when (IsNeverDelivered(ex))
+            catch (Exception ex) when (PeerCommands.IsNeverDelivered(ex))
             {
                 refused.Add($"{verdict.Name} could not be reached ({ex.Message})");
                 continue;
@@ -363,10 +363,6 @@ public sealed partial class LegCommander
         }
         return flight with { Connections = [], PeerConnections = [.. waits] };
     }
-
-    // A connection that was never made: the request did not reach the node, so it cannot have taken the flight.
-    private static bool IsNeverDelivered(Exception ex) =>
-        ex is HttpRequestException { InnerException: System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.ConnectionRefused or System.Net.Sockets.SocketError.HostNotFound or System.Net.Sockets.SocketError.HostUnreachable or System.Net.Sockets.SocketError.NetworkUnreachable } };
 
     private enum PeerHolds { Yes, No, Unreachable }
 

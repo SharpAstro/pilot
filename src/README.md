@@ -1295,7 +1295,7 @@ pilot repos setup <repo> [--why <text>]        # the same for a repo the node kn
 pilot issue create <title> [--body <text>] [--repo <path>]   # a new issue through gh; prints its number
 pilot issue priority <issue> <urgent|high|medium|low|none> [--repo <path>]   # the Priority issue field of an open issue, as the Ideas board sets it
 pilot flight create <issue> [title…] [--repo <path>] [--anyway] [--unblocks <code>/<leg>] [--after <code>]   # --after: made already held on that flight, so nothing starts until it has landed; labels the issue (or story) `pilot node: <this node>`; refused when it carries another node's, unless --anyway (which comments why)
-# The node label's life: put on the item at create, added to the flight's PR when it opens (never swapped with the `pilot:` state
+# The node label's life: put on the item just after a create's reply (off the reply, one repo setup at a time; a create also writes a `timing: create-flight <code> (<total> ms: checkout, item, needs, peers, plane, ...)` node-log line), added to the flight's PR when it opens (never swapped with the `pilot:` state
 # labels), taken off the item when the flight lands, lands after its merge or is folded (a failure is said on the landed card), and
 # swept off any open GitHub issue no flying or held flight of this node is on at the next repo look (Shortcut stories: landing only).
 # A flight is flown by one node: besides the label, create-flight asks the fleet's reachable peers (matched by the repo's GitHub
@@ -2799,6 +2799,17 @@ sweep (`LegCommander.AdvanceAsync`, the minute's `AdvanceAllAsync`, and the mome
   and its `pilot node:` label taken off the item (the receiver adds its own). `pilot status` and the Flights page say `moved to DE1`
   in place of `landed`, and a flight that waits for it keeps waiting. A flight that moved away may come back to the node it left
   (the receiver replaces the moved-away row, see above).
+- **A write to a peer (pilot #2067).** A command this node hands to a peer (create-flight routing first) goes through `PeerCommands`: it carries a
+  request id scoped to that peer (`<the caller's id, or a minted one>@<peer>`), gets `HeldTokenFleet.WriteBudget` (30 s, past create-flight's
+  p95 of about 11 s, so two tries fit under the sender's own 90 s reply deadline) in place of the 8 s read budget, and when its answer is late
+  (or the connection drops after it was made) it is asked once more by the same id: the peer runs a command once and hands the repeat the first
+  run's answer. A late answer is not a failure of the peer (it connected), so it starts no away clock. The person is told what the peer did:
+  a made flight by its code; a refusal as a refusal; a peer silent on both tries as `DE1 took create-flight and has not answered within 60 s: it
+  may have done it; pilot status --node DE1 shows whether it did` (the time waited is left out when nothing was waited on, two dropped
+  connections, never `within 0 s`), with the create sent to no other node; a `Waiting` answer as taken and still
+  being made; and `unreachable (why)` only for a peer that could not be connected to (refused, host not found, the 5 s connect timeout, or
+  away), which is when the next willing node is tried. A routed create holds this node's create lock for the whole send, so with a silent
+  peer other creates here queue behind it for up to the 60 s.
 - **A reply that did not come.** A receive-flight has its own budget on the wire (`HeldTokenFleet.HandOverBudget`, 100 s, past the
   receiver's 90 s reply deadline), not the 8 s of a read, and the receiver answers before its advance runs. The sender takes only an
   Ok answer with no `Waiting` as taken. An answer that is `Waiting` ("still running"), a timeout, or a dropped connection is an

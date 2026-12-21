@@ -110,6 +110,48 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
         (row.Flight, row.Node).ShouldBe(("PIL180", "DE1"));
     }
 
+    private static FakePeer LatePeer(string name, int late) => new(name)
+    {
+        Repos = [new RepoInfo { Name = "ghostapp", Path = "D:/src/ghostapp", GitHub = "SharpAstro/ghostapp" }],
+        LateCreates = late,
+    };
+
+    [Fact]
+    public async Task AFollowUpWhosePeerMadeItAndAnsweredLateIsRecordedByTheRepeatAndNoOtherNodeIsSentTheCreate()
+    {
+        var first = LatePeer("DE1", 1);
+        var second = LatePeer("DE2", 0);
+        var node = await ProducerWithFollowUp(Record("SharpAstro/ghostapp", 9));
+        node.Flights.Fleet = new FakeFleet(first, second);
+        _github.UnclonedRepos.Add("ghostapp");
+
+        await LandProducer(node);
+
+        var row = Flight(node, "TIA1").RepoFollowUps.ShouldHaveSingleItem();
+        (row.Flight, row.Node, row.Problem).ShouldBe(("PIL180", "DE1", null));
+        first.Sent.Count(c => c.Verb == Verbs.CreateFlight).ShouldBe(2);
+        second.Sent.ShouldNotContain(c => c.Verb == Verbs.CreateFlight);
+        first.Sent.Where(c => c.Verb == Verbs.CreateFlight).Select(c => c.RequestId).Distinct().ShouldHaveSingleItem().ShouldNotBeNull().ShouldEndWith("@DE1");
+    }
+
+    [Fact]
+    public async Task AFollowUpWhosePeerIsSilentOnTheRepeatIsLeftForTheNextTryNamingTheNodeAndSentToNoOther()
+    {
+        var first = LatePeer("DE1", 2);
+        var second = LatePeer("DE2", 0);
+        var node = await ProducerWithFollowUp(Record("SharpAstro/ghostapp", 9));
+        node.Flights.Fleet = new FakeFleet(first, second);
+        _github.UnclonedRepos.Add("ghostapp");
+
+        await LandProducer(node);
+
+        var row = Flight(node, "TIA1").RepoFollowUps.ShouldHaveSingleItem();
+        row.Flight.ShouldBeNull();
+        row.Problem.ShouldNotBeNull().ShouldContain("DE1 took it");
+        row.Problem.ShouldContain("pilot status --node DE1");
+        second.Sent.ShouldNotContain(c => c.Verb == Verbs.CreateFlight);
+    }
+
     [Fact]
     public async Task APeerFollowUpNeededAsAPackageIsMadeAtLandWithNoCardAndNoGround()
     {
@@ -474,7 +516,16 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
             {
                 return new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = false, Error = error, Seq = 1 };
             }
-            return new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = true, Made = "PIL180", Seq = 1 };
+            var made = new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = true, Made = "PIL180", Seq = 1 };
+            if (command.Verb == Verbs.CreateFlight && Sent.Count(c => c.Verb == Verbs.CreateFlight) <= LateCreates)
+            {
+                // The peer made the flight, and its answer came past the write budget.
+                throw new PeerAnswerLateException(name, TimeSpan.FromSeconds(8));
+            }
+            return made;
         }
+
+        /// <summary>The first this many create-flights are taken and then answered late.</summary>
+        public int LateCreates { get; init; }
     }
 }

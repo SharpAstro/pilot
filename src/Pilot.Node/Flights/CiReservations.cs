@@ -98,32 +98,41 @@ public sealed class CiKeeper(string self, CiReservations local, Func<IFleet?> fl
             {
                 return await local.ReserveAsync(repo, branch, head, jobs, self, cancellationToken).ConfigureAwait(false);
             }
+            PeerOutcome outcome;
             try
             {
-                var result = await peer.SendAsync(new CommandRequest
+                // PeerCommands scopes a minted id to the keeper and asks again once by it when the answer is late.
+                outcome = await PeerCommands.SendAsync(peer, new CommandRequest
                 {
                     Verb = Verbs.CiReserve, Target = Verbs.NodeTarget, Who = self,
                     Args = [repo, branch, head, jobs.ToString(System.Globalization.CultureInfo.InvariantCulture)],
                 }, cancellationToken).ConfigureAwait(false);
-                if (result.Ok)
-                {
-                    return new CiCapacity.Verdict(true, result.Way ?? "");
-                }
-                if (result.Error is { } error && error.StartsWith(Marker, StringComparison.Ordinal))
-                {
-                    return new CiCapacity.Verdict(false, error[Marker.Length..]);
-                }
-                // It answered but not as a keeper (an older node, a handler that threw, no grant from this node): passed over for a while, the next one is asked.
-                _noVerb[name] = local.Time.GetUtcNow();
-            }
-            catch (PeerAwayException)
-            {
-                // Away: the next node keeps them.
             }
             catch (Exception ex) when (FleetAdmission.Unreachable(ex) && !cancellationToken.IsCancellationRequested)
             {
                 return new CiCapacity.Verdict(false, $"CI keeper {name} could not be asked");
             }
+            switch (outcome)
+            {
+                case PeerOutcome.NotConnected { Away: true }:
+                    // Away: the next node keeps them.
+                    continue;
+                case PeerOutcome.NotConnected:
+                    return new CiCapacity.Verdict(false, $"CI keeper {name} could not be asked");
+                case PeerOutcome.Silent silent:
+                    return new CiCapacity.Verdict(false, $"CI keeper {name} took the reservation and has not answered{PeerCommands.Within(silent.Waited)}");
+            }
+            var result = ((PeerOutcome.Answered)outcome).Result;
+            if (result.Ok)
+            {
+                return new CiCapacity.Verdict(true, result.Way ?? "");
+            }
+            if (result.Error is { } error && error.StartsWith(Marker, StringComparison.Ordinal))
+            {
+                return new CiCapacity.Verdict(false, error[Marker.Length..]);
+            }
+            // It answered but not as a keeper (an older node, a handler that threw, no grant from this node): passed over for a while, the next one is asked.
+            _noVerb[name] = local.Time.GetUtcNow();
         }
         return new CiCapacity.Verdict(false, "CI has no keeper");
     }

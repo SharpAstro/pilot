@@ -139,8 +139,7 @@ public sealed partial class FlightCommander
                 refused.Add($"{verdict.Name}: runs an older pilot (wire {wire}, --after needs {Pilot.Commands.AfterFlagWire.MinWire}) that would take --after as title words and make a flight that waits for nothing: update the node first");
                 continue;
             }
-            CommandResult result;
-            try
+            PeerOutcome outcome;
             {
                 // The item resolved here is sent explicitly (sc-N or #N), so the peer's own repo-trackers cannot read it differently.
                 // A placed create carries its needs and its source, and --on=<that node> only when the person gave --on: the peer records the placement with this
@@ -154,13 +153,20 @@ public sealed partial class FlightCommander
                     .. plan.Placed ? [$"{Verbs.PlacedByFlag}={plan.Source ?? FlightPlacement.NeedsOption}"] : Array.Empty<string>(),
                 ];
                 string[] sent = [item.Display, .. args.Skip(1), .. placement];
-                result = await peer.SendAsync(command with { Target = Verbs.RepoTarget(checkout), Args = sent }, cancellationToken);
+                outcome = await PeerCommands.SendAsync(peer, command with { Target = Verbs.RepoTarget(checkout), Args = sent }, cancellationToken);
             }
-            catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or System.Net.WebSockets.WebSocketException)
+            switch (outcome)
             {
-                refused.Add($"{verdict.Name}: unreachable ({ex.Message})");
-                continue;
+                case PeerOutcome.NotConnected notConnected:
+                    refused.Add($"{verdict.Name}: unreachable ({notConnected.Why})");
+                    continue;
+                case PeerOutcome.Silent silent:
+                    // The peer took it and may have made the flight: no other node is sent the create.
+                    throw new FlightException(PeerCommands.SilentSentence(verdict.Name, command.Verb, silent.Waited));
+                case PeerOutcome.Answered { Result: { Ok: true, Waiting: { Length: > 0 } waiting } }:
+                    throw new FlightException($"{verdict.Name} took {command.Verb} and is still making it ({waiting}): it may yet make the flight; pilot status --node {verdict.Name} shows whether it did");
             }
+            var result = ((PeerOutcome.Answered)outcome).Result;
             if (result is not { Ok: true, Made: { Length: > 0 } code })
             {
                 refused.Add($"{verdict.Name}: refused it ({result.Error ?? "it made no flight"})");

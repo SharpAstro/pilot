@@ -336,19 +336,24 @@ public sealed partial class FlightCommander
             {
                 continue;
             }
-            CommandResult result;
-            try
+            // One id for this follow-up, so a later try within the peer's retention gets the first run's answer instead of a second flight.
+            var outcome = await PeerCommands.SendAsync(peer, new CommandRequest
             {
-                result = await peer.SendAsync(new CommandRequest
-                {
-                    Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(checkout), Who = "land", Args = [item.Display, followUp.Title],
-                }, cancellationToken);
-            }
-            catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or System.Net.WebSockets.WebSocketException)
+                Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(checkout), Who = "land", Args = [item.Display, followUp.Title],
+                RequestId = $"follow-up-{landing.Code}-{followUp.Repo}-{followUp.Issue.ToString(CultureInfo.InvariantCulture)}",
+            }, cancellationToken);
+            switch (outcome)
             {
-                refused.Add($"{verdict.Name}: unreachable ({ex.Message})");
-                continue;
+                case PeerOutcome.NotConnected notConnected:
+                    refused.Add($"{verdict.Name}: unreachable ({notConnected.Why})");
+                    continue;
+                case PeerOutcome.Silent silent:
+                    // Kept short: the row's problem is one line of 80 characters, and the node to look at must survive it.
+                    throw new FlightException($"{verdict.Name} took it, no answer: pilot status --node {verdict.Name} shows if it made it");
+                case PeerOutcome.Answered { Result: { Ok: true, Waiting: { Length: > 0 } } }:
+                    throw new FlightException($"{verdict.Name} is still making it: pilot status --node {verdict.Name} shows if it did");
             }
+            var result = ((PeerOutcome.Answered)outcome).Result;
             if (result is { Ok: true, Made: { Length: > 0 } made })
             {
                 return (made, verdict.Name);

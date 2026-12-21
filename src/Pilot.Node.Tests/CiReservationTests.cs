@@ -145,6 +145,26 @@ public sealed class CiReservationTests
     }
 
     [Fact]
+    public async Task ALateKeeperAnswerIsAskedAgainByTheSameIdAndGivesItsVerdictAndASilentOneIsANoSayingItTookIt()
+    {
+        var calls = 0;
+        var de1 = new Peer("DE1")
+        {
+            Answer = c => ++calls == 1 ? throw new PeerAnswerLateException("DE1", TimeSpan.FromSeconds(8)) : Result(c, false, CiKeeper.Marker + "CI full (16 of 16 in use)"),
+        };
+        var keeper = Keeper("SE1", new FakeFleet(de1), out _);
+
+        (await keeper.ReserveAsync("O/r", "flight/A1", "h1", 4, CancellationToken.None)).ShouldBe(new CiCapacity.Verdict(false, "CI full (16 of 16 in use)"));
+        de1.Sent.Count.ShouldBe(2);
+        de1.Sent.Select(c => c.RequestId).Distinct().ShouldHaveSingleItem().ShouldNotBeNull().ShouldEndWith("@DE1");
+
+        de1.Answer = _ => throw new PeerAnswerLateException("DE1", TimeSpan.FromSeconds(8));
+        var silent = await keeper.ReserveAsync("O/r", "flight/A1", "h1", 4, CancellationToken.None);
+        silent.Fits.ShouldBeFalse();
+        silent.Words.ShouldContain("DE1 took the reservation and has not answered");
+    }
+
+    [Fact]
     public async Task ThisNodeKeepsThemWhenItIsTheLowestOrItsLowerPeersAreAway()
     {
         var away = new Peer("AA1") { Answer = _ => throw new PeerAwayException("AA1", T0) };
@@ -183,7 +203,7 @@ public sealed class CiReservationTests
     [Fact]
     public async Task ANodeThatCannotAskTheKeeperGetsANoThatSaysSo()
     {
-        var down = new Peer("AA1") { Answer = _ => throw new HttpRequestException("connection refused") };
+        var down = new Peer("AA1") { Answer = _ => throw new HttpRequestException(HttpRequestError.ConnectionError, "connection refused") };
         var keeper = Keeper("SE1", new FakeFleet(down), out var local);
         var verdict = await keeper.ReserveAsync("O/r", "flight/A1", "h1", 4, CancellationToken.None);
         verdict.ShouldBe(new CiCapacity.Verdict(false, "CI keeper AA1 could not be asked"));
