@@ -59,7 +59,7 @@ public sealed class JobShellTests : JobTestsBase
         ShellScript.ShellName(null).ShouldBe("pwsh");
         ShellScript.ShellName(@"C:\Program Files\Git\bin\bash.exe").ShouldBe(@"git-bash C:\Program Files\Git\bin\bash.exe");
         ShellScript.LogHeader("pwsh").ShouldBe("shell: pwsh");
-        ShellScript.Resolved("dotnet test").ShouldBe(("dotnet test", "pwsh"));
+        ShellScript.Windows("dotnet test", "j.ps1").ShouldBe(new ShellScript.WindowsLine("dotnet test", null, "pwsh"));
     }
 
     [Fact]

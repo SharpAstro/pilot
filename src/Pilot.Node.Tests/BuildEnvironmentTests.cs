@@ -96,7 +96,7 @@ public sealed class BuildEnvironmentTests
         // The run is a pwsh child of this one wrapper, and the exit file follows the loop, never inside it.
         wrapper.IndexOf("Move-Item", StringComparison.Ordinal).ShouldBeGreaterThan(wrapper.LastIndexOf("Start-Sleep", StringComparison.Ordinal));
         wrapper.IndexOf("WriteAllText", StringComparison.Ordinal).ShouldBeGreaterThan(wrapper.LastIndexOf("Start-Sleep", StringComparison.Ordinal));
-        wrapper.ShouldContain("'cond.ps1' -Force");
+        wrapper.ShouldContain("'cond.ps1', 'cond.sh' -Force");
     }
 
     [Fact]

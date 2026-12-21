@@ -385,9 +385,9 @@ public sealed class ScriptReviewTests
     private const string GitBashPath = @"C:\Program Files\Git\bin\bash.exe";
 
     [Fact]
-    public async Task ABashLineOnWindowsIsReviewedAsThePwshTextThatRunsItNeverAsBash()
+    public async Task ABashLineOnWindowsIsReviewedAsTheBashTextInGitBash()
     {
-        // The line a session hands over, as the script file holds it: the bash head is a pwsh call of Git Bash, so its text is pwsh, and is checked as pwsh.
+        // The line a session hands over, as the .sh file holds it: bash text, checked by Git Bash -n.
         var (script, shell) = ShellScript.Reviewed("bash -c \"echo hi && ls\"", windows: true, GitBashPath) ?? throw new InvalidOperationException("a Windows machine with Git Bash reviews the line");
         var syntax = new RecordingSyntax();
         var reviewer = new ClaudeScriptReviewer(syntax, new FakeModel(), new ScriptReviewCache(null), new Clock(), Path.Combine(Path.GetTempPath(), "never-created-script-review"));
@@ -395,9 +395,8 @@ public sealed class ScriptReviewTests
         await reviewer.ReviewAsync(new ScriptReviewRequest(script, shell, Cwd, "se1-pil224"), TestContext.Current.CancellationToken);
 
         var (checkedScript, checkedShell) = syntax.Calls.ShouldHaveSingleItem();
-        checkedShell.ShouldBe("pwsh");
-        checkedScript.ShouldStartWith($"& '{GitBashPath}'");
-        checkedScript.ShouldContain("-c \"echo hi && ls\"");
+        checkedShell.ShouldBe($"git-bash {GitBashPath}");
+        checkedScript.ShouldBe("bash -c \"echo hi && ls\"\n");
     }
 
     [Fact]
@@ -423,7 +422,7 @@ public sealed class ScriptReviewTests
         none.ShouldBeNull();
         GitBash.Refusal("bash -c \"ls\"", none, windows: true).ShouldBe(GitBash.NotFound);
         var found = GitBash.Resolve(name => name == GitBash.PathVariable ? GitBashPath : null, path => path == GitBashPath);
-        ShellScript.Reviewed("bash -c \"ls\"", windows: true, found).ShouldNotBeNull().Shell.ShouldBe("pwsh");
+        ShellScript.Reviewed("bash -c \"ls\"", windows: true, found).ShouldNotBeNull().Shell.ShouldBe($"git-bash {GitBashPath}");
     }
 
     [Theory]

@@ -5,18 +5,22 @@ using System.Text.RegularExpressions;
 namespace Pilot.Node.Flights;
 
 /// <summary>
-/// A command line run by the node's shell: on Windows pwsh, from a script file the line is written into as it is, and
+/// A command line run by the node's shell: on Windows pwsh, from a script file the line is written into as it is (a bash or sh headed
+/// line goes to a .sh beside it, run by Git Bash, see <see cref="Windows(string, string)"/>), and
 /// <c>/bin/sh -c</c> elsewhere. Never cmd.exe: cmd's own quoting (the quotes <c>/s</c> strips, <c>^</c>, <c>%</c>) took a
 /// quoted <c>|</c> in a test filter for a pipe until each caller escaped it its own way (PIL170, TIA1778), and a file
 /// takes the line with no escaping at all, so what a planner or a worker wrote is what runs.
 /// </summary>
 public sealed partial class ShellScript : IDisposable
 {
-    private ShellScript(ProcessStartInfo start, string? script)
+    private ShellScript(ProcessStartInfo start, string? script, string? shFile = null)
     {
         Start = start;
         Script = script;
+        _shFile = shFile;
     }
+
+    private readonly string? _shFile;
 
     /// <summary>What to start: redirect and window settings are the caller's.</summary>
     public ProcessStartInfo Start { get; }
@@ -36,13 +40,15 @@ public sealed partial class ShellScript : IDisposable
             return new ShellScript(BuildEnvironment.Apply(unixStart), null);
         }
         var script = Path.Combine(Path.GetTempPath(), $"pilot-{Guid.NewGuid():N}.ps1");
-        File.WriteAllText(script, Body(Prepared(command)), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        var windows = Windows(command, script);
+        File.WriteAllText(script, Body(windows.Line), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        var shFile = WriteSh(script, windows.ShText);
         var start = new ProcessStartInfo("pwsh") { WorkingDirectory = cwd };
         foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script })
         {
             start.ArgumentList.Add(arg);
         }
-        return new ShellScript(BuildEnvironment.Apply(start), script);
+        return new ShellScript(BuildEnvironment.Apply(start), script, shFile);
     }
 
     /// <summary>
@@ -79,29 +85,69 @@ public sealed partial class ShellScript : IDisposable
     }
 
     /// <summary>
-    /// The line a Windows script holds: <see cref="Unwrap"/>ped, and with a <c>bash</c> or <c>sh</c> head run by Git Bash
-    /// (<see cref="GitBash"/>), never System32's WSL launcher. One place for <see cref="For"/> and <see cref="DetachedShell.For"/>,
-    /// so a check and a job read a line alike. Throws <see cref="InvalidOperationException"/> with <see cref="GitBash.NotFound"/>
-    /// when the line needs Git Bash and there is none.
+    /// What a Windows script holds for a line (<see cref="Windows(string, string)"/>): the <c>.ps1</c> line, the <c>.sh</c> text beside it
+    /// (null for a pwsh line) and the shell name a job's row and log header give (<see cref="ShellName"/>).
     /// </summary>
-    public static string Prepared(string command) => Resolved(command).Line;
+    public readonly record struct WindowsLine(string Line, string? ShText, string Shell);
 
     /// <summary>
-    /// <see cref="Prepared(string)"/> with the shell that line really runs in (<see cref="ShellName"/>), from the one resolution:
-    /// a job's row and its log header name the same Git Bash the script calls. Throws as <see cref="Prepared(string)"/> does.
+    /// The one place that decides what a Windows script holds. The line is <see cref="Unwrap"/>ped; a pwsh line stays the <c>.ps1</c> line.
+    /// A <c>bash</c> or <c>sh</c> headed line is written verbatim to a <c>.sh</c> file beside <paramref name="ps1"/> (the text as it is,
+    /// CRLF as LF, a trailing newline), and the <c>.ps1</c> only runs Git Bash on that file, so pwsh never parses the bash text and Git Bash
+    /// never gets it on a Windows command line (#2064: bash's own <c>'\''</c> quoting broke there, and MSYS cut an argument over 8,186
+    /// characters and still exited 0). The resolved bash's own folder goes first on PATH, so the line's own <c>bash</c> or <c>sh</c> finds
+    /// Git Bash's, never System32's WSL launcher (a <c>usr\bin\bash.exe</c> run with Git's folders off PATH found neither <c>sh</c> nor <c>uname</c>).
+    /// Throws <see cref="InvalidOperationException"/> with <see cref="GitBash.NotFound"/> when the line needs Git Bash and there is none.
     /// </summary>
-    public static (string Line, string Shell) Resolved(string command) => Resolved(command, null, resolve: true);
+    public static WindowsLine Windows(string command, string ps1) => Windows(command, ps1, null, resolve: true);
 
-    /// <summary><see cref="Prepared(string)"/> with the Git Bash a test names; null means none was found.</summary>
-    internal static string Prepared(string command, string? gitBash) => Resolved(command, gitBash, resolve: false).Line;
+    /// <summary><see cref="Windows(string, string)"/> with the Git Bash a test names; null means none was found.</summary>
+    internal static WindowsLine Windows(string command, string ps1, string? gitBash) => Windows(command, ps1, gitBash, resolve: false);
+
+    private static WindowsLine Windows(string command, string ps1, string? gitBash, bool resolve)
+    {
+        var line = Unwrap(command);
+        if (!GitBash.NeedsGitBash(line))
+        {
+            return new WindowsLine(line, null, ShellName(null));
+        }
+        var path = (resolve ? GitBash.Resolve() : gitBash) ?? throw new InvalidOperationException(GitBash.NotFound);
+        var folder = path[..Math.Max(path.LastIndexOf('\\'), path.LastIndexOf('/'))];
+        var ps = $"$env:PATH = {PwshQuote(folder)} + [System.IO.Path]::PathSeparator + $env:PATH\n& {PwshQuote(path)} {PwshQuote(Path.ChangeExtension(ps1, ".sh"))}";
+        return new WindowsLine(ps, ShText(line), ShellName(path));
+    }
+
+    private static string PwshQuote(string text) => "'" + text.Replace("'", "''", StringComparison.Ordinal) + "'";
+
+    /// <summary>The <c>.sh</c> text for a bash line: as written, CRLF as LF, ending in a newline.</summary>
+    private static string ShText(string line)
+    {
+        var text = line.Replace("\r\n", "\n", StringComparison.Ordinal);
+        return text.EndsWith('\n') ? text : text + "\n";
+    }
+
+    /// <summary>Writes <paramref name="text"/> as the <c>.sh</c> beside <paramref name="ps1"/>, UTF-8 without BOM; returns its path, or null for a null text.</summary>
+    internal static string? WriteSh(string ps1, string? text)
+    {
+        if (text is null)
+        {
+            return null;
+        }
+        var sh = Path.ChangeExtension(ps1, ".sh");
+        File.WriteAllText(sh, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        return sh;
+    }
+
+    /// <summary>The <c>.sh</c> a script's line may have, beside its <paramref name="ps1"/>.</summary>
+    internal static string ShOf(string ps1) => Path.ChangeExtension(ps1, ".sh");
 
     /// <summary>The shell name a script review gives a line read as POSIX sh, off Windows (<see cref="For"/> runs it by <c>/bin/sh -c</c>).</summary>
     public const string UnixShell = "/bin/sh";
 
     /// <summary>
     /// The text the script review reads for <paramref name="command"/> and the language it is written in (#224), on this machine: off Windows the line
-    /// as written, in <see cref="UnixShell"/>; on Windows the line the script file holds (<see cref="Resolved(string)"/>), which is always pwsh text,
-    /// a <c>bash</c> or <c>sh</c> head included (it is rewritten to a pwsh call of Git Bash, so the bash body is a quoted argument of it).
+    /// as written, in <see cref="UnixShell"/>; on Windows the line the script file holds, in <c>pwsh</c>, or for a <c>bash</c> or <c>sh</c> head
+    /// the <c>.sh</c> text in <c>git-bash &lt;path&gt;</c> (what Git Bash runs, so its own syntax check and the destructive scan read bash).
     /// Null on Windows for a line that needs Git Bash where none is found: nothing is reviewed, and the line is refused by
     /// <see cref="GitBash.Refusal(string)"/> where it would run. Never throws.
     /// </summary>
@@ -120,22 +166,11 @@ public sealed partial class ShellScript : IDisposable
         {
             return (line, ShellName(null));
         }
-        return gitBash is null ? null : (GitBash.Rewrite(line, gitBash), ShellName(null));
+        return gitBash is null ? null : (ShText(line), ShellName(gitBash));
     }
 
     /// <summary>What a job's row and log header say ran it on Windows: <c>pwsh</c>, or <c>git-bash &lt;path&gt;</c>.</summary>
     public static string ShellName(string? gitBash) => gitBash is null ? "pwsh" : $"git-bash {gitBash}";
-
-    private static (string Line, string Shell) Resolved(string command, string? gitBash, bool resolve)
-    {
-        var line = Unwrap(command);
-        if (!GitBash.NeedsGitBash(line))
-        {
-            return (line, ShellName(null));
-        }
-        var path = resolve ? GitBash.Resolve() : gitBash;
-        return (GitBash.Rewrite(line, path ?? throw new InvalidOperationException(GitBash.NotFound)), ShellName(path));
-    }
 
     /// <summary>The first line of a job's log: <c>shell: pwsh</c>, <c>shell: git-bash C:\Program Files\Git\bin\bash.exe</c>, <c>shell: /bin/bash</c>.</summary>
     public static string LogHeader(string shell) => $"shell: {shell}";
@@ -195,7 +230,11 @@ public sealed partial class ShellScript : IDisposable
     [GeneratedRegex(@"^\s*(?<shell>pwsh|powershell|bash|sh|cmd)(?:\.exe)?(?:\s+[-/](?!c(?:ommand)?\b)\w+(?:\s+[^-/\s'""]\S*)?)*\s+[-/](?:c|command)\b", RegexOptions.IgnoreCase)]
     private static partial Regex WrappedCommand();
 
-    public void Dispose() => Delete(Script);
+    public void Dispose()
+    {
+        Delete(Script);
+        Delete(_shFile);
+    }
 
     /// <summary>Deletes a script file; a path of null, or one already gone, is nothing.</summary>
     public static void Delete(string? script)
