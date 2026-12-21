@@ -175,8 +175,11 @@ public sealed class TrackerTests : IDisposable
     public async Task AShortcutTitleIsReadFromTheApiWithTheToken()
     {
         var handler = new FakeShortcut(HttpStatusCode.OK, "{\"id\":101645,\"name\":\"Cards on Shortcut\"}");
-        var result = await Create(Commander("secret", handler), "sc-101645");
+        var commander = Commander("secret", handler);
+        var result = await Create(commander, "sc-101645");
         result.Ok.ShouldBeTrue(result.Error);
+        // The node label is written off the reply (#2067); its requests are read once it is through.
+        await commander.WhenAdvancedAsync();
         _state.Flights().Single().Title.ShouldBe("Cards on Shortcut");
         // Beyond the title read, create also reads and puts the story's labels (the pilot node label); all on the one story, all with the token.
         handler.Requests.ShouldNotBeEmpty();
@@ -192,8 +195,11 @@ public sealed class TrackerTests : IDisposable
     public async Task AGivenTitleWinsAndNoRequestIsMade()
     {
         var handler = new FakeShortcut(HttpStatusCode.OK, "{\"name\":\"From Shortcut\"}");
-        var result = await Create(Commander("secret", handler), "sc-7", "The controller's title");
+        var commander = Commander("secret", handler);
+        var result = await Create(commander, "sc-7", "The controller's title");
         result.Ok.ShouldBeTrue(result.Error);
+        // The node label is written off the reply (#2067); its put is counted once it is through.
+        await commander.WhenAdvancedAsync();
         _state.Flights().Single().Title.ShouldBe("The controller's title");
         // No title read, only the node label's work on the story: reads and a put of its labels.
         handler.Requests.ShouldAllBe(r => r.RequestUri != null && r.RequestUri.ToString() == "https://api.app.shortcut.com/api/v3/stories/7");
