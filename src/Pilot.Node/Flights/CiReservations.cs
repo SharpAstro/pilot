@@ -120,7 +120,7 @@ public sealed class CiKeeper(string self, CiReservations local, Func<IFleet?> fl
                 case PeerOutcome.NotConnected:
                     return new CiCapacity.Verdict(false, $"CI keeper {name} could not be asked");
                 case PeerOutcome.Silent silent:
-                    return new CiCapacity.Verdict(false, $"CI keeper {name} took the reservation and has not answered within {silent.Waited.TotalSeconds:0} s");
+                    return new CiCapacity.Verdict(false, $"CI keeper {name} took the reservation and has not answered{PeerCommands.Within(silent.Waited)}");
             }
             var result = ((PeerOutcome.Answered)outcome).Result;
             if (result.Ok)

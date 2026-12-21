@@ -82,7 +82,10 @@ public sealed class PeerCommandsTests
 
         var outcome = await PeerCommands.SendAsync(peer, Create("r"), Ct);
 
-        outcome.ShouldBeOfType<PeerOutcome.Silent>().Sentence.ShouldContain("DE1 took create-flight and has not answered within");
+        // Two dropped connections end at once, so nothing was waited on and no figure is given (never "within 0 s").
+        var sentence = outcome.ShouldBeOfType<PeerOutcome.Silent>().Sentence;
+        sentence.ShouldBe("DE1 took create-flight and has not answered: it may have done it; pilot status --node DE1 shows whether it did");
+        sentence.ShouldNotContain("0 s");
         peer.Sent.Count.ShouldBe(2);
     }
 

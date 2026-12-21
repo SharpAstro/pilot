@@ -144,7 +144,7 @@ public sealed partial class JobRunner
     }
 
     private static string TookTheRun(string peer, TimeSpan? waited) =>
-        $"{peer} took the run and has not answered{(waited is { } w ? $" within {w.TotalSeconds:0} s" : "")}: it may be running it; pilot jobs --node {peer} shows whether it is; a retry of this command by its request id does not run it twice";
+        $"{peer} took the run and has not answered{PeerCommands.Within(waited)}: it may be running it; pilot jobs --node {peer} shows whether it is; a retry of this command by its request id does not run it twice";
 
     /// <summary>
     /// Puts the end of the mirror row <paramref name="id"/> as its peer reported it (<paramref name="end"/> turns the row as it is now into the ended one) and tells its owner,

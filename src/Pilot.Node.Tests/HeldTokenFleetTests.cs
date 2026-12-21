@@ -126,6 +126,71 @@ public sealed class HeldTokenFleetTests : IDisposable
         FleetChoice.Judge([facts], null).Single().Said.ShouldBe("SE7 refused the held grant: Connect again");
     }
 
+    private static CommandRequest Create() => new() { Verb = Verbs.CreateFlight, Target = "SharpAstro/alpha", Who = "tests", RequestId = "r@SE7" };
+
+    /// <summary>
+    /// A write sent to a port nobody listens on (pilot #2067) is a connection never made: the peer cannot have taken it, so a route calls it
+    /// unreachable and tries the next node. A change to the client that let a refused connection through as a late answer would say "took it and
+    /// has not answered" of a peer that never saw the command.
+    /// </summary>
+    [Fact]
+    public async Task AWriteToAClosedPortIsNeverDelivered()
+    {
+        var closed = FreePort();
+        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("SE7", $"127.0.0.1:{closed}", "held")); return true; });
+        var peer = new HeldTokenFleet(Tokens, () => []).Peers().ShouldHaveSingleItem();
+
+        var thrown = await ThrownByAsync(peer.SendAsync(Create(), Ct));
+
+        var never = thrown.ShouldBeOfType<PeerNeverDeliveredException>();
+        never.Peer.ShouldBe("SE7");
+        PeerCommands.IsNeverDelivered(never).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// The other side of it: a peer that took the request and dropped the connection without an answer was connected, so it may have done the
+    /// write. It is never said as a connection never made (which would send the create on to the next node, a second flight there).
+    /// </summary>
+    [Fact]
+    public async Task AWriteWhoseConnectionDropsAfterTheRequestIsNotNeverDelivered()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var drop = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync(Ct);
+            // No second connection is taken: one would be refused, not left waiting out the write budget.
+            listener.Stop();
+            using var reader = new StreamReader(client.GetStream());
+            while (await reader.ReadLineAsync(Ct) is { Length: > 0 })
+            {
+                // The request's lines up to the blank one; each read awaits the socket, bounded by the test's token. Then the connection closes unanswered.
+            }
+        }, Ct);
+        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("SE7", $"127.0.0.1:{port}", "held")); return true; });
+        var peer = new HeldTokenFleet(Tokens, () => []).Peers().ShouldHaveSingleItem();
+
+        var thrown = await ThrownByAsync(peer.SendAsync(Create(), Ct));
+        await drop.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+
+        thrown.ShouldNotBeOfType<PeerNeverDeliveredException>();
+        PeerCommands.IsNeverDelivered(thrown).ShouldBeFalse($"{thrown.GetType().Name}: {thrown.Message}");
+    }
+
+    private static async Task<Exception> ThrownByAsync(Task send)
+    {
+        try
+        {
+            await send;
+        }
+        catch (Exception ex)
+        {
+            return ex;
+        }
+        throw new InvalidOperationException("the send was expected to fail and it answered");
+    }
+
     /// <summary>
     /// The repo GitHub read route end to end (#1503): a granted peer's whole read of a repo crosses the wire through PilotJsonContext and comes
     /// back as the node kept it; a refused held token and an older node's 404 (it has no such route) read as none, so the asker reads the repo itself.

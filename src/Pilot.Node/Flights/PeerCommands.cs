@@ -83,7 +83,13 @@ public static class PeerCommands
     }
 
     public static string SilentSentence(string peer, string verb, TimeSpan waited) =>
-        $"{peer} took {verb} and has not answered within {waited.TotalSeconds:0} s: it may have done it; pilot status --node {peer} shows whether it did";
+        $"{peer} took {verb} and has not answered{Within(waited)}: it may have done it; pilot status --node {peer} shows whether it did";
+
+    /// <summary>
+    /// " within N s" for the time a silent peer was waited on, or nothing when it was never waited on: a dropped connection (an <see cref="IOException"/>)
+    /// ends at once, and "has not answered within 0 s" would read as no time given at all.
+    /// </summary>
+    public static string Within(TimeSpan? waited) => waited is { } w && w >= TimeSpan.FromSeconds(1) ? $" within {w.TotalSeconds:0} s" : "";
 
     /// <summary>A connection that was never made: the request did not reach the node, so it cannot have taken the command.</summary>
     public static bool IsNeverDelivered(Exception ex) => ex switch
