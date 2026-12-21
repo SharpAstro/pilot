@@ -690,14 +690,24 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     // A row's press through the helper: the button reads its working word at once and the node's refusal is said beside the row's
     // buttons; the host says the outcome in <see cref="Said"/>, as it always did.
-    private void Press(FleetLine line, string kind, Func<FleetLine, Task<string?>> send)
+    // A press whose outcome is a new state of the row passes the state read now (see StateOf): its button keeps the working words until the row differs.
+    private void Press(FleetLine line, string kind, Func<FleetLine, Task<string?>> send, string? stateAtPress = null)
     {
         _ = PressedAsync();
 
         async Task PressedAsync()
         {
-            await Presses.PressAsync(line.Where, $"fleet:{line.Where}:{kind}", _ => send(line));
+            await Presses.PressAsync(line.Where, $"fleet:{line.Where}:{kind}", _ => send(line), stateAtPress: stateAtPress);
         }
+    }
+
+    private static string RebootState(FleetLine line) => line.Reboot is { } r ? "reboot:" + (r.Phase ?? "preparing") : "reboot:none";
+
+    // A button of a row that asks the node and whose outcome is a new state of the row: working words until the row shows it.
+    private Layout.Node StateButton(FleetLine line, string label, string kind, string working, string state, Action onClick)
+    {
+        var hit = $"fleet:{line.Where}:{kind}";
+        return Presses.WaitingButton(line.Where, hit, () => Pill(label, hit, onClick), pressed => CardsView<TSurface>.Dead(pressed ? working : label), state);
     }
 
     // A Take press through the helper, keyed by the role so its working word and refusal read in the role's row.
@@ -857,7 +867,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>How many fleet rows were built since the view was made: the observable for "an unchanged row builds nothing".</summary>
     internal int RowBuilds => _kept.Builds;
 
-    private sealed record RowKey(FleetLine Line, int Index, bool Selected, string Columns, Same Palette, Same Theme, int Handlers, string? Pending, (string Hit, bool Refused)? Mark, string? Refusal, bool Confirming);
+    private sealed record RowKey(FleetLine Line, int Index, bool Selected, string Columns, Same Palette, Same Theme, int Handlers, string? Pending, (string Hit, bool Refused)? Mark, string? Refusal, bool Confirming, string? Waiting);
 
     private Layout.Node Main(FleetScreen screen)
     {
@@ -873,7 +883,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             var line = screen.Lines[i];
             // Everything Row reads: the line, its place, the columns, the palette and theme, which buttons the host gave, and the press state of the node's buttons.
             var mark = Presses.MarkOf(line.Where);
-            var key = new RowKey(line, i, i == Selected, shape, palette, theme, handlers, Presses.PendingOf(line.Where), mark is { } m ? (m.Hit, m.Refused) : null, Presses.RefusedOf(line.Where), _confirmingReboot == line.Where);
+            var key = new RowKey(line, i, i == Selected, shape, palette, theme, handlers, Presses.PendingOf(line.Where), mark is { } m ? (m.Hit, m.Refused) : null, Presses.RefusedOf(line.Where), _confirmingReboot == line.Where, Presses.WaitingOf(line.Where));
             var at = i;
             rows[i] = _kept.Row(line.Where, key, _ => Row(line, at));
         }
@@ -940,7 +950,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         Sorted(ListColumn.Fixed("Rings", RingsWidth, RingsMin), descendingFirst: true),
         // The buttons take what the other columns leave, never less than ButtonsWidth: since DIR.Lib 11.134 a button's label ends in an ellipsis at its
         // room instead of running over the button's edge, and in pilot-tui (8 units a column) a one-row button keeps a cell of padding and a cell of
-        // ring each side, so "Take out of maintenance" needs 27 columns and its working words 29, where ButtonsWidth is 22. A fixed column left that
+        // ring each side, so "Take out of maintenance" needs 27 columns and its working words ("Taking out of maintenance…") 32, where ButtonsWidth is 22. A fixed column left that
         // room empty past the table's end; a page too narrow for the table still narrows the column to ButtonsMin, the whole label on hover.
         ListColumn.Star("", ButtonsWidth, ButtonsMin),
     ];
@@ -1010,18 +1020,21 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         if (!line.CanCommand && OnConnect is { } connect)
         {
             // Connect stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
-            buttons.Add(NodeButton(line, "Connect", "connect", "asking…", () => Press(line, "connect", connect)));
+            var state = $"canCommand:{line.CanCommand}";
+            buttons.Add(StateButton(line, "Connect", "connect", "Asking…", state, () => Press(line, "connect", connect, state)));
         }
         if (line.CanForget && OnForget is { } forget)
         {
-            buttons.Add(NodeButton(line, "Forget", "forget", "forgetting…", () => Press(line, "forget", forget)));
+            var state = $"canForget:{line.CanForget}";
+            buttons.Add(StateButton(line, "Forget", "forget", "Forgetting…", state, () => Press(line, "forget", forget, state)));
         }
         if (line.CanSetMaintenance && OnMaintenance is { } maintenance)
         {
             // The row's menu item: it names what it does, so a node in maintenance offers to end it.
             var leaving = line.Maintenance;
-            buttons.Add(NodeButton(line, leaving ? "Take out of maintenance" : "Put into maintenance", "maintenance", leaving ? "taking out…" : "putting into maintenance…",
-                () => Press(line, "maintenance", l => maintenance(l, !leaving))));
+            var state = $"maintenance:{line.Maintenance}";
+            buttons.Add(StateButton(line, leaving ? "Take out of maintenance" : "Put into maintenance", "maintenance", leaving ? "Taking out of maintenance…" : "Putting into maintenance…", state,
+                () => Press(line, "maintenance", l => maintenance(l, !leaving), state)));
         }
         var confirming = line.CanReboot && OnReboot is not null && line.Reboot is null && _confirmingReboot == line.Where;
         if (line.CanReboot && OnReboot is { } reboot)
@@ -1030,11 +1043,18 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             {
                 var verb = RebootBand.VerbOf(request);
                 var label = RebootBand.LabelOf(request);
-                buttons.Add(NodeButton(line, label, "reboot-" + verb, label + " …", () => Press(line, "reboot-" + verb, l => reboot(l, verb))));
+                var state = RebootState(line);
+                buttons.Add(StateButton(line, label, "reboot-" + verb, verb == "done" ? "Resuming sessions…" : "Cancelling reboot…", state, () => Press(line, "reboot-" + verb, l => reboot(l, verb), state)));
             }
             else if (!confirming)
             {
-                buttons.Add(NodeButton(line, "Prepare to reboot", "reboot-ask", "asking…", () => { _confirmingReboot = line.Where; Presses.Changed?.Invoke(); }));
+                // Prepare is pressed in the confirm block, which closes on the click: this button, shown again, reads the press of that block.
+                var askHit = $"fleet:{line.Where}:reboot-ask";
+                var requestHit = $"fleet:{line.Where}:reboot-request";
+                Presses.MarkMade(askHit);
+                buttons.Add(Presses.WaitingButton(line.Where, requestHit,
+                    () => Pill("Prepare to reboot", askHit, () => { _confirmingReboot = line.Where; Presses.Changed?.Invoke(); }),
+                    pressed => CardsView<TSurface>.Dead(pressed ? "Preparing to reboot…" : "Prepare to reboot"), RebootState(line)));
             }
         }
         var reached = line.WhereWords;
@@ -1136,7 +1156,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                     _confirmingReboot = null;
                     if (OnReboot is { } reboot)
                     {
-                        Press(line, "reboot-request", l => reboot(l, "request"));
+                        Press(line, "reboot-request", l => reboot(l, "request"), RebootState(line));
                     }
                 }),
                 Pill("Not now", $"fleet:{line.Where}:reboot-no", () => { _confirmingReboot = null; Presses.Changed?.Invoke(); }),
