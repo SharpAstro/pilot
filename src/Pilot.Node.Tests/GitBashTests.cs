@@ -228,4 +228,54 @@ public sealed class GitBashJobTests : JobTestsBase
         (log.Contains("MINGW", StringComparison.Ordinal) || log.Contains("MSYS", StringComparison.Ordinal)).ShouldBeTrue(log);
         log.ShouldNotContain("Linux");
     }
+
+    private static bool CannotRunBash => OperatingSystem.IsWindows() && GitBash.Resolve() is null;
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task ABashLineOver8186CharactersUsingEscapedQuotesRunsWholeWithItsExitCode()
+    {
+        if (CannotRunBash)
+        {
+            return;
+        }
+        var body = new System.Text.StringBuilder("bash -c '");
+        for (var i = 0; i < 400; i++)
+        {
+            body.Append($"echo line{i} \"it'\\''s\" padding padding padding; ");
+        }
+        body.Append("echo \"it'\\''s\"; echo last-line-ran; exit 7'");
+        var line = body.ToString();
+        line.Length.ShouldBeGreaterThan(8186);
+
+        var made = Run(line);
+
+        made.Ok.ShouldBeTrue(made.Error);
+        var job = await Ended(made.Made.ShouldNotBeNull());
+        var log = ReadLog(job.LogPath);
+        log.ShouldContain("it's");
+        log.ShouldContain("last-line-ran");
+        (job.State, job.ExitCode).ShouldBe((Pilot.Contracts.JobState.Failed, 7), log);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AMultiWordBashJobKeepsAnApostrophe()
+    {
+        if (CannotRunBash)
+        {
+            return;
+        }
+        var made = _jobs.Run(new Pilot.Contracts.CommandRequest
+        {
+            Verb = Pilot.Contracts.Verbs.Run, Target = "session/a1b2c3d4", Who = "se1-tia1-parser",
+            Args = [_root, "0", "bash", "-c", "echo \"it's\""],
+        });
+
+        made.Ok.ShouldBeTrue(made.Error);
+        var job = await Ended(made.Made.ShouldNotBeNull());
+        var log = ReadLog(job.LogPath);
+        (job.State, job.ExitCode).ShouldBe((Pilot.Contracts.JobState.Succeeded, 0), log);
+        log.ShouldContain("it's");
+    }
 }

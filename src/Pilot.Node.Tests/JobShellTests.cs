@@ -172,4 +172,21 @@ public sealed class JobShellTests : JobTestsBase
         log.ShouldNotContain("pilot: kept job restart");
         (job.State, job.ExitCode).ShouldBe((JobState.Failed, 1), log);
     }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AKeptJobWhoseRestartIfIsABashLineRunsItsLineOnce()
+    {
+        if (OperatingSystem.IsWindows() && GitBash.Resolve() is null)
+        {
+            return;
+        }
+        var made = RunKept(Echo("ran", exit: 1), "bash -c 'exit 1'", restarts: 3);
+
+        made.Ok.ShouldBeTrue(made.Error);
+        var job = await Ended(made.Made.ShouldNotBeNull());
+        var log = ReadLog(job.LogPath);
+        Count(log, "ran").ShouldBe(1, log);
+        log.ShouldNotContain("pilot: kept job restart");
+    }
 }

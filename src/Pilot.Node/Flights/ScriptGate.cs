@@ -221,7 +221,7 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         {
             return null;
         }
-        var line = ShellLine.Join([.. rest[2..].ToArray()], OperatingSystem.IsWindows());
+        var line = ShellLine.JoinForJob([.. rest[2..].ToArray()]);
         return line.Length == 0 ? null : (line, restartIf is { Length: > 0 } ? restartIf : null, rest[0]);
     }
 }

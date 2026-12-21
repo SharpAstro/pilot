@@ -1289,7 +1289,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
         }
         var wakeFile = wakeFileGiven is not null ? Path.GetFullPath(wakeFileGiven, cwd) : null;
-        var line = ShellLine.Join([.. args.Skip(2)], OperatingSystem.IsWindows());
+        var line = ShellLine.JoinForJob([.. args.Skip(2)]);
         if (line.Length == 0)
         {
             return state.Complete(command, "run needs the command to run");

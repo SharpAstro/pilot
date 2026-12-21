@@ -87,7 +87,7 @@ public sealed partial class JobRunner
         {
             return state.Complete(command, $"{Verbs.KeepArg}: a kept job outlives its flight: start it from your own session or a terminal");
         }
-        var line = ShellLine.Join([.. flags.Words.Skip(2)], OperatingSystem.IsWindows());
+        var line = ShellLine.JoinForJob([.. flags.Words.Skip(2)]);
         if (flags.WholeSuiteWhy is not null && CheckScope.WholeSuite(line) is { } whole && owner is { Role: SessionRole.Worker or SessionRole.Reviewer or SessionRole.Planner } asker && !LegAllowsWholeSuite(asker))
         {
             return state.Complete(command, $"{CheckScope.Refusal(whole, null)}. A flight's session can't approve its own whole suite: its leg must be planned with {CheckScope.WholeSuiteKey}=<why>, or the owner runs it");
