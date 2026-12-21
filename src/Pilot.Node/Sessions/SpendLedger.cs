@@ -170,6 +170,7 @@ public sealed partial class SpendLedger
     public bool Record(string sessionId, string? name, SessionRoleInfo role, string roleName, int round, IEnumerable<SpendMessage> messages, DateTimeOffset now)
     {
         var text = new StringBuilder();
+        var changed = false;
         lock (_lock)
         {
             var cut = _clock.GetUtcNow() - Window;
@@ -199,10 +200,18 @@ public sealed partial class SpendLedger
             if (text.Length > 0)
             {
                 Append(text.ToString());
+                changed = true;
             }
-            return text.Length > 0;
         }
+        if (changed)
+        {
+            Recorded?.Invoke();
+        }
+        return changed;
     }
+
+    /// <summary>Raised, outside the lock, after a <see cref="Record"/> that added or changed a message; a test awaits it instead of polling.</summary>
+    public event Action? Recorded;
 
     // The one copy of a string every entry repeats (session, name, flight, leg, role, model, effort). A pool the ledger owns and rebuilds at each prune
     // from what is still held, so it never keeps a string nothing refers to (string.Intern would, for the life of the process). Under _lock.

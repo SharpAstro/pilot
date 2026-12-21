@@ -241,7 +241,6 @@ public sealed class SpendTests : IDisposable
         // The clock never moves: both nodes read the pinned instant, so no minute or midnight edge splits a window (#2003, #2041).
         // The first poll is held until the transcripts are written, as the tracker polls again only when the clock moves.
         var clock = new ManualTime(PinnedNow);
-        var now = PinnedNow;
         var node = await NodeHarness.StartAsync(Ct, holdFirstListing: true, time: clock);
         string folder = node.Folder;
         try
@@ -250,14 +249,26 @@ public sealed class SpendTests : IDisposable
             node.Agents.Json = AgentRows.List(
                 AgentRows.Background(AgentRows.SessionA, "du1-pil515-ledger", "working", pid: 4242, status: "busy"),
                 AgentRows.Background(AgentRows.SessionB, "du1-fix-pilot-515", "working", pid: 4343, status: "busy"));
-            string Stamp(TimeSpan ago) => (now - ago).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+            string Stamp(TimeSpan ago) => (PinnedNow - ago).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
             _profile.Append(Path.Combine(folder, "claude", "projects", "proj-a", AgentRows.SessionA + ".jsonl"),
                 Lines.Assistant("m1", output: 300, at: Stamp(TimeSpan.FromSeconds(30))),
                 Lines.Assistant("m2", output: 100, at: Stamp(TimeSpan.FromSeconds(20))));
             _profile.Append(Path.Combine(folder, "claude", "projects", "proj-a", AgentRows.SessionB + ".jsonl"),
                 Lines.Assistant("f1", output: 200, at: Stamp(TimeSpan.FromSeconds(10))));
+            var ledger = node.App.Services.GetRequiredService<SpendLedger>();
+            var threeHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Check()
+            {
+                if (ledger.Since(DateTimeOffset.MinValue).Count == 3)
+                {
+                    threeHeld.TrySetResult();
+                }
+            }
+            ledger.Recorded += Check;
             node.Agents.ReleaseFirstListing();
-            await WaitForAsync(() => node.App.Services.GetRequiredService<SpendLedger>().Since(DateTimeOffset.MinValue).Count == 3);
+            Check();
+            await threeHeld.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            ledger.Recorded -= Check;
 
             var shown = await Spend(node, "--window", "5h");
             shown.ShouldContain("by flight");
@@ -271,9 +282,9 @@ public sealed class SpendTests : IDisposable
                 var report = (await node.Client.GetSpendAsync(window, Ct)).Response.ShouldNotBeNull();
                 var (from, to) = window switch
                 {
-                    "5h" => (now.AddHours(-5), now),
-                    "week" => (now.AddDays(-7), now),
-                    _ => (new DateTimeOffset(now.Date, TimeSpan.Zero), new DateTimeOffset(now.Date.AddDays(1), TimeSpan.Zero)),
+                    "5h" => (PinnedNow.AddHours(-5), PinnedNow),
+                    "week" => (PinnedNow.AddDays(-7), PinnedNow),
+                    _ => (new DateTimeOffset(PinnedNow.Date, TimeSpan.Zero), new DateTimeOffset(PinnedNow.Date.AddDays(1), TimeSpan.Zero)),
                 };
                 report.From.ShouldBe(from);
                 report.To.ShouldBe(to);
@@ -314,15 +325,6 @@ public sealed class SpendTests : IDisposable
         var exit = await PilotCommand.RunAsync(["--node-socket", node.SocketPath, "spend", .. args], node.Folder, output, error, Ct);
         exit.ShouldBe(0, error.ToString() + output);
         return output.ToString();
-    }
-
-    private static async Task WaitForAsync(Func<bool> done)
-    {
-        for (var tries = 0; tries < 100 && !done(); tries++)
-        {
-            await Task.Delay(100, Ct);
-        }
-        done().ShouldBeTrue();
     }
 
     private static JobRow BenchJob(string id, DateTimeOffset started, DateTimeOffset? ended, BenchVm? vm) => new()
