@@ -152,7 +152,7 @@ public sealed class BenchRun(NodeState state, NodeOptions options, RepoCatalog r
         var scripts = Path.Combine(options.DataFolder, "jobs");
         Directory.CreateDirectory(scripts);
         var script = Path.Combine(scripts, $"bench-{Guid.NewGuid():N}{(OperatingSystem.IsWindows() ? ".ps1" : ".sh")}");
-        // ShellLine.Join, not JoinForJob: the Windows script is pwsh text that never runs Git Bash, so a bash-headed command is pwsh-quoted here.
+        // ShellLine.Join, not JoinForJob: the Windows script is pwsh text that never runs Git Bash, so a bash-headed command is pwsh-quoted here (and a bare bash on PATH there is not Git Bash routed).
         File.WriteAllText(script, ScriptFor(legs, spec.Fetch, ShellLine.Join(spec.Command, OperatingSystem.IsWindows())), new UTF8Encoding(encoderShouldEmitUTF8Identifier: OperatingSystem.IsWindows()));
         var line = OperatingSystem.IsWindows()
             ? $"pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {Quote(script)}"

@@ -189,15 +189,21 @@ public sealed class GitBashTests
         Directory.CreateDirectory(dir);
         try
         {
+            string checkSh;
             using (var check = ShellScript.For("bash -c 'echo hi'", dir))
             {
-                File.ReadAllText(check.Script.ShouldNotBeNull()).ShouldContain($"& '{gitBash}' '{Path.ChangeExtension(check.Script, ".sh")}'");
-                File.ReadAllText(Path.ChangeExtension(check.Script, ".sh")).ShouldBe("bash -c 'echo hi'\n");
+                checkSh = Path.ChangeExtension(check.Script.ShouldNotBeNull(), ".sh");
+                File.ReadAllText(check.Script).ShouldContain($"& '{gitBash}' '{checkSh}'");
+                File.ReadAllText(checkSh).ShouldBe("bash -c 'echo hi'\n");
             }
+            File.Exists(checkSh).ShouldBeFalse();
             var log = Path.Combine(dir, "j.log");
-            using var job = DetachedShell.For("j1", "bash -c 'echo hi'", dir, log, log + ".exit");
-            File.ReadAllText(job.Script.ShouldNotBeNull()).ShouldContain($"& '{gitBash}' '{Path.ChangeExtension(job.Script, ".sh")}'");
-            File.ReadAllText(Path.ChangeExtension(job.Script, ".sh")).ShouldBe("bash -c 'echo hi'\n");
+            var job = DetachedShell.For("j1", "bash -c 'echo hi'", dir, log, log + ".exit");
+            var jobSh = Path.ChangeExtension(job.Script.ShouldNotBeNull(), ".sh");
+            File.ReadAllText(job.Script).ShouldContain($"& '{gitBash}' '{jobSh}'");
+            File.ReadAllText(jobSh).ShouldBe("bash -c 'echo hi'\n");
+            job.Dispose();
+            File.Exists(jobSh).ShouldBeFalse();
             gitBash.ShouldNotContain("System32", Case.Insensitive);
         }
         finally

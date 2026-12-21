@@ -69,7 +69,7 @@ public sealed partial class ShellScript : IDisposable
     /// it: <c>pwsh -c "a" &amp;&amp; echo "b"</c> or two chained <c>pwsh -c</c> lines are left as written, as is anything else.
     /// A switch may take a bare-word value before the command (<c>-ExecutionPolicy Bypass</c>).
     /// <para>
-    /// Unwrap runs in <see cref="For"/> and in <see cref="DetachedShell.For"/>, so it also rewrites the jobs <c>JobRunner</c> starts (DetachedShell.cs, <c>ShellScript.Body(ShellScript.Unwrap(command))</c>).
+    /// Unwrap runs in <see cref="For"/> and in <see cref="DetachedShell.For"/>, so it also rewrites the jobs <c>JobRunner</c> starts (DetachedShell.cs, <c>ShellScript.Windows(command, ...)</c>, which calls Unwrap).
     /// That is intended: they had the same quoting bug, a double-quoted <c>$LASTEXITCODE</c> expanded by the outer pwsh.
     /// </para>
     /// </summary>
@@ -112,8 +112,9 @@ public sealed partial class ShellScript : IDisposable
             return new WindowsLine(line, null, ShellName(null));
         }
         var path = (resolve ? GitBash.Resolve() : gitBash) ?? throw new InvalidOperationException(GitBash.NotFound);
-        var folder = path[..Math.Max(path.LastIndexOf('\\'), path.LastIndexOf('/'))];
-        var ps = $"$env:PATH = {PwshQuote(folder)} + [System.IO.Path]::PathSeparator + $env:PATH\n& {PwshQuote(path)} {PwshQuote(Path.ChangeExtension(ps1, ".sh"))}";
+        var folder = Path.GetDirectoryName(path);
+        var pathLine = string.IsNullOrEmpty(folder) ? "" : $"$env:PATH = {PwshQuote(folder)} + [System.IO.Path]::PathSeparator + $env:PATH\n";
+        var ps = $"{pathLine}& {PwshQuote(path)} {PwshQuote(Path.ChangeExtension(ps1, ".sh"))}";
         return new WindowsLine(ps, ShText(line), ShellName(path));
     }
 
