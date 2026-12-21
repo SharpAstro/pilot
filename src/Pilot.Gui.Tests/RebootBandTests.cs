@@ -7,6 +7,7 @@ using Pilot.Contracts;
 using SharpAstro.Png;
 using Shouldly;
 using Xunit;
+using static Pilot.Gui.Tests.PageButtonFeedbackTests;
 
 namespace Pilot.Gui.Tests;
 
@@ -251,6 +252,96 @@ public sealed class RebootBandTests
         Click("fleet:node.sock:reboot-ask");
         Click("fleet:node.sock:reboot-request");
         sent.ShouldBe([("node.sock", "request")]);
+    }
+
+    [Fact]
+    public async Task TheRowsRebootButtonsKeepTheirWorkingWordsUntilTheRowShowsTheNewState()
+    {
+        using var vessel = new RgbaImageRenderer(1, 1);
+        var fleet = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)).Fleet;
+        var node = new LateNode();
+        fleet.OnReboot = (line, verb) => node.Ask($"{verb} {line.Where}");
+        var screen = new FleetScreen([FleetLine.From("node.sock", here: true, canCommand: true, null, Summary(Phased(RebootRow.Preparing)))], At);
+        ImmutableArray<Layout.ArrangedNode<int>> Arranged() => Layout.Engine.Arrange(fleet.Tree(screen), new Rect<int>(0, 0, 300, 200), CellMeasureContext.PixelAuthored);
+        bool Has(string action) => Arranged().Any(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == action);
+        void Click(string action)
+        {
+            var arranged = Arranged();
+            var pill = arranged.First(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == action);
+            CellLayout.HitTest(arranged, pill.Bounds.X + 1, pill.Bounds.Y);
+        }
+        async Task Taken(string where)
+        {
+            node.Answer(null);
+            await Until(() => fleet.Presses.PendingOf(where) is null);
+        }
+
+        // Cancel reboot: Cancelling reboot… until the row has no request, never done.
+        Click("fleet:node.sock:reboot-cancel");
+        CellWords(Arranged()).ShouldContain("Cancelling reboot…");
+        Has("fleet:node.sock:reboot-cancel").ShouldBeFalse();
+        await Taken("node.sock");
+        CellWords(Arranged()).ShouldContain("Cancelling reboot…");
+        CellWords(Arranged()).ShouldNotContain("done");
+        Has("fleet:node.sock:reboot-cancel").ShouldBeFalse();
+        screen = new FleetScreen([FleetLine.From("node.sock", here: true, canCommand: true, null, Summary())], At);
+        CellWords(Arranged()).ShouldNotContain("Cancelling reboot…");
+        CellWords(Arranged()).ShouldContain("Prepare to reboot");
+
+        // Prepare is pressed in the confirm block, which closes: the row's button reads Preparing to reboot… until the row has the request.
+        Click("fleet:node.sock:reboot-ask");
+        Click("fleet:node.sock:reboot-request");
+        CellWords(Arranged()).ShouldContain("Preparing to reboot…");
+        await Taken("node.sock");
+        CellWords(Arranged()).ShouldContain("Preparing to reboot…");
+        CellWords(Arranged()).ShouldNotContain("done");
+        screen = new FleetScreen([FleetLine.From("node.sock", here: true, canCommand: true, null, Summary(Phased(RebootRow.Rebooted)))], At);
+        CellWords(Arranged()).ShouldNotContain("Preparing to reboot…");
+
+        // Resume sessions: Resuming sessions… until the request is gone.
+        Click("fleet:node.sock:reboot-done");
+        CellWords(Arranged()).ShouldContain("Resuming sessions…");
+        await Taken("node.sock");
+        CellWords(Arranged()).ShouldContain("Resuming sessions…");
+        screen = new FleetScreen([FleetLine.From("node.sock", here: true, canCommand: true, null, Summary())], At);
+        CellWords(Arranged()).ShouldNotContain("Resuming sessions…");
+    }
+
+    [Theory]
+    [InlineData(RebootRow.Preparing, "home:reboot:cancel", "Cancel reboot", "Cancelling reboot…")]
+    [InlineData(RebootRow.Rebooted, "home:reboot:done", "Resume sessions", "Resuming sessions…")]
+    public async Task TheBandsButtonKeepsItsWorkingWordsUntilThePhaseChangesAndNeverReadsDone(string phase, string hit, string label, string working)
+    {
+        using var renderer = new RgbaImageRenderer(900, 800);
+        var clock = new FakeClock();
+        var presses = new Presses { Time = clock };
+        var row = Phased(phase);
+        List<string> Words() => [.. Texts(Arrange(Page(row, Palette.Standard, 900, presses), renderer, 900)).Select(t => t.Text)];
+        bool HasHit() => Arrange(Page(row, Palette.Standard, 900, presses), renderer, 900).Any(a => a.Node.Hit is HitResult.ButtonHit b && b.Action == hit);
+
+        Words().ShouldContain(label);
+        await presses.PressAsync(RebootBand.PressKey, hit, _ => Task.FromResult<string?>(null), TestContext.Current.CancellationToken, stateAtPress: "reboot:" + row.Phase);
+        foreach (var seconds in new[] { 0, 4, 100 })
+        {
+            clock.Advance(TimeSpan.FromSeconds(seconds));
+            Words().ShouldContain(working);
+            Words().ShouldNotContain("done");
+            Words().ShouldNotContain(label);
+            HasHit().ShouldBeFalse();
+        }
+
+        // The row moves on (no request here is the band gone, so the next phase stands for it): the button is the new phase's, never done.
+        row = Phased(RebootRow.Ready);
+        Words().ShouldNotContain("done");
+        Words().ShouldNotContain(working);
+
+        // A lost read: the row never changes, and past TakenFor the idle button is back.
+        row = Phased(phase);
+        await presses.PressAsync(RebootBand.PressKey, hit, _ => Task.FromResult<string?>(null), TestContext.Current.CancellationToken, stateAtPress: "reboot:" + row.Phase);
+        Words().ShouldContain(working);
+        clock.Advance(TimeSpan.FromMinutes(3));
+        Words().ShouldContain(label);
+        HasHit().ShouldBeTrue();
     }
 
     [Fact]

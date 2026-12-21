@@ -66,35 +66,51 @@ public sealed class OtherPagesButtonFeedbackTests
         ], Now);
         Layout.Node Tree() => fleet.Tree(screen);
 
-        // Connect: the button reads "asking…" at once, takes no second press, and a refusal is said beside the row in the node's words.
+        // Connect: the button reads "Asking…" at once, takes no second press, and a refusal is said beside the row in the node's words.
         Click(Tree(), "fleet:10.0.0.9:47731:connect");
         node.Asked.ShouldBe(["connect 10.0.0.9:47731"]);
-        Words(Tree()).ShouldContain("asking…");
+        Words(Tree()).ShouldContain("Asking…");
         Has(Tree(), "fleet:10.0.0.9:47731:connect").ShouldBeFalse();
         node.Answer("the other machine has not allowed it");
         await Until(() => Has(Tree(), "fleet:10.0.0.9:47731:connect"));
         Words(Tree()).ShouldContain("the other machine has not allowed it");
-        Words(Tree()).ShouldNotContain("asking…");
+        Words(Tree()).ShouldNotContain("Asking…");
 
-        // Pressed again, the old words go while the node thinks, and a taken press leaves none.
+        // Pressed again, the old words go while the node thinks; a taken press keeps "Asking…" (never done) until a screen whose row holds the grant.
         Click(Tree(), "fleet:10.0.0.9:47731:connect");
         Words(Tree()).ShouldNotContain("the other machine has not allowed it");
         node.Answer(null);
-        await Until(() => Has(Tree(), "fleet:10.0.0.9:47731:connect"));
-        Words(Tree()).ShouldNotContain("asking…");
+        await Until(() => fleet.Presses.PendingOf("10.0.0.9:47731") is null);
+        Words(Tree()).ShouldContain("Asking…");
+        Words(Tree()).ShouldNotContain("done");
+        Has(Tree(), "fleet:10.0.0.9:47731:connect").ShouldBeFalse();
+        screen = new FleetScreen(
+        [
+            FleetLine.From("node.sock", here: true, canCommand: true, null, Summary("laptop")),
+            FleetLine.From("10.0.0.9:47731", here: false, canCommand: true, null, Summary("desktop")),
+            FleetLine.From("10.0.0.7:47731", here: false, canCommand: true, null, Summary("quiet", connected: false) with { Node = null }),
+        ], Now);
+        Words(Tree()).ShouldNotContain("Asking…");
+        Has(Tree(), "fleet:10.0.0.9:47731:connect").ShouldBeFalse();
 
         // Forget: working on the row it was pressed in, and the other rows' buttons are not touched.
         Click(Tree(), "fleet:10.0.0.7:47731:forget");
-        Words(Tree()).ShouldContain("forgetting…");
+        Words(Tree()).ShouldContain("Forgetting…");
         Has(Tree(), "fleet:10.0.0.7:47731:forget").ShouldBeFalse();
-        Has(Tree(), "fleet:10.0.0.9:47731:connect").ShouldBeTrue();
         node.Answer(null);
-        await Until(() => Has(Tree(), "fleet:10.0.0.7:47731:forget"));
+        await Until(() => fleet.Presses.PendingOf("10.0.0.7:47731") is null);
+        Words(Tree()).ShouldContain("Forgetting…");
+        screen = new FleetScreen(
+        [
+            FleetLine.From("node.sock", here: true, canCommand: true, null, Summary("laptop")),
+            FleetLine.From("10.0.0.9:47731", here: false, canCommand: true, null, Summary("desktop")),
+        ], Now);
+        Words(Tree()).ShouldNotContain("Forgetting…");
 
         // Maintenance: working, then refused in the node's words.
         Click(Tree(), "fleet:node.sock:maintenance");
         node.Asked[^1].ShouldBe("maintenance on node.sock");
-        Words(Tree()).ShouldContain("putting into maintenance…");
+        Words(Tree()).ShouldContain("Putting into maintenance…");
         Has(Tree(), "fleet:node.sock:maintenance").ShouldBeFalse();
         node.Answer("only the person may");
         await Until(() => Has(Tree(), "fleet:node.sock:maintenance"));

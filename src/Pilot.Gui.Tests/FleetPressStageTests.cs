@@ -128,35 +128,77 @@ public sealed class FleetPressStageTests
             await ended.WaitAsync(Deadline, token);
         }
 
-        async Task RunDirection(string prefix, int asked)
+        const string PutLabel = "Put into maintenance";
+        const string TakeLabel = "Take out of maintenance";
+        const string PutWorking = "Putting into maintenance…";
+        const string TakeWorking = "Taking out of maintenance…";
+
+        // What the button reads and whether it has its hit; no text leaf says done at any stage.
+        void Expect(string stage, string label, bool hit)
+        {
+            var tree = fleet.Tree(screen);
+            var texts = Texts();
+            texts.ShouldNotContain("done", $"{stage} {width} {palette}");
+            // The first row (this window's node) always offers its own button; the peer row, the last on the page, is the one pressed.
+            string[] words = [PutLabel, TakeLabel, PutWorking, TakeWorking];
+            texts.Where(words.Contains).Last().ShouldBe(label, $"{stage} {width} {palette}: the peer row's button");
+            HasHit(tree).ShouldBe(hit, $"{stage} {width} {palette}: hit of {label}");
+        }
+
+        async Task RunDirection(string prefix, int asked, string idle, string working)
         {
             Press(fleet.Tree(screen));
             node.Asked.Count.ShouldBe(asked);
-            HasHit(fleet.Tree(screen)).ShouldBeFalse("a pending press takes no second press");
+            Expect(prefix + "pressed", working, false);
             Capture(prefix + "pressed");
 
             await Taken();
+            Expect(prefix + "taken-0s", working, false);
             Capture(prefix + "taken-0s");
             clock.Advance(TimeSpan.FromSeconds(4));
+            Expect(prefix + "taken-4s", working, false);
             Capture(prefix + "taken-4s");
+            clock.Advance(TimeSpan.FromSeconds(114));
+            Expect(prefix + "taken-118s", working, false);
+            Capture(prefix + "taken-118s");
 
-            // The same press again, with the row still behind: the node refuses in its words.
+            // Past TakenFor with the row never updated: the idle label is back, so a lost read leaves no dead button.
+            clock.Advance(TimeSpan.FromSeconds(4));
+            Expect(prefix + "lapsed", idle, true);
+            Capture(prefix + "lapsed");
+
+            // The same press again, the row still behind: the node refuses in its words, then the old label.
             Press(fleet.Tree(screen));
             node.Asked.Count.ShouldBe(asked + 1);
             await Refused();
             string.Join(" ", Texts()).ShouldContain("flying two flights");
+            var refusedTexts = Texts();
+            refusedTexts.ShouldContain("refused", $"{prefix}refused {width} {palette}: the refused mark");
+            refusedTexts.ShouldNotContain("done");
+            HasHit(fleet.Tree(screen)).ShouldBeFalse("the refused mark is not a button");
             Capture(prefix + "refused");
             clock.Advance(TimeSpan.FromSeconds(4));
+            Expect(prefix + "refused-after", idle, true);
+
+            // A third press the node takes, then the row says so: the other label, with its hit.
+            Press(fleet.Tree(screen));
+            node.Asked.Count.ShouldBe(asked + 2);
+            await Taken();
+            clock.Advance(TimeSpan.FromSeconds(4));
+            Expect(prefix + "waiting", working, false);
         }
 
         Capture("idle");
-        await RunDirection("", 1);
+        Expect("idle", PutLabel, true);
+        await RunDirection("", 1, PutLabel, PutWorking);
 
         // The row says so at last: the screen is rebuilt from a summary with Maintenance true.
         screen = Screen(true);
+        Expect("updated", TakeLabel, true);
         Capture("updated");
-        await RunDirection("leave-", 3);
+        await RunDirection("leave-", 4, TakeLabel, TakeWorking);
         screen = Screen(false);
+        Expect("leave-updated", PutLabel, true);
         Capture("leave-updated");
 
         File.WriteAllLines(Path.Combine(folders[0], $"stages-{width}-{palette}.txt"), log);
