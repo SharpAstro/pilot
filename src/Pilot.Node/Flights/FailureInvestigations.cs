@@ -81,7 +81,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             {
                 return FailureLook.Nothing;
             }
-            return await LookAsync(site, run.Id, run.Url, run.FailedJobs, run.Log, run.Workflow, () => github.PullRequestFilesAsync(site.RepoPath, number, cancellationToken), cancellationToken);
+            return await LookAsync(site, run.Id, run.Url, run.FailedJobs, run.Log, run.Workflow, () => github.PullRequestFilesAsync(site.RepoPath, number, cancellationToken), cancellationToken, run.ForceCancelled);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -149,9 +149,55 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
     }
 
     /// <summary>One failure found in a log, ready to be filed.</summary>
-    private sealed record Found(string Test, string Message, string Signature, string[] Jobs);
+    private sealed record Found(string Test, string Message, string Signature, string[] Jobs)
+    {
+        public bool CiFault => Signature.StartsWith(CiFaultMark, StringComparison.Ordinal);
+    }
 
-    private async Task<FailureLook> LookAsync(FailureSite site, long runId, string? runUrl, string[] jobs, string log, string? workflow, Func<Task<string[]>> changedFiles, CancellationToken cancellationToken)
+    private async Task<FailureLook> LookAsync(FailureSite site, long runId, string? runUrl, string[] jobs, string log, string? workflow, Func<Task<string[]>> changedFiles, CancellationToken cancellationToken,
+        IReadOnlyList<ForceCancelledJob>? forceCancelled = null)
+    {
+        var look = await LookAtTestsAsync(site, runId, runUrl, jobs, log, workflow, changedFiles, cancellationToken, forceCancelled is { Count: > 0 });
+        if (forceCancelled is not { Count: > 0 })
+        {
+            return look;
+        }
+        // A force-cancelled job is a fault of CI, not of any test: filed at its first occurrence with no base-run evidence, since it claims
+        // nothing about whose the failure is. Test failures read from the same run are decided as ever.
+        var faults = new List<FailureFinding>();
+        foreach (var job in forceCancelled.Take(MostPerRun))
+        {
+            var signature = $"{CiFaultMark}{workflow ?? "workflow"} / {job.Name} force-cancelled";
+            var failure = new Found("", CiFaultMessage(runId, runUrl, job), signature, [job.Name]);
+            var others = ledger.OnAnother(site.Name, signature, site.Flight, site.Pr);
+            if (ledger.Has(site.Name, site.Pr, site.Flight, site.Head, site.Where, signature))
+            {
+                if (ledger.InvestigationOf(site.Name, signature) is { } known)
+                {
+                    faults.Add(new FailureFinding("", failure.Message, signature, known.Investigation, known.Issue, runId, others));
+                }
+                continue;
+            }
+            if (await FileAsync(site, runId, runUrl, [failure], cancellationToken) is { } filed)
+            {
+                faults.Add(new FailureFinding("", failure.Message, signature, filed.Code, filed.Issue, runId, others));
+            }
+        }
+        return faults.Count == 0 ? look : new FailureLook(true, [.. faults, .. look.Untouched]) { Own = look.Own };
+    }
+
+    /// <summary>What a signature of a force-cancelled CI job starts with.</summary>
+    internal const string CiFaultMark = "ci-fault: ";
+
+    private static string CiFaultMessage(long runId, string? runUrl, ForceCancelledJob job)
+    {
+        var started = job.Started is { } s ? s.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " UTC" : "an unknown time";
+        var ended = job.Cancelled is { } c ? c.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " UTC" : "an unknown time";
+        var after = job.Started is { } a && job.Cancelled is { } b ? $" after {Math.Round((b - a).TotalMinutes, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture)} minutes" : "";
+        return $"Run {runId}{(runUrl is { Length: > 0 } ? $" ({runUrl})" : "")}: the job {job.Name} was cancelled while its step \"{job.Step}\" was still running, started {started}, cancelled {ended}{after}. Its step and job timeouts did not act and GitHub kept no log.";
+    }
+
+    private async Task<FailureLook> LookAtTestsAsync(FailureSite site, long runId, string? runUrl, string[] jobs, string log, string? workflow, Func<Task<string[]>> changedFiles, CancellationToken cancellationToken, bool ciFault = false)
     {
         var tests = FailureSignature.Tests(log);
         var found = new List<Found>();
@@ -171,6 +217,11 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             // passing test's "Error output" heading was filed as another's failure, and the base's run misread the same way stood as proof).
             if (!FailureSignature.NamesAFailure(log))
             {
+                if (ciFault)
+                {
+                    // The run's one fault is a force-cancelled job, filed as a CI fault: its gate's exit line names nothing more.
+                    return FailureLook.Nothing;
+                }
                 await Error.WriteLineAsync($"failures: {site.Name}{(site.Pr is { } pr ? $" #{pr}" : "")}: the failed run's log names no failed test and no error past a step's exit code, so it could not be read and nothing was filed as not the PR's");
                 return FailureLook.Nothing;
             }
@@ -277,7 +328,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             try
             {
                 await github.CommentIssueAsync(site.RepoPath, existing.Issue,
-                    $"Seen again in {Place(site)}: {run}, {WhereWords(site.Where)}{InJobs(failure.Jobs)}.\n\n{(group.Count > 1 ? $"{group.Count} tests of {cls} failed:\n{TestLines(group)}" : $"Test: {(failure.Test.Length > 0 ? failure.Test : "none, an error line")}\nAssertion message: {failure.Message}")}", cancellationToken);
+                    $"Seen again in {Place(site)}: {run}, {WhereWords(site.Where)}{InJobs(failure.Jobs)}.\n\n{(failure.CiFault ? failure.Message : group.Count > 1 ? $"{group.Count} tests of {cls} failed:\n{TestLines(group)}" : $"Test: {(failure.Test.Length > 0 ? failure.Test : "none, an error line")}\nAssertion message: {failure.Message}")}", cancellationToken);
             }
             catch (FlightException ex)
             {
@@ -290,7 +341,9 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             }
             return (existing.Investigation, existing.Issue);
         }
-        var title = group.Count > 1
+        var title = failure.CiFault
+            ? $"{failure.Signature[CiFaultMark.Length..]} by GitHub, a CI fault, cause unknown"
+            : group.Count > 1
             ? $"{cls}: {group.Count} tests failed {WhereWords(site.Where)}, cause unknown"
             : failure.Test.Length > 0
             ? $"{FailureSignature.ShortOf(FailureSignature.NameOf(failure.Test))} failed {WhereWords(site.Where)}, cause unknown"
@@ -375,7 +428,15 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         var test = group.Count > 1 ? $"{cls}: {group.Count} tests" : failure.Test.Length > 0 ? FailureSignature.ShortOf(FailureSignature.NameOf(failure.Test)) : LegCommander.OneLine(failure.Message);
         var subject = code.Length > 0 ? Verbs.FlightTarget(code) : $"{Verbs.RepoTargetPrefix}{site.RepoPath}";
         var head = $"{site.Name}#{issue.Number}: ";
-        var tail = $" failed{(group.Count > 1 ? "" : " in a PR that does not touch it")}, {(code.Length > 0 ? $"{code} investigates" : "no flight could be made for it")}";
+        var tail = failure.CiFault
+            ? $", a CI fault, {(code.Length > 0 ? $"{code} investigates" : "no flight made")}"
+            : $" failed{(group.Count > 1 ? "" : " in a PR that does not touch it")}, {(code.Length > 0 ? $"{code} investigates" : "no flight could be made for it")}";
+        if (failure.CiFault)
+        {
+            var room = LegFailure.ClipAt - head.Length - tail.Length;
+            var named = failure.Signature[CiFaultMark.Length..];
+            test = named.Length <= room ? named : room > 3 ? named[..(room - 3)] + "..." : "";
+        }
         if (group.Count > 1)
         {
             // A class group's title stays under the card's 70 characters whatever the repo, class and counts are: the class name gives way.
@@ -385,6 +446,8 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         }
         state.RaiseCard(CardBin.ForYou, CardKind, subject,
             $"{head}{test}{tail}",
+            failure.CiFault ? $"{Place(site)}: {failure.Message}\n\nIt is a CI fault with a cause to find, not a test: a rerun that passes does not settle it. Filed as {site.Name}#{issue.Number} with priority high."
+            + (notes.Count > 0 ? $"\n\nNot done: {string.Join("; ", notes)}." : "") :
             $"{Place(site)}: {run}, {WhereWords(site.Where)}.\n\n{(group.Count > 1 ? $"{group.Count} tests of {FailureSignature.ClassOf(failure.Test)} failed:\n{TestLines(group)}" : $"Test: {(failure.Test.Length > 0 ? failure.Test : "none, an error line")}\nAssertion message: {failure.Message}")}\n\nIt is a bug with a cause to find, filed as {site.Name}#{issue.Number} with priority high."
             + (notes.Count > 0 ? $"\n\nNot done: {string.Join("; ", notes)}." : ""),
             link: IssueLink(site, issue.Number));
@@ -396,6 +459,18 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
     private static string Body(FailureSite site, string run, IReadOnlyList<Found> group)
     {
         var failure = group[0];
+        if (failure.CiFault)
+        {
+            return $"""
+            A CI job was force-cancelled while a step was still running. This is a fault of CI with a cause to find; a rerun that passes does not settle it.
+
+            - {failure.Message}
+            - Seen: {WhereWords(site.Where)}
+            - PRs hit: {Place(site)}
+
+            Later occurrences of this fault are added to this issue as comments.
+            """;
+        }
         var what = group.Count > 1
             ? $"- Tests: {group.Count} of {FailureSignature.ClassOf(failure.Test)}, each with its message\n{TestLines(group)}"
             : $"- Test: {(failure.Test.Length > 0 ? failure.Test : "none, an error line")}\n- Assertion message: {failure.Message}";

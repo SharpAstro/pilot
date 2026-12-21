@@ -245,6 +245,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     # As the build job's: a hang is stopped here, with its dump, not by the merge queue's limit.
     timeout-minutes: 25
+    # checks: write is for the watch's samples check run (#1986); it is neutral, so nothing waits on it and gate stays the one required check.
+    permissions:
+      contents: read
+      checks: write
     env:
       PILOT_TEST_REAL_GIT: ${{ matrix.real_git }}
       CODECS: ${{ needs.changes.outputs.codecs }}
@@ -270,20 +274,28 @@ jobs:
       run: python ../build/codecs_version.py check-assets Directory.Packages.props SharpAstroCodecsVersion "$CODECS" "$CODEC_PACKAGES" */obj/project.assets.json
     - name: Test (slow)
       # Below the job's limit, so a run that hangs outside any one test (past --blame-hang) fails this step and the steps after it
-      # run: a job cancelled at its own limit runs none of them and kept no log (pilot #1611).
+      # run: a job cancelled at its own limit runs none of them and kept no log (pilot #1611). Two shards (windows-latest m-to-z) were
+      # force-cancelled at the job's limit with none of that evidence (#1986), and the hang does not reproduce. So the test run goes through
+      # build/slow_watch.py: once a minute it logs memory, handles and the test-host tree to the log, a file and a neutral check run on
+      # the PR (a force-cancelled job keeps no log, the check run survives), and at 15 minutes it dumps the test hosts and kills the tree,
+      # so this step fails and the steps below run. No limit is raised: the step stays at 20 minutes and the job at 25.
       timeout-minutes: 20
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       run: |
-        dotnet test Pilot.Node.Tests -c $BUILD_CONF --no-build --filter '${{ matrix.filter }}' --logger "console;verbosity=detailed" --blame-hang-timeout 5m --blame-hang-dump-type mini -p:SharpAstroCodecsVersion=$CODECS || [ $? -eq 8 ]
+        python ../build/slow_watch.py --interval 60 --deadline 900 --label "slow samples (${{ matrix.os }}, ${{ matrix.shard }})" --file Pilot.Node.Tests/TestResults/watch/samples.txt --dump-dir Pilot.Node.Tests/TestResults/still-running -- dotnet test Pilot.Node.Tests -c $BUILD_CONF --no-build --filter '${{ matrix.filter }}' --logger "console;verbosity=detailed" --blame-hang-timeout 5m --blame-hang-dump-type mini -p:SharpAstroCodecsVersion=$CODECS || [ $? -eq 8 ]
     - name: What is still running
       # Names the hang when no single test ran past --blame-hang's 5 minutes: the test hosts and the processes they started (#1611).
       if: failure() || cancelled()
       shell: pwsh
       run: |
-        Get-Process | Where-Object { $_.ProcessName -match 'dotnet|testhost|pwsh|git|gh|claude' } |
+        Get-Process | Where-Object { $_.ProcessName -match 'dotnet|testhost|Pilot\.Node\.Test|pwsh|git|gh|claude' } |
           Select-Object Id, ProcessName, StartTime, CPU, @{ n = 'CommandLine'; e = { $_.CommandLine } } | Format-List | Out-String -Width 400
         # A test host still alive after its step ran out is the hang no single test named: its stacks are dumped beside --blame-hang's,
         # so the upload below takes them (#1611's to-do). Best effort: a dump that fails says so and the job's own failure stands.
-        $hosts = @(Get-Process | Where-Object { $_.ProcessName -match '^testhost' -or ($_.ProcessName -eq 'dotnet' -and $_.CommandLine -match 'testhost|Pilot\.Node\.Tests') })
+        # The test assembly's runner (Pilot.Node.Tests under testhost; Linux cuts the name to 15 characters) holds the hung tests' stacks (#1986).
+        $hosts = @(Get-Process | Where-Object { $_.ProcessName -match '^testhost|^Pilot\.Node\.Test' -or ($_.ProcessName -eq 'dotnet' -and $_.CommandLine -match 'testhost|Pilot\.Node\.Tests') })
         if ($hosts.Count -gt 0) {
           dotnet tool install --global dotnet-dump 2>&1 | Out-Host
           $env:PATH = "$env:PATH$([IO.Path]::PathSeparator)$(Join-Path $HOME '.dotnet' 'tools')"
@@ -297,7 +309,9 @@ jobs:
       uses: actions/upload-artifact@v7
       with:
         name: node-tests-slow-hang-${{ matrix.os }}-${{ matrix.shard }}
-        path: src/Pilot.Node.Tests/TestResults/**/*.dmp
+        path: |
+          src/Pilot.Node.Tests/TestResults/**/*.dmp
+          src/Pilot.Node.Tests/TestResults/watch/samples.txt
         if-no-files-found: ignore
 
   # The one check main's ruleset requires, for a PR and for the merge queue: it reports whatever ran, so a PR whose

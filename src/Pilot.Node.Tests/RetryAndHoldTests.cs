@@ -131,6 +131,57 @@ public sealed class RetryAndHoldTests : IDisposable
 
     private CardRow RetriedLine() => _state.Cards().Where(c => c.Kind == FailureAlerts.RetriedKind).ShouldHaveSingleItem();
 
+    private void ForceCancelledRun(int pr, bool queue, long id) =>
+        _github.FailedRuns[(pr, queue)] = new FailedRun(id, $"https://github.com/x/tianwen/actions/runs/{id}", ["gate"], "gate\tRun\tslow: cancelled\nProcess completed with exit code 1.", "v2 (.NET)")
+        {
+            ForceCancelled = [new ForceCancelledJob("slow (windows-latest, m-to-z)", "Test (slow)",
+                DateTimeOffset.Parse("2026-12-20T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture), DateTimeOffset.Parse("2026-12-20T10:30:00Z", System.Globalization.CultureInfo.InvariantCulture))],
+        };
+
+    [Fact]
+    public async Task AForceCancelledJobIsRetriedOnceAndARepeatOnAnotherFlightRaisesTheAlertAndHoldsBoth()
+    {
+        Flight("TIA71", 71);
+        _github.PrFiles[71] = ["src/Pilot.Node/Flights/PrChecks.cs"];
+        _github.PrOf[Branch("TIA71")] = GhAnswers.PullRequestByBranch(number: 71, head: Head('a'), url: "https://github.com/x/tianwen/pull/71");
+        ForceCancelledRun(71, queue: true, 5061);
+        QueueRemoval(Head('a'));
+        await _checks.LookAsync(Ct);
+
+        // The first occurrence: filed once as a CI fault, and the PR is queued again once.
+        _github.IssuesCreated.ShouldHaveSingleItem().Title.ShouldContain("force-cancelled");
+        _github.Merged.ShouldBe([(71, Head('a'), "squash")]);
+        var retried = RetriedLine();
+        retried.Detail.ShouldNotBeNull().ShouldContain("TIA901 investigates");
+        retried.Detail.ShouldContain("CI fault");
+        retried.Detail.ShouldNotContain("a test the PR does not touch");
+        retried.Title.ShouldNotContain("failing test");
+        _alerts.HoldOf("TIA71").ShouldBeNull();
+        _github.Queue = null;
+
+        // The same fault in another flight's PR: the repeat that puts the tower on alert, with no second investigation.
+        Flight("TIA74", 74, armed: [Head('d'), "squash", LegCommander.ArmedByRules]);
+        _github.PrFiles[74] = ["src/Pilot.Node/Flights/PrChecks.cs"];
+        _github.PrOf[Branch("TIA74")] = GhAnswers.PullRequestByBranch(number: 74, head: Head('d'), url: "https://github.com/x/tianwen/pull/74");
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 1, 2, "build", "https://github.com/x/tianwen/actions/runs/5062");
+        _github.Merge = GhAnswers.MergeState(MergeKinds.Blocked, 1, 2, failedName: "build");
+        ForceCancelledRun(74, queue: false, 5062);
+        await _checks.LookAsync(Ct);
+
+        var alert = Open(FailureAlerts.AlertKind).ShouldHaveSingleItem();
+        alert.Title.ShouldContain("2 flights held");
+        alert.Title.ShouldContain("force-cancelled");
+        alert.Title.ShouldContain("CI fault");
+        alert.Title.ShouldNotContain("Run ");
+        alert.Detail.ShouldNotBeNull().ShouldNotContain("Assertion message");
+        alert.Detail.ShouldNotContain("a test the PR does not touch");
+        _alerts.HoldOf("TIA71").ShouldNotBeNull();
+        _alerts.HoldOf("TIA74").ShouldNotBeNull();
+        _github.IssuesCreated.Count.ShouldBe(1);
+        _flights.Count.ShouldBe(1);
+        _github.IssueComments.ShouldHaveSingleItem().Body.ShouldContain("tianwen#74 (TIA74)");
+    }
+
     [Fact]
     public async Task AFirstUntouchedQueueRemovalIsQueuedAgainOnceAtTheSameHeadWithALineNamingTheInvestigation()
     {

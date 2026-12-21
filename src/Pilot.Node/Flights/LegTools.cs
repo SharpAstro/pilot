@@ -128,17 +128,6 @@ public sealed record ChecksSummary(string Status, int Done, int Total, string? F
 }
 
 /// <summary>
-/// A failed GitHub Actions run, read for what it said: its id and page, the jobs that failed, and the log of those jobs
-/// (<c>gh run view --log-failed</c>, its tail when long), which <see cref="FailureSignature"/> reads the failed tests from.
-/// </summary>
-/// <param name="Id">The run.</param>
-/// <param name="Url">Its page.</param>
-/// <param name="FailedJobs">The jobs that failed.</param>
-/// <param name="Log">The failed jobs' log.</param>
-/// <param name="Workflow">The workflow it belongs to, to find the base's run of the same one; null when not read.</param>
-public sealed record FailedRun(long Id, string Url, string[] FailedJobs, string Log, string? Workflow = null);
-
-/// <summary>
 /// The base branch's latest completed push run of a workflow: whether it passed, and when it did not the log of its failed jobs
 /// (<see cref="FailureSignature"/> reads the failed tests from it). The evidence that a failure seen in a PR is not the PR's own.
 /// </summary>
