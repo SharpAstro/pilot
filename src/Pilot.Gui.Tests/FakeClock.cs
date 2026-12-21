@@ -163,7 +163,7 @@ internal sealed class FakeClock : TimeProvider
                 // the hand is put on the target first, and the timers are scanned once more with it there.
                 //
                 // Why both sides need a full fence (the store-buffer, or Dekker, pair; the .NET memory model, see
-                // https://learn.microsoft.com/dotnet/standard/threading/volatile-and-memory-barriers, which orders acquire and release but not a store against a later load of another location): the arming thread stores the due time and then reads the hand
+                // https://github.com/dotnet/runtime/blob/main/docs/design/specs/Memory-model.md, which orders acquire and release but not a store against a later load of another location): the arming thread stores the due time and then reads the hand
                 // (PageBuilder.WaitAsync's moved-hand check); this thread moves the hand and then reads the due times. With plain release stores
                 // both could read the old value, so the builder parks and the rescan sees NotArmed: a fire nobody makes. FakeTimer.Arm
                 // publishes with Interlocked.Exchange and the hand moves by CompareExchange, both full fences, so either the arming thread
