@@ -1295,7 +1295,7 @@ pilot repos setup <repo> [--why <text>]        # the same for a repo the node kn
 pilot issue create <title> [--body <text>] [--repo <path>]   # a new issue through gh; prints its number
 pilot issue priority <issue> <urgent|high|medium|low|none> [--repo <path>]   # the Priority issue field of an open issue, as the Ideas board sets it
 pilot flight create <issue> [title…] [--repo <path>] [--anyway] [--unblocks <code>/<leg>] [--after <code>]   # --after: made already held on that flight, so nothing starts until it has landed; labels the issue (or story) `pilot node: <this node>`; refused when it carries another node's, unless --anyway (which comments why)
-# The node label's life: put on the item at create, added to the flight's PR when it opens (never swapped with the `pilot:` state
+# The node label's life: put on the item just after a create's reply (off the reply, one repo setup at a time; a create also writes a `timing: create-flight <code> (<total> ms: checkout, item, needs, peers, plane, ...)` node-log line), added to the flight's PR when it opens (never swapped with the `pilot:` state
 # labels), taken off the item when the flight lands, lands after its merge or is folded (a failure is said on the landed card), and
 # swept off any open GitHub issue no flying or held flight of this node is on at the next repo look (Shortcut stories: landing only).
 # A flight is flown by one node: besides the label, create-flight asks the fleet's reachable peers (matched by the repo's GitHub
@@ -2801,7 +2801,8 @@ sweep (`LegCommander.AdvanceAsync`, the minute's `AdvanceAllAsync`, and the mome
   a made flight by its code; a refusal as a refusal; a peer silent on both tries as `DE1 took create-flight and has not answered within 60 s: it
   may have done it; pilot status --node DE1 shows whether it did`, with the create sent to no other node; a `Waiting` answer as taken and still
   being made; and `unreachable (why)` only for a peer that could not be connected to (refused, host not found, the 5 s connect timeout, or
-  away), which is when the next willing node is tried.
+  away), which is when the next willing node is tried. A routed create holds this node's create lock for the whole send, so with a silent
+  peer other creates here queue behind it for up to the 60 s.
 - **A reply that did not come.** A receive-flight has its own budget on the wire (`HeldTokenFleet.HandOverBudget`, 100 s, past the
   receiver's 90 s reply deadline), not the 8 s of a read, and the receiver answers before its advance runs. The sender takes only an
   Ok answer with no `Waiting` as taken. An answer that is `Waiting` ("still running"), a timeout, or a dropped connection is an

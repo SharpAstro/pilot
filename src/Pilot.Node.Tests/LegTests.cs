@@ -1831,15 +1831,21 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>The labels the repo has, as setup lists them; a label made by <see cref="EnsureLabelAsync"/> joins it.</summary>
     public ConcurrentDictionary<string, byte> RepoLabels { get; } = [];
 
-    public Task EnsureLabelAsync(string repoPath, string label, CancellationToken cancellationToken)
+    /// <summary>When set, making a label in the repo waits for it, as a gh call that has not come back.</summary>
+    public TaskCompletionSource? EnsureHeld { get; set; }
+
+    public async Task EnsureLabelAsync(string repoPath, string label, CancellationToken cancellationToken)
     {
+        if (EnsureHeld is { } held)
+        {
+            await held.Task.WaitAsync(cancellationToken);
+        }
         LabelsEnsured.Enqueue((repoPath, label));
         if (EnsureFails is { } why)
         {
-            return Task.FromException(new FlightException(why));
+            throw new FlightException(why);
         }
         RepoLabels[label] = 0;
-        return Task.CompletedTask;
     }
 
     /// <summary>How many times the Priority field was made in the org.</summary>

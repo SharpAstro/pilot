@@ -221,6 +221,7 @@ public sealed class FlightCommanderTests : IDisposable
         (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "51", "one")).Ok.ShouldBeTrue();
         (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "52", "two")).Ok.ShouldBeTrue();
         (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "sc-53", "story")).Ok.ShouldBeTrue();
+        await _commander.WhenAdvancedAsync();
 
         // The fake's org gets the Priority field at setup, so only the labels a person puts on are made (recheck, hold, human verification, sibling source, skip-review); 'pilot: priority' is made only without the field.
         github.FieldsCreated.ShouldBe(1);
@@ -237,6 +238,7 @@ public sealed class FlightCommanderTests : IDisposable
         github.EnsureFails = "label refused";
 
         (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "61", "kept")).Ok.ShouldBeTrue();
+        await _commander.WhenAdvancedAsync();
 
         Flight("TIA61").State.ShouldBe(FlightState.Flying);
         github.IssueLabels[61].Keys.ShouldBe(["pilot node: DE1"]);
@@ -284,6 +286,7 @@ public sealed class FlightCommanderTests : IDisposable
 
         (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "41", "--anyway", "Over", "there")).Ok.ShouldBeTrue();
         (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "sc-42", "T", "--anyway")).Ok.ShouldBeTrue();
+        await _commander.WhenAdvancedAsync();
 
         Flight("TIA41").Title.ShouldBe("Over there");
         github.IssueLabels[41].Keys.ShouldBe(["pilot node: DE1"]);
@@ -303,6 +306,7 @@ public sealed class FlightCommanderTests : IDisposable
         github.SetIssueLabels(51, "bug");
         await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "51");
         await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "sc-52", "A", "story");
+        await _commander.WhenAdvancedAsync();
         github.IssueLabels[51].Keys.Order().ShouldBe(["bug", "pilot node: DE1"]);
 
         (await Run(Verbs.Land, Verbs.FlightTarget("TIA51"))).Ok.ShouldBeTrue();
@@ -353,6 +357,7 @@ public sealed class FlightCommanderTests : IDisposable
         var (github, _) = Trackered();
         await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "81");
         await RunWhy("a second flight on the item, to test the label", Verbs.CreateFlight, Verbs.RepoTarget(Repo), "81", Verbs.AnywayFlag);
+        await _commander.WhenAdvancedAsync();
         Flight("TIA81a").State.ShouldNotBe(FlightState.Landed);
 
         (await Run(Verbs.Land, Verbs.FlightTarget("TIA81"))).Ok.ShouldBeTrue();
@@ -369,6 +374,7 @@ public sealed class FlightCommanderTests : IDisposable
         var (github, _) = Trackered();
         await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "61");
         await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "62");
+        await _commander.WhenAdvancedAsync();
 
         await _commander.LandAfterMergeAsync("TIA61", Git(Flight("TIA61").Worktree, "rev-parse", "HEAD"), Ct);
         await _commander.RetireFoldedAsync(Flight("TIA62"), "TIA61", Ct);
