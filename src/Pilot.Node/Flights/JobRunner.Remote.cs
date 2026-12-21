@@ -99,17 +99,19 @@ public sealed partial class JobRunner
         {
             Target = Verbs.NodeTarget,
             Args = rest,
-            RequestId = command.RequestId is { Length: > 0 } requestId ? $"{requestId}@{peer.Name}" : null,
         };
-        CommandResult answer;
-        try
+        // PeerCommands scopes the id to the peer (minting one when the caller gave none) and asks again once by it when the answer is late.
+        var outcome = await PeerCommands.SendAsync(peer, forwarded, cancellationToken).ConfigureAwait(false);
+        switch (outcome)
         {
-            answer = await peer.SendAsync(forwarded, cancellationToken).ConfigureAwait(false);
+            case PeerOutcome.NotConnected notConnected:
+                return state.Complete(command, $"{peer.Name} could not be reached ({notConnected.Why}): nothing runs there");
+            case PeerOutcome.Silent silent:
+                return state.Complete(command, TookTheRun(peer.Name, silent.Waited));
+            case PeerOutcome.Answered { Result: { Ok: true, Waiting: { Length: > 0 } } }:
+                return state.Complete(command, TookTheRun(peer.Name, null));
         }
-        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or IOException or System.Net.WebSockets.WebSocketException)
-        {
-            return state.Complete(command, $"{peer.Name} did not take the run: {ex.Message}. Nothing is known to be running there; a retry of this command by its request id does not run it twice");
-        }
+        var answer = ((PeerOutcome.Answered)outcome).Result;
         if (!answer.Ok || answer.Made is not { Length: > 0 } remoteId)
         {
             return state.Complete(command, answer.Error ?? $"{peer.Name} refused the run");
@@ -140,6 +142,9 @@ public sealed partial class JobRunner
         MirrorHandedOver?.Invoke(peer.Name);
         return state.Complete(command, null, way: $"runs on {peer.Name} as {remoteId}", made: jobId);
     }
+
+    private static string TookTheRun(string peer, TimeSpan? waited) =>
+        $"{peer} took the run and has not answered{(waited is { } w ? $" within {w.TotalSeconds:0} s" : "")}: it may be running it; pilot jobs --node {peer} shows whether it is; a retry of this command by its request id does not run it twice";
 
     /// <summary>
     /// Puts the end of the mirror row <paramref name="id"/> as its peer reported it (<paramref name="end"/> turns the row as it is now into the ended one) and tells its owner,

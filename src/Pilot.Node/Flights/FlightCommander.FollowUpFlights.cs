@@ -336,19 +336,23 @@ public sealed partial class FlightCommander
             {
                 continue;
             }
-            CommandResult result;
-            try
+            // One id for this follow-up, so a later try within the peer's retention gets the first run's answer instead of a second flight.
+            var outcome = await PeerCommands.SendAsync(peer, new CommandRequest
             {
-                result = await peer.SendAsync(new CommandRequest
-                {
-                    Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(checkout), Who = "land", Args = [item.Display, followUp.Title],
-                }, cancellationToken);
-            }
-            catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or System.Net.WebSockets.WebSocketException)
+                Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget(checkout), Who = "land", Args = [item.Display, followUp.Title],
+                RequestId = $"follow-up-{landing.Code}-{followUp.Repo}-{followUp.Issue.ToString(CultureInfo.InvariantCulture)}",
+            }, cancellationToken);
+            switch (outcome)
             {
-                refused.Add($"{verdict.Name}: unreachable ({ex.Message})");
-                continue;
+                case PeerOutcome.NotConnected notConnected:
+                    refused.Add($"{verdict.Name}: unreachable ({notConnected.Why})");
+                    continue;
+                case PeerOutcome.Silent silent:
+                    throw new FlightException(PeerCommands.SilentSentence(verdict.Name, Verbs.CreateFlight, silent.Waited));
+                case PeerOutcome.Answered { Result: { Ok: true, Waiting: { Length: > 0 } waiting } }:
+                    throw new FlightException($"{verdict.Name} took {Verbs.CreateFlight} and is still making it ({waiting}): it may yet make the flight; pilot status --node {verdict.Name} shows whether it did");
             }
+            var result = ((PeerOutcome.Answered)outcome).Result;
             if (result is { Ok: true, Made: { Length: > 0 } made })
             {
                 return (made, verdict.Name);

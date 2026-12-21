@@ -33,7 +33,7 @@ public abstract record PeerOutcome
     public sealed record Answered(CommandResult Result) : PeerOutcome;
 
     /// <summary>The peer could not be connected to (or is away): it cannot have taken the command.</summary>
-    public sealed record NotConnected(string Why) : PeerOutcome;
+    public sealed record NotConnected(string Why, bool Away = false) : PeerOutcome;
 
     /// <summary>The peer took the command, or may have, and has not answered, the repeat included.</summary>
     public sealed record Silent(string Peer, string Verb, TimeSpan Waited) : PeerOutcome
@@ -68,7 +68,7 @@ public static class PeerCommands
             }
             catch (Exception ex) when (IsNeverDelivered(ex) && attempt == 1)
             {
-                return new PeerOutcome.NotConnected(ex.Message);
+                return new PeerOutcome.NotConnected(ex.Message, ex is PeerAwayException);
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or System.Net.WebSockets.WebSocketException || IsNeverDelivered(ex))
             {
