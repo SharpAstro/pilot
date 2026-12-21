@@ -97,6 +97,94 @@ public sealed class FailureInvestigationTests
         card.Detail.ShouldContain(Message);
     }
 
+    private static readonly ForceCancelledJob Forced = new("slow (windows-latest, m-to-z)", "Test (slow)",
+        DateTimeOffset.Parse("2026-12-20T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture), DateTimeOffset.Parse("2026-12-20T10:30:00Z", System.Globalization.CultureInfo.InvariantCulture));
+
+    // The #1986 shape: the only log is the gate's exit 1, so no test and no error is named; the job was force-cancelled.
+    private void ForceCancelledRun(int pr, bool queue, long id) =>
+        _github.FailedRuns[(pr, queue)] = new FailedRun(id, $"https://github.com/x/tianwen/actions/runs/{id}", ["gate"], "gate\tRun\tslow: cancelled\nProcess completed with exit code 1.", "v2 (.NET)")
+        {
+            ForceCancelled = [Forced],
+        };
+
+    [Fact]
+    public async Task AForceCancelledJobIsFiledAsACiFaultWithNoBaseRunAndNoNothingWasFiledLine()
+    {
+        Flight("TIA72", 72, armed: [Head('b'), "squash"]);
+        _github.PrFiles[72] = ["README.md"];
+        _github.Pr = GhAnswers.PullRequestByBranch(number: 72, head: Head('b'), url: "https://github.com/x/tianwen/pull/72");
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 1, 2, "build", "https://github.com/x/tianwen/actions/runs/5050");
+        ForceCancelledRun(72, queue: false, id: 5050);
+        var said = new StringWriter();
+        _failures.Error = said;
+
+        await Checks().LookAsync(Ct);
+
+        var (_, title, body) = OneIssue();
+        title.ShouldContain("v2 (.NET) / slow (windows-latest, m-to-z) force-cancelled");
+        title.ShouldContain("CI fault");
+        body.ShouldNotBeNull().ShouldContain("run 5050");
+        body.ShouldContain("Test (slow)");
+        body.ShouldContain("10:00:00 UTC");
+        body.ShouldContain("10:30:00 UTC");
+        body.ShouldContain("after 30 minutes");
+        body.ShouldContain("GitHub kept no log");
+        body.ShouldContain("a rerun that passes does not settle it");
+        body.ShouldNotContain("does not touch");
+        var card = _state.Cards().Where(c => c.Kind == FailureInvestigations.CardKind).ShouldHaveSingleItem();
+        (card.Bin, card.Subject).ShouldBe((CardBin.ForYou, "flight/TIA901"));
+        card.Title.ShouldContain("CI fault");
+        card.Title.ShouldNotContain("does not touch");
+        card.Title.Length.ShouldBeLessThanOrEqualTo(LegFailure.ClipAt);
+        card.Detail.ShouldNotBeNull().ShouldContain("a rerun that passes does not settle it");
+        said.ToString().ShouldNotContain("nothing was filed");
+        _failures.Ledger.All().ShouldHaveSingleItem().Signature.ShouldBe("ci-fault: v2 (.NET) / slow (windows-latest, m-to-z) force-cancelled");
+    }
+
+    [Fact]
+    public async Task ASecondForceCancelOnAnotherPrCommentsOnTheSameIssue()
+    {
+        Flight("TIA71", 71);
+        _github.PrFiles[71] = ["a.cs"];
+        ForceCancelledRun(71, queue: true, id: 5051);
+        QueueRemoval(Head('a'));
+        await Checks().LookAsync(Ct);
+
+        Flight("TIA74", 74, armed: [Head('d'), "squash"]);
+        _github.Queue = null;
+        _github.Pr = GhAnswers.PullRequestByBranch(number: 74, head: Head('d'), url: "https://github.com/x/tianwen/pull/74");
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 1, 2, "build", null);
+        _github.PrFiles[74] = ["b.cs"];
+        ForceCancelledRun(74, queue: false, id: 5052);
+        await Checks().LookAsync(Ct);
+
+        _github.IssuesCreated.ShouldHaveSingleItem();
+        _flights.ShouldHaveSingleItem();
+        var comment = _github.IssueComments.ShouldHaveSingleItem();
+        comment.Body.ShouldContain("tianwen#74 (TIA74)");
+        comment.Body.ShouldContain("force-cancelled");
+        comment.Body.ShouldNotContain("Assertion message");
+    }
+
+    [Fact]
+    public async Task ARunACancelledByANewerPushFilesNothingAndALogThatNamesNothingStillFilesNothing()
+    {
+        Flight("TIA72", 72, armed: [Head('b'), "squash"]);
+        _github.PrFiles[72] = ["README.md"];
+        _github.Pr = GhAnswers.PullRequestByBranch(number: 72, head: Head('b'), url: "https://github.com/x/tianwen/pull/72");
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 1, 2, "build", "https://github.com/x/tianwen/actions/runs/5053");
+        // A superseded cancel reads as no force-cancelled job; the log names nothing.
+        _github.FailedRuns[(72, false)] = new FailedRun(5053, "https://github.com/x/tianwen/actions/runs/5053", ["gate"], "gate\tRun\tslow: cancelled\nProcess completed with exit code 1.", "v2 (.NET)");
+        var said = new StringWriter();
+        _failures.Error = said;
+
+        await Checks().LookAsync(Ct);
+
+        _github.IssuesCreated.ShouldBeEmpty();
+        _state.Cards().ShouldNotContain(c => c.Kind == FailureInvestigations.CardKind);
+        said.ToString().ShouldContain("names no failed test");
+    }
+
     [Fact]
     public async Task AFirstFailureInATestThePrDoesNotTouchIsFiledAsOneInvestigationWithItsFlightAndCard()
     {

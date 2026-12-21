@@ -660,9 +660,14 @@ public sealed partial class GhCli
         var run = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var (jobsExit, jobsOutput, _) = await GhAsync(["run", "view", run, "--json", "url,jobs,workflowName"], repoPath, cancellationToken);
         var (logExit, log, _) = await GhAsync(["run", "view", run, "--log-failed"], repoPath, cancellationToken);
-        if (logExit != 0 || log.Trim().Length == 0)
+        var forced = jobsExit == 0 ? ParseForceCancelled(jobsOutput) : [];
+        if ((logExit != 0 || log.Trim().Length == 0) && forced.Count == 0)
         {
             return null;
+        }
+        if (logExit != 0)
+        {
+            log = "";
         }
         var (url, jobs) = jobsExit == 0 ? ParseRunJobs(jobsOutput) : ("", []);
         string? workflow = null;
@@ -677,7 +682,7 @@ public sealed partial class GhCli
             {
             }
         }
-        return new FailedRun(id, url, jobs, FailureSignature.Keep(log, FailedLogLimit), workflow);
+        return new FailedRun(id, url, jobs, FailureSignature.Keep(log, FailedLogLimit), workflow) { ForceCancelled = forced };
     }
 
     public async Task<BaseRun?> BaseRunAsync(string repoPath, string baseBranch, string? workflow, CancellationToken cancellationToken)
@@ -729,6 +734,44 @@ public sealed partial class GhCli
             return null;
         }
     }
+
+    /// <summary>
+    /// The jobs of <c>gh run view --json jobs</c>'s answer that GitHub force-cancelled: conclusion cancelled with a step whose status is not
+    /// completed (the step left running is the first such). A job cancelled by a newer push has every step completed (cancelled or skipped) and is none.
+    /// </summary>
+    internal static List<ForceCancelledJob> ParseForceCancelled(string json)
+    {
+        var found = new List<ForceCancelledJob>();
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("jobs", out var all) || all.ValueKind != JsonValueKind.Array)
+            {
+                return found;
+            }
+            foreach (var job in all.EnumerateArray())
+            {
+                if (TextOf(job, "conclusion") != "cancelled" || TextOf(job, "name") is not { } name
+                    || !job.TryGetProperty("steps", out var steps) || steps.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+                var left = steps.EnumerateArray().FirstOrDefault(s => TextOf(s, "status") is { } st && st != "completed");
+                if (left.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+                found.Add(new ForceCancelledJob(name, TextOf(left, "name") ?? "a step", TimeOf(job, "startedAt"), TimeOf(job, "completedAt")));
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return found;
+    }
+
+    private static DateTimeOffset? TimeOf(JsonElement element, string name) =>
+        TextOf(element, name) is { } text && DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null;
 
     /// <summary>The page and the failed jobs of <c>gh run view --json url,jobs</c>'s answer; empty when it is no JSON.</summary>
     internal static (string Url, string[] FailedJobs) ParseRunJobs(string json)
