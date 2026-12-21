@@ -204,6 +204,7 @@ public sealed class FlightCommanderTests : IDisposable
 
         (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "11", "an", "issue")).Ok.ShouldBeTrue();
         (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "sc-12", "a", "story")).Ok.ShouldBeTrue();
+        await _commander.WhenAdvancedAsync();
 
         github.IssueLabels[11].Keys.ShouldBe(["pilot node: DE1"]);
         github.LabelsCreated.Keys.ShouldBe(["pilot node: DE1"]);

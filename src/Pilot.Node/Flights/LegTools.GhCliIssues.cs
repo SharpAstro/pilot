@@ -258,6 +258,25 @@ public sealed partial class GhCli
         return exit != 0 ? [] : output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
+    public async Task<ItemRead> IssueReadAsync(string repoPath, int number, bool wantTitle, CancellationToken cancellationToken)
+    {
+        if (!wantTitle)
+        {
+            return new ItemRead(await IssueLabelsAsync(repoPath, number, cancellationToken), null, null);
+        }
+        var (exit, output, error) = await RunAsync(["issue", "view", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", "labels,title"], repoPath, cancellationToken);
+        if (exit != 0)
+        {
+            // As the two reads fail apart: no labels, and a title that could not be read (pilot #1401).
+            return new ItemRead([], null, $"gh could not read issue #{number}'s title (exit {exit}): {(error.Trim().Length > 0 ? error : output).Trim()}");
+        }
+        using var doc = JsonDocument.Parse(output);
+        var labels = doc.RootElement.TryGetProperty("labels", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Select(l => l.TryGetProperty("name", out var n) ? n.GetString() : null).OfType<string>().Where(n => n.Length > 0).ToArray()
+            : [];
+        return new ItemRead(labels, doc.RootElement.TryGetProperty("title", out var title) ? title.GetString() : null, null);
+    }
+
     public async Task<string[]> IssueLabelsOrThrowAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
         var (exit, output, error) = await RunAsync(["issue", "view", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", "labels", "-q", ".labels[].name"], repoPath, cancellationToken);

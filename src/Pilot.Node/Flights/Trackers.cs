@@ -24,6 +24,14 @@ public interface ITracker
     /// <summary>The labels the item carries; empty when they cannot be read.</summary>
     Task<string[]> LabelsAsync(string repoPath, int id, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The item's labels and, when <paramref name="wantTitle"/>, its title, read once where the tracker can (GitHub: one <c>gh issue view --json labels,title</c>).
+    /// The default asks <see cref="LabelsAsync"/> and <see cref="TitleAsync"/> as before, so a tracker that cannot do better keeps working. A title read that
+    /// failed is kept in <see cref="ItemRead.TitleFailure"/> (pilot #1401), not thrown, so the labels still stand.
+    /// </summary>
+    Task<ItemRead> ReadAsync(string repoPath, int id, bool wantTitle, CancellationToken cancellationToken) =>
+        ItemRead.OfAsync(() => LabelsAsync(repoPath, id, cancellationToken), wantTitle ? () => TitleAsync(repoPath, id, cancellationToken) : null);
+
     /// <summary>Puts <paramref name="label"/> on the item, creating it in the repo or workspace when missing.</summary>
     /// <exception cref="FlightException">The tracker refused it.</exception>
     Task AddLabelAsync(string repoPath, int id, string label, CancellationToken cancellationToken);
@@ -80,6 +88,28 @@ public interface ITracker
     /// <exception cref="FlightException">The tracker has no such field or refused it.</exception>
     Task SetPriorityAsync(string repoPath, int id, IssuePriority? level, CancellationToken cancellationToken) =>
         throw new FlightException("this tracker has no Priority field");
+}
+
+/// <summary>What one read of a work item answered: its labels, its title (null when it has none or was not asked for), and why the title could not be read, else null.</summary>
+public sealed record ItemRead(string[] Labels, string? Title, string? TitleFailure)
+{
+    /// <summary>Reads the labels, then the title when <paramref name="title"/> is given; a <see cref="FlightException"/> from the title is kept in <see cref="TitleFailure"/>.</summary>
+    public static async Task<ItemRead> OfAsync(Func<Task<string[]>> labels, Func<Task<string?>>? title)
+    {
+        var read = await labels();
+        if (title is null)
+        {
+            return new ItemRead(read, null, null);
+        }
+        try
+        {
+            return new ItemRead(read, await title(), null);
+        }
+        catch (FlightException ex)
+        {
+            return new ItemRead(read, null, ex.Message);
+        }
+    }
 }
 
 /// <summary>How a brief tells a session to read a work item in one tracker. Written once per tracker, so Briefs holds no tracker branches.</summary>
@@ -150,6 +180,8 @@ public sealed class GitHubTracker(IGitHub github) : ITracker
     public string? MissingTitle(WorkItem item) => null;
 
     public Task<string[]> LabelsAsync(string repoPath, int id, CancellationToken cancellationToken) => github.IssueLabelsAsync(repoPath, id, cancellationToken);
+
+    public Task<ItemRead> ReadAsync(string repoPath, int id, bool wantTitle, CancellationToken cancellationToken) => github.IssueReadAsync(repoPath, id, wantTitle, cancellationToken);
 
     public Task AddLabelAsync(string repoPath, int id, string label, CancellationToken cancellationToken) => github.AddIssueLabelAsync(repoPath, id, label, cancellationToken);
 

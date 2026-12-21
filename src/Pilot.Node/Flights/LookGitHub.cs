@@ -303,6 +303,7 @@ internal sealed class LookGitHub(IGitHub inner, PrPollSchedule? schedule = null)
     public Task<IReadOnlyList<ReviewOnPr>?> ReviewsOfAsync(string repo, int number, CancellationToken cancellationToken) => inner.ReviewsOfAsync(repo, number, cancellationToken);
     public Task<IReadOnlyDictionary<string, string>?> RepoPropertiesAsync(string repo, CancellationToken cancellationToken) => inner.RepoPropertiesAsync(repo, cancellationToken);
     public Task<string[]> IssueLabelsAsync(string repoPath, int number, CancellationToken cancellationToken) => inner.IssueLabelsAsync(repoPath, number, cancellationToken);
+    public Task<ItemRead> IssueReadAsync(string repoPath, int number, bool wantTitle, CancellationToken cancellationToken) => inner.IssueReadAsync(repoPath, number, wantTitle, cancellationToken);
     public Task<string[]> IssueLabelsOrThrowAsync(string repoPath, int number, CancellationToken cancellationToken) => inner.IssueLabelsOrThrowAsync(repoPath, number, cancellationToken);
     public Task AddIssueLabelAsync(string repoPath, int number, string label, CancellationToken cancellationToken) => inner.AddIssueLabelAsync(repoPath, number, label, cancellationToken);
     public Task EnsureLabelAsync(string repoPath, string label, CancellationToken cancellationToken) => inner.EnsureLabelAsync(repoPath, label, cancellationToken);

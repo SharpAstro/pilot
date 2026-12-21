@@ -8,6 +8,7 @@ public sealed partial class FlightCommander
     private async Task<CommandResult> CreateOneAtATimeAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         CommandResult result;
+        CreateSteps? steps = null;
         await _creating.WaitAsync(cancellationToken);
         try
         {
@@ -15,6 +16,10 @@ public sealed partial class FlightCommander
             string? made = null;
             string? way = null;
             string? unread = null;
+            if (command.Verb == Verbs.CreateFlight)
+            {
+                steps = new CreateSteps(time);
+            }
             try
             {
                 if (command.Verb == Verbs.ReceiveFlight)
@@ -23,7 +28,7 @@ public sealed partial class FlightCommander
                 }
                 else
                 {
-                    (made, way, unread) = await CreateAsync(command, cancellationToken);
+                    (made, way, unread) = await CreateAsync(command, steps ?? new CreateSteps(time), cancellationToken);
                 }
             }
             catch (FlightException ex)
@@ -31,6 +36,7 @@ public sealed partial class FlightCommander
                 error = ex.Message;
             }
             result = state.Complete(command, error, way: way, made: made);
+            steps?.WriteLine(Error, made);
             // What the create could not read of the flight's needs (#255) is in the reply only, as plane-git's output is: the card keeps it on the node.
             if (error is null && unread is not null)
             {
@@ -47,6 +53,11 @@ public sealed partial class FlightCommander
         if (result.Ok && command.Verb == Verbs.ReceiveFlight && result.Made is { } received && Advance is { } advance)
         {
             AdvanceOffReply(received, advance, cancellationToken);
+        }
+        // The item's node label is written off the reply as well: the flight is made and answered first, and a refused label is its own card.
+        if (result.Ok && steps?.AfterReply is { } afterReply)
+        {
+            OffReply(afterReply, cancellationToken);
         }
         // A flight made here is planned off the reply too; one routed to another node (Way set) is planned there.
         if (result.Ok && command.Verb == Verbs.CreateFlight && result.Way is null && result.Made is { } created && Plan is { } plan)
@@ -75,6 +86,26 @@ public sealed partial class FlightCommander
             catch (Exception ex)
             {
                 RaisePlanRefused(code, ex.Message);
+            }
+        });
+        _advancing[task] = true;
+        _ = task.ContinueWith(t => _advancing.TryRemove(t, out _), TaskScheduler.Default);
+    }
+
+    private void OffReply(Func<CancellationToken, Task> work, CancellationToken cancellationToken)
+    {
+        var task = ProcessGate.Run(async () =>
+        {
+            try
+            {
+                await work(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                Error.WriteLine($"create-flight: work after the reply failed: {ex.Message}");
             }
         });
         _advancing[task] = true;
@@ -133,7 +164,7 @@ public sealed partial class FlightCommander
     /// Makes the flight; returns its code, which the result carries as what it made, where it went when it was made
     /// on another node (<see cref="CommandResult.Way"/>), else null, and what it could not read of the flight's needs (<see cref="SayUnread"/>), else null.
     /// </summary>
-    private async Task<(string Code, string? Way, string? Unread)> CreateAsync(CommandRequest command, CancellationToken cancellationToken)
+    private async Task<(string Code, string? Way, string? Unread)> CreateAsync(CommandRequest command, CreateSteps steps, CancellationToken cancellationToken)
     {
         if (!command.Target.StartsWith(Verbs.RepoTargetPrefix, StringComparison.Ordinal) || command.Target.Length == Verbs.RepoTargetPrefix.Length)
         {
@@ -158,6 +189,7 @@ public sealed partial class FlightCommander
         // A repo's name or owner/name (as pilot repos lists it) is resolved here; a rooted path stays a path.
         var givenPath = RepoByName.PathOf(command.Target[Verbs.RepoTargetPrefix.Length..], Repos);
         var mainCheckout = await planes.MainCheckoutAsync(givenPath, cancellationToken);
+        steps.Mark("checkout");
         var named = Path.GetFileName((mainCheckout ?? givenPath).TrimEnd('/', '\\'));
         var (parsed, parseError) = WorkItem.Parse(args[0], Models.TrackerOf(named));
         if (parsed is not { } item)
@@ -165,12 +197,18 @@ public sealed partial class FlightCommander
             throw new FlightException($"create-flight: {parseError}");
         }
 
-        // The item's labels are read once: they say which node flies it (OtherNodeOf, below) and what it needs of its node (#255).
-        var itemLabels = mainCheckout is not null && Trackers?.Of(item.Tracker) is { } labelTracker
-            ? await labelTracker.LabelsAsync(mainCheckout, item.Id, cancellationToken)
-            : [];
+        // The item is read once: its labels say which node flies it (OtherNodeOf, below) and what it needs of its node (#255), and its title
+        // is the flight's when none was given. One read answers both (a second gh round trip cost as much as the first).
+        var givenTitle = string.Join(' ', args.Skip(1)).Trim();
+        var wantTitle = givenTitle.Length == 0;
+        ItemRead? itemRead = mainCheckout is not null && Trackers?.Of(item.Tracker) is { } labelTracker
+            ? await labelTracker.ReadAsync(mainCheckout, item.Id, wantTitle, cancellationToken)
+            : null;
+        var itemLabels = itemRead?.Labels ?? [];
+        steps.Mark("item");
         var (needs, needsSource, unread) = await NeedsOfAsync(placed, mainCheckout, itemLabels, cancellationToken);
         var plan = new PlacementPlan(needs, needsSource, placed.On);
+        steps.Mark("needs");
 
         // Only a new flight is refused here: flying and held flights, legs, reviews and landings never come through here. A node in
         // maintenance takes none of its own, and sends this one to a node of the fleet that takes it. So does a node that is not the one
@@ -190,6 +228,7 @@ public sealed partial class FlightCommander
                 throw new FlightException($"{Machine} cannot take this flight: {localReason}");
             }
             var (routed, routedWay, routedOn) = await RouteAsync(TakePlacement(command.Args ?? []).Others, command, item, plan, localReason, cancellationToken);
+            steps.Mark($"route {routedOn}");
             return (routed, routedWay, SayUnread(routed, routedOn, unread));
         }
 
@@ -237,26 +276,39 @@ public sealed partial class FlightCommander
         {
             throw new FlightException($"{peerFlight.Code} flies {item.Display} on {peerFlight.Node}: fly it there");
         }
+        steps.Mark("peers");
         var otherNode = OtherNodeIn(itemLabels);
         if (otherNode is not null && !anyway)
         {
             throw new FlightException($"{item.Noun} carries the label {PilotMarks.NodeLabel(otherNode)}: it is flying on {otherNode}, not on {Machine}. Fly it there, or give --anyway to create the flight here over {otherNode}'s label");
         }
 
-        var title = string.Join(' ', args.Skip(1)).Trim();
+        var title = givenTitle;
         if (title.Length == 0 && Trackers?.Of(item.Tracker) is { } tracker)
         {
-            // No title given: the item's own, so the flight reads as what it is about. Asked before the plane is made, so a
-            // refusal for want of one leaves nothing behind.
+            // No title given: the item's own, so the flight reads as what it is about. Read with the labels above (the one read), before the
+            // plane is made, so a refusal for want of one leaves nothing behind.
             string? read;
-            try
+            if (itemRead is null)
             {
-                read = await tracker.TitleAsync(repoPath, item.Id, cancellationToken);
+                try
+                {
+                    read = await tracker.TitleAsync(repoPath, item.Id, cancellationToken);
+                }
+                catch (FlightException ex)
+                {
+                    itemRead = new ItemRead([], null, ex.Message);
+                    read = null;
+                }
             }
-            catch (FlightException ex)
+            else
+            {
+                read = itemRead.Title;
+            }
+            if (itemRead?.TitleFailure is { } failed)
             {
                 // A read that failed is no item without a title (pilot #1401): the flight is made untitled, and its PR opening asks again.
-                Error.WriteLine($"create-flight {item.Noun}: its title could not be read, so the flight is made untitled and its title is asked again before its PR opens: {ex.Message}");
+                Error.WriteLine($"create-flight {item.Noun}: its title could not be read, so the flight is made untitled and its title is asked again before its PR opens: {failed}");
                 read = null;
             }
             title = read?.Trim() ?? "";
@@ -270,7 +322,9 @@ public sealed partial class FlightCommander
             throw new FlightException($"{item.Display} needs a title: this node cannot read a {item.Tracker} item's, so give one as in create-flight repo/<path> {item.Display} <title>");
         }
 
+        steps.Mark("title");
         var plane = await planes.MakeAsync(repoPath, code, cancellationToken, item);
+        steps.Mark("plane");
         // The flight to wait for may have been withdrawn while the plane was made (the lock is let go for git): a code that is gone is nothing to wait for,
         // else the new flight would stay held on it.
         if (afterLocal is not null && !state.Flights().Any(f => string.Equals(f.Code, afterLocal, StringComparison.OrdinalIgnoreCase)) && state.ArchivedRow(afterLocal) is null)
@@ -308,7 +362,9 @@ public sealed partial class FlightCommander
             // only by this button or a person's word, never by the node or the watchtower on its own).
             RaiseDuplicate(code, live, item, $"made anyway: {duplicateWhy}");
         }
-        await LabelAsync(repoPath, item, code, otherNode, cancellationToken);
+        steps.Mark("flight");
+        // The label is the item's word for which node flies it, not part of making the flight: written once the reply is out (OffReply).
+        steps.AfterReply = ct => LabelAsync(repoPath, item, code, otherNode, ct);
         return (code, null, SayUnread(code, null, unread));
     }
 
@@ -438,6 +494,41 @@ public sealed partial class FlightCommander
                 && string.Equals(f.Repo, arrived.Repo, StringComparison.OrdinalIgnoreCase)) is { } live)
         {
             RaiseDuplicate(arrived.Code, live, arrived.Item, how);
+        }
+    }
+}
+
+/// <summary>
+/// The steps of one create-flight and how long each took by the node's clock, written as one <c>timing: create-flight</c> line in the node log
+/// (the form of the say line's step breakdown), and the work left for after the reply.
+/// </summary>
+internal sealed class CreateSteps(TimeProvider time)
+{
+    private readonly long _start = time.GetTimestamp();
+    private long _last = time.GetTimestamp();
+    private readonly List<(string Name, long Ms)> _steps = [];
+
+    /// <summary>What the create does once its answer is out (the node label); null when there is none.</summary>
+    public Func<CancellationToken, Task>? AfterReply { get; set; }
+
+    /// <summary>Ends the step called <paramref name="name"/>: the time since the one before.</summary>
+    public void Mark(string name)
+    {
+        var now = time.GetTimestamp();
+        _steps.Add((name, (long)time.GetElapsedTime(_last, now).TotalMilliseconds));
+        _last = now;
+    }
+
+    public void WriteLine(TextWriter log, string? code)
+    {
+        var total = (long)time.GetElapsedTime(_start, time.GetTimestamp()).TotalMilliseconds;
+        try
+        {
+            log.WriteLine($"timing: create-flight {code ?? "refused"} ({total} ms: {string.Join(", ", _steps.Select(s => $"{s.Name} {s.Ms} ms"))})");
+            log.Flush();
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 }

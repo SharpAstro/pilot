@@ -624,6 +624,10 @@ public interface IGitHub
     Task<string[]> IssueLabelsOrThrowAsync(string repoPath, int number, CancellationToken cancellationToken) =>
         IssueLabelsAsync(repoPath, number, cancellationToken);
 
+    /// <summary>Issue <paramref name="number"/>'s labels and, when <paramref name="wantTitle"/>, its title; the default asks the two reads, the gh one makes one call (<see cref="ItemRead"/>).</summary>
+    Task<ItemRead> IssueReadAsync(string repoPath, int number, bool wantTitle, CancellationToken cancellationToken) =>
+        ItemRead.OfAsync(() => IssueLabelsAsync(repoPath, number, cancellationToken), wantTitle ? () => IssueTitleAsync(repoPath, number, cancellationToken) : null);
+
     /// <summary>Adds <paramref name="label"/> to issue <paramref name="number"/>, creating it in the repo when it has none like it.</summary>
     /// <exception cref="FlightException">GitHub refused it.</exception>
     Task AddIssueLabelAsync(string repoPath, int number, string label, CancellationToken cancellationToken);

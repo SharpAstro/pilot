@@ -1729,6 +1729,36 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>Called with the count of priority reads as each one is asked: a test puts a state change between two asks of the node.</summary>
     public Action<int>? OnPriorityRead { get; set; }
 
+    private int _issueReads;
+
+    /// <summary>How many one-call issue reads (<see cref="IGitHub.IssueReadAsync"/>) were asked: a create reads its item once, labels and title together.</summary>
+    public int IssueReads => Volatile.Read(ref _issueReads);
+
+    /// <summary>Called as each one-call issue read is asked: a test moves its clock on by what the read cost.</summary>
+    public Action? OnIssueRead { get; set; }
+
+    public async Task<ItemRead> IssueReadAsync(string repoPath, int number, bool wantTitle, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _issueReads);
+        OnIssueRead?.Invoke();
+        var labels = IssueLabelsReadFails is null && IssueLabels.TryGetValue(number, out var held) ? InOrder(held).ToArray() : [];
+        if (!wantTitle)
+        {
+            return new ItemRead(labels, null, null);
+        }
+        try
+        {
+            return new ItemRead(labels, await IssueTitleAsync(repoPath, number, cancellationToken), null);
+        }
+        catch (FlightException ex)
+        {
+            return new ItemRead(labels, null, ex.Message);
+        }
+    }
+
+    /// <summary>When set, adding an issue label waits for it, as a gh call that has not come back.</summary>
+    public TaskCompletionSource? LabelWriteHeld { get; set; }
+
     public Task<string[]> IssueLabelsAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _labelListReads);
@@ -1768,7 +1798,16 @@ internal sealed partial class FakeGitHub : IGitHub
         return null;
     }
 
-    public Task AddIssueLabelAsync(string repoPath, int number, string label, CancellationToken cancellationToken)
+    public async Task AddIssueLabelAsync(string repoPath, int number, string label, CancellationToken cancellationToken)
+    {
+        if (LabelWriteHeld is { } held)
+        {
+            await held.Task.WaitAsync(cancellationToken);
+        }
+        await AddIssueLabelNowAsync(repoPath, number, label);
+    }
+
+    private Task AddIssueLabelNowAsync(string repoPath, int number, string label)
     {
         if (OneOffLabelFailure() is { } dropped)
         {
