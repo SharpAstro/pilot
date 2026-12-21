@@ -212,11 +212,11 @@ public sealed class MaintenanceProcessTests
         {
             if (File.Exists(pidFile) && int.TryParse(File.ReadAllText(pidFile).Trim(), out var pid))
             {
-                using var process = Process.GetProcessById(pid);
-                process.Kill(entireProcessTree: true);
+                // The pid was learned when the file was written; a process that started after that is another's.
+                TestProcesses.KillTree(pid, File.GetLastWriteTimeUtc(pidFile));
             }
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+        catch (IOException)
         {
             // Already gone.
         }

@@ -454,7 +454,7 @@ public sealed class NodeWatchdogTests
     public async Task KillingTheSleepingStandInStartsANewOneWithinAMinute()
     {
         var data = Directory.CreateTempSubdirectory("p2x-wd-").FullName;
-        var started = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        var started = new System.Collections.Concurrent.ConcurrentQueue<(int Pid, DateTimeOffset KnownBy, Process? Held)>();
         var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
@@ -464,11 +464,10 @@ public sealed class NodeWatchdogTests
             var watchdog = new NodeWatchdog(host, TimeProvider.System).RunAsync(cts.Token);
             await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), cts.Token); // budget: a pwsh stand-in starts in about a second
             var clock = Stopwatch.StartNew();
-            using (var first = Process.GetProcessById(started.First()))
-            {
-                first.Kill(entireProcessTree: true);
-                await ExitWait.ForAsync(first, "the first stand-in node", cts.Token);
-            }
+            var (_, firstKnown, firstHeld) = started.First();
+            var first = firstHeld.ShouldNotBeNull("the first stand-in was opened when it started");
+            TestProcesses.KillTree(first, firstKnown).ShouldBeTrue();
+            await ExitWait.ForAsync(first, "the first stand-in node", cts.Token);
 
             await second.Task.WaitAsync(TimeSpan.FromSeconds(60), cts.Token); // budget: the done-when is a new node within a minute, and the real grace is 30 s
 
@@ -481,23 +480,24 @@ public sealed class NodeWatchdogTests
         {
             // The host set it in this process's environment for the node it starts; nothing else in the test host may inherit it.
             Environment.SetEnvironmentVariable(NodeWatchdog.Variable, null);
-            foreach (var pid in started)
+            foreach (var (pid, known, held) in started)
             {
-                try
+                // The handle opened in StartNode keeps the pid from being handed on while it is held (#1990); with none, only a process that is still the one learned.
+                if (held is null)
                 {
-                    using var left = Process.GetProcessById(pid);
-                    left.Kill(entireProcessTree: true);
+                    TestProcesses.KillTree(pid, known);
                 }
-                catch (ArgumentException)
+                else
                 {
-                    // already gone
+                    TestProcesses.KillTree(held, known);
+                    held.Dispose();
                 }
             }
             Directory.Delete(data, recursive: true);
         }
     }
 
-    private sealed class StandInHost(string path, IReadOnlyList<string> args, string data, System.Collections.Concurrent.ConcurrentQueue<int> started, TaskCompletionSource firstStarted, TaskCompletionSource second)
+    private sealed class StandInHost(string path, IReadOnlyList<string> args, string data, System.Collections.Concurrent.ConcurrentQueue<(int Pid, DateTimeOffset KnownBy, Process? Held)> started, TaskCompletionSource firstStarted, TaskCompletionSource second)
         : RealWatchdogHost(path, args, Path.Combine(data, "none.sock"), data, () => true)
     {
         // No node socket in the stand-in's world: nothing ever answers, so the grace runs out and the node is started again.
@@ -508,7 +508,8 @@ public sealed class NodeWatchdogTests
             var pid = base.StartNode(how);
             if (pid is { } p)
             {
-                started.Enqueue(p);
+                // Opened at once: a held handle keeps the pid from being reused, so no later kill can reach another process's.
+                started.Enqueue((p, DateTimeOffset.UtcNow, TestProcesses.Hold(p)));
                 if (started.Count == 1)
                 {
                     firstStarted.TrySetResult();

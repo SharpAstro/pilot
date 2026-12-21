@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 using Pilot.Commands;
+using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
 
@@ -22,7 +23,8 @@ public sealed class McpParentTests : IDisposable
 
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "pilot-mcpparent-" + Guid.NewGuid().ToString("N")[..8]);
     private readonly List<Process> _started = [];
-    private readonly List<int> _pids = [];
+    // Each pid with the moment the test learned it, so a pid another process took since is not killed (#1990).
+    private readonly List<(int Pid, DateTimeOffset KnownBy)> _pids = [];
     private readonly List<IDisposable> _streams = [];
 
     public McpParentTests()
@@ -46,13 +48,19 @@ public sealed class McpParentTests : IDisposable
             {
             }
         }
-        foreach (var pid in _pids)
+        foreach (var (pid, knownBy) in _pids)
+        {
+            TestProcesses.KillTree(pid, knownBy);
+        }
+        foreach (var (pid, knownBy) in _pids)
         {
             try
             {
                 using var process = Process.GetProcessById(pid);
-                process.Kill(entireProcessTree: true);
-                process.WaitForExit(5000);
+                if (process.StartTime <= knownBy + ProcessIdentity.Tolerance)
+                {
+                    process.WaitForExit(5000);
+                }
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
             {
@@ -73,7 +81,7 @@ public sealed class McpParentTests : IDisposable
             }
         }
         var left = _started.Where(p => !p.HasExited).Select(p => p.Id)
-            .Concat(_pids.Where(Alive)).ToList();
+            .Concat(_pids.Where(p => TestProcesses.IsStillTheProcess(p.Pid, p.KnownBy)).Select(p => p.Pid)).ToList();
         foreach (var process in _started)
         {
             process.Dispose();
@@ -86,19 +94,6 @@ public sealed class McpParentTests : IDisposable
         {
         }
         left.ShouldBeEmpty("processes this test started are still running");
-    }
-
-    private static bool Alive(int pid)
-    {
-        try
-        {
-            using var process = Process.GetProcessById(pid);
-            return !process.HasExited;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
     }
 
     private string Pilot => Path.Combine(_folder, OperatingSystem.IsWindows() ? "pilot.exe" : "pilot");
@@ -211,7 +206,7 @@ public sealed class McpParentTests : IDisposable
         McpParent.IsPilotMcp(parent.Id).ShouldBeTrue();
 
         using var child = FakeParent.Start(Pilot, ["--node-socket", Socket, "mcp"], parent, _folder);
-        _pids.Add(child.Pid);
+        _pids.Add((child.Pid, DateTimeOffset.UtcNow));
         _streams.Add(child);
         FakeParent.ParentOf(child.Pid).ShouldBe(parent.Id);
         McpParent.IsPilotMcp(child.Pid).ShouldBeTrue();
@@ -254,7 +249,8 @@ public sealed class McpParentTests : IDisposable
             await Task.Delay(100, Ct);
         }
         var handedOver = FakeParent.PilotChildrenOf(root.Id);
-        _pids.AddRange(handedOver);
+        var learned = DateTimeOffset.UtcNow;
+        _pids.AddRange(handedOver.Select(id => (id, learned)));
         handedOver.ShouldNotBeEmpty();
     }
 

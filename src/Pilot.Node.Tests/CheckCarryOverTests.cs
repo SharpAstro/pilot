@@ -55,18 +55,8 @@ public sealed class CheckCarryOverTests : JobTestsBase
         return (busy, check, first.Job(afterId));
     }
 
-    private static void KillBusy(JobRow busy)
-    {
-        try
-        {
-            using var process = System.Diagnostics.Process.GetProcessById(busy.Pid.ShouldNotBeNull());
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-        {
-            // Already gone.
-        }
-    }
+    // Through JobKiller: it kills only the process that started when the row says, never a later one on a reused pid.
+    private static void KillBusy(JobRow busy) => JobKiller.Kill(busy);
 
     [Fact(Timeout = 60_000)]
     public async Task AQueuedCheckSurvivesTheNodeStoppingWithTheSameIdAndPlaceAheadOfALaterJob()

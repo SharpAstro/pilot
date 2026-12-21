@@ -126,19 +126,6 @@ public sealed class RestartTests
         }
     }
 
-    private static void KillProcess(int pid)
-    {
-        try
-        {
-            using var process = System.Diagnostics.Process.GetProcessById(pid);
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            // Gone already.
-        }
-    }
-
     [Fact]
     [Trait("Category", "Slow")]
     public async Task ARunningJobIsFollowedAgainAfterARestartAndItsOwnerToldOnce()

@@ -84,6 +84,31 @@ public sealed class MergeQueueScriptTests : IDisposable
         return (process.ExitCode, output.Result.Trim(), error.Result.Trim());
     }
 
+    /// <summary>The assertion message for a script's exit code: the code, stdout and stderr, and for -1 on Windows what that means (#1990).</summary>
+    internal static string Why(int code, string output, string error, bool windows)
+    {
+        var message = $"exit code {code}; stdout: [{output}]; stderr: [{error}]";
+        if (code == -1 && windows)
+        {
+            message += ". Exit code -1 is not a bash exit (bash exits 0 to 255): the bash was ended from outside the script"
+                + " (TerminateProcess with exit code -1, which is what .NET's Process.Kill does), for example by a test that killed a pid it remembered.";
+        }
+        return message;
+    }
+
+    [Fact]
+    public void WhyNamesTheOutputAndErrorAndExplainsAMinusOneOnWindows()
+    {
+        var plain = Why(1, "out text", "err text", windows: true);
+        plain.ShouldContain("out text");
+        plain.ShouldContain("err text");
+        plain.ShouldNotContain("ended from outside");
+
+        Why(-1, "", "", windows: true).ShouldContain("ended from outside the script");
+        Why(-1, "", "", windows: true).ShouldContain("TerminateProcess");
+        Why(-1, "", "", windows: false).ShouldNotContain("ended from outside");
+    }
+
     private void Pr(string busy, string status = "OPEN not queued; mergeState CLEAN checks SUCCESS")
     {
         Directory.CreateDirectory(_root);
@@ -97,9 +122,9 @@ public sealed class MergeQueueScriptTests : IDisposable
     {
         Pr("pilot: fixing");
 
-        var (code, _, error) = Script("enqueue", "7", "acme/widget");
+        var (code, output, error) = Script("enqueue", "7", "acme/widget");
 
-        code.ShouldBe(5);
+        code.ShouldBe(5, Why(code, output, error, OperatingSystem.IsWindows()));
         error.ShouldContain("'pilot: fixing'");
         error.ShouldContain("--as-is");
         Enqueued.ShouldBeFalse();
@@ -111,7 +136,8 @@ public sealed class MergeQueueScriptTests : IDisposable
     {
         Pr("pilot: fixing");
 
-        Script("enqueue", "--as-is", "7", "acme/widget").Code.ShouldBe(0);
+        var (code, output, error) = Script("enqueue", "--as-is", "7", "acme/widget");
+        code.ShouldBe(0, Why(code, output, error, OperatingSystem.IsWindows()));
 
         Enqueued.ShouldBeTrue();
     }
@@ -124,7 +150,7 @@ public sealed class MergeQueueScriptTests : IDisposable
 
         var (code, output, error) = Script("enqueue", "7", "acme/widget");
 
-        code.ShouldBe(0, error);
+        code.ShouldBe(0, Why(code, output, error, OperatingSystem.IsWindows()));
         output.ShouldContain("queued at position 1");
         Enqueued.ShouldBeTrue();
     }
@@ -136,9 +162,9 @@ public sealed class MergeQueueScriptTests : IDisposable
         Pr("");
         Put("labels-fail", "");
 
-        var (code, _, error) = Script("enqueue", "7", "acme/widget");
+        var (code, output, error) = Script("enqueue", "7", "acme/widget");
 
-        code.ShouldBe(3);
+        code.ShouldBe(3, Why(code, output, error, OperatingSystem.IsWindows()));
         error.ShouldContain("could not be read");
         Enqueued.ShouldBeFalse();
     }
@@ -152,7 +178,7 @@ public sealed class MergeQueueScriptTests : IDisposable
 
         var (code, output, error) = Script("ready", "7", "acme/widget");
 
-        code.ShouldBe(0, output + error);
+        code.ShouldBe(0, Why(code, output, error, OperatingSystem.IsWindows()));
         output.ShouldContain("queued at position 1");
         output.ShouldContain("MERGED");
         Slept.ShouldNotBeEmpty();
@@ -165,9 +191,9 @@ public sealed class MergeQueueScriptTests : IDisposable
     {
         Pr("", "OPEN not queued; mergeState BLOCKED checks FAILURE");
 
-        var (code, output, _) = Script("ready", "7", "acme/widget");
+        var (code, output, error) = Script("ready", "7", "acme/widget");
 
-        code.ShouldBe(1);
+        code.ShouldBe(1, Why(code, output, error, OperatingSystem.IsWindows()));
         output.ShouldContain("a check failed");
         Enqueued.ShouldBeFalse();
     }
@@ -181,9 +207,9 @@ public sealed class MergeQueueScriptTests : IDisposable
         // pilot/review is green on a pass that left points and pending while reviewing: a red rollup then is a real failing check.
         Pr(label, "OPEN not queued; mergeState BLOCKED checks FAILURE");
 
-        var (code, output, _) = Script("ready", "7", "acme/widget");
+        var (code, output, error) = Script("ready", "7", "acme/widget");
 
-        code.ShouldBe(1);
+        code.ShouldBe(1, Why(code, output, error, OperatingSystem.IsWindows()));
         output.ShouldContain("a check failed");
         Enqueued.ShouldBeFalse();
     }
@@ -195,9 +221,9 @@ public sealed class MergeQueueScriptTests : IDisposable
         Pr("");
         Put("pending", "");
 
-        var (code, _, error) = Script("enqueue", "7", "acme/widget");
+        var (code, output, error) = Script("enqueue", "7", "acme/widget");
 
-        code.ShouldBe(5);
+        code.ShouldBe(5, Why(code, output, error, OperatingSystem.IsWindows()));
         error.ShouldContain("'pilot/review: pending'");
         Enqueued.ShouldBeFalse();
     }
@@ -211,9 +237,9 @@ public sealed class MergeQueueScriptTests : IDisposable
     {
         Pr(label);
 
-        var (code, _, error) = Script("enqueue", "7", "acme/widget");
+        var (code, output, error) = Script("enqueue", "7", "acme/widget");
 
-        code.ShouldBe(5);
+        code.ShouldBe(5, Why(code, output, error, OperatingSystem.IsWindows()));
         error.ShouldContain($"'{label}'");
     }
 }

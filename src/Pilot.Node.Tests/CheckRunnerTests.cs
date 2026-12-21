@@ -148,11 +148,11 @@ public sealed class CheckRunnerTests
         {
             if (File.Exists(marker) && int.TryParse((await ReadSharedAsync(marker, CancellationToken.None)).Trim(), out var pid))
             {
-                using var process = System.Diagnostics.Process.GetProcessById(pid);
-                process.Kill(entireProcessTree: true);
+                // The pid was learned when the marker was written; a process that started after that is another's.
+                TestProcesses.KillTree(pid, File.GetLastWriteTimeUtc(marker));
             }
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+        catch (IOException)
         {
             // Already gone.
         }
