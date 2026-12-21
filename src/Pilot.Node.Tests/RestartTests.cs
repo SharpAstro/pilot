@@ -126,9 +126,6 @@ public sealed class RestartTests
         }
     }
 
-    /// <summary>Ends <paramref name="pid"/> only if it is still the process the caller learned by <paramref name="knownBy"/> (#1990).</summary>
-    private static void KillProcess(int pid, DateTimeOffset knownBy) => TestProcesses.KillTree(pid, knownBy);
-
     [Fact]
     [Trait("Category", "Slow")]
     public async Task ARunningJobIsFollowedAgainAfterARestartAndItsOwnerToldOnce()

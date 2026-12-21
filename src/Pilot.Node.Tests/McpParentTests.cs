@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 using Pilot.Commands;
+using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
 
@@ -51,12 +52,15 @@ public sealed class McpParentTests : IDisposable
         {
             TestProcesses.KillTree(pid, knownBy);
         }
-        foreach (var (pid, _) in _pids)
+        foreach (var (pid, knownBy) in _pids)
         {
             try
             {
                 using var process = Process.GetProcessById(pid);
-                process.WaitForExit(5000);
+                if (process.StartTime <= knownBy + ProcessIdentity.Tolerance)
+                {
+                    process.WaitForExit(5000);
+                }
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
             {
@@ -77,7 +81,7 @@ public sealed class McpParentTests : IDisposable
             }
         }
         var left = _started.Where(p => !p.HasExited).Select(p => p.Id)
-            .Concat(_pids.Where(p => Alive(p.Pid)).Select(p => p.Pid)).ToList();
+            .Concat(_pids.Where(p => TestProcesses.IsStillTheProcess(p.Pid, p.KnownBy)).Select(p => p.Pid)).ToList();
         foreach (var process in _started)
         {
             process.Dispose();
@@ -90,19 +94,6 @@ public sealed class McpParentTests : IDisposable
         {
         }
         left.ShouldBeEmpty("processes this test started are still running");
-    }
-
-    private static bool Alive(int pid)
-    {
-        try
-        {
-            using var process = Process.GetProcessById(pid);
-            return !process.HasExited;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
     }
 
     private string Pilot => Path.Combine(_folder, OperatingSystem.IsWindows() ? "pilot.exe" : "pilot");

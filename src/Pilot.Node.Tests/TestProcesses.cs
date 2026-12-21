@@ -23,19 +23,67 @@ internal static class TestProcesses
         try
         {
             using var process = Process.GetProcessById(pid);
-            DateTimeOffset start = process.StartTime;
-            if (start > knownBy + ProcessIdentity.Tolerance)
+            return KillTree(process, knownBy, entireProcessTree);
+        }
+        catch (Exception ex) when (IsGone(ex))
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// As <see cref="KillTree(int, DateTimeOffset, bool)"/> for a process the test holds open: while the handle is held the pid
+    /// cannot be handed to another process, so a test that opens its stand-in at once has no window at all. The wait for the exit is
+    /// bounded (10 s) and a tree member that is already gone (an AggregateException from the tree kill) is no failure.
+    /// </summary>
+    public static bool KillTree(Process process, DateTimeOffset knownBy, bool entireProcessTree = true)
+    {
+        try
+        {
+            if (process.StartTime > knownBy + ProcessIdentity.Tolerance)
             {
                 return false;
             }
 
             process.Kill(entireProcessTree);
-            process.WaitForExit();
+            process.WaitForExit(WaitBound);
             return true;
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+        catch (Exception ex) when (IsGone(ex))
         {
             return false;
         }
     }
+
+    /// <summary>Opens <paramref name="pid"/> and holds it, or null when no process is there; the caller disposes it.</summary>
+    public static Process? Hold(int pid)
+    {
+        try
+        {
+            return Process.GetProcessById(pid);
+        }
+        catch (Exception ex) when (IsGone(ex))
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Whether the live process at <paramref name="pid"/> is still the one learned by <paramref name="knownBy"/> (a later start is a reuse of the pid).</summary>
+    public static bool IsStillTheProcess(int pid, DateTimeOffset knownBy)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return !process.HasExited && process.StartTime <= knownBy + ProcessIdentity.Tolerance;
+        }
+        catch (Exception ex) when (IsGone(ex))
+        {
+            return false;
+        }
+    }
+
+    private static readonly TimeSpan WaitBound = TimeSpan.FromSeconds(10);
+
+    private static bool IsGone(Exception ex) =>
+        ex is ArgumentException or InvalidOperationException or Win32Exception or AggregateException;
 }

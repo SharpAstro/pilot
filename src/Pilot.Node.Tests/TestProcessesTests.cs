@@ -81,7 +81,7 @@ public sealed partial class TestProcessesTests
                     {
                         continue;
                     }
-                    for (var j = i + 1; j <= Math.Min(i + 3, lines.Length - 1); j++)
+                    for (var j = i; j <= Math.Min(i + 3, lines.Length - 1); j++)
                     {
                         if (KillCall().IsMatch(lines[j]))
                         {
