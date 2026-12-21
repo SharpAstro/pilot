@@ -23,6 +23,49 @@ public sealed class FakeClockTests
     }
 
     [Fact]
+    public async Task NextArmedAsyncGivesTheDueOfATimerArmedBeforeTheAsk()
+    {
+        var clock = new FakeClock();
+        var start = clock.GetUtcNow();
+        using var later = clock.CreateTimer(_ => { }, null, Second * 9, Timeout.InfiniteTimeSpan);
+        using var sooner = clock.CreateTimer(_ => { }, null, Second * 3, Timeout.InfiniteTimeSpan);
+
+        var due = await clock.NextArmedAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        due.ShouldBe(start + Second * 3, "the earliest armed due");
+    }
+
+    [Fact]
+    public async Task NextArmedAsyncGivesTheDueOfTheNextArmingWhenNoneIsArmed()
+    {
+        var clock = new FakeClock();
+        var start = clock.GetUtcNow();
+        using var timer = clock.CreateTimer(_ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+
+        var asked = clock.NextArmedAsync();
+        asked.IsCompleted.ShouldBeFalse("nothing is armed yet");
+        timer.Change(Second * 4, Timeout.InfiniteTimeSpan);
+
+        (await asked.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).ShouldBe(start + Second * 4);
+    }
+
+    [Fact]
+    public async Task NextArmedAsyncIgnoresAnInfiniteArmAndADisarm()
+    {
+        var clock = new FakeClock();
+        var start = clock.GetUtcNow();
+        using var timer = clock.CreateTimer(_ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+
+        var asked = clock.NextArmedAsync();
+        timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        timer.Dispose();
+        asked.IsCompleted.ShouldBeFalse("an infinite due and a disarm are not an arming");
+
+        using var real = clock.CreateTimer(_ => { }, null, Second * 2, Timeout.InfiniteTimeSpan);
+        (await asked.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).ShouldBe(start + Second * 2);
+    }
+
+    [Fact]
     public void ATimerDisposedFromAnotherTimersCallbackDuringAdvanceDoesNotFire()
     {
         var clock = new FakeClock();

@@ -24,6 +24,58 @@ internal sealed class FakeClock : TimeProvider
     /// <summary>How many timers are armed and not yet fired.</summary>
     public int Armed => Volatile.Read(ref _timers).Count(t => t.DueTicks != NotArmed);
 
+    private readonly object _armedLock = new();
+    private List<TaskCompletionSource<DateTimeOffset>> _armedWaiters = [];
+
+    /// <summary>
+    /// The due time of a timer armed for a finite time: at once the earliest one when some are armed already, otherwise the due time of the next arming.
+    /// Event-driven (a task completed from <c>Arm</c>, no polling); an infinite due time or a disarm never completes it. After a look the builder's old
+    /// timer is claimed and disposed, so the earliest armed due is the builder's new one: a test reads the pace the builder keeps from here instead of
+    /// computing it on its own thread.
+    /// </summary>
+    public Task<DateTimeOffset> NextArmedAsync()
+    {
+        var waiter = new TaskCompletionSource<DateTimeOffset>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Listed before the scan: an arming between the two is then seen by one of them.
+        lock (_armedLock)
+        {
+            _armedWaiters.Add(waiter);
+        }
+        var earliest = NotArmed;
+        foreach (var t in Volatile.Read(ref _timers))
+        {
+            earliest = Math.Min(earliest, t.DueTicks);
+        }
+        if (earliest != NotArmed)
+        {
+            waiter.TrySetResult(new DateTimeOffset(earliest, TimeSpan.Zero));
+        }
+        return waiter.Task;
+    }
+
+    // Called from Arm after the due time is published: wakes each waiter with this due.
+    private void NotifyArmed(long ticks)
+    {
+        if (ticks == NotArmed)
+        {
+            return;
+        }
+        List<TaskCompletionSource<DateTimeOffset>> waiters;
+        lock (_armedLock)
+        {
+            if (_armedWaiters.Count == 0)
+            {
+                return;
+            }
+            waiters = _armedWaiters;
+            _armedWaiters = [];
+        }
+        foreach (var w in waiters)
+        {
+            w.TrySetResult(new DateTimeOffset(ticks, TimeSpan.Zero));
+        }
+    }
+
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var timer = new FakeTimer(this, callback, state);
@@ -184,7 +236,11 @@ internal sealed class FakeClock : TimeProvider
 
         // A full fence, not a release store: the arming thread reads the clock's hand next, and that store-then-load must not be reordered
         // against the hand's move and rescan in Advance (see the comment there).
-        public void Arm(long ticks) => Interlocked.Exchange(ref _dueTicks, ticks);
+        public void Arm(long ticks)
+        {
+            Interlocked.Exchange(ref _dueTicks, ticks);
+            clock.NotifyArmed(ticks);
+        }
 
         /// <summary>Takes the timer from <paramref name="dueTicks"/> to not armed; false when it changed since that was read.</summary>
         public bool Claim(long dueTicks) => Interlocked.CompareExchange(ref _dueTicks, NotArmed, dueTicks) == dueTicks;
