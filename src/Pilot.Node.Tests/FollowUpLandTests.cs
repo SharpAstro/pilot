@@ -147,7 +147,7 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
 
         var row = Flight(node, "TIA1").RepoFollowUps.ShouldHaveSingleItem();
         row.Flight.ShouldBeNull();
-        row.Problem.ShouldNotBeNull().ShouldContain("DE1 took");
+        row.Problem.ShouldNotBeNull().ShouldContain("DE1 took it");
         row.Problem.ShouldContain("pilot status --node DE1");
         second.Sent.ShouldNotContain(c => c.Verb == Verbs.CreateFlight);
     }

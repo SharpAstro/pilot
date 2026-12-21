@@ -348,9 +348,10 @@ public sealed partial class FlightCommander
                     refused.Add($"{verdict.Name}: unreachable ({notConnected.Why})");
                     continue;
                 case PeerOutcome.Silent silent:
-                    throw new FlightException(PeerCommands.SilentSentence(verdict.Name, Verbs.CreateFlight, silent.Waited));
-                case PeerOutcome.Answered { Result: { Ok: true, Waiting: { Length: > 0 } waiting } }:
-                    throw new FlightException($"{verdict.Name} took {Verbs.CreateFlight} and is still making it ({waiting}): it may yet make the flight; pilot status --node {verdict.Name} shows whether it did");
+                    // Kept short: the row's problem is one line of 80 characters, and the node to look at must survive it.
+                    throw new FlightException($"{verdict.Name} took it, no answer: pilot status --node {verdict.Name} shows if it made it");
+                case PeerOutcome.Answered { Result: { Ok: true, Waiting: { Length: > 0 } } }:
+                    throw new FlightException($"{verdict.Name} is still making it: pilot status --node {verdict.Name} shows if it did");
             }
             var result = ((PeerOutcome.Answered)outcome).Result;
             if (result is { Ok: true, Made: { Length: > 0 } made })

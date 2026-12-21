@@ -203,7 +203,7 @@ public sealed class CiReservationTests
     [Fact]
     public async Task ANodeThatCannotAskTheKeeperGetsANoThatSaysSo()
     {
-        var down = new Peer("AA1") { Answer = _ => throw new HttpRequestException("connection refused") };
+        var down = new Peer("AA1") { Answer = _ => throw new HttpRequestException(HttpRequestError.ConnectionError, "connection refused") };
         var keeper = Keeper("SE1", new FakeFleet(down), out var local);
         var verdict = await keeper.ReserveAsync("O/r", "flight/A1", "h1", 4, CancellationToken.None);
         verdict.ShouldBe(new CiCapacity.Verdict(false, "CI keeper AA1 could not be asked"));
