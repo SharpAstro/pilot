@@ -78,6 +78,17 @@ public sealed class JobTreeGroupTests : JobTestsBase
     }
 
     [Fact]
+    public void AMemberGoneFromTheGroupByTheSecondReadIsLeftOut()
+    {
+        // 300 ended after the first read and its pid went to a process that is not the job's.
+        var reads = 0;
+        var tree = new JobTree(Table(), _ => reads++ == 0 ? [Wrapper, 300] : [Wrapper]);
+
+        tree.Read("j1", Process).Tree.Select(p => p.Pid).ShouldBe([Wrapper, 101]);
+        tree.KnownOf("j1").Select(p => p.Pid).ShouldBe([Wrapper, 101], ignoreOrder: true);
+    }
+
+    [Fact]
     public void WithNoMemberListTheReadingIsTheWalks()
     {
         Read(Table(), members: null).ShouldBe([(Wrapper, 0), (101, 1)]);

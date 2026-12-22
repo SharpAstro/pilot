@@ -92,6 +92,13 @@ public sealed class JobTree(IProcessTable table, Func<string, IReadOnlyList<int>
                 .Where(m => m.Start is not null)
                 .OrderBy(m => m.Start)
                 .ToList();
+            // A member may have ended since the list was read and its pid gone to another process, whose start was just
+            // read: the group is read again, and only a pid in both lists is taken.
+            if (unreached.Count > 0)
+            {
+                var still = members?.Invoke(jobId);
+                unreached.RemoveAll(m => still?.Contains(m.Pid) != true);
+            }
             foreach (var (pid, start) in unreached)
             {
                 // Under an older member by now, or listed twice.
