@@ -68,6 +68,33 @@ public sealed class OpaqueScanTests
     [InlineData("S=/d/x.ps1\nbase64 -d b > /d/x.ps1\npwsh -File ${S}", 3)]
     [InlineData("S=/d/x.sh\nbase64 -d b > \"$S\"\nbash \"$S\"", 3)]
     [InlineData("S=$(mktemp)\nbase64 -d b > $S\nbash $S\nbash $S", 3)]
+    // Through a variable that holds the cygpath of the file, and in the Windows spelling of its name.
+    [InlineData("S=/d/temp/x.ps1\necho aGk= | base64 -d | gunzip > \"$S\"\nWS=$(cygpath -w \"$S\")\npwsh -NoProfile -File \"$WS\"", 4)]
+    [InlineData("base64 -d x > /d/t/f.ps1\npwsh -File D:/t/f.ps1", 2)]
+    [InlineData("base64 -d x > /d/t/f.ps1\npwsh -File 'D:\\t\\f.ps1'", 2)]
+    // Flags that take a value, and groups.
+    [InlineData("base64 -d x > f\nbash -euo pipefail f", 2)]
+    [InlineData("echo aGk= | base64 -d | bash -o pipefail", 1)]
+    [InlineData("echo aGk= | base64 -d | bash --rcfile rc", 1)]
+    [InlineData("{ echo aGk= | base64 -d; } | bash", 1)]
+    [InlineData("{\n  echo 'set -e'\n  base64 -d x\n} > f.sh\nbash f.sh", 5)]
+    [InlineData("( base64 -d x ) > f.sh\nbash f.sh", 2)]
+    [InlineData("declare -r x=$(echo aGk= | base64 -d)\neval \"$x\"", 2)]
+    // Copied, renamed or unpacked.
+    [InlineData("base64 -d x > a\nmv a b.sh\nbash b.sh", 3)]
+    [InlineData("base64 -d x > a\ncp a dir/\nbash dir/a", 3)]
+    [InlineData("base64 -d x > x.gz\ngunzip x.gz\nbash x", 3)]
+    [InlineData("base64 -d x > x.gz\ngunzip < x.gz > x.sh\nbash x.sh", 3)]
+    // The value run as a command, fed by a heredoc or a read.
+    [InlineData("x=$(base64 -d f)\n$x", 2)]
+    [InlineData("$(base64 -d f)", 1)]
+    [InlineData("x=$(base64 -d f)\nbash <<EOF\n$x\nEOF", 3)]
+    [InlineData("base64 -d f | while read l; do eval \"$l\"; done", 1)]
+    [InlineData("base64 -d x > f\nchmod a+x f", 2)]
+    [InlineData("base64 -d x > f\nchmod u+x f", 2)]
+    // Through another program.
+    [InlineData("cmd //c \"pwsh -enc aGk=\"", 1)]
+    [InlineData("wsl bash -c 'echo aGk= | base64 -d | bash'", 1)]
     public void ABashLineThatRunsWhatWasDecodedIsFound(string script, int line) => OnlyLine(script, Git, line);
 
     [Theory]
@@ -103,6 +130,19 @@ public sealed class OpaqueScanTests
     [InlineData("pwsh -c @'\n$x = 1\niex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))\n'@", 3)]
     [InlineData("$s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\n$x = $s | iex", 2)]
     [InlineData("$null = [IO.File]::WriteAllBytes('x.ps1', [Convert]::FromBase64String($b))\n$r = & ./x.ps1", 2)]
+    // No space before the =, a type in front, and an append of plain text.
+    [InlineData("$s=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\niex $s", 2)]
+    [InlineData("$s=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\nInvoke-Expression $s", 2)]
+    [InlineData("$s=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\n& ([scriptblock]::Create($s))", 2)]
+    [InlineData("$b=[Convert]::FromBase64String($x)\n[IO.File]::WriteAllBytes('x.ps1',$b)\n./x.ps1", 3)]
+    [InlineData("$s =[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\niex $S", 2)]
+    [InlineData("[string]$s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\niex $s", 2)]
+    [InlineData("[byte[]]$b = [Convert]::FromBase64String($x)\n[IO.File]::WriteAllBytes('x.ps1', $b)\n./x.ps1", 3)]
+    [InlineData("$t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\n$t += \"`n\"\niex $t", 3)]
+    [InlineData("$s = [Convert]::FromBase64String($b)\n& $s", 2)]
+    [InlineData("pwsh --encodedcommand MQArADEA", 1)]
+    [InlineData("Start-Process pwsh -ArgumentList '-EncodedCommand', $e", 1)]
+    [InlineData("Start-Process -FilePath pwsh -ArgumentList @('-NoProfile', '-enc', $e) -Wait", 1)]
     public void APwshLineThatRunsWhatWasDecodedIsFound(string script, int line) => OnlyLine(script, "pwsh", line);
 
     // DE1 j14407's text, a short payload in place of the long one.
@@ -161,6 +201,20 @@ public sealed class OpaqueScanTests
     [InlineData("dotnet test Pilot.Node.Tests -c Release", "pwsh")]
     [InlineData("set -e\ncd src\nfor f in *.sh; do\n  bash \"$f\" 2>&1 | tee log\ndone", "bash")]
     [InlineData("$ErrorActionPreference = 'Stop'\nSet-Location src\ndotnet build -c Release\n& ./run.ps1", "pwsh")]
+    // A wrapper with nothing after it, or a count or digest of what was decoded, or a heredoc that is the program.
+    [InlineData("left=$((timeout))", "bash")]
+    [InlineData("while (( timeout )); do sleep 1; done", "bash")]
+    [InlineData("case $why in\n  timeout) echo late;;\nesac", "bash")]
+    [InlineData("timeout --version", "bash")]
+    [InlineData("sudo -u", "bash")]
+    [InlineData("nice -n", "bash")]
+    [InlineData("if ($why -eq ('timeout')) { 1 }", "pwsh")]
+    [InlineData("$waits = @('timeout')", "pwsh")]
+    [InlineData("switch ($why) { timeout { 1 } }", "pwsh")]
+    [InlineData("n=$(base64 -d x | wc -c)\nbash -c \"echo $n\"", "bash")]
+    [InlineData("echo aGk= | base64 -d | python - <<'EOF'\nprint(1)\nEOF", "bash")]
+    [InlineData("s=1\nS=$(echo aGk= | base64 -d)\nbash -c \"echo $s\"", "bash")]
+    [InlineData("{ echo aGk= | base64 -d; } > data.json\nbash build.sh data.json", "bash")]
     public void WhatIsNeverRunOrOnlyQuotedIsNotFound(string script, string shell) => OpaqueScan.Scan(script, shell).ShouldBeEmpty();
 
     private static void OnlyLine(string script, string shell, int line)

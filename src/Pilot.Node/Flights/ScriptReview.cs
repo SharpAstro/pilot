@@ -602,11 +602,22 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
             return kept with { Tokens = 0 };
         }
         // Before any other kept verdict (a run kept from before this scan must not pass it), the parser and the model: only the person lets it run.
-        if (OpaqueScan.Scan(request.Script, request.Shell) is [var opaque, ..])
+        OpaqueFinding? opaque;
+        try
+        {
+            opaque = OpaqueScan.Scan(request.Script, request.Shell) is [var first, ..] ? first : null;
+        }
+        catch (Exception ex)
+        {
+            // A reviewer never throws: a script the scan cannot get through raises its card like any unreviewed one.
+            return Unreviewed($"the script could not be read for decoded text: {ex.Message}", hash);
+        }
+        if (opaque is not null)
         {
             return Keep(new ScriptReviewResult(ScriptVerdict.Refuse, opaque.Line, opaque.Text, opaque.Reason.TrimEnd('.'), [], 0, null, ReviewSource.Unreadable, hash, time.GetUtcNow()));
         }
-        if (kept is not null)
+        // A kept Unreadable refusal stands only while the scan still finds its line: a later scan may not.
+        if (kept is not null && kept.Source != ReviewSource.Unreadable)
         {
             return kept with { Source = ReviewSource.Cache, Tokens = 0 };
         }

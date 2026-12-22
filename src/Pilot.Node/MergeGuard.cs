@@ -580,7 +580,8 @@ public static partial class MergeGuard
                 break;
             }
         }
-        return words[i..];
+        // A wrapper's flag or positional may be missing (a bare `timeout`), so the count can pass the end.
+        return words[Math.Min(i, words.Count)..];
     }
 
     // $name =, $name=, $env:NAME += and the like at <i>: how many words the assignment's variable and operator take (the text after the = in the same word is the program's, in Tail).
