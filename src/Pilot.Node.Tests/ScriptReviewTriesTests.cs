@@ -180,6 +180,23 @@ public sealed class ScriptReviewTriesTests
         _model.Count.ShouldBe(1);
     }
 
+    // claude's own words can quote the script, so they are for the card and never for node.log.
+    [Theory]
+    [InlineData("""{"is_error":true,"result":"cannot review: echo SECRET-TOKEN-ab12"}""", 0, "", "claude failed")]
+    [InlineData("I cannot review echo SECRET-TOKEN-ab12", 0, "", "claude did not answer in JSON")]
+    [InlineData("", 1, "bad line: echo SECRET-TOKEN-ab12", "claude exited 1")]
+    [InlineData("""{"result":"ok"}""", 2, "bad line: echo SECRET-TOKEN-ab12", "claude exited 2")]
+    public async Task AFailureThatQuotesTheScriptReachesTheCardAndNotTheLog(string output, int exit, string error, string logged)
+    {
+        var review = _reviewer.ReviewAsync(Plain, Ct);
+        (await _model.CallAsync(1)).Answer.SetResult(new ClaudeRun(exit, output, error));
+
+        (await review).Reason.ShouldNotBeNull().ShouldContain(Secret);
+        var line = _log.ShouldHaveSingleItem();
+        line.ShouldEndWith($"; why: {logged}");
+        line.ShouldNotContain(Secret);
+    }
+
     [Fact]
     public async Task ACancelledCallerCancelsBothCalls()
     {

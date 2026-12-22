@@ -51,19 +51,23 @@ public sealed class CommandReplyTests : IAsyncLifetime
         envelope.Error.ShouldContain("gh fell over");
     }
 
-    [Fact]
-    public async Task ARunTheNodeIsStillReviewingSaysQueuedAndNotRefused()
+    [Theory]
+    [InlineData("run")]
+    [InlineData("bench")]
+    public async Task ARunTheNodeIsStillReviewingSaysQueuedAndNotRefused(string verb)
     {
         var release = new TaskCompletionSource();
         _node.Reviewer.Hold = release.Task;
+        // Refused once released, so the node starts no job shell (#933).
+        _node.Reviewer.Decide = request => FakeScriptReviewer.Refuse(request, 1, "held by the test");
         _node.App.Services.GetRequiredService<NodeCommands>().ReplyDeadline = TimeSpan.Zero;
         var output = new StringWriter();
 
-        var exit = await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, "run", "--", "echo hi"], _root, output, new StringWriter(), Ct, agent: true);
+        var exit = await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, verb, "--", "echo hi"], _root, output, new StringWriter(), Ct, agent: true);
         release.SetResult();
 
         exit.ShouldBe(PilotCommand.ExitQueued, output.ToString());
-        output.ToString().ShouldStartWith("queued: run: still running");
+        output.ToString().ShouldStartWith($"queued: {verb}: still running");
         output.ToString().ShouldContain("do not send it again");
     }
 

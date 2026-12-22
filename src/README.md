@@ -2977,7 +2977,8 @@ job line in `/bin/sh`), and no evidence comment passes it.
   deadline prints `queued` and exits 5: it goes on there and is not to be sent again.
 - **node.log:** each review that is not a kept verdict (cache or Overrule and run) writes one line: verdict, source, duration, lines, characters,
   prompt size, output tokens, who and where, the first 8 characters of the hash and how each call ended. It never holds the script's text or a
-  refusal's reason, since a script may hold a secret. For example:
+  refusal's reason, since a script may hold a secret. An unreviewed one ends with why in the node's words (timed out, `claude exited 1`, claude
+  failed, not as asked); what claude wrote is on the card only, as it can quote the script. For example:
   `script-review: run by model in 41.0 s: 145 lines, 11912 characters, prompt 14380, 1320 output tokens, for se1-tia1 in C:\repos\tianwen, hash 3F9A01BC; tries: 1st stopped at 41.0 s, 2nd answered in 6.0 s`
 - **Fails closed:** no readable answer from any try (no claude, time, a malformed answer) is `Unreviewed`, never run, and raises
   `script-unreviewed` (For-you for a job, the ring bin for a leg check); its reason names each try and how long it ran. It is never cached.

@@ -624,11 +624,14 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
         public int? Prompt { get; set; }
 
         public IReadOnlyList<ScriptTry> Tries { get; set; } = [];
+
+        /// <summary>Why the script is unreviewed, in the node's words only.</summary>
+        public string? Why { get; set; }
     }
 
     /// <summary>
     /// The review's line: its verdict, size, tokens and how each call ended. Never the script's text, a line of it or a refusal's reason, since a
-    /// script may hold a secret: a refusal gives its line number.
+    /// script may hold a secret: a refusal gives its line number, an unreviewed one why in the node's words, not claude's.
     /// </summary>
     private void Report(ScriptReviewRequest request, ScriptReviewResult review, Made made, TimeSpan took)
     {
@@ -645,7 +648,7 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
             };
             var output = made.Tries.Sum(t => t.Answer?.Usage.Output ?? 0);
             var prompt = made.Prompt is { } length ? string.Create(CultureInfo.InvariantCulture, $"prompt {length}, ") : "";
-            var why = review.Verdict == ScriptVerdict.Unreviewed ? $"; why: {review.Reason}" : "";
+            var why = review.Verdict == ScriptVerdict.Unreviewed ? $"; why: {made.Why}" : "";
             log(ScriptTry.OneLine(string.Create(CultureInfo.InvariantCulture,
                 $"script-review: {what} by {review.Source.ToString().ToLowerInvariant()} in {took.TotalSeconds:0.0} s: {Lines(request.Script).Length} lines, {request.Script.Length} characters, {prompt}{output} output tokens, for {request.HandedBy} in {request.Cwd}, hash {review.Hash[..8]}; tries: {ScriptTry.Log(made.Tries)}{why}")));
         }
@@ -672,6 +675,7 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
         catch (Exception ex)
         {
             // A reviewer never throws: a script the scan cannot get through raises its card like any unreviewed one.
+            made.Why = $"the script could not be read for decoded text: {ex.GetType().Name}";
             return Unreviewed($"the script could not be read for decoded text: {ex.Message}", hash);
         }
         if (opaque is not null)
@@ -686,6 +690,7 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
         }
         catch (Exception ex)
         {
+            made.Why = $"the script could not be read for PowerShell commands: {ex.GetType().Name}";
             return Unreviewed($"the script could not be read for PowerShell commands: {ex.Message}", hash);
         }
         if (foreign is not null)
@@ -716,12 +721,14 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
         }
         catch (IOException ex)
         {
+            made.Why = $"the review could not be made: its folder could not be made ({ex.GetType().Name})";
             return Unreviewed($"the review could not be made: {ex.Message}", hash);
         }
         made.Prompt = prompt.Length;
         made.Tries = await new ScriptReviewTries(model, time, answer => Book(request, answer)).RunAsync(prompt, folder, lines.Length, deadline, cancellationToken);
         if (made.Tries.FirstOrDefault(t => t.End == ScriptTryEnd.Answered) is not { Said: { } said, Answer: { } answer })
         {
+            made.Why = ScriptTry.WhyUnreviewed(made.Tries, forLog: true);
             return Unreviewed(ScriptTry.WhyUnreviewed(made.Tries), hash, made.Tries.Sum(t => t.Answer?.Tokens ?? 0));
         }
 

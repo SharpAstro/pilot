@@ -23,9 +23,10 @@ internal enum ScriptTryEnd
 /// <param name="Took">From its start to its end.</param>
 /// <param name="Said">The verdict it gave; null unless it <see cref="ScriptTryEnd.Answered"/>.</param>
 /// <param name="Answer">What claude answered, readable or not; null when it gave no result object.</param>
-/// <param name="Why">Why it gave no verdict.</param>
+/// <param name="Why">Why it gave no verdict, for the card; it may quote claude's own words.</param>
+/// <param name="Cause">The same in the node's words only, for node.log: claude's words can quote the script, which may hold a secret.</param>
 /// <param name="NotMade">Whether the call itself threw, so the reason says the review could not be made.</param>
-internal sealed record ScriptTry(ScriptTryEnd End, TimeSpan Took, ScriptModelAnswer? Said = null, SummaryAnswer? Answer = null, string? Why = null, bool NotMade = false)
+internal sealed record ScriptTry(ScriptTryEnd End, TimeSpan Took, ScriptModelAnswer? Said = null, SummaryAnswer? Answer = null, string? Why = null, string? Cause = null, bool NotMade = false)
 {
     private static readonly string[] Ordinals = ["1st", "2nd"];
 
@@ -41,12 +42,16 @@ internal sealed record ScriptTry(ScriptTryEnd End, TimeSpan Took, ScriptModelAns
         _ => "stopped at",
     };
 
-    /// <summary>Why none of <paramref name="tries"/> gave a verdict, in one line: a single call's own words, or each call with how long it ran.</summary>
-    public static string WhyUnreviewed(IReadOnlyList<ScriptTry> tries)
+    /// <summary>
+    /// Why none of <paramref name="tries"/> gave a verdict, in one line: a single call's own words, or each call with how long it ran.
+    /// <paramref name="forLog"/> gives each call's <see cref="Cause"/> instead of its <see cref="Why"/>.
+    /// </summary>
+    public static string WhyUnreviewed(IReadOnlyList<ScriptTry> tries, bool forLog = false)
     {
+        string Words(ScriptTry t) => (forLog ? t.Cause : t.Why) ?? "no answer";
         if (tries is [var only])
         {
-            return OneLine(only.NotMade ? $"the review could not be made: {only.Why}" : only.Why ?? "no answer");
+            return OneLine(only.NotMade ? $"the review could not be made: {Words(only)}" : Words(only));
         }
         var each = tries.Select((t, i) =>
         {
@@ -55,7 +60,7 @@ internal sealed record ScriptTry(ScriptTryEnd End, TimeSpan Took, ScriptModelAns
             // "the second after 44 s" needs no second "gave up" when the first said it.
             return t.End == ScriptTryEnd.GaveUp
                 ? i > 0 && tries[i - 1].End == ScriptTryEnd.GaveUp ? $"{name} after {seconds} s" : $"{name} gave up after {seconds} s"
-                : $"{name} failed after {seconds} s: {t.Why}";
+                : $"{name} failed after {seconds} s: {Words(t)}";
         });
         return OneLine($"the review could not be made: neither of two tries answered ({string.Join(", ", each)})");
     }
@@ -142,9 +147,17 @@ internal sealed class ScriptReviewTries(IScriptModel model, TimeProvider time, A
         }
     }
 
+    private const string NotAsAsked = "the review did not answer as asked";
+
     private async Task<ScriptTry> TryAsync(string prompt, string folder, int lineCount, TimeSpan timeout, CancellationToken own, CancellationToken caller)
     {
         var started = time.GetUtcNow();
+        // Only a clock that jumped while the script was parsed can leave none, and a negative timeout would throw.
+        if (timeout <= TimeSpan.Zero)
+        {
+            const string none = "the review's time was up before claude was called";
+            return new ScriptTry(ScriptTryEnd.GaveUp, TimeSpan.Zero, Why: none, Cause: none, NotMade: true);
+        }
         ClaudeRun run;
         try
         {
@@ -156,11 +169,12 @@ internal sealed class ScriptReviewTries(IScriptModel model, TimeProvider time, A
         }
         catch (TimeoutException ex)
         {
-            return new ScriptTry(ScriptTryEnd.GaveUp, Took(), Why: ex.Message, NotMade: true);
+            return new ScriptTry(ScriptTryEnd.GaveUp, Took(), Why: ex.Message, Cause: "timed out", NotMade: true);
         }
         catch (Exception ex) when (ex is FileNotFoundException or InvalidOperationException or IOException)
         {
-            return new ScriptTry(ScriptTryEnd.Failed, Took(), Why: ex.Message, NotMade: true);
+            var cause = ex is FileNotFoundException ? "claude is not on PATH" : "claude could not be run";
+            return new ScriptTry(ScriptTryEnd.Failed, Took(), Why: ex.Message, Cause: cause, NotMade: true);
         }
 
         SummaryAnswer answer;
@@ -170,16 +184,19 @@ internal sealed class ScriptReviewTries(IScriptModel model, TimeProvider time, A
         }
         catch (InvalidOperationException ex)
         {
-            return new ScriptTry(ScriptTryEnd.Failed, Took(), Why: run.ExitCode != 0 && run.Error.Trim() is { Length: > 0 } error ? $"claude exited {run.ExitCode}: {error}" : ex.Message);
+            // SummaryAnswer.Parse quotes claude only after a colon.
+            return run.ExitCode != 0 && run.Error.Trim() is { Length: > 0 } error
+                ? new ScriptTry(ScriptTryEnd.Failed, Took(), Why: $"claude exited {run.ExitCode}: {error}", Cause: $"claude exited {run.ExitCode}")
+                : new ScriptTry(ScriptTryEnd.Failed, Took(), Why: ex.Message, Cause: ex.Message.Split(':')[0]);
         }
         answered(answer);
         if (run.ExitCode != 0)
         {
-            return new ScriptTry(ScriptTryEnd.Failed, Took(), Answer: answer, Why: $"claude exited {run.ExitCode}: {run.Error.Trim()}");
+            return new ScriptTry(ScriptTryEnd.Failed, Took(), Answer: answer, Why: $"claude exited {run.ExitCode}: {run.Error.Trim()}", Cause: $"claude exited {run.ExitCode}");
         }
         return ClaudeScriptReviewer.Read(answer.Text, lineCount) is { } said
             ? new ScriptTry(ScriptTryEnd.Answered, Took(), said, answer)
-            : new ScriptTry(ScriptTryEnd.Failed, Took(), Answer: answer, Why: "the review did not answer as asked");
+            : new ScriptTry(ScriptTryEnd.Failed, Took(), Answer: answer, Why: NotAsAsked, Cause: NotAsAsked);
 
         TimeSpan Took() => time.GetUtcNow() - started;
     }
