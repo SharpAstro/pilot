@@ -635,7 +635,7 @@ public static partial class MergeGuard
     /// <summary>
     /// <see cref="Parse"/>'s reading with what it drops, for <see cref="OpaqueScan"/>: each word's line, whether a part's stdin is the part
     /// before it (a pipe), redirections as words of their own, and a <c>$( ... )</c>, <c>&lt;( ... )</c> or backtick pair (in PowerShell any
-    /// parentheses) kept on the word it stands in instead of splitting it. The same tokenizer, so both read quoting, comments and heredocs alike.
+    /// parentheses) and a <c>${ ... }</c> kept on the word it stands in instead of splitting it. The same tokenizer, so both read quoting, comments and heredocs alike.
     /// </summary>
     /// <param name="line">The line of the caller's text that a 1-based line of <paramref name="command"/> is on.</param>
     internal static List<ShellPart> Trace(string command, bool powershell, Func<int, int> line)
@@ -655,6 +655,8 @@ public static partial class MergeGuard
         var tickOpen = false;
         char quote = '\0';
         var pending = new List<(string Word, bool Tabs)>();
+        // The ${ open here, in a trace: the quote each stands in.
+        var braces = new Stack<char>();
 
         // Every character of a word goes through here, so a trace knows its line, whether it was quoted, and whether a $ is only a character.
         void Put(char ch, int at, bool escaped = false)
@@ -724,6 +726,37 @@ public static partial class MergeGuard
                     inWord = true;
                     i = end;
                     continue;
+                }
+                // So does what stands in ${...}, spaces and all, up to the } quoted as its $ is. The second $ of $$ opens none.
+                if (c == '$' && i + 1 < command.Length && command[i + 1] is '$' or '{')
+                {
+                    Put(c, i);
+                    Put(command[++i], i);
+                    inWord = true;
+                    if (command[i] == '{')
+                    {
+                        braces.Push(quote);
+                    }
+                    continue;
+                }
+                if (braces.TryPeek(out var opened))
+                {
+                    var closes = c == '}' && opened == quote;
+                    if (closes || quote == '\0' && c is not ('\'' or '"' or '\n') && c != escape)
+                    {
+                        if (closes)
+                        {
+                            braces.Pop();
+                        }
+                        Put(c, i);
+                        inWord = true;
+                        continue;
+                    }
+                    if (quote == '\0' && c == '\n')
+                    {
+                        // One left open ends with its line, so it hides none of the lines after it.
+                        braces.Clear();
+                    }
                 }
                 if (quote == '\0' && c is '<' or '>' && !(powershell && c == '<' && i + 1 < command.Length && command[i + 1] == '#')
                     && !(c == '<' && i + 1 < command.Length && command[i + 1] == '<' && !(i + 2 < command.Length && command[i + 2] == '<')))

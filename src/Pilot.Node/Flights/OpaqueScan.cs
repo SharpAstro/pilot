@@ -21,10 +21,20 @@ public static partial class OpaqueScan
     public static IReadOnlyList<OpaqueFinding> Scan(string script, string shell)
     {
         var text = script.Replace("\r\n", "\n", StringComparison.Ordinal);
-        var reader = new Reader(text.Split('\n'));
         var powershell = shell.StartsWith("pwsh", StringComparison.OrdinalIgnoreCase);
-        reader.Script(MergeGuard.Trace(text, powershell, n => n), powershell, depth: 0);
-        return [.. reader.Found.Values];
+        var found = new SortedDictionary<int, OpaqueFinding>();
+        // Two things only the run knows, so read the script once each way: whether ${s:-other} is s or the other, and whether a name the
+        // script has not used yet came from outside it or is set by the inner shell's text that holds it.
+        foreach (var (others, outside) in ((bool, bool)[])[(false, false), (true, false), (false, true), (true, true)])
+        {
+            var reader = new Reader(text.Split('\n'), others, outside);
+            reader.Script(MergeGuard.Trace(text, powershell, n => n), powershell, depth: 0);
+            foreach (var (line, finding) in reader.Found)
+            {
+                found.TryAdd(line, finding);
+            }
+        }
+        return [.. found.Values];
     }
 
     /// <summary>How deep a script in a script is read, as <see cref="MergeGuard"/> does.</summary>
@@ -36,9 +46,13 @@ public static partial class OpaqueScan
     [GeneratedRegex(@"\$\{?(?<name>[A-Za-z_][\w:]*)\}?")]
     private static partial Regex PowerShellVariable();
 
-    // $s, ${s} and ${s:-default}; of any other ${s...} the name, and what follows it stays text.
-    [GeneratedRegex(@"\$(?:\{(?<name>[A-Za-z_]\w*)(?:(?::?[-=?][^{}]*)?\})?|(?<name>[A-Za-z_]\w*))")]
+    // $s, $1, ${s} and ${s:-other}, whose other may hold a ${...} too; of any other ${s...} the name, and what follows it stays text.
+    [GeneratedRegex(@"\$(?:\{(?<name>[A-Za-z_]\w*|\d+)(?:(?<op>:?[-=?+])(?<other>(?>(?:[^{}]|(?<open>\{)|(?<-open>\}))*))(?(open)(?!)))?\}|\{?(?<name>[A-Za-z_]\w*)|(?<name>\d))")]
     private static partial Regex ShellVariable();
+
+    // Every name in a word, those in the other of a ${s:-other} too.
+    [GeneratedRegex(@"\$\{?(?<name>[A-Za-z_]\w*)")]
+    private static partial Regex ShellName();
 
     [GeneratedRegex(@"^([A-Za-z_]\w*)(\+?)=(.*)$", RegexOptions.Singleline)]
     private static partial Regex Assignment();
@@ -90,7 +104,9 @@ public static partial class OpaqueScan
     /// <param name="Name">As first written: PowerShell's <c>$P</c> and <c>$p</c> are one variable.</param>
     private sealed record Held(string Name, string Value, bool Decoded);
 
-    private sealed class Reader(string[] lines)
+    /// <param name="others">Whether <c>${s:-other}</c> is read as the other where s may be empty; else as s.</param>
+    /// <param name="outside">Whether a name the script has not used yet is expanded before an inner shell sees the text; else it stays there.</param>
+    private sealed class Reader(string[] lines, bool others, bool outside)
     {
         public SortedDictionary<int, OpaqueFinding> Found { get; } = [];
 
@@ -104,9 +120,27 @@ public static partial class OpaqueScan
         // The commands that printed something decoded, for the $( ... ) each stands in.
         private readonly HashSet<Part> _printed = [];
 
+        // The variable of the PowerShell assignment being read, which takes what the end of its pipe gives out.
+        private string? _taker;
+
         private string Key(string name) => _powershell ? name.ToLowerInvariant() : name;
 
         private Regex Variable() => _powershell ? PowerShellVariable() : ShellVariable();
+
+        // The variables this shell expands in the word. One whose $ is only a character is passed over, and what stands in its braces read.
+        private IEnumerable<Match> Expansions(Word word)
+        {
+            var pattern = Variable();
+            for (var variable = pattern.Match(word.Text); variable.Success;)
+            {
+                var literal = word.Literals.Contains(variable.Index);
+                if (!literal)
+                {
+                    yield return variable;
+                }
+                variable = pattern.Match(word.Text, variable.Index + (literal ? 1 : variable.Length));
+            }
+        }
 
         // A word that is a variable and nothing else.
         private bool IsVariable(string text) => Variable().Match(text) is { Success: true, Index: 0 } whole && whole.Length == text.Length;
@@ -114,8 +148,8 @@ public static partial class OpaqueScan
         // Reads the commands in order and says whether the script prints something decoded.
         public bool Script(List<Part> parts, bool powershell, int depth)
         {
-            var outer = _powershell;
-            _powershell = powershell;
+            var (outer, taker) = (_powershell, _taker);
+            (_powershell, _taker) = (powershell, null);
             var prints = false;
             // Whether what flows down the current pipe is decoded.
             var flow = false;
@@ -143,19 +177,32 @@ public static partial class OpaqueScan
                         groups.Push((input, false));
                     }
                 }
+                // $x = & f is two parts: the second is what the = takes.
+                if (!TakesOutput(part) && !(part.Called && i > 0 && parts[i - 1].Words is [.., var before] && before.Text.EndsWith('=')))
+                {
+                    _taker = null;
+                }
                 flow = Command(command, input, powershell, depth, out var printed);
                 if (printed)
                 {
                     _printed.Add(part);
                     // What the next command takes is not the script's output, and a group's is given out by its }.
-                    prints |= groups.Count == 0 && !(i + 1 < parts.Count && TakesOutput(parts[i + 1]));
+                    var last = !(i + 1 < parts.Count && TakesOutput(parts[i + 1]));
+                    if (last && _taker is { } variable)
+                    {
+                        Set(variable, decoded: true, null);
+                    }
+                    else
+                    {
+                        prints |= groups.Count == 0 && last;
+                    }
                 }
                 if (flow && groups.TryPop(out var top))
                 {
                     groups.Push((top.Input, true));
                 }
             }
-            _powershell = outer;
+            (_powershell, _taker) = (outer, taker);
             return prints;
         }
 
@@ -225,6 +272,7 @@ public static partial class OpaqueScan
         private bool Command(Part part, bool input, bool powershell, int depth, out bool prints)
         {
             prints = false;
+            part.Words.ForEach(SetEmpty);
             var words = new List<Word>();
             var writes = new List<string>();
             var reads = new List<Word>();
@@ -250,7 +298,7 @@ public static partial class OpaqueScan
                 }
             }
             var filed = WriteMethods(words);
-            if (Assign(part, words, powershell, out var assigned, out var into))
+            if (Assign(part, words, powershell, out var assigned))
             {
                 // In PowerShell $x = $s | iex still pipes what the first command holds.
                 return powershell && assigned;
@@ -330,14 +378,10 @@ public static partial class OpaqueScan
             if (output)
             {
                 Mark(writes);
-                if (into is not null)
-                {
-                    Set(into, decoded: true, null);
-                }
             }
             // What went into a file does not go down the pipe.
             filed |= writes.Count > 0 && program != "tee";
-            prints = !filed && into is null && !Reducers.Contains(program.ToLowerInvariant()) && (output || words.Any(IsDecoded));
+            prints = !filed && !Reducers.Contains(program.ToLowerInvariant()) && (output || words.Any(IsDecoded));
             return output && !filed;
         }
 
@@ -690,15 +734,15 @@ public static partial class OpaqueScan
                 {
                     text.Append(' ');
                 }
-                // The shell being read expands its variables, by its own names, before the inner one sees the text. A name this script
-                // has not used yet, and one the shell leaves alone ('$x'), stays for the inner shell.
+                // The shell being read expands its variables, by its own names, before the inner one sees the text. One it leaves alone
+                // ('$x') stays for the inner shell, and so does a name this script has not used yet unless it is read as set outside.
                 var at = 0;
-                foreach (Match variable in Variable().Matches(word.Text))
+                foreach (var variable in Expansions(word))
                 {
-                    if (!word.Literals.Contains(variable.Index) && _variables.TryGetValue(Key(variable.Groups["name"].Value), out var held))
+                    if ((Value(word, variable, marks: true) ?? (outside ? Known(variable).Value : null)) is { } value)
                     {
                         Append(word.Text[at..variable.Index], at, moves: true);
-                        Append(held.Decoded ? $"{DecodedMark}{held.Name}{MarkEnd}" : held.Value, variable.Index, moves: false);
+                        Append(value, variable.Index, moves: false);
                         at = variable.Index + variable.Length;
                     }
                 }
@@ -718,12 +762,10 @@ public static partial class OpaqueScan
             return cut;
         }
 
-        // Takes the assignments a command starts with; true when the command is nothing else. <into> is the variable that takes what the
-        // command left in <words> gives out.
-        private bool Assign(Part part, List<Word> words, bool powershell, out bool decoded, out string? into)
+        // Takes the assignments a command starts with; true when the command is nothing else.
+        private bool Assign(Part part, List<Word> words, bool powershell, out bool decoded)
         {
             decoded = false;
-            into = null;
             if (powershell)
             {
                 // [string] $s is [string]$s: what stands before the variable is read with it, and only a cast matches there.
@@ -753,16 +795,16 @@ public static partial class OpaqueScan
                 // +=, a member and an index add to what the variable holds; they do not replace it.
                 var append = assignment.Groups["op"].Value != "=" || target.Groups["member"].Length > 0;
                 Set(target.Groups["name"].Value, decoded, values is [{ Subs.Count: 0 } only] ? Expand(only) : null, append);
-                // $x = iex $y, $x = bash $f, $x = & $f and $x = [scriptblock]::Create($s) still run: leave what follows the = to be read.
+                _taker = target.Groups["name"].Value;
+                // $x = iex $y, $x = bash $f, $x = & $f, $x = base64 -d $f and $x = [scriptblock]::Create($s) still run: leave what follows the = to be read.
                 if (values.Count > 0 && (part.Called
                     || MergeGuard.Name(values[0].Text).ToLowerInvariant() is var program && (program is "iex" or "invoke-expression" or "pwsh" or "powershell" or "cmd" or "wsl"
-                        || MergeGuard.Shells.Contains(program) || Interpreters.Contains(program))
+                        || MergeGuard.Shells.Contains(program) || Interpreters.Contains(program) || Decoder(program, values[1..]) is not null)
                     || values[0].Code.Contains("scriptblock]::Create", StringComparison.OrdinalIgnoreCase)
                     || values[0].Code.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)))
                 {
                     words.Clear();
                     words.AddRange(values);
-                    into = target.Groups["name"].Value;
                     return false;
                 }
                 return true;
@@ -801,20 +843,64 @@ public static partial class OpaqueScan
             _variables[Key(variable)] = new(name, append || value is null ? Unknown(name) : value, decoded || append && before is { Decoded: true });
         }
 
-        // The word as this shell expands it. A $ that is only a character stays one, for the shell that reads the text next.
-        private string Expand(Word word) => Variable().Replace(word.Text, m =>
+        // ${s:=other} gives s the other where s is empty.
+        private void SetEmpty(Word word)
         {
-            if (word.Literals.Contains(m.Index))
+            foreach (var variable in Expansions(word).Where(v => v.Groups["op"].Value.EndsWith('=')))
             {
-                return m.Value;
+                var held = Known(variable);
+                if (MayBeEmpty(held))
+                {
+                    _variables[Key(held.Name)] = held with { Value = Value(word, variable, marks: false) ?? held.Value, Decoded = held.Decoded || IsDecoded(word) };
+                }
             }
-            var name = m.Groups["name"].Value;
+        }
+
+        private static bool MayBeEmpty(Held held) => Marked().Replace(held.Value, "").Length == 0;
+
+        // What is known of the variable; one the script has not used yet is from here on.
+        private Held Known(Match variable)
+        {
+            var name = variable.Groups["name"].Value;
             if (!_variables.TryGetValue(Key(name), out var held))
             {
                 _variables[Key(name)] = held = new(name, Unknown(name), Decoded: false);
             }
-            return held.Value;
-        });
+            return held;
+        }
+
+        // The word as this shell expands it. A $ that is only a character stays one, for the shell that reads the text next.
+        private string Expand(Word word, bool marks = false)
+        {
+            var text = new StringBuilder();
+            var at = 0;
+            foreach (var variable in Expansions(word))
+            {
+                Known(variable);
+                text.Append(word.Text, at, variable.Index - at).Append(Value(word, variable, marks));
+                at = variable.Index + variable.Length;
+            }
+            return text.Append(word.Text, at, word.Text.Length - at).ToString();
+        }
+
+        // What a variable of the word expands to: what it holds, or the other of ${s:-other} and ${s:+other}. Null for one the script has not
+        // used and that no other stands in for. With <marks>, decoded text is a mark, for the shell that reads the text next; of an other only
+        // the part that is decoded, so in "${s:-date; $x}" that shell still sees the ; before it.
+        private string? Value(Word word, Match variable, bool marks)
+        {
+            var name = variable.Groups["name"].Value;
+            var held = _variables.GetValueOrDefault(Key(name));
+            var other = Cut(word, variable.Groups["other"].Index, variable.Groups["other"].Length);
+            var instead = variable.Groups["op"].Value switch
+            {
+                [.., '+'] => held is not null,
+                [.., '-' or '='] => others && other.Text.Length > 0 && (held is null || MayBeEmpty(held)),
+                _ => false,
+            };
+            return instead ? Expand(other, marks)
+                : marks && held is { Decoded: true } ? $"{DecodedMark}{held.Name}{MarkEnd}"
+                : held?.Value;
+        }
 
         private string Path(Word word)
         {
@@ -837,7 +923,7 @@ public static partial class OpaqueScan
         private bool IsDecoded(Word word) =>
             word.Code.Contains("::FromBase64String", StringComparison.OrdinalIgnoreCase)
             || Marked().Matches(word.Text).Any(m => m.Value[0] == DecodedMark)
-            || Variable().Matches(word.Text).Any(m => _variables.TryGetValue(Key(m.Groups["name"].Value), out var held) && held.Decoded)
+            || (_powershell ? PowerShellVariable() : ShellName()).Matches(word.Text).Any(m => _variables.TryGetValue(Key(m.Groups["name"].Value), out var held) && held.Decoded)
             || word.Subs.Any(sub => sub.Any(Yields) && !Reduces(sub[^1]));
 
         private static bool Reduces(Part part) =>
