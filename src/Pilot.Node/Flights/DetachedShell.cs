@@ -270,6 +270,9 @@ public sealed class DetachedShell : IDisposable
     /// </summary>
     internal static bool TerminateJob(string jobId, string logPath, int? pid = null) => DetachedProcess.TryEndGroup(JobName(jobId, logPath), pid);
 
+    /// <summary>A job's group by the name <see cref="TerminateJob"/> ends it by: its members and the CPU time it has used.</summary>
+    internal static DetachedGroupMembers ReadGroup(string jobId, string logPath, int? pid = null) => DetachedProcess.ReadGroup(JobName(jobId, logPath), pid);
+
     private static DetachedProcess StartWindows(string outer, string cwd, string jobId, string logPath, JobPriority priority)
     {
         string[] args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", outer];

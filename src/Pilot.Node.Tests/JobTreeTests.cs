@@ -11,35 +11,87 @@ public sealed class JobTreeTests
 {
     private static readonly DateTimeOffset Began = new(2026, 10, 27, 9, 0, 0, TimeSpan.Zero);
 
-    /// <summary>A process table a test edits: who exists, whose child each is, when each started.</summary>
-    private sealed class FakeTable : IProcessTable
+    /// <summary>
+    /// A process table a test edits: who exists, whose child each is, when each started, what it holds and whether it is frozen.
+    /// Locked, as a runner's watch reads it on its own task while a test adds to it.
+    /// </summary>
+    internal sealed class FakeTable : IProcessTable
     {
+        private readonly Lock _gate = new();
+
         public List<ProcessEntry> Entries { get; } = [];
         public Dictionary<int, DateTimeOffset> Starts { get; } = [];
+        public Dictionary<int, long> Memory { get; } = [];
         public List<int> Killed { get; } = [];
+        public HashSet<int> Suspended { get; } = [];
 
         public void Add(int pid, int parent, string name, DateTimeOffset? start = null)
         {
-            Entries.Add(new ProcessEntry(pid, parent, name));
-            Starts[pid] = start ?? Began;
+            lock (_gate)
+            {
+                Entries.Add(new ProcessEntry(pid, parent, name));
+                Starts[pid] = start ?? Began;
+            }
         }
 
         public void Remove(int pid)
         {
-            Entries.RemoveAll(e => e.Pid == pid);
-            Starts.Remove(pid);
+            lock (_gate)
+            {
+                Entries.RemoveAll(e => e.Pid == pid);
+                Starts.Remove(pid);
+            }
         }
 
         /// <summary>The parent of a process that outlived its parent is the init process.</summary>
         public void Orphan(int pid)
         {
-            var at = Entries.FindIndex(e => e.Pid == pid);
-            Entries[at] = Entries[at] with { ParentPid = 1 };
+            lock (_gate)
+            {
+                var at = Entries.FindIndex(e => e.Pid == pid);
+                Entries[at] = Entries[at] with { ParentPid = 1 };
+            }
         }
 
-        public IReadOnlyList<ProcessEntry> Snapshot() => [.. Entries];
+        public IReadOnlyList<ProcessEntry> Snapshot()
+        {
+            lock (_gate)
+            {
+                return [.. Entries];
+            }
+        }
 
-        public DateTimeOffset? StartOf(int pid) => Starts.TryGetValue(pid, out var start) ? start : null;
+        public DateTimeOffset? StartOf(int pid)
+        {
+            lock (_gate)
+            {
+                return Starts.TryGetValue(pid, out var start) ? start : null;
+            }
+        }
+
+        public long? MemoryOf(int pid)
+        {
+            lock (_gate)
+            {
+                return Memory.TryGetValue(pid, out var bytes) ? bytes : null;
+            }
+        }
+
+        public bool Suspend(int pid)
+        {
+            lock (_gate)
+            {
+                return Suspended.Add(pid);
+            }
+        }
+
+        public bool Resume(int pid)
+        {
+            lock (_gate)
+            {
+                return Suspended.Remove(pid);
+            }
+        }
 
         public void Kill(int pid)
         {

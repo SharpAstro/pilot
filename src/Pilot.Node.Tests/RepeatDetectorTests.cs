@@ -110,6 +110,25 @@ public sealed class RepeatDetectorTests
     }
 
     [Theory]
+    [InlineData(JobRunner.NothingWaitsOutcome, "dismissed", 0)]
+    [InlineData("dismissed", JobRunner.NothingWaitsOutcome, 0)]
+    [InlineData("dismissed", null, 1)]
+    public void AJobIdlePairRaisesNoTaskWhenEitherCardClosedBecauseNothingWaited(string first, string? second, int tasks)
+    {
+        _state.RaiseCard(CardBin.ForYou, JobRunner.IdleKind, "job/j1", "idle for 15m");
+        _state.CloseCardsAbout("job/j1", first, JobRunner.IdleKind);
+        _time.Advance(TimeSpan.FromMinutes(20));
+        _state.RaiseCard(CardBin.ForYou, JobRunner.IdleKind, "job/j1", "idle for 35m");
+        if (second is not null)
+        {
+            _state.CloseCardsAbout("job/j1", second, JobRunner.IdleKind);
+        }
+
+        _state.Cards(openOnly: false).Count(c => c.Kind == JobRunner.IdleKind).ShouldBe(2);
+        _detector.Look().Count.ShouldBe(tasks);
+    }
+
+    [Theory]
     [InlineData(StraySweep.StillRunningOutcome + "a live session owns it now", false)]
     [InlineData("the process is gone", true)]
     public void AStrayProcessPairRaisesATaskOnlyWhenTheFirstCardClosedGone(string outcome, bool task)

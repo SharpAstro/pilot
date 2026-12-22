@@ -7,6 +7,8 @@ using Node.Lib.Processes;
 using Pilot.Contracts;
 using Pilot.Node.Sessions;
 
+using DetachedGroupMembers = global::Node.Lib.Processes.DetachedGroupMembers;
+
 namespace Pilot.Node.Flights;
 
 /// <summary>
@@ -99,6 +101,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     /// <summary>The For-you card for a running job that has used next to no CPU while others queue behind it.</summary>
     public const string IdleKind = "job-idle";
+
+    /// <summary>The outcome of a job-idle card the node closed because the queue emptied; <see cref="RepeatDetector"/> does not count such a card.</summary>
+    public const string NothingWaitsOutcome = "nothing waits behind it now";
 
     /// <summary>The Ring card for a queued benchmark that has waited past <see cref="BenchQuietWait"/> for a quiet CPU or for a running kept job.</summary>
     public const string BenchBusyKind = "job-bench-busy";
@@ -288,8 +293,15 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>The CPU time over <see cref="IdleWindow"/> below which a job counts as near-idle.</summary>
     public TimeSpan IdleCpu { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>The CPU time a running job's process tree has used in all, or null when it cannot be read.</summary>
+    /// <summary>
+    /// The CPU time a running job's process tree has used in all, or null when it cannot be read. Null reads it as
+    /// <see cref="ProcessTreeCpu"/> does: from the job's group (<see cref="IJobLauncher.ReadGroup"/>), else by the walk of
+    /// <see cref="CpuTable"/>; a test puts its own.
+    /// </summary>
     public Func<string, TimeSpan?>? JobCpu { get; init; }
+
+    /// <summary>The process table the CPU walk reads where a job has no group reading; null reads the OS's. A test puts its own.</summary>
+    public Func<List<SystemProcess>, bool>? CpuTable { get; init; }
 
     /// <summary>The machine's CPU use now in percent, or null when it is not sampled: a check's saturation is counted from it. A test puts its own.</summary>
     public Func<double?>? MachineCpu { get; init; }
@@ -320,12 +332,16 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     // The running jobs' processes, by pid and start time: the node follows a job by its files, and holds no pipe of it.
     private readonly ConcurrentDictionary<string, JobProcess> _running = new(StringComparer.Ordinal);
+    // One idle stretch of a running job: when it began, the CPU read then and last, whether it raised a card, and whether the node
+    // closed that card because nothing waited. A new stretch (CPU used, progress moved, a pause) is a new mark with both clear.
+    private readonly record struct IdleMark(DateTimeOffset At, TimeSpan Cpu, TimeSpan Last, bool Raised = false, bool NothingWaited = false);
+
     // Where each running job's idle window began and the CPU it had used then. The dispatcher's alone.
-    private readonly Dictionary<string, (DateTimeOffset At, TimeSpan Cpu, TimeSpan Last)> _cpuMarks = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IdleMark> _cpuMarks = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ProcessTreeCpu.Tally> _cpuTallies = new(StringComparer.Ordinal);
     // What each running job's tree has held; made once, from the process table the runner was given.
     private JobTree? _tree;
-    private JobTree Tree => LazyInitializer.EnsureInitialized(ref _tree, () => new JobTree(ProcessTable));
+    private JobTree Tree => LazyInitializer.EnsureInitialized(ref _tree, () => new JobTree(ProcessTable, GroupMembersOf));
     // Wakes a watch that is between two looks, so a cancel is seen at once and not a look later.
     private readonly ConcurrentDictionary<string, TaskCompletionSource> _nudges = new(StringComparer.Ordinal);
     // Every job this node handed over, so a recovery knows which ones a previous node left behind.
@@ -2305,10 +2321,22 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         _queue.AddRange(others);
     }
 
+    // The group members the tree of a job is read with: its group's, found by the row's log path; null where there is no reading.
+    private IReadOnlyList<int>? GroupMembersOf(string id) =>
+        state.Jobs().FirstOrDefault(j => j.Id == id) is { } job ? MembersOf(Launcher.ReadGroup(id, job.LogPath, job.Pid)) : null;
+
+    private static IReadOnlyList<int>? MembersOf(DetachedGroupMembers? group) => group is { Found: true } ? group.ProcessIds : null;
+
+    // One look at the CPU a job's tree has used, for a caller's own tally (the dispatcher's and each watch's are apart).
+    private TimeSpan? CpuOf(JobRow job, int pid, ProcessTreeCpu.Tally tally) =>
+        ProcessTreeCpu.Of(pid, tally, () => Launcher.ReadGroup(job.Id, job.LogPath, pid), CpuTable);
+
     /// <summary>
     /// A running job that has used next to no CPU for <see cref="IdleWindow"/> while others queue behind it raises one
-    /// For-you card, closed when the job ends or the queue empties. The heuristic in <see cref="SleepOnly"/> misses some
-    /// sleeps (a script that polls), and this is what is left to catch them.
+    /// For-you card, closed when the job ends or the queue empties; a card closed because the queue emptied is not raised again
+    /// in the same idle stretch (#2093). The heuristic in <see cref="SleepOnly"/> misses some
+    /// sleeps (a script that polls), and this catches only those whose CPU stays under <see cref="IdleCpu"/> in the window:
+    /// a group reading counts every ended poll's CPU too, so a script that polls by starting a program can pass the bar.
     /// </summary>
     private void CheckIdle()
     {
@@ -2351,7 +2379,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 {
                     _cpuTallies[jobId] = tally = new ProcessTreeCpu.Tally();
                 }
-                return ProcessTreeCpu.Of(p.Pid, tally);
+                return state.Jobs().FirstOrDefault(j => j.Id == jobId) is { } row ? CpuOf(row, p.Pid, tally) : null;
             });
             if (read(id) is not { } cpu)
             {
@@ -2362,33 +2390,43 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             if (!_cpuMarks.TryGetValue(id, out var mark) || cpu < mark.Last || cpu - mark.Cpu >= IdleCpu)
             {
                 // It has worked since the window began: the window starts again.
-                _cpuMarks[id] = (now, cpu, cpu);
+                _cpuMarks[id] = new IdleMark(now, cpu, cpu);
                 state.CloseCardsAbout(subject, "the job used CPU again", IdleKind);
             }
             else if (progress is { MovedAt: { } moved } && moved > mark.At)
             {
                 // #262: the job reported progress since the window began (a GPU run reads near idle): it works, so the window starts again.
-                _cpuMarks[id] = (now, cpu, cpu);
+                _cpuMarks[id] = new IdleMark(now, cpu, cpu);
                 state.CloseCardsAbout(subject, "the job reported progress", IdleKind);
             }
             else if (Remember(id, mark, cpu) && _queue.Count == 0)
             {
-                state.CloseCardsAbout(subject, "nothing waits behind it now", IdleKind);
+                state.CloseCardsAbout(subject, NothingWaitsOutcome, IdleKind);
+                if (mark.Raised)
+                {
+                    _cpuMarks[id] = _cpuMarks[id] with { NothingWaited = true };
+                }
             }
-            else if (now - mark.At >= IdleWindow && state.Jobs().FirstOrDefault(j => j.Id == id) is { } job)
+            else if (!mark.NothingWaited && now - mark.At >= IdleWindow && state.Jobs().FirstOrDefault(j => j.Id == id) is { } job)
             {
                 var waiting = string.Join(", ", _queue.Select(q => $"{q.Id} ({q.OwnerName ?? q.Owner ?? "the node"})"));
                 // #1920: the title carries the idle time, so it differs at every look; the dismissal is keyed by the job instead (a key
                 // with the window's start, mark.At, would ring again after a restart, since the mark is in memory only). Another job
-                // has another subject and so its own card. A card the node closed itself is no dismissal and still comes back.
+                // has another subject and so its own card. A card the node closed because nothing waited is no dismissal, but it is not
+                // raised again for this stretch (#2093); the next stretch has a card of its own.
                 // This card is raised For you, never to the ring, so Investigator.Holds never holds it and Investigator.QuietCard never
                 // closes one: an investigator's quiet outcome on a job-idle card cannot happen today. If job-idle ever goes to the ring,
                 // widen NodeState.IsInvestigatorsSettling to job subjects.
-                state.RaiseCard(CardBin.ForYou, IdleKind, subject, $"job {id} holds the slot but has used next to no CPU for {Took(now - mark.At)}",
+                var raised = state.RaiseCard(CardBin.ForYou, IdleKind, subject, $"job {id} holds the slot but has used next to no CPU for {Took(now - mark.At)}",
                     $"`{job.Command}` is run by {job.OwnerName ?? job.Owner ?? "the node"}; {_queue.Count} wait behind it: {waiting}. {LastReading(progress, now)} It may only be waiting on something; the owner can wait with `pilot leg wait` instead.",
                     [new CardChoice { Label = "Cancel the job", Verb = Verbs.CancelJob, Target = subject }],
                     summary: $"Job {id} holds the machine's slot and does almost nothing while {_queue.Count} wait behind it: cancel it if it is only waiting.",
                     cause: subject);
+                // A dismissed job's raise returns the closed card: that stretch raised none.
+                if (raised.State == CardState.Open)
+                {
+                    _cpuMarks[id] = _cpuMarks[id] with { Raised = true };
+                }
             }
         }
     }
@@ -2400,7 +2438,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             : "The job reported no progress.";
 
     /// <summary>Notes the latest reading beside the window's mark, so a later one that is lower shows a process ended. Always true.</summary>
-    private bool Remember(string id, (DateTimeOffset At, TimeSpan Cpu, TimeSpan Last) mark, TimeSpan cpu)
+    private bool Remember(string id, IdleMark mark, TimeSpan cpu)
     {
         _cpuMarks[id] = mark with { Last = cpu };
         return true;
@@ -3629,7 +3667,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                     if (time.GetUtcNow() >= nextTree)
                     {
                         nextTree = time.GetUtcNow() + TreeEvery;
-                        var reading = Tree.Read(job.Id, process);
+                        // One read of the job's group serves this look's tree and its CPU.
+                        var group = Launcher.ReadGroup(job.Id, job.LogPath, process.Pid);
+                        var reading = Tree.Read(job.Id, process, MembersOf(group));
                         ReleaseIfPastBuild(job, reading);
                         // Nothing readable is not a sample of zero.
                         if (HeldBy(reading.Tree) is > 0 and var held)
@@ -3640,9 +3680,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                         // A wake before the sleep clock's own tick: the span slept is counted first, right before the look reads the row's
                         // SleptFor, so the CPU average is taken over awake time only (#1889).
                         Sleep?.Observe();
-                        // One read of the OS's process table for the CPU, no handle per process, at the look the memory is sampled at.
+                        // The CPU at the look the memory is sampled at: the job's group, else one read of the OS's process table.
                         var lookAt = time.GetUtcNow();
-                        var lookCpu = JobCpu is { } hook ? hook(job.Id) : ProcessTreeCpu.Of(process.Pid, coresTally);
+                        var lookCpu = JobCpu is { } hook ? hook(job.Id) : ProcessTreeCpu.Of(process.Pid, coresTally, () => group, CpuTable);
                         var watched = state.Jobs().FirstOrDefault(j => j.Id == job.Id);
                         var pausedTotal = watched is null ? TimeSpan.Zero : watched.PausedFor + watched.SleptFor + (watched.PausedAt is { } pausedSince ? lookAt - pausedSince : TimeSpan.Zero);
                         cores.Look(lookAt, lookCpu, pausedTotal);
