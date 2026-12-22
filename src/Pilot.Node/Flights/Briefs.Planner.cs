@@ -127,6 +127,8 @@ public static partial class Briefs
                 var files = overlap.Files is { Length: > 0 } shared ? $"; both change {string.Join(", ", shared)}" : "";
                 text.AppendLine(overlap.Answer switch
                 {
+                    OverlapAnswer.Separate when overlap.AnsweredByNode == OverlapRow.AnsweredByNodeDismissed =>
+                        $"- {at} ({overlap.Why}{files}): the controller dismissed the card without choosing, so {flight.Code} is planned in parallel with it. If it still depends on {overlap.Other}'s work, connect it: `{run} flight connect {flight.Code} {overlap.Other}`.",
                     OverlapAnswer.Separate => $"- {at} ({overlap.Why}{files}): the controller chose to plan {flight.Code} in parallel with it. If it still depends on {overlap.Other}'s work, connect it: `{run} flight connect {flight.Code} {overlap.Other}`.",
                     OverlapAnswer.Connect when overlap.AnsweredByNode == OverlapRow.AnsweredByNodeLanded =>
                         $"- {at} ({overlap.Why}{files}): {overlap.Other} had landed when the overlap was found, so the node closed it itself: there is nothing to wait for and {flight.Code} is not held. " +

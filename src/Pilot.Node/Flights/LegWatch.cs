@@ -1955,6 +1955,11 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             {
                 continue;
             }
+            // #2083: a dismissed ask is the sweep's to answer: no word to its idle planner, no fresh one and no stall ring meanwhile.
+            if (LegCommander.DismissedAsk(flight, cards) is not null)
+            {
+                continue;
+            }
             var planner = sessions.Where(s => s.Role == SessionRole.Planner && s.Flight == flight.Code).MaxBy(s => s.StartedAt);
             // #1929: a planner that reported blocked is asking the person; nothing replaces, tells or rings it while the question stands.
             if (LookAtPlannerQuestion(flight, planner, sessions, now))

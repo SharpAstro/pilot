@@ -12,7 +12,7 @@ public enum AdmissionPhase
     /// <summary>Its plane is ready and nothing waits for it but admission: it wants to start.</summary>
     Ready,
 
-    /// <summary>A leg flies (its worker Idle included), its planner has not said its plan, a fixer works, or a start of it is out. A session whose step is over (a done leg's worker, a validator, a planner past its plan) does not make it Flying (#1521): see <see cref="AdmissionPhases"/>.</summary>
+    /// <summary>A leg flies (its worker Idle included), its planner has not said its plan, a fixer works, or a start of it is out. A session whose step is over (a done leg's worker, a validator, a planner past its plan) does not make it Flying (#1521), nor does a planner that waits on an open overlap card (#2083): see <see cref="AdmissionPhases"/>.</summary>
     Flying,
 
     /// <summary>Its PR is under review: its reviewer is reviewing, or its start is out. A reviewer past its verdict does not (#1521).</summary>
@@ -97,7 +97,10 @@ public sealed record FleetFlight(string Node, string Code, string Repo, Admissio
     /// <summary>Whether it holds its repo when that differs from its phase (a held flight whose plane is up).</summary>
     public bool? Holds { get; init; }
 
-    /// <summary>A leg flying, a PR in review or being fixed holds the repo; a PR only waiting on CI or the merge queue does not, and neither does a flight whose only live sessions belong to steps that are over (#1521).</summary>
+    /// <summary>It holds its repo only by its planner (no flying leg, reviewer or fixer), so a wait behind it says that and not that a leg flies (#2083).</summary>
+    public bool ByPlannerOnly { get; init; }
+
+    /// <summary>A leg flying, a planner planning, a PR in review or being fixed holds the repo; a PR only waiting on CI or the merge queue does not, and neither does a flight whose only live sessions belong to steps that are over (#1521) or whose planner waits on an open overlap card (#2083).</summary>
     public bool HoldsRepo => Holds ?? Phase is AdmissionPhase.Flying or AdmissionPhase.InReview or AdmissionPhase.Fixing;
 
     internal string Key => Admission.KeyOf(Node, Code);
@@ -309,7 +312,7 @@ public static class Admission
 
     private static string HoldsBecause(FleetFlight flight) => flight.Phase switch
     {
-        AdmissionPhase.Flying => "a leg is flying",
+        AdmissionPhase.Flying => flight.ByPlannerOnly ? "its planner is planning" : "a leg is flying",
         AdmissionPhase.InReview => "its PR is in review",
         AdmissionPhase.Fixing => "its PR is being fixed",
         _ => "its plane is up",

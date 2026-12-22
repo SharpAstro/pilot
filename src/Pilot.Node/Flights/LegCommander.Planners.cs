@@ -202,7 +202,10 @@ public sealed partial class LegCommander
         }
         // The Opus cap and the repo mode: queued on the flight, and the sweep starts it once admitted.
         var plannerModel = Models.Model(RoleModels.Planner);
-        if (AdmissionWaits(AdmissionRole.Planner, plannerModel, flight, null, replacing ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { planner } : null))
+        // The flight's own planner is left out of every ask, not only a replacing one: the one-planner guard above has refused a live one, so
+        // a row still listed here is one the node stopped. Counted, a queued planner's next ask would read it as this flight holding its repo
+        // (#2083), and FirstHolderGate would let the older flight in beside the flying leg.
+        if (AdmissionWaits(AdmissionRole.Planner, plannerModel, flight, null, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { planner }))
         {
             _plannersWaiting[flight.Code] = true;
             return;
