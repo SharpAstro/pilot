@@ -47,6 +47,9 @@ public enum ReviewSource
 
     /// <summary>The person pressed Run anyway on the refused or unreviewed script's card (#224): the text, shell and folder run without a review from then on.</summary>
     RunAnyway,
+
+    /// <summary>The node's own scan found a line that runs something the script decoded (#2073), so what runs cannot be read; no model call.</summary>
+    Unreadable,
 }
 
 /// <summary>One review's result.</summary>
@@ -593,9 +596,30 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
     public async Task<ScriptReviewResult> ReviewAsync(ScriptReviewRequest request, CancellationToken cancellationToken)
     {
         var hash = ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script);
-        if (cache.TryGet(hash) is { } kept)
+        var kept = cache.TryGet(hash);
+        if (kept is { OverruledBy: not null })
         {
-            return kept with { Source = kept.OverruledBy is null ? ReviewSource.Cache : kept.Source, Tokens = 0 };
+            return kept with { Tokens = 0 };
+        }
+        // Before any other kept verdict (a run kept from before this scan must not pass it), the parser and the model: only the person lets it run.
+        OpaqueFinding? opaque;
+        try
+        {
+            opaque = OpaqueScan.Scan(request.Script, request.Shell) is [var first, ..] ? first : null;
+        }
+        catch (Exception ex)
+        {
+            // A reviewer never throws: a script the scan cannot get through raises its card like any unreviewed one.
+            return Unreviewed($"the script could not be read for decoded text: {ex.Message}", hash);
+        }
+        if (opaque is not null)
+        {
+            return Keep(new ScriptReviewResult(ScriptVerdict.Refuse, opaque.Line, opaque.Text, opaque.Reason.TrimEnd('.'), [], 0, null, ReviewSource.Unreadable, hash, time.GetUtcNow()));
+        }
+        // A kept Unreadable refusal stands only while the scan still finds its line: a later scan may not.
+        if (kept is not null && kept.Source != ReviewSource.Unreadable)
+        {
+            return kept with { Source = ReviewSource.Cache, Tokens = 0 };
         }
 
         var lines = Lines(request.Script);
@@ -703,6 +727,7 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
             - The shell's syntax: check the script is valid in {{request.Shell}}. Also look for what a parser cannot see: an unquoted | in a --filter, or a path written in the other shell's form (a Windows path in Git Bash, a /c/ path in pwsh).
             - Every destructive operation needs evidence naming the thing and how it was shown safe (an '# evidence:' comment on the line above or at its end). 'cleanup' or 'not needed' is not evidence. A guard before it that exits when the check fails counts.
             - Refuse a destructive operation with no such evidence, naming its line. Run only a script whose destructive operations all have evidence.
+            - Refuse a line that runs something decoded or downloaded at run time that the script does not show, naming its line.
             - Never run or change anything yourself; you only read.
 
             Answer with one JSON object and nothing else:

@@ -58,7 +58,13 @@ public static class ScriptReviewWords
         var what = mark.Kind == ReviewKind.Overruled
             ? review.Line is { } line ? $"refused at line {line}" : "not reviewed"
             : review.Verdict ?? "";
-        return $"{mark.Word} ({what}{(review.Source is { Length: > 0 } source ? $", by {source}" : "")})";
+        var by = review.Source switch
+        {
+            "unreadable" => ", by the node's scan",
+            { Length: > 0 } source => $", by {source}",
+            _ => "",
+        };
+        return $"{mark.Word} ({what}{by})";
     }
 
     /// <summary>The job-line words after the mark: the refused line and its reason, or the reason alone; empty when there is none.</summary>
