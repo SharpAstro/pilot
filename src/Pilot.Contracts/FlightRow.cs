@@ -1213,7 +1213,8 @@ public sealed record OverlapRow
 
     /// <summary>
     /// Set when the node answered the overlap itself and not the controller: <see cref="AnsweredByNodeConnected"/> (it connected the flight at a
-    /// leg's end) or <see cref="AnsweredByNodeLanded"/> (the other had landed, so there was nothing to wait for). Null for the controller's answer,
+    /// leg's end), <see cref="AnsweredByNodeLanded"/> (the other had landed, so there was nothing to wait for) or
+    /// <see cref="AnsweredByNodeDismissed"/> (the card was dismissed without a choice). Null for the controller's answer,
     /// which is what the planner's brief says of every row that has no mark.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -1224,6 +1225,9 @@ public sealed record OverlapRow
 
     /// <summary>The node answered connect itself because the other flight had landed: there was nothing to wait for.</summary>
     public const string AnsweredByNodeLanded = "landed";
+
+    /// <summary>The node answered plan in parallel itself because the controller dismissed the card of a planner's ask without choosing (#2083).</summary>
+    public const string AnsweredByNodeDismissed = "dismissed";
 
     /// <summary>When it was asked, then when it was answered.</summary>
     public required DateTimeOffset At { get; init; }

@@ -172,6 +172,7 @@ public sealed partial class LegCommander
             ? $" Fold takes {flight.Code}'s issue into {other.Code}."
             : $" {flight.Code} cannot be folded into it from here.");
         text.Append(" Its planner waits for your answer.");
+        text.Append(" Dismissing the card plans both in parallel.");
         // Last: the card's detail is cut at a few rows (its whole text on hover), and a long file list must not cut what the choices do.
         if (files.Length > 0)
         {
@@ -282,9 +283,67 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
+    /// The planner-asked pending row whose card a person dismissed (#2083): no overlap card about the flight is open, and the newest one
+    /// raised no earlier than the row is a person's dismissal. A missing open card alone is not enough: connect and fold close it, or run
+    /// off the lock, while the row is still pending. A leg-end row is never one. The sweep answers it and the planner ladder leaves it alone.
+    /// </summary>
+    internal static OverlapRow? DismissedAsk(FlightRow flight, IEnumerable<CardRow> cards)
+    {
+        if (flight.Overlaps.FirstOrDefault(o => o is { Answer: OverlapAnswer.Pending, AfterLeg: null }) is not { } row)
+        {
+            return null;
+        }
+        var subject = Verbs.FlightTarget(flight.Code);
+        var about = cards.Where(c => c.Kind == OverlapKind && c.Subject == subject).ToList();
+        return !about.Any(c => c.State == CardState.Open)
+            && about.Where(c => c.At >= row.At).MaxBy(c => c.At) is { } newest && NodeState.IsPersonsDismissal(newest)
+            ? row
+            : null;
+    }
+
+    /// <summary>
+    /// A dismissed planner-asked card is taken as plan in parallel (#2083): the row is answered, and the flight goes on as after
+    /// <c>separate</c>, its waiting planner stopped and a fresh one started through admission. One flight failing does not stop the others.
+    /// </summary>
+    internal async Task AnswerDismissedPendingAsync(CancellationToken cancellationToken)
+    {
+        await _one.WaitAsync(cancellationToken);
+        try
+        {
+            var cards = state.Cards();
+            foreach (var code in state.Flights().Where(f => f.State != FlightState.Landed).Select(f => f.Code).ToList())
+            {
+                // A call out (a connect, a fold) may be carrying an answer out: the next sweep looks again.
+                if (state.Flights().FirstOrDefault(f => f.Code == code) is not { State: not FlightState.Landed } flight
+                    || IsCallingAnything(code) || DismissedAsk(flight, cards) is not { } row)
+                {
+                    continue;
+                }
+                try
+                {
+                    var answered = row with { Answer = OverlapAnswer.Separate, At = time.GetUtcNow(), AnsweredByNode = OverlapRow.AnsweredByNodeDismissed };
+                    var now = flight with { Overlaps = [.. flight.Overlaps.Select(o => ReferenceEquals(o, row) ? answered : o)] };
+                    state.PutFlight(now);
+                    await Error.WriteLineAsync($"dismissed overlap: {code}'s card about {row.Other} was dismissed; answered plan in parallel by the node");
+                    await GoOnAfterParallelAnswerAsync(now, answered, $"{code} is planned in parallel with {row.Other}, as its overlap card was dismissed", cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    await Error.WriteLineAsync($"dismissed overlap: {code} could not go on after its card was dismissed: {ex.Message}");
+                }
+            }
+        }
+        finally
+        {
+            _one.Release();
+        }
+    }
+
+    /// <summary>
     /// After a parallel answer on <paramref name="answered"/>: a leg-end row goes on (<see cref="GoOnAfterLegEndAnswerAsync"/>), a
-    /// planner-asked row has its planner stopped and a fresh one started. A flight on the owner's hold (#771) keeps the planner it has:
-    /// none could be started in its place, and the planner look takes it up once the hold is released. Called under the lock.
+    /// planner-asked row has its planner stopped and a fresh one started. A flight on the owner's hold (#771) has it stopped too (a stop is
+    /// no start), and waits for the sweep to ask plan-flight once it is released, so the start goes through admission (#2083). Left idle, it
+    /// would hold its repo again from the answer on. Called under the lock.
     /// </summary>
     private async Task<string> GoOnAfterParallelAnswerAsync(FlightRow flight, OverlapRow answered, string told, CancellationToken cancellationToken)
     {
@@ -294,7 +353,9 @@ public sealed partial class LegCommander
         }
         if (IsOnHold(flight.Code))
         {
-            return $"{told.Split(';')[0]}; {flight.Code} is on hold, so its planner is left as it is and waits for the release";
+            await StopPlannerAsync(flight, cancellationToken);
+            _plannersWaiting[flight.Code] = true;
+            return $"{told.Split(';')[0]}; {flight.Code} is on hold, so its planner is stopped and a fresh one starts once it is released";
         }
         await StopPlannerAsync(flight, cancellationToken);
         StartPlanner(flight, replacing: true);

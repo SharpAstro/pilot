@@ -22,7 +22,7 @@ public sealed class OverlapCardTests
     /// <summary>The detail as the node writes it: the flights, what each choice does, then the files, so a long list is what gets cut.</summary>
     private static string Detail(string flights, string files, string fold) =>
         flights + " The planner says: both rework the detached shell. Connect holds PIL365 until PIL294 has landed. "
-        + $"Plan in parallel flies both; the second to land resolves the conflicts. {fold} Its planner waits for your answer. "
+        + $"Plan in parallel flies both; the second to land resolves the conflicts. {fold} Its planner waits for your answer. Dismissing the card plans both in parallel. "
         + $"Both change {files.Split(", ").Length} file{(files.Contains(',') ? "s" : "")}: {files}.";
 
     /// <summary>The files as the card's title names them: four, then how many more.</summary>

@@ -216,6 +216,8 @@ public sealed partial class LegCommander
         await AnswerMutualPendingAsync(cancellationToken);
         // A pending overlap whose other flight has landed has nothing to wait for: closed by the node, no card (PIL824).
         await AnswerLandedPendingAsync(cancellationToken);
+        // A planner-asked overlap card a person dismissed is taken as plan in parallel (#2083).
+        await AnswerDismissedPendingAsync(cancellationToken);
         // A planner whose plan is done is ended, so it frees its slot before the starts below ask for one.
         await EndPlannedPlannersAsync(cancellationToken);
         // #1616: a second live planner that slipped past the one-planner guard is ended, so it holds no planner place.
