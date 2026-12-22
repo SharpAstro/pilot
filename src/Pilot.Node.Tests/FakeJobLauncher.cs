@@ -1,5 +1,6 @@
 using Shouldly;
 using System.Collections.Concurrent;
+using Node.Lib.Processes;
 using Pilot.Node.Flights;
 
 namespace Pilot.Node.Tests;
@@ -31,6 +32,7 @@ public sealed class FakeJobLauncher(TimeProvider time) : IJobLauncher
     private readonly ConcurrentDictionary<int, FakeJob> _table = new();
     private readonly ConcurrentQueue<JobLaunch> _starts = new();
     private readonly ConcurrentQueue<string> _terminated = new();
+    private readonly ConcurrentDictionary<string, DetachedGroupMembers> _groups = new(StringComparer.Ordinal);
     private readonly List<(Func<string, bool> Matches, FakeScript Script)> _scripts = [];
     private readonly Lock _gate = new();
 
@@ -114,6 +116,21 @@ public sealed class FakeJobLauncher(TimeProvider time) : IJobLauncher
             job.Die();
         }
     }
+
+    /// <summary>What <see cref="ReadGroup"/> answers for <paramref name="jobId"/> from now on; null (the default) is no group to read.</summary>
+    public void Group(string jobId, DetachedGroupMembers? members)
+    {
+        if (members is null)
+        {
+            _groups.TryRemove(jobId, out _);
+        }
+        else
+        {
+            _groups[jobId] = members;
+        }
+    }
+
+    public DetachedGroupMembers? ReadGroup(string jobId, string logPath, int? pid) => _groups.GetValueOrDefault(jobId);
 
     public void DeleteScripts(string? script)
     {

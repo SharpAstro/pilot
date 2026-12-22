@@ -1,6 +1,7 @@
 using System.Diagnostics;
 
 using Pilot.Contracts;
+using DetachedGroupMembers = global::Node.Lib.Processes.DetachedGroupMembers;
 using LimitStatus = global::Node.Lib.Processes.LimitStatus;
 
 namespace Pilot.Node.Flights;
@@ -61,6 +62,13 @@ public interface IJobLauncher
     /// <summary>Ends a job's whole tree through the group Node.Lib made for it, found by name (a Windows job object, a Linux systemd scope), which finds a descendant whose parent already exited.</summary>
     void TerminateJob(string jobId, string logPath, int? pid = null);
 
+    /// <summary>
+    /// The members of a job's group and the CPU time the group has used in all, ended processes included, found by the name
+    /// <see cref="TerminateJob"/> ends it by; null when there is no group to read (this launcher or OS does not read one, or the
+    /// job's direct child has exited and the name went with it).
+    /// </summary>
+    DetachedGroupMembers? ReadGroup(string jobId, string logPath, int? pid) => null;
+
     /// <summary>Deletes a job's script and its wrapper once it has ended; a path of null, or files already gone, is nothing.</summary>
     void DeleteScripts(string? script);
 }
@@ -102,6 +110,11 @@ public sealed class RealJobLauncher : IJobLauncher
     public JobProcess Attach(int pid, DateTimeOffset startedAt) => new(pid, startedAt);
 
     public void TerminateJob(string jobId, string logPath, int? pid = null) => _ = DetachedShell.TerminateJob(jobId, logPath, pid);
+
+    // Windows only: on Linux Node.Lib's read runs systemctl and reads all of /proc, too dear for every running job every
+    // TreeEvery, and the parent ids that lose a job's tree are MSYS's.
+    public DetachedGroupMembers? ReadGroup(string jobId, string logPath, int? pid) =>
+        OperatingSystem.IsWindows() && DetachedShell.ReadGroup(jobId, logPath, pid) is var group && (group.Found || group.CpuTime is not null) ? group : null;
 
     public void DeleteScripts(string? script) => DetachedShell.DeleteScripts(script);
 

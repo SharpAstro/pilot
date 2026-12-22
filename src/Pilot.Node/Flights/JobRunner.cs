@@ -288,8 +288,15 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>The CPU time over <see cref="IdleWindow"/> below which a job counts as near-idle.</summary>
     public TimeSpan IdleCpu { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>The CPU time a running job's process tree has used in all, or null when it cannot be read.</summary>
+    /// <summary>
+    /// The CPU time a running job's process tree has used in all, or null when it cannot be read. Null reads it as
+    /// <see cref="ProcessTreeCpu"/> does: from the job's group (<see cref="IJobLauncher.ReadGroup"/>), else by the walk of
+    /// <see cref="CpuTable"/>; a test puts its own.
+    /// </summary>
     public Func<string, TimeSpan?>? JobCpu { get; init; }
+
+    /// <summary>The process table the CPU walk reads where a job has no group reading; null reads the OS's. A test puts its own.</summary>
+    public Func<List<SystemProcess>, bool>? CpuTable { get; init; }
 
     /// <summary>The machine's CPU use now in percent, or null when it is not sampled: a check's saturation is counted from it. A test puts its own.</summary>
     public Func<double?>? MachineCpu { get; init; }
@@ -2305,6 +2312,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         _queue.AddRange(others);
     }
 
+    // One look at the CPU a job's tree has used, for a caller's own tally (the dispatcher's and each watch's are apart).
+    private TimeSpan? CpuOf(JobRow job, int pid, ProcessTreeCpu.Tally tally) =>
+        ProcessTreeCpu.Of(pid, tally, () => Launcher.ReadGroup(job.Id, job.LogPath, pid), CpuTable);
+
     /// <summary>
     /// A running job that has used next to no CPU for <see cref="IdleWindow"/> while others queue behind it raises one
     /// For-you card, closed when the job ends or the queue empties. The heuristic in <see cref="SleepOnly"/> misses some
@@ -2351,7 +2362,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 {
                     _cpuTallies[jobId] = tally = new ProcessTreeCpu.Tally();
                 }
-                return ProcessTreeCpu.Of(p.Pid, tally);
+                return state.Jobs().FirstOrDefault(j => j.Id == jobId) is { } row ? CpuOf(row, p.Pid, tally) : null;
             });
             if (read(id) is not { } cpu)
             {
@@ -3640,9 +3651,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                         // A wake before the sleep clock's own tick: the span slept is counted first, right before the look reads the row's
                         // SleptFor, so the CPU average is taken over awake time only (#1889).
                         Sleep?.Observe();
-                        // One read of the OS's process table for the CPU, no handle per process, at the look the memory is sampled at.
+                        // The CPU at the look the memory is sampled at: the job's group, else one read of the OS's process table.
                         var lookAt = time.GetUtcNow();
-                        var lookCpu = JobCpu is { } hook ? hook(job.Id) : ProcessTreeCpu.Of(process.Pid, coresTally);
+                        var lookCpu = JobCpu is { } hook ? hook(job.Id) : CpuOf(job, process.Pid, coresTally);
                         var watched = state.Jobs().FirstOrDefault(j => j.Id == job.Id);
                         var pausedTotal = watched is null ? TimeSpan.Zero : watched.PausedFor + watched.SleptFor + (watched.PausedAt is { } pausedSince ? lookAt - pausedSince : TimeSpan.Zero);
                         cores.Look(lookAt, lookCpu, pausedTotal);
