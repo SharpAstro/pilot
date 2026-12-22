@@ -43,6 +43,9 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// <summary>The entry held under <paramref name="name"/> (compared without regard to case), or null.</summary>
     public HeldGrant? ByName(string name) => _file.Read().FirstOrDefault(e => Same(e.Name, name));
 
+    /// <summary>The paired entry of the node whose host is called <paramref name="host"/>, or whose whole announced name that is (<c>SE1 DESKTOP-…</c>), or null.</summary>
+    public HeldGrant? ByHost(string host) => _file.Read().FirstOrDefault(e => e.Paired && e.Host is { } own && (Same(own, host) || Same($"{e.Name} {own}", host)));
+
     /// <summary>This machine's key, for the nodes held here that it was paired with.</summary>
     public DeviceKeys Keys => DeviceKeys.Beside(_file.Path);
 
@@ -94,24 +97,24 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// Keeps <paramref name="token"/> for the node called <paramref name="name"/>, last answering at <paramref name="endpoint"/>, over any entry of that
     /// name whatever its address was, and over an old entry of that address: one entry per node.
     /// </summary>
-    public void SaveNamed(string name, string endpoint, string token) => _file.Update(entries => Keep(entries, name, endpoint, token));
+    public void SaveNamed(string name, string endpoint, string token) => _file.Update(entries => Keep(entries, name, endpoint, token, host: null));
 
     /// <summary>
     /// Keeps <paramref name="pairing"/> (<see cref="PairedNode.Held"/>) as <see cref="SaveNamed"/> keeps a token. The token held for that node until now, which is not sent
     /// any more, or null when there was none.
     /// </summary>
-    public string? SavePaired(string name, string endpoint, string pairing)
+    public string? SavePaired(string name, string endpoint, string pairing, string? host = null)
     {
         string? before = null;
         _file.Update(entries =>
         {
             before = (entries.FirstOrDefault(e => Same(e.Name, name)) ?? entries.FirstOrDefault(e => e.Name is null && Same(e.Address, endpoint))) is { Paired: false } held ? held.Token : null;
-            return Keep(entries, name, endpoint, pairing);
+            return Keep(entries, name, endpoint, pairing, host);
         });
         return before;
     }
 
-    private static bool Keep(List<HeldGrant> entries, string name, string endpoint, string token)
+    private static bool Keep(List<HeldGrant> entries, string name, string endpoint, string token, string? host)
     {
         var address = endpoint.ToLowerInvariant();
         entries.RemoveAll(e => Same(e.Name, name) || (e.Name is null && Same(e.Address, address)));
@@ -122,8 +125,13 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
             {
                 entries[i] = entries[i] with { Address = "" };
             }
+            // A host is one node's: the one paired last.
+            if (Same(entries[i].Host, host))
+            {
+                entries[i] = entries[i] with { Host = null };
+            }
         }
-        entries.Add(new HeldGrant(name, address, token));
+        entries.Add(new HeldGrant(name, address, token) { Host = host });
         return true;
     }
 
@@ -244,7 +252,7 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// proving takes seconds, and a pairing made or forgotten meanwhile is not written over or brought back.
     /// </summary>
     internal void KeepProved(HeldGrant proved, string address) => _file.Update(current =>
-        current.Any(e => Same(e.Name, proved.Name) && e.Token == proved.Token) && Keep(current, proved.Key, address, proved.Token));
+        current.Any(e => Same(e.Name, proved.Name) && e.Token == proved.Token) && Keep(current, proved.Key, address, proved.Token, proved.Host));
 
     private async Task<bool> ProvesItselfAsync(string address, HeldGrant paired, CancellationToken cancellationToken)
     {

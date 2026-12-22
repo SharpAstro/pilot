@@ -97,9 +97,9 @@ public static class NodeTargets
         {
             return Found((forwarded.Local, false, null), forwarded.Name);
         }
-        // A name this user holds a grant under finds that grant: the node is reached at the address it announces now (its beacon's
-        // machine property), else at the hint it last answered at.
-        var grant = Held().ByName(target);
+        // A name this user holds a grant under, or a paired node's host name, finds that grant: the node is reached at the address it announces
+        // now (its beacon's machine property), else at the hint it last answered at.
+        var grant = Held().ByName(target) ?? Held().ByHost(target);
         if (grant is { } held)
         {
             var announced = await discover(window, cancellationToken,
@@ -117,7 +117,7 @@ public static class NodeTargets
         // Listened to until the node named is heard, not the whole window: a name costs a beacon's round, not 3 s a command.
         var heard = await discover(window, cancellationToken,
             peers => Match(peers, target, Environment.MachineName, window).Why is null);
-        // A host's name was given: the node's own name is what its beacon says, which only ever makes the connection stricter.
+        // A name nothing is held under, a host's say: the node's own name is what its beacon says, which only ever makes the connection stricter.
         return Found(Match(heard, target, Environment.MachineName, window), grant?.Name ?? AnnouncedName(Heard(heard, target)));
     }
 
@@ -172,6 +172,20 @@ public static class NodeTargets
         }
         var held = Held(tokenFile);
         return held.Connect(endpoint, await held.FindAsync(endpoint, name, cancellationToken));
+    }
+
+    /// <summary>
+    /// A window's <paramref name="target"/> as it connects for as long as it runs: a <c>host:port</c> given without a name is asked its name, as
+    /// <see cref="ConnectAsync"/> asks, so a paired node at an address that is not its hint is reached encrypted (<c>SE1@host:port</c>). As given when nothing
+    /// answers there.
+    /// </summary>
+    public static async Task<string> NamedAsync(string target, CancellationToken cancellationToken, string? tokenFile = null)
+    {
+        if (!NodeClient.IsEndpoint(target, out var endpoint, out var name) || name is not null)
+        {
+            return target;
+        }
+        return AsNamed(target, (await Held(tokenFile).FindAsync(endpoint, cancellationToken)).Name);
     }
 
     /// <summary>This user's held grants: by machine name, with the last address as a hint, over <paramref name="tokenFile"/> or <see cref="TokenFile"/>.</summary>

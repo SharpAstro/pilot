@@ -10,6 +10,12 @@ namespace Pilot.Contracts;
 /// </summary>
 public sealed record HeldGrant(string? Name, string Address, string Token)
 {
+    /// <summary>
+    /// The host name a paired node said over the encrypted connection, so that asking for it by that name (<c>--node DESKTOP-…</c>) finds the pairing, whatever
+    /// is announced under it. Null for a token's node, and in a file from before it was kept.
+    /// </summary>
+    public string? Host { get; init; }
+
     /// <summary>The name, else the address: how the entry is shown and forgotten.</summary>
     public string Key => Name ?? Address;
 
@@ -100,7 +106,8 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
                     && property.Value.TryGetProperty("token", out var token) && token.ValueKind == JsonValueKind.String && token.GetString() is { Length: > 0 } text)
                 {
                     var address = property.Value.TryGetProperty("address", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() ?? "" : "";
-                    entries.Add(new HeldGrant(property.Name, address.ToLowerInvariant(), text));
+                    var host = property.Value.TryGetProperty("host", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() : null;
+                    entries.Add(new HeldGrant(property.Name, address.ToLowerInvariant(), text) { Host = host });
                 }
             }
         }
@@ -150,6 +157,10 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
                     writer.WriteStartObject(entry.Name);
                     writer.WriteString("token", entry.Token);
                     writer.WriteString("address", entry.Address);
+                    if (entry.Host is { } host)
+                    {
+                        writer.WriteString("host", host);
+                    }
                     writer.WriteEndObject();
                 }
             }

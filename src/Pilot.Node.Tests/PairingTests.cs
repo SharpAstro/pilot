@@ -433,6 +433,55 @@ public sealed partial class PairingTests : IAsyncLifetime
         relay.Passed.ShouldNotContain("/api/");
     }
 
+    [Theory]
+    [InlineData("DESKTOP-SE1", true)]
+    [InlineData("DESKTOP-SE1", false)]
+    [InlineData("SE1 DESKTOP-SE1", true)]
+    [InlineData("SE1 DESKTOP-SE1", false)]
+    public async Task APairedNodeGivenByItsHostsNameSendsNothingInTheClearToWhoeverAnnouncesThatName(string asked, bool waiting)
+    {
+        await PairAsync();
+        var held = NodeTargets.Held();
+        var paired = held.Entries.ShouldHaveSingleItem();
+        paired.Host.ShouldBe(Environment.MachineName, "the pairing keeps the host's name the node said");
+        // The test's node is on this machine, whose host name means its socket: SE1's is another's here.
+        held.SavePaired("SE1", There, paired.Token, "DESKTOP-SE1");
+        await using var stranger = await OlderPilot.StartAsync("SE0");
+        await using var relay = new RecordingRelay(new Uri($"http://{stranger.Endpoint}").Port);
+        // It announces SE1's host name and whole name, and another node's name.
+        var announced = new LanPeer("p-x", NodeWire.LanService, "SE1 DESKTOP-SE1", IPEndPoint.Parse(relay.Endpoint), "n-x", "DESKTOP-SE1", 1, new Dictionary<string, string> { ["machine"] = "SE9" }, DateTimeOffset.UnixEpoch);
+
+        var (endpoint, here, why) = await NodeTargets.ResolveAsync(asked, Ct, discover: (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([announced]));
+
+        (endpoint, here, why).ShouldBe(($"SE1@{There}", false, null));
+        // Found at a new address, it keeps the host's name, and is asked for by it as before.
+        held.KeepProved(held.Entries.ShouldHaveSingleItem(), "10.0.0.9:47731");
+        held.Entries.ShouldHaveSingleItem().Host.ShouldBe("DESKTOP-SE1");
+        (await NodeTargets.ResolveAsync(asked, Ct, discover: (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([announced]))).Node.ShouldBe("SE1@10.0.0.9:47731");
+        held.KeepProved(held.Entries.ShouldHaveSingleItem(), There);
+        using var client = waiting ? await NodeTargets.ConnectAsync(endpoint, null, Ct) : NodeTargets.Connect(endpoint, null);
+        (await client.SendAsync(Note("by host name"), Ct)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
+        relay.Passed.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AWindowGivenAPairedNodeAtANewAddressReachesItEncrypted()
+    {
+        await PairAsync();
+        await using var relay = new RecordingRelay(Se1.Options.LanPort);
+
+        var target = await NodeTargets.NamedAsync(relay.Endpoint, Ct);
+
+        target.ShouldBe($"SE1@{relay.Endpoint}");
+        // As pilot-gui, pilot-tui and pilot-buddy connect: with no request of their own first.
+        using var client = NodeTargets.Connect(target, null);
+        (await client.SendAsync(Note("from a window"), Ct)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
+        Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Text.ShouldBe("from a window");
+        relay.Passed.ShouldNotContain("from a window");
+        // The name was asked in the clear, as anybody may; no command went so.
+        relay.Passed.ShouldNotContain(NodeWire.CommandsRoute);
+    }
+
     [Fact]
     public async Task APairedNodeAnnouncedSomewhereNewIsAskedWhatItIsEncrypted()
     {
@@ -505,11 +554,20 @@ public sealed partial class PairingTests : IAsyncLifetime
         (await nextRow.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBeFalse();
         (await before.JobsAsync(Ct).GetAsyncEnumerator(Ct).MoveNextAsync()).ShouldBeFalse("nor is it opened again as it was");
 
+        // A relay stands where SE1 answers from here on, to read what the new stream puts on the wire.
+        await using var relay = new RecordingRelay(Se1.Options.LanPort);
+        var held = NodeTargets.Held();
+        held.KeepProved(held.Entries.ShouldHaveSingleItem(), relay.Endpoint);
+
         var after = fleet.Peers().ShouldHaveSingleItem();
+        after.Endpoint.ShouldBe(relay.Endpoint);
         after.HeldAs.ShouldNotBe(before.HeldAs);
         await using var again = after.JobsAsync(Ct).GetAsyncEnumerator(Ct);
         (await again.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBeTrue();
         again.Current.Rows.ShouldHaveSingleItem().Id.ShouldBe("j1");
+        relay.Passed.ShouldNotBeEmpty();
+        relay.Passed.ShouldNotContain("HTTP/1.1");
+        relay.Passed.ShouldNotContain("dotnet test");
     }
 
     [Fact]
@@ -524,8 +582,21 @@ public sealed partial class PairingTests : IAsyncLifetime
         }
 
         PairingCodes.TryTake(file, clock).ShouldBeFalse();
-        clock.Advance(LanPairingLimit.Pause);
-        PairingCodes.TryTake(file, clock).ShouldBeTrue();
+        // Then one a pause, for long after the first ones are as old as the whole burst takes to come back.
+        for (var pause = 1; pause <= LanPairingLimit.InARow * 4; pause++)
+        {
+            clock.Advance(LanPairingLimit.Pause);
+            PairingCodes.TryTake(file, clock).ShouldBeTrue($"the code after pause {pause}");
+            PairingCodes.TryTake(file, clock).ShouldBeFalse($"a second code after pause {pause}");
+        }
+
+        // Left alone until all are back, as many as at first.
+        clock.Advance(LanPairingLimit.Pause * LanPairingLimit.InARow);
+        for (var i = 0; i < LanPairingLimit.InARow; i++)
+        {
+            PairingCodes.TryTake(file, clock).ShouldBeTrue($"code {i + 1} again");
+        }
+
         PairingCodes.TryTake(file, clock).ShouldBeFalse();
     }
 
@@ -535,7 +606,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         var file = PairingCodes.FileBeside(NodeTargets.TokenFile);
         var clock = new TimerTime(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero));
         var ahead = (clock.GetUtcNow() + TimeSpan.FromDays(1)).ToUnixTimeMilliseconds();
-        File.WriteAllLines(file, Enumerable.Repeat(ahead.ToString(System.Globalization.CultureInfo.InvariantCulture), LanPairingLimit.InARow));
+        File.WriteAllText(file, ahead.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         // As after a clock was set back.
         PairingCodes.TryTake(file, clock).ShouldBeTrue();

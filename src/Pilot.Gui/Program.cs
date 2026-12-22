@@ -71,7 +71,9 @@ if (nodeTarget is not null)
         LogLine($"pilot-gui: {unknown}");
         return 2;
     }
-    (remoteEndpoint, remoteTarget) = resolved is not null && NodeClient.IsEndpoint(resolved, out var endpoint) ? (endpoint, resolved) : (null, null);
+    (remoteEndpoint, remoteTarget) = resolved is not null && NodeClient.IsEndpoint(resolved, out var endpoint)
+        ? (endpoint, await Pilot.Commands.NodeTargets.NamedAsync(resolved, CancellationToken.None))
+        : (null, null);
 }
 // No remote is this machine's socket: PILOT_NODE is folded into nodeTarget already, so it is not read again.
 NodeClient NewClient() => Pilot.Commands.NodeTargets.Connect(remoteTarget, options.NodeSocket, here: remoteTarget is null);
@@ -124,7 +126,7 @@ async Task<FlightsScreen> WithPeersAsync(FlightsScreen here, SessionsScreen show
             {
                 throw new InvalidDataException($"--peer {spec}: {unknown ?? "not a node on the LAN"}");
             }
-            using var client = Pilot.Commands.NodeTargets.Connect(resolved, null);
+            using var client = await Pilot.Commands.NodeTargets.ConnectAsync(resolved, null, CancellationToken.None);
             name = (await client.GetNodeAsync(CancellationToken.None)).MachinePrefix is { Length: > 0 } prefix ? prefix : peerEndpoint;
             await using var events = await client.OpenEventsAsync(since: null, stream: null, CancellationToken.None);
             if (await events.ReadAsync(CancellationToken.None) is not SnapshotEvent snap)

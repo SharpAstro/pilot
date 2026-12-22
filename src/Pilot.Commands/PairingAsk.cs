@@ -150,13 +150,14 @@ internal sealed class PairingAsk(string endpoint, string name, HeldGrants held, 
         limit.CancelAfter(FirstRequests);
         try
         {
-            var called = HeldGrants.NameOf(await paired.GetNodeAsync(limit.Token)) ?? name;
+            var info = await paired.GetNodeAsync(limit.Token);
+            var called = HeldGrants.NameOf(info) ?? name;
             var ticket = await paired.CompletePairingAsync(id, formerToken: null, limit.Token);
             if (ticket.Response?.Outcome != "accepted")
             {
                 return Not($"both allowed it, and {called} does not know this machine over the encrypted connection; what was held before is kept. Ask again");
             }
-            var note = held.SavePaired(called, endpoint, pairing) is not { } token || await EndedAsync(paired, id, token, limit.Token)
+            var note = held.SavePaired(called, endpoint, pairing, info.MachineName) is not { } token || await EndedAsync(paired, id, token, limit.Token)
                 ? "" : $". The token this machine had there before is still good: take it back on {called} (pilot grants)";
             return new Result(true, $"paired: commands go to {called} ({endpoint}) with --node {called} (or PILOT_NODE={called}), and everything between the two machines is encrypted{note}");
         }

@@ -2510,7 +2510,11 @@ always used. This user's windows, command line and node share one pairing.
 - **A paired node is never talked to in the clear.** When what answers at its address does not prove that it is that node (it
   was set up anew, an older pilot was put on it, or another machine has its address), nothing is sent to it. The command says so and
   how to pair again, and the Fleet row offers **Pair again**. That holds for a node given by name (`--node SE1`) and found at a new
-  address too: the name travels with the address, as `SE1@host:port`.
+  address too: the name travels with the address, as `SE1@host:port`. So does a paired node given by its host's name
+  (`--node DESKTOP-…`), which the pairing keeps, and a window (`pilot-gui`, `pilot-tui`, `pilot-buddy`) given only a `host:port`
+  asks the node its name as it starts. A bare `host:port` that is not a paired node's last address is taken for what answers there
+  says it is, and for a window that starts while nothing answers it stays unknown: what is sent there may be readable (the node
+  itself refuses it), so give the node's name.
 - **A token from before goes on working until the two are paired,** and the pairing ends it on both machines. A token goes along with every
   command in the clear, and whoever can read the network can use it, so pair where you can. Over SSH, or a VPN such as
   Tailscale, that carries it encrypted, though pilot itself does not.

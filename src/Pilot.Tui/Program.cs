@@ -45,7 +45,9 @@ if (nodeTarget is not null)
         System.Console.Error.WriteLine($"pilot-tui: {unknown}");
         return 2;
     }
-    (remote, remoteTarget) = resolved is not null && NodeClient.IsEndpoint(resolved, out var endpoint) ? (endpoint, resolved) : (null, null);
+    (remote, remoteTarget) = resolved is not null && NodeClient.IsEndpoint(resolved, out var endpoint)
+        ? (endpoint, await NodeTargets.NamedAsync(resolved, CancellationToken.None))
+        : (null, null);
 }
 string[] nodeArgs = remoteTarget is not null ? ["--node", remoteTarget] : ["--node-socket", NodeSocket.Resolve(parsed.GetValue(socketOption))];
 const string Who = "tui";

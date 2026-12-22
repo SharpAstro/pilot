@@ -78,7 +78,9 @@ internal static class Program
                 Say($"pilot-buddy: {unknown}");
                 return 2;
             }
-            (remote, remoteTarget) = resolved is not null && NodeClient.IsEndpoint(resolved, out var endpoint) ? (endpoint, resolved) : (null, null);
+            (remote, remoteTarget) = resolved is not null && NodeClient.IsEndpoint(resolved, out var endpoint)
+                ? (endpoint, NodeTargets.NamedAsync(resolved, CancellationToken.None).GetAwaiter().GetResult())
+                : (null, null);
         }
 
         Say($"pilot-buddy: start, args [{string.Join(' ', args)}], node {remote ?? NodeSocket.Resolve(options.NodeSocket)}");
