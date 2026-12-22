@@ -128,8 +128,8 @@ public sealed class RepoWatchShareTests : IDisposable
         await ready.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
     }
 
-    private RepoWatch Watch(TimeSpan? budget = null, PriorityReadCache? priorities = null) =>
-        new(_state, new RepoCatalog(_state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: [_root])), _repos.Planes(), _github, _clock)
+    private RepoWatch Watch(TimeSpan? budget = null, PriorityReadCache? priorities = null, string[]? roots = null) =>
+        new(_state, new RepoCatalog(_state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: roots ?? [_root])), _repos.Planes(), _github, _clock)
         {
             IssuesOff = new(_clock),
             Machine = "DE1",
@@ -592,4 +592,82 @@ public sealed class RepoWatchShareTests : IDisposable
 
         ReadOnGitHub(name);
     }
+
+    // Two checkouts of one origin under two folders, the folders named alike and the origins differing in case (DE1's sebgod/dotcc), plus a third repo.
+    private (string Name, string Third, string[] Roots, string[] Clones) SeedTwoClones()
+    {
+        var name = NameOnPhase(0);
+        var third = Enumerable.Range(0, 1000).Select(i => $"repo{i}").First(n => RepoWatch.PhaseOf(Owner + n, 3) == 0 && n != name);
+        var marker = new Dictionary<string, string> { [RepoCatalog.MarkerFile] = "# PILOT.md\n" };
+        var first = _repos.Seed(Path.Combine("sebgod", name), remoteUrl: $"https://github.com/SharpAstro/{name}.git", files: marker);
+        var second = _repos.Seed(Path.Combine("sharpastro", name), remoteUrl: $"https://github.com/sharpastro/{name.ToUpperInvariant()}.git", files: marker);
+        _repos.Seed(Path.Combine("sharpastro", third), remoteUrl: $"https://github.com/SharpAstro/{third}.git", files: marker);
+        return (name, third, [Path.Combine(_root, "sebgod"), Path.Combine(_root, "sharpastro")], [first, second]);
+    }
+
+    [Fact]
+    public async Task TwoClonesOfOneOriginAreOneQuestionToThePeerWhoseAnswerServesBoth()
+    {
+        var (name, third, roots, clones) = SeedTwoClones();
+        var peer = AddPeer("AA1", name);
+        peer.Reads[Owner + name] = PeerRead(name);
+        await FollowAsync();
+
+        var statuses = await Watch(roots: roots).RefreshAsync(Ct);
+
+        statuses.Length.ShouldBe(3);
+        statuses.ShouldContain(s => s.Name == third);
+        peer.Asks.ShouldHaveSingleItem().ShouldHaveSingleItem().ShouldBe(Owner + name, StringCompareShould.IgnoreCase);
+        foreach (var clone in clones)
+        {
+            var status = statuses.Single(s => string.Equals(s.Path, Path.GetFullPath(clone), StringComparison.OrdinalIgnoreCase));
+            status.Ideas.Select(i => i.Title).ShouldBe(["an idea"]);
+            status.Errors.ShouldBeEmpty();
+            _github.MilestoneListsOf.GetValueOrDefault(clone).ShouldBe(0, "no Ideas list");
+            _github.OpenMilestoneListsOf.GetValueOrDefault(clone).ShouldBe(0, "no milestones read");
+            _github.OpenIssueListsOf.GetValueOrDefault(clone).ShouldBe(0, "no open-issue list");
+        }
+    }
+
+    [Fact]
+    public async Task TwoClonesOfOneOriginAreBothReadWithNoFleet()
+    {
+        var (_, third, roots, clones) = SeedTwoClones();
+        var watch = new RepoWatch(_state, new RepoCatalog(_state, new NodeOptions("/tmp/n.sock", "/tmp/data", RepoRootsGiven: roots)), _repos.Planes(), _github, _clock)
+        {
+            IssuesOff = new(_clock), Machine = "DE1", Parallelism = 1,
+        };
+
+        var statuses = await watch.RefreshAsync(Ct);
+
+        statuses.Length.ShouldBe(3);
+        statuses.ShouldAllBe(s => !s.Unread && s.Errors.Length == 0);
+        foreach (var clone in clones)
+        {
+            _github.OpenIssueListsOf.GetValueOrDefault(clone).ShouldBe(1);
+        }
+        _github.OpenIssueListsOf.GetValueOrDefault(Path.Combine(_root, "sharpastro", third)).ShouldBe(1);
+    }
+
+    /// <summary>One checkout with a PILOT.md and one without: the untracked one clears nothing the tracked one read.</summary>
+    [Fact]
+    public async Task AnUntrackedCloneLeavesTheTrackedClonesRowsAndRawRead()
+    {
+        var name = NameOnPhase(0);
+        var path = _repos.Seed(Path.Combine("sebgod", name), remoteUrl: $"https://github.com/SharpAstro/{name}.git",
+            files: new Dictionary<string, string> { [RepoCatalog.MarkerFile] = "# PILOT.md\n" });
+        _repos.Seed(Path.Combine("sharpastro", name), remoteUrl: $"https://github.com/sharpastro/{name}.git");
+        _github.AddMilestone(path, "v1");
+        _github.AddIssue(path, "Open one", "v1");
+        // The untracked clone is read after the tracked one: the order that wiped the rows.
+        var watch = Watch(roots: [Path.Combine(_root, "sebgod"), Path.Combine(_root, "sharpastro")]);
+
+        var statuses = await watch.RefreshAsync(Ct);
+
+        statuses.Select(s => s.Tracked).ShouldBe([true, false]);
+        _state.Issues().Where(i => i.Repo == name).Select(i => i.Title).ShouldBe(["Open one"]);
+        _state.Milestones().Where(m => m.Repo == name).Select(m => m.Title).ShouldBe(["v1"]);
+        watch.RawReadsOf([Owner + name]).ShouldHaveSingleItem();
+    }
+
 }

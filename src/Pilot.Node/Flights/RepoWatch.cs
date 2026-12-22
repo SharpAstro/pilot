@@ -74,6 +74,10 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     // The reads taken from peers for the pass running, by GitHub name: each is read at most once, by the repo's own read.
     private IReadOnlyDictionary<string, (RepoGitHubRead Read, string Peer)> _taken = new Dictionary<string, (RepoGitHubRead, string)>();
 
+    // The folder names and GitHub names of the tracked clones of the pass running: two clones share rows kept by either name (#2090).
+    private HashSet<string> _trackedNames = [];
+    private HashSet<string> _trackedGitHubNames = [];
+
     // Each repo's last whole GitHub read: when, and the PRs and ideas it gave, kept for the passes between (#1503).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, KeptHalf> _gitHubHalf = new(StringComparer.OrdinalIgnoreCase);
 
@@ -316,12 +320,15 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             // An explicit refresh is no pass of the cycle: it reads every repo and the cycle goes on where it was.
             _pass = _runningStrict ? _pass : _pass + 1;
             _flyingRepos = PullRequestWatch.FlyingRepos(flights);
+            var trackedClones = catalog.Where(r => tracked.Contains(r.Path)).ToArray();
+            _trackedNames = new HashSet<string>(trackedClones.Select(r => r.Name), StringComparer.OrdinalIgnoreCase);
+            _trackedGitHubNames = new HashSet<string>(trackedClones.Select(r => r.GitHub).OfType<string>(), StringComparer.OrdinalIgnoreCase);
             var statuses = new RepoStatus[catalog.Length];
             // The asks come first and never inside the loop: one per peer for all the repos left to it, in parallel (#1503).
-            _taken = await AskPeersAsync(catalog, flights, tracked, now);
+            _taken = await AskPeersOrNoneAsync(catalog, flights, tracked, now);
             await Parallel.ForEachAsync(Enumerable.Range(0, catalog.Length),
                 new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Parallelism), CancellationToken = _stopping },
-                async (i, token) => statuses[i] = await ReadAsync(catalog[i], flights, now, tracked.Contains(catalog[i].Path), token));
+                async (i, token) => statuses[i] = await ReadOrKeepAsync(catalog[i], flights, now, tracked.Contains(catalog[i].Path), token));
             // A clone no longer under a root keeps no memory of its git half.
             foreach (var gone in _memory.Keys.Where(k => !catalog.Any(r => r.Path == k)))
             {
@@ -366,8 +373,10 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         {
             return taken;
         }
+        // Two clones of one GitHub repo are one question, and its answer serves both (#2090).
         var due = catalog.Where(r => r.GitHub is not null && tracked.Contains(r.Path) && KeptHalfOf(r, [.. flights.Where(f => SamePath(f.RepoPath, r.Path))], true, now) is null)
-            .ToDictionary(r => r.GitHub ?? throw new InvalidOperationException("a due repo has no GitHub name"), StringComparer.OrdinalIgnoreCase);
+            .GroupBy(r => r.GitHub ?? throw new InvalidOperationException("a due repo has no GitHub name"), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
         var granted = fleet.Peers().Where(p => p.HasGrant).ToList();
         var rows = granted.Select(p => Held.RowOf(p.Name) is { } row ? new PrReadPeer(p.Name, row, [.. row.RepoReads.Where(s => s.Flying).Select(s => s.Repo)]) : null).OfType<PrReadPeer>().ToList();
         if (due.Count == 0 || rows.Count == 0)
@@ -388,9 +397,10 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                 var answer = await peer.RepoGitHubReadsAsync([.. group.Select(a => a.Repo)], asking.Token).WaitAsync(asking.Token);
                 foreach (var read in answer ?? [])
                 {
-                    if (due.TryGetValue(read.Repo, out var repo) && group.Any(a => string.Equals(a.Repo, read.Repo, StringComparison.OrdinalIgnoreCase))
+                    if (due.TryGetValue(read.Repo, out var clones) && group.Any(a => string.Equals(a.Repo, read.Repo, StringComparison.OrdinalIgnoreCase))
                         && RepoReadShare.Usable(read, read.Repo, now, HeldPullRequests.Bound(_flyingRepos.Contains(read.Repo, StringComparer.OrdinalIgnoreCase), Interval, QuietPasses),
-                            _rawReads.TryGetValue(read.Repo, out var own) ? own.ReadAt : null, Priorities.LastDropAt(repo.Path)))
+                            // A priority set in either clone makes the peer's levels old.
+                            _rawReads.TryGetValue(read.Repo, out var own) ? own.ReadAt : null, clones.Max(c => Priorities.LastDropAt(c.Path))))
                     {
                         taken[read.Repo] = (read, peer.Name);
                     }
@@ -485,11 +495,18 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         if (repo.GitHub is not null && !catalogTracked)
         {
             // A clone pilot does not work in (RepoCatalog.Tracked) asks GitHub nothing, and what an earlier read kept of it goes.
-            state.PutMilestones(repo.Name, []);
-            state.PutIssues(repo.Name, []);
+            // Rows kept by name, and the raw read kept by GitHub name, stay while a tracked clone has that name (#2090).
+            if (!_trackedNames.Contains(repo.Name))
+            {
+                state.PutMilestones(repo.Name, []);
+                state.PutIssues(repo.Name, []);
+            }
             _gitHubHalf.TryRemove(repo.Path, out _);
             _openIssues.TryRemove(IssuesKey(repo.Path), out _);
-            _rawReads.TryRemove(repo.GitHub, out _);
+            if (!_trackedGitHubNames.Contains(repo.GitHub))
+            {
+                _rawReads.TryRemove(repo.GitHub, out _);
+            }
         }
         if (repo.GitHub is not null && catalogTracked && !quiet)
         {
