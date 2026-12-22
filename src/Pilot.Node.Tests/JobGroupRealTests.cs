@@ -11,7 +11,8 @@ namespace Pilot.Node.Tests;
 [Collection(JobsCollection.Name)]
 public sealed class JobGroupRealTests : IDisposable
 {
-    private const string Line = "bash -c '( git --version; git --version; git --version; echo pilot-group-ready; sleep 20 ) & wait'";
+    // The hash is real work in children that have ended before the job says it is ready: CPU the walk cannot see.
+    private const string Line = "bash -c '( head -c 200000000 /dev/zero | sha256sum; echo pilot-group-ready; sleep 20 ) & wait'";
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "p2jg-" + Guid.NewGuid().ToString("N")[..8]);
 
@@ -53,7 +54,8 @@ public sealed class JobGroupRealTests : IDisposable
 
             group.ProcessIds.Except(walk.Pids).ShouldNotBeEmpty($"the walk reached every member: {group}");
             var used = group.CpuTime.ShouldNotBeNull(group.ToString());
-            used.ShouldBeGreaterThan(TimeSpan.Zero);
+            // The wrapper's own start is in the walk's total too, so only the ended work can put the group above it.
+            used.ShouldBeGreaterThan(walk.Total, $"the group counted no more than the walk: {group}");
             RealJobLauncher.Instance.ReadGroup("j1", log, process.Id).ShouldNotBeNull().CpuTime.ShouldNotBeNull().ShouldBeGreaterThanOrEqualTo(used);
         }
         finally

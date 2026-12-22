@@ -2335,7 +2335,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// A running job that has used next to no CPU for <see cref="IdleWindow"/> while others queue behind it raises one
     /// For-you card, closed when the job ends or the queue empties; a card closed because the queue emptied is not raised again
     /// in the same idle stretch (#2093). The heuristic in <see cref="SleepOnly"/> misses some
-    /// sleeps (a script that polls), and this is what is left to catch them.
+    /// sleeps (a script that polls), and this catches only those whose CPU stays under <see cref="IdleCpu"/> in the window:
+    /// a group reading counts every ended poll's CPU too, so a script that polls by starting a program can pass the bar.
     /// </summary>
     private void CheckIdle()
     {
