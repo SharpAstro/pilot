@@ -40,7 +40,7 @@ public sealed class JobGroupRealTests : IDisposable
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(TimeSpan.FromSeconds(60));
+            deadline.CancelAfter(TimeSpan.FromSeconds(20));
             while (!LogHolds(log, "pilot-group-ready"))
             {
                 process.HasExited.ShouldBeFalse("the job ended before it said it was ready");
@@ -59,8 +59,7 @@ public sealed class JobGroupRealTests : IDisposable
         finally
         {
             RealJobLauncher.Instance.TerminateJob("j1", log, process.Id);
-            using var ending = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await process.WaitForExitAsync(ending.Token);
+            await ExitWait.ForAsync(process, Line, TestContext.Current.CancellationToken);
         }
     }
 
