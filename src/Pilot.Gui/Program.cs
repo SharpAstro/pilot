@@ -61,6 +61,8 @@ var socketPath = NodeSocket.Resolve(options.NodeSocket);
 var nodeTarget = options.Node ?? (Environment.GetEnvironmentVariable(Pilot.Commands.NodeTargets.EnvironmentVariable) is { Length: > 0 } fromEnv ? fromEnv : null);
 // A name (DE1) is found on the LAN as the CLI finds it; one no node announces is refused, not taken for this machine.
 string? remoteEndpoint = null;
+// The same node as it is connected to: with a paired one's name (SE1@host:port), which the address alone would lose.
+string? remoteTarget = null;
 if (nodeTarget is not null)
 {
     var (resolved, _, unknown) = await Pilot.Commands.NodeTargets.ResolveAsync(nodeTarget, CancellationToken.None);
@@ -69,11 +71,11 @@ if (nodeTarget is not null)
         LogLine($"pilot-gui: {unknown}");
         return 2;
     }
-    remoteEndpoint = resolved is not null && NodeClient.IsEndpoint(resolved, out var endpoint) ? endpoint : null;
+    (remoteEndpoint, remoteTarget) = resolved is not null && NodeClient.IsEndpoint(resolved, out var endpoint) ? (endpoint, resolved) : (null, null);
 }
 // No remote is this machine's socket: PILOT_NODE is folded into nodeTarget already, so it is not read again.
-NodeClient NewClient() => Pilot.Commands.NodeTargets.Connect(remoteEndpoint, options.NodeSocket, here: remoteEndpoint is null);
-string[] NodeArgs() => remoteEndpoint is { } remote ? ["--node", remote] : ["--node-socket", socketPath];
+NodeClient NewClient() => Pilot.Commands.NodeTargets.Connect(remoteTarget, options.NodeSocket, here: remoteTarget is null);
+string[] NodeArgs() => remoteTarget is { } remote ? ["--node", remote] : ["--node-socket", socketPath];
 var nodeWhere = remoteEndpoint ?? socketPath;
 // A socket the user named is only connected to; the default one gets a node started on it when none runs.
 var namedSocket = options.NodeSocket is not null || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(NodeSocket.EnvironmentVariable));
@@ -122,7 +124,7 @@ async Task<FlightsScreen> WithPeersAsync(FlightsScreen here, SessionsScreen show
             {
                 throw new InvalidDataException($"--peer {spec}: {unknown ?? "not a node on the LAN"}");
             }
-            using var client = Pilot.Commands.NodeTargets.Connect(peerEndpoint, null);
+            using var client = Pilot.Commands.NodeTargets.Connect(resolved, null);
             name = (await client.GetNodeAsync(CancellationToken.None)).MachinePrefix is { Length: > 0 } prefix ? prefix : peerEndpoint;
             await using var events = await client.OpenEventsAsync(since: null, stream: null, CancellationToken.None);
             if (await events.ReadAsync(CancellationToken.None) is not SnapshotEvent snap)

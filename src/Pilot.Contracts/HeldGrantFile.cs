@@ -30,9 +30,15 @@ public sealed record HeldGrant(string? Name, string Address, string Token)
 /// read as it stands (an entry with no name) and written back as it was until it is re-keyed. Each call reads the file afresh, and a
 /// write goes to a sibling temporary file moved over the old one, so a reader sees the old file or the new, never half.
 /// </summary>
-public sealed class HeldGrantFile(string path)
+public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
 {
     private static readonly object Gate = new();
+
+    /// <summary>How long in all a file that cannot be read is tried again before it counts as holding nothing.</summary>
+    public static readonly TimeSpan ReadPatience = TimeSpan.FromMilliseconds(500);
+
+    // A test's seam: what waits between two tries.
+    private readonly Action<TimeSpan> _wait = wait ?? Thread.Sleep;
 
     /// <summary>The file of this user, for every program but a node with a data folder of its own: <c>&lt;data&gt;/client-grants.json</c>, or the one <c>PILOT_CLIENT_GRANTS</c> names (a test's own).</summary>
     public static string OfUser => Environment.GetEnvironmentVariable("PILOT_CLIENT_GRANTS") is { Length: > 0 } file
@@ -79,7 +85,7 @@ public sealed class HeldGrantFile(string path)
             {
                 return entries;
             }
-            using var doc = JsonDocument.Parse(File.ReadAllBytes(Path));
+            using var doc = JsonDocument.Parse(ReadBytes());
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
             {
                 return entries;
@@ -104,6 +110,27 @@ public sealed class HeldGrantFile(string path)
             return [];
         }
         return entries;
+    }
+
+    // A read can fail for a moment while another program replaces the file, and for a paired node an empty list means a plain connection: tried again first.
+    private byte[] ReadBytes()
+    {
+        var waited = TimeSpan.Zero;
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return File.ReadAllBytes(Path);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException and not (FileNotFoundException or DirectoryNotFoundException)
+                && waited < ReadPatience)
+            {
+                // 10, 20, 40, 80, 160, then 200 ms, as AtomicFile.Replace waits out a held target.
+                var next = TimeSpan.FromMilliseconds(Math.Min(200, 10 << Math.Min(attempt, 5)));
+                _wait(next);
+                waited += next;
+            }
+        }
     }
 
     private void WriteUnlocked(List<HeldGrant> entries)

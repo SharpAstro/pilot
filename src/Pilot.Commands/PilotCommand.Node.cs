@@ -444,7 +444,7 @@ public static partial class PilotCommand
                         // and not announced, so the line does not say the node will run them; its pilot status does (the review of #1084).
                         await output.WriteLineAsync($"  desktop: {(gui == "yes" ? "an interactive one, for GUI jobs (its pilot status says whether its GUI lane is on)" : "none interactive (no GUI jobs)")}");
                     }
-                    var info = await NodeTargets.InfoAsync($"{peer.EndPoint}", TimeSpan.FromSeconds(2), ct);
+                    var info = await NodeTargets.InfoAsync(NodeTargets.AsNamed($"{peer.EndPoint}", NodeTargets.AnnouncedName(peer)), TimeSpan.FromSeconds(2), ct);
                     await output.WriteLineAsync("  " + (info is null ? "watchtower: not reached (the node did not answer)" : NodeTargets.WatchtowerLine(info.Watchtower, DateTimeOffset.UtcNow)));
                     foreach (var line in NodeTargets.LabelLines(info))
                     {
@@ -461,7 +461,7 @@ public static partial class PilotCommand
                             : "tunnel not yet kept (this machine's node has not taken up the entry)")
                         : $"tunnel {row.State} since {row.Since.ToLocalTime():HH:mm}{(row.State != TunnelStates.Up && row.Error is { Length: > 0 } why ? ": " + why : "")}";
                     await output.WriteLineAsync($"{ssh.Name}  via ssh {ssh.Target} ({ssh.Local})  {tunnel}");
-                    var info = await NodeTargets.InfoAsync(ssh.Local, TimeSpan.FromSeconds(2), ct);
+                    var info = await NodeTargets.InfoAsync(NodeTargets.AsNamed(ssh.Local, ssh.Name), TimeSpan.FromSeconds(2), ct);
                     await output.WriteLineAsync("  " + (info is null ? "watchtower: not reached (the node did not answer)" : NodeTargets.WatchtowerLine(info.Watchtower, DateTimeOffset.UtcNow)));
                     foreach (var line in NodeTargets.LabelLines(info))
                     {

@@ -2501,7 +2501,8 @@ always used. This user's windows, command line and node share one pairing.
   whoever may answer the card.
 - **A paired node is never talked to in the clear.** When what answers at its address does not prove that it is that node (it
   was set up anew, an older pilot was put on it, or another machine has its address), nothing is sent to it. The command says so and
-  how to pair again, and the Fleet row offers **Pair again**.
+  how to pair again, and the Fleet row offers **Pair again**. That holds for a node given by name (`--node SE1`) and found at a new
+  address too: the name travels with the address, as `SE1@host:port`.
 - **A token from before goes on working until the two are paired,** and the pairing ends it on both machines. A token goes along with every
   command in the clear, and whoever can read the network can use it, so pair where you can. Over SSH, or a VPN such as
   Tailscale, that carries it encrypted, though pilot itself does not.
@@ -2511,7 +2512,8 @@ always used. This user's windows, command line and node share one pairing.
 - **A window opened with `--node` before the two were paired** has only the token from then, which the node takes no longer: open it
   again.
 - A code is good for five minutes, and a machine gives out five and then one a minute, so nobody between two machines can try until two
-  codes match. A pairing is taken back as a token is: `pilot grants revoke` on the node, **Forget** on this machine.
+  codes match. Asking and being asked are counted apart: what `pilot connect` asked for is kept in `pairing-codes.txt` in the data
+  folder, and what the node was asked for is counted while it runs. A pairing is taken back as a token is: `pilot grants revoke` on the node, **Forget** on this machine.
 
 The encryption is LAN.Lib's
 ([docs/paired-encryption.md](https://github.com/SharpAstro/LAN.Lib/blob/main/docs/paired-encryption.md)): P-384 keys and

@@ -15,9 +15,6 @@ internal sealed class PairingAsk(string endpoint, string name, HeldGrants held, 
     /// <summary>How long the first encrypted requests may take.</summary>
     private static readonly TimeSpan FirstRequests = TimeSpan.FromSeconds(20);
 
-    /// <summary>How many codes this program shows, for as long as it runs, as the node has a limit of its own. Set by tests only, which would use up each other's.</summary>
-    internal static LanPairingLimit CodesGiven { get; set; } = new(TimeProvider.System);
-
     /// <summary>How the ask ended, and what to tell the person about it.</summary>
     internal readonly record struct Result(bool Paired, string Said);
 
@@ -48,10 +45,15 @@ internal sealed class PairingAsk(string endpoint, string name, HeldGrants held, 
                 return Not($"refused: {offered.Error ?? $"{name} did not start a pairing"}");
             }
             id = ticket.Id;
-            var asker = new LanPairingAsker(own, CodesGiven);
+            var asker = new LanPairingAsker(own, new LanPairingLimit(clock));
             if (!asker.TryShowKey(commitment, out var key, out var why))
             {
                 return Not(Words(why));
+            }
+            // Counted across this machine's programs, before anything of the key has gone out.
+            if (!PairingCodes.TryTake(PairingCodes.FileBeside(held.FilePath), clock))
+            {
+                return Not(Words(LanRefusal.TooOften));
             }
             var shown = await plain.ShowPairingKeyAsync(id, key, cancellationToken);
             if (shown is not { Success: true, Response.Reveal: { } reveal })

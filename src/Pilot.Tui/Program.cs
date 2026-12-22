@@ -35,6 +35,8 @@ var glyphMode = TerminalRail.Resolve(parsedGlyphs ?? GlyphMode.Auto, name => Env
 var nodeTarget = parsed.GetValue(nodeOption) ?? (Environment.GetEnvironmentVariable(NodeTargets.EnvironmentVariable) is { Length: > 0 } env ? env : null);
 // A name (DE1) is found on the LAN as the CLI finds it; one no node announces is refused, not taken for this machine.
 string? remote = null;
+// The same node as it is connected to: with a paired one's name (SE1@host:port), which the address alone would lose.
+string? remoteTarget = null;
 if (nodeTarget is not null)
 {
     var (resolved, _, unknown) = await NodeTargets.ResolveAsync(nodeTarget, CancellationToken.None);
@@ -43,13 +45,13 @@ if (nodeTarget is not null)
         System.Console.Error.WriteLine($"pilot-tui: {unknown}");
         return 2;
     }
-    remote = resolved is not null && NodeClient.IsEndpoint(resolved, out var endpoint) ? endpoint : null;
+    (remote, remoteTarget) = resolved is not null && NodeClient.IsEndpoint(resolved, out var endpoint) ? (endpoint, resolved) : (null, null);
 }
-string[] nodeArgs = remote is not null ? ["--node", remote] : ["--node-socket", NodeSocket.Resolve(parsed.GetValue(socketOption))];
+string[] nodeArgs = remoteTarget is not null ? ["--node", remoteTarget] : ["--node-socket", NodeSocket.Resolve(parsed.GetValue(socketOption))];
 const string Who = "tui";
 
 // No remote is this machine's socket: PILOT_NODE is folded into nodeTarget already, so it is not read again.
-using var client = NodeTargets.Connect(remote, parsed.GetValue(socketOption), here: remote is null);
+using var client = NodeTargets.Connect(remoteTarget, parsed.GetValue(socketOption), here: remoteTarget is null);
 await using var feed = NodeFeed.For(client, ClientKinds.Tui);
 // The fleet beyond this node: every node heard on the LAN or granted to this user, watched on its own stream, its rows
 // merged into every page.

@@ -1,7 +1,9 @@
+using System.Net;
 using System.Text.RegularExpressions;
 using LAN.Lib;
 using Pilot.Commands;
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -31,7 +33,6 @@ public sealed partial class PairingTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         HeldGrants.ForgetNames();
-        PairingAsk.CodesGiven = new LanPairingLimit(TimeProvider.System);
         var starting = NodeHarness.StartAsync(Ct, machine: "DE1");
         _there = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
         _here = await starting;
@@ -366,6 +367,252 @@ public sealed partial class PairingTests : IAsyncLifetime
         said.ShouldContain($"To pair again: pilot connect {There}");
         said.ShouldNotContain("waiting for it");
         Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Text.ShouldBe("the first");
+    }
+
+    /// <summary><paramref name="name"/> announces itself at <paramref name="at"/>, which is not the address held for it, and is asked for by that name; no socket listens for it.</summary>
+    private static async Task<string> ByNameAsync(string at, string name = "SE1")
+    {
+        var parsed = IPEndPoint.Parse(at);
+        var announced = new LanPeer($"p-{name}", NodeWire.LanService, $"{name} HOST", parsed, $"n-{name}", "HOST", 1, new Dictionary<string, string> { ["machine"] = name }, DateTimeOffset.UnixEpoch);
+        var (node, here, why) = await NodeTargets.ResolveAsync(name, Ct, discover: (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([announced]));
+        (here, why).ShouldBe((false, null));
+        return node.ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnotherNameAtTheSameAddressDoesNotTakeThePairingAway(bool waiting)
+    {
+        await PairAsync();
+        await using var stranger = await OlderPilot.StartAsync("DE2");
+        await using var relay = new RecordingRelay(new Uri($"http://{stranger.Endpoint}").Port);
+        var se1 = await ByNameAsync(relay.Endpoint);
+        var de2 = await ByNameAsync(relay.Endpoint, "DE2");
+        (se1, de2).ShouldBe(($"SE1@{relay.Endpoint}", $"DE2@{relay.Endpoint}"));
+
+        using var client = waiting ? await NodeTargets.ConnectAsync(se1, null, Ct) : NodeTargets.Connect(se1, null);
+        await Should.ThrowAsync<HttpRequestException>(async () => await client.SendAsync(Note("still for SE1 only"), Ct));
+
+        relay.Passed.ShouldNotContain("still for SE1 only");
+        // No request went out: the stranger's own answer to the sealed bytes is HTTP, so it is the path that tells.
+        relay.Passed.ShouldNotContain("/api/");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnotherPairedNodeAskedForAtTheSameAddressDoesNotTakeTheCommands(bool waiting)
+    {
+        await PairAsync();
+        using var other = LanDeviceKey.Create();
+        NodeTargets.Held().SavePaired("SE2", "127.0.0.1:1", PairedNode.Held(other.Public, _time.GetUtcNow()));
+        await using var relay = new RecordingRelay(Se1.Options.LanPort);
+        var se1 = await ByNameAsync(relay.Endpoint);
+        (await ByNameAsync(relay.Endpoint, "SE2")).ShouldBe($"SE2@{relay.Endpoint}");
+
+        using var client = waiting ? await NodeTargets.ConnectAsync(se1, null, Ct) : NodeTargets.Connect(se1, null);
+        (await client.SendAsync(Note("still SE1's"), Ct)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
+
+        Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Text.ShouldBe("still SE1's");
+        relay.Passed.ShouldNotContain("HTTP/1.1");
+    }
+
+    [Fact]
+    public async Task ACommandGivenThePairedNodesNameAtAnotherMachineSendsNothingInTheClear()
+    {
+        await PairAsync();
+        await using var stranger = await OlderPilot.StartAsync("SE0");
+        await using var relay = new RecordingRelay(new Uri($"http://{stranger.Endpoint}").Port);
+
+        var (exit, said) = await CliAsync("note", "for SE1 only", "--node", $"SE1@{relay.Endpoint}");
+
+        exit.ShouldBe(3, said);
+        relay.Passed.ShouldNotContain("for SE1 only");
+        // No request went out: the stranger's own answer to the sealed bytes is HTTP, so it is the path that tells.
+        relay.Passed.ShouldNotContain("/api/");
+    }
+
+    [Fact]
+    public async Task APairedNodeAnnouncedSomewhereNewIsAskedWhatItIsEncrypted()
+    {
+        await PairAsync();
+        await using var relay = new RecordingRelay(Se1.Options.LanPort);
+        var target = NodeTargets.AsNamed(relay.Endpoint, "SE1");
+
+        (await NodeTargets.InfoAsync(target, TimeSpan.FromSeconds(20), Ct)).ShouldNotBeNull().MachinePrefix.ShouldBe("SE1");
+
+        relay.Passed.ShouldNotBeEmpty();
+        relay.Passed.ShouldNotContain("HTTP/1.1");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APairedNodeGivenByNameAtANewAddressIsReachedEncrypted(bool waiting)
+    {
+        await PairAsync();
+        await using var relay = new RecordingRelay(Se1.Options.LanPort);
+        var endpoint = await ByNameAsync(relay.Endpoint);
+
+        using var client = waiting ? await NodeTargets.ConnectAsync(endpoint, null, Ct) : NodeTargets.Connect(endpoint, null);
+        (await client.SendAsync(Note("by name, somewhere new"), Ct)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
+
+        Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Text.ShouldBe("by name, somewhere new");
+        relay.Passed.ShouldNotContain("by name, somewhere new");
+        relay.Passed.ShouldNotContain("HTTP/1.1");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhoeverHasThePairedNodesNameAnnouncedAtItsOwnAddressIsToldNothing(bool waiting)
+    {
+        await PairAsync();
+        // It calls itself SE0 when asked, and its beacon says SE1.
+        await using var stranger = await OlderPilot.StartAsync("SE0");
+        await using var relay = new RecordingRelay(new Uri($"http://{stranger.Endpoint}").Port);
+        var endpoint = await ByNameAsync(relay.Endpoint);
+
+        using var client = waiting ? await NodeTargets.ConnectAsync(endpoint, null, Ct) : NodeTargets.Connect(endpoint, null);
+        await Should.ThrowAsync<HttpRequestException>(async () => await client.SendAsync(Note("for SE1 only"), Ct));
+
+        relay.Passed.ShouldNotContain("for SE1 only");
+        // No request went out: the stranger's own answer to the sealed bytes is HTTP, so it is the path that tells.
+        relay.Passed.ShouldNotContain("/api/");
+        NodeTargets.Held().Entries.ShouldHaveSingleItem().Address.ShouldBe(There, "an address that proves nothing is no hint");
+    }
+
+    [Fact]
+    public async Task PairingWhileBothStreamsAreUpEndsThemAndTheyOpenEncrypted()
+    {
+        var older = await ConnectAsync(new Person(), more: "--token");
+        await PairedTestMachine.AllowAsync(Se1, NodeLan.AskedKind);
+        (await EndAsync(older)).ShouldBe(0, older.Said);
+        var fleet = new HeldTokenFleet(NodeTargets.TokenFile);
+        var before = fleet.Peers().ShouldHaveSingleItem();
+        await using var prs = before.PullRequestsAsync(Ct).GetAsyncEnumerator(Ct);
+        await using var jobs = before.JobsAsync(Ct).GetAsyncEnumerator(Ct);
+        // The job stream says its snapshot at once: it is up, in the clear. The PR stream says nothing before SE1 has read.
+        (await jobs.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBeTrue();
+        var (nextRow, nextJobs) = (prs.MoveNextAsync().AsTask(), jobs.MoveNextAsync().AsTask());
+
+        await PairAsync();
+        Se1.State.PutJob(new JobRow { Id = "j1", Command = "dotnet test", Cwd = "/w", Kind = JobKind.Run, State = JobState.Running, LogPath = "", Timeout = TimeSpan.FromMinutes(5), QueuedAt = _time.GetUtcNow(), StartedAt = _time.GetUtcNow() });
+        Se1.State.PutPullRequests(new PullRequestsRow { ReadAt = _time.GetUtcNow(), PullRequests = [], RepoReads = [] });
+
+        (await nextJobs.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBeFalse("what comes over the old stream is not taken");
+        (await nextRow.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBeFalse();
+        (await before.JobsAsync(Ct).GetAsyncEnumerator(Ct).MoveNextAsync()).ShouldBeFalse("nor is it opened again as it was");
+
+        var after = fleet.Peers().ShouldHaveSingleItem();
+        after.HeldAs.ShouldNotBe(before.HeldAs);
+        await using var again = after.JobsAsync(Ct).GetAsyncEnumerator(Ct);
+        (await again.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBeTrue();
+        again.Current.Rows.ShouldHaveSingleItem().Id.ShouldBe("j1");
+    }
+
+    [Fact]
+    public void ThePairingCodesAskedForAreCountedByTheMachineAndNotByEachProgram()
+    {
+        var file = PairingCodes.FileBeside(NodeTargets.TokenFile);
+        var clock = new TimerTime(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero));
+        // Each take is what a new pilot connect would see: nothing is kept but the file.
+        for (var i = 0; i < LanPairingLimit.InARow; i++)
+        {
+            PairingCodes.TryTake(file, clock).ShouldBeTrue($"code {i + 1}");
+        }
+
+        PairingCodes.TryTake(file, clock).ShouldBeFalse();
+        clock.Advance(LanPairingLimit.Pause);
+        PairingCodes.TryTake(file, clock).ShouldBeTrue();
+        PairingCodes.TryTake(file, clock).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void APairingCodeFromLaterThanNowBlocksNothing()
+    {
+        var file = PairingCodes.FileBeside(NodeTargets.TokenFile);
+        var clock = new TimerTime(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero));
+        var ahead = (clock.GetUtcNow() + TimeSpan.FromDays(1)).ToUnixTimeMilliseconds();
+        File.WriteAllLines(file, Enumerable.Repeat(ahead.ToString(System.Globalization.CultureInfo.InvariantCulture), LanPairingLimit.InARow));
+
+        // As after a clock was set back.
+        PairingCodes.TryTake(file, clock).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ANameResolvedBeforeThePairingStillReachesOnlyThatNodeAfterIt(bool waiting)
+    {
+        await using var stranger = await OlderPilot.StartAsync("SE0");
+        await using var relay = new RecordingRelay(new Uri($"http://{stranger.Endpoint}").Port);
+        // Resolved once and kept, as the MCP server does, while the two are not paired yet.
+        var se1 = await ByNameAsync(relay.Endpoint);
+        se1.ShouldBe($"SE1@{relay.Endpoint}");
+        await PairAsync();
+
+        using var client = waiting ? await NodeTargets.ConnectAsync(se1, null, Ct) : NodeTargets.Connect(se1, null);
+        await Should.ThrowAsync<HttpRequestException>(async () => await client.SendAsync(Note("for SE1, paired since"), Ct));
+
+        relay.Passed.ShouldNotContain("for SE1, paired since");
+        // No request went out: the stranger's own answer to the sealed bytes is HTTP, so it is the path that tells.
+        relay.Passed.ShouldNotContain("/api/");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AProofOfAPairingThatIsNoLongerHeldChangesNothing(bool pairedAgain)
+    {
+        await PairAsync();
+        var held = NodeTargets.Held();
+        var proved = held.Entries.ShouldHaveSingleItem();
+        if (pairedAgain)
+        {
+            using var key = LanDeviceKey.Create();
+            held.SavePaired("SE1", There, PairedNode.Held(key.Public, _time.GetUtcNow()));
+        }
+        else
+        {
+            held.Forget("SE1").ShouldBeTrue();
+        }
+        var before = held.Entries;
+
+        held.KeepProved(proved, "10.0.0.9:47731");
+
+        held.Entries.ShouldBe(before);
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(int.MaxValue)]
+    public async Task APairingHeldInAFileThatIsBusyForAMomentIsStillRead(int freeAfterMs)
+    {
+        await PairAsync();
+        var waited = TimeSpan.Zero;
+        using var busy = new FileStream(NodeTargets.TokenFile, FileMode.Open, FileAccess.Read, FileShare.None);
+        var file = new HeldGrantFile(NodeTargets.TokenFile, delay =>
+        {
+            waited += delay;
+            if (waited.TotalMilliseconds >= freeAfterMs)
+            {
+                busy.Dispose();
+            }
+        });
+
+        var read = file.Read();
+
+        if (freeAfterMs == int.MaxValue)
+        {
+            read.ShouldBeEmpty("it gives up in the end");
+            waited.ShouldBeInRange(HeldGrantFile.ReadPatience, TimeSpan.FromSeconds(1));
+        }
+        else
+        {
+            read.ShouldHaveSingleItem().Paired.ShouldBeTrue();
+        }
     }
 
     [Fact]

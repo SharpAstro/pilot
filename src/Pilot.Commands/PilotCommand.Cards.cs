@@ -139,9 +139,10 @@ public static partial class PilotCommand
 
     /// <summary>
     /// The node a card link names in <c>?node=</c>: <paramref name="named"/> (from <c>--node</c> or <c>PILOT_NODE</c>) unless the command's node
-    /// was resolved to this machine's (<paramref name="here"/>), whichever name it was given by; null for this machine's.
+    /// was resolved to this machine's (<paramref name="here"/>), whichever name it was given by; null for this machine's. Of <c>SE1@host:port</c>, only the name.
     /// </summary>
-    internal static string? OtherNodeOf(string? named, bool here) => named is { Length: > 0 } && !here ? named : null;
+    internal static string? OtherNodeOf(string? named, bool here) =>
+        named is { Length: > 0 } && !here ? (NodeClient.IsEndpoint(named, out _, out var name) && name is not null ? name : named) : null;
 
     private sealed partial class BuildContext
     {

@@ -99,7 +99,9 @@ internal static class McpDesigns
         }
         if (remote)
         {
-            throw NotFound($"design {designId}'s files are on {node ?? "the node"}, another machine than this server's: its document and renders cannot be read from here (its record and chat can)");
+            // Of SE1@host:port, the name.
+            var on = node is not null && NodeClient.IsEndpoint(node, out var address, out var name) ? name ?? address : node;
+            throw NotFound($"design {designId}'s files are on {on ?? "the node"}, another machine than this server's: its document and renders cannot be read from here (its record and chat can)");
         }
         var (folder, label, owner) = Folder(detail, kind, rest);
         var baseUri = $"{Root}/{designId}/{owner}";

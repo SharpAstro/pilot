@@ -123,16 +123,28 @@ public sealed class NodeClient : IDisposable
     public static string RefusedHeldGrant(string name) => $"{name} refused the held grant: Connect again";
 
     /// <summary>
-    /// Whether <paramref name="target"/> names a node on the LAN (<c>host:port</c>, or <c>tcp://host:port</c>) rather than
-    /// a socket path; the endpoint without the scheme when it does.
+    /// Whether <paramref name="target"/> names a node on the LAN (<c>host:port</c>, <c>tcp://host:port</c>, or <see cref="Named"/>'s <c>SE1@host:port</c>) rather
+    /// than a socket path; the <c>host:port</c> alone when it does, without the scheme or the name.
     /// </summary>
-    public static bool IsEndpoint(string target, out string endpoint)
+    public static bool IsEndpoint(string target, out string endpoint) => IsEndpoint(target, out endpoint, out _);
+
+    /// <summary><see cref="IsEndpoint(string, out string)"/>, with the node's <paramref name="name"/> when the target carries one: what decides which pairing is used there.</summary>
+    public static bool IsEndpoint(string target, out string endpoint, out string? name)
     {
         endpoint = target.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase) ? target[6..].TrimEnd('/') : target;
+        name = null;
+        // A socket path may have an @ in a folder's name: what stands before it is a node's name only with no separator in it.
+        if (endpoint.LastIndexOf('@') is > 0 and var at && endpoint.AsSpan(0, at).IndexOfAny('\\', '/') < 0)
+        {
+            (name, endpoint) = (endpoint[..at], endpoint[(at + 1)..]);
+        }
         var colon = endpoint.LastIndexOf(':');
         return colon > 0 && colon < endpoint.Length - 1 && endpoint[(colon + 1)..].All(char.IsAsciiDigit)
             && !endpoint.Contains('\\') && !endpoint.Contains('/') && !(colon == 1 && char.IsAsciiLetter(endpoint[0]));
     }
+
+    /// <summary>The node called <paramref name="name"/> at <paramref name="endpoint"/> (<c>SE1@host:port</c>): the name travels with the address it was found at.</summary>
+    public static string Named(string name, string endpoint) => $"{name}@{endpoint}";
 
     /// <summary>The socket path, or for a node on the LAN its <c>host:port</c>.</summary>
     public string SocketPath { get; }

@@ -5,7 +5,7 @@ using Pilot.Contracts;
 
 namespace Pilot.Commands;
 
-/// <summary>What <see cref="HeldGrants.FindAsync"/> found for an address: the node's machine name when known, and the token held for it.</summary>
+/// <summary>What <see cref="HeldGrants.FindAsync(string, CancellationToken)"/> found for an address: the node's machine name when known, and the token held for it.</summary>
 public sealed record HeldLookup(string? Name, string? Token);
 
 /// <summary>
@@ -28,7 +28,14 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// <summary>Forgets the names learnt from the nodes this process asked (a test's, after it moved a node).</summary>
     internal static void ForgetNames() => Names.Clear();
 
+    // The paired entry of the node asked for by this name, or null.
+    private static HeldGrant? PairedAs(IReadOnlyList<HeldGrant> entries, string? name) =>
+        name is null ? null : entries.FirstOrDefault(e => Same(e.Name, name) && e.Paired);
+
     private static bool Same(string? a, string? b) => a is not null && b is not null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The file these are kept in.</summary>
+    public string FilePath => _file.Path;
 
     /// <summary>Every entry held.</summary>
     public IReadOnlyList<HeldGrant> Entries => _file.Read();
@@ -42,8 +49,15 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// <summary>The token whose hint (or, in an old file, key) is <paramref name="endpoint"/>: no request is made.</summary>
     public string? TokenFor(string endpoint) => At(endpoint)?.Token;
 
-    /// <summary>The entry whose hint (or, in an old file, key) is <paramref name="endpoint"/>, or null: no request is made.</summary>
-    public HeldGrant? At(string endpoint) => AtAddress(_file.Read(), endpoint);
+    /// <summary>
+    /// The entry whose hint (or, in an old file, key) is <paramref name="endpoint"/>, or null: no request is made. With the <paramref name="name"/> the node
+    /// was asked for by, a paired entry of that name is the one, whatever the hints say and whatever answers there.
+    /// </summary>
+    public HeldGrant? At(string endpoint, string? name = null)
+    {
+        var entries = _file.Read();
+        return PairedAs(entries, name) ?? AtAddress(entries, endpoint);
+    }
 
     /// <summary>A client of the node at <paramref name="endpoint"/> with what was <paramref name="found"/> for it: encrypted when the two were paired, else plain with its token, if any.</summary>
     public NodeClient Connect(string endpoint, HeldLookup found) => _file.Connect(endpoint, found.Token, found.Name);
@@ -176,21 +190,33 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// answer leaves the file as it is (an old entry is still sent its token). Never another entry's token. Any machine can say that it is called
     /// <c>SE1</c>, so the address of a paired one is kept only once it has proved its key there.
     /// </summary>
-    public async Task<HeldLookup> FindAsync(string endpoint, CancellationToken cancellationToken)
+    public Task<HeldLookup> FindAsync(string endpoint, CancellationToken cancellationToken) => FindAsync(endpoint, null, cancellationToken);
+
+    /// <summary><see cref="FindAsync(string, CancellationToken)"/> for a node asked for by <paramref name="name"/> and found at <paramref name="endpoint"/>: paired, it is that pairing there.</summary>
+    public async Task<HeldLookup> FindAsync(string endpoint, string? name, CancellationToken cancellationToken)
     {
         var address = endpoint.ToLowerInvariant();
         var entries = _file.Read();
+        if (PairedAs(entries, name) is { } asked)
+        {
+            // The pairing goes with the name whatever answers there; the address becomes the hint only once it has proved its key.
+            if (!Same(asked.Address, address) && await ProvesItselfAsync(address, asked, cancellationToken).ConfigureAwait(false))
+            {
+                KeepProved(asked, address);
+            }
+            return new HeldLookup(asked.Name, asked.Token);
+        }
         var at = AtAddress(entries, address);
         if (at is { Name: not null })
         {
             return new HeldLookup(at.Name, at.Token);
         }
-        var name = await NameAtAsync(address, cancellationToken).ConfigureAwait(false);
-        if (name is null)
+        var said = await NameAtAsync(address, cancellationToken).ConfigureAwait(false);
+        if (said is null)
         {
             return new HeldLookup(null, at?.Token);
         }
-        if (entries.FirstOrDefault(e => Same(e.Name, name)) is { Paired: true } paired && !await ProvesItselfAsync(address, paired, cancellationToken).ConfigureAwait(false))
+        if (entries.FirstOrDefault(e => Same(e.Name, said)) is { Paired: true } paired && !await ProvesItselfAsync(address, paired, cancellationToken).ConfigureAwait(false))
         {
             return new HeldLookup(paired.Name, paired.Token);
         }
@@ -198,20 +224,27 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
         _file.Update(current =>
         {
             var legacy = current.FirstOrDefault(e => e.Name is null && Same(e.Address, address));
-            found = current.FirstOrDefault(e => Same(e.Name, name));
+            found = current.FirstOrDefault(e => Same(e.Name, said));
             if ((found ?? legacy) is not { } existing)
             {
                 return false;
             }
             // The entry of this name is the one kept; an old entry of this address is the same node's, so it goes, or becomes the named one.
-            var kept = existing with { Name = name, Address = address };
-            current.RemoveAll(e => Same(e.Name, name) || (e.Name is null && Same(e.Address, address)));
+            var kept = existing with { Name = said, Address = address };
+            current.RemoveAll(e => Same(e.Name, said) || (e.Name is null && Same(e.Address, address)));
             current.Add(kept);
             found = kept;
             return true;
         });
-        return new HeldLookup(name, found?.Token);
+        return new HeldLookup(said, found?.Token);
     }
+
+    /// <summary>
+    /// Makes <paramref name="address"/> the hint of <paramref name="proved"/>, a paired node that proved its key there, as long as that entry is still the one held:
+    /// proving takes seconds, and a pairing made or forgotten meanwhile is not written over or brought back.
+    /// </summary>
+    internal void KeepProved(HeldGrant proved, string address) => _file.Update(current =>
+        current.Any(e => Same(e.Name, proved.Name) && e.Token == proved.Token) && Keep(current, proved.Key, address, proved.Token));
 
     private async Task<bool> ProvesItselfAsync(string address, HeldGrant paired, CancellationToken cancellationToken)
     {
