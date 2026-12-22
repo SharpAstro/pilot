@@ -74,7 +74,7 @@ public sealed class JobIdleStretchTests() : JobTestsBase(fakeLauncher: true)
         Look(jobs, clock, TimeSpan.FromMinutes(16));
 
         IdleCards().ShouldHaveSingleItem();
-        IdleCards(openOnly: false).Count.ShouldBe(2);
+        IdleCards(openOnly: false).Count().ShouldBe(2);
 
         await gone(first);
         await jobs.StopAsync(CancellationToken.None);
