@@ -97,7 +97,7 @@ public sealed class JobIdleDismissalTests : JobTestsBase
     }
 
     [Fact]
-    public async Task ACardTheNodeClosedBecauseTheQueueEmptiedComesAgainOnceANewJobWaits()
+    public async Task ACardTheNodeClosedBecauseTheQueueEmptiedDoesNotComeAgainInTheSameStretch()
     {
         var (jobs, clock, cpu, gone) = Idle();
         var first = Hand(jobs, Sleep(60));
@@ -112,7 +112,8 @@ public sealed class JobIdleDismissalTests : JobTestsBase
         clock.Advance(TimeSpan.FromMinutes(1));
         jobs.Dispatch(JobRunner.LookAgain.Instance);
 
-        IdleCards().ShouldHaveSingleItem();
+        IdleCards().ShouldBeEmpty();
+        IdleCards(openOnly: false).ShouldHaveSingleItem();
 
         await gone(first);
         await jobs.StopAsync(CancellationToken.None);
