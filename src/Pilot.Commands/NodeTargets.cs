@@ -5,8 +5,8 @@ namespace Pilot.Commands;
 
 /// <summary>
 /// Which node a command goes to, and with what: this machine's over its socket, or one on the LAN by <c>host:port</c>
-/// (<c>--node</c>, else <c>PILOT_NODE</c>) with the grant token <c>pilot connect</c> saved for it. Tokens are kept per
-/// node in this user's own data folder, beside the node's, and nowhere else.
+/// (<c>--node</c>, else <c>PILOT_NODE</c>) with what <c>pilot connect</c> saved for it: the pairing of the two machines, which
+/// makes every connection an encrypted one, or a grant's token. They are kept per node in this user's own data folder, beside the node's, and nowhere else.
 /// </summary>
 public static class NodeTargets
 {
@@ -19,9 +19,7 @@ public static class NodeTargets
     public delegate Task<IReadOnlyList<LanPeer>> PeerDiscovery(TimeSpan listen, CancellationToken cancellationToken, Func<IReadOnlyList<LanPeer>, bool>? enough);
 
     /// <summary>Where this user's tokens for nodes on the LAN live: <c>&lt;data&gt;/client-grants.json</c>, or <c>PILOT_CLIENT_GRANTS</c> (a test's own).</summary>
-    public static string TokenFile => Environment.GetEnvironmentVariable("PILOT_CLIENT_GRANTS") is { Length: > 0 } file
-        ? file
-        : Path.Combine(NodeSocket.DefaultDataFolder, "client-grants.json");
+    public static string TokenFile => HeldGrantFile.OfUser;
 
     /// <summary>The nodes added over SSH (<c>ssh-nodes.json</c> in this user's data folder, or <c>PILOT_SSH_NODES</c>, a test's own).</summary>
     public static SshNodeFile SshFile => SshNodeFile.In(NodeSocket.DefaultDataFolder);
@@ -64,8 +62,9 @@ public static class NodeTargets
         // A name is resolved first (ResolveAsync); one that reaches here unresolved is this machine's.
         if (target is not null && NodeClient.IsEndpoint(target, out var endpoint))
         {
-            var held = Held(tokenFile).Entries.FirstOrDefault(e => e.Name is not null && string.Equals(e.Address, endpoint, StringComparison.OrdinalIgnoreCase));
-            return NodeClient.Remote(endpoint, held?.Token ?? TokenFor(endpoint, tokenFile), held?.Name);
+            var held = Held(tokenFile);
+            var at = held.At(endpoint);
+            return held.Connect(endpoint, new HeldLookup(at?.Name, at?.Token));
         }
         return new NodeClient(NodeSocket.Resolve(socket));
     }
@@ -148,8 +147,8 @@ public static class NodeTargets
         {
             return Connect(node, socket, tokenFile, here);
         }
-        var found = await Held(tokenFile).FindAsync(endpoint, cancellationToken);
-        return NodeClient.Remote(endpoint, found.Token, found.Name);
+        var held = Held(tokenFile);
+        return held.Connect(endpoint, await held.FindAsync(endpoint, cancellationToken));
     }
 
     /// <summary>This user's held grants: by machine name, with the last address as a hint, over <paramref name="tokenFile"/> or <see cref="TokenFile"/>.</summary>
@@ -182,7 +181,10 @@ public static class NodeTargets
             : "watchtower: not reached (the node did not answer)";
     }
 
-    /// <summary>What the node at <paramref name="endpoint"/> says it is (<c>GET /api/v1/node</c>, no grant needed), asked with <paramref name="timeout"/>; null when it does not answer.</summary>
+    /// <summary>
+    /// What the node at <paramref name="endpoint"/> says it is (<c>GET /api/v1/node</c>, no grant needed), asked with <paramref name="timeout"/>; null when it does not answer.
+    /// A paired one is asked encrypted; to any other no token is sent, as it needs none for this.
+    /// </summary>
     public static async Task<NodeInfo?> InfoAsync(string endpoint, TimeSpan timeout, CancellationToken cancellationToken)
     {
         if (!NodeClient.IsEndpoint(endpoint, out var target))
@@ -191,7 +193,8 @@ public static class NodeTargets
         }
         try
         {
-            using var remote = NodeClient.Remote(target);
+            var held = Held();
+            using var remote = held.At(target) is { Paired: true } paired ? held.Connect(target, new HeldLookup(paired.Name, paired.Token)) : NodeClient.Remote(target);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(timeout);
             return await remote.GetNodeAsync(limit.Token);

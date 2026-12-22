@@ -12,7 +12,7 @@ public sealed record HeldLookup(string? Name, string? Token);
 /// The grants this user holds for nodes on the LAN (<c>client-grants.json</c>), kept by the node's machine name (its
 /// <c>MachinePrefix</c>, <c>SE1</c>) with the last address it answered at as a hint: a node that changes network keeps its grant.
 /// An address is looked up by its hint first, and otherwise by asking the node there what it is called
-/// (<c>GET /api/v1/node</c>, no grant needed). The old file, <c>host:port: token</c>, is read as it stands, and an entry of it is
+/// (<c>GET /api/v1/node</c>, no grant needed). A node this machine was paired with is held here too (<see cref="PairedNode"/>), and is reached encrypted. The old file, <c>host:port: token</c>, is read as it stands, and an entry of it is
 /// re-keyed by name the first time its address answers. As an <see cref="ILanHeldTokens"/> it is what <see cref="LanAsk"/> saves through.
 /// </summary>
 public sealed class HeldGrants(string path) : ILanHeldTokens
@@ -36,8 +36,20 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// <summary>The entry held under <paramref name="name"/> (compared without regard to case), or null.</summary>
     public HeldGrant? ByName(string name) => _file.Read().FirstOrDefault(e => Same(e.Name, name));
 
+    /// <summary>This machine's key, for the nodes held here that it was paired with.</summary>
+    public DeviceKeys Keys => DeviceKeys.Beside(_file.Path);
+
     /// <summary>The token whose hint (or, in an old file, key) is <paramref name="endpoint"/>: no request is made.</summary>
-    public string? TokenFor(string endpoint) => AtAddress(_file.Read(), endpoint)?.Token;
+    public string? TokenFor(string endpoint) => At(endpoint)?.Token;
+
+    /// <summary>The entry whose hint (or, in an old file, key) is <paramref name="endpoint"/>, or null: no request is made.</summary>
+    public HeldGrant? At(string endpoint) => AtAddress(_file.Read(), endpoint);
+
+    /// <summary>A client of the node at <paramref name="endpoint"/> with what was <paramref name="found"/> for it: encrypted when the two were paired, else plain with its token, if any.</summary>
+    public NodeClient Connect(string endpoint, HeldLookup found) => _file.Connect(endpoint, found.Token, found.Name);
+
+    /// <summary>A client of the node <paramref name="held"/> is of, at the address it last answered at.</summary>
+    public NodeClient Connect(HeldGrant held) => _file.Connect(held.Address, held.Token, held.Name);
 
     private static HeldGrant? AtAddress(IReadOnlyList<HeldGrant> entries, string endpoint) =>
         entries.FirstOrDefault(e => e.Name is not null && Same(e.Address, endpoint)) ?? entries.FirstOrDefault(e => e.Name is null && Same(e.Address, endpoint));
@@ -68,13 +80,38 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// Keeps <paramref name="token"/> for the node called <paramref name="name"/>, last answering at <paramref name="endpoint"/>, over any entry of that
     /// name whatever its address was, and over an old entry of that address: one entry per node.
     /// </summary>
-    public void SaveNamed(string name, string endpoint, string token) => _file.Update(entries =>
+    public void SaveNamed(string name, string endpoint, string token) => _file.Update(entries => Keep(entries, name, endpoint, token));
+
+    /// <summary>
+    /// Keeps <paramref name="pairing"/> (<see cref="PairedNode.Held"/>) as <see cref="SaveNamed"/> keeps a token. The token held for that node until now, which is not sent
+    /// any more, or null when there was none.
+    /// </summary>
+    public string? SavePaired(string name, string endpoint, string pairing)
+    {
+        string? before = null;
+        _file.Update(entries =>
+        {
+            before = (entries.FirstOrDefault(e => Same(e.Name, name)) ?? entries.FirstOrDefault(e => e.Name is null && Same(e.Address, endpoint))) is { Paired: false } held ? held.Token : null;
+            return Keep(entries, name, endpoint, pairing);
+        });
+        return before;
+    }
+
+    private static bool Keep(List<HeldGrant> entries, string name, string endpoint, string token)
     {
         var address = endpoint.ToLowerInvariant();
         entries.RemoveAll(e => Same(e.Name, name) || (e.Name is null && Same(e.Address, address)));
+        // The machine that had this address before is found by its name from now on: what is held for it must not be sent to this one.
+        for (var i = 0; i < entries.Count; i++)
+        {
+            if (Same(entries[i].Address, address))
+            {
+                entries[i] = entries[i] with { Address = "" };
+            }
+        }
         entries.Add(new HeldGrant(name, address, token));
         return true;
-    });
+    }
 
     /// <summary>Drops the entry named or addressed <paramref name="key"/>; false when none was held.</summary>
     public bool Forget(string key)
@@ -102,6 +139,9 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
         public bool Forget(string endpoint) => grants.Forget(name);
     }
 
+    /// <summary>What the node that said <paramref name="info"/> is called: its prefix, else its machine's name; null when it gave neither.</summary>
+    public static string? NameOf(NodeInfo info) => info.MachinePrefix is { Length: > 0 } prefix ? prefix : info.MachineName is { Length: > 0 } machine ? machine : null;
+
     /// <summary>
     /// What the node at <paramref name="endpoint"/> is called, from <c>GET /api/v1/node</c> (no grant needed); null when it does not answer in
     /// <see cref="AskTimeout"/>. Kept for the process once heard.
@@ -117,9 +157,7 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(AskTimeout);
             using var client = NodeClient.Remote(endpoint);
-            var info = await client.GetNodeAsync(limit.Token).ConfigureAwait(false);
-            var name = info.MachinePrefix is { Length: > 0 } prefix ? prefix : info.MachineName;
-            if (name.Length == 0)
+            if (NameOf(await client.GetNodeAsync(limit.Token).ConfigureAwait(false)) is not { } name)
             {
                 return null;
             }
@@ -135,7 +173,8 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// <summary>
     /// The grant to send the node at <paramref name="endpoint"/>. An address that is an entry's hint is that entry's; otherwise the node is asked its name
     /// and the entry of that name is found, its hint updated to this address; an old address-keyed entry is re-keyed by name the same way. A node that does not
-    /// answer leaves the file as it is (an old entry is still sent its token). Never another entry's token.
+    /// answer leaves the file as it is (an old entry is still sent its token). Never another entry's token. Any machine can say that it is called
+    /// <c>SE1</c>, so the address of a paired one is kept only once it has proved its key there.
     /// </summary>
     public async Task<HeldLookup> FindAsync(string endpoint, CancellationToken cancellationToken)
     {
@@ -150,6 +189,10 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
         if (name is null)
         {
             return new HeldLookup(null, at?.Token);
+        }
+        if (entries.FirstOrDefault(e => Same(e.Name, name)) is { Paired: true } paired && !await ProvesItselfAsync(address, paired, cancellationToken).ConfigureAwait(false))
+        {
+            return new HeldLookup(paired.Name, paired.Token);
         }
         HeldGrant? found = null;
         _file.Update(current =>
@@ -168,5 +211,22 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
             return true;
         });
         return new HeldLookup(name, found?.Token);
+    }
+
+    private async Task<bool> ProvesItselfAsync(string address, HeldGrant paired, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(AskTimeout);
+            using var client = _file.Connect(address, paired.Token, paired.Name);
+            await client.GetNodeAsync(limit.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            // Whoever asked for this node makes the same connection next, and says why it is refused.
+            return false;
+        }
     }
 }

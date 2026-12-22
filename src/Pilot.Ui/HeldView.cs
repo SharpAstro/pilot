@@ -18,13 +18,17 @@ internal sealed class HeldView(IReadOnlyList<HeldGrant> entries)
     public static string? NameOf(NodeSummary summary, string? announcedMachine) =>
         summary.Node is { MachinePrefix.Length: > 0 } node ? node.MachinePrefix : announcedMachine is { Length: > 0 } ? announcedMachine : null;
 
-    /// <summary>The entry for the node called <paramref name="name"/> (when known), else the one whose address is <paramref name="where"/>.</summary>
+    /// <summary>
+    /// The entry for the node called <paramref name="name"/> (when known), else the one whose address is <paramref name="where"/>. An entry of another name is not it: that node
+    /// had the address before, and what is held for it is neither sent to this one nor asked of it.
+    /// </summary>
     public HeldGrant? Find(string where, string? name) =>
-        (name is null ? null : entries.FirstOrDefault(e => Same(e.Name, name))) ?? entries.FirstOrDefault(e => e.Address.Length > 0 && Same(e.Address, where));
+        (name is null ? null : entries.FirstOrDefault(e => Same(e.Name, name)))
+        ?? entries.FirstOrDefault(e => e.Address.Length > 0 && Same(e.Address, where) && (name is null || e.Name is null));
 
     /// <summary>
     /// The nodes to watch: every held entry at its hint, except one whose name the LAN announces at another address (that node moved, and is
-    /// watched where it is now), and every node heard on the LAN with its machine name.
+    /// watched where it is now) and one at whose address it announces another node, and every node heard on the LAN with its machine name.
     /// </summary>
     /// <remarks>
     /// An <paramref name="ssh"/> entry (a node reached over an SSH forward, PIL672) is watched at its forward under its name, as a LAN node is,
@@ -35,7 +39,8 @@ internal sealed class HeldView(IReadOnlyList<HeldGrant> entries)
     {
         ssh ??= [];
         var forwards = ssh.Where(s => !lan.Any(n => Same(n.Machine, s.Name))).ToList();
-        return entries.Where(e => e.Address.Length > 0 && !lan.Any(n => Same(n.Machine, e.Name) && !Same(n.Endpoint, e.Address)) && !forwards.Any(s => Same(s.Name, e.Name)))
+        return entries.Where(e => e.Address.Length > 0 && !lan.Any(n => Same(n.Machine, e.Name) && !Same(n.Endpoint, e.Address)) && !forwards.Any(s => Same(s.Name, e.Name))
+                && !(e.Name is not null && lan.Any(n => Same(n.Endpoint, e.Address) && n.Machine is { Length: > 0 } && !Same(n.Machine, e.Name))))
             .Select(e => (e.Address, (string?)null, e.Name))
             .Concat(forwards.Select(s => (s.Local, (string?)null, (string?)s.Name)))
             .Concat(lan.Select(n => (n.Endpoint, (string?)n.Name, n.Machine)));

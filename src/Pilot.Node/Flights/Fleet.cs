@@ -349,7 +349,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
     private PeerLoadStream LoadsOf(HeldGrant grant, string endpoint) =>
         _loads.GetOrAdd($"{grant.Key}|{endpoint}|{grant.Token}", _ => new PeerLoadStream(async (since, stream, ct) =>
         {
-            var client = NodeClient.Remote(endpoint, grant.Token, grant.Name);
+            var client = new HeldGrantFile(tokenFile).Connect(endpoint, grant.Token, grant.Name);
             try
             {
                 return new ClientPeerEvents(client, await client.OpenEventsAsync(since, stream, ct, PeerLoadStream.KeepAlive, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false));
@@ -456,7 +456,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
 
         public async IAsyncEnumerable<PullRequestsRow> PullRequestsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
-            using var client = NodeClient.Remote(Endpoint, grant.Token, grant.Name);
+            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
             await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
             KeepHint();
             while (await events.ReadAsync(cancellationToken).ConfigureAwait(false) is { } next)
@@ -477,7 +477,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         // The peer's job rows, as the PR rows are read: its in-play snapshot's, then each added or changed one. The keep-alive ends a stream of a peer that stopped answering.
         public async IAsyncEnumerable<PeerJobRows> JobsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
-            using var client = NodeClient.Remote(Endpoint, grant.Token, grant.Name);
+            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
             await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken, PeerLoadStream.KeepAlive, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
             KeepHint();
             while (await events.ReadAsync(cancellationToken).ConfigureAwait(false) is { } next)
@@ -506,7 +506,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         {
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             budget.CancelAfter(HistoryBudget);
-            using var client = NodeClient.Remote(Endpoint, grant.Token, grant.Name);
+            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
             try
             {
                 await using var events = await client.OpenEventsAsync(since: null, stream: null, budget.Token, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
@@ -554,7 +554,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             var allowed = command.Verb == Verbs.ReceiveFlight ? HandOverBudget : WriteBudget;
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             budget.CancelAfter(allowed);
-            using var client = NodeClient.Remote(Endpoint, grant.Token, grant.Name);
+            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
             ResponseEnvelope<CommandResult> envelope;
             try
             {
@@ -585,7 +585,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             var allowed = limit ?? ReadBudget;
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             budget.CancelAfter(allowed);
-            using var client = NodeClient.Remote(Endpoint, grant.Token, grant.Name);
+            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
             T answer;
             try
             {

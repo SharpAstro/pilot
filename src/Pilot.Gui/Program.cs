@@ -1138,16 +1138,17 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Jobs.CanSteer = CanSteer;
     chrome.Flights.CanSteer = CanSteer;
     chrome.Cards.CanSteer = CanSteer;
-    // Asks a node for a grant: the answer is null once it is given, and what it said when it was not.
+    // Pairs this machine with a node, as pilot connect does: the answer is null once the two are paired, and what was said when they were not.
     Task<string?> Connect(string where, string machine) => Tracked(async () =>
     {
-        chrome.Fleet.Said = $"asking {machine} ({where}) for a grant: allow it on that machine";
+        chrome.Fleet.Said = FleetCommands.Pairing(machine, where);
         view.SayStatus = chrome.Fleet.Said;
         chrome.Flights.Lan?.Asking(where, DateTimeOffset.UtcNow);
         Redraw();
         var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", NodeArgs(), GuiSay.Who, cts.Token);
-        // The token just saved is read now, so the rows steer at once rather than at the next 5 s look.
+        // What was just saved is read now, so the rows steer, and the node is watched encrypted, at once rather than at the next 5 s look.
         clients.Refresh();
+        builder?.LookAgain();
         chrome.Flights.Lan?.Answered(where);
         chrome.Fleet.Said = said.ReplaceLineEndings(" ").Trim();
         view.SayStatus = chrome.Fleet.Said;
@@ -1374,6 +1375,7 @@ if (feed is not null)
             // The ssh-nodes.json entries are read with the grants, here off the render thread.
             var sshNodes = Pilot.Commands.NodeTargets.SshFile.Read();
             fleetWatch.KnowSsh(sshNodes);
+            fleetWatch.KnowHeld(held);
             fleetWatch.Know(HeldView.Known(held.Entries, chrome.Flights.Lan?.Nodes ?? [], sshNodes));
         },
         () => Volatile.Read(ref lightShown), Ask, Say, chrome.Page, cts.Token);

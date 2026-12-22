@@ -299,6 +299,18 @@ public static class CardKinds
     public const string AssistantAsk = "assistant-ask";
 
     /// <summary>
+    /// Another machine asks to be paired with this node: a Ring card with the code its screen must show too, whose Allow lets that machine command here
+    /// over an encrypted connection. Allowing it is the person's alone, at this machine: nobody else sees both screens.
+    /// </summary>
+    public const string PairAsked = "pair-asked";
+
+    /// <summary>
+    /// A pairing this machine asked another for: a Ring card with the code that one's card must show too. Saying that they are the same is the person's
+    /// alone, as with <see cref="PairAsked"/>.
+    /// </summary>
+    public const string PairCode = "pair-code";
+
+    /// <summary>
     /// The card of a permission prompt or a question the stream watchtower waits on (PIL855). Its detail is the whole tool input, drawn
     /// whole: Allow from the card runs the whole call, so no line of it is cut.
     /// </summary>

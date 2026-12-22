@@ -116,6 +116,22 @@ public sealed class PersonsWordTests
         handled.Detail.ShouldBe(Quote);
     }
 
+    /// <summary>What a pairing rests on is that whoever says that two codes are the same has looked at both screens, and the watchtower has seen neither.</summary>
+    [Fact]
+    public async Task ThatTheCodesOfAPairingAreTheSameIsNotTakenAtThePersonsWord()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        Transcript(node, Said(Words), Replied("on it"));
+        await Tower(node, "busy");
+        (await node.Client.AskCodeAsync("SE1", "123456", Ct)).Success.ShouldBeTrue();
+        var card = node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairCode);
+
+        var result = await Answer(node, card, card.Choices[0].Label, Quote);
+
+        result.Error.ShouldNotBeNull().ShouldContain(NodeLan.CodesAreThePersons);
+        node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Open);
+    }
+
     [Fact]
     public async Task AFailedLegIsMarkedDoneAnywayAtThePersonsWord()
     {

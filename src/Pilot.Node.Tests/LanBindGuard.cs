@@ -16,5 +16,7 @@ internal static class LanBindGuard
     {
         NetworkBinds.Guard = what => throw new InvalidOperationException(NetworkBinds.Refusal(what));
         LanTransports.Factory = _ => new LanTransports.Silent();
+        // Nor does one read, make or replace the key of whoever runs the tests: a test's client and node have folders of their own for it.
+        DeviceKeys.Guard = () => throw new InvalidOperationException("A test reached for this user's own device key: give it a grants file (PILOT_CLIENT_GRANTS) or a data folder of its own");
     }
 }

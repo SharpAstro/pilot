@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net.Sockets;
 using System.Text.Json;
+using Pilot.Contracts;
 
 namespace Pilot.Commands;
 
@@ -43,10 +44,14 @@ internal sealed class NodeWait(TimeSpan budget, TimeSpan? restartBudget = null, 
 
     /// <summary>
     /// Whether <paramref name="ex"/> says the request never reached the node: the connect was refused, or the socket file is not there.
-    /// A closed or reset connection after the request began is not that.
+    /// A closed or reset connection after the request began is not that, and neither is a paired node that did not prove itself: it answers, and waiting does not change what it says.
     /// </summary>
     public static bool IsRefused(Exception ex)
     {
+        if (SealedRefusedException.In(ex) is not null)
+        {
+            return false;
+        }
         for (var e = ex; e is not null; e = e.InnerException)
         {
             switch (e)

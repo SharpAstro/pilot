@@ -21,7 +21,7 @@ public static class DesignPeers
     {
         var held = NodeTargets.Held();
         IReadOnlyList<DesignPeer> peers = [.. held.Entries.Where(e => e.Address.Length > 0)
-            .Select(e => new DesignPeer(e.Key, () => NodeClient.Remote(e.Address, e.Token, e.Name)))];
+            .Select(e => new DesignPeer(e.Key, () => held.Connect(e)))];
         return Task.FromResult(peers);
     }
 

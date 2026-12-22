@@ -1,16 +1,28 @@
+using System.Net;
 using System.Text.Json;
 
 namespace Pilot.Contracts;
 
 /// <summary>
-/// One grant this user holds: the node's machine name (its <c>MachinePrefix</c>, <c>SE1</c>), the token, and the address the node
-/// last answered at, as a hint. An entry read from the old flat file has no name yet: <see cref="Name"/> is null and
+/// One grant this user holds: the node's machine name (its <c>MachinePrefix</c>, <c>SE1</c>), the token (or, for a node this machine was
+/// paired with, what <see cref="PairedNode"/> puts in its place), and the address the node last answered at, as a hint. An entry read from the old flat file has no name yet: <see cref="Name"/> is null and
 /// <see cref="Address"/> is the key it was saved under, until the address answers and the entry is re-keyed by name.
 /// </summary>
 public sealed record HeldGrant(string? Name, string Address, string Token)
 {
     /// <summary>The name, else the address: how the entry is shown and forgotten.</summary>
     public string Key => Name ?? Address;
+
+    /// <summary>Whether the machines were paired: everything between them is encrypted, and no token is held or sent.</summary>
+    public bool Paired => PairedNode.Is(Token);
+
+    /// <summary>
+    /// Whether what goes to the node is encrypted, as a person is told it: yes when the machines were paired, no with a token, and null for a token's node at this machine's
+    /// loopback, which is one reached over SSH (<see cref="SshNode"/>): SSH encrypts that, and the pairing has no part in it.
+    /// </summary>
+    public bool? Encrypted => Paired ? true
+        : Address.StartsWith("localhost:", StringComparison.OrdinalIgnoreCase) || (IPEndPoint.TryParse(Address, out var at) && IPAddress.IsLoopback(at.Address)) ? null
+        : false;
 }
 
 /// <summary>
@@ -22,7 +34,19 @@ public sealed class HeldGrantFile(string path)
 {
     private static readonly object Gate = new();
 
+    /// <summary>The file of this user, for every program but a node with a data folder of its own: <c>&lt;data&gt;/client-grants.json</c>, or the one <c>PILOT_CLIENT_GRANTS</c> names (a test's own).</summary>
+    public static string OfUser => Environment.GetEnvironmentVariable("PILOT_CLIENT_GRANTS") is { Length: > 0 } file
+        ? file
+        : System.IO.Path.Combine(NodeSocket.DefaultDataFolder, "client-grants.json");
+
     public string Path { get; } = path;
+
+    /// <summary>
+    /// A client of the node at <paramref name="endpoint"/> with what this file holds for it, <paramref name="token"/> under <paramref name="name"/>: encrypted when the two were paired,
+    /// with the key that goes with this file.
+    /// </summary>
+    public NodeClient Connect(string endpoint, string? token, string? name) =>
+        NodeClient.Remote(endpoint, token, name, PairedNode.Is(token) ? DeviceKeys.Beside(Path) : null);
 
     /// <summary>Every entry: named ones first by name, then the old address-keyed ones by address.</summary>
     public IReadOnlyList<HeldGrant> Read()

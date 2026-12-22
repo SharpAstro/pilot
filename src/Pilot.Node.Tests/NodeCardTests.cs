@@ -1,3 +1,4 @@
+using LAN.Lib;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Tests.Sessions;
@@ -48,6 +49,41 @@ public sealed class NodeCardTests : IDisposable
         var card = state.Cards(openOnly: true).Single(c => c.Kind == NodeLan.AskedKind);
         (card.Bin, card.Title).ShouldBe((CardBin.Ring, "laptop asks to fly flights on this node"));
         card.Choices.Select(c => c.Label).ShouldBe(["Allow laptop to run commands", "Refuse laptop"]);
+        card.Detail.ShouldNotBeNull().ShouldContain("not encrypted");
+    }
+
+    [Fact]
+    public async Task APairingAskIsARingCardWithItsCodeAndBothAnswersInPlainWords()
+    {
+        var time = new ManualTime(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero));
+        var state = new NodeState(new InMemoryJournal(), time);
+        using var lan = new NodeLan(state, new NodeOptions("/s", _data), time);
+        using var laptop = LanDeviceKey.Create();
+        var asker = new LanPairingAsker(laptop, new LanPairingLimit(time));
+
+        var ask = (await lan.AskPairingAsync("laptop", TestContext.Current.CancellationToken)).Response.ShouldNotBeNull();
+        asker.TryShowKey(ask.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
+        asker.TryFinish(lan.ShowKey(ask.Id, key.ShouldNotBeNull()).Response.ShouldNotBeNull().Reveal.ShouldNotBeNull(), out var node, out _).ShouldBeTrue();
+
+        var code = PairedNode.ShowCode(node.ShouldNotBeNull().Code);
+        var card = state.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
+        (card.Bin, card.Title).ShouldBe((CardBin.Ring, $"laptop asks to pair with this node: code {code}"));
+        card.Choices.Select(c => c.Label).ShouldBe(["Same code: allow laptop", "Refuse laptop"]);
+        card.Detail.ShouldNotBeNull().ShouldContain("somebody is between the two machines");
+    }
+
+    [Fact]
+    public void ThisMachinesHalfOfAPairingIsARingCardWithTheCodeAndBothAnswers()
+    {
+        var time = new ManualTime(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero));
+        var state = new NodeState(new InMemoryJournal(), time);
+        using var lan = new NodeLan(state, new NodeOptions("/s", _data), time);
+
+        lan.AskCode(new CodeQuestion { Name = "SE1", Code = "123456" }).Success.ShouldBeTrue();
+
+        var card = state.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairCode);
+        (card.Bin, card.Title).ShouldBe((CardBin.Ring, "Pairing with SE1: does its card show 123 456?"));
+        card.Choices.Select(c => c.Label).ShouldBe(["Yes, it shows 123 456", "No: stop the pairing"]);
     }
 
     [Fact]

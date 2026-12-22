@@ -35,6 +35,7 @@ public static partial class NodeApp
         var hooksBound = hooksWanted && McpHttp.TryBind(options.HooksPort, out hooksTaken);
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
+            SealedLan.Listen(kestrel, options);
             kestrel.ListenOnNodeSocket(held);
             if (hooksBound)
             {
@@ -183,7 +184,9 @@ public static partial class NodeApp
             || path.StartsWith(NodeWire.SessionsRoute + "/", StringComparison.Ordinal) && path.EndsWith("/transcript", StringComparison.Ordinal)
             || path.StartsWith(NodeWire.AttachmentsRoute + "/", StringComparison.Ordinal)
             || path.StartsWith(NodeWire.JobsRoute + "/", StringComparison.Ordinal) && (path.EndsWith("/log", StringComparison.Ordinal) || path.Contains("/artifacts/", StringComparison.Ordinal)));
-        return watching || (post && path == NodeWire.GrantsRoute) ? NodeRouteAccess.Open
+        // To ask is open, and so is the asker's half of a pairing, which comes to nothing without this node's person.
+        var asking = post && (path == NodeWire.GrantsRoute || path.StartsWith(NodeWire.GrantsRoute + "/", StringComparison.Ordinal) && path.EndsWith("/key", StringComparison.Ordinal));
+        return watching || asking ? NodeRouteAccess.Open
             : (post && path is NodeWire.CommandsRoute or NodeWire.AttachmentsRoute) || granted ? NodeRouteAccess.Command
             : NodeRouteAccess.ThisMachineOnly;
     }
@@ -248,6 +251,7 @@ public static partial class NodeApp
                 CommandTimings = commandTimings.Rows(),
                 Heap = heap(),
                 Tunnels = services.GetService<SshTunnels>()?.Rows(),
+                CanPair = options.Lan,
             }),
             PilotJsonContext.Default.ResponseEnvelopeNodeInfo));
 
@@ -539,14 +543,45 @@ public static partial class NodeApp
             {
                 return Results.Json(ResponseEnvelope<GrantTicket>.Fail("An ask needs a label of 1 to 60 characters"), PilotJsonContext.Default.ResponseEnvelopeGrantTicket, statusCode: 400);
             }
-            return lan.Ask(ask.Label) is { } ticket
-                ? Results.Json(ResponseEnvelope<GrantTicket>.Ok(ticket), PilotJsonContext.Default.ResponseEnvelopeGrantTicket)
-                : Results.Json(ResponseEnvelope<GrantTicket>.Fail("Another ask is waiting for this node's person; try again shortly", 409), PilotJsonContext.Default.ResponseEnvelopeGrantTicket, statusCode: 409);
+            return Ticket(ask.Pair == true
+                ? await lan.AskPairingAsync(ask.Label, context.RequestAborted)
+                : lan.Ask(ask.Label) is { } ticket ? ResponseEnvelope<GrantTicket>.Ok(ticket) : NodeLan.AnotherWaits());
         });
-        app.MapGet(NodeWire.GrantsRoute + "/{id}", (string id, NodeLan lan) =>
-            Results.Json(ResponseEnvelope<GrantTicket>.Ok(lan.Ticket(id)), PilotJsonContext.Default.ResponseEnvelopeGrantTicket));
+        app.MapPost(NodeWire.GrantKeyPattern, async (string id, HttpContext context, NodeLan lan) =>
+            Ticket(await ReadAsync(context, PilotJsonContext.Default.PairingKey) is { } shown ? lan.ShowKey(id, shown.Key) : ResponseEnvelope<GrantTicket>.Fail("The body is no key")));
+        app.MapGet(NodeWire.GrantsRoute + "/{id}", async (string id, HttpContext context, NodeLan lan) =>
+        {
+            // A machine just paired reads its ticket once more, encrypted, and hands back the token it had, which this ends.
+            await lan.VerifyAsync(context);
+            return Ticket(ResponseEnvelope<GrantTicket>.Ok(lan.Ticket(id)));
+        });
+        app.MapPost(NodeWire.CodesRoute, async (HttpContext context, NodeLan lan) =>
+            Ticket(await ReadAsync(context, PilotJsonContext.Default.CodeQuestion) is { Name.Length: > 0, Code.Length: > 0 } question
+                ? lan.AskCode(question) : ResponseEnvelope<GrantTicket>.Fail("A question about a code needs the other machine's name and the code")));
+        app.MapGet(NodeWire.CodesRoute + "/{id}", (string id, NodeLan lan) => Ticket(ResponseEnvelope<GrantTicket>.Ok(lan.CodeTicket(id))));
+        app.MapDelete(NodeWire.CodesRoute + "/{id}", (string id, NodeLan lan) =>
+        {
+            lan.WithdrawCode(id);
+            return Results.NoContent();
+        });
         app.MapGet(NodeWire.GrantsRoute, async (NodeLan lan, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<GrantInfo[]>.Ok(await lan.GrantsAsync(cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeGrantInfoArray));
+    }
+
+    private static IResult Ticket(ResponseEnvelope<GrantTicket> ticket) =>
+        Results.Json(ticket, PilotJsonContext.Default.ResponseEnvelopeGrantTicket, statusCode: ticket.Success ? StatusCodes.Status200OK : ticket.StatusCode);
+
+    /// <summary>A request's body, or null when it is none of its kind.</summary>
+    private static async Task<T?> ReadAsync<T>(HttpContext context, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type) where T : class
+    {
+        try
+        {
+            return await JsonSerializer.DeserializeAsync(context.Request.Body, type, context.RequestAborted);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static IResult Refuse(string error) =>

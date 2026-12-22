@@ -238,7 +238,7 @@ public sealed class LanTests
     }
 
     /// <summary>
-    /// Runs <c>pilot connect</c> to the node on <paramref name="port"/> on a clock the test moves, answers the card it rings (the first choice, Allow),
+    /// Runs <c>pilot connect --token</c> to the node on <paramref name="port"/> on a clock the test moves, answers the card it rings (the first choice, Allow),
     /// and returns the exit code. It waits for the ask on connect's own "asked" line, and moves the clock one poll interval once connect waits on it:
     /// no real clock and no poll loop. Every wait ends with the test's cancellation.
     /// </summary>
@@ -246,7 +246,7 @@ public sealed class LanTests
     {
         var time = new TimerTime(new DateTimeOffset(2026, 12, 12, 9, 0, 0, TimeSpan.Zero));
         var output = new AskedSignal();
-        var connecting = Task.Run(() => PilotCommand.InvokeAsync(["connect", $"127.0.0.1:{port}", "--as", label], Path.GetTempPath(), output, TextWriter.Null, "cli", bySession: true, console: false, Ct, nodeClock: time), Ct);
+        var connecting = Task.Run(() => PilotCommand.InvokeAsync(["connect", $"127.0.0.1:{port}", "--token", "--as", label], Path.GetTempPath(), output, TextWriter.Null, "cli", bySession: true, console: false, Ct, nodeClock: time), Ct);
         // The ask is raised before connect says it asked, so the card is there when this returns (or connect ended without one).
         await Task.WhenAny(output.Asked, connecting);
         var card = node.State.Cards(openOnly: true).FirstOrDefault(c => c.Kind == NodeLan.AskedKind);

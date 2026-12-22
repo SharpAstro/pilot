@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Pilot.Contracts;
 
 /// <summary>
@@ -113,6 +115,13 @@ public sealed record NodeInfo
 
     /// <summary>The SSH tunnels this node keeps to the nodes of <c>ssh-nodes.json</c>, each with its state and last error; null with none and from an older node. Optional, so older nodes and clients ignore it.</summary>
     public TunnelRow[]? Tunnels { get; init; }
+
+    /// <summary>
+    /// Whether another machine can be paired with this node (<see cref="GrantRequest.Pair"/>), after which all that is said between them is encrypted: false when it
+    /// is not on the LAN. Null from an older node, which gives tokens only and asks its person about no codes (<see cref="NodeWire.CodesRoute"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CanPair { get; init; }
 }
 
 /// <summary>A role's effective range on a node (<c>sonnet-high..opus-medium</c>) and where it comes from (<see cref="SettingSources"/>).</summary>

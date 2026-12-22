@@ -1117,7 +1117,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         }
         var hit = $"designs:connect:{note.Node.Where}";
         var button = StartPresses.Button($"connect:{note.Node.Where}", hit,
-            () => Layout.Builder.Button("Connect", Layout.ButtonKind.Standard, () => AskGrant(note.Node, hit), UiThemes.Current, tooltip: $"Ask {note.Node.Name} for a grant, as the Fleet page's Connect does", hit: new HitResult.ButtonHit(hit)),
+            () => Layout.Builder.Button("Connect", Layout.ButtonKind.Standard, () => AskGrant(note.Node, hit), UiThemes.Current, tooltip: $"Pair this machine with {note.Node.Name}, as the Fleet page's Connect does", hit: new HitResult.ButtonHit(hit)),
             _ => CardsView<TSurface>.Dead("asking…"));
         return Layout.Builder.HStack(words, button.WAuto().HFixed(26f)).WithGap(6f).RowH(26f);
     }

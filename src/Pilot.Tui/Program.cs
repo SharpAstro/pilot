@@ -449,10 +449,10 @@ jobs.OnForceCancel = job => JobVerb(job, Verbs.CancelJob, [Verbs.ForceArg]);
 jobs.OnPause = job => JobVerb(job, Verbs.PauseJob, []);
 jobs.OnResume = job => JobVerb(job, Verbs.ResumeJob, []);
 jobs.OnOpen = location => DashboardCommands.Open(location);
-// The Fleet page: Connect asks a node for a grant; the merged lists then steer it.
+// The Fleet page: Connect pairs this machine with a node, as pilot connect does; the merged lists then steer it.
 Task<string?> Connect(string where, string machine) => Task.Run<string?>(async () =>
 {
-    fleet.Said = $"asking {machine} ({where}) for a grant: allow it on that machine";
+    fleet.Said = FleetCommands.Pairing(machine, where);
     sessions.SayStatus = fleet.Said;
     Redraw();
     var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", nodeArgs, Who, stop.Token);
@@ -614,6 +614,7 @@ while (!stop.IsCancellationRequested)
             held = new HeldView(NodeTargets.Held().Entries);
             var sshNodes = NodeTargets.SshFile.Read();
             fleetWatch.KnowSsh(sshNodes);
+            fleetWatch.KnowHeld(held);
             fleetWatch.Know(HeldView.Known(held.Entries, flights.Lan?.Nodes ?? [], sshNodes));
         }
         drawnAt = now;

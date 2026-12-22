@@ -23,12 +23,22 @@
     <SiblingReference Include="SharpAstro.Node" Repo="Node.Lib" Project="Node.Lib\src\Node.Lib\Node.Lib.csproj" />
   </ItemGroup>
 
+  <!-- How a client reaches a node it was paired with: LAN.Lib's encrypted session, and AppShell's credential store for this machine's key. -->
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.LAN" Repo="LAN.Lib" Project="LAN.Lib\src\LAN.Lib\LAN.Lib.csproj" />
+    <SiblingReference Include="SharpAstro.AppShell" Repo="AppShell" />
+  </ItemGroup>
+
   <!--
     DIR.Lib.Html (HtmlPrototype.TranslateScreen) for DesignFiles: dependency-free and AOT safe. It follows the same UseLocalSiblings
     switch as the projects that reference DIR.Lib, so one build never holds the package beside the sibling's source.
   -->
   <ItemGroup>
     <SiblingReference Include="SharpAstro.DIR.Html" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib.Html\DIR.Lib.Html.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Pilot.Node.Tests" />
   </ItemGroup>
 
 </Project>

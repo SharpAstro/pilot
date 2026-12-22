@@ -907,7 +907,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             Add(Part.Subhead, Subhead("Held by you"));
             if (held.Length == 0)
             {
-                const string none = "no other node is commanded from here: Connect on its row asks for a grant";
+                const string none = "no other node is commanded from here: Connect on its Fleet row pairs this machine with it";
                 Add(Part.Row, Layout.Builder.Text(none, 12f, Dim).RowH(26f).Pad(Gutter, 2f), none);
             }
             for (var i = 0; i < held.Length; i++)
@@ -992,7 +992,12 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                         Layout.Builder.Text(grant.Label, 14f, Bright).RowH(22f),
                         Layout.Builder.Text($"since {grant.GrantedAt.ToLocalTime():yyyy-MM-dd HH:mm}", 11f, Dim).RowH(18f))
                     .WFixed(TitleWidth),
-                Layout.Builder.Text("may command this node; Revoke cuts it back to watching at once", 12f, Body).WStar(),
+                Whole(grant.Paired switch
+                {
+                    true => "may command this node, encrypted; Revoke cuts it back to watching at once",
+                    false => "may command this node with a token, unencrypted unless it comes over SSH; Revoke cuts it back to watching at once",
+                    null => "may command this node; Revoke cuts it back to watching at once",
+                }),
                 Layout.Builder.HStack(
                         Send is null ? Layout.Builder.Spacer().WStar() : NodePill("Revoke", $"settings:revoke:{grant.Id}", () => Act(Verbs.RevokeGrant, [grant.Id], $"revoking {grant.Label}…", $"settings:revoke:{grant.Id}")),
                         Layout.Builder.Spacer().WStar())
@@ -1000,6 +1005,9 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             .WithGap(14f).Pad(8f, 6f).RowH(RowHeight);
         return (index & 1) == 1 ? row.Bg(RowAltBg) : row;
     }
+
+    // A row's sentence: a narrow page ends it in an ellipsis, and the whole is on hover.
+    private static Layout.Node Whole(string text) => Layout.Builder.Text(text, 12f, Body).Whole(text).WStar();
 
     /// <summary>What Forget drops an entry by: its machine name, or its address for an old entry that has none.</summary>
     internal static string HeldKey(Pilot.Contracts.HeldGrant held) => held.Name ?? held.Address;
@@ -1012,9 +1020,19 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                 Layout.Builder.Spacer().Bg(Ok).WFixed(StripeWidth).HStar(),
                 Layout.Builder.VStack(
                         Layout.Builder.Text(title, 14f, Bright).RowH(22f),
-                        Layout.Builder.Text(grant.Name is null ? "you may command it (held by address)" : "you may command it", 11f, Dim).RowH(18f))
+                        Layout.Builder.Text(grant.Name is null ? "you may command it (held by address)" : grant.Encrypted switch
+                        {
+                            true => "you may command it, encrypted",
+                            false => "you may command it, unencrypted",
+                            null => "you may command it",
+                        }, 11f, Dim).RowH(18f))
                     .WFixed(TitleWidth),
-                Layout.Builder.Text("Forget drops the token: its rows turn watch-only, with Connect offered", 12f, Body).WStar(),
+                Whole(grant.Encrypted switch
+                {
+                    true => "Forget drops the pairing: its rows turn watch-only, with Connect offered",
+                    false => "a token goes there in the clear: Pair on its Fleet row encrypts everything. Forget drops the token",
+                    null => "Forget drops the token: its rows turn watch-only, with Connect offered",
+                }),
                 Layout.Builder.HStack(
                         Forget is null ? Layout.Builder.Spacer().WStar() : Pill("Forget", $"settings:forget:{endpoint}", () => ForgetNode(endpoint)),
                         Layout.Builder.Spacer().WStar())
