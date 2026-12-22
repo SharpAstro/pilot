@@ -10,14 +10,21 @@ namespace Pilot.Commands;
 /// </summary>
 internal static class ReposMarkdown
 {
-    internal static string Build(IReadOnlyList<RepoStatus> rows, bool all, IReadOnlyList<FlightRow>? flights = null, TimeZoneInfo? zone = null, DateTimeOffset? now = null)
+    internal static string Build(IReadOnlyList<RepoStatus> rows, bool all, IReadOnlyList<FlightRow>? flights = null, TimeZoneInfo? zone = null, DateTimeOffset? now = null, ReposRow? read = null)
     {
+        var failing = PilotCommand.FailingLine(read, now ?? DateTimeOffset.UtcNow) is { } said ? Markdown.Text(said) + "\n\n" : "";
         var shown = rows.Where(r => all || r.Tracked).ToList();
+        // A read that failed with no row to show says nothing about which repos are tracked.
+        if (rows.Count == 0 && read?.Failing is not null)
+        {
+            return failing;
+        }
         if (shown.Count == 0)
         {
-            return all ? "No repos.\n" : "No tracked repos; --all lists every repo.\n";
+            return failing + (all ? "No repos.\n" : "No tracked repos; --all lists every repo.\n");
         }
         var text = new StringBuilder();
+        text.Append(failing);
         text.AppendLine("# pilot repos").AppendLine();
         foreach (var repo in shown)
         {
@@ -26,7 +33,8 @@ internal static class ReposMarkdown
                 : "";
             var untracked = repo.Tracked ? "" : ", untracked";
             text.AppendLine($"## {Markdown.Text(repo.Name)}").AppendLine();
-            text.AppendLine($"{Markdown.Text(repo.Branch ?? "(detached)")}, {(repo.Dirty ? "dirty" : "clean")}{sync}, {repo.Flights} {(repo.Flights == 1 ? "flight" : "flights")}{untracked}").AppendLine();
+            var state = repo.Unread ? "not read yet" : $"{Markdown.Text(repo.Branch ?? "(detached)")}, {(repo.Dirty ? "dirty" : "clean")}{sync}";
+            text.AppendLine($"{state}, {repo.Flights} {(repo.Flights == 1 ? "flight" : "flights")}{untracked}").AppendLine();
 
             if (repo.Worktrees.Length > 0)
             {

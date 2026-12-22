@@ -268,6 +268,11 @@ internal sealed record RepoLine
 
     private static string MainText(RepoStatus repo)
     {
+        // An unread repo has no branch and no status yet: it is not clean.
+        if (repo.Unread)
+        {
+            return "not read";
+        }
         var parts = new List<string> { repo.Branch ?? "detached", repo.Dirty ? "dirty" : "clean" };
         if (repo.Ahead is > 0)
         {

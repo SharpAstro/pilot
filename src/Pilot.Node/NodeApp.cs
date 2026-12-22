@@ -87,7 +87,7 @@ public static partial class NodeApp
         AddFlightAdvance(builder, logWriter);
         AddPrChecks(builder, logWriter);
         AddSummaries(builder, options, logWriter);
-        AddScriptReview(builder, options);
+        AddScriptReview(builder, options, logWriter);
         AddUpdates(builder, options);
         AddSettings(builder, options);
         AddSessions(builder, options, logWriter);

@@ -479,18 +479,20 @@ public sealed partial class NodeState
     /// <summary>
     /// Puts the repos read, when their statuses differ from those held (their own read times aside), or when the held read is 2
     /// minutes old: a read every few minutes that finds nothing new would fill the journal with a row of every repo, yet a
-    /// client dates the row by its read, so the read time is renewed well within that.
+    /// client dates the row by its read, so the read time is renewed well within that. A row whose <see cref="ReposRow.Failing"/> reason differs from
+    /// the held one is always put, though a failing read keeps the old read time (#2090); the same failure over the same read is put once.
     /// </summary>
     public void PutRepos(ReposRow read)
     {
         lock (_gate)
         {
             // A node that knows no repos and has said nothing has nothing to say.
-            if (_repos is null && read.Repos.Length == 0)
+            if (_repos is null && read.Repos.Length == 0 && read.Failing is null)
             {
                 return;
             }
-            if (_repos is { } held && held.ReadAt is { } heldAt && read.ReadAt is { } readAt && readAt - heldAt < TimeSpan.FromMinutes(2)
+            if (_repos is { } held && held.Failing?.Why == read.Failing?.Why
+                && (read.Failing is not null ? held.ReadAt == read.ReadAt : held.ReadAt is { } heldAt && read.ReadAt is { } readAt && readAt - heldAt < TimeSpan.FromMinutes(2))
                 && SameRepos(held, read))
             {
                 return;

@@ -383,6 +383,43 @@ public sealed class RepoStatusTests : IDisposable
         PilotCommand.Repos([rows[1]], all: false).ShouldContain("--all");
     }
 
+    [Fact]
+    public void PilotReposSaysFirstHowOldTheLastGoodReadIsAndWhyTheReadsSinceFailed()
+    {
+        RepoStatus[] rows = [new() { Name = "tianwen", Path = "/r/tianwen", Tracked = true, Branch = "main" }];
+        var at = new DateTimeOffset(2026, 12, 21, 20, 54, 0, TimeSpan.Zero);
+        var now = at.AddHours(23);
+        var failing = new RepoReadFailure { Why = "the list is torn", Since = at.AddMinutes(3) };
+        var stale = new ReposRow { Repos = rows, ReadAt = at, Failing = failing };
+        const string first = "last read 23h ago (2026-12-21 20:54Z); every read since has failed: the list is torn";
+
+        PilotCommand.Repos(rows, all: false, now: now, read: stale).ShouldStartWith(first);
+        ReposMarkdown.Build(rows, all: false, now: now, read: stale).ShouldStartWith(first);
+        // With no row at all nothing was read, so nothing is said about which repos are tracked.
+        var never = stale with { ReadAt = null, Repos = [] };
+        PilotCommand.Repos([], all: false, now: now, read: never).ShouldStartWith("no good read yet; every read has failed: the list is torn");
+        PilotCommand.Repos([], all: false, now: now, read: never).ShouldNotContain("No tracked repos");
+        ReposMarkdown.Build([], all: false, now: now, read: never).ShouldNotContain("No tracked repos");
+
+        // A good read, and an older node's row with no such field, add nothing.
+        var good = stale with { Failing = null };
+        PilotCommand.Repos(rows, all: false, now: now, read: good).ShouldBe(PilotCommand.Repos(rows, all: false, now: now));
+        ReposMarkdown.Build(rows, all: false, now: now, read: good).ShouldBe(ReposMarkdown.Build(rows, all: false, now: now));
+    }
+
+    [Fact]
+    public void PilotReposSaysAnUnreadRepoIsNotReadYetAndNotClean()
+    {
+        RepoStatus[] rows = [new() { Name = "fresh", Path = "/r/fresh", Tracked = true, Unread = true, Errors = ["not read: torn"] }];
+
+        foreach (var text in new[] { PilotCommand.Repos(rows, all: false), ReposMarkdown.Build(rows, all: false) })
+        {
+            text.ShouldContain("not read yet");
+            text.ShouldContain("not read: torn");
+            text.ShouldNotContain("clean");
+        }
+    }
+
     private const string OriginPilotMd = "cat-file -e origin/main:PILOT.md";
 
     [Fact]

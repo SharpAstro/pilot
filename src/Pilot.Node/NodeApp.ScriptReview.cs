@@ -1,3 +1,4 @@
+using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Sessions;
 
@@ -6,7 +7,7 @@ namespace Pilot.Node;
 public static partial class NodeApp
 {
     /// <summary>The script review (#224): the reviewer, the gate in front of every job a session hands the node, and the reviewed leg check runner.</summary>
-    private static void AddScriptReview(WebApplicationBuilder builder, NodeOptions options)
+    private static void AddScriptReview(WebApplicationBuilder builder, NodeOptions options, LogWriter logWriter)
     {
         builder.Services.AddSingleton(new ScriptReviewCache(ScriptReviewCache.FileIn(options.DataFolder)));
         builder.Services.AddSingleton<IShellSyntax, ProcessShellSyntax>();
@@ -16,6 +17,7 @@ public static partial class NodeApp
             services.GetRequiredService<TimeProvider>(), Path.Combine(options.DataFolder, "script-review"))
         {
             Ledger = services.GetRequiredService<SpendLedger>(),
+            Log = line => logWriter.WriteLine(line),
         });
         builder.Services.AddSingleton(services => new ScriptGate(services.GetRequiredService<NodeState>(), services.GetRequiredService<IScriptReviewer>(), services.GetRequiredService<ScriptReviewCache>()));
         builder.Services.AddSingleton(services => new ScriptOverrule(services.GetRequiredService<NodeState>(), services.GetRequiredService<ScriptReviewCache>(),

@@ -624,6 +624,9 @@ removal-held [Handled]
 repo-setup [Handled]
   (no choice names a verb in its raising call)
 
+repo-watch [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
 restart [Handled]
   (no choice names a verb in its raising call)
 

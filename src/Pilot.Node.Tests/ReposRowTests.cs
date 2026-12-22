@@ -164,6 +164,42 @@ public sealed class ReposRowTests : IDisposable
     }
 
     [Fact]
+    public void AFailingRowIsPublishedOncePerChangeOfReason()
+    {
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        ReposRow Row(string? why, DateTimeOffset at, int since = 0) => new()
+        {
+            Repos = [Status("alpha")],
+            ReadAt = at,
+            Failing = why is null ? null : new RepoReadFailure { Why = why, Since = Noon.AddMinutes(since) },
+        };
+        state.PutRepos(Row(null, Noon));
+        var seq = state.Seq;
+
+        state.PutRepos(Row("torn", Noon));
+        state.Seq.ShouldBe(seq + 1);
+        state.PutRepos(Row("torn", Noon, since: 3));
+        state.Seq.ShouldBe(seq + 1);
+        state.PutRepos(Row("gone", Noon));
+        state.Seq.ShouldBe(seq + 2);
+        state.PutRepos(Row(null, Noon.AddSeconds(1)));
+        state.Seq.ShouldBe(seq + 3);
+        state.Repos().ShouldNotBeNull().Failing.ShouldBeNull();
+    }
+
+    [Fact]
+    public void AnEmptyFirstRowIsKeptOnlyWhenItSaysWhyTheReadFailed()
+    {
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+
+        state.PutRepos(new ReposRow { Repos = [], ReadAt = null });
+        state.Repos().ShouldBeNull();
+        state.PutRepos(new ReposRow { Repos = [], ReadAt = null, Failing = new RepoReadFailure { Why = "torn", Since = Noon } });
+
+        state.Repos().ShouldNotBeNull().Failing.ShouldNotBeNull().Why.ShouldBe("torn");
+    }
+
+    [Fact]
     [Trait("Category", "Slow")]
     public async Task ARefreshAfterTheMainCheckoutSwitchedBranchShowsTheNewBranch()
     {

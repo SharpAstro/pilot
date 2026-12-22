@@ -188,6 +188,27 @@ public sealed class RepoSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task ASyncWhoseRepoReadFailsStillAnswersItsOutcomes()
+    {
+        var git = new ScriptedGit();
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        var path = Clone("updated");
+        state.PutFlight(Flight("F1", "updated", path));
+        git.Repo(path, behind: 3);
+        var (sync, watch) = Sync(git, new FakeGitHub(), state, _root);
+        var log = new StringWriter();
+        sync.Error = log;
+        await watch.RefreshAsync(Ct);
+        // A repo path with a NUL character fails the whole pass: the catalog cannot make a full path of it.
+        state.PutFlight(Flight("NUL1", "repo", Path.Combine(_root, "n\0ul", "repo")));
+
+        var outcomes = await sync.SyncAsync(Ct);
+
+        outcomes.ShouldHaveSingleItem().Status.ShouldBe(RepoSyncStatus.Updated);
+        log.ToString().ShouldContain("could not be refreshed after the sync");
+    }
+
+    [Fact]
     public async Task ASyncNamedForOneTrackedRepoTakesOnlyThatOneAndLeavesTheOthersCheckoutUnmoved()
     {
         var git = new ScriptedGit();

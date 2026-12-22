@@ -19,7 +19,9 @@ public sealed record Repeat(string Key, CardRow Task, string Told, string? Secon
 /// card was closed as superseded by the second (<see cref="LegCommander.SupersededOutcome"/>: a leg-cap card closed by its leg's
 /// removal or by a further leg's card, or a PR's fix-cap card a newer review or a moved head overtook, #1761) is one decision and makes no task (#1493);
 /// so is a stray-process pair whose first card closed <see cref="StraySweep.StillRunningOutcome"/>: the same process, still running,
-/// is one event however often a live owner takes it over (#1759). The second occurrence's card is told to the
+/// is one event however often a live owner takes it over (#1759). A job-idle card closed <see cref="JobRunner.NothingWaitsOutcome"/>
+/// is left out altogether, as either card of a pair: nobody was held up any more, and a node that restarted may raise it again for
+/// the same idle stretch (#2093). The second occurrence's card is told to the
 /// watchtower with the task, once (the node's wakes).
 /// </summary>
 public sealed class RepeatDetector(NodeState state, FailureLedger failures, TimeProvider time)
@@ -62,6 +64,8 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         CardKinds.ScriptUnreviewed,
         // A repo or a design out of its limits.
         "pilot-md-too-long", "design-oversize",
+        // The repo watch failing the same way three times in a row (#2090): failing again after its card closed is a cause that came back.
+        RepoWatch.FailingCardKind,
     };
 
     /// <summary>
@@ -139,6 +143,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
 
         foreach (var group in cards
             .Where(c => c.Bin != CardBin.Handled && FaultKinds.Contains(c.Kind) && c.At >= since)
+            .Where(c => !(c.Kind == JobRunner.IdleKind && c.Outcome == JobRunner.NothingWaitsOutcome))
             .GroupBy(c => (c.Kind, c.Subject)))
         {
             var two = Newest(group.OrderBy(c => c.At).ThenBy(c => c.Id, Comparer<string>.Create(CardIds.CompareWithinShape)));
