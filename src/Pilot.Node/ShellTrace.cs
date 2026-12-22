@@ -13,6 +13,9 @@ public static partial class MergeGuard
         /// <summary>The characters that were not quoted, which is where code such as <c>[Convert]::FromBase64String</c> can stand.</summary>
         public string Code { get; set; } = "";
 
+        /// <summary>Where in <see cref="Text"/> a <c>$</c> stands that this shell does not expand: single-quoted or escaped.</summary>
+        public HashSet<int> Literals { get; } = [];
+
         /// <summary>The caller's line of each line of <see cref="Text"/>; the first is the word's own.</summary>
         public List<int> Lines { get; } = [];
 
@@ -75,6 +78,8 @@ public static partial class MergeGuard
             }
         }
 
+        public void Literal(int index) => _word.Literals.Add(index);
+
         // An opening quote places a word that is empty, or starts with a substitution.
         public void Quote(int at)
         {
@@ -85,9 +90,13 @@ public static partial class MergeGuard
             }
         }
 
-        // The body of @' ... '@ starts on the line after the opener.
-        public void PutHereString(string text, int at)
+        // The body of @' ... '@ starts on the line after the opener; <index> is where it starts in the word.
+        public void PutHereString(string text, int at, int index)
         {
+            if (command[at + 1] == '\'')
+            {
+                _word.Literals.UnionWith(Enumerable.Range(0, text.Length).Where(k => text[k] == '$').Select(k => index + k));
+            }
             var first = command.AsSpan(0, at).Count('\n') + 2;
             _word.Lines.AddRange(text.Split('\n').Select((_, k) => line(first + k)));
         }

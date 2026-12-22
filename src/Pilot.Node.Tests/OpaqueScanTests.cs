@@ -95,6 +95,16 @@ public sealed class OpaqueScanTests
     // Through another program.
     [InlineData("cmd //c \"pwsh -enc aGk=\"", 1)]
     [InlineData("wsl bash -c 'echo aGk= | base64 -d | bash'", 1)]
+    [InlineData("base64 -d x > f.bat\ncmd //c f.bat", 2)]
+    // This shell expands its variable, by its own case, before the inner shell reads the text.
+    [InlineData("S=/d/x.ps1\nbase64 -d b > \"$S\"\npwsh -NoProfile -c \"& $S\"", 3)]
+    [InlineData("S=/d/x.ps1\nbase64 -d b > \"$S\"\npwsh -NoProfile -c \"& '$S'\"", 3)]
+    [InlineData("s=/d/x.ps1\nbase64 -d b > \"$s\"\npwsh -NoProfile -c \"& $s\"", 3)]
+    [InlineData("WS=/d/x.ps1\nbase64 -d b > $WS\npwsh -c \"Set-Location src; . $WS\"", 3)]
+    [InlineData("S=$(mktemp)\nbase64 -d b > $S\npwsh -c \"& $S\"", 3)]
+    [InlineData("s=/d/a.sh\nS=/d/b.sh\nbase64 -d b > $S\nbash -c \"bash $S\"", 4)]
+    [InlineData("export S=/d/b.sh\nbase64 -d b > $S\nbash -c 'bash $S'", 3)]
+    [InlineData("M='a\nb'\nbash -c \"echo '$M'\necho aGk= | base64 -d | bash\"", 4)]
     public void ABashLineThatRunsWhatWasDecodedIsFound(string script, int line) => OnlyLine(script, Git, line);
 
     [Theory]
@@ -138,6 +148,13 @@ public sealed class OpaqueScanTests
     [InlineData("$s =[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\niex $S", 2)]
     [InlineData("[string]$s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\niex $s", 2)]
     [InlineData("[byte[]]$b = [Convert]::FromBase64String($x)\n[IO.File]::WriteAllBytes('x.ps1', $b)\n./x.ps1", 3)]
+    [InlineData("[string] $s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\niex $s", 2)]
+    [InlineData("[string] $s=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\niex $s", 2)]
+    [InlineData("[ValidateNotNull()] [string] $s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\niex $s", 2)]
+    [InlineData("[byte[]] $b = [Convert]::FromBase64String($x)\n[IO.File]::WriteAllBytes('x.ps1', $b)\n./x.ps1", 3)]
+    [InlineData("$Out = 'x.sh'\n[IO.File]::WriteAllText($Out, [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))\nbash -c \"bash $Out\"", 3)]
+    [InlineData("$Out = 'x.sh'\n[IO.File]::WriteAllText($Out, [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))\nbash -c \"bash $out\"", 3)]
+    [InlineData("$P = Join-Path $t 'x.ps1'\n[IO.File]::WriteAllBytes($P, [Convert]::FromBase64String($b))\n& $p", 3)]
     [InlineData("$t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\n$t += \"`n\"\niex $t", 3)]
     [InlineData("$s = [Convert]::FromBase64String($b)\n& $s", 2)]
     [InlineData("pwsh --encodedcommand MQArADEA", 1)]
@@ -214,6 +231,9 @@ public sealed class OpaqueScanTests
     [InlineData("n=$(base64 -d x | wc -c)\nbash -c \"echo $n\"", "bash")]
     [InlineData("echo aGk= | base64 -d | python - <<'EOF'\nprint(1)\nEOF", "bash")]
     [InlineData("s=1\nS=$(echo aGk= | base64 -d)\nbash -c \"echo $s\"", "bash")]
+    [InlineData("s=/d/a.sh\nS=/d/b.sh\nbase64 -d b > $S\nbash -c \"bash $s\"", "bash")]
+    [InlineData("s=/d/a.ps1\nS=/d/b.ps1\nbase64 -d b > $S\npwsh -c \"& $s\"", "bash")]
+    [InlineData("[string] $s = 'dotnet build'\niex $s", "pwsh")]
     [InlineData("{ echo aGk= | base64 -d; } > data.json\nbash build.sh data.json", "bash")]
     public void WhatIsNeverRunOrOnlyQuotedIsNotFound(string script, string shell) => OpaqueScan.Scan(script, shell).ShouldBeEmpty();
 

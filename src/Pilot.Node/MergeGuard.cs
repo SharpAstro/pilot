@@ -656,9 +656,13 @@ public static partial class MergeGuard
         char quote = '\0';
         var pending = new List<(string Word, bool Tabs)>();
 
-        // Every character of a word goes through here, so a trace knows its line and whether it was quoted.
-        void Put(char ch, int at)
+        // Every character of a word goes through here, so a trace knows its line, whether it was quoted, and whether a $ is only a character.
+        void Put(char ch, int at, bool escaped = false)
         {
+            if (ch == '$' && (escaped || quote == '\''))
+            {
+                trace?.Literal(word.Length);
+            }
             word.Append(ch);
             trace?.Put(ch, at, quote != '\0');
         }
@@ -746,7 +750,7 @@ public static partial class MergeGuard
                 }
                 else if (c == escape && i + 1 < command.Length && (powershell || command[i + 1] is '"' or '\\' or '$' or '`'))
                 {
-                    Put(command[++i], i);
+                    Put(command[++i], i, escaped: true);
                 }
                 else if (c == '$' && i + 1 < command.Length && command[i + 1] == '(' && SubstitutionEnd(command, i + 2, powershell) is >= 0 and var close)
                 {
@@ -785,7 +789,7 @@ public static partial class MergeGuard
             else if (powershell && c == '@' && HereString(command, i) is { } here)
             {
                 // A PowerShell here-string is one quoted word, whatever quotes or lines are in it.
-                trace?.PutHereString(here.Text, i);
+                trace?.PutHereString(here.Text, i, word.Length);
                 word.Append(here.Text);
                 inWord = true;
                 i = here.End;
@@ -825,7 +829,7 @@ public static partial class MergeGuard
                 }
                 else
                 {
-                    Put(command[++i], i);
+                    Put(command[++i], i, escaped: true);
                     inWord = true;
                 }
             }

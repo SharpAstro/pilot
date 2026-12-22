@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using Part = Pilot.Node.MergeGuard.ShellPart;
 using Word = Pilot.Node.MergeGuard.ShellWord;
@@ -317,6 +318,8 @@ public static partial class OpaqueScan
                 var at = args.FindIndex(a => a.Text.TrimStart('/').ToLowerInvariant() is "c" or "k" && a.Text.StartsWith('/'));
                 if (at >= 0 && at + 1 < args.Count)
                 {
+                    // cmd /c f.bat runs the file by its bare name.
+                    RunFile(head, args[at + 1]);
                     Inner(args[(at + 1)..], powershell: false, depth);
                 }
             }
@@ -495,6 +498,8 @@ public static partial class OpaqueScan
                 .Select(a =>
                 {
                     var word = new Word { Text = a.Text.Trim(','), Code = a.Code };
+                    var cut = a.Text.Length - a.Text.TrimStart(',').Length;
+                    word.Literals.UnionWith(a.Literals.Select(l => l - cut));
                     word.Lines.AddRange(a.Lines);
                     word.Subs.AddRange(a.Subs);
                     return word;
@@ -575,9 +580,46 @@ public static partial class OpaqueScan
             {
                 return;
             }
-            var text = string.Join(' ', words.Select(w => w.Text));
-            var map = words.SelectMany((w, k) => w.Text.Split('\n').Select((_, n) => w.Lines.Count == 0 ? 1 : w.Lines[Math.Min(n, w.Lines.Count - 1)]).Skip(k == 0 ? 0 : 1)).ToList();
-            Script(MergeGuard.Trace(text, powershell, n => map[Math.Min(n, map.Count) - 1]), powershell, depth + 1);
+            var text = new StringBuilder();
+            var map = new List<int>();
+            foreach (var word in words)
+            {
+                int LineOf(int index) => word.Lines.Count == 0 ? 1 : word.Lines[Math.Min(word.Text.AsSpan(0, index).Count('\n'), word.Lines.Count - 1)];
+                void Append(string piece, int index, bool moves)
+                {
+                    for (var i = 0; i < piece.Length; i++)
+                    {
+                        text.Append(piece[i]);
+                        if (piece[i] == '\n')
+                        {
+                            // A line of a variable's value stands on the line the variable does.
+                            map.Add(LineOf(moves ? index + i + 1 : index));
+                        }
+                    }
+                }
+                if (map.Count == 0)
+                {
+                    map.Add(LineOf(0));
+                }
+                else
+                {
+                    text.Append(' ');
+                }
+                // The shell being read expands its variables, by its own names, before the inner one sees the text. One it does not
+                // know, and one it leaves alone ('$x'), stays for the inner shell.
+                var at = 0;
+                foreach (Match variable in Variable().Matches(word.Text))
+                {
+                    if (!word.Literals.Contains(variable.Index) && _values.TryGetValue(Key(variable.Groups[1].Value), out var value))
+                    {
+                        Append(word.Text[at..variable.Index], at, moves: true);
+                        Append(value, variable.Index, moves: false);
+                        at = variable.Index + variable.Length;
+                    }
+                }
+                Append(word.Text[at..], at, moves: true);
+            }
+            Script(MergeGuard.Trace(text.ToString(), powershell, n => map[Math.Min(n, map.Count) - 1]), powershell, depth + 1);
         }
 
         // Takes the assignments a command starts with; true when the command is nothing else.
@@ -586,20 +628,22 @@ public static partial class OpaqueScan
             decoded = false;
             if (powershell)
             {
-                if (words.Count == 0 || !words[0].Code.Contains('$') || PowerShellTarget().Match(words[0].Text) is not { Success: true } target)
+                // [string] $s is [string]$s: what stands before the variable is read with it, and only a cast matches there.
+                var variable = words.FindIndex(w => w.Code.Contains('$'));
+                if (variable < 0 || PowerShellTarget().Match(string.Concat(words.Take(variable + 1).Select(w => w.Text))) is not { Success: true } target)
                 {
                     return false;
                 }
                 var assignment = target;
-                var holder = words[0];
-                var after = 1;
+                var holder = words[variable];
+                var after = variable + 1;
                 if (!target.Groups["op"].Success)
                 {
-                    if (words.Count < 2 || PowerShellOperator().Match(words[1].Text) is not { Success: true } apart)
+                    if (words.Count <= after || PowerShellOperator().Match(words[after].Text) is not { Success: true } apart)
                     {
                         return false;
                     }
-                    (assignment, holder, after) = (apart, words[1], 2);
+                    (assignment, holder, after) = (apart, words[after], after + 1);
                 }
                 var rest = new Word { Text = assignment.Groups["rest"].Value, Code = holder.Code[(holder.Code.IndexOf('=') + 1)..] };
                 rest.Lines.AddRange(holder.Lines);
@@ -662,14 +706,8 @@ public static partial class OpaqueScan
             {
                 _decodedVariables.Remove(name);
             }
-            if (value is null)
-            {
-                _values.Remove(name);
-            }
-            else
-            {
-                _values[name] = Expand(value);
-            }
+            // A value not known stands as the name it was given, so PowerShell's $P and $p are still one file.
+            _values[name] = value is null ? "$" + variable : Expand(value);
         }
 
         private string Expand(string text) => Variable().Replace(text, m => _values.TryGetValue(Key(m.Groups[1].Value), out var value) ? value : "$" + m.Groups[1].Value);
