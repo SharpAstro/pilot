@@ -51,15 +51,45 @@ public static partial class PowerShellInBashScan
         StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The nouns of pwsh's own Core, Management and Utility cmdlets. Unix programs have the Verb-Noun shape in lower case
-    /// (<c>update-alternatives</c>, <c>add-shell</c>, <c>install-info</c>), so a word all in lower case is a cmdlet only with one of these.
+    /// pwsh's own cmdlets (<c>Get-Command -Module Microsoft.PowerShell.*</c>, pwsh 7 and Windows PowerShell's). Unix programs have the
+    /// Verb-Noun shape in lower case (<c>update-alternatives</c>, <c>add-shell</c>), and so do scripts' own tools (<c>build-html</c>,
+    /// <c>format-json</c>), so a word all in lower case is a cmdlet only when pwsh ships one of that name.
     /// </summary>
-    private static readonly HashSet<string> Nouns = new(
-        ("Alias ArgumentCompleter ChildItem Clipboard Clixml Command Computer ComputerInfo Connection Content Csv Culture Date Debug Debugger Error Event EventLog Expression File FileHash "
-        + "FormatData GridView Guid Help Hex History Host HotFix Html Information Item ItemProperty ItemPropertyValue Job Json List LocalizedData Location MailMessage Markdown Member Module "
-        + "ModuleManifest ModuleMember Null Object ObjectEvent Output Path PowerShellDataFile Printer Process Progress PSBreakpoint PSCallStack PSDrive PSSession Random RecycleBin RestMethod "
-        + "Runspace SecureRandom Service Sleep StrictMode String StringData Table TemporaryFile TimeSpan TimeZone TraceSource Type TypeData UICulture Unique Uptime Variable Verb Verbose Warning "
-        + "WebRequest Xml").Split(' '),
+    private static readonly HashSet<string> Shipped = new(
+        ("Add-Computer Add-Content Add-History Add-LocalGroupMember Add-Member Add-Type Checkpoint-Computer Clear-Content Clear-EventLog Clear-History "
+        + "Clear-Item Clear-ItemProperty Clear-RecycleBin Clear-Variable Compare-Object Complete-Transaction Connect-PSSession Convert-Path ConvertFrom-CliXml "
+        + "ConvertFrom-Csv ConvertFrom-Json ConvertFrom-Markdown ConvertFrom-SddlString ConvertFrom-SecureString ConvertFrom-StringData ConvertTo-CliXml "
+        + "ConvertTo-Csv ConvertTo-Html ConvertTo-Json ConvertTo-SecureString ConvertTo-Xml Copy-Item Copy-ItemProperty Debug-Job Debug-Process Debug-Runspace "
+        + "Disable-ComputerRestore Disable-ExperimentalFeature Disable-LocalUser Disable-PSBreakpoint Disable-PSRemoting Disable-PSSessionConfiguration "
+        + "Disable-RunspaceDebug Disconnect-PSSession Enable-ComputerRestore Enable-ExperimentalFeature Enable-LocalUser Enable-PSBreakpoint Enable-PSRemoting "
+        + "Enable-PSSessionConfiguration Enable-RunspaceDebug Enter-PSHostProcess Enter-PSSession Exit-PSHostProcess Exit-PSSession Export-Alias Export-Clixml "
+        + "Export-Counter Export-Csv Export-FormatData Export-ModuleMember Export-ODataEndpointProxy Export-PSSession ForEach-Object Format-Custom Format-Hex "
+        + "Format-List Format-Table Format-Wide Get-Acl Get-Alias Get-AuthenticodeSignature Get-ChildItem Get-Clipboard Get-CmsMessage Get-Command "
+        + "Get-ComputerInfo Get-ComputerRestorePoint Get-Content Get-ControlPanelItem Get-Counter Get-Credential Get-Culture Get-Date Get-Error Get-Event "
+        + "Get-EventLog Get-EventSubscriber Get-ExecutionPolicy Get-ExperimentalFeature Get-FileHash Get-FormatData Get-Help Get-History Get-Host Get-HotFix "
+        + "Get-Item Get-ItemProperty Get-ItemPropertyValue Get-Job Get-LocalGroup Get-LocalGroupMember Get-LocalUser Get-Location Get-MarkdownOption Get-Member "
+        + "Get-Module Get-OperationValidation Get-PfxCertificate Get-Process Get-PSBreakpoint Get-PSCallStack Get-PSDrive Get-PSHostProcessInfo Get-PSProvider "
+        + "Get-PSSession Get-PSSessionCapability Get-PSSessionConfiguration Get-PSSubsystem Get-Random Get-Runspace Get-RunspaceDebug Get-SecureRandom "
+        + "Get-Service Get-TimeZone Get-TraceSource Get-Transaction Get-TypeData Get-UICulture Get-Unique Get-Uptime Get-Variable Get-Verb Get-WinEvent "
+        + "Get-WmiObject Group-Object Import-Alias Import-Clixml Import-Counter Import-Csv Import-LocalizedData Import-Module Import-PowerShellDataFile "
+        + "Import-PSSession Invoke-Command Invoke-Expression Invoke-History Invoke-Item Invoke-OperationValidation Invoke-RestMethod Invoke-WebRequest "
+        + "Invoke-WmiMethod Join-Path Join-String Limit-EventLog Measure-Command Measure-Object Move-Item Move-ItemProperty New-Alias New-Event New-EventLog "
+        + "New-FileCatalog New-Guid New-Item New-ItemProperty New-LocalGroup New-LocalUser New-Module New-ModuleManifest New-Object New-PSDrive "
+        + "New-PSRoleCapabilityFile New-PSSession New-PSSessionConfigurationFile New-PSSessionOption New-PSTransportOption New-Service New-TemporaryFile "
+        + "New-TimeSpan New-Variable New-WebServiceProxy New-WinEvent Out-Default Out-File Out-GridView Out-Host Out-Null Out-Printer Out-String Pop-Location "
+        + "Protect-CmsMessage Push-Location Read-Host Receive-Job Receive-PSSession Register-ArgumentCompleter Register-EngineEvent Register-ObjectEvent "
+        + "Register-PSSessionConfiguration Register-WmiEvent Remove-Alias Remove-Computer Remove-Event Remove-EventLog Remove-Item Remove-ItemProperty Remove-Job "
+        + "Remove-LocalGroup Remove-LocalGroupMember Remove-LocalUser Remove-Module Remove-PSBreakpoint Remove-PSDrive Remove-PSSession Remove-Service "
+        + "Remove-TypeData Remove-Variable Remove-WmiObject Rename-Computer Rename-Item Rename-ItemProperty Rename-LocalGroup Rename-LocalUser "
+        + "Reset-ComputerMachinePassword Resolve-Path Restart-Computer Restart-Service Restore-Computer Resume-Service Save-Help Select-Object Select-String "
+        + "Select-Xml Send-MailMessage Set-Acl Set-Alias Set-AuthenticodeSignature Set-Clipboard Set-Content Set-Date Set-ExecutionPolicy Set-Item "
+        + "Set-ItemProperty Set-LocalGroup Set-LocalUser Set-Location Set-MarkdownOption Set-PSBreakpoint Set-PSDebug Set-PSSessionConfiguration Set-Service "
+        + "Set-StrictMode Set-TimeZone Set-TraceSource Set-Variable Set-WmiInstance Show-Command Show-ControlPanelItem Show-EventLog Show-Markdown Sort-Object "
+        + "Split-Path Start-Job Start-Process Start-Service Start-Sleep Start-Transaction Start-Transcript Stop-Computer Stop-Job Stop-Process Stop-Service "
+        + "Stop-Transcript Suspend-Service Tee-Object Test-ComputerSecureChannel Test-Connection Test-FileCatalog Test-Json Test-ModuleManifest Test-Path "
+        + "Test-PSSessionConfigurationFile Trace-Command Unblock-File Undo-Transaction Unprotect-CmsMessage Unregister-Event Unregister-PSSessionConfiguration "
+        + "Update-FormatData Update-Help Update-List Update-TypeData Use-Transaction Wait-Debugger Wait-Event Wait-Job Wait-Process Where-Object Write-Debug "
+        + "Write-Error Write-EventLog Write-Host Write-Information Write-Output Write-Progress Write-Verbose Write-Warning").Split(' '),
         StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The bash word for a common cmdlet.</summary>
@@ -80,11 +110,16 @@ public static partial class PowerShellInBashScan
         ["Start-Sleep"] = "sleep",
         ["Sort-Object"] = "sort",
         ["Invoke-WebRequest"] = "curl",
+        ["Out-Null"] = "> /dev/null (in place of the pipe)",
+        ["Out-File"] = "> file (in place of the pipe)",
     };
 
     // $$ is bash's own and is matched first, so its second $ starts nothing.
     [GeneratedRegex(@"\$\$|\$env:(?<env>[A-Za-z_]\w*)|\$(?<name>LASTEXITCODE|null|true|false)(?![A-Za-z0-9_])", RegexOptions.IgnoreCase)]
     private static partial Regex PowerShellVariable();
+
+    [GeneratedRegex(@"\$\{(?<name>[A-Za-z_]\w*):?=")]
+    private static partial Regex DefaultAssignment();
 
     [GeneratedRegex(@"^(?<name>[A-Za-z_]\w*)\+?=")]
     private static partial Regex Assignment();
@@ -94,7 +129,7 @@ public static partial class PowerShellInBashScan
 
     private static bool IsCmdlet(string word) =>
         word.Split('-') is [var verb, var noun] && Verbs.Contains(verb) && noun.Length > 0 && noun.All(char.IsAsciiLetterOrDigit)
-        && (word != word.ToLowerInvariant() || Nouns.Contains(noun));
+        && (word != word.ToLowerInvariant() || Shipped.Contains(word));
 
     /// <summary>One command: its words with the redirections' operators taken out, and where the program stands among them.</summary>
     private sealed record Command(Part Part, List<Word> Words, int Head);
@@ -115,10 +150,12 @@ public static partial class PowerShellInBashScan
                 {
                     Read(sub, depth);
                 }
-                var words = part.Words.Where(w => w.Operator is null).ToList();
+                // A redirection's target is no word of the command, so 2>/dev/null Get-Content f runs Get-Content.
+                var words = part.Words.Where((w, i) => w.Operator is null && (i == 0 || part.Words[i - 1].Operator is null)).ToList();
                 var texts = words.Select(w => w.Text).ToList();
                 var from = words.Count - MergeGuard.Strip(texts).Count;
                 Sets(texts, from);
+                Assigns(part);
                 Defines(part, texts);
                 var command = new Command(part, words, from);
                 _commands.Add(command);
@@ -157,7 +194,22 @@ public static partial class PowerShellInBashScan
             }
         }
 
-        // Assignments, export and its like, for, read: <from> is where the program stands, past any assignments and keywords.
+        // ${name:=value} sets the name where bash expands it.
+        private void Assigns(Part part)
+        {
+            foreach (var word in part.Words.Concat(part.Heredocs.Select(h => h.Body)))
+            {
+                foreach (Match match in DefaultAssignment().Matches(word.Text))
+                {
+                    if (!word.Literals.Contains(match.Index))
+                    {
+                        _variables.Add(match.Groups["name"].Value);
+                    }
+                }
+            }
+        }
+
+        // Assignments, export and its like, for, read, printf -v, getopts: <from> is where the program stands, past any assignments and keywords.
         private void Sets(List<string> texts, int from)
         {
             foreach (var word in texts.Take(from))
@@ -175,6 +227,14 @@ public static partial class PowerShellInBashScan
             if (texts[from] is "for" or "select" && rest is [var loop, ..])
             {
                 _variables.Add(loop);
+            }
+            else if (texts[from] == "printf" && rest is ["-v", var printed, ..])
+            {
+                _variables.Add(printed);
+            }
+            else if (texts[from] == "getopts" && rest is [_, var option, ..])
+            {
+                _variables.Add(option);
             }
             else if (texts[from] is "export" or "local" or "declare" or "readonly" or "typeset" or "read" or "mapfile" or "readarray")
             {
@@ -208,8 +268,8 @@ public static partial class PowerShellInBashScan
         private (int Line, string What)? Cmdlet(Command command)
         {
             var (part, words, from) = command;
-            // A function's name before () and an array's elements are no command.
-            if (part.Defines || part.Element || from >= words.Count)
+            // A function's name before (), an array's elements and the words of a case pattern or [[ ]] are no command.
+            if (part.Defines || part.Element || part.Pattern || from >= words.Count)
             {
                 return null;
             }

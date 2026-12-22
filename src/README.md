@@ -2945,8 +2945,8 @@ said, because nobody can read what runs (#2073): write the script out as plain t
 never run is not held.
 A script bash or sh runs (`git-bash <path>` on Windows, `/bin/sh` on Linux) that holds PowerShell is refused the same way, before the job takes a
 slot and fails with exit 127 (#2074, `PowerShellInBashScan`). What is refused: a cmdlet as a command (`Verb-Noun` with a verb of `Get-Verb`'s, or
-`Tee`, `Where`, `ForEach`, `Sort`; a word all in lower case only with a noun of pwsh's own modules, so `update-alternatives` passes), and
-`$env:NAME`, `$LASTEXITCODE`, `$null`, `$true` or `$false` where bash would expand it, unless the script sets that name itself. Substitutions and the
+`Tee`, `Where`, `ForEach`, `Sort`; a word all in lower case only when it names one of pwsh's own cmdlets, so `update-alternatives` and `build-html` pass), and
+`$env:NAME`, `$LASTEXITCODE`, `$null`, `$true` or `$false` where bash would expand it, unless the script sets that name itself. The words of a `case` pattern and of `[[ ... ]]` are no command. Substitutions and the
 text of `bash -c` and `eval` are read; heredoc bodies, single quotes and the text of `pwsh -c` are not, but a variable in a double-quoted `pwsh -c`
 text is refused, since bash expands it first. The refusal reads `line 3 (Write-Host done): this line runs in bash (the line's head is bash, so all of
 it is bash text): Write-Host is a PowerShell cmdlet; use echo. Fix the script and run it again.` (for `/bin/sh` it says that this node runs every
