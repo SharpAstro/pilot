@@ -1350,7 +1350,7 @@ pilot test [<name>...] [--fail-fast] [--whole-suite <why>]  # CI's test commands
 pilot build [<project>]                                      # CI's build in CI's folder and configuration, as a job (see Jobs)
 pilot git status|diff|log|commit|fetch|merge|sync [...]       # git in this plane, on the flight's branch only (see Jobs, "pilot git")
 pilot jobs                                     # the node's jobs, running first
-pilot job <id>                                 # one job: its output's path, and while it runs its pid and process tree
+pilot job <id>                                 # one job: its output's path, and while it runs its pid and process tree (on Windows with its job object's members)
 pilot job <id> cancel [--force]                # stops it, running or waiting; its owner is told. --force kills the whole tree at once (see Jobs)
 pilot job <id> pause                           # freezes a running job's processes; it keeps its slot and its timeout stops
 pilot job <id> resume                          # lets a paused job run on
@@ -1532,7 +1532,7 @@ loop. When it ends (by itself, on its timeout, 2 h by default and 8 h at most, o
 that handed it over with how it ended, its last lines and the path of its whole log. A session stopped on a usage or spend limit is not retold or rung for until its reset, also right after a node restart (it is read from the session's stored row), and the retell waits `RetellAfter` from the reset; a retell spent into the limit is void and goes once after it. Three rules hold the retell to a turn that can act on it: a told job that a later job of the same owner, command and cwd supersedes is settled with no retell or card; the limit is judged from the stored rows at every tick, so a node restart opens no gap; and the retell clock restarts at the later of the limit's reset and the end of the last outage window. Jobs from every flight share the
 machine: `pilot-node --max-jobs <n>` run at once (1 by default). The head of the queue with nothing running starts
 whatever the free memory (so the queue never deadlocks on it); a second or later job starts only when the machine has
-free what its kind of command needs: the node samples a job's process tree every 2 s, a run's value is the median of
+free what its kind of command needs: the node samples a job's process tree (on Windows every member of its job object too) every 2 s, a run's value is the median of
 its samples (its peak is only shown), and the estimate is the median of the last 5 runs of the same key (repo, tool
 and verb, project or solution, and `--no-build`, `-c` and whether a `--filter` is given), falling back to the same
 target with other flags, the same verb in the repo, then 1 GB. A run whose median is above the estimate raises it at
@@ -1612,7 +1612,7 @@ runtime's processor count, a test host's default parallelism among it. It does n
 `MSBUILDNODECOUNT`, `MSBUILDCORELIMIT` and `MSBUILDNODELIMITOFFSET`, and with none): no environment variable does, only
 `-maxcpucount:4` or a `Directory.Build.rsp`, which edit the build.
 
-`pause-job job/<id>` freezes a running job's whole process tree (every process the node reads under it, and on Linux the job's process group too; `pilot job <id> pause`, the `job_pause` MCP tool, **Pause** in the GUI) and `resume-job` thaws it (`pilot job <id> resume`, `job_resume`). A paused job stays Running, so it keeps its slot. Its row records `PausedAt` and `PausedFor` and is the truth: a restarted node finds a paused job still frozen and reading paused, and resume, cancel and the timeout reach it by pid as for any job. Its timeout does not count the time it is paused, and cancel or a timeout thaw the tree before they kill it, so nothing is left frozen behind.
+`pause-job job/<id>` freezes a running job's whole process tree (every process the node reads under it, on Windows the members of its job object too, which a walk by parent id misses under git-bash (#2093), and on Linux the job's process group; `pilot job <id> pause`, the `job_pause` MCP tool, **Pause** in the GUI) and `resume-job` thaws it (`pilot job <id> resume`, `job_resume`). A paused job stays Running, so it keeps its slot. Its row records `PausedAt` and `PausedFor` and is the truth: a restarted node finds a paused job still frozen and reading paused, and resume, cancel and the timeout reach it by pid as for any job. Its timeout does not count the time it is paused, and cancel or a timeout thaw the tree before they kill it, so nothing is left frozen behind.
 
 A worker that finishes its own leg is stopped after 90 s, once it has said its report. Claude Code tears down a worktree
 its `-w` session entered when that job ends by itself, keeping the branch; the node checks a plane out again from its

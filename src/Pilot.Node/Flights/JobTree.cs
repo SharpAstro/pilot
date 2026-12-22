@@ -6,8 +6,14 @@ namespace Pilot.Node.Flights;
 /// The processes under each running job, read from the OS's process table through <see cref="IProcessTable"/>, and the ones
 /// seen remembered: once a job's wrapper has exited, a process it started is no longer anywhere under it in the table (its
 /// parent is gone), so only a node that saw it while the wrapper lived can still find it, show it and kill it.
+/// <para>
+/// Where a job has a group reading (<paramref name="members"/>: on Windows its job object), the tree also holds every member
+/// the walk by parent id did not reach, as MSYS leaves a parent id that names an ended process (pilot #2093).
+/// </para>
 /// </summary>
-public sealed class JobTree(IProcessTable table)
+/// <param name="table">The OS's process table.</param>
+/// <param name="members">The pids of a job's group by the job's id, null when there is no group reading; with no function there is none.</param>
+public sealed class JobTree(IProcessTable table, Func<string, IReadOnlyList<int>?>? members = null)
 {
     /// <summary>A process of a job: its pid and when it started (a reused pid is another process, so it only counts while the start matches).</summary>
     private sealed record Seen(int Pid, DateTimeOffset? Start, string Name, int Depth);
@@ -27,7 +33,10 @@ public sealed class JobTree(IProcessTable table)
     /// Reads the tree under <paramref name="wrapper"/> now, remembers what it found, and adds the remembered processes that
     /// still live below a wrapper that has gone. The wrapper is the first of the tree, depth 0, while it lives.
     /// </summary>
-    public Reading Read(string jobId, JobProcess wrapper)
+    public Reading Read(string jobId, JobProcess wrapper) => Read(jobId, wrapper, members?.Invoke(jobId));
+
+    /// <summary>As <see cref="Read(string, JobProcess)"/>, with the job's group members already read (<paramref name="group"/>), so one look reads its group once.</summary>
+    public Reading Read(string jobId, JobProcess wrapper, IReadOnlyList<int>? group)
     {
         var entries = table.Snapshot();
         var children = entries.Where(e => e.Pid != e.ParentPid).ToLookup(e => e.ParentPid);
@@ -36,6 +45,8 @@ public sealed class JobTree(IProcessTable table)
 
         var found = new List<(Seen Seen, ProcessEntry Entry)>();
         var visitedPids = new HashSet<int>();
+        // Those the parent-start rule turned away: the walk is done with them, but one the group lists is still the job's.
+        var olderThanParent = new HashSet<int>();
 
         void Walk(int pid, DateTimeOffset? start, int depth)
         {
@@ -49,6 +60,7 @@ public sealed class JobTree(IProcessTable table)
                 // A child cannot have started before its parent: such a "child" has the parent id of a process that ended, and is not its.
                 if (start is { } parentStart && childStart is { } started && started < parentStart)
                 {
+                    olderThanParent.Add(child.Pid);
                     continue;
                 }
                 // Nor one whose start the OS will not tell: what a job starts runs as this user and says when it started; a process that
@@ -70,6 +82,25 @@ public sealed class JobTree(IProcessTable table)
             {
                 visitedPids.Add(wrapper.Pid);
                 Walk(wrapper.Pid, wrapper.StartedAt, 1);
+            }
+            // The group's members the walk did not reach, oldest first so a parent comes before its children. The group says
+            // they are the job's, so the parent-start rule is not asked of a member; its start must still read, as above.
+            visitedPids.ExceptWith(olderThanParent.Intersect(group ?? []));
+            var unreached = (group ?? [])
+                .Where(pid => !visitedPids.Contains(pid) && byPid.ContainsKey(pid))
+                .Select(pid => (Pid: pid, Start: table.StartOf(pid)))
+                .Where(m => m.Start is not null)
+                .OrderBy(m => m.Start)
+                .ToList();
+            foreach (var (pid, start) in unreached)
+            {
+                // Under an older member by now, or listed twice.
+                if (!visitedPids.Add(pid))
+                {
+                    continue;
+                }
+                found.Add((new Seen(pid, start, Strip(byPid[pid].Name), 1), byPid[pid]));
+                Walk(pid, start, 2);
             }
             // The ones seen earlier that live still, and what they have started since: below a wrapper that has gone, the only way to them.
             foreach (var old in remembered.Values.OrderBy(s => s.Depth).ToList())

@@ -7,6 +7,8 @@ using Node.Lib.Processes;
 using Pilot.Contracts;
 using Pilot.Node.Sessions;
 
+using DetachedGroupMembers = global::Node.Lib.Processes.DetachedGroupMembers;
+
 namespace Pilot.Node.Flights;
 
 /// <summary>
@@ -332,7 +334,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private readonly Dictionary<string, ProcessTreeCpu.Tally> _cpuTallies = new(StringComparer.Ordinal);
     // What each running job's tree has held; made once, from the process table the runner was given.
     private JobTree? _tree;
-    private JobTree Tree => LazyInitializer.EnsureInitialized(ref _tree, () => new JobTree(ProcessTable));
+    private JobTree Tree => LazyInitializer.EnsureInitialized(ref _tree, () => new JobTree(ProcessTable, GroupMembersOf));
     // Wakes a watch that is between two looks, so a cancel is seen at once and not a look later.
     private readonly ConcurrentDictionary<string, TaskCompletionSource> _nudges = new(StringComparer.Ordinal);
     // Every job this node handed over, so a recovery knows which ones a previous node left behind.
@@ -2312,6 +2314,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         _queue.AddRange(others);
     }
 
+    // The group members the tree of a job is read with: its group's, found by the row's log path; null where there is no reading.
+    private IReadOnlyList<int>? GroupMembersOf(string id) =>
+        state.Jobs().FirstOrDefault(j => j.Id == id) is { } job ? MembersOf(Launcher.ReadGroup(id, job.LogPath, job.Pid)) : null;
+
+    private static IReadOnlyList<int>? MembersOf(DetachedGroupMembers? group) => group is { Found: true } ? group.ProcessIds : null;
+
     // One look at the CPU a job's tree has used, for a caller's own tally (the dispatcher's and each watch's are apart).
     private TimeSpan? CpuOf(JobRow job, int pid, ProcessTreeCpu.Tally tally) =>
         ProcessTreeCpu.Of(pid, tally, () => Launcher.ReadGroup(job.Id, job.LogPath, pid), CpuTable);
@@ -3640,7 +3648,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                     if (time.GetUtcNow() >= nextTree)
                     {
                         nextTree = time.GetUtcNow() + TreeEvery;
-                        var reading = Tree.Read(job.Id, process);
+                        // One read of the job's group serves this look's tree and its CPU.
+                        var group = Launcher.ReadGroup(job.Id, job.LogPath, process.Pid);
+                        var reading = Tree.Read(job.Id, process, MembersOf(group));
                         ReleaseIfPastBuild(job, reading);
                         // Nothing readable is not a sample of zero.
                         if (HeldBy(reading.Tree) is > 0 and var held)
@@ -3653,7 +3663,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                         Sleep?.Observe();
                         // The CPU at the look the memory is sampled at: the job's group, else one read of the OS's process table.
                         var lookAt = time.GetUtcNow();
-                        var lookCpu = JobCpu is { } hook ? hook(job.Id) : CpuOf(job, process.Pid, coresTally);
+                        var lookCpu = JobCpu is { } hook ? hook(job.Id) : ProcessTreeCpu.Of(process.Pid, coresTally, () => group, CpuTable);
                         var watched = state.Jobs().FirstOrDefault(j => j.Id == job.Id);
                         var pausedTotal = watched is null ? TimeSpan.Zero : watched.PausedFor + watched.SleptFor + (watched.PausedAt is { } pausedSince ? lookAt - pausedSince : TimeSpan.Zero);
                         cores.Look(lookAt, lookCpu, pausedTotal);
