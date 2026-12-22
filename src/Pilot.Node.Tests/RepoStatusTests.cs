@@ -395,7 +395,11 @@ public sealed class RepoStatusTests : IDisposable
 
         PilotCommand.Repos(rows, all: false, now: now, read: stale).ShouldStartWith(first);
         ReposMarkdown.Build(rows, all: false, now: now, read: stale).ShouldStartWith(first);
-        PilotCommand.Repos([], all: false, now: now, read: stale with { ReadAt = null }).ShouldStartWith("no good read yet; every read has failed: the list is torn");
+        // With no row at all nothing was read, so nothing is said about which repos are tracked.
+        var never = stale with { ReadAt = null, Repos = [] };
+        PilotCommand.Repos([], all: false, now: now, read: never).ShouldStartWith("no good read yet; every read has failed: the list is torn");
+        PilotCommand.Repos([], all: false, now: now, read: never).ShouldNotContain("No tracked repos");
+        ReposMarkdown.Build([], all: false, now: now, read: never).ShouldNotContain("No tracked repos");
 
         // A good read, and an older node's row with no such field, add nothing.
         var good = stale with { Failing = null };

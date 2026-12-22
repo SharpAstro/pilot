@@ -14,6 +14,11 @@ internal static class ReposMarkdown
     {
         var failing = PilotCommand.FailingLine(read, now ?? DateTimeOffset.UtcNow) is { } said ? Markdown.Text(said) + "\n\n" : "";
         var shown = rows.Where(r => all || r.Tracked).ToList();
+        // A read that failed with no row to show says nothing about which repos are tracked.
+        if (rows.Count == 0 && read?.Failing is not null)
+        {
+            return failing;
+        }
         if (shown.Count == 0)
         {
             return failing + (all ? "No repos.\n" : "No tracked repos; --all lists every repo.\n");

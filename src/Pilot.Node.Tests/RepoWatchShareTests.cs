@@ -594,14 +594,17 @@ public sealed class RepoWatchShareTests : IDisposable
     }
 
     // Two checkouts of one origin under two folders, the folders named alike and the origins differing in case (DE1's sebgod/dotcc), plus a third repo.
-    private (string Name, string Third, string[] Roots, string[] Clones) SeedTwoClones()
+    private (string Name, string Third, string[] Roots, string[] Clones) SeedTwoClones(bool withThird = true)
     {
         var name = NameOnPhase(0);
         var third = Enumerable.Range(0, 1000).Select(i => $"repo{i}").First(n => RepoWatch.PhaseOf(Owner + n, 3) == 0 && n != name);
         var marker = new Dictionary<string, string> { [RepoCatalog.MarkerFile] = "# PILOT.md\n" };
         var first = _repos.Seed(Path.Combine("sebgod", name), remoteUrl: $"https://github.com/SharpAstro/{name}.git", files: marker);
         var second = _repos.Seed(Path.Combine("sharpastro", name), remoteUrl: $"https://github.com/sharpastro/{name.ToUpperInvariant()}.git", files: marker);
-        _repos.Seed(Path.Combine("sharpastro", third), remoteUrl: $"https://github.com/SharpAstro/{third}.git", files: marker);
+        if (withThird)
+        {
+            _repos.Seed(Path.Combine("sharpastro", third), remoteUrl: $"https://github.com/SharpAstro/{third}.git", files: marker);
+        }
         return (name, third, [Path.Combine(_root, "sebgod"), Path.Combine(_root, "sharpastro")], [first, second]);
     }
 
@@ -647,6 +650,28 @@ public sealed class RepoWatchShareTests : IDisposable
             _github.OpenIssueListsOf.GetValueOrDefault(clone).ShouldBe(1);
         }
         _github.OpenIssueListsOf.GetValueOrDefault(Path.Combine(_root, "sharpastro", third)).ShouldBe(1);
+    }
+
+    /// <summary>Both clones read the repo's issues, so each must count the other's flights: whichever clone the flight is in.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task AFlightInEitherCloneKeepsTheNodesLabelOnItsIssue(int clone)
+    {
+        // No third repo: the fake GitHub answers every repo with the same issues, so another repo's sweep would take the label off.
+        var (name, _, roots, clones) = SeedTwoClones(withThird: false);
+        var own = PilotMarks.NodeLabel("DE1");
+        _github.Issues[5] = "flying";
+        _github.SetIssueLabels(5, own);
+        _state.PutFlight(new FlightRow
+        {
+            Code = "SHR5", Repo = name, RepoPath = clones[clone], Issue = 5, Branch = "flight/shr5", Worktree = Path.Combine(clones[clone], ".claude", "worktrees", "shr5"),
+            Base = "origin/main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UnixEpoch,
+        });
+
+        await Watch(roots: roots).RefreshAsync(Ct);
+
+        _github.IssueLabels[5].ContainsKey(own).ShouldBeTrue();
     }
 
     /// <summary>One checkout with a PILOT.md and one without: the untracked one clears nothing the tracked one read.</summary>

@@ -51,7 +51,8 @@ public static partial class PilotCommand
                 text.AppendLine($"    ! {problem}");
             }
         }
-        if (shown.Count == 0)
+        // A read that failed with no row to show says nothing about which repos are tracked.
+        if (shown.Count == 0 && !(rows.Count == 0 && read?.Failing is not null))
         {
             text.Append(all ? "No repos.\n" : "No tracked repos; --all lists every repo.\n");
         }

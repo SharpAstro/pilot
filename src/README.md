@@ -1305,7 +1305,7 @@ pilot issue priority <issue> <urgent|high|medium|low|none> [--repo <path>]   # t
 pilot flight create <issue> [title…] [--repo <path>] [--anyway] [--unblocks <code>/<leg>] [--after <code>]   # --after: made already held on that flight, so nothing starts until it has landed; labels the issue (or story) `pilot node: <this node>`; refused when it carries another node's, unless --anyway (which comments why)
 # The node label's life: put on the item just after a create's reply (off the reply, one repo setup at a time; a create also writes a `timing: create-flight <code> (<total> ms: checkout, item, needs, peers, plane, ...)` node-log line), added to the flight's PR when it opens (never swapped with the `pilot:` state
 # labels), taken off the item when the flight lands, lands after its merge or is folded (a failure is said on the landed card), and
-# swept off any open GitHub issue no flying or held flight of this node is on at the next repo look (Shortcut stories: landing only).
+# swept off any open GitHub issue no flying or held flight of this node is on (in any clone of the repo) at the next repo look (Shortcut stories: landing only).
 # A flight is flown by one node: besides the label, create-flight asks the fleet's reachable peers (matched by the repo's GitHub
 # remote), and one with a not-landed flight on the same issue or branch refuses it naming the peer and its flight ("PIL294 flies #294
 # on DE1: fly it there"); --anyway overrides a stale label, never a peer's live flight. plan-flight and start-leg are refused the same

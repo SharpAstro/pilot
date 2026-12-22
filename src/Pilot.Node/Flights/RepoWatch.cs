@@ -74,6 +74,9 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     // The reads taken from peers for the pass running, by GitHub name: each is read at most once, by the repo's own read.
     private IReadOnlyDictionary<string, (RepoGitHubRead Read, string Peer)> _taken = new Dictionary<string, (RepoGitHubRead, string)>();
 
+    // Every clone of the pass running: the label sweep judges an issue by the flights of all clones of its GitHub repo (#2090).
+    private RepoInfo[] _catalog = [];
+
     // The folder names and GitHub names of the tracked clones of the pass running: two clones share rows kept by either name (#2090).
     private HashSet<string> _trackedNames = [];
     private HashSet<string> _trackedGitHubNames = [];
@@ -325,6 +328,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             _failedThisPass = false;
             var flights = state.Flights();
             var catalog = repos.Repos();
+            _catalog = catalog;
             // Every clone is read from git for the Repos page; only the repos pilot works in are read on GitHub too.
             var tracked = new HashSet<string>(repos.Tracked().Select(r => r.Path), StringComparer.OrdinalIgnoreCase);
             var now = time.GetUtcNow();
@@ -662,8 +666,12 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             if (Machine.Length > 0)
             {
                 var own = PilotMarks.NodeLabel(Machine);
+                // The issues are the GitHub repo's, so a flight in any clone of it keeps the label: judged by this clone's flights alone,
+                // two clones took it off and put it back on every pass (#2090).
+                var clones = _catalog.Where(c => string.Equals(c.GitHub, repo.GitHub, StringComparison.OrdinalIgnoreCase)).Select(c => c.Path).ToArray();
+                var onRepo = allFlights.Where(f => clones.Any(path => SamePath(f.RepoPath, path))).ToArray();
                 foreach (var issue in (issues ?? []).Where(i => i.Labels.Contains(own, StringComparer.OrdinalIgnoreCase)
-                             && !flights.Any(f => f.State != FlightState.Landed && f.Tracker == TrackerKind.GitHub && f.Issue == i.Number)))
+                             && !onRepo.Any(f => f.State != FlightState.Landed && f.Tracker == TrackerKind.GitHub && f.Issue == i.Number)))
                 {
                     await Ref("node label sweep", async () =>
                     {

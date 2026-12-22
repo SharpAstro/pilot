@@ -57,7 +57,15 @@ public sealed class RepoSync(IGit git, Planes planes, RepoWatch watch)
             {
                 outcomes.Add(await SyncOneAsync(row.Name, row.Path, cancellationToken));
             }
-            await watch.RefreshAsync(cancellationToken);
+            try
+            {
+                await watch.RefreshAsync(cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
+            {
+                // The git work is done, so its outcomes are answered; the repo status says why it is not read (#2090).
+                await Error.WriteLineAsync($"repo sync: the repo watch could not be refreshed after the sync: {ex.Message}");
+            }
             return [.. outcomes];
         }
         finally
