@@ -183,9 +183,25 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     /// <summary>
     /// The cached statuses, or a first read when there is none yet; a fresh read when <paramref name="refresh"/>.
     /// </summary>
-    public Task<RepoStatus[]> StatusAsync(bool refresh, CancellationToken cancellationToken)
+    /// <remarks>A read that fails answers the last good rows, and throws only when there is no row at all (#2090): the row says why.</remarks>
+    public async Task<RepoStatus[]> StatusAsync(bool refresh, CancellationToken cancellationToken)
     {
-        return !refresh && _latest is { } cached ? Task.FromResult(cached) : RefreshAsync(cancellationToken, strict: refresh);
+        if (!refresh && _latest is { } cached)
+        {
+            return cached;
+        }
+        try
+        {
+            return await RefreshAsync(cancellationToken, strict: refresh);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException && !cancellationToken.IsCancellationRequested && !_stopping.IsCancellationRequested)
+        {
+            if ((_latest ?? state.Repos()?.Repos) is { } last)
+            {
+                return last;
+            }
+            throw;
+        }
     }
 
     /// <summary>
@@ -306,6 +322,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     {
         try
         {
+            _failedThisPass = false;
             var flights = state.Flights();
             var catalog = repos.Repos();
             // Every clone is read from git for the Repos page; only the repos pilot works in are read on GitHub too.
@@ -329,6 +346,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             await Parallel.ForEachAsync(Enumerable.Range(0, catalog.Length),
                 new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Parallelism), CancellationToken = _stopping },
                 async (i, token) => statuses[i] = await ReadOrKeepAsync(catalog[i], flights, now, tracked.Contains(catalog[i].Path), token));
+            ForgetGoneRepos(catalog);
             // A clone no longer under a root keeps no memory of its git half.
             foreach (var gone in _memory.Keys.Where(k => !catalog.Any(r => r.Path == k)))
             {
@@ -340,7 +358,14 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             }
             _latest = statuses;
             state.PutRepos(new ReposRow { Repos = statuses, ReadAt = time.GetUtcNow() });
+            Succeeded(PassKey);
+            await SettleCardAsync();
             return statuses;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException && !_stopping.IsCancellationRequested)
+        {
+            await PassFailedAsync(ex);
+            throw;
         }
         finally
         {
@@ -366,10 +391,15 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     /// for this node's own (<see cref="RepoReadShare.Usable"/>). Each peer is asked once for all its repos, in parallel, within <see cref="AskBudget"/>; one that
     /// fails or is slow is skipped with a line on <see cref="Error"/>, and an explicit refresh asks none.
     /// </summary>
-    private async Task<IReadOnlyDictionary<string, (RepoGitHubRead Read, string Peer)>> AskPeersAsync(RepoInfo[] catalog, FlightRow[] flights, HashSet<string> tracked, DateTimeOffset now)
+    private async Task<IReadOnlyDictionary<string, (RepoGitHubRead Read, string Peer)>?> AskPeersAsync(RepoInfo[] catalog, FlightRow[] flights, HashSet<string> tracked, DateTimeOffset now)
     {
         var taken = new System.Collections.Concurrent.ConcurrentDictionary<string, (RepoGitHubRead Read, string Peer)>(StringComparer.OrdinalIgnoreCase);
-        if (_runningStrict || Held is null || Fleet?.Invoke() is not { } fleet)
+        // Null: no ask was tried, which says nothing about whether one would fail.
+        if (_runningStrict)
+        {
+            return null;
+        }
+        if (Held is null || Fleet?.Invoke() is not { } fleet)
         {
             return taken;
         }
@@ -379,9 +409,13 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
         var granted = fleet.Peers().Where(p => p.HasGrant).ToList();
         var rows = granted.Select(p => Held.RowOf(p.Name) is { } row ? new PrReadPeer(p.Name, row, [.. row.RepoReads.Where(s => s.Flying).Select(s => s.Repo)]) : null).OfType<PrReadPeer>().ToList();
-        if (due.Count == 0 || rows.Count == 0)
+        if (rows.Count == 0)
         {
             return taken;
+        }
+        if (due.Count == 0)
+        {
+            return null;
         }
         var asks = RepoReadShare.Plan(Machine, due.Keys, _flyingRepos, rows).OfType<RepoReadPlan.Ask>().GroupBy(a => a.Peer, StringComparer.OrdinalIgnoreCase).ToList();
         await Task.WhenAll(asks.Select(async group =>
@@ -433,11 +467,21 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         {
             return;
         }
-        _passesDone++;
-        var names = repos.Tracked().Select(r => r.GitHub).OfType<string>();
-        if (_passesDone >= Math.Max(1, QuietPasses) || names.All(_readSince.ContainsKey))
+        if (++_passesDone >= Math.Max(1, QuietPasses))
         {
             _readAll.TrySetResult();
+            return;
+        }
+        try
+        {
+            if (repos.Tracked().Select(r => r.GitHub).OfType<string>().All(_readSince.ContainsKey))
+            {
+                _readAll.TrySetResult();
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The catalog is what failed the pass: it was counted, and the sweeps wait for QuietPasses passes, never for ever (#2090).
         }
     }
 

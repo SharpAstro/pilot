@@ -581,9 +581,10 @@ public sealed partial class NodeState
     /// <summary>
     /// Turns an open card into what its thing has become (a merge armed, then failed on one check), keeping its place and id:
     /// one <see cref="CardChangedEvent"/>, none when nothing changed. A <paramref name="kind"/> given is the card's new kind.
-    /// False when the card is not open or nothing changed.
+    /// False when the card is not open or nothing changed. A <paramref name="cause"/> given replaces the key a dismissal is remembered by, for a
+    /// card that now says another cause.
     /// </summary>
-    public bool UpdateCard(string id, string title, string? detail, IReadOnlyList<CardChoice> choices, string? link, string? kind = null, string? summary = null, CardBin? bin = null)
+    public bool UpdateCard(string id, string title, string? detail, IReadOnlyList<CardChoice> choices, string? link, string? kind = null, string? summary = null, CardBin? bin = null, string? cause = null)
     {
         lock (_gate)
         {
@@ -595,11 +596,11 @@ public sealed partial class NodeState
             var nextBin = bin is { } b && b != CardBin.Handled ? b : card.Bin;
             // PIL1290: the words a ring on card/<id> put on the card stay through a rewrite of its detail that does not carry them itself.
             detail = KeepRungWords(card.Detail, detail);
-            var next = card with { Title = title, Detail = detail, Choices = Available(choices, kind ?? card.Kind), Link = link, Kind = kind ?? card.Kind, Bin = nextBin };
+            var next = card with { Title = title, Detail = detail, Choices = Available(choices, kind ?? card.Kind), Link = link, Kind = kind ?? card.Kind, Bin = nextBin, Cause = cause ?? card.Cause };
             // A card that says something new says it in new words: the summary follows the title and kind, as the raiser wrote it or the table has it.
             next = next with { Summary = summary is null && next.Title == card.Title && next.Kind == card.Kind ? card.Summary : CardSummaries.Resolve(summary, detail, next.Kind, next.Subject, next.Title, next.Choices) };
             next = next with { Commits = CommitsOf(next, link) };
-            if (next.Bin == card.Bin && next.Commits.Count == card.Commits.Count && next.Commits.All(c => card.Commits.TryGetValue(c.Key, out var u) && u == c.Value) && next.Title == card.Title && next.Detail == card.Detail && next.Link == card.Link && next.Kind == card.Kind && next.Summary == card.Summary
+            if (next.Bin == card.Bin && next.Commits.Count == card.Commits.Count && next.Commits.All(c => card.Commits.TryGetValue(c.Key, out var u) && u == c.Value) && next.Title == card.Title && next.Detail == card.Detail && next.Link == card.Link && next.Kind == card.Kind && next.Summary == card.Summary && next.Cause == card.Cause
                 && next.Choices.SequenceEqual(card.Choices, EqualityComparer<CardChoice>.Create((a, b) => a is null || b is null ? a is null && b is null : a with { Args = [] } == b with { Args = [] } && a.Args.SequenceEqual(b.Args))))
             {
                 return false;

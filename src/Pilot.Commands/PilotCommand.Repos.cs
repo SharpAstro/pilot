@@ -11,12 +11,25 @@ public static partial class PilotCommand
     /// Each tracked repo (every repo with <paramref name="all"/>) a line, its worktrees and open PRs indented under it:
     /// <c>name  branch  clean|dirty (tracked files changed)  +ahead/-behind (the default branch)  flights</c>.
     /// </summary>
-    internal static string Repos(IReadOnlyList<RepoStatus> rows, bool all, IReadOnlyList<FlightRow>? flights = null, TimeZoneInfo? zone = null, DateTimeOffset? now = null)
+    internal static string Repos(IReadOnlyList<RepoStatus> rows, bool all, IReadOnlyList<FlightRow>? flights = null, TimeZoneInfo? zone = null, DateTimeOffset? now = null, ReposRow? read = null)
     {
         var text = new System.Text.StringBuilder();
+        if (FailingLine(read, now ?? DateTimeOffset.UtcNow) is { } failing)
+        {
+            text.AppendLine(failing);
+        }
         var shown = rows.Where(r => all || r.Tracked).ToList();
         foreach (var repo in shown)
         {
+            if (repo.Unread)
+            {
+                text.AppendLine($"{repo.Name}  not read yet  {repo.Flights} {(repo.Flights == 1 ? "flight" : "flights")}{(repo.Tracked ? "" : "  untracked")}");
+                foreach (var problem in repo.Errors)
+                {
+                    text.AppendLine($"    ! {problem}");
+                }
+                continue;
+            }
             var sync = repo.Ahead is { } ahead && repo.Behind is { } behind
                 ? $"  ahead {ahead}, behind {behind} of {repo.DefaultBranch}"
                 : "";
@@ -38,8 +51,20 @@ public static partial class PilotCommand
                 text.AppendLine($"    ! {problem}");
             }
         }
-        return shown.Count == 0 ? (all ? "No repos.\n" : "No tracked repos; --all lists every repo.\n") : text.ToString();
+        if (shown.Count == 0)
+        {
+            text.Append(all ? "No repos.\n" : "No tracked repos; --all lists every repo.\n");
+        }
+        return text.ToString();
     }
+
+    /// <summary>What a repo read that keeps failing says first: the age of the last good read and why the reads since failed (#2090); null for a good read.</summary>
+    internal static string? FailingLine(ReposRow? read, DateTimeOffset now) => read switch
+    {
+        { Failing: { } failing, ReadAt: { } at } => $"last read {PullRequestsRow.Age(at, now)} ({at.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}Z); every read since has failed: {failing.Why}",
+        { Failing: { } failing } => $"no good read yet; every read has failed: {failing.Why}",
+        _ => null,
+    };
     /// <summary>The doing line the node's snapshot holds for flight <paramref name="code"/>; null for none or a worktree with no flight.</summary>
     internal static FlightDoing? DoingOf(IReadOnlyList<FlightRow>? flights, string? code) =>
         code is null ? null : flights?.FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase))?.Doing;
@@ -63,8 +88,9 @@ public static partial class PilotCommand
                     }
                     var everyRepo = p.GetValue(allRepos);
                     // A flight's doing line is the node's own read of the flight, so it comes from the snapshot, not from the repo read.
-                    var flights = (await SnapshotAsync(client, ct)).Flights;
-                    await WriteAsync(p.GetValue(outputFormat), () => Repos(rows, everyRepo, flights), () => ReposMarkdown.Build(rows, everyRepo, flights));
+                    var snapshot = await SnapshotAsync(client, ct);
+                    var flights = snapshot.Flights;
+                    await WriteAsync(p.GetValue(outputFormat), () => Repos(rows, everyRepo, flights, read: snapshot.Repos), () => ReposMarkdown.Build(rows, everyRepo, flights, read: snapshot.Repos));
                     return 0;
                 });
 

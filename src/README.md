@@ -1266,7 +1266,11 @@ as a PR shows it); and its open PRs from the pull request watch's row when it is
 
 A repo is **tracked** when a flight has flown in it (landed ones included) or it holds a worktree or an open PR of a flight;
 every other repo under the roots is kept with `Tracked: false`, so a client shows either. A git or gh call that fails
-leaves its part empty and adds a note to the repo's `Errors`; the rest of the status stands. A repo whose read throws keeps its last good row, with its `UpdatedAt` and `GitHubReadAt` as they were and one `not read: <why>` line in `Errors`, replaced on each failing pass; with no good row it is an unread row with that line. Every other repo is read (#2090).
+leaves its part empty and adds a note to the repo's `Errors`; the rest of the status stands. A repo whose read throws keeps its last good row, with its `UpdatedAt` and `GitHubReadAt` as they were and one `not read: <why>` line in `Errors`, replaced on each failing pass; with no good row it is an unread row with that line. Every other repo is read (#2090), and a repo that failed is read again on the next pass.
+
+A whole pass that throws (the catalog, the tracked list, the row write) keeps the last good rows and their `ReadAt`, and puts why and since when on the row (`ReposRow.Failing`), once per change of reason. `GET /api/v1/repos/status` then answers those rows instead of failing (it fails only when there is no row at all), and `pilot repos` prints first how old the last good read is and why the reads since failed. The next good read clears it.
+
+A read that fails the same way (what was read, exception type and message) three times in a row (the pass, one repo's read, or the ask of the peers) raises one For you card (`repo-watch`) naming everything that keeps failing, updated when that changes; a dismissal holds for that cause. The next pass with nothing failing closes it, also a card raised before a restart. The counts are kept in memory. The first failure of a run writes the whole exception to the node log, a repeat only its message. A git or gh call that fails and is noted in a repo's `Errors` (GitHub offline, a limit) is not counted: it has its own cards.
 
 Background gh calls that spend GraphQL points run at most two at a time (`GhCallGate`, #1503): GitHub's secondary limit punishes concurrency, and refused the node with thousands of points left. A slot is held for the whole gh run; a command's own call is never held behind the cap, and neither is the budget probe.
 
