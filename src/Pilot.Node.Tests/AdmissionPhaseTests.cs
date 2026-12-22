@@ -279,6 +279,78 @@ public sealed class AdmissionPhaseTests
         AdmissionPhases.Of(Flight(), [Session(SessionRole.Planner, "de1-pil1-plan")], [], NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
     }
 
+    // A planner waiting on an open overlap card (#2083) ------------------------------------------------------------------------
+
+    private static FlightRow Overlapping(FlightRow flight, OverlapAnswer answer = OverlapAnswer.Pending, string? afterLeg = null) => flight with
+    {
+        Overlaps = [new OverlapRow { Other = "PIL2", Pick = Verbs.OverlapPickConnect, Why = "the same parser", Answer = answer, AfterLeg = afterLeg, At = DateTimeOffset.UtcNow }],
+    };
+
+    private static SessionRow Planner(SessionState state = SessionState.Idle) => Session(SessionRole.Planner, "de1-pil1-plan") with { State = state };
+
+    [Theory]
+    [InlineData(SessionState.Idle)]
+    [InlineData(SessionState.Waiting)]
+    public void APlannerThatWaitsOnAnOverlapCardHoldsNothing(SessionState state)
+    {
+        AdmissionPhases.Of(Overlapping(Flight()), [Planner(state)], [], NoStarts, asking: false).ShouldBe(AdmissionPhase.Held);
+        AdmissionPhases.Of(Overlapping(Flight()), [Planner(state)], [], NoStarts, asking: true).ShouldBe(AdmissionPhase.Ready);
+    }
+
+    [Fact]
+    public void AWorkingPlannerWithAPendingOverlapRowStillHolds() =>
+        AdmissionPhases.Of(Overlapping(Flight()), [Planner(SessionState.Working)], [], NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
+
+    [Fact]
+    public void AQueuedLegBesideAPendingOverlapDoesNotMakeItReady() =>
+        AdmissionPhases.Of(Overlapping(Flight(plannedLegs: 1, queued: "waiting")), [Planner()], [Leg(LegState.Planned, queued: "waiting")], NoStarts, asking: false)
+            .ShouldBe(AdmissionPhase.Held);
+
+    [Theory]
+    [InlineData(OverlapAnswer.Pending, "one")]
+    [InlineData(OverlapAnswer.Separate, null)]
+    public void ALegEndRowOrAnAnsweredRowChangesNoPhase(OverlapAnswer answer, string? afterLeg)
+    {
+        AdmissionPhases.Of(Overlapping(Flight(), answer, afterLeg), [Planner()], [], NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
+        AdmissionPhases.Of(Overlapping(Flight(plannedLegs: 1), answer, afterLeg), [], [Leg(LegState.Planned, queued: "waiting")], NoStarts, asking: false).ShouldBe(AdmissionPhase.Ready);
+        AdmissionPhases.Of(Overlapping(Flight(), answer, afterLeg), null, null, NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
+    }
+
+    [Fact]
+    public void AFlyingLegBesideAPendingOverlapHolds() =>
+        AdmissionPhases.Of(Overlapping(Flight(plannedLegs: 1)), [Planner(), Session(SessionRole.Worker, "de1-pil1-one", "one")], [Leg(LegState.Flying)], NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
+
+    [Fact]
+    public void WithNoSessionsReadThePendingRowDecidesOnlyWhenNothingElseCanRun()
+    {
+        AdmissionPhases.Of(Overlapping(Flight()), null, null, NoStarts, asking: false).ShouldBe(AdmissionPhase.Held);
+        AdmissionPhases.Of(Overlapping(Flight()), null, null, NoStarts, asking: true).ShouldBe(AdmissionPhase.Ready);
+        AdmissionPhases.Of(Overlapping(Flight(plannedLegs: 1)), null, null, NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
+        AdmissionPhases.Of(Overlapping(Flight(plannedLegs: 1)), null, [Leg(LegState.Planned)], NoStarts, asking: false).ShouldBe(AdmissionPhase.Held);
+        AdmissionPhases.Of(Overlapping(Flight(plannedLegs: 1)), null, [Leg(LegState.Flying)], NoStarts, asking: false).ShouldBe(AdmissionPhase.Flying);
+        AdmissionPhases.Of(Overlapping(Flight(review: ReviewState.Reviewing)), null, null, NoStarts, asking: false).ShouldBe(AdmissionPhase.InReview);
+    }
+
+    [Fact]
+    public void APeersIdlePlannerWaitingOnAnOverlapCardHoldsNothingThroughFlightsOf()
+    {
+        Peer(Overlapping(Flight()), [Planner()], []).HoldsRepo.ShouldBeFalse();
+        Peer(Overlapping(Flight()), [Planner()], null).HoldsRepo.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void OnlyAPlannerHoldingIsSaidAsSuch()
+    {
+        static bool ByPlanner(SessionRow[] sessions, LegRow[] legs, params AdmissionRole[] starts) => AdmissionPhases.Read(Flight(), sessions, legs, starts, asking: false).ByPlannerOnly;
+
+        ByPlanner([Planner()], []).ShouldBeTrue();
+        ByPlanner([], [], AdmissionRole.Planner).ShouldBeTrue();
+        ByPlanner([Planner()], [Leg(LegState.Flying)]).ShouldBeFalse();
+        ByPlanner([Planner()], [], AdmissionRole.Worker).ShouldBeFalse();
+        ByPlanner([Planner(), Session(SessionRole.AdHoc, "de1-pil1-fix")], []).ShouldBeFalse();
+        Peer(Flight(), [Planner()], []).ByPlannerOnly.ShouldBeTrue();
+    }
+
     [Fact]
     public void APeersPlacedFlightReachesAdmissionWithItsPlaceThroughFlightsOf()
     {

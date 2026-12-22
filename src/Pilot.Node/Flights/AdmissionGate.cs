@@ -104,7 +104,7 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
             // allStarts is wider than the start window: every recorded Flying leg with a worker and every Reviewing review holds too, listed or not,
             // so a crashed worker's Flying leg or a dead reviewer's Reviewing row holds the repo until the node clears it (that is the Done-when:
             // a Flying leg holds), where a listed but finished row holds nothing.
-            var phase = AdmissionPhases.Of(f, live.Where(s => string.Equals(s.Flight, f.Code, StringComparison.OrdinalIgnoreCase)), state.Legs(f.Code),
+            var (phase, byPlannerOnly) = AdmissionPhases.Read(f, live.Where(s => string.Equals(s.Flight, f.Code, StringComparison.OrdinalIgnoreCase)), state.Legs(f.Code),
                 allStarts.Where(s => string.Equals(s.Flight, f.Code, StringComparison.OrdinalIgnoreCase)).Select(s => s.Role), string.Equals(f.Code, asking, StringComparison.OrdinalIgnoreCase));
             var waits = f.Connections.Select(c => new FlightWait(machine, c, WaitKind.Connection))
                 .Concat(f.PeerConnections.Select(c => new FlightWait(c.Node, c.Code, WaitKind.PeerConnection)))
@@ -113,7 +113,7 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
             {
                 waits = waits.Append(new FlightWait(machine, into, WaitKind.Fold));
             }
-            return new FleetFlight(machine, f.Code, f.Repo, phase) { Waits = [.. waits], Priority = IsPriority(f), Level = LevelOf(f), Place = QueueOrder.LiveRank(f.QueuePlace, LevelOf(f)), Since = f.CreatedAt, ReviewNext = AdmissionPhases.ReviewNext(f, state.Legs(f.Code)) };
+            return new FleetFlight(machine, f.Code, f.Repo, phase) { Waits = [.. waits], Priority = IsPriority(f), Level = LevelOf(f), Place = QueueOrder.LiveRank(f.QueuePlace, LevelOf(f)), Since = f.CreatedAt, ReviewNext = AdmissionPhases.ReviewNext(f, state.Legs(f.Code)), ByPlannerOnly = byPlannerOnly };
         }).Concat(FleetAdmission.FlightsOf(view)).ToArray();
         var (cap, onePerRepo) = Fleet.Settings(view, settings);
         return new AdmissionInput(sessions, flights, cap, onePerRepo) { ReviewLimit = settings.ReviewLimit, FreeMemory = free, MemoryFloor = SessionMemoryFloor };

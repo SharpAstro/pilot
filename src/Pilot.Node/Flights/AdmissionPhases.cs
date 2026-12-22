@@ -11,6 +11,9 @@ namespace Pilot.Node.Flights;
 /// planner whose plan is said, a reviewer past its verdict, a worker whose leg waits on a file or a time) holds nothing, so the flight's next start is ranked against the flights queued
 /// for the repo in <see cref="Admission"/>'s order, not passed ahead of them as the repo's holder (DE1, 2026-12-01: PIL1514's idle planner,
 /// its done worker and a validator each made it the older holder, and PIL1518's queued review waited behind all of them).
+/// A planner that waits on an open overlap card (a pending <see cref="OverlapRow"/> with no <see cref="OverlapRow.AfterLeg"/>) holds nothing
+/// either, and its flight wants nothing until the answer (#2083: the planner waited on the person, and the flight it overlapped waited for
+/// that planner). A row raised at a leg's end changes nothing: no planner waits on it.
 /// </summary>
 public static class AdmissionPhases
 {
@@ -28,29 +31,45 @@ public static class AdmissionPhases
     /// <param name="legs">Its legs; null where they were not read (a peer's load without Legs), and then any live session holds, as it did before #1521.</param>
     /// <param name="startsOut">The sessions of it being started, or recorded as started (a flying leg's worker, a review's reviewer) whose row may not be listed yet: each holds until its start ends.</param>
     /// <param name="asking">The flight is the one asking to start: it wants the repo.</param>
-    public static AdmissionPhase Of(FlightRow flight, IEnumerable<SessionRow>? sessions, IReadOnlyList<LegRow>? legs, IEnumerable<AdmissionRole> startsOut, bool asking)
+    public static AdmissionPhase Of(FlightRow flight, IEnumerable<SessionRow>? sessions, IReadOnlyList<LegRow>? legs, IEnumerable<AdmissionRole> startsOut, bool asking) =>
+        Read(flight, sessions, legs, startsOut, asking).Phase;
+
+    /// <summary>
+    /// <see cref="Of"/>'s phase, and whether only its planner holds the repo (<see cref="FleetFlight.ByPlannerOnly"/>): a planner session or a
+    /// planner start that is out, with no flying leg, reviewer or fixer. Read together so that this node's flights and a peer's cannot drift.
+    /// </summary>
+    public static (AdmissionPhase Phase, bool ByPlannerOnly) Read(FlightRow flight, IEnumerable<SessionRow>? sessions, IReadOnlyList<LegRow>? legs, IEnumerable<AdmissionRole> startsOut, bool asking)
     {
         if (flight.State == FlightState.Landed)
         {
-            return AdmissionPhase.Landed;
+            return (AdmissionPhase.Landed, false);
         }
         if (flight.State == FlightState.Held || flight.FoldedInto is not null)
         {
-            return AdmissionPhase.Held;
+            return (AdmissionPhase.Held, false);
         }
-        var wants = asking || flight.Queued is not null || legs?.Any(l => l.Queued is not null) == true;
+        // The planner asked about an overlapping flight and waits for the person (#2083); a row raised at a leg's end has no planner waiting.
+        var overlapAsked = flight.Overlaps.Any(o => o is { Answer: OverlapAnswer.Pending, AfterLeg: null });
         var asksPerson = flight.PlannerAsks is { Answer: null };
         if (sessions is null)
         {
-            if (asksPerson)
+            // With no sessions read the row alone decides, so the overlap counts only when nothing else on the flight can be running.
+            var overlapAlone = overlapAsked && flight.Review is not { State: ReviewState.Reviewing }
+                && (legs is null ? flight.PlannedLegs is null : !legs.Any(l => l.State == LegState.Flying));
+            var queued = flight.Queued is not null || legs?.Any(l => l.Queued is not null) == true;
+            var wanting = asking || !overlapAlone && queued;
+            if (asksPerson || overlapAlone)
             {
-                return wants ? AdmissionPhase.Ready : AdmissionPhase.Held;
+                return (wanting ? AdmissionPhase.Ready : AdmissionPhase.Held, false);
             }
-            return flight.Review is { State: ReviewState.Reviewing } ? AdmissionPhase.InReview
-                : wants ? AdmissionPhase.Ready
+            return (flight.Review is { State: ReviewState.Reviewing } ? AdmissionPhase.InReview
+                : wanting ? AdmissionPhase.Ready
                 : flight.State == FlightState.Flying ? AdmissionPhase.Flying
-                : AdmissionPhase.Held;
+                : AdmissionPhase.Held, false);
         }
+        // While the overlap card is open the node starts nothing for the flight (LegCommander.Due), so a queued leg does not make it want
+        // the repo: as Ready it could rank first and every other flight would wait for its turn.
+        var wants = asking || !overlapAsked && (flight.Queued is not null || legs?.Any(l => l.Queued is not null) == true);
         var rows = sessions as IReadOnlyCollection<SessionRow> ?? [.. sessions];
         var starts = startsOut as IReadOnlyCollection<AdmissionRole> ?? [.. startsOut];
         // A session's own Leg text does not name a leg row (a validator's is '<leg>-validator', a ticker's '<leg>-ticker'), so the step a
@@ -66,15 +85,23 @@ public static class AdmissionPhases
         // (LegCommander.Launching keeps the start out until the step is recorded, under the same lock).
         if (starts.Contains(AdmissionRole.Reviewer) || rows.Any(s => s.Role == SessionRole.Reviewer) && reviewing)
         {
-            return AdmissionPhase.InReview;
+            return (AdmissionPhase.InReview, false);
         }
-        var holds = starts.Count > 0 || rows.Any(s => s.Role switch
+        bool Holds(SessionRow s) => s.Role switch
         {
             SessionRole.Reviewer => false,
             SessionRole.Worker => anyFlying,
-            SessionRole.Planner => !asksPerson && !string.Equals(s.Reported, ReportBook.Blocked, StringComparison.OrdinalIgnoreCase) && Planning(s),
+            SessionRole.Planner => !asksPerson && !string.Equals(s.Reported, ReportBook.Blocked, StringComparison.OrdinalIgnoreCase)
+                && !(overlapAsked && s.State is SessionState.Idle or SessionState.Waiting) && Planning(s),
             _ => true, // a fixer works on the PR
-        });
-        return holds ? AdmissionPhase.Flying : wants ? AdmissionPhase.Ready : AdmissionPhase.Held;
+        };
+        var holding = rows.Where(Holds).ToArray();
+        if (starts.Count == 0 && holding.Length == 0)
+        {
+            return (wants ? AdmissionPhase.Ready : AdmissionPhase.Held, false);
+        }
+        var byPlannerOnly = starts.All(r => r == AdmissionRole.Planner) && holding.All(s => s.Role == SessionRole.Planner)
+            && legs?.Any(l => l.State == LegState.Flying && l.Wait is null) != true;
+        return (AdmissionPhase.Flying, byPlannerOnly);
     }
 }

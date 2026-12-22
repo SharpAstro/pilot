@@ -294,6 +294,8 @@ public class FlightPlaceTests
         { AdmissionReasons.BuildRepoCycle("pilot", "PIL1", "PIL2 on DE1"), "waiting for PIL1" },
         { AdmissionReasons.BuildRepoHolds("pilot", "PIL1"), "waiting for PIL1" },
         { AdmissionReasons.BuildRepoHolds("pilot", "PIL1856 on SE1", "a leg is flying"), "waiting for PIL1856 on SE1" },
+        { AdmissionReasons.BuildRepoFirst("pilot", "PIL1", "its planner is planning"), "waiting for PIL1" },
+        { AdmissionReasons.BuildRepoHolds("pilot", "PIL1856 on SE1", "its planner is planning"), "waiting for PIL1856 on SE1" },
         { AdmissionReasons.BuildTurn("pilot", "PIL3", 0, false), "waiting for its turn behind PIL3" },
         { AdmissionReasons.BuildTurn("pilot", "PIL3", 1, false), "waiting for its turn behind PIL3" },
         { AdmissionReasons.BuildTurn("pilot", "PIL3", 4, true), "waiting for its turn behind PIL3" },

@@ -196,6 +196,30 @@ public sealed class AdmissionFleetTests : IAsyncLifetime
         GateA.End("leg:PIL1", live);
     }
 
+    [Fact]
+    public void APeersFlightWhosePlannerWaitsOnAnOverlapCardHoldsNothingAndOnceAnsweredItsPlannerDoes()
+    {
+        Cap(_a, 0, onePerRepo: true);
+        Cap(_b, 0);
+        var asking = Flight(_a, "PIL1");
+        var overlap = new OverlapRow { Other = "PIL2", Node = "BB1", Pick = Verbs.OverlapPickConnect, Why = "the same parser", Answer = OverlapAnswer.Pending, At = DateTimeOffset.UtcNow };
+        _a.State.PutFlight(asking with { Overlaps = [overlap] });
+        _a.State.PutSession(new SessionRow
+        {
+            Id = "plan0001", SessionId = "plan0001-0000-4000-8000-000000000000", Name = "aa1-pil1-plan", Kind = SessionKind.Background, Cwd = "/elsewhere",
+            Role = SessionRole.Planner, Flight = "PIL1", ContextTokens = 0, ContextWindow = 200_000, State = SessionState.Idle, SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow,
+        });
+        Flight(_b, "PIL2");
+        ToA.SendsSessions = true;
+
+        var (decision, token) = TryStart(_b, GateB, "PIL2");
+        decision.ShouldBeOfType<AdmissionDecision.Admit>();
+        GateB.End("leg:PIL2", token.ShouldNotBeNull());
+
+        _a.State.PutFlight(asking with { Overlaps = [overlap with { Answer = OverlapAnswer.Separate }] });
+        TryStart(_b, GateB, "PIL2").Decision.ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldBe("waiting for the repo tianwen: PIL1 on AA1 holds it (its planner is planning)");
+    }
+
     // A flight of node A flying: a start out, which counts as holding its repo.
     private object FlyOnA(string code)
     {
@@ -298,6 +322,8 @@ public sealed class AdmissionFleetTests : IAsyncLifetime
 
         public bool Down { get; set; }
 
+        public bool SendsSessions { get; set; }
+
         public string Name => node.Options.Machine;
 
         public string Endpoint => $"{node.Options.Machine.ToLowerInvariant()}.local:47731";
@@ -334,7 +360,7 @@ public sealed class AdmissionFleetTests : IAsyncLifetime
         public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken)
         {
             Reach();
-            return Task.FromResult(new FleetLoad(null, node.State.Flights(), null));
+            return Task.FromResult(new FleetLoad(null, node.State.Flights(), null, SendsSessions ? node.State.Sessions() : null));
         }
 
         public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken)
