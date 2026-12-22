@@ -300,6 +300,7 @@ public static partial class CardSummaries
             "peer-away" => "A peer node has been silent for longer than stale-unreachable-hours, so every read, admission, the PR stream and a recheck skip it without asking. A probe asks it every 10 minutes. Nothing to do.",
             "peer-back" => "A peer node that was away answered the probe and is a peer again. Nothing to do.",
             NodeState.StoreCardKind when subject.StartsWith(StoreRecovery.SubjectPrefix, StringComparison.Ordinal) => "The node's store could not be read, so it was set aside and the node started from a backup, or from nothing. The title says what was lost; the unreadable files are kept whole in the folder the card names.",
+            RepoWatch.FailingCardKind => "The node's repo watch has failed the same way three reads in a row, so what it shows of the repos is old. The card says what is not read and why, and closes itself on the next good read.",
             NodeState.StoreCardKind => "The node's store could not write its snapshot. Every change is still journaled, so a restart loses nothing; fix the folder or the disk.",
             Pilot.Node.Sessions.SessionMessenger.StopUnconfirmedKind => "A session was told to stop and its process may still run. The card's choice ends it again; the title says which session.",
             UsageReader.HighKind => "The 5-hour usage window is nearly spent. Workers stop when it runs out and the node resumes them after the reset; nothing to do.",

@@ -343,6 +343,7 @@ public sealed class ReposPageTests
         var screen = feed.Repos(Live.At);
         screen.Unread.ShouldBeTrue();
         screen.Lines.ShouldAllBe(l => l.Status.Unread);
+        screen.Lines.ShouldAllBe(l => l.Main == "not read");
         screen.Since.ShouldBe(Live.At.AddMinutes(-2));
 
         using var renderer = new RgbaImageRenderer(1, 1);

@@ -91,6 +91,20 @@ public sealed record ReposRow
 
     /// <summary>Since when the node has waited for a read: when it started, for a row not read yet; null once read.</summary>
     public DateTimeOffset? Since { get; init; }
+
+    /// <summary>
+    /// Why the reads after <see cref="ReadAt"/> failed (#2090), <see cref="Repos"/> then being the last good read; null while the last read was good,
+    /// or from a node that does not say. Nullable with no initialiser, as a member added to a stored record is (PILOT.md), and the wire version stays.
+    /// </summary>
+    public RepoReadFailure? Failing { get; init; }
+}
+
+/// <summary>A repo watch whose whole pass keeps failing: the reason, and since when the reads have failed with it.</summary>
+public sealed record RepoReadFailure
+{
+    public required string Why { get; init; }
+
+    public required DateTimeOffset Since { get; init; }
 }
 
 /// <summary>The repos were read again and differ from the last read, or the last read is a while old.</summary>

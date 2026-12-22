@@ -62,6 +62,8 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         CardKinds.ScriptUnreviewed,
         // A repo or a design out of its limits.
         "pilot-md-too-long", "design-oversize",
+        // The repo watch failing the same way three times in a row (#2090): failing again after its card closed is a cause that came back.
+        RepoWatch.FailingCardKind,
     };
 
     /// <summary>

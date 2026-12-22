@@ -22,9 +22,17 @@ public sealed class ReposSetupCaptureTests
         // Every other long-named repo has no PILOT.md and is not tracked yet; one of them has a flight's worth of nothing. Tracked ones have it.
         var statuses = se.Select((r, i) => r.GitHub is null ? r : i % 2 == 0
             ? r with { Tracked = false, HasPilotMd = false, Flights = 0, Worktrees = [], PullRequests = [] }
-            : r with { HasPilotMd = true }).ToArray();
+            : r with { HasPilotMd = true }).Append(Unreadable()).ToArray();
         return new ReposScreen(RepoLine.Build(statuses, [], [], [], [], At), "sample", At) { ReadAt = At };
     }
+
+    // A repo whose first read threw (#2090): no branch or status, "not read" for its checkout and the reason under it.
+    private static RepoStatus Unreadable() => new()
+    {
+        Name = "a-repository-that-could-not-be-read", Path = "/home/ada/src/example-org/a-repository-that-could-not-be-read",
+        GitHub = "example-org/a-repository-that-could-not-be-read", Tracked = true, Unread = true, UpdatedAt = At,
+        Errors = ["not read: Could not find a part of the path '/home/ada/src/example-org/a-repository-that-could-not-be-read/.git/config'."],
+    };
 
     private static string? Folder => Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } f ? f : null;
 
