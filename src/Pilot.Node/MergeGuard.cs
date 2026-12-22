@@ -666,6 +666,32 @@ public static partial class MergeGuard
             word.Append(ch);
             trace?.Put(ch, at, quote != '\0');
         }
+        // What a backtick makes of the character after it in a PowerShell string. Only a trace reads a string's text as a script.
+        char Escaped(char ch) => trace is null || !powershell ? ch : ch switch { 'n' => '\n', 'r' => '\r', 't' => '\t', _ => ch };
+        // A here-string's body in a trace: @' ... '@ as it stands, @" ... "@ as a double-quoted string is read, except that a " is a character.
+        void PutHereString(Tracer tracer, char kind, int from, int close)
+        {
+            quote = kind;
+            tracer.Quote(from);
+            var body = command[..close];
+            for (var at = from; at < close; at++)
+            {
+                if (kind == '"' && tracer.Substitution(body, at, quote) is { } end)
+                {
+                    at = end;
+                }
+                else if (kind == '"' && command[at] == escape && at + 1 < close)
+                {
+                    at++;
+                    Put(Escaped(command[at]), at, escaped: true);
+                }
+                else
+                {
+                    Put(command[at], at);
+                }
+            }
+            quote = '\0';
+        }
         void EndWord()
         {
             if (inWord)
@@ -750,7 +776,8 @@ public static partial class MergeGuard
                 }
                 else if (c == escape && i + 1 < command.Length && (powershell || command[i + 1] is '"' or '\\' or '$' or '`'))
                 {
-                    Put(command[++i], i, escaped: true);
+                    i++;
+                    Put(Escaped(command[i]), i, escaped: true);
                 }
                 else if (c == '$' && i + 1 < command.Length && command[i + 1] == '(' && SubstitutionEnd(command, i + 2, powershell) is >= 0 and var close)
                 {
@@ -789,8 +816,14 @@ public static partial class MergeGuard
             else if (powershell && c == '@' && HereString(command, i) is { } here)
             {
                 // A PowerShell here-string is one quoted word, whatever quotes or lines are in it.
-                trace?.PutHereString(here.Text, i, word.Length);
-                word.Append(here.Text);
+                if (trace is null)
+                {
+                    word.Append(here.Text);
+                }
+                else
+                {
+                    PutHereString(trace, command[i + 1], here.End - 1 - here.Text.Length, here.End - 1);
+                }
                 inWord = true;
                 i = here.End;
             }
@@ -798,7 +831,7 @@ public static partial class MergeGuard
             {
                 EndWord();
                 pending.Add(heredoc.Delimiter);
-                trace?.Heredoc(heredoc.Delimiter);
+                trace?.Heredoc(heredoc.Delimiter, command.AsSpan(i, heredoc.End - i + 1).IndexOfAny('\'', '"', '\\') >= 0);
                 i = heredoc.End;
             }
             else if (c == '\n' && pending.Count > 0)

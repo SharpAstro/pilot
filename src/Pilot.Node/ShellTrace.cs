@@ -28,13 +28,13 @@ public static partial class MergeGuard
         public string? Operator { get; init; }
     }
 
-    /// <summary>A heredoc's body and the caller's line of each of its lines.</summary>
+    /// <summary>A heredoc: its body is one word, whose <c>$</c> the shell expands unless the delimiter was quoted or the <c>$</c> escaped.</summary>
     internal sealed class ShellHeredoc
     {
         public string Delimiter { get; init; } = "";
         public bool Tabs { get; init; }
-        public string Body { get; set; } = "";
-        public List<int> Lines { get; } = [];
+        public bool Quoted { get; init; }
+        public ShellWord Body { get; } = new();
     }
 
     /// <summary>One command of <see cref="Trace"/>.</summary>
@@ -88,17 +88,6 @@ public static partial class MergeGuard
                 _word.Lines.Add(LineAt(at));
                 _lineStart = false;
             }
-        }
-
-        // The body of @' ... '@ starts on the line after the opener; <index> is where it starts in the word.
-        public void PutHereString(string text, int at, int index)
-        {
-            if (command[at + 1] == '\'')
-            {
-                _word.Literals.UnionWith(Enumerable.Range(0, text.Length).Where(k => text[k] == '$').Select(k => index + k));
-            }
-            var first = command.AsSpan(0, at).Count('\n') + 2;
-            _word.Lines.AddRange(text.Split('\n').Select((_, k) => line(first + k)));
         }
 
         public void EndWord(string text)
@@ -233,9 +222,9 @@ public static partial class MergeGuard
             return end;
         }
 
-        public void Heredoc((string Word, bool Tabs) delimiter)
+        public void Heredoc((string Word, bool Tabs) delimiter, bool quoted)
         {
-            var heredoc = new ShellHeredoc { Delimiter = delimiter.Word, Tabs = delimiter.Tabs };
+            var heredoc = new ShellHeredoc { Delimiter = delimiter.Word, Tabs = delimiter.Tabs, Quoted = quoted };
             _part.Heredocs.Add(heredoc);
             _pending.Add(heredoc);
         }
@@ -252,12 +241,30 @@ public static partial class MergeGuard
                 }
                 var body = text[at..end].TrimEnd('\n');
                 var last = body.LastIndexOf('\n');
-                heredoc.Body = last < 0 ? "" : body[..last];
-                var first = text.AsSpan(0, at).Count('\n') + 1;
-                heredoc.Lines.AddRange(heredoc.Body.Split('\n').Select((_, k) => line(first + k)));
+                Fill(heredoc, last < 0 ? "" : body[..last], text.AsSpan(0, at).Count('\n') + 1);
                 at = end;
             }
             _pending.Clear();
+        }
+
+        private void Fill(ShellHeredoc heredoc, string raw, int first)
+        {
+            var body = new StringBuilder();
+            for (var i = 0; i < raw.Length; i++)
+            {
+                var escaped = !heredoc.Quoted && raw[i] == '\\' && i + 1 < raw.Length && raw[i + 1] is '$' or '`' or '\\';
+                if (escaped)
+                {
+                    i++;
+                }
+                if (raw[i] == '$' && (escaped || heredoc.Quoted))
+                {
+                    heredoc.Body.Literals.Add(body.Length);
+                }
+                body.Append(raw[i]);
+            }
+            heredoc.Body.Text = body.ToString();
+            heredoc.Body.Lines.AddRange(raw.Split('\n').Select((_, k) => line(first + k)));
         }
     }
 }

@@ -105,6 +105,27 @@ public sealed class OpaqueScanTests
     [InlineData("s=/d/a.sh\nS=/d/b.sh\nbase64 -d b > $S\nbash -c \"bash $S\"", 4)]
     [InlineData("export S=/d/b.sh\nbase64 -d b > $S\nbash -c 'bash $S'", 3)]
     [InlineData("M='a\nb'\nbash -c \"echo '$M'\necho aGk= | base64 -d | bash\"", 4)]
+    // What it expanded is not looked up again by the inner shell, whose names have a case rule of their own.
+    [InlineData("out=$(date +%s)\nbase64 -d b > \"$OUT\"\npwsh -c \"& $OUT\"", 3)]
+    [InlineData("s=$(date +%s)\nS=$(mktemp)\nbase64 -d b > $S\npwsh -c \"& $S\"", 4)]
+    [InlineData("s=/d/a.ps1\nS=$(mktemp)\nbase64 -d b > $S\npwsh -c \"& $S\"", 4)]
+    [InlineData("S=$(mktemp)\nbase64 -d b > $S\npwsh -c \"\\$s = 1; & $S\"", 3)]
+    [InlineData("S=$(mktemp)\nbase64 -d b > $S\npwsh -c \"$S\"", 3)]
+    [InlineData("S=$(mktemp)\nbase64 -d b > $S\nbash -c \"$S\"", 3)]
+    [InlineData("Cmd=$(base64 -d f)\ncmd //c \"$Cmd\"", 2)]
+    [InlineData("C='bash $S'\nS=/d/x.sh\nbase64 -d b > $S\neval \"$C\"", 4)]
+    // A child process sets nothing in this shell, and sees it through the environment.
+    [InlineData("S=$(mktemp)\nbase64 -d b > $S\nbash -c 'S=1'\nbash $S", 4)]
+    [InlineData("x=$(base64 -d f)\nbash -c 'x=1'\neval \"$x\"", 3)]
+    [InlineData("export P=/d/x.ps1\nbase64 -d b > $P\npwsh -c '& $env:P'", 3)]
+    [InlineData("base64 -d b > $TEMP/x.ps1\npwsh -c '& $env:TEMP/x.ps1'", 2)]
+    [InlineData("p=/d/a.ps1\nexport P=/d/x.ps1\nbase64 -d b > $P\npwsh -c '& $env:P'", 4)]
+    [InlineData("eval \"$(bash -c 'x=$(base64 -d f); echo \"$x\"')\"", 1)]
+    // A heredoc is expanded by this shell unless its delimiter is quoted, and pwsh reads one as bash does.
+    [InlineData("S=$(mktemp)\nbase64 -d b > $S\nbash <<EOF\nS=1\nbash $S\nEOF", 5)]
+    [InlineData("S=$(mktemp)\nbase64 -d b > $S\nbash <<EOF\nT=$S\nbash \\$T\nEOF", 5)]
+    [InlineData("S=$(mktemp)\nbase64 -d b > $S\npwsh -Command - <<EOF\n& $S\nEOF", 4)]
+    [InlineData("pwsh -NoProfile -Command - <<'EOF'\n$s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\niex $s\nEOF", 3)]
     public void ABashLineThatRunsWhatWasDecodedIsFound(string script, int line) => OnlyLine(script, Git, line);
 
     [Theory]
@@ -160,6 +181,22 @@ public sealed class OpaqueScanTests
     [InlineData("pwsh --encodedcommand MQArADEA", 1)]
     [InlineData("Start-Process pwsh -ArgumentList '-EncodedCommand', $e", 1)]
     [InlineData("Start-Process -FilePath pwsh -ArgumentList @('-NoProfile', '-enc', $e) -Wait", 1)]
+    // A variable of any case that cmd runs, by itself or through Start-Process.
+    [InlineData("$S = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\ncmd /c $s", 2)]
+    [InlineData("$Cmd = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\ncmd /c $Cmd", 2)]
+    [InlineData("$Payload = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\ncmd /c $Payload", 2)]
+    [InlineData("$Cmd = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\nStart-Process cmd -ArgumentList '/c', $Cmd", 2)]
+    [InlineData("$Payload = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\nStart-Process cmd -ArgumentList '/c', $Payload", 2)]
+    [InlineData("$Cmd = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\nStart-Process cmd -ArgumentList \"/c $Cmd\"", 2)]
+    [InlineData("$Cmd = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\nStart-Process pwsh -ArgumentList '-c', $Cmd", 2)]
+    [InlineData("param($P)\n[IO.File]::WriteAllBytes($P, [Convert]::FromBase64String($b))\n& $p", 3)]
+    [InlineData("$env:S = 'x.sh'\n[IO.File]::WriteAllText($env:S, [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))\nbash -c 'bash $S'", 3)]
+    // An escaped $ in a string is the inner shell's, and `n ends a line there.
+    [InlineData("$code = 'x'\npwsh -c @\"\n`$code = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('aGk='))\niex `$code\n\"@", 4)]
+    [InlineData("$p = 'y'\npwsh -c @\"\n`$p = 'x.ps1'\n[IO.File]::WriteAllBytes(`$p, [Convert]::FromBase64String('aGk='))\n& ./x.ps1\n\"@", 5)]
+    [InlineData("$p = 'x.ps1'\n[IO.File]::WriteAllBytes($p, [Convert]::FromBase64String($b))\npwsh -c @\"\n`$a = 1\n& $p\n\"@", 5)]
+    [InlineData("pwsh -c @\"\n$([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))\n\"@", 1)]
+    [InlineData("$s = 'x'\npwsh -c \"`$s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('aGk='))`niex `$s\"", 2)]
     public void APwshLineThatRunsWhatWasDecodedIsFound(string script, int line) => OnlyLine(script, "pwsh", line);
 
     // DE1 j14407's text, a short payload in place of the long one.
@@ -235,7 +272,16 @@ public sealed class OpaqueScanTests
     [InlineData("s=/d/a.ps1\nS=/d/b.ps1\nbase64 -d b > $S\npwsh -c \"& $s\"", "bash")]
     [InlineData("[string] $s = 'dotnet build'\niex $s", "pwsh")]
     [InlineData("{ echo aGk= | base64 -d; } > data.json\nbash build.sh data.json", "bash")]
+    [InlineData("out=$(date +%s)\nOUT=$(mktemp)\nbase64 -d b > $OUT\npwsh -c \"& $out\"", "bash")]
+    [InlineData("x=$(base64 -d f)\nbash <<'EOF'\nx=1\n$x\nEOF", "bash")]
+    [InlineData("S=$(mktemp)\nbase64 -d b > $S\npwsh -c \"Get-Item $S\"", "bash")]
+    [InlineData("$d = 'x'\npwsh -c @\"\n`$d = [Convert]::FromBase64String('aGk=')\n[IO.File]::WriteAllBytes('a.png', `$d)\n& ./build.ps1\n\"@", "pwsh")]
+    [InlineData("[Convert]::FromBase64String($b) > $null\ncmd /c build.bat", "pwsh")]
     public void WhatIsNeverRunOrOnlyQuotedIsNotFound(string script, string shell) => OpaqueScan.Scan(script, shell).ShouldBeEmpty();
+
+    [Fact]
+    public void AFileNamedByAVariableIsCalledByTheVariable() =>
+        OpaqueScan.Scan("S=$(mktemp)\nbase64 -d b > $S\npwsh -c \"& $S\"", Git).ShouldHaveSingleItem().Reason.ShouldStartWith("It runs $S, which this script decoded");
 
     private static void OnlyLine(string script, string shell, int line)
     {
