@@ -13,16 +13,23 @@ internal sealed class FakeScriptReviewer : IScriptReviewer
     /// <summary>What it answers; null passes every script.</summary>
     public Func<ScriptReviewRequest, ScriptReviewResult>? Decide { get; set; }
 
+    /// <summary>When set, no answer is given until it completes.</summary>
+    public Task? Hold { get; set; }
+
     /// <summary>Every request it was asked, in order.</summary>
     public List<ScriptReviewRequest> Calls { get; } = [];
 
-    public Task<ScriptReviewResult> ReviewAsync(ScriptReviewRequest request, CancellationToken cancellationToken)
+    public async Task<ScriptReviewResult> ReviewAsync(ScriptReviewRequest request, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
             Calls.Add(request);
         }
-        return Task.FromResult(Decide is { } decide ? decide(request) : Run(request));
+        if (Hold is { } hold)
+        {
+            await hold.WaitAsync(cancellationToken);
+        }
+        return Decide is { } decide ? decide(request) : Run(request);
     }
 
     private static string HashOf(ScriptReviewRequest request) => ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script);

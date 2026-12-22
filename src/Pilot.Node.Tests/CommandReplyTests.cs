@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Pilot.Commands;
 using Pilot.Contracts;
 using Shouldly;
 using Xunit;
@@ -48,6 +49,22 @@ public sealed class CommandReplyTests : IAsyncLifetime
         envelope.Response.Verb.ShouldBe(Verbs.CreateIssue);
         envelope.Error.ShouldNotBeNull().ShouldContain(Verbs.CreateIssue);
         envelope.Error.ShouldContain("gh fell over");
+    }
+
+    [Fact]
+    public async Task ARunTheNodeIsStillReviewingSaysQueuedAndNotRefused()
+    {
+        var release = new TaskCompletionSource();
+        _node.Reviewer.Hold = release.Task;
+        _node.App.Services.GetRequiredService<NodeCommands>().ReplyDeadline = TimeSpan.Zero;
+        var output = new StringWriter();
+
+        var exit = await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, "run", "--", "echo hi"], _root, output, new StringWriter(), Ct, agent: true);
+        release.SetResult();
+
+        exit.ShouldBe(PilotCommand.ExitQueued, output.ToString());
+        output.ToString().ShouldStartWith("queued: run: still running");
+        output.ToString().ShouldContain("do not send it again");
     }
 
     [Fact]

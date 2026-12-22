@@ -78,7 +78,8 @@ public sealed class ScriptReviewTests
     {
         ClaudeScriptReviewer.Arguments.ShouldBe(ClaudeSummaryModel.ArgumentsFor("haiku"));
         ClaudeScriptReviewer.Arguments.ShouldContain("--restricted");
-        ClaudeScriptReviewer.Timeout.ShouldBe(TimeSpan.FromSeconds(60));
+        ClaudeScriptReviewer.Budget.ShouldBe(TimeSpan.FromSeconds(80));
+        ClaudeScriptReviewer.SecondTryAfter.ShouldBe(TimeSpan.FromSeconds(35));
     }
 
     [Fact]

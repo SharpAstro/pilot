@@ -581,8 +581,18 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
 {
     public const string ModelName = "haiku";
 
-    /// <summary>Under the CLI's 100 s wait for the node.</summary>
-    public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
+    /// <summary>
+    /// The whole review's time, counted from the start of <see cref="ReviewAsync"/>, the shell's parser included. The node answers a command after
+    /// 90 s (<c>NodeCommands.ReplyDeadline</c>; the CLI waits 100 s), so this ends before it. Measured on DE1, 19 to 22 December 2026, 378 reviewed
+    /// runs: median 5.8 s, 95% under 30 s, 99% under 46 s, 11 past 35 s, 2 given up at the 60 s limit of that time (pilot #2092).
+    /// </summary>
+    public static readonly TimeSpan Budget = TimeSpan.FromSeconds(80);
+
+    /// <summary>
+    /// How long the first call runs alone before a second starts beside it, counted from the first call's start: past it in 11 of the 378 runs
+    /// above, so a second call is rarely paid for, and it leaves that call 45 s of <see cref="Budget"/>, which all but 1% of runs need less than.
+    /// </summary>
+    public static readonly TimeSpan SecondTryAfter = TimeSpan.FromSeconds(35);
 
     /// <summary>The role the ledger books a review call under.</summary>
     public const string Role = "script-review";
@@ -590,10 +600,62 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
     /// <summary>Where each call's usage is booked, as the summary call books its own; none when unset.</summary>
     public SpendLedger? Ledger { get; set; }
 
+    /// <summary>Where each review that is not a kept verdict writes its one line, in node.log; none when unset.</summary>
+    public Action<string>? Log { get; set; }
+
     /// <summary>The summary call's no-tools arguments, on Haiku.</summary>
     public static IReadOnlyList<string> Arguments => ClaudeSummaryModel.ArgumentsFor(ModelName);
 
     public async Task<ScriptReviewResult> ReviewAsync(ScriptReviewRequest request, CancellationToken cancellationToken)
+    {
+        var started = time.GetUtcNow();
+        var made = new Made();
+        var review = await DecideAsync(request, started + Budget, made, cancellationToken);
+        if (review.Source is not (ReviewSource.Cache or ReviewSource.RunAnyway))
+        {
+            Report(request, review, made, time.GetUtcNow() - started);
+        }
+        return review;
+    }
+
+    /// <summary>What the model calls of one review were given and how they ended, for its line in node.log.</summary>
+    private sealed class Made
+    {
+        public int? Prompt { get; set; }
+
+        public IReadOnlyList<ScriptTry> Tries { get; set; } = [];
+    }
+
+    /// <summary>
+    /// The review's line: its verdict, size, tokens and how each call ended. Never the script's text, a line of it or a refusal's reason, since a
+    /// script may hold a secret: a refusal gives its line number.
+    /// </summary>
+    private void Report(ScriptReviewRequest request, ScriptReviewResult review, Made made, TimeSpan took)
+    {
+        if (Log is not { } log)
+        {
+            return;
+        }
+        try
+        {
+            var what = review.Verdict switch
+            {
+                ScriptVerdict.Refuse => string.Create(CultureInfo.InvariantCulture, $"refuse line {review.Line}"),
+                _ => review.Verdict.ToString().ToLowerInvariant(),
+            };
+            var output = made.Tries.Sum(t => t.Answer?.Usage.Output ?? 0);
+            var prompt = made.Prompt is { } length ? string.Create(CultureInfo.InvariantCulture, $"prompt {length}, ") : "";
+            var why = review.Verdict == ScriptVerdict.Unreviewed ? $"; why: {review.Reason}" : "";
+            log(ScriptTry.OneLine(string.Create(CultureInfo.InvariantCulture,
+                $"script-review: {what} by {review.Source.ToString().ToLowerInvariant()} in {took.TotalSeconds:0.0} s: {Lines(request.Script).Length} lines, {request.Script.Length} characters, {prompt}{output} output tokens, for {request.HandedBy} in {request.Cwd}, hash {review.Hash[..8]}; tries: {ScriptTry.Log(made.Tries)}{why}")));
+        }
+        catch (Exception)
+        {
+            // A log that fails never changes the verdict.
+        }
+    }
+
+    private async Task<ScriptReviewResult> DecideAsync(ScriptReviewRequest request, DateTimeOffset deadline, Made made, CancellationToken cancellationToken)
     {
         var hash = ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script);
         var kept = cache.TryGet(hash);
@@ -648,34 +710,19 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
 
         var scan = DestructiveScan.Scan(request.Script, request.Shell);
         var prompt = Prompt(request, scan, syntaxNote);
-        ClaudeRun run;
         try
         {
             Directory.CreateDirectory(folder);
-            run = await model.RunAsync(Arguments, prompt, folder, Timeout, cancellationToken);
         }
-        catch (Exception ex) when (ex is TimeoutException or FileNotFoundException or InvalidOperationException or IOException)
+        catch (IOException ex)
         {
             return Unreviewed($"the review could not be made: {ex.Message}", hash);
         }
-
-        SummaryAnswer answer;
-        try
+        made.Prompt = prompt.Length;
+        made.Tries = await new ScriptReviewTries(model, time, answer => Book(request, answer)).RunAsync(prompt, folder, lines.Length, deadline, cancellationToken);
+        if (made.Tries.FirstOrDefault(t => t.End == ScriptTryEnd.Answered) is not { Said: { } said, Answer: { } answer })
         {
-            answer = SummaryAnswer.Parse(run.Output);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return Unreviewed(run.ExitCode != 0 && run.Error.Trim() is { Length: > 0 } error ? $"claude exited {run.ExitCode}: {error}" : ex.Message, hash);
-        }
-        Book(request, answer);
-        if (run.ExitCode != 0)
-        {
-            return Unreviewed($"claude exited {run.ExitCode}: {run.Error.Trim()}", hash, answer.Tokens);
-        }
-        if (Read(answer.Text, lines.Length) is not { } said)
-        {
-            return Unreviewed("the review did not answer as asked", hash, answer.Tokens);
+            return Unreviewed(ScriptTry.WhyUnreviewed(made.Tries), hash, made.Tries.Sum(t => t.Answer?.Tokens ?? 0));
         }
 
         var relied = scan.Where(f => f.Supported).SelectMany(f => new[] { f.Evidence is { } e ? $"line {f.Line}: {e}" : null, f.Guard }).OfType<string>().Distinct().ToArray();
