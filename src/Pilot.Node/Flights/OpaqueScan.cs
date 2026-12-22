@@ -32,8 +32,13 @@ public static partial class OpaqueScan
 
     private static readonly string[] Interpreters = ["python", "python3", "perl", "node"];
 
-    [GeneratedRegex(@"\$\{?([A-Za-z_][\w:]*)\}?")]
-    private static partial Regex Variable();
+    // $s, ${s} and $env:S.
+    [GeneratedRegex(@"\$\{?(?<name>[A-Za-z_][\w:]*)\}?")]
+    private static partial Regex PowerShellVariable();
+
+    // $s, ${s} and ${s:-default}; of any other ${s...} the name, and what follows it stays text.
+    [GeneratedRegex(@"\$(?:\{(?<name>[A-Za-z_]\w*)(?:(?::?[-=?][^{}]*)?\})?|(?<name>[A-Za-z_]\w*))")]
+    private static partial Regex ShellVariable();
 
     [GeneratedRegex(@"^([A-Za-z_]\w*)(\+?)=(.*)$", RegexOptions.Singleline)]
     private static partial Regex Assignment();
@@ -44,10 +49,6 @@ public static partial class OpaqueScan
 
     [GeneratedRegex(@"^(?<op>[+\-*/%]?=)(?<rest>.*)$", RegexOptions.Singleline)]
     private static partial Regex PowerShellOperator();
-
-    // A word that is a variable and nothing else.
-    [GeneratedRegex(@"^\$\{?[A-Za-z_][\w:]*\}?$")]
-    private static partial Regex WholeVariable();
 
     // What stands in a text for a variable a shell expanded into it whose value is not known: a file's name, or decoded text. It holds
     // the variable's name between characters no script uses, so it is one thing in every shell and none looks the name up again.
@@ -100,24 +101,34 @@ public static partial class OpaqueScan
         // The files something decoded was written to, and whether a line that runs one has been named.
         private readonly Dictionary<string, bool> _decodedFiles = new(new SamePath());
 
+        // The commands that printed something decoded, for the $( ... ) each stands in.
+        private readonly HashSet<Part> _printed = [];
+
         private string Key(string name) => _powershell ? name.ToLowerInvariant() : name;
 
-        public void Script(List<Part> parts, bool powershell, int depth)
+        private Regex Variable() => _powershell ? PowerShellVariable() : ShellVariable();
+
+        // A word that is a variable and nothing else.
+        private bool IsVariable(string text) => Variable().Match(text) is { Success: true, Index: 0 } whole && whole.Length == text.Length;
+
+        // Reads the commands in order and says whether the script prints something decoded.
+        public bool Script(List<Part> parts, bool powershell, int depth)
         {
             var outer = _powershell;
             _powershell = powershell;
+            var prints = false;
             // Whether what flows down the current pipe is decoded.
             var flow = false;
             // The { ...; } groups open here: what each takes in, and whether a command in it gave out something decoded.
             var groups = new Stack<(bool Input, bool Output)>();
-            foreach (var part in parts)
+            for (var i = 0; i < parts.Count; i++)
             {
+                var part = parts[i];
                 foreach (var sub in part.Words.SelectMany(w => w.Subs))
                 {
                     Script(sub, powershell, depth);
                 }
-                // A part that is only a redirection follows a ( ... ), whose output it takes.
-                var input = (part.Piped || part.Words is [{ Operator: not null }, ..]) && flow || groups.TryPeek(out var around) && around.Input;
+                var input = TakesOutput(part) && flow || groups.TryPeek(out var around) && around.Input;
                 var command = part;
                 if (!powershell)
                 {
@@ -132,28 +143,36 @@ public static partial class OpaqueScan
                         groups.Push((input, false));
                     }
                 }
-                flow = Command(command, input, powershell, depth);
+                flow = Command(command, input, powershell, depth, out var printed);
+                if (printed)
+                {
+                    _printed.Add(part);
+                    // What the next command takes is not the script's output, and a group's is given out by its }.
+                    prints |= groups.Count == 0 && !(i + 1 < parts.Count && TakesOutput(parts[i + 1]));
+                }
                 if (flow && groups.TryPop(out var top))
                 {
                     groups.Push((top.Input, true));
                 }
             }
             _powershell = outer;
+            return prints;
         }
 
-        // Reads a script that a child process runs. What it sets changes nothing here; only a name of its own stays, for a $( ... ) it stands in.
-        private void Child(List<Part> parts, bool powershell, int depth)
+        // Whether it takes the output of the command before it: through a pipe, or as the redirection that follows a ( ... ).
+        private static bool TakesOutput(Part part) => part.Piped || part.Words is [{ Operator: not null }, ..];
+
+        // Reads a script that a child process runs and says whether it prints something decoded. What it sets changes nothing here.
+        private bool Child(List<Word> words, List<Part> parts, bool powershell, int depth)
         {
-            var own = _variables;
-            var given = Environment(powershell);
-            _variables = new(given, StringComparer.Ordinal);
-            Script(parts, powershell, depth);
-            var set = _variables.Where(v => !given.ContainsKey(v.Key)).Select(v => v.Value).ToList();
-            _variables = own;
-            foreach (var held in set)
-            {
-                _variables.TryAdd(Key(held.Name), held);
-            }
+            var (own, outer) = (_variables, _powershell);
+            _variables = new(Environment(powershell), StringComparer.Ordinal);
+            var prints = Script(parts, powershell, depth);
+            // Read in order, a function's body prints a variable before it is set: a decoded one the text names anywhere counts as printed.
+            _powershell = powershell;
+            prints |= words.Any(IsDecoded);
+            (_variables, _powershell) = (own, outer);
+            return prints;
         }
 
         // The variables a child process starts with. A shell of the same kind is given them all, exported or not. Between bash and
@@ -172,7 +191,7 @@ public static partial class OpaqueScan
                 {
                     // bash's $s and $S are both $env:s; the one that holds something decoded, or names a file that does, stands.
                     var key = (prefix + held.Name).ToLowerInvariant();
-                    if (!given.ContainsKey(key) || held.Decoded || _decodedFiles.ContainsKey(held.Value))
+                    if (!given.ContainsKey(key) || held.Decoded || _decodedFiles.ContainsKey(FileName(held.Value)))
                     {
                         given[key] = held with { Name = prefix + held.Name };
                     }
@@ -201,9 +220,11 @@ public static partial class OpaqueScan
             }
         }
 
-        // Reads one command and says whether its output is decoded.
-        private bool Command(Part part, bool input, bool powershell, int depth)
+        // Reads one command and says whether what it hands down a pipe is decoded. <prints> says it of what it prints where nothing takes it,
+        // which a program given something decoded may do; a variable, a file or a count that takes it is no print.
+        private bool Command(Part part, bool input, bool powershell, int depth, out bool prints)
         {
+            prints = false;
             var words = new List<Word>();
             var writes = new List<string>();
             var reads = new List<Word>();
@@ -228,8 +249,8 @@ public static partial class OpaqueScan
                     }
                 }
             }
-            WriteMethods(words);
-            if (Assign(part, words, powershell, out var assigned))
+            var filed = WriteMethods(words);
+            if (Assign(part, words, powershell, out var assigned, out var into))
             {
                 // In PowerShell $x = $s | iex still pipes what the first command holds.
                 return powershell && assigned;
@@ -243,7 +264,7 @@ public static partial class OpaqueScan
                 if (words.Count == 0 && input)
                 {
                     Mark(writes);
-                    return writes.Count == 0;
+                    return prints = writes.Count == 0;
                 }
                 return false;
             }
@@ -285,6 +306,7 @@ public static partial class OpaqueScan
                 {
                     Set(arg.Text, input, null);
                 }
+                output = false;
             }
             else if (program == "tee")
             {
@@ -296,36 +318,44 @@ public static partial class OpaqueScan
             else if (program is "set-content" or "add-content" or "out-file" or "sc")
             {
                 WriteCommand(args, input);
+                filed = true;
             }
             else if (powershell && words.Any(IsDecoded))
             {
                 output = true;
             }
 
-            Run(part, head, args, program, input, reads, fed, powershell, depth);
+            output |= Run(part, head, args, program, input, reads, fed, powershell, depth);
 
             if (output)
             {
                 Mark(writes);
+                if (into is not null)
+                {
+                    Set(into, decoded: true, null);
+                }
             }
             // What went into a file does not go down the pipe.
-            return output && (writes.Count == 0 || program == "tee");
+            filed |= writes.Count > 0 && program != "tee";
+            prints = !filed && into is null && !Reducers.Contains(program.ToLowerInvariant()) && (output || words.Any(IsDecoded));
+            return output && !filed;
         }
 
-        private void Run(Part part, Word head, List<Word> args, string program, bool input, List<Word> reads, List<Word> fed, bool powershell, int depth)
+        // Finds what the command runs, and says whether a script it was given as text prints something decoded.
+        private bool Run(Part part, Word head, List<Word> args, string program, bool input, List<Word> reads, List<Word> fed, bool powershell, int depth)
         {
             if (head.Code.Contains("scriptblock]::Create", StringComparison.OrdinalIgnoreCase) && (IsDecoded(head) || args.Any(IsDecoded))
                 || args.Any(a => a.Code.Contains("scriptblock]::Create", StringComparison.OrdinalIgnoreCase) && IsDecoded(a)))
             {
                 Add(head.Line, "makes a script block out of decoded text");
-                return;
+                return false;
             }
             // Text an outer shell put here is the command itself; a variable of PowerShell's own is one only after an &.
             if (WholeDecoded().IsMatch(head.Text)
-                || (head.Text.Length == 0 && head.Subs.Count > 0 || WholeVariable().IsMatch(head.Text)) && (!powershell || part.Called) && IsDecoded(head))
+                || (head.Text.Length == 0 && head.Subs.Count > 0 || IsVariable(head.Text)) && (!powershell || part.Called) && IsDecoded(head))
             {
                 Add(head.Line, "runs decoded text as a command");
-                return;
+                return false;
             }
             var evaluates = powershell ? program is "iex" or "invoke-expression" : program == "eval";
             if (evaluates)
@@ -336,16 +366,16 @@ public static partial class OpaqueScan
                 }
                 else if (args.Count > 0)
                 {
-                    Inner(args, powershell, depth, child: false);
+                    return Inner(args, powershell, depth, child: false);
                 }
             }
             else if (MergeGuard.Shells.Contains(program))
             {
-                Shell(part, head, args, program, input, reads, fed, depth);
+                return Shell(part, head, args, program, input, reads, fed, depth);
             }
             else if (program is "pwsh" or "powershell")
             {
-                PowerShell(part, head, args, input, reads, depth);
+                return PowerShell(part, head, args, input, reads, depth);
             }
             else if (program is "source" or ".")
             {
@@ -387,7 +417,7 @@ public static partial class OpaqueScan
                 {
                     // cmd /c f.bat runs the file by its bare name.
                     RunFile(head, args[at + 1]);
-                    Inner(args[(at + 1)..], powershell: false, depth);
+                    return Inner(args[(at + 1)..], powershell: false, depth);
                 }
             }
             else if (program == "wsl")
@@ -403,17 +433,18 @@ public static partial class OpaqueScan
                     var run = new Part();
                     run.Words.AddRange(args.Skip(at));
                     run.Heredocs.AddRange(part.Heredocs);
-                    Command(run, input, powershell: false, depth + 1);
+                    return Command(run, input, powershell: false, depth + 1, out _);
                 }
             }
             else if (head.Text.Contains(UnknownMark) || (powershell ? part.Called || head.Text.Contains('/') || head.Text.Contains('\\') || head.Text.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase) : head.Text.Contains('/') || head.Text.Contains('$') || head.Subs.Count > 0))
             {
                 RunFile(head, head);
             }
+            return false;
         }
 
         // A shell that reads its script from stdin: from a heredoc in place of the pipe, or from a file.
-        private void Stdin(Part part, Word head, string program, bool input, List<Word> reads, bool powershell, int depth)
+        private bool Stdin(Part part, Word head, string program, bool input, List<Word> reads, bool powershell, int depth)
         {
             if (input && part.Heredocs.Count == 0)
             {
@@ -423,13 +454,15 @@ public static partial class OpaqueScan
             {
                 RunFile(head, file);
             }
+            var prints = false;
             foreach (var heredoc in part.Heredocs.Where(h => h.Body.Lines.Count > 0))
             {
-                Inner([heredoc.Body], powershell, depth);
+                prints |= Inner([heredoc.Body], powershell, depth);
             }
+            return prints;
         }
 
-        private void Shell(Part part, Word head, List<Word> args, string program, bool input, List<Word> reads, List<Word> fed, int depth)
+        private bool Shell(Part part, Word head, List<Word> args, string program, bool input, List<Word> reads, List<Word> fed, int depth)
         {
             var command = false;
             var stdin = false;
@@ -459,25 +492,18 @@ public static partial class OpaqueScan
             var script = at < args.Count ? args[at] : null;
             if (command)
             {
-                if (script is null)
-                {
-                    return;
-                }
-                if (IsDecoded(script))
+                if (script is not null && IsDecoded(script))
                 {
                     Add(head.Line, $"runs decoded text with {program} -c");
+                    return false;
                 }
-                else
-                {
-                    Inner([script], powershell: false, depth);
-                }
-                return;
+                return script is not null && Inner([script], powershell: false, depth);
             }
             if (script is null || script.Text is "-" or "/dev/stdin" || stdin)
             {
-                Stdin(part, head, program, input, reads, powershell: false, depth);
+                return Stdin(part, head, program, input, reads, powershell: false, depth);
             }
-            else if (IsProcessOfDecoded(script))
+            if (IsProcessOfDecoded(script))
             {
                 Add(head.Line, $"runs decoded text with {program}");
             }
@@ -485,9 +511,10 @@ public static partial class OpaqueScan
             {
                 RunFile(head, script);
             }
+            return false;
         }
 
-        private void PowerShell(Part part, Word head, List<Word> args, bool input, List<Word> reads, int depth)
+        private bool PowerShell(Part part, Word head, List<Word> args, bool input, List<Word> reads, int depth)
         {
             for (var i = 0; i < args.Count; i++)
             {
@@ -500,25 +527,20 @@ public static partial class OpaqueScan
                     if (flag == "ec" || "encodedcommand".StartsWith(flag, StringComparison.Ordinal))
                     {
                         Add(head.Line, $"runs an encoded command ({text})");
-                        return;
+                        return false;
                     }
                     if ("file".StartsWith(flag, StringComparison.Ordinal))
                     {
+                        // What follows -File is the script's own.
                         if (i + 1 < args.Count)
                         {
-                            if (args[i + 1].Text == "-")
-                            {
-                                Stdin(part, head, "pwsh", input, reads, powershell: true, depth);
-                            }
                             RunFile(head, args[i + 1]);
                         }
-                        // What follows -File is the script's own.
-                        return;
+                        return i + 1 < args.Count && args[i + 1].Text == "-" && Stdin(part, head, "pwsh", input, reads, powershell: true, depth);
                     }
                     if ("command".StartsWith(flag, StringComparison.Ordinal))
                     {
-                        PowerShellCommand(part, head, args[(i + 1)..], input, reads, depth);
-                        return;
+                        return PowerShellCommand(part, head, args[(i + 1)..], input, reads, depth);
                     }
                     if (flag is "ep" or "ex" or "wd" || flag.Length > 2 && new[] { "executionpolicy", "windowstyle", "workingdirectory", "inputformat", "outputformat", "version", "configurationname", "settingsfile", "custompipename" }.Any(v => v.StartsWith(flag, StringComparison.Ordinal)))
                     {
@@ -533,27 +555,24 @@ public static partial class OpaqueScan
                 {
                     // A positional word is a script file to pwsh and a command to Windows PowerShell.
                     RunFile(head, args[i]);
-                    PowerShellCommand(part, head, args[i..], input, reads, depth);
-                    return;
+                    return PowerShellCommand(part, head, args[i..], input, reads, depth);
                 }
             }
-            Stdin(part, head, "pwsh", input, reads, powershell: true, depth);
+            return Stdin(part, head, "pwsh", input, reads, powershell: true, depth);
         }
 
-        private void PowerShellCommand(Part part, Word head, List<Word> rest, bool input, List<Word> reads, int depth)
+        private bool PowerShellCommand(Part part, Word head, List<Word> rest, bool input, List<Word> reads, int depth)
         {
             if (rest is [{ Text: "-" }])
             {
-                Stdin(part, head, "pwsh", input, reads, powershell: true, depth);
+                return Stdin(part, head, "pwsh", input, reads, powershell: true, depth);
             }
-            else if (rest.Any(IsDecoded))
+            if (rest.Any(IsDecoded))
             {
                 Add(head.Line, "runs decoded text as a pwsh command");
+                return false;
             }
-            else if (rest.Count > 0)
-            {
-                Inner(rest, powershell: true, depth);
-            }
+            return rest.Count > 0 && Inner(rest, powershell: true, depth);
         }
 
         // Start-Process pwsh -ArgumentList '-enc', $e: the command it starts, read as one.
@@ -639,12 +658,12 @@ public static partial class OpaqueScan
         }
 
         // The text of bash -c, eval, pwsh -Command or iex, read as a script of its own on the lines it stands on. <child> is false for
-        // eval and iex, which run it in this shell.
-        private void Inner(List<Word> words, bool powershell, int depth, bool child = true)
+        // eval and iex, which run it in this shell. Says whether it prints something decoded.
+        private bool Inner(List<Word> words, bool powershell, int depth, bool child = true)
         {
             if (depth >= Depth)
             {
-                return;
+                return false;
             }
             var text = new StringBuilder();
             var map = new List<int>();
@@ -676,7 +695,7 @@ public static partial class OpaqueScan
                 var at = 0;
                 foreach (Match variable in Variable().Matches(word.Text))
                 {
-                    if (!word.Literals.Contains(variable.Index) && _variables.TryGetValue(Key(variable.Groups[1].Value), out var held))
+                    if (!word.Literals.Contains(variable.Index) && _variables.TryGetValue(Key(variable.Groups["name"].Value), out var held))
                     {
                         Append(word.Text[at..variable.Index], at, moves: true);
                         Append(held.Decoded ? $"{DecodedMark}{held.Name}{MarkEnd}" : held.Value, variable.Index, moves: false);
@@ -686,14 +705,7 @@ public static partial class OpaqueScan
                 Append(word.Text[at..], at, moves: true);
             }
             var script = MergeGuard.Trace(text.ToString(), powershell, n => map[Math.Min(n, map.Count) - 1]);
-            if (child)
-            {
-                Child(script, powershell, depth + 1);
-            }
-            else
-            {
-                Script(script, powershell, depth + 1);
-            }
+            return child ? Child(words, script, powershell, depth + 1) : Script(script, powershell, depth + 1);
         }
 
         // A stretch of a word, with which of its $ are only characters.
@@ -706,10 +718,12 @@ public static partial class OpaqueScan
             return cut;
         }
 
-        // Takes the assignments a command starts with; true when the command is nothing else.
-        private bool Assign(Part part, List<Word> words, bool powershell, out bool decoded)
+        // Takes the assignments a command starts with; true when the command is nothing else. <into> is the variable that takes what the
+        // command left in <words> gives out.
+        private bool Assign(Part part, List<Word> words, bool powershell, out bool decoded, out string? into)
         {
             decoded = false;
+            into = null;
             if (powershell)
             {
                 // [string] $s is [string]$s: what stands before the variable is read with it, and only a cast matches there.
@@ -739,14 +753,16 @@ public static partial class OpaqueScan
                 // +=, a member and an index add to what the variable holds; they do not replace it.
                 var append = assignment.Groups["op"].Value != "=" || target.Groups["member"].Length > 0;
                 Set(target.Groups["name"].Value, decoded, values is [{ Subs.Count: 0 } only] ? Expand(only) : null, append);
-                // $x = iex $y, $x = & $f and $x = [scriptblock]::Create($s) still run: leave what follows the = to be read.
+                // $x = iex $y, $x = bash $f, $x = & $f and $x = [scriptblock]::Create($s) still run: leave what follows the = to be read.
                 if (values.Count > 0 && (part.Called
-                    || MergeGuard.Name(values[0].Text).ToLowerInvariant() is "iex" or "invoke-expression" or "pwsh" or "powershell"
+                    || MergeGuard.Name(values[0].Text).ToLowerInvariant() is var program && (program is "iex" or "invoke-expression" or "pwsh" or "powershell" or "cmd" or "wsl"
+                        || MergeGuard.Shells.Contains(program) || Interpreters.Contains(program))
                     || values[0].Code.Contains("scriptblock]::Create", StringComparison.OrdinalIgnoreCase)
                     || values[0].Code.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)))
                 {
                     words.Clear();
                     words.AddRange(values);
+                    into = target.Groups["name"].Value;
                     return false;
                 }
                 return true;
@@ -766,7 +782,7 @@ public static partial class OpaqueScan
                 var word = words[at];
                 // WS=$(cygpath -w "$S") names the file $S does.
                 var value = word.Subs.Count == 0 ? Expand(Cut(word, match.Groups[3].Index, match.Groups[3].Length))
-                    : match.Groups[3].Length == 0 && word.Subs is [[{ Words: [var program, .., var last] }]] && MergeGuard.Name(program.Text) == "cygpath" ? Path(last)
+                    : match.Groups[3].Length == 0 && word.Subs is [[{ Words: [var tool, .., var last] }]] && MergeGuard.Name(tool.Text) == "cygpath" ? Path(last)
                     : null;
                 Set(match.Groups[1].Value, IsDecoded(word), value, match.Groups[2].Length > 0);
                 at++;
@@ -780,6 +796,8 @@ public static partial class OpaqueScan
         {
             var before = _variables.GetValueOrDefault(Key(variable));
             var name = before?.Name ?? variable;
+            // $null keeps nothing.
+            decoded &= !(_powershell && Key(variable) == "null");
             _variables[Key(variable)] = new(name, append || value is null ? Unknown(name) : value, decoded || append && before is { Decoded: true });
         }
 
@@ -790,7 +808,7 @@ public static partial class OpaqueScan
             {
                 return m.Value;
             }
-            var name = m.Groups[1].Value;
+            var name = m.Groups["name"].Value;
             if (!_variables.TryGetValue(Key(name), out var held))
             {
                 _variables[Key(name)] = held = new(name, Unknown(name), Decoded: false);
@@ -805,7 +823,13 @@ public static partial class OpaqueScan
             {
                 return Path(last);
             }
-            var path = Expand(word).Replace('\\', '/').TrimEnd(',');
+            return FileName(Expand(word));
+        }
+
+        // One spelling of a file's name, the one _decodedFiles keeps.
+        private static string FileName(string value)
+        {
+            var path = value.Replace('\\', '/').TrimEnd(',');
             return path.StartsWith("./", StringComparison.Ordinal) ? path[2..] : path;
         }
 
@@ -813,7 +837,7 @@ public static partial class OpaqueScan
         private bool IsDecoded(Word word) =>
             word.Code.Contains("::FromBase64String", StringComparison.OrdinalIgnoreCase)
             || Marked().Matches(word.Text).Any(m => m.Value[0] == DecodedMark)
-            || Variable().Matches(word.Text).Any(m => _variables.TryGetValue(Key(m.Groups[1].Value), out var held) && held.Decoded)
+            || Variable().Matches(word.Text).Any(m => _variables.TryGetValue(Key(m.Groups["name"].Value), out var held) && held.Decoded)
             || word.Subs.Any(sub => sub.Any(Yields) && !Reduces(sub[^1]));
 
         private static bool Reduces(Part part) =>
@@ -831,7 +855,8 @@ public static partial class OpaqueScan
             var stripped = MergeGuard.Strip(words.Select(w => w.Text).ToList());
             var from = Math.Max(0, words.Count - stripped.Count);
             var program = from < words.Count ? MergeGuard.Name(words[from].Text).ToLowerInvariant() : "";
-            return words.Any(IsDecoded)
+            return _printed.Contains(part)
+                || words.Any(IsDecoded)
                 || Decoder(program, words.Skip(from + 1).ToList()) is not null
                 || program is "cat" or "zcat" or "gunzip" or "get-content" or "gc" && words.Skip(from + 1).Any(w => _decodedFiles.ContainsKey(Path(w)));
         }
@@ -902,9 +927,10 @@ public static partial class OpaqueScan
             }
         }
 
-        // [IO.File]::WriteAllBytes($path, <decoded>) and WriteAllText.
-        private void WriteMethods(List<Word> words)
+        // [IO.File]::WriteAllBytes($path, <decoded>) and WriteAllText; true when there is one.
+        private bool WriteMethods(List<Word> words)
         {
+            var wrote = false;
             foreach (var word in words)
             {
                 if ((word.Code.Contains("::WriteAllBytes", StringComparison.OrdinalIgnoreCase) || word.Code.Contains("::WriteAllText", StringComparison.OrdinalIgnoreCase))
@@ -913,8 +939,10 @@ public static partial class OpaqueScan
                 {
                     var comma = first.Text.IndexOf(',');
                     _decodedFiles.TryAdd(Path(comma < 0 ? first : Cut(first, 0, comma)), false);
+                    wrote = true;
                 }
             }
+            return wrote;
         }
 
         // Names the line once for each decoded file: the first that runs it.

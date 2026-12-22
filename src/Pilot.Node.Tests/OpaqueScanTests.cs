@@ -121,6 +121,31 @@ public sealed class OpaqueScanTests
     [InlineData("base64 -d b > $TEMP/x.ps1\npwsh -c '& $env:TEMP/x.ps1'", 2)]
     [InlineData("p=/d/a.ps1\nexport P=/d/x.ps1\nbase64 -d b > $P\npwsh -c '& $env:P'", 4)]
     [InlineData("eval \"$(bash -c 'x=$(base64 -d f); echo \"$x\"')\"", 1)]
+    // What a child prints is decoded whatever this shell's variables are called.
+    [InlineData("x=1\neval \"$(bash -c 'x=$(base64 -d f); echo \"$x\"')\"", 2)]
+    [InlineData("x=1\necho \"$(bash -c 'x=$(base64 -d f); echo \"$x\"')\" | bash", 2)]
+    [InlineData("x=1\nbash -c \"$(bash -c 'x=$(base64 -d f); echo \"$x\"')\"", 2)]
+    [InlineData("date > \"$out.log\"\neval \"$(bash -c 'out=$(base64 -d f); echo \"$out\"')\"", 2)]
+    [InlineData("eval \"$(bash -c 'x=$(date +%s); echo \"export T=$x\"')\"\neval \"$(bash -c 'x=$(base64 -d f); echo \"$x\"')\"", 2)]
+    [InlineData("x=1\neval \"$(bash -c 'f() { echo \"$x\"; }; x=$(base64 -d f); f')\"", 2)]
+    [InlineData("x=1\neval \"$(bash -c 'x=$(base64 -d f); cat <<E\n$x\nE\n')\"", 2)]
+    [InlineData("x=1\neval \"$(wsl bash -c 'x=$(base64 -d f); echo \"$x\"')\"", 2)]
+    [InlineData("eval \"$(bash -c 'base64 -d f')\"", 1)]
+    [InlineData("eval \"$(bash -c 'bash -c \"base64 -d f\"')\"", 1)]
+    [InlineData("eval \"$(bash -c '{ base64 -d f; }')\"", 1)]
+    [InlineData("eval \"$(bash <<'E'\nbase64 -d f\nE\n)\"", 1)]
+    [InlineData("eval \"$(pwsh -c '[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(\"aGk=\"))')\"", 1)]
+    [InlineData("bash -c 'base64 -d f' | bash", 1)]
+    [InlineData("bash -c 'base64 -d f' > x.sh\nbash x.sh", 2)]
+    // A default for the variable, as a script with set -u writes it.
+    [InlineData("x=$(base64 -d f)\neval \"${x:-}\"", 2)]
+    [InlineData("x=$(base64 -d f)\nbash -c \"${x:-true}\"", 2)]
+    [InlineData("x=$(base64 -d f)\n${x:-}", 2)]
+    [InlineData("x=$(base64 -d f)\neval \"${y:-${x}}\"", 2)]
+    [InlineData("S=/d/x.sh\nbase64 -d b > \"$S\"\nbash \"${S:?}\"", 3)]
+    // The environment's name for a file written ./x or with backslashes.
+    [InlineData("s=./a.ps1\nexport S=./x.ps1\nbase64 -d b > $S\npwsh -c '& $env:S'", 4)]
+    [InlineData("s='D:\\t\\a.ps1'\nexport S='D:\\t\\x.ps1'\nbase64 -d b > $S\npwsh -c '& $env:S'", 4)]
     // A heredoc is expanded by this shell unless its delimiter is quoted, and pwsh reads one as bash does.
     [InlineData("S=$(mktemp)\nbase64 -d b > $S\nbash <<EOF\nS=1\nbash $S\nEOF", 5)]
     [InlineData("S=$(mktemp)\nbase64 -d b > $S\nbash <<EOF\nT=$S\nbash \\$T\nEOF", 5)]
@@ -197,6 +222,12 @@ public sealed class OpaqueScanTests
     [InlineData("$p = 'x.ps1'\n[IO.File]::WriteAllBytes($p, [Convert]::FromBase64String($b))\npwsh -c @\"\n`$a = 1\n& $p\n\"@", 5)]
     [InlineData("pwsh -c @\"\n$([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))\n\"@", 1)]
     [InlineData("$s = 'x'\npwsh -c \"`$s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('aGk='))`niex `$s\"", 2)]
+    // What a child shell prints, and what it runs while a variable takes its output.
+    [InlineData("$x = 1\niex (bash -c 'x=$(base64 -d f); echo \"$x\"')", 2)]
+    [InlineData("$x = bash -c 'base64 -d f'\niex $x", 2)]
+    [InlineData("bash -c 'base64 -d f' | iex", 1)]
+    [InlineData("$out = bash -c 'base64 -d f | bash'", 1)]
+    [InlineData("[IO.File]::WriteAllBytes('x.sh', [Convert]::FromBase64String($b))\n$out = bash x.sh", 2)]
     public void APwshLineThatRunsWhatWasDecodedIsFound(string script, int line) => OnlyLine(script, "pwsh", line);
 
     // DE1 j14407's text, a short payload in place of the long one.
@@ -277,6 +308,19 @@ public sealed class OpaqueScanTests
     [InlineData("S=$(mktemp)\nbase64 -d b > $S\npwsh -c \"Get-Item $S\"", "bash")]
     [InlineData("$d = 'x'\npwsh -c @\"\n`$d = [Convert]::FromBase64String('aGk=')\n[IO.File]::WriteAllBytes('a.png', `$d)\n& ./build.ps1\n\"@", "pwsh")]
     [InlineData("[Convert]::FromBase64String($b) > $null\ncmd /c build.bat", "pwsh")]
+    // A child sets nothing in this shell, and what goes into a file, a variable or a count of its own is not printed.
+    [InlineData("x=1\nbash -c 'x=$(base64 -d f); echo \"$x\"'\neval \"$x\"", "bash")]
+    [InlineData("out=$(bash -c 'base64 -d f > a.png; echo ok')\nbash -c \"echo $out\"", "bash")]
+    [InlineData("out=$(bash -c '{ base64 -d f; } > a.png; echo ok')\nbash -c \"echo $out\"", "bash")]
+    [InlineData("n=$(bash -c 'base64 -d f | wc -c')\nbash -c \"echo $n\"", "bash")]
+    [InlineData("n=$(bash -c 'base64 -d f' | wc -c)\nbash -c \"echo $n\"", "bash")]
+    [InlineData("v=$(bash -c 'cfg=$(base64 -d f); echo ok')\nbash -c \"echo $v\"", "bash")]
+    [InlineData("v=$(pwsh -c '[IO.File]::WriteAllBytes(\"a.png\", [Convert]::FromBase64String(\"aGk=\")); \"ok\"')\nbash -c \"echo $v\"", "bash")]
+    [InlineData("v=$(pwsh -c '[Convert]::FromBase64String(\"aGk=\") | Set-Content a.png -AsByteStream; \"ok\"')\nbash -c \"echo $v\"", "bash")]
+    [InlineData("[IO.File]::WriteAllBytes('x.ps1', [Convert]::FromBase64String($b))\n$p = 'x.ps1'", "pwsh")]
+    [InlineData("$null = [Convert]::FromBase64String($b)\n$r = dotnet build\npwsh -c \"if ('$r' -eq $null) { 1 }\"", "pwsh")]
+    [InlineData("S=/d/t/x.png\nbase64 -d b > $S\nD=${S%/*}\nchmod 755 \"$D\"", "bash")]
+    [InlineData("S=./x.ps1\nexport s=./a.ps1\nbase64 -d b > other.ps1\npwsh -c '& $env:s'", "bash")]
     public void WhatIsNeverRunOrOnlyQuotedIsNotFound(string script, string shell) => OpaqueScan.Scan(script, shell).ShouldBeEmpty();
 
     [Fact]
