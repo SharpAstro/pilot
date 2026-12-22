@@ -211,6 +211,22 @@ public sealed class ScriptReviewGateTests : IAsyncLifetime
     }
 
     [Fact]
+    public void TheReviewEndsWellBeforeTheNodeAnswersTheCommand() =>
+        (Node.App.Services.GetRequiredService<NodeCommands>().ReplyDeadline - ClaudeScriptReviewer.Budget).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(5));
+
+    [Fact]
+    public async Task AReviewNoTryCouldMakeRaisesOneUnreviewedCardAndRunsNothing()
+    {
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        var gate = new ScriptGate(state, RealReviewer(new Model(() => throw new TimeoutException("claude -p took longer than 80 s"))));
+
+        var outcome = await gate.ForJobAsync("echo hi", _root, "helper", "a1b2", Ct);
+
+        outcome.Runs.ShouldBeFalse();
+        state.Cards(openOnly: true).ShouldHaveSingleItem().Kind.ShouldBe(CardKinds.ScriptUnreviewed);
+    }
+
+    [Fact]
     public async Task ASessionsRunOfADecodedScriptIsHeldWithItsCardAndQueuesNothing()
     {
         var model = new Model(() => Said("{\"verdict\":\"run\",\"line\":0,\"reason\":\"\"}"));

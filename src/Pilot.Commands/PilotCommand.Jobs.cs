@@ -128,6 +128,11 @@ public static partial class PilotCommand
         return DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var at) ? at : null;
     }
 
+    // A run or bench the node had not answered by its reply deadline (two reviewed scripts in one command can take that long): it goes on there,
+    // so it is not refused and must not be sent again.
+    private static string StillAtIt(string verb, string waiting) =>
+        $"queued: {verb}: {waiting}; do not send it again: the job appears in pilot jobs, or a card says why not";
+
     private sealed partial class BuildContext
     {
         /// <summary>Makes the run, jobs, merges, spend, decisions and job: the node's jobs and ledgers.</summary>
@@ -252,6 +257,11 @@ public static partial class PilotCommand
                         Agent = byAgent,
                         RequestId = requestId,
                     }, deadline, ct);
+                    if (sent is { Success: true, Response: { Ok: true, Made: null, Waiting: { Length: > 0 } stillRunning } })
+                    {
+                        await output.WriteLineAsync(StillAtIt("run", stillRunning));
+                        return ExitQueued;
+                    }
                     if (sent is not { Success: true, Response: { Ok: true, Made: { } job } })
                     {
                         await output.WriteLineAsync($"refused: run: {sent.Response?.Error ?? sent.Error}");
@@ -333,6 +343,11 @@ public static partial class PilotCommand
                         Agent = byAgent,
                         RequestId = requestId,
                     }, deadline, ct);
+                    if (sent is { Success: true, Response: { Ok: true, Made: null, Waiting: { Length: > 0 } stillBenching } })
+                    {
+                        await output.WriteLineAsync(StillAtIt("bench", stillBenching));
+                        return ExitQueued;
+                    }
                     if (sent is not { Success: true, Response: { Ok: true, Made: { } job } })
                     {
                         await output.WriteLineAsync($"refused: bench: {sent.Response?.Error ?? sent.Error}");

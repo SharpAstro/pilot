@@ -2968,8 +2968,20 @@ job line in `/bin/sh`), and no evidence comment passes it.
   composes from CI's commands. An `--on-node` hand-over is reviewed by the node that receives it.
 - **Cache:** run and refuse verdicts are kept by SHA-256 of shell, folder and text (`script-reviews.json`, at most 500), so a repeat of the same
   text in the same folder makes no call. A kept refusal of a parser or of one of the node's scans is looked at again, so a fix to them frees a script.
-- **Fails closed:** no claude, a timeout or a malformed answer is `Unreviewed`, never run, and raises `script-unreviewed` (For-you for a job, the
-  ring bin for a leg check). It is never cached.
+- **Two tries:** how long the model thinks varies several-fold between runs of the same prompt, so a slow review gets a second call before any card
+  (#2092). Once the first call has run 35 s a second starts beside it, once; the first readable answer of either decides and the other call is
+  cancelled. Both end 80 s after the review began (the shell's parser included), since the node answers a command after 90 s
+  (`NodeCommands.ReplyDeadline`; the CLI waits 100 s) and two calls one after the other do not fit. Measured on DE1, 19 to 22 December 2026, over
+  378 reviewed runs: median 5.8 s, 95% under 30 s, 99% under 46 s, 11 past 35 s, 2 given up at the 60 s limit of that time. A call that fails for a
+  reason other than time before 35 s is `Unreviewed` at once, with no second call. A `pilot run` or `pilot bench` the node has not answered by its
+  deadline prints `queued` and exits 5: it goes on there and is not to be sent again.
+- **node.log:** each review that is not a kept verdict (cache or Overrule and run) writes one line: verdict, source, duration, lines, characters,
+  prompt size, output tokens, who and where, the first 8 characters of the hash and how each call ended. It never holds the script's text or a
+  refusal's reason, since a script may hold a secret. An unreviewed one ends with why in the node's words (timed out, `claude exited 1`, claude
+  failed, not as asked); what claude wrote is on the card only, as it can quote the script. For example:
+  `script-review: run by model in 41.0 s: 145 lines, 11912 characters, prompt 14380, 1320 output tokens, for se1-tia1 in C:\repos\tianwen, hash 3F9A01BC; tries: 1st stopped at 41.0 s, 2nd answered in 6.0 s`
+- **Fails closed:** no readable answer from any try (no claude, time, a malformed answer) is `Unreviewed`, never run, and raises
+  `script-unreviewed` (For-you for a job, the ring bin for a leg check); its reason names each try and how long it ran. It is never cached.
 
 ## Who may do what
 
