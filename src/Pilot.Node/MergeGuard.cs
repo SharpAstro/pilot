@@ -907,6 +907,8 @@ public static partial class MergeGuard
             }
             else if (c is '(' or ')')
             {
+                EndWord();
+                trace?.Parenthesis(command, i);
                 EndPart();
                 parts.Add([c == '(' ? ScopeOpen : ScopeClose]);
             }

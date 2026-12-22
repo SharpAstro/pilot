@@ -45,6 +45,9 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
     /// <summary>The way out of a script the check cannot read (#2073): the evidence words would not help, as the check cannot see what runs.</summary>
     private const string PlainTextWords = "Write the script out as plain text in the job, so the check can read it (a bash line runs from a .sh file, so long scripts and quoting work), or the person presses Overrule and run on the card.";
 
+    /// <summary>What the sender is told about a parser's refusal (a syntax error, a PowerShell command in bash): no evidence comment helps there.</summary>
+    private const string ParserWords = "Fix the script and run it again.";
+
     /// <summary>The exit code of a check that did not run because of its review.</summary>
     public const int NotRunExit = -1;
 
@@ -139,7 +142,12 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
 
     /// <summary>A refusal's text: the line, its text, the reason and what to do.</summary>
     public static string RefusalText(ScriptReviewResult result) =>
-        $"{RefusedWords}line {result.Line} ({result.LineText}): {result.Reason}. {(result.Source == ReviewSource.Unreadable ? PlainTextWords : FixWords)}";
+        $"{RefusedWords}line {result.Line} ({result.LineText}): {result.Reason}. {result.Source switch
+        {
+            ReviewSource.Unreadable => PlainTextWords,
+            ReviewSource.Parser => ParserWords,
+            _ => FixWords,
+        }}";
 
     private static string UnreviewedText(ScriptReviewResult result) =>
         $"the script review could not be made: {result.Reason}. Nothing ran.";
@@ -152,7 +160,7 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
             return null;
         }
         var first = tail[RefusedWords.Length..].Split('\n', 2)[0].Trim();
-        foreach (var words in new[] { FixWords, PlainTextWords })
+        foreach (var words in new[] { FixWords, PlainTextWords, ParserWords })
         {
             if (first.IndexOf($". {words}", StringComparison.Ordinal) is var cut and >= 0)
             {

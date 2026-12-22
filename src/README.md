@@ -1520,7 +1520,7 @@ nothing. Only the node `--node` names is used, else this machine's. The picking 
 
 From a session, `pilot run --node <X> --cwd <full path on X> -- <command>` runs the job on another node. The session's own node hands it to X, which runs it as a node-owned job (so X never tries to tell a session it does not hold), and keeps a mirror row for it: X's name and the job's id there, owned by the session, with its flight and leg. The mirror is counted as something the owner waits on, so the leg is not nudged while the job is queued or running; the node follows the job on X, keeps the row's state, and wakes the session once when it ends there, with how it ended and its last lines. A peer silent past the job's timeout ends the row failed and tells the session. The Background tasks page and the flight's details say `on X as <id>`, and `pilot job <id>` names `pilot job <id on X> log --node X` to read it; a page merging nodes shows the job once, as X's row saying whose it is, and the mirror stands in only while X is not shown or cannot be reached.
 
-On Windows a line headed `bash` or `sh` (a job's, a check's, a kept job's `--restart-if`) is written as it is to a `.sh` beside the job's script and run by Git Bash from that file, so bash's own quoting (`'\''`) holds and no command-line length applies (MSYS cut arguments at 8,186 characters and still exited 0, #2064). A multi-word one, such as `pilot run -- bash -c "echo it's"`, is quoted for sh, not pwsh, by `ShellLine.JoinForJob`, so the job's row, the script review and a forwarded run's scope hold the one text the `.sh` holds. Everything on such a line is bash text, a tail after `;`, `&&` or `|` included: a pwsh tail (`| Tee-Object log`, `if ($?) {...}`) is not run by pwsh and fails in bash.
+On Windows a line headed `bash` or `sh` (a job's, a check's, a kept job's `--restart-if`) is written as it is to a `.sh` beside the job's script and run by Git Bash from that file, so bash's own quoting (`'\''`) holds and no command-line length applies (MSYS cut arguments at 8,186 characters and still exited 0, #2064). A multi-word one, such as `pilot run -- bash -c "echo it's"`, is quoted for sh, not pwsh, by `ShellLine.JoinForJob`, so the job's row, the script review and a forwarded run's scope hold the one text the `.sh` holds. Everything on such a line is bash text, a tail after `;`, `&&` or `|` included: a pwsh tail (`| Tee-Object log`, `if ($?) {...}`) is not run by pwsh and fails in bash. The script review refuses a PowerShell cmdlet or a pwsh-only variable there before the job starts (#2074, "Script review").
 
 A full test suite, a build or a training run is a job, not a worker's turn: a worker types `pilot test <TestClass>...` or `pilot build [<project>]` for the first two and `pilot run -- <command>` for any other long command (the worker brief names these verbs before its job and git rules, and `pilot git` for git), and the node hands it to
 the node, which runs it in the folder it was handed from, and the worker ends its turn instead of sitting in a poll
@@ -2947,6 +2947,14 @@ kill) needs an `# evidence:` comment naming the thing and how it was shown safe,
 A line that runs something the script decoded (`base64 -d | bash`, `pwsh -EncodedCommand`) is refused with no model call, whatever a kept run
 said, because nobody can read what runs (#2073): write the script out as plain text, or press Overrule and run on the card. Decoded data that is
 never run is not held.
+A script bash or sh runs (`git-bash <path>` on Windows, `/bin/sh` on Linux) that holds PowerShell is refused the same way, before the job takes a
+slot and fails with exit 127 (#2074, `PowerShellInBashScan`). What is refused: a cmdlet as a command (`Verb-Noun` with a verb of `Get-Verb`'s, or
+`Tee`, `Where`, `ForEach`, `Sort`; a word all in lower case only when it names one of pwsh's own cmdlets, so `update-alternatives` and `build-html` pass), and
+`$env:NAME`, `$LASTEXITCODE`, `$null`, `$true` or `$false` where bash would expand it, unless the script sets that name itself. The words of a `case` pattern and of `[[ ... ]]` are no command. Substitutions and the
+text of `bash -c` and `eval` are read; heredoc bodies, single quotes and the text of `pwsh -c` are not, but a variable in a double-quoted `pwsh -c`
+text is refused, since bash expands it first. The refusal reads `line 3 (Write-Host done): this line runs in bash (the line's head is bash, so all of
+it is bash text): Write-Host is a PowerShell cmdlet; use echo. Fix the script and run it again.` (for `/bin/sh` it says that this node runs every
+job line in `/bin/sh`), and no evidence comment passes it.
 
 - **Run:** the job queues as before and its row keeps the review (`JobRow.Review`).
 - **Refuse:** nothing runs. A session's run is answered at once with the line and the reason, and a For-you card (`script-refused`) names the
@@ -2955,7 +2963,7 @@ never run is not held.
 - **Skips:** the person's own CLI and the GUI (`Standing.Person`), the node's own steps, and the `plane-test` and `plane-build` lines the node
   composes from CI's commands. An `--on-node` hand-over is reviewed by the node that receives it.
 - **Cache:** run and refuse verdicts are kept by SHA-256 of shell, folder and text (`script-reviews.json`, at most 500), so a repeat of the same
-  text in the same folder makes no call.
+  text in the same folder makes no call. A kept refusal of a parser or of one of the node's scans is looked at again, so a fix to them frees a script.
 - **Fails closed:** no claude, a timeout or a malformed answer is `Unreviewed`, never run, and raises `script-unreviewed` (For-you for a job, the
   ring bin for a leg check). It is never cached.
 

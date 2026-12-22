@@ -49,6 +49,15 @@ public static partial class MergeGuard
         public bool Called { get; set; }
 
         public List<ShellHeredoc> Heredocs { get; } = [];
+
+        /// <summary>Whether <c>()</c> stands after it: the name of a function being defined, in bash.</summary>
+        public bool Defines { get; set; }
+
+        /// <summary>Whether its words stand in a bash array's <c>x=( ... )</c>, which are no command.</summary>
+        public bool Element { get; set; }
+
+        /// <summary>Whether it begins in a bash <c>case</c> pattern or inside <c>[[ ... ]]</c>: words to match, no command.</summary>
+        public bool Pattern { get; set; }
     }
 
     // What Tokenize tells a trace, beside the parts it makes for Parse.
@@ -61,6 +70,12 @@ public static partial class MergeGuard
         private ShellPart _part = new();
         private ShellWord _word = new();
         private bool _lineStart = true;
+        private bool _array;
+
+        // In a case pattern, up to its ), and how many of an extglob's ( are open in it; in [[, up to the ]].
+        private bool _pattern;
+        private int _extglob;
+        private bool _condition;
 
         private int LineAt(int at) => line(command.AsSpan(0, Math.Min(at, command.Length)).Count('\n') + 1);
 
@@ -94,8 +109,43 @@ public static partial class MergeGuard
         {
             _word.Text = text;
             _word.Code = _code.ToString();
+            if (!powershell)
+            {
+                Matching(_word);
+            }
             _part.Words.Add(_word);
             DropWord();
+        }
+
+        // Where bash matches words instead of running them: a case's patterns (after its in and after each ;;) and [[ ... ]].
+        private void Matching(ShellWord word)
+        {
+            var first = _part.Words.All(w => w.Operator is not null);
+            if (first)
+            {
+                _part.Pattern = _pattern || _condition;
+            }
+            if (word.Code == "esac" && first)
+            {
+                _pattern = false;
+            }
+            else if (word.Code == "]]")
+            {
+                _condition = false;
+            }
+            else if (word.Code is "in" or "[[")
+            {
+                var program = Strip([.. _part.Words.Where(w => w.Operator is null).Select(w => w.Text), word.Text]);
+                if (program is ["case", _, "in"])
+                {
+                    _pattern = true;
+                    _extglob = 0;
+                }
+                else if (program is ["[["])
+                {
+                    _condition = true;
+                }
+            }
         }
 
         public void DropWord()
@@ -109,8 +159,45 @@ public static partial class MergeGuard
         {
             if (_part.Words.Count > 0 || _part.Heredocs.Count > 0)
             {
+                _part.Element = _array;
                 Parts.Add(_part);
                 _part = new ShellPart();
+            }
+        }
+
+        // A ( or ) that is no substitution: it ends the part.
+        public void Parenthesis(string text, int at)
+        {
+            var opens = text[at] == '(';
+            var array = false;
+            if (opens && _part.Words is [.., var last])
+            {
+                var next = at + 1;
+                while (next < text.Length && text[next] is ' ' or '\t')
+                {
+                    next++;
+                }
+                _part.Defines = next < text.Length && text[next] == ')';
+                array = !_part.Defines && last.Text.EndsWith('=');
+            }
+            EndPart();
+            _array = opens && (_array || array);
+            if (!_pattern)
+            {
+                return;
+            }
+            // @( !( ?( *( +( open a group inside the pattern; the ( a pattern may start with is closed by the pattern's own ).
+            if (opens)
+            {
+                _extglob += at > 0 && text[at - 1] is '@' or '!' or '?' or '*' or '+' ? 1 : 0;
+            }
+            else if (_extglob > 0)
+            {
+                _extglob--;
+            }
+            else
+            {
+                _pattern = false;
             }
         }
 
@@ -136,6 +223,12 @@ public static partial class MergeGuard
             else if (c == ';')
             {
                 _part.Piped = false;
+                // ;; ;& and ;;& stand only in a case, before its next pattern: also where a $( ... ) ended at a pattern's ).
+                if (!powershell && at + 1 < text.Length && text[at + 1] is ';' or '&')
+                {
+                    _pattern = true;
+                    _extglob = 0;
+                }
             }
         }
 
