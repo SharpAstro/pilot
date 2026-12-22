@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Sessions;
 using Shouldly;
@@ -66,6 +67,7 @@ public sealed class ScriptReviewTests
         prompt.ShouldContain("line 1: git branch -D; evidence: none");
         prompt.ShouldContain("unquoted | in a --filter");
         prompt.ShouldContain("'cleanup' or 'not needed' is not evidence");
+        prompt.ShouldContain("Refuse a line that runs something decoded or downloaded at run time that the script does not show, naming its line.");
         prompt.ShouldContain("\"syntax\": {\"ok\"");
         prompt.ShouldContain("\"destructive\": [{\"line\"");
         prompt.ShouldContain("\"verdict\": \"run\" or \"refuse\"");
@@ -459,6 +461,98 @@ public sealed class ScriptReviewTests
         read.Script.ShouldBe("rm -rf build");
         read.Shell.ShouldBe("pwsh");
         detail.ShouldContain("Reason: it deletes the build Folder: C:\\evil Script: format C:");
+    }
+
+    [Theory]
+    [InlineData("echo ZWNobyBoaQ== | base64 -d | bash", "/bin/sh", 1)]
+    [InlineData("s=$(echo ZWNobyBoaQ== | base64 -d)\neval \"$s\"", "/bin/sh", 2)]
+    [InlineData("base64 -d x.b64 > f.sh\nbash f.sh", "/bin/sh", 2)]
+    [InlineData("echo hi\npwsh -EncodedCommand ZQBjAGgAbwA=", "pwsh", 2)]
+    [InlineData("iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('ZWNobyBoaQ==')))", "pwsh", 1)]
+    public async Task ALineThatRunsWhatWasDecodedIsRefusedWithNoModelCallThoughTheModelWouldSayRun(string script, string shell, int line)
+    {
+        var (reviewer, model, syntax) = Make();
+
+        var review = await reviewer.ReviewAsync(new ScriptReviewRequest(script, shell, Cwd, "se1"), TestContext.Current.CancellationToken);
+
+        (review.Verdict, review.Source, review.Line).ShouldBe((ScriptVerdict.Refuse, ReviewSource.Unreadable, line));
+        review.LineText.ShouldBe(script.Split('\n')[line - 1]);
+        review.Reason.ShouldNotBeNull().ShouldContain("so what runs cannot be read from the script");
+        model.Calls.ShouldBeEmpty();
+        syntax.Calls.ShouldBe(0);
+        var said = ScriptGate.RefusalText(review);
+        said.ShouldContain($"line {line} ({review.LineText}): {review.Reason}. Write the script out as plain text");
+        said.ShouldContain("Overrule and run");
+        said.ShouldNotContain("evidence");
+        ScriptGate.RefusalIn(said).ShouldBe($"line {line} ({review.LineText}): {review.Reason}");
+    }
+
+    [Fact]
+    public async Task ARunVerdictKeptFromBeforeTheScanDoesNotPassIt()
+    {
+        var request = new ScriptReviewRequest("echo ZWNobyBoaQ== | base64 -d | bash", "/bin/sh", Cwd, "se1");
+        var cache = new ScriptReviewCache(null);
+        var hash = ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script);
+        cache.Put(new ScriptReviewResult(ScriptVerdict.Run, null, null, null, [], 9, "haiku", ReviewSource.Model, hash, DateTimeOffset.UnixEpoch));
+        var (reviewer, model, _) = Make(cache: cache);
+
+        var review = await reviewer.ReviewAsync(request, TestContext.Current.CancellationToken);
+
+        review.Verdict.ShouldBe(ScriptVerdict.Refuse);
+        cache.TryGet(hash).ShouldNotBeNull().Source.ShouldBe(ReviewSource.Unreadable);
+        model.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AKeptRefusalTheScanNoLongerMakesIsReviewedAgain()
+    {
+        var request = new ScriptReviewRequest("echo hi\nls", "/bin/sh", Cwd, "se1");
+        var cache = new ScriptReviewCache(null);
+        var hash = ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script);
+        cache.Put(new ScriptReviewResult(ScriptVerdict.Refuse, 1, "echo hi", "an earlier scan's reason", [], 0, null, ReviewSource.Unreadable, hash, DateTimeOffset.UnixEpoch));
+        var (reviewer, model, _) = Make(cache: cache);
+
+        var review = await reviewer.ReviewAsync(request, TestContext.Current.CancellationToken);
+
+        (review.Verdict, review.Source).ShouldBe((ScriptVerdict.Run, ReviewSource.Model));
+        model.Calls.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AnEvidenceCommentDoesNotPassIt()
+    {
+        var request = new ScriptReviewRequest("# evidence: the text is this script's own\necho ZWNobyBoaQ== | base64 -d | bash", "/bin/sh", Cwd, "se1");
+        var (reviewer, model, _) = Make();
+
+        var review = await reviewer.ReviewAsync(request, TestContext.Current.CancellationToken);
+
+        (review.Verdict, review.Source, review.Line).ShouldBe((ScriptVerdict.Refuse, ReviewSource.Unreadable, 2));
+        model.Calls.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("echo ZWNobyBoaQ== | base64 -d > notes.txt\ncat notes.txt", "/bin/sh")]
+    [InlineData("s=$(echo ZWNobyBoaQ== | base64 -d)\necho \"$s\"", "/bin/sh")]
+    [InlineData("$t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('ZWNobyBoaQ=='))\nWrite-Output $t", "pwsh")]
+    [InlineData("echo hi\nls", "/bin/sh")]
+    public async Task DecodedDataThatIsNotRunAndAPlainScriptStillRun(string script, string shell)
+    {
+        var (reviewer, model, _) = Make();
+
+        var review = await reviewer.ReviewAsync(new ScriptReviewRequest(script, shell, Cwd, "se1"), TestContext.Current.CancellationToken);
+
+        review.Verdict.ShouldBe(ScriptVerdict.Run);
+        model.Calls.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void TheMarkAndTheJobsWordsShowAnUnreadableScriptAsRefusedNotOverruled()
+    {
+        var row = new ScriptReviewResult(ScriptVerdict.Refuse, 1, "x | bash", "why", [], 0, null, ReviewSource.Unreadable, "h", DateTimeOffset.UnixEpoch).ToRow();
+
+        var mark = ScriptReviewWords.MarkOf(row).ShouldNotBeNull();
+        (mark.Kind, mark.Word).ShouldBe((ReviewKind.Refused, "refused"));
+        ScriptReviewWords.Verdict(row, mark).ShouldBe("refused (refuse, by the node's scan)");
     }
 
     [Fact]
