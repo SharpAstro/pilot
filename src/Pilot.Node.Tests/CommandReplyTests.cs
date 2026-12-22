@@ -25,7 +25,8 @@ public sealed class CommandReplyTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        _node = await NodeHarness.StartOnModelAsync(Ct);
+        // Its folder is a repo root, so bench finds the repo (#2092).
+        _node = await NodeHarness.StartOnModelAsync(Ct, foldersRepoRoot: true);
         SeedRepo.MakeOn(_node.Repos.ShouldNotBeNull(), _root);
     }
 
@@ -62,8 +63,9 @@ public sealed class CommandReplyTests : IAsyncLifetime
         _node.Reviewer.Decide = request => FakeScriptReviewer.Refuse(request, 1, "held by the test");
         _node.App.Services.GetRequiredService<NodeCommands>().ReplyDeadline = TimeSpan.Zero;
         var output = new StringWriter();
+        string[] words = verb == "bench" ? [verb, Repo, "--ref", "main"] : [verb];
 
-        var exit = await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, verb, "--", "echo hi"], _root, output, new StringWriter(), Ct, agent: true);
+        var exit = await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, .. words, "--", "echo hi"], _root, output, new StringWriter(), Ct, agent: true);
         release.SetResult();
 
         exit.ShouldBe(PilotCommand.ExitQueued, output.ToString());
