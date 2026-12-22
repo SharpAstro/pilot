@@ -270,15 +270,15 @@ public sealed class ScriptReviewTests
     }
 
     [Fact]
-    public async Task ARefusalIsCachedToo()
+    public async Task AModelsRefusalIsCachedToo()
     {
-        var (reviewer, model, _) = Make(syntax: new FakeSyntax(new SyntaxResult(false, 1, "bad")));
+        var (reviewer, model, _) = Make(new FakeModel(() => Said("{\"verdict\":\"refuse\",\"line\":1,\"reason\":\"bad\"}")));
         await reviewer.ReviewAsync(Plain, TestContext.Current.CancellationToken);
         var again = await reviewer.ReviewAsync(Plain, TestContext.Current.CancellationToken);
 
         again.Source.ShouldBe(ReviewSource.Cache);
         again.Verdict.ShouldBe(ScriptVerdict.Refuse);
-        model.Calls.ShouldBeEmpty();
+        model.Calls.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -542,6 +542,72 @@ public sealed class ScriptReviewTests
         var review = await reviewer.ReviewAsync(new ScriptReviewRequest(script, shell, Cwd, "se1"), TestContext.Current.CancellationToken);
 
         review.Verdict.ShouldBe(ScriptVerdict.Run);
+        model.Calls.Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("bash -c 'dotnet build' | Tee-Object log.txt", "use tee")]
+    [InlineData("bash -c 'make; Write-Host done'", "use echo")]
+    public async Task APowerShellCommandInABashScriptIsRefusedWithNoModelCall(string script, string use)
+    {
+        var (reviewer, model, syntax) = Make();
+
+        var review = await reviewer.ReviewAsync(new ScriptReviewRequest(script, "/bin/sh", Cwd, "se1"), TestContext.Current.CancellationToken);
+
+        (review.Verdict, review.Source, review.Line, review.Tokens).ShouldBe((ScriptVerdict.Refuse, ReviewSource.Parser, 1, 0));
+        review.Reason.ShouldNotBeNull().ShouldEndWith(use);
+        model.Calls.ShouldBeEmpty();
+        syntax.Calls.ShouldBe(0);
+        var said = ScriptGate.RefusalText(review);
+        said.ShouldEndWith($"line 1 ({script}): {review.Reason}. Fix the script and run it again.");
+        said.ShouldNotContain("evidence");
+        ScriptGate.RefusalIn(said).ShouldBe($"line 1 ({script}): {review.Reason}");
+    }
+
+    [Theory]
+    [InlineData(ScriptVerdict.Run, ReviewSource.Model)]
+    [InlineData(ScriptVerdict.Refuse, ReviewSource.Model)]
+    public async Task AVerdictKeptFromBeforeThisCheckDoesNotStandForIt(ScriptVerdict verdict, ReviewSource source)
+    {
+        var request = new ScriptReviewRequest("make | Tee-Object log", "/bin/sh", Cwd, "se1");
+        var cache = new ScriptReviewCache(null);
+        var hash = ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script);
+        cache.Put(new ScriptReviewResult(verdict, null, null, null, [], 9, "haiku", source, hash, DateTimeOffset.UnixEpoch));
+        var (reviewer, model, _) = Make(cache: cache);
+
+        var review = await reviewer.ReviewAsync(request, TestContext.Current.CancellationToken);
+
+        (review.Verdict, review.Source).ShouldBe((ScriptVerdict.Refuse, ReviewSource.Parser));
+        model.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AScriptWithPowerShellThePersonOverruledStillRuns()
+    {
+        var request = new ScriptReviewRequest("make | Tee-Object log", "/bin/sh", Cwd, "se1");
+        var cache = new ScriptReviewCache(null);
+        cache.Overrule(ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script), "person", DateTimeOffset.UnixEpoch);
+        var (reviewer, model, _) = Make(cache: cache);
+
+        var review = await reviewer.ReviewAsync(request, TestContext.Current.CancellationToken);
+
+        (review.Verdict, review.Source).ShouldBe((ScriptVerdict.Run, ReviewSource.RunAnyway));
+        model.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AKeptParserRefusalIsLookedAtAgain()
+    {
+        var request = new ScriptReviewRequest("echo hi\nls", "/bin/sh", Cwd, "se1");
+        var cache = new ScriptReviewCache(null);
+        var hash = ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script);
+        cache.Put(new ScriptReviewResult(ScriptVerdict.Refuse, 1, "echo hi", "an earlier scan's reason", [], 0, null, ReviewSource.Parser, hash, DateTimeOffset.UnixEpoch));
+        var (reviewer, model, syntax) = Make(cache: cache);
+
+        var review = await reviewer.ReviewAsync(request, TestContext.Current.CancellationToken);
+
+        (review.Verdict, review.Source).ShouldBe((ScriptVerdict.Run, ReviewSource.Model));
+        syntax.Calls.ShouldBe(1);
         model.Calls.Count.ShouldBe(1);
     }
 

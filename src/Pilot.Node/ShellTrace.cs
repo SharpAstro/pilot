@@ -49,6 +49,12 @@ public static partial class MergeGuard
         public bool Called { get; set; }
 
         public List<ShellHeredoc> Heredocs { get; } = [];
+
+        /// <summary>Whether <c>()</c> stands after it: the name of a function being defined, in bash.</summary>
+        public bool Defines { get; set; }
+
+        /// <summary>Whether its words stand in a bash array's <c>x=( ... )</c>, which are no command.</summary>
+        public bool Element { get; set; }
     }
 
     // What Tokenize tells a trace, beside the parts it makes for Parse.
@@ -61,6 +67,7 @@ public static partial class MergeGuard
         private ShellPart _part = new();
         private ShellWord _word = new();
         private bool _lineStart = true;
+        private bool _array;
 
         private int LineAt(int at) => line(command.AsSpan(0, Math.Min(at, command.Length)).Count('\n') + 1);
 
@@ -109,9 +116,29 @@ public static partial class MergeGuard
         {
             if (_part.Words.Count > 0 || _part.Heredocs.Count > 0)
             {
+                _part.Element = _array;
                 Parts.Add(_part);
                 _part = new ShellPart();
             }
+        }
+
+        // A ( or ) that is no substitution: it ends the part.
+        public void Parenthesis(string text, int at)
+        {
+            var opens = text[at] == '(';
+            var array = false;
+            if (opens && _part.Words is [.., var last])
+            {
+                var next = at + 1;
+                while (next < text.Length && text[next] is ' ' or '\t')
+                {
+                    next++;
+                }
+                _part.Defines = next < text.Length && text[next] == ')';
+                array = !_part.Defines && last.Text.EndsWith('=');
+            }
+            EndPart();
+            _array = opens && (_array || array);
         }
 
         public void Separator(string text, int at)

@@ -33,7 +33,7 @@ public enum ScriptVerdict
 /// <summary>Where a verdict came from.</summary>
 public enum ReviewSource
 {
-    /// <summary>The shell's own parser refused it, with no model call.</summary>
+    /// <summary>The shell's own parser refused it, or the node found PowerShell in a bash script (#2074, <see cref="PowerShellInBashScan"/>), with no model call.</summary>
     Parser,
 
     /// <summary>The model's answer.</summary>
@@ -616,8 +616,22 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
         {
             return Keep(new ScriptReviewResult(ScriptVerdict.Refuse, opaque.Line, opaque.Text, opaque.Reason.TrimEnd('.'), [], 0, null, ReviewSource.Unreadable, hash, time.GetUtcNow()));
         }
-        // A kept Unreadable refusal stands only while the scan still finds its line: a later scan may not.
-        if (kept is not null && kept.Source != ReviewSource.Unreadable)
+        // A PowerShell command in a bash script fails with "command not found", which bash -n does not see (#2074).
+        PowerShellInBashFinding? foreign;
+        try
+        {
+            foreign = PowerShellInBashScan.Scan(request.Script, request.Shell) is [var first, ..] ? first : null;
+        }
+        catch (Exception ex)
+        {
+            return Unreviewed($"the script could not be read for PowerShell commands: {ex.Message}", hash);
+        }
+        if (foreign is not null)
+        {
+            return Keep(new ScriptReviewResult(ScriptVerdict.Refuse, foreign.Line, foreign.Text, foreign.Reason, [], 0, null, ReviewSource.Parser, hash, time.GetUtcNow()));
+        }
+        // A kept Unreadable or Parser refusal stands only while the scan or the parser still finds it: a later one may not.
+        if (kept is not null && kept.Source is not (ReviewSource.Unreadable or ReviewSource.Parser))
         {
             return kept with { Source = ReviewSource.Cache, Tokens = 0 };
         }

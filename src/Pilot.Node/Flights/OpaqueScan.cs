@@ -38,7 +38,82 @@ public static partial class OpaqueScan
     }
 
     /// <summary>How deep a script in a script is read, as <see cref="MergeGuard"/> does.</summary>
-    private const int Depth = 3;
+    internal const int Depth = 3;
+
+    /// <summary>
+    /// The text an inner shell is given by <paramref name="words"/> (those of <c>bash -c</c> or <c>eval</c>), joined by a space, and the outer
+    /// script's line of each of its 1-based lines. <paramref name="expansions"/> gives what the outer shell puts in place of a stretch of a
+    /// word before the inner one sees it, in order; none leaves the words as they are.
+    /// </summary>
+    internal static (string Text, Func<int, int> Line) InnerText(IEnumerable<Word> words, Func<Word, IEnumerable<(int Index, int Length, string Value)>>? expansions = null)
+    {
+        var text = new StringBuilder();
+        var map = new List<int>();
+        foreach (var word in words)
+        {
+            int LineOf(int index) => word.Lines.Count == 0 ? 1 : word.Lines[Math.Min(word.Text.AsSpan(0, index).Count('\n'), word.Lines.Count - 1)];
+            void Append(string piece, int index, bool moves)
+            {
+                for (var i = 0; i < piece.Length; i++)
+                {
+                    text.Append(piece[i]);
+                    if (piece[i] == '\n')
+                    {
+                        // A line of a variable's value stands on the line the variable does.
+                        map.Add(LineOf(moves ? index + i + 1 : index));
+                    }
+                }
+            }
+            if (map.Count == 0)
+            {
+                map.Add(LineOf(0));
+            }
+            else
+            {
+                text.Append(' ');
+            }
+            var at = 0;
+            foreach (var (index, length, value) in expansions?.Invoke(word) ?? [])
+            {
+                Append(word.Text[at..index], at, moves: true);
+                Append(value, index, moves: false);
+                at = index + length;
+            }
+            Append(word.Text[at..], at, moves: true);
+        }
+        return (text.ToString(), n => map[Math.Min(n, map.Count) - 1]);
+    }
+
+    /// <summary>A POSIX shell's options at the start of <paramref name="args"/>: whether <c>-c</c> or <c>-s</c> is among them, and the index of the first word after them.</summary>
+    internal static (bool Command, bool Stdin, int At) ShellOptions(IReadOnlyList<Word> args)
+    {
+        var command = false;
+        var stdin = false;
+        var at = 0;
+        for (; at < args.Count && args[at].Text is { Length: > 1 } option && option[0] is '-' or '+'; at++)
+        {
+            if (option == "--")
+            {
+                at++;
+                break;
+            }
+            if (option is "--rcfile" or "--init-file")
+            {
+                at++;
+            }
+            else if (!option.StartsWith("--", StringComparison.Ordinal))
+            {
+                command |= option.Contains('c');
+                stdin |= option.Contains('s');
+                // -o pipefail, also at the end of a cluster such as -euo: the next word is the option's.
+                if (option.Contains('o') || option.Contains('O'))
+                {
+                    at++;
+                }
+            }
+        }
+        return (command, stdin, at);
+    }
 
     private static readonly string[] Interpreters = ["python", "python3", "perl", "node"];
 
@@ -508,31 +583,7 @@ public static partial class OpaqueScan
 
         private bool Shell(Part part, Word head, List<Word> args, string program, bool input, List<Word> reads, List<Word> fed, int depth)
         {
-            var command = false;
-            var stdin = false;
-            var at = 0;
-            for (; at < args.Count && args[at].Text is { Length: > 1 } option && option[0] is '-' or '+'; at++)
-            {
-                if (option == "--")
-                {
-                    at++;
-                    break;
-                }
-                if (option is "--rcfile" or "--init-file")
-                {
-                    at++;
-                }
-                else if (!option.StartsWith("--", StringComparison.Ordinal))
-                {
-                    command |= option.Contains('c');
-                    stdin |= option.Contains('s');
-                    // -o pipefail, also at the end of a cluster such as -euo: the next word is the option's.
-                    if (option.Contains('o') || option.Contains('O'))
-                    {
-                        at++;
-                    }
-                }
-            }
+            var (command, stdin, at) = ShellOptions(args);
             var script = at < args.Count ? args[at] : null;
             if (command)
             {
@@ -709,46 +760,20 @@ public static partial class OpaqueScan
             {
                 return false;
             }
-            var text = new StringBuilder();
-            var map = new List<int>();
-            foreach (var word in words)
+            // The shell being read expands its variables, by its own names, before the inner one sees the text. One it leaves alone
+            // ('$x') stays for the inner shell, and so does a name this script has not used yet unless it is read as set outside.
+            IEnumerable<(int, int, string)> Expanded(Word word)
             {
-                int LineOf(int index) => word.Lines.Count == 0 ? 1 : word.Lines[Math.Min(word.Text.AsSpan(0, index).Count('\n'), word.Lines.Count - 1)];
-                void Append(string piece, int index, bool moves)
-                {
-                    for (var i = 0; i < piece.Length; i++)
-                    {
-                        text.Append(piece[i]);
-                        if (piece[i] == '\n')
-                        {
-                            // A line of a variable's value stands on the line the variable does.
-                            map.Add(LineOf(moves ? index + i + 1 : index));
-                        }
-                    }
-                }
-                if (map.Count == 0)
-                {
-                    map.Add(LineOf(0));
-                }
-                else
-                {
-                    text.Append(' ');
-                }
-                // The shell being read expands its variables, by its own names, before the inner one sees the text. One it leaves alone
-                // ('$x') stays for the inner shell, and so does a name this script has not used yet unless it is read as set outside.
-                var at = 0;
                 foreach (var variable in Expansions(word))
                 {
                     if ((Value(word, variable, marks: true) ?? (outside ? Known(variable).Value : null)) is { } value)
                     {
-                        Append(word.Text[at..variable.Index], at, moves: true);
-                        Append(value, variable.Index, moves: false);
-                        at = variable.Index + variable.Length;
+                        yield return (variable.Index, variable.Length, value);
                     }
                 }
-                Append(word.Text[at..], at, moves: true);
             }
-            var script = MergeGuard.Trace(text.ToString(), powershell, n => map[Math.Min(n, map.Count) - 1]);
+            var (text, line) = InnerText(words, Expanded);
+            var script = MergeGuard.Trace(text, powershell, line);
             return child ? Child(words, script, powershell, depth + 1) : Script(script, powershell, depth + 1);
         }
 
