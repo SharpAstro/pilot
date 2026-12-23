@@ -87,6 +87,32 @@ public sealed class SshFleetTests
         (row.ConnectWord, row.CanForget).ShouldBe(("Connect", true));
     }
 
+    /// <summary>
+    /// The page itself says it of that row, until the two are paired, and asks once for each row whether its node may be commanded: PageBuilderTests counts the
+    /// window's builds by that question.
+    /// </summary>
+    [Fact]
+    public async Task ThePageMarksTheRowOfATokenOutOfUseAndAsksOnceWhetherItsNodeMayBeCommanded()
+    {
+        var old = new HeldGrant("SE2", "100.64.0.7:47731", "tok");
+        var node = new FakeNode();
+        await using var watch = new FleetWatch(_ => new NodeFeed(node.Open, old.Address, TimeSpan.FromMilliseconds(20)));
+        watch.KnowHeld(new HeldView([], [old]));
+        watch.Know(HeldView.Known([], [], outOfUse: [old]));
+        var asked = new List<(string Where, string? Name)>();
+        FleetLine Row(bool commands) => watch.Screen("node.sock", Summary("laptop"), (where, name) =>
+        {
+            asked.Add((where, name));
+            return commands;
+        }, [], Live.At).Lines.Single(l => !l.Here);
+
+        var kept = Row(commands: false);
+
+        (kept.Where, kept.KeptOutOfUse, kept.ConnectWord, kept.CanForget).ShouldBe((old.Address, true, "Connect", true));
+        asked.ShouldBe([(old.Address, "SE2")]);
+        Row(commands: true).KeptOutOfUse.ShouldBeFalse("what is held for it now is what counts");
+    }
+
     [Fact]
     public void TheRowSaysViaSshAndAnUpTunnelAddsNoWords()
     {
