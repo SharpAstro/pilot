@@ -299,7 +299,7 @@ public static partial class NodeApp
 
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             using var stopping = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
-            await hub.ServeAsync(socket, since, stream is { Length: > 0 } ? stream : null, stopping.Token, scope, kind);
+            await hub.ServeAsync(socket, since, stream is { Length: > 0 } ? stream : null, stopping.Token, scope, kind, NodeLan.IsRemote(context));
         });
 
         MapGrantRoutes(app);

@@ -15,7 +15,7 @@ namespace Pilot.Node;
 /// <para><b>This machine asks</b> another: the program that does it works out the code itself, and where it has no terminal of its own its question rings here
 /// (<see cref="AskCode"/>).</para>
 /// <para><b>Whose word it is.</b> Only the person at this machine says that two codes are the same (<see cref="CodesAreThePersons"/>). An assistant does not see the other
-/// screen. A person at another machine, reading this card there, may be reading what somebody in between made of it.</para>
+/// screen. A person at another machine would read there what somebody in between may have made of the card, so no other machine is sent it (<see cref="CardRow.ThisMachineOnly"/>).</para>
 /// <para><b>Both ways.</b> Two nodes that other machines reach are paired both ways at once: each machine may command the other, as both cards say. The asker's node grants the
 /// asked machine's key (<see cref="GrantPairedAsync"/>), and the asked node keeps where the asker's is (<see cref="KeepWayBackAsync"/>), as each would have if the other had asked. That
 /// makes them one fleet, with every other machine that either is in one with (NodeLan.Fleet.cs).</para>
@@ -140,7 +140,7 @@ public sealed partial class NodeLan
                 new CardChoice { Label = $"Same code: {(pairing.Node is null ? "allow" : "pair with")} {called}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "allow"],
                     Consequence = pairing.Node is null ? null : FleetConsequence },
                 new CardChoice { Label = $"Refuse {called}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "deny"] },
-            ]);
+            ], thisMachineOnly: true);
         pairing.Shown = new Shown(who, card.Id, time.GetUtcNow());
         return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = id, Outcome = "pending", Reveal = reveal });
     }
@@ -291,7 +291,7 @@ public sealed partial class NodeLan
                 new CardChoice { Label = $"Yes, it shows {code}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [asked.Id, "same"],
                     Consequence = question.Key is null ? null : FleetConsequence },
                 new CardChoice { Label = "No: stop the pairing", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [asked.Id, "different"] },
-            ]);
+            ], thisMachineOnly: true);
         Volatile.Write(ref _codeCard, card.Id);
         return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = asked.Id, Outcome = "pending" });
     }

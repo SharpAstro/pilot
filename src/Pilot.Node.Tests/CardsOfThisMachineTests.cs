@@ -1,0 +1,170 @@
+using System.Text.Json;
+using Pilot.Contracts;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>
+/// A card that is shown on its own machine only (<see cref="CardRow.ThisMachineOnly"/>), as a pairing's is: a window on another machine showed it beside its own, two cards of one
+/// pairing with nothing to say which of them was meant for whoever sat there. No other machine is sent it, whatever that one may command, and none answers it.
+/// </summary>
+public sealed class CardsOfThisMachineTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>A client's queue that applies what it is sent, as a window does: one with a gap in its numbers throws there.</summary>
+    private sealed class Reader(bool elsewhere) : INodeEventSink
+    {
+        public NodeMirror Mirror { get; } = new();
+
+        public List<string> Messages { get; } = [];
+
+        public int Capacity => 1000;
+
+        public bool Elsewhere => elsewhere;
+
+        public string[] Shown => [.. Mirror.Cards.Values.Select(c => c.Title).Order(StringComparer.Ordinal)];
+
+        public bool TryWrite(byte[] message)
+        {
+            Messages.Add(System.Text.Encoding.UTF8.GetString(message));
+            Mirror.Apply(JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull());
+            return true;
+        }
+
+        public void Overflowed() => throw new InvalidOperationException("this reader keeps up");
+    }
+
+    private static CardRow Raise(NodeState state, string title, bool thisMachineOnly) =>
+        state.RaiseCard(CardBin.Ring, "test", $"about {title}", title, thisMachineOnly: thisMachineOnly);
+
+    private static Reader Attach(NodeState state, bool elsewhere, string? scope = null, long? since = null)
+    {
+        var reader = new Reader(elsewhere);
+        if (since is { } from)
+        {
+            // What it had when its connection dropped.
+            reader.Mirror.Apply(new SnapshotEvent { Seq = from, At = DateTimeOffset.UnixEpoch, Stream = state.Stream, Sessions = [], Notes = [] });
+        }
+        state.Subscribe(since, since is null ? null : state.Stream, reader, scope);
+        return reader;
+    }
+
+    [Fact]
+    public void AWindowOnAnotherMachineIsSentNothingOfItAndItsNumbersRunOn()
+    {
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        var (here, there) = (Attach(state, elsewhere: false), Attach(state, elsewhere: true));
+
+        var ours = Raise(state, "Ours: a code to compare", thisMachineOnly: true);
+        var all = Raise(state, "For everybody", thisMachineOnly: false);
+        state.CloseCard(ours.Id, "answered", "tests");
+
+        here.Shown.ShouldBe(["For everybody", "Ours: a code to compare"]);
+        there.Shown.ShouldBe(["For everybody"]);
+        there.Messages.ShouldAllBe(m => !m.Contains("a code to compare"));
+        (there.Mirror.Seq, here.Mirror.Seq).ShouldBe((state.Seq, state.Seq), "the numbers of both have no gap, or a window would start over");
+        // Only the card that is not for everybody says so.
+        (state.FindCard(ours.Id).ShouldNotBeNull().ThisMachineOnly, all.ThisMachineOnly).ShouldBe((true, false));
+        here.Messages.Single(m => m.Contains("For everybody")).ShouldNotContain("thisMachineOnly");
+    }
+
+    [Theory]
+    [InlineData(SnapshotScopes.Full)]
+    [InlineData(SnapshotScopes.InPlay)]
+    public void NorIsItInWhatOneStartsFrom(string scope)
+    {
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        Raise(state, "Ours", thisMachineOnly: true);
+        Raise(state, "For everybody", thisMachineOnly: false);
+
+        Attach(state, elsewhere: false, scope).Shown.ShouldBe(["For everybody", "Ours"]);
+        Attach(state, elsewhere: true, scope).Shown.ShouldBe(["For everybody"]);
+    }
+
+    [Fact]
+    public void NorInTheHistoryItAsksFor()
+    {
+        var clock = new InPlaySnapshotTests.Clock(InPlaySnapshotTests.Now);
+        var state = new NodeState(new InMemoryJournal(), clock);
+        foreach (var card in new[] { Raise(state, "Ours", thisMachineOnly: true), Raise(state, "For everybody", thisMachineOnly: false) })
+        {
+            state.CloseCard(card.Id, "answered", "tests");
+        }
+        // Closed long enough ago to be left out of the first snapshot.
+        clock.Set(InPlaySnapshotTests.Now + InPlayWindows.CardsClosed + TimeSpan.FromMinutes(1));
+
+        var (here, there) = (Attach(state, elsewhere: false, SnapshotScopes.InPlay), Attach(state, elsewhere: true, SnapshotScopes.InPlay));
+        (here.Shown.Length, there.Shown.Length).ShouldBe((0, 0));
+        state.SendHistory(here);
+        state.SendHistory(there);
+
+        here.Shown.ShouldBe(["For everybody", "Ours"]);
+        there.Shown.ShouldBe(["For everybody"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NorInWhatItMissedWhileItWasAway(bool restarted)
+    {
+        var journal = new InMemoryJournal();
+        var state = new NodeState(journal, TimeProvider.System);
+        Raise(state, "For everybody first", thisMachineOnly: false);
+        var from = state.Seq;
+        Raise(state, "Ours", thisMachineOnly: true);
+        Raise(state, "For everybody second", thisMachineOnly: false);
+        if (restarted)
+        {
+            // The changes a node holds after a restart are those of its journal, made into messages again.
+            state = new NodeState(journal, TimeProvider.System);
+        }
+
+        var there = Attach(state, elsewhere: true, since: from);
+
+        there.Shown.ShouldBe(["For everybody second"]);
+        there.Mirror.Seq.ShouldBe(state.Seq);
+        Attach(state, elsewhere: false, since: from).Shown.ShouldBe(["For everybody second", "Ours"]);
+    }
+
+    [Fact]
+    public async Task AnotherMachineOfTheFleetNeitherShowsAPairingsCardNorAnswersIt()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        using var de1 = new PairedTestMachine();
+        using var se2 = new PairedTestMachine();
+        var endpoint = $"127.0.0.1:{node.Options.LanPort}";
+        using var fromDe1 = NodeClient.Remote(endpoint, await de1.PairWithAsync(node, "me@de1"), "SE1", de1.Keys);
+        // The next one asks, and its card is up on SE1.
+        await se2.AskAsync(node, "me@se2");
+        var card = node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
+
+        (await CardsOf(node.Client)).ShouldContain(c => c.Id == card.Id);
+        (await CardsOf(fromDe1)).ShouldNotContain(c => c.Kind == CardKinds.PairAsked);
+
+        const string Said = "is for the person at SE1: it is shown there only, and answered there";
+        var shown = await fromDe1.ShowCardAsync(card.Id, Ct);
+        (shown.Card, shown.NodeRefused).ShouldBe((null, true), "it is the node's last word on that card, so a window that a link opened says it at once");
+        shown.Refusal.ShouldNotBeNull().ShouldContain(Said);
+        foreach (var command in new[]
+        {
+            // The no as well: whoever refuses has to have seen what is asked.
+            new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = ["1"], Who = "gui" },
+            new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = ["2"], Who = "gui" },
+            new CommandRequest { Verb = Verbs.Dismiss, Target = Verbs.CardTarget(card.Id), Who = "gui" },
+        })
+        {
+            (await fromDe1.SendAsync(command, Ct)).Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain(Said);
+        }
+
+        node.State.FindCard(card.Id).ShouldNotBeNull().State.ShouldBe(CardState.Open);
+        (await node.Client.ShowCardAsync(card.Id, Ct)).Card.ShouldNotBeNull();
+    }
+
+    private static async Task<CardRow[]> CardsOf(NodeClient client)
+    {
+        await using var events = await client.OpenEventsAsync(since: null, stream: null, Ct, scope: SnapshotScopes.InPlay);
+        return (await events.ReadAsync(Ct)).ShouldBeOfType<SnapshotEvent>().Cards.ShouldNotBeNull();
+    }
+}

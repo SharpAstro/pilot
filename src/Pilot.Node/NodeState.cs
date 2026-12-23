@@ -62,8 +62,8 @@ public sealed partial class NodeState
     private IssueRow[] _issues = [];
     private readonly Dictionary<string, SummaryRow> _summaries = new Dictionary<string, SummaryRow>(StringComparer.Ordinal);
 
-    // The latest deltas, oldest first, serialised once: what a resuming client is sent.
-    private readonly Queue<(long Seq, byte[] Json)> _held = new Queue<(long Seq, byte[] Json)>();
+    // The latest deltas, oldest first, serialised once: what a resuming client is sent, and what one on another machine is sent instead when that is something else.
+    private readonly Queue<(long Seq, byte[] Json, byte[]? Elsewhere)> _held = new Queue<(long Seq, byte[] Json, byte[]? Elsewhere)>();
     private readonly List<INodeEventSink> _sinks = [];
     private long _seq;
 
@@ -91,7 +91,7 @@ public sealed partial class NodeState
             _seq = delta.Seq;
             if (i >= firstHeld)
             {
-                Hold(delta.Seq, Serialize(delta));
+                Hold(delta.Seq, Serialize(delta), ForElsewhere(delta));
             }
         }
         // A suggest-milestones the node stopped in the middle of (pilot #512): Claude's answer died with the process, so the mark becomes a note saying so.

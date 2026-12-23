@@ -1574,7 +1574,7 @@ public static class RefusalWays
     public const string WaitsForCi = "waits-for-ci";
 
     /// <summary>
-    /// A <c>card-show</c> whose card this node does not hold, open or closed (PIL1716): the node's own final no about that card, which a window says in its
+    /// A <c>card-show</c> whose card this node does not hold, open or closed (PIL1716), or shows on its own machine only (<see cref="CardRow.ThisMachineOnly"/>): the node's own final no about that card, which a window says in its
     /// panel at once. Any other refusal of the verb (an older node that knows no <c>card-show</c>, a handler that threw) carries no way and is no answer
     /// about the card, so a window keeps waiting for the snapshot.
     /// </summary>

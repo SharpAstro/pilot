@@ -967,10 +967,15 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     {
         var id = command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.CardTargetPrefix.Length..] : command.Target;
         // A card the node closed and dropped from its state (#2038) is read from the disk, so a page or command that asks for it by id still finds it.
-        return (state.FindCard(id) ?? state.FindDroppedCard(id)?.Card) is { } card
-            ? state.Complete(command, null) with { Card = card }
-            : state.Complete(command, $"card {id} is not on this node (it may be on another; try --node <name>, or pilot cards --all).", way: RefusalWays.NotHere);
+        return (state.FindCard(id) ?? state.FindDroppedCard(id)?.Card) is not { } card
+                ? state.Complete(command, $"card {id} is not on this node (it may be on another; try --node <name>, or pilot cards --all).", way: RefusalWays.NotHere)
+            : NotFromElsewhere(command, card) is { } no ? state.Complete(command, no, way: RefusalWays.NotHere)
+            : state.Complete(command, null) with { Card = card };
     }
+
+    /// <summary>Why <paramref name="command"/>, which another machine sent, gets nothing of <paramref name="card"/>, which is shown on this one only; null when it may have it.</summary>
+    private string? NotFromElsewhere(CommandRequest command, CardRow card) =>
+        command.Grant is not null && card.ThisMachineOnly ? $"card {card.Id} is for the person at {Get<NodeOptions>().Machine}: it is shown there only, and answered there" : null;
 
     /// <summary>
     /// <c>report-state</c>: stores a session's own report (args: state, optional seq, optional message). The session is the target's
@@ -1026,6 +1031,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         if (card is null)
         {
             return state.Complete(command, id is null ? $"this verb takes a card target, {Verbs.CardTargetPrefix}<id>, not {command.Target}" : state.NoCardText(id));
+        }
+        if (NotFromElsewhere(command, card) is { } no)
+        {
+            return state.Complete(command, no);
         }
         if (card.State != CardState.Open)
         {

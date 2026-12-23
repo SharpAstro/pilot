@@ -34,15 +34,23 @@ internal sealed class PairedTestMachine : IDisposable
     /// </summary>
     public async Task<string> PairWithAsync(NodeHarness node, string label)
     {
+        var (id, peer) = await AskAsync(node, label);
+        await AllowAsync(node);
+        using var plain = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}");
+        (await plain.GrantTicketAsync(id, Ct)).Response.ShouldNotBeNull().Outcome.ShouldBe("accepted");
+        return PairedNode.Held(peer, DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>Asks <paramref name="node"/> to pair with it, up to where that one's card shows the code: the ask, and the node's key.</summary>
+    public async Task<(string Id, LanPeerKey Peer)> AskAsync(NodeHarness node, string label)
+    {
         using var plain = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}");
         var ticket = (await plain.AskPairingAsync(label, Ct)).Response.ShouldNotBeNull();
         var asker = new LanPairingAsker(await Keys.ReadOrMakeAsync(Ct), new LanPairingLimit(TimeProvider.System));
         asker.TryShowKey(ticket.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
         var shown = (await plain.ShowPairingKeyAsync(ticket.Id, key.ShouldNotBeNull(), Ct)).Response.ShouldNotBeNull();
         asker.TryFinish(shown.Reveal.ShouldNotBeNull(), out var candidate, out _).ShouldBeTrue();
-        await AllowAsync(node);
-        (await plain.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Outcome.ShouldBe("accepted");
-        return PairedNode.Held(candidate.ShouldNotBeNull().Peer, DateTimeOffset.UtcNow);
+        return (ticket.Id, candidate.ShouldNotBeNull().Peer);
     }
 
     /// <summary>What is held for a node this machine was paired with, whichever: for a test in which nobody answers.</summary>

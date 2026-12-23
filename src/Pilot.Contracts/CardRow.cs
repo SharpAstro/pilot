@@ -133,6 +133,14 @@ public sealed record CardRow
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? QuestionsAction { get; init; }
 
+    /// <summary>
+    /// Whether the card is shown on the node's own machine only: one that asks what only the person there can see, as whether two screens show the same code
+    /// (<see cref="CardKinds.PairAsked"/>). The node sends it to no other machine, whatever that one may command, and takes no answer to it from there. Written
+    /// only when it is so; optional, so <see cref="NodeWire.Version"/> stays.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ThisMachineOnly { get; init; }
+
     /// <summary>How many characters of a sha the node and its clients show: the node's CommitRefs and the pages cut to this.</summary>
     public const int ShortShaLength = 9;
 }

@@ -92,7 +92,8 @@ pilot-gui --snapshot <file.json> [--capture out.png]         # a snapshot file i
   `pilot run` reads one stream for its whole run, where it once connected up to 22 times), the MCP resources (history for `cards` and `sessions`), `session wait`
   (history once, for a session not in play), the buddy and the fleet peers. A landed flight's sessions are history: its page asks for them, and the window asks every node's feed (the fleet's
   too) when a view lists history or a jump names a row it lacks. The node writes a history page set only if nothing was published since its copy
-  of the rows, else copies again, so a row a delta removed never comes back.
+  of the rows, else copies again, so a row a delta removed never comes back. A client on another machine is sent no card that shows on the node's own
+  machine only (`CardRow.ThisMachineOnly`): in the place of a change of one it gets a `cardsRemoved` with the same number.
 - **Say:** type in the bar at the foot (Ctrl+S takes the keyboard there from anywhere) and Enter says it to the selected session (the node's `say`: an idle background
   session is resumed with it, a busy or interactive one gets it as a message). `--say` finds a session by row id,
   session id or its start, or name. With text in the bar, a **Say to all shown (N)** pill in the header says it to every shown row
@@ -2510,9 +2511,10 @@ other keeps where this machine's node is (`POST /api/v1/pair-back`), as it would
 why, when this machine's node is not on the network, the other one is reached over SSH, both have the same name, or the other's pilot
 is older than this.
 
-- **Only the person at a machine says yes there.** An assistant cannot, nor the watchtower at the person's word, nor somebody
-  at another machine over a grant (`NodeLan.CodesAreThePersons`): none of them has looked at both screens. A no is taken from
-  whoever may answer the card.
+- **Only the person at a machine says yes there.** An assistant cannot, nor the watchtower at the person's word
+  (`NodeLan.CodesAreThePersons`): neither has looked at both screens. A no is taken from either.
+- **Each card shows on its own machine only** (`CardRow.ThisMachineOnly`). A window lists the cards of every node it watches, and would show
+  the two of one pairing side by side. So no other machine is sent such a card, or may answer it, whatever else it may command there.
 - **A paired node is never talked to in the clear.** When what answers at its address does not prove that it is that node (it
   was set up anew, an older pilot was put on it, or another machine has its address), nothing is sent to it. The command says so and
   how to pair again, and the Fleet row offers **Pair again**. That holds for a node given by name (`--node SE1`) and found at a new
