@@ -164,6 +164,8 @@ public sealed partial class PairingTests : IAsyncLifetime
         Asks(De1, CardKinds.PairCode).ShouldBeFalse();
 
         person.Says("y");
+        // It looks at SE1's answer once more now, and then waits again: only past that wait does the clock's next step end it.
+        await Task.WhenAny(connecting.Exit, _time.WhenWaiting(2));
         await PairedTestMachine.AllowAsync(Se1);
         (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
 
