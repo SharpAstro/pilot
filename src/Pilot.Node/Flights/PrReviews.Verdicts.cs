@@ -179,20 +179,17 @@ public sealed partial class PrReviews
     }
 
     /// <summary>
-    /// The round a verdict makes of the review (pilot #1107): its report, then the findings on a line under a heading its verdict names
-    /// (Blocking for changes, Not blocking otherwise), so every one is a numbered point of the next round.
+    /// The round a verdict makes of the review (pilot #1107): its report, then the findings on a line under a heading, so every one is a
+    /// numbered point of the next round. A changes verdict files them under Blocking, except those that say at their start they are not
+    /// blocking (<see cref="ReviewPoints.SaysNotBlocking"/>, pilot #2112), which follow under Not blocking; any other verdict files all
+    /// under Not blocking.
     /// </summary>
     private static ReviewRound RoundOf(PrReviewRow review, string verdict, string report, PrFinding[] findings, ReviewPointAnswer[]? answers)
     {
         var text = new System.Text.StringBuilder(report);
-        if (findings.Length > 0)
-        {
-            text.Append(verdict == "changes" ? "\n\n## Blocking\n" : "\n\n## Not blocking\n");
-            foreach (var finding in findings)
-            {
-                text.Append($"- {finding}\n");
-            }
-        }
+        var changes = verdict == "changes";
+        Append("Blocking", findings.Where(f => changes && !ReviewPoints.SaysNotBlocking(f.Body)));
+        Append("Not blocking", findings.Where(f => !changes || ReviewPoints.SaysNotBlocking(f.Body)));
         return new ReviewRound
         {
             Round = (review.Rounds?.Length ?? 0) + 1,
@@ -202,6 +199,20 @@ public sealed partial class PrReviews
             Answers = answers,
             FixUntouched = review.FixUntouched,
         };
+
+        void Append(string heading, IEnumerable<PrFinding> under)
+        {
+            var items = under.ToArray();
+            if (items.Length == 0)
+            {
+                return;
+            }
+            text.Append($"\n\n## {heading}\n");
+            foreach (var finding in items)
+            {
+                text.Append($"- {finding}\n");
+            }
+        }
     }
 
     /// <summary>

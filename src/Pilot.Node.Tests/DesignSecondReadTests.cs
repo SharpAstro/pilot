@@ -59,6 +59,23 @@ public sealed class DesignSecondReadTests : PrFixTestsBase
     }
 
     [Fact]
+    public void TheFirstReviewIsReadBackFromARoundWithBothHeadings()
+    {
+        var row = new PrReviewRow
+        {
+            Repo = "acme/widget", Number = 7, Url = "u", Base = "main", Head = "4f2c9a01d6e8", ClonePath = "/r", Worktree = "/w", Reviewer = "r",
+            State = PrReviewState.Reviewing, StartedAt = DateTimeOffset.UnixEpoch,
+            Rounds = [new ReviewRound { Round = 1, Verdict = ReviewState.Changes, Findings = "Two things.\n\n## Blocking\n- README.md:1 wrong\n\n## Not blocking\n- README.md:2 Not blocking. a nit" }],
+        };
+
+        var first = PrReviews.AsFirstReview(row);
+
+        first.Verdict.ShouldBe("changes");
+        first.Report.ShouldBe("Two things.");
+        first.Findings.Select(f => f.ToString()).ShouldBe(["README.md:1 wrong", "README.md:2 Not blocking. a nit"]);
+    }
+
+    [Fact]
     public async Task ASecondReadWithOneReachingOptionDecidesItAsTheNodeWithNoRing()
     {
         await FirstRead(Pr7, "changes", DecidableDesign.NoneReaches);

@@ -244,14 +244,11 @@ public static partial class Briefs
             text.AppendLine("A finding that needs a design or a plan of its own goes under `## Blocking` without the prefix, then give `changes`, and the node takes the round as a pass and files it as the follow-up issue.");
             return;
         }
-        text.AppendLine($"Then the new findings, under `## Blocking` and `## Not blocking`. A fault in the lines changed since `{again.Last.Head}` blocks as always. A new finding");
-        text.AppendLine($"in text the fix round did not touch blocks only when it must: start it with `{ReviewPoints.MustBlockMarker} <kind>`, the kind being one of");
-        text.AppendLine($"{string.Join(", ", ReviewPoints.MustBlockKinds)}. Any other finding in untouched text goes under `## Not blocking`: it is a note, made by a");
-        text.AppendLine(ownsPr
-            ? "fixer's round in this PR, not a follow-up issue. Put it under `## Blocking` without the prefix only when it needs a design or a plan of its own:"
-            : "review-notes round in this PR, not a follow-up issue. Put it under `## Blocking` without the prefix only when it needs a design or a plan of its own:");
-        text.AppendLine(ownsPr
-            ? "then give `changes`, and the node takes the round as a pass and puts the point on the PR as a comment (no issue is filed for a PR no flight owns)."
-            : "then give `changes`, and the node takes the round as a pass and files it as the follow-up issue.");
+        // A PR's reviewer gives findings as --finding arguments, not under headings, so a finding says in its own words that it is not blocking (pilot #2112).
+        text.AppendLine($"Then the new findings. A fault in the lines changed since `{again.Last.Head}` blocks as always. A new finding in text the fix round");
+        text.AppendLine($"did not touch blocks only when it must: start it with `{ReviewPoints.MustBlockMarker} <kind>`, the kind being one of");
+        text.AppendLine($"{string.Join(", ", ReviewPoints.MustBlockKinds)}. Any other finding in untouched text is a note: start it with `{ReviewPoints.NotBlockingPrefix}`.");
+        text.AppendLine("A finding that needs a design or a plan of its own takes the prefix too, unless it must block: the node takes no round of a PR");
+        text.AppendLine("as a pass for one, and a finding without the prefix under `changes` is the fixer's to make. A choice for the author starts `design:` (below).");
     }
 }

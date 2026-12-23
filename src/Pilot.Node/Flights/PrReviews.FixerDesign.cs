@@ -165,7 +165,7 @@ public sealed partial class PrReviews
     /// <summary>The prefix that marks a finding as a question of design, not a defect to fix.</summary>
     public const string DesignPrefix = "design:";
 
-    private static bool IsDesign(PrFinding finding) => finding.Body.StartsWith(DesignPrefix, StringComparison.OrdinalIgnoreCase);
+    private static bool IsDesign(PrFinding finding) => ReviewPoints.AfterNotBlocking(finding.Body).StartsWith(DesignPrefix, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// A question the criteria do not settle on a PR no flight owns gets one more read before it rings (pilot #1855): the review is marked

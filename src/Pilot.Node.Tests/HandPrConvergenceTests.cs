@@ -14,13 +14,13 @@ public sealed class HandPrConvergenceTests : PrFixTestsBase
     private CardRow[] OpenCapped() => [.. _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.FixCappedKind)];
 
     /// <summary>A review at <paramref name="head"/> whose table calls the points in <paramref name="notAddressed"/> not addressed and every other earlier point addressed.</summary>
-    private async Task RoundAsync(string head, string[] notAddressed, string finding)
+    private async Task RoundAsync(string head, string[] notAddressed, params string[] findings)
     {
         await _reviews.SweepAsync(Ct);
         Row.Head.ShouldBe(head);
         var earlier = ReviewPoints.ToAnswer(Row.Rounds ?? [], Row.DesignReads == 2);
         var table = EarlierPoints + string.Join("\n", earlier.Select(p => $"| {p.Id} | {(notAddressed.Contains(p.Id) ? "not addressed" : "addressed")} | README.md:1 |")) + "\n\n";
-        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, "changes", table + "Round report.", finding)).Error.ShouldBeNull();
+        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, ["changes", table + "Round report.", .. findings])).Error.ShouldBeNull();
     }
 
     [Fact]
@@ -37,6 +37,35 @@ public sealed class HandPrConvergenceTests : PrFixTestsBase
         Fixers.Length.ShouldBe(5, "a fifth fixer starts");
         Row.FixRound.ShouldBe(5);
         _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.FixCappedKind);
+    }
+
+    [Fact]
+    public async Task TheTianwen2900HistoryWithANotBlockingNoteThatComesBackRaisesNoCardAndStartsTheNextFixer()
+    {
+        await Review("acme/widget#7", "changes", "README.md:1 first problem");
+        await RoundAsync(FixerPushes("one"), [], "README.md:1 second problem");
+        await RoundAsync(FixerPushes("two"), [], ["README.md:1 must-block: data loss here", "README.md:1 Not blocking. a nit"]);
+        Row.Rounds.ShouldNotBeNull().Last().Findings.ShouldContain("## Not blocking\n- README.md:1 Not blocking. a nit");
+        await RoundAsync(FixerPushes("three"), [], "README.md:1 fourth problem");
+        await RoundAsync(FixerPushes("four"), ["R3.2"], "README.md:1 fifth problem");
+
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.FixCappedKind);
+        Fixers.Length.ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task ANotBlockingFindingGivenBeforeABlockingOneIsNumberedAfterItAndMustStillBeAnswered()
+    {
+        await Review("acme/widget#7", "changes", "README.md:1 Not blocking. a nit", "README.md:2 a real problem");
+        await _reviews.SweepAsync(Ct);
+        FixerPushes("one");
+        await _reviews.SweepAsync(Ct);
+
+        var brief = _workers.Started.Last(s => !s.Name.Contains("-fix-")).Brief;
+        brief.ShouldContain("- R1.1 (blocking): README.md:2 a real problem");
+        brief.ShouldContain("- R1.2 (not blocking): README.md:1 Not blocking. a nit");
+        var leftOut = EarlierPoints + "| R1.1 | addressed | README.md:1 |\n\n";
+        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, "changes", leftOut + "Round report.", "README.md:1 more")).Error.ShouldNotBeNull().ShouldContain("R1.2 is not mentioned");
     }
 
     [Fact]
