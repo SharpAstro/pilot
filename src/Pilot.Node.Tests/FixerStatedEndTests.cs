@@ -94,6 +94,11 @@ public sealed class FixerStatedEndTests : PrFixTestsBase
         (await Run(Verbs.FixPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
         Fixers.Length.ShouldBe(2);
         Row.FixStatedEnd.ShouldBeNull();
+        // The next fixer's brief gives why the one before pushed nothing, and nothing about superseded work.
+        var brief = Fixers[^1].Brief.ShouldNotBeNull();
+        brief.ShouldContain("ended its round on purpose at");
+        brief.ShouldContain(Reason);
+        brief.ShouldNotContain("said its work is superseded");
     }
 
     [Fact]

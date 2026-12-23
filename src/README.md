@@ -828,8 +828,16 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   current fixer: the node ends it once its turn is over, raises no `pr-fix-ended` card, starts no fixer by itself at that
   head and leaves one Handled `pr-fix-ended-on-purpose` line with the reason. A person's own press still starts one and a
   new head is reviewed as usual; if the author pushes first it is ended without a head-moved card, and if the fixer itself
-  pushes after saying so the statement is void. Commits it left stay in its worktree (`pilot review push-fix` pushes them),
-  but with `--superseded` they are kept as a patch and nothing offers a push. Something that stops a fixer (a failing
+  pushes after saying so the statement is void. Commits it left stay in its worktree (`pilot review push-fix` pushes them).
+  With `--superseded` nothing it made reaches the PR or a follow-up PR by any path of the node: its commits and files are
+  saved as a patch under `fix-patches` (the Handled line names it, and no fixer is told to apply it) and the node's own
+  fix worktree is removed (a borrowed folder is left in place and forgotten). When the patch cannot be saved or the folder
+  not removed, the folder is kept and marked: the hold, the follow-up PR and `push-fix` push nothing from it, and the
+  `pr-fixer-work-held` card says why and offers only **Keep as a patch**. The row remembers the statement past a person's
+  press and a new head, so a later fixer works detached at origin's branch (the clone's local branch, which may still hold
+  those commits, is neither used nor changed) and its brief gives the reason, the patch and that neither is to be pushed
+  or applied. After a plain end the next fixer's brief gives the reason.
+  Something that stops a fixer (a failing
   build, a refused push) is a PR comment instead, so the person is asked.
   On anyone else's PR a For-you `pr-fix-offer` card has a **Fix it** choice (`fix-pr pr/<owner>/<repo>#<n>`)
   that starts the same fixer. A finding written `question:` is no point to make: the fixer's brief lists it apart, under "Questions the review asked
