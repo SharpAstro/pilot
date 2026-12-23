@@ -134,6 +134,9 @@ failure-released [Handled]
 failure-retried [Handled]
   (no choice names a verb in its raising call)
 
+fleet-changed [Handled]
+  (no choice names a verb in its raising call)
+
 flight-issue-closed [ForYou]
   unground: Lets the flight fly again. You see its next leg start.
   withdraw-flight: Withdraws the flight and frees its code and folder. You see it gone from the board.

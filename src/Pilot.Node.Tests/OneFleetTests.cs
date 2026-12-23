@@ -238,7 +238,7 @@ public sealed class OneFleetTests : IDisposable
         se1.Told.ShouldBe(["SE2 joined the fleet, paired on LE1"]);
         se2.Told.ShouldBe(["DE1 joined the fleet, paired on SE1", "SE1 joined the fleet, paired on LE1"], ignoreOrder: true);
         var line = de1.State.Cards().Single(c => c.Title.StartsWith("LE1 joined", StringComparison.Ordinal));
-        (line.Bin, line.State, line.Choices.Length).ShouldBe((CardBin.Handled, CardState.Closed, 0));
+        (line.Kind, line.Bin, line.State, line.Choices.Length).ShouldBe((CardKinds.FleetChanged, CardBin.Handled, CardState.Closed, 0));
         line.Detail.ShouldBe("It may run any command here, as me@LE1/…, and this machine any command on LE1, until it is taken out of the fleet (pilot grants on any machine of it).");
         de1.Held.ByName("SE2").ShouldNotBeNull().ShouldSatisfyAllConditions(h => h.Address.ShouldBe(se2.Endpoint), h => h.Host.ShouldBe("SE2-HOST"));
     }
