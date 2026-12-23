@@ -217,16 +217,18 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
         var (given, asked) = IdeaIds.ReadTarget(command.Target)
             ?? throw new FlightException($"{command.Verb} takes an idea target, {Verbs.IdeaTargetPrefix}<repo>/I<issue number>, not {command.Target}");
         var (name, path, number) = await ResolveAsync(given, asked, cancellationToken);
-        if (number != asked)
-        {
-            // The idea was moved since the card was raised: the card stands under its old id.
-            state.CloseCardsAbout(command.Target, "the idea was moved", CardKinds.IdeaPictures);
-        }
         var now = await github.IssueNowAsync(path, number, cancellationToken);
         if (now is not { Open: true } || !string.Equals(now.Milestone, IdeaIds.Milestone, StringComparison.OrdinalIgnoreCase))
         {
             ClosePictureCards(name, number, "no longer an open idea");
             throw new FlightException($"{IdeaIds.Id(number)} of {name} is no longer an open idea, so no picture is sent");
+        }
+        // Without its copy a picture is skipped with no failure, and the card would close with the picture still missing.
+        CheckImages(now.Body);
+        if (number != asked)
+        {
+            // The idea was moved since the card was raised: the card stands under its old id.
+            state.CloseCardsAbout(command.Target, "the idea was moved", CardKinds.IdeaPictures);
         }
         await AttachImagesAsync(name, path, number, now.Body, cancellationToken);
         await RefreshAsync(name, path, cancellationToken);

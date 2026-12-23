@@ -293,6 +293,22 @@ public sealed class IdeaImageTests : IDisposable
     private MilestoneIssue IssueNow() => _github.MilestoneIssuesOf[Repo].Values.ShouldHaveSingleItem();
 
     [Fact]
+    public async Task UploadAgainIsRefusedWhenThisNodeHoldsNoCopyOfAPictureAndTheCardStays()
+    {
+        var (_, card) = await NoteWithAFailedPicture();
+        _github.ChangeElsewhere(Repo, IssueNow().Number, i => i with { Body = i.Body + "\n![two](pilot-attachment:ffffffffffff.png)" });
+        var calls = _github.AttachCalls.Count;
+
+        var result = await Press(card);
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("ffffffffffff");
+        result.Error.ShouldContain("paste it again");
+        _github.AttachCalls.Count.ShouldBe(calls);
+        _state.Cards(openOnly: true).ShouldHaveSingleItem().Id.ShouldBe(card.Id);
+    }
+
+    [Fact]
     public async Task UploadAgainSendsThePicturesOfTheTextGitHubHoldsWhenPressed()
     {
         var (id, card) = await NoteWithAFailedPicture();
