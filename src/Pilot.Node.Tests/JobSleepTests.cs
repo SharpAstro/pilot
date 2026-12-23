@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
@@ -30,7 +31,7 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
     }
 
     // The CPU time each job's tree has used, as the runner reads it at each look.
-    private Dictionary<string, TimeSpan> _cpu = [];
+    private ConcurrentDictionary<string, TimeSpan> _cpu = new();
 
     // Ends a held job as the other job tests do, so the stop at the end of a test has nothing running to wait for.
     private Func<string, Task>? _gone;

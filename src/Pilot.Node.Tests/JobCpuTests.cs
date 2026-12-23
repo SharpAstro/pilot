@@ -214,6 +214,20 @@ public sealed class JobCpuTests : JobTestsBase
         job.Meter.CoresRecent.ShouldNotBeNull().ShouldBe(1.5, 1e-9);
     }
 
+    // #2117: the seam the watch's looks go through. A test woken by the tell adds the next step's CPU, so the tell must come after the read:
+    // here the add is made inside the tell itself, which needs no thread to show the order.
+    [Fact]
+    public void ALookIsGivenTheCpuFromBeforeTheTestIsToldOfIt()
+    {
+        Action<string>? raise = null;
+        var (jobs, _, cpu, _) = Idle(cpuRead: (id, _) => raise.ShouldNotBeNull()(id));
+        raise = id => cpu[id] += S(15);
+        cpu["j1"] = S(1);
+
+        jobs.JobCpu.ShouldNotBeNull()("j1").ShouldBe(S(1));
+        cpu["j1"].ShouldBe(S(16));
+    }
+
     [Theory]
     [InlineData(10, 1.5)]
     [InlineData(95, null)]
@@ -225,7 +239,9 @@ public sealed class JobCpuTests : JobTestsBase
         Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
         var id = Hand(jobs, "dotnet build");
         cpu[id] = TimeSpan.Zero;
-        // One slice a look; the extra ones are the first reading and the look whose load is still being written when its read is told.
+        // A slice lies between two readings a look apart, so RecentSlices (18) slices take 19 readings at different times. One more look, since
+        // the last one is told before its load is written (20). The 21st is a spare: a first look that starts before the first advance can be
+        // followed by one at the same time on the clock, which adds no slice.
         for (var i = 0; i < JobCpuMeter.RecentSlices + 3; i++)
         {
             (await LookAgain(jobs, clock, id)).ShouldBeTrue("the job ended before its watch looked at it");

@@ -382,14 +382,16 @@ public abstract class JobTestsBase : IDisposable
 
     // The runner is not started: the test is the dispatcher, so nothing else touches its queue, and the clock and the CPU are the test's.
     /// <param name="cpuRead">
-    /// Told each read of a job's CPU, with the job's id and the clock's time then: its watch's look at its tree (once per <see cref="JobRunner.TreeEvery"/>
-    /// of this clock), or the idle check of a running job not paused. A test that must know a job's watch has come round waits on it (#2050).
+    /// Told each read of a job's CPU, with the job's id and the clock's time just before the read: its watch's look at its tree (once per
+    /// <see cref="JobRunner.TreeEvery"/> of this clock), or the idle check of a running job not paused. It is told after the read, so what a woken
+    /// test adds is for the next look (#2117). A test that must know a job's watch has come round waits on it (#2050).
     /// </param>
-    private protected (JobRunner Jobs, Clock Clock, Dictionary<string, TimeSpan> Cpu, Func<string, Task> Gone) Idle(Func<double?>? machineCpu = null, Func<double?>? outsideCpu = null, Func<long?>? freeMemory = null,
+    private protected (JobRunner Jobs, Clock Clock, ConcurrentDictionary<string, TimeSpan> Cpu, Func<string, Task> Gone) Idle(Func<double?>? machineCpu = null, Func<double?>? outsideCpu = null, Func<long?>? freeMemory = null,
         Action<string, DateTimeOffset>? cpuRead = null)
     {
         var clock = new Clock();
-        var cpu = new Dictionary<string, TimeSpan>();
+        // Concurrent: the test writes it while a watch reads it.
+        var cpu = new ConcurrentDictionary<string, TimeSpan>();
         var jobs = new JobRunner(_state, new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data")), clock)
         {
             // The test's clock is the launcher's too: a fake process starts when the runner says it did.
@@ -399,8 +401,12 @@ public abstract class JobTestsBase : IDisposable
             IdleCpu = TimeSpan.FromSeconds(5),
             JobCpu = id =>
             {
-                cpuRead?.Invoke(id, clock.GetUtcNow());
-                return cpu.TryGetValue(id, out var used) ? used : null;
+                // Time, read, tell (#2117): told first, a woken test can add the next step's CPU before this look reads it. The time is taken
+                // before the read too: LookAgain takes a tell at or after its advance to mean the read came after that advance.
+                var at = clock.GetUtcNow();
+                TimeSpan? used = cpu.TryGetValue(id, out var value) ? value : null;
+                cpuRead?.Invoke(id, at);
+                return used;
             },
             MachineCpu = machineCpu,
             MachineOutsideCpu = outsideCpu,
