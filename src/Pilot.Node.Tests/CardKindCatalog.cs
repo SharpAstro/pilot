@@ -249,7 +249,7 @@ internal static class CardKindCatalog
         // PRs of the person's own, reviewed and rechecked.
         new("pr-review-ready", "ForYou", [PrReviewsVerdicts, PrReviewsSweep], "PrReviewTests.OnlyTheReviewersVerdictRaisesTheCardAndTheWorktreeGoesWhenTheCardCloses"),
         new("pr-review-waiting", "Handled|ForYou", [Reviews, PrReviewsSweep, "Flights/PrReviews.Reboot.cs"], "AdmissionReviewTests.APrReviewAtTheOpusCapAnswersQueuedLeavesOneHandledCardAndStartsOnTheSweepAndSaysItOnce"),
-        new("pr-fix-pushed-unreviewed", "ForYou", [PrReviewsFixerUntouched, PrReviewsFixerHold], "PrRecheckTests.TheFixersPushWhoseReviewCouldNotStartStaysAnOpenCardAfterTheSweep", NodePressed: true),
+        new("pr-fix-pushed-unreviewed", "ForYou", [PrReviewsFixerRounds, PrReviewsFixerUntouched, PrReviewsFixerHold], "PrRecheckTests.TheFixersPushWhoseReviewCouldNotStartStaysAnOpenCardAfterTheSweep", NodePressed: true),
         new("pr-fixer-work-held", "ForYou", [PrReviewsFixerHold, PrReviewsFixerQueued], "FixerHoldTests.FilesLeftUncommittedInTheFixWorktreeHoldThePrWithOneCard"),
         new("pr-fixer-work-patched", "Handled", [PrReviewsFixerHold], "FixerWorkPatchTests.TheHeldCardOffersKeepAsAPatchAndTheVerbWritesBothFilesRemovesTheFolderAndTheNextSweepsQueueThePr"),
         new("pr-review-started", "Handled", [PrReviewsStart], "PrReviewTests.APrInARepoWithACloneIsReviewedInThatClonePinnedAtItsHead"),
