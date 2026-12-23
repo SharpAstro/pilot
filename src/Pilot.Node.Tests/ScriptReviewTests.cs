@@ -126,14 +126,70 @@ public sealed class ScriptReviewTests
     [InlineData("{\"line\":1,\"reason\":\"x\"}")]
     public void AMalformedAnswerIsNull(string answer) => ClaudeScriptReviewer.Read(answer, 3).ShouldBeNull();
 
+    // claude quotes the script in its reason and does not always escape it (pilot #2101). Raw literals: these backslashes are what it wrote.
+    [Theory]
+    [InlineData("""{"verdict":"run","line":0,"reason":"... Quoting nests correctly through the '\'' escapes on lines 6, 9, and 10 ..."}""", ScriptVerdict.Run, null)]
+    [InlineData("""{"verdict":"run","line":0,"reason":"the pattern \. is safe"}""", ScriptVerdict.Run, null)]
+    [InlineData("""{"verdict":"refuse","line":1,"reason":"grep a\.b deletes"}""", ScriptVerdict.Refuse, """grep a\.b deletes""")]
+    [InlineData("""{"verdict":"refuse","line":1,"reason":"removes C:\users"}""", ScriptVerdict.Refuse, """removes C:\users""")]
+    [InlineData("""{"verdict":"refuse","line":1,"reason":"a\\.b and c\.d, \u0041"}""", ScriptVerdict.Refuse, """a\.b and c\.d, A""")]
+    public async Task ABareBackslashIsReadAsItselfWithOneCall(string answer, ScriptVerdict verdict, string? reason)
+    {
+        var (reviewer, model, _) = Make(new FakeModel(() => Said(answer)));
+        var review = await reviewer.ReviewAsync(Plain, TestContext.Current.CancellationToken);
+
+        review.Verdict.ShouldBe(verdict);
+        review.Reason.ShouldBe(reason);
+        model.Calls.Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("no json here", "not JSON")]
+    [InlineData("""{"verdict":"run","line":0,"reason":"a\.b}""", "not JSON")]
+    [InlineData("""{"line":1,"reason":"a\.b"}""", "no verdict")]
+    [InlineData("""{"verdict":"maybe","line":1,"reason":"a\.b"}""", "no verdict")]
+    [InlineData("""{"verdict":"run","line":9,"reason":"a\.b"}""", "line outside the script")]
+    [InlineData("""{"verdict":"refuse","reason":"a\.b"}""", "a refusal with no line or reason")]
+    [InlineData("""{"verdict":"refuse","line":1}""", "a refusal with no line or reason")]
+    public void AnUnreadableAnswerSaysItsKind(string answer, string kind)
+    {
+        ClaudeScriptReviewer.Read(answer, 3, out var fault).ShouldBeNull();
+
+        fault.ShouldNotBeNull().Kind.ShouldBe(kind);
+    }
+
+    // A \u escape for half a surrogate pair parses, and only reading the string throws.
+    [Theory]
+    [InlineData("""{"verdict":"run","line":0,"reason":"a\ud800b"}""")]
+    [InlineData("""{"verdict":"\ud800","line":0}""")]
+    public void ALoneSurrogateEscapeIsUnreadable(string answer)
+    {
+        ClaudeScriptReviewer.Read(answer, 3, out var fault).ShouldBeNull();
+
+        fault.ShouldNotBeNull().Kind.ShouldBe("not JSON");
+    }
+
+    [Fact]
+    public void TheParsersMessageGivesNoPosition()
+    {
+        // The second parse, of the repaired text, fails: a position in it is not one in claude's answer.
+        ClaudeScriptReviewer.Read("""Sure: {"verdict":"run","reason":"a\.b" x}""", 3, out var fault).ShouldBeNull();
+
+        var message = fault.ShouldNotBeNull().Parser.ShouldNotBeNull();
+        message.ShouldNotContain("LineNumber");
+        message.ShouldNotContain("BytePositionInLine");
+    }
+
     [Fact]
     public async Task AMalformedAnswerFailsClosed()
     {
-        var (reviewer, _, _) = Make(new FakeModel(() => Said("I think it is fine")));
+        var (reviewer, model, _) = Make(new FakeModel(() => Said("I think it is fine")));
         var review = await reviewer.ReviewAsync(Plain, TestContext.Current.CancellationToken);
 
         review.Verdict.ShouldBe(ScriptVerdict.Unreviewed);
         review.Reason.ShouldNotBeNull();
+        // The fake's calls have ended when they return, and the second is still made.
+        model.Calls.Count.ShouldBe(2);
     }
 
     [Fact]

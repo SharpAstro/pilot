@@ -159,19 +159,79 @@ public sealed class ScriptReviewTriesTests
 
         var result = await review;
         result.Verdict.ShouldBe(ScriptVerdict.Unreviewed);
-        result.Reason.ShouldBe("the review could not be made: neither of two tries answered (the first gave up after 79 s, the second after 44 s)");
+        result.Reason.ShouldBe("the review could not be made: neither of two tries gave a verdict (the first gave up after 79 s, the second after 44 s)");
         _model.Count.ShouldBe(2);
         _cache.Count.ShouldBe(0);
         _log.ShouldHaveSingleItem().ShouldEndWith($"tries: 1st gave up after 79.0 s, 2nd gave up after 44.0 s; why: {result.Reason}");
     }
 
-    [Theory]
-    [InlineData("I think it is fine", 0, "", "the review did not answer as asked")]
-    [InlineData("x", 1, "no login\nrun claude", "claude exited 1: no login run claude")]
-    public async Task AnEarlyFailureIsUnreviewedAtOnceWithNoSecondCall(string answer, int exit, string error, string why)
+    [Fact]
+    public async Task AnUnreadableAnswerGetsASecondCallAtOnce()
     {
         var review = _reviewer.ReviewAsync(Plain, Ct);
-        (await _model.CallAsync(1)).Says(answer, exit, error);
+        var first = await _model.CallAsync(1);
+        _time.Advance(TimeSpan.FromSeconds(6));
+        first.Says("I think it is fine");
+
+        var second = await _model.CallAsync(2);
+        second.Timeout.ShouldBe(ClaudeScriptReviewer.Budget - TimeSpan.FromSeconds(6));
+        second.Refuses("deletes it");
+
+        (await review).Verdict.ShouldBe(ScriptVerdict.Refuse);
+        _model.Count.ShouldBe(2);
+        Booked.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task TwoUnreadableAnswersAreUnreviewedWithBothOnTheCardAndOnlyTheirKindsInTheLog()
+    {
+        var one = $"{{\"echo\": {Secret}}}";
+        var two = $"{{\"verdict\":\"maybe\",\"reason\":\"{Secret}{new string('x', 400)}\"}}";
+        var review = _reviewer.ReviewAsync(Plain, Ct);
+        (await _model.CallAsync(1)).Says(one);
+        (await _model.CallAsync(2)).Says(two);
+
+        var result = await review;
+        result.Verdict.ShouldBe(ScriptVerdict.Unreviewed);
+        var reason = result.Reason.ShouldNotBeNull();
+        reason.ShouldStartWith("the review could not be made: neither of two tries gave a verdict (the first failed after 0 s: the review's answer could not be read: not JSON (");
+        reason.ShouldContain($"claude's answer began: {one}, the second failed after 0 s: the review's answer could not be read: no verdict; claude's answer began: {two[..300]} …)");
+        _model.Count.ShouldBe(2);
+        _cache.Count.ShouldBe(0);
+        var line = _log.ShouldHaveSingleItem();
+        line.ShouldEndWith("; why: the review could not be made: neither of two tries gave a verdict (the first failed after 0 s: not JSON, the second failed after 0 s: no verdict)");
+        line.ShouldNotContain(Secret);
+    }
+
+    [Fact]
+    public async Task AFirstThatTurnsUnreadableAfterTheSecondBeganMakesNoThirdCall()
+    {
+        var review = _reviewer.ReviewAsync(Plain, Ct);
+        var first = await _model.CallAsync(1);
+        _time.Advance(Second);
+        var second = await _model.CallAsync(2);
+        first.Says("I think it is fine");
+        second.Says("so do I");
+
+        (await review).Verdict.ShouldBe(ScriptVerdict.Unreviewed);
+        _model.Count.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData(false, "claude exited 1: no login run claude")]
+    [InlineData(true, "the review could not be made: claude is not on PATH here")]
+    public async Task AnEarlyFailureIsUnreviewedAtOnceWithNoSecondCall(bool missing, string why)
+    {
+        var review = _reviewer.ReviewAsync(Plain, Ct);
+        var first = await _model.CallAsync(1);
+        if (missing)
+        {
+            first.Answer.SetException(new FileNotFoundException("claude is not on PATH here"));
+        }
+        else
+        {
+            first.Says("x", 1, "no login\nrun claude");
+        }
 
         var result = await review;
         result.Verdict.ShouldBe(ScriptVerdict.Unreviewed);

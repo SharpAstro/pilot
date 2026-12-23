@@ -493,7 +493,8 @@ public sealed record SummaryAnswer(string Text, long Tokens, double? Cost)
         return new SummaryAnswer(result.Trim(), tokens, cost) { Usage = new MessageUsage(counts[0], counts[1], counts[2], counts[3]) };
     }
 
-    private static string Clip(string text) => text.Trim() is { Length: > 300 } long300 ? long300[..300] + " …" : text.Trim();
+    /// <summary><paramref name="text"/> trimmed, cut at 300 characters and marked when it was.</summary>
+    internal static string Clip(string text) => text.Trim() is { Length: > 300 } long300 ? long300[..300] + " …" : text.Trim();
 }
 
 /// <summary>The one call behind a summary: tests give it a fake, so no test runs <c>claude</c>.</summary>
