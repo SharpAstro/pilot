@@ -501,9 +501,41 @@ public sealed class ClaudeJobSweepTests : IDisposable
     }
 
     [Fact]
+    public async Task With_the_service_down_no_rm_is_made_for_a_job_that_one_outside_the_sweep_claims()
+    {
+        // A stop finds the service down, and every stop comes before any rm.
+        Planner("a9000001", "blocked", Path.Combine(_root, "alone"));
+        Process("a9000001", "se1-aaa123-plan");
+        Planner("a9000002", "done", GonePlane);
+        Job("a9000003", "blocked", "a person's own session", Old, worktree: GonePlane);
+        _jobs.ServiceDown = true;
+
+        var result = await Sweep().SweepAsync(Ct);
+
+        _jobs.Calls.ShouldBe(["stop a9000001"]);
+        result.Left.ShouldBe(2);
+        result.Failed.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task With_the_service_down_but_not_yet_found_so_a_claimed_ended_job_is_refused_for_the_claim()
+    {
+        Planner("a9100001", "done", GonePlane);
+        Job("a9100002", "blocked", "a person's own session", Old, worktree: GonePlane);
+        _jobs.ServiceDown = true;
+
+        var result = await Sweep().SweepAsync(Ct);
+
+        result.Failed.ShouldBe(1);
+        result.Left.ShouldBe(0);
+        LinesWith("claims this worktree").ShouldBe(1);
+    }
+
+    [Fact]
     public async Task The_same_refusal_is_logged_once_and_a_changed_one_again()
     {
-        Planner("a7000001", "done", GonePlane);
+        // Blocked and alone in its plane: its rm is the one the service being down fails.
+        Planner("a7000001", "blocked", GonePlane);
         _jobs.Refusals["rm a7000001"] = "first answer";
         var sweep = Sweep();
 
@@ -513,10 +545,8 @@ public sealed class ClaudeJobSweepTests : IDisposable
         }
         _jobs.ServiceDown = true;
         _jobs.Refusals.Clear();
-        _jobs.Claim = "a7000001";
-        await sweep.SweepAsync(Ct);
+        (await sweep.SweepAsync(Ct)).Left.ShouldBe(1);
         _jobs.ServiceDown = false;
-        _jobs.Claim = null;
         _jobs.Refusals["rm a7000001"] = "first answer";
         await sweep.SweepAsync(Ct);
 
@@ -554,7 +584,7 @@ public sealed class ClaudeJobSweepTests : IDisposable
 
     // Reads the temp folder as the real implementation does, and answers as the measured claude does (pilot #2116): stop writes the state
     // stopped; rm is refused while another job that is not ended records the same worktree, and else takes the folder; with the service
-    // down, stop and the rm of a job that is not ended or is claimed change nothing.
+    // down, stop and the rm of a job that is not ended change nothing and say so, and the rm of an ended one works or is refused as above.
     private sealed class FakeJobs(string jobsFolder) : IClaudeJobs
     {
         private readonly ClaudeCliJobs folders = new(jobsFolder);
@@ -566,9 +596,6 @@ public sealed class ClaudeJobSweepTests : IDisposable
         public Dictionary<string, string> Refusals { get; } = [];
 
         public bool ServiceDown { get; set; }
-
-        /// <summary>A job another one claims the worktree of, beyond what the folders say.</summary>
-        public string? Claim { get; set; }
 
         /// <summary>Completes on the first call made.</summary>
         public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -616,8 +643,8 @@ public sealed class ClaudeJobSweepTests : IDisposable
         {
             var all = folders.Folders();
             var mine = all.SingleOrDefault(f => f.Id == job);
-            var claimant = Claim == job ? "another" : all.FirstOrDefault(f => f.Id != job && !f.Ended && Plane(f) is { } p && mine is not null && p == Plane(mine))?.Id;
-            if (ServiceDown && (mine is null || !mine.Ended || claimant is not null))
+            var claimant = all.FirstOrDefault(f => f.Id != job && !f.Ended && Plane(f) is { } p && mine is not null && p == Plane(mine))?.Id;
+            if (ServiceDown && (mine is null || !mine.Ended))
             {
                 return Down($"rm {job}");
             }

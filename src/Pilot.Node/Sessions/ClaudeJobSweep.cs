@@ -7,7 +7,10 @@ namespace Pilot.Node.Sessions;
 /// <param name="Removed">Jobs <c>claude rm</c> took away.</param>
 /// <param name="Stopped">Jobs <c>claude stop</c> stopped (a removed job that had a process counts in both).</param>
 /// <param name="Kept">Swept jobs left in place because their worktree still exists (the next pass takes them once it is gone).</param>
-/// <param name="Failed">Swept jobs where claude refused a call, or it failed for another reason than the next.</param>
+/// <param name="Failed">
+/// Swept jobs whose stop or rm did not work for any other reason than Claude's background service being down: claude refused it, or the call
+/// itself failed (a timeout, no <c>claude</c> to run).
+/// </param>
 /// <param name="Left">
 /// Swept jobs left for a later pass because Claude's background service is down (pilot #2116): their call was not made, or answered that
 /// the service is down. None of them counts in <paramref name="Failed"/>.
@@ -239,8 +242,10 @@ public sealed class ClaudeJobSweep(NodeState state, SessionLedger ledger, IClaud
             }
         }
 
-        // The worktrees a job still claims because it was not stopped: with the service down, the rm of another job there cannot work.
-        var claimed = swept.Where(s => s.NeedsStop && !s.Stopped && !s.Job.Ended).Select(s => s.Plane).OfType<string>().ToHashSet(PlaneComparer);
+        // The worktrees a job still claims, swept or not, as it is not ended and this pass did not stop it: with the service down, the rm of
+        // another job there cannot work.
+        var stoppedIds = swept.Where(s => s.Stopped).Select(s => s.Job.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var claimed = folders.Where(f => !f.Ended && !stoppedIds.Contains(f.Id)).Select(PlaneOf).OfType<string>().ToHashSet(PlaneComparer);
         var gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var one in swept)
         {
