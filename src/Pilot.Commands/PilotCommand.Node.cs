@@ -24,6 +24,10 @@ public static partial class PilotCommand
     }
     private sealed partial class BuildContext
     {
+        // How long this machine's own node has to say what it is. Where none runs the connection fails at once, so this is only for a node that is slow, as one on a busy machine is: that one
+        // is not to be taken for none, which refuses a node added over SSH and makes a pairing one way.
+        private static readonly TimeSpan ThisNodeLimit = TimeSpan.FromSeconds(15);
+
         // This machine's own node over its socket, for pilot nodes when the LAN beacon does not carry it; null when none answers.
         private async Task<NodeInfo?> ThisNodeAsync(CancellationToken ct)
         {
@@ -31,7 +35,7 @@ public static partial class PilotCommand
             {
                 using var client = new NodeClient(NodeSocket.Resolve(hereSocket));
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                limit.CancelAfter(TimeSpan.FromSeconds(2));
+                limit.CancelAfter(ThisNodeLimit);
                 return await client.GetNodeAsync(limit.Token);
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException or System.Net.Sockets.SocketException or System.Text.Json.JsonException or OperationCanceledException && !ct.IsCancellationRequested)
