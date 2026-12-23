@@ -498,6 +498,7 @@
       "fixHeldKey": null,
       "fixCarriedPatch": null,
       "fixCarriedPatchBase": null,
+      "fixStatedEnd": null,
       "fixDetached": null,
       "fixResumedWork": null,
       "fixRound": null,
