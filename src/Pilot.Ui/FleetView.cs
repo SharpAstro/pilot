@@ -806,9 +806,6 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     // A churning row, with the watchtower's Summary on a line of its own.
     private const float SummaryRowHeight = 86f;
-
-    // The row of a node not paired: what it is called and where it is, beside what it takes to see more.
-    private const float UnpairedRowHeight = 56f;
     private const float Gutter = 16f;
 
     /// <summary>The one gap between the marks under a row's account, and between the last mark and the usage.</summary>
@@ -1171,7 +1168,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     private static float LastKnownUsageHeight(FleetLine line) => !line.Connected && line.Usage.Length > 0 ? 16f : 0f;
 
-    private static float RowHeightOf(FleetLine line, bool confirmingReboot = false) => line.Unpaired ? UnpairedRowHeight :
+    private static float RowHeightOf(FleetLine line, bool confirmingReboot = false) =>
         (confirmingReboot ? RebootConfirmHeight : 0f)
         + (line.WatchtowerSummary is null ? RowHeight : SummaryRowHeight)
         + (line.Connected ? 0f : 16f)
@@ -1298,7 +1295,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 Layout.Builder.Text(line.Connected || line.Unpaired ? "" : line.StateLines[0], 11f, Dim).Selectable().Whole(line.StateLines[0]).RowH(line.Connected || line.Unpaired ? 0f : 16f),
                 Layout.Builder.Text(line.StateLines.Length > 1 ? line.StateLines[1] : "", 11f, Dim).Selectable().Whole(line.StateLines.Length > 1 ? line.StateLines[1] : "").RowH(line.StateLines.Length > 1 ? 16f : 0f),
                 // Its own line, so a narrow column clips this one and not the marks above.
-                Layout.Builder.Text(line.Watchtower ?? "", 11f, line.WatchtowerChurning ? Ringing : Dim).Selectable().RowH(16f),
+                Layout.Builder.Text(line.Watchtower ?? "", 11f, line.WatchtowerChurning ? Ringing : Dim).Selectable().RowH(line.Unpaired ? 0f : 16f),
                 // A reboot being made ready says its phase and how far on a line of its own, so it reads in full.
                 Layout.Builder.Text(line.RebootWord ?? "", 11f, Ringing).Selectable().Whole(line.RebootWord ?? "").RowH(line.Reboot is null ? 0f : 16f),
                 // A churning one says why, on a line of its own under the words.
@@ -1315,8 +1312,9 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 Presses.RefusalLine(line.Where, 11f, Ringing, 3) ?? Layout.Builder.Spacer().RowH(0f),
                 confirming ? RebootConfirmBlock(line) : Layout.Builder.Spacer().RowH(0f)),
         };
-        var row = Table.Row(FitColumns, Layout.Builder.Spacer().Bg(line.Connected ? Live : Away), cells, under: PlacementLines(line))
-            .RowH(RowHeightOf(line, confirming) + (line.Unpaired && !HasAccountColumn ? 16f : 0f))
+        var laid = Table.Row(FitColumns, Layout.Builder.Spacer().Bg(line.Connected ? Live : Away), cells, under: PlacementLines(line));
+        // The short row of a node that is not paired is as high as what it says, which on a narrow page is a line more (StateUnderName).
+        var row = (line.Unpaired ? laid.WStar().HAuto() : laid.RowH(RowHeightOf(line, confirming)))
             .BgHover(RowHoverBg)
             .BgFocus(RowFocusBg)
             .BgFocusHover(RowFocusHoverBg)
@@ -1324,12 +1322,10 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         return index == Selected ? row.Bg(RowFocusBg) : (index & 1) == 1 ? row.Bg(RowAltBg) : row;
     }
 
-    private bool HasAccountColumn => FitColumns.Any(c => c.Header == "Account and usage");
-
     // The status line under the node's name, only while the account column that holds it is dropped (see Row).
     private Layout.Node StateUnderName(FleetLine line, int index)
     {
-        var shown = !line.Connected && index < line.StateLines.Length && !HasAccountColumn;
+        var shown = !line.Connected && index < line.StateLines.Length && !FitColumns.Any(c => c.Header == "Account and usage");
         var text = !shown ? "" : line.Unpaired ? $"{FleetLine.UnpairedWord}: {line.State}" : line.StateLines[index];
         return Layout.Builder.Text(text, 11f, Dim).Selectable().Whole(text).RowH(shown ? 16f : 0f);
     }
