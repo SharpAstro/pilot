@@ -233,7 +233,8 @@ public sealed class McpHttpTests : IDisposable
         NodeApp.Classify(NodeWire.McpRoute, "POST", 47731, IPAddress.Loopback, port).ShouldBe(NodeRouteAccess.ThisMachineOnly);
         NodeApp.Classify(NodeWire.McpRoute, "POST", port, IPAddress.Loopback, 0).ShouldBe(NodeRouteAccess.ThisMachineOnly);
         // The LAN port keeps its own rules.
-        NodeApp.Classify(NodeWire.SessionsRoute, "GET", 47731, IPAddress.Parse("192.168.1.20"), port).ShouldBe(NodeRouteAccess.Open);
+        NodeApp.Classify(NodeWire.NodeRoute, "GET", 47731, IPAddress.Parse("192.168.1.20"), port).ShouldBe(NodeRouteAccess.Open);
+        NodeApp.Classify(NodeWire.SessionsRoute, "GET", 47731, IPAddress.Parse("192.168.1.20"), port).ShouldBe(NodeRouteAccess.Command);
     }
 
     [Fact]

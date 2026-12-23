@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 namespace Pilot.Contracts;
 
 /// <summary>
-/// A client on another machine asking this node for control (<c>POST /api/v1/grants</c>): seeing is free on the LAN,
-/// a command needs a grant, and a grant needs this node's person to say yes on its card.
+/// A client on another machine asking this node to be let in (<c>POST /api/v1/grants</c>): to see what goes on here and to command it
+/// needs a grant, and a grant needs this node's person to say yes on its card.
 /// </summary>
 public sealed record GrantRequest
 {
@@ -131,6 +131,13 @@ public sealed record GrantTicket
 
     /// <summary>The bearer token, on the first read after an acceptance; null otherwise.</summary>
     public string? Token { get; init; }
+
+    /// <summary>
+    /// The id of the card that an ask for a token rang (<c>c12</c>), in the answer to that ask, so that whoever asks over SSH can answer it over there. Null for a pairing, whose card is only for
+    /// the person at the node, and from an older node.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Card { get; init; }
 
     /// <summary>The first message of a pairing, in answer to an ask with <see cref="GrantRequest.Pair"/>: it holds the node to the key it will show.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

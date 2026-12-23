@@ -28,7 +28,7 @@ public sealed class FleetTests
     {
         var line = FleetLine.From("10.0.0.9:47731", here: false, canCommand: false, "SE2 DESKTOP-7", Summary("s2", "bo@example.org (Other, max)", flying: 2, rings: 1, waiting: 1));
 
-        line.ToDumpLine().ShouldBe("SE2 · DESKTOP-7 | 10.0.0.9:47731 | live | bo@example.org (Other, max) | - | 3 live · 1 waiting on you | 2 flying | none | 1 ringing | watch only | autopilot off");
+        line.ToDumpLine().ShouldBe("SE2 · DESKTOP-7 | 10.0.0.9:47731 | live | bo@example.org (Other, max) | - | 3 live · 1 waiting on you | 2 flying | none | 1 ringing | not paired | autopilot off");
         FleetLine.From("10.0.0.9:47731", false, true, "SE2 DESKTOP-7", Summary("s2", connected: false) with { Node = null }).Machine.ShouldBe("SE2 DESKTOP-7");
     }
 
@@ -226,7 +226,7 @@ public sealed class FleetTests
         string[] buttons = [.. arranged.Select(a => a.Node.Hit).OfType<HitResult.ButtonHit>().Select(b => b.Action).Where(a => a.StartsWith("fleet:", StringComparison.Ordinal) && !a.StartsWith("fleet:table:", StringComparison.Ordinal))];
 
         described.ShouldContain("bo@example.org");
-        described.ShouldContain("watch only");
+        described.ShouldContain("not paired");
         buttons.ShouldBe(["fleet:10.0.0.9:47731:open", "fleet:10.0.0.9:47731:connect", "fleet:10.0.0.7:47731:open"]);
         var connect = arranged.First(a => a.Node.Hit is HitResult.ButtonHit { Action: "fleet:10.0.0.9:47731:connect" });
         CellLayout.HitTest(arranged, connect.Bounds.X + 1, connect.Bounds.Y);
@@ -367,9 +367,9 @@ public sealed class FleetTests
         Screen().Lines.Select(l => l.Where).ShouldBe(["node.sock", "10.0.0.5:47731"]);
     }
 
-    /// <summary>A node held by its machine name and heard at a new address keeps its Held mark; a node of a name with no grant, while an old address entry no longer answers, says to Connect again.</summary>
+    /// <summary>A node held by its machine name and heard at a new address keeps its Held mark; a node of a name with no grant, while an old address entry no longer answers, says to pair again.</summary>
     [Fact]
-    public async Task ANodeHeldByNameHeardAtANewAddressStaysHeldAndAnUnheldNameIsToldToConnectAgain()
+    public async Task ANodeHeldByNameHeardAtANewAddressStaysHeldAndAnUnheldNameIsToldToPairAgain()
     {
         var nodes = new Dictionary<string, FakeNode>(StringComparer.OrdinalIgnoreCase)
         {
@@ -404,8 +404,8 @@ public sealed class FleetTests
         se2.ConnectAgain.ShouldBeNull();
         var le1 = lines.Single(l => l.Where == "10.0.0.5:47731");
         le1.CanCommand.ShouldBeFalse();
-        le1.ConnectAgain.ShouldBe("Connect again (held for 127.0.0.1:50124)");
-        le1.ToDumpLine().ShouldContain("Connect again (held for 127.0.0.1:50124)");
+        le1.ConnectAgain.ShouldBe("Pair again (held for 127.0.0.1:50124)");
+        le1.ToDumpLine().ShouldContain("Pair again (held for 127.0.0.1:50124)");
     }
 
     /// <summary>The held view finds what is held by the node's name first and its address after, and the LAN's moved node is not watched at its old hint.</summary>

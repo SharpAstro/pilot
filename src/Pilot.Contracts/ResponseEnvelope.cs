@@ -17,9 +17,16 @@ public sealed record ResponseEnvelope<T>(T? Response, string Error, int StatusCo
     public static ResponseEnvelope<T> Fail(string error, int statusCode = 400, T? response = default) => new(response, error, statusCode, false);
 }
 
-/// <summary>What <c>GET /api/v1/node</c> answers: which node this is, and whether a client can talk to it.</summary>
+/// <summary>
+/// What <c>GET /api/v1/node</c> answers: which node this is, and whether a client can talk to it. A machine that is not paired with the node is told only what the pairing needs
+/// (<see cref="Unpaired"/>): its names, the wire it speaks and how it is paired with. The rest is empty then.
+/// </summary>
 public sealed record NodeInfo
 {
+    /// <summary>Whether the asker holds nothing that this node lets it in with, so that this says no more than whom it would pair with; null when it is let in, and from an older node, which told everybody everything.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Unpaired { get; init; }
+
     /// <summary>The wire the node speaks (<see cref="NodeWire.Version"/>). A client compares this, never <see cref="Version"/>.</summary>
     public required int WireVersion { get; init; }
 

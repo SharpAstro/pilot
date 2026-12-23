@@ -364,6 +364,10 @@ public sealed partial class LegCommander
             // The peer's own row says how long its flight has been still.
             return ([.. theirs.Zip(touched, (f, t) => (f, t with { LastMovedAt = f.LastMovedAt }))], null);
         }
+        catch (NotPairedException refused)
+        {
+            return ([], (peer.Name, $"{refused.Message}, so its flights are not known"));
+        }
         catch (Exception ex) when (DidNotAnswer(ex, caller))
         {
             return ([], (peer.Name, $"this node did not answer ({FirstLine(ex.Message)}), so its flights are not known"));

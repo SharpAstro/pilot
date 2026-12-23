@@ -15,8 +15,8 @@ public sealed record SealedPeer(LanPeerKey Key);
 /// The encrypted connections of the LAN port (<see cref="SealedConnection"/>): the first byte of a connection says whether it is one, and one that is not
 /// goes on as it always did. An encrypted one is opened here, below HTTP, so every route, the event stream and an upload run over it unchanged, and
 /// <see cref="NodeLan.VerifyAsync"/> knows by <see cref="SealedPeer"/> which machine it is from.
-/// <para>A machine whose key this node does not know gets a connection all the same, on which it may watch, as anyone on the LAN may without one. So nobody
-/// learns from the answer who is paired.</para>
+/// <para>A machine whose key this node does not know gets a connection all the same, on which it may ask to be paired and sees nothing else, as anyone on the LAN
+/// may without one. So the connection itself tells nobody who is paired.</para>
 /// </summary>
 public sealed class SealedLan(NodeOptions options, TimeProvider time, ILogger<SealedLan> logger)
 {

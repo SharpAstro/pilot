@@ -212,13 +212,10 @@ public static partial class PilotCommand
                     {
                         return new LanAskOffer(null, asked.Error);
                     }
-                    // Watching needs no grant: the card the ask rang is found among the node's open cards by the ask id its Allow choice carries.
-                    var snapshot = await SnapshotAsync(remote, token);
-                    if (snapshot.Cards.FirstOrDefault(c => c.State == CardState.Open && c.Choices.Length > 0 && c.Choices[0].Args.Contains(ticket.Id)) is { } card)
-                    {
-                        var allow = card.Choices[0].Label;
-                        answerLine = $"to allow it from here: ssh {sshTarget} pilot answer {card.Id} {(allow.Any(char.IsWhiteSpace) ? $"\"{allow}\"" : allow)}";
-                    }
+                    // The first choice of the card is its Allow. An older node does not say which card it is.
+                    answerLine = "to allow it from here: " + (ticket.Card is { } card
+                        ? $"ssh {sshTarget} pilot answer {card} 1"
+                        : $"ssh {sshTarget} pilot cards shows which card it is, and ssh {sshTarget} pilot answer <card> 1 allows it");
                     return new LanAskOffer(ticket.Id);
                 },
                 async (id, token) =>
@@ -473,9 +470,11 @@ public static partial class PilotCommand
                     : await NodeTargets.DiscoverAsync(TimeSpan.FromSeconds(3), ct);
                 var sshNodes = NodeTargets.SshFile.Read();
                 // This node, when discovery does not hear itself (no --lan): its own socket says what it is.
-                var heardItself = peers.Any(peer => peer.Properties.TryGetValue("machine", out var machine) && string.Equals(machine, Environment.MachineName, StringComparison.OrdinalIgnoreCase));
-                var mine = !heardItself || sshNodes.Count > 0 ? await ThisNodeAsync(ct) : null;
-                if (!heardItself && mine is not null)
+                var mine = await ThisNodeAsync(ct);
+                // By both names: a node in WSL has its Windows machine's.
+                bool IsMine(LanPeer peer) => mine is not null && string.Equals(peer.MachineName, mine.MachineName, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(NodeTargets.AnnouncedName(peer), mine.MachinePrefix, StringComparison.OrdinalIgnoreCase);
+                if (mine is not null && !peers.Any(IsMine))
                 {
                     await output.WriteLineAsync($"this machine  {mine.MachinePrefix}  ({mine.MachineName})");
                     await output.WriteLineAsync("  " + NodeTargets.WatchtowerLine(mine.Watchtower, DateTimeOffset.UtcNow));
@@ -497,9 +496,10 @@ public static partial class PilotCommand
                         // and not announced, so the line does not say the node will run them; its pilot status does (the review of #1084).
                         await output.WriteLineAsync($"  desktop: {(gui == "yes" ? "an interactive one, for GUI jobs (its pilot status says whether its GUI lane is on)" : "none interactive (no GUI jobs)")}");
                     }
-                    var info = await NodeTargets.InfoAsync(NodeTargets.AsNamed($"{peer.EndPoint}", NodeTargets.AnnouncedName(peer)), TimeSpan.FromSeconds(2), ct);
-                    await output.WriteLineAsync("  " + (info is null ? "watchtower: not reached (the node did not answer)" : NodeTargets.WatchtowerLine(info.Watchtower, DateTimeOffset.UtcNow)));
-                    foreach (var line in NodeTargets.LabelLines(info))
+                    // This machine's own node, when it hears itself, is asked over its socket: on the network it knows its own machine no better than any other.
+                    var info = IsMine(peer) ? mine
+                        : await NodeTargets.InfoAsync(NodeTargets.AsNamed($"{peer.EndPoint}", NodeTargets.AnnouncedName(peer)), TimeSpan.FromSeconds(2), ct);
+                    foreach (var line in NodeTargets.InfoLines(info, $"pilot connect {peer.EndPoint}", DateTimeOffset.UtcNow))
                     {
                         await output.WriteLineAsync("  " + line);
                     }
@@ -515,8 +515,7 @@ public static partial class PilotCommand
                         : $"tunnel {row.State} since {row.Since.ToLocalTime():HH:mm}{(row.State != TunnelStates.Up && row.Error is { Length: > 0 } why ? ": " + why : "")}";
                     await output.WriteLineAsync($"{ssh.Name}  via ssh {ssh.Target} ({ssh.Local})  {tunnel}");
                     var info = await NodeTargets.InfoAsync(NodeTargets.AsNamed(ssh.Local, ssh.Name), TimeSpan.FromSeconds(2), ct);
-                    await output.WriteLineAsync("  " + (info is null ? "watchtower: not reached (the node did not answer)" : NodeTargets.WatchtowerLine(info.Watchtower, DateTimeOffset.UtcNow)));
-                    foreach (var line in NodeTargets.LabelLines(info))
+                    foreach (var line in NodeTargets.InfoLines(info, $"pilot connect {ssh.Local}", DateTimeOffset.UtcNow))
                     {
                         await output.WriteLineAsync("  " + line);
                     }
@@ -584,7 +583,7 @@ public static partial class PilotCommand
                 return 0;
             });
             var grantId = Arg("grant", "The grant's id, from pilot grants");
-            var revoke = Action(new Command("revoke", "Take a grant back: that machine can watch, and no longer command. One of the fleet is taken out of it: no machine of the fleet lets it command any more, nor commands it, until it is paired again") { Arguments = { grantId } },
+            var revoke = Action(new Command("revoke", "Take a grant back: that machine sees nothing here any more and commands nothing. One of the fleet is taken out of it: no machine of the fleet lets it command any more, nor commands it, until it is paired again") { Arguments = { grantId } },
                 (p, client, ct) => Send(client, Verbs.RevokeGrant, Verbs.NodeTarget, [p.GetRequiredValue(grantId)], who, ct));
             grants.Subcommands.Add(revoke);
 

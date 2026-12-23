@@ -202,12 +202,14 @@ public sealed class TouchesTests : IDisposable
     {
         _fleet.Peers.Add(new FakePeer("DE1") { Unreachable = true });
         _fleet.Peers.Add(new FakePeer("DE2") { HasGrantHeld = false });
+        _fleet.Peers.Add(new FakePeer("DE3") { NotPaired = true });
 
         var result = await Touches(Mine);
 
         var lines = result.Made.ShouldNotBeNull().Split('\n');
         lines.ShouldContain("DE1: unknown, this node did not answer (connection refused), so its flights are not known");
         lines.ShouldContain("DE2: unknown, no grant is held for this node, so its flights are not known");
+        lines.ShouldContain("DE3: unknown, DE3 no longer lets this machine in: pair the two again, so its flights are not known");
     }
 
     [Fact]
@@ -402,12 +404,19 @@ public sealed class TouchesTests : IDisposable
 
         public bool Unreachable { get; init; }
 
+        /// <summary>It answers, and lets this machine in no more.</summary>
+        public bool NotPaired { get; init; }
+
         public FlightRow[] Flights { get; init; } = [];
 
         public RepoInfo[] Repos { get; init; } = [];
 
         private void Reach()
         {
+            if (NotPaired)
+            {
+                throw new NotPairedException(NodeClient.RefusedHeldGrant(name));
+            }
             if (Unreachable)
             {
                 throw new HttpRequestException("connection refused");

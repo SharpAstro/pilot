@@ -62,7 +62,7 @@ public static class NodeCommandLine
         var data = new Option<string?>("--data") { Description = "Where the node keeps its state; else this user's pilot2 folder" };
         var machine = new Option<string?>("--machine") { Description = "The machine's prefix in session names, two letters and a number (DU1); else PILOT_MACHINE, else from its name" };
         var noWatchtower = new Option<bool>("--no-watchtower") { Description = "Keep no watchtower session" };
-        var lan = new Option<bool>("--lan") { Description = "Listen on the LAN too, and announce it: anyone there may watch, a command needs a grant this machine's person allows" };
+        var lan = new Option<bool>("--lan") { Description = "Listen on the LAN too, and announce it: only a machine paired with this one, which this machine's person allows, sees anything there or commands it" };
         var maxJobs = new Option<JobLimit>("--max-jobs")
         {
             Description = "How many jobs (pilot run) run at once, from every flight; the rest wait their turn. 1 by default; auto (at most 8) or auto:<n> starts them by the free CPU and memory",

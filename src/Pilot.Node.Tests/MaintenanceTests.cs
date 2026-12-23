@@ -195,9 +195,9 @@ public sealed class MaintenanceTests : IDisposable
 
         (await granted.SendAsync(Set("maintenance", "on"), Ct)).Success.ShouldBeTrue();
 
-        (await remote.GetNodeAsync(Ct)).Maintenance.ShouldBeTrue();
+        (await granted.GetNodeAsync(Ct)).Maintenance.ShouldBeTrue();
         (await granted.SendAsync(Set("maintenance", "off"), Ct)).Success.ShouldBeTrue();
-        (await remote.GetNodeAsync(Ct)).Maintenance.ShouldBeFalse();
+        (await granted.GetNodeAsync(Ct)).Maintenance.ShouldBeFalse();
         // Every other setting, and a maintenance that is no plain on or off, stays this machine's.
         (await granted.SendAsync(Set("lan", "off"), Ct)).Error.ShouldBe("set is for this machine only");
         (await granted.SendAsync(Set("accept-fleet-flights", "on"), Ct)).Error.ShouldBe("set is for this machine only");
@@ -205,6 +205,6 @@ public sealed class MaintenanceTests : IDisposable
         (await granted.SendAsync(Set("maintenance", "on", "lan", "off"), Ct)).Error.ShouldBe("set is for this machine only");
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Setup, Target = Verbs.NodeTarget, Args = ["maintenance", "on"], Who = "tests" }, Ct))
             .Error.ShouldBe("setup is for this machine only");
-        (await remote.GetNodeAsync(Ct)).Maintenance.ShouldBeFalse();
+        (await granted.GetNodeAsync(Ct)).Maintenance.ShouldBeFalse();
     }
 }

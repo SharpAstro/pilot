@@ -257,7 +257,7 @@ public static class FleetChoice
     }
 
     /// <summary>
-    /// The advice that fits the reasons present among <paramref name="verdicts"/>, one clause per reason and naming the nodes: connect again for a
+    /// The advice that fits the reasons present among <paramref name="verdicts"/>, one clause per reason and naming the nodes: pair again for a
     /// refused grant, out of maintenance or accept-fleet-flights on only for those reasons, move again once an unreachable node answers, clone the
     /// repo for no checkout. Empty when no reason has advice.
     /// </summary>
@@ -291,7 +291,7 @@ public static class FleetChoice
         var clauses = new List<string>();
         if (refused.Count > 0)
         {
-            clauses.Add($"connect again to {string.Join(", ", refused)}");
+            clauses.Add($"pair again with {string.Join(", ", refused)}");
         }
         if (maintenance.Count > 0)
         {
@@ -441,6 +441,20 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         // opens no more: it was opened the old way, which after a pairing is in the clear, and what it says is not taken.
         private bool Superseded => !file.Read().Any(e => string.Equals(e.Key, grant.Key, StringComparison.OrdinalIgnoreCase) && e.Token == grant.Token);
 
+        // The next event of a stream, or null where it ends. The node ends it too once it has taken back what it was opened with, which after a pairing is no failure of it.
+        private async Task<NodeEvent?> NextAsync(NodeEventStream events, CancellationToken cancellationToken)
+        {
+            try
+            {
+                var next = await events.ReadAsync(cancellationToken).ConfigureAwait(false);
+                return Superseded ? null : next;
+            }
+            catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException && Superseded)
+            {
+                return null;
+            }
+        }
+
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => WithClientAsync((client, ct) => client.GetNodeAsync(ct), cancellationToken);
 
         public Task<FleetWord?> TellFleetAsync(FleetWord word, CancellationToken cancellationToken) =>
@@ -484,7 +498,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             using var client = file.Connect(Endpoint, grant.Token, grant.Name);
             await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
             KeepHint();
-            while (await events.ReadAsync(cancellationToken).ConfigureAwait(false) is { } next && !Superseded)
+            while (await NextAsync(events, cancellationToken).ConfigureAwait(false) is { } next)
             {
                 var row = next switch
                 {
@@ -509,7 +523,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             using var client = file.Connect(Endpoint, grant.Token, grant.Name);
             await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken, PeerLoadStream.KeepAlive, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
             KeepHint();
-            while (await events.ReadAsync(cancellationToken).ConfigureAwait(false) is { } next && !Superseded)
+            while (await NextAsync(events, cancellationToken).ConfigureAwait(false) is { } next)
             {
                 PeerJobRows? rows = next switch
                 {

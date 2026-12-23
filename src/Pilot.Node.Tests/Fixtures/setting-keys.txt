@@ -1,4 +1,4 @@
-lan | live=False | default=off | many=False | On the LAN | Listen on the LAN and announce it: anyone there may watch, a command needs a grant you allow | on/off | group=machine | when=- | needed=False
+lan | live=False | default=off | many=False | On the LAN | Listen on the LAN and announce it: only a machine paired with this one, which you allow, sees anything there or commands it | on/off | group=machine | when=- | needed=False
 machine | live=False | default=<this machine> | many=False | Machine prefix | Two letters and a number, at the front of this machine's session names (DE1-watchtower) |  | group=machine | when=- | needed=False
 repo-roots | live=False | default= | many=True | Repo roots | Folders of git clones the new-flight wizard offers, beside the flights' own repos |  | group=machine | when=- | needed=False
 update-channel | live=False | default=stable | many=False | Update channel | stable follows the tagged releases; beta follows main's every push (a Debug build, needs the .NET runtime) | stable/beta | group=machine | when=- | needed=False

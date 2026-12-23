@@ -23,13 +23,13 @@ public static class NodeWire
     /// </summary>
     public const int Version = 48;
 
-    /// <summary>Which node this is.</summary>
+    /// <summary>Which node this is. A machine on the LAN with no grant is told who it is and how the two are paired, and no more (<see cref="NodeInfo.Unpaired"/>).</summary>
     public const string NodeRoute = "/api/v1/node";
 
-    /// <summary>The event stream, a WebSocket: <c>?since=&lt;seq&gt;&amp;stream=&lt;id&gt;</c> to resume.</summary>
+    /// <summary>The event stream, a WebSocket: <c>?since=&lt;seq&gt;&amp;stream=&lt;id&gt;</c> to resume. A grant's on the LAN, and it ends when the grant is taken back.</summary>
     public const string EventsRoute = "/api/v1/events";
 
-    /// <summary>Every session row as of now, a <see cref="SessionRow"/> array in the response envelope (the snapshot's sessions, on their own).</summary>
+    /// <summary>Every session row as of now, a <see cref="SessionRow"/> array in the response envelope (the snapshot's sessions, on their own). A grant's on the LAN.</summary>
     public const string SessionsRoute = "/api/v1/sessions";
 
     /// <summary>
@@ -170,6 +170,9 @@ public static class NodeWire
 
     /// <summary>The service name a node announces on the LAN (LAN.Lib), so a client finds nodes and nothing else.</summary>
     public const string LanService = "pilot-node";
+
+    /// <summary>What a node says of a route that no other machine may use, whatever it was granted.</summary>
+    public const string HereOnly = "this route is for this machine only";
 
     /// <summary>The TCP port a node listens on for the LAN (<c>--lan</c>) unless told another.</summary>
     public const int DefaultLanPort = 47731;

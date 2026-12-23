@@ -94,24 +94,29 @@ internal sealed record FleetLine
     /// <summary>The node's machine name (<c>SE1</c>) as far as it is known: what a held token is found by; null before it has said.</summary>
     public string? HeldName { get; init; }
 
-    /// <summary>For a node with no grant under its name while an old address-keyed one is held that no longer answers: <c>Connect again (held for 10.0.0.5:47731)</c>.</summary>
+    /// <summary>
+    /// Whether this machine is not paired with the node, which then shows it nothing: the row says where it is and what it is called, as it announced them, and offers Pair.
+    /// </summary>
+    public bool Unpaired { get; init; }
+
+    /// <summary>For a node with no grant under its name while an old address-keyed one is held that no longer answers: <c>Pair again (held for 10.0.0.5:47731)</c>.</summary>
     public string? ConnectAgain { get; init; }
 
     /// <summary>
-    /// Whether this machine and the node were paired, so that all they send each other is encrypted. False for this machine's own node, for one only watched, and for one reached
-    /// over SSH, which encrypts by itself.
+    /// Whether this machine and the node were paired, so that all they send each other is encrypted. False for this machine's own node, and for one reached over SSH, which encrypts by
+    /// itself.
     /// </summary>
     public bool Encrypted { get; init; }
 
-    /// <summary>Why the paired node's encrypted connection did not come about (<see cref="NodeSummary.Refused"/>); null for any other node.</summary>
+    /// <summary>Why the node does not let this machine in, or its encrypted connection did not come about (<see cref="NodeSummary.Refused"/>); null for any other node.</summary>
     public string? Refused { get; init; }
 
     /// <summary>
-    /// What the button is called that pairs this machine with the row's node: <c>Connect</c> for one this user may not command, <c>Pair again</c> for one whose encrypted connection is
-    /// refused. Null where there is nothing to offer.
+    /// What the button is called that pairs this machine with the row's node: <c>Pair</c> for one this user may not command, <c>Pair again</c> for one that refuses what is held for it.
+    /// Null where there is nothing to offer.
     /// </summary>
-    public string? ConnectWord => !CanCommand ? "Connect"
-        : !Here && Encrypted && Refused is not null ? "Pair again"
+    public string? ConnectWord => !CanCommand ? "Pair"
+        : !Here && Refused is not null ? "Pair again"
         : null;
 
     /// <summary><see cref="Encrypted"/> as the row says it after where the node is; null where it says nothing.</summary>
@@ -257,8 +262,8 @@ internal sealed record FleetLine
     /// <summary>The status as the lines it is drawn on: a last-known one is two (when last heard, then why), so each reads in full; any other is one.</summary>
     public string[] StateLines => LastKnown && State.IndexOf(" (", StringComparison.Ordinal) is > 0 and var cut ? [State[..cut], State[(cut + 1)..]] : [State];
 
-    public string ToDumpLine() => string.Join(" | ", Machine, Where + (Here ? " (this window)" : ""), State, Account, Usage.Length == 0 ? "-" : Usage, Sessions, Flights, Jobs,
-        Rings == 0 ? "no rings" : $"{Rings} ringing", CanCommand ? "can command" + (EncryptedWord is { } sent ? $" ({sent})" : "") : ConnectAgain ?? "watch only") + (AutopilotWord is { } autopilot ? " | " + autopilot : "") + (Maintenance ? " | " + MaintenanceMark + (AsOf is { } asOf ? " " + asOf : "") : "")
+    public string ToDumpLine() => Unpaired ? $"{Machine} | {Where} | {UnpairedWord}: {State}" : string.Join(" | ", Machine, Where + (Here ? " (this window)" : ""), State, Account, Usage.Length == 0 ? "-" : Usage, Sessions, Flights, Jobs,
+        Rings == 0 ? "no rings" : $"{Rings} ringing", CanCommand ? "can command" + (EncryptedWord is { } sent ? $" ({sent})" : "") : ConnectAgain ?? "not paired") + (AutopilotWord is { } autopilot ? " | " + autopilot : "") + (Maintenance ? " | " + MaintenanceMark + (AsOf is { } asOf ? " " + asOf : "") : "")
         + (JobHolder is { } holder ? " | " + holder : "")
         + (JobFailing is { } failing ? " | " + failing : "")
         + (Watchtower is { } watchtower ? " | " + watchtower : "") + (WatchtowerMark is { } mark ? " | " + mark : "")
@@ -273,6 +278,36 @@ internal sealed record FleetLine
         var children = row.ChildBytes is { } moved ? $"up to {Mb(moved)} MB/h (est.)" : "unknown";
         return $"node http {Mb(row.HttpIn)}/{Mb(row.HttpOut)} MB/h (in/out) · git+gh {children}";
     }
+
+    /// <summary>What the row of a node says that this machine is not paired with, where a node of the fleet has its account.</summary>
+    public const string UnpairedWord = "not paired";
+
+    /// <summary>
+    /// The row of a node this machine is not paired with: where it is and what it announced itself as (<paramref name="announcedAs"/>, its machine name in front), and that the two have to be
+    /// paired for more. A tunnel that is not up says so first, as nothing can be asked through it.
+    /// </summary>
+    public static FleetLine NotPaired(string where, string? announcedAs, string? machine, SshNode? ssh = null, TunnelRow? tunnel = null) => new()
+    {
+        Where = where,
+        Here = false,
+        CanCommand = false,
+        Unpaired = true,
+        Machine = announcedAs is null ? machine ?? ssh?.Name ?? where
+            : machine is { Length: > 0 } && announcedAs.StartsWith(machine + " ", StringComparison.OrdinalIgnoreCase) ? $"{machine} · {announcedAs[(machine.Length + 1)..]}"
+            : announcedAs,
+        HeldName = machine,
+        State = TunnelWords(tunnel) ?? (ssh is null ? "pair to see and command each other" : "pair with it to see and command it"),
+        Via = ssh?.Target,
+        Forward = ssh?.Local,
+        Connected = false,
+        NeverReached = true,
+        Account = UnpairedWord,
+        Usage = "",
+        Sessions = "—",
+        Flights = "—",
+        Jobs = "—",
+        Rings = 0,
+    };
 
     public static FleetLine From(string where, bool here, bool canCommand, string? announcedAs, NodeSummary summary, DateTimeOffset? now = null, SshNode? ssh = null, TunnelRow? tunnel = null)
     {
@@ -378,46 +413,56 @@ internal sealed record FleetScreen(IReadOnlyList<FleetLine> Lines, DateTimeOffse
         {
             var live = Lines.Count(l => l.Connected);
             var rings = Lines.Where(l => l.Connected).Sum(l => l.Rings);
-            var summary = $"{Lines.Count} {(Lines.Count == 1 ? "node" : "nodes")} · {live} live";
+            var unpaired = Lines.Count(l => l.Unpaired);
+            var nodes = Lines.Count - unpaired;
+            var summary = $"{nodes} {(nodes == 1 ? "node" : "nodes")} · {live} live";
             if (rings > 0)
             {
                 summary += $" · {rings} ringing";
             }
             var churning = Lines.Count(l => l.WatchtowerChurning);
-            return churning > 0 ? $"{summary} · {churning} with a churning watchtower" : summary;
+            if (churning > 0)
+            {
+                summary += $" · {churning} with a churning watchtower";
+            }
+            return unpaired > 0 ? $"{summary} · {unpaired} more not paired" : summary;
         }
     }
 }
 
 /// <summary>
-/// The fleet beyond this window's node: a feed of its own for every node heard on the LAN or granted to this user,
-/// each its node's event stream, watched without a grant as anyone on the LAN may. Started as each is first known,
-/// and kept: a node gone quiet says so on its row rather than vanishing. A node this machine was paired with is watched encrypted too, and in no other way.
+/// The fleet beyond this window's node: a feed of its own for every node this user may command, each its node's event stream. Started as each is first known,
+/// and kept: a node gone quiet says so on its row rather than vanishing. A node this machine was paired with is watched encrypted, and in no other way.
+/// One that nothing is held for shows this machine nothing, so it has no feed and is on no page but the Fleet page, as a row to pair from (<see cref="FleetLine.Unpaired"/>).
 /// </summary>
 internal sealed class FleetWatch : IAsyncDisposable
 {
     // A node's feed, the name and the machine it announced, and the pairing the feed's connections are made with (null: they are plain).
-    private sealed record Watched(NodeFeed Feed, string? Name, string? Machine, string? Pairing);
+    // Held is what the feed came with, the pairing or the token: another one, or none, is another feed.
+    private sealed record Watched(NodeFeed Feed, string? Name, string? Machine, string? Held);
+
+    private sealed record Announced(string? Name, string? Machine);
 
     private readonly ConcurrentDictionary<string, Watched> _feeds = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Func<string, HeldGrant?, NodeFeed> _feedFor;
+    private readonly Func<string, HeldGrant?, NodeFeed?> _feedFor;
 
-    /// <param name="feedFor">The feed for a node at <c>host:port</c>: its own client's, by default.</param>
+    // The nodes of the last look that have no feed, by where they are; swapped whole, as a node heard no more is no row to pair from.
+    private System.Collections.Immutable.ImmutableDictionary<string, Announced> _unpaired = NoneUnpaired;
+    private static readonly System.Collections.Immutable.ImmutableDictionary<string, Announced> NoneUnpaired =
+        System.Collections.Immutable.ImmutableDictionary.Create<string, Announced>(StringComparer.OrdinalIgnoreCase);
+
+    /// <param name="feedFor">The feed for a node at <c>host:port</c>, whatever is held for it. By default its own client's, and none for one that nothing is held for.</param>
     public FleetWatch(Func<string, NodeFeed>? feedFor = null)
-        : this(feedFor is null ? (endpoint, held) => OfItsOwn(endpoint, held, Pilot.Commands.NodeTargets.Held()) : (endpoint, _) => feedFor(endpoint))
+        : this(feedFor is null ? (endpoint, held) => held is null ? null : OfItsOwn(endpoint, held, Pilot.Commands.NodeTargets.Held()) : (endpoint, _) => feedFor(endpoint))
     {
     }
 
-    /// <param name="feedFor">The feed for a node at <c>host:port</c>, given what is held for it.</param>
-    internal FleetWatch(Func<string, HeldGrant?, NodeFeed> feedFor) => _feedFor = feedFor;
+    /// <param name="feedFor">The feed for a node at <c>host:port</c>, given what is held for it; null for one that is to have none.</param>
+    internal FleetWatch(Func<string, HeldGrant?, NodeFeed?> feedFor) => _feedFor = feedFor;
 
-    /// <summary>The feed of the node at <paramref name="endpoint"/> over a client of its own, encrypted when <paramref name="held"/> says that the two were paired.</summary>
-    internal static NodeFeed OfItsOwn(string endpoint, HeldGrant? held, Pilot.Commands.HeldGrants store)
-    {
-        // Watching needs no token, so one goes only to where its node last answered: whoever says at another address that it is that node is not to have it.
-        var sent = held is null || (!held.Paired && !string.Equals(held.Address, endpoint, StringComparison.OrdinalIgnoreCase)) ? null : held.Token;
-        return NodeFeed.For(store.Connect(endpoint, new Pilot.Commands.HeldLookup(held?.Name, sent)), ownsClient: true);
-    }
+    /// <summary>The feed of the node at <paramref name="endpoint"/> over a client of its own, with what is held for it: encrypted when the two were paired.</summary>
+    internal static NodeFeed OfItsOwn(string endpoint, HeldGrant held, Pilot.Commands.HeldGrants store) =>
+        NodeFeed.For(store.Connect(endpoint, new Pilot.Commands.HeldLookup(held.Name, held.Token)), ownsClient: true);
 
     /// <summary>
     /// Every node's feed, each node once: <paramref name="here"/> (this window's) first, then the others by where they are,
@@ -504,18 +549,25 @@ internal sealed class FleetWatch : IAsyncDisposable
         }
     }
 
-    /// <summary>Moves whenever any node's feed does, so the loop knows to draw again.</summary>
-    public long Version => _feeds.Values.Sum(f => f.Feed.Version);
+    private long _looks;
+
+    /// <summary>Moves whenever any node's feed does, and when a node is known, paired or gone, so the loop knows to draw again.</summary>
+    public long Version => _feeds.Values.Sum(f => f.Feed.Version) + Interlocked.Read(ref _looks);
 
     /// <summary>
     /// Stops watching the node at <paramref name="endpoint"/>: its feed is removed and disposed, so the next screen has no
-    /// row for it. A node still heard on the LAN is known again by the next next Know, which is right.
+    /// row for it. A node still heard on the LAN is known again by the next Know, as one to pair with.
     /// </summary>
     public void Forget(string endpoint)
     {
-        if (_feeds.TryRemove(endpoint, out var removed))
+        var watched = _feeds.TryRemove(endpoint, out var removed);
+        if (removed is not null)
         {
             End(removed.Feed);
+        }
+        if (System.Collections.Immutable.ImmutableInterlocked.TryRemove(ref _unpaired, endpoint, out _) || watched)
+        {
+            Interlocked.Increment(ref _looks);
             Raise();
         }
     }
@@ -567,8 +619,7 @@ internal sealed class FleetWatch : IAsyncDisposable
     private HeldView _held = HeldView.None;
 
     /// <summary>
-    /// Says what is held for the nodes, before <c>Know</c>, which gives a node paired since its feed was made one that is encrypted, and ends the other: a window that is open is no
-    /// reason for the two machines to go on in the clear. A node that was forgotten gets a plain one again, as anyone on the LAN may watch it.
+    /// Says what is held for the nodes, before <c>Know</c>, which gives a node paired since then a feed, and ends the one of a node that was forgotten.
     /// </summary>
     public void KnowHeld(HeldView held) => Volatile.Write(ref _held, held);
 
@@ -580,40 +631,56 @@ internal sealed class FleetWatch : IAsyncDisposable
     {
         var changed = false;
         var held = Volatile.Read(ref _held);
+        var unpaired = NoneUnpaired.ToBuilder();
         foreach (var (endpoint, name, machine) in nodes)
         {
-            var known = _feeds.GetOrAdd(endpoint, e =>
+            var (announced, called) = (name, machine);
+            if (_feeds.TryGetValue(endpoint, out var known))
             {
-                changed = true;
-                return Watch(e, name, machine, held.Find(e, machine));
-            });
-            // A node that answers says itself what it is called, as its row does; of one that is quiet, what was announced last goes before what it said once.
-            var says = known.Feed.Node is { MachinePrefix.Length: > 0 } node ? node.MachinePrefix : null;
-            var called = known.Feed.Reach.Connected ? says ?? machine ?? known.Machine : machine ?? known.Machine ?? says;
-            var grant = held.Find(endpoint, called);
-            if (PairingOf(grant) != known.Pairing)
+                // A node that answers says itself what it is called, as its row does; of one that is quiet, what was announced last goes before what it said once.
+                var says = known.Feed.Node is { MachinePrefix.Length: > 0 } node ? node.MachinePrefix : null;
+                var connected = known.Feed.Reach.Connected;
+                (announced, called) = (name ?? known.Name, connected ? says ?? machine ?? known.Machine : machine ?? known.Machine ?? says);
+                // One that lets this machine in with what it was given is that entry's node, though it has another name since: it keeps its feed while the entry is held.
+                if (held.Find(endpoint, called)?.Token == known.Held || (connected && held.Entries.Any(e => e.Token == known.Held)))
+                {
+                    if ((name is not null && known.Name != name) || (machine is not null && known.Machine != machine))
+                    {
+                        _feeds[endpoint] = known with { Name = name ?? known.Name, Machine = machine ?? known.Machine };
+                        changed = true;
+                    }
+                    continue;
+                }
+            }
+            if (Watch(endpoint, announced, called, held.Find(endpoint, called)) is { } watched)
             {
-                _feeds[endpoint] = Watch(endpoint, name ?? known.Name, called, grant);
-                End(known.Feed);
+                _feeds[endpoint] = watched;
                 changed = true;
             }
-            else if ((name is not null && known.Name != name) || (machine is not null && known.Machine != machine))
+            else
             {
-                _feeds[endpoint] = known with { Name = name ?? known.Name, Machine = machine ?? known.Machine };
-                changed = true;
+                changed |= _feeds.TryRemove(endpoint, out _);
+                unpaired[endpoint] = unpaired.TryGetValue(endpoint, out var twice) ? new(announced ?? twice.Name, called ?? twice.Machine) : new(announced, called);
+            }
+            if (known is not null)
+            {
+                End(known.Feed);
             }
         }
-        if (changed)
+        var before = Interlocked.Exchange(ref _unpaired, unpaired.ToImmutable());
+        if (changed || before.Count != unpaired.Count || unpaired.Any(now => !before.TryGetValue(now.Key, out var was) || was != now.Value))
         {
+            Interlocked.Increment(ref _looks);
             Raise();
         }
     }
 
-    private static string? PairingOf(HeldGrant? held) => held is { Paired: true } ? held.Token : null;
-
-    private Watched Watch(string endpoint, string? name, string? machine, HeldGrant? held)
+    private Watched? Watch(string endpoint, string? name, string? machine, HeldGrant? held)
     {
-        var feed = _feedFor(endpoint, held);
+        if (_feedFor(endpoint, held) is not { } feed)
+        {
+            return null;
+        }
         feed.SayPage(Volatile.Read(ref _page));
         feed.SayShowsCards(Volatile.Read(ref _showsCards));
         // A node's feed is in play like this window's own: the history its pages list comes when they do, from every node.
@@ -624,19 +691,50 @@ internal sealed class FleetWatch : IAsyncDisposable
         }
         feed.Changed += Raise;
         feed.Start();
-        return new Watched(feed, name, machine, PairingOf(held));
+        return new Watched(feed, name, machine, held?.Token);
+    }
+
+    /// <summary>
+    /// The rows of the nodes this machine is not paired with (<see cref="FleetLine.NotPaired"/>), by where they are. Left out is the node this window flies, and this machine's own, which
+    /// the network announces here too: no machine is paired with itself. A node heard at two addresses is one row. Which node is which goes by what it announces, its machine name and its
+    /// computer's (<c>SE1 DESKTOP-7</c>).
+    /// </summary>
+    private IEnumerable<FleetLine> UnpairedLines(string hereWhere, NodeSummary here)
+    {
+        var flown = here.Node is { } own ? $"{own.MachinePrefix} {own.MachineName}" : null;
+        // While this window's node has not said who it is, and in a window on another machine's, this machine's own is known by the computer's name alone.
+        var computer = string.Equals(here.Node?.MachineName, Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? null : " " + Environment.MachineName;
+        bool IsOwn(string name) => string.Equals(name, flown, StringComparison.OrdinalIgnoreCase) || (computer is not null && name.EndsWith(computer, StringComparison.OrdinalIgnoreCase));
+        var held = Volatile.Read(ref _held);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (endpoint, node) in Volatile.Read(ref _unpaired).OrderBy(n => n.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.Equals(endpoint, hereWhere, StringComparison.OrdinalIgnoreCase) || (node.Name is { } name && (IsOwn(name) || !names.Add(name))))
+            {
+                continue;
+            }
+            var (ssh, tunnel) = SshOf(endpoint, here);
+            yield return FleetLine.NotPaired(endpoint, node.Name, node.Machine, ssh, tunnel) with { KeptOutOfUse = held.KeptOutOfUse(endpoint, node.Machine) };
+        }
+    }
+
+    // The entry a node reached over SSH has in ssh-nodes.json, and its tunnel as this window's node says it.
+    private (SshNode? Ssh, TunnelRow? Tunnel) SshOf(string endpoint, NodeSummary here)
+    {
+        var ssh = Volatile.Read(ref _ssh).FirstOrDefault(s => string.Equals(s.Local, endpoint, StringComparison.OrdinalIgnoreCase));
+        return (ssh, ssh is null ? null : here.Node?.Tunnels?.FirstOrDefault(t => string.Equals(t.Name, ssh.Name, StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>
     /// The Fleet page: <paramref name="here"/> (this window's node) first, then every other node by where it is, a node
-    /// heard again under another address left out by its stream.
+    /// heard again under another address left out by its stream, and last the nodes this machine is not paired with.
     /// </summary>
     public FleetScreen Screen(string hereWhere, NodeSummary here, Func<string, bool> canCommand, DateTimeOffset now) =>
         Screen(hereWhere, here, (endpoint, _) => canCommand(endpoint), [], now);
 
     /// <summary>
     /// The Fleet page with each node's grant found by its machine name (<paramref name="canCommand"/> is given the address and the name), and a node
-    /// announced under a name with no grant, while an old address-keyed entry of <paramref name="held"/> no longer answers, told to Connect again.
+    /// announced under a name with no grant, while an old address-keyed entry of <paramref name="held"/> no longer answers, told to pair again.
     /// </summary>
     public FleetScreen Screen(string hereWhere, NodeSummary here, Func<string, string?, bool> canCommand, IReadOnlyList<Pilot.Contracts.HeldGrant> held, DateTimeOffset now)
     {
@@ -659,8 +757,7 @@ internal sealed class FleetWatch : IAsyncDisposable
             }
             var isHere = string.Equals(endpoint, hereWhere, StringComparison.OrdinalIgnoreCase);
             var machineName = HeldView.NameOf(summary, machine);
-            var ssh = Volatile.Read(ref _ssh).FirstOrDefault(s => string.Equals(s.Local, endpoint, StringComparison.OrdinalIgnoreCase));
-            var tunnel = ssh is null ? null : here.Node?.Tunnels?.FirstOrDefault(t => string.Equals(t.Name, ssh.Name, StringComparison.OrdinalIgnoreCase));
+            var (ssh, tunnel) = SshOf(endpoint, here);
             var commands = canCommand(endpoint, machineName);
             lines.Add(FleetLine.From(endpoint, here: isHere, commands, name, summary, now, ssh, tunnel) with
             {
@@ -669,6 +766,7 @@ internal sealed class FleetWatch : IAsyncDisposable
                 KeptOutOfUse = !commands && Volatile.Read(ref _held).KeptOutOfUse(endpoint, machineName),
             });
         }
+        lines.AddRange(UnpairedLines(hereWhere, here));
         // An old entry (no name) whose address no row is reached at may be a node that moved: a row of a name with no grant is told of it.
         var reached = lines.Where(l => l.Connected).Select(l => l.Where).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var spoken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -677,7 +775,7 @@ internal sealed class FleetWatch : IAsyncDisposable
             if (!lines[i].Here && !lines[i].CanCommand && lines[i].HeldName is { } named && HeldView.OldAddress(held, lines[i].Where, named, reached, spoken) is { } old)
             {
                 spoken.Add(old);
-                lines[i] = lines[i] with { ConnectAgain = $"Connect again (held for {old})" };
+                lines[i] = lines[i] with { ConnectAgain = $"Pair again (held for {old})" };
             }
         }
         return new FleetScreen(lines, now);
@@ -695,9 +793,9 @@ internal sealed class FleetWatch : IAsyncDisposable
 
 /// <summary>
 /// The Fleet page: every node at once, each on its own person's account, so the whole fleet is seen from any window:
-/// whose it is, its usage, its live sessions and who waits on you, its flights, jobs and rings. A node's row asks it for
-/// a grant (<see cref="OnConnect"/>) when this user has none; the merged pages steer every node, so no host sets
-/// <see cref="OnOpen"/> (a window of its own on a node) by default.
+/// whose it is, its usage, its live sessions and who waits on you, its flights, jobs and rings. A node this machine is not
+/// paired with is a short row of its own that offers to pair the two (<see cref="OnConnect"/>); the merged pages steer every
+/// node, so no host sets <see cref="OnOpen"/> (a window of its own on a node) by default.
 /// Generic over the surface, as the other pages are.
 /// </summary>
 internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWidgetBase<TSurface>(renderer)
@@ -708,6 +806,9 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     // A churning row, with the watchtower's Summary on a line of its own.
     private const float SummaryRowHeight = 86f;
+
+    // The row of a node not paired: what it is called and where it is, beside what it takes to see more.
+    private const float UnpairedRowHeight = 56f;
     private const float Gutter = 16f;
 
     /// <summary>The one gap between the marks under a row's account, and between the last mark and the usage.</summary>
@@ -939,7 +1040,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         TopBar.Build(new PageHeader("Fleet")
         {
             Counts = screen.Summary,
-            Source = Said ?? "every node heard on the LAN or connected to you, each on its own account · anyone on the LAN can watch, commanding needs Connect",
+            Source = Said ?? "the computers paired with this one, each on its own account, then those the network announces that are not · a computer shows and does nothing for one it is not paired with",
         }, new TopBarParts(Nodes, null, Autopilot, About, Night));
 
     // Each node's row, kept across frames while what its build reads stands (DIR.Lib KeptRows, as SessionsView): a repeat frame builds and measures only the rows
@@ -1070,7 +1171,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     private static float LastKnownUsageHeight(FleetLine line) => !line.Connected && line.Usage.Length > 0 ? 16f : 0f;
 
-    private static float RowHeightOf(FleetLine line, bool confirmingReboot = false) =>
+    private static float RowHeightOf(FleetLine line, bool confirmingReboot = false) => line.Unpaired ? UnpairedRowHeight :
         (confirmingReboot ? RebootConfirmHeight : 0f)
         + (line.WatchtowerSummary is null ? RowHeight : SummaryRowHeight)
         + (line.Connected ? 0f : 16f)
@@ -1102,7 +1203,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         if (line.ConnectWord is { } connectWord && OnConnect is { } connect)
         {
-            // Connect stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
+            // Pair stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
             var state = $"connect:{connectWord}";
             buttons.Add(StateButton(line, connectWord, "connect", "Asking…", state, () => Press(line, "connect", connect, state)));
         }
@@ -1162,7 +1263,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         Presses.KeepWaitFor(line.Where, [.. built]);
         var reached = line.WhereWords;
         var sent = line.EncryptedWord is { } encrypted ? $" · {encrypted}" : "";
-        var where = line.Here ? $"{reached} · this window{sent}" : line.CanCommand ? $"{reached}{sent}" : line.ConnectAgain is { } again ? $"{reached} · {again}" : $"{reached} · watch only";
+        var where = line.Here ? $"{reached} · this window{sent}" : line.CanCommand ? $"{reached}{sent}" : line.ConnectAgain is { } again ? $"{reached} · {again}" : line.Unpaired ? reached : $"{reached} · not paired";
         // A node over SSH says its forward on hover, the one place the loopback address shows.
         var whereWhole = line.Forward is { } forward ? $"{where} (forward {forward})" : where;
         var rings = line.Rings == 0 ? "—" : $"{line.Rings} ringing";
@@ -1190,11 +1291,11 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                             .. (line.WatchtowerMark is { } towerMark ? [Layout.Builder.Text(towerMark, 11f, Ringing).Selectable().WAuto()] : (Layout.Node[])[]),
                             .. (line.AutopilotWord is { } autopilot ? [Layout.Builder.Text(autopilot, 11f, line.Autopilot && !line.LastKnown ? Live : Dim).Selectable().WAuto()] : (Layout.Node[])[]),
                             Layout.Builder.Text(line.Connected ? line.Usage : "", 11f, Dim).Selectable().WStar()]).WithGap(MarkGap).RowH(18f)
-                    : Layout.Builder.Text(line.Connected ? line.Usage : "", 11f, Dim).Selectable().RowH(18f),
+                    : Layout.Builder.Text(line.Connected ? line.Usage : line.Unpaired ? line.State : "", 11f, Dim).Selectable().Whole(line.Unpaired ? line.State : "").RowH(18f),
                 // An unreachable node's last known usage and its status (when last heard, why) each have a line of their own, so they read in full.
                 Layout.Builder.Text(line.Connected ? "" : line.Usage, 11f, Dim).Selectable().RowH(LastKnownUsageHeight(line)),
                 // A long state (a tunnel's error) ends in an ellipsis with the whole on hover.
-                Layout.Builder.Text(line.Connected ? "" : line.StateLines[0], 11f, Dim).Selectable().Whole(line.StateLines[0]).RowH(line.Connected ? 0f : 16f),
+                Layout.Builder.Text(line.Connected || line.Unpaired ? "" : line.StateLines[0], 11f, Dim).Selectable().Whole(line.StateLines[0]).RowH(line.Connected || line.Unpaired ? 0f : 16f),
                 Layout.Builder.Text(line.StateLines.Length > 1 ? line.StateLines[1] : "", 11f, Dim).Selectable().Whole(line.StateLines.Length > 1 ? line.StateLines[1] : "").RowH(line.StateLines.Length > 1 ? 16f : 0f),
                 // Its own line, so a narrow column clips this one and not the marks above.
                 Layout.Builder.Text(line.Watchtower ?? "", 11f, line.WatchtowerChurning ? Ringing : Dim).Selectable().RowH(16f),
@@ -1215,7 +1316,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 confirming ? RebootConfirmBlock(line) : Layout.Builder.Spacer().RowH(0f)),
         };
         var row = Table.Row(FitColumns, Layout.Builder.Spacer().Bg(line.Connected ? Live : Away), cells, under: PlacementLines(line))
-            .RowH(RowHeightOf(line, confirming))
+            .RowH(RowHeightOf(line, confirming) + (line.Unpaired && !HasAccountColumn ? 16f : 0f))
             .BgHover(RowHoverBg)
             .BgFocus(RowFocusBg)
             .BgFocusHover(RowFocusHoverBg)
@@ -1223,11 +1324,13 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         return index == Selected ? row.Bg(RowFocusBg) : (index & 1) == 1 ? row.Bg(RowAltBg) : row;
     }
 
+    private bool HasAccountColumn => FitColumns.Any(c => c.Header == "Account and usage");
+
     // The status line under the node's name, only while the account column that holds it is dropped (see Row).
     private Layout.Node StateUnderName(FleetLine line, int index)
     {
-        var shown = !line.Connected && index < line.StateLines.Length && !FitColumns.Any(c => c.Header == "Account and usage");
-        var text = shown ? line.StateLines[index] : "";
+        var shown = !line.Connected && index < line.StateLines.Length && !HasAccountColumn;
+        var text = !shown ? "" : line.Unpaired ? $"{FleetLine.UnpairedWord}: {line.State}" : line.StateLines[index];
         return Layout.Builder.Text(text, 11f, Dim).Selectable().Whole(text).RowH(shown ? 16f : 0f);
     }
 
@@ -1306,7 +1409,7 @@ internal static class FleetCommands
 
     /// <summary>
     /// <c>set node maintenance on|off</c> on <paramref name="line"/>'s node, through the client its grant gives (this window's
-    /// own for its node); what became of it in a line, or the watch-only hint for a node this user holds no grant for.
+    /// own for its node); what became of it in a line, or for a node this user holds no grant for that the two are not paired.
     /// </summary>
     public static async Task<string> SetMaintenanceAsync(FleetClients clients, FleetLine line, bool on, string who, CancellationToken cancellationToken) =>
         (await TrySetMaintenanceAsync(clients, line, on, who, cancellationToken)).Said;

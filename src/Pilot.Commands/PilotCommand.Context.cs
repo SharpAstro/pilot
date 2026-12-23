@@ -128,6 +128,11 @@ public static partial class PilotCommand
                     await error.WriteLineAsync($"pilot: {refused.Message.TrimEnd('.')}. To pair again: pilot connect {client.SocketPath}");
                     return 3;
                 }
+                catch (Exception ex) when (NotPairedException.In(ex) is { } unpaired)
+                {
+                    await error.WriteLineAsync($"pilot: {unpaired.Message}. To pair: pilot connect {client.SocketPath}");
+                    return 3;
+                }
                 catch (Exception ex) when (ex is HttpRequestException or System.Net.Sockets.SocketException or IOException or System.Net.WebSockets.WebSocketException)
                 {
                     await error.WriteLineAsync($"pilot: no node answers on {client.SocketPath} ({ex.Message}); start it with pilot-gui or pilot-node");

@@ -65,19 +65,21 @@ public sealed class SealedLanTests : IDisposable
     }
 
     [Fact]
-    public async Task AMachineTheNodeDoesNotKnowMayWatchAndCommandsNothingNotEvenWithATokenThatIsGood()
+    public async Task AMachineTheNodeDoesNotKnowSeesAndCommandsNothingNotEvenWithATokenThatIsGood()
     {
         await using var node = await StartAsync();
         var held = await _laptop.PairWithAsync(node, "laptop");
         var token = await PairedTestMachine.TokenAsync(node, "over-ssh");
         using var stranger = new PairedTestMachine();
         await stranger.Keys.ReadOrMakeAsync(Ct);
-        using var watching = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", held, "SE1", stranger.Keys);
+        using var asking = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", held, "SE1", stranger.Keys);
 
-        (await watching.GetNodeAsync(Ct)).MachinePrefix.ShouldBe("SE1");
-        (await watching.SendAsync(Note("from a stranger"), Ct)).Error.ShouldBe(NodeClient.RefusedHeldGrant("SE1"));
+        var told = await asking.GetNodeAsync(Ct);
+        (told.MachinePrefix, told.Unpaired).ShouldBe(("SE1", true));
+        (await Should.ThrowAsync<NotPairedException>(() => asking.OpenEventsAsync(null, null, Ct))).Message.ShouldBe(NodeClient.RefusedHeldGrant("SE1"));
+        (await asking.SendAsync(Note("from a stranger"), Ct)).Error.ShouldBe(NodeClient.RefusedHeldGrant("SE1"));
         // A token that is good, for whoever comes over SSH, opens nothing from another machine, and is not ended by it either.
-        (await watching.CompletePairingAsync("none", token, Ct)).Response.ShouldNotBeNull().Outcome.ShouldBe("unknown");
+        (await asking.CompletePairingAsync("none", token, Ct)).Response.ShouldNotBeNull().Outcome.ShouldBe("unknown");
 
         node.State.Snapshot().Notes.ShouldBeEmpty();
         using var overSsh = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", token);

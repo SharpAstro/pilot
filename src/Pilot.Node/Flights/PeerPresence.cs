@@ -237,6 +237,11 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
                 {
                     more = await rows.MoveNextAsync().ConfigureAwait(false);
                 }
+                catch (NotPairedException)
+                {
+                    presence.Answered(Name);
+                    throw;
+                }
                 catch (Exception ex) when (FleetAdmission.Unreachable(ex))
                 {
                     Failed(ex, cancellationToken);
@@ -262,6 +267,11 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
                 try
                 {
                     more = await rows.MoveNextAsync().ConfigureAwait(false);
+                }
+                catch (NotPairedException)
+                {
+                    presence.Answered(Name);
+                    throw;
                 }
                 catch (Exception ex) when (FleetAdmission.Unreachable(ex))
                 {
@@ -317,6 +327,12 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
             catch (PeerAnswerLateException)
             {
                 // A late answer to a write: the peer connected and took it, so it is no failure of the peer and starts no away clock.
+                throw;
+            }
+            catch (NotPairedException)
+            {
+                // It answered, and does not let this machine in any more: no waiting changes that, so no away clock runs.
+                presence.Answered(Name);
                 throw;
             }
             catch (Exception ex) when (FleetAdmission.Unreachable(ex))

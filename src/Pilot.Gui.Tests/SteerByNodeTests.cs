@@ -13,7 +13,7 @@ namespace Pilot.Gui.Tests;
 /// <summary>
 /// A command from the merged lists goes to its row's own node, not the window's: a fake node per address records what it is
 /// sent. A node this user holds no grant for (or whose grant it refused) is watch-only: its actions are disabled with the
-/// Connect hint and a Connect pill, and nothing is sent.
+/// hint to pair and a Pair pill, and nothing is sent.
 /// </summary>
 public sealed class SteerByNodeTests : IAsyncDisposable
 {
@@ -76,7 +76,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task WithoutAGrantTheSayBarAndRowActionsAreDisabledWithTheConnectHintAndAPill()
+    public async Task WithoutAGrantTheSayBarAndRowActionsAreDisabledWithTheHintToPairAndAPill()
     {
         using var here = NodeClient.Remote(_se1.Endpoint);
         using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e));
@@ -89,12 +89,12 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         view.Select(screen.Lines.ToList().FindIndex(l => l.Node.ShouldNotBeNull().Name == "LE1"));
 
         var (arranged, text) = Arrange(view, screen);
-        text.ShouldContain("Connect to LE1 to steer");
+        text.ShouldContain("Pair with LE1 to steer");
         var connect = arranged.First(a => a.Node.Hit is HitResult.ButtonHit { Action: var action } && action == $"sessions:connect:{_le1.Endpoint}");
         view.SayInput.Text = "ignored";
         await view.SayInput.OnCommit.ShouldNotBeNull()(view.SayInput.Text);
         said.ShouldBeEmpty();
-        view.SayStatus.ShouldBe("Connect to LE1 to steer");
+        view.SayStatus.ShouldBe("Pair with LE1 to steer");
         CellLayout.HitTest(arranged, connect.Bounds.X + 1, connect.Bounds.Y);
         asked.ShouldBe([_le1.Endpoint]);
         _le1.Commands.ShouldBeEmpty();
@@ -102,7 +102,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         // SE1's own row says as ever.
         view.Select(screen.Lines.ToList().FindIndex(l => l.Node.ShouldNotBeNull().Name == "SE1"));
         view.SayStatus = null;
-        Arrange(view, screen).Text.ShouldNotContain("Connect to");
+        Arrange(view, screen).Text.ShouldNotContain("Pair with");
     }
 
     [Fact]
@@ -136,7 +136,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     };
 
     [Fact]
-    public void AFlightRowAndACardOnANodeWithNoGrantAreWatchOnlyWithTheHintAndAConnectPill()
+    public void AFlightRowAndACardOnANodeWithNoGrantAreWatchOnlyWithTheHintAndAPairPill()
     {
         using var here = NodeClient.Remote(_se1.Endpoint);
         using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e));
@@ -190,7 +190,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         le1Buttons.ShouldNotContain("flight:LE11:plan-leg");
         le1Buttons.ShouldContain("flight:LE11:connect");
         var arranged = Layout.Engine.Arrange(chrome.Flights.Tree(flights), new Rect<int>(0, 0, 200, 40), CellMeasureContext.PixelAuthored);
-        CellLayout.Describe(arranged).ShouldContain("Connect to LE1 to steer");
+        CellLayout.Describe(arranged).ShouldContain("Pair with LE1 to steer");
         var regions2 = new List<ClickableRegion>();
         chrome.Flights.CollectPaintedRegions(regions2);
         regions2.Single(r => r.Result is HitResult.ButtonHit { Action: "flight:LE11:connect" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
@@ -302,7 +302,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         _le1.Auths.Last().ShouldBe("Bearer fresh");
         clients.CanSteer(node).ShouldBeTrue();
 
-        // Forget then Connect again with another token: the old token is not sent.
+        // Forgotten, then connected again with another token: the old token is not sent.
         token = null;
         held = false;
         clients.Refresh();
@@ -332,7 +332,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         _le1.Commands[1].ShouldContain("\"off\"");
         _le1.Auths.ShouldAllBe(a => a == "Bearer tok-le1");
         _se1.Commands.ShouldBeEmpty();
-        watchOnly.ShouldContain("Connect to");
+        watchOnly.ShouldContain("not paired with this machine");
     }
 
     /// <summary>The header switch's click is <c>set node autopilot on|off</c> to the window's node, as the GUI (#208).</summary>

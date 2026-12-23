@@ -123,12 +123,16 @@ public sealed class HeldTokenFleetTests : IDisposable
         var peer = new HeldTokenFleet(Tokens, () => []).Peers().Single(p => p.Name == "SE7");
 
         (await peer.ReposAsync(Ct)).ShouldBeNull();
+        // Said by every read as what it is, so that nothing waits for the node as for one that is down.
+        (await Should.ThrowAsync<NotPairedException>(() => peer.LoadAsync(Ct))).Message.ShouldBe("SE7 no longer lets this machine in: pair the two again");
+        await Should.ThrowAsync<NotPairedException>(async () => await peer.JobsAsync(Ct).GetAsyncEnumerator(Ct).MoveNextAsync());
+        await Should.ThrowAsync<NotPairedException>(async () => await peer.PullRequestsAsync(Ct).GetAsyncEnumerator(Ct).MoveNextAsync());
         var refused = await peer.SendAsync(Note(), Ct);
         refused.Ok.ShouldBeFalse();
-        refused.Error.ShouldBe("SE7 refused the held grant: Connect again");
+        refused.Error.ShouldBe("SE7 no longer lets this machine in: pair the two again");
         var (_, facts) = await FlightCommander.ReadPeerAsync(peer, null, DateTimeOffset.UtcNow, Ct);
-        FleetChoice.Reason(facts, null).ShouldBe("SE7 refused the held grant: Connect again");
-        FleetChoice.Judge([facts], null).Single().Said.ShouldBe("SE7 refused the held grant: Connect again");
+        FleetChoice.Reason(facts, null).ShouldBe("SE7 no longer lets this machine in: pair the two again");
+        FleetChoice.Judge([facts], null).Single().Said.ShouldBe("SE7 no longer lets this machine in: pair the two again");
     }
 
     private static CommandRequest Create() => new() { Verb = Verbs.CreateFlight, Target = "SharpAstro/alpha", Who = "tests", RequestId = "r@SE7" };

@@ -365,7 +365,7 @@ public sealed class ChatAboutCardTests
             }
             if (!Granted.Contains(node.Where))
             {
-                return Task.FromResult<string?>($"{node.Name} is watched, not commanded: Connect to {node.Name} to steer");
+                return Task.FromResult<string?>($"{node.Name} is not paired with this machine: pair with {node.Name} to steer");
             }
             if (!ToNode.TryGetValue(node.Name, out var told))
             {
@@ -588,7 +588,7 @@ public sealed class ChatAboutCardTests
         await Typed(chrome, "anyone there?");
         await WaitForAsync(() => chrome.Chat.Failures.Count > 0);
 
-        chrome.Chat.Failures.Single().ShouldContain("Connect to SE1 to steer");
+        chrome.Chat.Failures.Single().ShouldContain("pair with SE1 to steer");
         fleet.ToNode.ShouldBeEmpty();
         fleet.ToHere.ShouldBeEmpty();
         chrome.Chat.Close();

@@ -61,7 +61,7 @@ public sealed class NodeClient : IDisposable
     }
 
     /// <summary>
-    /// A node at <c>host:port</c>, which can be watched but not commanded without a grant. <paramref name="token"/> is the grant of one reached over SSH, and is sent to
+    /// A node at <c>host:port</c>, which without a grant says only who it is and how it is paired with. <paramref name="token"/> is the grant of one reached over SSH, and is sent to
     /// this machine's loopback only (<see cref="IsLoopback"/>).
     /// </summary>
     public static NodeClient Remote(string endpoint, string? token = null) =>
@@ -124,8 +124,12 @@ public sealed class NodeClient : IDisposable
         }
     }
 
-    /// <summary>What a refusal of the grant held under <paramref name="name"/> says.</summary>
-    public static string RefusedHeldGrant(string name) => $"{name} refused the held grant: Connect again";
+    /// <summary>What a refusal of the grant held under <paramref name="name"/> says: it was taken back there.</summary>
+    public static string RefusedHeldGrant(string name) => $"{name} no longer lets this machine in: pair the two again";
+
+    // The node's 401 or 403 to a read that has no envelope to say it in.
+    private NotPairedException NotPaired(Exception refusal) =>
+        new(_held ? RefusedHeldGrant(_heldName ?? SocketPath) : $"this machine is not paired with the node at {SocketPath}", refusal);
 
     /// <summary>
     /// Whether <paramref name="target"/> names a node on the LAN (<c>host:port</c>, <c>tcp://host:port</c>, or <see cref="Named"/>'s <c>SE1@host:port</c>) rather
@@ -268,7 +272,7 @@ public sealed class NodeClient : IDisposable
             {
                 if (JsonSerializer.Deserialize(body, type) is { } envelope)
                 {
-                    return !envelope.Success && envelope.StatusCode is 401 or 403 && _heldName is not null && _held
+                    return !envelope.Success && envelope.StatusCode is 401 or 403 && _heldName is not null && _held && envelope.Error != NodeWire.HereOnly
                         ? envelope with { Error = RefusedHeldGrant(_heldName) }
                         : envelope;
                 }
@@ -310,7 +314,7 @@ public sealed class NodeClient : IDisposable
         return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeString, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary><c>GET /api/v1/node</c>: which node this is.</summary>
+    /// <summary><c>GET /api/v1/node</c>: which node this is; only its open part when it does not let this machine in (<see cref="NodeInfo.Unpaired"/>).</summary>
     public async Task<NodeInfo> GetNodeAsync(CancellationToken cancellationToken)
     {
         var envelope = await _http.GetFromJsonAsync(NodeWire.NodeRoute, PilotJsonContext.Default.ResponseEnvelopeNodeInfo, cancellationToken).ConfigureAwait(false);
@@ -417,13 +421,20 @@ public sealed class NodeClient : IDisposable
     public Task<ResponseEnvelope<IssueInfo[]>> GetIssuesAsync(string path, CancellationToken cancellationToken) =>
         GetEnvelopeAsync($"{NodeWire.IssuesRoute}?path={Uri.EscapeDataString(path)}", PilotJsonContext.Default.ResponseEnvelopeIssueInfoArray, cancellationToken);
 
-    /// <summary><c>GET /api/v1/sessions</c>: every session row as of now, newest start first.</summary>
+    /// <summary><c>GET /api/v1/sessions</c>: every session row as of now, newest start first. A node that does not let this machine in throws <see cref="NotPairedException"/>.</summary>
     public async Task<SessionRow[]> GetSessionsAsync(CancellationToken cancellationToken)
     {
-        var envelope = await _http.GetFromJsonAsync(NodeWire.SessionsRoute, PilotJsonContext.Default.ResponseEnvelopeSessionRowArray, cancellationToken).ConfigureAwait(false);
-        return envelope is { Success: true, Response: { } rows }
-            ? rows
-            : throw new HttpRequestException($"The node did not list its sessions: {envelope?.Error}");
+        try
+        {
+            var envelope = await _http.GetFromJsonAsync(NodeWire.SessionsRoute, PilotJsonContext.Default.ResponseEnvelopeSessionRowArray, cancellationToken).ConfigureAwait(false);
+            return envelope is { Success: true, Response: { } rows }
+                ? rows
+                : throw new HttpRequestException($"The node did not list its sessions: {envelope?.Error}");
+        }
+        catch (HttpRequestException ex) when (NotPairedException.Is(ex.StatusCode))
+        {
+            throw NotPaired(ex);
+        }
     }
 
     /// <summary>One card by id, open or closed, read with the <c>card-show</c> verb (PIL1716): no snapshot is built or sent. <see cref="CardLookup.Refusal"/> says what to do when the node does not know it.</summary>
@@ -458,6 +469,7 @@ public sealed class NodeClient : IDisposable
     /// <summary>
     /// Opens the event stream. With no <paramref name="since"/> the first event is a snapshot; with one, the deltas
     /// after it if the node still holds them (and <paramref name="stream"/> is still its stream), else a snapshot.
+    /// A node that does not let this machine in throws <see cref="NotPairedException"/>.
     /// </summary>
     /// <param name="scope">
     /// <see cref="SnapshotScopes.InPlay"/> for a first snapshot of only what is in play (a node at NodeWire 35 or newer; an older one ignores it and
@@ -489,6 +501,8 @@ public sealed class NodeClient : IDisposable
         }
         var query = parts.Count == 0 ? "" : "?" + string.Join('&', parts);
         var socket = new ClientWebSocket();
+        // Without this a refusal's status is only in the words of the exception.
+        socket.Options.CollectHttpResponseDetails = true;
         if (_token is not null)
         {
             socket.Options.SetRequestHeader("Authorization", "Bearer " + _token);
@@ -503,6 +517,11 @@ public sealed class NodeClient : IDisposable
             using var invoker = new HttpMessageInvoker(_handler, disposeHandler: false);
             await socket.ConnectAsync(new Uri(_events + query), invoker, cancellationToken).ConfigureAwait(false);
             return new NodeEventStream(socket);
+        }
+        catch (WebSocketException ex) when (NotPairedException.Is(socket.HttpStatusCode))
+        {
+            socket.Dispose();
+            throw NotPaired(ex);
         }
         catch
         {

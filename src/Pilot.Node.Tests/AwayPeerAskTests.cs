@@ -185,8 +185,8 @@ public sealed class AwayPeerAskTests : FlightMoveTestsBase
         var refused = await MoveByHand();
 
         refused.Ok.ShouldBeFalse();
-        refused.Error.ShouldNotBeNull().ShouldContain("DE1 refused the held grant: Connect again");
-        refused.Error.ShouldContain("Connect again to DE1.");
+        refused.Error.ShouldNotBeNull().ShouldContain("DE1 no longer lets this machine in: pair the two again");
+        refused.Error.ShouldContain("Pair again with DE1.");
         refused.Error.ShouldNotContain("unreachable");
         refused.Error.ShouldNotContain("maintenance");
         refused.Error.ShouldNotContain("accept-fleet-flights");
@@ -208,7 +208,7 @@ public sealed class AwayPeerAskTests : FlightMoveTestsBase
         refused.Error.ShouldContain("try again once DE1 answers");
         refused.Error.ShouldNotContain("maintenance");
         refused.Error.ShouldNotContain("accept-fleet-flights");
-        refused.Error.ShouldNotContain("Connect again");
+        refused.Error.ShouldNotContain("pair ", Case.Insensitive);
         peer.NodeCalls.ShouldBe(1);
         // The error differs from the one logged when it went away, so one more line says so; a second ask with the same error adds none.
         rig.Logged.ShouldBe([PeerPresence.LogLine("DE1", peer.Endpoint, "Unable to connect to the remote server")]);

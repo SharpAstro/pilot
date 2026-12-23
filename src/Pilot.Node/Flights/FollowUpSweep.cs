@@ -301,8 +301,9 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                // A peer that is down counts nothing and the sweep holds its rings; its flights count again at the next sweep it answers.
-                complete &= !peer.HasGrant;
+                // A peer that is down counts nothing and the sweep holds its rings; its flights count again at the next sweep it answers. One that does not let this
+                // machine in any more is not waited for, as one nothing is held for is not: it would hold them for good.
+                complete &= !peer.HasGrant || ex is NotPairedException;
             }
         }
         return (found, complete);

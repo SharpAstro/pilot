@@ -100,7 +100,7 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
         }
     }
 
-    /// <summary>The tokens that are out of use (see the class): never sent, their nodes only watched.</summary>
+    /// <summary>The tokens that are out of use (see the class): never sent, their nodes to be paired with instead.</summary>
     public IReadOnlyList<HeldGrant> ReadOutOfUse()
     {
         lock (Gate)

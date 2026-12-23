@@ -12,7 +12,7 @@ public sealed record HeldLookup(string? Name, string? Token);
 /// The grants this user holds for nodes on the LAN (<c>client-grants.json</c>), kept by the node's machine name (its
 /// <c>MachinePrefix</c>, <c>SE1</c>) with the last address it answered at as a hint: a node that changes network keeps its grant.
 /// An address is looked up by its hint first, and otherwise by asking the node there what it is called
-/// (<c>GET /api/v1/node</c>, no grant needed). A node this machine was paired with is held here too (<see cref="PairedNode"/>), and is reached encrypted. The old file, <c>host:port: token</c>, is read as it stands, and an entry of it is
+/// (<c>GET /api/v1/node</c>, which says that much without a grant). A node this machine was paired with is held here too (<see cref="PairedNode"/>), and is reached encrypted. The old file, <c>host:port: token</c>, is read as it stands, and an entry of it is
 /// re-keyed by name the first time its address answers. As an <see cref="ILanHeldTokens"/> it is what <see cref="LanAsk"/> saves through.
 /// </summary>
 public sealed class HeldGrants(string path) : ILanHeldTokens
@@ -194,7 +194,7 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     public static string? NameOf(NodeInfo info) => info.MachinePrefix is { Length: > 0 } prefix ? prefix : info.MachineName is { Length: > 0 } machine ? machine : null;
 
     /// <summary>
-    /// What the node at <paramref name="endpoint"/> is called, from <c>GET /api/v1/node</c> (no grant needed); null when it does not answer in
+    /// What the node at <paramref name="endpoint"/> is called, from <c>GET /api/v1/node</c> (it says that much without a grant); null when it does not answer in
     /// <see cref="AskTimeout"/>. Kept for the process once heard.
     /// </summary>
     public static async Task<string?> NameAtAsync(string endpoint, CancellationToken cancellationToken)

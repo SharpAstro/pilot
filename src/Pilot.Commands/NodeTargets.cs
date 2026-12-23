@@ -175,7 +175,7 @@ public static class NodeTargets
     /// <summary>
     /// <see cref="Connect"/> for a command that may wait: a node at <c>host:port</c> is reached with the grant held under its machine name,
     /// found by the address's hint or by asking the node its name (<see cref="HeldGrants.FindAsync(string, CancellationToken)"/>), so a node that changed network keeps its grant.
-    /// A refusal of that grant says <c>&lt;name&gt; refused the held grant: Connect again</c>.
+    /// A refusal of that grant says so (<see cref="NodeClient.RefusedHeldGrant"/>).
     /// </summary>
     public static async Task<NodeClient> ConnectAsync(string? node, string? socket, CancellationToken cancellationToken, string? tokenFile = null, bool here = false)
     {
@@ -214,7 +214,7 @@ public static class NodeTargets
     /// <summary>Saves <paramref name="token"/> for <paramref name="endpoint"/>, whose node's name is not known here, over any earlier one at that address.</summary>
     public static void Save(string endpoint, string token, string? tokenFile = null) => Held(tokenFile).Save(endpoint, token);
 
-    /// <summary>Drops the grant held for <paramref name="endpoint"/> (or the name): that node is watched, not commanded, until connected again. False when none was held.</summary>
+    /// <summary>Drops the grant held for <paramref name="endpoint"/> (or the name): that node shows this machine nothing until the two are paired again. False when none was held.</summary>
     public static bool Forget(string endpoint, string? tokenFile = null) => Held(tokenFile).Forget(endpoint);
 
     /// <summary>
@@ -258,8 +258,8 @@ public static class NodeTargets
     }
 
     /// <summary>
-    /// The watchtower line of the node at <paramref name="endpoint"/> (<c>GET /api/v1/node</c>, no grant needed), asked with
-    /// <paramref name="timeout"/>; a node that does not answer says so, and one that keeps none says that.
+    /// The watchtower line of the node at <paramref name="endpoint"/> (<c>GET /api/v1/node</c>), asked with
+    /// <paramref name="timeout"/>; a node that does not answer says so, one that keeps none says that, and one this machine is not paired with that.
     /// </summary>
     public static async Task<string> WatchtowerLineAsync(string endpoint, TimeSpan timeout, CancellationToken cancellationToken)
     {
@@ -267,14 +267,23 @@ public static class NodeTargets
         {
             return "watchtower: not reached (no address)";
         }
-        return await InfoAsync(endpoint, timeout, cancellationToken) is { } info
-            ? WatchtowerLine(info.Watchtower, DateTimeOffset.UtcNow)
-            : "watchtower: not reached (the node did not answer)";
+        return InfoLines(await InfoAsync(endpoint, timeout, cancellationToken), $"pilot connect {endpoint}", DateTimeOffset.UtcNow)[0];
     }
 
     /// <summary>
-    /// What the node at <paramref name="endpoint"/> says it is (<c>GET /api/v1/node</c>, no grant needed), asked with <paramref name="timeout"/>; null when it does not answer.
-    /// A paired one is asked encrypted; to any other no token is sent, as it needs none for this.
+    /// What <c>pilot nodes</c> prints under a node: its watchtower, its labels and its taints. Of one that did not answer that alone, and of one that does not let this machine in how the two are
+    /// paired (<paramref name="pair"/>), as it says nothing else.
+    /// </summary>
+    public static string[] InfoLines(NodeInfo? info, string pair, DateTimeOffset now) => info switch
+    {
+        null => ["watchtower: not reached (the node did not answer)"],
+        { Unpaired: true } => [$"not paired with this machine: {pair}"],
+        _ => [WatchtowerLine(info.Watchtower, now), .. LabelLines(info)],
+    };
+
+    /// <summary>
+    /// What the node at <paramref name="endpoint"/> says it is (<c>GET /api/v1/node</c>), asked with <paramref name="timeout"/> and with what is held for it; null when it does not answer.
+    /// One that does not let this machine in says only its open part (<see cref="NodeInfo.Unpaired"/>).
     /// </summary>
     public static async Task<NodeInfo?> InfoAsync(string endpoint, TimeSpan timeout, CancellationToken cancellationToken)
     {
@@ -285,7 +294,7 @@ public static class NodeTargets
         try
         {
             var held = Held();
-            using var remote = held.At(target, name) is { Paired: true } paired ? held.Connect(target, new HeldLookup(paired.Name, paired.Token)) : NodeClient.Remote(target);
+            using var remote = held.At(target, name) is { } own ? held.Connect(target, new HeldLookup(own.Name, own.Token)) : NodeClient.Remote(target);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(timeout);
             return await remote.GetNodeAsync(limit.Token);

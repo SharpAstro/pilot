@@ -133,8 +133,8 @@ public static partial class NodeApp
     public static RollingLog NodeLog(NodeOptions options) => new("node", folder: Path.Combine(options.DataFolder, "logs"));
 
     /// <summary>
-    /// What a request from the LAN may do: watch (the node, the sessions, the event stream), ask for a grant and read its
-    /// ticket; and, with a grant, send commands, which go out under the grant's label. Hooks and the list of
+    /// What a request from the LAN may do: ask who the node is (<see cref="NodeInfo.Unpaired"/>), ask for a grant and read its
+    /// ticket; and, with a grant, see everything (the sessions, the event stream and the rest) and send commands, which go out under the grant's label. Hooks and the list of
     /// grants are this machine's alone. A request on the socket passes untouched: its owner is this machine's person.
     /// Node.Lib's gate applies it.
     /// </summary>
@@ -144,7 +144,8 @@ public static partial class NodeApp
             context.RequestServices.GetRequiredService<NodeOptions>().McpPort, context.RequestServices.GetRequiredService<NodeOptions>().HooksPort),
         MayCommand = async context =>
         {
-            if (await context.RequestServices.GetRequiredService<NodeLan>().VerifyAsync(context) is not { } grant)
+            var lan = context.RequestServices.GetRequiredService<NodeLan>();
+            if (await (HttpMethods.IsGet(context.Request.Method) ? lan.VerifyReadAsync(context) : lan.VerifyAsync(context)) is not { } grant)
             {
                 return false;
             }
@@ -153,9 +154,11 @@ public static partial class NodeApp
         },
         RefuseAsync = (context, access) =>
         {
-            var why = access is not NodeRouteAccess.Command ? "this route is for this machine only"
-                : NodeAccessGate.BearerToken(context) is not null && !context.RequestServices.GetRequiredService<NodeLan>().GivesTokens ? NodeLan.PairInstead
-                : "a command from the LAN needs a grant: pilot connect <host:port> asks this node's person for one";
+            var overSsh = context.RequestServices.GetRequiredService<NodeLan>().GivesTokens;
+            var why = access is not NodeRouteAccess.Command ? NodeWire.HereOnly
+                : overSsh ? "another machine needs a grant to see this node and to command it: pilot nodes add <name> --ssh <user@host> asks this node's person for one"
+                : NodeAccessGate.BearerToken(context) is not null ? NodeLan.PairInstead
+                : "another machine needs a grant to see this node and to command it: pilot connect <host:port> asks this node's person for one";
             return Results.Json(ResponseEnvelope<CommandResult>.Fail(why, 403), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: 403).ExecuteAsync(context);
         },
     };
@@ -178,17 +181,19 @@ public static partial class NodeApp
         }
         var get = HttpMethods.IsGet(method);
         var post = HttpMethods.IsPost(method);
-        var watching = get && (path is NodeWire.NodeRoute or NodeWire.SessionsRoute or NodeWire.EventsRoute || path.StartsWith(NodeWire.GrantsRoute + "/", StringComparison.Ordinal));
-        // The repos and their issues name this machine's folders, and a transcript is a session's words: read for a
-        // grant, as a command is made with one.
-        var granted = get && (path is NodeWire.ReposRoute or NodeWire.RepoStatusRoute or NodeWire.RepoGitHubReadsRoute or NodeWire.IssuesRoute or NodeWire.ChatRoute
+        // Who the node is, for whoever wants to pair with it (its route says no more than that without a grant), and where an ask stands.
+        var meeting = get && (path is NodeWire.NodeRoute || path.StartsWith(NodeWire.GrantsRoute + "/", StringComparison.Ordinal));
+        // Everything that goes on here is read for a grant, as a command is made with one: the sessions and the stream say what is worked on, the repos and their issues name this
+        // machine's folders, and a transcript is a session's words.
+        var granted = get && (path is NodeWire.SessionsRoute or NodeWire.EventsRoute
+            or NodeWire.ReposRoute or NodeWire.RepoStatusRoute or NodeWire.RepoGitHubReadsRoute or NodeWire.IssuesRoute or NodeWire.ChatRoute
             || path.StartsWith(NodeWire.SessionsRoute + "/", StringComparison.Ordinal) && path.EndsWith("/transcript", StringComparison.Ordinal)
             || path.StartsWith(NodeWire.AttachmentsRoute + "/", StringComparison.Ordinal)
             || path.StartsWith(NodeWire.JobsRoute + "/", StringComparison.Ordinal) && (path.EndsWith("/log", StringComparison.Ordinal) || path.Contains("/artifacts/", StringComparison.Ordinal)));
         // To ask is open, and so is the asker's half of a pairing, which comes to nothing without this node's person. So is the fleet's talk: it answers only a machine whose key it
         // knows, and one that was taken out, which has no grant any more, is told so there.
         var asking = post && (path is NodeWire.GrantsRoute or NodeWire.FleetRoute || path.StartsWith(NodeWire.GrantsRoute + "/", StringComparison.Ordinal) && path.EndsWith("/key", StringComparison.Ordinal));
-        return watching || asking ? NodeRouteAccess.Open
+        return meeting || asking ? NodeRouteAccess.Open
             : (post && path is NodeWire.CommandsRoute or NodeWire.AttachmentsRoute or NodeWire.PairBackRoute) || granted ? NodeRouteAccess.Command
             : NodeRouteAccess.ThisMachineOnly;
     }
@@ -217,8 +222,8 @@ public static partial class NodeApp
         var startedAt = DateTimeOffset.UtcNow;
         var version = typeof(NodeApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
 
-        app.MapGet(NodeWire.NodeRoute, (NodeOptions options, NodeLan lan, NodeState state, RoleModels models, Watchtower watchtower, AdmissionGate slots, NodeTraffic traffic, SendTimings timings, CommandTimings commandTimings, Func<NodeHeapRow> heap, RebootPrep reboot, JobRunner jobRunner, CiCountReader ciReader, CiReservations ciReservations, TimeProvider timeProvider, IServiceProvider services) => Results.Json(
-            ResponseEnvelope<NodeInfo>.Ok(new NodeInfo
+        app.MapGet(NodeWire.NodeRoute, async (HttpContext context, NodeOptions options, NodeLan lan, NodeState state, RoleModels models, Watchtower watchtower, AdmissionGate slots, NodeTraffic traffic, SendTimings timings, CommandTimings commandTimings, Func<NodeHeapRow> heap, RebootPrep reboot, JobRunner jobRunner, CiCountReader ciReader, CiReservations ciReservations, TimeProvider timeProvider, IServiceProvider services) => Results.Json(
+            ResponseEnvelope<NodeInfo>.Ok(NodeLan.IsRemote(context) && await lan.VerifyAsync(context) is null ? lan.OpenInfo() : new NodeInfo
             {
                 WireVersion = NodeWire.Version,
                 Version = version,
@@ -255,7 +260,7 @@ public static partial class NodeApp
                 Tunnels = services.GetService<SshTunnels>()?.Rows(),
                 CanPair = options.Lan,
                 GivesTokens = options.Lan && lan.GivesTokens,
-                LanPort = options.Lan && !lan.GivesTokens ? options.LanPort : null,
+                LanPort = lan.Port,
             }),
             PilotJsonContext.Default.ResponseEnvelopeNodeInfo));
 

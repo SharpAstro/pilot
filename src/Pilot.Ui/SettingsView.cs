@@ -109,7 +109,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
 
     /// <summary>
     /// Drops what is held for a node, by its machine name (its address for an old entry), and says what came of it: one of the fleet is taken out of it. The host also recomputes the steerable set
-    /// so its rows turn watch-only on the next tick.
+    /// so its rows go on the next tick.
     /// </summary>
     public Func<string, Task<string>>? Forget { get; set; }
 
@@ -911,7 +911,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             Add(Part.Subhead, Subhead("Held by you"));
             if (held.Length == 0)
             {
-                const string none = "no other node is commanded from here: Connect on its Fleet row pairs this machine with it";
+                const string none = "no other node is commanded from here: Pair on its Fleet row pairs this machine with it";
                 Add(Part.Row, Layout.Builder.Text(none, 12f, Dim).RowH(26f).Pad(Gutter, 2f), none);
             }
             for (var i = 0; i < held.Length; i++)
@@ -1028,7 +1028,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                         Layout.Builder.Text(title, 14f, Bright).RowH(22f),
                         Layout.Builder.Text(grant.Name is null ? "you may command it (held by address)" : grant.Paired ? "you may command it, encrypted" : "you may command it, over SSH", 11f, Dim).RowH(18f))
                     .WFixed(TitleWidth),
-                Whole(inFleet ? "in your fleet; Forget takes it out, on every machine" : $"Forget drops the {(grant.Paired ? "pairing" : "token")}: its rows turn watch-only, with Connect offered"),
+                Whole(inFleet ? "in your fleet; Forget takes it out, on every machine" : $"Forget drops the {(grant.Paired ? "pairing" : "token")}: the Fleet page then offers to pair with it, and nothing else shows it"),
                 Layout.Builder.HStack(
                         Forget is null ? Layout.Builder.Spacer().WStar() : Pill("Forget", $"settings:forget:{endpoint}", () => ForgetNode(endpoint)),
                         Layout.Builder.Spacer().WStar())

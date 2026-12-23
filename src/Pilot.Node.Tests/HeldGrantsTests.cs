@@ -297,7 +297,7 @@ public sealed class HeldGrantsTests : IDisposable
         using var client = await NodeTargets.ConnectAsync($"127.0.0.1:{portB}", null, Ct, _tokens);
         var refused = await client.SendAsync(Note("hi"), Ct);
         refused.Success.ShouldBeFalse();
-        refused.Error.ShouldBe("SE8 refused the held grant: Connect again");
+        refused.Error.ShouldBe("SE8 no longer lets this machine in: pair the two again");
         b.State.Snapshot().Notes.ShouldBeEmpty();
 
         // A node whose name nothing holds is sent no token, not SE7's.

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Tests.Sessions;
@@ -10,7 +11,7 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// The node on the LAN: anyone who reaches the port may watch, a command needs a grant this machine's person allows on
+/// The node on the LAN: whoever reaches the port is told which node it is, to see more and to command it takes a grant this machine's person allows on
 /// a card, and a granted command goes out under the grant's label. A client on loopback stands in for another machine:
 /// over TCP is over TCP, and the node tells the LAN from its socket by that alone.
 /// </summary>
@@ -66,20 +67,16 @@ public sealed class LanTests
     private static IEnumerable<IPAddress> LoopbackAddresses() => Socket.OSSupportsIPv6 ? [IPAddress.Loopback, IPAddress.IPv6Loopback] : [IPAddress.Loopback];
 
     [Fact]
-    public async Task AnyoneMayWatchButACommandNeedsAGrantAllowedOnACard()
+    public async Task WhatGoesOnThereAndACommandNeedAGrantAllowedOnACard()
     {
         var port = FreePort();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
         using var remote = NodeClient.Remote($"127.0.0.1:{port}");
 
-        // Watching is free: the node, and the stream's snapshot.
-        (await remote.GetNodeAsync(Ct)).MachinePrefix.ShouldBe(node.Options.Machine);
-        await using (var events = await remote.OpenEventsAsync(null, null, Ct))
-        {
-            (await events.ReadAsync(Ct)).ShouldBeOfType<SnapshotEvent>();
-        }
-
-        // A command is not, nor the grants, nor a hook.
+        // Which node it is, to ask it for a grant: nothing else is open, neither what goes on there, nor a command, nor the grants.
+        var open = await remote.GetNodeAsync(Ct);
+        (open.MachinePrefix, open.Unpaired).ShouldBe((node.Options.Machine, true));
+        await Should.ThrowAsync<NotPairedException>(async () => await remote.OpenEventsAsync(null, null, Ct));
         var refused = await remote.SendAsync(Note("from afar"), Ct);
         refused.Error.ShouldNotBeNull().ShouldContain("needs a grant");
         (await remote.GrantsAsync(Ct)).Error.ShouldBe("this route is for this machine only");
@@ -100,8 +97,12 @@ public sealed class LanTests
         (allowed.Outcome, allowed.Token).ShouldSatisfyAllConditions(t => t.Outcome.ShouldBe("accepted"), t => t.Token.ShouldNotBeNullOrEmpty());
         (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token.ShouldBeNull();
 
-        // With it, commands go through, under the grant's label: it passes for nobody here.
+        // With it, it sees the node.
         using var granted = NodeClient.Remote($"127.0.0.1:{port}", allowed.Token);
+        (await granted.GetNodeAsync(Ct)).Unpaired.ShouldBeNull();
+        await using var watching = await granted.OpenEventsAsync(null, null, Ct);
+        (await watching.ReadAsync(Ct)).ShouldBeOfType<SnapshotEvent>();
+        // And commands go through, under the grant's label: it passes for nobody here.
         (await granted.SendAsync(Note("from afar"), Ct)).Success.ShouldBeTrue();
         node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("se2-gui/tests");
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Land, Target = "flight/TIA1", Who = $"{node.Options.Machine.ToLowerInvariant()}-watchtower" }, Ct))
@@ -139,11 +140,19 @@ public sealed class LanTests
             .Error.ShouldBe("setup-repo is for this machine only");
         (await granted.GetSettingsAsync(Ct)).Error.ShouldBe("this route is for this machine only");
 
-        // Revoked, it watches again and commands nothing.
+        // Revoked, it sees and commands nothing: what it was watching ends too.
         var grant = (await node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem();
         grant.Label.ShouldBe("se2-gui");
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.RevokeGrant, Target = Verbs.NodeTarget, Args = [grant.Id], Who = "controller" }, Ct)).Success.ShouldBeTrue();
         (await granted.SendAsync(Note("again"), Ct)).Error.ShouldNotBeNull().ShouldContain("needs a grant");
+        await Should.ThrowAsync<WebSocketException>(async () =>
+        {
+            // What was said before it was taken back is still on its way.
+            while (await watching.ReadAsync(Ct) is not null)
+            {
+            }
+        });
+        await Should.ThrowAsync<NotPairedException>(async () => await granted.OpenEventsAsync(null, null, Ct));
     }
 
     [Fact]
@@ -189,7 +198,7 @@ public sealed class LanTests
     }
 
     [Fact]
-    public async Task TheCliWatchesANodeAndCommandsItWithTheGrantItHolds()
+    public async Task TheCliReadsANodeAndCommandsItWithTheGrantItHolds()
     {
         var port = FreePort();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
@@ -206,13 +215,15 @@ public sealed class LanTests
                 return (exit, output.ToString(), error.ToString());
             }
 
-            var status = await Pilot("status");
-            status.Exit.ShouldBe(0, $"stderr: {status.Error}stdout: {status.Output}");
+            var unread = await Pilot("status");
+            (unread.Exit, unread.Output, unread.Error.TrimEnd()).ShouldBe((3, "", $"pilot: this machine is not paired with the node at 127.0.0.1:{port}. To pair: pilot connect 127.0.0.1:{port}"));
             var refused = await Pilot("note", "hi");
             (refused.Output + refused.Error).ShouldContain("needs a grant");
 
             NodeTargets.Save($"127.0.0.1:{port}", await GrantTokenAsync(node, port, "se2-cli"), tokens);
 
+            var status = await Pilot("status");
+            status.Exit.ShouldBe(0, $"stderr: {status.Error}stdout: {status.Output}");
             var noted = await Pilot("note", "hi");
             noted.Exit.ShouldBe(0, $"stderr: {noted.Error}stdout: {noted.Output}");
             node.State.Snapshot().Notes.Single().Who.ShouldStartWith("se2-cli/");

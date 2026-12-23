@@ -60,7 +60,7 @@ public sealed class SshFleetTests
         HeldView.Known([token], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe([Vm1.Local, "10.0.0.5:47731"]);
         // Its own forward's port has another node's name on it now, and its entry says where it is.
         HeldView.Known([token with { Address = "" }], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe([Vm1.Local, "10.0.0.5:47731"]);
-        // With no forward to it any more it is one of the LAN's, and only watched.
+        // With no forward to it any more it is one of the LAN's, to pair with.
         HeldView.Known([token with { Address = "" }], lan).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731", "10.0.0.5:47731"]);
 
         var view = new HeldView([token]);
@@ -76,15 +76,13 @@ public sealed class SshFleetTests
         var old = new HeldGrant("SE2", "100.64.0.7:47731", "tok");
 
         HeldView.Known([], [], outOfUse: [old]).ShouldBe([("100.64.0.7:47731", null, "SE2")]);
-        // Heard on the LAN at another address, it is watched there.
+        // Heard on the LAN at another address, its row is there.
         HeldView.Known([], [new LanNode("10.0.0.4:47731", "SE2 DESKTOP-7", "SE2")], outOfUse: [old]).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731"]);
 
         var view = new HeldView([], [old]);
         view.Holds(old.Address, "SE2").ShouldBeFalse();
         view.TokenFor(old.Address, "SE2").ShouldBeNull();
         view.KeptOutOfUse(old.Address, null).ShouldBeTrue();
-        var row = FleetLine.From(old.Address, here: false, canCommand: false, null, Summary("se2", connected: false, heard: false), Live.At) with { KeptOutOfUse = true };
-        (row.ConnectWord, row.CanForget).ShouldBe(("Connect", true));
     }
 
     /// <summary>
@@ -96,21 +94,48 @@ public sealed class SshFleetTests
     {
         var old = new HeldGrant("SE2", "100.64.0.7:47731", "tok");
         var node = new FakeNode();
-        await using var watch = new FleetWatch(_ => new NodeFeed(node.Open, old.Address, TimeSpan.FromMilliseconds(20)));
-        watch.KnowHeld(new HeldView([], [old]));
-        watch.Know(HeldView.Known([], [], outOfUse: [old]));
+        await using var watch = new FleetWatch((endpoint, held) => held is null ? null : new NodeFeed(node.Open, endpoint, TimeSpan.FromMilliseconds(20)));
         var asked = new List<(string Where, string? Name)>();
-        FleetLine Row(bool commands) => watch.Screen("node.sock", Summary("laptop"), (where, name) =>
+        FleetLine Row(params HeldGrant[] paired)
         {
-            asked.Add((where, name));
-            return commands;
-        }, [], Live.At).Lines.Single(l => !l.Here);
+            var held = new HeldView(paired, paired.Length == 0 ? [old] : []);
+            watch.KnowHeld(held);
+            watch.Know(HeldView.Known(held.Entries, [], outOfUse: held.OutOfUse));
+            return watch.Screen("node.sock", Summary("laptop"), (where, name) =>
+            {
+                asked.Add((where, name));
+                return held.Holds(where, name);
+            }, held.Entries, Live.At).Lines.Single(l => !l.Here);
+        }
 
-        var kept = Row(commands: false);
+        var kept = Row();
 
-        (kept.Where, kept.KeptOutOfUse, kept.ConnectWord, kept.CanForget).ShouldBe((old.Address, true, "Connect", true));
+        (kept.Where, kept.Machine, kept.Unpaired, kept.KeptOutOfUse, kept.ConnectWord, kept.CanForget).ShouldBe((old.Address, "SE2", true, true, "Pair", true));
+        asked.ShouldBeEmpty("it is not paired, so there is nothing to ask");
+        var paired = Row(new HeldGrant("SE2", old.Address, PairedFleetTests.Pairing));
+        (paired.Unpaired, paired.KeptOutOfUse, paired.ConnectWord).ShouldBe((false, false, null));
         asked.ShouldBe([(old.Address, "SE2")]);
-        Row(commands: true).KeptOutOfUse.ShouldBeFalse("what is held for it now is what counts");
+
+        watch.Forget(old.Address);
+        watch.Screen("node.sock", Summary("laptop"), (_, _) => true, [], Live.At).Lines.ShouldHaveSingleItem();
+        Row().Unpaired.ShouldBeTrue();
+        watch.Forget(old.Address);
+        watch.Screen("node.sock", Summary("laptop"), (_, _) => true, [], Live.At).Lines.ShouldHaveSingleItem().Here.ShouldBeTrue("a row that is let go is gone at once");
+    }
+
+    /// <summary>A node over SSH that nothing is held for yet: a row that says how it is reached and how its tunnel is, and no more.</summary>
+    [Fact]
+    public async Task ANodeOverSshThatNothingIsHeldForIsARowToPairFrom()
+    {
+        await using var watch = new FleetWatch();
+        watch.KnowSsh([Vm1]);
+        watch.Know(HeldView.Known([], [], [Vm1]));
+        FleetLine Row(TunnelRow tunnel) => watch.Screen("node.sock", Summary("laptop") with { Node = Summary("laptop").Node.ShouldNotBeNull() with { Tunnels = [tunnel] } }, (_, _) => false, [], Live.At).Lines[^1];
+
+        var row = Row(Tunnel(TunnelStates.Up));
+
+        (row.Unpaired, row.Machine, row.WhereWords, row.State, row.ConnectWord, row.CanForget).ShouldBe((true, "VM1", "ssh " + LongTarget, "pair with it to see and command it", "Pair", false));
+        Row(Tunnel(TunnelStates.Down, "Permission denied (publickey)")).State.ShouldBe($"tunnel down since {Hhmm}: Permission denied (publickey)");
     }
 
     [Fact]

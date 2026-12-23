@@ -141,9 +141,9 @@ public sealed class FleetRoutingTests : IDisposable
 
         result.Ok.ShouldBeFalse();
         result.Error.ShouldBe("SE1 is in maintenance: it takes no new flights, and no node of the fleet takes it either: "
-            + "AA1: in maintenance; BB1: not willing (accept-fleet-flights is off); CC1: unreachable (connection refused); DD1 refused the held grant: Connect again; "
+            + "AA1: in maintenance; BB1: not willing (accept-fleet-flights is off); CC1: unreachable (connection refused); DD1 no longer lets this machine in: pair the two again; "
             + $"EE1: no grant; FF1: no checkout of {GitHub}. "
-            + $"Connect again to DD1; take AA1 out of maintenance; turn accept-fleet-flights on for BB1; try again once CC1 answers; clone {GitHub} on FF1.");
+            + $"Pair again with DD1; take AA1 out of maintenance; turn accept-fleet-flights on for BB1; try again once CC1 answers; clone {GitHub} on FF1.");
         foreach (var peer in _fleet.Peers.Cast<FakePeer>())
         {
             peer.Sent.ShouldBeEmpty();
@@ -159,7 +159,7 @@ public sealed class FleetRoutingTests : IDisposable
             (new FakePeer("AA1") { Maintenance = true, AcceptsFleetFlights = true }, "AA1: in maintenance"),
             (new FakePeer("BB1"), "BB1: not willing (accept-fleet-flights is off)"),
             (new FakePeer("CC1") { Unreachable = true }, "CC1: unreachable (connection refused)"),
-            (new FakePeer("DD1") { Granted = false }, "DD1 refused the held grant: Connect again"),
+            (new FakePeer("DD1") { Granted = false }, "DD1 no longer lets this machine in: pair the two again"),
             (new FakePeer("EE1") { HasToken = false }, "EE1: no grant"),
             (NoCheckout("FF1"), $"FF1: no checkout of {GitHub}"),
         };

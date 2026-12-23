@@ -544,11 +544,11 @@ public sealed class FollowUpCountTests : ReviewTestsBase
 
     // ---- One ring for the fleet (the follow-up rings were raised by every node, and a dismiss on one left the other's) ----
 
-    private sealed class OnePeerFleet(FlightRow[] flights, bool down = false) : IFleet
+    private sealed class OnePeerFleet(FlightRow[] flights, Exception? fails = null) : IFleet
     {
-        public IReadOnlyList<IFleetPeer> Peers() => [new Peer(flights, down)];
+        public IReadOnlyList<IFleetPeer> Peers() => [new Peer(flights, fails)];
 
-        private sealed class Peer(FlightRow[] flights, bool down) : IFleetPeer
+        private sealed class Peer(FlightRow[] flights, Exception? fails) : IFleetPeer
         {
             public string Name => "DE1";
 
@@ -560,7 +560,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
 
             public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
-            public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => down ? throw new IOException("peer is down") : Task.FromResult(new FleetLoad(null, flights));
+            public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => fails is null ? Task.FromResult(new FleetLoad(null, flights)) : throw fails;
 
             public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken) => throw new NotSupportedException();
         }
@@ -665,7 +665,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
     {
         var number = FollowUp(TimeSpan.FromDays(2));
         FlightOn(900, "SWP1");
-        var sweep = SweepOn("SE1", new OnePeerFleet([], down: true));
+        var sweep = SweepOn("SE1", new OnePeerFleet([], new IOException("peer is down")));
 
         await sweep.SweepAsync(Ct);
         OpenRings().ShouldBeEmpty();
@@ -683,6 +683,17 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         OpenRings().ShouldHaveSingleItem().Subject.ShouldBe($"follow-up:{Repo_}#{number}");
     }
 
+    [Fact]
+    public async Task APeerThatLetsThisMachineInNoMoreHoldsNoRing()
+    {
+        var number = FollowUp(TimeSpan.FromDays(2));
+        FlightOn(900, "SWP1");
+
+        await SweepOn("SE1", new OnePeerFleet([], new NotPairedException(NodeClient.RefusedHeldGrant("DE1")))).SweepAsync(Ct);
+
+        OpenRings().ShouldHaveSingleItem().Subject.ShouldBe($"follow-up:{Repo_}#{number}");
+    }
+
     /// <summary>
     /// The hold has a bound (#1248 N2.1): a granted peer that stays away (a laptop shut for the week) holds an issue's ring only until the issue is past
     /// RingAfter and PeerGrace; then it rings all the same, and a younger issue is still held.
@@ -693,7 +704,7 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         var old = FollowUp(TimeSpan.FromDays(5));
         var young = FollowUp(TimeSpan.FromDays(2));
         FlightOn(900, "SWP1");
-        var sweep = SweepOn("SE1", new OnePeerFleet([], down: true));
+        var sweep = SweepOn("SE1", new OnePeerFleet([], new IOException("peer is down")));
 
         await sweep.SweepAsync(Ct);
 

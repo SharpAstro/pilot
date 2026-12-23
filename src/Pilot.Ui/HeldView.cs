@@ -13,7 +13,7 @@ internal sealed class HeldView(IReadOnlyList<HeldGrant> entries, IReadOnlyList<H
 
     public IReadOnlyList<HeldGrant> Entries => entries;
 
-    /// <summary>The entries whose tokens are out of use: they hold nothing here (<see cref="Find"/>), and their nodes are only watched.</summary>
+    /// <summary>The entries whose tokens are out of use: they hold nothing here (<see cref="Find"/>), and their nodes are ones to pair with.</summary>
     public IReadOnlyList<HeldGrant> OutOfUse => outOfUse ?? [];
 
     /// <summary>Whether a token out of use is kept for the node at <paramref name="where"/> or called <paramref name="name"/>.</summary>
@@ -34,15 +34,15 @@ internal sealed class HeldView(IReadOnlyList<HeldGrant> entries, IReadOnlyList<H
         ?? entries.FirstOrDefault(e => e.Address.Length > 0 && Same(e.Address, where) && (name is null || e.Name is null));
 
     /// <summary>
-    /// The nodes to watch: every held entry at its hint, except one whose name the LAN announces at another address (that node moved, and is
+    /// The nodes to know: every held entry at its hint, except one whose name the LAN announces at another address (that node moved, and is
     /// watched where it is now) and one at whose address it announces another node, and every node heard on the LAN with its machine name.
     /// </summary>
     /// <remarks>
-    /// An <paramref name="ssh"/> entry (a node reached over an SSH forward, PIL672) is watched at its forward under its name, as a LAN node is,
-    /// without a grant. A held grant of the same name is not watched a second time at its hint: the forward wins, unless the LAN announces that node
+    /// An <paramref name="ssh"/> entry (a node reached over an SSH forward, PIL672) is known at its forward under its name, as a LAN node is,
+    /// without a grant. A held grant of the same name is not known a second time at its hint: the forward wins, unless the LAN announces that node
     /// now (the same order <c>HeldTokenFleet</c> uses), in which case the LAN's address is the one watched and the forward is left out. A node held by a token is
     /// watched where the token goes, at its forward, whatever the LAN announces: at the LAN's address it could not be commanded.
-    /// An entry whose token is <paramref name="outOfUse"/> is watched at its hint by the same rules, so that its node, which may be on no network this machine hears,
+    /// An entry whose token is <paramref name="outOfUse"/> is known at its hint by the same rules, so that its node, which may be on no network this machine hears,
     /// keeps a row to pair from.
     /// </remarks>
     internal static IEnumerable<(string Endpoint, string? Name, string? Machine)> Known(IReadOnlyList<HeldGrant> entries, IReadOnlyList<LanNode> lan, IReadOnlyList<SshNode>? ssh = null,

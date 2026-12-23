@@ -395,7 +395,7 @@ public sealed partial class NodeLan
     // Ends what the machine with that key may do here, and drops what is held for its node. True when there was any of the two.
     private async Task<bool> PutOutOfForceAsync(LanPeerKey peer, CancellationToken cancellationToken)
     {
-        var granted = _grants.TryFind(peer, out var grant) && await _grants.RevokeAsync(grant.Id, cancellationToken);
+        var granted = _grants.TryFind(peer, out var grant) && await EndGrantAsync(grant.Id, cancellationToken);
         return new HeldGrants(_heldFile).ForgetPeer(peer) || granted;
     }
 
