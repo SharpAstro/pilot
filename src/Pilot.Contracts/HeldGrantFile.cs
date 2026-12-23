@@ -15,6 +15,12 @@ public sealed record HeldGrant(string? Name, string Address, string Token)
     /// </summary>
     public string? Host { get; init; }
 
+    /// <summary>
+    /// A token's entry whose address was blanked because another node is at its SSH forward's port now: it is found by its name, and is still a token for over SSH.
+    /// Without this, an entry with no address is not known to be one, so its token is out of use.
+    /// </summary>
+    public bool Forwarded { get; init; }
+
     /// <summary>The name, else the address: how the entry is shown and forgotten.</summary>
     public string Key => Name ?? Address;
 
@@ -68,6 +74,15 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
         }
     }
 
+    /// <summary>The tokens that are out of use (see the class): never sent, their nodes only watched.</summary>
+    public IReadOnlyList<HeldGrant> ReadOutOfUse()
+    {
+        lock (Gate)
+        {
+            return ReadUnlocked().OutOfUse;
+        }
+    }
+
     /// <summary>Changes the entries under one lock: <paramref name="change"/> gets the list and edits it, and says whether it did; the file is written when it did.</summary>
     public void Update(Func<List<HeldGrant>, bool> change) => Update((entries, _) => change(entries));
 
@@ -111,12 +126,13 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
                 {
                     var address = property.Value.TryGetProperty("address", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() ?? "" : "";
                     var host = property.Value.TryGetProperty("host", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() : null;
-                    entry = new HeldGrant(property.Name, address.ToLowerInvariant(), text) { Host = host };
+                    var forwarded = property.Value.TryGetProperty("forwarded", out var f) && f.ValueKind == JsonValueKind.True;
+                    entry = new HeldGrant(property.Name, address.ToLowerInvariant(), text) { Host = host, Forwarded = forwarded };
                 }
                 if (entry is not null)
                 {
-                    // One without an address is a node's whose forward another one has now: its own is found by its name.
-                    (entry.Address.Length == 0 || entry.GoesTo(entry.Address) ? entries : outOfUse).Add(entry);
+                    var inUse = entry.Address.Length == 0 ? entry.Paired || entry.Forwarded : entry.GoesTo(entry.Address);
+                    (inUse ? entries : outOfUse).Add(entry);
                 }
             }
         }
@@ -169,6 +185,10 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
                     if (entry.Host is { } host)
                     {
                         writer.WriteString("host", host);
+                    }
+                    if (entry.Forwarded && entry.Address.Length == 0)
+                    {
+                        writer.WriteBoolean("forwarded", true);
                     }
                     writer.WriteEndObject();
                 }

@@ -154,7 +154,8 @@ public sealed class HeldGrantsTests : IDisposable
               "LE1": { "token": "{{PairedTestMachine.PairingWithSomebody()}}", "address": "192.168.1.30:47731" },
               "SE1": { "token": "sent-in-the-clear", "address": "192.168.1.20:47731" },
               "VM1": { "token": "over-ssh", "address": "127.0.0.1:50123" },
-              "VM2": { "token": "over-ssh-too", "address": "" },
+              "VM2": { "token": "over-ssh-too", "address": "", "forwarded": true },
+              "NA2": { "token": "blanked-from-the-network", "address": "" },
               "192.168.1.40:47731": "sent-in-the-clear-too",
               "127.0.0.1:50124": "over-ssh-as-well"
             }
@@ -164,6 +165,9 @@ public sealed class HeldGrantsTests : IDisposable
         held.Entries.Select(e => e.Key).ShouldBe(["LE1", "VM1", "VM2", "127.0.0.1:50124"]);
         held.TokenFor("192.168.1.20:47731").ShouldBeNull();
         held.ByName("SE1").ShouldBeNull();
+        // One an older pilot blanked is not known to have been over SSH.
+        held.ByName("NA2").ShouldBeNull();
+        held.OutOfUse.Select(e => e.Key).ShouldBe(["NA2", "SE1", "192.168.1.40:47731"], ignoreOrder: true);
 
         // Another write leaves it where it is, and brings it back into use neither when its address is another node's now.
         held.SavePaired("NA1", "192.168.1.20:47731", PairedTestMachine.PairingWithSomebody()).ShouldBeNull("what SE1 had is not NA1's");
@@ -187,6 +191,32 @@ public sealed class HeldGrantsTests : IDisposable
         held.SaveNamed("vm1", "127.0.0.1:50123", "over-ssh");
 
         held.Entries.ShouldHaveSingleItem().Token.ShouldBe("over-ssh");
+        File.ReadAllText(_tokens).ShouldNotContain("sent-in-the-clear");
+    }
+
+    [Fact]
+    public void ATokenWhoseForwardsPortAnotherNodeHasNowStaysInUse()
+    {
+        var held = NodeTargets.Held(_tokens);
+        held.SaveNamed("VM1", "127.0.0.1:50123", "over-ssh");
+
+        held.SaveNamed("VM2", "127.0.0.1:50123", "over-ssh-too");
+
+        // Read from the file afresh.
+        var moved = NodeTargets.Held(_tokens).ByName("VM1").ShouldNotBeNull();
+        (moved.Address, moved.Token).ShouldBe(("", "over-ssh"));
+    }
+
+    [Fact]
+    public void ForgetDropsATokenThatIsOutOfUse()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_tokens).ShouldNotBeNull());
+        File.WriteAllText(_tokens, """{ "SE1": { "token": "sent-in-the-clear", "address": "10.0.0.8:47731" } }""");
+        var held = NodeTargets.Held(_tokens);
+
+        held.Forget("se1").ShouldBeTrue();
+
+        held.OutOfUse.ShouldBeEmpty();
         File.ReadAllText(_tokens).ShouldNotContain("sent-in-the-clear");
     }
 

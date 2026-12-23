@@ -40,6 +40,9 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// <summary>Every entry held.</summary>
     public IReadOnlyList<HeldGrant> Entries => _file.Read();
 
+    /// <summary>The entries whose tokens are out of use (<see cref="HeldGrantFile"/>): the windows watch their nodes and offer to pair.</summary>
+    public IReadOnlyList<HeldGrant> OutOfUse => _file.ReadOutOfUse();
+
     /// <summary>The entry held under <paramref name="name"/> (compared without regard to case), or null.</summary>
     public HeldGrant? ByName(string name) => _file.Read().FirstOrDefault(e => Same(e.Name, name));
 
@@ -127,7 +130,9 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
         {
             if (Same(entries[i].Address, address))
             {
-                entries[i] = entries[i] with { Address = "" };
+                var other = entries[i];
+                // An old entry with no name is nothing without its address; a token at a forward is still its node's.
+                entries[i] = other with { Address = "", Forwarded = !other.Paired && NodeClient.IsLoopback(other.Address) };
             }
             // A host is one node's: the one paired last.
             if (Same(entries[i].Host, host))
@@ -139,13 +144,14 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
         return true;
     }
 
-    /// <summary>Drops the entry named or addressed <paramref name="key"/>; false when none was held.</summary>
+    /// <summary>Drops the entry named or addressed <paramref name="key"/>, in use or not; false when none was held.</summary>
     public bool Forget(string key)
     {
         var dropped = false;
-        _file.Update(entries =>
+        _file.Update((entries, outOfUse) =>
         {
-            dropped = entries.RemoveAll(e => Same(e.Name, key) || Same(e.Address, key)) > 0;
+            bool Matches(HeldGrant e) => Same(e.Name, key) || Same(e.Address, key);
+            dropped = entries.RemoveAll(Matches) + outOfUse.RemoveAll(Matches) > 0;
             return dropped;
         });
         return dropped;

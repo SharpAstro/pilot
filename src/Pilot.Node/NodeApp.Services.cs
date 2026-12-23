@@ -444,7 +444,7 @@ public static partial class NodeApp
     {
         builder.Services.AddSingleton<Autopilot>();
         builder.Services.AddSingleton<NodeCommands>();
-        builder.Services.AddSingleton<NodeLan>().AddSingleton<SealedLan>();
+        builder.Services.AddSingleton<NodeLan>().AddSingleton<SealedLan>().AddHostedService<GrantsAtStart>();
         if (options.Lan && options.LanAnnounce && !options.LanLoopbackOnly)
         {
             NetworkBinds.Check("the node's LAN discovery (UDP, every interface) with LanAnnounce on");
