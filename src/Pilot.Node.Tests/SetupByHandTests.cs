@@ -87,6 +87,35 @@ public sealed class SetupByHandTests : IDisposable
         checks[NodeSetup.MergeGuardKey].Fix.ShouldBe("Allow and install guard");
     }
 
+    [Theory]
+    [InlineData("gh version 2.108.0 (2026-12-16)\nhttps://github.com/cli/cli/releases/tag/v2.108.0", true)]
+    [InlineData("gh version 2.99.0 (2026-09-01)", true)]
+    [InlineData("gh version 2.97.0 (2026-07-31)", false)]
+    public async Task AGhTooOldToAttachPicturesIsSaidWithAButtonThatUpdatesIt(string says, bool recent)
+    {
+        Directory.CreateDirectory(_root);
+        var windows = new List<string>();
+        var setup = new NodeSetup(new NodeOptions("sock", _root, HooksPort: 47999), @"C:\bin\pilot-node.exe", _root)
+        {
+            SettingsFile = Path.Combine(_root, "settings.json"),
+            Run = (_, args, _) => args[0] == "--version" ? (0, says) : (1, ""),
+            OpenShell = (_, command) => { windows.Add(command); return true; },
+            CanPrompt = () => true,
+            UpdatesWithWinget = true,
+        };
+
+        var check = setup.Checks().Single(c => c.Key == NodeSetup.GhVersionKey);
+
+        check.Ok.ShouldBe(recent);
+        check.Fix.ShouldBe(recent ? null : "Update (opens a window)");
+        if (!recent)
+        {
+            check.Line.ShouldStartWith("gh 2.97.0 is older than 2.99.0");
+            (await setup.FixAsync(NodeSetup.GhVersionKey, TestContext.Current.CancellationToken)).ShouldBeNull();
+            windows.ShouldBe(["winget upgrade --id GitHub.cli"]);
+        }
+    }
+
     [Fact]
     public async Task TheFixAllowsThisNodesUrlInstallsWhatIsMissingAndItsButtonSaysWhich()
     {
