@@ -27,6 +27,18 @@ public sealed class HandPrUntouchedTests : PrFixTestsBase
     }
 
     [Fact]
+    public async Task AChangesRoundWithNoBlockingFindingSaysNothingAboutWhatThePushTouched()
+    {
+        await Review("acme/widget#7", "changes", "README.md:1 Not blocking. first nit");
+
+        await Round(FixerPushes("elsewhere", "other.txt"), "changes", "README.md:1 second problem");
+
+        Row.Rounds.ShouldNotBeNull().Last().FixUntouched.ShouldBeNull();
+        OpenCapped().ShouldBeEmpty();
+        Fixers.Length.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task APushTouchingANamedFileStartsTheNextFixerWithNoCard()
     {
         await Review("acme/widget#7", "changes", "README.md:1 first problem");

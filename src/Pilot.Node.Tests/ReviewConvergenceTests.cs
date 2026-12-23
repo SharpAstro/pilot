@@ -40,6 +40,28 @@ public sealed class ReviewConvergenceTests
         hold.Detail.ShouldContain("R1.1");
     }
 
+    private static ReviewRound WithNote(int n, params (string Id, string Answer)[] answers) =>
+        Round(n, answers: answers) with { Findings = $"## Blocking\n- a finding of round {n}\n\n## Not blocking\n- a note of round {n}" };
+
+    [Fact]
+    public void ANotBlockingPointThatComesBackIsNotHeld()
+    {
+        ReviewRound[] rounds = [WithNote(1), Round(2, answers: [("R1.1", "addressed"), ("R1.2", "addressed")]),
+            Round(3, answers: [("R1.1", "addressed"), ("R1.2", "not addressed"), ("R2.1", "addressed")])];
+
+        ReviewConvergence.Decide(rounds, null, null).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ANotBlockingNoteThatKeepsChangingItsAnswerIsHeldOnlyByTheEightRoundGuard()
+    {
+        ReviewRound[] rounds = [WithNote(1), .. Enumerable.Range(2, ReviewConvergence.RunawayRounds - 1)
+            .Select(n => Round(n, answers: [("R1.2", n % 2 == 0 ? "addressed" : "not addressed"), .. Enumerable.Range(1, n - 1).Select(r => ($"R{r}.1", "addressed"))]))];
+
+        ReviewConvergence.Decide(rounds[..^1], null, null).ShouldBeNull();
+        ReviewConvergence.Decide(rounds, null, null).ShouldNotBeNull().Kind.ShouldBe(ReviewConvergence.HoldKind.Runaway);
+    }
+
     [Fact]
     public void ABlockingPointStillNotAddressedAfterTwoFixRoundsIsStuck()
     {

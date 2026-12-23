@@ -166,7 +166,7 @@ public static partial class Briefs
             text.AppendLine("A question is answered, not made. It ends \"not work\" with the answer when the code or its thread answers it; otherwise your PR comment says it is left for the author.");
             text.AppendLine("Make no change on a question's own words, however it is phrased.");
         }
-        var questions = review.Findings.Where(f => f.Body.StartsWith(PrReviews.DesignPrefix, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var questions = review.Findings.Where(f => ReviewPoints.AfterNotBlocking(f.Body).StartsWith(PrReviews.DesignPrefix, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (questions.Length > 0 && review.DesignAnswer is { Length: > 0 } answer)
         {
             text.AppendLine();

@@ -466,7 +466,8 @@ public sealed partial class PrReviews
     }
 
     /// <summary>
-    /// Releases an open pr-fix-capped card the old flat cap of 3 raised on a PR the rule of #1371 does not hold (pilot #1936): a row with no
+    /// Releases an open pr-fix-capped card on a PR the rule of #1371 does not hold, whether the old flat cap of 3 raised it (pilot #1936) or
+    /// the rule has since stopped holding it (pilot #2112): a row with no
     /// fixer that <see cref="FixHold"/> lets go on. The card closes with the reason and the fixer starts, once per card. A row the rule holds
     /// keeps its card. The #1734 give-back in TendFixerAsync stays: with no count, a round given back matters only to an unused allowance.
     /// </summary>
@@ -488,7 +489,7 @@ public sealed partial class PrReviews
                 continue;
             }
             state.PutPrReview(row with { Raised = [.. row.Raised.Where(k => k != FixCappedKind)] });
-            state.CloseCardsAbout(subject, "the rule of #1371 now covers hand PRs (a fix loop is held when it stops converging, not after 3 rounds), and its points still converge, so the fixer goes on", FixCappedKind);
+            state.CloseCardsAbout(subject, "the rule of #1371 does not hold this loop: its points still converge, so the fixer goes on", FixCappedKind);
             await FixAfterPostAsync(PrRef.Of(row.Repo, row.Number), cancellationToken);
         }
     }

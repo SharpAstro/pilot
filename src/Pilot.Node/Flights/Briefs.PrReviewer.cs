@@ -78,6 +78,8 @@ public static partial class Briefs
         text.AppendLine("- `approve`: it is right as it is (questions and nits may still go with it).");
         text.AppendLine("- `changes`: a finding you can prove must be fixed before it merges.");
         text.AppendLine("- `comment`: neither: questions, or findings that should not hold it up.");
+        text.AppendLine($"Start a finding that need not be fixed before the merge with `{ReviewPoints.NotBlockingPrefix}`. It keeps its number, is answered in the next review,");
+        text.AppendLine("and does not hold the fix loop.");
         text.AppendLine($"With `changes`, add `{Verbs.AuthorFixingFlag} \"<what they said>\"` when the PR's author has said, in the PR's discussion or to you, that they are making");
         text.AppendLine("the changes at this head: no session is then started to make them. Never on a guess, such as from a branch or a worktree you see.");
         text.AppendLine("A `changes` verdict on the owner's PR starts a session that makes the changes. Start a finding with `design:` when it is");
