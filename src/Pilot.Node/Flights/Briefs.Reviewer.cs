@@ -248,7 +248,7 @@ public static partial class Briefs
         text.AppendLine($"Then the new findings. A fault in the lines changed since `{again.Last.Head}` blocks as always. A new finding in text the fix round");
         text.AppendLine($"did not touch blocks only when it must: start it with `{ReviewPoints.MustBlockMarker} <kind>`, the kind being one of");
         text.AppendLine($"{string.Join(", ", ReviewPoints.MustBlockKinds)}. Any other finding in untouched text is a note: start it with `{ReviewPoints.NotBlockingPrefix}`.");
-        text.AppendLine("Leave the prefix off a finding in untouched text only when it needs a design or a plan of its own: then give `changes`, and the node takes");
-        text.AppendLine("the round as a pass and puts the point on the PR as a comment (no issue is filed for a PR no flight owns).");
+        text.AppendLine("A finding that needs a design or a plan of its own takes the prefix too, unless it must block: the node takes no round of a PR");
+        text.AppendLine("as a pass for one, and a finding without the prefix under `changes` is the fixer's to make. A choice for the author starts `design:` (below).");
     }
 }

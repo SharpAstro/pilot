@@ -39,7 +39,7 @@ public sealed record DesignQuestion(PrFinding Finding, string Question, IReadOnl
     /// <summary>Reads a finding whose body starts with <c>design:</c>; null when it does not.</summary>
     public static DesignQuestion? Parse(PrFinding finding)
     {
-        var body = finding.Body.Trim();
+        var body = ReviewPoints.AfterNotBlocking(finding.Body).Trim();
         if (!body.StartsWith(PrReviews.DesignPrefix, StringComparison.OrdinalIgnoreCase))
         {
             return null;

@@ -75,6 +75,20 @@ public class ReviewPointsTests
     [InlineData("Not blocking. must-block: data loss")]
     public void AFindingThatOnlyMentionsNotBlockingOrMustBlockIsBlocking(string text) => ReviewPoints.SaysNotBlocking(text).ShouldBeFalse();
 
+    [Theory]
+    [InlineData("Not blocking: question: is this meant?")]
+    [InlineData("**Not blocking:** question: is this meant?")]
+    [InlineData("src/A.cs:4 Not blocking (nit): question: is this meant?")]
+    public void AQuestionThatAlsoSaysItIsNotBlockingIsStillAQuestion(string text) => ReviewPoints.IsQuestion(text).ShouldBeTrue();
+
+    [Fact]
+    public void ADesignFindingThatAlsoSaysItIsNotBlockingIsStillADesignQuestion()
+    {
+        const string body = "Not blocking: design: which? Option*: a => x Option: b => y";
+        ReviewPoints.AfterNotBlocking(body).ShouldStartWith(PrReviews.DesignPrefix);
+        ReviewPoints.IsDesignQuestion(new ReviewPoints.Point("R1.1", 1, 1, false, "src/A.cs:4 " + body)).ShouldBeTrue();
+    }
+
     [Fact]
     public void EachAnswerKindIsRead()
     {

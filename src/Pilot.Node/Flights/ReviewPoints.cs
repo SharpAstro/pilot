@@ -217,14 +217,23 @@ public static partial class ReviewPoints
     [GeneratedRegex(@"^(?:[`*_]*\S+:\d+[`*_:]*\s+)?[*_`\s]*(?:not[ -]|non[ -])blocking(?=\s*$|[.,:;!?)\]*_]|\s*[(\u2013\u2014-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NotBlockingText();
 
+    /// <summary>
+    /// A finding's text without the <see cref="NotBlockingPrefix"/> words at its start, a <c>path:line</c> before them kept. What reads a
+    /// <c>question:</c> or <c>design:</c> prefix reads this, so a finding that carries both is still the question or the design question it says it is.
+    /// </summary>
+    public static string AfterNotBlocking(string text) => LeadingNotBlocking().Replace(text.TrimStart('-', ' '), "${at}");
+
+    [GeneratedRegex(@"^(?<at>(?:[`*_]*\S+:\d+[`*_:]*\s+)?)[*_`\s]*(?:not|non)[ -]blocking(?:\s*\([^)]*\))?[.,:;!?\]*_`\s\u2013\u2014-]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex LeadingNotBlocking();
+
     /// <summary>Whether a finding's text is a question: <c>question:</c> at its start or after a <c>path:line</c>, any case.</summary>
-    public static bool IsQuestion(string? text) => text is not null && QuestionText().IsMatch(text.TrimStart('-', '*', ' '));
+    public static bool IsQuestion(string? text) => text is not null && QuestionText().IsMatch(AfterNotBlocking(text).TrimStart('-', '*', ' '));
 
     [GeneratedRegex(@"^(?:[`*]*\S+:\d+[`*:]*\s+)?question:", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex QuestionText();
 
     /// <summary>Whether a point is a question of design (a finding whose body starts <c>design:</c>), as the first read of a PR asks them (pilot #1855).</summary>
-    public static bool IsDesignQuestion(Point point) => DesignQuestionText().IsMatch(point.Text);
+    public static bool IsDesignQuestion(Point point) => DesignQuestionText().IsMatch(AfterNotBlocking(point.Text));
 
     [GeneratedRegex(@"^(?:\S+:\d+:?\s+)?design:", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DesignQuestionText();
