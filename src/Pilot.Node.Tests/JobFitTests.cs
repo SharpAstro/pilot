@@ -82,6 +82,18 @@ public sealed class JobFitTests
         verdict.Why.ShouldNotBeNull().ShouldStartWith("no CPU history yet, needs the floor of ~8.0 GB");
     }
 
+    [Theory]
+    [InlineData(1.6, 6.0, 4.6, 1.6)]    // measured: what it used lately, below the history
+    [InlineData(9.0, 6.0, 2.0, 9.0)]    // and above it
+    [InlineData(null, 6.0, 4.6, 6.0)]   // not measured: the history
+    [InlineData(null, 6.0, 7.0, 7.0)]   // or the average when that is more
+    [InlineData(null, null, 3.0, 3.0)]  // no history: the average
+    [InlineData(null, null, null, 0.0)]
+    public void ARunningJobIsBookedAtWhatItUsedLatelyOnceThatIsMeasured(double? recent, double? history, double? average, double booked)
+    {
+        JobFit.BookedCores(recent, history, average).ShouldBe(booked);
+    }
+
     [Fact]
     public void WhatCannotBeReadHoldsNothingBack()
     {

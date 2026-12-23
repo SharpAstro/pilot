@@ -37,6 +37,15 @@ public static class JobFit
     }
 
     /// <summary>
+    /// The cores a running job is booked at (PIL2114). What it used lately (<see cref="JobCpuMeter.CoresRecent"/>) once that is measured,
+    /// also when it is above the history. Until then the higher of its kind's history and its average so far, and with no history the average.
+    /// </summary>
+    /// <param name="recent">The cores it used lately; null while not measured well enough.</param>
+    /// <param name="history">The cores its kind's past runs say; null for a kind with no history and for a kept job.</param>
+    /// <param name="average">Its average cores so far; null before two readings.</param>
+    public static double BookedCores(double? recent, double? history, double? average) => recent ?? Math.Max(history ?? 0, average ?? 0);
+
+    /// <summary>
     /// Judges <paramref name="need"/> against the machine. A null <paramref name="freeMemory"/> or <paramref name="machineCores"/> (not read)
     /// is not guessed: that resource holds nothing back.
     /// </summary>
