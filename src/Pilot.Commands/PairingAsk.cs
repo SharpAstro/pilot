@@ -20,6 +20,12 @@ internal sealed class PairingAsk(string endpoint, string name, HeldGrants held, 
 
     private static Result Not(string why) => new(false, why);
 
+    /// <summary>
+    /// Where the codes this machine shows when it asks are counted, in the data folder <paramref name="grants"/> is in. Each <c>pilot connect</c> is a process
+    /// of its own, so a count kept in memory would start over with each. The node, which is asked, keeps a count of its own.
+    /// </summary>
+    internal static string CodesFileBeside(string grants) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(grants)) ?? "", "pairing-codes.txt");
+
     /// <summary>Asks as <paramref name="label"/>, and waits for both people's answers.</summary>
     /// <param name="asked">Told the code once the node's card shows it.</param>
     public async Task<Result> RunAsync(string label, Func<string, Task> asked, CancellationToken cancellationToken)
@@ -45,15 +51,19 @@ internal sealed class PairingAsk(string endpoint, string name, HeldGrants held, 
                 return Not($"refused: {offered.Error ?? $"{name} did not start a pairing"}");
             }
             id = ticket.Id;
-            var asker = new LanPairingAsker(own, new LanPairingLimit(clock));
-            if (!asker.TryShowKey(commitment, out var key, out var why))
+            var asker = new LanPairingAsker(own, new LanPairingLimit(clock, CodesFileBeside(held.FilePath)));
+            byte[]? key;
+            LanRefusal why;
+            try
             {
-                return Not(Words(why));
+                if (!asker.TryShowKey(commitment, out key, out why))
+                {
+                    return Not(Words(why));
+                }
             }
-            // Counted across this machine's programs, before anything of the key has gone out.
-            if (!PairingCodes.TryTake(PairingCodes.FileBeside(held.FilePath), clock))
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                return Not(Words(LanRefusal.TooOften));
+                return Not($"this machine could not count the code it would show, so it showed none: {ex.Message}");
             }
             var shown = await plain.ShowPairingKeyAsync(id, key, cancellationToken);
             if (shown is not { Success: true, Response.Reveal: { } reveal })
