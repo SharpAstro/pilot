@@ -423,4 +423,25 @@ public sealed class HandPrConflictFixTests : PrFixTestsBase
 
         Fixers.ShouldHaveSingleItem();
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AConflictFixersNoChangeNeededCountsThePointsItsBriefListed(bool noChange)
+    {
+        OwnBranch(sameLine: true);
+        (await Run(Verbs.ReviewPr, Pr7, "controller")).Error.ShouldBeNull();
+        (await Run(Verbs.PrVerdict, Pr7, Row.Reviewer, "approve", "Fine.\n\n## Not blocking\n- the title could be shorter in README.md:2\n")).Error.ShouldBeNull();
+        await _reviews.SweepAsync(Ct);
+        Fixers.ShouldHaveSingleItem().Brief.ShouldContain("the title could be shorter");
+        Row.FixingConflict.ShouldBe(true);
+
+        (await Run(Verbs.EndFix, Pr7, Row.Fixer.ShouldNotBeNull(), noChange ? [Verbs.NoChangeFlag, "right as it is"] : ["right as it is"])).Error.ShouldBeNull();
+        _state.PutSession(FixerSession(SessionState.Ended) with { LastResponseAt = _clock.GetUtcNow() });
+        await _reviews.SweepAsync(Ct);
+
+        (Row.FollowUpPoints ?? []).Length.ShouldBe(noChange ? 1 : 0);
+        var detail = _state.Cards().Where(c => c.Kind == PrReviews.FixEndedOnPurposeKind).ShouldHaveSingleItem().Detail.ShouldNotBeNull();
+        detail.Contains("points not made", StringComparison.Ordinal).ShouldBe(!noChange);
+    }
 }

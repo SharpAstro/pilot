@@ -281,4 +281,84 @@ public sealed class SupersededFixerWorkTests : PrFixTestsBase
 
         PrOrigins.Git(WidgetClone, "rev-parse", "refs/heads/feature/seven").ShouldBe(commit);
     }
+
+    /// <summary>
+    /// A fixer that pushed, was saved for a reboot and started again on its own push commits once more and ends on purpose with these arguments. Returns
+    /// the pushed head.
+    /// </summary>
+    private async Task<string> ResumedOnItsPushThenSaysEndAsync(params string[] args)
+    {
+        RealGit();
+        _github.Login = "ada";
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        var pushed = FixerPushes("half of the fix");
+        PrOrigins.Git(FixWorktree, "push", "-q", "origin", "HEAD:refs/heads/feature/seven");
+        await _reviews.RebootSavedAsync(FixerSession(SessionState.Working), "fixer.md", Ct);
+        await _reviews.SweepAsync(Ct);
+        Fixers.Length.ShouldBe(2);
+        Row.FixResumedHead.ShouldBe(pushed);
+        File.WriteAllText(Path.Combine(FixWorktree, "fixed.txt"), "fixed\n");
+        PrOrigins.Git(FixWorktree, "add", ".");
+        PrOrigins.Git(FixWorktree, "-c", "user.name=fixer", "-c", "user.email=fixer@example.com", "commit", "-q", "-m", Superseded);
+        (await Run(Verbs.EndFix, "acme/widget#7", Row.Fixer.ShouldNotBeNull(), args)).Error.ShouldBeNull();
+        return pushed;
+    }
+
+    private async Task PassedAndGreenAsync()
+    {
+        await GiveVerdict(Row, "acme/widget#7", "approve", []);
+        GreenAndQueueing(Row.Head);
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Category", "Slow")] // real git: the patch, the kept folder and origin's branch
+    public async Task AFixerResumedOnItsOwnPushEndsOnPurposeAndNothingMoreIsPushed(bool superseded)
+    {
+        var pushed = await ResumedOnItsPushThenSaysEndAsync(superseded ? [Verbs.SupersededFlag, Reason] : [Reason]);
+
+        // Still in its turn: the push of before the reboot does not void what it said.
+        _state.PutSession(FixerSession(SessionState.Working));
+        await _reviews.SweepAsync(Ct);
+        Row.Fixer.ShouldNotBeNull();
+        Row.FixStatedEnd.ShouldNotBeNull().Head.ShouldBe(pushed);
+
+        _state.PutSession(FixerSession(SessionState.Ended) with { LastResponseAt = _clock.GetUtcNow() });
+        await _reviews.SweepAsync(Ct);
+
+        Handled().Detail.ShouldNotBeNull().ShouldContain(Reason);
+        (Row.Fixer, Row.State, Row.Head).ShouldBe((null, PrReviewState.Reviewing, pushed), "what it pushed before the reboot is reviewed");
+        Directory.Exists(FixWorktree).ShouldBe(!superseded);
+        if (superseded)
+        {
+            var patch = File.ReadAllText(Patch());
+            patch.ShouldContain("fixed.txt");
+            patch.ShouldNotContain("README.md", customMessage: "what is on the PR already is not in the patch");
+        }
+
+        await PassedAndGreenAsync();
+
+        NothingPublished(pushed);
+        Fixers.Length.ShouldBe(2);
+        _github.Merged.Count.ShouldBe(superseded ? 1 : 0);
+        _state.Cards(openOnly: true).Count(c => c.Kind == PrReviews.FixerWorkHeldKind).ShouldBe(superseded ? 0 : 1);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // real git: the folder a second reboot left and origin's branch
+    public async Task ASecondRebootAfterTheStatementReviewsThePushAndStartsNoFixer()
+    {
+        var pushed = await ResumedOnItsPushThenSaysEndAsync(Verbs.SupersededFlag, Reason);
+
+        await _reviews.RebootSavedAsync(FixerSession(SessionState.Working), "fixer.md", Ct);
+        await _reviews.SweepAsync(Ct);
+
+        (Row.Fixer, Row.State, Row.Head).ShouldBe((null, PrReviewState.Reviewing, pushed));
+        await PassedAndGreenAsync();
+        NothingPublished(pushed);
+        Fixers.Length.ShouldBe(2);
+    }
 }

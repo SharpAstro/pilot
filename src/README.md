@@ -828,7 +828,8 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   current fixer: the node ends it once its turn is over, raises no `pr-fix-ended` card, starts no fixer by itself at that
   head and leaves one Handled `pr-fix-ended-on-purpose` line with the reason. A person's own press still starts one and a
   new head is reviewed as usual; if the author pushes first it is ended without a head-moved card, and if the fixer itself
-  pushes after saying so the statement is void (a branch reset backwards is someone else's move). On a passed review
+  pushes after saying so the statement is void (a branch reset backwards is someone else's move).
+  A fixer started again after a reboot on what it had pushed is judged against that pushed head, which is reviewed once it ends. On a passed review
   the points it left keep holding the merge, unless the fixer says with `--no-change-needed` that they need no change.
   A person's press that is refused leaves the statement and a claim as they were. Commits it left stay in its worktree (`pilot review push-fix` pushes them).
   With `--superseded` nothing it made reaches the PR or a follow-up PR by any path of the node: its commits and files are

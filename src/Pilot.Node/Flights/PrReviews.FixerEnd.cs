@@ -32,16 +32,19 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"{pr}'s design answer asks for no change, so the PR is its owner's to close: say so in your PR comment and end your turn, and the node raises the card");
         }
-        var stated = new FixerStatedEnd { Job = review.FixerJob ?? fixer, Head = review.Head, Reason = reason, Superseded = superseded, NoChange = noChange, At = time.GetUtcNow() };
+        var stated = new FixerStatedEnd { Job = review.FixerJob ?? fixer, Head = FixerHead(review), Reason = reason, Superseded = superseded, NoChange = noChange, At = time.GetUtcNow() };
         // The superseded record is kept from this moment: something else may end the fixer, or forget the statement, before the sweep looks.
         state.PutPrReview(review with { FixStatedEnd = stated, FixSuperseded = superseded ? stated : review.FixSuperseded });
         return $"recorded: {fixer} ends its round on {pr} on purpose; end your turn now, and the node ends this session";
     }
 
+    /// <summary>The head the row's fixer is on: the reviewed one, or the later one a fixer saved for a reboot had pushed and was started again on.</summary>
+    private static string FixerHead(PrReviewRow review) => review.FixResumedHead ?? review.Head;
+
     /// <summary>Why no fixer starts by itself at this review's head: its fixer ended on purpose there. Null when none did, or for another head.</summary>
     internal static string? WhyStatedEnd(PrReviewRow review) =>
-        review.FixStatedEnd is { } stated && string.Equals(stated.Head, review.Head, StringComparison.OrdinalIgnoreCase)
-            ? $"its fixer ended its round on purpose at {CommitRefs.Short(review.Head)}: {LegCommander.OneLine(stated.Reason ?? "no reason kept")}"
+        review.FixStatedEnd is { } stated && string.Equals(stated.Head, FixerHead(review), StringComparison.OrdinalIgnoreCase)
+            ? $"its fixer ended its round on purpose at {CommitRefs.Short(FixerHead(review))}: {LegCommander.OneLine(stated.Reason ?? "no reason kept")}"
             : null;
 
     /// <summary>
@@ -69,7 +72,7 @@ public sealed partial class PrReviews
         string? patch = null;
         string? baseCommit = null;
         string? why = null;
-        var (work, unread) = await ReadWorkPastAsync(tree, review.Head, cancellationToken);
+        var (work, unread) = await ReadWorkPastAsync(tree, FixerHead(review), cancellationToken);
         try
         {
             if (unread is not null)
@@ -80,7 +83,7 @@ public sealed partial class PrReviews
             {
                 if (work is { } held)
                 {
-                    (patch, baseCommit) = await SaveWorkPatchAsync(pr, tree, review.Head, held, own, cancellationToken);
+                    (patch, baseCommit) = await SaveWorkPatchAsync(pr, tree, FixerHead(review), held, own, cancellationToken);
                 }
                 if (own)
                 {
@@ -187,13 +190,15 @@ public sealed partial class PrReviews
         {
             return (false, review);
         }
-        var moved = read.Head.Length > 0 && !string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase);
+        // Judged against the head this fixer is on: one started again after a reboot is on what the fixer before it pushed, which is no push of its own.
+        var at = FixerHead(review);
+        var moved = read.Head.Length > 0 && !string.Equals(read.Head, at, StringComparison.OrdinalIgnoreCase);
         if (moved)
         {
             // Its own push moves the head forward to a commit its folder has; a branch reset backwards is someone else's doing.
             var theirs = review.FixWorktree is { } tree && Planes.IsCheckout(tree)
                 && (!(await git.RunAsync(["merge-base", "--is-ancestor", read.Head, "HEAD"], tree, cancellationToken)).Ok
-                    || !(await git.RunAsync(["merge-base", "--is-ancestor", review.Head, read.Head], tree, cancellationToken)).Ok);
+                    || !(await git.RunAsync(["merge-base", "--is-ancestor", at, read.Head], tree, cancellationToken)).Ok);
             if (!theirs)
             {
                 // Its own push: it did push something, so the statement says nothing and the push is reviewed.
@@ -223,10 +228,13 @@ public sealed partial class PrReviews
         var subject = Verbs.PrTarget(review.Repo, review.Number);
         var fixer = review.Fixer ?? stated.Job ?? "the fixer";
         var superseded = stated.Superseded == true;
-        var head = read.Head.Length > 0 ? read.Head : review.Head;
+        var at = FixerHead(review);
+        var head = read.Head.Length > 0 ? read.Head : at;
+        // Started again after a reboot on a head no review has read: that head is reviewed once this fixer is ended, as after any round that pushed.
+        var unreviewed = !moved && !string.Equals(at, review.Head, StringComparison.OrdinalIgnoreCase);
         var tree = review.FixWorktree;
         var own = review.FixWorktreeBorrowed != true;
-        var (work, unread) = tree is null ? (null, null) : await ReadWorkPastAsync(tree, moved ? head : review.Head, cancellationToken);
+        var (work, unread) = tree is null ? (null, null) : await ReadWorkPastAsync(tree, head, cancellationToken);
 
         // Kept for the next fixer's brief; a superseded one also keeps the next fixer off the local branch that holds those commits.
         if (Of(pr) is { } said)
@@ -242,24 +250,29 @@ public sealed partial class PrReviews
         }
 
         // A passing review's points are acted on only when the fixer says no change is needed for them: otherwise they keep holding the merge, which is
-        // the owner's to settle. A conflict fixer never had them.
+        // the owner's to settle. A conflict fixer's brief lists them too.
         var points = string.Equals(review.Verdict, "changes", StringComparison.OrdinalIgnoreCase) ? []
             : ReviewFollowUp.ToMake(review).Select(i => i.Key).ToArray();
-        var tried = stated.NoChange == true && review.FixingConflict != true ? points : [];
+        var tried = stated.NoChange == true ? points : [];
         if (tried.Length > 0 && Of(pr) is { } row)
         {
             state.PutPrReview(row with { FollowUpPoints = [.. row.FollowUpPoints ?? [], .. tried] });
         }
 
+        // Read before the worktree goes, as for a round that ends with its push.
+        var untouched = unreviewed ? await FixPushUntouchedAsync(review, tree, head, cancellationToken) : null;
         // With the head given, a folder holding work past it is kept; superseded work was cleared above, or is kept by the row's mark.
         var ending = superseded && notCleared is null && own ? review with { FixWorktree = null } : review;
         if (!await EndFixerAsync(ending, cancellationToken, superseded ? null : head))
         {
             return;
         }
-        await RelabelAfterFixerAsync(pr, cancellationToken);
+        if (!unreviewed)
+        {
+            await RelabelAfterFixerAsync(pr, cancellationToken);
+        }
 
-        if (review.FixingConflict == true && Of(pr) is { } waiting)
+        if (review.FixingConflict == true && !unreviewed && Of(pr) is { } waiting)
         {
             // The wait carries the reason; its card rings only after the usual hours.
             BeginWait(waiting, PushTakingIn(read.Base), $"its conflict fixer {fixer} ended on purpose ({LegCommander.OneLine(stated.Reason ?? "")}), so it conflicts with {read.Base}");
@@ -274,11 +287,16 @@ public sealed partial class PrReviews
             : patch is not null ? $"Its superseded work ({work?.Line}) is saved as the patch {patch}, and {(own ? "the worktree is removed" : $"the borrowed worktree {tree} is left in place")}."
             : !own && work is not null ? $"Its worktree {tree} is borrowed and left as it is: {work.Line}."
             : "It left nothing uncommitted or unpushed.";
-        var heldPoints = tried.Length == 0 && points.Length > 0 && !moved
+        var heldPoints = tried.Length == 0 && points.Length > 0 && !moved && !unreviewed
             ? $"\nThe review left points not made ({string.Join(", ", points)}), so the node does not merge the PR: {review.Repo}#{review.Number} waits for its author to push, or `pilot review fix {review.Repo}#{review.Number}` has them made."
             : "";
-        var movedWords = moved ? $" The head moved to {CommitRefs.Short(head)} under it, so it was ended at once; the new head is reviewed as usual." : "";
+        var movedWords = moved ? $" The head moved to {CommitRefs.Short(head)} under it, so it was ended at once; the new head is reviewed as usual."
+            : unreviewed ? $" {CommitRefs.Short(at)} was pushed before a reboot and is reviewed now." : "";
         state.RaiseCard(CardBin.Handled, FixEndedOnPurposeKind, subject, $"{pr}: {fixer} ended its round on purpose",
-            $"Reason: {stated.Reason}{(superseded ? " (superseded)" : "")}\nNo fixer starts by itself at {CommitRefs.Short(review.Head)}.{movedWords}\n{rest}{heldPoints}", link: review.Url);
+            $"Reason: {stated.Reason}{(superseded ? " (superseded)" : "")}\nNo fixer starts by itself at {CommitRefs.Short(at)}.{movedWords}\n{rest}{heldPoints}", link: review.Url);
+        if (unreviewed)
+        {
+            await ReviewFixersPushAsync(pr, review, untouched, head, cancellationToken);
+        }
     }
 }

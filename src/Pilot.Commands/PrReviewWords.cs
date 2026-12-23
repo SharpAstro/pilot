@@ -25,7 +25,7 @@ internal static class PrReviewWords
 
     /// <summary>The end a fixer stated at the head the review reads (pilot #2100), or null: said under a listed review.</summary>
     internal static string? StatedEnd(PrReviewRow review) =>
-        review.FixStatedEnd is { Reason: { } reason } said && string.Equals(said.Head, review.Head, StringComparison.OrdinalIgnoreCase)
+        review.FixStatedEnd is { Reason: { } reason } said && string.Equals(said.Head, review.FixResumedHead ?? review.Head, StringComparison.OrdinalIgnoreCase)
             ? $"fix ended on purpose{(said.Superseded == true ? ", superseded" : "")}: {reason}"
             : null;
 

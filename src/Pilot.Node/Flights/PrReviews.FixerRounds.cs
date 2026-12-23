@@ -331,21 +331,7 @@ public sealed partial class PrReviews
             {
                 return;
             }
-            RecordFixUntouched(pr, untouched, read.Head);
-            // Counted once the fixer is ended (the row no longer names it), so a folder held open and tried again next sweep is not counted twice (pilot #1734).
-            if (review.FixingConflict != true && Of(pr) is { FixPushes: { } pushedSoFar } pushedRow)
-            {
-                state.PutPrReview(pushedRow with { FixPushes = pushedSoFar + 1 });
-            }
-            try
-            {
-                await StartAsync(pr, cancellationToken);
-            }
-            catch (FlightException ex)
-            {
-                state.RaiseCard(CardBin.ForYou, PushedUnreviewedKind, subject, $"{pr}: the fixer pushed, but its review could not start: {LegCommander.OneLine(ex.Message)}", $"{ex.Message}\nThe push stands; the review has not started on it.",
-                    [new CardChoice { Label = "Review the fixer's push", Verb = Verbs.ReviewPr, Target = subject }], link: review.Url);
-            }
+            await ReviewFixersPushAsync(pr, review, untouched, read.Head, cancellationToken);
             return;
         }
         // The fixer's own session, by the job it was started as: every fixer of a PR has one name, so by name an earlier fixer's ended session made a
