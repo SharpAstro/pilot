@@ -649,22 +649,7 @@ public sealed partial class PrReviews
         var plane = $"fix-{name}-{pr.Number}";
         var worktree = Path.Combine(clone, ".claude", "worktrees", plane);
         var borrowed = false;
-        // A folder marked as holding superseded work is never resumed in: it is cleared first, or no fixer starts (pilot #2100).
-        if ((Of(pr) ?? review) is { FixLeftSuperseded: not null } marked)
-        {
-            var folder = marked.FixLeftWorktree ?? worktree;
-            var (_, notCleared) = await ClearSupersededAsync(pr, review, folder, SamePath(folder, worktree), marked.FixSuperseded?.Reason, cancellationToken);
-            if (notCleared is not null)
-            {
-                throw new FlightException($"no fixer started: {folder} holds superseded work and could not be cleared: {notCleared}");
-            }
-            review = review with { FixLeftWorktree = null, FixLeftSuperseded = null };
-        }
-        // The local branch may still hold superseded commits, which a fixer working on it would push: it works detached at origin's branch then,
-        // and the branch is left as it is.
-        var avoidBranch = (Of(pr) ?? review).FixSuperseded is { } dropped
-            && (string.Equals(dropped.Head, read.Head, StringComparison.OrdinalIgnoreCase)
-                || !(await git.RunAsync(["merge-base", "--is-ancestor", $"refs/heads/{branch}", $"refs/remotes/origin/{branch}"], clone, cancellationToken)).Ok);
+        (review, var avoidBranch) = await AfterSupersededAsync(pr, review, clone, branch, worktree, read.Head, cancellationToken);
         // The folder an earlier fixer left work in, when it is not this plane's own folder (a borrowed holder): continued in, never added over or
         // removed (pilot #1439).
         if (review.FixLeftWorktree is { } leftIn && !SamePath(leftIn, worktree) && Directory.Exists(leftIn))

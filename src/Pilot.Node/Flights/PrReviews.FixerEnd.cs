@@ -103,6 +103,30 @@ public sealed partial class PrReviews
         return (patch, why);
     }
 
+    /// <summary>
+    /// What superseded work changes about the next fixer's start. A folder marked as holding it is never resumed in: it is cleared first, or no fixer
+    /// starts. <c>AvoidBranch</c>: the local branch may still hold those commits, which a fixer working on it would push, so it works detached at
+    /// origin's branch and the branch is left as it is.
+    /// </summary>
+    private async Task<(PrReviewRow Review, bool AvoidBranch)> AfterSupersededAsync(
+        PrRef pr, PrReviewRow review, string clone, string branch, string worktree, string head, CancellationToken cancellationToken)
+    {
+        if ((Of(pr) ?? review) is { FixLeftSuperseded: not null } marked)
+        {
+            var folder = marked.FixLeftWorktree ?? worktree;
+            var (_, notCleared) = await ClearSupersededAsync(pr, review, folder, SamePath(folder, worktree), marked.FixSuperseded?.Reason, cancellationToken);
+            if (notCleared is not null)
+            {
+                throw new FlightException($"no fixer started: {folder} holds superseded work and could not be cleared: {notCleared}");
+            }
+            review = review with { FixLeftWorktree = null, FixLeftSuperseded = null };
+        }
+        var avoidBranch = (Of(pr) ?? review).FixSuperseded is { } dropped
+            && (string.Equals(dropped.Head, head, StringComparison.OrdinalIgnoreCase)
+                || !(await git.RunAsync(["merge-base", "--is-ancestor", $"refs/heads/{branch}", $"refs/remotes/origin/{branch}"], clone, cancellationToken)).Ok);
+        return (review, avoidBranch);
+    }
+
     /// <summary>A person's own press passes a stated end: the row forgets it, so the start goes.</summary>
     private PrReviewRow ClearStatedEnd(PrRef pr, PrReviewRow review)
     {
