@@ -68,6 +68,17 @@ public sealed class FixerBriefTests
         brief.ShouldContain("A full path outside your worktree is refused.");
     }
 
+    [Theory]
+    [MemberData(nameof(Repos))]
+    public void TheBriefSaysHowToEndOnPurposeAndKeepsTheCommentForWhatStops(string repo)
+    {
+        var brief = Briefs.FixPr(Review(repo), "feature", null);
+
+        brief.ShouldContain($"pilot review end-fix {repo}#1 ");
+        brief.ShouldContain("--superseded");
+        brief.ShouldContain("Something that stops you (a failing build, a refused push) is not that: put it in your PR comment");
+    }
+
     [Fact]
     public void TheBriefHasNoEmDash()
     {

@@ -822,7 +822,16 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   `<machine>-fix-<repo>-<n>`, in a worktree `<clone>/.claude/worktrees/fix-<repo>-<n>` on the PR's own branch, told
   the report and every finding, the repo's CI build and test (`-c Release` for a SharpAstro repo), and to merge
   `origin/<base>` in rather than rebase, push without force, comment on the PR once with each finding and its fix, and
-  end its turn. On anyone else's PR a For-you `pr-fix-offer` card has a **Fix it** choice (`fix-pr pr/<owner>/<repo>#<n>`)
+  end its turn. A fixer that ends its turn with the head unmoved is resumed once, then ended with a For-you `pr-fix-ended`
+  card. When nothing should be pushed (the author is fixing it, the work is superseded, every point asks for no change)
+  it says so first with `pilot review end-fix <pr> <reason> [--superseded]` (pilot #2100), taken only from the PR's
+  current fixer: the node ends it once its turn is over, raises no `pr-fix-ended` card, starts no fixer by itself at that
+  head and leaves one Handled `pr-fix-ended-on-purpose` line with the reason. A person's own press still starts one and a
+  new head is reviewed as usual; if the author pushes first it is ended without a head-moved card, and if the fixer itself
+  pushes after saying so the statement is void. Commits it left stay in its worktree (`pilot review push-fix` pushes them),
+  but with `--superseded` they are kept as a patch and nothing offers a push. Something that stops a fixer (a failing
+  build, a refused push) is a PR comment instead, so the person is asked.
+  On anyone else's PR a For-you `pr-fix-offer` card has a **Fix it** choice (`fix-pr pr/<owner>/<repo>#<n>`)
   that starts the same fixer. A finding written `question:` is no point to make: the fixer's brief lists it apart, under "Questions the review asked
   (not points to make)", with its thread's replies and resolution, and it ends "not work" with the answer when the code or its thread answers it, else the PR
   comment says it is left for the author; no change is made on its words (pilot #1971). A re-review marks an earlier question point as a question and answers it

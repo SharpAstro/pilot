@@ -146,8 +146,8 @@ public sealed partial class PrReviews
             await EndFixerAsync(review, cancellationToken);
             return;
         }
-        var (ended, stated) = await TendStatedEndAsync(pr, review, read, cancellationToken);
-        if (ended)
+        var (statedDone, stated) = await TendStatedEndAsync(pr, review, read, cancellationToken);
+        if (statedDone)
         {
             return;
         }

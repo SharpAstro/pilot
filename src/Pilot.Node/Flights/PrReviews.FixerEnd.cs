@@ -101,6 +101,7 @@ public sealed partial class PrReviews
 
         // Superseded work of the node's own folder is saved as a patch before the folder goes: nothing is lost, and nothing is left to push.
         string? patch = null;
+        string? notSaved = null;
         if (superseded && own && unread is null && work is not null && tree is not null)
         {
             try
@@ -109,8 +110,9 @@ public sealed partial class PrReviews
             }
             catch (FlightException ex)
             {
-                await Error.WriteLineAsync($"pr reviews: {pr}'s superseded work could not be saved, so its fixer is not ended yet: {ex.Message}");
-                return;
+                // The folder is kept instead: nothing is lost, and the hold rings about it and never pushes it.
+                await Error.WriteLineAsync($"pr reviews: {pr}'s superseded work could not be saved as a patch: {ex.Message}");
+                notSaved = LegCommander.OneLine(ex.Message);
             }
         }
 
@@ -123,7 +125,7 @@ public sealed partial class PrReviews
         }
 
         // With the head given, a folder holding work past it is kept; superseded work is not, save one git could not read.
-        var keepPast = !superseded || unread is not null ? head : null;
+        var keepPast = !superseded || unread is not null || notSaved is not null ? head : null;
         if (!await EndFixerAsync(review, cancellationToken, keepPast))
         {
             return;
@@ -139,6 +141,7 @@ public sealed partial class PrReviews
         var kept = Of(pr)?.FixLeftWorktree is { } left ? left : null;
         var rest = kept is not null
             ? $"Its worktree {kept} is kept: {work?.Line ?? $"git could not read it ({unread})"}."
+                + (notSaved is null ? "" : $" No patch of the superseded work could be saved ({notSaved}).")
                 + (!superseded && work is { Commits: > 0 } && !moved && !read.Fork
                     ? $" `pilot review push-fix {review.Repo}#{review.Number}` pushes its commits and reviews the new head." : "")
             : patch is not null ? $"Its superseded work ({work?.Line}) is saved as the patch {patch}, and the worktree is removed."
