@@ -7,8 +7,12 @@ namespace Pilot.Node.Sessions;
 /// <param name="Removed">Jobs <c>claude rm</c> took away.</param>
 /// <param name="Stopped">Jobs <c>claude stop</c> stopped (a removed job that had a process counts in both).</param>
 /// <param name="Kept">Swept jobs left in place because their worktree still exists (the next pass takes them once it is gone).</param>
-/// <param name="Failed">Swept jobs where a claude call failed.</param>
-public sealed record ClaudeJobSweepResult(int Looked, int Removed, int Stopped, int Kept, int Failed);
+/// <param name="Failed">Swept jobs where claude refused a call, or it failed for another reason than the next.</param>
+/// <param name="Left">
+/// Swept jobs left for a later pass because Claude's background service is down (pilot #2116): their call was not made, or answered that
+/// the service is down. None of them counts in <paramref name="Failed"/>.
+/// </param>
+public sealed record ClaudeJobSweepResult(int Looked, int Removed, int Stopped, int Kept, int Failed, int Left = 0);
 
 /// <summary>
 /// Stops and removes (<c>claude stop</c>, then <c>claude rm</c>) the Claude Code background jobs pilot started and has as ended or
@@ -27,9 +31,41 @@ public sealed record ClaudeJobSweepResult(int Looked, int Removed, int Stopped, 
 /// under any id it has had, a job whose session owns a pilot job that is queued or running, or ended less than <see cref="BlockedAge"/>
 /// ago and is not told yet (the tell resumes it, #893 and #1766), the current watchtower's, and a blocked job under a day old. Only the job goes; the transcript under
 /// <c>&lt;profile&gt;/projects</c> is never touched.
+/// <para>
+/// Claude Code's rule, measured with claude 2.1.357 (pilot #2116): <c>claude rm</c> refuses a job while any other job in a state that is not
+/// ended (<see cref="ClaudeJobFolder.Ended"/>) records the same worktreePath, even once that worktree is gone, so two blocked jobs of one
+/// plane hold each other for good. The pass therefore chooses first, then stops, then removes: it stops every swept job with a process, and
+/// every swept job without one that is not ended and shares a gone worktree with another job folder (<c>claude stop</c> works on a job with
+/// no process). A job it stopped stays swept until it is removed, as <c>stopped</c> no longer reads as blocked; that is kept in memory only.
+/// </para>
+/// <para>
+/// With Claude's background service down, <c>claude stop</c> and the <c>claude rm</c> of a blocked job fail and change nothing, while the
+/// <c>claude rm</c> of an ended job works, unless a blocked job claims its worktree. After the first such answer a pass makes only the calls
+/// that can work, says in its one summary line how many jobs it left, and does not start or wait for the service. A job claude refuses with
+/// the same answer pass after pass is logged once, and again when the answer changes.
+/// </para>
 /// </remarks>
 public sealed class ClaudeJobSweep(NodeState state, SessionLedger ledger, IClaudeJobs jobs, IClaudeAgents agents, string machine, TimeProvider time) : BackgroundService
 {
+    // Both by job id, and the sweep their only writer (one pass at a time). _said: the last stop or rm answer logged. _stopped: why a job this
+    // sweep stopped was swept, since the blocked rule no longer matches it once it reads as stopped.
+    private readonly Dictionary<string, string> _said = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _stopped = new(StringComparer.OrdinalIgnoreCase);
+
+    private static StringComparer PlaneComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    // One swept job of a pass, and what its stop came to.
+    private sealed class Swept(ClaudeJobFolder job, string why, string? plane, bool needsStop)
+    {
+        public ClaudeJobFolder Job { get; } = job;
+        public string Why { get; } = why;
+        public string? Plane { get; } = plane;
+        public bool NeedsStop { get; } = needsStop;
+        public bool Stopped { get; set; }
+        public bool StopRefused { get; set; }
+        public string Label => $"job sweep: {Job.Id} {Job.Name ?? "(unnamed)"}, {Why}";
+    }
+
     /// <summary>How often the node sweeps.</summary>
     public TimeSpan Interval { get; init; } = TimeSpan.FromHours(1);
 
@@ -124,11 +160,13 @@ public sealed class ClaudeJobSweep(NodeState state, SessionLedger ledger, IClaud
         var watchtower = CurrentWatchtower() is { } current ? JobFolderNames(current).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
         var entries = ledger.All();
 
-        int looked = 0, removed = 0, stopped = 0, kept = 0, failed = 0;
-        foreach (var job in jobs.Folders())
+        var folders = jobs.Folders();
+        // How many job folders record each worktree, swept or not: any of them can hold the others (pilot #2116).
+        var sharers = folders.Select(PlaneOf).OfType<string>().GroupBy(p => p, PlaneComparer).ToDictionary(g => g.Key, g => g.Count(), PlaneComparer);
+        var swept = new List<Swept>();
+        foreach (var job in folders)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            looked++;
             if (live.Contains(job.Id) || watchtower.Contains(job.Id))
             {
                 continue;
@@ -157,24 +195,65 @@ public sealed class ClaudeJobSweep(NodeState state, SessionLedger ledger, IClaud
             {
                 why = $"blocked with no process since {updated:yyyy-MM-dd HH:mm}";
             }
+            else if (job.State.Equals("stopped", StringComparison.OrdinalIgnoreCase) && _stopped.TryGetValue(job.Id, out var before))
+            {
+                why = before;
+            }
             if (why is null)
             {
                 continue;
             }
 
-            var label = $"job sweep: {job.Id} {job.Name ?? "(unnamed)"}, {why}";
-            var stoppedNow = false;
-            if (hasProcess)
+            var plane = PlaneOf(job);
+            var needsStop = hasProcess || (!job.Ended && plane is not null && sharers[plane] > 1 && !job.HoldsWorktree);
+            swept.Add(new Swept(job, why, plane, needsStop));
+        }
+
+        int removed = 0, stopped = 0, kept = 0, failed = 0, left = 0;
+        var serviceDown = false;
+
+        // Every stop before any rm: a sharer not yet stopped would have the rm refused.
+        foreach (var one in swept.Where(s => s.NeedsStop))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (serviceDown)
             {
-                var stop = await jobs.StopAsync(job.Id, cancellationToken);
-                if (!stop.Ok)
-                {
-                    failed++;
-                    await Error.WriteLineAsync($"{label}: stop failed, left: {stop.Message}");
-                    continue;
-                }
+                break;
+            }
+            var stop = await jobs.StopAsync(one.Job.Id, cancellationToken);
+            if (stop.Ok)
+            {
                 stopped++;
-                stoppedNow = true;
+                one.Stopped = true;
+                _stopped[one.Job.Id] = one.Why;
+            }
+            else if (stop.ServiceDown)
+            {
+                serviceDown = true;
+            }
+            else
+            {
+                failed++;
+                one.StopRefused = true;
+                await SayOnceAsync(one.Job.Id, $"stop: {stop.Message}", $"{one.Label}: stop failed, left: {stop.Message}");
+            }
+        }
+
+        // The worktrees a job still claims because it was not stopped: with the service down, the rm of another job there cannot work.
+        var claimed = swept.Where(s => s.NeedsStop && !s.Stopped && !s.Job.Ended).Select(s => s.Plane).OfType<string>().ToHashSet(PlaneComparer);
+        var gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var one in swept)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (job, label, stoppedNow) = (one.Job, one.Label, one.Stopped);
+            if (one.NeedsStop && !stoppedNow)
+            {
+                // Refused is counted as failed already; the rest got no working stop because the service is down.
+                if (!one.StopRefused)
+                {
+                    left++;
+                }
+                continue;
             }
 
             // claude rm also deletes the job's worktree "when that is safe", and every pilot session in a plane records the plane as its
@@ -191,22 +270,61 @@ public sealed class ClaudeJobSweep(NodeState state, SessionLedger ledger, IClaud
                 continue;
             }
 
+            // Without the service only the rm of an ended job no one claims the worktree of can work.
+            if (serviceDown && (!(stoppedNow || job.Ended) || (one.Plane is { } held && claimed.Contains(held))))
+            {
+                left++;
+                continue;
+            }
+
             var remove = await jobs.RemoveAsync(job.Id, cancellationToken);
             if (remove.Ok)
             {
                 removed++;
+                gone.Add(job.Id);
                 await Error.WriteLineAsync($"{label}: {(stoppedNow ? "stopped and removed" : "removed")}");
+            }
+            else if (remove.ServiceDown)
+            {
+                serviceDown = true;
+                left++;
             }
             else
             {
                 failed++;
-                await Error.WriteLineAsync($"{label}: {(stoppedNow ? "stopped, " : "")}remove failed: {remove.Message}");
+                await SayOnceAsync(job.Id, $"rm: {remove.Message}", $"{label}: {(stoppedNow ? "stopped, " : "")}remove failed: {remove.Message}");
             }
         }
 
-        await Error.WriteLineAsync($"job sweep: read {looked} job folders, removed {removed}, stopped {stopped}, kept {kept} for their worktrees, {failed} failed");
-        return new ClaudeJobSweepResult(looked, removed, stopped, kept, failed);
+        // What is remembered of a job goes with it: removed, no longer swept, or its folder gone.
+        var still = swept.Select(s => s.Job.Id).Where(id => !gone.Contains(id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var memory in new[] { _said, _stopped })
+        {
+            foreach (var id in memory.Keys.Where(id => !still.Contains(id)).ToList())
+            {
+                memory.Remove(id);
+            }
+        }
+
+        var down = serviceDown ? $"; Claude's background service is down, {left} job(s) left for a later pass" : "";
+        await Error.WriteLineAsync($"job sweep: read {folders.Count} job folders, removed {removed}, stopped {stopped}, kept {kept} for their worktrees, {failed} failed{down}");
+        return new ClaudeJobSweepResult(folders.Count, removed, stopped, kept, failed, left);
     }
+
+    // Logs a job's failed call only when it is not the answer last logged for it.
+    private async Task SayOnceAsync(string job, string answer, string line)
+    {
+        if (_said.TryGetValue(job, out var last) && last == answer)
+        {
+            return;
+        }
+        _said[job] = answer;
+        await Error.WriteLineAsync(line);
+    }
+
+    // The job's worktree as a full path, so two spellings of one folder compare equal; null when it records none.
+    private static string? PlaneOf(ClaudeJobFolder job) =>
+        job.WorktreePath is { Length: > 0 } path && !path.Contains('\0') ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)) : null;
 
     private async Task<string?> ListAsync(CancellationToken cancellationToken)
     {
