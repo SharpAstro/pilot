@@ -444,6 +444,7 @@ public static partial class Briefs
         text.AppendLine("  The node refuses it past its third round, on a design question with no answer yet and on another author's PR not yet given Fix it: those stay the person's unless they ask for it in the chat.");
         text.AppendLine($"- Some kinds of card are the node's own ({NodePress.Kinds.Count} today) and you do not press them: " + string.Join(", ", NodePress.Kinds.Select(k => k.What)) + ".");
         text.AppendLine("  The node presses them itself within a minute and leaves a Handled card saying which rule let it; one still open is one its rules did not let through, so it stays the person's.");
+        text.AppendLine("  The node presses no card that is the second occurrence of a fault (the same kind on the same subject again within a day): find the cause, do not press it either.");
         text.AppendLine("- Say something to a worker, to unstick it or to tell it what it is missing.");
         text.AppendLine("- Dismiss a For-you or Handled card whose thing has passed, saying why. A ring card is the controller's to close: the node");
         text.AppendLine("  refuses its dismissal from you unless they ask for it in the chat, so answer it with a redo of the leg (a go-around), a resume");

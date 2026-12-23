@@ -29,6 +29,29 @@ public sealed partial class PrReviews
         return changed.Ok ? !findings.Touches(changed.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) : null;
     }
 
+    /// <summary>
+    /// What follows a fixer's end when its round pushed <paramref name="head"/>: what the push touched is recorded, the push is counted and one fresh
+    /// review starts at that head. <paramref name="review"/> is the row as it was before the end.
+    /// </summary>
+    private async Task ReviewFixersPushAsync(PrRef pr, PrReviewRow review, bool? untouched, string head, CancellationToken cancellationToken)
+    {
+        RecordFixUntouched(pr, untouched, head);
+        // Counted once the fixer is ended (the row no longer names it), so a folder held open and tried again next sweep is not counted twice (pilot #1734).
+        if (review.FixingConflict != true && Of(pr) is { FixPushes: { } pushedSoFar } pushedRow)
+        {
+            state.PutPrReview(pushedRow with { FixPushes = pushedSoFar + 1 });
+        }
+        try
+        {
+            await StartAsync(pr, cancellationToken);
+        }
+        catch (FlightException ex)
+        {
+            state.RaiseCard(CardBin.ForYou, PushedUnreviewedKind, Verbs.PrTarget(review.Repo, review.Number), $"{pr}: the fixer pushed, but its review could not start: {LegCommander.OneLine(ex.Message)}", $"{ex.Message}\nThe push stands; the review has not started on it.",
+                [new CardChoice { Label = "Review the fixer's push", Verb = Verbs.ReviewPr, Target = Verbs.PrTarget(review.Repo, review.Number) }], link: review.Url);
+        }
+    }
+
     /// <summary>Records on the row what <see cref="FixPushUntouchedAsync"/> read, with the head it is about, for the review of that head to carry to its round.</summary>
     private void RecordFixUntouched(PrRef pr, bool? untouched, string pushedHead)
     {

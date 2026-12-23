@@ -233,6 +233,25 @@ public sealed class RepeatDetectorTests
     }
 
     [Fact]
+    public void ACardIsASecondOccurrenceByAnEarlierCardInItsWindowAndTheFirstIsNot()
+    {
+        const string Kind = "pr-checks-failed";
+        _detector.IsSecondOccurrence(Kind, "flight/PIL1").ShouldBeFalse();
+        var first = _state.RaiseCard(CardBin.Ring, Kind, "flight/PIL1", "red");
+        _detector.IsSecondOccurrence(Kind, "flight/PIL1").ShouldBeFalse("a raise now returns the open card, which is the first");
+        _state.CloseCard(first.Id, "pressed", "owner");
+        _detector.IsSecondOccurrence(Kind, "flight/PIL1").ShouldBeTrue("a raise now would be the second");
+        _detector.IsSecondOccurrence(Kind, "flight/PIL2").ShouldBeFalse();
+
+        _time.Advance(TimeSpan.FromHours(23));
+        var second = _state.RaiseCard(CardBin.Ring, Kind, "flight/PIL1", "red");
+        _time.Advance(TimeSpan.FromHours(2));
+
+        _detector.IsSecondOccurrence(Kind, "flight/PIL1", second).ShouldBeTrue("the window is between the two cards, not up to now");
+        _detector.IsSecondOccurrence(Kind, "flight/PIL1", first).ShouldBeFalse();
+    }
+
+    [Fact]
     public void ThePairNeverOpensASecondTaskNotWhileOneIsOpenAndNotAfterItClosed()
     {
         var first = _state.RaiseCard(CardBin.Ring, "pr-checks-failed", "flight/PIL1", "red");

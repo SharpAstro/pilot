@@ -23,6 +23,18 @@ internal static class PrReviewWords
         _ => $"{review.Verdict}, no card",
     };
 
+    /// <summary>The end a fixer stated at the head the review reads (pilot #2100), or null: said under a listed review.</summary>
+    internal static string? StatedEnd(PrReviewRow review) =>
+        review.FixStatedEnd is { Reason: { } reason } said && string.Equals(said.Head, review.FixResumedHead ?? review.Head, StringComparison.OrdinalIgnoreCase)
+            ? $"fix ended on purpose{(said.Superseded == true ? ", superseded" : "")}: {reason}"
+            : null;
+
+    /// <summary>The author's claim on the head the review reads (pilot #2100), or null: said under a listed review.</summary>
+    internal static string? Claimed(PrReviewRow review, DateTimeOffset now) =>
+        review.FixClaim is { By: { } by, Until: { } until } claim && until > now && string.Equals(claim.Head, review.Head, StringComparison.OrdinalIgnoreCase)
+            ? $"claimed by {by} until {until:u}{(claim.Why is { Length: > 0 } why ? $": {why}" : "")}"
+            : null;
+
     /// <summary>The fixer's line, read from the fixer's session: <c>fixing, name, round N, working</c> while it is live, <c>fix ended, ...</c> once it is not.</summary>
     internal static string Fix(PrReviewRow review, IReadOnlyList<SessionRow> sessions)
     {

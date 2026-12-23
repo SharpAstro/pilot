@@ -71,10 +71,15 @@ public sealed partial class PrReviews
             {
                 if (review.FixRound is > 0)
                 {
-                    var why = "the answer to its design question was given and its fixer ended without a push";
+                    var stated = WhyNoFixerAtHead(review);
+                    var why = stated ?? "the answer to its design question was given and its fixer ended without a push";
                     state.UpdatePrReview(review, row => row with { QueueNote = why });
                     // The same card the fixer-ended path raises (a fix-missing card, or the close card), never a Merge one; raised once per kind and subject.
-                    RaiseDesignFixMissingCard(review, subject, $"{review.Repo}#{review.Number}");
+                    // A fixer that ended on purpose, or a claimed head, says why in the note, and nothing rings (pilot #2100).
+                    if (stated is null)
+                    {
+                        RaiseDesignFixMissingCard(review, subject, $"{review.Repo}#{review.Number}");
+                    }
                 }
                 return null;
             }
@@ -225,7 +230,9 @@ public sealed partial class PrReviews
         if (!FlightOwns(review))
         {
             review = await EnsureFollowUpAsync(review, cancellationToken)
-                ?? throw new FlightException($"{pr} is not merged yet: its review left points that are made first. A fixer was started on them or is making them now, and the PR merges once its push is reviewed; or no fixer could start, or an earlier point is not addressed (see the node log and the PR's cards)");
+                ?? throw new FlightException(WhyNoFixerAtHead(Of(pr) ?? review) is { } heldOff
+                    ? $"{pr} is not merged yet: its review left points that are made first, and no fixer starts by itself: {heldOff}. A push is reviewed afresh, or pilot review fix {review.Repo}#{review.Number} has them made"
+                    : $"{pr} is not merged yet: its review left points that are made first. A fixer was started on them or is making them now, and the PR merges once its push is reviewed; or no fixer could start, or an earlier point is not addressed (see the node log and the PR's cards)");
         }
         var outcome = await LegCommander.LandPrAsync(github, review.ClonePath, pr.Number, read.Head, Models.MergeMethod, cancellationToken);
         if (outcome.Kind == LandKind.RetryLater)

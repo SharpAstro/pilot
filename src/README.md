@@ -823,7 +823,39 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   `<machine>-fix-<repo>-<n>`, in a worktree `<clone>/.claude/worktrees/fix-<repo>-<n>` on the PR's own branch, told
   the report and every finding, the repo's CI build and test (`-c Release` for a SharpAstro repo), and to merge
   `origin/<base>` in rather than rebase, push without force, comment on the PR once with each finding and its fix, and
-  end its turn. On anyone else's PR a For-you `pr-fix-offer` card has a **Fix it** choice (`fix-pr pr/<owner>/<repo>#<n>`)
+  end its turn. A fixer that ends its turn with the head unmoved is resumed once, then ended with a For-you `pr-fix-ended`
+  card. When nothing should be pushed (the author is fixing it, the work is superseded, every point asks for no change)
+  it says so first with `pilot review end-fix <pr> <reason> [--superseded] [--no-change-needed]` (pilot #2100), taken only from the PR's
+  current fixer: the node ends it once its turn is over, raises no `pr-fix-ended` card, starts no fixer by itself at that
+  head and leaves one Handled `pr-fix-ended-on-purpose` line with the reason. A person's own press still starts one and a
+  new head is reviewed as usual; if the author pushes first it is ended without a head-moved card, and if the fixer itself
+  pushes after saying so the statement is void (a branch reset backwards is someone else's move).
+  The statement is about the head the PR has as it is said, so what the fixer pushed before it, in this session or before a reboot, does not
+  void it: that pushed head is reviewed once the fixer is ended, and no fixer starts there by itself. `end-fix` is refused, to be run again,
+  while GitHub does not answer or still shows the head from before the push. On a passed review
+  the points it left keep holding the merge, unless the fixer says with `--no-change-needed` that they need no change.
+  A person's press that is refused leaves the statement and a claim as they were. Commits it left stay in its worktree (`pilot review push-fix` pushes them).
+  With `--superseded` nothing it made reaches the PR or a follow-up PR by any path of the node: its commits and files are
+  saved as a patch under `fix-patches` (the Handled line names it, and no fixer is told to apply it) and the node's own
+  fix worktree is removed (a borrowed folder is left in place and forgotten). When the patch cannot be saved or the folder
+  not removed, the folder is kept and marked: the hold, the follow-up PR and `push-fix` push nothing from it, and the
+  `pr-fixer-work-held` card says why and offers only **Keep as a patch**. The row remembers the statement past a person's
+  press, a claim, a reboot and a new head, from the moment it is said, so a later fixer works detached at origin's branch (the clone's local branch, which may still hold
+  those commits, is neither used nor changed) and its brief gives the reason, the patch and that neither is to be pushed
+  or applied. After a plain end the next fixer's brief gives the reason.
+  Something that stops a fixer (a failing
+  build, a refused push) is a PR comment instead, so the person is asked.
+  The session fixing a PR's findings itself can say so before any fixer is in its way: `pilot review claim <pr> [why]
+  [--for <time>]` (pilot #2100). No fixer starts by itself at the head the review read until that head moves, the claim is
+  given up (`pilot review unclaim <pr>`) or its time is past (2 hours by default, 12 at most). A reviewer the author told
+  says the same with its verdict: `pilot review changes ... --author-fixing "<why>"`. The claim is stated, never worked
+  out from worktrees, and holds fixers only: reviews, checks and the merge queue go on. It leaves one Handled
+  `pr-fix-claimed` line naming who, why and until when, and `pilot status` shows it. A fixer already on at that head is
+  ended, its work kept as a patch the next fixer is told of, and nothing is pushed; one that pushed already makes the
+  claim refused, and its push is reviewed. When the claim ends with the head unchanged and the review asking for changes,
+  the fixer starts as it would have. A person's **Fix it** goes through and ends the claim. The claim is refused for a
+  flight's PR, a PR with no review here, a head the review did not read, the watchtower on its own and a flight's session.
+  On anyone else's PR a For-you `pr-fix-offer` card has a **Fix it** choice (`fix-pr pr/<owner>/<repo>#<n>`)
   that starts the same fixer. A finding written `question:` is no point to make: the fixer's brief lists it apart, under "Questions the review asked
   (not points to make)", with its thread's replies and resolution, and it ends "not work" with the answer when the code or its thread answers it, else the PR
   comment says it is left for the author; no change is made on its words (pilot #1971). A re-review marks an earlier question point as a question and answers it
@@ -846,6 +878,11 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   head; it is refused when the PR's head moved (the work stays in the worktree). When git cannot read the kept worktree the card offers neither, only **Review the PR again**, since no fixer starts on a folder git cannot read. A held fix worktree git can read (`pr-fixer-work-held`) offers **Keep as a patch** (`keep-fix-patch`, `pilot review keep-patch <pr>`): everything the folder holds past the PR's head goes to `<data>/fix-patches/<owner>/<repo>-<n>-<base>-<stamp>.patch`, and the node's own fix worktree is removed (a borrowed folder is left in place and forgotten), so the PR is no longer held. The same patch is saved when a fixer is stopped because someone else moved the PR's head (`pr-fix-head-moved`), and is carried to the PR's next fixer, whose brief names it; the work-held card also offers **Hand to a new fixer** (`keep-fix-patch` with `fix`), which keeps the patch and starts that fixer on the new head. A fixer stopped this way gives its fix round back unless one of its own commits reached the new head, its own being its HEAD's first-parent line past the reviewed head, so a commit it merged in from someone else does not count (a round 1 on someone else's PR stays spent, since a round above 0 is how the node remembers that Fix it was chosen there); the card says which, and the count is made once the fixer is really ended. The conflict fixer (#1776, `FixingConflict`) is briefed that the review passed and the PR conflicts with its base: merge `origin/<base>`, keep what both sides do, build, test and push plainly; if the sides cannot both stay it pushes nothing and says so in the PR comment. It changes neither `FixRound` nor `FixPushes`, and the cap does not stop it. Its push gets the fresh review as any fixer's; one that ends without a push, after its one resume, raises the `pr-review-wait` card at once with **Fix it**, and no fixer starts by itself at that head again. `FixPushes` counts the rounds whose work reached the PR and only changes the cap card's words ("N of its M fix rounds pushed"); the cap itself counts fixers started, minus the ones given back. A sweep also repairs a row the old code capped this way (no `FixPushes`, a carried patch, a `pr-fix-head-moved` card after the last start): the round is given back and the patch's fixer starts. A patch not carried by a PR is removed by the next save once it is 30 days old (`FixPatchKeep`). The node presses Fix it, never the push (unbuilt
   work is the person's to push); a PR merged or closed
   ends the fixer and its worktree. A review started by hand keeps the round count rather than resetting it.
+  The node presses no card that is the second occurrence of a fault (pilot #2100): a repeat task names it, or a card of the same kind
+  on the same subject came at most 24 hours before it and counts as `RepeatDetector` counts one (not closed as superseded, or as
+  still-running for a stray), task or no task yet. This holds for every card it presses (`pr-fix-ended`, `stray-process`,
+  `pr-fix-pushed-unreviewed`). Such a card stays open for the person and the investigator, `node.log` says so once per card, and it
+  goes to the ring judge as any card the node does not press.
 
 `pilot status` lists the reviews not over, and under a review whose fixer is on, `fixing, <fixer>, round <n>`; such a
 review stays listed after it closed.

@@ -7,7 +7,11 @@ public sealed partial class PrReviews
     /// <summary>What the node says to a fixer that ended its turn with the PR's head unmoved: what is left, then what to do about it.</summary>
     private static string ResumeText(PrReviewRow review, string? left) =>
         (left is null ? $"Your turn ended with nothing pushed: the PR's head is still {CommitRefs.Short(review.Head)}. " : $"Your turn ended with work not on the PR: {left}. ")
-        + "Commit and push it to the PR's branch, and comment on the PR; or, if something stops you (a refused push, a failing build, a point that asks for no change), say what in a PR comment and end your turn.";
+        + "Commit and push it to the PR's branch, and comment on the PR; or, if something stops you (a refused push, a failing build), say what in a PR comment and end your turn. "
+        + $"If nothing should be pushed (the author is fixing it, the work is superseded, every point asks for no change), run `{EndFixCommand(review)}` and end your turn.";
+
+    /// <summary>The command a fixer runs to end its round on purpose (pilot #2100), its PR filled in.</summary>
+    internal static string EndFixCommand(PrReviewRow review) => $"pilot review end-fix {review.Repo}#{review.Number} \"<reason>\" [--superseded] [--no-change-needed]";
 
     /// <summary>
     /// What an ended fixer left in its worktree that the PR does not have: its uncommitted files and its commits past the PR's head, in a line; null when

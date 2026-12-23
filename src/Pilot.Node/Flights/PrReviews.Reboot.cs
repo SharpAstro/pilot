@@ -42,7 +42,8 @@ public sealed partial class PrReviews
                     {
                         Fixer = null, FixerJob = null, FixerResumedJob = null, FixerClaimsLookedJob = null, FixThreadsSaid = null, FixingConflict = null,
                         FixerDue = true, FixerDueConflict = review.FixingConflict,
-                        FixLeftWorktree = review.FixWorktreeBorrowed == true ? null : review.FixWorktree ?? review.FixLeftWorktree,
+                        FixLeftWorktree = review.FixWorktreeBorrowed == true && WhySuperseded(review) is null ? null : review.FixWorktree ?? review.FixLeftWorktree,
+                        FixLeftSuperseded = WhySuperseded(review),
                         FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null,
                     });
                 }
@@ -88,7 +89,8 @@ public sealed partial class PrReviews
                 continue;
             }
             var moved = read.Head.Length > 0 && !string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase);
-            var reviewFirst = moved && (TrackedClone(pr) is not { } clone || !await IsSavedFixersPushAsync(pr, review, read, clone, cancellationToken));
+            // One that ended on purpose before it was saved does not start again, so a head it, or the fixer before it, pushed is reviewed (pilot #2100).
+            var reviewFirst = moved && (WhyStatedEnd(review) is not null || TrackedClone(pr) is not { } clone || !await IsSavedFixersPushAsync(pr, review, read, clone, cancellationToken));
             try
             {
                 if (reviewFirst)

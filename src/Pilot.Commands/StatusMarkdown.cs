@@ -207,7 +207,7 @@ internal static class StatusMarkdown
         }
 
         // A review stays listed while its fix is on, even once the review itself closed (#290).
-        var reviews = snapshot.PrReviews.Where(r => r.State != PrReviewState.Closed || r.Fixer is not null || r is { DesignReads: 1, DesignAnswer: null }).OrderBy(r => r.StartedAt).ToList();
+        var reviews = snapshot.PrReviews.Where(r => r.State != PrReviewState.Closed || r.Fixer is not null || r.FixClaim is not null || r is { DesignReads: 1, DesignAnswer: null }).OrderBy(r => r.StartedAt).ToList();
         if (reviews.Count > 0)
         {
             text.AppendLine("## PR reviews").AppendLine();
@@ -218,6 +218,14 @@ internal static class StatusMarkdown
                 if (review.Fixer is not null)
                 {
                     text.AppendLine($"  - {Text(PrReviewWords.Fix(review, snapshot.Sessions))}");
+                }
+                if (PrReviewWords.Claimed(review, snapshot.At) is { } claimed)
+                {
+                    text.AppendLine($"  - {Text(claimed)}");
+                }
+                if (PrReviewWords.StatedEnd(review) is { } statedEnd)
+                {
+                    text.AppendLine($"  - {Text(statedEnd)}");
                 }
             }
             text.AppendLine();

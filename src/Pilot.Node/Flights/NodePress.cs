@@ -10,6 +10,8 @@ namespace Pilot.Node.Flights;
 /// (<c>pr-fix-pushed-unreviewed</c>) on an open PR whose head GitHub reads now has no review. These are the node's own rules deciding, so no
 /// watchtower press goes through a command a classifier can refuse. A card pressed here is closed by its answer, which records a
 /// decision by the node's rules, and a Handled card names the card and the rule that let the node press it. A card the node tried and was refused is not tried again (the person's card stays open).
+/// The node presses no card that is the second occurrence of a fault (<see cref="Repeated"/>, pilot #2100): the first press did not
+/// cure it, so the second card stays open for the person and the investigator to find the cause.
 /// </summary>
 public sealed class NodePress(NodeState state, Func<CommandRequest, CancellationToken, Task<CommandResult>> run, TimeProvider time) : BackgroundService
 {
@@ -28,6 +30,12 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
     /// <summary>Why no review may start on a PR's head now (<see cref="PrReviews.WhyNoReviewAsync"/>); null when one may, a text when not.</summary>
     public Func<PrRef, CancellationToken, Task<string?>> WhyNoReview { get; init; } = (_, _) => Task.FromResult<string?>("no review is known here");
 
+    /// <summary>
+    /// Whether a card (null: one of this kind and subject raised now) is a second occurrence of a fault
+    /// (<see cref="RepeatDetector.IsSecondOccurrence"/>): the node presses no such card. Null presses as before.
+    /// </summary>
+    public Func<string, string, CardRow?, bool>? Repeated { get; init; }
+
     /// <summary>Closes the refused-press cards whose target is gone, at each look (<see cref="StaleRefused"/>); null closes none.</summary>
     public StaleRefused? Stale { get; init; }
 
@@ -41,6 +49,9 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
     public TextWriter Error { get; init; } = TextWriter.Null;
 
     private readonly HashSet<string> _tried = new(StringComparer.Ordinal);
+
+    // The cards left as a second occurrence that node.log already says so about.
+    private readonly HashSet<string> _saidRepeat = new(StringComparer.Ordinal);
 
     /// <summary>A kind the node presses, the <c>Verbs</c> constant of the choice it presses, and the words the watchtower's brief uses for it.</summary>
     public sealed record Pressed(string Kind, string Verb, string What);
@@ -72,15 +83,20 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
     /// node presses only Fix it and leaves Push its commits to the person; a card with no Fix it choice goes to the judge. The
     /// Fix it rule's last part (whether the fix loop is held by the rule of #1371, and the PR's author, asked of GitHub) is not read here, so a card that part refuses skips the
     /// judge and is left to the person as a plain For you card. The Review rule's read of GitHub's head is not made here either, so it answers from the choices alone.
+    /// A second occurrence of a fault (<see cref="Repeated"/>) is not pressed, so it goes to the judge too: nothing waits on a press that never comes.
     /// </summary>
-    public bool WouldPress(string kind, string subject, string? detail, IReadOnlyList<CardChoice>? choices) => kind switch
+    public bool WouldPress(string kind, string subject, string? detail, IReadOnlyList<CardChoice>? choices)
     {
-        StraySweep.Kind => StrayRule(subject, choices ?? []) is not null,
-        CardKinds.Overlap => FoldRule(subject, choices ?? []) is not null,
-        PrReviews.FixEndedKind => FixChoice(choices ?? []) is not null,
-        PrReviews.PushedUnreviewedKind => ReviewChoice(choices ?? []) is not null,
-        _ => false,
-    };
+        var taken = kind switch
+        {
+            StraySweep.Kind => StrayRule(subject, choices ?? []) is not null,
+            CardKinds.Overlap => FoldRule(subject, choices ?? []) is not null,
+            PrReviews.FixEndedKind => FixChoice(choices ?? []) is not null,
+            PrReviews.PushedUnreviewedKind => ReviewChoice(choices ?? []) is not null,
+            _ => false,
+        };
+        return taken && Repeated?.Invoke(kind, subject, null) != true;
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
@@ -140,10 +156,19 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
         var pressed = 0;
         var open = state.Cards(openOnly: true).Where(c => Owns(c.Kind)).ToList();
         _tried.RemoveWhere(id => !open.Any(c => c.Id == id));
+        _saidRepeat.RemoveWhere(id => !open.Any(c => c.Id == id));
         foreach (var card in open)
         {
             if (_tried.Contains(card.Id))
             {
+                continue;
+            }
+            if (Repeated?.Invoke(card.Kind, card.Subject, card) == true)
+            {
+                if (_saidRepeat.Add(card.Id))
+                {
+                    await Error.WriteLineAsync($"node press: card {card.Id} ({card.Kind}) on {card.Subject} is a second occurrence, not pressed: find the cause");
+                }
                 continue;
             }
             Rule? found;

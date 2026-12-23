@@ -11,7 +11,25 @@ public sealed partial class PrReviews
         var verdict = args.Length > 0 ? args[0] : "";
         var report = args.Length > 1 ? args[1].Trim() : "";
         var findings = new List<PrFinding>();
-        foreach (var text in args.Skip(2))
+        var rest = args.Skip(2).ToList();
+        // The reviewer's word that the author is fixing it claims the reviewed head for them (pilot #2100).
+        string? authorFixing = null;
+        if (rest.IndexOf(Verbs.AuthorFixingFlag) is var flag and >= 0)
+        {
+            authorFixing = flag + 1 < rest.Count && rest[flag + 1].Trim().Length > 0
+                ? rest[flag + 1].Trim()
+                : throw new FlightException($"{Verbs.AuthorFixingFlag} needs why: what the author said");
+            rest.RemoveRange(flag, 2);
+            if (verdict != "changes")
+            {
+                throw new FlightException($"{Verbs.AuthorFixingFlag} goes with a changes verdict only, not {verdict}");
+            }
+            if (FlightOwns(pr))
+            {
+                throw new FlightException($"a flight owns {pr}: its own legs fix it, so there is no head to claim");
+            }
+        }
+        foreach (var text in rest)
         {
             findings.Add(PrFinding.Parse(text) ?? throw new FlightException($"a finding is the file and line from the repo's root, then what is wrong (src/A.cs:42 the null check is gone); not '{text}'"));
         }
@@ -89,6 +107,12 @@ public sealed partial class PrReviews
         }
         state.CloseCardsAbout(subject, "the verdict is in", LegWatch.ReviewStalled);
         state.PutPrReview(reviewed);
+        if (authorFixing is not null && WhyClaimed(reviewed) is null)
+        {
+            await ClaimHeadAsync(pr, reviewed, review.Reviewer, authorFixing, ClaimDefault, cancellationToken);
+            // Ending a fixer for the claim writes the row, so the rest of the verdict goes on from it.
+            reviewed = Of(pr) ?? reviewed;
+        }
         var (verdictStatus, verdictDescription) = StatusOf(reviewed);
         await SetStatusAsync(reviewed, verdictStatus, verdictDescription, review.Url, cancellationToken);
         await SetLabelAsync(reviewed, cancellationToken);

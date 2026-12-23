@@ -110,6 +110,43 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
     public bool IsSecond(string cardId) =>
         state.Cards().Any(c => c.Kind == CardKinds.RepeatTask && c.Detail?.Contains($" + {cardId}]", StringComparison.Ordinal) == true);
 
+    /// <summary>
+    /// Whether a card is a second occurrence: a repeat task names it, or the newest counted card of its kind and subject before it, at
+    /// most <see cref="Window"/> older, pairs with it, task or no task yet (the look and the node's press run on their own timers).
+    /// With no <paramref name="card"/> the question is about a raise of this kind and subject now; an open card of them is the card such
+    /// a raise returns, so it is the one asked about and never read as its own earlier one.
+    /// </summary>
+    public bool IsSecondOccurrence(string kind, string subject, CardRow? card = null)
+    {
+        var cards = state.CardsOf(kind, subject);
+        card ??= cards.FirstOrDefault(c => c.State == CardState.Open);
+        if (card is not null && IsSecond(card.Id))
+        {
+            return true;
+        }
+        var since = (card?.At ?? time.GetUtcNow()) - Window;
+        var earlier = InOrder(cards.Where(c => Counts(c, since) && (card is null || Older(c, card)))).LastOrDefault();
+        return earlier is not null && PairsWithTheNext(earlier);
+    }
+
+    // What makes two cards of one kind and subject one repeat, for the look and the question alike: which cards count at all,
+    private static bool Counts(CardRow card, DateTimeOffset since) =>
+        card.Bin != CardBin.Handled && FaultKinds.Contains(card.Kind) && card.At >= since
+        && !(card.Kind == JobRunner.IdleKind && card.Outcome == JobRunner.NothingWaitsOutcome);
+
+    // their order,
+    private static IEnumerable<CardRow> InOrder(IEnumerable<CardRow> cards) =>
+        cards.OrderBy(c => c.At).ThenBy(c => c.Id, Comparer<string>.Create(CardIds.CompareWithinShape));
+
+    private static bool Older(CardRow one, CardRow than) =>
+        one.Id != than.Id && (one.At < than.At || one.At == than.At && CardIds.CompareWithinShape(one.Id, than.Id) < 0);
+
+    // and whether the earlier one and the card after it are two events. PIL1493, #1761: a card closed as superseded (its leg removed, a
+    // further leg's card raised, a PR's cap card overtaken by a newer review or head) and the card for what replaced it are one decision.
+    private static bool PairsWithTheNext(CardRow earlier) =>
+        earlier.Outcome?.StartsWith(LegCommander.SupersededOutcome, StringComparison.Ordinal) != true
+        && earlier.Outcome?.StartsWith(StraySweep.StillRunningOutcome, StringComparison.Ordinal) != true;
+
     /// <summary>The words the watchtower is told for a task found earlier (a node that restarted before it said them).</summary>
     public static string TaskText(CardRow task) =>
         $"Find the cause, do not press again (task card {task.Id}): {task.Detail?.ReplaceLineEndings(" ").Trim()}";
@@ -141,16 +178,10 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         var tasks = cards.Where(c => c.Kind == CardKinds.RepeatTask).ToList();
         var found = new List<Repeat>();
 
-        foreach (var group in cards
-            .Where(c => c.Bin != CardBin.Handled && FaultKinds.Contains(c.Kind) && c.At >= since)
-            .Where(c => !(c.Kind == JobRunner.IdleKind && c.Outcome == JobRunner.NothingWaitsOutcome))
-            .GroupBy(c => (c.Kind, c.Subject)))
+        foreach (var group in cards.Where(c => Counts(c, since)).GroupBy(c => (c.Kind, c.Subject)))
         {
-            var two = Newest(group.OrderBy(c => c.At).ThenBy(c => c.Id, Comparer<string>.Create(CardIds.CompareWithinShape)));
-            // PIL1493, #1761: a card closed as superseded (its leg removed, a further leg's card raised, a PR's cap card overtaken by a newer review or head) and the card for what replaced it are one decision.
-            if (two is null || Has(tasks, two[0].Id, two[1].Id)
-                || two[0].Outcome?.StartsWith(LegCommander.SupersededOutcome, StringComparison.Ordinal) == true
-                || two[0].Outcome?.StartsWith(StraySweep.StillRunningOutcome, StringComparison.Ordinal) == true)
+            var two = Newest(InOrder(group));
+            if (two is null || Has(tasks, two[0].Id, two[1].Id) || !PairsWithTheNext(two[0]))
             {
                 continue;
             }

@@ -449,10 +449,16 @@ pr-fix-author-holds [Handled]
 pr-fix-capped [Ring]
   allow-round: Starts a fixer for one more round on the pull request. You see its commits, then a new review.
 
+pr-fix-claimed [Handled]
+  (no choice names a verb in its raising call)
+
 pr-fix-ended [ForYou]
   fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
   push-fix: Pushes the fixer's commits to the pull request's branch. You see a new head and a new review.
   review-pr: Starts a reviewer on the pull request at its current commit. You see its verdict on the card.
+
+pr-fix-ended-on-purpose [Handled]
+  (no choice names a verb in its raising call)
 
 pr-fix-failed [ForYou]
   fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
