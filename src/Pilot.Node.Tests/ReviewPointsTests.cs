@@ -60,6 +60,21 @@ public class ReviewPointsTests
         ReviewPoints.Number([Round(1, "fine", ReviewState.Passed)]).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("Not blocking. X")]
+    [InlineData("**Not blocking:** X")]
+    [InlineData("non-blocking, X")]
+    [InlineData("Not blocking (nit): X")]
+    [InlineData("src/A.cs:4 Not blocking. X")]
+    public void AFindingThatSaysAtItsStartItIsNotBlockingIsRead(string text) => ReviewPoints.SaysNotBlocking(text).ShouldBeTrue();
+
+    [Theory]
+    [InlineData("Not blocking the queue here loses a push")]
+    [InlineData("Non-blocking reads return early")]
+    [InlineData("X is wrong. Not blocking.")]
+    [InlineData("Not blocking. must-block: data loss")]
+    public void AFindingThatOnlyMentionsNotBlockingOrMustBlockIsBlocking(string text) => ReviewPoints.SaysNotBlocking(text).ShouldBeFalse();
+
     [Fact]
     public void EachAnswerKindIsRead()
     {

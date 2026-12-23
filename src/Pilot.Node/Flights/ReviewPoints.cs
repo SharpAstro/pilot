@@ -205,6 +205,18 @@ public static partial class ReviewPoints
     /// <summary>The start of a finding that asks rather than asserts (pilot #1971).</summary>
     public const string QuestionPrefix = "question:";
 
+    /// <summary>What a PR's reviewer starts a finding with that need not be fixed before the merge (pilot #2112).</summary>
+    public const string NotBlockingPrefix = "Not blocking:";
+
+    /// <summary>
+    /// Whether a finding says at its start, after an optional <c>path:line</c> and markdown emphasis, that it is not blocking. The words
+    /// must be ended by punctuation or the end of the text, so "Non-blocking reads return early" is a defect. <see cref="IsMustBlock"/> wins.
+    /// </summary>
+    public static bool SaysNotBlocking(string? text) => text is not null && !IsMustBlock(text) && NotBlockingText().IsMatch(text.TrimStart('-', ' '));
+
+    [GeneratedRegex(@"^(?:[`*_]*\S+:\d+[`*_:]*\s+)?[*_`\s]*(?:not[ -]|non[ -])blocking(?=\s*$|[.,:;!?)\]*_]|\s*[(\u2013\u2014-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NotBlockingText();
+
     /// <summary>Whether a finding's text is a question: <c>question:</c> at its start or after a <c>path:line</c>, any case.</summary>
     public static bool IsQuestion(string? text) => text is not null && QuestionText().IsMatch(text.TrimStart('-', '*', ' '));
 

@@ -111,6 +111,10 @@ public sealed class ReReviewTests : ReviewTestsBase
             brief.ShouldContain("`not work: a question`");
             brief.ShouldContain("never `addressed` because the code changed after it");
         }
+        // A PR's reviewer gives --finding arguments, so a finding says in its own words that it is not blocking (#2112).
+        prBrief.ShouldContain($"Start a finding that need not be fixed before the merge with `{ReviewPoints.NotBlockingPrefix}`");
+        prBrief.ShouldContain("does not hold the fix loop");
+        prBrief.ShouldContain($"Any other finding in untouched text is a note: start it with `{ReviewPoints.NotBlockingPrefix}`");
     }
 
     [Fact]

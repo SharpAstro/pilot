@@ -136,7 +136,7 @@ public class WatchtowerBriefTests
         var brief = Brief();
 
         brief.ShouldContain("A fix round answering a review's findings is not a review round");
-        brief.ShouldContain("a settled point comes back");
+        brief.ShouldContain("a blocking settled point comes back");
         brief.ShouldContain($"still open after {ReviewConvergence.StuckFixRounds} fix rounds");
         brief.ShouldContain("touched none of the files its findings name");
         brief.ShouldContain($"the {ReviewConvergence.RunawayRounds}-round guard");

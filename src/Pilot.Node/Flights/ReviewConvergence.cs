@@ -17,7 +17,7 @@ public static class ReviewConvergence
 
     public enum HoldKind
     {
-        /// <summary>A point an earlier round answered addressed is answered not addressed in the latest one.</summary>
+        /// <summary>A blocking point an earlier round answered addressed is answered not addressed in the latest one.</summary>
         Regressed,
         /// <summary>A blocking point is still not addressed after two fix rounds since it was raised.</summary>
         Stuck,
@@ -87,12 +87,14 @@ public static class ReviewConvergence
     private static ReviewPointAnswer? Of(ReviewRound round, string id) =>
         round.Answers?.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
 
-    // A point the nearest earlier answer called addressed and the latest round calls not addressed.
+    // A blocking point the nearest earlier answer called addressed and the latest round calls not addressed. A not-blocking note that
+    // changes its answer holds nothing (pilot #2112), and neither does a point Number does not list (an L point).
     private static string? Regressed(ReviewRound[] ordered)
     {
+        var blocking = ReviewPoints.Number(ordered).Where(p => p.Blocking).Select(p => p.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var now in ordered[^1].Answers ?? [])
         {
-            if (!Is(now, ReviewPoints.Answer.NotAddressed))
+            if (!Is(now, ReviewPoints.Answer.NotAddressed) || !blocking.Contains(now.Id))
             {
                 continue;
             }
