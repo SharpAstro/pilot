@@ -53,6 +53,7 @@ internal static class CardKindCatalog
     private const string PrReviewsFixerEnd = "Flights/PrReviews.FixerEnd.cs";
     private const string PrReviewsFixClaim = "Flights/PrReviews.FixClaim.cs";
     private const string PrReviewsFixerRounds = "Flights/PrReviews.FixerRounds.cs";
+    private const string PrReviewsFixerUntouched = "Flights/PrReviews.FixerUntouched.cs";
     private const string PrReviewsFixerUnderReview = "Flights/PrReviews.FixerUnderReview.cs";
     private const string PrReviewsFixerDesign = "Flights/PrReviews.FixerDesign.cs";
     private const string PrReviewsFixerQueued = "Flights/PrReviews.FixerQueued.cs";
@@ -248,7 +249,7 @@ internal static class CardKindCatalog
         // PRs of the person's own, reviewed and rechecked.
         new("pr-review-ready", "ForYou", [PrReviewsVerdicts, PrReviewsSweep], "PrReviewTests.OnlyTheReviewersVerdictRaisesTheCardAndTheWorktreeGoesWhenTheCardCloses"),
         new("pr-review-waiting", "Handled|ForYou", [Reviews, PrReviewsSweep, "Flights/PrReviews.Reboot.cs"], "AdmissionReviewTests.APrReviewAtTheOpusCapAnswersQueuedLeavesOneHandledCardAndStartsOnTheSweepAndSaysItOnce"),
-        new("pr-fix-pushed-unreviewed", "ForYou", [PrReviewsFixerRounds, PrReviewsFixerHold], "PrRecheckTests.TheFixersPushWhoseReviewCouldNotStartStaysAnOpenCardAfterTheSweep", NodePressed: true),
+        new("pr-fix-pushed-unreviewed", "ForYou", [PrReviewsFixerUntouched, PrReviewsFixerHold], "PrRecheckTests.TheFixersPushWhoseReviewCouldNotStartStaysAnOpenCardAfterTheSweep", NodePressed: true),
         new("pr-fixer-work-held", "ForYou", [PrReviewsFixerHold, PrReviewsFixerQueued], "FixerHoldTests.FilesLeftUncommittedInTheFixWorktreeHoldThePrWithOneCard"),
         new("pr-fixer-work-patched", "Handled", [PrReviewsFixerHold], "FixerWorkPatchTests.TheHeldCardOffersKeepAsAPatchAndTheVerbWritesBothFilesRemovesTheFolderAndTheNextSweepsQueueThePr"),
         new("pr-review-started", "Handled", [PrReviewsStart], "PrReviewTests.APrInARepoWithACloneIsReviewedInThatClonePinnedAtItsHead"),
