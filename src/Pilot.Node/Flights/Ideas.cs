@@ -176,12 +176,13 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
             return now;
         }
         await Error.WriteLineAsync($"idea: the pictures of {name} {IdeaIds.Id(number)} are not all on GitHub: {why}");
-        CardChoice[] again = now is null
-            ? []
-            : [new CardChoice { Label = "Upload again", Verb = Verbs.EditIdea, Target = subject, Args = [now.UpdatedAt.ToString("O", CultureInfo.InvariantCulture), new IdeaText(now.Title, now.Body).Joined] }];
         state.CloseCardsAbout(subject, "asked again", CardKinds.IdeaPictures);
         state.RaiseCard(CardBin.ForYou, CardKinds.IdeaPictures, subject, $"{name} {IdeaIds.Id(number)}: its pictures are not on GitHub",
-            $"The idea's words are saved. GitHub did not get every picture of it: {why}", again, link: now is { Url.Length: > 0 } ? now.Url : null);
+            $"The idea's words are saved. GitHub did not get every picture of it: {why}",
+            now is null
+                ? []
+                : [new CardChoice { Label = "Upload again", Verb = Verbs.EditIdea, Target = subject, Args = [now.UpdatedAt.ToString("O", CultureInfo.InvariantCulture), new IdeaText(now.Title, now.Body).Joined] }],
+            link: now is { Url.Length: > 0 } ? now.Url : null);
         return now;
     }
 
