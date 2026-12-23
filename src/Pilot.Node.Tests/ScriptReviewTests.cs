@@ -158,6 +158,28 @@ public sealed class ScriptReviewTests
         fault.ShouldNotBeNull().Kind.ShouldBe(kind);
     }
 
+    // A \u escape for half a surrogate pair parses, and only reading the string throws.
+    [Theory]
+    [InlineData("""{"verdict":"run","line":0,"reason":"a\ud800b"}""")]
+    [InlineData("""{"verdict":"\ud800","line":0}""")]
+    public void ALoneSurrogateEscapeIsUnreadable(string answer)
+    {
+        ClaudeScriptReviewer.Read(answer, 3, out var fault).ShouldBeNull();
+
+        fault.ShouldNotBeNull().Kind.ShouldBe("not JSON");
+    }
+
+    [Fact]
+    public void TheParsersMessageGivesNoPosition()
+    {
+        // The second parse, of the repaired text, fails: a position in it is not one in claude's answer.
+        ClaudeScriptReviewer.Read("""Sure: {"verdict":"run","reason":"a\.b" x}""", 3, out var fault).ShouldBeNull();
+
+        var message = fault.ShouldNotBeNull().Parser.ShouldNotBeNull();
+        message.ShouldNotContain("LineNumber");
+        message.ShouldNotContain("BytePositionInLine");
+    }
+
     [Fact]
     public async Task AMalformedAnswerFailsClosed()
     {

@@ -71,9 +71,10 @@ internal sealed record ScriptTry(ScriptTryEnd End, TimeSpan Took, ScriptModelAns
 }
 
 /// <summary>
-/// The review's one claude call, made again beside itself when it runs long (pilot #2092), and once more at once when its answer cannot be read (#2101). How long the model thinks varies several-fold between runs
-/// of the same prompt, so a second call is likely to answer where the first ran long, and the node answers a command within 90 s, which holds no two
-/// calls one after the other. The first readable answer wins and the other call is cancelled and awaited.
+/// The review's one claude call, made again beside itself when it runs long (pilot #2092), and once more at once when its answer cannot be read
+/// (#2101). How long the model thinks varies several-fold between runs of the same prompt, so a second call is likely to answer where the first
+/// ran long, and the node answers a command within 90 s, which holds no two calls one after the other when the first runs long. The first readable
+/// answer wins and the other call is cancelled and awaited.
 /// </summary>
 /// <param name="answered">Told every result object a call gave, the losing and the unreadable ones too, so its tokens are booked.</param>
 internal sealed class ScriptReviewTries(IScriptModel model, TimeProvider time, Action<SummaryAnswer> answered)

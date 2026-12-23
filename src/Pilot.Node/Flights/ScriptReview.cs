@@ -603,6 +603,7 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
     /// <summary>
     /// How long the first call runs alone before a second starts beside it, counted from the first call's start: past it in 11 of the 378 runs
     /// above, so a second call is rarely paid for, and it leaves that call 45 s of <see cref="Budget"/>, which all but 1% of runs need less than.
+    /// A first call that ends sooner with an answer that cannot be read starts the second at once (pilot #2101).
     /// </summary>
     public static readonly TimeSpan SecondTryAfter = TimeSpan.FromSeconds(35);
 
@@ -865,10 +866,23 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
         }
         catch (JsonException ex)
         {
+            fault = new ScriptReadFault(ScriptReadFault.NotJson, WithoutPosition(ex.Message));
+            return null;
+        }
+        // A \u escape for half a surrogate pair parses, and throws only when the string is read.
+        catch (InvalidOperationException ex)
+        {
             fault = new ScriptReadFault(ScriptReadFault.NotJson, ex.Message);
             return null;
         }
     }
+
+    /// <summary>
+    /// The parser's <paramref name="message"/> without its line and byte position: they count in the text parsed, which starts at the first brace
+    /// and may have backslashes doubled, so beside claude's answer they point at the wrong place.
+    /// </summary>
+    private static string WithoutPosition(string message) =>
+        message.IndexOf(" LineNumber:", StringComparison.Ordinal) is var at && at >= 0 ? message[..at].TrimEnd(' ', '|') : message;
 
     /// <summary>
     /// <paramref name="json"/> parsed; when it does not parse, once more with each backslash that begins no JSON escape doubled. The model quotes
