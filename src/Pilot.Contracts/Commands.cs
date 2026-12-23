@@ -810,6 +810,35 @@ public static class Verbs
     public const string PushFix = "push-fix";
 
     /// <summary>
+    /// <c>end-fix pr/&lt;owner&gt;/&lt;repo&gt;#&lt;n&gt; [--superseded] [--no-change-needed] &lt;reason&gt;</c>: a PR's current fixer says it ends its round on purpose, with nothing to push
+    /// (the author is fixing it, the work is superseded, every point asks for no change). The node ends it once its turn is over, raises no
+    /// <c>pr-fix-ended</c> card and starts no fixer by itself at that head. Only that fixer may send it (pilot #2100).
+    /// </summary>
+    public const string EndFix = "end-fix";
+
+    /// <summary>The argument of <see cref="EndFix"/> that says the work is superseded, so nothing of it is to be pushed.</summary>
+    public const string SupersededFlag = "--superseded";
+
+    /// <summary>The argument of <see cref="EndFix"/> that says a passed review's points need no change: without it they keep holding the merge.</summary>
+    public const string NoChangeFlag = "--no-change-needed";
+
+    /// <summary>
+    /// <c>claim-pr pr/&lt;owner&gt;/&lt;repo&gt;#&lt;n&gt; [--for &lt;time&gt;] [why]</c>: the session fixing a PR's findings itself says so, and the node starts no fixer
+    /// at that head until the head moves, the claim is given up (<see cref="UnclaimPr"/>) or its time is past (2 hours by default, 12 at most).
+    /// It holds fixers only: reviews, checks and the merge queue go on (pilot #2100).
+    /// </summary>
+    public const string ClaimPr = "claim-pr";
+
+    /// <summary><c>unclaim-pr pr/&lt;owner&gt;/&lt;repo&gt;#&lt;n&gt;</c>: gives up a claim made by <see cref="ClaimPr"/> or a verdict's <see cref="AuthorFixingFlag"/> (pilot #2100).</summary>
+    public const string UnclaimPr = "unclaim-pr";
+
+    /// <summary>The argument of <see cref="ClaimPr"/> before how long the claim holds, such as <c>90m</c> or <c>4h</c>.</summary>
+    public const string ForFlag = "--for";
+
+    /// <summary>The argument of a PR's <see cref="PrVerdict"/> before why its author is making the changes: the verdict claims the head for them (pilot #2100).</summary>
+    public const string AuthorFixingFlag = "--author-fixing";
+
+    /// <summary>
     /// <c>keep-fix-patch pr/&lt;owner&gt;/&lt;repo&gt;#&lt;n&gt;</c>: writes everything a fix worktree holds past the PR's head (changed and untracked files, and any
     /// commits) to a patch file in the node's data folder and removes the node's own folder (a borrowed one is left as it is), so the PR is no longer held.
     /// The choice on the <c>pr-fixer-work-held</c> card of a folder git can read; the person's, never the node's.

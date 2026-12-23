@@ -198,7 +198,7 @@ public sealed partial class PrReviews
         // A PR in the merge queue takes no push (GH006): the work is pushed from nowhere and no card rings; the hold is logged only. It goes to a follow-up PR
         // once the PR lands, or takes the usual path below once the PR leaves the queue (pilot #1488). Asked only when the folder holds something.
         // Only committed work waits quietly: uncommitted files, or a folder git cannot read, fall through to the card below.
-        if (unread is null && found is { Commits: > 0, Files: 0 } && read.State.Equals("OPEN", StringComparison.OrdinalIgnoreCase) && await IsQueuedAsync(review, cancellationToken))
+        if (unread is null && found is { Commits: > 0, Files: 0 } && WhySuperseded(Of(pr) ?? review) is null && read.State.Equals("OPEN", StringComparison.OrdinalIgnoreCase) && await IsQueuedAsync(review, cancellationToken))
         {
             return Held($"{QueuedWhy(pr)}, so its fixer's work in {worktree} is not pushed until then");
         }
@@ -207,7 +207,7 @@ public sealed partial class PrReviews
             // A folder git could not read all of may hold work (commits only its HEAD points to): nothing is pushed from it, and the PR is held, with
             // the folder named, until git reads it again or a person removes it.
             return Ring($"git could not read the fix worktree {worktree} ({unread}), so it may hold work the PR does not have{(found is { } some ? $": {some.Line} at least" : "")}",
-                "the node pushes nothing from a folder git cannot read; see to the folder, or remove it once its work is safe", unreadable: true);
+                $"the node pushes nothing from a folder git cannot read{(WhySuperseded(Of(pr) ?? review) is { } said ? $" ({said})" : "")}; see to the folder, or remove it once its work is safe", unreadable: true);
         }
         if (found is not { } work)
         {
@@ -218,6 +218,16 @@ public sealed partial class PrReviews
             return null;
         }
         var why = $"the fix worktree {worktree} holds work the PR does not have: {work.Line}";
+        // Superseded work is never pushed, queued PR or not: the card offers to keep it as a patch (pilot #2100).
+        if (WhySuperseded(Of(pr) ?? review) is { } superseded)
+        {
+            return Ring(why, $"the node does not push it: {superseded}");
+        }
+        // A fixer that ended on purpose did not mean its work to be pushed: it is rung about, never pushed by the node (pilot #2100).
+        if (review.FixStatedEnd is { } stated && string.Equals(stated.Head, read.Head, StringComparison.OrdinalIgnoreCase))
+        {
+            return Ring(why, "its fixer ended its round on purpose and did not push it");
+        }
         if (work.Commits > 0 && read.HeadRef.Length > 0 && !read.Fork)
         {
             var cause = await PushWorktreeAndReviewAsync(pr, review, read, worktree, work, cancellationToken);
@@ -271,7 +281,7 @@ public sealed partial class PrReviews
             var raised = state.RaiseCard(CardBin.ForYou, FixerWorkHeldKind, subject, unreadable ? $"{pr} is held: git cannot read its fixer's worktree" : $"{pr} is held: its fixer left work not pushed",
                 $"{why}. {cause}.\nThe PR is not queued or merged until that work is kept or removed. {(unreadable ? "See to the folder by hand, then Review the PR again." : $"{KeepPatchLabel} writes it to a patch file and clears the folder, or see to the folder by hand.")}",
                 unreadable ? [new CardChoice { Label = ReviewAgainLabel, Verb = Verbs.ReviewPr, Target = subject }]
-                    : FixerMayStart(review)
+                    : FixerMayStart(review) && WhySuperseded(Of(pr) ?? review) is null
                         ? [new CardChoice { Label = KeepPatchLabel, Verb = Verbs.KeepFixPatch, Target = subject }, new CardChoice { Label = HandOnLabel, Verb = Verbs.KeepFixPatch, Target = subject, Args = [HandOnArg] }]
                         : [new CardChoice { Label = KeepPatchLabel, Verb = Verbs.KeepFixPatch, Target = subject }],
                 link: review.Url,
@@ -338,10 +348,10 @@ public sealed partial class PrReviews
     /// <summary>The kept folder's work is pushed or gone: the row stops naming it, so a later commit of the folder's real owner is not read as the fixer's.</summary>
     private void ForgetLeftWorktree(PrReviewRow review)
     {
-        if ((review.FixLeftWorktree is not null || review.FixHeldKey is not null) && Of(PrRef.Of(review.Repo, review.Number)) is { } latest
-            && (latest.FixLeftWorktree is not null || latest.FixHeldKey is not null))
+        if ((review.FixLeftWorktree is not null || review.FixHeldKey is not null || review.FixLeftSuperseded is not null) && Of(PrRef.Of(review.Repo, review.Number)) is { } latest
+            && (latest.FixLeftWorktree is not null || latest.FixHeldKey is not null || latest.FixLeftSuperseded is not null))
         {
-            state.PutPrReview(latest with { FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null });
+            state.PutPrReview(latest with { FixLeftWorktree = null, FixLeftSuperseded = null, FixHeldCard = null, FixHeldKey = null });
         }
     }
 
@@ -377,6 +387,10 @@ public sealed partial class PrReviews
             throw new FlightException($"{QueuedWhy(pr)}: nothing is pushed to it now, and its fixer's commits go to a follow-up PR once it lands");
         }
         var worktree = FixWorktreeOf(review, null) ?? throw new FlightException($"{pr} has no kept fix worktree on disk to push from");
+        if (WhySuperseded(review) is { } superseded)
+        {
+            throw new FlightException($"nothing is pushed from {worktree}: {superseded}");
+        }
         var work = await WorkPastAsync(worktree, read.Head, cancellationToken);
         if (work is not { Commits: > 0 })
         {
@@ -415,6 +429,10 @@ public sealed partial class PrReviews
         if (handOn && !FixerMayStart(review))
         {
             throw new FlightException($"{pr}'s review did not ask for changes and left no points to make, so no fixer starts; nothing was kept or removed");
+        }
+        if (handOn && WhySuperseded(review) is { } superseded)
+        {
+            throw new FlightException($"{superseded}, so no fixer is handed it; nothing was kept or removed. {KeepPatchLabel} keeps it");
         }
         if (LiveFixerOf(review) is { } live)
         {
@@ -493,7 +511,8 @@ public sealed partial class PrReviews
     {
         try
         {
-            return await StartFixerAsync(pr, Of(pr) ?? throw new FlightException($"{pr} has no review row to start a fixer on"), cancellationToken);
+            var row = Of(pr) ?? throw new FlightException($"{pr} has no review row to start a fixer on");
+            return await PassingNoFixerAsync(pr, row, passed => StartFixerAsync(pr, passed, cancellationToken));
         }
         catch (FlightException ex)
         {

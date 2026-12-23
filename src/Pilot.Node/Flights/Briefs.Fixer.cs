@@ -28,6 +28,8 @@ public static partial class Briefs
         text.AppendLine($"You fix PR {pr}{title} ({review.Url}).");
         text.AppendLine();
         var shortHead = CommitRefs.Short(review.Head);
+        // Superseded work is said at the head it was said at, and whenever this fixer is kept off the local branch for it (pilot #2100).
+        var superseded = review.FixSuperseded is { } said && (string.Equals(said.Head, review.Head, StringComparison.OrdinalIgnoreCase) || review.FixDetached == true && review.FixResumedWork is null) ? said : null;
         if (review.FixDetached == true && review.FixResumedWork is { Length: > 0 })
         {
             // A resumed worktree stays off the branch when another worktree holds it, or when the local branch has commits of its own and
@@ -37,7 +39,12 @@ public static partial class Briefs
         }
         else if (review.FixDetached == true)
         {
-            text.AppendLine($"Work in this folder ({review.FixWorktree}), a worktree detached at the head of the PR's branch `{branch}` (the branch is checked out in another worktree, so it cannot be checked out here).");
+            var whyDetached = superseded is not null
+                ? "the clone's local branch may hold an earlier fixer's superseded commits, so it is not used; leave it alone"
+                : review.FixCarriedPatch is null
+                    ? "the branch is checked out in another worktree, so it cannot be checked out here"
+                    : "the branch is checked out in another worktree, or the clone's local branch holds commits the patch named below carries; leave it alone";
+            text.AppendLine($"Work in this folder ({review.FixWorktree}), a worktree detached at the head of the PR's branch `{branch}` on origin ({whyDetached}).");
             text.AppendLine($"Commit on the detached HEAD and push with `git push origin HEAD:refs/heads/{branch}`, plainly and never with force: it is a fast-forward, refused if the branch moved. A reviewer read the PR at");
         }
         else if (review.FixWorktreeBorrowed == true)
@@ -68,6 +75,17 @@ public static partial class Briefs
             text.AppendLine();
             text.AppendLine($"This worktree holds an earlier fixer's work that is not on the PR yet: {resumed}.");
             text.AppendLine("Read it first, build and test it, finish the review's points from there and push plainly (a fast-forward, never force). Never discard, reset or clean it: it is the work.");
+        }
+        if (superseded is not null)
+        {
+            text.AppendLine();
+            text.AppendLine($"The fixer before you ended its round on purpose at {CommitRefs.Short(superseded.Head ?? review.Head)} and said its work is superseded: {superseded.Reason}");
+            text.AppendLine($"Its commits and files are superseded{(superseded.Patch is { Length: > 0 } patch ? $"; they are saved as the patch {patch}" : "")}. Do not push them and do not apply {(superseded.Patch is null ? "them" : "the patch")}.");
+        }
+        if (review.FixEndedBefore is { Superseded: not true } ended && string.Equals(ended.Head, review.Head, StringComparison.OrdinalIgnoreCase))
+        {
+            text.AppendLine();
+            text.AppendLine($"The fixer before you ended its round on purpose at {shortHead}, pushing nothing: {ended.Reason}");
         }
         if (review.FixCarriedPatch is { Length: > 0 } carried)
         {
@@ -215,6 +233,9 @@ public static partial class Briefs
         text.AppendLine("- If a push is refused as non-fast-forward, the branch moved: someone else pushed or rebuilt it. Stop: commit what you have, name the new head in your PR comment, and end your turn. Never merge or rebase over it and never force; the node reviews the new head first.");
         text.AppendLine("- If GitHub refuses a push because the PR has merged (or is in a merge queue and is merging), the node follows up a merged PR's commits: commit, say so, and end your turn. Do not dequeue the PR or open a new one yourself.");
         text.AppendLine("- End your turn once the push and the comment are done. A turn never ends with work uncommitted or unpushed unless your PR comment says what stopped it.");
+        text.AppendLine($"- If nothing should be pushed (the author is fixing it, the work is superseded, every point asks for no change), say so with `{PrReviews.EndFixCommand(review)}` (`--superseded` when the work itself is to be dropped, `--no-change-needed` when a passed review's points need none, so the PR can merge) and end your turn: the node then raises no card and starts no other fixer at the head the PR has as you say it.");
+        text.AppendLine("  It is also how you say so of what is left after a push: that push is reviewed and stays. When you pushed all you made, just end your turn.");
+        text.AppendLine("  Something that stops you (a failing build, a refused push) is not that: put it in your PR comment and end your turn, and the person is asked. A design answer asking for no change (above) is not that either: end your turn.");
         text.AppendLine("- Ending a turn on a `pilot run` job is fine: the job's end wakes you.");
         AppendReboot(text, reboot);
         return text.ToString();

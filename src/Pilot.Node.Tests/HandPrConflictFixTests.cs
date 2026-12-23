@@ -385,4 +385,63 @@ public sealed class HandPrConflictFixTests : PrFixTestsBase
         Row.ConflictTriedHead.ShouldBe(head);
         PrOrigins.Git(Origin, "rev-parse", "refs/heads/feature/seven").ShouldNotBe(head, "the node took the base in");
     }
+
+    /// <summary>The own PR conflicts, its author claimed the head while it was reviewed, and the review passed: no conflict fixer yet.</summary>
+    private async Task PassedUnderAClaimAsync()
+    {
+        _clock.Freeze();
+        OwnBranch(sameLine: true);
+        (await Run(Verbs.ReviewPr, Pr7, "controller")).Error.ShouldBeNull();
+        (await Run(Verbs.ClaimPr, Pr7, "du1-author", "resolving it")).Error.ShouldBeNull();
+        await GiveVerdict(Row, Pr7, "approve", []);
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+        Fixers.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AConflictFixerAClaimRefusedStartsOnceTheClaimIsGivenUp()
+    {
+        await PassedUnderAClaimAsync();
+
+        (await Run(Verbs.UnclaimPr, Pr7, "du1-author")).Error.ShouldBeNull();
+        _clock.Advance(PrReviews.QueueLookEvery + TimeSpan.FromSeconds(1));
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+
+        Fixers.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AConflictFixerAClaimRefusedStartsOnceItsTimeIsPast()
+    {
+        await PassedUnderAClaimAsync();
+
+        _clock.Advance(PrReviews.ClaimDefault);
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+
+        Fixers.ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AConflictFixersNoChangeNeededCountsThePointsItsBriefListed(bool noChange)
+    {
+        OwnBranch(sameLine: true);
+        (await Run(Verbs.ReviewPr, Pr7, "controller")).Error.ShouldBeNull();
+        (await Run(Verbs.PrVerdict, Pr7, Row.Reviewer, "approve", "Fine.\n\n## Not blocking\n- the title could be shorter in README.md:2\n")).Error.ShouldBeNull();
+        await _reviews.SweepAsync(Ct);
+        Fixers.ShouldHaveSingleItem().Brief.ShouldContain("the title could be shorter");
+        Row.FixingConflict.ShouldBe(true);
+
+        (await Run(Verbs.EndFix, Pr7, Row.Fixer.ShouldNotBeNull(), noChange ? [Verbs.NoChangeFlag, "right as it is"] : ["right as it is"])).Error.ShouldBeNull();
+        _state.PutSession(FixerSession(SessionState.Ended) with { LastResponseAt = _clock.GetUtcNow() });
+        await _reviews.SweepAsync(Ct);
+
+        (Row.FollowUpPoints ?? []).Length.ShouldBe(noChange ? 1 : 0);
+        var detail = _state.Cards().Where(c => c.Kind == PrReviews.FixEndedOnPurposeKind).ShouldHaveSingleItem().Detail.ShouldNotBeNull();
+        detail.Contains("points not made", StringComparison.Ordinal).ShouldBe(!noChange);
+    }
 }

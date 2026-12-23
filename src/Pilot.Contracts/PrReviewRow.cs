@@ -111,7 +111,10 @@ public sealed record PrReviewRow
     /// <summary>True when the fixer that is due (<see cref="FixerDue"/>) is the conflict fixer. Null otherwise; optional on the wire.</summary>
     public bool? FixerDueConflict { get; init; }
 
-    /// <summary>The head a fixer saved for a reboot (#916) was started again on, when it had pushed past the reviewed one: that push is no sign that the new fixer finished. Null otherwise; optional on the wire.</summary>
+    /// <summary>
+    /// The head the fixer is on when that is past the reviewed one: the push a fixer saved for a reboot (#916) was started again on, which is no sign that
+    /// the new fixer finished, or the fixer's own push from before it said it ends on purpose (pilot #2100). Null otherwise; optional on the wire.
+    /// </summary>
     public string? FixResumedHead { get; init; }
 
     /// <summary>The session fixing what a changes verdict found (#290), <c>&lt;machine&gt;-fix-&lt;repo&gt;-&lt;n&gt;</c>; null while none was started.</summary>
@@ -142,6 +145,13 @@ public sealed record PrReviewRow
     /// </summary>
     public string? FixLeftWorktree { get; init; }
 
+    /// <summary>
+    /// Why the folder of the fixer's work holds work its fixer said was superseded and the node could not clear (no patch saved, or the folder not
+    /// removed). While it is set the node pushes nothing from that folder by any path. Carried and dropped with <see cref="FixLeftWorktree"/>. Null
+    /// otherwise; optional on the wire (pilot #2100).
+    /// </summary>
+    public string? FixLeftSuperseded { get; init; }
+
     /// <summary>The id of the pr-fixer-work-held card that said the hold <see cref="FixHeldKey"/> names; carried by a fresh review's row, cleared where the hold clears. Null otherwise; optional on the wire (pilot #1513).</summary>
     public string? FixHeldCard { get; init; }
 
@@ -156,6 +166,30 @@ public sealed record PrReviewRow
 
     /// <summary>The commit <see cref="FixCarriedPatch"/> was made on (the head its fixer worked on); null with it.</summary>
     public string? FixCarriedPatchBase { get; init; }
+
+    /// <summary>
+    /// What a fixer said when it ended its round on purpose (<see cref="Verbs.EndFix"/>). While it names <see cref="FixResumedHead"/>, or
+    /// <see cref="Head"/> with none, the node starts no fixer by itself at that head; a person's own press clears it. Null otherwise; optional on the wire (pilot #2100).
+    /// </summary>
+    public FixerStatedEnd? FixStatedEnd { get; init; }
+
+    /// <summary>
+    /// The last stated end that was acted on, kept for the next fixer's brief: <see cref="FixStatedEnd"/> goes when a person presses or the head
+    /// moves. Null otherwise; optional on the wire (pilot #2100).
+    /// </summary>
+    public FixerStatedEnd? FixEndedBefore { get; init; }
+
+    /// <summary>
+    /// The last stated end that said its work is superseded, with the patch it was saved as. Never cleared: the clone's local branch may still hold
+    /// those commits, so a later fixer does not work on that branch while it is ahead of origin's. Null otherwise; optional on the wire (pilot #2100).
+    /// </summary>
+    public FixerStatedEnd? FixSuperseded { get; init; }
+
+    /// <summary>
+    /// The author's claim on the head they are fixing themselves (<see cref="Verbs.ClaimPr"/>): while it names <see cref="Head"/> and its time is not
+    /// past, the node starts no fixer by itself at that head. Stated, never worked out from worktrees. Null otherwise; optional on the wire (pilot #2100).
+    /// </summary>
+    public FixClaim? FixClaim { get; init; }
 
     /// <summary>True when the fixer's worktree is detached at the branch head, the branch being checked out in another worktree. Null otherwise; optional on the wire.</summary>
     public bool? FixDetached { get; init; }
@@ -382,4 +416,33 @@ public sealed record PrRef(string Owner, string Name, int Number)
         // GitHub's names: letters, digits, dots, dashes and underscores; nothing a path or a command line would read otherwise.
         static bool Valid(string part) => part.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') && part is not ("." or "..");
     }
+}
+
+/// <summary>A fixer's stated end (<see cref="Verbs.EndFix"/>): who said it (the fixer's job), at which head, why, and when.</summary>
+public sealed record FixerStatedEnd
+{
+    public string? Job { get; init; }
+    public string? Head { get; init; }
+    public string? Reason { get; init; }
+    public bool? Superseded { get; init; }
+
+    /// <summary>The fixer said the review's points need no change (<see cref="Verbs.NoChangeFlag"/>), so they count as acted on.</summary>
+    public bool? NoChange { get; init; }
+    public DateTimeOffset? At { get; init; }
+
+    /// <summary>The patch superseded work was saved as, when there was work and it could be saved.</summary>
+    public string? Patch { get; init; }
+}
+
+/// <summary>An author's claim on a PR head (<see cref="Verbs.ClaimPr"/>): which head, who, why, when, and until when it holds.</summary>
+public sealed record FixClaim
+{
+    public string? Head { get; init; }
+    public string? By { get; init; }
+    public string? Why { get; init; }
+    public DateTimeOffset? At { get; init; }
+    public DateTimeOffset? Until { get; init; }
+
+    /// <summary>The claim kept a conflict fixer off this head, so its end lets one be tried there.</summary>
+    public bool? RefusedConflict { get; init; }
 }

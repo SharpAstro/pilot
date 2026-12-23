@@ -108,6 +108,11 @@ public sealed partial class PrReviews
                 choices, DesignSummary(questions), DesignQuestions(questions), DesignAnswerAction(false));
             return;
         }
+        // A fixer that ended on purpose at this head is not followed by another, and offers none (pilot #2100).
+        if (WhyNoFixerAtHead(review) is not null)
+        {
+            return;
+        }
         var rounds = review.FixRound ?? 0;
         if (FixHold(review) is { } held)
         {
@@ -188,9 +193,12 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"{pr}'s fix loop is not held: nothing to allow");
         }
-        review = review with { FixRoundsAllowed = rounds + 1, Raised = [.. review.Raised.Where(k => k != FixCappedKind)] };
-        state.PutPrReview(review);
-        return await StartFixerAsync(pr, review, cancellationToken);
+        return await PassingNoFixerAsync(pr, review, async passed =>
+        {
+            var allowed = passed with { FixRoundsAllowed = rounds + 1, Raised = [.. passed.Raised.Where(k => k != FixCappedKind)] };
+            state.PutPrReview(allowed);
+            return await StartFixerAsync(pr, allowed, cancellationToken);
+        });
     }
 
     /// <summary>The name the node answers under when it takes the option that reaches the criteria.</summary>
@@ -233,7 +241,9 @@ public sealed partial class PrReviews
         catch (AnnouncedFlightException)
         {
             // The refusal raised its own card (the authoring session holds the branch); the answer stays stored for the next start.
-            SettleDecided(pr, review, decided, "the start was refused, and the card for that says why");
+            SettleDecided(pr, review, decided, WhyNoFixerAtHead(Of(pr) ?? review) is { } held
+                ? $"no fixer starts: {held}"
+                : "the start was refused, and the card for that says why");
         }
         catch (FlightException ex)
         {
@@ -280,6 +290,10 @@ public sealed partial class PrReviews
     /// </summary>
     public async Task<string?> WhyNoFixerAsync(PrRef pr, PrReviewRow review, CancellationToken cancellationToken)
     {
+        if (WhyNoFixerAtHead(review) is { } said)
+        {
+            return said;
+        }
         if (TrackedClone(pr) is null)
         {
             return $"{pr.Repo} is not a repo the node tracks";
@@ -385,7 +399,9 @@ public sealed partial class PrReviews
         if (conflictWait)
         {
             // A passed review in the conflict wait: the fixer that merges the base in and resolves the conflict (pilot #1776). The press is the person's word, so it is not held by the once-per-head rule.
-            return await StartFixerAsync(pr, review, cancellationToken, conflict: true);
+            return command.Autopilot
+                ? await StartFixerAsync(pr, review, cancellationToken, conflict: true)
+                : await PassingNoFixerAsync(pr, review, passed => StartFixerAsync(pr, passed, cancellationToken, conflict: true));
         }
         if (review.Verdict != "changes" && !asksDesign && ReviewFollowUp.ToMake(review).Count == 0)
         {
@@ -414,17 +430,13 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"not started by the node: {why}; that is the person's to choose");
         }
-        return await StartFixerAsync(pr, review, cancellationToken);
+        // A person's own press passes a stated end and a claim, and clears them (pilot #2100).
+        return command.Autopilot
+            ? await StartFixerAsync(pr, review, cancellationToken)
+            : await PassingNoFixerAsync(pr, review, passed => StartFixerAsync(pr, passed, cancellationToken));
     }
 
-    /// <summary>
-    /// Acts on the answer to a review's design question, whether the card's Answer gave it or the PR's conversation did: the answer
-    /// is stored as DesignAnswer, then a flight's last leg goes round with it, or the fixer starts on a PR no flight owns. The words
-    /// the person gave (<paramref name="postWords"/>) are posted on the PR once the act was not refused; an answer that is already a
-    /// comment there posts nothing. An answer the node took itself (<paramref name="decision"/>, the option that reaches the criteria) is
-    /// recorded as the node's decision and posted by <see cref="DesignDecisionMirror"/>, once the act was not refused, as a person's is.
-    /// </summary>
-    private async Task<string> ActOnAnswerAsync(PrRef pr, PrReviewRow review, string given, string? who, string? personsWord, bool autopilot, string? postWords, CancellationToken cancellationToken, CommandRequest? command = null, DesignDecided? decision = null)
+    private async Task<string> ActOnAnswerCoreAsync(PrRef pr, PrReviewRow review, string given, string? who, string? personsWord, bool autopilot, string? postWords, CancellationToken cancellationToken, CommandRequest? command, DesignDecided? decision)
     {
         review = review with { DesignAnswer = given };
         // Stored as soon as it is known: a fixer held for an Opus slot starts later from the stored row, and must find it.
@@ -582,6 +594,11 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"a flight owns {pr}: its own legs fix it");
         }
+        // Every start the node makes itself is refused at a head a fixer ended on purpose or its author claimed; a person's press cleared both first (pilot #2100).
+        if (WhyNoFixerAtHead(Of(pr) ?? review) is { } statedEnd)
+        {
+            throw new AnnouncedFlightException($"no fixer started: {statedEnd}");
+        }
         if (WaitsForSlot(pr, fix: true, Models.Model(RoleModels.Worker), conflict: conflict))
         {
             return $"queued: the fixer of {pr} waits for a free Opus slot";
@@ -629,6 +646,7 @@ public sealed partial class PrReviews
         var plane = $"fix-{name}-{pr.Number}";
         var worktree = Path.Combine(clone, ".claude", "worktrees", plane);
         var borrowed = false;
+        (review, var avoidBranch) = await AfterSupersededAsync(pr, review, clone, branch, worktree, read.Head, cancellationToken);
         // The folder an earlier fixer left work in, when it is not this plane's own folder (a borrowed holder): continued in, never added over or
         // removed (pilot #1439).
         if (review.FixLeftWorktree is { } leftIn && !SamePath(leftIn, worktree) && Directory.Exists(leftIn))
@@ -686,6 +704,14 @@ public sealed partial class PrReviews
                 detached = !ff;
             }
         }
+        else if (avoidBranch && (holder is null || AuthoringSessionIn(holder) is null))
+        {
+            worktree = Path.Combine(clone, ".claude", "worktrees", $"fix-{name}-{pr.Number}");
+            plane = Path.GetFileName(worktree);
+            borrowed = false;
+            await planes.DetachAsync(clone, worktree, $"refs/remotes/origin/{branch}", cancellationToken);
+            detached = true;
+        }
         else if (holder is not null)
         {
             if (AuthoringSessionIn(holder) is { } author)
@@ -738,13 +764,14 @@ public sealed partial class PrReviews
         var fixing = review with
         {
             Fixer = fixer, FixWorktree = worktree,
-            FixerDue = null, FixerDueConflict = null,
+            FixerDue = null, FixerDueConflict = null, FixStatedEnd = null,
             FixResumedHead = due && !string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase) ? read.Head : null,
             // A fixer saved for a reboot goes on with the round it was on: the reboot spends none.
             FixRound = conflict ? review.FixRound : due ? Math.Max(1, review.FixRound ?? 1) : (review.FixRound ?? 0) + 1,
             FixPushes = conflict ? review.FixPushes : review.FixPushes ?? (review.FixRound is null or 0 ? 0 : null),
             FixingConflict = conflict ? true : null, ConflictTriedHead = conflict ? read.Head : review.ConflictTriedHead,
-            FixWorktreeBorrowed = borrowed ? true : null, FixDetached = detached ? true : null, FixResumedWork = resumedWork, FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null,
+            FixWorktreeBorrowed = borrowed ? true : null, FixDetached = detached ? true : null, FixResumedWork = resumedWork, FixLeftWorktree = null, FixLeftSuperseded = null,
+            FixEndedBefore = (Of(pr) ?? review).FixEndedBefore, FixSuperseded = (Of(pr) ?? review).FixSuperseded, FixHeldCard = null, FixHeldKey = null,
             // An earlier fixer's patch (pilot #1513) goes into this fixer's brief and is cleared with it, so no later fixer is told of it again.
             FixCarriedPatch = (Of(pr) ?? review) is { FixCarriedPatch: { } carried } && File.Exists(carried) ? carried : null,
             FixCarriedPatchBase = (Of(pr) ?? review).FixCarriedPatchBase,

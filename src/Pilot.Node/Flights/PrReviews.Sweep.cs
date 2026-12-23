@@ -263,6 +263,7 @@ public sealed partial class PrReviews
             }
             await AnswerSecondReadsEarlyAsync(cancellationToken);
             await StartSecondReadsAsync(cancellationToken);
+            await EndDueClaimsAsync(cancellationToken);
             foreach (var fixing in state.PrReviews().Where(r => r.Fixer is not null))
             {
                 await TendFixerAsync(fixing, cancellationToken);

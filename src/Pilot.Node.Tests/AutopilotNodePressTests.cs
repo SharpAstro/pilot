@@ -25,14 +25,24 @@ public sealed class AutopilotNodePressTests
     private string? _whyNoReview;
     private string? _readFails;
 
-    public AutopilotNodePressTests() => _state = new NodeState(new InMemoryJournal(), new ManualTime(Began));
+    private readonly ManualTime _time = new(Began);
+    private readonly RepeatDetector _repeats;
+    private readonly StringWriter _log = new();
+
+    public AutopilotNodePressTests()
+    {
+        _state = new NodeState(new InMemoryJournal(), _time);
+        _repeats = new RepeatDetector(_state, new FailureLedger(), _time);
+    }
 
     private NodePress Press() => new(_state, (command, _) =>
     {
         _ran.Add(command);
         return Task.FromResult(_refuse ? new CommandResult { Ok = false, Error = "refused", Verb = command.Verb, Target = command.Target, Who = "node", Seq = 1 } : new CommandResult { Ok = true, Verb = command.Verb, Target = command.Target, Who = "node", Seq = 1 });
-    }, new ManualTime(Began))
+    }, _time)
     {
+        Error = _log,
+        Repeated = _repeats.IsSecondOccurrence,
         MayEndStray = _ => _mayEndStray,
         WhyNoFixer = (_, _) => Task.FromResult(_whyNoFixer),
         WhyNoReview = (pr, _) => _readFails is { } fails && fails == pr.ToString() ? throw new FlightException($"gh could not read {pr}") : Task.FromResult(_whyNoReview),
@@ -119,6 +129,94 @@ public sealed class AutopilotNodePressTests
             new CardChoice { Label = "Fold into PIL2", Verb = Verbs.Fold, Target = Verbs.FlightTarget("PIL1"), Args = ["PIL2"] },
             new CardChoice { Label = "Connect to PIL2", Verb = Verbs.ConnectOverlap, Target = Verbs.FlightTarget("PIL1"), Args = ["PIL2"] },
         ]);
+    }
+
+    private CardRow CardOf(string kind) => kind switch
+    {
+        PrReviews.FixEndedKind => FixCard(),
+        StraySweep.Kind => StrayCard(),
+        PrReviews.PushedUnreviewedKind => PushedCard(),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "no card of this kind here"),
+    };
+
+    // A first card the node pressed and its answer closed, then <paramref name="later"/> a second of the same kind and subject.
+    private async Task<(NodePress Press, CardRow Second)> ASecondCard(string kind, TimeSpan later, string outcome = "pressed")
+    {
+        var press = Press();
+        var first = CardOf(kind);
+        (await press.PressAsync(CancellationToken.None)).ShouldBe(1, "the first card is pressed");
+        _state.CloseCard(first.Id, outcome, "node").ShouldBeTrue();
+        _ran.Clear();
+        _time.Advance(later);
+        var second = CardOf(kind);
+        second.Id.ShouldNotBe(first.Id);
+        return (press, second);
+    }
+
+    [Theory]
+    [InlineData(PrReviews.FixEndedKind)]
+    [InlineData(StraySweep.Kind)]
+    [InlineData(PrReviews.PushedUnreviewedKind)]
+    public async Task ASecondCardInTheWindowIsNotPressedThoughNoTaskNamesItYet(string kind)
+    {
+        var (press, second) = await ASecondCard(kind, TimeSpan.FromMinutes(1));
+        _state.Cards().ShouldNotContain(c => c.Kind == CardKinds.RepeatTask);
+
+        (await press.PressAsync(CancellationToken.None)).ShouldBe(0);
+        (await press.PressAsync(CancellationToken.None)).ShouldBe(0);
+
+        _ran.ShouldBeEmpty();
+        _state.Cards(openOnly: true).ShouldContain(c => c.Id == second.Id);
+        _log.ToString().Split(second.Id + " ").Length.ShouldBe(2, "node.log says it once per card, not once a look");
+        press.WouldPress(second.Kind, second.Subject, second.Detail, second.Choices).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(PrReviews.FixEndedKind)]
+    [InlineData(StraySweep.Kind)]
+    [InlineData(PrReviews.PushedUnreviewedKind)]
+    public async Task ACardARepeatTaskNamesAsTheSecondIsNotPressed(string kind)
+    {
+        var (press, second) = await ASecondCard(kind, TimeSpan.FromMinutes(1));
+        _repeats.Look().ShouldHaveSingleItem().Second.ShouldBe(second.Id);
+
+        (await press.PressAsync(CancellationToken.None)).ShouldBe(0);
+
+        _ran.ShouldBeEmpty();
+        _state.Cards(openOnly: true).ShouldContain(c => c.Id == second.Id);
+    }
+
+    [Theory]
+    [InlineData(PrReviews.FixEndedKind)]
+    [InlineData(StraySweep.Kind)]
+    [InlineData(PrReviews.PushedUnreviewedKind)]
+    public async Task ASecondCardAfterTheWindowIsPressed(string kind)
+    {
+        var (press, _) = await ASecondCard(kind, TimeSpan.FromHours(25));
+        (await press.PressAsync(CancellationToken.None)).ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(PrReviews.FixEndedKind, LegCommander.SupersededOutcome + "a newer review started")]
+    [InlineData(PrReviews.PushedUnreviewedKind, LegCommander.SupersededOutcome + "a newer review started")]
+    [InlineData(StraySweep.Kind, StraySweep.StillRunningOutcome + "a live session owns it now")]
+    public async Task ASecondCardIsPressedWhenTheRepeatRuleDoesNotCountTheEarlierOne(string kind, string outcome)
+    {
+        var (press, second) = await ASecondCard(kind, TimeSpan.FromMinutes(1), outcome);
+        press.WouldPress(second.Kind, second.Subject, second.Detail, second.Choices).ShouldBeTrue();
+        (await press.PressAsync(CancellationToken.None)).ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(PrReviews.FixEndedKind)]
+    [InlineData(StraySweep.Kind)]
+    [InlineData(PrReviews.PushedUnreviewedKind)]
+    public void WouldPressDoesNotReadTheOpenCardARaiseWouldReturnAsItsOwnEarlierOne(string kind)
+    {
+        var card = CardOf(kind);
+        Press().WouldPress(card.Kind, card.Subject, card.Detail, card.Choices).ShouldBeTrue();
+        _state.CloseCard(card.Id, "pressed", "node");
+        Press().WouldPress(card.Kind, card.Subject, card.Detail, card.Choices).ShouldBeFalse("a raise now would be the second");
     }
 
     private async Task<int> PressedAsync() => await Press().PressAsync(CancellationToken.None);
