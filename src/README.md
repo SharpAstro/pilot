@@ -1905,7 +1905,9 @@ are ticked and its go-arounds, then its **Goal**, **Done when** (and the **Check
 every checklist step as `[x]` or `[ ]`, the worker's **Report** (**Why it failed** on a failed leg) and the artifacts
 its sessions recorded (`pilot artifact`), each at its latest (a title recorded again replaces the earlier one), newest
 first. An artifact's title opens it: a URL in the browser, a path in its viewer, and a path also has **folder**, which
-opens the folder it is in. All of it is the node's own leg rows (`LegRow.Checklist`, `.DoneWhen`, `.Artifacts`), so the
+opens the folder it is in. The pictures among them (png, jpg, gif, webp) also show in the flight's PR, in a **Captures** section
+the node writes when it opens or updates the PR, each uploaded once (`gh pr edit --attach`, gh 2.99 or newer: `pilot-node setup` says when it is older). 
+All of it is the node's own leg rows (`LegRow.Checklist`, `.DoneWhen`, `.Artifacts`), so the
 page needs nothing the node does not already send, and pilot-tui shows the same page (the view model is
 `FlightDetail` in `Pilot.Ui`). `pilot-gui --capture out.png --page flights --flight <code>` renders one, with its text
 in `out.png.rows.txt`.
@@ -2877,7 +2879,7 @@ The plane is not in it: the sender pushes the flight's branch first (`FlightMove
   failed receive, and the sweep takes the step again): the next planned leg starts (a leg after a done one with its validator first, as anywhere), or the PR and its
   review once every leg is done. A leg taken out by anyone but the node that leaves every leg done and no PR does not lay the flight (pilot #1839): the sweep opens no PR and starts no reviewer, and a For-you `ready-to-lay` card offers Open the PR; planning a leg or opening the PR closes it. The result's `Made` is the code and its `Way` the same words as the card.
 
-An artifact a leg recorded keeps the sender's path or URL: the images it names are not copied to the receiver.
+An artifact a leg recorded keeps the sender's path or URL: the images it names are not copied to the receiver. The ones already in the PR keep their link there.
 
 **Moving a node's flights out (#376).** A node in maintenance hands its flights to the fleet at a leg boundary, by the node's own
 sweep (`LegCommander.AdvanceAsync`, the minute's `AdvanceAllAsync`, and the moment a leg's `finish` says done), and by hand with
