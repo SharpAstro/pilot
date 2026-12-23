@@ -93,6 +93,158 @@ public sealed class JobCpuTests : JobTestsBase
         meter.CoresPeak.ShouldBe(1.0);
     }
 
+    // A meter looked at every 2 s from Start: each call adds `seconds` of a job using `cores`, on a machine at `machine` percent.
+    private sealed class Metered
+    {
+        private DateTimeOffset _now = Start;
+        private double _cpu;
+        private TimeSpan _paused;
+
+        public JobCpuMeter Meter { get; } = new();
+
+        public Metered() => Meter.Look(_now, S(0), _paused, 10);
+
+        public void Run(double seconds, double cores, double? machine = 10)
+        {
+            for (var i = 0; i < seconds / 2; i++)
+            {
+                _now += S(2);
+                _cpu += 2 * cores;
+                Meter.Look(_now, S(_cpu), _paused, machine);
+            }
+        }
+
+        public void Pause(double seconds)
+        {
+            _now += S(seconds);
+            _paused += S(seconds);
+            Meter.Look(_now, S(_cpu), _paused, 10);
+        }
+
+        public void Fall()
+        {
+            _now += S(2);
+            _cpu = 0;
+            Meter.Look(_now, S(_cpu), _paused, 10);
+        }
+    }
+
+    [Fact]
+    public void ThereIsNoRecentFigureBeforeThreeMinutesWithRoomAndThenItIsTheHighestSliceNotTheSpike()
+    {
+        var job = new Metered();
+        job.Run(2, 12);     // one 2 s spike
+        job.Run(8, 1);      // the rest of its slice: 3.2 cores over the 10 s
+        job.Run(160, 1.5);
+        job.Meter.CoresRecent.ShouldBeNull();
+
+        job.Run(10, 1.5);
+        job.Meter.CoresRecent.ShouldNotBeNull().ShouldBe(3.2, 1e-9);
+        job.Meter.CoresPeak.ShouldBe(12);
+
+        // The slice that held the spike leaves the last 18.
+        job.Run(10, 1.5);
+        job.Meter.CoresRecent.ShouldNotBeNull().ShouldBe(1.5, 1e-9);
+    }
+
+    [Theory]
+    [InlineData(95.0)]
+    [InlineData(80.5)]
+    [InlineData(null)]
+    public void LooksWithoutRoomNeverGiveARecentFigure(double? machine)
+    {
+        var job = new Metered();
+        job.Run(600, 1.5, machine);
+
+        job.Meter.CoresRecent.ShouldBeNull();
+    }
+
+    [Fact]
+    public void OneLookWithoutRoomTakesItsWholeSliceOutOfTheCount()
+    {
+        var job = new Metered();
+        job.Run(170, 1.5, 80);
+        job.Run(8, 1.5);
+        job.Run(2, 1.5, 81);
+        job.Meter.CoresRecent.ShouldBeNull();
+
+        job.Run(10, 1.5);
+        job.Meter.CoresRecent.ShouldNotBeNull().ShouldBe(1.5, 1e-9);
+    }
+
+    [Fact]
+    public void LooksWithoutRoomNeverLowerAFigureHeld()
+    {
+        var job = new Metered();
+        job.Run(180, 4);
+        job.Run(600, 0.5, 95);
+        job.Run(600, 0.5, null);
+
+        job.Meter.CoresRecent.ShouldNotBeNull().ShouldBe(4, 1e-9);
+    }
+
+    [Fact]
+    public void ABusySliceRaisesTheFigureAtOnceOnAFullCpuTooAndAgesOutBehindEighteenWithRoom()
+    {
+        var job = new Metered();
+        job.Run(180, 1);
+        job.Run(10, 6);
+        job.Meter.CoresRecent.ShouldNotBeNull().ShouldBe(6, 1e-9);
+        job.Run(10, 9, 95);
+        job.Meter.CoresRecent.ShouldNotBeNull().ShouldBe(9, 1e-9);
+
+        // 17 newer slices with room: the busy ones are still among what is held.
+        job.Run(170, 1);
+        job.Meter.CoresRecent.ShouldNotBeNull().ShouldBe(9, 1e-9);
+        job.Run(10, 1);
+        job.Meter.CoresRecent.ShouldNotBeNull().ShouldBe(1, 1e-9);
+    }
+
+    [Fact]
+    public void APauseAndAFallenReadingCountForNothing()
+    {
+        var job = new Metered();
+        job.Run(90, 1.5);
+        job.Pause(3600);
+        job.Fall();
+        job.Run(80, 1.5);
+        job.Meter.CoresRecent.ShouldBeNull();
+
+        job.Run(10, 1.5);
+        job.Meter.CoresRecent.ShouldNotBeNull().ShouldBe(1.5, 1e-9);
+    }
+
+    [Theory]
+    [InlineData(10, 1.5)]
+    [InlineData(95, null)]
+    public async Task TheWatchGivesTheMeterTheMachinesCpuForAnyJob(double machine, double? recent)
+    {
+        UseFake();
+        var (jobs, clock, cpu, gone) = Idle(machineCpu: () => machine, cpuRead: NoteLook);
+        jobs.TreeEvery = JobCpuMeter.SliceAtLeast;
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
+        var id = Hand(jobs, "dotnet build");
+        cpu[id] = TimeSpan.Zero;
+        // One slice a look; the extra ones are the first reading and the look whose load is still being written when its read is told.
+        for (var i = 0; i < JobCpuMeter.RecentSlices + 3; i++)
+        {
+            (await LookAgain(jobs, clock, id)).ShouldBeTrue("the job ended before its watch looked at it");
+            cpu[id] += jobs.TreeEvery * 1.5;
+        }
+
+        var said = jobs.LoadOf(id).ShouldNotBeNull().CoresRecent;
+        if (recent is { } expected)
+        {
+            said.ShouldNotBeNull().ShouldBe(expected, 0.01);
+        }
+        else
+        {
+            said.ShouldBeNull();
+        }
+        await gone(id);
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
     // Slow: it runs a whole job through the runner and waits for its row to be told, which took 15 s on SE1 (the rest of the class is in milliseconds).
     [Fact]
     [Trait("Category", "Slow")]

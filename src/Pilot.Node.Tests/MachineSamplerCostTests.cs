@@ -1,3 +1,4 @@
+using Node.Lib.Processes;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Tests.Sessions;
@@ -113,6 +114,104 @@ public sealed class MachineSamplerCostTests
         row.Processes.ShouldAllBe(p => p.Owner == "job-7");
         row.OwnedCpuPercent.ShouldNotBeNull().ShouldBeGreaterThan(0);
         table.Reads.ShouldBe(2);
+    }
+
+    /// <summary>A clock whose timestamps move with it, so a sample's interval is exact.</summary>
+    private sealed class TickClock : TimeProvider
+    {
+        private DateTimeOffset _now = Now;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _now.UtcTicks;
+
+        public void Advance(TimeSpan by) => _now += by;
+    }
+
+    /// <summary>A table a test fills anew before each read.</summary>
+    private sealed class SetTable : ISystemProcesses
+    {
+        public int Reads { get; private set; }
+
+        public List<SystemProcess> Rows { get; } = [];
+
+        public void Set(params SystemProcess[] rows)
+        {
+            Rows.Clear();
+            Rows.AddRange(rows);
+        }
+
+        public bool Read(List<SystemProcess> into)
+        {
+            Reads++;
+            into.Clear();
+            into.AddRange(Rows);
+            return true;
+        }
+    }
+
+    // A share of the whole machine over the ten seconds a test's sample spans, as CPU time.
+    private static TimeSpan Share(double percent) => TimeSpan.FromSeconds(percent / 10 * Environment.ProcessorCount);
+
+    private static SystemProcess Proc(int pid, int parent, double percent) => new(pid, parent, $"p{pid}.exe", Share(percent), 1024);
+
+    private static DetachedGroupMembers Group(double percent, params int[] members) => new() { Found = true, CpuTime = Share(percent), ProcessIds = [.. members] };
+
+    [Fact]
+    public void AJobsProcessWhoseParentIsGoneIsCountedFromItsGroupAndNotAsOutsideLoad()
+    {
+        var clock = new TickClock();
+        var table = new SetTable();
+        DetachedGroupMembers group = Group(0, 200, 210);
+        using var sampler = new MachineSampler(new NodeState(new InMemoryJournal(), clock), clock)
+        {
+            Processes = table,
+            Details = _ => (null, null),
+            Gpu = () => null,
+            Owners = () => [("j7", 200)],
+            Groups = () => [("j7", group)],
+        };
+
+        // 210 names a parent (999) that is not in the table, as a child of a git-bash that ended does.
+        table.Set(Proc(200, 1, 0), Proc(210, 999, 0));
+        sampler.Baseline();
+        clock.Advance(TimeSpan.FromSeconds(10));
+        table.Set(Proc(200, 1, 0), Proc(210, 999, 50));
+        group = Group(50, 200, 210);
+        var row = sampler.Sample().ShouldNotBeNull();
+
+        row.OwnedCpuPercent.ShouldNotBeNull().ShouldBe(50, 0.001);
+        row.Processes.Single(p => p.Pid == 210).Owner.ShouldBe("j7");
+        table.Reads.ShouldBe(2);
+    }
+
+    [Fact]
+    public void AGroupsTimeIsReadAgainstTheSampleBeforeSoAJobChildThatEndedIsOwned()
+    {
+        var clock = new TickClock();
+        var table = new SetTable();
+        DetachedGroupMembers group = Group(400, 200);
+        using var sampler = new MachineSampler(new NodeState(new InMemoryJournal(), clock), clock)
+        {
+            Processes = table,
+            Details = _ => (null, null),
+            Gpu = () => null,
+            Owners = () => [("j7", 200)],
+            Groups = () => [("j7", group)],
+        };
+        table.Set(Proc(200, 1, 0));
+        sampler.Baseline();
+
+        clock.Advance(TimeSpan.FromSeconds(10));
+        group = Group(430, 200);
+        sampler.Sample().ShouldNotBeNull().OwnedCpuPercent.ShouldNotBeNull().ShouldBe(30, 0.001);
+
+        clock.Advance(TimeSpan.FromSeconds(10));
+        group = Group(450, 200);
+        sampler.Sample().ShouldNotBeNull().OwnedCpuPercent.ShouldNotBeNull().ShouldBe(20, 0.001);
+        table.Reads.ShouldBe(3);
     }
 
     [Fact]

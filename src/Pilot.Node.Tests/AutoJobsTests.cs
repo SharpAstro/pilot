@@ -211,6 +211,37 @@ public sealed class AutoJobsTests : JobTestsBase
     }
 
     [Fact]
+    public async Task ARunningJobMeasuredBelowItsHistoryFreesTheCoresAndOneThatGetsBusyAgainIsBookedUpAgain()
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 100 * Gb, cores: 12);
+        History(repo, Test, Gb, 6);
+        var recent = new Dictionary<string, double>();
+        jobs.LoadRead = id => new JobRunner.JobLoad(1.6, 0, recent.TryGetValue(id, out var cores) ? cores : null);
+
+        var first = HandIn(jobs, repo, Test);
+        await Until(first, j => j.State == JobState.Running);
+
+        // Just started, or measured only on a full CPU: no recent figure, so its history holds 6 of the 10 cores.
+        var second = HandIn(jobs, repo, Test);
+        Row(second).State.ShouldBe(JobState.Queued);
+        Row(second).Step.ShouldNotBeNull().ShouldContain("4 cores free");
+
+        recent[first] = 1.6;
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+        await Until(second, j => j.State == JobState.Running);
+
+        recent[second] = 1.6;
+        recent[first] = 6;
+        var third = HandIn(jobs, repo, Test);
+        Row(third).State.ShouldBe(JobState.Queued);
+        Row(third).Step.ShouldNotBeNull().ShouldContain("2.4 cores free");
+
+        await gone(first);
+        await gone(second);
+    }
+
+    [Fact]
     public async Task WithTheSwitchesOffTheFixedNumbersDecide()
     {
         var repo = Repo("pilot");
