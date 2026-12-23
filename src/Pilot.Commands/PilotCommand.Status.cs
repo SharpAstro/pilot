@@ -248,6 +248,10 @@ public static partial class PilotCommand
                 {
                     text.AppendLine($"  {PrReviewWords.Fix(review, snapshot.Sessions)}");
                 }
+                if (PrReviewWords.StatedEnd(review) is { } statedEnd)
+                {
+                    text.AppendLine($"  {statedEnd}");
+                }
             }
             var open = snapshot.Cards.Where(c => c.State == CardState.Open && c.Bin != CardBin.Handled).ToList();
             if (open.Count > 0)

@@ -108,6 +108,11 @@ public sealed partial class PrReviews
                 choices, DesignSummary(questions), DesignQuestions(questions), DesignAnswerAction(false));
             return;
         }
+        // A fixer that ended on purpose at this head is not followed by another, and offers none (pilot #2100).
+        if (WhyStatedEnd(review) is not null)
+        {
+            return;
+        }
         var rounds = review.FixRound ?? 0;
         if (FixHold(review) is { } held)
         {
@@ -188,7 +193,7 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"{pr}'s fix loop is not held: nothing to allow");
         }
-        review = review with { FixRoundsAllowed = rounds + 1, Raised = [.. review.Raised.Where(k => k != FixCappedKind)] };
+        review = ClearStatedEnd(pr, review) with { FixRoundsAllowed = rounds + 1, Raised = [.. review.Raised.Where(k => k != FixCappedKind)] };
         state.PutPrReview(review);
         return await StartFixerAsync(pr, review, cancellationToken);
     }
@@ -280,6 +285,10 @@ public sealed partial class PrReviews
     /// </summary>
     public async Task<string?> WhyNoFixerAsync(PrRef pr, PrReviewRow review, CancellationToken cancellationToken)
     {
+        if (WhyStatedEnd(review) is { } said)
+        {
+            return said;
+        }
         if (TrackedClone(pr) is null)
         {
             return $"{pr.Repo} is not a repo the node tracks";
@@ -385,7 +394,7 @@ public sealed partial class PrReviews
         if (conflictWait)
         {
             // A passed review in the conflict wait: the fixer that merges the base in and resolves the conflict (pilot #1776). The press is the person's word, so it is not held by the once-per-head rule.
-            return await StartFixerAsync(pr, review, cancellationToken, conflict: true);
+            return await StartFixerAsync(pr, command.Autopilot ? review : ClearStatedEnd(pr, review), cancellationToken, conflict: true);
         }
         if (review.Verdict != "changes" && !asksDesign && ReviewFollowUp.ToMake(review).Count == 0)
         {
@@ -414,7 +423,8 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"not started by the node: {why}; that is the person's to choose");
         }
-        return await StartFixerAsync(pr, review, cancellationToken);
+        // A person's own press passes a stated end and clears it (pilot #2100).
+        return await StartFixerAsync(pr, command.Autopilot ? review : ClearStatedEnd(pr, review), cancellationToken);
     }
 
     /// <summary>
@@ -466,6 +476,11 @@ public sealed partial class PrReviews
         if (autopilot && await WhyNoFixerAsync(pr, review, cancellationToken) is { } why)
         {
             throw new FlightException($"not started by the node: {why}; that is the person's to choose");
+        }
+        // The person's own answer passes a stated end; the node's decision does not (pilot #2100).
+        if (!autopilot && decision is null)
+        {
+            review = ClearStatedEnd(pr, review);
         }
         // A PR already in the merge queue is taken out first: the fixer's push would otherwise land the queued head without the fix.
         var dequeued = false;
@@ -581,6 +596,11 @@ public sealed partial class PrReviews
         if (FlightOwns(pr))
         {
             throw new FlightException($"a flight owns {pr}: its own legs fix it");
+        }
+        // Every start the node makes itself is refused at the head a fixer ended on purpose; a person's press cleared it first (pilot #2100).
+        if (WhyStatedEnd(Of(pr) ?? review) is { } statedEnd)
+        {
+            throw new AnnouncedFlightException($"no fixer started: {statedEnd}");
         }
         if (WaitsForSlot(pr, fix: true, Models.Model(RoleModels.Worker), conflict: conflict))
         {
@@ -738,7 +758,7 @@ public sealed partial class PrReviews
         var fixing = review with
         {
             Fixer = fixer, FixWorktree = worktree,
-            FixerDue = null, FixerDueConflict = null,
+            FixerDue = null, FixerDueConflict = null, FixStatedEnd = null,
             FixResumedHead = due && !string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase) ? read.Head : null,
             // A fixer saved for a reboot goes on with the round it was on: the reboot spends none.
             FixRound = conflict ? review.FixRound : due ? Math.Max(1, review.FixRound ?? 1) : (review.FixRound ?? 0) + 1,

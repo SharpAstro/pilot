@@ -219,6 +219,10 @@ internal static class StatusMarkdown
                 {
                     text.AppendLine($"  - {Text(PrReviewWords.Fix(review, snapshot.Sessions))}");
                 }
+                if (PrReviewWords.StatedEnd(review) is { } statedEnd)
+                {
+                    text.AppendLine($"  - {Text(statedEnd)}");
+                }
             }
             text.AppendLine();
         }

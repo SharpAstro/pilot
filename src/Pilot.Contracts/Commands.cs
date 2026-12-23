@@ -810,6 +810,16 @@ public static class Verbs
     public const string PushFix = "push-fix";
 
     /// <summary>
+    /// <c>end-fix pr/&lt;owner&gt;/&lt;repo&gt;#&lt;n&gt; [--superseded] &lt;reason&gt;</c>: a PR's current fixer says it ends its round on purpose, with nothing to push
+    /// (the author is fixing it, the work is superseded, every point asks for no change). The node ends it once its turn is over, raises no
+    /// <c>pr-fix-ended</c> card and starts no fixer by itself at that head. Only that fixer may send it (pilot #2100).
+    /// </summary>
+    public const string EndFix = "end-fix";
+
+    /// <summary>The argument of <see cref="EndFix"/> that says the work is superseded, so nothing of it is to be pushed.</summary>
+    public const string SupersededFlag = "--superseded";
+
+    /// <summary>
     /// <c>keep-fix-patch pr/&lt;owner&gt;/&lt;repo&gt;#&lt;n&gt;</c>: writes everything a fix worktree holds past the PR's head (changed and untracked files, and any
     /// commits) to a patch file in the node's data folder and removes the node's own folder (a borrowed one is left as it is), so the PR is no longer held.
     /// The choice on the <c>pr-fixer-work-held</c> card of a folder git can read; the person's, never the node's.

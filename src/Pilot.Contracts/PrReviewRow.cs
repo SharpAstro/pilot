@@ -157,6 +157,12 @@ public sealed record PrReviewRow
     /// <summary>The commit <see cref="FixCarriedPatch"/> was made on (the head its fixer worked on); null with it.</summary>
     public string? FixCarriedPatchBase { get; init; }
 
+    /// <summary>
+    /// What a fixer said when it ended its round on purpose (<see cref="Verbs.EndFix"/>). While it names <see cref="Head"/>, the node starts no
+    /// fixer by itself at that head; a person's own press clears it. Null otherwise; optional on the wire (pilot #2100).
+    /// </summary>
+    public FixerStatedEnd? FixStatedEnd { get; init; }
+
     /// <summary>True when the fixer's worktree is detached at the branch head, the branch being checked out in another worktree. Null otherwise; optional on the wire.</summary>
     public bool? FixDetached { get; init; }
 
@@ -382,4 +388,14 @@ public sealed record PrRef(string Owner, string Name, int Number)
         // GitHub's names: letters, digits, dots, dashes and underscores; nothing a path or a command line would read otherwise.
         static bool Valid(string part) => part.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') && part is not ("." or "..");
     }
+}
+
+/// <summary>A fixer's stated end (<see cref="Verbs.EndFix"/>): who said it (the fixer's job), at which head, why, and when.</summary>
+public sealed record FixerStatedEnd
+{
+    public string? Job { get; init; }
+    public string? Head { get; init; }
+    public string? Reason { get; init; }
+    public bool? Superseded { get; init; }
+    public DateTimeOffset? At { get; init; }
 }

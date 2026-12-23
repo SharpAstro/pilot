@@ -135,7 +135,8 @@ public sealed partial class PrReviews
         if (!string.Equals(read.State, "OPEN", StringComparison.OrdinalIgnoreCase))
         {
             // Once per fixer and worktree: a worktree that cannot be removed is tried again, the follow-up is not.
-            if (string.Equals(read.State, "MERGED", StringComparison.OrdinalIgnoreCase) && review.FixWorktree is not null
+            // Work a fixer said was superseded is not carried to a follow-up PR (pilot #2100).
+            if (string.Equals(read.State, "MERGED", StringComparison.OrdinalIgnoreCase) && review.FixWorktree is not null && review.FixStatedEnd is not { Superseded: true }
                 && _followedUp.TryAdd($"{review.Repo}#{review.Number}:{review.FixWorktree}", 0))
             {
                 await FollowUpAsync(pr, review, read, cancellationToken);
@@ -145,6 +146,12 @@ public sealed partial class PrReviews
             await EndFixerAsync(review, cancellationToken);
             return;
         }
+        var (ended, stated) = await TendStatedEndAsync(pr, review, read, cancellationToken);
+        if (ended)
+        {
+            return;
+        }
+        review = stated;
         if ((read.Head.Length == 0 || string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase)) && await RelayThreadsAsync(pr, review, cancellationToken))
         {
             return;

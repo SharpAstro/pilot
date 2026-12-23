@@ -90,6 +90,16 @@ public static partial class PilotCommand
                     var pr = Pr(p.GetRequiredValue(prRef));
                     return Send(client, Verbs.PushFix, Verbs.PrTarget(pr.Repo, pr.Number), [], who, ct);
                 });
+            var endReason = Words("reason", "Why nothing is pushed");
+            var superseded = new Option<bool>("--superseded") { Description = "The work is superseded: nothing of it is to be pushed" };
+            var reviewEndFix = Action(new Command("end-fix", "For a PR's current fixer: end its round on purpose, with the reason, when nothing should be pushed (the author is fixing it, the work is superseded, every point asks for no change). Not for something that stops you (a failing build, a refused push): say that in a PR comment and end your turn, and the person is asked") { Arguments = { prRef, endReason }, Options = { superseded } },
+                (p, client, ct) =>
+                {
+                    var pr = Pr(p.GetRequiredValue(prRef));
+                    var reason = Join(p, endReason);
+                    string[] args = p.GetValue(superseded) ? [Verbs.SupersededFlag, reason] : [reason];
+                    return Send(client, Verbs.EndFix, Verbs.PrTarget(pr.Repo, pr.Number), args, who, ct);
+                });
             var handOn = new Option<bool>("--fix") { Description = "After keeping the patch, start a new fixer on the PR's head, its brief naming the patch, as the held card's Hand to a new fixer does" };
             var reviewKeep = Action(new Command("keep-patch", "Keep the work a fixer left in its fix worktree as a patch file in the node's data folder and clear the folder (a borrowed folder is left in place), as the held card's Keep as a patch does") { Arguments = { prRef }, Options = { handOn } },
                 (p, client, ct) =>
@@ -104,6 +114,7 @@ public static partial class PilotCommand
                     reviewPr,
                     reviewFix,
                     reviewPush,
+                    reviewEndFix,
                     reviewKeep,
                     Verdict("pass", "A flight's review: ready, the merge is offered"),
                     Verdict("changes", "A flight's or a PR's review: changes asked for, each one in the report"),

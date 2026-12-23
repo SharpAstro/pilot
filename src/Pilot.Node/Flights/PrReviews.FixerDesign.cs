@@ -232,6 +232,11 @@ public sealed partial class PrReviews
         // A review that raised its own card for this reason (design, cap, offer, failed start) is not rung a second time; nor is a design
         // question waiting for its second read (pilot #1855), which rings after it if it is still open.
         var current = Of(pr) ?? review;
+        // A stated end at this head is the fixer's word that nothing is to be done: nothing rings (pilot #2100).
+        if (WhyStatedEnd(current) is not null)
+        {
+            return;
+        }
         if (current is { DesignReads: 1, DesignAnswer: null } || current.Raised.Any(k => k is DesignKind or FixCappedKind or FixOfferKind or FixFailedKind))
         {
             return;

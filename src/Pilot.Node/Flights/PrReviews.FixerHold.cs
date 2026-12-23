@@ -218,6 +218,11 @@ public sealed partial class PrReviews
             return null;
         }
         var why = $"the fix worktree {worktree} holds work the PR does not have: {work.Line}";
+        // A fixer that ended on purpose did not mean its work to be pushed: it is rung about, never pushed by the node (pilot #2100).
+        if (review.FixStatedEnd is { } stated && string.Equals(stated.Head, read.Head, StringComparison.OrdinalIgnoreCase))
+        {
+            return Ring(why, "its fixer ended its round on purpose and did not push it");
+        }
         if (work.Commits > 0 && read.HeadRef.Length > 0 && !read.Fork)
         {
             var cause = await PushWorktreeAndReviewAsync(pr, review, read, worktree, work, cancellationToken);
@@ -493,7 +498,8 @@ public sealed partial class PrReviews
     {
         try
         {
-            return await StartFixerAsync(pr, Of(pr) ?? throw new FlightException($"{pr} has no review row to start a fixer on"), cancellationToken);
+            var row = Of(pr) ?? throw new FlightException($"{pr} has no review row to start a fixer on");
+            return await StartFixerAsync(pr, ClearStatedEnd(pr, row), cancellationToken);
         }
         catch (FlightException ex)
         {
