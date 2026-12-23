@@ -282,21 +282,44 @@ public sealed class SupersededFixerWorkTests : PrFixTestsBase
         PrOrigins.Git(WidgetClone, "rev-parse", "refs/heads/feature/seven").ShouldBe(commit);
     }
 
-    /// <summary>
-    /// A fixer that pushed, was saved for a reboot and started again on its own push commits once more and ends on purpose with these arguments. Returns
-    /// the pushed head.
-    /// </summary>
-    private async Task<string> ResumedOnItsPushThenSaysEndAsync(params string[] args)
+    /// <summary>What a fixer pushed before it said it ends on purpose.</summary>
+    public enum PushedBefore
+    {
+        /// <summary>Part of the round, in the same session.</summary>
+        InThisSession,
+
+        /// <summary>Part of the round, then a reboot saved it and it was started again on that push.</summary>
+        BeforeAReboot,
+
+        /// <summary>Part of the round before a reboot, and more of it after.</summary>
+        BeforeAndAfterAReboot,
+    }
+
+    private string PushesToItsBranch(string what)
+    {
+        var pushed = FixerPushes(what);
+        PrOrigins.Git(FixWorktree, "push", "-q", "origin", "HEAD:refs/heads/feature/seven");
+        return pushed;
+    }
+
+    /// <summary>A fixer that pushed commits once more and ends on purpose with these arguments. Returns the pushed head.</summary>
+    private async Task<string> PushesThenSaysEndAsync(PushedBefore before, params string[] args)
     {
         RealGit();
         _github.Login = "ada";
         await Review("acme/widget#7", "changes", "README.md:1 wrong");
-        var pushed = FixerPushes("half of the fix");
-        PrOrigins.Git(FixWorktree, "push", "-q", "origin", "HEAD:refs/heads/feature/seven");
-        await _reviews.RebootSavedAsync(FixerSession(SessionState.Working), "fixer.md", Ct);
-        await _reviews.SweepAsync(Ct);
-        Fixers.Length.ShouldBe(2);
-        Row.FixResumedHead.ShouldBe(pushed);
+        var pushed = PushesToItsBranch("half of the fix");
+        if (before != PushedBefore.InThisSession)
+        {
+            await _reviews.RebootSavedAsync(FixerSession(SessionState.Working), "fixer.md", Ct);
+            await _reviews.SweepAsync(Ct);
+            Fixers.Length.ShouldBe(2);
+            Row.FixResumedHead.ShouldBe(pushed);
+        }
+        if (before == PushedBefore.BeforeAndAfterAReboot)
+        {
+            pushed = PushesToItsBranch("more of the fix");
+        }
         File.WriteAllText(Path.Combine(FixWorktree, "fixed.txt"), "fixed\n");
         PrOrigins.Git(FixWorktree, "add", ".");
         PrOrigins.Git(FixWorktree, "-c", "user.name=fixer", "-c", "user.email=fixer@example.com", "commit", "-q", "-m", Superseded);
@@ -313,14 +336,18 @@ public sealed class SupersededFixerWorkTests : PrFixTestsBase
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [InlineData(PushedBefore.InThisSession, true)]
+    [InlineData(PushedBefore.InThisSession, false)]
+    [InlineData(PushedBefore.BeforeAReboot, true)]
+    [InlineData(PushedBefore.BeforeAReboot, false)]
+    [InlineData(PushedBefore.BeforeAndAfterAReboot, true)]
     [Trait("Category", "Slow")] // real git: the patch, the kept folder and origin's branch
-    public async Task AFixerResumedOnItsOwnPushEndsOnPurposeAndNothingMoreIsPushed(bool superseded)
+    public async Task AFixerThatPushedBeforeItSaysItEndsHasNothingMorePushed(PushedBefore before, bool superseded)
     {
-        var pushed = await ResumedOnItsPushThenSaysEndAsync(superseded ? [Verbs.SupersededFlag, Reason] : [Reason]);
+        var pushed = await PushesThenSaysEndAsync(before, superseded ? [Verbs.SupersededFlag, Reason] : [Reason]);
+        var fixers = Fixers.Length;
 
-        // Still in its turn: the push of before the reboot does not void what it said.
+        // Still in its turn: the push of before it said so does not void what it said.
         _state.PutSession(FixerSession(SessionState.Working));
         await _reviews.SweepAsync(Ct);
         Row.Fixer.ShouldNotBeNull();
@@ -330,7 +357,8 @@ public sealed class SupersededFixerWorkTests : PrFixTestsBase
         await _reviews.SweepAsync(Ct);
 
         Handled().Detail.ShouldNotBeNull().ShouldContain(Reason);
-        (Row.Fixer, Row.State, Row.Head).ShouldBe((null, PrReviewState.Reviewing, pushed), "what it pushed before the reboot is reviewed");
+        (Row.Fixer, Row.State, Row.Head).ShouldBe((null, PrReviewState.Reviewing, pushed), "what it pushed before it said so is reviewed");
+        Row.FixPushes.ShouldBe(1, "its push counts, once");
         Directory.Exists(FixWorktree).ShouldBe(!superseded);
         if (superseded)
         {
@@ -342,7 +370,7 @@ public sealed class SupersededFixerWorkTests : PrFixTestsBase
         await PassedAndGreenAsync();
 
         NothingPublished(pushed);
-        Fixers.Length.ShouldBe(2);
+        Fixers.Length.ShouldBe(fixers);
         _github.Merged.Count.ShouldBe(superseded ? 1 : 0);
         _state.Cards(openOnly: true).Count(c => c.Kind == PrReviews.FixerWorkHeldKind).ShouldBe(superseded ? 0 : 1);
     }
@@ -351,7 +379,7 @@ public sealed class SupersededFixerWorkTests : PrFixTestsBase
     [Trait("Category", "Slow")] // real git: the folder a second reboot left and origin's branch
     public async Task ASecondRebootAfterTheStatementReviewsThePushAndStartsNoFixer()
     {
-        var pushed = await ResumedOnItsPushThenSaysEndAsync(Verbs.SupersededFlag, Reason);
+        var pushed = await PushesThenSaysEndAsync(PushedBefore.BeforeAReboot, Verbs.SupersededFlag, Reason);
 
         await _reviews.RebootSavedAsync(FixerSession(SessionState.Working), "fixer.md", Ct);
         await _reviews.SweepAsync(Ct);

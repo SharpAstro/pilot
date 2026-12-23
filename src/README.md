@@ -829,7 +829,9 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   head and leaves one Handled `pr-fix-ended-on-purpose` line with the reason. A person's own press still starts one and a
   new head is reviewed as usual; if the author pushes first it is ended without a head-moved card, and if the fixer itself
   pushes after saying so the statement is void (a branch reset backwards is someone else's move).
-  A fixer started again after a reboot on what it had pushed is judged against that pushed head, which is reviewed once it ends. On a passed review
+  The statement is about the head the PR has as it is said, so what the fixer pushed before it, in this session or before a reboot, does not
+  void it: that pushed head is reviewed once the fixer is ended, and no fixer starts there by itself. `end-fix` is refused, to be run again,
+  while GitHub does not answer or still shows the head from before the push. On a passed review
   the points it left keep holding the merge, unless the fixer says with `--no-change-needed` that they need no change.
   A person's press that is refused leaves the statement and a claim as they were. Commits it left stay in its worktree (`pilot review push-fix` pushes them).
   With `--superseded` nothing it made reaches the PR or a follow-up PR by any path of the node: its commits and files are

@@ -111,7 +111,10 @@ public sealed record PrReviewRow
     /// <summary>True when the fixer that is due (<see cref="FixerDue"/>) is the conflict fixer. Null otherwise; optional on the wire.</summary>
     public bool? FixerDueConflict { get; init; }
 
-    /// <summary>The head a fixer saved for a reboot (#916) was started again on, when it had pushed past the reviewed one: that push is no sign that the new fixer finished. Null otherwise; optional on the wire.</summary>
+    /// <summary>
+    /// The head the fixer is on when that is past the reviewed one: the push a fixer saved for a reboot (#916) was started again on, which is no sign that
+    /// the new fixer finished, or the fixer's own push from before it said it ends on purpose (pilot #2100). Null otherwise; optional on the wire.
+    /// </summary>
     public string? FixResumedHead { get; init; }
 
     /// <summary>The session fixing what a changes verdict found (#290), <c>&lt;machine&gt;-fix-&lt;repo&gt;-&lt;n&gt;</c>; null while none was started.</summary>
@@ -165,8 +168,8 @@ public sealed record PrReviewRow
     public string? FixCarriedPatchBase { get; init; }
 
     /// <summary>
-    /// What a fixer said when it ended its round on purpose (<see cref="Verbs.EndFix"/>). While it names <see cref="Head"/>, the node starts no
-    /// fixer by itself at that head; a person's own press clears it. Null otherwise; optional on the wire (pilot #2100).
+    /// What a fixer said when it ended its round on purpose (<see cref="Verbs.EndFix"/>). While it names <see cref="FixResumedHead"/>, or
+    /// <see cref="Head"/> with none, the node starts no fixer by itself at that head; a person's own press clears it. Null otherwise; optional on the wire (pilot #2100).
     /// </summary>
     public FixerStatedEnd? FixStatedEnd { get; init; }
 

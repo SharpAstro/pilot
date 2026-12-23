@@ -211,7 +211,7 @@ public sealed partial class PrReviews(
                     made = await FixAsync(pr, command, cancellationToken);
                     break;
                 case Verbs.EndFix:
-                    made = EndFix(pr, command);
+                    made = await EndFixAsync(pr, command, cancellationToken);
                     break;
                 case Verbs.ClaimPr:
                     made = await ClaimAsync(pr, command, cancellationToken);

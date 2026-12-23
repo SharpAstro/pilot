@@ -149,6 +149,94 @@ public sealed class FixerStatedEndTests : PrFixTestsBase
     }
 
     [Fact]
+    public async Task ItsOwnPushBeforeItSaidSoIsReviewedAndNoFixerStartsThere()
+    {
+        await StartedAsync();
+        var head = FixerPushes("one");
+        await SayEndAsync();
+        Row.FixStatedEnd.ShouldNotBeNull().Head.ShouldBe(head);
+        TurnOver();
+
+        await _reviews.SweepAsync(Ct);
+
+        (Row.Fixer, Row.State, Row.Head).ShouldBe((null, PrReviewState.Reviewing, head));
+        OnPurpose().Detail.ShouldNotBeNull().ShouldContain("was pushed before it said so and is reviewed now");
+
+        await GiveVerdict(Row, "acme/widget#7", "changes", ["README.md:1 wrong still"]);
+        await _reviews.SweepAsync(Ct);
+
+        Fixers.ShouldHaveSingleItem();
+        NoEndedCard();
+        (await _reviews.WhyNodeNoFixerAsync(Seven, Ct)).ShouldNotBeNull().ShouldContain(Reason);
+        (await Run(Verbs.FixPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
+        Fixers.Length.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task APushOnEachSideOfTheStatementVoidsIt()
+    {
+        await StartedAsync();
+        FixerPushes("one");
+        await SayEndAsync();
+        var head = FixerPushes("two");
+        TurnOver();
+
+        await _reviews.SweepAsync(Ct);
+
+        (Row.Head, Row.State, Row.FixStatedEnd).ShouldBe((head, PrReviewState.Reviewing, null));
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.FixEndedOnPurposeKind);
+        await GiveVerdict(Row, "acme/widget#7", "changes", ["README.md:1 wrong still"]);
+        Fixers.Length.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task SomeoneElsesPushBeforeItSaidSoLeavesTheStatementAtItsOwnHead()
+    {
+        var head = (await StartedAsync()).Head;
+        var theirs = SomeoneElsePushes("two");
+        await SayEndAsync();
+        Row.FixStatedEnd.ShouldNotBeNull().Head.ShouldBe(head);
+
+        await _reviews.SweepAsync(Ct);
+
+        Row.Fixer.ShouldBeNull();
+        OnPurpose().Detail.ShouldNotBeNull().ShouldContain($"The head moved to {CommitRefs.Short(theirs)}");
+    }
+
+    [Fact]
+    public async Task ItIsRefusedUntilGitHubShowsThePushMadeBeforeIt()
+    {
+        var before = _github.Prs["acme/widget#7"];
+        var fixer = (await StartedAsync()).Fixer.ShouldNotBeNull();
+        var head = FixerPushes("one");
+        PrOrigins.Git(FixWorktree, "push", "-q", "origin", "HEAD:refs/heads/feature/seven");
+        var after = _github.Prs["acme/widget#7"];
+        _github.Prs["acme/widget#7"] = after with { Head = before.Head };
+
+        var refused = (await Run(Verbs.EndFix, "acme/widget#7", fixer, Reason)).Error.ShouldNotBeNull();
+
+        refused.ShouldContain($"you pushed {CommitRefs.Short(head)}");
+        refused.ShouldContain("Run the same command again");
+        Row.FixStatedEnd.ShouldBeNull();
+        _github.Prs["acme/widget#7"] = after;
+        await SayEndAsync();
+        Row.FixStatedEnd.ShouldNotBeNull().Head.ShouldBe(head);
+    }
+
+    [Fact]
+    public async Task ItIsRefusedWhileGitHubDoesNotAnswer()
+    {
+        var fixer = (await StartedAsync()).Fixer.ShouldNotBeNull();
+        _github.Prs.TryRemove("acme/widget#7", out _).ShouldBeTrue();
+
+        var refused = (await Run(Verbs.EndFix, "acme/widget#7", fixer, Reason)).Error.ShouldNotBeNull();
+
+        refused.ShouldContain("GitHub did not say which head");
+        refused.ShouldContain("Run the same command again");
+        Row.FixStatedEnd.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task AnyOtherSessionOrNoReasonIsRefused()
     {
         var fixer = (await StartedAsync()).Fixer.ShouldNotBeNull();
