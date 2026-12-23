@@ -661,11 +661,12 @@ internal sealed class FleetWatch : IAsyncDisposable
             var machineName = HeldView.NameOf(summary, machine);
             var ssh = Volatile.Read(ref _ssh).FirstOrDefault(s => string.Equals(s.Local, endpoint, StringComparison.OrdinalIgnoreCase));
             var tunnel = ssh is null ? null : here.Node?.Tunnels?.FirstOrDefault(t => string.Equals(t.Name, ssh.Name, StringComparison.OrdinalIgnoreCase));
-            lines.Add(FleetLine.From(endpoint, here: isHere, canCommand(endpoint, machineName), name, summary, now, ssh, tunnel) with
+            var commands = canCommand(endpoint, machineName);
+            lines.Add(FleetLine.From(endpoint, here: isHere, commands, name, summary, now, ssh, tunnel) with
             {
                 HeldName = machineName,
                 Encrypted = ssh is null && view.Find(endpoint, machineName) is { Paired: true },
-                KeptOutOfUse = !canCommand(endpoint, machineName) && Volatile.Read(ref _held).KeptOutOfUse(endpoint, machineName),
+                KeptOutOfUse = !commands && Volatile.Read(ref _held).KeptOutOfUse(endpoint, machineName),
             });
         }
         // An old entry (no name) whose address no row is reached at may be a node that moved: a row of a name with no grant is told of it.
