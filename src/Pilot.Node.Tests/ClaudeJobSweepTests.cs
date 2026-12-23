@@ -27,7 +27,7 @@ public sealed class ClaudeJobSweepTests : IDisposable
         _state = new NodeState(new InMemoryJournal(), _time);
         _ledger = new SessionLedger(time: _time);
         Directory.CreateDirectory(Jobs);
-        _jobs = new FakeJobs(new ClaudeCliJobs(Jobs));
+        _jobs = new FakeJobs(Jobs);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -377,12 +377,225 @@ public sealed class ClaudeJobSweepTests : IDisposable
         _jobs.Calls.ShouldBe(["rm bbbb0000"]);
     }
 
-    // Reads the temp folder as the real implementation does, and records the calls instead of making them.
-    private sealed class FakeJobs(ClaudeCliJobs folders) : IClaudeJobs
+    // A plane that is gone from disk: nothing is made there.
+    private string GonePlane => Path.Combine(_root, "gone-plane");
+
+    // A planner's job in the given plane, ledgered as ended or (with no reason) left to the blocked rule.
+    private void Planner(string id, string state, string plane, string? endReason = SessionEndReasons.Finished)
     {
+        var name = "se1-aaa123-plan";
+        Job(id, state, name, Old, worktree: plane);
+        Ledgered(id, name, endReason);
+    }
+
+    private string StateOf(string id) => _jobs.Folders().Single(f => f.Id == id).State;
+
+    private int LinesWith(string text) => _log.ToString().Split('\n').Count(l => l.Contains(text, StringComparison.Ordinal));
+
+    [Fact]
+    public async Task Two_blocked_jobs_sharing_a_gone_plane_are_both_stopped_then_removed()
+    {
+        Planner("a1000001", "blocked", GonePlane);
+        // The same folder, spelled another way.
+        Planner("a1000002", "blocked", GonePlane + Path.DirectorySeparatorChar);
+
+        var result = await Sweep().SweepAsync(Ct);
+
+        _jobs.Calls.ShouldBe(["stop a1000001", "stop a1000002", "rm a1000001", "rm a1000002"], ignoreOrder: true);
+        _jobs.Calls.Take(2).ShouldAllBe(c => c.StartsWith("stop "));
+        result.Removed.ShouldBe(2);
+        result.Stopped.ShouldBe(2);
+        result.Failed.ShouldBe(0);
+        _jobs.Folders().ShouldBeEmpty();
+    }
+
+    /// <summary>pil1732 on SE1 (pilot #2116): a stopped job was refused for the two blocked ones beside it.</summary>
+    [Fact]
+    public async Task A_stopped_job_sharing_with_two_blocked_ones_goes_with_them()
+    {
+        Planner("a2000001", "stopped", GonePlane);
+        Planner("a2000002", "blocked", GonePlane);
+        Planner("a2000003", "blocked", GonePlane);
+
+        var result = await Sweep().SweepAsync(Ct);
+
+        _jobs.Calls.ShouldNotContain("stop a2000001");
+        result.Removed.ShouldBe(3);
+        result.Failed.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_live_job_the_watchtowers_and_a_persons_own_in_a_shared_plane_are_never_touched()
+    {
+        Planner("a3000001", "blocked", GonePlane);
+        Job("a3000002", "blocked", "se1-bbb456-leg", Old, worktree: GonePlane);
+        Row("a3000002", "se1-bbb456-leg", SessionState.Working);
+        Job("a3000003", "blocked", "se1-watchtower", Old, worktree: GonePlane);
+        Row("a3000003", "se1-watchtower", SessionState.Ended);
+        _watchtower = _state.Sessions().Single(s => s.Id == "a3000003");
+        Job("a3000004", "blocked", "a person's own session", Old, worktree: GonePlane);
+
+        await Sweep().SweepAsync(Ct);
+
+        _jobs.Calls.ShouldBe(["stop a3000001", "rm a3000001"]);
+        _jobs.Folders().Count.ShouldBe(4);
+    }
+
+    [Fact]
+    public async Task A_shared_plane_still_on_disk_keeps_its_jobs_with_no_stop()
+    {
+        var plane = Path.Combine(_root, "plane");
+        Directory.CreateDirectory(plane);
+        File.WriteAllText(Path.Combine(plane, ".git"), "gitdir: elsewhere");
+        Planner("a4000001", "blocked", plane);
+        Planner("a4000002", "blocked", plane);
+
+        var result = await Sweep().SweepAsync(Ct);
+
+        _jobs.Calls.ShouldBeEmpty();
+        result.Kept.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task With_the_service_down_only_an_unclaimed_ended_job_goes_and_the_next_pass_takes_the_rest()
+    {
+        Planner("a5000001", "stopped", GonePlane);
+        Planner("a5000002", "blocked", GonePlane);
+        Planner("a5000003", "blocked", GonePlane);
+        Planner("a5000004", "blocked", Path.Combine(_root, "alone"));
+        Planner("a5000005", "done", Path.Combine(_root, "other"));
+        _jobs.ServiceDown = true;
+        var sweep = Sweep();
+
+        var down = await sweep.SweepAsync(Ct);
+
+        _jobs.Calls.Count(c => c.StartsWith("stop ")).ShouldBe(1);
+        _jobs.Calls.Where(c => c.StartsWith("rm ")).ShouldBe(["rm a5000005"]);
+        down.Removed.ShouldBe(1);
+        down.Left.ShouldBe(4);
+        down.Failed.ShouldBe(0);
+        LinesWith("background service is down").ShouldBe(1);
+        LinesWith("4 job(s) left for a later pass").ShouldBe(1);
+        LinesWith("a500000").ShouldBe(1);
+
+        _jobs.ServiceDown = false;
+        var up = await sweep.SweepAsync(Ct);
+
+        up.Removed.ShouldBe(4);
+        up.Left.ShouldBe(0);
+        _jobs.Folders().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task With_the_service_first_found_down_by_an_rm_no_later_call_needs_it()
+    {
+        Planner("a6000001", "blocked", Path.Combine(_root, "one"));
+        Planner("a6000002", "blocked", Path.Combine(_root, "two"));
+        _jobs.ServiceDown = true;
+
+        var result = await Sweep().SweepAsync(Ct);
+
+        _jobs.Calls.Count.ShouldBe(1);
+        result.Left.ShouldBe(2);
+        result.Failed.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task With_the_service_down_no_rm_is_made_for_a_job_that_one_outside_the_sweep_claims()
+    {
+        // A stop finds the service down, and every stop comes before any rm.
+        Planner("a9000001", "blocked", Path.Combine(_root, "alone"));
+        Process("a9000001", "se1-aaa123-plan");
+        Planner("a9000002", "done", GonePlane);
+        Job("a9000003", "blocked", "a person's own session", Old, worktree: GonePlane);
+        _jobs.ServiceDown = true;
+
+        var result = await Sweep().SweepAsync(Ct);
+
+        _jobs.Calls.ShouldBe(["stop a9000001"]);
+        result.Left.ShouldBe(2);
+        result.Failed.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task With_the_service_down_but_not_yet_found_so_a_claimed_ended_job_is_refused_for_the_claim()
+    {
+        Planner("a9100001", "done", GonePlane);
+        Job("a9100002", "blocked", "a person's own session", Old, worktree: GonePlane);
+        _jobs.ServiceDown = true;
+
+        var result = await Sweep().SweepAsync(Ct);
+
+        result.Failed.ShouldBe(1);
+        result.Left.ShouldBe(0);
+        LinesWith("claims this worktree").ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task The_same_refusal_is_logged_once_and_a_changed_one_again()
+    {
+        // Blocked and alone in its plane: its rm is the one the service being down fails.
+        Planner("a7000001", "blocked", GonePlane);
+        _jobs.Refusals["rm a7000001"] = "first answer";
+        var sweep = Sweep();
+
+        for (var pass = 0; pass < 3; pass++)
+        {
+            (await sweep.SweepAsync(Ct)).Failed.ShouldBe(1);
+        }
+        _jobs.ServiceDown = true;
+        _jobs.Refusals.Clear();
+        (await sweep.SweepAsync(Ct)).Left.ShouldBe(1);
+        _jobs.ServiceDown = false;
+        _jobs.Refusals["rm a7000001"] = "first answer";
+        await sweep.SweepAsync(Ct);
+
+        LinesWith("first answer").ShouldBe(1);
+
+        _jobs.Refusals["rm a7000001"] = "second answer";
+        await sweep.SweepAsync(Ct);
+
+        LinesWith("second answer").ShouldBe(1);
+    }
+
+    /// <summary>A job swept only for being blocked reads as stopped once the sweep stopped it: it is still taken once claude allows it.</summary>
+    [Fact]
+    public async Task A_job_the_sweep_stopped_and_could_not_remove_is_taken_by_a_later_pass()
+    {
+        Planner("a8000001", "blocked", GonePlane, endReason: null);
+        Job("a8000002", "blocked", "a person's own session", Old, worktree: GonePlane);
+        var sweep = Sweep();
+
+        await sweep.SweepAsync(Ct);
+        await sweep.SweepAsync(Ct);
+
+        StateOf("a8000001").ShouldBe("stopped");
+        LinesWith("claims this worktree").ShouldBe(1);
+
+        Directory.Delete(Path.Combine(Jobs, "a8000002"), recursive: true);
+        (await sweep.SweepAsync(Ct)).Removed.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("couldn't stop 1688841b \u2014 the background service may be restarting. Try again in a moment.", true)]
+    [InlineData("couldn't remove 1688841b \u2014 the background service may be restarting. Try again in a moment.", true)]
+    [InlineData("kept 1688841b \u2014 its worktree is still at /r/plane. Another running background session (80ca266d) claims this worktree", false)]
+    public void A_service_that_is_down_is_told_from_a_refusal(string answer, bool down) => ClaudeCliJobs.IsServiceDown(answer).ShouldBe(down);
+
+    // Reads the temp folder as the real implementation does, and answers as the measured claude does (pilot #2116): stop writes the state
+    // stopped; rm is refused while another job that is not ended records the same worktree, and else takes the folder; with the service
+    // down, stop and the rm of a job that is not ended change nothing and say so, and the rm of an ended one works or is refused as above.
+    private sealed class FakeJobs(string jobsFolder) : IClaudeJobs
+    {
+        private readonly ClaudeCliJobs folders = new(jobsFolder);
         private readonly List<string> _calls = [];
 
         public HashSet<string> Failing { get; } = [];
+
+        /// <summary>Calls claude refuses, with what it answers.</summary>
+        public Dictionary<string, string> Refusals { get; } = [];
+
+        public bool ServiceDown { get; set; }
 
         /// <summary>Completes on the first call made.</summary>
         public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -400,18 +613,62 @@ public sealed class ClaudeJobSweepTests : IDisposable
 
         public IReadOnlyList<ClaudeJobFolder> Folders() => folders.Folders();
 
-        public Task<ClaudeJobCall> StopAsync(string job, CancellationToken cancellationToken) => Record($"stop {job}");
+        public Task<ClaudeJobCall> StopAsync(string job, CancellationToken cancellationToken)
+        {
+            var call = $"stop {job}";
+            return Record(call, Refused(call) ?? (ServiceDown ? Down(call) : Stop(job)));
+        }
 
-        public Task<ClaudeJobCall> RemoveAsync(string job, CancellationToken cancellationToken) => Record($"rm {job}");
+        public Task<ClaudeJobCall> RemoveAsync(string job, CancellationToken cancellationToken) => Record($"rm {job}", Refused($"rm {job}") ?? Remove(job));
 
-        private Task<ClaudeJobCall> Record(string call)
+        private ClaudeJobCall? Refused(string call) =>
+            Refusals.TryGetValue(call, out var answer) ? new ClaudeJobCall(false, answer)
+            : Failing.Contains(call) ? new ClaudeJobCall(false, "exit 1") : null;
+
+        private static ClaudeJobCall Down(string call) => new(false, $"{call}: the background service may be restarting", ServiceDown: true);
+
+        private ClaudeJobCall Stop(string job)
+        {
+            var file = Path.Combine(jobsFolder, job, "state.json");
+            if (File.Exists(file))
+            {
+                var state = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))?.AsObject() ?? throw new InvalidOperationException("no state");
+                state["state"] = "stopped";
+                File.WriteAllText(file, state.ToJsonString());
+            }
+            return new ClaudeJobCall(true, "");
+        }
+
+        private ClaudeJobCall Remove(string job)
+        {
+            var all = folders.Folders();
+            var mine = all.SingleOrDefault(f => f.Id == job);
+            var claimant = all.FirstOrDefault(f => f.Id != job && !f.Ended && Plane(f) is { } p && mine is not null && p == Plane(mine))?.Id;
+            if (ServiceDown && (mine is null || !mine.Ended))
+            {
+                return Down($"rm {job}");
+            }
+            if (claimant is not null)
+            {
+                return new ClaudeJobCall(false, $"kept {job}: another running background session ({claimant}) claims this worktree");
+            }
+            if (mine is not null)
+            {
+                Directory.Delete(Path.Combine(jobsFolder, job), recursive: true);
+            }
+            return new ClaudeJobCall(true, "");
+        }
+
+        private static string? Plane(ClaudeJobFolder job) => job.WorktreePath is { } path ? Path.TrimEndingDirectorySeparator(path) : null;
+
+        private Task<ClaudeJobCall> Record(string call, ClaudeJobCall answer)
         {
             lock (_calls)
             {
                 _calls.Add(call);
             }
             Called.TrySetResult();
-            return Task.FromResult(Failing.Contains(call) ? new ClaudeJobCall(false, "exit 1") : new ClaudeJobCall(true, ""));
+            return Task.FromResult(answer);
         }
     }
 }
