@@ -191,11 +191,11 @@ public static partial class Briefs
             text.AppendLine("silently, one height and one middle per row, one source for each value and component, the right control, no");
             text.AppendLine("clutter, nothing moving under the pointer. Render a capture at a narrow and a wide size with long content,");
             text.AppendLine($"look at it yourself, and record it on the leg (`{run} artifact <path> <title>`): the person sees it on the flight's page.");
-            // gh cannot upload an image the way the browser's drag and drop does, and PIL277 first failed a finished leg over it.
-            // Committing the PNGs to link them keeps every capture in main's history under a rebase merge, and a raw link shows
-            // nothing on a private repo: the artifact the node keeps is the capture's one home.
-            text.AppendLine("The recorded artifact is the capture's whole delivery: commit no image and push no branch for it, embed none in the");
-            text.AppendLine("PR, and never fail or hold a leg over showing a capture.");
+            // PIL277 first failed a finished leg over a picture it could not show. Committing the PNGs to link them kept every capture in main's
+            // history (40 MB of them by 2026-12-24) and a raw link shows nothing on a private repo: the node attaches the recorded artifact to the PR.
+            text.AppendLine("The recorded artifact is the capture's whole delivery: the node shows it in the flight's PR when it opens or updates that. Commit no");
+            text.AppendLine("image, push no branch for one, attach none yourself, and never fail or hold a leg over showing a capture. The PR may be public: record");
+            text.AppendLine("no picture that shows an account, an address or a secret; draw it from sample data instead.");
             text.AppendLine();
         }
         text.AppendLine("## Keeping the node told");
