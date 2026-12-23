@@ -174,7 +174,8 @@ public sealed partial class PrReviews(
     /// </summary>
     public string DraftOf(PrRef pr) => Path.Combine(Path.GetFullPath(options.DataFolder), "reviews", pr.Owner, $"{pr.Name}-{pr.Number}.json");
 
-    public static bool Handles(string verb) => verb is Verbs.ReviewPr or Verbs.PrVerdict or Verbs.PostReview or Verbs.FixPr or Verbs.PushFix or Verbs.EndFix or Verbs.KeepFixPatch or Verbs.ClosePr or Verbs.KeepPr;
+    public static bool Handles(string verb) => verb is Verbs.ReviewPr or Verbs.PrVerdict or Verbs.PostReview or Verbs.FixPr or Verbs.PushFix or Verbs.EndFix or Verbs.KeepFixPatch or Verbs.ClosePr or Verbs.KeepPr
+        or Verbs.ClaimPr or Verbs.UnclaimPr;
 
     /// <summary>A PR's own handling of <paramref name="verb"/>: the verbs above, and allow-round on a PR target (a flight's allow-round is the LegCommander's).</summary>
     public static bool Handles(string verb, string target) =>
@@ -211,6 +212,12 @@ public sealed partial class PrReviews(
                     break;
                 case Verbs.EndFix:
                     made = EndFix(pr, command);
+                    break;
+                case Verbs.ClaimPr:
+                    made = await ClaimAsync(pr, command, cancellationToken);
+                    break;
+                case Verbs.UnclaimPr:
+                    made = await UnclaimAsync(pr, command, cancellationToken);
                     break;
                 case Verbs.PushFix:
                     made = await PushFixAsync(pr, cancellationToken);
@@ -252,7 +259,7 @@ public sealed partial class PrReviews(
         {
             // One line per review-pr and fix-pr, written whatever came of it, so a start that left no trace is not a mystery
             // (SE1's review of tianwen#1930, 2026-10-30, left nothing in node.log to say it had been asked for).
-            if (command.Verb is Verbs.ReviewPr or Verbs.FixPr or Verbs.PushFix or Verbs.EndFix or Verbs.KeepFixPatch or Verbs.AllowRound or Verbs.ClosePr or Verbs.KeepPr)
+            if (command.Verb is Verbs.ReviewPr or Verbs.FixPr or Verbs.PushFix or Verbs.EndFix or Verbs.KeepFixPatch or Verbs.AllowRound or Verbs.ClosePr or Verbs.KeepPr or Verbs.ClaimPr or Verbs.UnclaimPr)
             {
                 try
                 {

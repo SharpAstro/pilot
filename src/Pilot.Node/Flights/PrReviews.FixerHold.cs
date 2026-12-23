@@ -512,7 +512,7 @@ public sealed partial class PrReviews
         try
         {
             var row = Of(pr) ?? throw new FlightException($"{pr} has no review row to start a fixer on");
-            return await StartFixerAsync(pr, ClearStatedEnd(pr, row), cancellationToken);
+            return await StartFixerAsync(pr, ClearNoFixerAtHead(pr, row), cancellationToken);
         }
         catch (FlightException ex)
         {

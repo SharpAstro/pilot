@@ -51,6 +51,7 @@ internal static class CardKindCatalog
     private const string Reviews = "Flights/PrReviews.cs";
     private const string PrReviewsFixer = "Flights/PrReviews.Fixer.cs";
     private const string PrReviewsFixerEnd = "Flights/PrReviews.FixerEnd.cs";
+    private const string PrReviewsFixClaim = "Flights/PrReviews.FixClaim.cs";
     private const string PrReviewsFixerRounds = "Flights/PrReviews.FixerRounds.cs";
     private const string PrReviewsFixerUnderReview = "Flights/PrReviews.FixerUnderReview.cs";
     private const string PrReviewsFixerDesign = "Flights/PrReviews.FixerDesign.cs";
@@ -268,6 +269,7 @@ internal static class CardKindCatalog
         new("pr-fix-failed", "ForYou", [PrReviewsFixer, PrReviewsFixerDesign, "Flights/PrReviews.FollowUp.cs", "Flights/PrReviews.Reboot.cs"], SourcePinned),
         new("pr-fix-capped", "Ring", [PrReviewsFixer], "RingCountTests.ThePrRingTitlesTheRoundsInAllAndListsThePointsInThreeGroups", "the PR's fix loop is held (a settled point came back, a blocking point is open after two fix rounds, a fix round touched no named file, or the 8-round guard) with changes still asked", [nameof(Verbs.AllowRound)]),
         new("pr-fix-ended-on-purpose", "Handled", [PrReviewsFixerEnd], "FixerStatedEndTests.AFixerThatSaidItEndsIsEndedWithOneHandledLineAndNoEndedCard"),
+        new("pr-fix-claimed", "Handled", [PrReviewsFixClaim], "FixClaimTests.AChangesVerdictAtAClaimedHeadStartsNoFixerAndLeavesOneLine"),
         new("pr-fix-ended", "ForYou", [PrReviewsFixerRounds], "PrFixTests.AFixerThatEndsWithoutPushingLeavesACardWithFixItAndNoReview", NodePressed: true),
         new("pr-fix-left", "Handled", [PrReviewsFixerRounds], SourcePinned),
         new("pr-fix-follow-up", "Handled", [PrReviewsFixerRounds], "FixFollowUpTests.AMergedPrsFixerCommitGoesToANewBranchAndAFollowUpPrThatIsReviewed"),

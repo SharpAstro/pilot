@@ -39,9 +39,11 @@ public static partial class Briefs
         }
         else if (review.FixDetached == true)
         {
-            var whyDetached = superseded is null
-                ? "the branch is checked out in another worktree, so it cannot be checked out here"
-                : "the clone's local branch may hold an earlier fixer's superseded commits, so it is not used; leave it alone";
+            var whyDetached = superseded is not null
+                ? "the clone's local branch may hold an earlier fixer's superseded commits, so it is not used; leave it alone"
+                : review.FixCarriedPatch is null
+                    ? "the branch is checked out in another worktree, so it cannot be checked out here"
+                    : "the branch is checked out in another worktree, or the clone's local branch holds commits the patch named below carries; leave it alone";
             text.AppendLine($"Work in this folder ({review.FixWorktree}), a worktree detached at the head of the PR's branch `{branch}` on origin ({whyDetached}).");
             text.AppendLine($"Commit on the detached HEAD and push with `git push origin HEAD:refs/heads/{branch}`, plainly and never with force: it is a fast-forward, refused if the branch moved. A reviewer read the PR at");
         }

@@ -72,6 +72,11 @@ public sealed partial class PrReviews
                     {
                         // The refusal raised its own card or says why in the log (a queued PR, a session holding the branch).
                         await Error.WriteLineAsync($"pr reviews: no conflict fixer on {pr}: {ex.Message}");
+                        // Held by a claim or a stated end, nothing else says the PR conflicts: the wait does, and rings after its usual hours (pilot #2100).
+                        if (WhyNoFixerAtHead(Of(pr) ?? current) is { } held)
+                        {
+                            BeginWait(current, wait, $"it conflicts with {read.Base}, and no fixer starts: {held}");
+                        }
                         return null;
                     }
                     catch (FlightException ex)

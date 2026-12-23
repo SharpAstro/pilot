@@ -29,6 +29,12 @@ internal static class PrReviewWords
             ? $"fix ended on purpose{(said.Superseded == true ? ", superseded" : "")}: {reason}"
             : null;
 
+    /// <summary>The author's claim on the head the review reads (pilot #2100), or null: said under a listed review.</summary>
+    internal static string? Claimed(PrReviewRow review) =>
+        review.FixClaim is { By: { } by, Until: { } until } claim && string.Equals(claim.Head, review.Head, StringComparison.OrdinalIgnoreCase)
+            ? $"claimed by {by} until {until:u}{(claim.Why is { Length: > 0 } why ? $": {why}" : "")}"
+            : null;
+
     /// <summary>The fixer's line, read from the fixer's session: <c>fixing, name, round N, working</c> while it is live, <c>fix ended, ...</c> once it is not.</summary>
     internal static string Fix(PrReviewRow review, IReadOnlyList<SessionRow> sessions)
     {

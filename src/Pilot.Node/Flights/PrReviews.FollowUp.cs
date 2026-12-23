@@ -67,6 +67,11 @@ public sealed partial class PrReviews
                 await Error.WriteLineAsync($"pr reviews: {subject} is not queued while {on} makes the points its review left");
                 return null;
             }
+            // A claimed head, or one its fixer ended on purpose, waits: a later sweep starts the fixer once that holds no more (pilot #2100).
+            if (WhyNoFixerAtHead(Of(PrRef.Of(review.Repo, review.Number)) ?? review) is not null)
+            {
+                return null;
+            }
             var rounds = review.FixRound ?? 0;
             if (await MakesPointsAsync(review, cancellationToken))
             {

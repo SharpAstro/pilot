@@ -40,7 +40,8 @@ public static partial class PilotCommand
                 Description = "A PR review's finding on a line: path:line from the repo's root, then what is wrong; once per finding",
                 AllowMultipleArgumentsPerToken = false,
             };
-            Command Verdict(string word, string description) => Action(new Command(word, description) { Arguments = { verdictReport }, Options = { reviewFlight, reviewPrOption, finding } },
+            var authorFixing = new Option<string?>("--author-fixing") { Description = "With a PR's changes: its author is making the changes at this head, so why; no fixer starts there. Only on their word, never on a guess" };
+            Command Verdict(string word, string description) => Action(new Command(word, description) { Arguments = { verdictReport }, Options = { reviewFlight, reviewPrOption, finding, authorFixing } },
                 async (p, client, ct) =>
                 {
                     var report = Join(p, verdictReport);
@@ -49,8 +50,22 @@ public static partial class PilotCommand
                     {
                         _ = PrFinding.Parse(text) ?? throw new UsageException($"a finding is path:line from the repo's root, then what is wrong (src/A.cs:42 the null check is gone); not '{text}'");
                     }
+                    var author = p.GetValue(authorFixing);
+                    if (author is not null && word != "changes")
+                    {
+                        throw new UsageException($"{Verbs.AuthorFixingFlag} goes with a PR's changes verdict only");
+                    }
+                    if (author is not null && author.Trim().Length == 0)
+                    {
+                        throw new UsageException($"{Verbs.AuthorFixingFlag} needs why: what the author said");
+                    }
+                    var flightOnly = author is null ? null : $"{Verbs.AuthorFixingFlag} is for a PR's review; a flight's own legs make its changes";
                     if (p.GetValue(reviewFlight) is { } named)
                     {
+                        if (flightOnly is not null)
+                        {
+                            throw new UsageException(flightOnly);
+                        }
                         return findings.Length > 0
                             ? throw new UsageException("--finding is for a PR's review; a flight's review says its findings in the report")
                             : await Send(client, Verbs.Review, Verbs.FlightTarget(named), [word, report], who, ct);
@@ -61,11 +76,16 @@ public static partial class PilotCommand
                         : PrHere(snapshot, cwd) ?? FlightHere(snapshot, cwd, who);
                     if (!target.StartsWith(Verbs.PrTargetPrefix, StringComparison.Ordinal))
                     {
+                        if (flightOnly is not null)
+                        {
+                            throw new UsageException(flightOnly);
+                        }
                         return findings.Length > 0
                             ? throw new UsageException("--finding is for a PR's review; a flight's review says its findings in the report")
                             : await Send(client, Verbs.Review, target, [word, report], sender, ct);
                     }
-                    return await Send(client, Verbs.PrVerdict, target, [word, report, .. findings], sender, ct);
+                    string[] claimed = author is null ? [] : [Verbs.AuthorFixingFlag, author];
+                    return await Send(client, Verbs.PrVerdict, target, [word, report, .. claimed, .. findings], sender, ct);
                 });
             // review pr: a fresh reviewer on any PR, pinned at its head in a worktree of the node's own
             var prRef = Arg("pr", "The PR: owner/repo#n, or its URL");
@@ -89,6 +109,21 @@ public static partial class PilotCommand
                 {
                     var pr = Pr(p.GetRequiredValue(prRef));
                     return Send(client, Verbs.PushFix, Verbs.PrTarget(pr.Repo, pr.Number), [], who, ct);
+                });
+            var claimWhy = new Argument<string[]>("why") { Description = "What you are doing about the findings", Arity = ArgumentArity.ZeroOrMore };
+            var claimFor = new Option<string?>("--for") { Description = "How long the claim holds, such as 90m or 4h; 2h by default, 12h at most" };
+            var reviewClaim = Action(new Command("claim", "Say you are fixing a PR's findings yourself: no fixer starts at its current head until the head moves, you unclaim it, or the time runs out. A fixer already on at that head is ended and its work kept as a patch") { Arguments = { prRef, claimWhy }, Options = { claimFor } },
+                (p, client, ct) =>
+                {
+                    var pr = Pr(p.GetRequiredValue(prRef));
+                    string[] time = p.GetValue(claimFor) is { } t ? [Verbs.ForFlag, t] : [];
+                    return Send(client, Verbs.ClaimPr, Verbs.PrTarget(pr.Repo, pr.Number), [.. time, Join(p, claimWhy)], who, ct);
+                });
+            var reviewUnclaim = Action(new Command("unclaim", "Give up a claim on a PR: a fixer starts at the unchanged head when its review asked for changes") { Arguments = { prRef } },
+                (p, client, ct) =>
+                {
+                    var pr = Pr(p.GetRequiredValue(prRef));
+                    return Send(client, Verbs.UnclaimPr, Verbs.PrTarget(pr.Repo, pr.Number), [], who, ct);
                 });
             var endReason = Words("reason", "Why nothing is pushed");
             var superseded = new Option<bool>("--superseded") { Description = "The work is superseded: nothing of it is to be pushed" };
@@ -116,6 +151,8 @@ public static partial class PilotCommand
                     reviewPush,
                     reviewEndFix,
                     reviewKeep,
+                    reviewClaim,
+                    reviewUnclaim,
                     Verdict("pass", "A flight's review: ready, the merge is offered"),
                     Verdict("changes", "A flight's or a PR's review: changes asked for, each one in the report"),
                     Verdict("approve", "A PR's review: it is right as it is"),

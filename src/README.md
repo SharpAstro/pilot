@@ -839,6 +839,16 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   or applied. After a plain end the next fixer's brief gives the reason.
   Something that stops a fixer (a failing
   build, a refused push) is a PR comment instead, so the person is asked.
+  The session fixing a PR's findings itself can say so before any fixer is in its way: `pilot review claim <pr> [why]
+  [--for <time>]` (pilot #2100). No fixer starts by itself at the head the review read until that head moves, the claim is
+  given up (`pilot review unclaim <pr>`) or its time is past (2 hours by default, 12 at most). A reviewer the author told
+  says the same with its verdict: `pilot review changes ... --author-fixing "<why>"`. The claim is stated, never worked
+  out from worktrees, and holds fixers only: reviews, checks and the merge queue go on. It leaves one Handled
+  `pr-fix-claimed` line naming who, why and until when, and `pilot status` shows it. A fixer already on at that head is
+  ended, its work kept as a patch the next fixer is told of, and nothing is pushed; one that pushed already makes the
+  claim refused, and its push is reviewed. When the claim ends with the head unchanged and the review asking for changes,
+  the fixer starts as it would have. A person's **Fix it** goes through and ends the claim. The claim is refused for a
+  flight's PR, a PR with no review here, a head the review did not read, the watchtower on its own and a flight's session.
   On anyone else's PR a For-you `pr-fix-offer` card has a **Fix it** choice (`fix-pr pr/<owner>/<repo>#<n>`)
   that starts the same fixer. A finding written `question:` is no point to make: the fixer's brief lists it apart, under "Questions the review asked
   (not points to make)", with its thread's replies and resolution, and it ends "not work" with the answer when the code or its thread answers it, else the PR

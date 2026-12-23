@@ -55,15 +55,17 @@ public sealed partial class PrReviews
 
     /// <summary>
     /// Saves a folder's superseded work as a patch and removes the node's own folder (a borrowed one is left in place). <c>Why</c> is null once that
-    /// is done; else the folder stays as it is and the row is marked, so no path pushes from it.
+    /// is done; else the folder stays as it is and the row is marked, so no path pushes from it. <paramref name="claimedBy"/> is the author whose
+    /// claim dropped the work: its patch is then carried to the next fixer by the caller, not kept off it as superseded.
     /// </summary>
-    private async Task<(string? Patch, string? Why)> ClearSupersededAsync(PrRef pr, PrReviewRow review, string tree, bool own, string? reason, CancellationToken cancellationToken)
+    private async Task<(string? Patch, string? Base, string? Why)> ClearSupersededAsync(PrRef pr, PrReviewRow review, string tree, bool own, string? reason, CancellationToken cancellationToken, string? claimedBy = null)
     {
         if (!Planes.IsCheckout(tree))
         {
-            return (null, null);
+            return (null, null, null);
         }
         string? patch = null;
+        string? baseCommit = null;
         string? why = null;
         var (work, unread) = await ReadWorkPastAsync(tree, review.Head, cancellationToken);
         try
@@ -76,7 +78,7 @@ public sealed partial class PrReviews
             {
                 if (work is { } held)
                 {
-                    (patch, _) = await SaveWorkPatchAsync(pr, tree, review.Head, held, own, cancellationToken);
+                    (patch, baseCommit) = await SaveWorkPatchAsync(pr, tree, review.Head, held, own, cancellationToken);
                 }
                 if (own)
                 {
@@ -96,11 +98,11 @@ public sealed partial class PrReviews
         {
             state.PutPrReview(row with
             {
-                FixLeftSuperseded = why is null ? null : $"its fixer said this work is superseded ({LegCommander.OneLine(reason ?? "no reason kept")}), and the folder could not be cleared: {why}",
-                FixSuperseded = patch is not null && row.FixSuperseded is { } record ? record with { Patch = patch } : row.FixSuperseded,
+                FixLeftSuperseded = why is null ? null : $"{(claimedBy is null ? "its fixer said this work is superseded" : $"{claimedBy} is fixing this head")} ({LegCommander.OneLine(reason ?? "no reason kept")}), and the folder could not be cleared: {why}",
+                FixSuperseded = patch is not null && claimedBy is null && row.FixSuperseded is { } record ? record with { Patch = patch } : row.FixSuperseded,
             });
         }
-        return (patch, why);
+        return (patch, baseCommit, why);
     }
 
     /// <summary>
@@ -114,27 +116,30 @@ public sealed partial class PrReviews
         if ((Of(pr) ?? review) is { FixLeftSuperseded: not null } marked)
         {
             var folder = marked.FixLeftWorktree ?? worktree;
-            var (_, notCleared) = await ClearSupersededAsync(pr, review, folder, SamePath(folder, worktree), marked.FixSuperseded?.Reason, cancellationToken);
+            var (_, _, notCleared) = await ClearSupersededAsync(pr, review, folder, SamePath(folder, worktree), marked.FixSuperseded?.Reason, cancellationToken);
             if (notCleared is not null)
             {
                 throw new FlightException($"no fixer started: {folder} holds superseded work and could not be cleared: {notCleared}");
             }
             review = review with { FixLeftWorktree = null, FixLeftSuperseded = null };
         }
-        var avoidBranch = (Of(pr) ?? review).FixSuperseded is { } dropped
-            && (string.Equals(dropped.Head, head, StringComparison.OrdinalIgnoreCase)
-                || !(await git.RunAsync(["merge-base", "--is-ancestor", $"refs/heads/{branch}", $"refs/remotes/origin/{branch}"], clone, cancellationToken)).Ok);
+        // So may it the commits a carried patch holds (a claimed head's fixer, pilot #2100): the patch is how the next one gets them.
+        var row = Of(pr) ?? review;
+        var avoidBranch = row.FixSuperseded is { } dropped && string.Equals(dropped.Head, head, StringComparison.OrdinalIgnoreCase)
+            || (row.FixSuperseded is not null || row.FixCarriedPatch is not null)
+                && !(await git.RunAsync(["merge-base", "--is-ancestor", $"refs/heads/{branch}", $"refs/remotes/origin/{branch}"], clone, cancellationToken)).Ok;
         return (review, avoidBranch);
     }
 
-    /// <summary>A person's own press passes a stated end: the row forgets it, so the start goes.</summary>
-    private PrReviewRow ClearStatedEnd(PrRef pr, PrReviewRow review)
+    /// <summary>A person's own press passes a stated end and a claim: the row forgets them, so the start goes, then and once a slot frees.</summary>
+    private PrReviewRow ClearNoFixerAtHead(PrRef pr, PrReviewRow review)
     {
-        if ((Of(pr) ?? review) is not { FixStatedEnd: not null } current)
+        var current = Of(pr) ?? review;
+        if (current is { FixStatedEnd: null, FixClaim: null })
         {
             return review;
         }
-        var cleared = current with { FixStatedEnd = null };
+        var cleared = current with { FixStatedEnd = null, FixClaim = null };
         state.PutPrReview(cleared);
         return cleared;
     }
@@ -158,7 +163,7 @@ public sealed partial class PrReviews
             if (!theirs)
             {
                 // Its own push: it did push something, so the statement says nothing and the push is reviewed.
-                return (false, ClearStatedEnd(pr, review));
+                return (false, ClearNoFixerAtHead(pr, review));
             }
         }
         else
@@ -193,7 +198,7 @@ public sealed partial class PrReviews
         string? notCleared = null;
         if (superseded && tree is not null)
         {
-            (patch, notCleared) = await ClearSupersededAsync(pr, review, tree, own, stated.Reason, cancellationToken);
+            (patch, _, notCleared) = await ClearSupersededAsync(pr, review, tree, own, stated.Reason, cancellationToken);
         }
 
         // A passing review's points are acted on, as a push records them, or the follow-up would hold the PR for good.

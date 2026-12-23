@@ -182,6 +182,12 @@ public sealed record PrReviewRow
     /// </summary>
     public FixerStatedEnd? FixSuperseded { get; init; }
 
+    /// <summary>
+    /// The author's claim on the head they are fixing themselves (<see cref="Verbs.ClaimPr"/>): while it names <see cref="Head"/> and its time is not
+    /// past, the node starts no fixer by itself at that head. Stated, never worked out from worktrees. Null otherwise; optional on the wire (pilot #2100).
+    /// </summary>
+    public FixClaim? FixClaim { get; init; }
+
     /// <summary>True when the fixer's worktree is detached at the branch head, the branch being checked out in another worktree. Null otherwise; optional on the wire.</summary>
     public bool? FixDetached { get; init; }
 
@@ -420,4 +426,14 @@ public sealed record FixerStatedEnd
 
     /// <summary>The patch superseded work was saved as, when there was work and it could be saved.</summary>
     public string? Patch { get; init; }
+}
+
+/// <summary>An author's claim on a PR head (<see cref="Verbs.ClaimPr"/>): which head, who, why, when, and until when it holds.</summary>
+public sealed record FixClaim
+{
+    public string? Head { get; init; }
+    public string? By { get; init; }
+    public string? Why { get; init; }
+    public DateTimeOffset? At { get; init; }
+    public DateTimeOffset? Until { get; init; }
 }

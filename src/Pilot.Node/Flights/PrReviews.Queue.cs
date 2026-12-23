@@ -71,11 +71,11 @@ public sealed partial class PrReviews
             {
                 if (review.FixRound is > 0)
                 {
-                    var stated = WhyStatedEnd(review);
+                    var stated = WhyNoFixerAtHead(review);
                     var why = stated ?? "the answer to its design question was given and its fixer ended without a push";
                     state.UpdatePrReview(review, row => row with { QueueNote = why });
                     // The same card the fixer-ended path raises (a fix-missing card, or the close card), never a Merge one; raised once per kind and subject.
-                    // A fixer that ended on purpose says why in the note, and nothing rings (pilot #2100).
+                    // A fixer that ended on purpose, or a claimed head, says why in the note, and nothing rings (pilot #2100).
                     if (stated is null)
                     {
                         RaiseDesignFixMissingCard(review, subject, $"{review.Repo}#{review.Number}");

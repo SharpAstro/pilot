@@ -240,13 +240,17 @@ public static partial class PilotCommand
             {
                 text.AppendLine(LandedHidden(landed));
             }
-            foreach (var review in snapshot.PrReviews.Where(r => r.State != PrReviewState.Closed || r.Fixer is not null || r is { DesignReads: 1, DesignAnswer: null }).OrderBy(r => r.StartedAt))
+            foreach (var review in snapshot.PrReviews.Where(r => r.State != PrReviewState.Closed || r.Fixer is not null || r.FixClaim is not null || r is { DesignReads: 1, DesignAnswer: null }).OrderBy(r => r.StartedAt))
             {
                 var how = PrReviewWords.Review(review);
                 text.AppendLine($"PR {review.Repo}#{review.Number}  {review.Title ?? review.Url}  ({how}, at {review.Head[..Math.Min(9, review.Head.Length)]})");
                 if (review.Fixer is not null)
                 {
                     text.AppendLine($"  {PrReviewWords.Fix(review, snapshot.Sessions)}");
+                }
+                if (PrReviewWords.Claimed(review) is { } claimed)
+                {
+                    text.AppendLine($"  {claimed}");
                 }
                 if (PrReviewWords.StatedEnd(review) is { } statedEnd)
                 {

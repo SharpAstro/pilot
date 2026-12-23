@@ -117,6 +117,7 @@ public sealed partial class PrReviews
             FixResumedWork = fixNow?.FixResumedWork,
             // A stated end holds only at its own head: a review of a new head starts clean (pilot #2100).
             FixStatedEnd = fixNow?.FixStatedEnd is { } stated && string.Equals(stated.Head, read.Head, StringComparison.OrdinalIgnoreCase) ? stated : null,
+            FixClaim = fixNow?.FixClaim is { } claim && string.Equals(claim.Head, read.Head, StringComparison.OrdinalIgnoreCase) ? claim : null,
             // The earlier rounds and the follow-up issue go on past a fresh review (pilot #1107): the re-review answers their points.
             Rounds = fixNow?.Rounds,
             FollowUpIssue = fixNow?.FollowUpIssue,

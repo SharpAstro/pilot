@@ -502,6 +502,7 @@
       "fixLeftSuperseded": null,
       "fixEndedBefore": null,
       "fixSuperseded": null,
+      "fixClaim": null,
       "fixDetached": null,
       "fixResumedWork": null,
       "fixRound": null,

@@ -109,7 +109,7 @@ public sealed partial class PrReviews
             return;
         }
         // A fixer that ended on purpose at this head is not followed by another, and offers none (pilot #2100).
-        if (WhyStatedEnd(review) is not null)
+        if (WhyNoFixerAtHead(review) is not null)
         {
             return;
         }
@@ -193,7 +193,7 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"{pr}'s fix loop is not held: nothing to allow");
         }
-        review = ClearStatedEnd(pr, review) with { FixRoundsAllowed = rounds + 1, Raised = [.. review.Raised.Where(k => k != FixCappedKind)] };
+        review = ClearNoFixerAtHead(pr, review) with { FixRoundsAllowed = rounds + 1, Raised = [.. review.Raised.Where(k => k != FixCappedKind)] };
         state.PutPrReview(review);
         return await StartFixerAsync(pr, review, cancellationToken);
     }
@@ -285,7 +285,7 @@ public sealed partial class PrReviews
     /// </summary>
     public async Task<string?> WhyNoFixerAsync(PrRef pr, PrReviewRow review, CancellationToken cancellationToken)
     {
-        if (WhyStatedEnd(review) is { } said)
+        if (WhyNoFixerAtHead(review) is { } said)
         {
             return said;
         }
@@ -394,7 +394,7 @@ public sealed partial class PrReviews
         if (conflictWait)
         {
             // A passed review in the conflict wait: the fixer that merges the base in and resolves the conflict (pilot #1776). The press is the person's word, so it is not held by the once-per-head rule.
-            return await StartFixerAsync(pr, command.Autopilot ? review : ClearStatedEnd(pr, review), cancellationToken, conflict: true);
+            return await StartFixerAsync(pr, command.Autopilot ? review : ClearNoFixerAtHead(pr, review), cancellationToken, conflict: true);
         }
         if (review.Verdict != "changes" && !asksDesign && ReviewFollowUp.ToMake(review).Count == 0)
         {
@@ -423,8 +423,8 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"not started by the node: {why}; that is the person's to choose");
         }
-        // A person's own press passes a stated end and clears it (pilot #2100).
-        return await StartFixerAsync(pr, command.Autopilot ? review : ClearStatedEnd(pr, review), cancellationToken);
+        // A person's own press passes a stated end and a claim, and clears them (pilot #2100).
+        return await StartFixerAsync(pr, command.Autopilot ? review : ClearNoFixerAtHead(pr, review), cancellationToken);
     }
 
     /// <summary>
@@ -477,10 +477,10 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"not started by the node: {why}; that is the person's to choose");
         }
-        // The person's own answer passes a stated end; the node's decision does not (pilot #2100).
+        // The person's own answer passes a stated end and a claim; the node's decision does not (pilot #2100).
         if (!autopilot && decision is null)
         {
-            review = ClearStatedEnd(pr, review);
+            review = ClearNoFixerAtHead(pr, review);
         }
         // A PR already in the merge queue is taken out first: the fixer's push would otherwise land the queued head without the fix.
         var dequeued = false;
@@ -597,8 +597,8 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"a flight owns {pr}: its own legs fix it");
         }
-        // Every start the node makes itself is refused at the head a fixer ended on purpose; a person's press cleared it first (pilot #2100).
-        if (WhyStatedEnd(Of(pr) ?? review) is { } statedEnd)
+        // Every start the node makes itself is refused at a head a fixer ended on purpose or its author claimed; a person's press cleared both first (pilot #2100).
+        if (WhyNoFixerAtHead(Of(pr) ?? review) is { } statedEnd)
         {
             throw new AnnouncedFlightException($"no fixer started: {statedEnd}");
         }
@@ -707,7 +707,7 @@ public sealed partial class PrReviews
                 detached = !ff;
             }
         }
-        else if (avoidBranch)
+        else if (avoidBranch && (holder is null || AuthoringSessionIn(holder) is null))
         {
             worktree = Path.Combine(clone, ".claude", "worktrees", $"fix-{name}-{pr.Number}");
             plane = Path.GetFileName(worktree);
