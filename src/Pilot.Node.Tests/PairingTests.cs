@@ -482,6 +482,19 @@ public sealed partial class PairingTests : IAsyncLifetime
         relay.Passed.ShouldNotContain(NodeWire.CommandsRoute);
     }
 
+    [Theory]
+    [InlineData("SE/1")]
+    [InlineData("SE\\1")]
+    public async Task AWindowGivenAnAddressThatSaysANameWithASeparatorStillGoesToThatAddress(string said)
+    {
+        await using var stranger = await OlderPilot.StartAsync(said);
+
+        var target = await NodeTargets.NamedAsync(stranger.Endpoint, Ct);
+
+        // Named so, it would read as a socket path, and the window would command this machine's own node.
+        target.ShouldBe(stranger.Endpoint);
+    }
+
     [Fact]
     public async Task APairedNodeAnnouncedSomewhereNewIsAskedWhatItIsEncrypted()
     {

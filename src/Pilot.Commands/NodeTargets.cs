@@ -127,14 +127,18 @@ public static class NodeTargets
     /// <summary>
     /// The target for the node called <paramref name="name"/> at <paramref name="endpoint"/>: <c>SE1@host:port</c>, whether or not the two are paired now, since what
     /// is resolved is kept (the MCP server's, for as long as it runs) and they may pair meanwhile. Each connection looks for that name's pairing
-    /// (<see cref="HeldGrants.At"/>). The address as given when no name is known.
+    /// (<see cref="HeldGrants.At"/>). The address as given when no name is known, or the name is not a plain one (<see cref="IsPlainName"/>).
     /// </summary>
     internal static string AsNamed(string endpoint, string? name) =>
-        name is not null && NodeClient.IsEndpoint(endpoint, out var address) ? NodeClient.Named(name, address) : endpoint;
+        name is not null && IsPlainName(name) && NodeClient.IsEndpoint(endpoint, out var address) ? NodeClient.Named(name, address) : endpoint;
 
     /// <summary>The node's name as <paramref name="peer"/>'s beacon says it, or null. Anybody can announce anything, so only a plain name is taken.</summary>
     internal static string? AnnouncedName(LanPeer? peer) =>
-        peer?.Properties.GetValueOrDefault("machine") is { Length: > 0 } machine && machine.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.') ? machine : null;
+        peer?.Properties.GetValueOrDefault("machine") is { } machine && IsPlainName(machine) ? machine : null;
+
+    // Whoever answers or announces may say any name. With a separator in it the whole name@host:port would read as a socket path, and this machine's
+    // own node would be the one commanded.
+    private static bool IsPlainName(string name) => name.Length > 0 && name.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.');
 
     private static LanPeer? Heard(IReadOnlyList<LanPeer> peers, string target)
     {
