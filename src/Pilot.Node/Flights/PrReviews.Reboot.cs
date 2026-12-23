@@ -42,7 +42,8 @@ public sealed partial class PrReviews
                     {
                         Fixer = null, FixerJob = null, FixerResumedJob = null, FixerClaimsLookedJob = null, FixThreadsSaid = null, FixingConflict = null,
                         FixerDue = true, FixerDueConflict = review.FixingConflict,
-                        FixLeftWorktree = review.FixWorktreeBorrowed == true ? null : review.FixWorktree ?? review.FixLeftWorktree,
+                        FixLeftWorktree = review.FixWorktreeBorrowed == true && WhySuperseded(review) is null ? null : review.FixWorktree ?? review.FixLeftWorktree,
+                        FixLeftSuperseded = WhySuperseded(review),
                         FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null,
                     });
                 }

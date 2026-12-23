@@ -28,6 +28,8 @@ public static partial class Briefs
         text.AppendLine($"You fix PR {pr}{title} ({review.Url}).");
         text.AppendLine();
         var shortHead = CommitRefs.Short(review.Head);
+        // Superseded work is said at the head it was said at, and whenever this fixer is kept off the local branch for it (pilot #2100).
+        var superseded = review.FixSuperseded is { } said && (string.Equals(said.Head, review.Head, StringComparison.OrdinalIgnoreCase) || review.FixDetached == true && review.FixResumedWork is null) ? said : null;
         if (review.FixDetached == true && review.FixResumedWork is { Length: > 0 })
         {
             // A resumed worktree stays off the branch when another worktree holds it, or when the local branch has commits of its own and
@@ -37,7 +39,10 @@ public static partial class Briefs
         }
         else if (review.FixDetached == true)
         {
-            text.AppendLine($"Work in this folder ({review.FixWorktree}), a worktree detached at the head of the PR's branch `{branch}` (the branch is checked out in another worktree, so it cannot be checked out here).");
+            var whyDetached = superseded is null
+                ? "the branch is checked out in another worktree, so it cannot be checked out here"
+                : "the clone's local branch may hold an earlier fixer's superseded commits, so it is not used; leave it alone";
+            text.AppendLine($"Work in this folder ({review.FixWorktree}), a worktree detached at the head of the PR's branch `{branch}` on origin ({whyDetached}).");
             text.AppendLine($"Commit on the detached HEAD and push with `git push origin HEAD:refs/heads/{branch}`, plainly and never with force: it is a fast-forward, refused if the branch moved. A reviewer read the PR at");
         }
         else if (review.FixWorktreeBorrowed == true)
@@ -68,6 +73,17 @@ public static partial class Briefs
             text.AppendLine();
             text.AppendLine($"This worktree holds an earlier fixer's work that is not on the PR yet: {resumed}.");
             text.AppendLine("Read it first, build and test it, finish the review's points from there and push plainly (a fast-forward, never force). Never discard, reset or clean it: it is the work.");
+        }
+        if (superseded is not null)
+        {
+            text.AppendLine();
+            text.AppendLine($"The fixer before you ended its round on purpose at {CommitRefs.Short(superseded.Head ?? review.Head)} and said its work is superseded: {superseded.Reason}");
+            text.AppendLine($"Its commits and files are superseded{(superseded.Patch is { Length: > 0 } patch ? $"; they are saved as the patch {patch}" : "")}. Do not push them and do not apply {(superseded.Patch is null ? "them" : "the patch")}.");
+        }
+        if (review.FixEndedBefore is { Superseded: not true } ended && string.Equals(ended.Head, review.Head, StringComparison.OrdinalIgnoreCase))
+        {
+            text.AppendLine();
+            text.AppendLine($"The fixer before you ended its round on purpose at {shortHead}, pushing nothing: {ended.Reason}");
         }
         if (review.FixCarriedPatch is { Length: > 0 } carried)
         {

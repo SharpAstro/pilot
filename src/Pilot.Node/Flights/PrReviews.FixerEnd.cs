@@ -43,6 +43,66 @@ public sealed partial class PrReviews
             ? $"its fixer ended its round on purpose at {CommitRefs.Short(review.Head)}: {LegCommander.OneLine(stated.Reason ?? "no reason kept")}"
             : null;
 
+    /// <summary>
+    /// Why nothing of the fixer's folder is to be pushed: it could not be cleared (<see cref="PrReviewRow.FixLeftSuperseded"/>), or the fixer still on
+    /// the row said its work is superseded. Null otherwise.
+    /// </summary>
+    private static string? WhySuperseded(PrReviewRow review) =>
+        review.FixLeftSuperseded
+        ?? (review.Fixer is not null && review.FixStatedEnd is { Superseded: true } stated && stated.Job == (review.FixerJob ?? review.Fixer)
+            ? $"its fixer said this work is superseded ({LegCommander.OneLine(stated.Reason ?? "no reason kept")})"
+            : null);
+
+    /// <summary>
+    /// Saves a folder's superseded work as a patch and removes the node's own folder (a borrowed one is left in place). <c>Why</c> is null once that
+    /// is done; else the folder stays as it is and the row is marked, so no path pushes from it.
+    /// </summary>
+    private async Task<(string? Patch, string? Why)> ClearSupersededAsync(PrRef pr, PrReviewRow review, string tree, bool own, string? reason, CancellationToken cancellationToken)
+    {
+        if (!Planes.IsCheckout(tree))
+        {
+            return (null, null);
+        }
+        string? patch = null;
+        string? why = null;
+        var (work, unread) = await ReadWorkPastAsync(tree, review.Head, cancellationToken);
+        try
+        {
+            if (unread is not null)
+            {
+                why = $"git could not read it: {unread}";
+            }
+            else
+            {
+                if (work is { } held)
+                {
+                    (patch, _) = await SaveWorkPatchAsync(pr, tree, review.Head, held, own, cancellationToken);
+                }
+                if (own)
+                {
+                    await RemoveOwnFixWorktreeAsync(review, tree, cancellationToken);
+                }
+            }
+        }
+        catch (FlightException ex)
+        {
+            why = LegCommander.OneLine(ex.Message);
+        }
+        if (why is not null)
+        {
+            await Error.WriteLineAsync($"pr reviews: {pr}'s superseded work in {tree} could not be cleared: {why}");
+        }
+        if (Of(pr) is { } row)
+        {
+            state.PutPrReview(row with
+            {
+                FixLeftSuperseded = why is null ? null : $"its fixer said this work is superseded ({LegCommander.OneLine(reason ?? "no reason kept")}), and the folder could not be cleared: {why}",
+                FixSuperseded = patch is not null && row.FixSuperseded is { } record ? record with { Patch = patch } : row.FixSuperseded,
+            });
+        }
+        return (patch, why);
+    }
+
     /// <summary>A person's own press passes a stated end: the row forgets it, so the start goes.</summary>
     private PrReviewRow ClearStatedEnd(PrRef pr, PrReviewRow review)
     {
@@ -99,21 +159,17 @@ public sealed partial class PrReviews
         var own = review.FixWorktreeBorrowed != true;
         var (work, unread) = tree is null ? (null, null) : await ReadWorkPastAsync(tree, moved ? head : review.Head, cancellationToken);
 
-        // Superseded work of the node's own folder is saved as a patch before the folder goes: nothing is lost, and nothing is left to push.
-        string? patch = null;
-        string? notSaved = null;
-        if (superseded && own && unread is null && work is not null && tree is not null)
+        // Kept for the next fixer's brief; a superseded one also keeps the next fixer off the local branch that holds those commits.
+        if (Of(pr) is { } said)
         {
-            try
-            {
-                (patch, _) = await SaveWorkPatchAsync(pr, tree, review.Head, work, true, cancellationToken);
-            }
-            catch (FlightException ex)
-            {
-                // The folder is kept instead: nothing is lost, and the hold rings about it and never pushes it.
-                await Error.WriteLineAsync($"pr reviews: {pr}'s superseded work could not be saved as a patch: {ex.Message}");
-                notSaved = LegCommander.OneLine(ex.Message);
-            }
+            state.PutPrReview(said with { FixEndedBefore = stated, FixSuperseded = superseded ? stated : said.FixSuperseded });
+        }
+        // Superseded work is saved as a patch and the node's own folder goes: nothing is lost, and nothing is left to push.
+        string? patch = null;
+        string? notCleared = null;
+        if (superseded && tree is not null)
+        {
+            (patch, notCleared) = await ClearSupersededAsync(pr, review, tree, own, stated.Reason, cancellationToken);
         }
 
         // A passing review's points are acted on, as a push records them, or the follow-up would hold the PR for good.
@@ -124,9 +180,9 @@ public sealed partial class PrReviews
             state.PutPrReview(row with { FollowUpPoints = [.. row.FollowUpPoints ?? [], .. tried] });
         }
 
-        // With the head given, a folder holding work past it is kept; superseded work is not, save one git could not read.
-        var keepPast = !superseded || unread is not null || notSaved is not null ? head : null;
-        if (!await EndFixerAsync(review, cancellationToken, keepPast))
+        // With the head given, a folder holding work past it is kept; superseded work was cleared above, or is kept by the row's mark.
+        var ending = superseded && notCleared is null && own ? review with { FixWorktree = null } : review;
+        if (!await EndFixerAsync(ending, cancellationToken, superseded ? null : head))
         {
             return;
         }
@@ -141,10 +197,10 @@ public sealed partial class PrReviews
         var kept = Of(pr)?.FixLeftWorktree is { } left ? left : null;
         var rest = kept is not null
             ? $"Its worktree {kept} is kept: {work?.Line ?? $"git could not read it ({unread})"}."
-                + (notSaved is null ? "" : $" No patch of the superseded work could be saved ({notSaved}).")
+                + (notCleared is null ? "" : $" The superseded work could not be cleared ({notCleared}); nothing is pushed from it.{(patch is null ? "" : $" A patch is at {patch}.")}")
                 + (!superseded && work is { Commits: > 0 } && !moved && !read.Fork
                     ? $" `pilot review push-fix {review.Repo}#{review.Number}` pushes its commits and reviews the new head." : "")
-            : patch is not null ? $"Its superseded work ({work?.Line}) is saved as the patch {patch}, and the worktree is removed."
+            : patch is not null ? $"Its superseded work ({work?.Line}) is saved as the patch {patch}, and {(own ? "the worktree is removed" : $"the borrowed worktree {tree} is left in place")}."
             : !own && work is not null ? $"Its worktree {tree} is borrowed and left as it is: {work.Line}."
             : "It left nothing uncommitted or unpushed.";
         var movedWords = moved ? $" The head moved to {CommitRefs.Short(head)} under it, so it was ended at once; the new head is reviewed as usual." : "";

@@ -649,6 +649,22 @@ public sealed partial class PrReviews
         var plane = $"fix-{name}-{pr.Number}";
         var worktree = Path.Combine(clone, ".claude", "worktrees", plane);
         var borrowed = false;
+        // A folder marked as holding superseded work is never resumed in: it is cleared first, or no fixer starts (pilot #2100).
+        if ((Of(pr) ?? review) is { FixLeftSuperseded: not null } marked)
+        {
+            var folder = marked.FixLeftWorktree ?? worktree;
+            var (_, notCleared) = await ClearSupersededAsync(pr, review, folder, SamePath(folder, worktree), marked.FixSuperseded?.Reason, cancellationToken);
+            if (notCleared is not null)
+            {
+                throw new FlightException($"no fixer started: {folder} holds superseded work and could not be cleared: {notCleared}");
+            }
+            review = review with { FixLeftWorktree = null, FixLeftSuperseded = null };
+        }
+        // The local branch may still hold superseded commits, which a fixer working on it would push: it works detached at origin's branch then,
+        // and the branch is left as it is.
+        var avoidBranch = (Of(pr) ?? review).FixSuperseded is { } dropped
+            && (string.Equals(dropped.Head, read.Head, StringComparison.OrdinalIgnoreCase)
+                || !(await git.RunAsync(["merge-base", "--is-ancestor", $"refs/heads/{branch}", $"refs/remotes/origin/{branch}"], clone, cancellationToken)).Ok);
         // The folder an earlier fixer left work in, when it is not this plane's own folder (a borrowed holder): continued in, never added over or
         // removed (pilot #1439).
         if (review.FixLeftWorktree is { } leftIn && !SamePath(leftIn, worktree) && Directory.Exists(leftIn))
@@ -705,6 +721,14 @@ public sealed partial class PrReviews
                     && (await git.RunAsync(["switch", branch], worktree, cancellationToken)).Ok;
                 detached = !ff;
             }
+        }
+        else if (avoidBranch)
+        {
+            worktree = Path.Combine(clone, ".claude", "worktrees", $"fix-{name}-{pr.Number}");
+            plane = Path.GetFileName(worktree);
+            borrowed = false;
+            await planes.DetachAsync(clone, worktree, $"refs/remotes/origin/{branch}", cancellationToken);
+            detached = true;
         }
         else if (holder is not null)
         {
@@ -764,7 +788,8 @@ public sealed partial class PrReviews
             FixRound = conflict ? review.FixRound : due ? Math.Max(1, review.FixRound ?? 1) : (review.FixRound ?? 0) + 1,
             FixPushes = conflict ? review.FixPushes : review.FixPushes ?? (review.FixRound is null or 0 ? 0 : null),
             FixingConflict = conflict ? true : null, ConflictTriedHead = conflict ? read.Head : review.ConflictTriedHead,
-            FixWorktreeBorrowed = borrowed ? true : null, FixDetached = detached ? true : null, FixResumedWork = resumedWork, FixLeftWorktree = null, FixHeldCard = null, FixHeldKey = null,
+            FixWorktreeBorrowed = borrowed ? true : null, FixDetached = detached ? true : null, FixResumedWork = resumedWork, FixLeftWorktree = null, FixLeftSuperseded = null,
+            FixEndedBefore = (Of(pr) ?? review).FixEndedBefore, FixSuperseded = (Of(pr) ?? review).FixSuperseded, FixHeldCard = null, FixHeldKey = null,
             // An earlier fixer's patch (pilot #1513) goes into this fixer's brief and is cleared with it, so no later fixer is told of it again.
             FixCarriedPatch = (Of(pr) ?? review) is { FixCarriedPatch: { } carried } && File.Exists(carried) ? carried : null,
             FixCarriedPatchBase = (Of(pr) ?? review).FixCarriedPatchBase,

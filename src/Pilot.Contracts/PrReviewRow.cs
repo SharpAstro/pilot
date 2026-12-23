@@ -142,6 +142,13 @@ public sealed record PrReviewRow
     /// </summary>
     public string? FixLeftWorktree { get; init; }
 
+    /// <summary>
+    /// Why the folder of the fixer's work holds work its fixer said was superseded and the node could not clear (no patch saved, or the folder not
+    /// removed). While it is set the node pushes nothing from that folder by any path. Carried and dropped with <see cref="FixLeftWorktree"/>. Null
+    /// otherwise; optional on the wire (pilot #2100).
+    /// </summary>
+    public string? FixLeftSuperseded { get; init; }
+
     /// <summary>The id of the pr-fixer-work-held card that said the hold <see cref="FixHeldKey"/> names; carried by a fresh review's row, cleared where the hold clears. Null otherwise; optional on the wire (pilot #1513).</summary>
     public string? FixHeldCard { get; init; }
 
@@ -162,6 +169,18 @@ public sealed record PrReviewRow
     /// fixer by itself at that head; a person's own press clears it. Null otherwise; optional on the wire (pilot #2100).
     /// </summary>
     public FixerStatedEnd? FixStatedEnd { get; init; }
+
+    /// <summary>
+    /// The last stated end that was acted on, kept for the next fixer's brief: <see cref="FixStatedEnd"/> goes when a person presses or the head
+    /// moves. Null otherwise; optional on the wire (pilot #2100).
+    /// </summary>
+    public FixerStatedEnd? FixEndedBefore { get; init; }
+
+    /// <summary>
+    /// The last stated end that said its work is superseded, with the patch it was saved as. Never cleared: the clone's local branch may still hold
+    /// those commits, so a later fixer does not work on that branch while it is ahead of origin's. Null otherwise; optional on the wire (pilot #2100).
+    /// </summary>
+    public FixerStatedEnd? FixSuperseded { get; init; }
 
     /// <summary>True when the fixer's worktree is detached at the branch head, the branch being checked out in another worktree. Null otherwise; optional on the wire.</summary>
     public bool? FixDetached { get; init; }
@@ -398,4 +417,7 @@ public sealed record FixerStatedEnd
     public string? Reason { get; init; }
     public bool? Superseded { get; init; }
     public DateTimeOffset? At { get; init; }
+
+    /// <summary>The patch superseded work was saved as, when there was work and it could be saved.</summary>
+    public string? Patch { get; init; }
 }

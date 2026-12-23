@@ -135,8 +135,12 @@ public sealed partial class PrReviews
         if (!string.Equals(read.State, "OPEN", StringComparison.OrdinalIgnoreCase))
         {
             // Once per fixer and worktree: a worktree that cannot be removed is tried again, the follow-up is not.
-            // Work a fixer said was superseded is not carried to a follow-up PR (pilot #2100).
-            if (string.Equals(read.State, "MERGED", StringComparison.OrdinalIgnoreCase) && review.FixWorktree is not null && review.FixStatedEnd is not { Superseded: true }
+            // Superseded work is kept as a patch before the folder goes, and never carried to a follow-up PR (pilot #2100).
+            if (WhySuperseded(review) is not null && review.FixWorktree is { } dropped)
+            {
+                await ClearSupersededAsync(pr, review, dropped, review.FixWorktreeBorrowed != true, review.FixStatedEnd?.Reason, cancellationToken);
+            }
+            else if (string.Equals(read.State, "MERGED", StringComparison.OrdinalIgnoreCase) && review.FixWorktree is not null
                 && _followedUp.TryAdd($"{review.Repo}#{review.Number}:{review.FixWorktree}", 0))
             {
                 await FollowUpAsync(pr, review, read, cancellationToken);
@@ -505,6 +509,13 @@ public sealed partial class PrReviews
         {
             await StopQuietly(other.Id, cancellationToken);
         }
+        // Superseded work never goes to a follow-up PR: it is kept as a patch instead (pilot #2100).
+        if (WhySuperseded(Of(pr) ?? review) is not null)
+        {
+            var derived = Path.Combine(review.ClonePath, ".claude", "worktrees", $"fix-{Slug(pr.Name)}-{pr.Number}");
+            await ClearSupersededAsync(pr, review, worktree, SamePath(worktree, derived), (Of(pr) ?? review).FixSuperseded?.Reason, cancellationToken);
+            return;
+        }
         var merged = read.Head.Length > 0 ? read.Head : review.Head;
         var baseBranch = read.Base.Length > 0 ? read.Base : "main";
         // A worktree folder gone (or half removed, with no .git of its own, where git would resolve to the clone around it) holds nothing to follow up.
@@ -754,8 +765,9 @@ public sealed partial class PrReviews
         // With the PR's current head given (an open PR), a worktree holding commits past it or uncommitted files is kept, never force-removed: the
         // hold (FixerHoldAsync) pushes the commits or rings for it (pilot #1291). So is one git could not read all of (a failed status, say), which
         // may hold commits only its HEAD points to: the hold rings for it with the folder named.
-        var keep = false;
-        if (prHead is not null && review.FixWorktree is { } kept)
+        // A folder of superseded work the node could not clear is kept whatever its caller says, and stays marked.
+        var keep = review.FixWorktree is not null && Of(PrRef.Of(review.Repo, review.Number)) is { FixLeftSuperseded: not null };
+        if (!keep && prHead is not null && review.FixWorktree is { } kept)
         {
             keep = await ReadWorkPastAsync(kept, prHead, cancellationToken) is (not null, _) or (_, not null);
         }
@@ -785,7 +797,7 @@ public sealed partial class PrReviews
         state.CloseCardsAbout(Verbs.PrTarget(review.Repo, review.Number), "the fixer ended", FixLeftKind);
         if (Of(PrRef.Of(review.Repo, review.Number)) is { } latest)
         {
-            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixerClaimsLookedJob = null, FixThreadsSaid = null, FixingConflict = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixResumedHead = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
+            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixerClaimsLookedJob = null, FixThreadsSaid = null, FixingConflict = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixResumedHead = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixLeftSuperseded = keep ? latest.FixLeftSuperseded : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
         }
         return true;
     }
