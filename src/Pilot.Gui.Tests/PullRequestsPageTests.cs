@@ -1696,7 +1696,7 @@ public sealed class PullRequestsPageTests
     [Fact]
     public async Task TheRefusalCapturesAreWrittenAtNarrowAndWideWidthsAndOnlyTheirFormatIsChecked()
     {
-        // PILOT_PR_CAPTURES names the folder to write to (give docs/captures, as AdmissionViewsTests does with PILOT_ADMISSION_CAPTURES; else a
+        // PILOT_PR_CAPTURES names the folder to write to (outside the repo, as AdmissionViewsTests does with PILOT_ADMISSION_CAPTURES; else a
         // temp folder), PILOT_PR_CAPTURE_SUFFIX such as -before goes on the end of the file names.
         var given = Environment.GetEnvironmentVariable("PILOT_PR_CAPTURES");
         var folder = given is { Length: > 0 } ? Directory.CreateDirectory(given) : Directory.CreateTempSubdirectory("pilot-pr-");

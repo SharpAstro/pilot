@@ -17,7 +17,7 @@ namespace Pilot.Gui.Tests;
 /// raises (<c>CardsPanelFixture.ShouldMatch</c>). c3623 and c3528 are in Before only, as nothing in the panel stands for them now: a leg
 /// retired on the controller's word raises no card (#795), and a folder Windows holds open is a Handled line with nothing to press.
 /// Both are drawn with no display:
-/// the check is that nothing is drawn over text and no word is cut at 420; the capture (docs/captures, for the PR) is written when
+/// the check is that nothing is drawn over text and no word is cut at 420; the capture is written when
 /// PILOT_CARDS_CAPTURES names a folder.
 /// </summary>
 public sealed class CardsPanelCaptureTests
@@ -122,7 +122,7 @@ public sealed class CardsPanelCaptureTests
     [Fact]
     public void CapturesOfTheCardsPanelAt420BeforeAndAfterThePlainWordsRules()
     {
-        // The captures go to docs/captures, for the PR, when a person asks for them: PILOT_CARDS_CAPTURES names the folder.
+        // The captures are written when a person asks for them: PILOT_CARDS_CAPTURES names the folder, outside the repo.
         if (Environment.GetEnvironmentVariable("PILOT_CARDS_CAPTURES") is not { Length: > 0 } folder)
         {
             return;

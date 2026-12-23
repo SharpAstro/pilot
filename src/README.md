@@ -1236,7 +1236,7 @@ preparing and when ready, Resume once rebooted, sent as `reboot node cancel|done
 (`Presses`). The **Fleet** row of a node this user may command offers **Prepare to reboot** beside Put into maintenance, with a confirm step that says what it does
 (N sessions are saved and ended, nothing new starts, the node does not reboot the machine) before `reboot node request` is sent; a request on another node shows on
 its row with the same Cancel / Resume. The For-you card is only the toast, with the same verbs. The frame fingerprint (`FrameWatch.Header`) counts the band, so a
-change of the request repaints an idle page. `RebootBandTests` holds all of it; captures (the standard palette and Night) are in `docs/captures/pil916`.
+change of the request repaints an idle page. `RebootBandTests` holds all of it.
 
 ## Idle maintenance (#1102)
 

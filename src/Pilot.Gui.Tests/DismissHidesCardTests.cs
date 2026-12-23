@@ -364,7 +364,7 @@ public sealed class DismissHidesCardTests
     [InlineData(300)]
     public void CapturesOfThePanelBeforeAndAfterADismissAndAfterARefusal(int width)
     {
-        // docs/captures when a person asks for them (PILOT_DISMISS_CAPTURES); else a folder that goes with the test.
+        // The folder a person names in PILOT_DISMISS_CAPTURES, outside the repo; else a folder that goes with the test.
         var given = Environment.GetEnvironmentVariable("PILOT_DISMISS_CAPTURES");
         var folder = Directory.CreateDirectory(given is { Length: > 0 } ? given : Path.Combine(AppContext.BaseDirectory, "captures")).FullName;
         // Dated a few minutes ago, so the captures read as the real panel does (not stale since 1970).

@@ -330,7 +330,7 @@ public sealed class WatchtowerPanelTests
     [Fact]
     public void CapturesOfTheFootAtANarrowAndAWidePanel()
     {
-        // Where the captures go (docs/captures, for the PR) when a person asks for them; PILOT_CARD_CAPTURE_TAG says "before" or "after".
+        // Where the captures go (a folder outside the repo) when a person asks for them; PILOT_CARD_CAPTURE_TAG says "before" or "after".
         if (Environment.GetEnvironmentVariable("PILOT_CARD_CAPTURES") is not { Length: > 0 } folder)
         {
             return;
