@@ -115,7 +115,7 @@
     <!-- Pilot.Gui.Tests takes it (PIL1735): HandMadeTextButtonScan, the shared scan of EveryTextButtonIsABuilderButtonTests (SharpAstro/DIR.Lib#395).
          It rides the DIR.Lib pin above (same version, 11.139). -->
     <PackageVersion Include="SharpAstro.DIR.Testing" Version="14.6.16131" />
-    <PackageVersion Include="SharpAstro.LAN" Version="3.1.*" />
+    <PackageVersion Include="SharpAstro.LAN" Version="3.2.*" />
     <!-- SharpAstro.Node and SharpAstro.Node.Hosting are Node.Lib and Node.Lib.Hosting under the org prefix (SharpAstro/.github#20): 2.0 is
          1.6 under the new ids, nothing else changed (the assemblies and the Node.Lib namespaces are the same). LAN.Lib is
          SharpAstro.LAN 3.0 the same way.

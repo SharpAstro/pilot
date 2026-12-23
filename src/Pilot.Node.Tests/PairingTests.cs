@@ -583,46 +583,36 @@ public sealed partial class PairingTests : IAsyncLifetime
         relay.Passed.ShouldNotContain("dotnet test");
     }
 
+    /// <summary>Each <c>pilot connect</c> is a process of its own, so only the file knows what the ones before it showed.</summary>
     [Fact]
-    public void ThePairingCodesAskedForAreCountedByTheMachineAndNotByEachProgram()
+    public async Task ACodeThatEarlierProgramsUsedUpIsNotShown()
     {
-        var file = PairingCodes.FileBeside(NodeTargets.TokenFile);
-        var clock = new TimerTime(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero));
-        // Each take is what a new pilot connect would see: nothing is kept but the file.
+        using var laptop = LanDeviceKey.Create();
+        using var node = LanDeviceKey.Create();
         for (var i = 0; i < LanPairingLimit.InARow; i++)
         {
-            PairingCodes.TryTake(file, clock).ShouldBeTrue($"code {i + 1}");
+            var earlier = new LanPairingAsker(laptop, new LanPairingLimit(_time, PairingAsk.CodesFileBeside(NodeTargets.TokenFile)));
+            earlier.TryShowKey(new LanPairingAnswerer(node, new LanPairingLimit(_time)).Commitment, out _, out _).ShouldBeTrue($"code {i + 1}");
         }
 
-        PairingCodes.TryTake(file, clock).ShouldBeFalse();
-        // Then one a pause, for long after the first ones are as old as the whole burst takes to come back.
-        for (var pause = 1; pause <= LanPairingLimit.InARow * 4; pause++)
-        {
-            clock.Advance(LanPairingLimit.Pause);
-            PairingCodes.TryTake(file, clock).ShouldBeTrue($"the code after pause {pause}");
-            PairingCodes.TryTake(file, clock).ShouldBeFalse($"a second code after pause {pause}");
-        }
-
-        // Left alone until all are back, as many as at first.
-        clock.Advance(LanPairingLimit.Pause * LanPairingLimit.InARow);
-        for (var i = 0; i < LanPairingLimit.InARow; i++)
-        {
-            PairingCodes.TryTake(file, clock).ShouldBeTrue($"code {i + 1} again");
-        }
-
-        PairingCodes.TryTake(file, clock).ShouldBeFalse();
+        var refused = await ConnectAsync();
+        (await refused.Exit.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldNotBe(0);
+        refused.Said.ShouldContain("this machine has shown as many pairing codes as it may for now");
+        Asks(De1, CardKinds.PairCode).ShouldBeFalse();
+        Asks(Se1, CardKinds.PairAsked).ShouldBeFalse();
     }
 
     [Fact]
-    public void APairingCodeFromLaterThanNowBlocksNothing()
+    public async Task ACodeThatCannotBeCountedIsNotShown()
     {
-        var file = PairingCodes.FileBeside(NodeTargets.TokenFile);
-        var clock = new TimerTime(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero));
-        var ahead = (clock.GetUtcNow() + TimeSpan.FromDays(1)).ToUnixTimeMilliseconds();
-        File.WriteAllText(file, ahead.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        // A folder where the file should be.
+        Directory.CreateDirectory(PairingAsk.CodesFileBeside(NodeTargets.TokenFile));
 
-        // As after a clock was set back.
-        PairingCodes.TryTake(file, clock).ShouldBeTrue();
+        var refused = await ConnectAsync();
+        (await refused.Exit.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldNotBe(0);
+        refused.Said.ShouldContain("could not count the code");
+        Asks(De1, CardKinds.PairCode).ShouldBeFalse();
+        Asks(Se1, CardKinds.PairAsked).ShouldBeFalse();
     }
 
     [Theory]
