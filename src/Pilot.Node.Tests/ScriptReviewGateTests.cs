@@ -181,9 +181,9 @@ public sealed class ScriptReviewGateTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("not json at all")]
-    [InlineData("{\"verdict\":\"maybe\"}")]
-    public async Task AMalformedReviewRunsNothingAndRaisesTheUnreviewedCard(string answer)
+    [InlineData("not json at all", "not JSON")]
+    [InlineData("{\"verdict\":\"maybe\"}", "no verdict")]
+    public async Task AMalformedReviewRunsNothingAndRaisesTheUnreviewedCard(string answer, string kind)
     {
         var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
         var gate = new ScriptGate(state, RealReviewer(new Model(() => Said(answer))));
@@ -195,6 +195,8 @@ public sealed class ScriptReviewGateTests : IAsyncLifetime
         var card = state.Cards(openOnly: true).ShouldHaveSingleItem();
         card.Kind.ShouldBe(CardKinds.ScriptUnreviewed);
         card.Subject.ShouldStartWith("session/a1b2/");
+        card.Detail.ShouldNotBeNull().ShouldContain($"could not be read: {kind}");
+        card.Detail.ShouldContain($"claude's answer began: {answer}");
     }
 
     [Fact]

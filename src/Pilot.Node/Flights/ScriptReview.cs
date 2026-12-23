@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
@@ -372,6 +373,17 @@ public static partial class DestructiveScan
 /// <summary>What the model answered, in the fixed shape; the verdict is run or refuse.</summary>
 public sealed record ScriptModelAnswer(ScriptVerdict Verdict, int? Line, string? Reason);
 
+/// <summary>Why an answer could not be read as a verdict (pilot #2101).</summary>
+/// <param name="Kind">One of this record's constants: the node's words, so node.log may hold it.</param>
+/// <param name="Parser">The JSON parser's message; it can hold a character of claude's answer, so it is for the card only.</param>
+internal sealed record ScriptReadFault(string Kind, string? Parser = null)
+{
+    public const string NotJson = "not JSON";
+    public const string NoVerdict = "no verdict";
+    public const string LineOutside = "line outside the script";
+    public const string BareRefusal = "a refusal with no line or reason";
+}
+
 /// <summary>The one claude call behind a review, so tests give it a fake and no test runs <c>claude</c>.</summary>
 public interface IScriptModel
 {
@@ -591,6 +603,7 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
     /// <summary>
     /// How long the first call runs alone before a second starts beside it, counted from the first call's start: past it in 11 of the 378 runs
     /// above, so a second call is rarely paid for, and it leaves that call 45 s of <see cref="Budget"/>, which all but 1% of runs need less than.
+    /// A first call that ends sooner with an answer that cannot be read starts the second at once (pilot #2101).
     /// </summary>
     public static readonly TimeSpan SecondTryAfter = TimeSpan.FromSeconds(35);
 
@@ -808,26 +821,33 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
     /// The verdict in the model's answer: the JSON object in it, which may come in a fence. Null for no JSON, a verdict other than run or
     /// refuse, a refuse with no line or reason, or a line outside the script of <paramref name="lineCount"/> lines.
     /// </summary>
-    public static ScriptModelAnswer? Read(string answer, int lineCount)
+    public static ScriptModelAnswer? Read(string answer, int lineCount) => Read(answer, lineCount, out _);
+
+    /// <summary><see cref="Read(string, int)"/>, saying in <paramref name="fault"/> why an answer was not read; null when it was.</summary>
+    internal static ScriptModelAnswer? Read(string answer, int lineCount, out ScriptReadFault? fault)
     {
+        fault = null;
         var from = answer.IndexOf('{');
         var to = answer.LastIndexOf('}');
         if (from < 0 || to <= from)
         {
+            fault = new ScriptReadFault(ScriptReadFault.NotJson);
             return null;
         }
         try
         {
-            using var doc = JsonDocument.Parse(answer[from..(to + 1)]);
+            using var doc = ParseAnswer(answer[from..(to + 1)]);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("verdict", out var v) || v.ValueKind != JsonValueKind.String)
             {
+                fault = new ScriptReadFault(ScriptReadFault.NoVerdict);
                 return null;
             }
             int? line = root.TryGetProperty("line", out var l) && l.ValueKind == JsonValueKind.Number && l.TryGetInt32(out var n) ? n : null;
             var reason = root.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString()?.Trim() : null;
             if (line is { } given && given != 0 && (given < 1 || given > lineCount))
             {
+                fault = new ScriptReadFault(ScriptReadFault.LineOutside);
                 return null;
             }
             switch (v.GetString()?.Trim().ToLowerInvariant())
@@ -836,13 +856,74 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
                     return new ScriptModelAnswer(ScriptVerdict.Run, null, null);
                 case "refuse" when line is >= 1 && !string.IsNullOrWhiteSpace(reason):
                     return new ScriptModelAnswer(ScriptVerdict.Refuse, line, reason);
+                case "refuse":
+                    fault = new ScriptReadFault(ScriptReadFault.BareRefusal);
+                    return null;
                 default:
+                    fault = new ScriptReadFault(ScriptReadFault.NoVerdict);
                     return null;
             }
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
+            fault = new ScriptReadFault(ScriptReadFault.NotJson, WithoutPosition(ex.Message));
+            return null;
+        }
+        // A \u escape for half a surrogate pair parses, and throws only when the string is read.
+        catch (InvalidOperationException ex)
+        {
+            fault = new ScriptReadFault(ScriptReadFault.NotJson, ex.Message);
             return null;
         }
     }
+
+    /// <summary>
+    /// The parser's <paramref name="message"/> without its line and byte position: they count in the text parsed, which starts at the first brace
+    /// and may have backslashes doubled, so beside claude's answer they point at the wrong place.
+    /// </summary>
+    private static string WithoutPosition(string message) =>
+        message.IndexOf(" LineNumber:", StringComparison.Ordinal) is var at && at >= 0 ? message[..at].TrimEnd(' ', '|') : message;
+
+    /// <summary>
+    /// <paramref name="json"/> parsed; when it does not parse, once more with each backslash that begins no JSON escape doubled. The model quotes
+    /// shell text in its reason (<c>'\''</c>, <c>\.</c>) and does not always escape it (pilot #2101). No string ends anywhere else for it.
+    /// </summary>
+    private static JsonDocument ParseAnswer(string json)
+    {
+        try
+        {
+            return JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return JsonDocument.Parse(EscapeBareBackslashes(json));
+        }
+    }
+
+    private static string EscapeBareBackslashes(string json)
+    {
+        var kept = new StringBuilder(json.Length);
+        for (var i = 0; i < json.Length; i++)
+        {
+            kept.Append(json[i]);
+            if (json[i] != '\\')
+            {
+                continue;
+            }
+            var next = i + 1 < json.Length ? json[i + 1] : '\0';
+            if (next is '"' or '\\' or '/' or 'b' or 'f' or 'n' or 'r' or 't' || (next == 'u' && i + 5 < json.Length && json.AsSpan(i + 2, 4).IndexOfAnyExcept(HexDigits) < 0))
+            {
+                // Taken as a pair, so the second half of a \\ is never judged alone.
+                kept.Append(next);
+                i++;
+            }
+            else
+            {
+                kept.Append('\\');
+            }
+        }
+        return kept.ToString();
+    }
+
+    private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789abcdefABCDEF");
 }
