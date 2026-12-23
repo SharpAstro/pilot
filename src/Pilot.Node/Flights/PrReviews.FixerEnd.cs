@@ -33,7 +33,7 @@ public sealed partial class PrReviews
             throw new FlightException($"{pr}'s design answer asks for no change, so the PR is its owner's to close: say so in your PR comment and end your turn, and the node raises the card");
         }
         var stated = new FixerStatedEnd { Job = review.FixerJob ?? fixer, Head = review.Head, Reason = reason, Superseded = superseded, NoChange = noChange, At = time.GetUtcNow() };
-        // The superseded record is kept from this moment: something else may end the fixer, or drop the statement, before the sweep looks.
+        // The superseded record is kept from this moment: something else may end the fixer, or forget the statement, before the sweep looks.
         state.PutPrReview(review with { FixStatedEnd = stated, FixSuperseded = superseded ? stated : review.FixSuperseded });
         return $"recorded: {fixer} ends its round on {pr} on purpose; end your turn now, and the node ends this session";
     }
@@ -160,6 +160,20 @@ public sealed partial class PrReviews
                 state.PutPrReview(now with { FixStatedEnd = before.FixStatedEnd, FixClaim = before.FixClaim });
             }
         }
+    }
+
+    /// <summary>
+    /// Acts on the answer to a review's design question, whether the card's Answer gave it or the PR's conversation did: the answer
+    /// is stored as DesignAnswer, then a flight's last leg goes round with it, or the fixer starts on a PR no flight owns. The words
+    /// the person gave (<paramref name="postWords"/>) are posted on the PR once the act was not refused; an answer that is already a
+    /// comment there posts nothing. An answer the node took itself (<paramref name="decision"/>, the option that reaches the criteria) is
+    /// recorded as the node's decision and posted by <see cref="DesignDecisionMirror"/>, once the act was not refused, as a person's is.
+    /// </summary>
+    private Task<string> ActOnAnswerAsync(PrRef pr, PrReviewRow review, string given, string? who, string? personsWord, bool autopilot, string? postWords, CancellationToken cancellationToken, CommandRequest? command = null, DesignDecided? decision = null)
+    {
+        Task<string> Act(PrReviewRow row) => ActOnAnswerCoreAsync(pr, row, given, who, personsWord, autopilot, postWords, cancellationToken, command, decision);
+        // The person's own answer passes a stated end and a claim; the node's decision does not (pilot #2100).
+        return !autopilot && decision is null ? PassingNoFixerAsync(pr, review, Act) : Act(review);
     }
 
     /// <summary>

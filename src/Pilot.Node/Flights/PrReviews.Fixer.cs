@@ -436,20 +436,6 @@ public sealed partial class PrReviews
             : await PassingNoFixerAsync(pr, review, passed => StartFixerAsync(pr, passed, cancellationToken));
     }
 
-    /// <summary>
-    /// Acts on the answer to a review's design question, whether the card's Answer gave it or the PR's conversation did: the answer
-    /// is stored as DesignAnswer, then a flight's last leg goes round with it, or the fixer starts on a PR no flight owns. The words
-    /// the person gave (<paramref name="postWords"/>) are posted on the PR once the act was not refused; an answer that is already a
-    /// comment there posts nothing. An answer the node took itself (<paramref name="decision"/>, the option that reaches the criteria) is
-    /// recorded as the node's decision and posted by <see cref="DesignDecisionMirror"/>, once the act was not refused, as a person's is.
-    /// </summary>
-    private Task<string> ActOnAnswerAsync(PrRef pr, PrReviewRow review, string given, string? who, string? personsWord, bool autopilot, string? postWords, CancellationToken cancellationToken, CommandRequest? command = null, DesignDecided? decision = null)
-    {
-        Task<string> Act(PrReviewRow row) => ActOnAnswerCoreAsync(pr, row, given, who, personsWord, autopilot, postWords, cancellationToken, command, decision);
-        // The person's own answer passes a stated end and a claim; the node's decision does not (pilot #2100).
-        return !autopilot && decision is null ? PassingNoFixerAsync(pr, review, Act) : Act(review);
-    }
-
     private async Task<string> ActOnAnswerCoreAsync(PrRef pr, PrReviewRow review, string given, string? who, string? personsWord, bool autopilot, string? postWords, CancellationToken cancellationToken, CommandRequest? command, DesignDecided? decision)
     {
         review = review with { DesignAnswer = given };
