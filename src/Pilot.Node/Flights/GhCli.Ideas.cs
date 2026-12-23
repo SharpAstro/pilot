@@ -222,115 +222,6 @@ public sealed partial class GhCli
         return true;
     }
 
-    /// <summary>
-    /// Writes <paramref name="files"/> (path in the repo, bytes) to <paramref name="branch"/> as one commit with <paramref name="message"/> through the git data API:
-    /// the commit's tree holds exactly these files. The branch is made on first use as an orphan, and each later commit has the branch's tip as its parent. Returns the
-    /// commit's sha. The idea images' branch is made with it; a design's version went this way until pilot#1782 put it in a folder on the default branch.
-    /// </summary>
-    private async Task<string> CommitFilesAsync(string repoPath, string branch, string message, IReadOnlyDictionary<string, byte[]> files, CancellationToken cancellationToken)
-    {
-        // The tip the new commit continues from; none for a branch that is not there yet, whose first commit is an orphan.
-        string? tip = null;
-        var (tipExit, tipOutput, tipError) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/git/ref/heads/{branch}", "--jq", ".object.sha"], repoPath, cancellationToken);
-        var found = ParseFound(tipExit, tipError) ?? throw new FlightException($"gh could not ask GitHub for the branch {branch}: {tipError.Trim()}");
-        if (found)
-        {
-            tip = tipOutput.Trim();
-        }
-
-        var entries = new List<(string Path, string Sha)>();
-        foreach (var (path, bytes) in files.OrderBy(f => f.Key, StringComparer.Ordinal))
-        {
-            var sha = await ApiShaAsync("git/blobs", repoPath, w => { w.WriteString("content", Convert.ToBase64String(bytes)); w.WriteString("encoding", "base64"); }, cancellationToken);
-            entries.Add((path, sha));
-        }
-        // No base tree: the commit holds exactly these files.
-        var tree = await ApiShaAsync("git/trees", repoPath, w =>
-        {
-            w.WriteStartArray("tree");
-            foreach (var (path, sha) in entries)
-            {
-                w.WriteStartObject();
-                w.WriteString("path", path);
-                w.WriteString("mode", "100644");
-                w.WriteString("type", "blob");
-                w.WriteString("sha", sha);
-                w.WriteEndObject();
-            }
-            w.WriteEndArray();
-        }, cancellationToken);
-        var commit = await ApiShaAsync("git/commits", repoPath, w =>
-        {
-            w.WriteString("message", message);
-            w.WriteString("tree", tree);
-            w.WriteStartArray("parents");
-            if (tip is { Length: > 0 })
-            {
-                w.WriteStringValue(tip);
-            }
-            w.WriteEndArray();
-        }, cancellationToken);
-        if (tip is null)
-        {
-            await ApiShaAsync("git/refs", repoPath, w => { w.WriteString("ref", $"refs/heads/{branch}"); w.WriteString("sha", commit); }, cancellationToken);
-        }
-        else
-        {
-            var (exit, output, error) = await RunBytesAsync(["api", "-X", "PATCH", $"repos/{{owner}}/{{repo}}/git/refs/heads/{branch}", "--input", "-"], repoPath,
-                Json(w => { w.WriteString("sha", commit); w.WriteBoolean("force", false); }), cancellationToken);
-            if (exit != 0)
-            {
-                throw new FlightException($"gh could not move {branch} to the new commit: {(error.Trim().Length > 0 ? error : Encoding.UTF8.GetString(output)).Trim()}");
-            }
-        }
-        return commit;
-    }
-
-    public async Task<string> UploadIdeaImageAsync(string repoPath, string id, string ext, byte[] bytes, CancellationToken cancellationToken)
-    {
-        var path = $"ideas/{id}.{ext}";
-        var (nameExit, name, nameError) = await RunBytesAsync(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], repoPath, null, cancellationToken);
-        var repo = Encoding.UTF8.GetString(name).Trim();
-        if (nameExit != 0 || repo.Length == 0)
-        {
-            throw new FlightException($"gh could not tell which repo {repoPath} is: {nameError.Trim()}");
-        }
-        var url = $"https://github.com/{repo}/blob/{IdeaImages.Branch}/{path}?raw=true";
-        var content = Convert.ToBase64String(bytes);
-        var message = $"Idea image {id}";
-
-        if (!await FoundAsync($"git/ref/heads/{IdeaImages.Branch}", repoPath, cancellationToken))
-        {
-            // The branch is made on the first image: an orphan commit holding it, through the git data API.
-            await CommitFilesAsync(repoPath, IdeaImages.Branch, message, new Dictionary<string, byte[]> { [path] = bytes }, cancellationToken);
-            return url;
-        }
-        // The id is one upload's, so an image already at its path is this one, put there by an attempt that failed after it or a
-        // save sent again: it is filed. GitHub would refuse the PUT for it anyway, since the PUT names no sha to replace.
-        if (await FoundAsync($"contents/{path}?ref={IdeaImages.Branch}", repoPath, cancellationToken))
-        {
-            return url;
-        }
-        var (exit, output, error) = await RunBytesAsync(["api", "-X", "PUT", $"repos/{{owner}}/{{repo}}/contents/{path}", "--input", "-"], repoPath,
-            Json(w => { w.WriteString("message", message); w.WriteString("content", content); w.WriteString("branch", IdeaImages.Branch); }), cancellationToken);
-        if (exit != 0)
-        {
-            throw new FlightException($"gh could not commit the image to {IdeaImages.Branch}: {(error.Trim().Length > 0 ? error : Encoding.UTF8.GetString(output)).Trim()}");
-        }
-        return url;
-    }
-
-    public async Task<byte[]?> IdeaImageAsync(string repoPath, string id, string ext, CancellationToken cancellationToken)
-    {
-        var (exit, output, error) = await RunBytesAsync(
-            ["api", "-H", "Accept: application/vnd.github.raw", $"repos/{{owner}}/{{repo}}/contents/ideas/{id}.{ext}?ref={IdeaImages.Branch}"], repoPath, null, cancellationToken);
-        return exit == 0
-            ? output
-            : error.Contains("Not Found", StringComparison.OrdinalIgnoreCase) || error.Contains("404", StringComparison.Ordinal)
-                ? null
-                : throw new FlightException($"gh could not read ideas/{id}.{ext} on {IdeaImages.Branch}: {error.Trim()}");
-    }
-
     private static byte[] Json(Action<Utf8JsonWriter> write)
     {
         using var stream = new MemoryStream();
@@ -374,13 +265,6 @@ public sealed partial class GhCli
         }
     }
 
-    /// <summary>Whether GitHub has what a GET of <paramref name="endpoint"/> asks for: a 404 is no, any other refusal is thrown.</summary>
-    private static async Task<bool> FoundAsync(string endpoint, string repoPath, CancellationToken cancellationToken)
-    {
-        var (exit, _, error) = await RunAsync(["api", "--silent", $"repos/{{owner}}/{{repo}}/{endpoint}"], repoPath, cancellationToken);
-        return ParseFound(exit, error) ?? throw new FlightException($"gh could not ask GitHub for {endpoint}: {error.Trim()}");
-    }
-
     /// <summary>
     /// What a <c>gh api</c> GET said of the thing it asked for: true when it answered, false when GitHub has none (gh exits 1 and
     /// says <c>gh: Not Found (HTTP 404)</c>), null for any other refusal (no access, no network), which says nothing either way.
@@ -388,7 +272,7 @@ public sealed partial class GhCli
     internal static bool? ParseFound(int exit, string error) =>
         exit == 0 ? true : error.Contains("(HTTP 404)", StringComparison.Ordinal) ? false : null;
 
-    /// <summary>gh with bytes on stdin and bytes out: an image goes through a request body (too big for an argument) and comes back raw.</summary>
+    /// <summary>gh with bytes on stdin and bytes out: a design's file goes through a request body (too big for an argument) and comes back raw.</summary>
     private static async Task<(int Exit, byte[] Output, string Error)> RunBytesAsync(IReadOnlyList<string> args, string cwd, byte[]? stdin, CancellationToken cancellationToken, [System.Runtime.CompilerServices.CallerMemberName] string? caller = null)
     {
         var start = new ProcessStartInfo("gh")

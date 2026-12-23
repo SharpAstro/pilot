@@ -122,34 +122,67 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
     public Designers? Designer { get; set; }
 
     /// <summary>
-    /// <paramref name="body"/> with each <see cref="IdeaImages.Marker"/> in it replaced, where it stood, by the image on GitHub. Each copy is
-    /// uploaded once (<paramref name="filed"/> remembers the URL, for a save that is tried again); an image already a URL is left as it is.
-    /// A marker whose copy the node does not hold refuses the whole text, before anything is uploaded.
+    /// Refuses a text naming a picture that cannot be put on GitHub, before anything is saved: one this node holds no copy of, or a kind GitHub does not take.
     /// </summary>
-    private async Task<string> FileImagesAsync(string path, string body, Dictionary<string, string> filed, CancellationToken cancellationToken)
-    {
-        if (!body.Contains(IdeaImages.Scheme, StringComparison.OrdinalIgnoreCase))
+    private void CheckImages(string body) =>
+        IdeaImages.ReplaceMarkers(body, (alt, id, ext) =>
         {
-            return body;
-        }
-        var wanted = new List<string>();
-        IdeaImages.ReplaceMarkers(body, (alt, id, _) =>
-        {
-            wanted.Add(id);
-            return alt;
+            if (Attachments?.FindIdeaImage(id) is null)
+            {
+                throw new FlightException($"the image {id} in the idea's text is not one this node holds: paste it again");
+            }
+            return PicturePost.Takes(ext) ? alt : throw new FlightException($"GitHub takes no .{ext} picture: give it as png, jpg, gif or webp");
         });
-        var copies = new Dictionary<string, (string Path, string Ext)>();
-        foreach (var id in wanted.Distinct().Where(id => !filed.ContainsKey(id)))
+
+    /// <summary>
+    /// Attaches the pictures that the text just saved as issue <paramref name="number"/> names by marker, and answers the issue as it then is; null when it names none.
+    /// The words are on GitHub already, so an upload that fails loses nothing: its marker stays in the text, where this node shows its own copy, and a card offers to try again.
+    /// </summary>
+    private async Task<MilestoneIssue?> AttachImagesAsync(string name, string path, int number, string body, CancellationToken cancellationToken)
+    {
+        if (Attachments is not { } attachments || !body.Contains(IdeaImages.Scheme, StringComparison.OrdinalIgnoreCase))
         {
-            copies[id] = Attachments?.FindIdeaImage(id)
-                ?? throw new FlightException($"the image {id} in the idea's text is not one this node holds: paste it again");
+            return null;
         }
-        foreach (var (id, copy) in copies)
+        string? why;
+        MilestoneIssue? now = null;
+        try
         {
-            var bytes = await File.ReadAllBytesAsync(copy.Path, cancellationToken);
-            filed[id] = await github.UploadIdeaImageAsync(path, id, copy.Ext, bytes, cancellationToken);
+            var posted = await PicturePost.SaveAsync(github, path, pullRequest: false, number, body, body, (id, _) => attachments.FindIdeaImage(id)?.Path, cancellationToken);
+            foreach (var (id, url) in posted.Links)
+            {
+                if (IdeaImages.AssetOf(url) is { } asset)
+                {
+                    attachments.KeepIdeaImageAs(id, asset);
+                }
+            }
+            why = posted.Failure;
+            now = await github.IssueNowAsync(path, number, cancellationToken);
+            // gh leaves a picture it could not upload as the name of a local file: its marker goes back, so the next save sends that one again.
+            if (why is not null && now is not null && PicturePost.Linked(body, posted.Links) is var kept && kept != now.Body
+                && await github.EditIssueAsync(path, number, now.Title, kept, now.UpdatedAt, cancellationToken))
+            {
+                now = await github.IssueNowAsync(path, number, cancellationToken);
+            }
         }
-        return IdeaImages.ReplaceMarkers(body, (alt, id, _) => $"![{alt}]({filed[id]})");
+        catch (FlightException ex)
+        {
+            why = ex.Message;
+        }
+        var subject = IdeaIds.Target(name, number);
+        if (why is null)
+        {
+            state.CloseCardsAbout(subject, "attached", CardKinds.IdeaPictures);
+            return now;
+        }
+        await Error.WriteLineAsync($"idea: the pictures of {name} {IdeaIds.Id(number)} are not all on GitHub: {why}");
+        CardChoice[] again = now is null
+            ? []
+            : [new CardChoice { Label = "Upload again", Verb = Verbs.EditIdea, Target = subject, Args = [now.UpdatedAt.ToString("O", CultureInfo.InvariantCulture), new IdeaText(now.Title, now.Body).Joined] }];
+        state.CloseCardsAbout(subject, "asked again", CardKinds.IdeaPictures);
+        state.RaiseCard(CardBin.ForYou, CardKinds.IdeaPictures, subject, $"{name} {IdeaIds.Id(number)}: its pictures are not on GitHub",
+            $"The idea's words are saved. GitHub did not get every picture of it: {why}", again, link: now is { Url.Length: > 0 } ? now.Url : null);
+        return now;
     }
 
     public static bool Handles(string verb) => verb is Verbs.NoteIdea or Verbs.PlanIdea or Verbs.DropIdea or Verbs.EditIdea or Verbs.TidyIdea or Verbs.SaveTidyIdea or Verbs.MoveIdea or Verbs.FoldIdea or Verbs.ProposeMilestone or Verbs.SetMilestone or Verbs.PinIssue or Verbs.MarkDesign or Verbs.DesignFromIdea or Verbs.SetPriority
@@ -330,9 +363,14 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
         }
         var milestone = await github.IdeasMilestoneAsync(path, cancellationToken);
         Step("milestone found");
-        body = await FileImagesAsync(path, body, [], cancellationToken);
+        CheckImages(body);
         var issue = await github.CreateIssueInMilestoneAsync(path, title, body.Length > 0 ? body : null, milestone.Title, cancellationToken);
         Step("issue made");
+        if (await AttachImagesAsync(name, path, issue.Number, body, cancellationToken) is { } withPictures)
+        {
+            issue = withPictures;
+            Step("pictures attached");
+        }
         state.CloseCardsAbout(RepoCardSubject(text), "filed", CardKinds.IdeaRepo);
         await RefreshAsync(name, path, cancellationToken, issue);
         Step("ideas read again");
@@ -549,14 +587,19 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
             throw new FlightException("edit-idea needs the idea's text: its first line is the title, the rest the body");
         }
         (var name, var path, number) = await ResolveAsync(given, number, cancellationToken);
-        var filed = new Dictionary<string, string>();
+        var sent = mine.Body;
         var saved = await SaveAsync(name, path, number, mine, startedFrom,
             async (now, text) =>
             {
                 var toSave = text ?? mine;
-                var body = await FileImagesAsync(path, toSave.Body, filed, cancellationToken);
-                return await github.EditIssueAsync(path, number, toSave.Title, body, now.UpdatedAt, cancellationToken);
+                CheckImages(toSave.Body);
+                sent = toSave.Body;
+                return await github.EditIssueAsync(path, number, toSave.Title, toSave.Body, now.UpdatedAt, cancellationToken);
             }, cancellationToken);
+        if (saved.Card is null)
+        {
+            await AttachImagesAsync(name, path, number, sent, cancellationToken);
+        }
         await RefreshAsync(name, path, cancellationToken);
         return saved.Card is { } card
             ? state.Complete(command, null, way: IdeaEditWays.Asked, made: card.Id)

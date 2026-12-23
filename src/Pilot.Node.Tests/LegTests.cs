@@ -764,22 +764,56 @@ internal sealed partial class FakeGitHub : IGitHub
         return Task.FromResult(true);
     }
 
-    /// <summary>Every idea image committed by UploadIdeaImageAsync, as (repo folder path, id, ext, bytes), in order.</summary>
-    public ConcurrentQueue<(string Repo, string Id, string Ext, byte[] Bytes)> ImageUploads { get; } = [];
+    /// <summary>Every picture that went up with AttachPicturesAsync, as (issue or PR number, file name, link it got, bytes), in order.</summary>
+    public ConcurrentQueue<(int Number, string Name, string Url, byte[] Bytes)> Attached { get; } = [];
 
-    /// <summary>Every idea image read back by IdeaImageAsync, as (id, ext), in order.</summary>
-    public ConcurrentQueue<(string Id, string Ext)> ImageReads { get; } = [];
+    /// <summary>Every call of AttachPicturesAsync, as (issue or PR number, the text as sent, how many files), in order.</summary>
+    public ConcurrentQueue<(int Number, string Body, int Files)> AttachCalls { get; } = [];
 
-    public Task<string> UploadIdeaImageAsync(string repoPath, string id, string ext, byte[] bytes, CancellationToken cancellationToken)
+    /// <summary>How many more pictures go up before the rest are refused with <see cref="AttachFails"/>, as gh stops at the first upload that fails.</summary>
+    public int AttachRoom { get; set; } = int.MaxValue;
+
+    /// <summary>What gh says of a picture past <see cref="AttachRoom"/>.</summary>
+    public string AttachFails { get; set; } = "could not upload: rate limited; wait and try again";
+
+    /// <summary>Every picture asked for with IssuePictureAsync, as (issue number, asset), in order; <see cref="Attached"/> answers it.</summary>
+    public ConcurrentQueue<(int Number, string Asset)> PictureReads { get; } = [];
+
+    public Task<AttachedPictures> AttachPicturesAsync(string repoPath, bool pullRequest, int number, string body, IReadOnlyList<string> pictures, CancellationToken cancellationToken)
     {
-        ImageUploads.Enqueue((RepoKey(repoPath), id, ext, bytes));
-        return Task.FromResult($"https://github.com/SharpAstro/{Path.GetFileName(RepoKey(repoPath))}/blob/{IdeaImages.Branch}/ideas/{id}.{ext}?raw=true");
+        AttachCalls.Enqueue((number, body, pictures.Count));
+        var room = Math.Min(AttachRoom, pictures.Count);
+        AttachRoom -= AttachRoom == int.MaxValue ? 0 : room;
+        var saved = body;
+        foreach (var picture in pictures.Take(room))
+        {
+            var name = Path.GetFileName(picture);
+            // gh refuses a file it cannot find, and changes a name only where the text points at it.
+            var url = $"https://github.com/user-attachments/assets/{Guid.NewGuid():D}";
+            Attached.Enqueue((number, name, url, File.ReadAllBytes(picture)));
+            saved = saved.Replace($"](./{name})", $"]({url})", StringComparison.Ordinal);
+        }
+        if (room > 0)
+        {
+            // With nothing uploaded gh writes nothing.
+            if (pullRequest)
+            {
+                PrBodies[number] = saved;
+            }
+            else
+            {
+                ChangeElsewhere(repoPath, number, i => i with { Body = saved });
+            }
+        }
+        var now = pullRequest ? PrBodies.GetValueOrDefault(number, "") : MilestoneIssuesOf[RepoKey(repoPath)][number].Body;
+        return Task.FromResult(new AttachedPictures(now, room < pictures.Count ? AttachFails : null));
     }
 
-    public Task<byte[]?> IdeaImageAsync(string repoPath, string id, string ext, CancellationToken cancellationToken)
+    public Task<(byte[] Bytes, string Ext)?> IssuePictureAsync(string repoPath, int number, string asset, CancellationToken cancellationToken)
     {
-        ImageReads.Enqueue((id, ext));
-        return Task.FromResult<byte[]?>(ImageUploads.FirstOrDefault(u => u.Id == id && u.Ext == ext).Bytes);
+        PictureReads.Enqueue((number, asset));
+        return Task.FromResult(Attached.Where(a => IdeaImages.AssetOf(a.Url) == asset)
+            .Select(a => ((byte[], string)?)(a.Bytes, Path.GetExtension(a.Name).TrimStart('.'))).FirstOrDefault());
     }
 
     /// <summary>The files of each orphan branch, by repo folder path and branch, as a design published before pilot#1782 left them (PIL1171): a test puts them, BranchFilesAsync reads them and DeleteBranchAsync takes them away.</summary>

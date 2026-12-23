@@ -63,12 +63,12 @@ public sealed class FakeGitHubTests
             (g, i) => g.TransferIssueAsync(Repo, i + 1, "owner/elsewhere", g.MilestoneIssuesOf[Path.GetFullPath(Repo)][i + 1].UpdatedAt, CancellationToken.None),
             g => g.Transfers.Select(t => t.Number),
             SeedIssues),
-        [nameof(FakeGitHub.ImageUploads)] = Of(
-            (g, i) => g.UploadIdeaImageAsync(Repo, $"i{i}", "png", [1], CancellationToken.None),
-            g => g.ImageUploads.Select(u => u.Id)),
-        [nameof(FakeGitHub.ImageReads)] = Of(
-            (g, i) => g.IdeaImageAsync(Repo, $"i{i}", "png", CancellationToken.None),
-            g => g.ImageReads.Select(r => r.Id)),
+        [nameof(FakeGitHub.AttachCalls)] = Of(
+            (g, i) => g.AttachPicturesAsync(Repo, true, i, "", [], CancellationToken.None),
+            g => g.AttachCalls.Select(c => c.Number)),
+        [nameof(FakeGitHub.PictureReads)] = Of(
+            (g, i) => g.IssuePictureAsync(Repo, i, "a", CancellationToken.None),
+            g => g.PictureReads.Select(r => r.Number)),
         [nameof(FakeGitHub.Merged)] = Of(
             (g, i) => g.MergeAsync(Repo, i, "head", "squash", CancellationToken.None),
             g => g.Merged.Select(m => m.Number)),

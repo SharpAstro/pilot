@@ -107,6 +107,25 @@ public sealed class Attachments(string dataFolder)
         }
     }
 
+    /// <summary>
+    /// Keeps the idea image <paramref name="id"/> under <paramref name="asset"/> as well, the id of its link on GitHub, by which the idea names it from now on.
+    /// The first stays: a text box may still hold its marker. A copy that cannot be made is only fetched from GitHub when it is next asked for.
+    /// </summary>
+    public void KeepIdeaImageAs(string id, string asset)
+    {
+        if (FindIdeaImage(id) is not { } held)
+        {
+            return;
+        }
+        try
+        {
+            File.Copy(held.Path, PathOf(IdeaOwner, asset, held.Ext), overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     /// <summary>The file and extension of idea image <paramref name="id"/>, when the node holds it.</summary>
     public (string Path, string Ext)? FindIdeaImage(string id)
     {

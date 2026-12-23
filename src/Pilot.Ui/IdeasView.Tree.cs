@@ -440,7 +440,8 @@ internal sealed partial class IdeasView<TSurface>
             var title = image.Alt.Length > 0 ? image.Alt : "image";
             if (IdeaImages.CopyOf(image.Url) is { } copy)
             {
-                return new AttachmentRef(copy.Id, title, copy.Ext, null);
+                // A picture attached on GitHub: its link names no extension.
+                return new AttachmentRef(copy.Id, title, copy.Ext.Length > 0 ? copy.Ext : "img", null);
             }
             var ext = Path.GetExtension(image.Url.Split('?', '#')[0]).TrimStart('.').ToLowerInvariant();
             return new AttachmentRef("", title, ext.Length > 0 ? ext : "img", null);
