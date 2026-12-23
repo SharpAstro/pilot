@@ -810,7 +810,7 @@ public static class Verbs
     public const string PushFix = "push-fix";
 
     /// <summary>
-    /// <c>end-fix pr/&lt;owner&gt;/&lt;repo&gt;#&lt;n&gt; [--superseded] &lt;reason&gt;</c>: a PR's current fixer says it ends its round on purpose, with nothing to push
+    /// <c>end-fix pr/&lt;owner&gt;/&lt;repo&gt;#&lt;n&gt; [--superseded] [--no-change-needed] &lt;reason&gt;</c>: a PR's current fixer says it ends its round on purpose, with nothing to push
     /// (the author is fixing it, the work is superseded, every point asks for no change). The node ends it once its turn is over, raises no
     /// <c>pr-fix-ended</c> card and starts no fixer by itself at that head. Only that fixer may send it (pilot #2100).
     /// </summary>
@@ -818,6 +818,9 @@ public static class Verbs
 
     /// <summary>The argument of <see cref="EndFix"/> that says the work is superseded, so nothing of it is to be pushed.</summary>
     public const string SupersededFlag = "--superseded";
+
+    /// <summary>The argument of <see cref="EndFix"/> that says a passed review's points need no change: without it they keep holding the merge.</summary>
+    public const string NoChangeFlag = "--no-change-needed";
 
     /// <summary>
     /// <c>claim-pr pr/&lt;owner&gt;/&lt;repo&gt;#&lt;n&gt; [--for &lt;time&gt;] [why]</c>: the session fixing a PR's findings itself says so, and the node starts no fixer

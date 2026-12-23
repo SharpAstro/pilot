@@ -78,10 +78,15 @@ public sealed partial class PrReviews
     {
         var now = time.GetUtcNow();
         var until = now + length;
-        var claim = new FixClaim { Head = review.Head, By = by, Why = why.Length > 0 ? why : null, At = now, Until = until };
-        var claimed = (Of(pr) ?? review) with { FixClaim = claim, FixerDue = null, FixerDueConflict = null };
-        state.PutPrReview(claimed);
         var target = Verbs.PrTarget(pr.Repo, pr.Number);
+        var current = Of(pr) ?? review;
+        // A conflict fixer this claim stops, or holds, had its one try at the head recorded already: the claim's end gives it back.
+        var conflict = current.FixingConflict == true || current.FixerDueConflict == true
+            || (_queued.TryGetValue(target, out var waiting) && waiting is { Fix: true, Conflict: true })
+            || (current.FixClaim is { RefusedConflict: true } before && string.Equals(before.Head, review.Head, StringComparison.OrdinalIgnoreCase));
+        var claim = new FixClaim { Head = review.Head, By = by, Why = why.Length > 0 ? why : null, At = now, Until = until, RefusedConflict = conflict ? true : null };
+        var claimed = current with { FixClaim = claim, FixerDue = null, FixerDueConflict = null };
+        state.PutPrReview(claimed);
         if (_queued.TryGetValue(target, out var queued) && queued.Fix)
         {
             _queued.TryRemove(target, out _);
@@ -112,9 +117,13 @@ public sealed partial class PrReviews
         string? patch = null;
         string? baseCommit = null;
         string? notCleared = null;
+        // Work its fixer said is superseded stays that: it is kept as a patch the next fixer is warned off, never one it is told to apply.
+        var superseded = WhySuperseded(review) is not null;
         if (tree is not null)
         {
-            (patch, baseCommit, notCleared) = await ClearSupersededAsync(pr, review, tree, own, claim.Why, cancellationToken, claim.By);
+            (patch, baseCommit, notCleared) = superseded
+                ? await ClearSupersededAsync(pr, review, tree, own, review.FixSuperseded?.Reason, cancellationToken)
+                : await ClearSupersededAsync(pr, review, tree, own, claim.Why, cancellationToken, claim.By);
         }
         var ending = notCleared is null && own ? review with { FixWorktree = null } : review;
         if (!await EndFixerAsync(ending, cancellationToken))
@@ -122,12 +131,13 @@ public sealed partial class PrReviews
             return $"{fixer} was stopped; its worktree {tree} could not be removed yet.";
         }
         // After the end, which clears the fields of the fixer before.
-        if (patch is not null && baseCommit is not null)
+        if (patch is not null && baseCommit is not null && !superseded)
         {
             RecordCarriedPatch(pr, patch, baseCommit);
         }
         await RelabelAfterFixerAsync(pr, cancellationToken);
         return notCleared is not null ? $"{fixer} was stopped; its worktree {tree} could not be cleared ({notCleared}), so it is kept and nothing is pushed from it.{(patch is null ? "" : $" A patch is at {patch}.")}"
+            : patch is not null && superseded ? $"{fixer} was stopped; its superseded work is saved as the patch {patch}; nothing of it was pushed."
             : patch is not null ? $"{fixer} was stopped and its work is saved as the patch {patch}, which the next fixer is told of; nothing of it was pushed."
             : $"{fixer} was stopped; it had nothing that was not on the PR.";
     }
@@ -170,7 +180,13 @@ public sealed partial class PrReviews
 
     private async Task EndClaimAsync(PrRef pr, PrReviewRow review, FixClaim claim, PullRequest read, string how, CancellationToken cancellationToken)
     {
-        state.PutPrReview(review with { FixClaim = null });
+        var cleared = review with { FixClaim = null };
+        if (claim.RefusedConflict == true && string.Equals(cleared.ConflictTriedHead, claim.Head, StringComparison.OrdinalIgnoreCase))
+        {
+            // The claim is what kept the conflict fixer off this head, so the next look may try it (pilot #2100).
+            cleared = cleared with { ConflictTriedHead = null };
+        }
+        state.PutPrReview(cleared);
         // A head that moved needs nothing: the claim no longer matched it, and the new head gets its own review.
         if (!string.Equals(read.State, "OPEN", StringComparison.OrdinalIgnoreCase) || !string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(claim.Head, review.Head, StringComparison.OrdinalIgnoreCase))

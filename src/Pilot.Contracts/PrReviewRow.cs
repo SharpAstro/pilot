@@ -422,6 +422,9 @@ public sealed record FixerStatedEnd
     public string? Head { get; init; }
     public string? Reason { get; init; }
     public bool? Superseded { get; init; }
+
+    /// <summary>The fixer said the review's points need no change (<see cref="Verbs.NoChangeFlag"/>), so they count as acted on.</summary>
+    public bool? NoChange { get; init; }
     public DateTimeOffset? At { get; init; }
 
     /// <summary>The patch superseded work was saved as, when there was work and it could be saved.</summary>
@@ -436,4 +439,7 @@ public sealed record FixClaim
     public string? Why { get; init; }
     public DateTimeOffset? At { get; init; }
     public DateTimeOffset? Until { get; init; }
+
+    /// <summary>The claim kept a conflict fixer off this head, so its end lets one be tried there.</summary>
+    public bool? RefusedConflict { get; init; }
 }

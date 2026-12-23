@@ -230,7 +230,9 @@ public sealed partial class PrReviews
         if (!FlightOwns(review))
         {
             review = await EnsureFollowUpAsync(review, cancellationToken)
-                ?? throw new FlightException($"{pr} is not merged yet: its review left points that are made first. A fixer was started on them or is making them now, and the PR merges once its push is reviewed; or no fixer could start, or an earlier point is not addressed (see the node log and the PR's cards)");
+                ?? throw new FlightException(WhyNoFixerAtHead(Of(pr) ?? review) is { } heldOff
+                    ? $"{pr} is not merged yet: its review left points that are made first, and no fixer starts by itself: {heldOff}. A push is reviewed afresh, or pilot review fix {review.Repo}#{review.Number} has them made"
+                    : $"{pr} is not merged yet: its review left points that are made first. A fixer was started on them or is making them now, and the PR merges once its push is reviewed; or no fixer could start, or an earlier point is not addressed (see the node log and the PR's cards)");
         }
         var outcome = await LegCommander.LandPrAsync(github, review.ClonePath, pr.Number, read.Head, Models.MergeMethod, cancellationToken);
         if (outcome.Kind == LandKind.RetryLater)

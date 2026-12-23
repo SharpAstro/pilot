@@ -385,4 +385,42 @@ public sealed class HandPrConflictFixTests : PrFixTestsBase
         Row.ConflictTriedHead.ShouldBe(head);
         PrOrigins.Git(Origin, "rev-parse", "refs/heads/feature/seven").ShouldNotBe(head, "the node took the base in");
     }
+
+    /// <summary>The own PR conflicts, its author claimed the head while it was reviewed, and the review passed: no conflict fixer yet.</summary>
+    private async Task PassedUnderAClaimAsync()
+    {
+        _clock.Freeze();
+        OwnBranch(sameLine: true);
+        (await Run(Verbs.ReviewPr, Pr7, "controller")).Error.ShouldBeNull();
+        (await Run(Verbs.ClaimPr, Pr7, "du1-author", "resolving it")).Error.ShouldBeNull();
+        await GiveVerdict(Row, Pr7, "approve", []);
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+        Fixers.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AConflictFixerAClaimRefusedStartsOnceTheClaimIsGivenUp()
+    {
+        await PassedUnderAClaimAsync();
+
+        (await Run(Verbs.UnclaimPr, Pr7, "du1-author")).Error.ShouldBeNull();
+        _clock.Advance(PrReviews.QueueLookEvery + TimeSpan.FromSeconds(1));
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+
+        Fixers.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AConflictFixerAClaimRefusedStartsOnceItsTimeIsPast()
+    {
+        await PassedUnderAClaimAsync();
+
+        _clock.Advance(PrReviews.ClaimDefault);
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+
+        Fixers.ShouldHaveSingleItem();
+    }
 }

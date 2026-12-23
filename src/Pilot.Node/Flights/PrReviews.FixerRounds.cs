@@ -138,7 +138,7 @@ public sealed partial class PrReviews
             // Superseded work is kept as a patch before the folder goes, and never carried to a follow-up PR (pilot #2100).
             if (WhySuperseded(review) is not null && review.FixWorktree is { } dropped)
             {
-                await ClearSupersededAsync(pr, review, dropped, review.FixWorktreeBorrowed != true, review.FixStatedEnd?.Reason, cancellationToken);
+                await ClearSupersededAsync(pr, review, dropped, review.FixWorktreeBorrowed != true, review.FixSuperseded?.Reason, cancellationToken);
             }
             else if (string.Equals(read.State, "MERGED", StringComparison.OrdinalIgnoreCase) && review.FixWorktree is not null
                 && _followedUp.TryAdd($"{review.Repo}#{review.Number}:{review.FixWorktree}", 0))

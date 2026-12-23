@@ -11,7 +11,7 @@ public sealed partial class PrReviews
         + $"If nothing should be pushed (the author is fixing it, the work is superseded, every point asks for no change), run `{EndFixCommand(review)}` and end your turn.";
 
     /// <summary>The command a fixer runs to end its round on purpose (pilot #2100), its PR filled in.</summary>
-    internal static string EndFixCommand(PrReviewRow review) => $"pilot review end-fix {review.Repo}#{review.Number} \"<reason>\" [--superseded]";
+    internal static string EndFixCommand(PrReviewRow review) => $"pilot review end-fix {review.Repo}#{review.Number} \"<reason>\" [--superseded] [--no-change-needed]";
 
     /// <summary>
     /// What an ended fixer left in its worktree that the PR does not have: its uncommitted files and its commits past the PR's head, in a line; null when

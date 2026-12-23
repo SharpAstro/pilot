@@ -248,7 +248,7 @@ public static partial class PilotCommand
                 {
                     text.AppendLine($"  {PrReviewWords.Fix(review, snapshot.Sessions)}");
                 }
-                if (PrReviewWords.Claimed(review) is { } claimed)
+                if (PrReviewWords.Claimed(review, snapshot.At) is { } claimed)
                 {
                     text.AppendLine($"  {claimed}");
                 }

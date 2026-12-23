@@ -127,12 +127,13 @@ public static partial class PilotCommand
                 });
             var endReason = Words("reason", "Why nothing is pushed");
             var superseded = new Option<bool>("--superseded") { Description = "The work is superseded: nothing of it is to be pushed" };
-            var reviewEndFix = Action(new Command("end-fix", "For a PR's current fixer: end its round on purpose, with the reason, when nothing should be pushed (the author is fixing it, the work is superseded, every point asks for no change). Not for something that stops you (a failing build, a refused push): say that in a PR comment and end your turn, and the person is asked") { Arguments = { prRef, endReason }, Options = { superseded } },
+            var noChange = new Option<bool>(Verbs.NoChangeFlag) { Description = "A passed review's points need no change, so they count as acted on. Without it they keep holding the merge" };
+            var reviewEndFix = Action(new Command("end-fix", "For a PR's current fixer: end its round on purpose, with the reason, when nothing should be pushed (the author is fixing it, the work is superseded, every point asks for no change). Not for something that stops you (a failing build, a refused push): say that in a PR comment and end your turn, and the person is asked") { Arguments = { prRef, endReason }, Options = { superseded, noChange } },
                 (p, client, ct) =>
                 {
                     var pr = Pr(p.GetRequiredValue(prRef));
                     var reason = Join(p, endReason);
-                    string[] args = p.GetValue(superseded) ? [Verbs.SupersededFlag, reason] : [reason];
+                    string[] args = [.. p.GetValue(superseded) ? [Verbs.SupersededFlag] : Array.Empty<string>(), .. p.GetValue(noChange) ? [Verbs.NoChangeFlag] : Array.Empty<string>(), reason];
                     return Send(client, Verbs.EndFix, Verbs.PrTarget(pr.Repo, pr.Number), args, who, ct);
                 });
             var handOn = new Option<bool>("--fix") { Description = "After keeping the patch, start a new fixer on the PR's head, its brief naming the patch, as the held card's Hand to a new fixer does" };

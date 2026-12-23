@@ -4,6 +4,8 @@ namespace Pilot.Node.Flights;
 
 public sealed partial class PrReviews
 {
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _heldPointsLogged = new(StringComparer.Ordinal);
+
     /// <summary>
     /// What a PR no flight owns leaves behind, acted on before the node queues or merges it (pilot #1107, #1226), by the routes a flight's merge takes
     /// (<see cref="DeferredRoutes"/>): a node's-own point is made on the PR's body; a point deferred to another repo gets an issue there labelled
@@ -68,8 +70,15 @@ public sealed partial class PrReviews
                 return null;
             }
             // A claimed head, or one its fixer ended on purpose, waits: a later sweep starts the fixer once that holds no more (pilot #2100).
-            if (WhyNoFixerAtHead(Of(PrRef.Of(review.Repo, review.Number)) ?? review) is not null)
+            if (WhyNoFixerAtHead(Of(PrRef.Of(review.Repo, review.Number)) ?? review) is { } atHead)
             {
+                // Said once per head and reason, not every sweep.
+                var said = $"{review.Head}|{atHead}";
+                if (!_heldPointsLogged.TryGetValue(subject, out var was) || was != said)
+                {
+                    _heldPointsLogged[subject] = said;
+                    await Error.WriteLineAsync($"pr reviews: {subject} is not queued: its review left {string.Join(", ", keys)} and no fixer starts: {atHead}");
+                }
                 return null;
             }
             var rounds = review.FixRound ?? 0;

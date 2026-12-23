@@ -228,4 +228,57 @@ public sealed class SupersededFixerWorkTests : PrFixTestsBase
         brief.ShouldNotContain("another worktree");
         Row.FixResumedWork.ShouldBeNull();
     }
+
+    /// <summary>A fixer with a commit of its own says it is superseded and is still on: something else than the sweep ends it next.</summary>
+    private async Task<string> SaySupersededAsync()
+    {
+        RealGit();
+        _github.Login = "ada";
+        await Review("acme/widget#7", "changes", "README.md:1 wrong");
+        File.WriteAllText(Path.Combine(FixWorktree, "fixed.txt"), "fixed\n");
+        PrOrigins.Git(FixWorktree, "add", ".");
+        PrOrigins.Git(FixWorktree, "-c", "user.name=fixer", "-c", "user.email=fixer@example.com", "commit", "-q", "-m", Superseded);
+        (await Run(Verbs.EndFix, "acme/widget#7", Row.Fixer.ShouldNotBeNull(), Verbs.SupersededFlag, Reason)).Error.ShouldBeNull();
+        return PrOrigins.Git(FixWorktree, "rev-parse", "HEAD");
+    }
+
+    private async Task APersonsFixIsWarnedOffTheWorkAsync()
+    {
+        (await Run(Verbs.FixPr, "acme/widget#7", "person")).Error.ShouldBeNull();
+
+        Fixers.Length.ShouldBe(2);
+        PrOrigins.Git(FixWorktree, "log", "--format=%s").ShouldNotContain(Superseded);
+        var brief = Fixers[^1].Brief.ShouldNotBeNull();
+        brief.ShouldContain("said its work is superseded");
+        brief.ShouldContain(Reason);
+        brief.ShouldContain("Do not push them");
+        brief.ShouldNotContain("git apply --3way");
+        Row.FixCarriedPatch.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // real git: the patch and the next fixer's worktree
+    public async Task AClaimThatEndsTheFixerDoesNotHandSupersededWorkOn()
+    {
+        await SaySupersededAsync();
+
+        (await Run(Verbs.ClaimPr, "acme/widget#7", "du1-author", "mine now")).Error.ShouldBeNull();
+
+        Row.Fixer.ShouldBeNull();
+        File.ReadAllText(Patch()).ShouldContain("fixed.txt");
+        await APersonsFixIsWarnedOffTheWorkAsync();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // real git: the folder the reboot left and the next fixer's worktree
+    public async Task ARebootSaveBeforeTheSweepKeepsTheWorkSuperseded()
+    {
+        var commit = await SaySupersededAsync();
+
+        await _reviews.RebootSavedAsync(FixerSession(SessionState.Working), "fixer.md", Ct);
+        await _reviews.SweepAsync(Ct);
+        await APersonsFixIsWarnedOffTheWorkAsync();
+
+        PrOrigins.Git(WidgetClone, "rev-parse", "refs/heads/feature/seven").ShouldBe(commit);
+    }
 }

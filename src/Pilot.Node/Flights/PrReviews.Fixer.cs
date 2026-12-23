@@ -193,9 +193,12 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"{pr}'s fix loop is not held: nothing to allow");
         }
-        review = ClearNoFixerAtHead(pr, review) with { FixRoundsAllowed = rounds + 1, Raised = [.. review.Raised.Where(k => k != FixCappedKind)] };
-        state.PutPrReview(review);
-        return await StartFixerAsync(pr, review, cancellationToken);
+        return await PassingNoFixerAsync(pr, review, async passed =>
+        {
+            var allowed = passed with { FixRoundsAllowed = rounds + 1, Raised = [.. passed.Raised.Where(k => k != FixCappedKind)] };
+            state.PutPrReview(allowed);
+            return await StartFixerAsync(pr, allowed, cancellationToken);
+        });
     }
 
     /// <summary>The name the node answers under when it takes the option that reaches the criteria.</summary>
@@ -238,7 +241,9 @@ public sealed partial class PrReviews
         catch (AnnouncedFlightException)
         {
             // The refusal raised its own card (the authoring session holds the branch); the answer stays stored for the next start.
-            SettleDecided(pr, review, decided, "the start was refused, and the card for that says why");
+            SettleDecided(pr, review, decided, WhyNoFixerAtHead(Of(pr) ?? review) is { } held
+                ? $"no fixer starts: {held}"
+                : "the start was refused, and the card for that says why");
         }
         catch (FlightException ex)
         {
@@ -394,7 +399,9 @@ public sealed partial class PrReviews
         if (conflictWait)
         {
             // A passed review in the conflict wait: the fixer that merges the base in and resolves the conflict (pilot #1776). The press is the person's word, so it is not held by the once-per-head rule.
-            return await StartFixerAsync(pr, command.Autopilot ? review : ClearNoFixerAtHead(pr, review), cancellationToken, conflict: true);
+            return command.Autopilot
+                ? await StartFixerAsync(pr, review, cancellationToken, conflict: true)
+                : await PassingNoFixerAsync(pr, review, passed => StartFixerAsync(pr, passed, cancellationToken, conflict: true));
         }
         if (review.Verdict != "changes" && !asksDesign && ReviewFollowUp.ToMake(review).Count == 0)
         {
@@ -424,7 +431,9 @@ public sealed partial class PrReviews
             throw new FlightException($"not started by the node: {why}; that is the person's to choose");
         }
         // A person's own press passes a stated end and a claim, and clears them (pilot #2100).
-        return await StartFixerAsync(pr, command.Autopilot ? review : ClearNoFixerAtHead(pr, review), cancellationToken);
+        return command.Autopilot
+            ? await StartFixerAsync(pr, review, cancellationToken)
+            : await PassingNoFixerAsync(pr, review, passed => StartFixerAsync(pr, passed, cancellationToken));
     }
 
     /// <summary>
@@ -434,7 +443,14 @@ public sealed partial class PrReviews
     /// comment there posts nothing. An answer the node took itself (<paramref name="decision"/>, the option that reaches the criteria) is
     /// recorded as the node's decision and posted by <see cref="DesignDecisionMirror"/>, once the act was not refused, as a person's is.
     /// </summary>
-    private async Task<string> ActOnAnswerAsync(PrRef pr, PrReviewRow review, string given, string? who, string? personsWord, bool autopilot, string? postWords, CancellationToken cancellationToken, CommandRequest? command = null, DesignDecided? decision = null)
+    private Task<string> ActOnAnswerAsync(PrRef pr, PrReviewRow review, string given, string? who, string? personsWord, bool autopilot, string? postWords, CancellationToken cancellationToken, CommandRequest? command = null, DesignDecided? decision = null)
+    {
+        Task<string> Act(PrReviewRow row) => ActOnAnswerCoreAsync(pr, row, given, who, personsWord, autopilot, postWords, cancellationToken, command, decision);
+        // The person's own answer passes a stated end and a claim; the node's decision does not (pilot #2100).
+        return !autopilot && decision is null ? PassingNoFixerAsync(pr, review, Act) : Act(review);
+    }
+
+    private async Task<string> ActOnAnswerCoreAsync(PrRef pr, PrReviewRow review, string given, string? who, string? personsWord, bool autopilot, string? postWords, CancellationToken cancellationToken, CommandRequest? command, DesignDecided? decision)
     {
         review = review with { DesignAnswer = given };
         // Stored as soon as it is known: a fixer held for an Opus slot starts later from the stored row, and must find it.
@@ -476,11 +492,6 @@ public sealed partial class PrReviews
         if (autopilot && await WhyNoFixerAsync(pr, review, cancellationToken) is { } why)
         {
             throw new FlightException($"not started by the node: {why}; that is the person's to choose");
-        }
-        // The person's own answer passes a stated end and a claim; the node's decision does not (pilot #2100).
-        if (!autopilot && decision is null)
-        {
-            review = ClearNoFixerAtHead(pr, review);
         }
         // A PR already in the merge queue is taken out first: the fixer's push would otherwise land the queued head without the fix.
         var dequeued = false;

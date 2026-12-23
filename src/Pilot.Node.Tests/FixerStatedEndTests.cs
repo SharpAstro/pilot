@@ -226,4 +226,58 @@ public sealed class FixerStatedEndTests : PrFixTestsBase
         text.ShouldNotBeNull().ShouldContain("pilot review end-fix acme/widget#7");
         text.ShouldContain("PR comment");
     }
+
+    [Fact]
+    public async Task APressRefusedWhileTheFixerIsStillOnKeepsItsStatement()
+    {
+        await StartedAsync();
+        await SayEndAsync(Verbs.SupersededFlag, Reason);
+        _state.PutSession(FixerSession(SessionState.Working));
+
+        (await Run(Verbs.FixPr, "acme/widget#7", "controller")).Error.ShouldNotBeNull().ShouldContain("fixing it already");
+
+        Row.FixStatedEnd.ShouldNotBeNull().Reason.ShouldBe(Reason);
+        Row.FixSuperseded.ShouldNotBeNull();
+    }
+
+    /// <summary>A passing review left one point, a fixer started on it and ends on purpose with these arguments; checks are green and the queue idle.</summary>
+    private async Task<string> EndedOnAPointAsync(params string[] args)
+    {
+        _github.Login = "ada";
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 1, 1);
+        _github.Queue = GhAnswers.MergeQueue("idle", _github.Prs["acme/widget#7"].Head);
+        (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
+        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, "approve", "Fine.\n\n## Not blocking\n- the title could be shorter in README.md:2\n")).Error.ShouldBeNull();
+        await _reviews.SweepAsync(Ct);
+        Fixers.ShouldHaveSingleItem();
+        var head = Row.Head;
+        await SayEndAsync(args);
+        TurnOver();
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+        return head;
+    }
+
+    [Fact]
+    public async Task APassedReviewsPointsHoldTheMergeWhenTheFixerOnlySaysWhyItEnds()
+    {
+        var head = await EndedOnAPointAsync(Reason);
+
+        _github.Merged.ShouldBeEmpty();
+        (Row.FollowUpPoints ?? []).ShouldBeEmpty();
+        Fixers.Length.ShouldBe(1);
+        OnPurpose().Detail.ShouldNotBeNull().ShouldContain("points not made");
+        var refused = (await Run(Verbs.Merge, "acme/widget#7", "controller", head)).Error.ShouldNotBeNull();
+        refused.ShouldContain("no fixer starts by itself");
+        refused.ShouldContain(Reason);
+    }
+
+    [Fact]
+    public async Task ThePointsCountAsActedOnWhenTheFixerSaysNoChangeIsNeeded()
+    {
+        await EndedOnAPointAsync(Verbs.NoChangeFlag, "the title is right as it is");
+
+        Row.FollowUpPoints.ShouldNotBeNull().ShouldHaveSingleItem();
+        _github.Merged.ShouldHaveSingleItem().Number.ShouldBe(7);
+    }
 }

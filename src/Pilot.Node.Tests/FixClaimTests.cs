@@ -253,4 +253,15 @@ public sealed class FixClaimTests : PrFixTestsBase
         // Off the local branch, which still holds the commit the patch carries.
         PrOrigins.Git(FixWorktree, "rev-parse", "HEAD").Trim().ShouldBe(head);
     }
+
+    [Fact]
+    public async Task ARefusedPressLeavesTheClaimAndTheStatement()
+    {
+        await ClaimedAsync();
+        SomeoneElsePushes("two");
+
+        (await Run(Verbs.FixPr, "acme/widget#7", "controller")).Error.ShouldNotBeNull().ShouldContain("head");
+
+        Row.FixClaim.ShouldNotBeNull().By.ShouldBe(Author);
+    }
 }

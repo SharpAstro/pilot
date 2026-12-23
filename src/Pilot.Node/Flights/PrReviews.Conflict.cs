@@ -76,6 +76,10 @@ public sealed partial class PrReviews
                         if (WhyNoFixerAtHead(Of(pr) ?? current) is { } held)
                         {
                             BeginWait(current, wait, $"it conflicts with {read.Base}, and no fixer starts: {held}");
+                            if (Of(pr) is { FixClaim: { } claim } row)
+                            {
+                                state.PutPrReview(row with { FixClaim = claim with { RefusedConflict = true } });
+                            }
                         }
                         return null;
                     }

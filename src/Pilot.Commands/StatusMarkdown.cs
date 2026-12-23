@@ -219,7 +219,7 @@ internal static class StatusMarkdown
                 {
                     text.AppendLine($"  - {Text(PrReviewWords.Fix(review, snapshot.Sessions))}");
                 }
-                if (PrReviewWords.Claimed(review) is { } claimed)
+                if (PrReviewWords.Claimed(review, snapshot.At) is { } claimed)
                 {
                     text.AppendLine($"  - {Text(claimed)}");
                 }

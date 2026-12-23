@@ -824,17 +824,19 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   `origin/<base>` in rather than rebase, push without force, comment on the PR once with each finding and its fix, and
   end its turn. A fixer that ends its turn with the head unmoved is resumed once, then ended with a For-you `pr-fix-ended`
   card. When nothing should be pushed (the author is fixing it, the work is superseded, every point asks for no change)
-  it says so first with `pilot review end-fix <pr> <reason> [--superseded]` (pilot #2100), taken only from the PR's
+  it says so first with `pilot review end-fix <pr> <reason> [--superseded] [--no-change-needed]` (pilot #2100), taken only from the PR's
   current fixer: the node ends it once its turn is over, raises no `pr-fix-ended` card, starts no fixer by itself at that
   head and leaves one Handled `pr-fix-ended-on-purpose` line with the reason. A person's own press still starts one and a
   new head is reviewed as usual; if the author pushes first it is ended without a head-moved card, and if the fixer itself
-  pushes after saying so the statement is void. Commits it left stay in its worktree (`pilot review push-fix` pushes them).
+  pushes after saying so the statement is void (a branch reset backwards is someone else's move). On a passed review
+  the points it left keep holding the merge, unless the fixer says with `--no-change-needed` that they need no change.
+  A person's press that is refused leaves the statement and a claim as they were. Commits it left stay in its worktree (`pilot review push-fix` pushes them).
   With `--superseded` nothing it made reaches the PR or a follow-up PR by any path of the node: its commits and files are
   saved as a patch under `fix-patches` (the Handled line names it, and no fixer is told to apply it) and the node's own
   fix worktree is removed (a borrowed folder is left in place and forgotten). When the patch cannot be saved or the folder
   not removed, the folder is kept and marked: the hold, the follow-up PR and `push-fix` push nothing from it, and the
   `pr-fixer-work-held` card says why and offers only **Keep as a patch**. The row remembers the statement past a person's
-  press and a new head, so a later fixer works detached at origin's branch (the clone's local branch, which may still hold
+  press, a claim, a reboot and a new head, from the moment it is said, so a later fixer works detached at origin's branch (the clone's local branch, which may still hold
   those commits, is neither used nor changed) and its brief gives the reason, the patch and that neither is to be pushed
   or applied. After a plain end the next fixer's brief gives the reason.
   Something that stops a fixer (a failing

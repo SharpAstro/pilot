@@ -30,8 +30,8 @@ internal static class PrReviewWords
             : null;
 
     /// <summary>The author's claim on the head the review reads (pilot #2100), or null: said under a listed review.</summary>
-    internal static string? Claimed(PrReviewRow review) =>
-        review.FixClaim is { By: { } by, Until: { } until } claim && string.Equals(claim.Head, review.Head, StringComparison.OrdinalIgnoreCase)
+    internal static string? Claimed(PrReviewRow review, DateTimeOffset now) =>
+        review.FixClaim is { By: { } by, Until: { } until } claim && until > now && string.Equals(claim.Head, review.Head, StringComparison.OrdinalIgnoreCase)
             ? $"claimed by {by} until {until:u}{(claim.Why is { Length: > 0 } why ? $": {why}" : "")}"
             : null;
 
