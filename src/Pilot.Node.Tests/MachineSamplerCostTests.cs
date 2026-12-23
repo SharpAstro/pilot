@@ -188,6 +188,33 @@ public sealed class MachineSamplerCostTests
     }
 
     [Fact]
+    public void AGroupsTimeIsReadAgainstTheSampleBeforeSoAJobChildThatEndedIsOwned()
+    {
+        var clock = new TickClock();
+        var table = new SetTable();
+        DetachedGroupMembers group = Group(400, 200);
+        using var sampler = new MachineSampler(new NodeState(new InMemoryJournal(), clock), clock)
+        {
+            Processes = table,
+            Details = _ => (null, null),
+            Gpu = () => null,
+            Owners = () => [("j7", 200)],
+            Groups = () => [("j7", group)],
+        };
+        table.Set(Proc(200, 1, 0));
+        sampler.Baseline();
+
+        clock.Advance(TimeSpan.FromSeconds(10));
+        group = Group(430, 200);
+        sampler.Sample().ShouldNotBeNull().OwnedCpuPercent.ShouldNotBeNull().ShouldBe(30, 0.001);
+
+        clock.Advance(TimeSpan.FromSeconds(10));
+        group = Group(450, 200);
+        sampler.Sample().ShouldNotBeNull().OwnedCpuPercent.ShouldNotBeNull().ShouldBe(20, 0.001);
+        table.Reads.ShouldBe(3);
+    }
+
+    [Fact]
     public void TheIntervalIsFifteenSecondsWithNoWatcherAndFiveWhileAClientShowsHome()
     {
         var views = new PageViews();
