@@ -349,7 +349,7 @@ internal static class CardKindCatalog
         new("peer-back", "Handled", ["Flights/PeerPresence.cs"], "PeerPresenceTests.The_presence_lines_land_as_Handled_cards_on_the_node"),
         new("stale-acted", "Handled", ["Flights/StaleWatch.cs"], "StaleWatchTests.HalfABoundNudgesAnIdleWorkerOnce"),
         new("idea-conflict", "ForYou", ["Flights/Ideas.cs"], "IdeaEditTests.AContradictionRaisesACardWithBothVersionsAndTheMergeAsDefaultAndWritesNothingUntilItIsAnswered"),
-        new("idea-pictures", "ForYou", ["Flights/Ideas.cs"], "IdeaImageTests.APictureThatDoesNotUploadKeepsItsMarkerAndACardUploadsItAgain"),
+        new("idea-pictures", "ForYou", ["Flights/Ideas.cs"], "IdeaImageTests.APictureThatDoesNotUploadKeepsItsMarkerAndACardUploadsItAgain", Choices: [nameof(Verbs.EditIdea)]),
         new("idea-repo", "ForYou", ["Flights/Ideas.cs"], "IdeaRepoTests.WhenTwoReposFitEquallyACardAsksAndNothingIsCreatedUntilItIsAnswered"),
     ];
 
