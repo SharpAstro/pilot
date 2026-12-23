@@ -9,7 +9,8 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// A held grant follows the node by its machine name, not the address it was connected at: a node that changes network keeps its
-/// grant. Nodes on temporary loopback ports stand in for the machines; each test keeps its own client-grants.json.
+/// grant. A token stays on this machine's loopback, where its node's SSH forward starts. Nodes on temporary loopback ports stand in
+/// for the machines; each test keeps its own client-grants.json.
 /// </summary>
 [Collection(ClientGrantsCollection.Name)]
 public sealed class HeldGrantsTests : IDisposable
@@ -129,28 +130,96 @@ public sealed class HeldGrantsTests : IDisposable
     }
 
     [Fact]
-    public async Task AConnectToANodeAlreadyHeldUnderItsNameReplacesTheTokenWithoutASecondEntry()
+    public async Task ATokenForANodeAlreadyHeldUnderItsNameReplacesTheOneBeforeWithoutASecondEntry()
     {
         var port = FreePort();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port, machine: "SE7");
         var held = NodeTargets.Held(_tokens);
-        held.SaveNamed("SE7", "10.9.9.9:47731", "stale-token");
+        held.SaveNamed("SE7", $"127.0.0.1:{FreePort()}", "stale-token");
 
-        // pilot connect keeps its token in the file PILOT_CLIENT_GRANTS names.
+        held.SaveNamed("se7", $"127.0.0.1:{port}", await GrantTokenAsync(node, port));
+
+        var after = NodeTargets.Held(_tokens).Entries.ShouldHaveSingleItem();
+        (after.Name, after.Address).ShouldBe(("se7", $"127.0.0.1:{port}"));
+        after.Token.ShouldNotBe("stale-token");
+        (await NoteAtAsync($"127.0.0.1:{port}")).ShouldNotBeNull().Ok.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ATokenThatWentOverTheNetworkIsOutOfUseUntilThePairingWithItsNodeHandsItBack()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_tokens).ShouldNotBeNull());
+        File.WriteAllText(_tokens, $$"""
+            {
+              "LE1": { "token": "{{PairedTestMachine.PairingWithSomebody()}}", "address": "192.168.1.30:47731" },
+              "SE1": { "token": "sent-in-the-clear", "address": "192.168.1.20:47731" },
+              "VM1": { "token": "over-ssh", "address": "127.0.0.1:50123" },
+              "VM2": { "token": "over-ssh-too", "address": "" },
+              "192.168.1.40:47731": "sent-in-the-clear-too",
+              "127.0.0.1:50124": "over-ssh-as-well"
+            }
+            """);
+        var held = NodeTargets.Held(_tokens);
+
+        held.Entries.Select(e => e.Key).ShouldBe(["LE1", "VM1", "VM2", "127.0.0.1:50124"]);
+        held.TokenFor("192.168.1.20:47731").ShouldBeNull();
+        held.ByName("SE1").ShouldBeNull();
+
+        // Another write leaves it where it is, and brings it back into use neither when its address is another node's now.
+        held.SavePaired("NA1", "192.168.1.20:47731", PairedTestMachine.PairingWithSomebody()).ShouldBeNull("what SE1 had is not NA1's");
+        held.Entries.Select(e => e.Key).ShouldBe(["LE1", "NA1", "VM1", "VM2", "127.0.0.1:50124"]);
+        File.ReadAllText(_tokens).ShouldContain("\"sent-in-the-clear\"");
+
+        held.SavePaired("SE1", "192.168.1.21:47731", PairedTestMachine.PairingWithSomebody()).ShouldBe("sent-in-the-clear");
+        held.SavePaired("SE2", "192.168.1.40:47731", PairedTestMachine.PairingWithSomebody()).ShouldBe("sent-in-the-clear-too");
+
+        held.Entries.Select(e => e.Key).ShouldBe(["LE1", "NA1", "SE1", "SE2", "VM1", "VM2", "127.0.0.1:50124"]);
+        File.ReadAllText(_tokens).ShouldNotContain("sent-in-the-clear");
+    }
+
+    [Fact]
+    public void ATokenOverSshTakesThePlaceOfOneOutOfUse()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_tokens).ShouldNotBeNull());
+        File.WriteAllText(_tokens, """{ "VM1": { "token": "sent-in-the-clear", "address": "10.0.0.8:47731" } }""");
+        var held = NodeTargets.Held(_tokens);
+
+        held.SaveNamed("vm1", "127.0.0.1:50123", "over-ssh");
+
+        held.Entries.ShouldHaveSingleItem().Token.ShouldBe("over-ssh");
+        File.ReadAllText(_tokens).ShouldNotContain("sent-in-the-clear");
+    }
+
+    [Fact]
+    public async Task ATokenStaysAtItsForwardWhateverSaysElsewhereThatItIsItsNode()
+    {
+        var held = NodeTargets.Held(_tokens);
+        held.SaveNamed("VM1", "127.0.0.1:50123", "over-ssh");
+        // Who is at an address is asked once, and this one has said it.
+        HeldGrants.Names["10.0.0.4:47731"] = "VM1";
+
+        var found = await held.FindAsync("10.0.0.4:47731", Ct);
+
+        (found.Name, found.Token).ShouldBe(("VM1", (string?)null));
+        held.Entries.ShouldHaveSingleItem().Address.ShouldBe("127.0.0.1:50123");
+    }
+
+    [Fact]
+    public async Task ANameHeldByATokenIsFoundAtItsForwardWithoutListeningOnTheLan()
+    {
+        NodeTargets.Held(_tokens).SaveNamed("VM1", "127.0.0.1:50123", "over-ssh");
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", _tokens);
         try
         {
-            (await LanTests.ConnectAsync(node, port, "held-test")).ShouldBe(0);
+            var found = await NodeTargets.ResolveAsync("vm1", Ct, ssh: new SshNodeFile(Path.Combine(Path.GetDirectoryName(_tokens).ShouldNotBeNull(), "ssh-nodes.json")),
+                discover: (_, _, _) => throw new InvalidOperationException("the LAN was listened to for a node held by a token"));
+
+            found.ShouldBe(("VM1@127.0.0.1:50123", false, (string?)null));
         }
         finally
         {
             Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", null);
         }
-
-        var after = NodeTargets.Held(_tokens).Entries.ShouldHaveSingleItem();
-        (after.Name, after.Address).ShouldBe(("SE7", $"127.0.0.1:{port}"));
-        after.Token.ShouldNotBe("stale-token");
-        (await NoteAtAsync($"127.0.0.1:{port}")).ShouldNotBeNull().Ok.ShouldBeTrue();
     }
 
     [Fact]

@@ -45,6 +45,22 @@ internal sealed class PairedTestMachine : IDisposable
         return PairedNode.Held(candidate.ShouldNotBeNull().Peer, DateTimeOffset.UtcNow);
     }
 
+    /// <summary>What is held for a node this machine was paired with, whichever: for a test in which nobody answers.</summary>
+    public static string PairingWithSomebody()
+    {
+        using var key = LanDeviceKey.Create();
+        return PairedNode.Held(key.Public, DateTimeOffset.UnixEpoch);
+    }
+
+    /// <summary>A token of <paramref name="node"/>'s for <paramref name="label"/>, as a machine gets one that reaches it over SSH: asked for, and allowed by its person on the card.</summary>
+    public static async Task<string> TokenAsync(NodeHarness node, string label)
+    {
+        using var asking = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}");
+        var ticket = (await asking.AskGrantAsync(label, Ct)).Response.ShouldNotBeNull();
+        await AllowAsync(node, NodeLan.AskedKind);
+        return (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token.ShouldNotBeNull();
+    }
+
     /// <summary>Presses the first choice of the open card of <paramref name="kind"/>, as that machine's person: yes.</summary>
     public static async Task AllowAsync(NodeHarness node, string kind = CardKinds.PairAsked) =>
         (await AnswerAsync(node, kind, 0)).Response.ShouldNotBeNull().Error.ShouldBeNull();
@@ -63,11 +79,9 @@ internal sealed class PairedTestMachine : IDisposable
     }
 }
 
-/// <summary>A node whose pilot is from before the pairing, as far as somebody who connects to it sees: it says what it is, without a word on pairing, and gives whoever asks a token.</summary>
+/// <summary>A node whose pilot is from before the pairing, as far as somebody who connects to it sees: it says what it is, without a word on pairing, and keeps what it is asked for.</summary>
 internal sealed class OlderPilot : IAsyncDisposable
 {
-    public const string Token = "a-token-of-an-older-pilot";
-
     private readonly WebApplication _app;
 
     private OlderPilot(string name)
@@ -87,14 +101,9 @@ internal sealed class OlderPilot : IAsyncDisposable
                 await http.Response.WriteAsJsonAsync(ResponseEnvelope<NodeInfo>.Ok(info), PilotJsonContext.Default.ResponseEnvelopeNodeInfo, cancellationToken: http.RequestAborted);
                 return;
             }
-            http.Request.Path.Value.ShouldNotBeNull().ShouldStartWith(NodeWire.GrantsRoute);
-            var ticket = new GrantTicket { Id = "a1", Outcome = "accepted", Token = Token };
-            if (HttpMethods.IsPost(http.Request.Method))
-            {
-                Asked.Enqueue((await http.Request.ReadFromJsonAsync(PilotJsonContext.Default.GrantRequest, http.RequestAborted)).ShouldNotBeNull());
-                ticket = new GrantTicket { Id = "a1", Outcome = "pending" };
-            }
-            await http.Response.WriteAsJsonAsync(ResponseEnvelope<GrantTicket>.Ok(ticket), PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken: http.RequestAborted);
+            Asked.Enqueue((await http.Request.ReadFromJsonAsync(PilotJsonContext.Default.GrantRequest, http.RequestAborted)).ShouldNotBeNull());
+            await http.Response.WriteAsJsonAsync(ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = "a1", Outcome = "pending" }), PilotJsonContext.Default.ResponseEnvelopeGrantTicket,
+                cancellationToken: http.RequestAborted);
         });
     }
 

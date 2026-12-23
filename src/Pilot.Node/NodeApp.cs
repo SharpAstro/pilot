@@ -133,7 +133,7 @@ public static partial class NodeApp
 
     /// <summary>
     /// What a request from the LAN may do: watch (the node, the sessions, the event stream), ask for a grant and read its
-    /// ticket; and, with a grant's token, send commands, which go out under the grant's label. Hooks and the list of
+    /// ticket; and, with a grant, send commands, which go out under the grant's label. Hooks and the list of
     /// grants are this machine's alone. A request on the socket passes untouched: its owner is this machine's person.
     /// Node.Lib's gate applies it.
     /// </summary>
@@ -152,9 +152,9 @@ public static partial class NodeApp
         },
         RefuseAsync = (context, access) =>
         {
-            var why = access is NodeRouteAccess.Command
-                ? "a command from the LAN needs a grant: pilot connect <host:port> asks this node's person for one"
-                : "this route is for this machine only";
+            var why = access is not NodeRouteAccess.Command ? "this route is for this machine only"
+                : NodeAccessGate.BearerToken(context) is not null && !context.RequestServices.GetRequiredService<NodeLan>().GivesTokens ? NodeLan.PairInstead
+                : "a command from the LAN needs a grant: pilot connect <host:port> asks this node's person for one";
             return Results.Json(ResponseEnvelope<CommandResult>.Fail(why, 403), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: 403).ExecuteAsync(context);
         },
     };
@@ -215,7 +215,7 @@ public static partial class NodeApp
         var startedAt = DateTimeOffset.UtcNow;
         var version = typeof(NodeApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
 
-        app.MapGet(NodeWire.NodeRoute, (NodeOptions options, NodeState state, RoleModels models, Watchtower watchtower, AdmissionGate slots, NodeTraffic traffic, SendTimings timings, CommandTimings commandTimings, Func<NodeHeapRow> heap, RebootPrep reboot, JobRunner jobRunner, CiCountReader ciReader, CiReservations ciReservations, TimeProvider timeProvider, IServiceProvider services) => Results.Json(
+        app.MapGet(NodeWire.NodeRoute, (NodeOptions options, NodeLan lan, NodeState state, RoleModels models, Watchtower watchtower, AdmissionGate slots, NodeTraffic traffic, SendTimings timings, CommandTimings commandTimings, Func<NodeHeapRow> heap, RebootPrep reboot, JobRunner jobRunner, CiCountReader ciReader, CiReservations ciReservations, TimeProvider timeProvider, IServiceProvider services) => Results.Json(
             ResponseEnvelope<NodeInfo>.Ok(new NodeInfo
             {
                 WireVersion = NodeWire.Version,
@@ -252,6 +252,7 @@ public static partial class NodeApp
                 Heap = heap(),
                 Tunnels = services.GetService<SshTunnels>()?.Rows(),
                 CanPair = options.Lan,
+                GivesTokens = options.Lan && lan.GivesTokens,
             }),
             PilotJsonContext.Default.ResponseEnvelopeNodeInfo));
 
@@ -543,9 +544,7 @@ public static partial class NodeApp
             {
                 return Results.Json(ResponseEnvelope<GrantTicket>.Fail("An ask needs a label of 1 to 60 characters"), PilotJsonContext.Default.ResponseEnvelopeGrantTicket, statusCode: 400);
             }
-            return Ticket(ask.Pair == true
-                ? await lan.AskPairingAsync(ask.Label, context.RequestAborted)
-                : lan.Ask(ask.Label) is { } ticket ? ResponseEnvelope<GrantTicket>.Ok(ticket) : NodeLan.AnotherWaits());
+            return Ticket(ask.Pair == true ? await lan.AskPairingAsync(ask.Label, context.RequestAborted) : lan.Ask(ask.Label));
         });
         app.MapPost(NodeWire.GrantKeyPattern, async (string id, HttpContext context, NodeLan lan) =>
             Ticket(await ReadAsync(context, PilotJsonContext.Default.PairingKey) is { } shown ? lan.ShowKey(id, shown.Key) : ResponseEnvelope<GrantTicket>.Fail("The body is no key")));

@@ -295,8 +295,8 @@ public sealed class SettingsPageTests
         var tokens = Path.Combine(Path.GetTempPath(), $"pilot-held-{Guid.NewGuid():N}.json");
         try
         {
-            Pilot.Commands.NodeTargets.Save("le1.local:47731", "tok-a", tokens);
-            Pilot.Commands.NodeTargets.Save("se2.local:47731", "tok-b", tokens);
+            Pilot.Commands.NodeTargets.Save("127.0.0.1:50123", "tok-a", tokens);
+            Pilot.Commands.NodeTargets.Save("127.0.0.1:50124", "tok-b", tokens);
             var given = new List<GrantInfo> { new() { Id = "g1", Label = "se2-gui", GrantedAt = new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero) } };
             var forgotten = new List<string>();
             using var renderer = new RgbaImageRenderer(1280, 2000);
@@ -341,8 +341,8 @@ public sealed class SettingsPageTests
             chrome.Settings.CollectPaintedRegions(regions);
             var buttons = regions.Select(r => r.Result).OfType<HitResult.ButtonHit>().Select(b => b.Action).ToList();
             buttons.ShouldContain("settings:revoke:g1");
-            buttons.ShouldContain("settings:forget:le1.local:47731");
-            buttons.ShouldContain("settings:forget:se2.local:47731");
+            buttons.ShouldContain("settings:forget:127.0.0.1:50123");
+            buttons.ShouldContain("settings:forget:127.0.0.1:50124");
 
             // Revoke is the node's revoke-grant for that id, and the list reads again without it.
             Click(regions, "settings:revoke:g1");
@@ -351,19 +351,19 @@ public sealed class SettingsPageTests
 
             // Forget drops the token from the file; the page lists one node fewer. The file is written off the render thread,
             // so it is waited for.
-            Click(regions, "settings:forget:le1.local:47731");
-            await WaitAsync(() => Pilot.Commands.NodeTargets.TokenFor("le1.local:47731", tokens) is null);
-            forgotten.ShouldBe(["le1.local:47731"]);
-            Pilot.Commands.NodeTargets.Granted(tokens).ShouldBe(["se2.local:47731"]);
-            Pilot.Commands.NodeTargets.TokenFor("le1.local:47731", tokens).ShouldBeNull();
-            Pilot.Commands.NodeTargets.Forget("le1.local:47731", tokens).ShouldBeFalse();
+            Click(regions, "settings:forget:127.0.0.1:50123");
+            await WaitAsync(() => Pilot.Commands.NodeTargets.TokenFor("127.0.0.1:50123", tokens) is null);
+            forgotten.ShouldBe(["127.0.0.1:50123"]);
+            Pilot.Commands.NodeTargets.Granted(tokens).ShouldBe(["127.0.0.1:50124"]);
+            Pilot.Commands.NodeTargets.TokenFor("127.0.0.1:50123", tokens).ShouldBeNull();
+            Pilot.Commands.NodeTargets.Forget("127.0.0.1:50123", tokens).ShouldBeFalse();
 
             // The steerable set, read again from the file as the fleet tick does, turns that node's rows watch-only.
             var held = new HashSet<string>(Pilot.Commands.NodeTargets.Granted(tokens), StringComparer.OrdinalIgnoreCase);
             using var here = NodeClient.Remote("127.0.0.1:1");
             using var clients = new FleetClients(here, held.Contains);
-            clients.CanSteer(new NodeMark("le1.local:47731", "le1.local:47731", "LE1", Here: false)).ShouldBeFalse();
-            clients.CanSteer(new NodeMark("se2.local:47731", "se2.local:47731", "SE2", Here: false)).ShouldBeTrue();
+            clients.CanSteer(new NodeMark("127.0.0.1:50123", "127.0.0.1:50123", "LE1", Here: false)).ShouldBeFalse();
+            clients.CanSteer(new NodeMark("127.0.0.1:50124", "127.0.0.1:50124", "SE2", Here: false)).ShouldBeTrue();
         }
         finally
         {
@@ -384,7 +384,7 @@ public sealed class SettingsPageTests
         }
     }
 
-    /// <summary>A pairing encrypts and a token does not, and what goes over SSH is SSH's to encrypt: the page says it of whoever may command here and of the nodes held here.</summary>
+    /// <summary>A pairing encrypts, and a token is for what SSH encrypts: the page says which it is of whoever may command here and of the nodes held here.</summary>
     [Fact]
     public async Task EachGrantAndEachNodeHeldSaysWhetherItIsEncrypted()
     {
@@ -393,17 +393,17 @@ public sealed class SettingsPageTests
         static GrantInfo Given(string id, string label, bool? paired) => new() { Id = id, Label = label, GrantedAt = Live.At, Paired = paired };
         chrome.Settings.Load = _ => Task.FromResult(Sample);
         chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([Given("g1", "se2-gui", true), Given("g2", "le1-gui", false), Given("g3", "na1-gui", null)]);
-        chrome.Settings.LoadHeld = () => [new HeldGrant("SE1", "10.0.0.1:47731", PairedFleetTests.Pairing), new HeldGrant("SE2", "10.0.0.2:47731", "tok"), new HeldGrant("VM1", "127.0.0.1:50123", "tok")];
+        chrome.Settings.LoadHeld = () => [new HeldGrant("SE1", "10.0.0.1:47731", PairedFleetTests.Pairing), new HeldGrant("VM1", "127.0.0.1:50123", "tok")];
         chrome.Show(PilotPage.Settings);
         Draw(chrome);
-        await WaitAsync(() => chrome.Settings.Page is not null && chrome.Settings.Given.Length == 3 && chrome.Settings.Held.Length == 3);
+        await WaitAsync(() => chrome.Settings.Page is not null && chrome.Settings.Given.Length == 3 && chrome.Settings.Held.Length == 2);
 
         var words = Joined(Look(chrome, renderer, DateTimeOffset.UtcNow).Texts);
 
         foreach (var said in new[]
         {
-            "may command this node, encrypted; Revoke", "may command this node with a token, unencrypted unless it comes over SSH; Revoke", "may command this node; Revoke",
-            "you may command it, encrypted Forget drops the pairing", "you may command it, unencrypted a token goes there in the clear", "you may command it Forget drops the token",
+            "may command this node, encrypted; Revoke", "may command this node, over SSH; Revoke", "may command this node; Revoke",
+            "you may command it, encrypted Forget drops the pairing", "you may command it, over SSH Forget drops the token",
         })
         {
             words.ShouldContain(said);
@@ -416,8 +416,8 @@ public sealed class SettingsPageTests
         var tokens = Path.Combine(Path.GetTempPath(), $"pilot-held-{Guid.NewGuid():N}.json");
         try
         {
-            Pilot.Commands.NodeTargets.Held(tokens).SaveNamed("SE1", "10.0.0.5:47731", "tok-a");
-            Pilot.Commands.NodeTargets.Held(tokens).SaveNamed("LE1", "10.0.0.6:47731", "tok-b");
+            Pilot.Commands.NodeTargets.Held(tokens).SavePaired("SE1", "10.0.0.5:47731", PairedFleetTests.Pairing);
+            Pilot.Commands.NodeTargets.Held(tokens).SavePaired("LE1", "10.0.0.6:47731", PairedFleetTests.Pairing);
             var forgotten = new List<string>();
             using var renderer = new RgbaImageRenderer(1280, 2000);
             var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };

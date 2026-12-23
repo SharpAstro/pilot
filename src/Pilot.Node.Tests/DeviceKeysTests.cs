@@ -164,11 +164,11 @@ public sealed class DeviceKeysTests : IDisposable
     public void AnAddressThatAnotherMachineHasNowIsForgottenForTheOneBefore()
     {
         var held = new HeldGrants(Path.Combine(_folder, "client-grants.json"));
-        held.SaveNamed("DE1", "192.168.0.70:47731", "de1-token");
+        held.SaveNamed("DE1", "127.0.0.1:50123", "de1-token");
 
-        held.SavePaired("SE1", "192.168.0.70:47731", "paired.1.p384.x").ShouldBeNull("what DE1 had is not SE1's");
+        held.SavePaired("SE1", "127.0.0.1:50123", "paired.1.p384.x").ShouldBeNull("what DE1 had is not SE1's");
 
-        held.At("192.168.0.70:47731").ShouldNotBeNull().Name.ShouldBe("SE1");
+        held.At("127.0.0.1:50123").ShouldNotBeNull().Name.ShouldBe("SE1");
         held.ByName("DE1").ShouldBe(new HeldGrant("DE1", "", "de1-token"));
         held.SavePaired("DE1", "192.168.0.71:47731", "paired.2.p384.y").ShouldBe("de1-token");
         held.SavePaired("DE1", "192.168.0.71:47731", "paired.3.p384.y").ShouldBeNull("it was paired: there is no token to end");

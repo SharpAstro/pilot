@@ -42,14 +42,14 @@ public sealed class NodeCardTests : IDisposable
     {
         var time = new ManualTime(new DateTimeOffset(2026, 10, 31, 9, 0, 0, TimeSpan.Zero));
         var state = new NodeState(new InMemoryJournal(), time);
-        using var lan = new NodeLan(state, new NodeOptions("/s", _data), time);
+        using var lan = new NodeLan(state, new NodeOptions("/s", _data, LanLoopbackOnly: true), time);
 
-        lan.Ask("laptop").ShouldNotBeNull();
+        lan.Ask("laptop").Success.ShouldBeTrue();
 
         var card = state.Cards(openOnly: true).Single(c => c.Kind == NodeLan.AskedKind);
         (card.Bin, card.Title).ShouldBe((CardBin.Ring, "laptop asks to fly flights on this node"));
         card.Choices.Select(c => c.Label).ShouldBe(["Allow laptop to run commands", "Refuse laptop"]);
-        card.Detail.ShouldNotBeNull().ShouldContain("not encrypted");
+        card.Detail.ShouldNotBeNull().ShouldContain("over SSH");
     }
 
     [Fact]

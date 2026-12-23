@@ -75,7 +75,8 @@ public static partial class PilotCommand
         /// Pairs this machine with the node at <paramref name="target"/>, called <paramref name="name"/>, as pilot connect does: its person allows it on a card there and this
         /// machine's says that both show the same code, at the terminal the command runs in, else on a card of this machine's node.
         /// </summary>
-        private async Task<int> PairAsync(string target, string name, string label, HeldGrants held, CancellationToken ct)
+        /// <param name="sshTarget">What ssh is given for that machine, when <paramref name="target"/> is a forward to it: nobody may be there, so how to answer its card from here is said as well.</param>
+        private async Task<int> PairAsync(string target, string name, string label, HeldGrants held, CancellationToken ct, string? sshTarget = null)
         {
             var atTerminal = byAgent ? null : prompt;
             if (atTerminal is null && await ThisNodeAsync(ct) is not { CanPair: not null })
@@ -85,8 +86,15 @@ public static partial class PilotCommand
                 return 1;
             }
             var ask = new PairingAsk(target, name, held, clock, (code, token) => atTerminal is null ? CompareOnCardAsync(name, code, token) : CompareAtTerminalAsync(atTerminal, name, code, token));
-            var result = await ask.RunAsync(label, code => output.WriteLineAsync($"asked {target} as {label}: a card rings on {name} for its person to Allow or Deny, with the code {code}"
-                + (atTerminal is null ? "; a card on this machine asks whether it does" : "")), ct);
+            var result = await ask.RunAsync(label, async code =>
+            {
+                await output.WriteLineAsync($"asked {target} as {label}: a card rings on {name} for its person to Allow or Deny, with the code {code}"
+                    + (atTerminal is null ? "; a card on this machine asks whether it does" : ""));
+                if (sshTarget is not null)
+                {
+                    await output.WriteLineAsync($"to answer it from here: ssh {sshTarget} pilot cards shows it with its code, and ssh {sshTarget} pilot answer <its id> 1 says that the code is the same");
+                }
+            }, ct);
             await output.WriteLineAsync(result.Said);
             return result.Paired ? 0 : 1;
         }
@@ -144,20 +152,12 @@ public static partial class PilotCommand
         }
 
         /// <summary>
-        /// Asks the node behind <paramref name="remote"/> (at <paramref name="target"/>, called <paramref name="name"/>) for a grant with a token, as pilot nodes add
-        /// and pilot connect --token do: its person allows it on a card there, and the token is kept under <paramref name="name"/> with <paramref name="target"/> as its address.
-        /// With <paramref name="sshTarget"/> the card's Allow is also said as the ssh line that answers it from here. A machine that was paired is never given a token instead.
+        /// Asks the node behind <paramref name="remote"/> (called <paramref name="name"/>, at <paramref name="target"/>, the forward's end on this machine) for a grant with a token,
+        /// as pilot nodes add does: its person allows it on a card there, and the token is kept under <paramref name="name"/> with <paramref name="target"/> as its address.
+        /// The card's Allow is also said as the ssh line that answers it from here.
         /// </summary>
-        private async Task<int> AskForGrantAsync(NodeClient remote, string target, string name, string label, string? sshTarget, CancellationToken ct)
+        private async Task<int> AskForGrantAsync(NodeClient remote, string target, string name, string label, string sshTarget, HeldGrants held, CancellationToken ct)
         {
-            var held = new HeldGrants(NodeTargets.TokenFile);
-            if (held.ByName(name) is { Paired: true })
-            {
-                await output.WriteLineAsync(sshTarget is null
-                    ? $"refused: this machine is paired with {name} and talks to it encrypted only, never with a token; pilot connect {target} pairs the two again"
-                    : $"this machine is paired with {name} already: commands go there with --node {name}, encrypted");
-                return sshTarget is null ? 1 : 0;
-            }
             string? answerLine = null;
             var result = await LanAsk.RunAsync(
                 target,
@@ -168,15 +168,12 @@ public static partial class PilotCommand
                     {
                         return new LanAskOffer(null, asked.Error);
                     }
-                    if (sshTarget is not null)
+                    // Watching needs no grant: the card the ask rang is found among the node's open cards by the ask id its Allow choice carries.
+                    var snapshot = await SnapshotAsync(remote, token);
+                    if (snapshot.Cards.FirstOrDefault(c => c.State == CardState.Open && c.Choices.Length > 0 && c.Choices[0].Args.Contains(ticket.Id)) is { } card)
                     {
-                        // Watching needs no grant: the card the ask rang is found among the node's open cards by the ask id its Allow choice carries.
-                        var snapshot = await SnapshotAsync(remote, token);
-                        if (snapshot.Cards.FirstOrDefault(c => c.State == CardState.Open && c.Choices.Length > 0 && c.Choices[0].Args.Contains(ticket.Id)) is { } card)
-                        {
-                            var allow = card.Choices[0].Label;
-                            answerLine = $"to allow it from here: ssh {sshTarget} pilot answer {card.Id} {(allow.Any(char.IsWhiteSpace) ? $"\"{allow}\"" : allow)}";
-                        }
+                        var allow = card.Choices[0].Label;
+                        answerLine = $"to allow it from here: ssh {sshTarget} pilot answer {card.Id} {(allow.Any(char.IsWhiteSpace) ? $"\"{allow}\"" : allow)}";
                     }
                     return new LanAskOffer(ticket.Id);
                 },
@@ -207,8 +204,7 @@ public static partial class PilotCommand
             switch (result.Outcome)
             {
                 case LanAskOutcome.Accepted:
-                    await output.WriteLineAsync($"allowed: commands go to {name} ({target}) with --node {name} (or PILOT_NODE={name}); the grant is kept under that name, wherever it is reached"
-                        + (sshTarget is null ? $". It is a token, and nothing sent to {name} is encrypted" : ""));
+                    await output.WriteLineAsync($"allowed: commands go to {name} ({target}) with --node {name} (or PILOT_NODE={name}), over SSH");
                     return 0;
                 case LanAskOutcome.Declined:
                     await output.WriteLineAsync($"denied by {target}'s person");
@@ -309,9 +305,20 @@ public static partial class PilotCommand
                 return 1;
             }
             await output.WriteLineAsync($"{name} added: ssh {sshTarget}, forward {forward}");
+            var held = new HeldGrants(NodeTargets.TokenFile);
+            if (held.ByName(name) is { Paired: true })
+            {
+                await output.WriteLineAsync($"this machine is paired with {name} already: commands go there with --node {name}, encrypted");
+                return 0;
+            }
             var label = askAs ?? $"{Environment.UserName}@{Environment.MachineName}".ToLowerInvariant();
+            // One that is on a network of its own as well gives no tokens: the two pair, through the forward.
+            if (far is { GivesTokens: false })
+            {
+                return await PairAsync(forward, name, label, held, ct, sshTarget);
+            }
             using var remote = NodeClient.Remote(forward);
-            return await AskForGrantAsync(remote, forward, name, label, sshTarget, ct);
+            return await AskForGrantAsync(remote, forward, name, label, sshTarget, held, ct);
         }
 
         private async Task<int> NodesRemoveAsync(string name)
@@ -491,11 +498,10 @@ public static partial class PilotCommand
 
             var endpoint = Arg("node", "The node, host:port");
             var askAs = new Option<string?>("--as") { Description = "Who to ask as, as its card and every command will say; else user@machine" };
-            var byToken = new Option<bool>("--token") { Description = "Ask for a token instead of a pairing, for a node with an older pilot: nothing sent with it is encrypted" };
             var connectNode = Action(new Command("connect", "Pair this machine with a node on the LAN, to control it: a card there and this machine show a code, a person on each says that they are the same, and from then on everything between the two is encrypted")
                 {
                     Arguments = { endpoint },
-                    Options = { askAs, byToken },
+                    Options = { askAs },
                 },
                 async (p, _, ct) =>
                 {
@@ -512,14 +518,9 @@ public static partial class PilotCommand
                         return 1;
                     }
                     var label = p.GetValue(askAs) ?? $"{Environment.UserName}@{Environment.MachineName}".ToLowerInvariant();
-                    if (p.GetValue(byToken))
-                    {
-                        return await AskForGrantAsync(remote, target, name, label, sshTarget: null, ct);
-                    }
                     if (info.CanPair != true)
                     {
-                        await output.WriteLineAsync($"refused: the pilot on {name} is older than the pairing, so nothing said to it would be encrypted: update it there (pilot update) and connect again, "
-                            + $"or ask it for a token as before, which is sent in the clear: pilot connect {target} --token");
+                        await output.WriteLineAsync($"refused: the pilot on {name} is older than the pairing, so nothing said to it would be encrypted: update it there (pilot update) and connect again");
                         return 1;
                     }
                     return await PairAsync(target, name, label, new HeldGrants(NodeTargets.TokenFile), ct);
@@ -533,7 +534,7 @@ public static partial class PilotCommand
                     await output.WriteLineAsync($"refused: {given.Error}");
                     return 1;
                 }
-                await output.WriteLineAsync(list.Length == 0 ? "no grants" : string.Join(Environment.NewLine, list.Select(g => $"{g.Id}  {g.Label}  since {g.GrantedAt.ToLocalTime():yyyy-MM-dd HH:mm}{g.Paired switch { true => "  paired, encrypted", false => "  a token, unencrypted unless over SSH", null => "" }}")));
+                await output.WriteLineAsync(list.Length == 0 ? "no grants" : string.Join(Environment.NewLine, list.Select(g => $"{g.Id}  {g.Label}  since {g.GrantedAt.ToLocalTime():yyyy-MM-dd HH:mm}{g.Paired switch { true => "  paired, encrypted", false => "  a token, for SSH only", null => "" }}")));
                 return 0;
             });
             var grantId = Arg("grant", "The grant's id, from pilot grants");

@@ -20,8 +20,8 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// <summary>How long a node has to say its name before the address counts as not answering.</summary>
     public static readonly TimeSpan AskTimeout = TimeSpan.FromSeconds(3);
 
-    // address -> machine name, for the process: a lookup does not cost a request on every call.
-    private static readonly ConcurrentDictionary<string, string> Names = new(StringComparer.OrdinalIgnoreCase);
+    // address -> machine name, for the process: a lookup does not cost a request on every call. Internal for a test, whose node may be on no network.
+    internal static readonly ConcurrentDictionary<string, string> Names = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly HeldGrantFile _file = new(path);
 
@@ -101,17 +101,21 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
 
     /// <summary>
     /// Keeps <paramref name="pairing"/> (<see cref="PairedNode.Held"/>) as <see cref="SaveNamed"/> keeps a token. The token held for that node until now, which is not sent
-    /// any more, or null when there was none.
+    /// any more, or was out of use already (<see cref="HeldGrantFile"/>), or null when there was none.
     /// </summary>
     public string? SavePaired(string name, string endpoint, string pairing, string? host = null)
     {
         string? before = null;
-        _file.Update(entries =>
+        _file.Update((entries, outOfUse) =>
         {
-            before = (entries.FirstOrDefault(e => Same(e.Name, name)) ?? entries.FirstOrDefault(e => e.Name is null && Same(e.Address, endpoint))) is { Paired: false } held ? held.Token : null;
+            var held = Of(entries) ?? Of(outOfUse);
+            before = held is { Paired: false } ? held.Token : null;
+            outOfUse.RemoveAll(e => e == held);
             return Keep(entries, name, endpoint, pairing, host);
         });
         return before;
+
+        HeldGrant? Of(List<HeldGrant> of) => of.FirstOrDefault(e => Same(e.Name, name)) ?? of.FirstOrDefault(e => e.Name is null && Same(e.Address, endpoint));
     }
 
     private static bool Keep(List<HeldGrant> entries, string name, string endpoint, string token, string? host)
@@ -196,7 +200,8 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// The grant to send the node at <paramref name="endpoint"/>. An address that is an entry's hint is that entry's; otherwise the node is asked its name
     /// and the entry of that name is found, its hint updated to this address; an old address-keyed entry is re-keyed by name the same way. A node that does not
     /// answer leaves the file as it is (an old entry is still sent its token). Never another entry's token. Any machine can say that it is called
-    /// <c>SE1</c>, so the address of a paired one is kept only once it has proved its key there.
+    /// <c>SE1</c>, so the address of a paired one is kept only once it has proved its key there, and a token, which is good at an SSH forward's end on this machine
+    /// only, neither goes to another address nor takes it as its hint.
     /// </summary>
     public Task<HeldLookup> FindAsync(string endpoint, CancellationToken cancellationToken) => FindAsync(endpoint, null, cancellationToken);
 
@@ -227,6 +232,10 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
         if (entries.FirstOrDefault(e => Same(e.Name, said)) is { Paired: true } paired && !await ProvesItselfAsync(address, paired, cancellationToken).ConfigureAwait(false))
         {
             return new HeldLookup(paired.Name, paired.Token);
+        }
+        if (entries.FirstOrDefault(e => Same(e.Name, said)) is { } named && !named.GoesTo(address))
+        {
+            return new HeldLookup(said, null);
         }
         HeldGrant? found = null;
         _file.Update(current =>

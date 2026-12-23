@@ -39,14 +39,34 @@ public sealed class SshFleetTests
         HeldView.Known([], [], [Vm1]).ShouldBe([("127.0.0.1:50123", null, "VM1")]);
 
         // A held grant of the same name is not watched a second time at its hint: the forward wins.
-        HeldView.Known([new HeldGrant("vm1", "10.0.0.8:47731", "tok")], [], [Vm1]).ShouldBe([("127.0.0.1:50123", null, "VM1")]);
+        HeldView.Known([new HeldGrant("vm1", "10.0.0.8:47731", PairedFleetTests.Pairing)], [], [Vm1]).ShouldBe([("127.0.0.1:50123", null, "VM1")]);
 
         // Another name's grant is watched at its own hint beside the forward.
-        HeldView.Known([new HeldGrant("SE2", "10.0.0.9:47731", "tok")], [], [Vm1]).Select(k => k.Endpoint).ShouldBe(["10.0.0.9:47731", "127.0.0.1:50123"]);
+        HeldView.Known([new HeldGrant("SE2", "10.0.0.9:47731", PairedFleetTests.Pairing)], [], [Vm1]).Select(k => k.Endpoint).ShouldBe(["10.0.0.9:47731", "127.0.0.1:50123"]);
 
-        // The LAN announces VM1 now: it is watched where the LAN says, and the forward is left out.
-        HeldView.Known([new HeldGrant("VM1", "10.0.0.8:47731", "tok")], [new LanNode("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1")], [Vm1])
-            .Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731"]);
+        // The LAN announces VM1 now: paired, or held by nothing, it is watched where the LAN says, and the forward is left out.
+        LanNode[] lan = [new("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1")];
+        HeldView.Known([new HeldGrant("VM1", "10.0.0.8:47731", PairedFleetTests.Pairing)], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731"]);
+        HeldView.Known([], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731"]);
+    }
+
+    /// <summary>A token goes to the forward and nowhere else, so its node is watched there and commanded there, whatever the LAN announces under its name.</summary>
+    [Fact]
+    public void ANodeHeldByATokenIsWatchedAndHeldAtItsForwardOnly()
+    {
+        LanNode[] lan = [new("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1"), new("10.0.0.5:47731", "NA1 DESKTOP-7", "NA1")];
+        var token = new HeldGrant("VM1", Vm1.Local, "tok");
+
+        HeldView.Known([token], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe([Vm1.Local, "10.0.0.5:47731"]);
+        // Its own forward's port has another node's name on it now, and its entry says where it is.
+        HeldView.Known([token with { Address = "" }], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe([Vm1.Local, "10.0.0.5:47731"]);
+        // With no forward to it any more it is one of the LAN's, and only watched.
+        HeldView.Known([token with { Address = "" }], lan).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731", "10.0.0.5:47731"]);
+
+        var view = new HeldView([token]);
+        view.Holds(Vm1.Local, "VM1").ShouldBeTrue();
+        view.Holds("10.0.0.4:47731", "VM1").ShouldBeFalse();
+        view.TokenFor("10.0.0.4:47731", "VM1").ShouldBeNull();
     }
 
     [Fact]

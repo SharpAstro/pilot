@@ -98,29 +98,24 @@ internal sealed record FleetLine
     public string? ConnectAgain { get; init; }
 
     /// <summary>
-    /// Whether what this window and the node send each other is encrypted (<see cref="HeldGrant.Encrypted"/>): yes for a paired one, no for one held by a token. Null for this machine's
-    /// own node, for one only watched, and for one reached over SSH, which encrypts by itself.
+    /// Whether this machine and the node were paired, so that all they send each other is encrypted. False for this machine's own node, for one only watched, and for one reached
+    /// over SSH, which encrypts by itself.
     /// </summary>
-    public bool? Encrypted { get; init; }
+    public bool Encrypted { get; init; }
 
     /// <summary>Why the paired node's encrypted connection did not come about (<see cref="NodeSummary.Refused"/>); null for any other node.</summary>
     public string? Refused { get; init; }
 
-    /// <summary>Whether the node's pilot can be paired with (its <see cref="NodeInfo.CanPair"/>); false for an older one, and for one never reached.</summary>
-    public bool CanPair { get; init; }
-
     /// <summary>
-    /// What the button is called that pairs this machine with the row's node: <c>Connect</c> for one this user may not command, <c>Pair</c> for one that is commanded with a token
-    /// and could be talked to encrypted, <c>Pair again</c> for one whose encrypted connection is refused. Null where there is nothing to offer.
+    /// What the button is called that pairs this machine with the row's node: <c>Connect</c> for one this user may not command, <c>Pair again</c> for one whose encrypted connection is
+    /// refused. Null where there is nothing to offer.
     /// </summary>
     public string? ConnectWord => !CanCommand ? "Connect"
-        : Here ? null
-        : Encrypted == false && CanPair && Connected ? "Pair"
-        : Encrypted == true && Refused is not null ? "Pair again"
+        : !Here && Encrypted && Refused is not null ? "Pair again"
         : null;
 
     /// <summary><see cref="Encrypted"/> as the row says it after where the node is; null where it says nothing.</summary>
-    public string? EncryptedWord => Encrypted switch { true => "encrypted", false => "unencrypted", null => null };
+    public string? EncryptedWord => Encrypted ? "encrypted" : null;
 
     /// <summary>Whether the row offers Forget: a node held in the grants and never reached, which may be let go.</summary>
     public bool CanForget => NeverReached && Held;
@@ -302,7 +297,6 @@ internal sealed record FleetLine
             NeverReached = !summary.Connected && summary.Node is null,
             Held = canCommand && !here,
             Refused = summary.Refused,
-            CanPair = summary.Node is { CanPair: true },
             Maintenance = (summary.Connected || lastKnown) && summary.Node is { Maintenance: true },
             Autopilot = (summary.Connected || lastKnown) && summary.Node is { Autopilot: true },
             Reboot = summary.Connected ? summary.Node?.RebootRequest : null,
@@ -647,7 +641,7 @@ internal sealed class FleetWatch : IAsyncDisposable
         var view = new HeldView(held);
         // A window on another machine's node sends over the network too, so its row says how.
         var own = NodeClient.IsEndpoint(hereWhere, out _) ? view.Find(hereWhere, HeldView.NameOf(here, null)) : null;
-        var lines = new List<FleetLine> { FleetLine.From(hereWhere, here: true, canCommand: true, null, here, now) with { Encrypted = own?.Encrypted } };
+        var lines = new List<FleetLine> { FleetLine.From(hereWhere, here: true, canCommand: true, null, here, now) with { Encrypted = own is { Paired: true } } };
         var streams = new HashSet<string>(StringComparer.Ordinal);
         if (here.Stream is { } hereStream)
         {
@@ -667,7 +661,7 @@ internal sealed class FleetWatch : IAsyncDisposable
             lines.Add(FleetLine.From(endpoint, here: isHere, canCommand(endpoint, machineName), name, summary, now, ssh, tunnel) with
             {
                 HeldName = machineName,
-                Encrypted = ssh is null ? view.Find(endpoint, machineName)?.Encrypted : null,
+                Encrypted = ssh is null && view.Find(endpoint, machineName) is { Paired: true },
             });
         }
         // An old entry (no name) whose address no row is reached at may be a node that moved: a row of a name with no grant is told of it.

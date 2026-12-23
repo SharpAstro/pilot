@@ -38,15 +38,17 @@ public sealed class NodeClient : IDisposable
     private NodeClient(string endpoint, Uri baseAddress, string? token, string? heldName = null, DeviceKeys? keys = null)
     {
         SocketPath = endpoint;
-        _held = token is not null;
         _heldName = heldName;
         if (PairedNode.Is(token))
         {
+            _held = true;
             _handler = PairedHandler(token, heldName ?? endpoint, keys ?? DeviceKeys.OfUser);
         }
         else
         {
-            _token = token;
+            // Never over the network, whatever a caller holds: a token goes along with every request, and there anybody could read it.
+            _token = IsLoopback(endpoint) ? token : null;
+            _held = _token is not null;
             _handler = new SocketsHttpHandler { ConnectTimeout = ConnectLimit };
         }
         _http = new HttpClient(_handler, disposeHandler: false) { BaseAddress = baseAddress, Timeout = Timeout.InfiniteTimeSpan };
@@ -58,18 +60,21 @@ public sealed class NodeClient : IDisposable
         IsRemote = true;
     }
 
-    /// <summary>A node on the LAN at <c>host:port</c>; <paramref name="token"/> is its grant's, without which it can be watched but not commanded.</summary>
+    /// <summary>
+    /// A node at <c>host:port</c>, which can be watched but not commanded without a grant. <paramref name="token"/> is the grant of one reached over SSH, and is sent to
+    /// this machine's loopback only (<see cref="IsLoopback"/>).
+    /// </summary>
     public static NodeClient Remote(string endpoint, string? token = null) =>
-        new(endpoint, new Uri($"http://{endpoint.TrimEnd('/')}/"), token);
+        new(endpoint, new Uri(Address(endpoint)), token);
 
     /// <summary>
-    /// A node on the LAN reached under the machine name <paramref name="heldName"/> (<c>SE1</c>), whose held <paramref name="token"/> is
-    /// sent: a 401 or 403 in answer is reported as that name refusing its held grant, to be connected again. For a paired node, what is held in the
-    /// token's place (<see cref="PairedNode"/>) is not sent: every connection is encrypted to the machine it names, or there is none.
+    /// A node reached under the machine name <paramref name="heldName"/> (<c>SE1</c>) with what is held for it: a 401 or 403 in answer is reported as that name
+    /// refusing its held grant, to be connected again. For a paired node, what is held in a <paramref name="token"/>'s place (<see cref="PairedNode"/>) is not sent:
+    /// every connection is encrypted to the machine it names, or there is none. A token is sent to this machine's loopback only (<see cref="IsLoopback"/>).
     /// </summary>
     /// <param name="keys">This machine's key for a paired node: the user's own when null.</param>
     public static NodeClient Remote(string endpoint, string? token, string? heldName, DeviceKeys? keys = null) =>
-        new(endpoint, new Uri($"http://{endpoint.TrimEnd('/')}/"), token, heldName, keys);
+        new(endpoint, new Uri(Address(endpoint)), token, heldName, keys);
 
     /// <summary>
     /// What connects to the paired node <paramref name="held"/> is of: each connection starts with <see cref="SealedConnection.AskAsync"/>, and HTTP runs inside
@@ -143,6 +148,15 @@ public sealed class NodeClient : IDisposable
             && !endpoint.Contains('\\') && !endpoint.Contains('/') && !(colon == 1 && char.IsAsciiLetter(endpoint[0]));
     }
 
+    /// <summary>
+    /// Whether <paramref name="endpoint"/> (<c>host:port</c>) is this machine's own loopback, where the forward to a node reached over SSH starts (<see cref="SshNode"/>):
+    /// what is sent there goes over no network but inside SSH. The only place a token is sent to. Read as the address that the requests go to is read.
+    /// </summary>
+    public static bool IsLoopback(string endpoint) => Uri.TryCreate(Address(endpoint), UriKind.Absolute, out var at)
+        && (at.IdnHost.Equals("localhost", StringComparison.OrdinalIgnoreCase) || (System.Net.IPAddress.TryParse(at.IdnHost, out var ip) && System.Net.IPAddress.IsLoopback(ip)));
+
+    private static string Address(string endpoint) => $"http://{endpoint.TrimEnd('/')}/";
+
     /// <summary>The node called <paramref name="name"/> at <paramref name="endpoint"/> (<c>SE1@host:port</c>): the name travels with the address it was found at.</summary>
     public static string Named(string name, string endpoint) => $"{name}@{endpoint}";
 
@@ -151,6 +165,9 @@ public sealed class NodeClient : IDisposable
 
     /// <summary>Whether this client talks to a node on another machine, over TCP.</summary>
     public bool IsRemote { get; }
+
+    /// <summary>Whether a token goes along with every request.</summary>
+    internal bool SendsToken => _token is not null;
 
     /// <summary><c>POST /api/v1/grants</c>: asks a node on the LAN for control, as <paramref name="label"/>; its ticket, pending.</summary>
     public async Task<ResponseEnvelope<GrantTicket>> AskGrantAsync(string label, CancellationToken cancellationToken)
