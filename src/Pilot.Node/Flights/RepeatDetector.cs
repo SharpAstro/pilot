@@ -82,7 +82,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         "branch-kept", "adopt-at-risk", "overlap", "pr-review-ready", "pr-review-merge", "pr-review-waiting", "pr-fix-offer",
         "pr-fix-head-moved", "pr-closed-issue", "pr-recheck-conflicts", "pr-review-no-fixer", "follow-up-no-flight", "landed-follow-up-no-flight",
         // A question or a wait on a person, one card per ask.
-        CardKinds.SessionWaiting, "worker-waiting", "owner-decision", "pr-review-design", "assistant-ask", "watchtower-ask", "grant-asked",
+        CardKinds.SessionWaiting, "worker-waiting", "owner-decision", "pr-review-design", "assistant-ask", "watchtower-ask", "grant-asked", CardKinds.PairAsked, CardKinds.PairCode,
         // A planner's question, or its report that the flight has nothing to plan (#1929): a question to the person, one card per ask, not a fault.
         LegCommander.NothingToPlanKind, "planner-asks",
         // A flight made without all its needs (#255): the person's choice for that create (withdraw it or keep it), one card per create. Its

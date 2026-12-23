@@ -273,6 +273,27 @@ public sealed class SshNodesCliTests
 
     [Fact]
     [Trait("Category", "Slow")] // as above: the tunnel is up only after the node's first probe
+    public async Task ANodeThisMachineIsPairedWithIsAddedWithoutAnAskAndIsReachedThroughTheTunnelByItsPairing()
+    {
+        await using var rig = await Rig.StartAsync();
+        using var machine = new PairedTestMachine();
+        Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", machine.Held);
+        // Paired on the network both were on, and added over SSH from another one.
+        new HeldGrants(machine.Held).SavePaired("VM1", "10.0.0.8:47731", await machine.PairWithAsync(rig.Far, "de1"));
+
+        var (exit, text) = await rig.CliAsync("nodes", "add", "VM1", "--ssh", "me@vm1", "--local-port", $"{rig.LocalPort}");
+
+        exit.ShouldBe(0, text);
+        text.ShouldContain("this machine is paired with VM1 already: commands go there with --node VM1, encrypted");
+        rig.Far.State.Cards(openOnly: true).Where(c => c.Kind == NodeLan.AskedKind).ShouldBeEmpty();
+        var (sent, said) = await rig.CliAsync("--node", rig.Forward, "note", "through the tunnel");
+        sent.ShouldBe(0, said);
+        rig.Far.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldStartWith("de1/");
+        new HeldGrants(machine.Held).ByName("VM1").ShouldNotBeNull().Paired.ShouldBeTrue("it was given no token instead");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // as above: the tunnel is up only after the node's first probe
     public async Task ANodeThatIsNotCalledWhatWasGivenIsRefusedNamingItsOwnAndTheEntryRemoved()
     {
         await using var rig = await Rig.StartAsync("VM1");

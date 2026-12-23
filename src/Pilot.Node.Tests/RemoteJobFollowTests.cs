@@ -98,6 +98,8 @@ public sealed class RemoteJobFollowTests : IDisposable
 
         public bool HasGrant => true;
 
+        public string? HeldAs { get; set; } = "a-token";
+
         public int Opened { get; private set; }
 
         public int Open { get; private set; }
@@ -412,6 +414,22 @@ public sealed class RemoteJobFollowTests : IDisposable
 
         _peer.Opened.ShouldBe(2);
         TextOf(_said.ShouldHaveSingleItem()).ShouldContain("end came while down");
+    }
+
+    [Fact]
+    public async Task APeerConnectedOrPairedAnewGetsItsJobStreamOpenedAgain()
+    {
+        _state.PutJob(Mirror());
+        var follow = Follow();
+        await StartedAndOpenAsync(follow);
+
+        await follow.LookAsync(Ct);
+        _peer.Opened.ShouldBe(1, "nothing held for it has changed");
+
+        _peer.HeldAs = "a-pairing";
+        await follow.LookAsync(Ct);
+
+        await _peer.When(() => _peer.Opened == 2 && _peer.Open == 1).WaitAsync(Ceiling, Ct);
     }
 
     [Fact]

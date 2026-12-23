@@ -82,6 +82,35 @@ public sealed class HeldGrantsTests : IDisposable
     }
 
     [Fact]
+    public async Task APairedNodeIsFoundAtANewAddressOnlyOnceItHasProvedItselfThere()
+    {
+        var (portA, portB, portC) = (FreePort(), FreePort(), FreePort());
+        using var machine = new PairedTestMachine();
+        var node = await NodeHarness.StartAsync(Ct, lanPort: portA, machine: "SE7");
+        var held = NodeTargets.Held(machine.Held);
+        held.SavePaired("SE7", $"127.0.0.1:{portA}", await machine.PairWithAsync(node, "laptop"));
+        await node.StopKeepingFolderAsync();
+        await using var moved = await NodeHarness.StartAsync(Ct, lanPort: portB, machine: "SE7", folder: node.Folder);
+        // Another machine that says it is called SE7 too.
+        await using var other = await NodeHarness.StartAsync(Ct, lanPort: portC, machine: "SE7");
+        HeldGrants.ForgetNames();
+
+        using (var wrong = await NodeTargets.ConnectAsync($"127.0.0.1:{portC}", null, Ct, machine.Held))
+        {
+            (await Should.ThrowAsync<HttpRequestException>(() => wrong.SendAsync(Note("hi"), Ct))).GetBaseException().ShouldBeOfType<SealedRefusedException>();
+        }
+        held.Entries.ShouldHaveSingleItem().Address.ShouldBe($"127.0.0.1:{portA}");
+        other.State.Snapshot().Notes.ShouldBeEmpty();
+
+        using (var right = await NodeTargets.ConnectAsync($"127.0.0.1:{portB}", null, Ct, machine.Held))
+        {
+            (await right.SendAsync(Note("hi"), Ct)).Success.ShouldBeTrue();
+        }
+        held.Entries.ShouldHaveSingleItem().Address.ShouldBe($"127.0.0.1:{portB}");
+        moved.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("laptop/tests");
+    }
+
+    [Fact]
     public async Task AnOldAddressKeyedFileIsRekeyedByNameTheFirstTimeTheAddressAnswersAndStillWorks()
     {
         var port = FreePort();

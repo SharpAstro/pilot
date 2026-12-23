@@ -3,7 +3,8 @@ using Pilot.Cli;
 using Pilot.Commands;
 
 // pilot's command line: what the controller, the watchtower, workers and scripts use against the node.
-return await PilotCommand.RunAsync(args, Environment.CurrentDirectory, System.Console.Out, System.Console.Error, CancellationToken.None, console: true, rich: RenderAsync, terminalLinks: TerminalTakesLinks());
+return await PilotCommand.RunAsync(args, Environment.CurrentDirectory, System.Console.Out, System.Console.Error, CancellationToken.None, console: true, rich: RenderAsync, terminalLinks: TerminalTakesLinks(),
+    prompt: System.Console.IsInputRedirected || System.Console.IsErrorRedirected ? null : System.Console.In);
 
 // Whether the node's reply lines may carry card links (OSC 8), decided once: standard output takes escapes as Console.Lib's StreamColor
 // decides it (a terminal, not redirected, NO_COLOR unset, and on Windows a console that takes virtual-terminal processing), and TERM is not dumb.

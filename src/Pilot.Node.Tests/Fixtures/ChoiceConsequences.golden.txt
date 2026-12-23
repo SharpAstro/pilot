@@ -385,6 +385,14 @@ owner-decision [ForYou]
 package-late [Ring]
   fly-anyway: Stops waiting for the package and flies the flight now. It may fail to build if the package is still missing.
 
+pair-asked [Ring]
+  answer-grant: Answers the other node's request for access. It gets what you allowed and you see it on the nodes list.
+
+pair-code [Ring]
+  answer-grant: Answers the other node's request for access. It gets what you allowed and you see it on the nodes list.
+  "Yes, it shows 123 456" (answer-grant id-1 same): Pairs the two machines once the other one's person allows it too. You see it on the nodes list.
+  "No: stop the pairing" (answer-grant id-1 different): Stops the pairing; nothing is kept. If it was allowed on the other machine, take that back there.
+
 peer-away [Handled]
   (no choice names a verb in its raising call)
 

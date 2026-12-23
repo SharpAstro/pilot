@@ -107,6 +107,8 @@ namespace Pilot.Contracts;
 [JsonSerializable(typeof(ReposRow))]
 [JsonSerializable(typeof(NodeRow))]
 [JsonSerializable(typeof(GrantRequest))]
+[JsonSerializable(typeof(PairingKey))]
+[JsonSerializable(typeof(CodeQuestion))]
 [JsonSerializable(typeof(ResponseEnvelope<GrantTicket>))]
 [JsonSerializable(typeof(ResponseEnvelope<GrantInfo[]>))]
 [JsonSerializable(typeof(CommandRequest))]

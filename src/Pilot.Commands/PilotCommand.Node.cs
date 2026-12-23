@@ -40,6 +40,21 @@ public static partial class PilotCommand
             }
         }
 
+        // What the node behind client says it is, in the time a name is waited for; null when it does not answer.
+        private static async Task<NodeInfo?> SaysItIsAsync(NodeClient client, CancellationToken ct)
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(HeldGrants.AskTimeout);
+            try
+            {
+                return await client.GetNodeAsync(limit.Token);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or System.Text.Json.JsonException or OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                return null;
+            }
+        }
+
         // Runs run on the node a named argument names (as --node takes it), refusing in words one below the wire that has the verbs.
         private async Task<int> OnNamedNode(string named, CancellationToken ct, Func<NodeClient, Task<int>> run)
         {
@@ -57,13 +72,92 @@ public static partial class PilotCommand
         }
 
         /// <summary>
-        /// Asks the node behind <paramref name="remote"/> (at <paramref name="target"/>, called <paramref name="name"/>) for a grant, as pilot connect and pilot nodes add
-        /// both do: its person allows it on a card there, and the token is kept under <paramref name="name"/> with <paramref name="target"/> as its address.
-        /// With <paramref name="sshTarget"/> the card's Allow is also said as the ssh line that answers it from here.
+        /// Pairs this machine with the node at <paramref name="target"/>, called <paramref name="name"/>, as pilot connect does: its person allows it on a card there and this
+        /// machine's says that both show the same code, at the terminal the command runs in, else on a card of this machine's node.
+        /// </summary>
+        private async Task<int> PairAsync(string target, string name, string label, HeldGrants held, CancellationToken ct)
+        {
+            var atTerminal = byAgent ? null : prompt;
+            if (atTerminal is null && await ThisNodeAsync(ct) is not { CanPair: not null })
+            {
+                await output.WriteLineAsync($"refused: a person here has to compare a code with the one on {name}, and there is nowhere to ask them: no node of this version answers on this machine to show it. "
+                    + $"Start it, or run pilot connect {target} in a terminal");
+                return 1;
+            }
+            var ask = new PairingAsk(target, name, held, clock, (code, token) => atTerminal is null ? CompareOnCardAsync(name, code, token) : CompareAtTerminalAsync(atTerminal, name, code, token));
+            var result = await ask.RunAsync(label, code => output.WriteLineAsync($"asked {target} as {label}: a card rings on {name} for its person to Allow or Deny, with the code {code}"
+                + (atTerminal is null ? "; a card on this machine asks whether it does" : "")), ct);
+            await output.WriteLineAsync(result.Said);
+            return result.Paired ? 0 : 1;
+        }
+
+        private const string CodesDiffer = "you did not say that the codes are the same";
+
+        private async Task<string?> CompareAtTerminalAsync(TextReader terminal, string name, string code, CancellationToken ct)
+        {
+            await error.WriteAsync($"Does the card on {name} show {code} too? [y/N] ");
+            await error.FlushAsync(ct);
+            // A terminal's read cannot be ended: when the other side is over first it is left behind, and goes with the program.
+            var line = await Task.Run(terminal.ReadLine, CancellationToken.None).WaitAsync(ct);
+            return line?.Trim() is { } said && (said.Equals("y", StringComparison.OrdinalIgnoreCase) || said.Equals("yes", StringComparison.OrdinalIgnoreCase)) ? null : CodesDiffer;
+        }
+
+        private async Task<string?> CompareOnCardAsync(string name, string code, CancellationToken ct)
+        {
+            using var here = new NodeClient(NodeSocket.Resolve(hereSocket));
+            string? asked = null;
+            try
+            {
+                var question = await here.AskCodeAsync(name, code, ct);
+                if (question is not { Success: true, Response: { } ticket })
+                {
+                    return $"this machine's node did not ask about the code ({question.Error})";
+                }
+                asked = ticket.Id;
+                while (true)
+                {
+                    await Task.Delay(LanAsk.DefaultInterval, clock, ct);
+                    switch ((await here.CodeTicketAsync(asked, ct)).Response?.Outcome)
+                    {
+                        case "accepted":
+                            return null;
+                        case "declined":
+                            return CodesDiffer;
+                        case "withdrawn" or "unknown":
+                            return "the card on this machine lapsed";
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException)
+            {
+                return $"this machine's node stopped answering ({ex.Message})";
+            }
+            finally
+            {
+                // However it ended, nobody waits for that card any more.
+                if (asked is not null)
+                {
+                    using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                    await here.WithdrawCodeAsync(asked, limit.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Asks the node behind <paramref name="remote"/> (at <paramref name="target"/>, called <paramref name="name"/>) for a grant with a token, as pilot nodes add
+        /// and pilot connect --token do: its person allows it on a card there, and the token is kept under <paramref name="name"/> with <paramref name="target"/> as its address.
+        /// With <paramref name="sshTarget"/> the card's Allow is also said as the ssh line that answers it from here. A machine that was paired is never given a token instead.
         /// </summary>
         private async Task<int> AskForGrantAsync(NodeClient remote, string target, string name, string label, string? sshTarget, CancellationToken ct)
         {
             var held = new HeldGrants(NodeTargets.TokenFile);
+            if (held.ByName(name) is { Paired: true })
+            {
+                await output.WriteLineAsync(sshTarget is null
+                    ? $"refused: this machine is paired with {name} and talks to it encrypted only, never with a token; pilot connect {target} pairs the two again"
+                    : $"this machine is paired with {name} already: commands go there with --node {name}, encrypted");
+                return sshTarget is null ? 1 : 0;
+            }
             string? answerLine = null;
             var result = await LanAsk.RunAsync(
                 target,
@@ -113,7 +207,8 @@ public static partial class PilotCommand
             switch (result.Outcome)
             {
                 case LanAskOutcome.Accepted:
-                    await output.WriteLineAsync($"allowed: commands go to {name} ({target}) with --node {name} (or PILOT_NODE={name}); the grant is kept under that name, wherever it is reached");
+                    await output.WriteLineAsync($"allowed: commands go to {name} ({target}) with --node {name} (or PILOT_NODE={name}); the grant is kept under that name, wherever it is reached"
+                        + (sshTarget is null ? $". It is a token, and nothing sent to {name} is encrypted" : ""));
                     return 0;
                 case LanAskOutcome.Declined:
                     await output.WriteLineAsync($"denied by {target}'s person");
@@ -349,7 +444,7 @@ public static partial class PilotCommand
                         // and not announced, so the line does not say the node will run them; its pilot status does (the review of #1084).
                         await output.WriteLineAsync($"  desktop: {(gui == "yes" ? "an interactive one, for GUI jobs (its pilot status says whether its GUI lane is on)" : "none interactive (no GUI jobs)")}");
                     }
-                    var info = await NodeTargets.InfoAsync($"{peer.EndPoint}", TimeSpan.FromSeconds(2), ct);
+                    var info = await NodeTargets.InfoAsync(NodeTargets.AsNamed($"{peer.EndPoint}", NodeTargets.AnnouncedName(peer)), TimeSpan.FromSeconds(2), ct);
                     await output.WriteLineAsync("  " + (info is null ? "watchtower: not reached (the node did not answer)" : NodeTargets.WatchtowerLine(info.Watchtower, DateTimeOffset.UtcNow)));
                     foreach (var line in NodeTargets.LabelLines(info))
                     {
@@ -366,7 +461,7 @@ public static partial class PilotCommand
                             : "tunnel not yet kept (this machine's node has not taken up the entry)")
                         : $"tunnel {row.State} since {row.Since.ToLocalTime():HH:mm}{(row.State != TunnelStates.Up && row.Error is { Length: > 0 } why ? ": " + why : "")}";
                     await output.WriteLineAsync($"{ssh.Name}  via ssh {ssh.Target} ({ssh.Local})  {tunnel}");
-                    var info = await NodeTargets.InfoAsync(ssh.Local, TimeSpan.FromSeconds(2), ct);
+                    var info = await NodeTargets.InfoAsync(NodeTargets.AsNamed(ssh.Local, ssh.Name), TimeSpan.FromSeconds(2), ct);
                     await output.WriteLineAsync("  " + (info is null ? "watchtower: not reached (the node did not answer)" : NodeTargets.WatchtowerLine(info.Watchtower, DateTimeOffset.UtcNow)));
                     foreach (var line in NodeTargets.LabelLines(info))
                     {
@@ -396,10 +491,11 @@ public static partial class PilotCommand
 
             var endpoint = Arg("node", "The node, host:port");
             var askAs = new Option<string?>("--as") { Description = "Who to ask as, as its card and every command will say; else user@machine" };
-            var connectNode = Action(new Command("connect", "Ask a node on the LAN for control: its person allows it on a card there, and the token is kept here")
+            var byToken = new Option<bool>("--token") { Description = "Ask for a token instead of a pairing, for a node with an older pilot: nothing sent with it is encrypted" };
+            var connectNode = Action(new Command("connect", "Pair this machine with a node on the LAN, to control it: a card there and this machine show a code, a person on each says that they are the same, and from then on everything between the two is encrypted")
                 {
                     Arguments = { endpoint },
-                    Options = { askAs },
+                    Options = { askAs, byToken },
                 },
                 async (p, _, ct) =>
                 {
@@ -407,17 +503,26 @@ public static partial class PilotCommand
                     {
                         throw new UsageException($"connect takes a node as host:port, not {p.GetValue(endpoint)}");
                     }
+                    // In the clear also when the two are paired already: whoever connects again does so because the pairing does not work any more.
                     using var remote = NodeClient.Remote(target);
-                    // The node's machine name first: the token is kept under it, over any entry of that name whatever address it was at.
-                    var held = new HeldGrants(NodeTargets.TokenFile);
-                    var name = await HeldGrants.NameAtAsync(target, ct);
-                    if (name is null)
+                    // The node's machine name first: what it is granted is kept under it, over any entry of that name whatever address it was at.
+                    if (await SaysItIsAsync(remote, ct) is not { } info || HeldGrants.NameOf(info) is not { } name)
                     {
                         await output.WriteLineAsync($"no node answers at {target}, so its name is not known; start it, or check the address");
                         return 1;
                     }
                     var label = p.GetValue(askAs) ?? $"{Environment.UserName}@{Environment.MachineName}".ToLowerInvariant();
-                    return await AskForGrantAsync(remote, target, name, label, sshTarget: null, ct);
+                    if (p.GetValue(byToken))
+                    {
+                        return await AskForGrantAsync(remote, target, name, label, sshTarget: null, ct);
+                    }
+                    if (info.CanPair != true)
+                    {
+                        await output.WriteLineAsync($"refused: the pilot on {name} is older than the pairing, so nothing said to it would be encrypted: update it there (pilot update) and connect again, "
+                            + $"or ask it for a token as before, which is sent in the clear: pilot connect {target} --token");
+                        return 1;
+                    }
+                    return await PairAsync(target, name, label, new HeldGrants(NodeTargets.TokenFile), ct);
                 });
 
             var grants = Action(new Command("grants", "The control this node has granted to machines on the LAN"), async (_, client, ct) =>
@@ -428,7 +533,7 @@ public static partial class PilotCommand
                     await output.WriteLineAsync($"refused: {given.Error}");
                     return 1;
                 }
-                await output.WriteLineAsync(list.Length == 0 ? "no grants" : string.Join(Environment.NewLine, list.Select(g => $"{g.Id}  {g.Label}  since {g.GrantedAt.ToLocalTime():yyyy-MM-dd HH:mm}")));
+                await output.WriteLineAsync(list.Length == 0 ? "no grants" : string.Join(Environment.NewLine, list.Select(g => $"{g.Id}  {g.Label}  since {g.GrantedAt.ToLocalTime():yyyy-MM-dd HH:mm}{g.Paired switch { true => "  paired, encrypted", false => "  a token, unencrypted unless over SSH", null => "" }}")));
                 return 0;
             });
             var grantId = Arg("grant", "The grant's id, from pilot grants");

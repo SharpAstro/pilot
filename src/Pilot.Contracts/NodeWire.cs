@@ -138,6 +138,18 @@ public static class NodeWire
     /// </summary>
     public const string GrantsRoute = "/api/v1/grants";
 
+    /// <summary><c>POST</c> a <see cref="PairingKey"/> for the ask <paramref name="id"/>, one with <see cref="GrantRequest.Pair"/>: its <see cref="GrantTicket"/> with the node's key.</summary>
+    public static string GrantKeyRoute(string id) => $"{GrantsRoute}/{Uri.EscapeDataString(id)}/key";
+
+    /// <summary>The route pattern of <see cref="GrantKeyRoute"/>, as the node maps it.</summary>
+    public const string GrantKeyPattern = GrantsRoute + "/{id}/key";
+
+    /// <summary>
+    /// <c>POST</c> a <see cref="CodeQuestion"/> to have this machine's person compare a pairing's code; <c>GET /&lt;id&gt;</c> for their answer, a
+    /// <see cref="GrantTicket"/>; <c>DELETE /&lt;id&gt;</c> when nobody needs it any more. This machine only.
+    /// </summary>
+    public const string CodesRoute = "/api/v1/codes";
+
     /// <summary><c>GET</c>: the node's <see cref="SettingsPage"/>, its settings as <c>settings.json</c> says them; no setup check runs. This machine only.</summary>
     public const string SettingsRoute = "/api/v1/settings";
 

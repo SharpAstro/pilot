@@ -90,7 +90,7 @@ internal sealed class NodeFeed : IAsyncDisposable
         SessionRow[] Sessions, FlightRow[] Flights, LegRow[] Legs, CardRow[] Cards, JobRow[] Jobs, UsageRow? Usage, string? Stream,
         string Status, bool Connected, NodeInfo? Node, string? NodeVersion, ReposRow? Repos, SummaryRow[] Summaries, DateTimeOffset? DownSince = null, MachineRow? Machine = null, PullRequestsRow? PullRequests = null,
         IdeaRow[]? Ideas = null, IdeaMoveRow[]? IdeaMoves = null, MilestoneRow[]? Milestones = null, IssueRow[]? Issues = null, NodeRow? Said = null, AdmissionRow? Admission = null, PrReviewRow[]? PrReviews = null,
-        bool Read = false);
+        bool Read = false, string? Refused = null);
 
     // The pages built from the view, each kept until a list it reads changes or (for one that counts from the clock) the second
     // turns over. The page builder asks for the same page several times a look (the Flights page four times, the sessions twice)
@@ -146,11 +146,13 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// <param name="socketPath">The node's socket, as the header names the source.</param>
     /// <param name="nodeVersion">Asks the node its version, on each connection (null: never asked).</param>
     /// <param name="nodeInfo">Asks the node what it is, on each connection, its version included (null: never asked).</param>
+    /// <param name="owned">What goes with the feed: disposed after its last connection.</param>
     public NodeFeed(Func<long?, string?, CancellationToken, Task<INodeEvents>> open, string socketPath, TimeSpan? retry = null,
         Func<CancellationToken, Task<string?>>? nodeVersion = null, Func<CancellationToken, Task<NodeInfo>>? nodeInfo = null,
-        Func<DateTimeOffset>? clock = null, bool inPlay = false)
+        Func<DateTimeOffset>? clock = null, bool inPlay = false, IDisposable? owned = null)
     {
         _inPlay = inPlay;
+        _owned = owned;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
         _open = open;
         _nodeVersion = nodeVersion;
@@ -163,10 +165,13 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// <summary>
     /// A feed on the node's own client, of the in-play scope: its first snapshot holds what is in play, and the history comes when a view
     /// asks for it (<see cref="WantHistory"/>, <see cref="NeedHistory"/>). <paramref name="kind"/> is the client kind the node names in its log.
+    /// With <paramref name="ownsClient"/> the client is the feed's, and is disposed with it.
     /// </summary>
-    public static NodeFeed For(NodeClient client, string kind = ClientKinds.Gui) =>
+    public static NodeFeed For(NodeClient client, string kind = ClientKinds.Gui, bool ownsClient = false) =>
         new(async (since, stream, ct) => new ClientEvents(await client.OpenEventsAsync(since, stream, ct, scope: SnapshotScopes.InPlay, client: kind).ConfigureAwait(false)), client.SocketPath,
-            nodeInfo: client.GetNodeAsync, inPlay: true);
+            nodeInfo: client.GetNodeAsync, inPlay: true, owned: ownsClient ? client : null);
+
+    private readonly IDisposable? _owned;
 
     // History (NodeWire 35). Only a feed of the in-play scope has any to ask for. _wanted is what the views say now (WantHistory) and
     // _needed a jump's (NeedHistory, kept until the history arrives); _asked and _arrived are this connection's, and a fresh snapshot
@@ -268,6 +273,7 @@ internal sealed class NodeFeed : IAsyncDisposable
             DownSince = view.DownSince,
             RetryEvery = _retry,
             Status = view.Status,
+            Refused = view.Refused,
             Node = NodeOf(view),
             Stream = view.Stream,
             Account = usage?.Account?.Line(),
@@ -573,9 +579,10 @@ internal sealed class NodeFeed : IAsyncDisposable
             }
             catch (Exception ex) when (ex is HttpRequestException or System.Net.WebSockets.WebSocketException or System.Net.Sockets.SocketException or IOException or System.Text.Json.JsonException)
             {
-                SetStatus(Problem is { } problem
+                var refused = SealedRefusedException.In(ex)?.Message;
+                SetStatus((refused ?? Problem) is { } problem
                     ? $"no node on {_socketPath}: {problem}; retrying every {_retry.TotalSeconds:0}s"
-                    : $"waiting for the node on {_socketPath}; retrying every {_retry.TotalSeconds:0}s", connected: false);
+                    : $"waiting for the node on {_socketPath}; retrying every {_retry.TotalSeconds:0}s", connected: false, refused);
             }
 
             try
@@ -757,6 +764,7 @@ internal sealed class NodeFeed : IAsyncDisposable
             Stream = stream,
             Status = snapshot || !view.Connected ? $"live from the node on {_socketPath}" : view.Status,
             Connected = true,
+            Refused = null,
             // Read once the first snapshot is in, and kept through an outage: what the lists hold then is the last read, not nothing read (#518).
             Read = view.Read || snapshot,
             DownSince = null,
@@ -771,7 +779,7 @@ internal sealed class NodeFeed : IAsyncDisposable
         Bump();
     }
 
-    private void SetStatus(string status, bool connected)
+    private void SetStatus(string status, bool connected, string? refused = null)
     {
         // The first moment it is seen down: a node that stays down keeps the time it went, each retry only restates why.
         var at = _clock();
@@ -780,7 +788,7 @@ internal sealed class NodeFeed : IAsyncDisposable
         {
             Log?.Invoke($"pilot-gui: no node: {status}");
         }
-        ImmutableInterlocked.Update(ref _view, view => view with { Status = status, Connected = connected, DownSince = connected ? null : view.DownSince ?? at });
+        ImmutableInterlocked.Update(ref _view, view => view with { Status = status, Connected = connected, DownSince = connected ? null : view.DownSince ?? at, Refused = refused });
         Bump();
     }
 
@@ -805,6 +813,7 @@ internal sealed class NodeFeed : IAsyncDisposable
             }
         }
         _stop.Dispose();
+        _owned?.Dispose();
     }
 
     private sealed class ClientEvents(NodeEventStream stream) : INodeEvents

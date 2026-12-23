@@ -29,6 +29,12 @@ public interface IFleetPeer
     /// <summary>Whether this node holds a grant (a token) for it.</summary>
     bool HasGrant { get; }
 
+    /// <summary>
+    /// What is held for it, as a text that changes when this machine is connected or paired anew. A stream is opened under it: what follows the peer opens its
+    /// stream again, on the peer as it is then, when it changes. Null for a peer that keeps none.
+    /// </summary>
+    string? HeldAs => null;
+
     /// <summary>What the peer says it is. Throws when it cannot be reached.</summary>
     Task<NodeInfo> NodeAsync(CancellationToken cancellationToken);
 
@@ -349,7 +355,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
     private PeerLoadStream LoadsOf(HeldGrant grant, string endpoint) =>
         _loads.GetOrAdd($"{grant.Key}|{endpoint}|{grant.Token}", _ => new PeerLoadStream(async (since, stream, ct) =>
         {
-            var client = NodeClient.Remote(endpoint, grant.Token, grant.Name);
+            var client = new HeldGrantFile(tokenFile).Connect(endpoint, grant.Token, grant.Name);
             try
             {
                 return new ClientPeerEvents(client, await client.OpenEventsAsync(since, stream, ct, PeerLoadStream.KeepAlive, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false));
@@ -423,6 +429,12 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
 
         public bool HasGrant => grant.Token is { Length: > 0 };
 
+        public string? HeldAs => grant.Token;
+
+        // Whether something else is held for the node than what this peer was made with (it was paired, connected again or forgotten). A stream then ends and
+        // opens no more: it was opened the old way, which after a pairing is in the clear, and what it says is not taken.
+        private bool Superseded => !file.Read().Any(e => string.Equals(e.Key, grant.Key, StringComparison.OrdinalIgnoreCase) && e.Token == grant.Token);
+
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => WithClientAsync((client, ct) => client.GetNodeAsync(ct), cancellationToken);
 
         public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => WithClientAsync(async (client, ct) =>
@@ -456,10 +468,14 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
 
         public async IAsyncEnumerable<PullRequestsRow> PullRequestsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
-            using var client = NodeClient.Remote(Endpoint, grant.Token, grant.Name);
+            if (Superseded)
+            {
+                yield break;
+            }
+            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
             await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
             KeepHint();
-            while (await events.ReadAsync(cancellationToken).ConfigureAwait(false) is { } next)
+            while (await events.ReadAsync(cancellationToken).ConfigureAwait(false) is { } next && !Superseded)
             {
                 var row = next switch
                 {
@@ -477,10 +493,14 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         // The peer's job rows, as the PR rows are read: its in-play snapshot's, then each added or changed one. The keep-alive ends a stream of a peer that stopped answering.
         public async IAsyncEnumerable<PeerJobRows> JobsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
-            using var client = NodeClient.Remote(Endpoint, grant.Token, grant.Name);
+            if (Superseded)
+            {
+                yield break;
+            }
+            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
             await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken, PeerLoadStream.KeepAlive, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
             KeepHint();
-            while (await events.ReadAsync(cancellationToken).ConfigureAwait(false) is { } next)
+            while (await events.ReadAsync(cancellationToken).ConfigureAwait(false) is { } next && !Superseded)
             {
                 PeerJobRows? rows = next switch
                 {
@@ -506,7 +526,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         {
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             budget.CancelAfter(HistoryBudget);
-            using var client = NodeClient.Remote(Endpoint, grant.Token, grant.Name);
+            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
             try
             {
                 await using var events = await client.OpenEventsAsync(since: null, stream: null, budget.Token, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
@@ -554,7 +574,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             var allowed = command.Verb == Verbs.ReceiveFlight ? HandOverBudget : WriteBudget;
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             budget.CancelAfter(allowed);
-            using var client = NodeClient.Remote(Endpoint, grant.Token, grant.Name);
+            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
             ResponseEnvelope<CommandResult> envelope;
             try
             {
@@ -585,7 +605,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             var allowed = limit ?? ReadBudget;
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             budget.CancelAfter(allowed);
-            using var client = NodeClient.Remote(Endpoint, grant.Token, grant.Name);
+            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
             T answer;
             try
             {

@@ -238,7 +238,7 @@ public sealed class LanTests
     }
 
     /// <summary>
-    /// Runs <c>pilot connect</c> to the node on <paramref name="port"/> on a clock the test moves, answers the card it rings (the first choice, Allow),
+    /// Runs <c>pilot connect --token</c> to the node on <paramref name="port"/> on a clock the test moves, answers the card it rings (the first choice, Allow),
     /// and returns the exit code. It waits for the ask on connect's own "asked" line, and moves the clock one poll interval once connect waits on it:
     /// no real clock and no poll loop. Every wait ends with the test's cancellation.
     /// </summary>
@@ -246,7 +246,7 @@ public sealed class LanTests
     {
         var time = new TimerTime(new DateTimeOffset(2026, 12, 12, 9, 0, 0, TimeSpan.Zero));
         var output = new AskedSignal();
-        var connecting = Task.Run(() => PilotCommand.InvokeAsync(["connect", $"127.0.0.1:{port}", "--as", label], Path.GetTempPath(), output, TextWriter.Null, "cli", bySession: true, console: false, Ct, nodeClock: time), Ct);
+        var connecting = Task.Run(() => PilotCommand.InvokeAsync(["connect", $"127.0.0.1:{port}", "--token", "--as", label], Path.GetTempPath(), output, TextWriter.Null, "cli", bySession: true, console: false, Ct, nodeClock: time), Ct);
         // The ask is raised before connect says it asked, so the card is there when this returns (or connect ended without one).
         await Task.WhenAny(output.Asked, connecting);
         var card = node.State.Cards(openOnly: true).FirstOrDefault(c => c.Kind == NodeLan.AskedKind);
@@ -374,6 +374,16 @@ public sealed class LanTests
     [InlineData("/run/user/1000/pilot2/node.sock", false)]
     [InlineData("laptop", false)]
     public void ANodeOnTheLanIsNamedHostColonPort(string target, bool isEndpoint) => NodeClient.IsEndpoint(target, out _).ShouldBe(isEndpoint);
+
+    [Theory]
+    [InlineData("SE1@10.0.0.9:47731", "SE1", "10.0.0.9:47731")]
+    [InlineData("tcp://SE1@laptop:47731", "SE1", "laptop:47731")]
+    [InlineData("10.0.0.9:47731", null, "10.0.0.9:47731")]
+    public void APairedNodesNameIsNoPartOfItsAddress(string target, string? name, string address)
+    {
+        NodeClient.IsEndpoint(target, out var endpoint, out var named).ShouldBeTrue();
+        (named, endpoint).ShouldBe((name, address));
+    }
 }
 
 /// <summary>An ask's card lives as long as its ask: closed when its asker gives up, and never reused by a newer ask.</summary>
@@ -453,7 +463,7 @@ public sealed class NodeTargetsTests
             var resolved = await NodeTargets.ResolveAsync("vm1", TestContext.Current.CancellationToken, ssh: file,
                 discover: (_, _, _) => throw new InvalidOperationException("the LAN was listened to for a node that has an ssh entry"));
 
-            resolved.ShouldBe(("127.0.0.1:47745", false, (string?)null));
+            resolved.ShouldBe(("VM1@127.0.0.1:47745", false, (string?)null));
         }
         finally
         {

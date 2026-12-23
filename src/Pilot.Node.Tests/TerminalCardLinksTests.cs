@@ -154,6 +154,8 @@ public sealed class TerminalCardLinksTests : IAsyncLifetime
     [InlineData("DE1", true, null)]
     [InlineData(null, false, null)]
     [InlineData("", false, null)]
+    [InlineData("SE1@10.0.0.9:47731", false, "SE1")]
+    [InlineData("10.0.0.9:47731", false, "10.0.0.9:47731")]
     public void ALinksNodeIsTheNamedNodeUnlessItResolvedToThisMachine(string? named, bool here, string? expected)
     {
         // R1.7: this node may be named by its machine property or display name, not only its host's; ResolveAsync's Here decides, whatever the name.

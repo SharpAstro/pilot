@@ -601,11 +601,14 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         if (command.Verb == Verbs.AnswerGrant)
         {
             var args = command.Args ?? [];
-            if (args.Length < 2 || args[1] is not ("allow" or "deny"))
+            if (args.Length < 2 || args[1] is not ("allow" or "deny" or "same" or "different"))
             {
-                return state.Complete(command, "answer-grant takes the ask's id, then allow or deny");
+                return state.Complete(command, "answer-grant takes the ask's id, then allow or deny (for the code of a pairing this machine asked for: same or different)");
             }
-            return state.Complete(command, await Get<NodeLan>().AnswerAsync(args[0], args[1] == "allow", cancellationToken));
+            var byPerson = FromPersonHere(command);
+            return state.Complete(command, args[1] is "same" or "different"
+                ? Get<NodeLan>().AnswerCode(args[0], args[1] == "same", byPerson)
+                : await Get<NodeLan>().AnswerAsync(args[0], args[1] == "allow", byPerson, cancellationToken));
         }
         if (command.Verb == Verbs.RevokeGrant)
         {
@@ -921,6 +924,13 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     private bool ReviewedSender(CommandRequest command) =>
         command.PersonsWord is null && command.Who != "node"
         && Standing.Of(command, state, Get<Watchtower>().Name, Get<Watchtower>().ActingForPerson).Kind != StandingKind.Person;
+
+    /// <summary>
+    /// Whether the person at this machine sent <paramref name="command"/> themselves: no session, no other machine under its grant, and not the watchtower
+    /// at their word either, since what a pairing rests on is that the one who presses it has looked at both screens.
+    /// </summary>
+    private bool FromPersonHere(CommandRequest command) =>
+        command is { PersonsWord: null, Autopilot: false } && Standing.Of(command, state, Get<Watchtower>().Name, Get<Watchtower>().ActingForPerson).Kind == StandingKind.Person;
 
     private void NoteWork(CommandRequest command)
     {

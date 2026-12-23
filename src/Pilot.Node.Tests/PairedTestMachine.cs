@@ -1,0 +1,207 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using LAN.Lib;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+using Pilot.Contracts;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>A machine of a test's own that can be paired with a test node: a folder with its key in it, which goes when the test is over.</summary>
+internal sealed class PairedTestMachine : IDisposable
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public PairedTestMachine() => Directory.CreateDirectory(Folder);
+
+    public string Folder { get; } = Path.Combine(Path.GetTempPath(), "p2t", "pm-" + Guid.NewGuid().ToString("N")[..8]);
+
+    /// <summary>What it holds for the nodes it was paired with, as this user's own file does.</summary>
+    public string Held => Path.Combine(Folder, "client-grants.json");
+
+    public DeviceKeys Keys => DeviceKeys.Beside(Held);
+
+    public void Dispose() => TestDirs.DeleteTree(Folder);
+
+    /// <summary>
+    /// Pairs it with <paramref name="node"/> as <paramref name="label"/>, over the node's own routes and with its person pressing Allow on the card; what it then holds
+    /// for that node (<see cref="PairedNode"/>).
+    /// </summary>
+    public async Task<string> PairWithAsync(NodeHarness node, string label)
+    {
+        using var plain = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}");
+        var ticket = (await plain.AskPairingAsync(label, Ct)).Response.ShouldNotBeNull();
+        var asker = new LanPairingAsker(await Keys.ReadOrMakeAsync(Ct), new LanPairingLimit(TimeProvider.System));
+        asker.TryShowKey(ticket.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
+        var shown = (await plain.ShowPairingKeyAsync(ticket.Id, key.ShouldNotBeNull(), Ct)).Response.ShouldNotBeNull();
+        asker.TryFinish(shown.Reveal.ShouldNotBeNull(), out var candidate, out _).ShouldBeTrue();
+        await AllowAsync(node);
+        (await plain.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Outcome.ShouldBe("accepted");
+        return PairedNode.Held(candidate.ShouldNotBeNull().Peer, DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>Presses the first choice of the open card of <paramref name="kind"/>, as that machine's person: yes.</summary>
+    public static async Task AllowAsync(NodeHarness node, string kind = CardKinds.PairAsked) =>
+        (await AnswerAsync(node, kind, 0)).Response.ShouldNotBeNull().Error.ShouldBeNull();
+
+    public static Task<ResponseEnvelope<CommandResult>> AnswerAsync(NodeHarness node, string kind, int choice, string who = "gui", bool agent = false)
+    {
+        var card = node.State.Cards(openOnly: true).Single(c => c.Kind == kind);
+        return node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[choice].Label], Who = who, Agent = agent }, Ct);
+    }
+
+    public static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+}
+
+/// <summary>A node whose pilot is from before the pairing, as far as somebody who connects to it sees: it says what it is, without a word on pairing, and gives whoever asks a token.</summary>
+internal sealed class OlderPilot : IAsyncDisposable
+{
+    public const string Token = "a-token-of-an-older-pilot";
+
+    private readonly WebApplication _app;
+
+    private OlderPilot(string name)
+    {
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [] });
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, 0));
+        _app = builder.Build();
+        var info = new NodeInfo
+        {
+            WireVersion = NodeWire.Version, Version = "2.0.1", MachineName = name, MachinePrefix = name, ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "/d", SocketPath = "/s", Stream = "s",
+        };
+        _app.Run(async http =>
+        {
+            if (http.Request.Path == NodeWire.NodeRoute)
+            {
+                await http.Response.WriteAsJsonAsync(ResponseEnvelope<NodeInfo>.Ok(info), PilotJsonContext.Default.ResponseEnvelopeNodeInfo, cancellationToken: http.RequestAborted);
+                return;
+            }
+            http.Request.Path.Value.ShouldNotBeNull().ShouldStartWith(NodeWire.GrantsRoute);
+            var ticket = new GrantTicket { Id = "a1", Outcome = "accepted", Token = Token };
+            if (HttpMethods.IsPost(http.Request.Method))
+            {
+                Asked.Enqueue((await http.Request.ReadFromJsonAsync(PilotJsonContext.Default.GrantRequest, http.RequestAborted)).ShouldNotBeNull());
+                ticket = new GrantTicket { Id = "a1", Outcome = "pending" };
+            }
+            await http.Response.WriteAsJsonAsync(ResponseEnvelope<GrantTicket>.Ok(ticket), PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken: http.RequestAborted);
+        });
+    }
+
+    public static async Task<OlderPilot> StartAsync(string name)
+    {
+        var older = new OlderPilot(name);
+        await older._app.StartAsync(TestContext.Current.CancellationToken);
+        return older;
+    }
+
+    /// <summary>The <c>host:port</c> it listens on.</summary>
+    public string Endpoint => new Uri(_app.Urls.First()).Authority;
+
+    /// <summary>What it was asked for control with.</summary>
+    public ConcurrentQueue<GrantRequest> Asked { get; } = new();
+
+    public async ValueTask DisposeAsync()
+    {
+        await _app.StopAsync(CancellationToken.None);
+        await _app.DisposeAsync();
+    }
+}
+
+/// <summary>A machine on the way between two others: it hands on what each says, unchanged, and keeps all of it.</summary>
+internal sealed class RecordingRelay : IAsyncDisposable
+{
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly CancellationTokenSource _stop = new();
+    private readonly MemoryStream _passed = new();
+    private readonly Task _running;
+
+    public RecordingRelay(int to)
+    {
+        _listener.Start();
+        Endpoint = _listener.LocalEndpoint.ToString() ?? "";
+        _running = RunAsync(to);
+    }
+
+    public string Endpoint { get; }
+
+    /// <summary>Everything that passed so far, in both directions, a byte a character.</summary>
+    public string Passed
+    {
+        get
+        {
+            lock (_passed)
+            {
+                return System.Text.Encoding.Latin1.GetString(_passed.GetBuffer(), 0, (int)_passed.Length);
+            }
+        }
+    }
+
+    private async Task RunAsync(int to)
+    {
+        var connections = new List<Task>();
+        try
+        {
+            while (true)
+            {
+                connections.Add(RelayAsync(await _listener.AcceptTcpClientAsync(_stop.Token), to));
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
+        {
+            await Task.WhenAll(connections);
+        }
+    }
+
+    private async Task RelayAsync(TcpClient from, int to)
+    {
+        using var asker = from;
+        using var node = new TcpClient();
+        try
+        {
+            await node.ConnectAsync(IPAddress.Loopback, to, _stop.Token);
+            await Task.WhenAny(CopyAsync(asker.GetStream(), node.GetStream()), CopyAsync(node.GetStream(), asker.GetStream()));
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or SocketException or IOException)
+        {
+        }
+    }
+
+    private async Task CopyAsync(NetworkStream from, NetworkStream to)
+    {
+        var buffer = new byte[64 * 1024];
+        try
+        {
+            while (await from.ReadAsync(buffer, _stop.Token) is > 0 and var count)
+            {
+                lock (_passed)
+                {
+                    _passed.Write(buffer, 0, count);
+                }
+                await to.WriteAsync(buffer.AsMemory(0, count), _stop.Token);
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException)
+        {
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync();
+        _listener.Stop();
+        await _running;
+        _stop.Dispose();
+        _passed.Dispose();
+    }
+}

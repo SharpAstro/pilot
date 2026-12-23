@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net.Sockets;
 using Pilot.Commands;
+using Pilot.Contracts;
 using Shouldly;
 using Xunit;
 
@@ -94,6 +95,9 @@ public sealed class NodeWaitTests : IDisposable
         NodeWait.IsRefused(new SocketException((int)SocketError.ConnectionReset)).ShouldBeFalse();
         NodeWait.IsRefused(new HttpRequestException("reset", new IOException("reset", new SocketException((int)SocketError.ConnectionReset)))).ShouldBeFalse();
         NodeWait.IsRefused(new InvalidOperationException("other")).ShouldBeFalse();
+
+        // A machine that is not the paired one answers, and a connection a second later is told the same.
+        NodeWait.IsRefused(new HttpRequestException(HttpRequestError.ConnectionError, "connect", new SealedRefusedException("SE1 answered without encryption"))).ShouldBeFalse();
     }
 
     [Fact]

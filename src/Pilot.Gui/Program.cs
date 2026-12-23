@@ -61,6 +61,8 @@ var socketPath = NodeSocket.Resolve(options.NodeSocket);
 var nodeTarget = options.Node ?? (Environment.GetEnvironmentVariable(Pilot.Commands.NodeTargets.EnvironmentVariable) is { Length: > 0 } fromEnv ? fromEnv : null);
 // A name (DE1) is found on the LAN as the CLI finds it; one no node announces is refused, not taken for this machine.
 string? remoteEndpoint = null;
+// The same node as it is connected to: with a paired one's name (SE1@host:port), which the address alone would lose.
+string? remoteTarget = null;
 if (nodeTarget is not null)
 {
     var (resolved, _, unknown) = await Pilot.Commands.NodeTargets.ResolveAsync(nodeTarget, CancellationToken.None);
@@ -69,11 +71,13 @@ if (nodeTarget is not null)
         LogLine($"pilot-gui: {unknown}");
         return 2;
     }
-    remoteEndpoint = resolved is not null && NodeClient.IsEndpoint(resolved, out var endpoint) ? endpoint : null;
+    (remoteEndpoint, remoteTarget) = resolved is not null && NodeClient.IsEndpoint(resolved, out var endpoint)
+        ? (endpoint, await Pilot.Commands.NodeTargets.NamedAsync(resolved, CancellationToken.None))
+        : (null, null);
 }
 // No remote is this machine's socket: PILOT_NODE is folded into nodeTarget already, so it is not read again.
-NodeClient NewClient() => Pilot.Commands.NodeTargets.Connect(remoteEndpoint, options.NodeSocket, here: remoteEndpoint is null);
-string[] NodeArgs() => remoteEndpoint is { } remote ? ["--node", remote] : ["--node-socket", socketPath];
+NodeClient NewClient() => Pilot.Commands.NodeTargets.Connect(remoteTarget, options.NodeSocket, here: remoteTarget is null);
+string[] NodeArgs() => remoteTarget is { } remote ? ["--node", remote] : ["--node-socket", socketPath];
 var nodeWhere = remoteEndpoint ?? socketPath;
 // A socket the user named is only connected to; the default one gets a node started on it when none runs.
 var namedSocket = options.NodeSocket is not null || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(NodeSocket.EnvironmentVariable));
@@ -122,7 +126,7 @@ async Task<FlightsScreen> WithPeersAsync(FlightsScreen here, SessionsScreen show
             {
                 throw new InvalidDataException($"--peer {spec}: {unknown ?? "not a node on the LAN"}");
             }
-            using var client = Pilot.Commands.NodeTargets.Connect(peerEndpoint, null);
+            using var client = await Pilot.Commands.NodeTargets.ConnectAsync(resolved, null, CancellationToken.None);
             name = (await client.GetNodeAsync(CancellationToken.None)).MachinePrefix is { Length: > 0 } prefix ? prefix : peerEndpoint;
             await using var events = await client.OpenEventsAsync(since: null, stream: null, CancellationToken.None);
             if (await events.ReadAsync(CancellationToken.None) is not SnapshotEvent snap)
@@ -1138,16 +1142,17 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Jobs.CanSteer = CanSteer;
     chrome.Flights.CanSteer = CanSteer;
     chrome.Cards.CanSteer = CanSteer;
-    // Asks a node for a grant: the answer is null once it is given, and what it said when it was not.
+    // Pairs this machine with a node, as pilot connect does: the answer is null once the two are paired, and what was said when they were not.
     Task<string?> Connect(string where, string machine) => Tracked(async () =>
     {
-        chrome.Fleet.Said = $"asking {machine} ({where}) for a grant: allow it on that machine";
+        chrome.Fleet.Said = FleetCommands.Pairing(machine, where);
         view.SayStatus = chrome.Fleet.Said;
         chrome.Flights.Lan?.Asking(where, DateTimeOffset.UtcNow);
         Redraw();
         var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", NodeArgs(), GuiSay.Who, cts.Token);
-        // The token just saved is read now, so the rows steer at once rather than at the next 5 s look.
+        // What was just saved is read now, so the rows steer, and the node is watched encrypted, at once rather than at the next 5 s look.
         clients.Refresh();
+        builder?.LookAgain();
         chrome.Flights.Lan?.Answered(where);
         chrome.Fleet.Said = said.ReplaceLineEndings(" ").Trim();
         view.SayStatus = chrome.Fleet.Said;
@@ -1374,6 +1379,7 @@ if (feed is not null)
             // The ssh-nodes.json entries are read with the grants, here off the render thread.
             var sshNodes = Pilot.Commands.NodeTargets.SshFile.Read();
             fleetWatch.KnowSsh(sshNodes);
+            fleetWatch.KnowHeld(held);
             fleetWatch.Know(HeldView.Known(held.Entries, chrome.Flights.Lan?.Nodes ?? [], sshNodes));
         },
         () => Volatile.Read(ref lightShown), Ask, Say, chrome.Page, cts.Token);

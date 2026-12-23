@@ -68,6 +68,8 @@ internal static class Program
 
         var nodeTarget = options.Node ?? (Environment.GetEnvironmentVariable(NodeTargets.EnvironmentVariable) is { Length: > 0 } fromEnv ? fromEnv : null);
         string? remote = null;
+        // The same node as it is connected to: with a paired one's name (SE1@host:port), which the address alone would lose.
+        string? remoteTarget = null;
         if (nodeTarget is not null)
         {
             var (resolved, _, unknown) = NodeTargets.ResolveAsync(nodeTarget, CancellationToken.None).GetAwaiter().GetResult();
@@ -76,11 +78,13 @@ internal static class Program
                 Say($"pilot-buddy: {unknown}");
                 return 2;
             }
-            remote = resolved is not null && NodeClient.IsEndpoint(resolved, out var endpoint) ? endpoint : null;
+            (remote, remoteTarget) = resolved is not null && NodeClient.IsEndpoint(resolved, out var endpoint)
+                ? (endpoint, NodeTargets.NamedAsync(resolved, CancellationToken.None).GetAwaiter().GetResult())
+                : (null, null);
         }
 
         Say($"pilot-buddy: start, args [{string.Join(' ', args)}], node {remote ?? NodeSocket.Resolve(options.NodeSocket)}");
-        using var client = NodeTargets.Connect(remote, options.NodeSocket, here: remote is null);
+        using var client = NodeTargets.Connect(remoteTarget, options.NodeSocket, here: remoteTarget is null);
         using var host = new BuddyHost(options, Say, client, new InstanceGateHandOff(remote), otherNode: remote is not null);
         using var stop = new CancellationTokenSource();
         // The watchtower's end of the pipe: calls from `pilot-buddy mcp` reach the model under the gate the window draws under.

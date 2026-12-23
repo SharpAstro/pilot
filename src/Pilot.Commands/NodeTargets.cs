@@ -5,8 +5,8 @@ namespace Pilot.Commands;
 
 /// <summary>
 /// Which node a command goes to, and with what: this machine's over its socket, or one on the LAN by <c>host:port</c>
-/// (<c>--node</c>, else <c>PILOT_NODE</c>) with the grant token <c>pilot connect</c> saved for it. Tokens are kept per
-/// node in this user's own data folder, beside the node's, and nowhere else.
+/// (<c>--node</c>, else <c>PILOT_NODE</c>) with what <c>pilot connect</c> saved for it: the pairing of the two machines, which
+/// makes every connection an encrypted one, or a grant's token. They are kept per node in this user's own data folder, beside the node's, and nowhere else.
 /// </summary>
 public static class NodeTargets
 {
@@ -19,9 +19,7 @@ public static class NodeTargets
     public delegate Task<IReadOnlyList<LanPeer>> PeerDiscovery(TimeSpan listen, CancellationToken cancellationToken, Func<IReadOnlyList<LanPeer>, bool>? enough);
 
     /// <summary>Where this user's tokens for nodes on the LAN live: <c>&lt;data&gt;/client-grants.json</c>, or <c>PILOT_CLIENT_GRANTS</c> (a test's own).</summary>
-    public static string TokenFile => Environment.GetEnvironmentVariable("PILOT_CLIENT_GRANTS") is { Length: > 0 } file
-        ? file
-        : Path.Combine(NodeSocket.DefaultDataFolder, "client-grants.json");
+    public static string TokenFile => HeldGrantFile.OfUser;
 
     /// <summary>The nodes added over SSH (<c>ssh-nodes.json</c> in this user's data folder, or <c>PILOT_SSH_NODES</c>, a test's own).</summary>
     public static SshNodeFile SshFile => SshNodeFile.In(NodeSocket.DefaultDataFolder);
@@ -62,10 +60,11 @@ public static class NodeTargets
         }
         var target = node ?? (Environment.GetEnvironmentVariable(EnvironmentVariable) is { Length: > 0 } fromEnv ? fromEnv : null);
         // A name is resolved first (ResolveAsync); one that reaches here unresolved is this machine's.
-        if (target is not null && NodeClient.IsEndpoint(target, out var endpoint))
+        if (target is not null && NodeClient.IsEndpoint(target, out var endpoint, out var name))
         {
-            var held = Held(tokenFile).Entries.FirstOrDefault(e => e.Name is not null && string.Equals(e.Address, endpoint, StringComparison.OrdinalIgnoreCase));
-            return NodeClient.Remote(endpoint, held?.Token ?? TokenFor(endpoint, tokenFile), held?.Name);
+            var held = Held(tokenFile);
+            var at = held.At(endpoint, name);
+            return held.Connect(endpoint, new HeldLookup(at?.Name, at?.Token));
         }
         return new NodeClient(NodeSocket.Resolve(socket));
     }
@@ -75,7 +74,8 @@ public static class NodeTargets
     /// node's name (<c>DE1</c>, or the whole announced <c>DE1 DESKTOP-…</c>) or its host's (<c>DESKTOP-…</c>) looked up among
     /// the nodes announcing themselves on the LAN; <c>Here</c> when that node is this machine's, which is then its socket. A
     /// name no node announces is refused with the names heard, never taken for this machine: <c>--node DE1</c> once went to
-    /// SE1's node without a word, and a flight meant for DE1 was checked on SE1's disk.
+    /// SE1's node without a word, and a flight meant for DE1 was checked on SE1's disk. A node given by name is answered as <c>SE1@host:port</c>
+    /// (<see cref="AsNamed"/>), so its pairing is used wherever it was found.
     /// </summary>
     public static async Task<(string? Node, bool Here, string? Why)> ResolveAsync(string? node, CancellationToken cancellationToken,
         TimeSpan? listen = null, TimeProvider? time = null, PeerDiscovery? discover = null, SshNodeFile? ssh = null)
@@ -95,28 +95,55 @@ public static class NodeTargets
         // A node added over SSH is at its forward on this machine's loopback: no LAN listen.
         if ((ssh ?? SshFile).Read().FirstOrDefault(e => string.Equals(e.Name, target, StringComparison.OrdinalIgnoreCase)) is { } forwarded)
         {
-            return (forwarded.Local, false, null);
+            return Found((forwarded.Local, false, null), forwarded.Name);
         }
-        // A name this user holds a grant under finds that grant: the node is reached at the address it announces now (its beacon's
-        // machine property), else at the hint it last answered at.
-        if (Held().ByName(target) is { } held)
+        // A name this user holds a grant under, or a paired node's host name, finds that grant: the node is reached at the address it announces
+        // now (its beacon's machine property), else at the hint it last answered at.
+        var grant = Held().ByName(target) ?? Held().ByHost(target);
+        if (grant is { } held)
         {
             var announced = await discover(window, cancellationToken,
                 peers => peers.Any(p => string.Equals(p.Properties.GetValueOrDefault("machine"), held.Name, StringComparison.OrdinalIgnoreCase)));
             var now = Match(announced, held.Name ?? throw new InvalidOperationException($"the grant found by the name {target} has no name"), Environment.MachineName, window);
             if (now.Why is null)
             {
-                return now;
+                return Found(now, held.Name);
             }
             if (held.Address.Length > 0)
             {
-                return (held.Address, false, null);
+                return Found((held.Address, false, null), held.Name);
             }
         }
         // Listened to until the node named is heard, not the whole window: a name costs a beacon's round, not 3 s a command.
         var heard = await discover(window, cancellationToken,
             peers => Match(peers, target, Environment.MachineName, window).Why is null);
-        return Match(heard, target, Environment.MachineName, window);
+        // A name nothing is held under, a host's say: the node's own name is what its beacon says, which only ever makes the connection stricter.
+        return Found(Match(heard, target, Environment.MachineName, window), grant?.Name ?? AnnouncedName(Heard(heard, target)));
+    }
+
+    private static (string? Node, bool Here, string? Why) Found((string? Node, bool Here, string? Why) found, string? name) =>
+        found.Node is { } node ? (AsNamed(node, name), found.Here, found.Why) : found;
+
+    /// <summary>
+    /// The target for the node called <paramref name="name"/> at <paramref name="endpoint"/>: <c>SE1@host:port</c>, whether or not the two are paired now, since what
+    /// is resolved is kept (the MCP server's, for as long as it runs) and they may pair meanwhile. Each connection looks for that name's pairing
+    /// (<see cref="HeldGrants.At"/>). The address as given when no name is known, or the name is not a plain one (<see cref="IsPlainName"/>).
+    /// </summary>
+    internal static string AsNamed(string endpoint, string? name) =>
+        name is not null && IsPlainName(name) && NodeClient.IsEndpoint(endpoint, out var address) ? NodeClient.Named(name, address) : endpoint;
+
+    /// <summary>The node's name as <paramref name="peer"/>'s beacon says it, or null. Anybody can announce anything, so only a plain name is taken.</summary>
+    internal static string? AnnouncedName(LanPeer? peer) =>
+        peer?.Properties.GetValueOrDefault("machine") is { } machine && IsPlainName(machine) ? machine : null;
+
+    // Whoever answers or announces may say any name. With a separator in it the whole name@host:port would read as a socket path, and this machine's
+    // own node would be the one commanded.
+    private static bool IsPlainName(string name) => name.Length > 0 && name.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.');
+
+    private static LanPeer? Heard(IReadOnlyList<LanPeer> peers, string target)
+    {
+        static bool Same(string? a, string b) => a is not null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        return peers.FirstOrDefault(p => Same(p.Properties.GetValueOrDefault("machine"), target) || Same(p.DisplayName, target) || Same(p.MachineName, target));
     }
 
     /// <summary>
@@ -126,36 +153,49 @@ public static class NodeTargets
     /// </summary>
     internal static (string? Node, bool Here, string? Why) Match(IReadOnlyList<LanPeer> peers, string target, string thisHost, TimeSpan? listened = null)
     {
-        static bool Same(string? a, string b) => a is not null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-        var match = peers.FirstOrDefault(p => Same(p.Properties.GetValueOrDefault("machine"), target) || Same(p.DisplayName, target) || Same(p.MachineName, target));
+        var match = Heard(peers, target);
         if (match is null)
         {
             var heard = peers.Count > 0 ? $" (heard: {string.Join(", ", peers.Select(p => p.DisplayName))})" : "";
             return (null, false, $"no node named {target} announced itself on the LAN within {(listened ?? DefaultListen).TotalSeconds:0.##} s{heard}; it may not be announcing (pilot-node --lan): give it as host:port");
         }
-        return Same(match.MachineName, thisHost) ? (null, true, null) : (match.EndPoint.ToString(), false, null);
+        return string.Equals(match.MachineName, thisHost, StringComparison.OrdinalIgnoreCase) ? (null, true, null) : (match.EndPoint.ToString(), false, null);
     }
 
     /// <summary>
     /// <see cref="Connect"/> for a command that may wait: a node at <c>host:port</c> is reached with the grant held under its machine name,
-    /// found by the address's hint or by asking the node its name (<see cref="HeldGrants.FindAsync"/>), so a node that changed network keeps its grant.
+    /// found by the address's hint or by asking the node its name (<see cref="HeldGrants.FindAsync(string, CancellationToken)"/>), so a node that changed network keeps its grant.
     /// A refusal of that grant says <c>&lt;name&gt; refused the held grant: Connect again</c>.
     /// </summary>
     public static async Task<NodeClient> ConnectAsync(string? node, string? socket, CancellationToken cancellationToken, string? tokenFile = null, bool here = false)
     {
         var target = node ?? (Environment.GetEnvironmentVariable(EnvironmentVariable) is { Length: > 0 } fromEnv ? fromEnv : null);
-        if (here || target is null || !NodeClient.IsEndpoint(target, out var endpoint))
+        if (here || target is null || !NodeClient.IsEndpoint(target, out var endpoint, out var name))
         {
             return Connect(node, socket, tokenFile, here);
         }
-        var found = await Held(tokenFile).FindAsync(endpoint, cancellationToken);
-        return NodeClient.Remote(endpoint, found.Token, found.Name);
+        var held = Held(tokenFile);
+        return held.Connect(endpoint, await held.FindAsync(endpoint, name, cancellationToken));
+    }
+
+    /// <summary>
+    /// A window's <paramref name="target"/> as it connects for as long as it runs: a <c>host:port</c> given without a name is asked its name, as
+    /// <see cref="ConnectAsync"/> asks, so a paired node at an address that is not its hint is reached encrypted (<c>SE1@host:port</c>). As given when nothing
+    /// answers there.
+    /// </summary>
+    public static async Task<string> NamedAsync(string target, CancellationToken cancellationToken, string? tokenFile = null)
+    {
+        if (!NodeClient.IsEndpoint(target, out var endpoint, out var name) || name is not null)
+        {
+            return target;
+        }
+        return AsNamed(target, (await Held(tokenFile).FindAsync(endpoint, cancellationToken)).Name);
     }
 
     /// <summary>This user's held grants: by machine name, with the last address as a hint, over <paramref name="tokenFile"/> or <see cref="TokenFile"/>.</summary>
     public static HeldGrants Held(string? tokenFile = null) => new(tokenFile ?? TokenFile);
 
-    /// <summary>The token held for <paramref name="endpoint"/> by its hint, or null; no request is made (<see cref="HeldGrants.FindAsync"/> asks the node).</summary>
+    /// <summary>The token held for <paramref name="endpoint"/> by its hint, or null; no request is made (<see cref="HeldGrants.FindAsync(string, CancellationToken)"/> asks the node).</summary>
     public static string? TokenFor(string endpoint, string? tokenFile = null) => Held(tokenFile).TokenFor(endpoint);
 
     /// <summary>The nodes on the LAN this user holds a grant for, by the <c>host:port</c> each last answered at: the fleet beyond this machine.</summary>
@@ -182,16 +222,20 @@ public static class NodeTargets
             : "watchtower: not reached (the node did not answer)";
     }
 
-    /// <summary>What the node at <paramref name="endpoint"/> says it is (<c>GET /api/v1/node</c>, no grant needed), asked with <paramref name="timeout"/>; null when it does not answer.</summary>
+    /// <summary>
+    /// What the node at <paramref name="endpoint"/> says it is (<c>GET /api/v1/node</c>, no grant needed), asked with <paramref name="timeout"/>; null when it does not answer.
+    /// A paired one is asked encrypted; to any other no token is sent, as it needs none for this.
+    /// </summary>
     public static async Task<NodeInfo?> InfoAsync(string endpoint, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        if (!NodeClient.IsEndpoint(endpoint, out var target))
+        if (!NodeClient.IsEndpoint(endpoint, out var target, out var name))
         {
             return null;
         }
         try
         {
-            using var remote = NodeClient.Remote(target);
+            var held = Held();
+            using var remote = held.At(target, name) is { Paired: true } paired ? held.Connect(target, new HeldLookup(paired.Name, paired.Token)) : NodeClient.Remote(target);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(timeout);
             return await remote.GetNodeAsync(limit.Token);

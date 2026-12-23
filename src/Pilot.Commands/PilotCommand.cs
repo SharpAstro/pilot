@@ -21,10 +21,11 @@ public static partial class PilotCommand
     /// <param name="sessionId">The Claude session running the commands, where the caller knows; null reads <c>CLAUDE_CODE_SESSION_ID</c> from the environment.</param>
     /// <param name="requestId">The id the node dedupes the command by (<see cref="CommandRequest.RequestId"/>), to retry one that timed out; null for the CLI reads <c>PILOT_REQUEST_ID</c>, else each command gets a fresh one.</param>
     /// <param name="commandTimeout">How long a command waits for the node's answer before it says so and exits 4; null is <see cref="DefaultCommandTimeout"/>.</param>
+    /// <param name="prompt">Where a person's answer to a question the command asks is read, for a host that runs in their terminal; null when nobody is there to answer.</param>
     /// <param name="nodeWait">How long a command waits for a node that refuses the connect (it is restarting) before it fails with exit 3; null is <see cref="NodeWait.DefaultBudget"/>, longer while the node's run record shows a restart. Zero does not wait.</param>
-    public static Task<int> RunAsync(string[] args, string cwd, TextWriter output, TextWriter error, CancellationToken cancellationToken, string who = "cli", bool console = false, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, TimeSpan? nodeWait = null, bool terminalLinks = false, DesignPeerSource? designPeers = null) =>
+    public static Task<int> RunAsync(string[] args, string cwd, TextWriter output, TextWriter error, CancellationToken cancellationToken, string who = "cli", bool console = false, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, TimeSpan? nodeWait = null, bool terminalLinks = false, DesignPeerSource? designPeers = null, TextReader? prompt = null) =>
         InvokeCoreAsync(args, cwd, output, error, who, bySession: who == "cli", console, cancellationToken, agent, sessionId, rich,
-            requestId ?? (who == "cli" && Environment.GetEnvironmentVariable(RequestIdVariable) is { Length: > 0 } given ? given : null), commandTimeout, nodeWait: nodeWait, terminalLinks: terminalLinks, designPeers: designPeers);
+            requestId ?? (who == "cli" && Environment.GetEnvironmentVariable(RequestIdVariable) is { Length: > 0 } given ? given : null), commandTimeout, nodeWait: nodeWait, terminalLinks: terminalLinks, designPeers: designPeers, prompt: prompt);
 
     /// <summary>The environment variable a caller retrying a command sets to the id of the attempt that timed out.</summary>
     public const string RequestIdVariable = "PILOT_REQUEST_ID";
@@ -67,9 +68,9 @@ public static partial class PilotCommand
         InvokeCoreAsync(args, cwd, output, error, who, bySession, console, cancellationToken, agent, sessionId, rich, requestId, commandTimeout, pictures, nodeWait, nodeClock, waiting);
 
     // InvokeAsync with the host's terminalLinks too, which the MCP server's ToolInvoker (a fixed delegate shape) does not carry.
-    internal static async Task<int> InvokeCoreAsync(string[] args, string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool console, CancellationToken cancellationToken, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null, NodeWaitSink? waiting = null, bool terminalLinks = false, DesignPeerSource? designPeers = null)
+    internal static async Task<int> InvokeCoreAsync(string[] args, string cwd, TextWriter output, TextWriter error, string who, bool bySession, bool console, CancellationToken cancellationToken, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null, NodeWaitSink? waiting = null, bool terminalLinks = false, DesignPeerSource? designPeers = null, TextReader? prompt = null)
     {
-        var root = Build(cwd, output, error, who, bySession, console, agent, sessionId, rich, requestId, commandTimeout, pictures, nodeWait, nodeClock, waiting, terminalLinks, designPeers);
+        var root = Build(cwd, output, error, who, bySession, console, agent, sessionId, rich, requestId, commandTimeout, pictures, nodeWait, nodeClock, waiting, terminalLinks, designPeers, prompt);
         var parsed = root.Parse(args);
         if (args.Length == 0)
         {
@@ -90,9 +91,9 @@ public static partial class PilotCommand
     }
 
     /// <summary>The command tree; actions write to <paramref name="output"/> and <paramref name="error"/>, and resolve folders against <paramref name="cwd"/>.</summary>
-    internal static RootCommand Build(string cwd, TextWriter output, TextWriter error, string who = "cli", bool bySession = true, bool console = false, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null, NodeWaitSink? waiting = null, bool terminalLinks = false, DesignPeerSource? designPeers = null)
+    internal static RootCommand Build(string cwd, TextWriter output, TextWriter error, string who = "cli", bool bySession = true, bool console = false, bool? agent = null, string? sessionId = null, RichOutput? rich = null, string? requestId = null, TimeSpan? commandTimeout = null, PictureSink? pictures = null, TimeSpan? nodeWait = null, TimeProvider? nodeClock = null, NodeWaitSink? waiting = null, bool terminalLinks = false, DesignPeerSource? designPeers = null, TextReader? prompt = null)
     {
-        var tree = new BuildContext(cwd, output, error, who, bySession, agent, sessionId, rich, requestId, commandTimeout, pictures, nodeWait, nodeClock, waiting, terminalLinks, designPeers);
+        var tree = new BuildContext(cwd, output, error, who, bySession, agent, sessionId, rich, requestId, commandTimeout, pictures, nodeWait, nodeClock, waiting, terminalLinks, designPeers, prompt);
 
         var (status, attachments, sessions) = tree.StatusCommands();
         var (summarise, reviewCost, summary) = tree.SummaryCommands();

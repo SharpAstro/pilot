@@ -40,6 +40,9 @@ public sealed class PeerPullRequests(Func<IFleet?> fleet, TimeProvider time, Fun
         public DateTimeOffset? DownSince;
 
         public CancellationTokenSource? Stop;
+
+        // What was held for the peer when its stream was opened (IFleetPeer.HeldAs).
+        public string? HeldAs;
     }
 
     private readonly object _gate = new();
@@ -142,11 +145,17 @@ public sealed class PeerPullRequests(Func<IFleet?> fleet, TimeProvider time, Fun
                     }
                     continue;
                 }
-                if (_peers.ContainsKey(peer.Name))
+                if (_peers.TryGetValue(peer.Name, out var followed))
                 {
-                    continue;
+                    if (followed.HeldAs == peer.HeldAs)
+                    {
+                        continue;
+                    }
+                    // Connected or paired anew: the stream that is open was opened the old way, so it goes, and one is opened on the peer as it is now.
+                    StopQuietly(followed.Stop);
+                    stopped = true;
                 }
-                var kept = new Kept { Stop = CancellationTokenSource.CreateLinkedTokenSource(stopping) };
+                var kept = new Kept { Stop = CancellationTokenSource.CreateLinkedTokenSource(stopping), HeldAs = peer.HeldAs };
                 _peers[peer.Name] = kept;
                 var token = kept.Stop.Token;
                 var stop = kept.Stop;
@@ -175,7 +184,7 @@ public sealed class PeerPullRequests(Func<IFleet?> fleet, TimeProvider time, Fun
         }
         if (stopped)
         {
-            // An away peer's row went with its stream.
+            // An away or newly held peer's row went with its stream.
             Changed?.Invoke();
         }
     }

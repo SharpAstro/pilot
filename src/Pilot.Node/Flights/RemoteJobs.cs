@@ -33,9 +33,12 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
     /// <summary>The longest wait between two tries of a peer that stays away.</summary>
     public TimeSpan MaxBackoff { get; init; } = TimeSpan.FromMinutes(10);
 
-    private sealed class Run(CancellationTokenSource stop)
+    private sealed class Run(CancellationTokenSource stop, string? heldAs)
     {
         public CancellationTokenSource Stop { get; } = stop;
+
+        // What was held for the peer when its stream was opened (IFleetPeer.HeldAs).
+        public string? HeldAs { get; } = heldAs;
     }
 
     private readonly object _gate = new();
@@ -192,6 +195,13 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
                     _down.Add(name);
                     continue;
                 }
+                // Connected or paired anew: the stream that is open was opened the old way, so it goes, and one is opened on the peer as it is now.
+                if (_runs.TryGetValue(name, out var run) && run.HeldAs != peer.HeldAs)
+                {
+                    StopQuietly(run.Stop);
+                    _runs.Remove(name);
+                    _up.Remove(name);
+                }
                 if (!_runs.ContainsKey(name))
                 {
                     Start(peer, stopping);
@@ -208,7 +218,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
     private void Start(IFleetPeer peer, CancellationToken stopping)
     {
         var stop = CancellationTokenSource.CreateLinkedTokenSource(stopping);
-        var run = new Run(stop);
+        var run = new Run(stop, peer.HeldAs);
         _runs[peer.Name] = run;
         Task? task = null;
         task = Task.Run(async () =>

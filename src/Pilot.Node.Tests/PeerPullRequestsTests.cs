@@ -43,6 +43,8 @@ public sealed class PeerPullRequestsTests : IDisposable
 
         public bool HasGrant => true;
 
+        public string? HeldAs { get; set; } = "a-token";
+
         public void Push(PullRequestsRow row) => _stream.Writer.TryWrite(row);
 
         public void Drop()
@@ -156,6 +158,28 @@ public sealed class PeerPullRequestsTests : IDisposable
         using var live = new CancellationTokenSource();
         PeerPullRequests.StopQuietly(live);
         live.IsCancellationRequested.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task APeerConnectedOrPairedAnewGetsItsStreamOpenedAgain()
+    {
+        var peer = new StreamPeer();
+        using var cache = Cache(peer);
+        await cache.StartAsync(Ct);
+        peer.Push(RowOf(Noon, 7));
+        await Until(cache, () => cache.RowOf("B1") is not null);
+
+        cache.Follow(Ct);
+        peer.Opened.ShouldBe(1, "nothing held for it has changed");
+
+        peer.HeldAs = "a-pairing";
+        cache.Follow(Ct);
+
+        await peer.Closed.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        peer.Push(RowOf(Noon.AddSeconds(30), 7, 8));
+        await Until(cache, () => cache.RowOf("B1")?.PullRequests.Length == 2);
+        peer.Opened.ShouldBe(2);
+        await cache.StopAsync(Ct);
     }
 
     [Fact]

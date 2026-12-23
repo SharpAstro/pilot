@@ -384,6 +384,32 @@ public sealed class SettingsPageTests
         }
     }
 
+    /// <summary>A pairing encrypts and a token does not, and what goes over SSH is SSH's to encrypt: the page says it of whoever may command here and of the nodes held here.</summary>
+    [Fact]
+    public async Task EachGrantAndEachNodeHeldSaysWhetherItIsEncrypted()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 2000);
+        var chrome = Chrome(renderer);
+        static GrantInfo Given(string id, string label, bool? paired) => new() { Id = id, Label = label, GrantedAt = Live.At, Paired = paired };
+        chrome.Settings.Load = _ => Task.FromResult(Sample);
+        chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([Given("g1", "se2-gui", true), Given("g2", "le1-gui", false), Given("g3", "na1-gui", null)]);
+        chrome.Settings.LoadHeld = () => [new HeldGrant("SE1", "10.0.0.1:47731", PairedFleetTests.Pairing), new HeldGrant("SE2", "10.0.0.2:47731", "tok"), new HeldGrant("VM1", "127.0.0.1:50123", "tok")];
+        chrome.Show(PilotPage.Settings);
+        Draw(chrome);
+        await WaitAsync(() => chrome.Settings.Page is not null && chrome.Settings.Given.Length == 3 && chrome.Settings.Held.Length == 3);
+
+        var words = Joined(Look(chrome, renderer, DateTimeOffset.UtcNow).Texts);
+
+        foreach (var said in new[]
+        {
+            "may command this node, encrypted; Revoke", "may command this node with a token, unencrypted unless it comes over SSH; Revoke", "may command this node; Revoke",
+            "you may command it, encrypted Forget drops the pairing", "you may command it, unencrypted a token goes there in the clear", "you may command it Forget drops the token",
+        })
+        {
+            words.ShouldContain(said);
+        }
+    }
+
     [Fact]
     public async Task TheHeldListShowsEachNameWithItsLastAddressAndForgetDropsByName()
     {

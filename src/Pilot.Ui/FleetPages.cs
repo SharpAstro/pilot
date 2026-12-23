@@ -541,8 +541,12 @@ internal sealed record FleetPages(SessionsScreen Sessions, FlightsScreen Flights
 /// The client a row's command goes through: this window's own for its node's rows, and for another node's a client of
 /// its own, with the grant saved for it. A node without a grant is read (a transcript, a log) but never commanded.
 /// </summary>
-internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, Func<string, NodeClient>? remote = null, Func<string, string?>? tokenOf = null, Func<string, string?, bool>? grantedByName = null) : IDisposable
+internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, Func<string, NodeClient>? remote = null, Func<string, string?>? tokenOf = null, Func<string, string?, bool>? grantedByName = null,
+    Pilot.Commands.HeldGrants? store = null) : IDisposable
 {
+    // This user's, but for a test's own.
+    private readonly Pilot.Commands.HeldGrants _store = store ?? Pilot.Commands.NodeTargets.Held();
+
     // Swapped whole, never changed in place, as is _revoked: For runs on the render thread (a click, a transcript opened)
     // and on the pool at once, and nothing here makes either wait.
     private System.Collections.Immutable.ImmutableDictionary<string, (NodeClient Client, string? Token)> _remote = System.Collections.Immutable.ImmutableDictionary.Create<string, (NodeClient Client, string? Token)>(StringComparer.OrdinalIgnoreCase);
@@ -553,18 +557,18 @@ internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, 
 
     // The tokens held, as the token file last read: For runs on the render thread (a transcript or a log opened, a click),
     // and it read the file on every call. Read again by Refresh, off the render thread (pilot-gui's page builder, every 5 s).
-    private HeldView _held = ReadHeld();
+    private HeldView _held = ReadHeld(store ?? Pilot.Commands.NodeTargets.Held());
 
     // By the node's machine name when it is known, else by the address (an old entry, or a node that has not said its name yet).
     private string? TokenOf(string where, string? name) => _tokenOf is { } given ? given(where) : Volatile.Read(ref _held).TokenFor(where, name);
 
     private static string KeyOf(NodeMark node) => node.HeldName ?? node.Where;
 
-    private static HeldView ReadHeld()
+    private static HeldView ReadHeld(Pilot.Commands.HeldGrants store)
     {
         try
         {
-            return new HeldView(Pilot.Commands.NodeTargets.Held().Entries);
+            return new HeldView(store.Entries);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
@@ -602,9 +606,11 @@ internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, 
     {
         if (_tokenOf is null)
         {
-            Volatile.Write(ref _held, ReadHeld());
+            Volatile.Write(ref _held, ReadHeld(_store));
         }
-        System.Collections.Immutable.ImmutableInterlocked.Update(ref _revoked, revoked => revoked.RemoveRange(revoked.Where(r => TokenOf(r.Key, r.Key) != r.Value).Select(r => r.Key)));
+        // A key is the node's name, or its address while it has not said one (KeyOf).
+        System.Collections.Immutable.ImmutableInterlocked.Update(ref _revoked,
+            revoked => revoked.RemoveRange(revoked.Where(r => TokenOf(r.Key, NodeClient.IsEndpoint(r.Key, out _) ? null : r.Key) != r.Value).Select(r => r.Key)));
     }
 
     /// <summary>
@@ -633,7 +639,7 @@ internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, 
             {
                 return held.Client;
             }
-            var made = (Client: _connect is { } connect ? connect(node.Where) : NodeClient.Remote(node.Where, token), Token: token);
+            var made = (Client: _connect is { } connect ? connect(node.Where) : _store.Connect(node.Where, new Pilot.Commands.HeldLookup(node.HeldName, token)), Token: token);
             if (Interlocked.CompareExchange(ref _remote, remote.SetItem(node.Where, made), remote) == remote)
             {
                 if (had)
