@@ -10,8 +10,19 @@ namespace Pilot.Node.Sessions;
 /// <param name="Name">The name the job was started with (<c>claude -n</c>).</param>
 /// <param name="SessionId">The session the job last ran.</param>
 /// <param name="WorktreePath">The worktree Claude Code made for the job, if any: <c>claude rm</c> removes it too, when that is safe.</param>
+/// <remarks>
+/// Measured with claude 2.1.357 (pilot #2116): <c>claude rm</c> refuses a job while any other job in a state that is not ended
+/// (<see cref="Ended"/>) records the same worktreePath, the worktree gone or not, so <see cref="ClaudeJobSweep"/> stops such jobs before it
+/// removes any of them.
+/// </remarks>
 public sealed record ClaudeJobFolder(string Id, string State, string? Name, string? SessionId, string? WorktreePath, DateTimeOffset? CreatedAt, DateTimeOffset? UpdatedAt)
 {
+    /// <summary>
+    /// Whether <see cref="State"/> is an ended one (<c>stopped</c>, <c>done</c>, <c>failed</c>): such a job claims no worktree, and
+    /// <c>claude rm</c> takes it even with Claude's background service down.
+    /// </summary>
+    public bool Ended => State.ToLowerInvariant() is "stopped" or "done" or "failed";
+
     /// <summary>
     /// Whether the job's worktree is still on disk. <c>claude rm</c> deletes that worktree "when that is safe", and every pilot session in a
     /// plane records the plane as its worktreePath, so such a job is stopped and not removed: the node's own removal of the plane takes the
@@ -40,7 +51,13 @@ public sealed record ClaudeJobFolder(string Id, string State, string? Name, stri
 }
 
 /// <summary>What one <c>claude stop</c> or <c>claude rm</c> came to: reported back, never thrown past the sweep.</summary>
-public sealed record ClaudeJobCall(bool Ok, string Message);
+/// <param name="Ok">Whether claude did it.</param>
+/// <param name="Message">What it answered when it did not.</param>
+/// <param name="ServiceDown">
+/// The call did not work because Claude's background service is down, not because claude refused it: nothing changed, and the same call
+/// works once the service is up (pilot #2116).
+/// </param>
+public sealed record ClaudeJobCall(bool Ok, string Message, bool ServiceDown = false);
 
 /// <summary>The calls the node makes on Claude Code's background jobs, and a read of their folders: tests give it a fake.</summary>
 public interface IClaudeJobs
@@ -131,15 +148,26 @@ public sealed class ClaudeCliJobs(string jobsFolder) : IClaudeJobs
         try
         {
             var run = await ClaudeCli.RunAsync(args, stdin: null, cwd: null, Timeout, cancellationToken);
-            return run.ExitCode == 0
-                ? new ClaudeJobCall(true, "")
-                : new ClaudeJobCall(false, $"claude {args[0]} exited {run.ExitCode}: {Clip((run.Error.Length > 0 ? run.Error : run.Output).Trim())}");
+            if (run.ExitCode == 0)
+            {
+                return new ClaudeJobCall(true, "");
+            }
+            // Read whole: the words that tell a service that is down from a refusal can be past what Clip keeps.
+            var said = (run.Error.Length > 0 ? run.Error : run.Output).Trim();
+            return new ClaudeJobCall(false, $"claude {args[0]} exited {run.ExitCode}: {Clip(said)}", IsServiceDown(said));
         }
         catch (Exception ex) when (ex is TimeoutException or FileNotFoundException or InvalidOperationException or Win32Exception or IOException)
         {
             return new ClaudeJobCall(false, $"claude {args[0]}: {ex.Message}");
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="answer"/> is what <c>claude stop</c> and <c>claude rm</c> say while Claude's background service is down (it
+    /// exits a few seconds after its last client). The service may be up again by the next call; nothing here starts it.
+    /// </summary>
+    internal static bool IsServiceDown(string answer) =>
+        answer.ReplaceLineEndings(" ").Contains("background service may be restarting", StringComparison.OrdinalIgnoreCase);
 
     private static string Clip(string text)
     {
