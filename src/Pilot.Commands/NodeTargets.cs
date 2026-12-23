@@ -21,6 +21,9 @@ public static class NodeTargets
     /// <summary>Where what this user holds for other nodes lives: <c>&lt;data&gt;/client-grants.json</c>, or <c>PILOT_CLIENT_GRANTS</c> (a test's own).</summary>
     public static string TokenFile => HeldGrantFile.OfUser;
 
+    /// <summary>Who this machine's user is on another node when they do not say otherwise: <c>user@machine</c>, on its cards and before each command that comes from here.</summary>
+    public static string OwnLabel => $"{Environment.UserName}@{Environment.MachineName}".ToLowerInvariant();
+
     /// <summary>The nodes added over SSH (<c>ssh-nodes.json</c> in this user's data folder, or <c>PILOT_SSH_NODES</c>, a test's own).</summary>
     public static SshNodeFile SshFile => SshNodeFile.In(NodeSocket.DefaultDataFolder);
 
@@ -141,9 +144,11 @@ public static class NodeTargets
     internal static string? AnnouncedName(LanPeer? peer) =>
         peer?.Properties.GetValueOrDefault("machine") is { } machine && IsPlainName(machine) ? machine : null;
 
-    // Whoever answers or announces may say any name. With a separator in it the whole name@host:port would read as a socket path, and this machine's
-    // own node would be the one commanded.
-    private static bool IsPlainName(string name) => name.Length > 0 && name.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.');
+    /// <summary>
+    /// Whether <paramref name="name"/> is one a node can be asked for by. Whoever answers or announces may say any name. With a separator in it the whole
+    /// <c>name@host:port</c> would read as a socket path, and this machine's own node would be the one commanded.
+    /// </summary>
+    public static bool IsPlainName(string name) => name.Length > 0 && name.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.');
 
     private static LanPeer? Heard(IReadOnlyList<LanPeer> peers, string target)
     {
@@ -211,6 +216,46 @@ public static class NodeTargets
 
     /// <summary>Drops the grant held for <paramref name="endpoint"/> (or the name): that node is watched, not commanded, until connected again. False when none was held.</summary>
     public static bool Forget(string endpoint, string? tokenFile = null) => Held(tokenFile).Forget(endpoint);
+
+    /// <summary>
+    /// <see cref="Forget"/> as a person means it: a machine of the fleet is taken out of it, on every machine, by this one's node (<paramref name="own"/>), as the others would have it held here
+    /// again. Whether it is forgotten, and what to say of it.
+    /// </summary>
+    public static async Task<(bool Forgotten, string Said)> ForgetAsync(string endpoint, NodeClient own, string who, CancellationToken cancellationToken, string? tokenFile = null)
+    {
+        if (await FleetGrantAsync(endpoint, own, cancellationToken, tokenFile) is { } grant)
+        {
+            try
+            {
+                var taken = await own.SendAsync(new CommandRequest { Verb = Verbs.RevokeGrant, Target = Verbs.NodeTarget, Args = [grant.Id], Who = who }, cancellationToken);
+                return taken.Success ? (true, taken.Response?.Way ?? $"{endpoint} is out of the fleet") : (false, $"{endpoint} is still in the fleet: {taken.Error}");
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException)
+            {
+                return (false, $"{endpoint} may still be in the fleet, as this machine's node stopped answering: {ex.Message}");
+            }
+        }
+        Forget(endpoint, tokenFile);
+        return (true, $"forgot {endpoint}");
+    }
+
+    /// <summary>What this machine's node (<paramref name="own"/>) grants the machine held as <paramref name="endpoint"/> (its name, or its address), when that is one of the fleet; else null, and when no node answers here.</summary>
+    internal static async Task<GrantInfo?> FleetGrantAsync(string endpoint, NodeClient own, CancellationToken cancellationToken, string? tokenFile = null)
+    {
+        var held = Held(tokenFile);
+        if (!PairedNode.TryRead((held.ByName(endpoint) ?? held.At(endpoint))?.Token, out var peer))
+        {
+            return null;
+        }
+        try
+        {
+            return (await own.GrantsAsync(cancellationToken)).Response?.FirstOrDefault(g => g.Fleet is not null && g.Key == peer.ToString());
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// The watchtower line of the node at <paramref name="endpoint"/> (<c>GET /api/v1/node</c>, no grant needed), asked with

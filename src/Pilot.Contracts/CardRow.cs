@@ -311,6 +311,11 @@ public static class CardKinds
     public const string PairCode = "pair-code";
 
     /// <summary>
+    /// The fleet changed by another machine's word: a Handled line for each machine that may command this one now, or may no longer, saying where a person did that.
+    /// </summary>
+    public const string FleetChanged = "fleet-changed";
+
+    /// <summary>
     /// The card of a permission prompt or a question the stream watchtower waits on (PIL855). Its detail is the whole tool input, drawn
     /// whole: Allow from the card runs the whole call, so no line of it is cut.
     /// </summary>

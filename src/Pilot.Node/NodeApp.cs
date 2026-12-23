@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using LAN.Lib;
+using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Sessions;
@@ -184,10 +185,11 @@ public static partial class NodeApp
             || path.StartsWith(NodeWire.SessionsRoute + "/", StringComparison.Ordinal) && path.EndsWith("/transcript", StringComparison.Ordinal)
             || path.StartsWith(NodeWire.AttachmentsRoute + "/", StringComparison.Ordinal)
             || path.StartsWith(NodeWire.JobsRoute + "/", StringComparison.Ordinal) && (path.EndsWith("/log", StringComparison.Ordinal) || path.Contains("/artifacts/", StringComparison.Ordinal)));
-        // To ask is open, and so is the asker's half of a pairing, which comes to nothing without this node's person.
-        var asking = post && (path == NodeWire.GrantsRoute || path.StartsWith(NodeWire.GrantsRoute + "/", StringComparison.Ordinal) && path.EndsWith("/key", StringComparison.Ordinal));
+        // To ask is open, and so is the asker's half of a pairing, which comes to nothing without this node's person. So is the fleet's talk: it answers only a machine whose key it
+        // knows, and one that was taken out, which has no grant any more, is told so there.
+        var asking = post && (path is NodeWire.GrantsRoute or NodeWire.FleetRoute || path.StartsWith(NodeWire.GrantsRoute + "/", StringComparison.Ordinal) && path.EndsWith("/key", StringComparison.Ordinal));
         return watching || asking ? NodeRouteAccess.Open
-            : (post && path is NodeWire.CommandsRoute or NodeWire.AttachmentsRoute) || granted ? NodeRouteAccess.Command
+            : (post && path is NodeWire.CommandsRoute or NodeWire.AttachmentsRoute or NodeWire.PairBackRoute) || granted ? NodeRouteAccess.Command
             : NodeRouteAccess.ThisMachineOnly;
     }
 
@@ -253,6 +255,7 @@ public static partial class NodeApp
                 Tunnels = services.GetService<SshTunnels>()?.Rows(),
                 CanPair = options.Lan,
                 GivesTokens = options.Lan && lan.GivesTokens,
+                LanPort = options.Lan && !lan.GivesTokens ? options.LanPort : null,
             }),
             PilotJsonContext.Default.ResponseEnvelopeNodeInfo));
 
@@ -474,7 +477,7 @@ public static partial class NodeApp
             // on this list, so a person labels a peer from any machine under its grant.
             if (context.Items[NodeLan.GrantLabelKey] is string grant)
             {
-                if (command.Verb is Verbs.AnswerGrant or Verbs.RevokeGrant or Verbs.Set or Verbs.Setup or Verbs.SetupRepo && !MaintenanceSwitch(command))
+                if (command.Verb is Verbs.AnswerGrant or Verbs.GrantPaired or Verbs.RevokeGrant or Verbs.Set or Verbs.Setup or Verbs.SetupRepo && !MaintenanceSwitch(command))
                 {
                     return Refuse($"{command.Verb} is for this machine only");
                 }
@@ -544,15 +547,29 @@ public static partial class NodeApp
             {
                 return Results.Json(ResponseEnvelope<GrantTicket>.Fail("An ask needs a label of 1 to 60 characters"), PilotJsonContext.Default.ResponseEnvelopeGrantTicket, statusCode: 400);
             }
-            return Ticket(ask.Pair == true ? await lan.AskPairingAsync(ask.Label, context.RequestAborted) : lan.Ask(ask.Label));
+            return Ticket(ask.Pair == true ? await lan.AskPairingAsync(ask.Label, context.RequestAborted, ask.Node) : lan.Ask(ask.Label));
         });
         app.MapPost(NodeWire.GrantKeyPattern, async (string id, HttpContext context, NodeLan lan) =>
             Ticket(await ReadAsync(context, PilotJsonContext.Default.PairingKey) is { } shown ? lan.ShowKey(id, shown.Key) : ResponseEnvelope<GrantTicket>.Fail("The body is no key")));
         app.MapGet(NodeWire.GrantsRoute + "/{id}", async (string id, HttpContext context, NodeLan lan) =>
         {
-            // A machine just paired reads its ticket once more, encrypted, and hands back the token it had, which this ends.
-            await lan.VerifyAsync(context);
-            return Ticket(ResponseEnvelope<GrantTicket>.Ok(lan.Ticket(id)));
+            // A machine just paired reads its ticket once more, encrypted, and hands back the token it had, which this ends. It is told who commands it from here.
+            var paired = await lan.VerifyAsync(context) is { PeerKey: not null };
+            var ticket = lan.Ticket(id);
+            return Ticket(ResponseEnvelope<GrantTicket>.Ok(paired ? ticket with { As = NodeTargets.OwnLabel } : ticket));
+        });
+        app.MapPost(NodeWire.PairBackRoute, async (HttpContext context, NodeLan lan) =>
+        {
+            var kept = await ReadAsync(context, PilotJsonContext.Default.PairBack) is { } back
+                ? await lan.KeepWayBackAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress, back, context.RequestAborted)
+                : ResponseEnvelope<PairedBack>.Fail("The way back needs a node's name, its machine's and its port");
+            return Results.Json(kept, PilotJsonContext.Default.ResponseEnvelopePairedBack, statusCode: kept.Success ? StatusCodes.Status200OK : kept.StatusCode);
+        });
+        app.MapPost(NodeWire.FleetRoute, async (HttpContext context, NodeLan lan) =>
+        {
+            var word = await lan.AnswerFleetAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress is { } from && System.Net.IPAddress.IsLoopback(from),
+                () => ReadAsync(context, PilotJsonContext.Default.FleetWord), context.RequestAborted);
+            return Results.Json(word, PilotJsonContext.Default.ResponseEnvelopeFleetWord, statusCode: word.Success ? StatusCodes.Status200OK : word.StatusCode);
         });
         app.MapPost(NodeWire.CodesRoute, async (HttpContext context, NodeLan lan) =>
             Ticket(await ReadAsync(context, PilotJsonContext.Default.CodeQuestion) is { Name.Length: > 0, Code.Length: > 0 } question

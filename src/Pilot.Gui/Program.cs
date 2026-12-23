@@ -1154,7 +1154,7 @@ if (feed is not null && client is not null && clients is not null)
         clients.Refresh();
         builder?.LookAgain();
         chrome.Flights.Lan?.Answered(where);
-        chrome.Fleet.Said = said.ReplaceLineEndings(" ").Trim();
+        chrome.Fleet.Said = FleetCommands.Paired(said);
         view.SayStatus = chrome.Fleet.Said;
         Note($"pilot-gui: connect {where}: {chrome.Fleet.Said}");
         Redraw();
@@ -1166,21 +1166,24 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Flights.OnConnect = node => Connect(node.Where, node.Name);
     chrome.Cards.OnConnect = node => Connect(node.Where, node.Name);
     chrome.Designs.OnConnect = node => Connect(node.Where, node.Name);
-    // Forget, from the Settings page's held grant or an unreached Fleet row alike: the token is dropped and the fleet stops
-    // watching that endpoint (a node still heard on the LAN is known again at the next look). Its rows turn watch-only on
-    // the next draw: the steerable set is read again at once, not at the 5 s look.
-    Task<string?> ForgetAsync(string key, string? endpoint = null) => Tracked(() => Task.Run<string?>(() =>
+    // Forget, from the Settings page's held grant or an unreached Fleet row alike: what is held is dropped (a machine of the fleet is
+    // taken out of it, on every machine) and the fleet stops watching that endpoint (a node still heard on the LAN is known again at
+    // the next look). Its rows turn watch-only on the next draw: the steerable set is read again at once, not at the 5 s look.
+    Task<string?> ForgetAsync(string key, string? endpoint = null) => Tracked(() => Task.Run<string?>(async () =>
     {
-        // A file read, a write and a move: off the render thread. The entry goes by its machine name (an old one by its address).
+        // File reads, a write and a move: off the render thread. The entry goes by its machine name (an old one by its address).
         endpoint ??= Volatile.Read(ref held).Entries.FirstOrDefault(e => string.Equals(e.Name, key, StringComparison.OrdinalIgnoreCase))?.Address ?? key;
-        Pilot.Commands.NodeTargets.Forget(key);
-        fleetWatch.Forget(endpoint);
-        builder?.LookAgain();
-        chrome.Fleet.Said = $"forgot {key}";
-        view.SayStatus = chrome.Fleet.Said;
-        Note($"pilot-gui: forgot {key}");
+        var (forgotten, said) = await Pilot.Commands.NodeTargets.ForgetAsync(key, client, GuiSay.Who, cts.Token);
+        if (forgotten)
+        {
+            fleetWatch.Forget(endpoint);
+            builder?.LookAgain();
+        }
+        chrome.Fleet.Said = said;
+        view.SayStatus = said;
+        Note($"pilot-gui: forget {key}: {said}");
         Redraw();
-        return (string?)null;
+        return forgotten ? null : said;
     }), $"forget {key}");
     chrome.Fleet.OnForget = line => ForgetAsync(line.HeldName ?? line.Where, line.Where);
     // Maintenance on / off on a row's node: this window's, or a granted one, through the client its grant gives.
@@ -1255,7 +1258,7 @@ if (feed is not null && client is not null && clients is not null)
             ? given
             : throw new InvalidOperationException("the node did not send its grants");
         chrome.Settings.LoadHeld = () => Pilot.Commands.NodeTargets.Held().Entries;
-        chrome.Settings.Forget = key => _ = ForgetAsync(key);
+        chrome.Settings.Forget = async key => await ForgetAsync(key) ?? chrome.Fleet.Said ?? "";
         chrome.Settings.Changed = Redraw;
     }
     feed.Start();

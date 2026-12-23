@@ -114,6 +114,11 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
             var held = Of(entries) ?? Of(outOfUse);
             before = held is { Paired: false } ? held.Token : null;
             outOfUse.RemoveAll(e => e == held);
+            // A machine has one name. One that was given another has it from now on.
+            if (PairedNode.TryRead(pairing, out var peer))
+            {
+                entries.RemoveAll(e => IsOf(e, peer) && !Same(e.Name, name));
+            }
             return Keep(entries, name, endpoint, pairing, host);
         });
         return before;
@@ -128,7 +133,7 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
         // The machine that had this address before is found by its name from now on: what is held for it must not be sent to this one.
         for (var i = 0; i < entries.Count; i++)
         {
-            if (Same(entries[i].Address, address))
+            if (address.Length > 0 && Same(entries[i].Address, address))
             {
                 var other = entries[i];
                 // An old entry with no name is nothing without its address; a token at a forward is still its node's.
@@ -156,6 +161,20 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
         });
         return dropped;
     }
+
+    /// <summary>Whether <paramref name="held"/> is the pairing with the machine that has the key <paramref name="peer"/>.</summary>
+    public static bool IsOf(HeldGrant held, LanPeerKey peer) => PairedNode.TryRead(held.Token, out var key) && key == peer;
+
+    /// <summary>Drops the pairing with the machine that has the key <paramref name="peer"/>, whatever it is called here; false when none was held.</summary>
+    public bool ForgetPeer(LanPeerKey peer)
+    {
+        var dropped = false;
+        _file.Update(entries => dropped = entries.RemoveAll(e => IsOf(e, peer)) > 0);
+        return dropped;
+    }
+
+    /// <summary>Every entry held, or null when the file cannot be opened just now (<see cref="HeldGrantFile.ReadOrNull"/>).</summary>
+    public IReadOnlyList<HeldGrant>? EntriesOrNull() => _file.ReadOrNull();
 
     /// <summary>A store for <see cref="LanAsk"/> that keeps what it is given under <paramref name="name"/>, the node's machine name, whatever address it is saved at.</summary>
     public ILanHeldTokens Named(string name) => new NamedStore(this, name);

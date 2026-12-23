@@ -129,6 +129,13 @@ public sealed record NodeInfo
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? GivesTokens { get; init; }
+
+    /// <summary>
+    /// The TCP port other machines reach this node on. Two nodes that say it are paired both ways at once (<see cref="GrantRequest.Node"/>). Null for a node that only its own
+    /// machine reaches, as one over SSH, and from an older one: a pairing with it goes one way.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? LanPort { get; init; }
 }
 
 /// <summary>A role's effective range on a node (<c>sonnet-high..opus-medium</c>) and where it comes from (<see cref="SettingSources"/>).</summary>

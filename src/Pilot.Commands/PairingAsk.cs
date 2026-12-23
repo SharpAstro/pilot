@@ -7,11 +7,21 @@ namespace Pilot.Commands;
 /// <summary>
 /// The asking side of a pairing with the node at <paramref name="endpoint"/>: the two machines show each other their keys, a person compares on both screens the code
 /// that is made of them, and what proves that node from then on is kept here in a token's place (<see cref="PairedNode"/>). The other side is the node's (NodeLan.Pairing.cs).
+/// <para>With <paramref name="back"/> the pairing goes both ways: once this one works, this machine's own node lets the other machine command it, and the other is told where it is.</para>
 /// </summary>
 /// <param name="name">What the node calls itself in the clear, which is where the person looks for its card. It is kept under the name it gives once the two talk encrypted.</param>
-/// <param name="same">Has this machine's person compare the code: null when both screens show it, else why nothing is paired. Cancelled once the answer is of no use any more.</param>
-internal sealed class PairingAsk(string endpoint, string name, HeldGrants held, TimeProvider clock, Func<string, CancellationToken, Task<string?>> same)
+/// <param name="same">
+/// Has this machine's person compare the code: null when both screens show it, else why nothing is paired. Cancelled once the answer is of no use any more. It gets the other machine's key as
+/// well, which the yes is about.
+/// </param>
+/// <param name="back">The way back to this machine's own node; null for a pairing that goes one way.</param>
+internal sealed class PairingAsk(string endpoint, string name, HeldGrants held, TimeProvider clock, Func<string, LanPeerKey, CancellationToken, Task<string?>> same, PairingAsk.WayBack? back = null)
 {
+    /// <summary>The way back of a pairing that goes both ways.</summary>
+    /// <param name="Node">This machine's own node, as the other one is told of it.</param>
+    /// <param name="LetIn">Has this machine's own node let the machine with that key command it, under that label: null when it does, else why not.</param>
+    internal sealed record WayBack(PairBack Node, Func<LanPeerKey, string, CancellationToken, Task<string?>> LetIn);
+
     /// <summary>How long the first encrypted requests may take.</summary>
     private static readonly TimeSpan FirstRequests = TimeSpan.FromSeconds(20);
 
@@ -45,7 +55,7 @@ internal sealed class PairingAsk(string endpoint, string name, HeldGrants held, 
         string id;
         try
         {
-            var offered = await plain.AskPairingAsync(label, cancellationToken);
+            var offered = await plain.AskPairingAsync(label, cancellationToken, back?.Node.Name);
             if (offered is not { Success: true, Response: { Commitment: { } commitment } ticket })
             {
                 return Not($"refused: {offered.Error ?? $"{name} did not start a pairing"}");
@@ -86,14 +96,14 @@ internal sealed class PairingAsk(string endpoint, string name, HeldGrants held, 
         }
         var code = PairedNode.ShowCode(node.Code);
         await asked(code);
-        return await BothSaySoAsync(plain, id, code, cancellationToken) is { } no ? Not(no) : await KeepAsync(id, node.Peer, cancellationToken);
+        return await BothSaySoAsync(plain, id, code, node.Peer, cancellationToken) is { } no ? Not(no) : await KeepAsync(id, node.Peer, cancellationToken);
     }
 
     // Waits for this machine's person and the node's at once: null when both said yes, else what to say. The node's ask stands only while its ticket is read.
-    private async Task<string?> BothSaySoAsync(NodeClient plain, string id, string code, CancellationToken cancellationToken)
+    private async Task<string?> BothSaySoAsync(NodeClient plain, string id, string code, LanPeerKey peer, CancellationToken cancellationToken)
     {
         using var over = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var here = same(code, over.Token);
+        var here = same(code, peer, over.Token);
         try
         {
             var until = clock.GetUtcNow() + LanAsk.DefaultTimeout;
@@ -169,11 +179,38 @@ internal sealed class PairingAsk(string endpoint, string name, HeldGrants held, 
             }
             var note = held.SavePaired(called, endpoint, pairing, info.MachineName) is not { } token || await EndedAsync(paired, id, token, limit.Token)
                 ? "" : $". The token this machine had there before is still good: take it back on {called} (pilot grants)";
-            return new Result(true, $"paired: commands go to {called} ({endpoint}) with --node {called} (or PILOT_NODE={called}), and everything between the two machines is encrypted{note}");
+            var (both, more) = await PairBackAsync(paired, called, peer, ticket.Response.As ?? called, limit.Token);
+            return new Result(true, $"paired{(both ? " both ways" : "")}: commands go to {called} ({endpoint}) with --node {called} (or PILOT_NODE={called}), and everything between the two machines is encrypted{note}{more}");
         }
         catch (Exception ex) when (Unanswered(ex, cancellationToken))
         {
             return Not($"both allowed it, but no encrypted connection to {name} came about, so what was held before is kept: {Innermost(ex)}");
+        }
+    }
+
+    // The way back, once the one there works, and what to say of it. This machine is paired with the other already, so whatever fails here ends nothing.
+    private async Task<(bool Both, string Said)> PairBackAsync(NodeClient paired, string called, LanPeerKey peer, string label, CancellationToken cancellationToken)
+    {
+        if (back is null)
+        {
+            return (false, "");
+        }
+        var from = $". To command this machine from {called}, pair the two from there";
+        try
+        {
+            // First, so that the other node is let in when it looks whether it reaches this one.
+            if (await back.LetIn(peer, label, cancellationToken) is { } no)
+            {
+                return (false, $". One way only, as this machine's own node did not let {called} in: {no}{from}");
+            }
+            var kept = await paired.PairBackAsync(back.Node, cancellationToken);
+            return !kept.Success ? (false, $". One way only, as {called} did not keep where this machine's own node is: {kept.Error}{from}")
+                : (true, $". {called} commands this machine with --node {back.Node.Name}, and every other machine that either is in a fleet with follows by itself"
+                    + (kept.Response?.Unreached is { } why ? $", but did not reach it just now ({why}): look at the firewall here, which has to let port {back.Node.Port} in (pilot settings)" : ""));
+        }
+        catch (Exception ex) when (Unanswered(ex, cancellationToken))
+        {
+            return (false, $". One way only, as the way back came to nothing: {Innermost(ex)}{from}");
         }
     }
 

@@ -82,6 +82,12 @@ public interface IFleetPeer
     /// </summary>
     Task<RepoGitHubRead[]?> RepoGitHubReadsAsync(IReadOnlyCollection<string> repos, CancellationToken cancellationToken) => Task.FromResult<RepoGitHubRead[]?>(null);
 
+    /// <summary>
+    /// Tells the peer who is in the fleet (<see cref="NodeLan.TellFleetAsync"/>) and gets its own word, or null when it has none to give: a peer from before that, or one that does not know this
+    /// machine. Throws when it cannot be reached.
+    /// </summary>
+    Task<FleetWord?> TellFleetAsync(FleetWord word, CancellationToken cancellationToken) => Task.FromResult<FleetWord?>(null);
+
     /// <summary>Asks the peer to cancel its job <paramref name="remoteId"/> (<see cref="Verbs.CancelJob"/>), under the held grant: its result, or why it refused.</summary>
     Task<CommandResult> CancelJobAsync(string remoteId, string who, CancellationToken cancellationToken) =>
         SendAsync(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(remoteId), Who = who }, cancellationToken);
@@ -436,6 +442,9 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         private bool Superseded => !file.Read().Any(e => string.Equals(e.Key, grant.Key, StringComparison.OrdinalIgnoreCase) && e.Token == grant.Token);
 
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => WithClientAsync((client, ct) => client.GetNodeAsync(ct), cancellationToken);
+
+        public Task<FleetWord?> TellFleetAsync(FleetWord word, CancellationToken cancellationToken) =>
+            WithClientAsync(async (client, ct) => (await client.TellFleetAsync(word, ct).ConfigureAwait(false)).Response, cancellationToken);
 
         public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => WithClientAsync(async (client, ct) =>
         {

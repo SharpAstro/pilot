@@ -177,10 +177,25 @@ public sealed class NodeClient : IDisposable
     }
 
     /// <summary><c>POST /api/v1/grants</c>: asks a node on the LAN to be paired with this machine, as <paramref name="label"/>; its ticket has the node's first message.</summary>
-    public async Task<ResponseEnvelope<GrantTicket>> AskPairingAsync(string label, CancellationToken cancellationToken)
+    /// <param name="node">What this machine's own node is called when the pairing is to go both ways (<see cref="GrantRequest.Node"/>); null for one way.</param>
+    public async Task<ResponseEnvelope<GrantTicket>> AskPairingAsync(string label, CancellationToken cancellationToken, string? node = null)
     {
-        using var response = await _http.PostAsJsonAsync(NodeWire.GrantsRoute, new GrantRequest { Label = label, Pair = true }, PilotJsonContext.Default.GrantRequest, cancellationToken).ConfigureAwait(false);
+        using var response = await _http.PostAsJsonAsync(NodeWire.GrantsRoute, new GrantRequest { Label = label, Pair = true, Node = node }, PilotJsonContext.Default.GrantRequest, cancellationToken).ConfigureAwait(false);
         return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary><c>POST /api/v1/pair-back</c>, on a client of the node just paired: tells it where this machine's own node is, for the way back.</summary>
+    public async Task<ResponseEnvelope<PairedBack>> PairBackAsync(PairBack back, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsJsonAsync(NodeWire.PairBackRoute, back, PilotJsonContext.Default.PairBack, cancellationToken).ConfigureAwait(false);
+        return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopePairedBack, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary><c>POST /api/v1/fleet</c>: tells the node who is in the fleet as far as this machine knows, and gets what it knows. A node from before that refuses.</summary>
+    public async Task<ResponseEnvelope<FleetWord>> TellFleetAsync(FleetWord word, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsJsonAsync(NodeWire.FleetRoute, word, PilotJsonContext.Default.FleetWord, cancellationToken).ConfigureAwait(false);
+        return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeFleetWord, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary><c>POST /api/v1/grants/&lt;id&gt;/key</c>: this machine's <paramref name="key"/> for the pairing it asked for; the ticket has the node's.</summary>
@@ -206,9 +221,10 @@ public sealed class NodeClient : IDisposable
     }
 
     /// <summary><c>POST /api/v1/codes</c>: has this machine's person say whether <paramref name="name"/>'s card shows <paramref name="code"/> too; the ticket their answer is read by.</summary>
-    public async Task<ResponseEnvelope<GrantTicket>> AskCodeAsync(string name, string code, CancellationToken cancellationToken)
+    /// <param name="key">That machine's key when the pairing goes both ways (<see cref="CodeQuestion.Key"/>); null for one way.</param>
+    public async Task<ResponseEnvelope<GrantTicket>> AskCodeAsync(string name, string code, CancellationToken cancellationToken, string? key = null)
     {
-        using var response = await _http.PostAsJsonAsync(NodeWire.CodesRoute, new CodeQuestion { Name = name, Code = code }, PilotJsonContext.Default.CodeQuestion, cancellationToken).ConfigureAwait(false);
+        using var response = await _http.PostAsJsonAsync(NodeWire.CodesRoute, new CodeQuestion { Name = name, Code = code, Key = key }, PilotJsonContext.Default.CodeQuestion, cancellationToken).ConfigureAwait(false);
         return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken).ConfigureAwait(false);
     }
 

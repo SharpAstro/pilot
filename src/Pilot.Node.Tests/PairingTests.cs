@@ -147,6 +147,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
 
         connecting.Said.ShouldContain("paired: commands go to SE1");
+        connecting.Said.ShouldContain("One way only: SE1 is reached over SSH only");
         var held = NodeTargets.Held().Entries.ShouldHaveSingleItem();
         (held.Name, held.Address, held.Paired).ShouldBe(("SE1", There, true));
         (await NoteThereAsync("over the pairing")).Ok.ShouldBeTrue();
@@ -722,7 +723,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         exit.ShouldBe(0, said);
         var lines = said.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         lines.Length.ShouldBe(2, said);
-        lines.Single(l => l.Contains("de1-person", StringComparison.Ordinal)).ShouldEndWith("  paired, encrypted");
+        lines.Single(l => l.Contains("de1-person", StringComparison.Ordinal)).ShouldEndWith("  paired one way, encrypted");
         lines.Single(l => l.Contains("over-ssh", StringComparison.Ordinal)).ShouldEndWith("  a token, for SSH only");
     }
 

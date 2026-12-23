@@ -150,6 +150,15 @@ public static class NodeWire
     /// </summary>
     public const string CodesRoute = "/api/v1/codes";
 
+    /// <summary>
+    /// <c>POST</c> a <see cref="PairBack"/>: a machine that was just paired with this node, both ways, says where its own is; <see cref="PairedBack"/>. Over the encrypted connection only,
+    /// and once.
+    /// </summary>
+    public const string PairBackRoute = "/api/v1/pair-back";
+
+    /// <summary>Where the machines of a fleet tell each other who is in it (<see cref="FleetWord"/>).</summary>
+    public const string FleetRoute = "/api/v1/fleet";
+
     /// <summary><c>GET</c>: the node's <see cref="SettingsPage"/>, its settings as <c>settings.json</c> says them; no setup check runs. This machine only.</summary>
     public const string SettingsRoute = "/api/v1/settings";
 

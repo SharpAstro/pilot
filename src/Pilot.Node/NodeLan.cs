@@ -45,6 +45,7 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
 
     private readonly LanInvites<string> _asks = new(time, PresenceLapse);
     private readonly LanGrants _grants = new(new LanGrantFile(GrantsIn(options)), time);
+    private readonly string _heldFile = HeldGrantFile.In(options.DataFolder);
     private readonly ConcurrentDictionary<string, string> _issued = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _loaded = new(1, 1);
     private bool _isLoaded;
@@ -235,17 +236,26 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         return null;
     }
 
-    /// <summary><c>revoke-grant node &lt;grant id&gt;</c>: null when revoked, else why not.</summary>
-    public async Task<string?> RevokeAsync(string id, CancellationToken cancellationToken)
+    /// <summary>
+    /// <c>revoke-grant node &lt;grant id&gt;</c>. A machine of the fleet is taken out of it, on every machine of it: any of them could let it in here again. Why nothing was revoked, or null; and for a machine of
+    /// the fleet what came of it.
+    /// </summary>
+    public async Task<(string? Error, string? Way)> RevokeAsync(string id, CancellationToken cancellationToken)
     {
         await EnsureLoadedAsync(cancellationToken);
-        return await _grants.RevokeAsync(id, cancellationToken) ? null : $"there is no grant {id}";
+        if (!GivesTokens && _grants.All.FirstOrDefault(g => g.Id == id) is { PeerKey: { } peer } grant && await TakeOutAsync(grant, peer, cancellationToken) is { } name)
+        {
+            var others = FleetNames();
+            return (null, $"{name} is out of the fleet: it may no longer command this machine, nor this one it{(others.Length == 0 ? "" : $", and {string.Join(", ", others)} {(others.Length == 1 ? "is" : "are")} told the same")}");
+        }
+        return (await _grants.RevokeAsync(id, cancellationToken) ? null : $"there is no grant {id}", null);
     }
 
     public async Task<GrantInfo[]> GrantsAsync(CancellationToken cancellationToken)
     {
         await EnsureLoadedAsync(cancellationToken);
-        return [.. _grants.All.Select(g => new GrantInfo { Id = g.Id, Label = g.Label, GrantedAt = g.GrantedAt, Paired = g.PeerKey is not null })];
+        var held = new HeldGrantFile(_heldFile).Read();
+        return [.. _grants.All.Select(g => new GrantInfo { Id = g.Id, Label = g.Label, GrantedAt = g.GrantedAt, Paired = g.PeerKey is not null, Key = g.PeerKey?.ToString(), Fleet = FleetOf(g.PeerKey, held) })];
     }
 
     public void Dispose()
@@ -253,5 +263,6 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         _sweep?.Dispose();
         _grants.Dispose();
         _loaded.Dispose();
+        _fleetGate.Dispose();
     }
 }

@@ -315,6 +315,7 @@ public sealed class SettingsPageTests
             {
                 forgotten.Add(endpoint);
                 Pilot.Commands.NodeTargets.Forget(endpoint, tokens);
+                return Task.FromResult($"forgot {endpoint}");
             };
             chrome.Settings.Send = (verb, args, _) =>
             {
@@ -410,6 +411,27 @@ public sealed class SettingsPageTests
         }
     }
 
+    /// <summary>A machine of the fleet is out on every machine once it is out on one, so its two rows say that before either is pressed.</summary>
+    [Fact]
+    public async Task AMachineOfTheFleetSaysSoOnBothOfItsRowsAndWhatTakingItBackDoes()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 2000);
+        var chrome = Chrome(renderer);
+        PairedNode.TryRead(PairedFleetTests.Pairing, out var peer).ShouldBeTrue();
+        chrome.Settings.Load = _ => Task.FromResult(Sample);
+        chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([new() { Id = "g1", Label = "me@se1", GrantedAt = Live.At, Paired = true, Key = peer.ShouldNotBeNull().ToString(), Fleet = "LE1" }]);
+        chrome.Settings.LoadHeld = () => [new HeldGrant("SE1", "10.0.0.1:47731", PairedFleetTests.Pairing), new HeldGrant("NA1", "10.0.0.2:47731", PairedFleetTests.PairingWithSomebody())];
+        chrome.Show(PilotPage.Settings);
+        Draw(chrome);
+        await WaitAsync(() => chrome.Settings.Page is not null && chrome.Settings.Given.Length == 1 && chrome.Settings.Held.Length == 2);
+
+        var words = Joined(Look(chrome, renderer, DateTimeOffset.UtcNow).Texts);
+
+        words.ShouldContain("in your fleet, paired on LE1: may command this node, encrypted; Revoke takes it out of the fleet, on every machine");
+        words.ShouldContain("you may command it, encrypted in your fleet; Forget takes it out, on every machine");
+        words.ShouldContain("you may command it, encrypted Forget drops the pairing");
+    }
+
     [Fact]
     public async Task TheHeldListShowsEachNameWithItsLastAddressAndForgetDropsByName()
     {
@@ -417,7 +439,7 @@ public sealed class SettingsPageTests
         try
         {
             Pilot.Commands.NodeTargets.Held(tokens).SavePaired("SE1", "10.0.0.5:47731", PairedFleetTests.Pairing);
-            Pilot.Commands.NodeTargets.Held(tokens).SavePaired("LE1", "10.0.0.6:47731", PairedFleetTests.Pairing);
+            Pilot.Commands.NodeTargets.Held(tokens).SavePaired("LE1", "10.0.0.6:47731", PairedFleetTests.PairingWithSomebody());
             var forgotten = new List<string>();
             using var renderer = new RgbaImageRenderer(1280, 2000);
             var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
@@ -428,6 +450,7 @@ public sealed class SettingsPageTests
             {
                 forgotten.Add(key);
                 Pilot.Commands.NodeTargets.Forget(key, tokens);
+                return Task.FromResult($"forgot {key}");
             };
             chrome.Show(PilotPage.Settings);
             void Draw() => chrome.Render(new SessionsScreen([], "test", Live.At), new RectF32(0, 0, 1280, 2000));
@@ -445,6 +468,8 @@ public sealed class SettingsPageTests
             await WaitAsync(() => Pilot.Commands.NodeTargets.Held(tokens).ByName("SE1") is null);
             forgotten.ShouldBe(["SE1"]);
             Pilot.Commands.NodeTargets.Held(tokens).ByName("LE1").ShouldNotBeNull();
+            // The page says what came of it, which for a machine of the fleet is more than that.
+            await WaitAsync(() => chrome.Settings.Said == "forgot SE1");
         }
         finally
         {

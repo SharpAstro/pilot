@@ -218,6 +218,8 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
 
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => CallAsync(() => peer.NodeAsync(cancellationToken), cancellationToken);
 
+        public Task<FleetWord?> TellFleetAsync(FleetWord word, CancellationToken cancellationToken) => CallAsync(() => peer.TellFleetAsync(word, cancellationToken), cancellationToken);
+
         public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => CallAsync(() => peer.ReposAsync(cancellationToken), cancellationToken);
 
         public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => CallAsync(() => peer.LoadAsync(cancellationToken), cancellationToken);

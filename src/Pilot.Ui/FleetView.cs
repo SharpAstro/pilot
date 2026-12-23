@@ -1301,6 +1301,9 @@ internal static class FleetCommands
     public static string Pairing(string machine, string where) =>
         $"pairing with {machine} ({where}): a card on {machine} and one here show a code. If it is the same on both, allow it there and say so here";
 
+    /// <summary>What a window says of a <c>pilot connect</c> that is over: the last line of what it wrote. Those before it said where to look for the cards, and those are gone.</summary>
+    public static string Paired(string said) => said.TrimEnd().ReplaceLineEndings("\n").Split('\n')[^1].Trim();
+
     /// <summary>
     /// <c>set node maintenance on|off</c> on <paramref name="line"/>'s node, through the client its grant gives (this window's
     /// own for its node); what became of it in a line, or the watch-only hint for a node this user holds no grant for.

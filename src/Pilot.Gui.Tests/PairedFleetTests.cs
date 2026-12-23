@@ -33,7 +33,7 @@ public sealed class PairedFleetTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
-    private static string PairingWithSomebody()
+    internal static string PairingWithSomebody()
     {
         using var key = LanDeviceKey.Create();
         return PairedNode.Held(key.Public, Live.At);
@@ -54,6 +54,14 @@ public sealed class PairedFleetTests : IDisposable
             await Task.Delay(10, Ct);
         }
         condition().ShouldBeTrue();
+    }
+
+    [Fact]
+    public void WhatIsSaidOfAConnectThatIsOverIsWhatCameOfItAndNotWhereItsCardsWere()
+    {
+        FleetCommands.Paired("asked 10.0.0.5:47731 as me: a card rings on SE1\r\npaired both ways: commands go to SE1\r\n").ShouldBe("paired both ways: commands go to SE1");
+        FleetCommands.Paired("refused: another ask waits").ShouldBe("refused: another ask waits");
+        FleetCommands.Paired("").ShouldBe("");
     }
 
     [Fact]

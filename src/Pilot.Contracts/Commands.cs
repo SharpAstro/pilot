@@ -706,6 +706,12 @@ public static class Verbs
     /// <summary><c>answer-grant node &lt;ask id&gt; allow|deny</c>: answers a LAN client's ask for control. This machine only.</summary>
     public const string AnswerGrant = "answer-grant";
 
+    /// <summary>
+    /// <c>grant-paired node &lt;key&gt; &lt;label&gt;</c>: lets the machine with that key command this node, which paired with it both ways: the asking side's half, sent by the program that
+    /// asked (<c>pilot connect</c>). On the person's word that the codes were the same. This machine only.
+    /// </summary>
+    public const string GrantPaired = "grant-paired";
+
     /// <summary><c>revoke-grant node &lt;grant id&gt;</c>: takes a LAN client's control away. This machine only.</summary>
     public const string RevokeGrant = "revoke-grant";
 

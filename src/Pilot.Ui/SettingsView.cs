@@ -107,8 +107,11 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     /// <summary>The nodes this user holds a token for, each by its machine name with the last address it answered at: read from the token file with each refresh.</summary>
     public Func<IReadOnlyList<Pilot.Contracts.HeldGrant>>? LoadHeld { get; set; }
 
-    /// <summary>Drops the token held for a node, by its machine name (its address for an old entry); the host also recomputes the steerable set so its rows turn watch-only on the next tick.</summary>
-    public Action<string>? Forget { get; set; }
+    /// <summary>
+    /// Drops what is held for a node, by its machine name (its address for an old entry), and says what came of it: one of the fleet is taken out of it. The host also recomputes the steerable set
+    /// so its rows turn watch-only on the next tick.
+    /// </summary>
+    public Func<string, Task<string>>? Forget { get; set; }
 
     /// <summary>The grants given, as last read.</summary>
     public GrantInfo[] Given => Volatile.Read(ref _read).Given;
@@ -338,20 +341,21 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         System.Collections.Immutable.ImmutableInterlocked.Update(ref _read, read => read with { Given = given ?? read.Given, Held = held is null ? read.Held : [.. held] });
     }
 
-    /// <summary>Drops the token held for <paramref name="endpoint"/> and shows the list without it at once.</summary>
+    /// <summary>Drops what is held for <paramref name="endpoint"/> and shows the list without it at once.</summary>
     private void ForgetNode(string endpoint)
     {
-        // At once in the list; the token file (Forget's write, and the list read back) on the pool.
+        // At once in the list; the files and the node (Forget, and the lists read back) on the pool.
         System.Collections.Immutable.ImmutableInterlocked.Update(ref _read, read => read with { Held = [.. read.Held.Where(h => !string.Equals(HeldKey(h), endpoint, StringComparison.OrdinalIgnoreCase))] });
-        Said = $"forgot {endpoint}: its rows are watch-only until you Connect again";
+        Said = $"forgetting {endpoint}…";
         Changed?.Invoke();
-        _ = Task.Run(() =>
+        _ = Task.Run(async () =>
         {
-            Forget?.Invoke(endpoint);
-            if (LoadHeld?.Invoke() is { } held)
+            if (Forget is { } forget)
             {
-                System.Collections.Immutable.ImmutableInterlocked.Update(ref _read, read => read with { Held = [.. held] });
+                Said = await forget(endpoint).ConfigureAwait(false);
             }
+            // The grants too: a machine that is out of the fleet has none here any more.
+            await RefreshGrantsAsync(CancellationToken.None).ConfigureAwait(false);
             Changed?.Invoke();
         });
     }
@@ -912,7 +916,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             }
             for (var i = 0; i < held.Length; i++)
             {
-                Add(Part.Row, HeldRow(held[i], i), HeldKey(held[i]), held[i].Address, "you may command it");
+                Add(Part.Row, HeldRow(held[i], i, given), HeldKey(held[i]), held[i].Address, "you may command it");
             }
         }
         var query = Search.Text.Trim();
@@ -992,11 +996,12 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                         Layout.Builder.Text(grant.Label, 14f, Bright).RowH(22f),
                         Layout.Builder.Text($"since {grant.GrantedAt.ToLocalTime():yyyy-MM-dd HH:mm}", 11f, Dim).RowH(18f))
                     .WFixed(TitleWidth),
-                Whole(grant.Paired switch
+                Whole(grant switch
                 {
-                    true => "may command this node, encrypted; Revoke cuts it back to watching at once",
-                    false => "may command this node, over SSH; Revoke cuts it back to watching at once",
-                    null => "may command this node; Revoke cuts it back to watching at once",
+                    { Fleet: { } by } => $"in your fleet, paired on {by}: may command this node, encrypted; Revoke takes it out of the fleet, on every machine",
+                    { Paired: true } => "may command this node, encrypted; Revoke cuts it back to watching at once",
+                    { Paired: false } => "may command this node, over SSH; Revoke cuts it back to watching at once",
+                    _ => "may command this node; Revoke cuts it back to watching at once",
                 }),
                 Layout.Builder.HStack(
                         Send is null ? Layout.Builder.Spacer().WStar() : NodePill("Revoke", $"settings:revoke:{grant.Id}", () => Act(Verbs.RevokeGrant, [grant.Id], $"revoking {grant.Label}…", $"settings:revoke:{grant.Id}")),
@@ -1012,9 +1017,10 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     /// <summary>What Forget drops an entry by: its machine name, or its address for an old entry that has none.</summary>
     internal static string HeldKey(Pilot.Contracts.HeldGrant held) => held.Name ?? held.Address;
 
-    private Layout.Node HeldRow(Pilot.Contracts.HeldGrant grant, int index)
+    private Layout.Node HeldRow(Pilot.Contracts.HeldGrant grant, int index, IEnumerable<GrantInfo> given)
     {
         var endpoint = HeldKey(grant);
+        var inFleet = PairedNode.TryRead(grant.Token, out var peer) && given.Any(g => g.Fleet is not null && g.Key == peer.ToString());
         var title = grant.Name is { } name && grant.Address.Length > 0 ? $"{name} · {grant.Address}" : endpoint;
         var row = Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(Ok).WFixed(StripeWidth).HStar(),
@@ -1022,7 +1028,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                         Layout.Builder.Text(title, 14f, Bright).RowH(22f),
                         Layout.Builder.Text(grant.Name is null ? "you may command it (held by address)" : grant.Paired ? "you may command it, encrypted" : "you may command it, over SSH", 11f, Dim).RowH(18f))
                     .WFixed(TitleWidth),
-                Whole($"Forget drops the {(grant.Paired ? "pairing" : "token")}: its rows turn watch-only, with Connect offered"),
+                Whole(inFleet ? "in your fleet; Forget takes it out, on every machine" : $"Forget drops the {(grant.Paired ? "pairing" : "token")}: its rows turn watch-only, with Connect offered"),
                 Layout.Builder.HStack(
                         Forget is null ? Layout.Builder.Spacer().WStar() : Pill("Forget", $"settings:forget:{endpoint}", () => ForgetNode(endpoint)),
                         Layout.Builder.Spacer().WStar())

@@ -610,10 +610,20 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 ? Get<NodeLan>().AnswerCode(args[0], args[1] == "same", byPerson)
                 : await Get<NodeLan>().AnswerAsync(args[0], args[1] == "allow", byPerson, cancellationToken));
         }
+        if (command.Verb == Verbs.GrantPaired)
+        {
+            return state.Complete(command, command.Args is [{ } key, { } label]
+                ? await Get<NodeLan>().GrantPairedAsync(key, label, FromPersonHere(command), cancellationToken)
+                : "grant-paired takes the key of a machine that was just paired with this one, and who its commands are from");
+        }
         if (command.Verb == Verbs.RevokeGrant)
         {
-            var args = command.Args ?? [];
-            return state.Complete(command, args.Length == 0 ? "revoke-grant takes the grant's id (pilot grants lists them)" : await Get<NodeLan>().RevokeAsync(args[0], cancellationToken));
+            if (command.Args is not [{ } id, ..])
+            {
+                return state.Complete(command, "revoke-grant takes the grant's id (pilot grants lists them)");
+            }
+            var (error, way) = await Get<NodeLan>().RevokeAsync(id, cancellationToken);
+            return state.Complete(command, error, way: way);
         }
         NoteWork(command);
         if (command.Verb == Verbs.Run)

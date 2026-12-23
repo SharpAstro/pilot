@@ -314,6 +314,7 @@ internal static class CardKindCatalog
         new("grant-asked", "Ring", ["NodeLan.cs"], "NodeCardTests.AGrantAskIsARingCardWhoseChoicesSaySoInPlainWords", "the asking node's grant is not yet answered in the node's grants", [nameof(Verbs.AnswerGrant)]),
         new("pair-asked", "Ring", ["NodeLan.Pairing.cs"], "NodeCardTests.APairingAskIsARingCardWithItsCodeAndBothAnswersInPlainWords", "the asking machine showed its key, so there is a code to compare, and nobody has answered its ask yet", [nameof(Verbs.AnswerGrant)]),
         new("pair-code", "Ring", ["NodeLan.Pairing.cs"], "NodeCardTests.ThisMachinesHalfOfAPairingIsARingCardWithTheCodeAndBothAnswers", "a pilot connect on this machine reads the ticket of its question, which nobody has answered yet", [nameof(Verbs.AnswerGrant)]),
+        new("fleet-changed", "Handled", ["NodeLan.Fleet.cs"], "OneFleetTests.WhoeverIsPairedWithOneIsPairedWithAllAndSaysSoOnALine"),
         new("update", "Ring|ForYou|Handled", ["Updates/NodeUpdater.cs", "Updates/UpdateRollback.cs"], "UpdateTests.AskRaisesACardWithUpdateOnce", "the published version is newer than the running node's, or the update record says the new version did not start twice and the node went back", [nameof(Verbs.Update), nameof(Verbs.NoteIdea)]),
         new("restart", "Handled", ["NodeSettingsCommands.cs"], "NodeRestartTests.ARestartStartsTheSuccessorStopsTheNodeAndLogsAHandledLineNamingTheCaller"),
         new("repo-watch", "ForYou", ["Flights/RepoWatch.Failures.cs"], "RepoWatchFailureTests.TheThirdSameFailureRaisesOneCardThatAGoodReadCloses"),
