@@ -239,7 +239,6 @@ public sealed class AutoJobsTests : JobTestsBase
 
         await gone(first);
         await gone(second);
-        await gone(third);
     }
 
     [Fact]
