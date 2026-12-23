@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Globalization;
 using Pilot.Contracts;
 
+using DetachedGroupMembers = global::Node.Lib.Processes.DetachedGroupMembers;
+
 namespace Pilot.Node.Flights;
 
 /// <summary>
@@ -88,6 +90,12 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
 
     /// <summary>The node's own processes right now, as (owner, pid): a session's name, a job's id or <c>watchtower</c>; a job's tree is found from its root.</summary>
     public Func<IReadOnlyList<(string Owner, int Pid)>> Owners { get; init; } = () => [];
+
+    /// <summary>
+    /// The running jobs' groups right now, as (job id, what the group says): a job's CPU time counts every process it ran, one that
+    /// ended or lost its parent included (<see cref="JobRunner.RunningGroups"/>). A job with no reading is not listed.
+    /// </summary>
+    public Func<IReadOnlyList<(string Id, DetachedGroupMembers Group)>> Groups { get; init; } = () => [];
 
     /// <summary>A top process's command line and folder (<see cref="ProcessDetails.Read"/>): only the few the row names are read.</summary>
     public Func<int, (string? CommandLine, string? WorkingDirectory)> Details { get; init; } = ProcessDetails.Read;

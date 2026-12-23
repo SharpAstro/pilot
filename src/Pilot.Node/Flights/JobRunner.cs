@@ -1827,6 +1827,24 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>The running jobs' root processes, as (job id, pid): what the machine sampler marks a job's tree by.</summary>
     internal List<(string Id, int Pid)> RunningPids() => [.. _running.Select(pair => (pair.Key, pair.Value.Pid))];
 
+    /// <summary>
+    /// The running jobs' groups, as (job id, what the group says): what the machine sampler counts a job's CPU by. A job whose group
+    /// gives no reading (<see cref="IJobLauncher.ReadGroup"/>; no job object on Linux) is left out.
+    /// </summary>
+    internal List<(string Id, DetachedGroupMembers Group)> RunningGroups()
+    {
+        List<(string Id, DetachedGroupMembers Group)> groups = [];
+        foreach (var job in state.LocalJobs())
+        {
+            if (_running.TryGetValue(job.Id, out var process) && Launcher.ReadGroup(job.Id, job.LogPath, process.Pid) is { } group)
+            {
+                groups.Add((job.Id, group));
+            }
+        }
+
+        return groups;
+    }
+
     /// <summary>Asks the dispatcher to look again: a slot or memory may have come free.</summary>
     public void Pump() => _signals.Writer.TryWrite(LookAgain.Instance);
 
