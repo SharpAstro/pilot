@@ -557,7 +557,7 @@ public sealed class SshTunnelsTests : IDisposable
     public void AGrantWithNoHintIsStillReachedThroughItsForward()
     {
         Directory.CreateDirectory(_folder);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "", "t")); return true; });
+        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "", "t") { Forwarded = true }); return true; });
         Entries(Vm1);
 
         new HeldTokenFleet(Tokens, () => [], ssh: Nodes).Peers().ShouldHaveSingleItem().Endpoint.ShouldBe("127.0.0.1:50001");

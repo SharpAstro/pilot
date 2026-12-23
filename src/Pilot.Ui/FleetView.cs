@@ -117,8 +117,11 @@ internal sealed record FleetLine
     /// <summary><see cref="Encrypted"/> as the row says it after where the node is; null where it says nothing.</summary>
     public string? EncryptedWord => Encrypted ? "encrypted" : null;
 
+    /// <summary>Whether a token out of use is still kept for this node (<see cref="HeldGrantFile"/>), so that the row is there to pair from.</summary>
+    public bool KeptOutOfUse { get; init; }
+
     /// <summary>Whether the row offers Forget: a node held in the grants and never reached, which may be let go.</summary>
-    public bool CanForget => NeverReached && Held;
+    public bool CanForget => NeverReached && (Held || KeptOutOfUse);
 
     /// <summary>Whether the node says it is in maintenance (its <see cref="NodeInfo.Maintenance"/>): it takes no new flights. For a <see cref="LastKnown"/> node it is the last word, marked <see cref="AsOf"/>; false for one never reached.</summary>
     public bool Maintenance { get; init; }
@@ -662,6 +665,7 @@ internal sealed class FleetWatch : IAsyncDisposable
             {
                 HeldName = machineName,
                 Encrypted = ssh is null && view.Find(endpoint, machineName) is { Paired: true },
+                KeptOutOfUse = !canCommand(endpoint, machineName) && Volatile.Read(ref _held).KeptOutOfUse(endpoint, machineName),
             });
         }
         // An old entry (no name) whose address no row is reached at may be a node that moved: a row of a name with no grant is told of it.

@@ -43,6 +43,11 @@ public sealed class NoTokensOnTheNetworkTests
 
         var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE7", folder: before.Folder, onTheNetwork: true);
 
+        // Ended at the start, with nobody having asked for anything yet.
+        var kept = await File.ReadAllTextAsync(Path.Combine(node.Options.DataFolder, "grants.json"), Ct);
+        kept.ShouldNotContain("an-older-pilot");
+        kept.ShouldContain("laptop");
+
         // As an older pilot sends it, which knows nothing of where a token may go.
         using (var older = new HttpClient { BaseAddress = new Uri($"http://{At(node)}/") })
         {
@@ -61,6 +66,25 @@ public sealed class NoTokensOnTheNetworkTests
         await node.StopKeepingFolderAsync();
         await using var after = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE7", folder: before.Folder);
         (await after.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem().Label.ShouldBe("laptop");
+    }
+
+    [Fact]
+    public async Task ADamagedGrantsFileDoesNotStopTheNodeAndIsReadAgain()
+    {
+        using var laptop = new PairedTestMachine();
+        var before = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE7", onTheNetwork: true);
+        var pairing = await laptop.PairWithAsync(before, "laptop");
+        await before.StopKeepingFolderAsync();
+        var file = Path.Combine(before.Options.DataFolder, "grants.json");
+        var whole = await File.ReadAllTextAsync(file, Ct);
+        await File.WriteAllTextAsync(file, "{ not json", Ct);
+
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE7", folder: before.Folder, onTheNetwork: true);
+
+        (await node.Client.SendAsync(Note("on the socket"), Ct)).Success.ShouldBeTrue();
+        await File.WriteAllTextAsync(file, whole, Ct);
+        using var paired = NodeClient.Remote(At(node), pairing, "SE7", laptop.Keys);
+        (await paired.SendAsync(Note("from the network"), Ct)).Success.ShouldBeTrue();
     }
 
     [Theory]

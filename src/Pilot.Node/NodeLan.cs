@@ -1,8 +1,28 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using LAN.Lib;
 using Pilot.Contracts;
 
 namespace Pilot.Node;
+
+/// <summary>Reads the node's grants as it starts (<see cref="NodeLan.EnsureLoadedAsync"/>), which ends the tokens a node on the network may not keep: at start, not on the first command from the LAN, as nobody may ever send one. A file that cannot be read does not stop the node.</summary>
+internal sealed class GrantsAtStart(NodeLan lan, ILogger<GrantsAtStart> logger) : IHostedService
+{
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await lan.EnsureLoadedAsync(cancellationToken);
+        }
+        // What a damaged file, a newer pilot's or one that cannot be opened throws. Nothing counts as loaded then, so the next command from the network reads it again.
+        catch (Exception ex) when (ex is JsonException or FormatException or KeyNotFoundException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "grants: {File} could not be read; nobody is granted anything until it can be", lan.GrantsFile);
+        }
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
 
 /// <summary>
 /// The node on the LAN (<c>--lan</c>): seeing is free, a command needs a grant. A client on another machine asks
@@ -24,7 +44,7 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
     public static readonly TimeSpan PresenceLapse = TimeSpan.FromSeconds(30);
 
     private readonly LanInvites<string> _asks = new(time, PresenceLapse);
-    private readonly LanGrants _grants = new(new LanGrantFile(Path.Combine(options.DataFolder, "grants.json")), time);
+    private readonly LanGrants _grants = new(new LanGrantFile(GrantsIn(options)), time);
     private readonly ConcurrentDictionary<string, string> _issued = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _loaded = new(1, 1);
     private bool _isLoaded;
@@ -58,6 +78,11 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
     /// A token goes along with every request, and on the network anybody could read it there and use it, for as long as it is good.
     /// </summary>
     public bool GivesTokens => options.LanLoopbackOnly;
+
+    /// <summary>The file the node's grants are kept in.</summary>
+    public string GrantsFile => GrantsIn(options);
+
+    private static string GrantsIn(NodeOptions options) => Path.Combine(options.DataFolder, "grants.json");
 
     /// <summary>What a machine is told that asks this node for a token, or comes with one, while it is on the network.</summary>
     public const string PairInstead = "this node is on the network, where anybody could read a token, so it gives none and takes none: pair the two machines instead "

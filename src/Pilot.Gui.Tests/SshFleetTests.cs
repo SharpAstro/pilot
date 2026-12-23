@@ -69,6 +69,24 @@ public sealed class SshFleetTests
         view.TokenFor("10.0.0.4:47731", "VM1").ShouldBeNull();
     }
 
+    /// <summary>A node held only by a token that went over the network, and not heard on the LAN (over a VPN, say), keeps a row to pair from, and is sent nothing.</summary>
+    [Fact]
+    public void ANodeHeldOnlyByATokenOutOfUseKeepsARowToPairFrom()
+    {
+        var old = new HeldGrant("SE2", "100.64.0.7:47731", "tok");
+
+        HeldView.Known([], [], outOfUse: [old]).ShouldBe([("100.64.0.7:47731", null, "SE2")]);
+        // Heard on the LAN at another address, it is watched there.
+        HeldView.Known([], [new LanNode("10.0.0.4:47731", "SE2 DESKTOP-7", "SE2")], outOfUse: [old]).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731"]);
+
+        var view = new HeldView([], [old]);
+        view.Holds(old.Address, "SE2").ShouldBeFalse();
+        view.TokenFor(old.Address, "SE2").ShouldBeNull();
+        view.KeptOutOfUse(old.Address, null).ShouldBeTrue();
+        var row = FleetLine.From(old.Address, here: false, canCommand: false, null, Summary("se2", connected: false, heard: false), Live.At) with { KeptOutOfUse = true };
+        (row.ConnectWord, row.CanForget).ShouldBe(("Connect", true));
+    }
+
     [Fact]
     public void TheRowSaysViaSshAndAnUpTunnelAddsNoWords()
     {

@@ -2519,7 +2519,9 @@ always used. This user's windows, command line and node share one pairing.
   A node on the network gives none and takes none (`NodeLan.GivesTokens`), and ends those it gave before, with a line in its log for
   each. What this user still holds of them is out of use (`HeldGrantFile`): the pairing with its node hands it back, so that one whose
   pilot still takes tokens ends it. A token is sent to this machine's own loopback only (`NodeClient.IsLoopback`), where the forward to a
-  node over SSH starts (below). A machine that had only a token watches, as anyone on the LAN may, until it is paired.
+  node over SSH starts (below). A machine that had only a token watches, as anyone on the LAN may, until it is paired:
+  the windows keep a row for the node at the address the token was held at, also when the LAN does not announce it (over a VPN, or
+  another subnet), with **Connect**.
 - **A node with an older pilot cannot be paired with,** and `pilot connect` says so: update it there first. An older pilot that asks this
   node for a token is refused, and told the same.
 - **Watching on the LAN needs no pairing.** A paired machine watches encrypted as well.
@@ -2629,7 +2631,7 @@ one, and neither the GUI nor the TUI sets it). A node heard twice (on its socket
 stream. A row's **N waiting on you** is a button (`fleet:<where>:waiting`, `PilotChrome.LinkFleet`, wired in both hosts):
 it opens the Sessions page filtered to that node alone (the window's node selection), the first session waiting on you
 selected and the list scrolled to its head, where the waiting rows sort, so they are on screen. A node held in
-`client-grants.json` but never reached (no hello ever: not connected and no node info received) offers **Forget**
+`client-grants.json`, its token in use or not, but never reached (no hello ever: not connected and no node info received) offers **Forget**
 (`fleet:<where>:forget`, `FleetView.OnForget`, wired in both hosts), the Settings page's held-grant Forget: the pairing or token is
 dropped (`NodeTargets.Forget`) and `FleetWatch.Forget` removes and disposes the endpoint's feed, so the row is gone at
 once and the next 5 s look does not add it back from the grants. A node still heard on the LAN is known again by the

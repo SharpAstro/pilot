@@ -169,7 +169,7 @@ public sealed class DeviceKeysTests : IDisposable
         held.SavePaired("SE1", "127.0.0.1:50123", "paired.1.p384.x").ShouldBeNull("what DE1 had is not SE1's");
 
         held.At("127.0.0.1:50123").ShouldNotBeNull().Name.ShouldBe("SE1");
-        held.ByName("DE1").ShouldBe(new HeldGrant("DE1", "", "de1-token"));
+        held.ByName("DE1").ShouldBe(new HeldGrant("DE1", "", "de1-token") { Forwarded = true });
         held.SavePaired("DE1", "192.168.0.71:47731", "paired.2.p384.y").ShouldBe("de1-token");
         held.SavePaired("DE1", "192.168.0.71:47731", "paired.3.p384.y").ShouldBeNull("it was paired: there is no token to end");
     }
