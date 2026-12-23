@@ -316,6 +316,7 @@ public static partial class Briefs
     /// at where the node keeps its copy.
     /// </summary>
     internal static string AttachmentRule(string run) =>
-        "The node puts the pictures a leg records into the flight's PR: attach none yourself. A review names one by its title and says `" + run + " attachments <code>` "
+        "The node puts the pictures a leg records into the flight's PR: attach none yourself. The PR may be public: record no picture that shows an account, "
+        + "an address or a secret; draw it from sample data instead. A review names one by its title and says `" + run + " attachments <code>` "
         + "(the flight's code) for where the node keeps the copy.";
 }

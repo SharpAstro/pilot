@@ -194,8 +194,7 @@ public static partial class Briefs
             // PIL277 first failed a finished leg over a picture it could not show. Committing the PNGs to link them kept every capture in main's
             // history (40 MB of them by 2026-12-24) and a raw link shows nothing on a private repo: the node attaches the recorded artifact to the PR.
             text.AppendLine("The recorded artifact is the capture's whole delivery: the node shows it in the flight's PR when it opens or updates that. Commit no");
-            text.AppendLine("image, push no branch for one, attach none yourself, and never fail or hold a leg over showing a capture. The PR may be public: record");
-            text.AppendLine("no picture that shows an account, an address or a secret; draw it from sample data instead.");
+            text.AppendLine("image, push no branch for one, attach none yourself, and never fail or hold a leg over showing a capture.");
             text.AppendLine();
         }
         text.AppendLine("## Keeping the node told");

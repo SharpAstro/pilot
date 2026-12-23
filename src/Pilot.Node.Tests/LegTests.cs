@@ -773,6 +773,12 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>How many more pictures go up before the rest are refused with <see cref="AttachFails"/>, as gh stops at the first upload that fails.</summary>
     public int AttachRoom { get; set; } = int.MaxValue;
 
+    /// <summary>What happens on GitHub while gh uploads, as a person's edit made then.</summary>
+    public Action? WhileAttaching { get; set; }
+
+    /// <summary>Why GitHub refuses to edit a PR's body; null when it takes it.</summary>
+    public string? PrBodyEditFails { get; set; }
+
     /// <summary>What gh says of a picture past <see cref="AttachRoom"/>.</summary>
     public string AttachFails { get; set; } = "could not upload: rate limited; wait and try again";
 
@@ -782,6 +788,7 @@ internal sealed partial class FakeGitHub : IGitHub
     public Task<AttachedPictures> AttachPicturesAsync(string repoPath, bool pullRequest, int number, string body, IReadOnlyList<string> pictures, CancellationToken cancellationToken)
     {
         AttachCalls.Enqueue((number, body, pictures.Count));
+        WhileAttaching?.Invoke();
         var room = Math.Min(AttachRoom, pictures.Count);
         AttachRoom -= AttachRoom == int.MaxValue ? 0 : room;
         var saved = body;
@@ -1991,6 +1998,10 @@ internal sealed partial class FakeGitHub : IGitHub
 
     public Task EditPullRequestBodyAsync(string repoPath, int number, string body, CancellationToken cancellationToken)
     {
+        if (PrBodyEditFails is { } why)
+        {
+            return Task.FromException(new FlightException(why));
+        }
         PrBodies[number] = body;
         PrBodyEdits.Enqueue((number, body));
         return Task.CompletedTask;

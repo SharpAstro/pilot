@@ -274,6 +274,94 @@ public sealed class IdeaImageTests : IDisposable
         _state.Cards(openOnly: true).ShouldBeEmpty();
     }
 
+    /// <summary>A note whose one picture did not upload: the issue keeps its marker and the card stands.</summary>
+    private async Task<(string Picture, CardRow Card)> NoteWithAFailedPicture()
+    {
+        var id = _attachments.AddIdeaImage(Png, "png");
+        _github.AttachRoom = 0;
+        (await Note($"A look\n\n![one]({IdeaImages.Scheme}{id}.png)")).Ok.ShouldBeTrue();
+        _github.AttachRoom = int.MaxValue;
+        return (id, _state.Cards(openOnly: true).ShouldHaveSingleItem());
+    }
+
+    private Task<CommandResult> Press(CardRow card)
+    {
+        var choice = card.Choices.ShouldHaveSingleItem();
+        return _commander.RunAsync(new CommandRequest { Verb = choice.Verb, Target = choice.Target, Args = choice.Args, Who = "tests" }, Ct);
+    }
+
+    private MilestoneIssue IssueNow() => _github.MilestoneIssuesOf[Repo].Values.ShouldHaveSingleItem();
+
+    [Fact]
+    public async Task UploadAgainSendsThePicturesOfTheTextGitHubHoldsWhenPressed()
+    {
+        var (id, card) = await NoteWithAFailedPicture();
+        _github.ChangeElsewhere(Repo, IssueNow().Number, i => i with { Body = "new words\n" + i.Body });
+
+        (await Press(card)).Ok.ShouldBeTrue();
+
+        BodyNow().ShouldBe($"new words\n![one]({_github.Attached.ShouldHaveSingleItem().Url})");
+        _github.Attached.Single().Name.ShouldBe($"{id}.png");
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ASaveThatTakesThePictureOutClosesTheCard()
+    {
+        await NoteWithAFailedPicture();
+
+        (await Edit(IssueNow(), "A look\n\nno picture")).Ok.ShouldBeTrue();
+
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task DroppingTheIdeaClosesTheCard()
+    {
+        await NoteWithAFailedPicture();
+
+        (await _commander.RunAsync(new CommandRequest { Verb = Verbs.DropIdea, Target = IdeaIds.Target(IdeaIds.DefaultRepo, IssueNow().Number), Args = ["not wanted"], Who = "tests" }, Ct)).Ok.ShouldBeTrue();
+
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AReadOfAnEditMadeOnGitHubThatTookThePictureOutClosesTheCardAndAnOlderReadDoesNot()
+    {
+        var (_, card) = await NoteWithAFailedPicture();
+        IdeaRow Read(DateTimeOffset at) => new() { Id = IdeaIds.Id(IssueNow().Number), Repo = IdeaIds.DefaultRepo, Title = "A look", Body = "no picture", State = IdeaState.Noted, UpdatedAt = at };
+
+        _state.ClosePictureCardsNothingIsLeftFor(IdeaIds.DefaultRepo, [Read(card.At.AddSeconds(-1))]);
+        _state.Cards(openOnly: true).ShouldHaveSingleItem();
+
+        _state.ClosePictureCardsNothingIsLeftFor(IdeaIds.DefaultRepo, [Read(card.At.AddSeconds(1))]);
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AMarkerTheIssueHoldsAlreadyDoesNotStopAnEditOnANodeWithoutItsCopy()
+    {
+        var issue = _github.AddIssue(Repo, "A look", IdeaIds.Milestone, body: "![one](pilot-attachment:ffffffffffff.png)");
+
+        var result = await Edit(issue, "A look\n\n![one](pilot-attachment:ffffffffffff.png) reworded");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        BodyNow().ShouldBe("![one](pilot-attachment:ffffffffffff.png) reworded");
+        (await Edit(IssueNow(), "A look\n\n![two](pilot-attachment:eeeeeeeeeeee.png)")).Error.ShouldNotBeNull().ShouldContain("eeeeeeeeeeee");
+    }
+
+    [Fact]
+    public async Task AnEditMadeWhileAFailingUploadRanIsNotWrittenOver()
+    {
+        var id = _attachments.AddIdeaImage(Png, "png");
+        _github.AttachRoom = 0;
+        _github.WhileAttaching = () => _github.ChangeElsewhere(Repo, IssueNow().Number, i => i with { Body = "theirs" });
+
+        (await Note($"A look\n\n![one]({IdeaImages.Scheme}{id}.png)")).Ok.ShouldBeTrue();
+
+        BodyNow().ShouldBe("theirs");
+    }
+
     [Fact]
     public async Task AnUploadIsKeptAndServedBackByIdAndAnOversizeOrWrongExtensionIsRefused()
     {

@@ -66,7 +66,15 @@ public sealed partial class LegCommander
             var settled = PrCaptures.Splice(posted.Body, PrCaptures.Section(legs, a => a.GitHubUrl ?? (a.Attachment is { } id ? posted.Links.GetValueOrDefault(id) : null)));
             if (settled != posted.Body)
             {
-                await github.EditPullRequestBodyAsync(flight.RepoPath, number, settled, cancellationToken);
+                try
+                {
+                    await github.EditPullRequestBodyAsync(flight.RepoPath, number, settled, cancellationToken);
+                }
+                catch (FlightException ex)
+                {
+                    // The links are still answered and kept on the legs: an upload cannot be undone, so what went up is never sent again.
+                    await Error.WriteLineAsync($"flight pr: PR #{number.ToString(CultureInfo.InvariantCulture)} still names a file for a capture of {flight.Code} until the next push: {ex.Message}");
+                }
             }
         }
         return posted.Links;

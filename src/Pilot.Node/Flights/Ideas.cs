@@ -124,15 +124,28 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
     /// <summary>
     /// Refuses a text naming a picture that cannot be put on GitHub, before anything is saved: one this node holds no copy of, or a kind GitHub does not take.
     /// </summary>
-    private void CheckImages(string body) =>
+    private void CheckImages(string body, string held = "")
+    {
+        // A marker the issue already holds was let stand by the node that wrote it (its upload failed): only the ones this text adds need a copy here.
+        var there = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        IdeaImages.ReplaceMarkers(held, (alt, id, ext) =>
+        {
+            there.Add(id);
+            return alt;
+        });
         IdeaImages.ReplaceMarkers(body, (alt, id, ext) =>
         {
+            if (there.Contains(id))
+            {
+                return alt;
+            }
             if (Attachments?.FindIdeaImage(id) is null)
             {
                 throw new FlightException($"the image {id} in the idea's text is not one this node holds: paste it again");
             }
             return PicturePost.Takes(ext) ? alt : throw new FlightException($"GitHub takes no .{ext} picture: give it as png, jpg, gif or webp");
         });
+    }
 
     /// <summary>
     /// Attaches the pictures that the text just saved as issue <paramref name="number"/> names by marker, and answers the issue as it then is; null when it names none.
@@ -140,7 +153,13 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
     /// </summary>
     private async Task<MilestoneIssue?> AttachImagesAsync(string name, string path, int number, string body, CancellationToken cancellationToken)
     {
-        if (Attachments is not { } attachments || !body.Contains(IdeaImages.Scheme, StringComparison.OrdinalIgnoreCase))
+        if (!body.Contains(IdeaImages.Scheme, StringComparison.OrdinalIgnoreCase))
+        {
+            // The text saved names no picture any more (the person took the failed one out): nothing is left to ask for.
+            ClosePictureCards(name, number, "no picture is left to send");
+            return null;
+        }
+        if (Attachments is not { } attachments)
         {
             return null;
         }
@@ -159,7 +178,8 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
             why = posted.Failure;
             now = await github.IssueNowAsync(path, number, cancellationToken);
             // gh leaves a picture it could not upload as the name of a local file: its marker goes back, so the next save sends that one again.
-            if (why is not null && now is not null && PicturePost.Linked(body, posted.Links) is var kept && kept != now.Body
+            // Only where such a name stands: with none, gh wrote nothing, and whatever differs is somebody's edit made while the upload ran.
+            if (why is not null && now is not null && posted.LeftFileNames(now.Body) && PicturePost.Linked(body, posted.Links) is var kept && kept != now.Body
                 && await github.EditIssueAsync(path, number, now.Title, kept, now.UpdatedAt, cancellationToken))
             {
                 now = await github.IssueNowAsync(path, number, cancellationToken);
@@ -172,18 +192,45 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
         var subject = IdeaIds.Target(name, number);
         if (why is null)
         {
-            state.CloseCardsAbout(subject, "attached", CardKinds.IdeaPictures);
+            ClosePictureCards(name, number, "attached");
             return now;
         }
         await Error.WriteLineAsync($"idea: the pictures of {name} {IdeaIds.Id(number)} are not all on GitHub: {why}");
-        state.CloseCardsAbout(subject, "asked again", CardKinds.IdeaPictures);
+        ClosePictureCards(name, number, "asked again");
         state.RaiseCard(CardBin.ForYou, CardKinds.IdeaPictures, subject, $"{name} {IdeaIds.Id(number)}: its pictures are not on GitHub",
             $"The idea's words are saved. GitHub did not get every picture of it: {why}",
-            now is null
-                ? []
-                : [new CardChoice { Label = "Upload again", Verb = Verbs.EditIdea, Target = subject, Args = [now.UpdatedAt.ToString("O", CultureInfo.InvariantCulture), new IdeaText(now.Title, now.Body).Joined] }],
+            // It carries no text: what is uploaded is read from GitHub when it is pressed, so a card pressed late writes no old words back.
+            [new CardChoice { Label = "Upload again", Verb = Verbs.EditIdea, Target = subject, Args = [Verbs.UploadPicturesArg] }],
             link: now is { Url.Length: > 0 } ? now.Url : null);
         return now;
+    }
+
+    private void ClosePictureCards(string name, int number, string why) =>
+        state.CloseCardsAbout(IdeaIds.Target(name, number), why, CardKinds.IdeaPictures);
+
+    /// <summary>
+    /// The card's Upload again (<c>edit-idea idea/&lt;repo&gt;/I&lt;n&gt; --upload-pictures</c>): the pictures that the idea's text, as GitHub holds it now,
+    /// still names by marker.
+    /// </summary>
+    private async Task<CommandResult> UploadPicturesAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        var (given, asked) = IdeaIds.ReadTarget(command.Target)
+            ?? throw new FlightException($"{command.Verb} takes an idea target, {Verbs.IdeaTargetPrefix}<repo>/I<issue number>, not {command.Target}");
+        var (name, path, number) = await ResolveAsync(given, asked, cancellationToken);
+        if (number != asked)
+        {
+            // The idea was moved since the card was raised: the card stands under its old id.
+            state.CloseCardsAbout(command.Target, "the idea was moved", CardKinds.IdeaPictures);
+        }
+        var now = await github.IssueNowAsync(path, number, cancellationToken);
+        if (now is not { Open: true } || !string.Equals(now.Milestone, IdeaIds.Milestone, StringComparison.OrdinalIgnoreCase))
+        {
+            ClosePictureCards(name, number, "no longer an open idea");
+            throw new FlightException($"{IdeaIds.Id(number)} of {name} is no longer an open idea, so no picture is sent");
+        }
+        await AttachImagesAsync(name, path, number, now.Body, cancellationToken);
+        await RefreshAsync(name, path, cancellationToken);
+        return state.Complete(command, null, way: IdeaEditWays.Saved, made: IdeaIds.Id(number));
     }
 
     public static bool Handles(string verb) => verb is Verbs.NoteIdea or Verbs.PlanIdea or Verbs.DropIdea or Verbs.EditIdea or Verbs.TidyIdea or Verbs.SaveTidyIdea or Verbs.MoveIdea or Verbs.FoldIdea or Verbs.ProposeMilestone or Verbs.SetMilestone or Verbs.PinIssue or Verbs.MarkDesign or Verbs.DesignFromIdea or Verbs.SetPriority
@@ -578,6 +625,10 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
         var (given, number) = IdeaIds.ReadTarget(command.Target)
             ?? throw new FlightException($"{command.Verb} takes an idea target, {Verbs.IdeaTargetPrefix}<repo>/I<issue number>, not {command.Target}");
         var args = command.Args ?? [];
+        if (args is [Verbs.UploadPicturesArg])
+        {
+            return await UploadPicturesAsync(command, cancellationToken);
+        }
         if (args.Length < 2 || !DateTimeOffset.TryParse(args[0], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var startedFrom))
         {
             throw new FlightException("edit-idea takes the updated_at the edit started from (ISO 8601) and then the idea's text");
@@ -593,7 +644,7 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
             async (now, text) =>
             {
                 var toSave = text ?? mine;
-                CheckImages(toSave.Body);
+                CheckImages(toSave.Body, now.Body);
                 sent = toSave.Body;
                 return await github.EditIssueAsync(path, number, toSave.Title, toSave.Body, now.UpdatedAt, cancellationToken);
             }, cancellationToken);
@@ -759,6 +810,7 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
             }
             await SaveAsync(name, path, issue.Number, null, issue.UpdatedAt,
                 (now, _) => github.MoveIssueAsync(path, issue.Number, target, now.UpdatedAt, cancellationToken), cancellationToken);
+            ClosePictureCards(name, issue.Number, "the idea was planned");
         }
         catch (FlightException ex)
         {
@@ -1093,6 +1145,7 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
         await github.CommentIssueAsync(flightPath, flight.Issue, $"Folded in from {name} {id}:\n\n{text}", cancellationToken);
         await SaveAsync(name, path, issue.Number, null, issue.UpdatedAt,
             (now, _) => github.CloseIssueNotPlannedAsync(path, issue.Number, $"Folded into {flight.Code} ({flight.Repo} #{flight.Issue}).", now.UpdatedAt, cancellationToken), cancellationToken);
+        ClosePictureCards(name, issue.Number, "the idea was folded into a flight");
         await RefreshAsync(name, path, cancellationToken);
         return state.Complete(command, null, made: id);
     }
@@ -1108,6 +1161,7 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
         var (name, path, issue) = await IdeaOfAsync(command, cancellationToken);
         await SaveAsync(name, path, issue.Number, null, issue.UpdatedAt,
             (now, _) => github.CloseIssueNotPlannedAsync(path, issue.Number, why, now.UpdatedAt, cancellationToken), cancellationToken);
+        ClosePictureCards(name, issue.Number, "the idea was dropped");
         await RefreshAsync(name, path, cancellationToken);
         return state.Complete(command, null, made: IdeaIds.Id(issue.Number));
     }

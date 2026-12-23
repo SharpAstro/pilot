@@ -108,6 +108,21 @@ public sealed class PrCapturesTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task APictureThatWentUpKeepsItsLinkWhenGitHubRefusesToTidyThePrsBody()
+    {
+        var flight = await Flown();
+        await Record(flight, Shot("a.png", 1), "The list");
+        await Record(flight, Shot("b.png", 2), "The card");
+        _github.AttachRoom = 1;
+        _github.PrBodyEditFails = "GitHub refused";
+
+        await Push(flight);
+
+        var url = _github.Attached.ShouldHaveSingleItem().Url;
+        _state.Legs(flight.Code).Single().Artifacts.Select(a => a.GitHubUrl).ShouldBe([url, null]);
+    }
+
+    [Fact]
     public async Task AFlightThatRecordedNoPictureHasNoSectionAndNoUpload()
     {
         var flight = await Flown();

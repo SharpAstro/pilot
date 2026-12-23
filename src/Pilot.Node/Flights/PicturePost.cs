@@ -11,7 +11,13 @@ public sealed record AttachedPictures(string Body, string? Failure);
 /// <param name="Links">The GitHub link of each picture that went up, by its marker's id.</param>
 /// <param name="Body">The text GitHub holds now; a picture that did not go up may stand in it as a local file name, for the caller to put right.</param>
 /// <param name="Failure">Why a picture is missing from <paramref name="Links"/>; null when none is.</param>
-public sealed record PostedPictures(IReadOnlyDictionary<string, string> Links, string Body, string? Failure);
+/// <param name="Sent">The names of the files sent, as the text saved named them (<c>./&lt;name&gt;</c>).</param>
+public sealed record PostedPictures(IReadOnlyDictionary<string, string> Links, string Body, string? Failure, IReadOnlyList<string> Sent)
+{
+    /// <summary>Whether <paramref name="text"/> points at one of the files sent by its local name, as gh leaves a picture it could not upload.</summary>
+    public bool LeftFileNames(string text) =>
+        IdeaImages.Spans(text).Any(s => s.Url.StartsWith("./", StringComparison.Ordinal) && Sent.Contains(s.Url[2..]));
+}
 
 /// <summary>
 /// The one way a picture the node holds reaches GitHub: the text of an issue or a pull request names it by a marker (<see cref="IdeaImages.Marker"/>), and the
@@ -49,10 +55,12 @@ public static class PicturePost
         });
         var links = new Dictionary<string, string>();
         var held = before;
+        var names = new List<string>();
         foreach (var some in files.Chunk(AtOnce))
         {
             var ids = some.ToDictionary();
             var sent = IdeaImages.ReplaceMarkers(Linked(body, links), (alt, id, ext) => ids.TryGetValue(id, out var file) ? $"![{alt}](./{Path.GetFileName(file)})" : IdeaImages.Marker(alt, id, ext));
+            names.AddRange(ids.Values.Select(file => Path.GetFileName(file)));
             var saved = await github.AttachPicturesAsync(repoPath, pullRequest, number, sent, [.. ids.Values], cancellationToken);
             foreach (var (name, url) in LinksIn(held, sent, saved.Body))
             {
@@ -62,10 +70,10 @@ public static class PicturePost
             if (saved.Failure is { } why)
             {
                 // The next files would most likely fail the same way, and each try is a save of the text.
-                return new PostedPictures(links, held, why);
+                return new PostedPictures(links, held, why, names);
             }
         }
-        return new PostedPictures(links, held, null);
+        return new PostedPictures(links, held, null, names);
     }
 
     /// <summary>
