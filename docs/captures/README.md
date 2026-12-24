@@ -1,6 +1,6 @@
 # Captures
 
-No picture is kept in the repo: the 632 that were here made 40 MB of it by 2026-12-24, and stay in every clone's history once committed. A test
+No picture is kept in the repo: the 648 that were here made 40 MB of it by 2026-12-24, and stay in every clone's history once committed. A test
 (`NoCommittedPicturesTests`) refuses a new one.
 
 - **A flight's captures** are recorded on the leg (`pilot artifact <path> <title>`). The node keeps a copy and shows them in the flight's PR, under
