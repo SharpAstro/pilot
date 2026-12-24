@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Pilot.Contracts;
 
 namespace Pilot.Node;
@@ -22,8 +23,14 @@ public sealed class RunningCommands(TimeProvider time, ILogger<RunningCommands>?
     /// <summary>How long a stop waits at most.</summary>
     public TimeSpan WaitLimit { get; set; } = TimeSpan.FromMinutes(2);
 
+    /// <summary>How long a stopping node gives the commands still running before it records them as cut off; well inside the host's shutdown time.</summary>
+    public TimeSpan CutOffGrace { get; set; } = TimeSpan.FromSeconds(3);
+
     private sealed class Entry
     {
+        public required CommandRequest Request { get; init; }
+        // An update or a restart itself, or a command that runs one: the stop is its own doing, so it is never cut off by it.
+        public bool IsStop { get; set; }
         public required string Verb { get; init; }
         public required string Target { get; init; }
         public required string Who { get; init; }
@@ -40,6 +47,9 @@ public sealed class RunningCommands(TimeProvider time, ILogger<RunningCommands>?
     private readonly AsyncLocal<Entry?> _current = new();
     private TaskCompletionSource _ended = NewSignal();
     private bool _stopping;
+    private readonly Lock _cutOffGate = new();
+    // What each cut-off command was recorded with, so it is recorded once however many places see it end.
+    private readonly ConditionalWeakTable<CommandRequest, CommandResult> _cutOff = [];
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -48,18 +58,20 @@ public sealed class RunningCommands(TimeProvider time, ILogger<RunningCommands>?
     /// card's choice) is part of that one, and one the stop does not wait for takes that one out of the wait too.
     /// Called from the command's own async method, so what it runs is nested in it and its caller is not.
     /// </summary>
-    public IDisposable Enter(string verb, string target, string who)
+    /// <param name="request">The command as it arrived, which a cut-off is recorded as; made of the other three when not given.</param>
+    public Hold Enter(string verb, string target, string who, CommandRequest? request = null)
     {
         lock (_gate)
         {
             var entry = _current.Value;
+            var outermost = entry is not { Holds: > 0 };
             if (entry is { Holds: > 0 })
             {
                 entry.Holds++;
             }
             else
             {
-                entry = new Entry { Verb = verb, Target = target, Who = who, Since = time.GetUtcNow() };
+                entry = new Entry { Request = request ?? new CommandRequest { Verb = verb, Target = target, Who = who }, Verb = verb, Target = target, Who = who, Since = time.GetUtcNow() };
                 _running.Add(entry);
                 _current.Value = entry;
             }
@@ -67,19 +79,36 @@ public sealed class RunningCommands(TimeProvider time, ILogger<RunningCommands>?
             {
                 entry.Counted = false;
             }
-            return new Hold(this, entry);
+            if (verb is Verbs.Update or Verbs.RestartNode)
+            {
+                entry.IsStop = true;
+            }
+            return new Hold(this, entry, outermost);
         }
     }
 
-    private sealed class Hold(RunningCommands owner, Entry entry) : IDisposable
+    /// <summary>One command's place among the running ones.</summary>
+    public sealed class Hold : IDisposable
     {
+        private readonly RunningCommands owner;
+        private readonly object entry;
         private int _left;
+
+        internal Hold(RunningCommands owner, object entry, bool outermost)
+        {
+            this.owner = owner;
+            this.entry = entry;
+            Outermost = outermost;
+        }
+
+        /// <summary>Whether this is the command itself, not one that another command runs.</summary>
+        public bool Outermost { get; }
 
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _left, 1) == 0)
             {
-                owner.Leave(entry);
+                owner.Leave((Entry)entry);
             }
         }
     }
@@ -98,6 +127,70 @@ public sealed class RunningCommands(TimeProvider time, ILogger<RunningCommands>?
             _ended = NewSignal();
         }
         ended.SetResult();
+    }
+
+    /// <summary>
+    /// Records that the stop cut <paramref name="command"/> off, once, and answers what was recorded (#2126). A finish whose check
+    /// rerun is left open is not cut off: the next node carries the check on and tells the outcome.
+    /// </summary>
+    public CommandResult CutOff(CommandRequest command, NodeState state)
+    {
+        lock (_cutOffGate)
+        {
+            if (_cutOff.TryGetValue(command, out var recorded))
+            {
+                return recorded;
+            }
+            var ran = $"the node restarted while {command.Verb} {command.Target} ran";
+            recorded = CheckCarriesOn(command, state)
+                ? state.Complete(command, null, waiting: $"{ran}; its check carries on under the next node, which tells you the outcome: end your turn")
+                : state.Complete(command, $"{ran}, so it was cut off: run it again", way: RefusalWays.CutOff);
+            logger?.LogWarning("{Ran}: {Outcome}", ran, recorded.Waiting ?? recorded.Error);
+            _cutOff.Add(command, recorded);
+            return recorded;
+        }
+    }
+
+    private static bool CheckCarriesOn(CommandRequest command, NodeState state) =>
+        command.Verb == Verbs.FinishLeg
+        && command.Target.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal)
+        && command.Target[Verbs.FlightTargetPrefix.Length..].Split('/', 2) is [var flight, var name]
+        && state.Legs(flight).Any(l => l.Name == name && l.Recheck is { Outcome: null });
+
+    /// <summary>
+    /// What a stopping node does with the commands still running: it gives them <see cref="CutOffGrace"/> to end with their own result,
+    /// then records each that has not as cut off. It waits for none of them past that, as a queued one runs on a token the stop does not reach.
+    /// </summary>
+    /// <param name="cancellationToken">The host's shutdown time running out: what is left is recorded at once.</param>
+    public async Task CutOffRemainingAsync(NodeState state, CancellationToken cancellationToken)
+    {
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task? grace = null;
+        while (true)
+        {
+            Task ended;
+            List<Entry> left;
+            lock (_gate)
+            {
+                left = [.. _running.Where(e => !e.IsStop)];
+                ended = _ended.Task;
+            }
+            if (left.Count == 0)
+            {
+                break;
+            }
+            grace ??= Task.Delay(CutOffGrace, time, over.Token);
+            if (await Task.WhenAny(ended, grace) == grace)
+            {
+                lock (_gate)
+                {
+                    left = [.. _running.Where(e => !e.IsStop)];
+                }
+                left.ForEach(e => CutOff(e.Request, state));
+                break;
+            }
+        }
+        await over.CancelAsync();
     }
 
     /// <summary>Whether an update or a restart is under way.</summary>

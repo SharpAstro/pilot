@@ -459,7 +459,7 @@ public static partial class NodeApp
         });
 
         // Read by hand rather than bound, so a body that is not a command gets the envelope like any other refusal.
-        app.MapPost(NodeWire.CommandsRoute, async (HttpContext context, NodeState state, NodeCommands commands, IHostApplicationLifetime lifetime, ILogger<NodeCommands> logger) =>
+        app.MapPost(NodeWire.CommandsRoute, async (HttpContext context, NodeState state, NodeCommands commands, RunningCommands running, IHostApplicationLifetime lifetime, ILogger<NodeCommands> logger) =>
         {
             CommandRequest? command;
             try
@@ -504,8 +504,17 @@ public static partial class NodeApp
             var run = commands.RunAsync(command, lifetime.ApplicationStopping);
             try
             {
-                var finished = await Task.WhenAny(run, Task.Delay(commands.ReplyDeadline, lifetime.ApplicationStopping));
-                if (finished != run)
+                await Task.WhenAny(run, Task.Delay(commands.ReplyDeadline, lifetime.ApplicationStopping));
+                // The node's stop ends that wait too, and is no reply deadline (#2126): the command gets a moment to end with its own result.
+                if (!run.IsCompleted && lifetime.ApplicationStopping.IsCancellationRequested)
+                {
+                    await Task.WhenAny(run, Task.Delay(running.CutOffGrace));
+                    if (!run.IsCompleted)
+                    {
+                        return Answer(running.CutOff(command, state));
+                    }
+                }
+                if (!run.IsCompleted)
                 {
                     _ = run.ContinueWith(t => logger.LogError(t.Exception, "{Verb} {Target} failed after its reply deadline", command.Verb, command.Target), TaskContinuationOptions.OnlyOnFaulted);
                     // A finish's wait is its check being rerun, recorded on the leg (pilot status shows it, with since when): its worker has
@@ -521,6 +530,10 @@ public static partial class NodeApp
                     ? Results.Json(ResponseEnvelope<CommandResult>.Ok(result), PilotJsonContext.Default.ResponseEnvelopeCommandResult)
                     : Results.Json(ResponseEnvelope<CommandResult>.Fail(result.Error ?? "refused", 400, result), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: 400);
             }
+            catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested)
+            {
+                return Answer(running.CutOff(command, state));
+            }
             catch (Exception ex)
             {
                 logger.LogError(ex, "{Verb} {Target} threw", command.Verb, command.Target);
@@ -529,6 +542,12 @@ public static partial class NodeApp
             }
         });
     }
+
+    // A command the stop cut off: refused with 503, or, for a finish whose check the next node carries on, accepted as any waiting one is.
+    private static IResult Answer(CommandResult cutOff) =>
+        cutOff.Ok
+            ? Results.Json(ResponseEnvelope<CommandResult>.Ok(cutOff), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: 202)
+            : Results.Json(ResponseEnvelope<CommandResult>.Fail(cutOff.Error ?? "cut off", 503, cutOff), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: 503);
 
     /// <summary>Whether <paramref name="command"/> is <c>set node maintenance on|off</c>, the one setting a LAN grant may change.</summary>
     internal static bool MaintenanceSwitch(CommandRequest command) =>

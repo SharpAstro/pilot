@@ -299,6 +299,12 @@ at once (`the node restarts for …; once create-flight … is done, 2 minutes a
 that then does not start is a `restart-failed` card. Not waited for: `finish-leg` (its check is carried to the next node),
 `merge` (a waiting one drops its entry with a word), and `update` and `restart-node` themselves. Only one stop is under
 way at a time: a second is told `the node is restarting already`.
+
+**A command the stop cuts off is said so** (#2126). A stopping node gives the commands still running 3 s more. One that
+ends by then answers with its own result; any other is answered (503) and recorded as
+`the node restarted while <verb> <target> ran, so it was cut off: run it again`, one answered "still running" or queued
+behind a lock before the stop too. A `finish-leg` whose check rerun is open is told the next node carries the check on.
+`pilot status <code>` of a code that is no flight says `there is no flight <code> on <node>` and exits 1.
 `pilot update` installs the latest now, whatever the policy; `pilot update --check` only says. An install downloads the
 runtime's zip into `update/` beside the binaries, checks it against the SHA-256 GitHub lists, runs the staged
 `pilot-node --version`, then renames each file it replaces (and each of the old release's the new one lacks) to

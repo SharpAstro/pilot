@@ -1578,6 +1578,16 @@ public static class MergeWays
     public const string InProgress = "in-progress";
 }
 
+/// <summary>What the node says of the archive, which a caller reads back.</summary>
+public static class ArchiveWords
+{
+    /// <summary>
+    /// <c>archived-flight</c> of a code the archive does not hold: the node's one refusal that says so. <c>pilot status &lt;code&gt;</c> tells it from a lookup
+    /// that failed, and older nodes say it in the same words (PIL2126).
+    /// </summary>
+    public static string NotArchived(string code) => $"{code} is not archived";
+}
+
 /// <summary>
 /// The ways a refused command was refused (<see cref="CommandResult.Way"/>), where the refusal is no verdict on the command itself or
 /// says how a push was refused, so a caller acts on the way and never on the refusal's words.
@@ -1618,8 +1628,11 @@ public static class RefusalWays
     /// </summary>
     public const string Moved = "moved";
 
+    /// <summary>The node stopped (a restart, an update) while the command ran, so it did not finish: run it again (PIL2126).</summary>
+    public const string CutOff = "cut-off";
+
     /// <summary>Whether <paramref name="way"/> is one of these.</summary>
-    public static bool Is(string? way) => way is Busy or ProtectedBranch or HandedOn or RateLimited or Unreachable or WaitsForCi or NotHere or Moved;
+    public static bool Is(string? way) => way is Busy or ProtectedBranch or HandedOn or RateLimited or Unreachable or WaitsForCi or NotHere or Moved or CutOff;
 }
 
 /// <summary>The ways an <c>edit-idea</c> went (<see cref="CommandResult.Way"/>).</summary>

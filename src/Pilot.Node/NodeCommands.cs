@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.Hosting;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Sessions;
@@ -162,7 +163,8 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         var mark = new Mark();
         // What an update or a restart waits for (#2126): entered here, left when the command is done, a queued one when it settles.
-        var running = services.GetService<RunningCommands>()?.Enter(command.Verb, command.Target, command.Who);
+        var commands = services.GetService<RunningCommands>();
+        var running = commands?.Enter(command.Verb, command.Target, command.Who, command);
         // The command's own flow is the foreground of the node's process starts (ProcessGate): a git, gh or claude start made
         // anywhere in what it awaits goes straight to Process.Start, never behind the background readers' starts. An explicit
         // scope, not a bare flag: it is switched off when the command ends (a Later: when it settles), so a Task.Run or a
@@ -175,8 +177,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             result = await RunCoreAsync(command, cancellationToken, mark);
         }
-        catch
+        catch (Exception ex)
         {
+            // Recorded before it leaves the running ones, so the stop's sweep and this cannot both miss it.
+            RecordIfCutOff(ex, command, commands, running);
             running?.Dispose();
             foreground.Dispose();
             Note(command, began, mark.HandlerStarted, time.GetUtcNow());
@@ -184,7 +188,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (result.Later is { } later)
         {
-            _ = NoteWhenSettledAsync(command, began, time.GetUtcNow(), later, foreground, running);
+            _ = NoteWhenSettledAsync(command, began, time.GetUtcNow(), later, foreground, commands, running);
         }
         else
         {
@@ -195,6 +199,16 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         return result;
     }
 
+    // A command the node's stop cancelled ends here, whoever asked and whether or not it has been answered "still running" (#2126).
+    private void RecordIfCutOff(Exception ex, CommandRequest command, RunningCommands? commands, RunningCommands.Hold? running)
+    {
+        if (ex is OperationCanceledException && running is { Outermost: true }
+            && services.GetService<IHostApplicationLifetime>()?.ApplicationStopping.IsCancellationRequested == true)
+        {
+            commands?.CutOff(command, state);
+        }
+    }
+
     private void Note(CommandRequest command, DateTimeOffset began, DateTimeOffset? handlerStarted, DateTimeOffset ended)
     {
         var started = handlerStarted ?? ended;
@@ -202,15 +216,16 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     }
 
     // The queued command is still the person's: its flow keeps the foreground mark until it settles, then the scope ends.
-    private async Task NoteWhenSettledAsync(CommandRequest command, DateTimeOffset began, DateTimeOffset replied, Task<CommandResult> later, IDisposable foreground, IDisposable? running)
+    private async Task NoteWhenSettledAsync(CommandRequest command, DateTimeOffset began, DateTimeOffset replied, Task<CommandResult> later, IDisposable foreground, RunningCommands? commands, RunningCommands.Hold? running)
     {
         try
         {
             await later;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // Its failure is told elsewhere; it still took the time.
+            RecordIfCutOff(ex, command, commands, running);
         }
         running?.Dispose();
         foreground.Dispose();
