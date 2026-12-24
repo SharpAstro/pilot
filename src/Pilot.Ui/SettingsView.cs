@@ -995,7 +995,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                 Whole(grant.Paired switch
                 {
                     true => "may command this node, encrypted; Revoke cuts it back to watching at once",
-                    false => "may command this node with a token, unencrypted unless it comes over SSH; Revoke cuts it back to watching at once",
+                    false => "may command this node, over SSH; Revoke cuts it back to watching at once",
                     null => "may command this node; Revoke cuts it back to watching at once",
                 }),
                 Layout.Builder.HStack(
@@ -1020,19 +1020,9 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                 Layout.Builder.Spacer().Bg(Ok).WFixed(StripeWidth).HStar(),
                 Layout.Builder.VStack(
                         Layout.Builder.Text(title, 14f, Bright).RowH(22f),
-                        Layout.Builder.Text(grant.Name is null ? "you may command it (held by address)" : grant.Encrypted switch
-                        {
-                            true => "you may command it, encrypted",
-                            false => "you may command it, unencrypted",
-                            null => "you may command it",
-                        }, 11f, Dim).RowH(18f))
+                        Layout.Builder.Text(grant.Name is null ? "you may command it (held by address)" : grant.Paired ? "you may command it, encrypted" : "you may command it, over SSH", 11f, Dim).RowH(18f))
                     .WFixed(TitleWidth),
-                Whole(grant.Encrypted switch
-                {
-                    true => "Forget drops the pairing: its rows turn watch-only, with Connect offered",
-                    false => "a token goes there in the clear: Pair on its Fleet row encrypts everything. Forget drops the token",
-                    null => "Forget drops the token: its rows turn watch-only, with Connect offered",
-                }),
+                Whole($"Forget drops the {(grant.Paired ? "pairing" : "token")}: its rows turn watch-only, with Connect offered"),
                 Layout.Builder.HStack(
                         Forget is null ? Layout.Builder.Spacer().WStar() : Pill("Forget", $"settings:forget:{endpoint}", () => ForgetNode(endpoint)),
                         Layout.Builder.Spacer().WStar())

@@ -610,7 +610,7 @@ internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, 
         }
         // A key is the node's name, or its address while it has not said one (KeyOf).
         System.Collections.Immutable.ImmutableInterlocked.Update(ref _revoked,
-            revoked => revoked.RemoveRange(revoked.Where(r => TokenOf(r.Key, NodeClient.IsEndpoint(r.Key, out _) ? null : r.Key) != r.Value).Select(r => r.Key)));
+            revoked => revoked.RemoveRange(revoked.Where(r => (_tokenOf is { } given ? given(r.Key) : Volatile.Read(ref _held).HeldUnder(r.Key)) != r.Value).Select(r => r.Key)));
     }
 
     /// <summary>

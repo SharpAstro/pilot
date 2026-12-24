@@ -338,7 +338,7 @@ public sealed class MergedFleetTests : IAsyncDisposable
     public void ANodeHeldByNameIsSteeredAtANewAddressAndARefusalFollowsTheName()
     {
         using var here = NodeClient.Remote("127.0.0.1:1");
-        var view = new HeldView([new("NA1", "10.0.0.1:47731", "tok-na1")]);
+        var view = new HeldView([new("NA1", "10.0.0.1:47731", PairedFleetTests.Pairing)]);
         using var clients = new FleetClients(here, _ => false, where => NodeClient.Remote(where), grantedByName: view.Holds);
         var moved = new NodeMark("10.0.0.7:47731", "10.0.0.7:47731", "NA1", Here: false) { HeldName = "NA1" };
 

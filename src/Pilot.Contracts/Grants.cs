@@ -70,7 +70,7 @@ public sealed record GrantInfo
 
     public required DateTimeOffset GrantedAt { get; init; }
 
-    /// <summary>Whether its machine was paired, so that all it sends is encrypted; false for one with a token, which is not. Null from a node from before the pairing.</summary>
+    /// <summary>Whether its machine was paired, so that all it sends is encrypted; false for one with a token, which comes over SSH. Null from a node from before the pairing.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Paired { get; init; }
 }

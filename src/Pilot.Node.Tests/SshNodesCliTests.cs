@@ -182,14 +182,14 @@ public sealed class SshNodesCliTests
 
         public string Tokens => Path.Combine(_folder, "client-grants.json");
 
-        public static async Task<Rig> StartAsync(string farName = "VM1")
+        public static async Task<Rig> StartAsync(string farName = "VM1", bool farOnTheNetwork = false)
         {
             var folder = Path.Combine(Path.GetTempPath(), "p2t", "ssh-" + Guid.NewGuid().ToString("N")[..8]);
             Directory.CreateDirectory(folder);
             Environment.SetEnvironmentVariable(SshNodeFile.EnvironmentVariable, Path.Combine(folder, "ssh-nodes.json"));
             Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", Path.Combine(folder, "client-grants.json"));
             var farPort = FreePort();
-            var far = await NodeHarness.StartAsync(Ct, lanPort: farPort, machine: farName);
+            var far = await NodeHarness.StartAsync(Ct, lanPort: farPort, machine: farName, onTheNetwork: farOnTheNetwork);
             var relay = new RelayLauncher(farPort);
             var home = await NodeHarness.StartAsync(Ct, tunnelLauncher: relay);
             return new Rig(folder, home, far, relay, FreePort());
@@ -290,6 +290,44 @@ public sealed class SshNodesCliTests
         sent.ShouldBe(0, said);
         rig.Far.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldStartWith("de1/");
         new HeldGrants(machine.Held).ByName("VM1").ShouldNotBeNull().Paired.ShouldBeTrue("it was given no token instead");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // as above: the tunnel is up only after the node's first probe
+    public async Task ANodeThatIsOnANetworkTooGivesNoTokenSoItIsPairedWithThroughTheTunnel()
+    {
+        await using var rig = await Rig.StartAsync(farOnTheNetwork: true);
+        var output = new LineSignal("to answer it from here");
+        var adding = Task.Run(() => PilotCommand.InvokeAsync(["--node-socket", rig.Home.SocketPath, "nodes", "add", "VM1", "--ssh", "me@vm1", "--local-port", $"{rig.LocalPort}", "--as", "se1-cli"], Path.GetTempPath(), output, output, "cli", bySession: true, console: false, Ct), Ct);
+        await Task.WhenAny(output.Line, adding);
+
+        var asked = rig.Far.State.Cards(openOnly: true).ShouldHaveSingleItem();
+        (asked.Kind, asked.Title).ShouldBe((CardKinds.PairAsked, $"se1-cli asks to pair with this node: code {asked.Title[^7..]}"));
+        // The two lines it gives to run there over ssh, run on that node.
+        output.ToString().ShouldContain("ssh me@vm1 pilot cards shows it with its code, and ssh me@vm1 pilot answer <its id> 1 says that the code is the same");
+        async Task<string> ThereAsync(params string[] args)
+        {
+            var said = new StringWriter();
+            (await PilotCommand.InvokeAsync(["--node-socket", rig.Far.SocketPath, .. args], Path.GetTempPath(), said, said, "cli", bySession: true, console: false, Ct)).ShouldBe(0, said.ToString());
+            return said.ToString();
+        }
+        (await ThereAsync("cards")).ShouldContain($"{asked.Title}");
+        (await ThereAsync("cards")).ShouldContain(asked.Id);
+        await ThereAsync("answer", asked.Id, "1");
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        while (!rig.Home.State.Cards(openOnly: true).Any(c => c.Kind == CardKinds.PairCode))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100), limit.Token);
+        }
+        await PairedTestMachine.AllowAsync(rig.Home, CardKinds.PairCode);
+
+        (await adding).ShouldBe(0, output.ToString());
+        var held = new HeldGrants(rig.Tokens).ByName("VM1").ShouldNotBeNull();
+        (held.Paired, held.Address).ShouldBe((true, rig.Forward));
+        var (sent, said) = await rig.CliAsync("--node", rig.Forward, "note", "through the tunnel");
+        sent.ShouldBe(0, said);
+        rig.Far.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldStartWith("se1-cli/");
     }
 
     [Fact]
