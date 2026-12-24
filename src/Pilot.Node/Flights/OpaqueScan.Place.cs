@@ -379,7 +379,7 @@ public static partial class OpaqueScan
                 return others.Append(path).Any(o => (o == path ? _perhaps.GetValueOrDefault(EntryKey(o)) : Possible(o)) is { } other && other.Content != trail.Content) ? trail.Change() : trail;
             }
             return (others.Prepend(path).Select(Possible).FirstOrDefault(t => t is not null)
-                ?? _files.Where(f => SameName(path, f.Key)).Select(f => f.Value).FirstOrDefault(t => t is not null)
+                ?? _files.Where(f => f.Value is not null && SameName(path, f.Key)).Select(f => f.Value).FirstOrDefault()
                 ?? others.Prepend(path).SelectMany(p => _entries.Where(e => MayBe(p, e.Key)).Select(e => (Trail?)e.Value)).FirstOrDefault())?.Change();
         }
     }

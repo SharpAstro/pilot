@@ -192,12 +192,13 @@ public static partial class OpaqueScan
         /// <summary>Words that may name files, looked up by a file's name as <see cref="Names"/> does, in one step for most.</summary>
         private sealed partial class Mentions
         {
-            private const int MaxCompared = 2_000_000;
+            // Once this many names were held against patterns, any other fits one.
+            private const long MaxCompared = 2_000_000;
 
             private readonly HashSet<string> _words = new(StringComparer.Ordinal);
             private readonly HashSet<string> _names = new(StringComparer.OrdinalIgnoreCase);
-            private readonly List<string> _patterns = [];
-            private int _compared;
+            private readonly HashSet<string> _patterns = new(StringComparer.OrdinalIgnoreCase);
+            private long _compared;
 
             public void AddRange(IEnumerable<string> words)
             {
@@ -225,14 +226,20 @@ public static partial class OpaqueScan
                 }
                 if (word.Length <= MaxPattern && word.AsSpan().IndexOfAny("*?[{") >= 0)
                 {
-                    _patterns.Add(word);
+                    _patterns.UnionWith(Listed(word).Select(LastName));
                 }
             }
 
             public bool Holds(string word) =>
-                word.Length > 0 && (_words.Contains(word) || _names.Contains(LastName(word)) || _patterns.Exists(p => Fits(p, word)));
+                word.Length > 0 && (_words.Contains(word) || LastName(word) is { Length: > 0 } name && (_names.Contains(name) || Fit(_patterns.Count, () => _patterns.Any(p => Matches(p, name)))));
 
-            // Whether a file a command writes is one of them, or its name is a pattern or a list one of them fits. Past MaxCompared, any may.
+            private bool Fit(long compared, Func<bool> any)
+            {
+                _compared += compared;
+                return _compared > MaxCompared || any();
+            }
+
+            // Whether a file a command writes is one of them, or its name is a pattern or a list one of them fits.
             public bool HoldsMade(string file)
             {
                 if (Holds(file))
@@ -244,8 +251,7 @@ public static partial class OpaqueScan
                     return false;
                 }
                 var made = Listed(file).Select(LastName).Where(n => n.Any(char.IsAsciiLetterOrDigit)).ToList();
-                _compared += made.Count * _names.Count;
-                return _compared > MaxCompared || made.Exists(m => _names.Any(n => Matches(m, n)));
+                return Fit((long)made.Count * _names.Count, () => made.Exists(m => _names.Any(n => Matches(m, n))));
             }
 
             // A name with a blank or the like in it is no name a word was taken apart into.

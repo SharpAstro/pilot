@@ -235,19 +235,20 @@ public static partial class OpaqueScan
         private void Disturb(bool variables = false)
         {
             _disturbed = true;
-            foreach (var path in _files.Keys.ToList())
+            // What is changed already, or was never followed, stays as it is: a long script comes here for each of its commands.
+            foreach (var (path, trail) in _files.Where(f => f.Value is { Changed: false }).ToList())
             {
-                _files[path] = _files[path]?.Change();
+                _files[path] = trail?.Change();
             }
-            foreach (var path in _entries.Keys.ToList())
+            foreach (var (path, trail) in _entries.Where(e => !e.Value.Changed).ToList())
             {
-                _entries[path] = _entries[path].Change();
+                _entries[path] = trail.Change();
             }
             if (variables)
             {
-                foreach (var key in _variables.Keys.ToList())
+                foreach (var (key, held) in _variables.Where(v => v.Value.Trail is { Changed: false }).ToList())
                 {
-                    _variables[key] = _variables[key] with { Trail = _variables[key].Trail?.Change() };
+                    _variables[key] = held with { Trail = held.Trail?.Change() };
                 }
             }
         }

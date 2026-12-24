@@ -604,7 +604,7 @@ public sealed class ScriptBlobReviewTests
         { "groups in groups", string.Concat(Enumerable.Repeat("{ ", 1500)) + "cat x" + string.Concat(Enumerable.Repeat("; } | b", 1500)) },
         { "variables set by variables", string.Concat(Enumerable.Range(0, 1000).Select(i => $"a{i}=$a{i + 1}\nbash $a{i}\n")) },
         { "commands in quotes", string.Concat(Enumerable.Repeat("bash -c 'bash x y'\n", 500)) },
-        { "copies of copies", string.Concat(Enumerable.Range(0, 300).Select(i => $"cp a{i + 1} a{i}\n")) + "setsid bash a0\n" },
+        { "copies of copies", string.Concat(Enumerable.Range(0, 1000).Select(i => $"cp a{i + 1} a{i}\n")) + "setsid bash a0\n" },
         { "copies by patterns", string.Concat(Enumerable.Range(0, 1000).Select(i => $"cp a{i + 1}.{{a,b,c,d}} $x{i}.a{i}\n")) + "setsid bash x.a0\n" },
         { "finds in finds", "find . " + string.Concat(Enumerable.Repeat("-exec find x ", 5000)) + "\nsetsid bash x\n" },
         { "scripts that write scripts", string.Concat(Enumerable.Range(0, 400).Select(i => $"cat > g.sh <<X{i}\n")) + "x\n" + string.Concat(Enumerable.Range(0, 400).Reverse().Select(i => $"X{i}\n")) + "setsid bash g.sh\n" },
