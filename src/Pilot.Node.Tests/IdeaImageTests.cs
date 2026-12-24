@@ -322,6 +322,51 @@ public sealed class IdeaImageTests : IDisposable
     }
 
     [Fact]
+    public async Task APictureLeftAsAFileNameByAFailedRestoreKeepsItsCardAndIsSentByUploadAgain()
+    {
+        var one = _attachments.AddIdeaImage(Png, "png");
+        var two = _attachments.AddIdeaImage(Png, "png");
+        _github.AttachRoom = 1;
+        _github.EditIssueFails = "rate limited";
+
+        (await Note($"A look\n\n![one]({IdeaImages.Scheme}{one}.png)\n![two]({IdeaImages.Scheme}{two}.png)")).Ok.ShouldBeTrue();
+
+        BodyNow().ShouldEndWith($"![two](./{two}.png)");
+        var card = _state.Cards(openOnly: true).ShouldHaveSingleItem();
+        // The repo watch reads that text: a picture is still to be sent.
+        _state.ClosePictureCardsNothingIsLeftFor(IdeaIds.DefaultRepo, [new IdeaRow { Id = IdeaIds.Id(IssueNow().Number), Repo = IdeaIds.DefaultRepo, Title = "A look", Body = BodyNow(), State = IdeaState.Noted, UpdatedAt = card.At.AddSeconds(1) }]);
+        _state.Cards(openOnly: true).ShouldHaveSingleItem();
+
+        _github.AttachRoom = int.MaxValue;
+        _github.EditIssueFails = null;
+        (await Press(card)).Ok.ShouldBeTrue();
+
+        BodyNow().ShouldBe($"![one]({_github.Attached.First().Url})\n![two]({_github.Attached.Last().Url})");
+        _github.Attached.Select(a => a.Name).ShouldBe([$"{one}.png", $"{two}.png"]);
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task UploadAgainPressedOnAnIdeaMovedOutOfTheIdeasClosesItsCard()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct, git: FakeRepoGit.Empty(_root), repoRoots: [_root]);
+        var id = (await node.Client.UploadAttachmentAsync(Png, "png", Ct)).Response.ShouldNotBeNull();
+        node.GitHub.AttachRoom = 0;
+        var noted = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.NoteIdea, Target = Verbs.RepoTarget(IdeaIds.DefaultRepo), Args = [$"A look\n\n![one]({IdeaImages.Scheme}{id}.png)"], Who = "tests" }, Ct);
+        noted.Success.ShouldBeTrue(noted.Error);
+        var card = node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.IdeaPictures);
+        var issue = node.GitHub.MilestoneIssuesOf.Values.ShouldHaveSingleItem().Values.ShouldHaveSingleItem();
+        node.GitHub.ChangeElsewhere(Repo, issue.Number, i => i with { Milestone = "v2" });
+
+        var pressed = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct);
+
+        pressed.Success.ShouldBeTrue(pressed.Error);
+        pressed.Response.ShouldNotBeNull().Made.ShouldNotBeNull().ShouldContain("no picture is sent");
+        node.State.Cards(openOnly: true).ShouldNotContain(c => c.Kind == CardKinds.IdeaPictures);
+        node.GitHub.AttachCalls.ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task ASaveThatTakesThePictureOutClosesTheCard()
     {
         await NoteWithAFailedPicture();

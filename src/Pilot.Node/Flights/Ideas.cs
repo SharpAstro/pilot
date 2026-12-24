@@ -153,6 +153,8 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
     /// </summary>
     private async Task<MilestoneIssue?> AttachImagesAsync(string name, string path, int number, string body, CancellationToken cancellationToken)
     {
+        // A file name that an earlier upload left, and could not put back, counts as the marker it was.
+        body = IdeaImages.MarkLeftNames(body);
         if (!body.Contains(IdeaImages.Scheme, StringComparison.OrdinalIgnoreCase))
         {
             // The text saved names no picture any more (the person took the failed one out): nothing is left to ask for.
@@ -221,16 +223,18 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
         if (now is not { Open: true } || !string.Equals(now.Milestone, IdeaIds.Milestone, StringComparison.OrdinalIgnoreCase))
         {
             ClosePictureCards(name, number, "no longer an open idea");
-            throw new FlightException($"{IdeaIds.Id(number)} of {name} is no longer an open idea, so no picture is sent");
+            // Ok, not a refusal: a press closed the card before this ran, and a refusal would open it again, to be refused at every press.
+            return state.Complete(command, null, made: $"{IdeaIds.Id(number)} of {name} is no longer an open idea, so no picture is sent");
         }
+        var body = IdeaImages.MarkLeftNames(now.Body);
         // Without its copy a picture is skipped with no failure, and the card would close with the picture still missing.
-        CheckImages(now.Body);
+        CheckImages(body);
         if (number != asked)
         {
             // The idea was moved since the card was raised: the card stands under its old id.
             state.CloseCardsAbout(command.Target, "the idea was moved", CardKinds.IdeaPictures);
         }
-        await AttachImagesAsync(name, path, number, now.Body, cancellationToken);
+        await AttachImagesAsync(name, path, number, body, cancellationToken);
         await RefreshAsync(name, path, cancellationToken);
         return state.Complete(command, null, way: IdeaEditWays.Saved, made: IdeaIds.Id(number));
     }

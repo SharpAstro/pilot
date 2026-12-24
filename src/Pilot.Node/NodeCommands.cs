@@ -1330,7 +1330,8 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             await Get<Autopilot>().TellAsync(card, allowed: true, AnsweredBy(command), cancellationToken);
         }
-        return state.Complete(command, null);
+        // An Upload again that found nothing to send to (no way) says so in its answer: the card is closed, and nothing else would tell the person.
+        return state.Complete(command, null, made: choice.Args is [Verbs.UploadPicturesArg] && result.Way is null ? result.Made : null);
     }
 
     // A card answered or dismissed: what it asked (its title), what it offered (its choices' labels), what was chosen and why.

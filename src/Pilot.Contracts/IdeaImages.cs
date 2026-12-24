@@ -24,6 +24,19 @@ public static partial class IdeaImages
     /// <summary>The most an image may be, in bytes.</summary>
     public const int MaxBytes = 10 * 1024 * 1024;
 
+    [GeneratedRegex(@"^\./(?<id>[0-9a-f]{12})\.(?<ext>png|jpg|jpeg|gif|webp)$")]
+    private static partial Regex LeftName();
+
+    /// <summary>
+    /// <paramref name="body"/> with each picture that points at an upload's file name (<c>./&lt;id&gt;.&lt;ext&gt;</c>) turned back into its marker: gh leaves a
+    /// picture it could not upload so, and the save that puts the marker back can fail too.
+    /// </summary>
+    public static string MarkLeftNames(string body) =>
+        MarkdownImage().Replace(body, m =>
+            LeftName().Match(m.Groups["url"].Value) is { Success: true } left
+                ? Marker(m.Groups["alt"].Value, left.Groups["id"].Value, left.Groups["ext"].Value)
+                : m.Value);
+
     /// <summary>The marker a client writes for an image it uploaded as <paramref name="id"/>; <paramref name="name"/> loses its brackets.</summary>
     public static string Marker(string name, string id, string ext) =>
         $"![{name.Replace("[", "", StringComparison.Ordinal).Replace("]", "", StringComparison.Ordinal)}]({Scheme}{id}.{ext})";

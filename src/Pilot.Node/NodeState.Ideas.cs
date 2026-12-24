@@ -351,7 +351,7 @@ public sealed partial class NodeState
         {
             if (IdeaIds.ReadTarget(card.Subject) is var (of, number) && string.Equals(of, repo, StringComparison.OrdinalIgnoreCase)
                 && read.FirstOrDefault(i => i.Id == IdeaIds.Id(number)) is { } row && row.UpdatedAt > card.At
-                && (row.State == IdeaState.Dropped || !row.Body.Contains(IdeaImages.Scheme, StringComparison.OrdinalIgnoreCase)))
+                && (row.State == IdeaState.Dropped || !IdeaImages.MarkLeftNames(row.Body).Contains(IdeaImages.Scheme, StringComparison.OrdinalIgnoreCase)))
             {
                 CloseCardsAbout(card.Subject, "nothing is left to send", CardKinds.IdeaPictures);
             }
