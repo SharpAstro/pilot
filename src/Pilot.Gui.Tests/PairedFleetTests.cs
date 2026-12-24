@@ -16,7 +16,7 @@ namespace Pilot.Gui.Tests;
 
 /// <summary>
 /// The windows and the nodes this machine was paired with: such a node is watched and commanded encrypted, and in no other way, also by a window that was open before the
-/// pairing. The Fleet and Settings pages say which nodes are encrypted, and offer to pair one that is not.
+/// pairing. The Fleet and Settings pages say which nodes are encrypted, and offer to pair one that is not commanded.
 /// </summary>
 public sealed class PairedFleetTests : IDisposable
 {
@@ -158,32 +158,31 @@ public sealed class PairedFleetTests : IDisposable
 
     private static readonly SshNode Vm1 = new("VM1", "me@vm1", 47731, 50123);
 
-    /// <summary>The Fleet page of a window on DE1: a paired node, two held by a token (one with an older pilot), one over SSH and one that is only watched.</summary>
+    /// <summary>The Fleet page of a window on DE1: a paired node, one held by a token over SSH, and two that are only watched, of which one has an older pilot.</summary>
     private static async Task<(FleetWatch Watch, FleetScreen Screen)> FleetAsync()
     {
-        HeldGrant[] held = [new("SE1", "10.0.0.1:47731", Pairing), new("SE2", "10.0.0.2:47731", "tok"), new("LE1", "10.0.0.3:47731", "tok"), new("VM1", Vm1.Local, "tok")];
+        HeldGrant[] held = [new("SE1", "10.0.0.1:47731", Pairing), new("VM1", Vm1.Local, "tok")];
         var infos = new Dictionary<string, NodeInfo>
         {
-            ["10.0.0.1:47731"] = Info("SE1", canPair: true), ["10.0.0.2:47731"] = Info("SE2", canPair: true), ["10.0.0.3:47731"] = Info("LE1"),
-            [Vm1.Local] = Info("VM1", canPair: true), ["10.0.0.4:47731"] = Info("NA1", canPair: true),
+            ["10.0.0.1:47731"] = Info("SE1", canPair: true), ["10.0.0.3:47731"] = Info("LE1"), [Vm1.Local] = Info("VM1", canPair: true), ["10.0.0.4:47731"] = Info("NA1", canPair: true),
         };
         var nodes = infos.Keys.ToDictionary(e => e, _ => new FakeNode());
         var watch = new FleetWatch(e => new NodeFeed(nodes[e].Open, e, TimeSpan.FromMilliseconds(20), nodeInfo: _ => Task.FromResult(infos[e])));
         watch.KnowSsh([Vm1]);
         watch.KnowHeld(new HeldView(held));
-        watch.Know(HeldView.Known(held, [new LanNode("10.0.0.4:47731", "NA1 DESKTOP-7", "NA1")], [Vm1]));
+        watch.Know(HeldView.Known(held, [new LanNode("10.0.0.3:47731", "LE1 DESKTOP-7", "LE1"), new LanNode("10.0.0.4:47731", "NA1 DESKTOP-7", "NA1")], [Vm1]));
         foreach (var (endpoint, node) in nodes)
         {
             await node.Opened(1).WaitAsync(TimeSpan.FromSeconds(10), Ct);
             await node.SendApplied(Live.Snapshot(1, infos[endpoint].Stream));
         }
         FleetScreen Screen() => watch.Screen("node.sock", Here, new HeldView(held).Holds, held, Live.At);
-        await Until(() => Screen().Lines.All(l => l.Connected && l.HeldName is not null || l.Here) && Screen().Lines.Count(l => l.CanPair) == 4);
+        await Until(() => Screen().Lines.All(l => l.Connected && l.HeldName is not null || l.Here));
         return (watch, Screen());
     }
 
     [Fact]
-    public async Task ARowSaysWhetherItsNodeIsEncryptedAndOffersToPairOneThatIsNot()
+    public async Task ARowSaysThatItsNodeIsEncryptedAndOffersToPairOneThatIsOnlyWatched()
     {
         var (watch, screen) = await FleetAsync();
         await using var _ = watch;
@@ -192,29 +191,45 @@ public sealed class PairedFleetTests : IDisposable
         [
             ("DE1", null, null),
             ("SE1", "encrypted", null),
-            ("SE2", "unencrypted", "Pair"),
-            ("LE1", "unencrypted", null),
+            ("LE1", null, "Connect"),
             ("NA1", null, "Connect"),
             ("VM1", null, null),
         ]);
         screen.Lines[1].ToDumpLine().ShouldContain("can command (encrypted)");
-        screen.Lines[5].ToDumpLine().ShouldNotContain("encrypted");
+        screen.Lines[4].ToDumpLine().ShouldNotContain("encrypted");
 
         var asked = new List<string>();
         using var vessel = new RgbaImageRenderer(1, 1);
         var fleet = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)).Fleet;
         fleet.OnConnect = line => { asked.Add(line.HeldName ?? ""); return Task.FromResult<string?>("not now"); };
         var arranged = Layout.Engine.Arrange(fleet.Tree(screen), new Rect<int>(0, 0, 240, 80), CellMeasureContext.PixelAuthored);
-        CellLayout.Describe(arranged).ShouldContain("10.0.0.2:47731 · unencrypted");
+        CellLayout.Describe(arranged).ShouldContain("10.0.0.1:47731 · encrypted");
         string[] connects = [.. arranged.Select(a => a.Node.Hit).OfType<HitResult.ButtonHit>().Select(b => b.Action).Where(a => a.EndsWith(":connect", StringComparison.Ordinal))];
-        connects.ShouldBe(["fleet:10.0.0.2:47731:connect", "fleet:10.0.0.4:47731:connect"]);
-        var pair = arranged.First(a => a.Node.Hit is HitResult.ButtonHit { Action: "fleet:10.0.0.2:47731:connect" });
+        connects.ShouldBe(["fleet:10.0.0.3:47731:connect", "fleet:10.0.0.4:47731:connect"]);
+        var pair = arranged.First(a => a.Node.Hit is HitResult.ButtonHit { Action: "fleet:10.0.0.4:47731:connect" });
         CellLayout.HitTest(arranged, pair.Bounds.X + 1, pair.Bounds.Y);
-        asked.ShouldBe(["SE2"]);
+        asked.ShouldBe(["NA1"]);
+    }
+
+    [Fact]
+    public void ATokenThatWasRefusedOverSshStaysRefusedUntilAnotherIsHeld()
+    {
+        Store.SaveNamed("VM1", Vm1.Local, "a-token");
+        using var here = NodeClient.Remote("127.0.0.1:1");
+        using var clients = new FleetClients(here, _ => true, store: Store);
+        var node = new NodeMark(Vm1.Local, Vm1.Local, "VM1", Here: false) { HeldName = "VM1" };
+
+        clients.NoteRefusal(node, ResponseEnvelope<int>.Fail("unauthorized", 401)).ShouldBeTrue();
+        clients.Refresh();
+        clients.CanSteer(node).ShouldBeFalse("the token held is the one that was refused");
+
+        Store.SaveNamed("VM1", Vm1.Local, "another-token");
+        clients.Refresh();
+        clients.CanSteer(node).ShouldBeTrue();
     }
 
     /// <summary>
-    /// The words and the Pair button stand clear of what is beside them, narrow and wide. The frames are written where the other Fleet captures are
+    /// The words and the Connect button stand clear of what is beside them, narrow and wide. The frames are written where the other Fleet captures are
     /// (PILOT_TEST_CAPTURE_DIR, or a GUI job's PILOT_JOB_ARTIFACTS).
     /// </summary>
     [Theory]

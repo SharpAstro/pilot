@@ -69,29 +69,20 @@ public sealed class SealedLanTests : IDisposable
     {
         await using var node = await StartAsync();
         var held = await _laptop.PairWithAsync(node, "laptop");
-        var token = await TokenAsync(node);
+        var token = await PairedTestMachine.TokenAsync(node, "over-ssh");
         using var stranger = new PairedTestMachine();
         await stranger.Keys.ReadOrMakeAsync(Ct);
         using var watching = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", held, "SE1", stranger.Keys);
 
         (await watching.GetNodeAsync(Ct)).MachinePrefix.ShouldBe("SE1");
         (await watching.SendAsync(Note("from a stranger"), Ct)).Error.ShouldBe(NodeClient.RefusedHeldGrant("SE1"));
-        // A token read on the way, before the pairing say, opens nothing from another machine, and is not ended by it either.
+        // A token that is good, for whoever comes over SSH, opens nothing from another machine, and is not ended by it either.
         (await watching.CompletePairingAsync("none", token, Ct)).Response.ShouldNotBeNull().Outcome.ShouldBe("unknown");
 
         node.State.Snapshot().Notes.ShouldBeEmpty();
-        using var older = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", token);
-        (await older.SendAsync(Note("from an older pilot"), Ct)).Success.ShouldBeTrue();
-        node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("older/tests");
-    }
-
-    /// <summary>A grant with a token, as an older pilot has.</summary>
-    private static async Task<string> TokenAsync(NodeHarness node)
-    {
-        using var asking = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}");
-        var ticket = (await asking.AskGrantAsync("older", Ct)).Response.ShouldNotBeNull();
-        await PairedTestMachine.AllowAsync(node, NodeLan.AskedKind);
-        return (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token.ShouldNotBeNull();
+        using var overSsh = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", token);
+        (await overSsh.SendAsync(Note("over SSH"), Ct)).Success.ShouldBeTrue();
+        node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("over-ssh/tests");
     }
 
     [Fact]

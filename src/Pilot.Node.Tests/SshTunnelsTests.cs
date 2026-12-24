@@ -499,11 +499,13 @@ public sealed class SshTunnelsTests : IDisposable
         new("p-" + prefix, NodeWire.LanService, $"{prefix} HOST", new IPEndPoint(IPAddress.Loopback, port), "n-" + prefix, "HOST", 1,
             new Dictionary<string, string> { ["machine"] = prefix }, DateTimeOffset.UnixEpoch);
 
+    private static readonly string Pairing = PairedTestMachine.PairingWithSomebody();
+
     [Fact]
     public void TheFleetTakesTheForwardOverAStaleHint()
     {
         Directory.CreateDirectory(_folder);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "192.168.1.50:47731", "t")); return true; });
+        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "192.168.1.50:47731", Pairing)); return true; });
         Entries(Vm1);
 
         var peer = new HeldTokenFleet(Tokens, () => [], ssh: Nodes).Peers().ShouldHaveSingleItem();
@@ -514,10 +516,10 @@ public sealed class SshTunnelsTests : IDisposable
     }
 
     [Fact]
-    public void TheFleetTakesTheLanAddressOverTheForward()
+    public void TheFleetTakesTheLanAddressOverTheForwardForAPairedNode()
     {
         Directory.CreateDirectory(_folder);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "192.168.1.50:47731", "t")); return true; });
+        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "192.168.1.50:47731", Pairing)); return true; });
         Entries(Vm1);
 
         var peer = new HeldTokenFleet(Tokens, () => [Heard("VM1", 47731)], ssh: Nodes).Peers().ShouldHaveSingleItem();
@@ -527,10 +529,20 @@ public sealed class SshTunnelsTests : IDisposable
     }
 
     [Fact]
+    public void ATokenGoesThroughTheForwardWhateverIsAnnouncedUnderItsNodesName()
+    {
+        Directory.CreateDirectory(_folder);
+        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "127.0.0.1:50001", "t")); return true; });
+        Entries(Vm1);
+
+        new HeldTokenFleet(Tokens, () => [Heard("VM1", 47731)], ssh: Nodes).Peers().ShouldHaveSingleItem().Endpoint.ShouldBe("127.0.0.1:50001");
+    }
+
+    [Fact]
     public void TheFleetTakesTheHintForAGrantWithNoSshEntryAndReadsTheFileEachCall()
     {
         Directory.CreateDirectory(_folder);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "192.168.1.50:47731", "t")); return true; });
+        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "192.168.1.50:47731", Pairing)); return true; });
         var fleet = new HeldTokenFleet(Tokens, () => [], ssh: Nodes);
 
         fleet.Peers().ShouldHaveSingleItem().Endpoint.ShouldBe("192.168.1.50:47731");
@@ -545,7 +557,7 @@ public sealed class SshTunnelsTests : IDisposable
     public void AGrantWithNoHintIsStillReachedThroughItsForward()
     {
         Directory.CreateDirectory(_folder);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "", "t")); return true; });
+        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "", "t") { Forwarded = true }); return true; });
         Entries(Vm1);
 
         new HeldTokenFleet(Tokens, () => [], ssh: Nodes).Peers().ShouldHaveSingleItem().Endpoint.ShouldBe("127.0.0.1:50001");

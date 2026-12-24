@@ -31,8 +31,8 @@ public sealed class HeldTokenFleetTests : IDisposable
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    private static LanPeer Heard(string prefix, int port) =>
-        new("p-" + prefix, NodeWire.LanService, $"{prefix} HOST", new IPEndPoint(IPAddress.Loopback, port), "n-" + prefix, "HOST", 1,
+    private static LanPeer Heard(string prefix, int port, IPAddress? at = null) =>
+        new("p-" + prefix, NodeWire.LanService, $"{prefix} HOST", new IPEndPoint(at ?? IPAddress.Loopback, port), "n-" + prefix, "HOST", 1,
             new Dictionary<string, string> { ["machine"] = prefix }, DateTimeOffset.UnixEpoch);
 
     /// <summary>Asks the node for control and has its person Allow it, as a card there; the token.</summary>
@@ -50,24 +50,25 @@ public sealed class HeldTokenFleetTests : IDisposable
     private static CommandRequest Note() => new() { Verb = Verbs.Note, Target = Verbs.NodeTarget, Args = ["hi"], Who = "tests" };
 
     [Fact]
-    public async Task APeerWhoseHintIsStaleButWhichIsHeardAtANewAddressIsReachedThereWithItsHeldToken()
+    public async Task APeerWhoseHintIsStaleButWhichIsHeardAtANewAddressIsReachedThereByItsPairing()
     {
         var (stale, now) = (FreePort(), FreePort());
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: now, machine: "SE7");
-        var token = await GrantTokenAsync(node, now);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("SE7", $"127.0.0.1:{stale}", token)); return true; });
+        using var machine = new PairedTestMachine();
+        var pairing = await machine.PairWithAsync(node, "tests@fleet");
+        new HeldGrantFile(machine.Held).Update(e => { e.Add(new HeldGrant("SE7", $"127.0.0.1:{stale}", pairing)); return true; });
 
-        var peer = new HeldTokenFleet(Tokens, () => [Heard("SE7", now)]).Peers().ShouldHaveSingleItem();
+        var peer = new HeldTokenFleet(machine.Held, () => [Heard("SE7", now)]).Peers().ShouldHaveSingleItem();
 
         peer.Name.ShouldBe("SE7");
         peer.Endpoint.ShouldBe($"127.0.0.1:{now}");
         (await peer.NodeAsync(Ct)).MachinePrefix.ShouldBe("SE7");
-        // The judgement a route or a move makes of it: reached, and granted by the held token.
+        // The judgement a route or a move makes of it: reached, and granted.
         var (_, facts) = await FlightCommander.ReadPeerAsync(peer, null, DateTimeOffset.UtcNow, Ct);
         (facts.Name, facts.Reached, facts.Granted).ShouldBe(("SE7", true, true));
         (await peer.SendAsync(Note(), Ct)).Ok.ShouldBeTrue();
         // The address it answered at is its hint now.
-        new HeldGrantFile(Tokens).Read().ShouldHaveSingleItem().Address.ShouldBe($"127.0.0.1:{now}");
+        new HeldGrantFile(machine.Held).Read().ShouldHaveSingleItem().Address.ShouldBe($"127.0.0.1:{now}");
     }
 
     [Fact]
@@ -87,18 +88,22 @@ public sealed class HeldTokenFleetTests : IDisposable
     [Fact]
     public void TheFleetHasOnePeerPerHeldNameAndOnlyThoseWithAnAddressToTry()
     {
+        var pairing = PairedTestMachine.PairingWithSomebody();
         new HeldGrantFile(Tokens).Update(e =>
         {
-            e.Add(new HeldGrant("SE1", "10.0.0.1:47731", "a"));
-            e.Add(new HeldGrant("DE1", "", "b"));
-            e.Add(new HeldGrant("LE1", "", "c"));
-            e.Add(new HeldGrant(null, "10.0.0.9:47731", "d"));
+            e.Add(new HeldGrant("SE1", "10.0.0.1:47731", pairing));
+            e.Add(new HeldGrant("DE1", "", pairing));
+            e.Add(new HeldGrant("LE1", "", pairing));
+            e.Add(new HeldGrant("VM1", "127.0.0.1:50123", "a"));
+            e.Add(new HeldGrant("VM2", "", "b"));
+            e.Add(new HeldGrant(null, "127.0.0.1:50124", "c"));
             return true;
         });
 
-        var peers = new HeldTokenFleet(Tokens, () => [Heard("LE1", 5)]).Peers();
+        // What is announced under the name of a node held by a token is not where the token goes.
+        var peers = new HeldTokenFleet(Tokens, () => [Heard("LE1", 5, IPAddress.Parse("10.0.0.3")), Heard("VM1", 5, IPAddress.Parse("10.0.0.4")), Heard("VM2", 5, IPAddress.Parse("10.0.0.5"))]).Peers();
 
-        peers.Select(p => (p.Name, p.Endpoint)).ShouldBe([("10.0.0.9:47731", "10.0.0.9:47731"), ("LE1", "127.0.0.1:5"), ("SE1", "10.0.0.1:47731")]);
+        peers.Select(p => (p.Name, p.Endpoint)).ShouldBe([("127.0.0.1:50124", "127.0.0.1:50124"), ("LE1", "10.0.0.3:5"), ("SE1", "10.0.0.1:47731"), ("VM1", "127.0.0.1:50123")]);
     }
 
     [Fact]

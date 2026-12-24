@@ -340,7 +340,7 @@ public static class FleetChoice
 /// The fleet as a node reaches it: one peer per grant held in <c>client-grants.json</c>, which keeps each under the node's machine name.
 /// A peer is reached at the address its node announces now (<paramref name="heard"/>, the LAN peers this node hears, by their
 /// <c>machine</c> property), else at the last address it answered at (the entry's hint); a peer that answers at another address than its
-/// hint has the hint updated, so a node that changed network keeps its grant.
+/// hint has the hint updated, so a node that changed network keeps its grant. One held by a token is reached through its SSH forward only.
 /// </summary>
 /// <param name="tokenFile">The held grants.</param>
 /// <param name="heard">The nodes heard announcing themselves on the LAN now; null when this node does not run discovery.</param>
@@ -406,7 +406,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         var peers = new List<IFleetPeer>();
         foreach (var grant in file.Read().OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
         {
-            var now = grant.Name is null ? null
+            var now = grant.Name is null || !grant.Paired ? null
                 : announced.FirstOrDefault(p => string.Equals(p.Properties.GetValueOrDefault("machine"), grant.Name, StringComparison.OrdinalIgnoreCase))?.EndPoint.ToString().ToLowerInvariant();
             // The LAN address it announces now, else its SSH forward, else the hint: a laptop away from home reaches its VM through the tunnel.
             var forward = now is null && grant.Name is not null

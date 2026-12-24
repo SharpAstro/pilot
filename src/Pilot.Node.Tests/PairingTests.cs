@@ -104,6 +104,14 @@ public sealed partial class PairingTests : IAsyncLifetime
         (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
     }
 
+    /// <summary>Has DE1 hold a token of SE1's, as <c>pilot nodes add</c> gets one for a node over SSH; the token.</summary>
+    private async Task<string> HoldTokenAsync(string? at = null)
+    {
+        var token = await PairedTestMachine.TokenAsync(Se1, "de1-person");
+        NodeTargets.Held().SaveNamed("SE1", at ?? There, token);
+        return token;
+    }
+
     /// <summary>Any other command of the CLI, on the test's clock: one that waited for a node would never end.</summary>
     private async Task<(int Exit, string Said)> CliAsync(params string[] args)
     {
@@ -156,6 +164,8 @@ public sealed partial class PairingTests : IAsyncLifetime
         Asks(De1, CardKinds.PairCode).ShouldBeFalse();
 
         person.Says("y");
+        // It looks at SE1's answer once more now, and then waits again: only past that wait does the clock's next step end it.
+        await Task.WhenAny(connecting.Exit, _time.WhenWaiting(2));
         await PairedTestMachine.AllowAsync(Se1);
         (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
 
@@ -269,11 +279,7 @@ public sealed partial class PairingTests : IAsyncLifetime
     [Fact]
     public async Task ThePairingTakesTheTokensPlaceAndTheTokenEndsOnBothMachines()
     {
-        var older = await ConnectAsync(new Person(), more: "--token");
-        await PairedTestMachine.AllowAsync(Se1, NodeLan.AskedKind);
-        (await EndAsync(older)).ShouldBe(0, older.Said);
-        older.Said.ShouldContain("nothing sent to SE1 is encrypted");
-        var token = NodeTargets.Held().Entries.ShouldHaveSingleItem().Token;
+        var token = await HoldTokenAsync();
         (await NoteThereAsync("with the token")).Ok.ShouldBeTrue();
 
         // Until both have said yes the token goes on working.
@@ -291,11 +297,23 @@ public sealed partial class PairingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ATokenThatIsOutOfUseHereEndsAtTheOtherMachineWhenTheTwoPair()
+    {
+        // SE1 stands for a machine whose pilot still takes tokens, and what DE1 holds for it went over the network.
+        var token = await HoldTokenAsync("192.168.1.20:47731");
+        NodeTargets.Held().Entries.ShouldBeEmpty();
+
+        await PairAsync();
+
+        (await GrantsThereAsync()).ShouldHaveSingleItem().Paired.ShouldBe(true);
+        using var old = NodeClient.Remote(There, token);
+        (await old.SendAsync(Note("whoever has read the token"), Ct)).Success.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task APairingThatComesToNothingLeavesTheTokenWorking()
     {
-        var older = await ConnectAsync(new Person(), more: "--token");
-        await PairedTestMachine.AllowAsync(Se1, NodeLan.AskedKind);
-        (await EndAsync(older)).ShouldBe(0, older.Said);
+        await HoldTokenAsync();
         var before = NodeTargets.Held().Entries.ShouldHaveSingleItem();
 
         var connecting = await ConnectAsync();
@@ -308,18 +326,13 @@ public sealed partial class PairingTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task APairedMachineIsNotGivenATokenAgainAndMayPairAnew()
+    public async Task APairedMachineMayPairAnew()
     {
         var first = await ConnectAsync();
         await PairedTestMachine.AllowAsync(Se1);
         await PairedTestMachine.AllowAsync(De1, CardKinds.PairCode);
         (await EndAsync(first)).ShouldBe(0, first.Said);
         var before = NodeTargets.Held().Entries.ShouldHaveSingleItem();
-
-        var token = await ConnectAsync(new Person(), more: "--token");
-        (await token.Exit).ShouldBe(1);
-        token.Said.ShouldContain("this machine is paired with SE1 and talks to it encrypted only");
-        Asks(Se1, NodeLan.AskedKind).ShouldBeFalse();
 
         _time.Advance(TimeSpan.FromSeconds(1));
         var again = await ConnectAsync();
@@ -332,23 +345,16 @@ public sealed partial class PairingTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AnOlderPilotIsNotPairedWithAndTheWordsSayHowToAskItForATokenAsBefore()
+    public async Task AnOlderPilotIsNotPairedWithAndIsAskedForNoTokenInstead()
     {
         await using var older = await OlderPilot.StartAsync("SE0");
 
         var pairing = await ConnectToAsync(older.Endpoint);
+
         (await pairing.Exit).ShouldBe(1);
         pairing.Said.ShouldContain("the pilot on SE0 is older than the pairing, so nothing said to it would be encrypted: update it there");
-        pairing.Said.ShouldContain($"pilot connect {older.Endpoint} --token");
-        older.Asked.ShouldBeEmpty("a token is not asked for unless somebody said so");
+        older.Asked.ShouldBeEmpty();
         NodeTargets.Held().Entries.ShouldBeEmpty();
-
-        var asking = await ConnectToAsync(older.Endpoint, new Person(), more: "--token");
-        (await EndAsync(asking)).ShouldBe(0, asking.Said);
-        asking.Said.ShouldContain("nothing sent to SE0 is encrypted");
-        older.Asked.ShouldHaveSingleItem().ShouldSatisfyAllConditions(a => a.Label.ShouldBe("de1-person"), a => a.Pair.ShouldBeNull());
-        var held = NodeTargets.Held().Entries.ShouldHaveSingleItem();
-        (held.Name, held.Token, held.Encrypted).ShouldBe(("SE0", OlderPilot.Token, null), "this machine's own loopback is where SSH ends, so nothing is said of it");
     }
 
     [Fact]
@@ -548,9 +554,7 @@ public sealed partial class PairingTests : IAsyncLifetime
     [Fact]
     public async Task PairingWhileBothStreamsAreUpEndsThemAndTheyOpenEncrypted()
     {
-        var older = await ConnectAsync(new Person(), more: "--token");
-        await PairedTestMachine.AllowAsync(Se1, NodeLan.AskedKind);
-        (await EndAsync(older)).ShouldBe(0, older.Said);
+        await HoldTokenAsync();
         var fleet = new HeldTokenFleet(NodeTargets.TokenFile);
         var before = fleet.Peers().ShouldHaveSingleItem();
         await using var prs = before.PullRequestsAsync(Ct).GetAsyncEnumerator(Ct);
@@ -711,7 +715,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         await PairAsync();
         using (var older = NodeClient.Remote(There))
         {
-            (await older.AskGrantAsync("an-older-pilot", Ct)).Success.ShouldBeTrue();
+            (await older.AskGrantAsync("over-ssh", Ct)).Success.ShouldBeTrue();
             await PairedTestMachine.AllowAsync(Se1, NodeLan.AskedKind);
         }
 
@@ -721,7 +725,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         var lines = said.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         lines.Length.ShouldBe(2, said);
         lines.Single(l => l.Contains("de1-person", StringComparison.Ordinal)).ShouldEndWith("  paired, encrypted");
-        lines.Single(l => l.Contains("an-older-pilot", StringComparison.Ordinal)).ShouldEndWith("  a token, unencrypted unless over SSH");
+        lines.Single(l => l.Contains("over-ssh", StringComparison.Ordinal)).ShouldEndWith("  a token, for SSH only");
     }
 
     [Fact]
@@ -775,7 +779,8 @@ public sealed class PairingAskedTests : IDisposable
     public PairingAskedTests()
     {
         _state = new NodeState(new InMemoryJournal(), _time);
-        _lan = new NodeLan(_state, new NodeOptions("/s", _data), _time);
+        // One that gives tokens as well, so that both kinds of ask can wait.
+        _lan = new NodeLan(_state, new NodeOptions("/s", _data, LanLoopbackOnly: true), _time);
     }
 
     public void Dispose()
@@ -851,7 +856,7 @@ public sealed class PairingAskedTests : IDisposable
         asker.TryShowKey(new LanPairingAnswerer(_asker, new LanPairingLimit(_time)).Commitment, out var key, out _).ShouldBeTrue();
         _lan.ShowKey(id, key.ShouldNotBeNull()).StatusCode.ShouldBe(400);
         (await _lan.AskPairingAsync("somebody", Ct)).StatusCode.ShouldBe(409);
-        _lan.Ask("somebody").ShouldBeNull();
+        _lan.Ask("somebody").StatusCode.ShouldBe(409);
 
         Open.ShouldHaveSingleItem().Title.ShouldEndWith(code);
         (await _lan.AnswerAsync(id, allow: true, byPerson: true, Ct)).ShouldBeNull();

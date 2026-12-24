@@ -187,7 +187,7 @@ public sealed class LanTests
     }
 
     [Fact]
-    public async Task TheCliWatchesANodeOnTheLanAndConnectAsksAndKeepsItsToken()
+    public async Task TheCliWatchesANodeAndCommandsItWithTheGrantItHolds()
     {
         var port = FreePort();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
@@ -209,9 +209,7 @@ public sealed class LanTests
             var refused = await Pilot("note", "hi");
             (refused.Output + refused.Error).ShouldContain("needs a grant");
 
-            // connect waits for the Allow: answered here, as this machine's person would on the card, on a clock this test moves.
-            (await ConnectAsync(node, port, "se2-cli")).ShouldBe(0, "pilot connect exited non-zero");
-            NodeTargets.TokenFor($"127.0.0.1:{port}", tokens).ShouldNotBeNullOrEmpty();
+            NodeTargets.Save($"127.0.0.1:{port}", await GrantTokenAsync(node, port, "se2-cli"), tokens);
 
             var noted = await Pilot("note", "hi");
             noted.Exit.ShouldBe(0, $"stderr: {noted.Error}stdout: {noted.Output}");
@@ -235,46 +233,6 @@ public sealed class LanTests
         var token = (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token;
         token.ShouldNotBeNullOrEmpty();
         return token.ShouldNotBeNull();
-    }
-
-    /// <summary>
-    /// Runs <c>pilot connect --token</c> to the node on <paramref name="port"/> on a clock the test moves, answers the card it rings (the first choice, Allow),
-    /// and returns the exit code. It waits for the ask on connect's own "asked" line, and moves the clock one poll interval once connect waits on it:
-    /// no real clock and no poll loop. Every wait ends with the test's cancellation.
-    /// </summary>
-    internal static async Task<int> ConnectAsync(NodeHarness node, int port, string label)
-    {
-        var time = new TimerTime(new DateTimeOffset(2026, 12, 12, 9, 0, 0, TimeSpan.Zero));
-        var output = new AskedSignal();
-        var connecting = Task.Run(() => PilotCommand.InvokeAsync(["connect", $"127.0.0.1:{port}", "--token", "--as", label], Path.GetTempPath(), output, TextWriter.Null, "cli", bySession: true, console: false, Ct, nodeClock: time), Ct);
-        // The ask is raised before connect says it asked, so the card is there when this returns (or connect ended without one).
-        await Task.WhenAny(output.Asked, connecting);
-        var card = node.State.Cards(openOnly: true).FirstOrDefault(c => c.Kind == NodeLan.AskedKind);
-        card.ShouldNotBeNull($"connect said: {output}").Title.ShouldStartWith($"{label} asks");
-        await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct);
-        // The ask is answered, so the next reading accepts it: connect either read it already or sleeps one interval first.
-        if (await Task.WhenAny(connecting, time.WhenWaiting(1)) != connecting)
-        {
-            time.Advance(LAN.Lib.LanAsk.DefaultInterval);
-        }
-        return await connecting;
-    }
-
-    /// <summary>The output of <c>pilot connect</c>, completing <see cref="Asked"/> on its "asked ..." line.</summary>
-    private sealed class AskedSignal : StringWriter
-    {
-        private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task Asked => _asked.Task;
-
-        public override void WriteLine(string? value)
-        {
-            base.WriteLine(value);
-            if (value is not null && value.StartsWith("asked ", StringComparison.Ordinal))
-            {
-                _asked.TrySetResult();
-            }
-        }
     }
 
     /// <summary>Lists <paramref name="name"/> as a session the fake Claude reports, and waits for the node's event that shows its row.</summary>
@@ -398,10 +356,10 @@ public sealed class GrantAskCardTests : IDisposable
     {
         var time = new Pilot.Node.Tests.Sessions.ManualTime(new DateTimeOffset(2026, 10, 23, 9, 25, 0, TimeSpan.Zero));
         var state = new NodeState(new InMemoryJournal(), time);
-        using var lan = new NodeLan(state, new NodeOptions("/s", _data), time);
+        using var lan = new NodeLan(state, new NodeOptions("/s", _data, LanLoopbackOnly: true), time);
         CardRow AskCard() => state.Cards(openOnly: true).ShouldHaveSingleItem();
 
-        var first = lan.Ask("se1-gui").ShouldNotBeNull();
+        var first = lan.Ask("se1-gui").Response.ShouldNotBeNull();
         AskCard().Choices.First().Args[0].ShouldBe(first.Id);
 
         // Its asker reads the ticket, so it waits; then it gives up (pilot connect stopped), and the sweep closes its card.
@@ -415,9 +373,9 @@ public sealed class GrantAskCardTests : IDisposable
         state.Cards().Single().Outcome.ShouldBe("the asker went away");
 
         // A newer ask, the earlier card's sweep not yet run: the earlier card closes, and the new one names the new ask.
-        var second = lan.Ask("se1-gui").ShouldNotBeNull();
+        var second = lan.Ask("se1-gui").Response.ShouldNotBeNull();
         time.Advance(NodeLan.PresenceLapse + TimeSpan.FromSeconds(1));
-        var third = lan.Ask("se1-gui").ShouldNotBeNull();
+        var third = lan.Ask("se1-gui").Response.ShouldNotBeNull();
         third.Id.ShouldNotBe(second.Id);
         AskCard().Choices.Select(c => c.Args[0]).ShouldAllBe(id => id == third.Id);
         state.Cards().Count(c => c.Kind == NodeLan.AskedKind).ShouldBe(3);

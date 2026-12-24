@@ -122,6 +122,13 @@ public sealed record NodeInfo
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? CanPair { get; init; }
+
+    /// <summary>
+    /// Whether this node gives a token to a machine that asks for one: true when it listens on its own machine's loopback only, and is reached over SSH; false on the
+    /// network, where the two machines pair. Null from an older node, which gave one to any that its person allowed.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? GivesTokens { get; init; }
 }
 
 /// <summary>A role's effective range on a node (<c>sonnet-high..opus-medium</c>) and where it comes from (<see cref="SettingSources"/>).</summary>

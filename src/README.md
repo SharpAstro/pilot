@@ -2519,18 +2519,18 @@ with LAN.Lib's beacon as `pilot-node`. **Seeing is free; a command needs a grant
 read the node, its sessions and its event stream. A command from the LAN needs a grant, and goes out
 under the grant's label (`se2-gui/gui`), so it passes for nobody here, the watchtower least. Hooks and the list of
 grants stay this machine's, and so does answering or revoking a grant. A grant is given by **pairing** the two machines,
-after which all they say to each other is encrypted (below), or, as before the pairing, by a token.
+after which all they say to each other is encrypted (below). Only a node that is reached over SSH alone gives a token instead.
 
 **lan-loopback** (setting, or `pilot-node --lan --lan-loopback`; off by default, shown only while `lan` is on) makes the node
 listen on `lan-port` on this machine's loopback only (127.0.0.1 and ::1, never every address) and announce nothing: no
 beacon, no firewall rule, and `pilot-node setup` makes none. It is for a node reached over SSH, as on a cloud VM, so
 watching is then for whoever can log in to the machine. A command over the forward still arrives on loopback TCP, which
-the node treats as remote, so it still needs a grant. It is the far side of `pilot nodes add --ssh` (below). A change
-takes the restart `lan-port` takes.
+the node treats as remote, so it still needs a grant, and only such a node gives and takes tokens. It is the far side of
+`pilot nodes add --ssh` (below). A change takes the restart `lan-port` takes.
 
 ### Pairing two machines
 
-`pilot connect <host>:47731`, and **Connect** or **Pair** on a node's Fleet row, pair this machine with that node. It works
+`pilot connect <host>:47731`, and **Connect** on a node's Fleet row, pair this machine with that node. It works
 over any network that reaches the node's port.
 
 1. The two machines show each other their keys, and each works out the same six digits from them.
@@ -2554,14 +2554,17 @@ always used. This user's windows, command line and node share one pairing.
   asks the node its name as it starts. A bare `host:port` that is not a paired node's last address is taken for what answers there
   says it is, and for a window that starts while nothing answers it stays unknown: what is sent there may be readable (the node
   itself refuses it), so give the node's name.
-- **A token from before goes on working until the two are paired,** and the pairing ends it on both machines. A token goes along with every
-  command in the clear, and whoever can read the network can use it, so pair where you can. Over SSH, or a VPN such as
-  Tailscale, that carries it encrypted, though pilot itself does not.
-- **A node with an older pilot cannot be paired with.** `pilot connect` says so, and asks for a token only when told to
-  (`pilot connect <node> --token`). An older pilot that connects to this node gets a token as before.
+- **No token goes over the network.** One went along with every command in the clear, and whoever could read the network could use it.
+  A node on the network gives none and takes none (`NodeLan.GivesTokens`), and ends those it gave before, with a line in its log for
+  each. What this user still holds of them is out of use (`HeldGrantFile`): the pairing with its node hands it back, so that one whose
+  pilot still takes tokens ends it. A token is sent to this machine's own loopback only (`NodeClient.IsLoopback`), where the forward to a
+  node over SSH starts (below). A machine that had only a token watches, as anyone on the LAN may, until it is paired:
+  the windows keep a row for the node at the address the token was held at, also when the LAN does not announce it (over a VPN, or
+  another subnet), with **Connect**.
+- **A node with an older pilot cannot be paired with,** and `pilot connect` says so: update it there first. An older pilot that asks this
+  node for a token is refused, and told the same.
 - **Watching on the LAN needs no pairing.** A paired machine watches encrypted as well.
-- **A window opened with `--node` before the two were paired** has only the token from then, which the node takes no longer: open it
-  again.
+- **A window opened with `--node` before the two were paired** goes on only watching: open it again.
 - A code is good for five minutes, and a machine gives out five and then one a minute, so nobody between two machines can try until two
   codes match. Asking and being asked are counted apart: what `pilot connect` asked for is kept in `pairing-codes.txt` in the data
   folder, and what the node was asked for is counted while it runs. A pairing is taken back as a token is: `pilot grants revoke` on the node, **Forget** on this machine.
@@ -2591,8 +2594,10 @@ A node on a machine that is not on the LAN, such as a cloud VM, is reached throu
 4. **Allow the grant.** `nodes add` asks the far node for a grant through the forward, and prints the
    line that answers the card from here, `ssh me@vm pilot answer <card> <Allow choice>`; run it (or Allow the card on the far
    node). Until then the node is watched, as any node is, but not commanded. The grant is a token and not a pairing: SSH has
-   encrypted the way there and proved who is at both ends. A node this machine is paired with already keeps its pairing, over
-   the forward too, and is not asked.
+   encrypted the way there and proved who is at both ends. The token goes to the forward and nowhere else, whatever the LAN
+   announces under that node's name. A node this machine is paired with already keeps its pairing, over the forward too, and is
+   not asked. A far node that is on a network of its own as well (step 1 left out) gives no tokens, so `nodes add` pairs the
+   two through the forward (above), and says how to read that node's card and answer it over ssh.
 
 `ssh` itself is yours: it needs a **key or an agent** (BatchMode asks no password), and the **host key accepted once by hand**
 (run `ssh me@vm` once). A failure says ssh's own line with what to do for a known one.
@@ -2622,7 +2627,7 @@ pilot grants / pilot grants revoke <id>        # on the node: who may command it
 
 An ask lives while its asker keeps reading its ticket (LAN.Lib's `LanInvites`: one at a time, gone when the asker
 goes). What it brought lives in this user's `<data>/client-grants.json`, under the node's name: the key the node proved, which is
-no secret, or the token, which comes back once, on the first read after the Allow. The node keeps the asker's key, or the
+no secret, or, for a node over SSH, the token, which comes back once, on the first read after the Allow. The node keeps the asker's key, or the
 token's hash (`LanGrants`).
 
 ### Another machine in the fleet
@@ -2657,16 +2662,15 @@ on the LAN or granted to this user, each on a feed of its own (its event stream,
 the LAN may). A row says the node's machine and where it is reached, whose account it runs on and its usage, its live
 sessions and how many wait on you, its flights and jobs, and its rings; a node not reached says what its connection is
 doing instead. **Connect** pairs this machine with a node, as `pilot connect` does, when this user holds nothing for it, and the
-node watched only says so. A node held here also says `encrypted`, or `unencrypted` for one held by a token, which **Pair** turns into a
-pairing when the node's pilot can; one over SSH says neither, as SSH encrypts it. A paired node that did not prove itself says why in its
-state and offers **Pair again** (`FleetLine.ConnectWord`; all three are `fleet:<where>:connect`). The feed of a paired node is encrypted
+node watched only says so. A paired node also says `encrypted`; one over SSH does not, as that is SSH's doing. A paired node that did not
+prove itself says why in its state and offers **Pair again** (`FleetLine.ConnectWord`; both are `fleet:<where>:connect`). The feed of a paired node is encrypted
 from the next look on (`FleetWatch.KnowHeld`), also in a window that was open before the pairing. The page is the per-node summary (account, usage, connection state, Connect); it has no Open
 button, since the merged lists steer every node from this window (`FleetView.OnOpen` is there for a host that wants
 one, and neither the GUI nor the TUI sets it). A node heard twice (on its socket and on the LAN) is one row, by its
 stream. A row's **N waiting on you** is a button (`fleet:<where>:waiting`, `PilotChrome.LinkFleet`, wired in both hosts):
 it opens the Sessions page filtered to that node alone (the window's node selection), the first session waiting on you
 selected and the list scrolled to its head, where the waiting rows sort, so they are on screen. A node held in
-`client-grants.json` but never reached (no hello ever: not connected and no node info received) offers **Forget**
+`client-grants.json`, its token in use or not, but never reached (no hello ever: not connected and no node info received) offers **Forget**
 (`fleet:<where>:forget`, `FleetView.OnForget`, wired in both hosts), the Settings page's held-grant Forget: the pairing or token is
 dropped (`NodeTargets.Forget`) and `FleetWatch.Forget` removes and disposes the endpoint's feed, so the row is gone at
 once and the next 5 s look does not add it back from the grants. A node still heard on the LAN is known again by the
@@ -2839,7 +2843,7 @@ Two per-repo settings (#254) are lists, keyed by the repo's folder name and in f
 is present (the variable or the setting).
 
 A `create-flight` that reaches a node in maintenance goes to a willing node instead (#177). The candidates are the
-nodes this node holds a grant for (`client-grants.json` beside its data, the tokens `pilot connect` saved; the
+nodes this node holds a grant for (`client-grants.json` beside its data, what `pilot connect` saved; the
 `PILOT_CLIENT_GRANTS` file in a test). A node qualifies when it is reachable, accepts the grant, is not in maintenance,
 has `accept-fleet-flights` on, and has a checkout of the same GitHub remote under its repo roots (its `repos` route;
 paths are each machine's own, so the repo is found by its `owner/name`). Among those the one with more 5-hour
@@ -3034,7 +3038,7 @@ Below the settings, a **Grants** section (#118) lists, from the same rows and pi
 that machine back to watch-only at once (the list reads again after it, and on opening the page); and the nodes this
 user was paired with or holds a token for (the file `pilot connect` writes) each with **Forget**, which drops that: the node's
 rows in the merged lists turn watch-only with Connect offered, from the next fleet tick (Forget asks for it at once). Each row says whether
-it is encrypted.
+it is encrypted by a pairing or goes over SSH.
 `pilot grants` and `pilot revoke` do as before.
 
 ## Script review
@@ -3380,7 +3384,7 @@ A session the API stopped (its transcript's `apiError`, `usage_limit_reached` wi
 | `GET /api/v1/repos` | The repos a flight can be made in, with their GitHub names; a grant's on the LAN. |
 | `GET /api/v1/repos/status` | Each repo's state, a `RepoStatus[]` from the node's cache (see Repo status); `?refresh=true` waits for a fresh read. A grant's on the LAN. |
 | `GET /api/v1/repos/issues?path=` | A repo's open issues, through gh; a grant's on the LAN. |
-| `POST /api/v1/grants` | An ask for control from another machine, `{label, pair}`; its ticket. With `pair` the ticket holds the first message of a pairing. `GET` alone lists the grants given, to this machine only. |
+| `POST /api/v1/grants` | An ask for control from another machine, `{label, pair}`; its ticket. With `pair` the ticket holds the first message of a pairing; without, the ask is for a token, which only a node with `lan-loopback` gives (403 from any other). `GET` alone lists the grants given, to this machine only. |
 | `GET /api/v1/grants/<id>` | Where an ask stands: pending, accepted (with the token, once, unless it is a pairing), declined, withdrawn or unknown. |
 | `POST /api/v1/grants/<id>/key` | The asker's key for a pairing; the node's comes back, and its card rings with the code. |
 | `POST /api/v1/codes` | A code for this machine's person to compare with another machine's card (`GET /<id>` for the answer, `DELETE /<id>` when nobody waits for it any more). This machine only. |
