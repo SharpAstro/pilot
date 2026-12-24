@@ -167,6 +167,28 @@ public sealed class ScriptReviewViewTests
         Choices = [new CardChoice { Label = "Overrule and run", Verb = Verbs.RunAnyway, Target = "card/c801" }],
     };
 
+    /// <summary>A seeded run of 25,984 base64 characters: the shape of the script that hid card c39823's one-line command (#2127), never its bytes.</summary>
+    private static string Blob()
+    {
+        var bytes = new byte[19_488];
+        new Random(2127).NextBytes(bytes);
+        return Convert.ToBase64String(bytes);
+    }
+
+    private static string OneLineScript() => $"pwsh -NoProfile -Command \"[IO.File]::WriteAllBytes('job.zip',[Convert]::FromBase64String('{Blob()}'))\"; ./job.ps1";
+
+    /// <summary>The one-line script card (#2127): line 1 refused, its whole text the script.</summary>
+    private static CardRow BlobCard()
+    {
+        var script = OneLineScript();
+        return ScriptCard(script: script) with
+        {
+            Id = "c802",
+            Title = "xy1-orb204-parser's script in orbit was refused at line 1",
+            Detail = $"Refused line 1: {script}\nReason: {LongReason}\n\nHanded over by: xy1-orb204-parser\nShell: bash\nFolder: /r/orbit\n\nScript:\n{script}",
+        };
+    }
+
     private static System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> ArrangeCard(CardRow card, float width, RgbaImageRenderer renderer)
     {
         var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Clock = () => Live.At.AddMinutes(1) };
@@ -300,6 +322,12 @@ public sealed class ScriptReviewViewTests
                 view.ToggleDetail("c801");
                 view.Render(CardsScreen.From([ScriptCard()]), new RectF32(0, 0, width, height));
                 File.WriteAllBytes(Path.Combine(folder, $"script-review-card-{(dark ? "dark" : "light")}-{width}.png"), PngWriter.Encode(cardShot.Surface.Pixels, (int)width, height));
+
+                using var blobShot = new RgbaImageRenderer(width, height);
+                var blobView = new CardsView<RgbaImage>(blobShot) { FontPath = SessionsCapture.FontPath, Clock = () => Live.At.AddMinutes(1) };
+                blobView.ToggleDetail("c802");
+                blobView.Render(CardsScreen.From([BlobCard()]), new RectF32(0, 0, width, height));
+                File.WriteAllBytes(Path.Combine(folder, $"script-review-blob-{(dark ? "dark" : "light")}-{width}.png"), PngWriter.Encode(blobShot.Surface.Pixels, (int)width, height));
             }
         }
     }
