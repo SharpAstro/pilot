@@ -101,11 +101,51 @@ public static class ScriptReviewWords
         return lines;
     }
 
+    /// <summary>
+    /// A script card's detail as a list of cards says it (#2127): the head, then the script collapsed in the window round the refused line, then
+    /// what is left out and how to print the whole. Null when the detail is no script card's or nothing of it needs shortening, so it prints as it is.
+    /// </summary>
+    public static string? ShownDetail(string cardId, string? detail)
+    {
+        if (detail is null || ParseCard(detail) is not { } card)
+        {
+            return null;
+        }
+        var whole = detail[..detail.IndexOf(ScriptMarker, StringComparison.Ordinal)];
+        // The refused line is cut, so a card stored whole is too; a sentence such as the reason is only collapsed.
+        var head = string.Join('\n', whole.Split('\n').Select(l => l.StartsWith(RefusedPrefix, StringComparison.Ordinal) ? ScriptText.CutLine(l) : ScriptText.Collapse(l)));
+        var lines = card.Script.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+        var shown = ScriptText.Show(card.Script, card.Line);
+        var characters = shown.HiddenCharacters;
+        var left = shown.LinesBefore + shown.LinesAfter;
+        var rows = new List<string>();
+        foreach (var row in shown.Rows)
+        {
+            // A line of its own is cut from the script's text, so the cut says its true length; a wrapped block is its marker already.
+            var (text, cut) = ScriptText.Cut(row.First == row.Last ? lines[row.First - 1] : row.Text);
+            characters += cut;
+            left += row.Last - row.First;
+            var numbers = row.First == row.Last ? $"{row.First}" : $"{row.First}-{row.Last}";
+            var mark = card.Line >= row.First && card.Line <= row.Last ? "▶" : " ";
+            rows.Add($"{mark} {numbers}  {text}".TrimEnd());
+        }
+        if (characters == 0 && head == whole)
+        {
+            return null;
+        }
+        var said = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{left:N0} {(left == 1 ? "line" : "lines")} and {characters:N0} {(characters == 1 ? "character" : "characters")} of the script left out; 'pilot card show {cardId}' prints the whole.");
+        return $"{head}{ScriptMarker}{string.Join('\n', rows)}\n{said}";
+    }
+
+    private const string ScriptMarker = "\n\nScript:\n";
+
+    private const string RefusedPrefix = "Refused line ";
+
     /// <summary>Reads a script card's detail: null for a detail that does not carry the script.</summary>
     public static ScriptCardDetail? ParseCard(string? detail)
     {
-        const string Marker = "\n\nScript:\n";
-        var at = detail?.IndexOf(Marker, StringComparison.Ordinal) ?? -1;
+        var at = detail?.IndexOf(ScriptMarker, StringComparison.Ordinal) ?? -1;
         if (detail is null || at < 0)
         {
             return null;
@@ -119,13 +159,12 @@ public static class ScriptReviewWords
         int? line = null;
         string? lineText = null;
         // The card writes "Refused line N: text", the number inside the label, so the field is read by its prefix.
-        const string RefusedPrefix = "Refused line ";
         if (head.FirstOrDefault(l => l.StartsWith(RefusedPrefix, StringComparison.Ordinal)) is { } refused
             && refused.IndexOf(':') is var colon && colon > RefusedPrefix.Length
             && int.TryParse(refused.AsSpan(RefusedPrefix.Length, colon - RefusedPrefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n))
         {
             (line, lineText) = (n, refused[(colon + 1)..].TrimStart());
         }
-        return new ScriptCardDetail(Field("Reason") ?? Field("Not reviewed"), line, lineText, shell, folder, by, detail[(at + Marker.Length)..]);
+        return new ScriptCardDetail(Field("Reason") ?? Field("Not reviewed"), line, lineText, shell, folder, by, detail[(at + ScriptMarker.Length)..]);
     }
 }
