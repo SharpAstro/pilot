@@ -108,7 +108,7 @@ public sealed record StalenessReading(IReadOnlyList<StaleItem> Stale, IReadOnlyL
 
 /// <summary>
 /// A pure reading of what has gone stale (#736; a flight on the owner's hold is skipped, it is parked on purpose and the digest and summary say so; a flight
-/// waiting its turn (PIL1422) or held on a connected flight still waited on (PIL1458, <see cref="HeldOnLiveConnection"/>) gets no flight or PR item): no I/O, the time passed in. A flight open too long, a PR with green CI open too long, a
+/// waiting its turn (PIL1422) or held on a connected flight still waited on (PIL1458) or only just landed (#2135), see <see cref="HeldOnConnection"/>, gets no flight or PR item): no I/O, the time passed in. A flight open too long, a PR with green CI open too long, a
 /// leg rechecking too long, a card ringing too long, a hold that passed its timeout more than once.
 /// </summary>
 public static class Staleness
@@ -154,10 +154,11 @@ public static class Staleness
             // PIL1458: a release from a Held state (ReleasedAt) restarts it too, the latest of the three.
             var clockStart = new[] { flight.CreatedAt, flight.AdmittedAt ?? flight.CreatedAt, flight.ReleasedAt ?? flight.CreatedAt }.Max();
             var openFor = Awake(clockStart);
-            var (waits, action) = Waits(flight, mine, flightCards, jobs, pullRequests, flights);
+            var (waits, action) = Waits(flight, mine, flightCards, jobs, pullRequests, flights, now, slept);
             // A flight waiting its turn for admission is in line, not stuck: no flight item (a stuck holder has its own). Nor is one held on
-            // a connected flight still waited on (PIL1458): the flight it connects from has its own line when stuck.
-            var parked = WaitsItsTurn(flight, mine) || HeldOnLiveConnection(flight, flights);
+            // a connected flight still waited on (PIL1458): the flight it connects from has its own line when stuck. Nor one whose connected
+            // flight has only just landed (#2135): its release is on its way.
+            var parked = WaitsItsTurn(flight, mine) || HeldOnConnection(flight, flights, now, slept);
             if (!parked && idle >= TimeSpan.FromHours(bounds.FlightHours) / 2)
             {
                 Add(new StaleItem
@@ -328,6 +329,30 @@ public static class Staleness
         && (flight.PeerConnections.Length > 0
             || flight.Connections.Any(code => flights.Any(f => f.Code == code && InAir(f))));
 
+    /// <summary>
+    /// #2135: how long after a connected flight landed the flight held on it is still read as about to be released. A landing releases it
+    /// at once, and the sweep of <see cref="PeerConnectionWatch"/> is what catches one it missed; a sweep's turn is its delay plus the time
+    /// it takes to ask the peers and get the lock, so one interval is not enough.
+    /// </summary>
+    public static readonly TimeSpan ReleaseGrace = 3 * PeerConnectionWatch.DefaultInterval;
+
+    /// <summary>
+    /// #2135: whether the flight is still Held though a flight it connects from landed less than <see cref="ReleaseGrace"/> ago, in time the
+    /// machine was awake (<paramref name="slept"/>). One such connection is enough, so the latest landing counts. A connection with no row
+    /// here, or a flight moved to another node (it has a landing time, but no release is on its way for that), gives no grace.
+    /// </summary>
+    public static bool ReleaseOnItsWay(FlightRow flight, IReadOnlyList<FlightRow> flights, DateTimeOffset now, IReadOnlyList<SleptSpan>? slept = null) =>
+        flight.State == FlightState.Held
+        && flight.Connections.Any(code => flights.Any(f => f.Code == code && f.MovedTo is null
+            && f.LandedAt is { } at && AwakeTime.Between(at, now, slept) < ReleaseGrace));
+
+    /// <summary>
+    /// Whether a connection explains the hold, so the flight is neither stale nor woken for: <see cref="HeldOnLiveConnection"/> or
+    /// <see cref="ReleaseOnItsWay"/>.
+    /// </summary>
+    public static bool HeldOnConnection(FlightRow flight, IReadOnlyList<FlightRow> flights, DateTimeOffset now, IReadOnlyList<SleptSpan>? slept = null) =>
+        HeldOnLiveConnection(flight, flights) || ReleaseOnItsWay(flight, flights, now, slept);
+
     private sealed record Event(DateTimeOffset At, string Text);
 
     /// <summary>A flight that has not landed, folded into another or moved to another node: the only kind staleness and last moves read.</summary>
@@ -426,16 +451,18 @@ public static class Staleness
 
     // What a flight waits on now, and the one action that moves it, in the order of what is nearest to hand.
     /// <summary>What a flight waits on now, in a line, as a stale item says it.</summary>
-    public static string WaitsOn(FlightRow flight, IReadOnlyList<LegRow> legs, IReadOnlyList<CardRow> cards, IReadOnlyList<JobRow> jobs, PullRequestsRow? pullRequests, IReadOnlyList<FlightRow> flights)
+    public static string WaitsOn(FlightRow flight, IReadOnlyList<LegRow> legs, IReadOnlyList<CardRow> cards, IReadOnlyList<JobRow> jobs, PullRequestsRow? pullRequests, IReadOnlyList<FlightRow> flights,
+        DateTimeOffset now, IReadOnlyList<SleptSpan>? slept = null)
     {
         var target = Verbs.FlightTarget(flight.Code);
         return Waits(flight, [.. legs.Where(l => l.Flight == flight.Code).OrderBy(l => l.Order)],
-            [.. cards.Where(c => c.Subject == target || c.Subject.StartsWith(target + "/", StringComparison.Ordinal))], jobs, pullRequests, flights).Waits;
+            [.. cards.Where(c => c.Subject == target || c.Subject.StartsWith(target + "/", StringComparison.Ordinal))], jobs, pullRequests, flights, now, slept).Waits;
     }
 
     // An action names a press by its MCP tool or its card's button, never as a shell command: the watchtower copies the shape it reads,
     // and a shell's quoting of pilot's path can miss a permission rule (#1691). Reading commands (pilot status, pilot sessions) stay shell.
-    private static (string Waits, string Action) Waits(FlightRow flight, List<LegRow> legs, List<CardRow> cards, IReadOnlyList<JobRow> jobs, PullRequestsRow? pullRequests, IReadOnlyList<FlightRow> flights)
+    private static (string Waits, string Action) Waits(FlightRow flight, List<LegRow> legs, List<CardRow> cards, IReadOnlyList<JobRow> jobs, PullRequestsRow? pullRequests, IReadOnlyList<FlightRow> flights,
+        DateTimeOffset now, IReadOnlyList<SleptSpan>? slept)
     {
         if (legs.FirstOrDefault(l => l is { State: LegState.Flying, Recheck: { Outcome: null } }) is { } rechecking)
         {
@@ -464,6 +491,13 @@ public static class Staleness
                 // Held on package waits only (the producer landed and left Connections): the hold is right until nuget.org lists the package.
                 return ($"a package ({waiting}) to be listed on nuget.org",
                     $"wait for the package to be published (PackageWatch raises its own card when it is late), or look at the flight (pilot status {flight.Code})");
+            }
+            if (ReleaseOnItsWay(flight, flights, now, slept))
+            {
+                // Other stale items of the flight print this too, so it advises no press: a disconnect would drop the package wait the
+                // landing is about to add.
+                return ($"a connected flight ({(waiting.Length > 0 ? waiting : "none named")}) that has just landed: this one is being released",
+                    "nothing to press: the landing or the next sweep releases it within minutes");
             }
             if (flight.Connections.Length > 0)
             {

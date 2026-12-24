@@ -77,6 +77,31 @@ public sealed class ConnectReleaseTests : OverlapTestsBase
     }
 
     [Fact]
+    public async Task TheWaiterIsReleasedBeforeTheLandingsFirstCallToGitHub_2135()
+    {
+        var github = new FakeGitHub { Pr = GhAnswers.PullRequestByBranch(state: "merged", number: 77, head: "head", url: "https://github.com/x/tianwen/pull/77") };
+        var flights = new FlightCommander(_state, new Planes(_git), TimeProvider.System, null, github) { Machine = "DU1" };
+        await Create(flights, "1", "2");
+        (await Run(flights, Verbs.Connect, "flight/TIA2", "TIA1")).Ok.ShouldBeTrue();
+        _state.PutFlight(F("TIA1") with { PullRequest = 77 });
+        FlightRow? seen = null;
+        github.OnCall = _ =>
+        {
+            if (F("TIA1").State == FlightState.Landed)
+            {
+                seen ??= F("TIA2");
+            }
+            return Task.CompletedTask;
+        };
+
+        (await Run(flights, Verbs.Land, "flight/TIA1")).Ok.ShouldBeTrue();
+
+        var waiting = seen.ShouldNotBeNull("the landing asked GitHub after its row read Landed");
+        waiting.Connections.ShouldBeEmpty();
+        waiting.State.ShouldBe(FlightState.Flying);
+    }
+
+    [Fact]
     public async Task TheReleaseSurvivesARestartAndTheSweepFreesARowStuckOnALandedFlight()
     {
         var folder = Path.Combine(_root, "journal-release");

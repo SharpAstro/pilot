@@ -201,6 +201,32 @@ public sealed class PackageWaitTests1 : PackageWaitTestsBase
     }
 
     [Fact]
+    public async Task ThePackageWaitIsThereBeforeTheLandingsFirstCallToGitHub_2135()
+    {
+        MakeRepoAReleaser();
+        _feed.Publish("Drawboard.Core", "1.2.5");
+        var node = NewRig();
+        await TwoConnectedFlights(node);
+        node.State.PutFlight(Flight(node, "TIA1") with { PullRequest = 7 });
+        FlightRow? seen = null;
+        _github.OnCall = _ =>
+        {
+            if (Flight(node, "TIA1").State == FlightState.Landed)
+            {
+                seen ??= Flight(node, "SDL2");
+            }
+            return Task.CompletedTask;
+        };
+
+        await LandProducer(node);
+
+        var waiting = seen.ShouldNotBeNull("the landing asked GitHub after its row read Landed");
+        waiting.Connections.ShouldBeEmpty();
+        waiting.PackageWaits.ShouldHaveSingleItem().Producer.ShouldBe("TIA1");
+        waiting.State.ShouldBe(FlightState.Held);
+    }
+
+    [Fact]
     public async Task ABumpedLineWaitsForAnyVersionOfItAndAnOlderLineDoesNotCount()
     {
         MakeRepoAReleaser();

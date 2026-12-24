@@ -10,8 +10,11 @@ public sealed class PeerConnectionWatch(FlightCommander flights, TimeProvider ti
     /// <summary>Where this says what it would have said on stderr: the node's log (pilot #416), nothing for one built without.</summary>
     public TextWriter Error { get; set; } = TextWriter.Null;
 
+    /// <summary>The <see cref="Interval"/> a node runs with. <see cref="Staleness.ReleaseGrace"/> is counted in it.</summary>
+    public static readonly TimeSpan DefaultInterval = TimeSpan.FromSeconds(60);
+
     /// <summary>How often the peers are asked while a flight waits on one.</summary>
-    public TimeSpan Interval { get; init; } = TimeSpan.FromSeconds(60);
+    public TimeSpan Interval { get; init; } = DefaultInterval;
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {

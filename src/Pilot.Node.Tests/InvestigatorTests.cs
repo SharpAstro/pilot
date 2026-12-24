@@ -180,6 +180,18 @@ public sealed class InvestigatorTests
     }
 
     [Fact]
+    public void AFlightHeldOnAConnectedFlightThatJustLandedStartsNoInvestigator()
+    {
+        _state.PutFlight(Flight("PIL2", TimeSpan.FromHours(1)) with { State = FlightState.Landed, LandedAt = Start.AddSeconds(-10) });
+        _state.PutFlight(Flight("PIL1", TimeSpan.FromDays(4)) with { State = FlightState.Held, Connections = ["PIL2"] });
+
+        _investigator.Look();
+
+        _workers.Started.ShouldBeEmpty();
+        _investigator.Runs.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void TheDigestStartsOneThatReadsIt()
     {
         // A digest made by Digest, with an item (#1701): a flight landed since the last one. Its hand-written detail would have no items.
