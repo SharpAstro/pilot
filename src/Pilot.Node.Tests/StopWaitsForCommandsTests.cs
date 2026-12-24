@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,6 +34,7 @@ public sealed class StopWaitsForCommandsTests : IDisposable
     private readonly Lines<NodeRestarter> _restarts = new();
     private readonly List<string> _successors = [];
     private bool _successorStarts = true;
+    private int _issue;
 
     public StopWaitsForCommandsTests()
     {
@@ -47,7 +49,7 @@ public sealed class StopWaitsForCommandsTests : IDisposable
     public async Task AnUpdateDuringACreateStartsNothingUntilTheFlightIsMadeAndTheNextNodeHasIt()
     {
         var node = await StartAsync();
-        var repo = _repos.Seed("tianwen", withOrigin: true);
+        var repo = _repos.Seed("tianwen", "https://github.com/SharpAstro/tianwen.git", withOrigin: true);
         var (create, held) = await HeldCreateAsync(node, repo, "Moons");
 
         var update = Run(node, Verbs.Update, Verbs.NodeTarget, UpdateArgs.Install);
@@ -75,7 +77,7 @@ public sealed class StopWaitsForCommandsTests : IDisposable
     public async Task ARestartDuringACreateAnswersAtOnceAndStopsOnceTheCreateIsDone(bool bySetting)
     {
         var node = await StartAsync();
-        var repo = _repos.Seed("tianwen", withOrigin: true);
+        var repo = _repos.Seed("tianwen", "https://github.com/SharpAstro/tianwen.git", withOrigin: true);
         var (create, held) = await HeldCreateAsync(node, repo, "Rings");
 
         var restart = bySetting
@@ -102,14 +104,17 @@ public sealed class StopWaitsForCommandsTests : IDisposable
     public async Task ACommandStartedDuringTheWaitRunsAsUsualAndIsWaitedForToo()
     {
         await using var node = await StartAsync();
-        var repo = _repos.Seed("tianwen", withOrigin: true);
+        var repo = _repos.Seed("tianwen", "https://github.com/SharpAstro/tianwen.git", withOrigin: true);
         var (first, firstHeld) = await HeldCreateAsync(node, repo, "First");
         (await Run(node, Verbs.RestartNode, Verbs.NodeTarget)).Ok.ShouldBeTrue();
 
-        var (second, secondHeld) = await HeldCreateAsync(node, _repos.Seed("pilot", withOrigin: true), "Second");
+        // It takes its turn behind the first, as creates do, and is waited for from the moment it arrived.
+        var other = _repos.Seed("lalr", "https://github.com/SharpAstro/LALR.CC.git", withOrigin: true);
+        var (reached, secondHeld) = _git.HoldNextWorktreeAdd();
+        var second = Run(node, Verbs.CreateFlight, Verbs.RepoTarget(other), "22", "Second");
         firstHeld.SetResult();
         (await first).Ok.ShouldBeTrue();
-        await _log.UntilAsync("waiting for create-flight", 2);
+        await reached.WaitAsync(Ct);
 
         _lifetime.Stopped.ShouldBeFalse();
         secondHeld.SetResult();
@@ -122,7 +127,7 @@ public sealed class StopWaitsForCommandsTests : IDisposable
     public async Task PastTheLimitTheNodeStopsAnywayAndTheLogNamesWhatItGaveUpOn()
     {
         await using var node = await StartAsync();
-        var repo = _repos.Seed("tianwen", withOrigin: true);
+        var repo = _repos.Seed("tianwen", "https://github.com/SharpAstro/tianwen.git", withOrigin: true);
         var (create, held) = await HeldCreateAsync(node, repo, "Slow");
         (await Run(node, Verbs.RestartNode, Verbs.NodeTarget)).Ok.ShouldBeTrue();
         await _clock.WhenWaiting(1).WaitAsync(Ct);
@@ -190,7 +195,7 @@ public sealed class StopWaitsForCommandsTests : IDisposable
     public async Task TwoStopsShareTheWaitAndStartOneSuccessor(string first, string second)
     {
         await using var node = await StartAsync();
-        var repo = _repos.Seed("tianwen", withOrigin: true);
+        var repo = _repos.Seed("tianwen", "https://github.com/SharpAstro/tianwen.git", withOrigin: true);
         var (create, held) = await HeldCreateAsync(node, repo, "Held");
         Task<CommandResult> Stop(string verb) => Run(node, verb, Verbs.NodeTarget, verb == Verbs.Update ? [UpdateArgs.Install] : []);
 
@@ -212,13 +217,15 @@ public sealed class StopWaitsForCommandsTests : IDisposable
     {
         _successorStarts = false;
         await using var node = await StartAsync();
-        var repo = _repos.Seed("tianwen", withOrigin: true);
+        var repo = _repos.Seed("tianwen", "https://github.com/SharpAstro/tianwen.git", withOrigin: true);
         var (create, held) = await HeldCreateAsync(node, repo, "Held");
         (await Run(node, Verbs.RestartNode, Verbs.NodeTarget)).Ok.ShouldBeTrue();
 
         held.SetResult();
         await create;
-        await _restarts.UntilAsync("did not start");
+        // Either line: the restart that failed for another reason says so too, and the assert then shows it.
+        await _restarts.UntilAsync("this node runs on");
+        _restarts.All.ShouldContain(l => l.Contains("did not start", StringComparison.Ordinal), string.Join(" | ", _restarts.All));
 
         var card = node.State.Cards().Single(c => c.Kind == NodeRestarter.FailedKind);
         card.Bin.ShouldBe(CardBin.Ring);
@@ -236,8 +243,13 @@ public sealed class StopWaitsForCommandsTests : IDisposable
     private async Task<(Task<CommandResult> Create, TaskCompletionSource Release)> HeldCreateAsync(NodeHarness node, string repo, string title)
     {
         var (reached, release) = _git.HoldNextWorktreeAdd();
-        var create = Run(node, Verbs.CreateFlight, Verbs.RepoTarget(repo), title);
-        await reached.WaitAsync(Ct);
+        var create = Run(node, Verbs.CreateFlight, Verbs.RepoTarget(repo), (++_issue).ToString(CultureInfo.InvariantCulture), title);
+        // A create that ends without getting there is said, not waited for.
+        if (await Task.WhenAny(reached, create).WaitAsync(Ct) == create)
+        {
+            var ended = await create;
+            throw new InvalidOperationException($"the create ended before git worktree add: ok={ended.Ok} {ended.Error} {ended.Way} {ended.Waiting}");
+        }
         return (create, release);
     }
 
@@ -383,7 +395,7 @@ public sealed class StopWaitsForCommandsTests : IDisposable
     {
         private readonly Lock _gate = new();
         private readonly List<string> _lines = [];
-        private readonly List<(string Part, int Count, TaskCompletionSource Said)> _waiting = [];
+        private readonly List<(string Part, TaskCompletionSource Said)> _waiting = [];
 
         public IReadOnlyList<string> All
         {
@@ -396,18 +408,18 @@ public sealed class StopWaitsForCommandsTests : IDisposable
             }
         }
 
-        private int Saying(string part) => _lines.Count(l => l.Contains(part, StringComparison.Ordinal));
+        private bool Saying(string part) => _lines.Any(l => l.Contains(part, StringComparison.Ordinal));
 
-        public Task UntilAsync(string part, int count = 1)
+        public Task UntilAsync(string part)
         {
             lock (_gate)
             {
-                if (Saying(part) >= count)
+                if (Saying(part))
                 {
                     return Task.CompletedTask;
                 }
                 var said = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                _waiting.Add((part, count, said));
+                _waiting.Add((part, said));
                 return said.Task.WaitAsync(Ct);
             }
         }
@@ -423,7 +435,7 @@ public sealed class StopWaitsForCommandsTests : IDisposable
             lock (_gate)
             {
                 _lines.Add(line);
-                said = [.. _waiting.Where(w => Saying(w.Part) >= w.Count).Select(w => w.Said)];
+                said = [.. _waiting.Where(w => Saying(w.Part)).Select(w => w.Said)];
             }
             said.ForEach(s => s.TrySetResult());
         }

@@ -639,6 +639,9 @@ repo-watch [ForYou]
 restart [Handled]
   (no choice names a verb in its raising call)
 
+restart-failed [Ring]
+  restart-node: Restarts the node. Running jobs are kept; you see it come back.
+
 review-changes [Ring]
   go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
 
