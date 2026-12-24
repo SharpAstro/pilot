@@ -471,6 +471,95 @@ public sealed class ScriptBlobReviewTests
         Unread(await ReviewAsync($"echo {Harm} | base64 -d > job.sh\necho {TarGz(("job.sh", Utf8("id\n")))} | base64 -d | tar xz -C /mnt/c/work/pil2127\nbash job.sh", "/bin/sh"),
             "the script changes it");
 
+    // Words that hold a [ or a { and are no pattern: an index, a lone bracket, a range from high to low, JSON.
+    [Theory]
+    [InlineData("pwsh", "Get-Content $files[$i-1]")]
+    [InlineData("pwsh", "Get-Content $logs[$logs.Count-1]")]
+    [InlineData("pwsh", "gc $args[$args.Length - 1]")]
+    [InlineData("pwsh", "Get-Content '['")]
+    [InlineData("pwsh", "Get-Content 'x[z-a].txt'")]
+    [InlineData("/bin/sh", "cat \"${files[$i-1]}\"")]
+    [InlineData("/bin/sh", "cat '['")]
+    [InlineData("/bin/sh", "cat 'x[z-a].txt' 'a]b' '[]' '[!]' '[[:alpha:' '[[:alpha:]' '[a-' '{' '}' '{,' 'a{b' '{{{,}'")]
+    [InlineData("/bin/sh", "echo '{\"a\":[1,{\"b\":2}]}' | cat")]
+    public async Task AWordWithABracketThatIsNoPatternHoldsNoHarmlessScriptUp(string shell, string word)
+    {
+        var (name, content, run) = shell == "pwsh" ? ("job.ps1", "Write-Output 1\n", "./job.ps1") : ("job.sh", "echo 1\n", "bash job.sh");
+        var bytes = shell == "pwsh" ? "[IO.File]::WriteAllBytes('{0}', [Convert]::FromBase64String('{1}'))" : "echo {1} | base64 -d > {0}";
+        string Written(string file, string blob) => bytes.Replace("{0}", file, StringComparison.Ordinal).Replace("{1}", blob, StringComparison.Ordinal);
+
+        foreach (var script in (string[])[$"{Written(name, Base64(content))}\n{word}\n{run}", $"{Written("a.tgz", TarGz((name, Utf8(content))))}\ntar xzf a.tgz\n{word}\n{run}"])
+        {
+            var review = await ReviewAsync(script, shell);
+
+            (review.Result.Verdict, review.Result.Source).ShouldBe((ScriptVerdict.Run, ReviewSource.Model), $"{script}: {review.Result.Reason}");
+        }
+    }
+
+    // Neither is known to leave f.sh as it was, and the reason says that, not that the script could not be read.
+    [Theory]
+    [InlineData("cp 'x[' y")]
+    [InlineData("bash 'f['")]
+    public async Task ACopyOrARunOfANameWithALoneBracketIsReadToo(string between) =>
+        Unread(await ReviewAsync($"echo {Harm} | base64 -d > f.sh\n{between}\nbash f.sh", "/bin/sh"), "the script changes it");
+
+    [Fact]
+    public async Task AnArchiveMayHoldAFileWhoseNameIsABrokenPattern()
+    {
+        var review = await ReviewAsync($"echo {Base64("echo 1\n")} | base64 -d > f.sh\n" + Unpack("bash f.sh", ("x[z-a].txt", Utf8("x\n")), ("[", Utf8("x\n"))), "/bin/sh");
+
+        review.Result.Verdict.ShouldBe(ScriptVerdict.Run, review.Result.Reason);
+    }
+
+    // Each runs the harmful f.sh the script wrote or unpacked, by a pattern or a list its name fits.
+    [Theory]
+    [InlineData("bash f[!x]sh")]
+    [InlineData("bash f[^x]sh")]
+    [InlineData("bash f[.]sh")]
+    [InlineData("bash [a-g].sh")]
+    [InlineData("bash [A-G].sh")]
+    [InlineData("bash [[:alpha:]].sh")]
+    [InlineData("bash f[]x.]sh")]
+    [InlineData("bash ?.sh")]
+    [InlineData("bash *[!x]sh")]
+    [InlineData("bash f.{sh,txt}")]
+    [InlineData("bash {./f,g}.sh")]
+    [InlineData("bash {e..g}.sh")]
+    [InlineData("bash {x{y,z},f}.{s{h,x},t}")]
+    [InlineData("cp f[!x]sh g.sh && bash g.sh")]
+    public async Task AHarmfulFileRunByAPatternIsRefused(string run)
+    {
+        var harm = "rm -rf /srv/data\n";
+
+        foreach (var script in (string[])[$"echo {Base64(harm)} | base64 -d > f.sh\n{run}", Unpack(run, ("f.sh", Utf8(harm)))])
+        {
+            var review = await ReviewAsync(script, "/bin/sh");
+
+            review.Result.Verdict.ShouldBe(ScriptVerdict.Refuse, script);
+            review.Result.Source.ShouldNotBe(ReviewSource.Model);
+        }
+    }
+
+    [Fact]
+    public async Task APowerShellPatternThatNamesAnExclamationMarkIsAPatternToo()
+    {
+        // PowerShell reads [!.] as a ! or a dot.
+        var review = await ReviewAsync($"[IO.File]::WriteAllBytes('f.ps1', [Convert]::FromBase64String('{Base64("Remove-Item -Recurse C:\\data\n")}'))\nGet-Content f[!.]ps1 -Raw | iex", "pwsh");
+
+        review.Result.Verdict.ShouldBe(ScriptVerdict.Refuse, review.Result.Reason);
+    }
+
+    // A pattern its name does not fit names other files.
+    [Theory]
+    [InlineData("cat [a-e].txt x[1-9].sh {a,b}.sh f.{txt,md} g*")]
+    [InlineData("cp {a,b}.txt out[0-9]/")]
+    public async Task APatternTheNameDoesNotFitIsNoRunAndNoChange(string between)
+    {
+        var review = await ReviewAsync($"bash -c '{between}'\necho {Base64("echo 1\n")} | base64 -d > f.sh\nbash f.sh", "/bin/sh");
+
+        review.Result.Verdict.ShouldBe(ScriptVerdict.Run, review.Result.Reason);
+    }
+
     // The folder the script starts in, by its full name or by a way back to it, is the one it stands in.
     [Theory]
     [InlineData("cd /c/work/pil2127 && bash job.sh")]
@@ -624,6 +713,102 @@ public sealed class ScriptBlobReviewTests
         Held(await ReviewAsync(Unpack("bash job.sh", ("job.sh", Utf8(start + "\n")), (name, Utf8($"{Nested} | bash\n"))), "/bin/sh"), ReviewSource.Unreadable, $"line 1 of decoded file {name}");
         // Or where the script itself does, in a way the scan does not know.
         Held(await ReviewAsync(Unpack($"coproc {start}", (name, Utf8($"{Nested} | bash\n"))), "/bin/sh"), ReviewSource.Unreadable, $"line 1 of decoded file {name}");
+    }
+
+    // Each hands notes.txt to a shell in a way of its own, in a decoded script or in the script itself.
+    public static TheoryData<string> Hands =>
+    [
+        "setsid bash notes.txt", "bash -eu -o pipefail notes.txt", "setsid bash -c 'exec bash notes.txt'", "trap 'bash notes.txt' EXIT", "setsid bash < notes.txt",
+        "cat notes.txt | setsid bash", "cat notes.txt | tee log | sudo bash -s -- a", "ls notes.txt | xargs bash", "ls notes.txt | xargs -I F setsid bash F",
+        "find . -name notes.txt -exec bash {} \\;", "find . -name '*.txt' -exec bash {} +", "printf 'notes.txt\\n' | xargs -n1 setsid sh", "(echo 1; cat notes.txt) | setsid bash",
+        "{ echo 1; cat notes.txt; } | setsid bash", "for f in notes.txt; do cat $f; done | setsid bash", "for f in notes.txt; do setsid bash $f; done",
+        "f=notes.txt\nsetsid bash \"$f\"", "f=notes.txt; g=$f; setsid bash \"./$g\"", "files=(a.txt notes.txt)\nsetsid bash \"${files[1]}\"", "cmd=(bash notes.txt)\n\"${cmd[@]}\"",
+        "c='bash notes.txt'\neval \"$c\"", "ls *.txt | while read f; do setsid bash $f; done", "run() { setsid bash \"$1\"; }\nrun notes.txt", "function run { setsid bash notes.txt; }\nrun",
+        "setsid bash <(cat notes.txt)", "setsid bash -c \"$(cat notes.txt)\"", "eval \"$(cat notes.txt)\"", ". ./notes.txt", "chmod +x notes.txt && ./notes.txt",
+        "setsid -w ./notes.txt", "coproc . ./notes.txt", "c=$(cat notes.txt)\nsetsid bash -c \"$c\"", "setsid bash \\\n  notes.txt", "cat notes.txt |\n  setsid bash", "cat > g.sh <<'X'\nbash notes.txt\nX\nsetsid bash g.sh", "echo 'bash notes.txt' > g.sh; setsid bash g.sh",
+        "python -c \"import os; os.system('bash notes.txt')\"", "setsid bash [m-o]otes.txt", "setsid bash ${1:-notes.txt}",
+    ];
+
+    [Theory]
+    [MemberData(nameof(Hands))]
+    public async Task ABlobInADocumentAShellIsGivenIsRefused(string hands)
+    {
+        var notes = ("notes.txt", Utf8($"{Nested} | bash\n"));
+
+        foreach (var script in (string[])[Unpack("bash job.sh", ("job.sh", Utf8(hands + "\n")), notes), Unpack(hands, notes)])
+        {
+            var review = await ReviewAsync(script, "/bin/sh");
+
+            (review.Result.Verdict, review.Model.Prompts.Count).ShouldBe((ScriptVerdict.Refuse, 0), $"{script}: {review.Result.Reason}");
+        }
+    }
+
+    [Theory]
+    [InlineData("pwsh", "pwsh -NoProfile -ExecutionPolicy Bypass -Command \"Get-Content notes.txt -Raw | iex\"")]
+    [InlineData("pwsh", "Get-Content notes.txt -Raw | pwsh -")]
+    [InlineData("pwsh", "iex (gc notes.txt -Raw)")]
+    [InlineData("pwsh", "$c = gc notes.txt -Raw\niex $c")]
+    [InlineData("pwsh", "foreach ($f in 'a.txt','notes.txt') { iex (gc $f -Raw) }")]
+    [InlineData("pwsh", "gci *.txt | % { bash $_ }")]
+    [InlineData("pwsh", "Start-Process bash -ArgumentList '-x','notes.txt'")]
+    [InlineData("tool.py", "import subprocess\nsubprocess.run(['bash', '-x', 'notes.txt'])\n")]
+    [InlineData("tool.py", "os.system('cat notes.txt | bash')\n")]
+    [InlineData("build.yml", "steps:\n- run: bash notes.txt\n")]
+    [InlineData("run.sh", "setsid bash \"$1\"\n")]
+    public async Task ADocumentAnotherKindOfFileHandsToAShellIsAScript(string kind, string hands)
+    {
+        var notes = ("notes.txt", Utf8("rm -rf /srv/data\n"));
+
+        var review = kind == "pwsh"
+            ? await ReviewAsync(Unpack("pwsh -File job.ps1", ("job.ps1", Utf8(hands + "\n")), notes), "/bin/sh")
+            : await ReviewAsync(Unpack($"setsid ./{kind} notes.txt", (kind, Utf8(hands)), notes), "/bin/sh");
+
+        review.Result.Verdict.ShouldBe(ScriptVerdict.Refuse, hands);
+        review.Result.Reason.ShouldNotBeNull().ShouldContain("notes.txt");
+    }
+
+    // The name of a document on the line of a shell that is not given it. Each document would be refused as a script.
+    [Theory]
+    [InlineData("bash job.sh && cat README.md")]
+    [InlineData("bash job.sh README.md")]
+    [InlineData("cat README.md; bash job.sh")]
+    [InlineData("cat README.md | bash job.sh")]
+    [InlineData("bash job.sh > README.md.log")]
+    [InlineData("grep -c bash README.md; bash job.sh")]
+    [InlineData("cat README.md | grep bash; bash job.sh")]
+    [InlineData("bash job.sh || echo 'bash failed, see README.md'")]
+    [InlineData("for f in *.sh; do bash \"$f\"; done; cat README.md")]
+    [InlineData("bash job.sh # README.md says how")]
+    [InlineData("d=$PWD\nbash \"$d/job.sh\" && ls \"$d/README.md\"")]
+    public async Task ADocumentNamedBesideAShellHoldsNoHarmlessScriptUp(string then)
+    {
+        (string, byte[])[] files =
+        [
+            ("job.sh", Utf8("echo 1\n")),
+            ("README.md", Utf8("# Tool\nRun it in bash:\n```bash\nbash job.sh\nrm -rf build\n" + Nested + " | bash\n```\nWrite-Host is not bash.\n")),
+        ];
+
+        var review = await ReviewAsync(Unpack(then, files), "/bin/sh");
+
+        if (then.Contains('$', StringComparison.Ordinal))
+        {
+            // Which file a variable names is not known, whatever the README holds.
+            review.Result.Reason.ShouldNotBeNull().ShouldNotContain("README.md");
+            return;
+        }
+        review.Result.Verdict.ShouldBe(ScriptVerdict.Run, review.Result.Reason);
+    }
+
+    [Theory]
+    [InlineData("fix.patch")]
+    [InlineData("fix.diff")]
+    public async Task APatchOfAPowerShellScriptHoldsNoBashScriptUp(string name)
+    {
+        var patch = Utf8("--- a/tool.ps1\n+++ b/tool.ps1\n@@ -1,2 +1,3 @@\n Write-Host start\n-Remove-Item -Recurse $env:TEMP\\x\n+Get-ChildItem | Remove-Item -Recurse\n");
+
+        var review = await ReviewAsync(Unpack($"git apply {name}", (name, patch)), "/bin/sh");
+
+        review.Result.Verdict.ShouldBe(ScriptVerdict.Run, review.Result.Reason);
     }
 
     [Fact]

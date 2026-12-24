@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 using Pilot.Contracts;
 
 namespace Pilot.Node.Flights;
@@ -198,20 +197,37 @@ public sealed partial class ClaudeScriptReviewer
         var files = blobs.SelectMany((b, i) => decoded[b].Files.Select(f => (File: f, Blob: i + 1))).ToList();
         var scripts = ran.Where(r => r.Shell)
             .Select(r => new DecodedScript(r.File, files.Find(f => ReferenceEquals(f.File, r.File)).Blob, r.Powershell ? "pwsh" : bash, r.Line, r.LineText)).ToList();
-        // The lines that start a shell, which may run any file they name.
-        var source = Lines(request.Script);
-        var shells = source.Concat(files.SelectMany(f => (f.File.Text ?? "").Split('\n'))).Where(l => l.Length < 10_000 && StartsAShell().IsMatch(l)).ToList();
-        DecodedScript? unread = null;
-        foreach (var (file, blob) in files.Where(f => !scripts.Exists(s => ReferenceEquals(s.File, f.File))))
+        files.RemoveAll(f => scripts.Exists(s => ReferenceEquals(s.File, f.File)));
+
+        // What the script and its files hand to a shell is a script too, and may hand on others.
+        var handed = new OpaqueScan.HandedFiles();
+        handed.Read(request.Script, request.Shell);
+        scripts.ForEach(s => handed.Read(s.File.Text ?? "", s.Shell));
+        foreach (var (file, _) in files.Where(f => ShellOf(f.File, request.Shell, bash, handed: false) is null))
         {
-            // job.sh.gz holds job.sh.
-            var name = file.Name[(file.Name.LastIndexOfAny(['/', '\\', '!']) + 1)..];
-            name = file.Packed ? Path.GetFileNameWithoutExtension(name) : name;
-            // A file that was read is at worst scanned in vain. One that was not is refused, so the shell has to be given that very file.
-            var named = name.Length > 0 && shells.Exists(l => file.Text is null
-                ? Regex.IsMatch(l, StartsAShellWith + Regex.Escape(name) + @"(?:$|[^\w.-])", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking)
-                : l.Contains(name, StringComparison.OrdinalIgnoreCase));
-            if (ShellOf(name, file.Text, request.Shell, bash, named) is not { } shell)
+            handed.ReadOther(file.Text ?? "");
+        }
+        var shells = new string?[files.Count];
+        for (var more = true; more;)
+        {
+            more = false;
+            for (var i = 0; i < files.Count; i++)
+            {
+                var file = files[i].File;
+                if (shells[i] is null && (ShellOf(file, request.Shell, bash, handed: false) ?? (handed.Holds(FileName(file)) ? ShellOf(file, request.Shell, bash, handed: true) : null)) is { } shell)
+                {
+                    shells[i] = shell;
+                    handed.Read(file.Text ?? "", shell);
+                    more = true;
+                }
+            }
+        }
+
+        var source = Lines(request.Script);
+        DecodedScript? unread = null;
+        foreach (var ((file, blob), shell) in files.Zip(shells))
+        {
+            if (shell is null)
             {
                 continue;
             }
@@ -229,20 +245,22 @@ public sealed partial class ClaudeScriptReviewer
         return (scripts, unread);
     }
 
-    // A shell, its options and the folder of the file it is given.
-    private const string StartsAShellWith = @"(?:^|[^\w.-])(?:bash|sh|zsh|dash|ksh|pwsh|powershell|source|\.)(?:\.exe)?(?:\s+-\S+)*\s+[""']?(?:[^\s""']*[/\\])?";
-
-    [GeneratedRegex(@"(?<![\w.-])(?:bash|sh|zsh|dash|ksh|pwsh|powershell|source)(?![\w-])|(?:^|[\s;&|(])\.\s", RegexOptions.IgnoreCase)]
-    private static partial Regex StartsAShell();
-
-    // Kinds of file that are no shell script unless a shebang or a line that starts a shell says so.
-    private static readonly string[] NotScripts = [".md", ".txt", ".json", ".yml", ".yaml", ".xml", ".html", ".htm", ".csv", ".toml", ".ini", ".cfg", ".lock", ".log", ".svg", ".css", ".js", ".ts", ".py", ".cs"];
-
-    // The shell a decoded file reads as, whatever runs it; null for one that is no shell script. One that was not read is a script by its name alone.
-    private static string? ShellOf(string name, string? text, string script, string bash, bool named)
+    // Its name with no folder, or, of job.sh.gz, the name of what it holds.
+    private static string FileName(ScriptBlobFile file)
     {
-        var shebang = text?.StartsWith("#!", StringComparison.Ordinal) == true ? text.Split('\n')[0].TrimEnd() : "";
-        var extension = Path.GetExtension(name).ToLowerInvariant();
+        var name = file.Name[(file.Name.LastIndexOfAny(['/', '\\', '!']) + 1)..];
+        return file.Packed ? Path.GetFileNameWithoutExtension(name) : name;
+    }
+
+    // Kinds of file that are no shell script unless a shebang says so or something hands them to a shell.
+    private static readonly string[] NotScripts = [".md", ".txt", ".json", ".yml", ".yaml", ".xml", ".html", ".htm", ".csv", ".toml", ".ini", ".cfg", ".lock", ".log", ".patch", ".diff", ".svg", ".css", ".js", ".ts", ".py", ".cs"];
+
+    // The shell a decoded file reads as, whatever runs it; null for one that is no shell script. One that was not read is a script by its
+    // name alone. <handed>: something hands it to a shell, which then reads it whatever it is.
+    private static string? ShellOf(ScriptBlobFile file, string script, string bash, bool handed)
+    {
+        var shebang = file.Text?.StartsWith("#!", StringComparison.Ordinal) == true ? file.Text.Split('\n')[0].TrimEnd() : "";
+        var extension = Path.GetExtension(FileName(file)).ToLowerInvariant();
         if (shebang.Contains("pwsh", StringComparison.Ordinal) || extension is ".ps1" or ".psm1")
         {
             return "pwsh";
@@ -251,7 +269,7 @@ public sealed partial class ClaudeScriptReviewer
         {
             return bash;
         }
-        return named || text is not null && shebang.Length == 0 && !NotScripts.Contains(extension) ? script : null;
+        return handed || file.Text is not null && shebang.Length == 0 && !NotScripts.Contains(extension) ? script : null;
     }
 
     // Why what a line runs or unpacks is not cleared; null when it is, and then the file it runs is noted.

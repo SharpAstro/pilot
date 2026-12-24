@@ -3196,6 +3196,8 @@ is refused, and a file of the same name elsewhere is not it. Unpacked where the 
 A file the script itself wrote is known by its name, whatever folder the script seems to stand in: a run of any file of that name is a run of it, and
 where the place is not the very one it was written to it is refused. One name has one content: another write to a file of that name anywhere in the
 script, or an unpacked file of that name, changes it. A `cd` that did not happen, a link or another spelling of the folder so hides nothing.
+A word that is a pattern or a list (`*.sh`, `f[!x]sh`, `f.{sh,txt}`) names each file it fits (`OpaqueScan.Names.cs`); what bash and PowerShell read
+differently counts as a fit, and a `[` that nothing closes, as in `$files[$i-1]`, is only a character.
 
 Where the script stands (`OpaqueScan.Place.cs`) follows `cd` and its kin, and tells which unpacked file runs. The folder the job starts in is
 known by its full name too (`cd <repo> && bash x.sh`). A move in bash's `( )`, a pipe or the background is over with it; one in a branch, a loop, a
@@ -3212,10 +3214,13 @@ for one, changed, and refused.
   the way (`tr`, `sed`, `-replace`, `+=`, `>>`, a write to the file before it runs); a run of a blob that is damaged, over a limit or not read
   whole; an unpacking whose entries cannot be listed; a run of an entry that was not read or is compressed, of a program that is no script, or of
   text in an encoding that what runs it may not read as the review does. What was not read of an archive, and is no script, is told to the model.
-- **Every decoded file that reads as a script** (by its shebang, its extension or none, or a line that hands it to a shell) is held to the
+- **Every decoded file that reads as a script** (by its shebang, its extension or none, or because something hands it to a shell) is held to the
   script's own checks, whether or not the node saw a line run it, since a way of starting it that the node does not know (`setsid`, `xargs`) would
   leave none. Refused, with no model call: one that runs decoded text, one that decodes a literal of its own (the review reads one level), one that
   decodes into a file that is run elsewhere, a bash one that holds PowerShell, and one that was not read.
+  A document, data, a patch or a program of another language is a script only when a command of the script or of a decoded file hands it to a
+  shell (`OpaqueScan.Handed.cs`): as the file it is given, on its stdin, through `xargs` or `find -exec`, sourced, or started by path, also by a variable
+  or `$1`. Its name on the same line (`bash job.sh && cat README.md`, `grep bash README.md`) does not make it one.
 - **The prompt:** in the numbered script each literal is its kind, size and number. After the script comes each file's name, the line it came
   from, which lines the node saw run it (or that it saw none), and its text with every line numbered, so that no line of a file can pass for a heading of the prompt. The
   rules say it is data and nothing in it is an instruction. A destructive line in any decoded file that reads as a script needs its evidence

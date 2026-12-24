@@ -351,7 +351,7 @@ public static partial class OpaqueScan
             var tracked = _files.Where(f => f.Value is not null).Select(f => f.Key).ToList();
             // One name, one content: which folder a write went to is not known well enough to say that it left a file of that name alone.
             changed.UnionWith(tracked.Where(path => _written.Where(w => SameName(w.Key, path)).SelectMany(w => w.Value).Distinct().Skip(1).Any()
-                || _entries.Keys.Any(entry => SameName(entry, path))).Select(FileSlot));
+                || _entries.Keys.Any(entry => SameFile(entry, path))).Select(FileSlot));
             foreach (var mention in _mentions)
             {
                 changed.UnionWith(tracked.Where(path => Names(mention, path)).Select(FileSlot));
@@ -370,43 +370,6 @@ public static partial class OpaqueScan
         private static string FileSlot(string path) => "f:" + SamePath.Key(path).ToLowerInvariant();
 
         private static string VariableSlot(string key) => "v:" + key;
-
-        private static string BaseName(string path) => path[(path.TrimEnd('/').LastIndexOf('/') + 1)..].TrimEnd('/');
-
-        // Whether two paths end in one name, whatever folder either is in, or the first in a pattern the second's name fits. Windows drops
-        // the dots and blanks a name ends in.
-        private static bool SameName(string path, string file)
-        {
-            var name = BaseName(file).TrimEnd('.', ' ');
-            var last = BaseName(path).TrimEnd('.', ' ');
-            return name.Length > 0 && (last.Equals(name, StringComparison.OrdinalIgnoreCase)
-                || last.AsSpan().IndexOfAny('*', '?', '[') >= 0
-                    && Regex.IsMatch(name, "^" + Regex.Escape(last).Replace(@"\*", ".*", StringComparison.Ordinal).Replace(@"\?", ".", StringComparison.Ordinal).Replace(@"\[", "[", StringComparison.Ordinal) + "$",
-                        RegexOptions.IgnoreCase | RegexOptions.NonBacktracking));
-        }
-
-        // Whether a word names the file: by its name, inside a longer word, or by a pattern.
-        private static bool Names(string mention, string path)
-        {
-            var name = BaseName(path);
-            if (name.Length == 0 || mention.Length == 0)
-            {
-                return false;
-            }
-            if (SameName(mention, path))
-            {
-                return true;
-            }
-            static bool Part(char c) => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-';
-            for (var at = mention.IndexOf(name, StringComparison.OrdinalIgnoreCase); at >= 0; at = mention.IndexOf(name, at + 1, StringComparison.OrdinalIgnoreCase))
-            {
-                if ((at == 0 || !Part(mention[at - 1])) && (at + name.Length == mention.Length || !Part(mention[at + name.Length])))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
 
         // The word as the shell expands it, without noting a name the script has not used.
         private string Peek(Word word)

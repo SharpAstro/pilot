@@ -343,7 +343,7 @@ public static partial class OpaqueScan
         }
 
         // Whether it takes the output of the command before it: through a pipe, or as the redirection that follows a ( ... ).
-        private static bool TakesOutput(Part part) => part.Piped || part.Words is [{ Operator: not null }, ..];
+        internal static bool TakesOutput(Part part) => part.Piped || part.Words is [{ Operator: not null }, ..];
 
         // Reads a script that a child process runs and says whether it prints something decoded. What it sets changes nothing here.
         private bool Child(List<Word> words, List<Part> parts, bool powershell, int depth)
@@ -809,6 +809,11 @@ public static partial class OpaqueScan
             return false;
         }
 
+        // Whether the switch of pwsh, in lower case and without its dash, takes the word after it.
+        internal static bool TakesValue(string flag) =>
+            flag is "ep" or "ex" or "wd"
+            || flag.Length > 2 && new[] { "executionpolicy", "windowstyle", "workingdirectory", "inputformat", "outputformat", "version", "configurationname", "settingsfile", "custompipename" }.Any(v => v.StartsWith(flag, StringComparison.Ordinal));
+
         private bool PowerShell(Part part, Word head, List<Word> args, bool input, Trail? stdin, List<Word> reads, int depth)
         {
             var runner = MergeGuard.Name(head.Text).Equals("powershell", StringComparison.OrdinalIgnoreCase) ? OpaqueRunner.WindowsPowerShell : OpaqueRunner.Pwsh;
@@ -839,7 +844,7 @@ public static partial class OpaqueScan
                     {
                         return PowerShellCommand(part, head, args[(i + 1)..], input, stdin, reads, runner, depth);
                     }
-                    if (flag is "ep" or "ex" or "wd" || flag.Length > 2 && new[] { "executionpolicy", "windowstyle", "workingdirectory", "inputformat", "outputformat", "version", "configurationname", "settingsfile", "custompipename" }.Any(v => v.StartsWith(flag, StringComparison.Ordinal)))
+                    if (TakesValue(flag))
                     {
                         i++;
                     }
@@ -1217,7 +1222,7 @@ public static partial class OpaqueScan
         }
 
         // One spelling of a file's name, the one _decodedFiles keeps.
-        private static string FileName(string value)
+        internal static string FileName(string value)
         {
             var path = value.Replace('\\', '/').TrimEnd(',');
             return path.StartsWith("./", StringComparison.Ordinal) ? path[2..] : path;
@@ -1414,7 +1419,7 @@ public static partial class OpaqueScan
                 }
                 Records(line, "", TrailAt(placed), runner, fromFile);
             }
-            else if (_entries.Count > 0 && BaseName(placed).AsSpan().IndexOfAny('*', '?', UnknownMark) >= 0)
+            else if (_entries.Count > 0 && BaseName(placed).AsSpan().IndexOfAny('*', '?', UnknownMark) >= 0 || _entries.Keys.Any(entry => Fits(placed, entry)))
             {
                 Ran(head.Line, "runs a file that cannot be named after unpacking decoded data", null, runner);
             }

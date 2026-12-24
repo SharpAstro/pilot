@@ -101,6 +101,38 @@ public sealed class DecodedCardTests : IAsyncLifetime
         decoded.NotRead.ShouldContain(r => r.Contains("damaged", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("Get-Content $logs[$logs.Count-1]")]
+    [InlineData("Get-Content 'x[z-a].txt'")]
+    [InlineData("Get-Content '['")]
+    public async Task AScriptWithABracketThatIsNoPatternOpensWithItsFiles(string line)
+    {
+        var card = Raise($"{Script()}\n{line}");
+
+        (await ShowAsync(card.Id)).Decoded.ShouldNotBeNull().Files.Select(f => f.Name).ShouldBe(["job.ps1", "notes.txt", "data.csv"]);
+    }
+
+    private sealed class BrokenClock : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException("no timer here");
+    }
+
+    [Fact]
+    public async Task ACardWhoseScriptCannotBeReadSaysSoAndStillOpens()
+    {
+        var decoder = new ScriptCardDecoder(new ScriptBlobDecoder(new NoXz(), TimeProvider.System), new BrokenClock());
+
+        var decoded = (await decoder.OfAsync(new ScriptReviewRequest(Script(), "pwsh", "/r/orbit", "xy1-orb204-parser"), Ct)).ShouldNotBeNull();
+
+        decoded.Files.ShouldBeEmpty();
+        decoded.NotRead.ShouldHaveSingleItem().ShouldBe("the script could not be read for decoded text: NotSupportedException");
+    }
+
+    private sealed class NoXz : IXzReader
+    {
+        public Task<XzOutput> ReadAsync(byte[] xz, int limit, TimeSpan max, CancellationToken cancellationToken) => Task.FromResult(new XzOutput(null, "no xz here"));
+    }
+
     [Fact]
     public async Task AScriptWithNothingEncodedCarriesNoDecodedFiles()
     {

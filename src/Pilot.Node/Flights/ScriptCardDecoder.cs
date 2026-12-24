@@ -28,7 +28,17 @@ public sealed class ScriptCardDecoder(ScriptBlobDecoder decoder, TimeProvider ti
                 return _kept[at].Decoded;
             }
         }
-        var (decoded, whole) = await DecodeAsync(request, cancellationToken);
+        CardDecoded? decoded;
+        bool whole;
+        try
+        {
+            (decoded, whole) = await DecodeAsync(request, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // The card opens whatever its script holds, and says why it shows no file.
+            (decoded, whole) = (new CardDecoded { Files = [], NotRead = [$"the script could not be read for decoded text: {ex.GetType().Name}"] }, false);
+        }
         lock (_kept)
         {
             Decodes++;
