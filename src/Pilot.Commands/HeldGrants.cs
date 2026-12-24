@@ -173,9 +173,8 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
 
     /// <summary>What a person is told before their yes to a pairing with <paramref name="name"/>, when that name is another machine's here (<see cref="IsAnothers"/>).</summary>
     public static string TakesPlace(string name, bool bothWays) =>
-        $"{name} is paired here already, with another key: it was set up anew, or this is a second machine of that name. "
-        + $"Either way {(bothWays ? "the one before is taken out of the fleet" : "this machine no longer commands the one before")}. "
-        + "If they are two machines, say no, and give one of them another name first (pilot settings set machine).";
+        $"This one takes the place of the {name} that is paired here now, which {(bothWays ? "leaves the fleet" : "this machine then commands no more")}. That is right when {name} was set up anew. "
+        + "When they are two machines, say no, and give one of them another name first (pilot settings set machine).";
 
     /// <summary>Drops the pairing with the machine that has the key <paramref name="peer"/>, whatever it is called here; false when none was held.</summary>
     public bool ForgetPeer(LanPeerKey peer)

@@ -2609,8 +2609,9 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
   A machine that is paired one way, or reached over SSH, is in no fleet: it is told nothing, and what it says is not read.
 - **A machine that was set up anew has a new key,** so it is paired again; under the same name it takes the place of the one before, which is taken
   out of the fleet. It may also be a second machine of that name, so whoever pairs the two is told this before the yes, on the card of either and at
-  the terminal. Then the answer is no, and one of the two is given another name first. One that was given another name (`pilot settings set machine`) is paired again as well. When another node already has the name of a machine that joins, the line
-  about it says that it cannot be commanded from there until one of the two is renamed.
+  the terminal. Then the answer is no, and one of the two is given another name first. One that was given another name
+  (`pilot settings set machine`) is paired again as well. When another node already has the name of a machine that joins, the line about it says
+  that it cannot be commanded from there until one of the two is renamed.
 
 Who is in the fleet, and who was taken out, each node keeps in `<data>/fleet.json` (`FleetBook`). Of two words on one machine the later
 counts, so all come to the same whatever the order they hear it in, and a file that is lost is filled again by the others.

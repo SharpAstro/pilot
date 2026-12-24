@@ -134,12 +134,14 @@ public sealed partial class NodeLan
             $"The screen of {called} shows a code too. Allow it only when that is {code} as well: another one means that somebody is between the two machines, and would be let in. "
             + (pairing.Node is null
                 ? $"Allowing lets it run any command here as {label}/… until you revoke it (pilot grants), and everything between the two is encrypted."
-                : $"Allowing {OneFleet(called, who.Peer.ToString())}.{(takesPlace ? $" {HeldGrants.TakesPlace(called, bothWays: true)}" : "")}"),
+                : $"Allowing {OneFleet(called, who.Peer.ToString())}."),
             [
                 new CardChoice { Label = $"Same code: {(pairing.Node is null ? "allow" : "pair with")} {called}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "allow"],
-                    Consequence = pairing.Node is null ? null : FleetConsequence },
+                    Consequence = ConsequenceOf(called, pairing.Node is not null, takesPlace) },
                 new CardChoice { Label = $"Refuse {called}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "deny"] },
-            ], thisMachineOnly: true);
+            ],
+            // The windows show a summary whole, and fold the text above after three lines.
+            summary: takesPlace ? $"{HeldGrants.TakesPlace(called, bothWays: true)}\nSay yes only when the screen of {called} shows {code} too." : null, thisMachineOnly: true);
         pairing.Shown = new Shown(who, card.Id, time.GetUtcNow());
         return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = id, Outcome = "pending", Reveal = reveal });
     }
@@ -152,7 +154,11 @@ public sealed partial class NodeLan
             + "until it is taken out (pilot grants), and everything between them is encrypted";
     }
 
-    private const string FleetConsequence = "Makes one fleet of the two and of all that either is paired with: each may command the others. You see it on the nodes list.";
+    // What a yes does, in the line under it. Null where the table of all choices has it (ChoiceConsequences).
+    private static string? ConsequenceOf(string called, bool bothWays, bool takesPlace) =>
+        takesPlace ? $"Puts this {called} in the place of the one paired before, which {(bothWays ? "leaves the fleet. Each machine of the fleet may command the others." : "this machine then commands no more.")}"
+        : bothWays ? "Makes one fleet of the two and of all that either is paired with: each may command the others. You see it on the nodes list."
+        : null;
 
     // The yes to a pairing: the key this node was shown is granted, over any grant it had.
     private async Task GrantAsync(Pairing pairing, Shown shown, string label, CancellationToken cancellationToken)
@@ -285,12 +291,12 @@ public sealed partial class NodeLan
         var card = state.RaiseCard(CardBin.Ring, CardKinds.PairCode, Verbs.NodeTarget, $"Pairing with {question.Name}: does its card show {code}?",
             $"A card on {question.Name} asks its person to pair the two machines, and shows a code. When it is {code}, and it is allowed there, "
             + (question.Key is null ? "everything between the two is encrypted from then on" : $"that {OneFleet(question.Name, question.Key)}")
-            + $". Another code means that somebody is between them, so say no.{(question.TakesPlace ? $" {HeldGrants.TakesPlace(question.Name, question.Key is not null)}" : "")}",
+            + ". Another code means that somebody is between them, so say no.",
             [
                 new CardChoice { Label = $"Yes, it shows {code}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [asked.Id, "same"],
-                    Consequence = question.Key is null ? null : FleetConsequence },
+                    Consequence = ConsequenceOf(question.Name, question.Key is not null, question.TakesPlace) },
                 new CardChoice { Label = "No: stop the pairing", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [asked.Id, "different"] },
-            ], thisMachineOnly: true);
+            ], summary: question.TakesPlace ? HeldGrants.TakesPlace(question.Name, question.Key is not null) : null, thisMachineOnly: true);
         Volatile.Write(ref _codeCard, card.Id);
         return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = asked.Id, Outcome = "pending" });
     }

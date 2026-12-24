@@ -337,7 +337,7 @@ public sealed partial class PairingTests : IAsyncLifetime
 
         _time.Advance(TimeSpan.FromSeconds(1));
         var again = await ConnectAsync();
-        Card(De1, CardKinds.PairCode).Detail.ShouldNotBeNull().ShouldNotContain("with another key");
+        Card(De1, CardKinds.PairCode).Summary.ShouldBeNull("it takes nobody's place");
         await PairedTestMachine.AllowAsync(Se1);
         await PairedTestMachine.AllowAsync(De1, CardKinds.PairCode);
         (await EndAsync(again)).ShouldBe(0, again.Said);
@@ -357,14 +357,19 @@ public sealed partial class PairingTests : IAsyncLifetime
 
         var connecting = await ConnectAsync(person);
 
-        (atTerminal ? connecting.Error.ToString() : Card(De1, CardKinds.PairCode).Detail.ShouldNotBeNull()).ShouldContain("SE1 is paired here already, with another key: it was set up anew, "
-            + "or this is a second machine of that name. Either way this machine no longer commands the one before. If they are two machines, say no");
+        const string Replaces = "This one takes the place of the SE1 that is paired here now, which this machine then commands no more. That is right when SE1 was set up anew. "
+            + "When they are two machines, say no, and give one of them another name first (pilot settings set machine).";
         if (person is not null)
         {
+            connecting.Error.ToString().ShouldEndWith($" too? {Replaces} [y/N] ");
             person.Says("n");
         }
         else
         {
+            var card = Card(De1, CardKinds.PairCode);
+            card.Summary.ShouldBe(Replaces);
+            card.Choices[0].Consequence.ShouldBe("Puts this SE1 in the place of the one paired before, which this machine then commands no more.");
+            CardLint.Consequence(card.Choices[0].Label, card.Choices[0].Consequence).ShouldBeEmpty();
             (await PairedTestMachine.AnswerAsync(De1, CardKinds.PairCode, 1)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
         }
         (await EndAsync(connecting)).ShouldBe(1);

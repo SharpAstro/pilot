@@ -141,8 +141,8 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
 
         var pairing = await PairAsync("DE1", "SE1");
 
-        pairing.Here.Detail.ShouldNotBeNull().ShouldContain("SE1 is paired here already, with another key: it was set up anew, or this is a second machine of that name. Either way the one before is taken out of the fleet.");
-        pairing.There.Detail.ShouldNotBeNull().ShouldNotContain("with another key");
+        pairing.Here.Summary.ShouldNotBeNull().ShouldStartWith("This one takes the place of the SE1 that is paired here now, which leaves the fleet.");
+        pairing.There.Summary.ShouldBeNull("nobody has the name DE1 there");
         await ShouldCommandAsync("DE1", "SE1");
     }
 
