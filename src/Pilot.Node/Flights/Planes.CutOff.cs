@@ -102,9 +102,16 @@ public sealed partial class Planes
             kept.Add($"the branch {note.Branch}: it is checked out at {holder.Path}");
             done &= !SamePath(holder.Path, worktree);
         }
-        else if (note.Base.Length == 0 || !(await git.RunAsync(["merge-base", "--is-ancestor", sha, note.Base], note.RepoPath, cancellationToken)).Ok)
+        else if (note.Base.Length == 0)
         {
-            kept.Add($"the branch {note.Branch}: it has commits of its own, past what it was made from");
+            kept.Add($"the branch {note.Branch}: the commit it was made from was not noted, so it may have commits of its own");
+        }
+        else if (await git.RunAsync(["merge-base", "--is-ancestor", sha, note.Base], note.RepoPath, cancellationToken) is { Ok: false } past)
+        {
+            // Git answers 1 for no ancestor; anything else is no answer.
+            kept.Add(past.ExitCode == 1
+                ? $"the branch {note.Branch}: it has commits of its own, past what it was made from"
+                : $"the branch {note.Branch}: git could not say whether it has commits of its own ({past.Why})");
         }
         else
         {

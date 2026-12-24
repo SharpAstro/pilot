@@ -157,6 +157,22 @@ public sealed class CutOffCreateTests : IDisposable
         Notes.All().ShouldBeEmpty("nothing is held, so nothing is tried again");
     }
 
+    [Theory]
+    [InlineData("", "the commit it was made from was not noted")]
+    [InlineData("0123456789012345678901234567890123456789", "git could not say whether it has commits of its own")]
+    public async Task ABranchWhoseStartIsNotKnownIsKeptAndTheCardSaysThatAndNoMore(string start, string why)
+    {
+        await CutOff();
+        Notes.Add(Notes.All().Single() with { Base = start });
+
+        await Restart();
+
+        HasBranch(Branch).ShouldBeTrue();
+        var detail = CutOffCard().Detail.ShouldNotBeNull();
+        detail.ShouldContain($"Kept: the branch {Branch}: {why}");
+        detail.ShouldNotContain("past what it was made from");
+    }
+
     [Fact]
     public async Task AWorktreeAnotherProgramIsMakingIsLeftAlone()
     {

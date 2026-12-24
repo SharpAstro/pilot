@@ -261,7 +261,7 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
                     $"{node} did not start; this node ({Version}) runs on until it is stopped. Start pilot-node, or open pilot-gui.");
                 return $"{release.Version} is installed, but {node} did not start";
             }
-            state.CloseCardsAbout(Verbs.NodeTarget, $"pilot {release.Version} installed", Kind);
+            state.CloseCardsAbout(Verbs.NodeTarget, $"pilot {release.Version} installed", Kind, NodeRestarter.FailedKind);
             state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, line, null, null, release.Url);
             logger.LogInformation("update: {Line}", line);
             Exit?.Planned($"update swap: {line}");

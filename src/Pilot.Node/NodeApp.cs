@@ -505,14 +505,12 @@ public static partial class NodeApp
             try
             {
                 await Task.WhenAny(run, Task.Delay(commands.ReplyDeadline, lifetime.ApplicationStopping));
-                // The node's stop ends that wait too, and is no reply deadline (#2126): the command gets a moment to end with its own result.
-                if (!run.IsCompleted && lifetime.ApplicationStopping.IsCancellationRequested)
+                // The node's stop ends that wait too, and is no reply deadline (#2126): the command gets a moment to end with its own result,
+                // and a resume it has begun the time the stop waits for resumes.
+                if (!run.IsCompleted && lifetime.ApplicationStopping.IsCancellationRequested
+                    && await running.AtStopAsync(command, run, state) is { } cutOff)
                 {
-                    await Task.WhenAny(run, Task.Delay(running.CutOffGrace));
-                    if (!run.IsCompleted)
-                    {
-                        return Answer(running.CutOff(command, state));
-                    }
+                    return Answer(cutOff);
                 }
                 if (!run.IsCompleted)
                 {
@@ -532,7 +530,7 @@ public static partial class NodeApp
             }
             catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested)
             {
-                return Answer(running.CutOff(command, state));
+                return Answer(await running.AfterStopAsync(command, state));
             }
             catch (Exception ex)
             {
@@ -543,11 +541,14 @@ public static partial class NodeApp
         });
     }
 
-    // A command the stop cut off: refused with 503, or, for a finish whose check the next node carries on, accepted as any waiting one is.
-    private static IResult Answer(CommandResult cutOff) =>
-        cutOff.Ok
-            ? Results.Json(ResponseEnvelope<CommandResult>.Ok(cutOff), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: 202)
-            : Results.Json(ResponseEnvelope<CommandResult>.Fail(cutOff.Error ?? "cut off", 503, cutOff), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: 503);
+    // What a command came to as the node stopped: cut off, refused with 503; carried on by the next node (a finish's check, a say's words),
+    // accepted as any waiting one is; or, for a retry of one that ended by itself, that one's own result.
+    private static IResult Answer(CommandResult result)
+    {
+        var status = result.Ok ? (result.Waiting is null ? 200 : 202) : result.Way == RefusalWays.CutOff ? 503 : 400;
+        return Results.Json(result.Ok ? ResponseEnvelope<CommandResult>.Ok(result) : ResponseEnvelope<CommandResult>.Fail(result.Error ?? "refused", status, result),
+            PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: status);
+    }
 
     /// <summary>Whether <paramref name="command"/> is <c>set node maintenance on|off</c>, the one setting a LAN grant may change.</summary>
     internal static bool MaintenanceSwitch(CommandRequest command) =>

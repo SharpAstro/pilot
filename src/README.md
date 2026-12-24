@@ -225,7 +225,7 @@ A node stop (an update's handover, a restart) must not leave a worker stopped (P
 
 - **A resume in flight finishes before the handover.** Once a say has begun stopping an idle background session to resume
   it, the stop and the resume run to their end on their own time bounds, not on the caller's token, so the node's shutdown
-  does not kill the `claude stop` or `claude --bg --resume` child. The node's stop (`ResumeDrain`) waits up to 20 s for the
+  does not kill the `claude stop` or `claude --bg --resume` child. The node's stop (`ResumeDrain`) waits until 20 s after it began for the
   resumes still in flight before it exits.
 - **A session left stopped mid-resume is the node's interruption, not an end.** The session ledger keeps a mark
   (`SessionLedgerEntry.ResumeMark`: when, the sender and the say's text) from just before the stop until the resume. A node
@@ -300,10 +300,15 @@ that then does not start is a `restart-failed` card. Not waited for: `finish-leg
 `merge` (a waiting one drops its entry with a word), and `update` and `restart-node` themselves. Only one stop is under
 way at a time: a second is told `the node is restarting already`.
 
-**A command the stop cuts off is said so** (#2126). A stopping node gives the commands still running 3 s more. One that
-ends by then answers with its own result; any other is answered (503) and recorded as
+A setting saved while another stop is under way is applied by that one, or by a restart of its own if that stop does not happen.
+
+**A command the stop cuts off is said so** (#2126). A stopping node gives the commands still running 3 s more, and one that
+has begun to resume a session (a `say`, a card's answer that says something) until 20 s after the stop began, as
+`ResumeDrain` does. One that ends by then answers with its own result; any other is answered (503) and recorded as
 `the node restarted while <verb> <target> ran, so it was cut off: run it again`, one answered "still running" or queued
-behind a lock before the stop too. A `finish-leg` whose check rerun is open is told the next node carries the check on.
+behind a lock before the stop too. A `finish-leg` whose check rerun is open is told the next node carries the check on, and
+a `say` whose resume outlasts the stop that its words still reach the session, so it is not sent twice (a compaction is not
+retried by the next node, so it is told to run again).
 `pilot status <code>` of a code that is no flight says `there is no flight <code> on <node>` and exits 1.
 `pilot update` installs the latest now, whatever the policy; `pilot update --check` only says. An install downloads the
 runtime's zip into `update/` beside the binaries, checks it against the SHA-256 GitHub lists, runs the staged

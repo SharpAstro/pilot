@@ -87,11 +87,30 @@ public sealed class NodeRestarter(IHostApplicationLifetime lifetime, ILogger<Nod
     /// </summary>
     public sealed record Outcome(string? Refused = null, string? After = null, bool Already = false);
 
-    /// <summary>Restarts the node for <paramref name="why"/>, a saved setting.</summary>
-    public Outcome Request(string why) => Restart(why,
+    /// <summary>
+    /// Restarts the node for <paramref name="why"/>, a saved setting. With another stop under way that one applies it; should that stop
+    /// not happen after all (an update that could not go in), this restart is made then.
+    /// </summary>
+    public Outcome Request(string why) => RequestSaved(why, () => RequestAfterFailedStop(why));
+
+    private Outcome RequestSaved(string why, Action? ifOtherStopFails) => Restart(why,
         $"saved; it applies at the node's next start ({Path.GetFileName(NodePath)} is not pilot-node, so it does not restart itself)",
         $"saved, but {NodePath} did not start; it applies at the node's next start",
-        null);
+        null, ifOtherStopFails);
+
+    private void RequestAfterFailedStop(string why)
+    {
+        logger.LogInformation("restart: for {Why}, as the stop it was left to did not happen", why);
+        // Its command was answered long ago, so a refusal is a card. Asked once: a stop that has begun meanwhile applies it.
+        if (RequestSaved(why, null).Refused is { } refused)
+        {
+            RaiseFailed($"A restart for {why} was left to another stop, which did not happen: {refused}.");
+        }
+    }
+
+    private void RaiseFailed(string detail) =>
+        state?.RaiseCard(CardBin.Ring, FailedKind, Verbs.NodeTarget, $"the node did not restart: {NodePath} did not start", detail,
+            [new CardChoice { Label = "Restart the node again", Verb = Verbs.RestartNode, Target = Verbs.NodeTarget }]);
 
     /// <summary>
     /// Restarts the node because someone asked (<c>pilot node restart</c>): as <see cref="Request"/>, but the refusals say
@@ -103,7 +122,7 @@ public sealed class NodeRestarter(IHostApplicationLifetime lifetime, ILogger<Nod
         $"the node did not restart: {NodePath} did not start, so this node runs on",
         beforeStop);
 
-    private Outcome Restart(string why, string notNode, string notStarted, Action? beforeStop)
+    private Outcome Restart(string why, string notNode, string notStarted, Action? beforeStop, Action? ifOtherStopFails = null)
     {
         if (!IsNode(NodePath))
         {
@@ -113,7 +132,7 @@ public sealed class NodeRestarter(IHostApplicationLifetime lifetime, ILogger<Nod
         {
             return HandOver(why, beforeStop) ? new() : new(Refused: notStarted);
         }
-        if (!running.TryClaimStop())
+        if (!running.TryClaimStop(ifOtherStopFails))
         {
             return new(Already: true);
         }
@@ -140,6 +159,8 @@ public sealed class NodeRestarter(IHostApplicationLifetime lifetime, ILogger<Nod
         }
         logger.LogInformation("restart: for {Why}", why);
         Exit?.Planned($"restart: {why}");
+        // An earlier restart's card that says it did not start is answered by this one, whichever way it was asked for.
+        state?.CloseCardsAbout(Verbs.NodeTarget, $"restarted for {why}", FailedKind);
         beforeStop?.Invoke();
         lifetime.StopApplication();
         return true;
@@ -158,9 +179,7 @@ public sealed class NodeRestarter(IHostApplicationLifetime lifetime, ILogger<Nod
                 return;
             }
             commands.ReleaseStop();
-            state?.RaiseCard(CardBin.Ring, FailedKind, Verbs.NodeTarget, $"the node did not restart: {NodePath} did not start",
-                $"The restart for {why} waited for the running commands, and then the new node did not start. This node runs on until it is restarted.",
-                [new CardChoice { Label = "Restart the node again", Verb = Verbs.RestartNode, Target = Verbs.NodeTarget }]);
+            RaiseFailed($"The restart for {why} waited for the running commands, and then the new node did not start. This node runs on until it is restarted.");
             logger.LogWarning("restart: {Node} did not start, so this node runs on", NodePath);
         }
         catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested)

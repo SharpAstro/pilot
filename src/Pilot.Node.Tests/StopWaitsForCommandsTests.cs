@@ -232,6 +232,28 @@ public sealed class StopWaitsForCommandsTests : IDisposable
         card.Title.ShouldBe($"the node did not restart: {NodeBinary} did not start");
         _lifetime.Stopped.ShouldBeFalse();
         Running(node).Stopping.ShouldBeFalse();
+
+        // Restarted another way, which answers it.
+        _successorStarts = true;
+        (await Run(node, Verbs.RestartNode, Verbs.NodeTarget)).Ok.ShouldBeTrue();
+        node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Closed);
+    }
+
+    [Fact]
+    public async Task ASettingSavedDuringAStopThatDoesNotHappenRestartsTheNodeItself()
+    {
+        var running = new RunningCommands(_clock, _log);
+        var restarter = new NodeRestarter(_lifetime, _restarts, running) { NodePath = NodeBinary, RestartedBySystemd = _ => false, StartSuccessor = Successor };
+        running.TryClaimStop().ShouldBeTrue();
+
+        restarter.Request("max-jobs = 3").Already.ShouldBeTrue();
+        _successors.ShouldBeEmpty();
+        // The update could not go in.
+        running.ReleaseStop();
+        await _lifetime.Stop.WaitAsync(Ct);
+
+        _successors.ShouldHaveSingleItem();
+        _restarts.All.ShouldContain(l => l.Contains("restart: for max-jobs = 3", StringComparison.Ordinal));
     }
 
     private static RunningCommands Running(NodeHarness node) => node.App.Services.GetRequiredService<RunningCommands>();
@@ -391,7 +413,7 @@ public sealed class StopWaitsForCommandsTests : IDisposable
     }
 
     /// <summary>The lines the wait logs; a test waits for one.</summary>
-    private sealed class Lines<T> : ILogger<T>
+    internal sealed class Lines<T> : ILogger<T>
     {
         private readonly Lock _gate = new();
         private readonly List<string> _lines = [];

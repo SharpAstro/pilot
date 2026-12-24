@@ -192,6 +192,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         else
         {
+            running?.EndsWith(result);
             running?.Dispose();
             foreground.Dispose();
             Note(command, began, mark.HandlerStarted, time.GetUtcNow());
@@ -220,7 +221,8 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     {
         try
         {
-            await later;
+            var settled = await later;
+            running?.EndsWith(settled);
         }
         catch (Exception ex)
         {
