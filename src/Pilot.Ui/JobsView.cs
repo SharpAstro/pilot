@@ -102,8 +102,9 @@ internal sealed record JobLine
     {
         Row = job,
         Id = job.Id,
-        // A blob or a very long script in the command is shortened wherever the line is shown; "Copy its command" reads the row, which keeps it whole.
-        Command = ScriptText.CutLine(job.Command),
+        // A blob stands as its kind and size wherever the command is shown, and the hover keeps the rest whole; a drawn line is cut where it is
+        // drawn. "Copy its command" reads the row.
+        Command = ScriptText.Collapse(job.Command),
         For = job.Kind == JobKind.Check && job.Flight is { } checkOf ? job.Leg is { } checked_ ? $"{checkOf}/{checked_}'s check" : $"{checkOf}'s check"
             : job.Flight is { } flight ? job.Leg is { } leg ? $"{flight}/{leg}" : flight : job.OwnerName ?? (job.Owner is null ? "a terminal" : job.Owner),
         State = job.State == JobState.Running && job.PausedAt is not null ? "paused" : job.State.ToString().ToLowerInvariant(),
@@ -821,15 +822,15 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             // narrow page never drops, so the mark is seen at every width; the whole of it, and how to read it there, on hover.
             line.Row.RunsOn is { } runsOn
                 ? Top(Layout.Builder.VStack(
-                    Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command).RowH(22f),
+                    Layout.Builder.Text(ScriptText.CutLine(line.Command), 14f, ended ? Dim : Body).Selectable().Whole(line.Command).RowH(22f),
                     Layout.Builder.Text(runsOn, 11f, Dim).Selectable().WithTooltip($"{runsOn}: pilot job {line.Row.RemoteId} --node {line.Row.Node}").RowH(18f)))
                 : ScriptReviewWords.MarkOf(line.Row.Review) is { } reviewed
                     // The review's mark under the command (#224): a glyph and a word in ink that reads on every row background, then the line and reason;
                     // it ends in an ellipsis in a narrow column and the whole of it is on hover.
                     ? Top(Layout.Builder.VStack(
-                        Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command).RowH(22f),
+                        Layout.Builder.Text(ScriptText.CutLine(line.Command), 14f, ended ? Dim : Body).Selectable().Whole(line.Command).RowH(22f),
                         ReviewMarkLine(reviewed).RowH(18f)))
-                    : Top(Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command)),
+                    : Top(Layout.Builder.Text(ScriptText.CutLine(line.Command), 14f, ended ? Dim : Body).Selectable().Whole(line.Command)),
             Top(Layout.Builder.Text(line.For, 13f, Dim).Selectable().WithLegTip(line.For, leg)),
             Layout.Builder.VStack(
                 DoingOf(line) is { } doing

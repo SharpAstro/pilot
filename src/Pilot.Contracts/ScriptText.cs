@@ -42,6 +42,16 @@ public static class ScriptText
     /// <summary><paramref name="text"/> collapsed and on one line; a long one keeps its head and its tail and says its whole length between them.</summary>
     public static string CutLine(string? text) => Cut(text).Text;
 
+    /// <summary>A stranger's line with each character that would steer a terminal or turn the reading order written as its code.</summary>
+    public static string Printable(string line) =>
+        line.Any(IsSteering)
+            ? string.Concat(line.Select(c => IsSteering(c) ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"\\u{(int)c:X4}") : c.ToString()))
+            : line;
+
+    private static bool IsSteering(char c) =>
+        c != '\t' && (char.IsControl(c)
+            || char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator);
+
     /// <summary><see cref="CutLine"/>, with how many characters of the collapsed line it left out.</summary>
     public static (string Text, int Hidden) Cut(string? text)
     {

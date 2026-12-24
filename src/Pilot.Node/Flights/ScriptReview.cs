@@ -805,9 +805,10 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
             return KeepRead(new ScriptReviewResult(ScriptVerdict.Refuse, bare.Line, bare.Text, $"{bare.Op} has no '# evidence:' naming the thing and how it was shown safe, and no guard that exits before it", relied, answer.Tokens, ModelName, ReviewSource.Overruled, hash, time.GetUtcNow()));
         }
         // The same need for evidence in a decoded file: the refusal names the script's line that runs it, the reason the file and its line.
-        if (unpacked?.Destructive.FirstOrDefault(d => !d.Finding.Supported) is { } inside && decoding.Run.FirstOrDefault(r => r.File.Name == inside.File) is { } runs)
+        if (unpacked?.Destructive.FirstOrDefault(d => !d.Finding.Supported) is { } inside)
         {
-            return KeepRead(new ScriptReviewResult(ScriptVerdict.Refuse, runs.Line, runs.LineText, $"{inside.Finding.Op} on line {inside.Finding.Line} of decoded file {inside.File} has no '# evidence:' naming the thing and how it was shown safe, and no guard that exits before it", relied, answer.Tokens, ModelName, ReviewSource.Overruled, hash, time.GetUtcNow()));
+            var named = unpacked.Files.Count(f => f.Name == inside.File) > 1 ? $"{inside.File} of blob #{inside.Blob}" : inside.File;
+            return KeepRead(new ScriptReviewResult(ScriptVerdict.Refuse, inside.Line, inside.LineText, $"{inside.Finding.Op} on line {inside.Finding.Line} of decoded file {named} has no '# evidence:' naming the thing and how it was shown safe, and no guard that exits before it", relied, answer.Tokens, ModelName, ReviewSource.Overruled, hash, time.GetUtcNow()));
         }
         return KeepRead(new ScriptReviewResult(ScriptVerdict.Run, null, null, null, relied, answer.Tokens, ModelName, ReviewSource.Model, hash, time.GetUtcNow()));
 

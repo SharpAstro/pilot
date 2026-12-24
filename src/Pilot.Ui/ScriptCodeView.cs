@@ -97,9 +97,10 @@ internal static class ScriptCodeView
                 others.Add(i);
                 continue;
             }
-            rows.Add(Layout.Builder.Text(file.Name, Size, ink).Selectable().Whole(file.Name).WStar().RowH(RowHeight));
+            var name = ScriptText.Printable(file.Name);
+            rows.Add(Layout.Builder.Text(name, Size, ink).Selectable().Whole(name).WStar().RowH(RowHeight));
             rows.Add(WrappedProse.Lines([$"run by the script · {About(file)}"], Size, quiet).HAuto());
-            Body(rows, file, p);
+            Body(rows, file, p, cardId);
         }
         if (others.Count > 0)
         {
@@ -110,12 +111,12 @@ internal static class ScriptCodeView
                 var file = decoded.Files[i];
                 var key = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 var shown = open(key);
-                rows.Add(Fold(shown, file.Name, cardId, key, toggle, p));
+                rows.Add(Fold(shown, ScriptText.Printable(file.Name), cardId, key, toggle, p));
                 // Set in under its fold's name, so it is read as that file's and not the next one's.
                 rows.Add(WrappedProse.Lines([About(file)], Size, quiet).HAuto().Pad(Indent, 0f));
                 if (shown)
                 {
-                    Body(rows, file, p);
+                    Body(rows, file, p, cardId);
                 }
             }
             if (list && others.Count > MaxListed)
@@ -155,7 +156,7 @@ internal static class ScriptCodeView
             .RowH(FoldHeight);
 
     // A file's text as code, in the same window as the script with a count of the rest; or why it has none.
-    private static void Body(List<Layout.Node> rows, CardDecodedFile file, Palette p)
+    private static void Body(List<Layout.Node> rows, CardDecodedFile file, Palette p, string cardId)
     {
         if (file.Text is not { } text)
         {
@@ -165,11 +166,12 @@ internal static class ScriptCodeView
         var shown = ScriptText.Show(text, null);
         foreach (var row in shown.Rows)
         {
-            rows.Add(Row(row.First, ScriptText.CutLine(row.Text.Replace('\t', ' ')), false, p));
+            rows.Add(Row(row.First, ScriptText.Printable(ScriptText.CutLine(row.Text.Replace('\t', ' '))), false, p));
         }
         if (shown.LinesAfter > 0)
         {
-            rows.Add(Layout.Builder.Text($"… {shown.LinesAfter} more {(shown.LinesAfter == 1 ? "line" : "lines")}", Size, Quiet(p, Ground(p))).RowH(RowHeight));
+            var more = $"… {shown.LinesAfter} more {(shown.LinesAfter == 1 ? "line" : "lines")}: pilot card show {cardId}";
+            rows.Add(Layout.Builder.Text(more, Size, Quiet(p, Ground(p))).Selectable().Whole(more).RowH(RowHeight));
         }
     }
 

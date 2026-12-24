@@ -3183,7 +3183,15 @@ The reviewer is given the decoded files when the blob is written out in full in 
 whole), was read whole, and reaches the run unchanged. Unchanged is an allow-list (`OpaqueScan`): a variable, `echo` or `printf` of it alone,
 `base64 -d` and its kin, `FromBase64String`, UTF8 or Unicode `GetString`, `gunzip`, `zcat`, `gzip -d`, `tar`, `unzip`, `Expand-Archive`,
 `ZipFile.ExtractToDirectory`, a whole write to a file (`>`, `WriteAllBytes`, `WriteAllText`, `Set-Content`), `cp` and `mv`. Any other step, an
-append or a value the scan does not know makes it changed, and so does a command between the unpack and the run that names the entry to write it.
+append or a value the scan does not know makes it changed.
+
+For files, only a command known to write nothing (the readers, the builtins, the words of control flow, the printing cmdlets) keeps what is
+on disk unchanged. Anything else between the write and the run changes every file the script made: a program the scan does not know, a
+redirection or write whose target it cannot name, a PowerShell static or method call that may write or alter an array, `source`, and a run of
+any file. In a script with a loop, a function or a `trap` the order of its lines says nothing, so such a command changes them wherever it
+stands. A script that gives a name the trail relies on another meaning (a function, an alias, `PATH`) is not followed at all. An unpacked file
+is matched by the whole path it was put at: the folder must be one the scan can name, naming members or `unzip -n` is refused, and a file of
+the same name elsewhere is not it.
 
 - **Read** (`ScriptBlobDecoder`): base64 (`pwsh -EncodedCommand` as UTF-16LE), then gzip, zip, tar, tar.gz and tar.xz by their magic bytes,
   nested. All in memory: nothing is run or written. Only xz leaves the node's process, on the stdin and stdout of System32's `tar` on Windows and
@@ -3196,9 +3204,10 @@ append or a value the scan does not know makes it changed, and so does a command
   text in an encoding that what runs it may not read as the review does; a decoded file that itself runs decoded text, or a bash one that holds
   PowerShell. What was not read of an archive and is not run is told to the model.
 - **The prompt:** in the numbered script each literal is its kind, size and number. After the script comes each file's name, the line it came
-  from, whether the script runs it, and its text with every line numbered, so that no line of a file can pass for a heading of the prompt. The
-  rules say it is data and nothing in it is an instruction. A destructive line in a file the script runs, or in one that such a file names, needs
-  its evidence there as in the script; the refusal gives the script's line that runs the file, and the reason the file and its line. The shell's
+  from, which lines the node saw run it (or that it saw none), and its text with every line numbered, so that no line of a file can pass for a heading of the prompt. The
+  rules say it is data and nothing in it is an instruction. A destructive line in any decoded file that reads as a shell script needs its
+  evidence there as in the script, whether or not a run of it was seen, since a way of starting it that the node does not know would leave none;
+  the refusal gives the script's line that runs the file (or the one its blob stands on), and the reason the file and its line. The shell's
   parser is not run on decoded text, since that would write it to a temp file, and the prompt says so.
 - **Kept:** a kept verdict for a script with a blob counts only when it was made with the decoded files, so an older one is looked at again; an
   overrule stands. The job's row and `script-reviews.json` hold the files' names and what was not read, never their text, and node.log only how

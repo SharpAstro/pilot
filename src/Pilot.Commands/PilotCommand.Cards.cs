@@ -124,21 +124,13 @@ public static partial class PilotCommand
                 yield return ($"{head} not read: {file.NotRead}", []);
                 continue;
             }
-            yield return (head, [.. text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n').Split('\n').Select(Printable)]);
+            yield return (head, [.. text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n').Split('\n').Select(ScriptText.Printable)]);
         }
         foreach (var why in decoded.NotRead)
         {
             yield return ($"Not read: {why}", []);
         }
     }
-
-    private static string Printable(string line) =>
-        line.Any(c => IsSteering(c))
-            ? string.Concat(line.Select(c => IsSteering(c) ? string.Create(CultureInfo.InvariantCulture, $"\\u{(int)c:X4}") : c.ToString()))
-            : line;
-
-    private static bool IsSteering(char c) =>
-        c != '\t' && (char.IsControl(c) || char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
 
     /// <summary>Hands a <c>pilot:</c> link to the desktop, which starts or raises the GUI.</summary>
     internal delegate Task LinkLauncher(string link);

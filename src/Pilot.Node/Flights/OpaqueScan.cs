@@ -390,6 +390,9 @@ public static partial class OpaqueScan
             prints = false;
             gave = null;
             expression = false;
+            Definitions(part);
+            Calls(part.Words);
+            (_read, _ranFile) = (false, false);
             part.Words.ForEach(SetEmpty);
             var words = new List<Word>();
             var writes = new List<string>();
@@ -406,12 +409,21 @@ public static partial class OpaqueScan
                 else if (i + 1 < part.Words.Count && part.Words[i + 1].Operator is null)
                 {
                     var target = part.Words[++i];
+                    // A name a substitution makes, which may be any file the script tracks.
+                    if (op is ">" or ">>" or "2>" && target.Subs.Count > 0 && !IsCygpath(target))
+                    {
+                        Disturb();
+                    }
                     if (op is ">" or ">>")
                     {
-                        writes.Add(Path(target));
-                        redirected.Add((Placed(writes[^1]), op == ">>"));
+                        writes.Add(Placed(Path(target)));
+                        redirected.Add((writes[^1], op == ">>"));
                     }
-                    else if (op != "2>")
+                    else if (op == "2>")
+                    {
+                        WriteFile(Placed(Path(target)), null, append: false);
+                    }
+                    else
                     {
                         (op == "<" ? reads : fed).Add(target);
                     }
@@ -445,7 +457,7 @@ public static partial class OpaqueScan
             var args = words.Skip(from + 1).ToList();
             var name = MergeGuard.Name(head.Text);
             var program = powershell ? name.ToLowerInvariant() : name;
-            input |= reads.Any(r => IsDecoded(r) || IsDecodedFile(Path(r))) || fed.Any(IsDecoded);
+            input |= reads.Any(r => IsDecoded(r) || IsDecodedFile(Placed(Path(r)))) || fed.Any(IsDecoded);
             var stdin = part.Heredocs.Count > 0
                 ? part.Heredocs.Count == 1 && reads.Count + fed.Count == 0 ? TrailOf(part.Heredocs[0].Body) : Tainted(part.Heredocs.Select(h => h.Body))?.Change()
                 : (reads, fed) switch
@@ -460,44 +472,54 @@ public static partial class OpaqueScan
 
             var output = input;
             Trail? given = null;
+            // Whether this command is known to write nothing the scan does not follow.
+            var quiet = part.Element || part.Pattern;
             if (Decoder(program, args) is { } outFile)
             {
+                quiet = true;
                 output = true;
                 given = Unencoded(program, args, stdin);
                 if (outFile.Length > 0)
                 {
-                    writes.Add(outFile);
+                    writes.Add(Placed(outFile));
                     WriteFile(Placed(outFile), given, append: false);
                     given = null;
                 }
             }
             else if (program is "echo" or "printf" or "write-output" or "write")
             {
+                quiet = true;
                 output |= args.Any(IsDecoded);
                 given = Echoed(program, args);
             }
             else if (program is "cat" or "zcat" or "gunzip" or "gzip" or "get-content" or "gc" or "type")
             {
-                output |= args.Any(a => IsDecoded(a) || IsDecodedFile(Path(a)));
+                quiet = true;
+                output |= args.Any(a => IsDecoded(a) || IsDecodedFile(Placed(Path(a))));
                 given = program is "zcat" or "gunzip" or "gzip" ? Gunzipped(program, args, stdin) : Concatenated(program, args, stdin);
                 if (program is "gunzip" or "gzip")
                 {
                     // gunzip x.gz leaves x.
-                    var zipped = args.Select(Path).Where(p => p.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)).ToList();
+                    var operands = Operands(args, "-S", "--suffix").Select(a => Placed(Path(a))).ToList();
+                    var zipped = operands.Where(p => p.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)).ToList();
+                    var kept = Flags(args).Any(f => f == "--stdout" || f[1] != '-' && f.Contains('c'));
+                    // Without -c it writes a file beside each one it is given: only a tracked one is followed.
+                    quiet = kept || operands.All(p => TrailAt(p) is not null);
                     Mark(zipped.Where(IsDecodedFile).Select(p => p[..^3]).ToList());
-                    if (zipped is [var one] && !Flags(args).Any(f => f == "--stdout" || f[1] != '-' && f.Contains('c')))
+                    if (zipped is [var one] && !kept)
                     {
-                        WriteFile(Placed(one[..^3]), given, append: false);
+                        WriteFile(one[..^3], given, append: false);
                         given = null;
                     }
                 }
             }
             else if (program is "cp" or "mv" or "copy" or "move" or "ren" or "copy-item" or "move-item" or "rename-item" or "cpi" or "mi" or "rni")
             {
-                Copy(args, program is "ren" or "rename-item" or "rni");
+                quiet = Copy(args, program is "ren" or "rename-item" or "rni");
             }
             else if (program is "read" or "mapfile" or "readarray")
             {
+                quiet = true;
                 foreach (var arg in args.Where(a => !a.Text.StartsWith('-')))
                 {
                     // One line of it, or an array of them.
@@ -507,28 +529,32 @@ public static partial class OpaqueScan
             }
             else if (program == "tee")
             {
+                quiet = true;
+                given = stdin?.Change();
+                var files = args.Where(a => !a.Text.StartsWith('-')).Select(a => Placed(Path(a))).ToList();
+                var append = args.Any(a => a.Text is "-a" or "--append");
+                files.ForEach(f => WriteFile(f, given, append));
                 if (input)
                 {
-                    writes.AddRange(args.Where(a => !a.Text.StartsWith('-')).Select(Path));
+                    writes.AddRange(files);
                 }
-                given = stdin?.Change();
             }
             else if (program is "set-content" or "add-content" or "out-file" or "sc")
             {
-                WriteCommand(program, args, input, stdin);
+                quiet = WriteCommand(program, args, input, stdin);
                 filed = true;
             }
             else if (program is "tar" or "bsdtar")
             {
-                Tar(head, args, stdin, input);
+                quiet = Tar(head, args, stdin, input);
             }
             else if (program == "unzip")
             {
-                output |= Unzip(head, args, out given);
+                output |= Unzip(head, args, out given, out quiet);
             }
             else if (program == "expand-archive")
             {
-                Expand(head, args);
+                quiet = Expand(head, args);
             }
             else if (expression)
             {
@@ -549,6 +575,15 @@ public static partial class OpaqueScan
             }
             Moves(program, args);
             Mentions(program, args, words);
+            // After what it runs: anything not known to write nothing may have rewritten every file the script made.
+            if (program is "source" or ".")
+            {
+                Disturb(variables: true);
+            }
+            else if (!quiet && !expression && !WritesNothing(program, args) && !(_read && !_ranFile))
+            {
+                Disturb();
+            }
 
             if (output)
             {
@@ -596,6 +631,10 @@ public static partial class OpaqueScan
                 }
                 else if (args.Count > 0)
                 {
+                    if (args.Any(a => a.Subs.Count > 0 || Peek(a).Contains(UnknownMark, StringComparison.Ordinal)))
+                    {
+                        Disturb(variables: true);
+                    }
                     return Inner(args, powershell, depth, child: false);
                 }
             }
@@ -651,7 +690,9 @@ public static partial class OpaqueScan
                 {
                     // cmd /c f.bat runs the file by its bare name.
                     RunFile(head, args[at + 1], OpaqueRunner.Unknown);
-                    return Inner(args[(at + 1)..], powershell: false, depth);
+                    var printed = Inner(args[(at + 1)..], powershell: false, depth);
+                    Disturb();
+                    return printed;
                 }
             }
             else if (program == "wsl")
@@ -815,15 +856,18 @@ public static partial class OpaqueScan
             }
         }
 
-        // cp, mv and Rename-Item carry the mark to the new name.
-        private void Copy(List<Word> args, bool rename)
+        // cp, mv and Rename-Item carry the mark to the new name. Says whether it wrote only what the scan followed.
+        private bool Copy(List<Word> args, bool rename)
         {
             var operands = args.Where(a => !a.Text.StartsWith('-')).ToList();
             var files = operands.Select(Path).ToList();
             if (files.Count < 2)
             {
-                return;
+                return false;
             }
+            var recursive = Flags(args).Any(f => f is "--recursive" or "--archive" || f.StartsWith("-rec", StringComparison.OrdinalIgnoreCase)
+                || f.Length > 1 && f[1] != '-' && f.AsSpan(1).IndexOfAny('r', 'R', 'a') >= 0 && f.Length <= 4);
+            var followed = !recursive && files[..^1].All(f => TrailAt(Placed(f)) is not null);
             _taken.UnionWith(operands);
             var to = files[^1];
             // The last word may be a folder the file lands in; a new name stands in the old one's folder.
@@ -840,10 +884,11 @@ public static partial class OpaqueScan
                     WriteFile(Placed(target), trail, append: false);
                 }
             }
-            if (files[..^1].FirstOrDefault(IsDecodedFile) is { } source)
+            if (files[..^1].FirstOrDefault(f => IsDecodedFile(Placed(f))) is { } source)
             {
-                Mark(Targets(source));
+                Mark(Targets(source).Select(Placed));
             }
+            return followed;
         }
 
         private void Interpreter(Part part, Word head, List<Word> args, string program, bool input, Trail? stdin, List<Word> reads, List<Word> fed)
@@ -915,6 +960,7 @@ public static partial class OpaqueScan
             _paren = 0;
             var prints = child ? Child(words, script, powershell, depth + 1) : Script(script, powershell, depth + 1);
             _paren = paren;
+            _read = true;
             return prints;
         }
 
@@ -967,6 +1013,11 @@ public static partial class OpaqueScan
                     [var command, ..] when MergeGuard.Name(command.Text).ToLowerInvariant() is "get-content" or "gc" or "cat" or "type" => Concatenated("get-content", values[1..], null),
                     _ => Tainted(values),
                 };
+                // $c[0] = 65 changes the array every variable that was given it holds.
+                if (target.Groups["member"].Length > 0 && _variables.GetValueOrDefault(Key(target.Groups["name"].Value))?.Trail is not null)
+                {
+                    Disturb(variables: true);
+                }
                 Set(target.Groups["name"].Value, decoded, values is [{ Subs.Count: 0 } only] ? Expand(only) : null, append, trail);
                 gave = append ? trail?.Change() : trail;
                 _taker = target.Groups["name"].Value;
@@ -983,7 +1034,12 @@ public static partial class OpaqueScan
                 }
                 if (values is [var head, .. var args])
                 {
-                    Mentions(MergeGuard.Name(head.Text).ToLowerInvariant(), args, values);
+                    var command = MergeGuard.Name(head.Text).ToLowerInvariant();
+                    Mentions(command, args, values);
+                    if (!IsExpression(head) && !WritesNothing(command, args))
+                    {
+                        Disturb();
+                    }
                 }
                 return true;
             }
@@ -1028,6 +1084,7 @@ public static partial class OpaqueScan
             var name = before?.Name ?? variable;
             // $null keeps nothing.
             var nothing = _powershell && Key(variable) == "null";
+            _unfollowed |= Key(variable) is "PATH" or "env:path" or "BASH_ENV" or "env:bash_env";
             decoded &= !nothing;
             trail = nothing ? null : (append ? (before?.Trail ?? trail)?.Change() : trail)?.Through(VariableSlot(Key(variable)));
             if (!nothing)
@@ -1177,7 +1234,7 @@ public static partial class OpaqueScan
         }
 
         // Set-Content and Out-File: the file is -Path, -FilePath or the first positional word; what goes in is the pipe's, -Value or the second.
-        private void WriteCommand(string program, List<Word> args, bool input, Trail? stdin)
+        private bool WriteCommand(string program, List<Word> args, bool input, Trail? stdin)
         {
             Word? path = null;
             var values = new List<Word>();
@@ -1217,11 +1274,11 @@ public static partial class OpaqueScan
             }
             if (path is null)
             {
-                return;
+                return false;
             }
             if (input || values.Any(IsDecoded))
             {
-                _decodedFiles.Add(Path(path));
+                _decodedFiles.Add(Placed(Path(path)));
             }
             var trail = values switch
             {
@@ -1236,6 +1293,7 @@ public static partial class OpaqueScan
             }
             _taken.Add(path);
             WriteFile(Placed(Path(path)), trail, append);
+            return true;
         }
 
         // [IO.File]::WriteAllBytes($path, <decoded>) and WriteAllText; true when there is one.
@@ -1265,15 +1323,17 @@ public static partial class OpaqueScan
                     // WriteAllBytes takes bytes, WriteAllText a string.
                     trail = trail is not null && (trail.Form == Form.Bytes) != bytes ? trail.Change() : trail;
                     var decoded = call.Words.Any(IsDecoded) || comma >= 0 && IsDecoded(first);
+                    var path = Placed(Path(comma < 0 ? first : Cut(first, 0, comma)));
                     if (!decoded && trail is null)
                     {
+                        // Other text written over a file.
+                        WriteFile(path, null, append: false);
                         continue;
                     }
-                    var path = Path(comma < 0 ? first : Cut(first, 0, comma));
                     _taken.Add(word);
                     _taken.Add(first);
                     _taken.UnionWith(call.Words);
-                    WriteFile(Placed(path), trail, append: false);
+                    WriteFile(path, trail, append: false);
                     if (decoded)
                     {
                         _decodedFiles.Add(path);
@@ -1290,17 +1350,18 @@ public static partial class OpaqueScan
             var path = Path(file);
             _taken.Add(file);
             var placed = Placed(path);
+            _ranFile = true;
             // PowerShell reads a .ps1 it starts as a script, as pwsh -File does.
             if (runner == OpaqueRunner.ExecutedByPwsh && path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase))
             {
                 (runner, fromFile) = (OpaqueRunner.Pwsh, true);
             }
-            var written = _decodedFiles.Contains(path);
+            var written = _decodedFiles.Contains(placed);
             if (written || EntryOf(placed) is not null)
             {
-                if (!_named.TryGetValue(path, out var line))
+                if (!_named.TryGetValue(placed, out var line))
                 {
-                    _named[path] = line = head.Line;
+                    _named[placed] = line = head.Line;
                     Add(line, written ? $"runs {path}, which this script decoded" : $"runs {path}, which this script unpacked from decoded data");
                 }
                 Records(line, "", TrailAt(placed), runner, fromFile);
@@ -1308,6 +1369,10 @@ public static partial class OpaqueScan
             else if (_entries.Count > 0 && BaseName(placed).AsSpan().IndexOfAny('*', '?', UnknownMark) >= 0)
             {
                 Ran(head.Line, "runs a file that cannot be named after unpacking decoded data", null, runner);
+            }
+            else if (!Known(placed) && SameName(placed) is { } may)
+            {
+                Ran(head.Line, $"runs {path}, which may be a file this script made from decoded data", may.Change(), runner);
             }
         }
 

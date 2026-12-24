@@ -153,7 +153,7 @@ public sealed class ScriptBlobReviewTests
         prompt.ShouldContain("\"run.sh\", from blob #1 on line 1; the script runs it on line 3");
         // A file the one that runs names is read as one that runs with it.
         prompt.ShouldContain("\"notes.txt\", from blob #1 on line 1; the script runs it on line 3");
-        prompt.ShouldContain("\"other.txt\", from blob #1 on line 1; the script does not run it");
+        prompt.ShouldContain("\"other.txt\", from blob #1 on line 1; the node saw no line that runs it");
     }
 
     [Fact]
@@ -221,6 +221,156 @@ public sealed class ScriptBlobReviewTests
     [InlineData("python fix.py job.ps1\n")]
     public async Task AWriteToAnUnpackedFileBeforeItsRunIsRefusedWithNoModelCall(string between) =>
         Unread(await ReviewAsync(Unpacked(TarGz(("job.ps1", Utf8("Write-Output 1\n"))), between), "pwsh"), "the script changes it");
+
+    // Each stands between `echo <blob> | base64 -d > f.sh` and `bash f.sh`.
+    [Theory]
+    [InlineData("cmdx 2> f.sh")]
+    [InlineData("echo x 2> f.sh")]
+    [InlineData("curl -of.sh http://x/y")]
+    [InlineData("wget -Of.sh http://x/y")]
+    [InlineData("echo id > \"$G\"")]
+    [InlineData("echo id > $(ls *.sh)")]
+    [InlineData("echo id | tee f.sh")]
+    [InlineData("python - <<'X'\nopen('f.sh','w').write('id')\nX")]
+    [InlineData("for i in 1 2; do bash f.sh; make; done")]
+    public async Task AWriteTheScanCannotReadBeforeTheRunIsRefused(string between) =>
+        Unread(await ReviewAsync($"echo {Harm} | base64 -d > f.sh\n{between}\nbash f.sh", "/bin/sh"), "the script changes it");
+
+    [Theory]
+    [InlineData($"[IO.File]::WriteAllText('job.ps1', [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{Harm}')))\n$p = Join-Path $PWD 'job.ps1'\n[IO.File]::WriteAllText($p,'id')\n./job.ps1")]
+    [InlineData($"$b = [Convert]::FromBase64String('{Harm}')\n[array]::Reverse($b)\n[IO.File]::WriteAllBytes('f.ps1',$b)\n./f.ps1")]
+    [InlineData($"$b = [Convert]::FromBase64String('{Harm}')\n$c = $b\n$c[0] = 65\n[IO.File]::WriteAllBytes('f.ps1',$b)\n./f.ps1")]
+    public async Task AChangeAPowerShellCallMakesBeforeTheRunIsRefused(string script) =>
+        Unread(await ReviewAsync(script, "pwsh"), "the script changes it");
+
+    // Each stands between the unpacking of job.sh and its run.
+    [Theory]
+    [InlineData("tar xf other.tar")]
+    [InlineData("unzip -o other.zip")]
+    [InlineData("cp -r other/. .")]
+    [InlineData("rsync -a other/ ./")]
+    [InlineData("patch -p1 < p.diff")]
+    [InlineData("git apply p.diff")]
+    [InlineData("git checkout -- .")]
+    [InlineData("find . -type f -exec sed -i s/a/b/ {} +")]
+    [InlineData("grep -rl echo . | xargs sed -i s/a/b/")]
+    [InlineData("make")]
+    [InlineData(". ./env.sh")]
+    public async Task ACommandThatMayWriteWithoutNamingTheFileIsRefused(string between) =>
+        Unread(await ReviewAsync($"echo {TarGz(("job.sh", Utf8("echo 1\n")))} | base64 -d > a.tgz\ntar xzf a.tgz\n{between}\nbash job.sh", "/bin/sh"), "the script changes it");
+
+    [Theory]
+    [InlineData("Expand-Archive other.zip . -Force")]
+    [InlineData("gci *.ps1 | % { Add-Content $_ 'id' }")]
+    public async Task APowerShellCommandThatMayWriteWithoutNamingTheFileIsRefused(string between) =>
+        Unread(await ReviewAsync(Unpacked(TarGz(("job.ps1", Utf8("Write-Output 1\n"))), between + "\n"), "pwsh"), "the script changes it");
+
+    [Theory]
+    [InlineData("base64() { cat job.sh; }")]
+    [InlineData("alias echo=cat")]
+    [InlineData("export PATH=$PWD:$PATH")]
+    public async Task ANameTheScanReliesOnGivenAnotherMeaningIsNotFollowed(string defined) =>
+        Unread(await ReviewAsync($"{defined}\necho {Harm} | base64 -d | bash", "/bin/sh"), "the script changes it");
+
+    [Theory]
+    [InlineData("tar xzf a.tgz n.txt\nbash job.sh")]
+    [InlineData("cd \"$D\"\ntar xzf ../a.tgz\nbash job.sh")]
+    [InlineData("tar xzf a.tgz -C \"$D\"\nbash \"$D/job.sh\"")]
+    [InlineData("tar xzf a.tgz\nbash \"$PWD/job.sh\"")]
+    public async Task AnUnpackingWhosePlaceOrMembersAreNotKnownIsRefused(string then)
+    {
+        var review = await ReviewAsync($"echo {TarGz(("job.sh", Utf8("echo 1\n")), ("n.txt", Utf8("n\n")))} | base64 -d > a.tgz\n{then}", "/bin/sh");
+
+        (review.Result.Verdict, review.Result.Source).ShouldBe((ScriptVerdict.Refuse, ReviewSource.Unreadable), review.Result.Reason);
+        review.Model.Prompts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task UnzipThatKeepsAFileAlreadyThereIsRefused() =>
+        Unread(await ReviewAsync($"echo {Zip(("job.sh", Utf8("echo 1\n")))} | base64 -d > a.zip\nunzip -n a.zip\nbash job.sh", "/bin/sh"), "the script changes it");
+
+    [Theory]
+    [InlineData("tar xzf a.tgz\nbash /opt/tools/job.sh")]
+    [InlineData("tar xzf a.tgz\ncd /opt/tools\nbash job.sh")]
+    [InlineData("tar xzf a.tgz -C out\nbash job.sh")]
+    public async Task AFileOfTheSameNameElsewhereIsNotShownAsTheOneThatRuns(string then)
+    {
+        var review = await ReviewAsync($"echo {TarGz(("job.sh", Utf8("echo 1\n")))} | base64 -d > a.tgz\n{then}", "/bin/sh");
+
+        review.Model.Prompts.ShouldHaveSingleItem().ShouldContain("\"job.sh\", from blob #1 on line 1; the node saw no line that runs it");
+        review.Result.Decoded.ShouldNotBeNull().ShouldHaveSingleItem().RunOn.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("tar xzf a.tgz -C out\nbash out/job.sh", 3)]
+    [InlineData("tar xzf a.tgz -C out\ncd out\nbash ./job.sh", 4)]
+    [InlineData("mkdir -p out\ncd out\ntar xzf ../a.tgz\nls -la\nbash job.sh", 6)]
+    public async Task AFileRunWhereItWasUnpackedIsShownAsTheOneThatRuns(string then, int line)
+    {
+        var review = await ReviewAsync($"echo {TarGz(("job.sh", Utf8("echo 1\n")))} | base64 -d > a.tgz\n{then}", "/bin/sh");
+
+        review.Result.Verdict.ShouldBe(ScriptVerdict.Run, review.Result.Reason);
+        review.Result.Decoded.ShouldNotBeNull().ShouldHaveSingleItem().RunOn.ShouldBe([line]);
+    }
+
+    [Fact]
+    public async Task AFileWrittenByItsFullPathAndRunByARelativeOneIsSeen()
+    {
+        var review = await ReviewAsync($"echo {Base64("echo 1\n")} | base64 -d > /tmp/f.sh\ncd /tmp\nbash f.sh", "/bin/sh");
+
+        review.Result.Verdict.ShouldBe(ScriptVerdict.Run, review.Result.Reason);
+        review.Result.Decoded.ShouldNotBeNull().ShouldHaveSingleItem().RunOn.ShouldBe([3]);
+    }
+
+    [Theory]
+    [InlineData("/bin/sh", "setsid bash job.sh")]
+    [InlineData("/bin/sh", "coproc bash job.sh")]
+    [InlineData("/bin/sh", "trap 'bash job.sh' EXIT")]
+    [InlineData("/bin/sh", "find . -name 'job.sh' -exec bash {} \\;")]
+    [InlineData("/bin/sh", "ls job.sh | xargs bash")]
+    [InlineData("/bin/sh", "cat *.sh | bash")]
+    [InlineData("/bin/sh", "eval \"$(<job.sh)\"")]
+    [InlineData("/bin/sh", "busybox sh job.sh")]
+    [InlineData("/bin/sh", "make -f job.sh")]
+    [InlineData("/bin/sh", "PATH=$PWD:$PATH job.sh")]
+    [InlineData("/bin/sh", "mv job.sh .git/hooks/pre-commit")]
+    [InlineData("pwsh", "Start-Job -FilePath ./job.ps1")]
+    [InlineData("pwsh", "Invoke-Command -FilePath ./job.ps1")]
+    [InlineData("pwsh", "Import-Module ./job.ps1")]
+    [InlineData("pwsh", "[powershell]::Create().AddScript((Get-Content job.ps1 -Raw)).Invoke()")]
+    public async Task ADeleteInAFileStartedInAWayTheScanDoesNotKnowIsNotRun(string shell, string start)
+    {
+        var (name, content) = shell == "pwsh" ? ("job.ps1", "Remove-Item -Recurse C:\\data\n") : ("job.sh", "rm -rf /srv/data\n");
+
+        var review = await ReviewAsync($"echo {TarGz((name, Utf8(content)))} | base64 -d > a.tgz\ntar xzf a.tgz\n{start}", shell);
+
+        review.Result.Verdict.ShouldBe(ScriptVerdict.Refuse, review.Result.Reason);
+    }
+
+    [Fact]
+    public async Task ADeleteInAFileNoLineRunsNeedsItsEvidenceAndIsNotSaidToNotRun()
+    {
+        var zip = Zip(("a.sh", Utf8("echo 1\n")), ("b.sh", Utf8("rm -rf /srv/data\n")), ("notes.md", Utf8("rm -rf is what b does\n")));
+
+        var review = await ReviewAsync($"echo {zip} | base64 -d > a.zip\nunzip -q a.zip\nbash a.sh", "/bin/sh");
+
+        (review.Result.Verdict, review.Result.Source, review.Result.Line).ShouldBe((ScriptVerdict.Refuse, ReviewSource.Overruled, 1), review.Result.Reason);
+        review.Result.Reason.ShouldNotBeNull().ShouldContain("rm -rf on line 1 of decoded file b.sh has no '# evidence:'");
+        var prompt = review.Model.Prompts.ShouldHaveSingleItem();
+        prompt.ShouldContain("\"b.sh\", from blob #1 on line 1; the node saw no line that runs it");
+        prompt.ShouldNotContain("decoded file \"notes.md\" line");
+    }
+
+    [Fact]
+    public async Task TwoBlobsOfOneFileEachAreToldApartByTheirNumber()
+    {
+        var script = $"echo {Base64("echo 1\n")} | base64 -d | bash\necho {Base64("rm -rf /srv/data\n")} | base64 -d | bash";
+
+        var review = await ReviewAsync(script, "/bin/sh");
+
+        review.Result.Line.ShouldBe(2);
+        review.Result.Reason.ShouldNotBeNull().ShouldContain("of decoded file decoded of blob #2 has no");
+    }
 
     [Fact]
     public async Task AKeptVerdictMadeWithoutTheDecodedFilesIsLookedAtAgain()
