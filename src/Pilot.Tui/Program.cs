@@ -228,19 +228,18 @@ cards.OnAnswer = (card, number) => _ = CardAsync(Verbs.Answer, card, [number.ToS
 cards.OnAnswerWords = (card, number, words) => _ = CardAsync(Verbs.Answer, card, [number.ToString(System.Globalization.CultureInfo.InvariantCulture), words]);
 cards.OnDismiss = card => _ = CardAsync(Verbs.Dismiss, card, []);
 // A script card unfolded asks its node, a peer's too, what the script's encoded text unpacks to (#2127).
-cards.FetchDecoded = (card, node) =>
+cards.FetchDecoded = (card, node, done) =>
 {
     if (clients.For(node, command: false) is not { } from)
     {
-        return null;
+        return false;
     }
-    var asked = LinkCardFetch.LookUpAsync(from.ShowCardAsync, card.Id, PendingLink.Deadline);
     tracker.Run(async () =>
     {
-        await asked;
+        done(await LinkCardFetch.LookUpAsync(from.ShowCardAsync, card.Id, PendingLink.Deadline));
         Redraw();
     }, $"decoded files {card.Id}");
-    return asked;
+    return true;
 };
 cards.CanTell = true;
 cards.OnOpen = url => DashboardCommands.Open(url);

@@ -42,6 +42,7 @@ public class EveryTextButtonIsABuilderButtonTests
         ("CardsView.cs", "$\"card:{card.Id}:detail\"", FOLD),
         ("CardsView.cs", "$\"toast:{card.Id}:detail\"", FOLD),
         ("CardsView.cs", "$\"card:{card.Id}:leg\"", LINK),
+        ("ScriptCodeView.cs", "$\"card:{cardId}:decoded:{part}\"", FOLD),
         ("CardsView.cs", "$\"{key}:commit:{commit.Key}\"", LINK),
         ("CardsView.cs", "$\"{key}:idea:{link.Text}\"", LINK),
         ("CardsView.cs", "\"cards:handled\"", FOLD),

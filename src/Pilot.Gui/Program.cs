@@ -676,19 +676,18 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Cards.OnAnswerWords = (card, number, words) => tracker.Run(
         () => CardCommandAsync(Verbs.Answer, card, [number.ToString(System.Globalization.CultureInfo.InvariantCulture), words], $"card:{card.Id}:{number}"), $"answer {card.Id}");
     // A script card unfolded asks its node, a peer's too, what the script's encoded text unpacks to (#2127).
-    chrome.Cards.FetchDecoded = (card, node) =>
+    chrome.Cards.FetchDecoded = (card, node, done) =>
     {
         if (clients.For(node, command: false) is not { } from)
         {
-            return null;
+            return false;
         }
-        var asked = Pilot.Ui.LinkCardFetch.LookUpAsync(from.ShowCardAsync, card.Id, Pilot.Ui.PendingLink.Deadline);
         tracker.Run(async () =>
         {
-            await asked;
+            done(await Pilot.Ui.LinkCardFetch.LookUpAsync(from.ShowCardAsync, card.Id, Pilot.Ui.PendingLink.Deadline));
             Redraw();
         }, $"decoded files {card.Id}");
-        return asked;
+        return true;
     };
     chrome.Cards.OnDismiss = card => tracker.Run(() => CardCommandAsync(Verbs.Dismiss, card, [], CardsView<VulkanContext>.DismissHit(card)), $"dismiss {card.Id}");
 

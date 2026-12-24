@@ -46,7 +46,16 @@ public sealed class DecodedCardViewTests
         {
             FontPath = SessionsCapture.FontPath,
             Clock = () => Live.At.AddMinutes(1),
-            FetchDecoded = (card, _) => fetch(card),
+            FetchDecoded = (card, node, done) =>
+            {
+                if (fetch(card) is not { } asked)
+                {
+                    return false;
+                }
+                // Inline on the thread that completes it, so an answered ask is seen by the next build.
+                _ = asked.ContinueWith(t => done(t.Result), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                return true;
+            },
         };
         view.ToggleDetail(id);
         return view;

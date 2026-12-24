@@ -1198,25 +1198,34 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         if (!Volatile.Read(ref _detailOpen).Contains(cardId))
         {
             System.Collections.Immutable.ImmutableInterlocked.Update(ref _decoded, asked =>
-                asked.RemoveRange(asked.Where(a => a.Value.IsCompleted && FailureOf(a.Value) is not null && a.Key.EndsWith(PressKeyOf(null, cardId), StringComparison.Ordinal)).Select(a => a.Key)));
+                asked.RemoveRange(asked.Where(a => a.Value.Answer is { } answer && FailureOf(answer) is not null && a.Key.EndsWith(PressKeyOf(null, cardId), StringComparison.Ordinal)).Select(a => a.Key)));
         }
     }
 
     /// <summary>
     /// Asks a card's node for the card with the files its script's encoded text unpacks to (<c>card-show</c>, #2127); the window and the terminal
-    /// each wire it, and redraw once the answer is in. Null (the delegate or its answer) when there is no node to ask.
+    /// each wire it, hand the answer to the callback and then redraw. False, or no delegate, when there is no node to ask.
     /// </summary>
-    public Func<CardRow, NodeMark?, Task<CardLookup>?>? FetchDecoded { get; set; }
+    public Func<CardRow, NodeMark?, Action<CardLookup>, bool>? FetchDecoded { get; set; }
+
+    // One ask of a card's decoded files: the answer is set from the pool and read on the render thread.
+    private sealed class DecodedAsk
+    {
+        private CardLookup? _answer;
+
+        public CardLookup? Answer => Volatile.Read(ref _answer);
+
+        public void Complete(CardLookup answer) => Volatile.Write(ref _answer, answer);
+    }
 
     /// <summary>The most cards whose decoded files are kept; past it they are all let go, and an unfolded one asks again.</summary>
     private const int DecodedKept = 32;
 
     // The asks by press key (node and card id), and the decoded folds opened by "<card id>:<part>".
-    private System.Collections.Immutable.ImmutableDictionary<string, Task<CardLookup>> _decoded = System.Collections.Immutable.ImmutableDictionary.Create<string, Task<CardLookup>>(StringComparer.Ordinal);
+    private System.Collections.Immutable.ImmutableDictionary<string, DecodedAsk> _decoded = System.Collections.Immutable.ImmutableDictionary.Create<string, DecodedAsk>(StringComparer.Ordinal);
     private System.Collections.Immutable.ImmutableHashSet<string> _decodedOpen = System.Collections.Immutable.ImmutableHashSet<string>.Empty;
 
-    private static string? FailureOf(Task<CardLookup> asked) =>
-        asked.IsCompletedSuccessfully ? asked.Result.Card is null ? asked.Result.Refusal ?? "the node did not answer" : null : "the node did not answer";
+    private static string? FailureOf(CardLookup answer) => answer.Card is null ? answer.Refusal ?? "the node did not answer" : null;
 
     private void ToggleDecoded(string cardId, string part) =>
         System.Collections.Immutable.ImmutableInterlocked.Update(ref _decodedOpen, open => open.Contains($"{cardId}:{part}") ? open.Remove($"{cardId}:{part}") : open.Add($"{cardId}:{part}"));
@@ -1228,7 +1237,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var key = PressKeyOf(node?.Name, card.Id);
         if (!Volatile.Read(ref _decoded).TryGetValue(key, out var asked))
         {
-            if (FetchDecoded?.Invoke(card, node) is not { } ask)
+            var ask = new DecodedAsk();
+            if (FetchDecoded?.Invoke(card, node, ask.Complete) is not true)
             {
                 return null;
             }
@@ -1238,15 +1248,15 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         // A wait or a failure is said only where there is something to decode, so a plain script's card stays as it is.
         var encoded = script.DecodedRun.Count > 0 || script.DecodedOther.Count > 0 || script.NotRead.Count > 0
             || !string.Equals(ScriptText.Collapse(script.Script), script.Script, StringComparison.Ordinal);
-        if (!asked.IsCompleted)
+        if (asked.Answer is not { } answer)
         {
             return encoded ? ScriptCodeView.Status("Reading the decoded files…", Palette.Current) : null;
         }
-        if (FailureOf(asked) is { } failed)
+        if (FailureOf(answer) is { } failed)
         {
             return encoded ? ScriptCodeView.Status($"{ScriptCodeView.Warning} The decoded files could not be read: {ScriptText.CutLine(failed)}", Palette.Current) : null;
         }
-        return asked.Result.Card?.Decoded is { } decoded
+        return answer.Card?.Decoded is { } decoded
             ? ScriptCodeView.Decoded(decoded, Palette.Current, card.Id,
                 part => Volatile.Read(ref _decodedOpen).Contains($"{card.Id}:{part}"), part => ToggleDecoded(card.Id, part))
             : null;
@@ -1416,7 +1426,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var asked = Volatile.Read(ref _decoded).GetValueOrDefault(pressKey);
         return new CardLocal(_hoverCard == card.Id, IsHovered(new HitResult.ButtonHit($"card:{card.Id}:title")), Volatile.Read(ref _detailOpen).Contains(card.Id),
             TextOpenOn(card.Id, "title"), TextOpenOn(card.Id, "detail"), words?.Text, words?.IsActive ?? false, Presses.PendingOf(pressKey), Presses.RefusedOf(pressKey),
-            HighlightedCard == card.Id, Focused(card), asked, asked?.IsCompleted ?? false, Volatile.Read(ref _decodedOpen));
+            HighlightedCard == card.Id, Focused(card), asked, asked?.Answer is not null, Volatile.Read(ref _decodedOpen));
     }
 
     // Whether the card may be kept: a press with the node, a taken or done mark (each lapses on a timer), a choice list (its keys are declared as it builds), a thumbnail
