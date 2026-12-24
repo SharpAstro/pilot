@@ -3224,8 +3224,8 @@ for one, changed, and refused.
   heard of), and so does one that sources, evaluates or starts a file by path. Three mentions are known to be harmless: what a program that only reads
   is given (`bash job.sh && cat README.md`, `grep bash README.md`), what the shell's own script is given (`bash job.sh README.md`), and a comment. The
   second counts after all once some shell is given a file by a name from outside its script (`bash "$1"`, `for f; do`, `$0` after `-c`, a variable
-  nothing sets) or reads its script from a stdin it was given. A name is followed through variables, patterns, functions, pipes and copies (`cp`, `>`,
-  `tee`, then a run of the copy), and a text in quotes or a heredoc is read as a script of its own. A line of a document or of data that names a shell is
+  nothing sets) or reads its script from a stdin it was given. A name is followed through variables, patterns, functions, pipes, groups, descriptors
+  (`exec 3< f; bash <&3`) and copies (`cp`, `>`, `tee`, then a run of the copy), and a text in quotes or a heredoc is read as a script of its own. A line of a document or of data that names a shell is
   read as a command too, and a program or build file that names one may hand it any file it names or is given. Where only a doubt makes a file a script
   (which of a command's words the shell gets is not known), it is held to the checks when it was read, and not refused for being unreadable.
 - **The prompt:** in the numbered script each literal is its kind, size and number. After the script comes each file's name, the line it came

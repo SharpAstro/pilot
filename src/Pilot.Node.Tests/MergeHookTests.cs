@@ -231,6 +231,8 @@ public sealed class MergeHookTests : IDisposable
         Decide("git push origin 2>&1 main", branch: "flight/x").ShouldNotBeNull();
         Decide("git push origin > log main", branch: "flight/x").ShouldNotBeNull();
         Decide("git push origin 2>&1 flight/x", branch: "main").ShouldBeNull();
+        Decide("git push origin 0<<X main\nX", branch: "flight/x").ShouldNotBeNull();
+        Decide("git push 0<<X origin flight/x\nX", branch: "main").ShouldBeNull();
     }
 
     [Fact]

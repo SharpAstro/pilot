@@ -811,6 +811,13 @@ public sealed class ScriptBlobReviewTests
         // A file made of it, on the same line or another.
         "cp notes.txt g.sh\nsetsid bash g.sh", "cat notes.txt > g.sh\nsetsid bash g.sh", "sed s/a/b/ notes.txt > g.sh; setsid bash ./g.sh", "cat notes.txt | tee g.sh\nsetsid bash g.sh", "ln -s notes.txt g.sh && setsid bash g.sh",
         "cp notes.txt f.sh\nmv f.sh g.sh\nsetsid bash g.sh", "g=x.sh; cp notes.txt \"$g\"; setsid bash \"$g\"", "g=x.sh; cp notes.txt \"$g\"; setsid bash x.sh", "dd if=notes.txt of=g.sh\nsetsid bash g.sh", "echo ./notes.txt > g.sh\nsetsid bash g.sh",
+        // A group has the stdin of its pipe, and prints into one file.
+        "cat notes.txt | (cd x; setsid bash)", "cat notes.txt | { echo hi; setsid bash; }", "{ cat notes.txt; } > g.sh; setsid bash g.sh", "(cat notes.txt) > g.sh; setsid bash g.sh",
+        "for f in notes.txt; do cat $f; done > g.sh; setsid bash g.sh", "setsid bash 0< notes.txt", "exec 3<>notes.txt; setsid bash <&3", "setsid bash <>notes.txt", "exec 3<notes.txt; setsid bash 0<&3", "exec 3<x; setsid bash <&3 notes.txt",
+        "exec 3>g.sh; echo ./notes.txt >&3; setsid bash g.sh", "exec > g.sh; cat notes.txt; setsid bash g.sh", "setsid bash 0<<'X'\nbash notes.txt\nX", "cp -T notes.txt g.sh; setsid bash g.sh", "install -o root -m 755 notes.txt tool; setsid ./tool",
+        // What a program prints is a script where a shell takes it, though it names none.
+        "cat <<'X' | setsid bash\n./notes.txt\nX", "cat <<X | setsid bash\n$(cat notes.txt)\nX", "cat <<'X' | sudo tee g.sh\n./notes.txt\nX\nsetsid bash g.sh", "ssh host \"cd x; $(cat notes.txt)\"",
+        "c=$(cat notes.txt); ssh host \"cd x; $c\"", "c=$(head -1 notes.txt); $c",
         // A program that only reads, made to do something else.
         "cat() { bash \"$@\"; }\ncat notes.txt", "GIT_SSH_COMMAND='bash notes.txt' git fetch",
         // A name made of pieces, or put in the place of the program.
@@ -851,6 +858,9 @@ public sealed class ScriptBlobReviewTests
     [InlineData("pwsh", "param([string]$f = 'a.txt')\nbash $f\n./job.ps1 notes.txt")]
     [InlineData("pwsh", "& ([scriptblock]::Create((gc notes.txt -Raw)))")]
     [InlineData("pwsh", "$s = 'bash'\n& $s notes.txt")]
+    [InlineData("pwsh", "$ps.AddScript((gc notes.txt -Raw)).Invoke()")]
+    [InlineData("pwsh", "gc notes.txt > g.ps1\n./g.ps1")]
+    [InlineData("pwsh", "Copy-Item notes.txt g.ps1; & ./g.ps1")]
     [InlineData("pwsh", "gc notes.txt | Set-Content g.txt\nbash g.txt")]
     [InlineData("pwsh", "[IO.File]::WriteAllText('g.txt', (gc notes.txt -Raw))\nbash g.txt")]
     [InlineData("build.yml", "steps:\n- run: bash notes.txt\n")]
@@ -903,6 +913,13 @@ public sealed class ScriptBlobReviewTests
     [InlineData("bash job.sh && python tool.py README.md")]
     [InlineData("for f in *.md; do cat \"$f\"; done; bash job.sh")]
     [InlineData("n=job; bash $n.sh; cat README.md")]
+    [InlineData("cat <<'X' | setsid bash\nbash job.sh\ncat README.md\nX")]
+    [InlineData("echo 'bash job.sh; cat README.md' | setsid bash")]
+    [InlineData("cmd=(python tool.py README.md); \"${cmd[@]}\"; bash job.sh")]
+    [InlineData("{ cat README.md; echo; } > all.txt; bash job.sh")]
+    [InlineData("cat README.md | (cd x; wc -l); bash job.sh")]
+    [InlineData("exec > log.out 2>&1; cat README.md; bash job.sh")]
+    [InlineData("bash job.sh <&- README.md")]
     [InlineData("cat README.md | sed 1d; echo 'bash job.sh' | sed s/a/b/ | bash -s README.md")]
     public async Task ADocumentNamedBesideAShellHoldsNoHarmlessScriptUp(string then)
     {

@@ -329,7 +329,7 @@ public static partial class MergeGuard
             return end;
         }
 
-        // A redirection operator at <at>; a descriptor's copy (2>&1, >&2) redirects to no file and is dropped.
+        // A redirection operator at <at>; a descriptor's copy (2>&1, >&2, <&3) redirects to no file and is dropped.
         public int Redirect(string text, int at, string descriptor)
         {
             var end = at;
@@ -338,6 +338,10 @@ public static partial class MergeGuard
             {
                 op = string.CompareOrdinal(text, at, "<<<", 0, 3) == 0 ? "<<<" : "<";
                 end = at + op.Length - 1;
+                if (op == "<" && CopiesDescriptor(text, ref end))
+                {
+                    return end;
+                }
             }
             else
             {
@@ -346,17 +350,9 @@ public static partial class MergeGuard
                 {
                     op = text[++end] == '>' ? ">>" : ">";
                 }
-                if (end + 1 < text.Length && text[end + 1] == '&')
+                if (CopiesDescriptor(text, ref end))
                 {
-                    end++;
-                    while (end + 1 < text.Length && (char.IsAsciiDigit(text[end + 1]) || text[end + 1] == '-'))
-                    {
-                        end++;
-                    }
-                    if (char.IsAsciiDigit(text[end]) || text[end] == '-')
-                    {
-                        return end;
-                    }
+                    return end;
                 }
                 if (descriptor == "2")
                 {
@@ -367,6 +363,21 @@ public static partial class MergeGuard
             word.Lines.Add(LineAt(at));
             _part.Words.Add(word);
             return end;
+        }
+
+        // Passes the & after a redirection operator that ends at <end>, and the descriptor after it where there is one.
+        private static bool CopiesDescriptor(string text, ref int end)
+        {
+            if (end + 1 >= text.Length || text[end + 1] != '&')
+            {
+                return false;
+            }
+            end++;
+            while (end + 1 < text.Length && (char.IsAsciiDigit(text[end + 1]) || text[end + 1] == '-'))
+            {
+                end++;
+            }
+            return char.IsAsciiDigit(text[end]) || text[end] == '-';
         }
 
         public void Heredoc((string Word, bool Tabs) delimiter, bool quoted)

@@ -56,12 +56,13 @@ public static partial class OpaqueScan
         private sealed partial class Text(HashSet<string> redefined, bool loose)
         {
             /// <summary>A command by its program: the words of the text it stands in, where in them the pipe into it starts, and its own words.</summary>
+            /// <param name="End">Where the texts it reads as its stdin end, which stand after its words.</param>
             /// <param name="Outside">Whether the variables it sets have their value from outside the script: <c>read f</c> on the script's own stdin.</param>
-            public sealed record Seen(string Program, List<string> All, int Flow, int From, int To, bool Outside)
+            public sealed record Seen(string Program, List<string> All, int Flow, int From, int To, int End, bool Outside)
             {
                 public IEnumerable<string> Words => All.Skip(From).Take(To - From);
 
-                public IEnumerable<string> WithFlow => All.Skip(Flow).Take(To - Flow);
+                public IEnumerable<string> WithFlow => All.Skip(Flow).Take(End - Flow);
             }
 
             // The words of a stretch of commands so far, and where in them the pipe that flows into the next command starts.
@@ -74,18 +75,28 @@ public static partial class OpaqueScan
                 public bool PowerShell => powershell;
                 public int Depth => depth;
 
+                /// <summary>Whether the command read now is the first in a group or a compound command, which has its stdin: <c>cat x | (cd y; bash)</c>.</summary>
+                public bool Opens { get; set; }
+
+                /// <summary>The files an <c>exec</c> opened to write, any command after which may print into them, and the first that did.</summary>
+                public List<string> Opened { get; } = [];
+                public Seen? OpenedBy { get; set; }
+
                 /// <summary>Which command <c>x=( ... )</c> gives its words to.</summary>
                 public int Last { get; set; } = -1;
 
-                /// <summary>Gives <paramref name="into"/> what flows into the command that began at <paramref name="began"/>, and returns what it had not yet.</summary>
-                public List<string> Flow(List<string> into, int began)
+                /// <summary>
+                /// Gives <paramref name="into"/> what flows into the command that began at <paramref name="began"/>, and returns what it had not yet.
+                /// <paramref name="scripts"/>: the texts that are read as scripts instead.
+                /// </summary>
+                public List<string> Flow(List<string> into, int began, Func<string, bool>? scripts = null)
                 {
                     if (!_passed.TryGetValue(into, out var passed))
                     {
                         _passed[into] = passed = new Passed();
                     }
                     var made = passed.New(All, Start, began);
-                    into.AddRange(made);
+                    into.AddRange(scripts is null ? made : made.Where(w => !scripts(w)));
                     return made;
                 }
             }
@@ -130,10 +141,16 @@ public static partial class OpaqueScan
             private readonly HashSet<string> _parameters = new(StringComparer.OrdinalIgnoreCase);
             private bool _operands;
 
+            // The texts a program only prints: echo 'bash x', a heredoc given to cat.
+            private readonly HashSet<string> _printed = new(StringComparer.Ordinal);
+
             // How deep each text read as a script already stood: a word may flow into many shells.
             private readonly Dictionary<(string Text, bool PowerShell), int> _read = [];
 
             private (int Commands, bool PowerShell, Dictionary<string, List<Seen>> Sets)? _settings;
+
+            /// <summary>Whether the word is a text a program only prints, which is a script where a shell takes it.</summary>
+            public bool Printed(string word) => _printed.Contains(word);
 
             public void Read(List<Part> parts, bool powershell, int depth)
             {
@@ -153,6 +170,7 @@ public static partial class OpaqueScan
                     {
                         level.Start = Math.Min(level.Start, scopes.GetValueOrDefault(around[part.Scopes.Count]));
                     }
+                    level.Opens = part.Scopes.Count > around.Count;
                     around = part.Scopes;
                     foreach (var scope in around)
                     {
@@ -160,23 +178,29 @@ public static partial class OpaqueScan
                     }
                     if (!powershell)
                     {
-                        Opens(part, level.Start, blocks);
+                        level.Opens |= Opens(part, level.Start, blocks);
                     }
-                    var writes = Command(part, level, out var printed);
                     if (!powershell && part.Words is [{ Code: "}" or "done" or "fi" or "esac" }, ..])
                     {
+                        // What all of it prints goes where the end's redirection says, or into the pipe after it.
                         level.Start = blocks.TryPop(out var began) ? began : 0;
                     }
+                    var writes = Command(part, level, out var printed);
                     // What a program only prints is no command, unless a file or a pipe takes it.
                     if (writes || i + 1 < parts.Count && Reader.TakesOutput(parts[i + 1]))
                     {
                         Inner(printed, powershell, depth);
                     }
                 }
+                if (level.OpenedBy is { } opened)
+                {
+                    Copies.Add(new Copy(level.Opened, this, opened with { End = level.All.Count }, Prints: true, Sure: false, powershell));
+                }
             }
 
-            private static void Opens(Part part, int start, Stack<int> blocks)
+            private static bool Opens(Part part, int start, Stack<int> blocks)
             {
+                var before = blocks.Count;
                 foreach (var word in part.Words)
                 {
                     if (word.Code is "{" or "if" or "while" or "until" or "for" or "select" or "case")
@@ -185,9 +209,10 @@ public static partial class OpaqueScan
                     }
                     if (word.Code is not ("{" or "if" or "while" or "until" or "then" or "else" or "elif" or "do" or "!" or "time"))
                     {
-                        return;
+                        break;
                     }
                 }
+                return blocks.Count > before;
             }
 
             // Reads one command, and says whether what it prints goes into a file; <printed> is then what may be a script.
@@ -195,8 +220,10 @@ public static partial class OpaqueScan
             {
                 var began = level.All.Count;
                 level.All.AddRange(Said(part));
+                var ended = level.All.Count;
                 var (words, reads, writes) = Redirected(part);
                 var bodies = part.Heredocs.Select(h => h.Body.Text).ToList();
+                level.All.AddRange(bodies);
                 printed = [.. words.Select(w => Assigned().Replace(w.Text, "")), .. bodies];
 
                 var from = Math.Max(0, words.Count - MergeGuard.Strip([.. words.Select(w => w.Text)], level.PowerShell).Count);
@@ -206,12 +233,12 @@ public static partial class OpaqueScan
                 }
                 var program = from < words.Count ? Program(words[from], level) : "";
                 var alone = level.Start == began && reads.Count == 0 && bodies.Count == 0;
-                var seen = new Seen(program, level.All, level.Start, began, level.All.Count,
+                var seen = new Seen(program, level.All, level.Start, began, ended, level.All.Count,
                     program is "read" or "mapfile" or "readarray" && alone || program is "for" or "select" && !words.Exists(w => w.Text == "in"));
                 if (part.Element && level.Last >= 0)
                 {
                     // The words of x=( ... ) are what x holds, and may be a command it holds.
-                    _commands[level.Last] = _commands[level.Last] with { To = level.All.Count };
+                    _commands[level.Last] = _commands[level.Last] with { To = ended, End = level.All.Count };
                 }
                 else
                 {
@@ -245,16 +272,35 @@ public static partial class OpaqueScan
                 }
                 if (own.Count == 0 || part.Element && !named || program is "export" or "local" or "declare" or "readonly" or "typeset")
                 {
-                    // It gives variables a value, or a group its stdin.
-                    Given.AddRange(Said(words).Concat(Said(reads)));
+                    // It gives variables a value, or a group its stdin and the file it prints into.
+                    Given.AddRange(Said(words).Concat(Said(reads)).Concat(writes));
+                    if (writes.Count > 0 && words.Exists(w => w.Text == "exec"))
+                    {
+                        level.Opened.AddRange(writes);
+                        level.OpenedBy ??= seen;
+                    }
+                    else if (writes.Count > 0)
+                    {
+                        Copies.Add(new Copy(writes, this, seen, Prints: true, Sure: true, level.PowerShell));
+                    }
                     Inner(printed, level.PowerShell, level.Depth);
                     return false;
                 }
                 if (OnlyReads(program, own))
                 {
+                    if (program is "echo" or "printf" or "write-output" or "write")
+                    {
+                        _printed.UnionWith(own.Skip(1).Select(w => w.Text).Where(t => t.Any(char.IsWhiteSpace)));
+                    }
+                    _printed.UnionWith(bodies);
                     if (writes.Count > 0 || Movers.Contains(program))
                     {
-                        Copies.Add(new Copy([.. writes, .. Movers.Contains(program) ? Into(program, own) : []], this, seen, bodies, Prints: true, Sure: true, level.PowerShell));
+                        Copies.Add(new Copy([.. writes, .. Movers.Contains(program) ? Into(program, own) : []], this, seen, Prints: true, Sure: true, level.PowerShell));
+                    }
+                    if (level.Opens && part.Piped)
+                    {
+                        // Another command of the group may read it.
+                        level.Flow(Given, began);
                     }
                     if (Ends.Contains(program))
                     {
@@ -265,13 +311,13 @@ public static partial class OpaqueScan
 
                 if (writes.Count > 0)
                 {
-                    Copies.Add(new Copy(writes, this, seen, bodies, Prints: false, Sure: true, level.PowerShell));
+                    Copies.Add(new Copy(writes, this, seen, Prints: program == "tee", Sure: true, level.PowerShell));
                 }
                 // What a shell writes, one of the words after its script may name.
                 var into = Into(program, named ? Hands(part, level, words, from, began, reads, bodies, printed) : own);
                 if (into.Count > 0 && !Setters.Contains(program) && !Silent.Contains(program))
                 {
-                    Copies.Add(new Copy(into, this, seen, bodies, Prints: false, Movers.Contains(program) || Writers.Contains(program), level.PowerShell));
+                    Copies.Add(new Copy(into, this, seen, Prints: program == "tee", Movers.Contains(program) || Writers.Contains(program), level.PowerShell));
                 }
                 if (named)
                 {
@@ -284,9 +330,9 @@ public static partial class OpaqueScan
                 {
                     _unknown.Add((seen, own[0].Text));
                 }
-                else if (!level.PowerShell)
+                else if (!level.PowerShell || Path.GetExtension(own[0].Text).ToLowerInvariant() is ".ps1" or ".psm1")
                 {
-                    // bash runs a file with no shebang itself.
+                    // bash runs a file with no shebang itself, and PowerShell only one of its own.
                     Certain.AddRange(Deep(own[0]));
                 }
                 return false;
@@ -301,6 +347,16 @@ public static partial class OpaqueScan
                     if (part.Words[i].Operator is not { } op)
                     {
                         words.Add(part.Words[i]);
+                        continue;
+                    }
+                    if (words is [.., var descriptor] && NamedDescriptor().IsMatch(descriptor.Text))
+                    {
+                        words.RemoveAt(words.Count - 1);
+                    }
+                    if (op == "<" && part.Words.Skip(i + 1).Take(2).ToList() is [{ Operator: ">" }, { Operator: null } both])
+                    {
+                        // <> opens the file to read and to write.
+                        reads.Add(both);
                     }
                     else if (i + 1 < part.Words.Count && part.Words[i + 1].Operator is null)
                     {
@@ -403,7 +459,7 @@ public static partial class OpaqueScan
                         made.Add(text[(equals + 1)..]);
                     }
                 }
-                if (made.Count == 0 && !Packers.Contains(program) && own.Skip(1).LastOrDefault(w => !w.Text.StartsWith('-')) is { } last)
+                if (!Packers.Contains(program) && own.Skip(1).LastOrDefault(w => !w.Text.StartsWith('-')) is { } last)
                 {
                     made.Add(last.Text);
                 }
@@ -425,9 +481,14 @@ public static partial class OpaqueScan
                     // Which of its words the shell is given is not known. What a host runs is a shell's text.
                     var host = Hosts.Contains(program);
                     var to = host ? Certain : Doubted;
-                    to.AddRange(Said(words.Where(w => !host || !w.Text.Any(char.IsWhiteSpace))).Concat(Said(reads)).Concat(host ? [] : bodies));
-                    level.Flow(to, began);
-                    Inner(printed, level.PowerShell, level.Depth, always: host);
+                    var texts = words.Where(w => host && w.Text.Any(char.IsWhiteSpace)).ToList();
+                    to.AddRange(Said(words.Except(texts)).Concat(Said(reads)).Concat(host ? [] : bodies));
+                    var taken = level.Flow(to, began, host ? Printed : null);
+                    Inner(host ? printed.Concat(taken.Where(Printed)) : printed, level.PowerShell, level.Depth, always: host);
+                    foreach (var word in texts)
+                    {
+                        Evaluated([word], level, level.PowerShell);
+                    }
                     return [];
                 }
 
@@ -451,7 +512,7 @@ public static partial class OpaqueScan
                     var alone = level.Start == began && !Reader.TakesOutput(part) && reads.Count == 0 && bodies.Count == 0;
                     var read = Said(reads).ToList();
                     Certain.AddRange(read);
-                    List<string> taken = [.. level.Flow(Certain, began), .. read];
+                    List<string> taken = [.. level.Flow(Certain, began, Printed), .. read];
                     Inner([.. taken, .. bodies], pwsh, level.Depth, always: true);
                     Outside |= alone && at == from && !evaluates && !sources && !words.Exists(w => w.Text is "-v" or "-V" or "--version" or "-version" or "--help");
                 }
@@ -654,7 +715,7 @@ public static partial class OpaqueScan
                 }
             }
 
-            // What the variables in a word hold: a value, or the first word of an array.
+            // What the variables in a word hold: a value, the first word of an array, or what a command prints.
             private IEnumerable<string> Values(string word, bool powershell) =>
                 from Match variable in (powershell ? PowerShellVariable() : ShellVariable()).Matches(word)
                 from command in Settings(powershell).GetValueOrDefault(variable.Groups["name"].Value, [])
@@ -662,7 +723,8 @@ public static partial class OpaqueScan
                 let at = words.FindIndex(w => Assigned().IsMatch(w))
                 where at >= 0
                 let value = Assigned().Replace(words[at], "")
-                select value.Length > 0 ? value : at + 1 < words.Count ? words[at + 1] : "";
+                from held in value.Length > 0 ? [value] : word.Contains('[') ? words.Skip(at + 1).Take(1) : words.Skip(at + 1)
+                select held;
 
             /// <summary>The words, and for each whose file a variable names, those of the commands that set it. <paramref name="outside"/>: one has its value from outside this text.</summary>
             public HashSet<string> Resolved(IEnumerable<string> words, bool powershell, out bool outside)
@@ -767,6 +829,10 @@ public static partial class OpaqueScan
             // $x and ${x}, and with <other> any that changes what it holds: ${x%.bak}, ${x[1]}.
             [GeneratedRegex(@"\$(?:\{(?:(?<name>[\w:]+)|(?<other>[^{}]*))\}|(?<name>[\w:]+))")]
             private static partial Regex Expansion();
+
+            // The {fd} of exec {fd}< file.
+            [GeneratedRegex(@"^\{\w+\}$")]
+            private static partial Regex NamedDescriptor();
 
             // A shell's stdin, or another file it has open.
             [GeneratedRegex(@"^(?:-|/dev/stdin|/dev/fd/\d+|/proc/self/fd/\d+)$")]

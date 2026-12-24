@@ -761,9 +761,9 @@ public static partial class MergeGuard
                 if (quote == '\0' && c is '<' or '>' && !(powershell && c == '<' && i + 1 < command.Length && command[i + 1] == '#')
                     && !(c == '<' && i + 1 < command.Length && command[i + 1] == '<' && !(i + 2 < command.Length && command[i + 2] == '<')))
                 {
-                    if (c == '>' && inWord && word.ToString() is var fd && (fd == "&" || fd.All(char.IsAsciiDigit)))
+                    if (inWord && word.ToString() is var fd && (c == '>' && fd == "&" || fd.Length > 0 && fd.All(char.IsAsciiDigit)))
                     {
-                        // The 2 of 2> and the & of &> are the operator's, not a word.
+                        // The 2 of 2>, the 0 of 0< and the & of &> are the operator's, not a word.
                         trace.DropWord();
                         word.Clear();
                         inWord = false;
@@ -862,7 +862,17 @@ public static partial class MergeGuard
             }
             else if (!powershell && c == '<' && Heredoc(command, i) is { } heredoc)
             {
-                EndWord();
+                if (inWord && word.Length > 0 && word.ToString().All(char.IsAsciiDigit))
+                {
+                    // The 0 of 0<<X.
+                    trace?.DropWord();
+                    word.Clear();
+                    inWord = false;
+                }
+                else
+                {
+                    EndWord();
+                }
                 pending.Add(heredoc.Delimiter);
                 trace?.Heredoc(heredoc.Delimiter, command.AsSpan(i, heredoc.End - i + 1).IndexOfAny('\'', '"', '\\') >= 0);
                 i = heredoc.End;

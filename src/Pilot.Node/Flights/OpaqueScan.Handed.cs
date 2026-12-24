@@ -35,7 +35,7 @@ public static partial class OpaqueScan
         private readonly HashSet<(string Text, bool PowerShell)> _printed = [];
 
         // A command that writes the files <Into>. <Prints>: it only prints what it is given, so a text among that is a script of its own.
-        private sealed record Copy(List<string> Into, Text By, Text.Seen Command, IReadOnlyList<string> Bodies, bool Prints, bool Sure, bool PowerShell)
+        private sealed record Copy(List<string> Into, Text By, Text.Seen Command, bool Prints, bool Sure, bool PowerShell)
         {
             /// <summary>Whether it was followed because one of its files may be handed on, which may turn out to be certain later.</summary>
             public bool Doubted { get; set; }
@@ -149,9 +149,9 @@ public static partial class OpaqueScan
                     {
                         made[(copy.By, copy.PowerShell, sure)] = words = [];
                     }
-                    foreach (var word in copy.Command.WithFlow.Concat(copy.Bodies))
+                    foreach (var word in copy.Command.WithFlow)
                     {
-                        if (copy.Prints && word.Any(char.IsWhiteSpace))
+                        if (copy.Prints && copy.By.Printed(word))
                         {
                             scripts.Add((word, copy.PowerShell));
                         }
@@ -186,7 +186,7 @@ public static partial class OpaqueScan
         private static partial Regex AShell();
 
         // A shell's name, a word that sources or evaluates, or the variable that names what a bash runs first.
-        [GeneratedRegex(@"(?<![\w.-])(?:bash|sh|zsh|dash|ash|ksh|fish|csh|tcsh|pwsh|powershell|source|eval|iex|invoke-expression|scriptblock|addscript|invokescript|bash_env)(?![\w-])|(?:^|[\s;&|(])\.\s", RegexOptions.IgnoreCase)]
+        [GeneratedRegex(@"(?<![\w.-])(?:bash|sh|zsh|dash|ash|ksh|fish|csh|tcsh|pwsh|powershell|source|eval|iex|invoke-expression|scriptblock|bash_env)(?![\w-])|(?:addscript|invokescript)\b|(?:^|[\s;&|(])\.\s", RegexOptions.IgnoreCase)]
         private static partial Regex NamesAShell();
 
         /// <summary>Words that may name files, looked up by a file's name as <see cref="Names"/> does, in one step for most.</summary>

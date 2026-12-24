@@ -432,6 +432,14 @@ public static partial class OpaqueScan
                 {
                     words.Add(word);
                 }
+                else if (op == "<" && part.Words.Skip(i + 1).Take(2).ToList() is [{ Operator: ">" }, { Operator: null } both])
+                {
+                    // <> opens the file to read and to write, and empties nothing.
+                    i += 2;
+                    reads.Add(both);
+                    writes.Add(Placed(Path(both)));
+                    redirected.Add((writes[^1], true));
+                }
                 else if (i + 1 < part.Words.Count && part.Words[i + 1].Operator is null)
                 {
                     var target = part.Words[++i];
