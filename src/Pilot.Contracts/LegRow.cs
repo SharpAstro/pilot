@@ -340,6 +340,10 @@ public sealed record Artifact
     /// <summary>The copy's extension without the dot (<c>png</c>); null when there is no <see cref="Attachment"/>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AttachmentExt { get; init; }
+
+    /// <summary>The link of the picture attached to the flight's PR, so a later push shows it again without a second upload; null until it was attached.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GitHubUrl { get; init; }
 }
 
 /// <summary>One step of a leg's checklist.</summary>

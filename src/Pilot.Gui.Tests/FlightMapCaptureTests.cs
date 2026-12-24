@@ -14,7 +14,7 @@ namespace Pilot.Gui.Tests;
 public sealed class FlightMapCaptureTests
 {
     // The captures of the canvas with a flight in each phase, long names too, at a narrow and a wide size in each palette. They go to
-    // the folder PILOT_MAP_CAPTURES names (docs/captures/pil1298/before or after), for the PR; with no variable the test writes nothing,
+    // the folder PILOT_MAP_CAPTURES names, outside the repo; with no variable the test writes nothing,
     // as AdmissionViewsTests and CardsPanelCaptureTests do. Run it by the test host with the variable set:
     // PILOT_MAP_CAPTURES=<folder> src/Pilot.Gui.Tests/bin/Release/net10.0/Pilot.Gui.Tests -class Pilot.Gui.Tests.FlightMapCaptureTests
     [Theory]

@@ -605,6 +605,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             {
                 ideas.AddRange(IdeaRows.Of(repo.Name, milestone, allFlights, now));
                 state.PutIdeas(repo.Name, ideas);
+                state.ClosePictureCardsNothingIsLeftFor(repo.Name, ideas);
             }
 
             // Beside it, the repo's open milestones and open issues (the ones with no milestone too), each read on its own, so one that

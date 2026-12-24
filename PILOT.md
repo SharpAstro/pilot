@@ -20,12 +20,12 @@ is neither built nor tested by CI.
 - The live node is the controller's, one per machine. A plane must not start, stop or restart it, install an update,
   or run `pilot-node setup`: it would touch the real socket, settings and store under `%LOCALAPPDATA%\pilot2\`. Tests
   run a node in memory or on a temporary socket; use those.
-- A GUI or TUI window cannot be started from a plane and looked at: there is no display to rely on, and a window that
-  opens must show what it is. Local-only starts (the GUI, the node, anything needing the real machine) are not planned
-  as a step, or are planned with the way round named: the CPU-rendered tests (`Pilot.Gui.Tests`) draw a page from a
-  sample snapshot with no display and no GPU.
+- A GUI or TUI window cannot be started from a plane and looked at: there is no display to rely on, and a window that opens must show
+  what it is. Plan a local-only start (the GUI, the node, anything needing the real machine) only with the way round named: the
+  CPU-rendered tests (`Pilot.Gui.Tests`) draw a page from a sample snapshot with no display and no GPU.
 - **GUI lane:** `pilot run --gui -- <plain command>`: one job per machine, at Normal; `PILOT_JOB_ARTIFACTS` files show in `pilot job <id>`, fetched by `pilot job <id> artifact <name>`.
   The inspector is in Release builds but off: only `DIR_INSPECTOR=1` and `DIR_INSPECTOR_TOKEN` (set in this lane) start it. Prove what a test can headless first.
+- **Captures are never committed** (`NoCommittedPicturesTests`). A leg records them (`pilot artifact <path> <title>`) and the node shows them in the PR; a hand PR takes `gh pr edit <n> --attach <file>`.
 - Never wait with a job that sleeps or polls: it holds a slot of the queue and blocks every job behind it. Use
   `pilot leg wait --for-file <path> [--until <time>]` and end the turn; the node wakes the leg once. Long builds and
   test runs go through `pilot run -- <command>`, which runs in the folder it was called from or in `--cwd <folder>`. On another node, `pilot run --node <X> --cwd <full path on X> -- <command>`: your own node hands it over, keeps the leg from being nudged and wakes you when it ends. A VSTest `dotnet test` there gets a line per test (`--logger 'console;verbosity=normal'`) and `--blame-hang-timeout 5m --blame-hang-dump-type none` unless it gives its own, and a `--whole-suite` run gets `--filter 'Category!=Slow'` (#964).

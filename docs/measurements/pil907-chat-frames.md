@@ -1,5 +1,7 @@
 # PIL907: Chat frame times, 20 vs 2,000 entries
 
+The captures named here are no longer in the repo; `docs/captures/README.md` says where they are.
+
 The Chat page keeps one row node per transcript entry across frames, so DIR.Lib's measure memo and scroll cull lay out only the rows in or
 near the viewport. A frame's cost no longer grows with the watchtower's transcript.
 

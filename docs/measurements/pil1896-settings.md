@@ -1,5 +1,7 @@
 # PIL1896: the Settings page, before
 
+The captures named here are no longer in the repo; `docs/captures/README.md` says where they are.
+
 Measured by `SettingsPageCaptureTests` (Pilot.Gui.Tests), which builds one row per line of the node's own
 `setting-keys.txt` (82 rows, each at its default, nothing saved) and renders the page on the CPU.
 

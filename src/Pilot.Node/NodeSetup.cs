@@ -35,6 +35,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
     public const string DefenderKey = "defender";
     public const string TrustKey = "trust";
     public const string GhKey = "gh";
+    public const string GhVersionKey = "gh-version";
     public const string UsageKey = "usage";
     public const string MergeGuardKey = "merge-guard";
     public const string GuardHooksKey = "guard-hooks";
@@ -119,6 +120,11 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
     /// <summary>Whether desktop toasts apply here: Windows only. A test replaces it.</summary>
     public bool ToastsApply { get; init; } = OperatingSystem.IsWindows();
 
+    /// <summary>Whether gh is updated with winget here: Windows only. A test replaces it.</summary>
+    public bool UpdatesWithWinget { get; init; } = OperatingSystem.IsWindows();
+
+    private const string UpdateGh = "winget upgrade --id GitHub.cli";
+
     private string? NodeEntry() => AutostartEntry is { } seam ? seam() : Autostart.Entry(Runs, RunKeyApplies);
 
     private string? BuddyPath() => BuddyBesideNode is { } seam ? seam() : Autostart.BuddyBeside(nodePath);
@@ -137,6 +143,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
     {
         FirewallKey or FirewallLeftoversKey => "runs netsh",
         GhKey => "runs gh, which asks GitHub",
+        GhVersionKey => "runs gh",
         _ => null,
     };
 
@@ -247,6 +254,26 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             ByHand = gh ? null : ["gh auth login"],
         });
 
+        // Not a row with gh missing: the one above says that.
+        if (Flights.GhCli.VersionOf(Run("gh", ["--version"], TimeSpan.FromSeconds(15)).Item2) is { } version)
+        {
+            var recent = version >= Flights.GhCli.AttachSince;
+            var canUpdate = !recent && UpdatesWithWinget && CanPrompt();
+            checks.Add(new SetupCheck
+            {
+                Key = GhVersionKey,
+                Title = "GitHub CLI attaches pictures",
+                Ok = recent,
+                Line = recent
+                    ? $"gh {version}"
+                    : $"gh {version} is older than {Flights.GhCli.AttachSince}: captures do not show in PRs and an idea's pictures do not reach GitHub"
+                        + (canUpdate ? ". Update opens a window that runs winget" : UpdatesWithWinget ? "" : ". A newer one is at https://cli.github.com"),
+                Fix = canUpdate ? "Update (opens a window)" : null,
+                Prompts = canUpdate ? true : null,
+                ByHand = recent || !UpdatesWithWinget ? null : [UpdateGh],
+            });
+        }
+
         var shortcut = ShortcutToken() is { Length: > 0 };
         checks.Add(new SetupCheck
         {
@@ -328,6 +355,12 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                     return "this node runs where nobody can answer a window: run gh auth login in a terminal on this machine";
                 }
                 return OpenShell("pilot: sign in to GitHub", "gh auth login") ? null : "no window opened: run gh auth login in a terminal";
+            case GhVersionKey:
+                if (!UpdatesWithWinget || !CanPrompt())
+                {
+                    return UpdatesWithWinget ? $"this node runs where nobody can answer a window: run {UpdateGh} in a terminal on this machine" : "update gh the way it was installed; a newer one is at https://cli.github.com";
+                }
+                return OpenShell("pilot: update the GitHub CLI", UpdateGh) ? null : $"no window opened: run {UpdateGh} in a terminal";
             case HooksKey:
             {
                 if (AllowHookUrl(NodeWire.HooksRoute) is { } notAllowed)
@@ -414,7 +447,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             case ToastsKey:
                 return await SendTestToastAsync(cancellationToken);
             default:
-                return $"setup takes {string.Join(", ", new[] { AutostartKey, NoAutostartKey, BuddyAutostartKey, NoBuddyAutostartKey, HooksKey, MergeGuardKey, ClaudePermissionsKey, McpKey, GuardHooksKey, BuildRspKey, UserSkillsKey, LanKey, FirewallKey, FirewallLeftoversKey, DefenderKey, TrustKey, GhKey, ToastsKey, CrashDumpsKey, NoCrashDumpsKey })}, not {key}";
+                return $"setup takes {string.Join(", ", new[] { AutostartKey, NoAutostartKey, BuddyAutostartKey, NoBuddyAutostartKey, HooksKey, MergeGuardKey, ClaudePermissionsKey, McpKey, GuardHooksKey, BuildRspKey, UserSkillsKey, LanKey, FirewallKey, FirewallLeftoversKey, DefenderKey, TrustKey, GhKey, GhVersionKey, ToastsKey, CrashDumpsKey, NoCrashDumpsKey })}, not {key}";
         }
     }
 

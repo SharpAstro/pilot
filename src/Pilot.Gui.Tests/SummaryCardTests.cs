@@ -634,7 +634,7 @@ public sealed class SummaryCardTests
     [Fact]
     public void CapturesOfTheSummaryPanelAt420BeforeAndAfterThePlainWordsRules()
     {
-        // Where the captures go (docs/captures, for the PR) when a person asks for them; PILOT_SUMMARY_CAPTURE_TAG limits them to "before" or "after".
+        // Where the captures go (a folder outside the repo) when a person asks for them; PILOT_SUMMARY_CAPTURE_TAG limits them to "before" or "after".
         if (Environment.GetEnvironmentVariable("PILOT_SUMMARY_CAPTURES") is not { Length: > 0 } folder)
         {
             return;

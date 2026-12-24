@@ -262,6 +262,9 @@ public sealed class AttachmentGalleryTests
 
         (decoded.Width, decoded.Height).ShouldBe((200, 100));
         AttachmentPictures.Decode("jpeg", jpeg).ShouldNotBeNull();
+        // A picture attached on GitHub: its link names no extension, so the bytes say what it is.
+        AttachmentPictures.Decode("img", jpeg).ShouldNotBeNull();
+        AttachmentPictures.Decode("img", [1, 2, 3]).ShouldBeNull();
         AttachmentPictures.Decode("webp", [1, 2, 3]).ShouldBeNull();
         AttachmentPictures.Decode("gif", [0x47, 0x49, 0x46]).ShouldBeNull();
         AttachmentPictures.Decode("png", [1, 2, 3]).ShouldBeNull();

@@ -263,7 +263,7 @@ public sealed class CardTitleWrapTests
     [Fact]
     public void CapturesOfTheIssuesFourCardsAtTheNarrowestAndWidePanel()
     {
-        // Where the captures go (docs/captures, for the PR) when a person asks for them; PILOT_CARD_CAPTURE_TAG says "before" or "after".
+        // Where the captures go (a folder outside the repo) when a person asks for them; PILOT_CARD_CAPTURE_TAG says "before" or "after".
         // PILOT_CARD_CAPTURES overrides; else a job's artifacts folder (card-captures), never the plane.
         var folder = Environment.GetEnvironmentVariable("PILOT_CARD_CAPTURES") is { Length: > 0 } over ? over
             : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts ? Path.Combine(artifacts, "card-captures")

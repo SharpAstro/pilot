@@ -335,6 +335,7 @@ public static partial class CardSummaries
             Watchtower.Waits => "The watchtower waits to start until the usage window resets. The node starts it then.",
             CardKinds.WatchtowerChurning => "The watchtower keeps ending soon after it starts. The card says how often; it closes itself when it calms down.",
             CardKinds.IdeaConflict => "Your edit of an idea contradicts what GitHub holds now. Keep the merge, yours or GitHub's; nothing is written until you choose.",
+            CardKinds.IdeaPictures => "An idea's words are on GitHub, but not every picture in it. Upload again sends the ones that are missing; this node shows them meanwhile.",
             CardKinds.IdeaRepo => "A new idea fits more than one repo equally. Choose the repo to file it in; nothing is filed until you do.",
             CardKinds.SessionWaiting =>"A session waits on you for an answer. Open it and reply; it closes by itself once the session moves on.",
             Watchtower.AskKind => "The watchtower waits on you for leave to run a tool, or for the answer to a question. The buttons answer it, as the chat's panel does; it closes once answered.",

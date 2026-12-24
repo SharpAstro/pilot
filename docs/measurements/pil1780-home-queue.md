@@ -1,5 +1,7 @@
 # PIL1780: Home's Queue, before and after
 
+The captures named here are no longer in the repo; `docs/captures/README.md` says where they are.
+
 Home lists each queued flight on a row of its own with the reason on every row. The captures and the frame time below are of
 that Home, before the grouped Queue; the next leg fills in "After" from the same scenarios (`HomeQueueCaptureTests`).
 

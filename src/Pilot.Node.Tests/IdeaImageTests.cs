@@ -15,7 +15,7 @@ public sealed class IdeaImageParseTests
     {
         var body = """
             first ![pasted](pilot-attachment:abc123def456.png) then <img alt="a diagram" src="https://example.com/d.png" width="40">
-            and ![on github](https://github.com/SharpAstro/pilot/blob/pilot-attachments/ideas/0011aabb22cc.jpg?raw=true "title") last
+            and ![on github](https://github.com/user-attachments/assets/82E4C3BD-bcc7-48f9-9e8b-05902edc5bf8 "title") last
             """;
 
         var images = IdeaImages.In(body);
@@ -23,9 +23,16 @@ public sealed class IdeaImageParseTests
         images.ShouldBe([
             new IdeaImage("pasted", "pilot-attachment:abc123def456.png", "abc123def456"),
             new IdeaImage("a diagram", "https://example.com/d.png", null),
-            new IdeaImage("on github", "https://github.com/SharpAstro/pilot/blob/pilot-attachments/ideas/0011aabb22cc.jpg?raw=true", "0011aabb22cc"),
+            new IdeaImage("on github", "https://github.com/user-attachments/assets/82E4C3BD-bcc7-48f9-9e8b-05902edc5bf8", "82e4c3bdbcc748f99e8b05902edc5bf8"),
         ]);
     }
+
+    [Theory]
+    [InlineData("https://github.com/user-attachments/assets/82e4c3bd-bcc7-48f9-9e8b-05902edc5bf8/more")]
+    [InlineData("https://github.com/user-attachments/files/82e4c3bd-bcc7-48f9-9e8b-05902edc5bf8")]
+    [InlineData("https://example.com/user-attachments/assets/82e4c3bd-bcc7-48f9-9e8b-05902edc5bf8")]
+    [InlineData("pilot-attachment:abc123def456.png")]
+    public void OnlyAPictureAttachedOnGitHubHasAnAssetId(string url) => IdeaImages.AssetOf(url).ShouldBeNull();
 
     [Fact]
     public void ABodyWithoutImagesHasNoneAndAMarkerIsWrittenAsTheClientsWriteIt()
@@ -51,8 +58,7 @@ public sealed class IdeaImageParseTests
 }
 
 /// <summary>
-/// What gh's answers say while an image is put on the pilot-attachments branch: the sha of each git data object made for the
-/// branch's first image, and whether the branch, or the image under its id, is there already.
+/// What gh's answers say while files are committed through the git data API: the sha of each object made, and whether a branch is there already.
 /// </summary>
 public sealed class IdeaImageGitHubAnswerTests
 {
@@ -151,22 +157,29 @@ public sealed class IdeaImageTests : IDisposable
             Who = "tests",
         }, Ct);
 
-    private static string Url(string id, string ext = "png") => $"https://github.com/SharpAstro/pilot/blob/pilot-attachments/ideas/{id}.{ext}?raw=true";
+    private const string Old = "https://github.com/user-attachments/assets/82e4c3bd-bcc7-48f9-9e8b-05902edc5bf8";
+
+    private string BodyNow() => _github.MilestoneIssuesOf[Repo].Values.ShouldHaveSingleItem().Body;
+
+    private static string Copy(string url) => IdeaImages.AssetOf(url).ShouldNotBeNull();
 
     [Fact]
-    public async Task NoteIdeaFilesAPastedImageOnceAndPutsItsUrlWhereTheMarkerWas()
+    public async Task NoteIdeaAttachesAPastedImageOnceAndPutsItsLinkWhereTheMarkersWere()
     {
         var id = _attachments.AddIdeaImage(Png, "png");
 
         var result = await Note($"A look\n\nbefore ![shot]({IdeaImages.Scheme}{id}.png) between ![again]({IdeaImages.Scheme}{id}.png) after");
 
         result.Ok.ShouldBeTrue(result.Error);
-        var upload = _github.ImageUploads.ShouldHaveSingleItem();
-        (upload.Id, upload.Ext).ShouldBe((id, "png"));
-        upload.Bytes.ShouldBe(Png);
-        var created = _github.IssuesCreated.ShouldHaveSingleItem();
-        created.Body.ShouldBe($"before ![shot]({Url(id)}) between ![again]({Url(id)}) after");
-        _state.Ideas().Single().Images.Select(i => i.Copy).ShouldBe([id, id]);
+        var picture = _github.Attached.ShouldHaveSingleItem();
+        picture.Name.ShouldBe($"{id}.png");
+        picture.Bytes.ShouldBe(Png);
+        BodyNow().ShouldBe($"before ![shot]({picture.Url}) between ![again]({picture.Url}) after");
+        // The row names the picture by its link, and this node shows it from the copy it had, with nothing read from GitHub.
+        _state.Ideas().Single().Images.Select(i => i.Copy).ShouldBe([Copy(picture.Url), Copy(picture.Url)]);
+        _attachments.FindIdeaImage(Copy(picture.Url)).ShouldNotBeNull().Ext.ShouldBe("png");
+        result.Idea.ShouldNotBeNull().Body.ShouldBe(BodyNow());
+        _state.Cards(openOnly: true).ShouldBeEmpty();
     }
 
     [Fact]
@@ -177,10 +190,8 @@ public sealed class IdeaImageTests : IDisposable
         var result = await Note($"![screenshot]({IdeaImages.Scheme}{id}.png)\nThe real title\nmore words");
 
         result.Ok.ShouldBeTrue(result.Error);
-        _github.ImageUploads.ShouldHaveSingleItem().Id.ShouldBe(id);
-        var created = _github.IssuesCreated.ShouldHaveSingleItem();
-        created.Title.ShouldBe("The real title");
-        created.Body.ShouldBe($"![screenshot]({Url(id)})\nmore words");
+        _github.IssuesCreated.ShouldHaveSingleItem().Title.ShouldBe("The real title");
+        BodyNow().ShouldBe($"![screenshot]({_github.Attached.ShouldHaveSingleItem().Url})\nmore words");
     }
 
     [Fact]
@@ -191,47 +202,251 @@ public sealed class IdeaImageTests : IDisposable
         var result = await Note($"Fix the ![screenshot]({IdeaImages.Scheme}{id}.png) glitch\nbody");
 
         result.Ok.ShouldBeTrue(result.Error);
-        _github.ImageUploads.ShouldHaveSingleItem().Id.ShouldBe(id);
-        var created = _github.IssuesCreated.ShouldHaveSingleItem();
-        created.Title.ShouldBe("Fix the glitch");
-        created.Body.ShouldBe($"![screenshot]({Url(id)})\nbody");
+        _github.IssuesCreated.ShouldHaveSingleItem().Title.ShouldBe("Fix the glitch");
+        BodyNow().ShouldBe($"![screenshot]({_github.Attached.ShouldHaveSingleItem().Url})\nbody");
     }
 
     [Fact]
-    public async Task NoteIdeaRefusesAMarkerWhoseCopyTheNodeDoesNotHoldAndFilesNothing()
+    public async Task NoteIdeaRefusesAPictureItCannotAttachAndFilesNothing()
     {
-        var result = await Note("A look\n\n![gone](pilot-attachment:ffffffffffff.png)");
+        var bmp = _attachments.AddIdeaImage(Png, "bmp");
 
-        result.Ok.ShouldBeFalse();
-        result.Error.ShouldNotBeNull().ShouldContain("ffffffffffff");
-        _github.ImageUploads.ShouldBeEmpty();
+        (await Note("A look\n\n![gone](pilot-attachment:ffffffffffff.png)")).Error.ShouldNotBeNull().ShouldContain("ffffffffffff");
+        (await Note($"A look\n\n![old]({IdeaImages.Scheme}{bmp}.bmp)")).Error.ShouldNotBeNull().ShouldContain("png, jpg, gif or webp");
+
+        _github.AttachCalls.ShouldBeEmpty();
         _github.IssuesCreated.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task EditIdeaKeepsAnImageAlreadyThereAndUploadsOnlyTheNewOne()
+    public async Task EditIdeaKeepsAnImageAlreadyThereAndAttachesOnlyTheNewOne()
     {
-        var old = Url("0011aabb22cc");
-        var issue = _github.AddIssue(Repo, "A look", IdeaIds.Milestone, body: $"old ![first]({old})");
+        var issue = _github.AddIssue(Repo, "A look", IdeaIds.Milestone, body: $"old ![first]({Old})");
         var fresh = _attachments.AddIdeaImage(Png, "png");
 
-        var result = await Edit(issue, $"A look\n\nold ![first]({old}) and ![second]({IdeaImages.Scheme}{fresh}.png)");
+        var result = await Edit(issue, $"A look\n\nold ![first]({Old}) and ![second]({IdeaImages.Scheme}{fresh}.png)");
 
         result.Ok.ShouldBeTrue(result.Error);
-        _github.ImageUploads.ShouldHaveSingleItem().Id.ShouldBe(fresh);
-        _github.Edits.ShouldHaveSingleItem().Body.ShouldBe($"old ![first]({old}) and ![second]({Url(fresh)})");
+        var picture = _github.Attached.ShouldHaveSingleItem();
+        picture.Name.ShouldBe($"{fresh}.png");
+        BodyNow().ShouldBe($"old ![first]({Old}) and ![second]({picture.Url})");
     }
 
     [Fact]
-    public async Task EditIdeaWithOnlyUrlImagesUploadsNothing()
+    public async Task EditIdeaWithOnlyLinkedImagesAttachesNothing()
     {
-        var old = Url("0011aabb22cc");
-        var issue = _github.AddIssue(Repo, "A look", IdeaIds.Milestone, body: $"![first]({old})");
+        var issue = _github.AddIssue(Repo, "A look", IdeaIds.Milestone, body: $"![first]({Old})");
 
-        (await Edit(issue, $"A look\n\n![first]({old}) reworded")).Ok.ShouldBeTrue();
+        (await Edit(issue, $"A look\n\n![first]({Old}) reworded")).Ok.ShouldBeTrue();
 
-        _github.ImageUploads.ShouldBeEmpty();
-        _github.Edits.ShouldHaveSingleItem().Body.ShouldBe($"![first]({old}) reworded");
+        _github.AttachCalls.ShouldBeEmpty();
+        _github.Edits.ShouldHaveSingleItem().Body.ShouldBe($"![first]({Old}) reworded");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task APictureThatDoesNotUploadKeepsItsMarkerAndACardUploadsItAgain(int uploadedFirst)
+    {
+        var one = _attachments.AddIdeaImage(Png, "png");
+        var two = _attachments.AddIdeaImage(Png, "png");
+        _github.AttachRoom = uploadedFirst;
+
+        var result = await Note($"A look\n\n![one]({IdeaImages.Scheme}{one}.png)\n![two]({IdeaImages.Scheme}{two}.png)");
+
+        // The idea is noted, once, whatever became of its pictures: nobody types it again.
+        result.Ok.ShouldBeTrue(result.Error);
+        _github.IssuesCreated.ShouldHaveSingleItem();
+        BodyNow().ShouldNotContain("](./");
+        BodyNow().ShouldEndWith($"![two]({IdeaImages.Scheme}{two}.png)");
+        var card = _state.Cards(openOnly: true).ShouldHaveSingleItem();
+        card.Kind.ShouldBe(CardKinds.IdeaPictures);
+        card.Title.ShouldBe("pilot I1: its pictures are not on GitHub");
+        card.Detail.ShouldNotBeNull().ShouldContain(_github.AttachFails);
+
+        _github.AttachRoom = int.MaxValue;
+        var again = card.Choices.ShouldHaveSingleItem();
+        again.Label.ShouldBe("Upload again");
+        (await _commander.RunAsync(new CommandRequest { Verb = again.Verb, Target = again.Target, Args = again.Args, Who = "tests" }, Ct)).Ok.ShouldBeTrue();
+
+        _github.Attached.Select(a => a.Name).ShouldBe([$"{one}.png", $"{two}.png"]);
+        BodyNow().ShouldBe($"![one]({_github.Attached.First().Url})\n![two]({_github.Attached.Last().Url})");
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    /// <summary>A note whose one picture did not upload: the issue keeps its marker and the card stands.</summary>
+    private async Task<(string Picture, CardRow Card)> NoteWithAFailedPicture()
+    {
+        var id = _attachments.AddIdeaImage(Png, "png");
+        _github.AttachRoom = 0;
+        (await Note($"A look\n\n![one]({IdeaImages.Scheme}{id}.png)")).Ok.ShouldBeTrue();
+        _github.AttachRoom = int.MaxValue;
+        return (id, _state.Cards(openOnly: true).ShouldHaveSingleItem());
+    }
+
+    private Task<CommandResult> Press(CardRow card)
+    {
+        var choice = card.Choices.ShouldHaveSingleItem();
+        return _commander.RunAsync(new CommandRequest { Verb = choice.Verb, Target = choice.Target, Args = choice.Args, Who = "tests" }, Ct);
+    }
+
+    private MilestoneIssue IssueNow() => _github.MilestoneIssuesOf[Repo].Values.ShouldHaveSingleItem();
+
+    [Fact]
+    public async Task UploadAgainIsRefusedWhenThisNodeHoldsNoCopyOfAPictureAndTheCardStays()
+    {
+        var (_, card) = await NoteWithAFailedPicture();
+        _github.ChangeElsewhere(Repo, IssueNow().Number, i => i with { Body = i.Body + "\n![two](pilot-attachment:ffffffffffff.png)" });
+        var calls = _github.AttachCalls.Count;
+
+        var result = await Press(card);
+
+        result.Ok.ShouldBeFalse();
+        result.Error.ShouldNotBeNull().ShouldContain("ffffffffffff");
+        result.Error.ShouldContain("paste it again");
+        _github.AttachCalls.Count.ShouldBe(calls);
+        _state.Cards(openOnly: true).ShouldHaveSingleItem().Id.ShouldBe(card.Id);
+    }
+
+    [Fact]
+    public async Task UploadAgainSendsThePicturesOfTheTextGitHubHoldsWhenPressed()
+    {
+        var (id, card) = await NoteWithAFailedPicture();
+        _github.ChangeElsewhere(Repo, IssueNow().Number, i => i with { Body = "new words\n" + i.Body });
+
+        (await Press(card)).Ok.ShouldBeTrue();
+
+        BodyNow().ShouldBe($"new words\n![one]({_github.Attached.ShouldHaveSingleItem().Url})");
+        _github.Attached.Single().Name.ShouldBe($"{id}.png");
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APictureLeftAsAFileNameByAFailedRestoreKeepsItsCardAndIsSentByUploadAgain()
+    {
+        var one = _attachments.AddIdeaImage(Png, "png");
+        var two = _attachments.AddIdeaImage(Png, "png");
+        _github.AttachRoom = 1;
+        _github.EditIssueFails = "rate limited";
+
+        (await Note($"A look\n\n![one]({IdeaImages.Scheme}{one}.png)\n![two]({IdeaImages.Scheme}{two}.png)")).Ok.ShouldBeTrue();
+
+        BodyNow().ShouldEndWith($"![two](./{two}.png)");
+        var card = _state.Cards(openOnly: true).ShouldHaveSingleItem();
+        // The repo watch reads that text: a picture is still to be sent.
+        _state.ClosePictureCardsNothingIsLeftFor(IdeaIds.DefaultRepo, [new IdeaRow { Id = IdeaIds.Id(IssueNow().Number), Repo = IdeaIds.DefaultRepo, Title = "A look", Body = BodyNow(), State = IdeaState.Noted, UpdatedAt = card.At.AddSeconds(1) }]);
+        _state.Cards(openOnly: true).ShouldHaveSingleItem();
+
+        _github.AttachRoom = int.MaxValue;
+        _github.EditIssueFails = null;
+        (await Press(card)).Ok.ShouldBeTrue();
+
+        BodyNow().ShouldBe($"![one]({_github.Attached.First().Url})\n![two]({_github.Attached.Last().Url})");
+        _github.Attached.Select(a => a.Name).ShouldBe([$"{one}.png", $"{two}.png"]);
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task UploadAgainPressedOnAnIdeaMovedOutOfTheIdeasClosesItsCard()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct, git: FakeRepoGit.Empty(_root), repoRoots: [_root]);
+        var id = (await node.Client.UploadAttachmentAsync(Png, "png", Ct)).Response.ShouldNotBeNull();
+        node.GitHub.AttachRoom = 0;
+        var noted = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.NoteIdea, Target = Verbs.RepoTarget(IdeaIds.DefaultRepo), Args = [$"A look\n\n![one]({IdeaImages.Scheme}{id}.png)"], Who = "tests" }, Ct);
+        noted.Success.ShouldBeTrue(noted.Error);
+        var card = node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.IdeaPictures);
+        var issue = node.GitHub.MilestoneIssuesOf.Values.ShouldHaveSingleItem().Values.ShouldHaveSingleItem();
+        node.GitHub.ChangeElsewhere(Repo, issue.Number, i => i with { Milestone = "v2" });
+
+        var pressed = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct);
+
+        pressed.Success.ShouldBeTrue(pressed.Error);
+        node.State.Cards(openOnly: true).ShouldNotContain(c => c.Id == card.Id);
+        var said = node.State.Cards().Single(c => c.Kind == CardKinds.IdeaPictures && c.Bin == CardBin.Handled);
+        said.Title.ShouldEndWith("no picture was sent");
+        said.Choices.ShouldBeEmpty();
+        node.GitHub.AttachCalls.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task ASaveThatTakesThePictureOutClosesTheCard()
+    {
+        await NoteWithAFailedPicture();
+
+        (await Edit(IssueNow(), "A look\n\nno picture")).Ok.ShouldBeTrue();
+
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task DroppingTheIdeaClosesTheCard()
+    {
+        await NoteWithAFailedPicture();
+
+        (await _commander.RunAsync(new CommandRequest { Verb = Verbs.DropIdea, Target = IdeaIds.Target(IdeaIds.DefaultRepo, IssueNow().Number), Args = ["not wanted"], Who = "tests" }, Ct)).Ok.ShouldBeTrue();
+
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AReadOfAnEditMadeOnGitHubThatTookThePictureOutClosesTheCardAndAnOlderReadDoesNot()
+    {
+        var (_, card) = await NoteWithAFailedPicture();
+        IdeaRow Read(DateTimeOffset at) => new() { Id = IdeaIds.Id(IssueNow().Number), Repo = IdeaIds.DefaultRepo, Title = "A look", Body = "no picture", State = IdeaState.Noted, UpdatedAt = at };
+
+        _state.ClosePictureCardsNothingIsLeftFor(IdeaIds.DefaultRepo, [Read(card.At.AddSeconds(-1))]);
+        _state.Cards(openOnly: true).ShouldHaveSingleItem();
+
+        _state.ClosePictureCardsNothingIsLeftFor(IdeaIds.DefaultRepo, [Read(card.At.AddSeconds(1))]);
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AMarkerTheIssueHoldsAlreadyDoesNotStopAnEditOnANodeWithoutItsCopy()
+    {
+        var issue = _github.AddIssue(Repo, "A look", IdeaIds.Milestone, body: "![one](pilot-attachment:ffffffffffff.png)");
+
+        var result = await Edit(issue, "A look\n\n![one](pilot-attachment:ffffffffffff.png) reworded");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        BodyNow().ShouldBe("![one](pilot-attachment:ffffffffffff.png) reworded");
+        (await Edit(IssueNow(), "A look\n\n![two](pilot-attachment:eeeeeeeeeeee.png)")).Error.ShouldNotBeNull().ShouldContain("eeeeeeeeeeee");
+    }
+
+    [Fact]
+    public async Task AnEditMadeWhileAFailingUploadRanIsNotWrittenOver()
+    {
+        var id = _attachments.AddIdeaImage(Png, "png");
+        _github.AttachRoom = 0;
+        _github.WhileAttaching = () => _github.ChangeElsewhere(Repo, IssueNow().Number, i => i with { Body = "theirs" });
+
+        (await Note($"A look\n\n![one]({IdeaImages.Scheme}{id}.png)")).Ok.ShouldBeTrue();
+
+        BodyNow().ShouldBe("theirs");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task AFailedUploadAgainKeepsAnEditMadeWhileItRanInATextThatStillNamesAFile(int uploadedFirst)
+    {
+        var one = _attachments.AddIdeaImage(Png, "png");
+        var two = _attachments.AddIdeaImage(Png, "png");
+        // Neither picture went up, and the save that puts the markers back failed too: GitHub holds the file names.
+        var issue = _github.AddIssue(Repo, "A look", IdeaIds.Milestone, body: $"![one](./{one}.png)\n![two](./{two}.png)");
+        _github.AttachRoom = uploadedFirst;
+        if (uploadedFirst == 0)
+        {
+            // gh writes nothing when nothing went up, so what somebody saves meanwhile is what GitHub holds.
+            _github.WhileAttaching = () => _github.ChangeElsewhere(Repo, issue.Number, i => i with { Body = i.Body + "\ntheirs" });
+        }
+
+        (await _commander.RunAsync(new CommandRequest { Verb = Verbs.EditIdea, Target = IdeaIds.Target(IdeaIds.DefaultRepo, issue.Number), Args = [Verbs.UploadPicturesArg], Who = "tests" }, Ct)).Ok.ShouldBeTrue();
+
+        BodyNow().ShouldBe(uploadedFirst == 0
+            ? $"![one]({IdeaImages.Scheme}{one}.png)\n![two]({IdeaImages.Scheme}{two}.png)\ntheirs"
+            : $"![one]({_github.Attached.ShouldHaveSingleItem().Url})\n![two]({IdeaImages.Scheme}{two}.png)");
+        _state.Cards(openOnly: true).ShouldHaveSingleItem().Kind.ShouldBe(CardKinds.IdeaPictures);
     }
 
     [Fact]
@@ -257,7 +472,7 @@ public sealed class IdeaImageTests : IDisposable
     }
 
     [Fact]
-    public async Task AnImageOnlyOnTheBranchIsFetchedOnceAndKept()
+    public async Task AnImageOnlyOnGitHubIsFetchedOnceAndKept()
     {
         await using var node = await NodeHarness.StartAsync(Ct, git: FakeRepoGit.Empty(_root));
         var tianwen = Path.Combine(_root, "tianwen");
@@ -268,16 +483,16 @@ public sealed class IdeaImageTests : IDisposable
             State = FlightState.Flying, CreatedAt = DateTimeOffset.UnixEpoch,
         });
         var at = new DateTimeOffset(2026, 10, 30, 9, 0, 0, TimeSpan.Zero);
-        node.GitHub.ImageUploads.Enqueue(("/r/tianwen", "0011aabb22cc", "png", Png));
-        node.State.PutIdeas("tianwen", IdeaRows.Of("tianwen", [new MilestoneIssue(5, "Look", $"![s]({Url("0011aabb22cc")})", true, IdeaIds.Milestone, at, at, "sebgod", "https://github.com/SharpAstro/tianwen/issues/5")], [], at));
+        node.GitHub.Attached.Enqueue((5, "shot.png", Old, Png));
+        node.State.PutIdeas("tianwen", IdeaRows.Of("tianwen", [new MilestoneIssue(5, "Look", $"![s]({Old})", true, IdeaIds.Milestone, at, at, "sebgod", "https://github.com/SharpAstro/tianwen/issues/5")], [], at));
 
-        var first = await node.Client.GetAttachmentAsync("0011aabb22cc", Ct);
-        var second = await node.Client.GetAttachmentAsync("0011aabb22cc", Ct);
+        var first = await node.Client.GetAttachmentAsync(Copy(Old), Ct);
+        var second = await node.Client.GetAttachmentAsync(Copy(Old), Ct);
 
-        first.Status.ShouldBe(HttpStatusCode.OK);
+        (first.Status, first.ContentType).ShouldBe((HttpStatusCode.OK, "image/png"));
         first.Bytes.ShouldBe(Png);
         second.Bytes.ShouldBe(Png);
-        node.GitHub.ImageReads.ShouldHaveSingleItem().ShouldBe(("0011aabb22cc", "png"));
+        node.GitHub.PictureReads.ShouldHaveSingleItem().ShouldBe((5, Copy(Old)));
         (await node.Client.GetAttachmentAsync("ffffffffffff", Ct)).Status.ShouldBe(HttpStatusCode.NotFound);
     }
 }

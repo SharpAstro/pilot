@@ -730,15 +730,21 @@ public interface IGitHub
     Task<bool> EditIssueAsync(string repoPath, int number, string title, string body, DateTimeOffset ifUpdatedAt, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Commits an idea's image to <c>ideas/&lt;id&gt;.&lt;ext&gt;</c> on the repo's <see cref="IdeaImages.Branch"/> branch (made on first use,
-    /// as an orphan commit); returns the URL an issue body shows it by. GitHub has no API for its own issue attachments.
+    /// Saves <paramref name="body"/> as the text of issue (or, with <paramref name="pullRequest"/>, pull request) <paramref name="number"/> and attaches
+    /// <paramref name="pictures"/> with it (gh's <c>--attach</c>, gh <see cref="GhCli.AttachSince"/>). The files, at most <see cref="PicturePost.AtOnce"/>, are in one
+    /// folder and the body names each as <c>./&lt;file name&gt;</c>; GitHub's link takes that name's place. gh uploads in order and stops at the first that fails:
+    /// the text is then saved with the links of those before it, or, when none went up, not at all. The answer says so and never throws for it.
+    /// Callers go through <see cref="PicturePost"/>, which knows which picture got which link.
     /// </summary>
-    /// <exception cref="FlightException">GitHub refused it.</exception>
-    Task<string> UploadIdeaImageAsync(string repoPath, string id, string ext, byte[] bytes, CancellationToken cancellationToken);
+    /// <exception cref="FlightException">The text could not be read back.</exception>
+    Task<AttachedPictures> AttachPicturesAsync(string repoPath, bool pullRequest, int number, string body, IReadOnlyList<string> pictures, CancellationToken cancellationToken);
 
-    /// <summary>The bytes of <c>ideas/&lt;id&gt;.&lt;ext&gt;</c> on the repo's <see cref="IdeaImages.Branch"/> branch; null when it is not there.</summary>
-    /// <exception cref="FlightException">gh could not read it.</exception>
-    Task<byte[]?> IdeaImageAsync(string repoPath, string id, string ext, CancellationToken cancellationToken);
+    /// <summary>
+    /// The bytes and extension of the picture <paramref name="asset"/> (<see cref="IdeaImages.AssetOf"/>) that the text of issue <paramref name="number"/> shows; null when
+    /// it shows none of that id. Works for a private repo: GitHub signs a link to it in the text it renders.
+    /// </summary>
+    /// <exception cref="FlightException">GitHub could not be read.</exception>
+    Task<(byte[] Bytes, string Ext)?> IssuePictureAsync(string repoPath, int number, string asset, CancellationToken cancellationToken);
 
     /// <summary>
     /// Writes <paramref name="files"/> (path in <paramref name="folder"/>, bytes) as the whole of <paramref name="folder"/>, one commit with <paramref name="message"/>
