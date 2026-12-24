@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
@@ -85,7 +86,7 @@ public sealed class DecodedCardTests : IAsyncLifetime
         await ShowAsync(card.Id);
         (await ShowAsync(card.Id)).Decoded.ShouldNotBeNull();
 
-        ((ScriptCardDecoder)_node.App.Services.GetService(typeof(ScriptCardDecoder))!).Decodes.ShouldBe(1);
+        _node.App.Services.GetRequiredService<ScriptCardDecoder>().Decodes.ShouldBe(1);
     }
 
     [Fact]
