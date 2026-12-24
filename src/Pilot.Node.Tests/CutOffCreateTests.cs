@@ -97,7 +97,7 @@ public sealed class CutOffCreateTests : IDisposable
         var card = node.State.Cards().Single(c => c.Kind == FlightCommander.CutOffCreateKind);
         card.Bin.ShouldBe(CardBin.ForYou);
         card.Subject.ShouldBe(Verbs.FlightTarget("TIA7"));
-        card.Title.ShouldBe("TIA7's create on #7 was cut off, and what it left is removed");
+        card.Title.ShouldBe("TIA7's create was cut off: what it left is removed");
         card.Detail.ShouldNotBeNull().ShouldContain("tests asked for a flight on issue #7");
         card.Detail.ShouldContain($"the folder {Plane}");
         card.Detail.ShouldContain($"the branch {Branch}");
@@ -152,7 +152,7 @@ public sealed class CutOffCreateTests : IDisposable
         HasBranch(Branch).ShouldBeTrue();
         Directory.Exists(Plane).ShouldBeFalse();
         var card = CutOffCard();
-        card.Title.ShouldEndWith("part of what it left is kept");
+        card.Title.ShouldEndWith("what it left is partly kept");
         card.Detail.ShouldNotBeNull().ShouldContain($"Kept: the branch {Branch}: it has commits of its own");
         Notes.All().ShouldBeEmpty("nothing is held, so nothing is tried again");
     }

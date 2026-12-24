@@ -84,6 +84,9 @@ connection-released [Handled]
 connection-withdrawn [Handled]
   (no choice names a verb in its raising call)
 
+create-cut-off [ForYou]
+  create-flight: Makes a flight for the issue, with its own folder and branch. You see it on the board.
+
 design-mirror-failed [Handled]
   (no choice names a verb in its raising call)
 

@@ -94,9 +94,8 @@ public sealed partial class FlightCommander
     private void RaiseCutOff(CreateNote note, CutOffClearing cleared)
     {
         var item = new WorkItem(note.Tracker, note.Issue);
-        var title = cleared.Kept.Count == 0
-            ? $"{note.Code}'s create on {item.Display} was cut off, and what it left is removed"
-            : $"{note.Code}'s create on {item.Display} was cut off, and part of what it left is kept";
+        var left = cleared.Kept.Count == 0 ? "removed" : "partly kept";
+        var title = $"{note.Code}'s create was cut off: what it left is {left}";
         var detail = $"{note.Who} asked for a flight on {item.Noun} of {note.Repo} at {note.At:u}; the node stopped before the flight was made.\n"
             + (cleared.Removed.Count == 0 ? "Removed: nothing.\n" : $"Removed: {string.Join("; ", cleared.Removed)}.\n")
             + (cleared.Kept.Count == 0 ? "" : $"Kept: {string.Join("; ", cleared.Kept)}.\n")
