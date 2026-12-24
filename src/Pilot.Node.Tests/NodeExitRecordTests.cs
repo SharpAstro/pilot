@@ -88,7 +88,7 @@ public sealed class NodeExitRecordTests : IDisposable
             Exit = record,
         };
 
-        restarter.Restart("a saved setting").ShouldBeNull();
+        restarter.Restart("a saved setting").ShouldBe(new NodeRestarter.Outcome());
 
         record.Read().ShouldNotBeNull().ExitReason.ShouldBe("restart: a saved setting");
     }
@@ -373,7 +373,7 @@ public sealed class NodeExitRecordTests : IDisposable
         other.Begin(Facts(), null);
         Directory.Delete(gone, recursive: true);
 
-        restarter.Restart("a saved setting").ShouldBeNull();
+        restarter.Restart("a saved setting").ShouldBe(new NodeRestarter.Outcome());
 
         Directory.Exists(gone).ShouldBeFalse();
     }

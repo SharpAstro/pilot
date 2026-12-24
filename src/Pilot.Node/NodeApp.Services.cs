@@ -718,6 +718,7 @@ public static partial class NodeApp
     private static void AddSettings(WebApplicationBuilder builder, NodeOptions options)
     {
         // The Settings page: a saved setting restarts the node to run with it, and the setup checklist's fixes.
+        builder.Services.AddSingleton<RunningCommands>();
         builder.Services.AddSingleton(sp => { var x = ActivatorUtilities.CreateInstance<NodeRestarter>(sp); x.Exit = NodeExitRecord.For(options.DataFolder); return x; });
         builder.Services.AddSingleton(services => new NodeSetup(options, Environment.ProcessPath ?? "pilot-node",
             services.GetRequiredService<SessionTrackerOptions>().Profile.Root)

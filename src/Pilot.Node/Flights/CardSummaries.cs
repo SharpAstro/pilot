@@ -301,6 +301,7 @@ public static partial class CardSummaries
             NodeLifecycleLog.JobKind => "The node was started inside a job object that ends it when the job closes, so whatever owns that job ending takes the node down. Start it from the GUI's autostart or a task instead.",
             NodeLifecycleLog.RestartLoopKind => "The node died three times within five minutes, and the watchdog waited before it started it again. The card says how often and with which exit code; the node's log and the crash dumps say why. Nothing to do unless it repeats.",
             "restart" => "The node restarted at someone's word. Nothing to do.",
+            NodeRestarter.FailedKind => "A restart waited for the commands that were running, and then the new node did not start, so this one runs on. The card's choice tries again.",
             "peer-away" => "A peer node has been silent for longer than stale-unreachable-hours, so every read, admission, the PR stream and a recheck skip it without asking. A probe asks it every 10 minutes. Nothing to do.",
             "peer-back" => "A peer node that was away answered the probe and is a peer again. Nothing to do.",
             NodeState.StoreCardKind when subject.StartsWith(StoreRecovery.SubjectPrefix, StringComparison.Ordinal) => "The node's store could not be read, so it was set aside and the node started from a backup, or from nothing. The title says what was lost; the unreadable files are kept whole in the folder the card names.",

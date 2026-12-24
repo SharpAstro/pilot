@@ -161,6 +161,8 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             _lastCommand[command.Who] = began;
         }
         var mark = new Mark();
+        // What an update or a restart waits for (#2126): entered here, left when the command is done, a queued one when it settles.
+        var running = services.GetService<RunningCommands>()?.Enter(command.Verb, command.Target, command.Who);
         // The command's own flow is the foreground of the node's process starts (ProcessGate): a git, gh or claude start made
         // anywhere in what it awaits goes straight to Process.Start, never behind the background readers' starts. An explicit
         // scope, not a bare flag: it is switched off when the command ends (a Later: when it settles), so a Task.Run or a
@@ -175,16 +177,18 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         catch
         {
+            running?.Dispose();
             foreground.Dispose();
             Note(command, began, mark.HandlerStarted, time.GetUtcNow());
             throw;
         }
         if (result.Later is { } later)
         {
-            _ = NoteWhenSettledAsync(command, began, time.GetUtcNow(), later, foreground);
+            _ = NoteWhenSettledAsync(command, began, time.GetUtcNow(), later, foreground, running);
         }
         else
         {
+            running?.Dispose();
             foreground.Dispose();
             Note(command, began, mark.HandlerStarted, time.GetUtcNow());
         }
@@ -198,7 +202,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     }
 
     // The queued command is still the person's: its flow keeps the foreground mark until it settles, then the scope ends.
-    private async Task NoteWhenSettledAsync(CommandRequest command, DateTimeOffset began, DateTimeOffset replied, Task<CommandResult> later, IDisposable foreground)
+    private async Task NoteWhenSettledAsync(CommandRequest command, DateTimeOffset began, DateTimeOffset replied, Task<CommandResult> later, IDisposable foreground, IDisposable? running)
     {
         try
         {
@@ -208,6 +212,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             // Its failure is told elsewhere; it still took the time.
         }
+        running?.Dispose();
         foreground.Dispose();
         Note(command, began, replied, Clock.GetUtcNow());
     }

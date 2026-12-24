@@ -15,12 +15,13 @@ namespace Pilot.Node.Updates;
 /// <remarks>
 /// The node installs the release into the folder it runs from (<see cref="ReleaseInstall"/>), then starts the new
 /// <c>pilot-node</c> with <c>--after &lt;its pid&gt;</c> and its own arguments, and stops: the new one waits for it to
-/// exit and takes the socket. The flights, legs and sessions are the store's, so they carry on; a client resumes its
+/// exit and takes the socket. Before the new one is started, the commands that are running are waited for, 2 minutes at most
+/// (<see cref="RunningCommands"/>): the new node waits that long for this one, so its wait must not run out during this one. The flights, legs and sessions are the store's, so they carry on; a client resumes its
 /// stream; workers and the watchtower are processes of their own and keep running. A GUI or TUI open at the time runs
 /// on from its renamed-aside binary until it is reopened.
 /// </remarks>
 public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFeed feed, TimeProvider time,
-    IHostApplicationLifetime lifetime, ILogger<NodeUpdater> logger) : BackgroundService
+    IHostApplicationLifetime lifetime, ILogger<NodeUpdater> logger, RunningCommands? running = null) : BackgroundService
 {
     public const string Kind = "update";
     public const string Repo = "SharpAstro/pilot";
@@ -199,14 +200,23 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
         return state.Complete(command, error, way: error is null ? $"{Version} -> {latest.Version}; the node restarts{carrying}" : null);
     }
 
-    /// <summary>Installs <paramref name="release"/> and hands over to it at once, jobs running or waiting or not. Returns
-    /// why not, or null once the node is stopping for its successor.</summary>
+    private const string RestartingAlready = $"{NodeRestarter.AlreadyRestarting}; run the update again once it is back";
+
+    /// <summary>Installs <paramref name="release"/> and hands over to it, jobs running or waiting or not, once the commands
+    /// running are done. Returns why not, or null once the node is stopping for its successor.</summary>
     private async Task<string?> InstallAsync(Release release, string who, CancellationToken cancellationToken, bool automatic)
     {
+        if (running?.Stopping == true)
+        {
+            return RestartingAlready;
+        }
         if (!await _installing.WaitAsync(0, cancellationToken))
         {
             return "an update is being installed already";
         }
+        // The node's one stop, taken before anything is swapped and kept once the node is stopping.
+        var claimed = false;
+        var stopping = false;
         try
         {
             var old = Installed;
@@ -215,6 +225,10 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
             if (await Smoke(Path.Combine(staging, Executable("pilot-node")), release.Version, cancellationToken) is { } broken)
             {
                 throw new ReleaseInstallException($"the staged pilot-node did not start: {broken}");
+            }
+            if (running is not null && !(claimed = running.TryClaimStop()))
+            {
+                return RestartingAlready;
             }
             // The way back, before the swap: the release this folder is, kept whole in previous/, and the record the new node counts its
             // starts in. A build of one's own has no release to keep: it is never rolled back, and no record of an older update stays.
@@ -234,6 +248,11 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
                 throw new ReleaseInstallException($"it could not go in: {failed}");
             }
             var node = Path.Combine(InstallFolder, Executable("pilot-node"));
+            if (running is not null)
+            {
+                // Not the caller's token: the release is in, so a caller that stops listening must not leave the node unrestarted.
+                await running.WaitAsync($"update: pilot {release.Version}", lifetime.ApplicationStopping);
+            }
             var line = $"pilot {Version} -> {release.Version}, installed by {who}; the node restarts{Carrying()}";
             if (!RestartedBySystemd(node) && !StartSuccessor(node))
             {
@@ -246,6 +265,7 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
             state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, line, null, null, release.Url);
             logger.LogInformation("update: {Line}", line);
             Exit?.Planned($"update swap: {line}");
+            stopping = true;
             lifetime.StopApplication();
             return null;
         }
@@ -284,6 +304,10 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
         }
         finally
         {
+            if (claimed && !stopping)
+            {
+                running?.ReleaseStop();
+            }
             _installing.Release();
         }
     }

@@ -265,7 +265,10 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         var firewall = key == NodeSettings.LanPortKey && OperatingSystem.IsWindows()
             ? "; the firewall's TCP rule follows on 'pilot-node setup' or the Settings page's Firewall fix (until then the check reads not ok)"
             : "";
-        return state.Complete(command, null, setting: Row(key, updated), way: (restart ?? $"{key} saved as {value}; the node restarts to run with it{carrying}") + firewall);
+        var way = restart.Refused
+            ?? (restart.Already ? $"{key} saved as {value}; {NodeRestarter.AlreadyRestarting}"
+                : $"{key} saved as {value}; the node restarts to run with it{(restart.After is { } after ? $" {after}" : "")}{carrying}");
+        return state.Complete(command, null, setting: Row(key, updated), way: way + firewall);
     }
 
     /// <summary>
@@ -343,16 +346,18 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
 
     /// <summary>
     /// <c>restart-node node [why…]</c>: the node starts its successor and stops, as a saved setting makes it; jobs run
-    /// detached and are not waited for, so the answer (and a Handled card naming the caller) says how many carry on under the next node.
+    /// detached and are not waited for (running commands are, off the reply), so the answer (and a Handled card naming the caller) says how many carry on under the next node.
     /// </summary>
     public CommandResult RestartNode(CommandRequest command)
     {
         var why = string.Join(' ', command.Args ?? []).Trim();
         var carrying = NodeRestarter.JobsCarryOn(state) is { } jobsLeft ? $"; {jobsLeft} under the next node" : "";
         var line = $"the node restarts for {command.Who}{(why.Length > 0 ? $": {why}" : "")}{carrying}";
-        var refused = restarter.Restart(why.Length > 0 ? $"{command.Who}: {why}" : command.Who,
+        var restart = restarter.Restart(why.Length > 0 ? $"{command.Who}: {why}" : command.Who,
             () => state.RaiseCard(CardBin.Handled, "restart", Verbs.NodeTarget, line));
-        return state.Complete(command, refused, way: refused is null ? line : null);
+        return state.Complete(command, restart.Refused, way: restart.Refused is not null ? null
+            : restart.Already ? NodeRestarter.AlreadyRestarting
+            : restart.After is { } after ? $"{line}; {after}" : line);
     }
 
     /// <summary><c>setup node &lt;check&gt;</c>: the fix the checklist offers for it.</summary>
