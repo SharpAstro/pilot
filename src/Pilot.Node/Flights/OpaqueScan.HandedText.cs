@@ -32,13 +32,6 @@ public static partial class OpaqueScan
         // Programs that run what they are given in a shell with none named.
         private static readonly string[] Hosts = "ssh su runuser at batch crontab wsl trap alias parallel sem".Split(' ');
 
-        // Programs whose last word is the file or folder they write, and those that may name it anywhere.
-        private static readonly string[] Movers = "cp mv ln install tee dd copy move copy-item move-item rename-item".Split(' ');
-        private static readonly string[] Writers = "set-content add-content out-file sc ac".Split(' ');
-
-        // Archives, whose last word is what goes into them.
-        private static readonly string[] Packers = "tar bsdtar zip 7z gzip".Split(' ');
-
         // Programs that read their stdin when they are given no file, and those for which the first word is no file.
         private static readonly string[] Filters = "cat tac nl head tail rev sort uniq cut fold less more base64 gunzip zcat gzip xxd".Split(' ');
         private static readonly string[] PatternFilters = "sed grep egrep fgrep awk rg".Split(' ');
@@ -221,7 +214,8 @@ public static partial class OpaqueScan
                 var began = level.All.Count;
                 level.All.AddRange(Said(part));
                 var ended = level.All.Count;
-                var (words, reads, writes) = Redirected(part);
+                var (words, reads, written) = Redirected(part);
+                List<string> writes = [.. written.Select(w => Written(w, []))];
                 var bodies = part.Heredocs.Select(h => h.Body.Text).ToList();
                 level.All.AddRange(bodies);
                 printed = [.. words.Select(w => Assigned().Replace(w.Text, "")), .. bodies];
@@ -262,6 +256,7 @@ public static partial class OpaqueScan
                 }
 
                 var own = words[Math.Min(from, words.Count)..];
+                var puts = Placeholders(words[..Math.Min(from, words.Count)]).ToList();
                 var named = Hosts.Contains(program) || program == "." || own.Exists(NamesOne) || bodies.Exists(b => NamesAShell().IsMatch(b))
                     || own is [var first, ..] && !level.PowerShell && ShellNames.Any(s => Fits(first.Text, s));
                 if (Puts(words, from, program, level))
@@ -273,7 +268,7 @@ public static partial class OpaqueScan
                 if (own.Count == 0 || part.Element && !named || program is "export" or "local" or "declare" or "readonly" or "typeset")
                 {
                     // It gives variables a value, or a group its stdin and the file it prints into.
-                    Given.AddRange(Said(words).Concat(Said(reads)).Concat(writes));
+                    Given.AddRange(Said(words).Concat(Said(reads)).Concat(written.Select(w => w.Text)));
                     if (writes.Count > 0 && words.Exists(w => w.Text == "exec"))
                     {
                         level.Opened.AddRange(writes);
@@ -293,9 +288,10 @@ public static partial class OpaqueScan
                         _printed.UnionWith(own.Skip(1).Select(w => w.Text).Where(t => t.Any(char.IsWhiteSpace)));
                     }
                     _printed.UnionWith(bodies);
-                    if (writes.Count > 0 || Movers.Contains(program))
+                    var copies = Copying(program, own);
+                    if (writes.Count > 0 || copies)
                     {
-                        Copies.Add(new Copy([.. writes, .. Movers.Contains(program) ? Into(program, own) : []], this, seen, Prints: true, Sure: true, level.PowerShell));
+                        Copies.Add(new Copy([.. writes, .. copies ? Into(program, own, puts) : []], this, seen, Prints: true, Sure: true, level.PowerShell));
                     }
                     if (level.Opens && part.Piped)
                     {
@@ -314,10 +310,19 @@ public static partial class OpaqueScan
                     Copies.Add(new Copy(writes, this, seen, Prints: program == "tee", Sure: true, level.PowerShell));
                 }
                 // What a shell writes, one of the words after its script may name.
-                var into = Into(program, named ? Hands(part, level, words, from, began, reads, bodies, printed) : own);
-                if (into.Count > 0 && !Setters.Contains(program) && !Silent.Contains(program))
+                var given = named ? Hands(part, level, words, from, began, reads, bodies, printed) : own;
+                var into = Into(program, program == "find" ? own : given, puts);
+                if (!Setters.Contains(program) && !Silent.Contains(program))
                 {
-                    Copies.Add(new Copy(into, this, seen, Prints: program == "tee", Movers.Contains(program) || Writers.Contains(program), level.PowerShell));
+                    var copies = Copying(program, own);
+                    if (into.Count > 0)
+                    {
+                        Copies.Add(new Copy(into, this, seen, Prints: program == "tee", Sure: copies, level.PowerShell));
+                    }
+                    if (!copies && NamedToWrite(given.Skip(1).Select(w => w.Text).Concat(bodies)) is { Count: > 0 } inText)
+                    {
+                        Copies.Add(new Copy(inText, this, seen, Prints: false, Sure: false, level.PowerShell));
+                    }
                 }
                 if (named)
                 {
@@ -339,9 +344,9 @@ public static partial class OpaqueScan
             }
 
             // The words of a command that are no redirection, what it reads by a <, and the files it writes by a >.
-            private static (List<Word> Words, List<Word> Reads, List<string> Writes) Redirected(Part part)
+            private static (List<Word> Words, List<Word> Reads, List<Word> Writes) Redirected(Part part)
             {
-                var (words, reads, writes) = (new List<Word>(), new List<Word>(), new List<string>());
+                var (words, reads, writes) = (new List<Word>(), new List<Word>(), new List<Word>());
                 for (var i = 0; i < part.Words.Count; i++)
                 {
                     if (part.Words[i].Operator is not { } op)
@@ -367,7 +372,7 @@ public static partial class OpaqueScan
                         }
                         else if (op is ">" or ">>" && !part.Words[i].Text.StartsWith("/dev/", StringComparison.Ordinal))
                         {
-                            writes.Add(part.Words[i].Text);
+                            writes.Add(part.Words[i]);
                         }
                     }
                 }
@@ -425,7 +430,7 @@ public static partial class OpaqueScan
                 var args = own.Skip(1).Select(w => w.Text).ToList();
                 if (program == "find")
                 {
-                    return args.Select((a, i) => (a, i)).Where(a => a.a is "-exec" or "-execdir" or "-ok" or "-okdir")
+                    return !args.Exists(a => FindPrints().IsMatch(a)) && args.Select((a, i) => (a, i)).Where(a => a.a is "-exec" or "-execdir" or "-ok" or "-okdir")
                         .All(a => a.i + 1 < args.Count && Readers.Contains(MergeGuard.Name(args[a.i + 1])));
                 }
                 if (program == "git")
@@ -436,34 +441,6 @@ public static partial class OpaqueScan
                 return program == "gh" ? args is [var gh, ..] && GhReading.Contains(gh)
                     : Installers.Contains(program) ? args.TrueForAll(a => ShellNames.Contains(a) || !NamesAShell().IsMatch(a))
                     : Reading.Contains(program) && !(program == "rg" && args.Exists(a => a.StartsWith("--pre", StringComparison.Ordinal)));
-            }
-
-            // The files a command may write by one of the words, the first of which is its program or what it runs.
-            private List<string> Into(string program, List<Word> own)
-            {
-                if (Writers.Contains(program) || own is [var first, ..] && first.Text.Contains("::", StringComparison.Ordinal))
-                {
-                    return [.. Said(own)];
-                }
-                var made = new List<string>();
-                for (var i = 1; i < own.Count; i++)
-                {
-                    var text = own[i].Text;
-                    var equals = text.IndexOf('=');
-                    if (equals < 0 && i + 1 < own.Count && WritesTo().IsMatch(text))
-                    {
-                        made.Add(own[i + 1].Text);
-                    }
-                    else if (equals > 0 && WritesTo().IsMatch(text[..equals]))
-                    {
-                        made.Add(text[(equals + 1)..]);
-                    }
-                }
-                if (!Packers.Contains(program) && own.Skip(1).LastOrDefault(w => !w.Text.StartsWith('-')) is { } last)
-                {
-                    made.Add(last.Text);
-                }
-                return made;
             }
 
             // A command that names a shell hands it every file it names or takes in, but for what the shell's own script is given: that file, and
@@ -709,7 +686,13 @@ public static partial class OpaqueScan
                 }
                 foreach (var copy in Copies)
                 {
-                    List<string> into = [.. copy.Into, .. copy.Into.Where(i => BaseName(i).Contains('$')).SelectMany(i => Values(i, copy.PowerShell))];
+                    var pieces = copy.Into.Select(i => BaseName(i.Replace('\\', '/'))).Where(i => i.Contains('$')).ToList();
+                    List<string> into =
+                    [
+                        .. copy.Into, .. pieces.SelectMany(i => Values(i, copy.PowerShell)),
+                        // $f.sh, a list or a pattern by what is known of f. One of which nothing is known, $1 or $a$b, names no file.
+                        .. pieces.Select(i => Filled(i, copy.PowerShell, Settings(copy.PowerShell)) ?? "").Where(i => i.Any(char.IsAsciiLetterOrDigit)),
+                    ];
                     copy.Into.Clear();
                     copy.Into.AddRange(into.Select(Reader.FileName));
                 }
@@ -837,10 +820,6 @@ public static partial class OpaqueScan
             // A shell's stdin, or another file it has open.
             [GeneratedRegex(@"^(?:-|/dev/stdin|/dev/fd/\d+|/proc/self/fd/\d+)$")]
             private static partial Regex Descriptor();
-
-            // A switch that names the file or folder a program writes.
-            [GeneratedRegex(@"^(?:of|-[oOt]|--out\S*|--target-directory|-(?:outfile|output\w*|filepath|destination|path|literalpath))$", RegexOptions.IgnoreCase)]
-            private static partial Regex WritesTo();
 
             [GeneratedRegex(@"^-i?(?:name|wholename|path|regex)$")]
             private static partial Regex FindsByName();

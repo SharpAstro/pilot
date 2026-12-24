@@ -134,9 +134,9 @@ public static partial class OpaqueScan
                 for (var i = _copies.Count - 1; i >= 0; i--)
                 {
                     var copy = _copies[i];
-                    var given = copy.Into.Exists(_handed.Holds);
+                    var given = copy.Into.Exists(_handed.HoldsMade);
                     var sure = copy.Sure && given;
-                    if (!sure && (copy.Doubted || !given && !copy.Into.Exists(_doubted.Holds)))
+                    if (!sure && (copy.Doubted || !given && !copy.Into.Exists(_doubted.HoldsMade)))
                     {
                         continue;
                     }
@@ -192,9 +192,12 @@ public static partial class OpaqueScan
         /// <summary>Words that may name files, looked up by a file's name as <see cref="Names"/> does, in one step for most.</summary>
         private sealed partial class Mentions
         {
+            private const int MaxCompared = 2_000_000;
+
             private readonly HashSet<string> _words = new(StringComparer.Ordinal);
             private readonly HashSet<string> _names = new(StringComparer.OrdinalIgnoreCase);
             private readonly List<string> _patterns = [];
+            private int _compared;
 
             public void AddRange(IEnumerable<string> words)
             {
@@ -228,6 +231,22 @@ public static partial class OpaqueScan
 
             public bool Holds(string word) =>
                 word.Length > 0 && (_words.Contains(word) || _names.Contains(LastName(word)) || _patterns.Exists(p => Fits(p, word)));
+
+            // Whether a file a command writes is one of them, or its name is a pattern or a list one of them fits. Past MaxCompared, any may.
+            public bool HoldsMade(string file)
+            {
+                if (Holds(file))
+                {
+                    return true;
+                }
+                if (file.Length > MaxPattern || file.AsSpan().IndexOfAny("*?[{") < 0)
+                {
+                    return false;
+                }
+                var made = Listed(file).Select(LastName).Where(n => n.Any(char.IsAsciiLetterOrDigit)).ToList();
+                _compared += made.Count * _names.Count;
+                return _compared > MaxCompared || made.Exists(m => _names.Any(n => Matches(m, n)));
+            }
 
             // A name with a blank or the like in it is no name a word was taken apart into.
             public bool HoldsFile(string name) => Holds(name) || Name().Match(name).Length != name.Length && _words.Any(w => Names(w, name));

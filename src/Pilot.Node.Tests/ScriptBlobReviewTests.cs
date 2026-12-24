@@ -605,6 +605,8 @@ public sealed class ScriptBlobReviewTests
         { "variables set by variables", string.Concat(Enumerable.Range(0, 1000).Select(i => $"a{i}=$a{i + 1}\nbash $a{i}\n")) },
         { "commands in quotes", string.Concat(Enumerable.Repeat("bash -c 'bash x y'\n", 500)) },
         { "copies of copies", string.Concat(Enumerable.Range(0, 300).Select(i => $"cp a{i + 1} a{i}\n")) + "setsid bash a0\n" },
+        { "copies by patterns", string.Concat(Enumerable.Range(0, 1000).Select(i => $"cp a{i + 1}.{{a,b,c,d}} $x{i}.a{i}\n")) + "setsid bash x.a0\n" },
+        { "finds in finds", "find . " + string.Concat(Enumerable.Repeat("-exec find x ", 5000)) + "\nsetsid bash x\n" },
         { "scripts that write scripts", string.Concat(Enumerable.Range(0, 400).Select(i => $"cat > g.sh <<X{i}\n")) + "x\n" + string.Concat(Enumerable.Range(0, 400).Reverse().Select(i => $"X{i}\n")) + "setsid bash g.sh\n" },
         { "programs variables name", string.Concat(Enumerable.Range(0, 700).Select(i => $"b{i}=$b{i + 1}\n$b{i} x\n")) },
     };
@@ -811,6 +813,18 @@ public sealed class ScriptBlobReviewTests
         // A file made of it, on the same line or another.
         "cp notes.txt g.sh\nsetsid bash g.sh", "cat notes.txt > g.sh\nsetsid bash g.sh", "sed s/a/b/ notes.txt > g.sh; setsid bash ./g.sh", "cat notes.txt | tee g.sh\nsetsid bash g.sh", "ln -s notes.txt g.sh && setsid bash g.sh",
         "cp notes.txt f.sh\nmv f.sh g.sh\nsetsid bash g.sh", "g=x.sh; cp notes.txt \"$g\"; setsid bash \"$g\"", "g=x.sh; cp notes.txt \"$g\"; setsid bash x.sh", "dd if=notes.txt of=g.sh\nsetsid bash g.sh", "echo ./notes.txt > g.sh\nsetsid bash g.sh",
+        // tee writes every file it is given, in any order, and a find what the commands it runs do.
+        "cat notes.txt | tee g.sh log.txt\nsetsid bash g.sh", "cat notes.txt | tee -a g.sh h.log\nsetsid bash g.sh", "cat notes.txt | sudo tee g.sh /tmp/h.sh >/dev/null\nsetsid bash g.sh", "tee g.sh h.log < notes.txt; setsid bash g.sh",
+        "find . -name notes.txt -exec cp {} g.sh \\;\nsetsid bash g.sh", "find . -name notes.txt -exec cp {} g.sh \\; -exec touch x \\; -print; setsid bash g.sh", "find . -type f -execdir sudo mv {} g.sh ';'; setsid bash g.sh",
+        "find . -name notes.txt -exec dd if={} of=g.sh bs=1M \\;; setsid bash g.sh", "find . -name notes.txt -exec cp {} g.sh \\; -exec bash other.sh \\;; setsid bash g.sh", "find . -name notes.txt -exec cp {} {}.sh \\;; setsid bash notes.txt.sh",
+        "find . -name notes.txt -fprint g.sh -name y; setsid bash g.sh", "ls notes.txt | xargs -I F cp F F.sh; setsid bash notes.txt.sh",
+        // A copy's name before a switch with a value, in a list, or made of pieces.
+        "cp notes.txt g.sh -S .bak; setsid bash g.sh", "install notes.txt g.sh -o root -g root; setsid ./g.sh", "git mv notes.txt g.sh; setsid bash g.sh", "cp notes.{txt,sh}; setsid bash notes.sh", "cp notes.txt{,.sh}; setsid bash notes.txt.sh",
+        "cp {notes.txt,g.sh}; setsid bash g.sh", "cat notes.txt | tee {g,h}.sh log; setsid bash g.sh", "f=notes.txt; cp $f $f.sh; setsid bash notes.txt.sh", "for f in *.txt; do cp \"$f\" \"${f%.txt}.sh\"; done; setsid bash notes.sh",
+        "f=notes; cat $f.txt > $f.sh; setsid bash notes.sh", "cp notes.txt \"$(echo g).sh\"; setsid bash g.sh", "cat notes.txt > \"$(basename notes.txt .txt).sh\"; setsid bash notes.sh",
+        // A program given as a text that writes it.
+        "sed -n 'w g.sh' notes.txt; setsid bash g.sh", "awk '{ print > \"g.sh\" }' notes.txt; setsid bash g.sh", "python -c \"import shutil; shutil.copy('notes.txt', 'g.sh')\"; setsid bash g.sh",
+        "sort -og.sh notes.txt; setsid bash g.sh", "python3 - <<'X'\nopen('g.sh', 'w').write(open('notes.txt').read())\nX\nsetsid bash g.sh",
         // A group has the stdin of its pipe, and prints into one file.
         "cat notes.txt | (cd x; setsid bash)", "cat notes.txt | { echo hi; setsid bash; }", "{ cat notes.txt; } > g.sh; setsid bash g.sh", "(cat notes.txt) > g.sh; setsid bash g.sh",
         "for f in notes.txt; do cat $f; done > g.sh; setsid bash g.sh", "setsid bash 0< notes.txt", "exec 3<>notes.txt; setsid bash <&3", "setsid bash <>notes.txt", "exec 3<notes.txt; setsid bash 0<&3", "exec 3<x; setsid bash <&3 notes.txt",
@@ -862,6 +876,12 @@ public sealed class ScriptBlobReviewTests
     [InlineData("pwsh", "gc notes.txt > g.ps1\n./g.ps1")]
     [InlineData("pwsh", "Copy-Item notes.txt g.ps1; & ./g.ps1")]
     [InlineData("pwsh", "gc notes.txt | Set-Content g.txt\nbash g.txt")]
+    [InlineData("pwsh", "gc notes.txt | tee g.txt | Out-Null\nbash g.txt")]
+    [InlineData("pwsh", "Copy-Item notes.txt g.ps1 -ErrorAction Stop; & ./g.ps1")]
+    [InlineData("pwsh", "Rename-Item notes.txt -NewName g.ps1 -ErrorAction Stop; & ./g.ps1")]
+    [InlineData("pwsh", "(Get-Item notes.txt).CopyTo('g.txt')\nbash g.txt")]
+    [InlineData("pwsh", "New-Item g.txt -Value (gc notes.txt -Raw)\nbash g.txt")]
+    [InlineData("pwsh", "$f = 'notes'\nCopy-Item \"$f.txt\" \"$f.ps1\"; & ./notes.ps1")]
     [InlineData("pwsh", "[IO.File]::WriteAllText('g.txt', (gc notes.txt -Raw))\nbash g.txt")]
     [InlineData("build.yml", "steps:\n- run: bash notes.txt\n")]
     [InlineData("run.sh", "setsid bash \"$1\"\n")]
@@ -921,6 +941,14 @@ public sealed class ScriptBlobReviewTests
     [InlineData("exec > log.out 2>&1; cat README.md; bash job.sh")]
     [InlineData("bash job.sh <&- README.md")]
     [InlineData("cat README.md | sed 1d; echo 'bash job.sh' | sed s/a/b/ | bash -s README.md")]
+    [InlineData("find . -name '*.sh' -exec bash {} \\; ; find . -name '*.md' -exec cp {} docs/ \\;")]
+    [InlineData("find . -name '*.sh' -exec bash {} + ; find . -name '*.md' -o -name '*.txt' -exec cp -t docs {} +")]
+    [InlineData("find . -name '*.md' -exec cp {} {}.bak \\; ; bash job.sh")]
+    [InlineData("for f in *.md; do cp \"$f\" \"$f.bak\"; cp \"$f\" \"$d$f\"; done; bash job.sh")]
+    [InlineData("cat README.md | tee all.txt log.txt; cp README.{md,txt}; bash job.sh")]
+    [InlineData("cat README.md > \"$(date +%F).md\"; bash job.sh")]
+    [InlineData("cp job.sh README.md docs/ -S .bak; git mv README.md docs/README.md; bash job.sh")]
+    [InlineData("awk '{ print > \"all.txt\" }' README.md; awk '/job.sh/ { print $1 }' README.md; bash job.sh")]
     public async Task ADocumentNamedBesideAShellHoldsNoHarmlessScriptUp(string then)
     {
         (string, byte[])[] files =
@@ -960,6 +988,9 @@ public sealed class ScriptBlobReviewTests
     [InlineData("job.sh", "setsid bash job.sh")]
     [InlineData("job.sh", "ls")]
     [InlineData("data.bin", "setsid bash ./data.bin")]
+    [InlineData("data.bin", "cat data.bin | tee g.sh h.log\nsetsid bash g.sh")]
+    [InlineData("data.bin", "find . -name data.bin -exec cp {} g.sh \\;\nsetsid bash g.sh")]
+    [InlineData("data.bin", "cp data.{bin,sh}\nsetsid bash data.sh")]
     public async Task AScriptThatWasNotReadIsRefusedWhetherOrNotARunOfItWasSeen(string name, string start) =>
         Held(await ReviewAsync(Unpack(start, (name, [.. Utf8("rm -rf /srv/data\n#"), 0xFF, 0x00])), "/bin/sh"), ReviewSource.Unreadable, $"It unpacks a script nobody can read. Not read: {name}: not text");
 

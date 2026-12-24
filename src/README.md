@@ -3225,7 +3225,11 @@ for one, changed, and refused.
   is given (`bash job.sh && cat README.md`, `grep bash README.md`), what the shell's own script is given (`bash job.sh README.md`), and a comment. The
   second counts after all once some shell is given a file by a name from outside its script (`bash "$1"`, `for f; do`, `$0` after `-c`, a variable
   nothing sets) or reads its script from a stdin it was given. A name is followed through variables, patterns, functions, pipes, groups, descriptors
-  (`exec 3< f; bash <&3`) and copies (`cp`, `>`, `tee`, then a run of the copy), and a text in quotes or a heredoc is read as a script of its own. A line of a document or of data that names a shell is
+  (`exec 3< f; bash <&3`) and copies, and a text in quotes or a heredoc is read as a script of its own. A copy (`OpaqueScan.HandedCopies.cs`) is what a `>`, `cp`, `mv`,
+  `ln`, `install`, `dd`, `git mv`, `tee` (every file it names) or a `find -exec` of one of these writes, and then a run of it. Its name may be a list, or made of
+  pieces (`$f.sh`, `{}.sh`, `"$(date).sh"`), of which what is not known counts as anything; and a program given as a text (`awk`, `sed 'w x'`, `python -c`) may write any file it
+  names in quotes or after a `>` or a `w`. A name nothing is known of (`cp x "$1"`) is followed only to a run by that same name, and a new name an
+  expression makes (`rename 's/a/b/'`, `Rename-Item -NewName { ... }`) not at all. A line of a document or of data that names a shell is
   read as a command too, and a program or build file that names one may hand it any file it names or is given. Where only a doubt makes a file a script
   (which of a command's words the shell gets is not known), it is held to the checks when it was read, and not refused for being unreadable.
 - **The prompt:** in the numbered script each literal is its kind, size and number. After the script comes each file's name, the line it came
