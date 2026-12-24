@@ -229,6 +229,34 @@ public sealed class ScriptReviewViewTests
     }
 
     [Theory]
+    [InlineData(420f, true)]
+    [InlineData(1280f, true)]
+    [InlineData(420f, false)]
+    [InlineData(1280f, false)]
+    public void ACardWithALongBlobNamesItsSizeAndSaysThatOverruleRunsAllOfIt(float width, bool dark)
+    {
+        using var theme = Theme(dark);
+        using var renderer = new RgbaImageRenderer(1, 1);
+        // A card stored before the node cut the line: the whole of it in its detail.
+        var arranged = ArrangeCard(BlobCard(), width, renderer);
+        var texts = Texts(arranged);
+        var hovers = arranged.Select(a => a.Node.Tooltip).OfType<string>().ToArray();
+
+        var said = string.Join(' ', texts);
+        said.ShouldContain("‹base64, 25,984");
+        said.ShouldContain("Overrule and run runs all of it.");
+        said.ShouldContain("25,984 characters of this script are not shown");
+        var longest = Blob()[..60];
+        texts.Concat(hovers).ShouldAllBe(t => !t.Contains(longest, StringComparison.Ordinal) && t.Length < 500);
+        TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+        arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ShouldAllBe(a => a.Bounds.X + a.Bounds.Width <= width + 0.5f);
+        // The code line takes the box's width, so it ends in an ellipsis inside the card instead of running off its edge.
+        var code = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.Contains("./job.ps1", StringComparison.Ordinal) && t.Value.Contains("WriteAllBytes", StringComparison.Ordinal));
+        code.Bounds.Width.ShouldBeGreaterThan(width / 2);
+        Contrast.Ratio(Palette.Current.Body, Palette.Current.Ground).ShouldBeGreaterThanOrEqualTo(Contrast.AA);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void TheScriptsInkReadsAtFourPointFiveOnItsGroundAndOnTheRefusedTintAndTheTintIsSeen(bool dark)
@@ -249,13 +277,13 @@ public sealed class ScriptReviewViewTests
     [Fact]
     public void ALongScriptShowsTheWindowRoundTheRefusedLineAndCountsTheRest()
     {
-        ScriptCodeView.WindowOf(10, 3).ShouldBe((1, 10));
-        var (first, last) = ScriptCodeView.WindowOf(500, 300);
-        (last - first + 1).ShouldBe(ScriptCodeView.Window);
+        ScriptText.WindowOf(10, 3).ShouldBe((1, 10));
+        var (first, last) = ScriptText.WindowOf(500, 300);
+        (last - first + 1).ShouldBe(ScriptText.Window);
         first.ShouldBeLessThanOrEqualTo(300);
         last.ShouldBeGreaterThanOrEqualTo(300);
-        ScriptCodeView.WindowOf(500, 499).Last.ShouldBe(500);
-        ScriptCodeView.WindowOf(500, null).First.ShouldBe(1);
+        ScriptText.WindowOf(500, 499).Last.ShouldBe(500);
+        ScriptText.WindowOf(500, null).First.ShouldBe(1);
 
         using var renderer = new RgbaImageRenderer(1, 1);
         var script = string.Join('\n', Enumerable.Range(1, 500).Select(n => n == 300 ? "rm -rf $HOME/*" : $"echo step {n}"));

@@ -1717,10 +1717,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                     var found = new List<string>();
                     if (script.Line is { } refusedLine)
                     {
-                        found.Add($"Refused line {refusedLine}: {script.LineText}");
+                        // Cut here too, so a card stored before the node cut it (the whole line in its detail) reads the same (#2127).
+                        found.Add($"Refused line {refusedLine}: {ScriptText.CutLine(script.LineText)}");
                     }
-                    if (script.Reason is { Length: > 0 } why)
+                    if (script.Reason is { Length: > 0 } reason)
                     {
+                        var why = ScriptText.Collapse(reason);
                         found.Add(script.Line is null ? $"Not reviewed: {why}" : $"Reason: {why}");
                     }
                     found.Add($"Handed over by: {script.HandedBy}");

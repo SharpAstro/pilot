@@ -13,9 +13,6 @@ internal static class ScriptCodeView
     /// <summary>The gutter's marker on the refused line.</summary>
     public const string Marker = "▶";
 
-    /// <summary>The most lines drawn at once: a longer script shows the window round the refused line, with a count of the rest.</summary>
-    public const int Window = 40;
-
     private const float RowHeight = 16f;
     private const float MarkerWidth = 16f;
     private const float NumberWidth = 34f;
@@ -33,40 +30,39 @@ internal static class ScriptCodeView
     /// <summary>The marker's and the line numbers' ink on <paramref name="bg"/>.</summary>
     public static RGBAColor32 Quiet(Palette p, RGBAColor32 bg) => Contrast.Readable(p.Dim, bg, p.Bright);
 
-    /// <summary>The first and last 1-based line of the window drawn for a script of <paramref name="count"/> lines whose line <paramref name="refused"/> is marked.</summary>
-    public static (int First, int Last) WindowOf(int count, int? refused)
-    {
-        if (count <= Window)
-        {
-            return (1, count);
-        }
-        var first = Math.Clamp((refused ?? 1) - Window / 4, 1, count - Window + 1);
-        return (first, first + Window - 1);
-    }
-
-    /// <summary>The script as rows: a header naming the shell and folder, the lines in the window, and a count of what is left out.</summary>
+    /// <summary>
+    /// The script as rows: a header naming the shell and folder, the lines in the window round the refused one, and a count of what is left out. A long
+    /// encoded run stands as its kind and size (#2127); whenever anything is not drawn the header says how much, so nobody overrules without knowing.
+    /// </summary>
     public static Layout.Node Of(ScriptCardDetail detail, Palette p)
     {
-        var lines = detail.Script.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
-        var (first, last) = WindowOf(lines.Length, detail.Line);
+        var shown = ScriptText.Show(detail.Script, detail.Line);
         var ground = Ground(p);
-        var rows = new List<Layout.Node>
+        var head = new List<Layout.Node>
         {
             Layout.Builder.Text($"script · {detail.Shell} · {detail.Folder}", 11f, p.Dim).Selectable().WithTooltip($"{detail.Shell} in {detail.Folder}, handed over by {detail.HandedBy}").RowH(20f),
         };
-        if (first > 1)
+        if (shown.HiddenCharacters > 0)
         {
-            rows.Add(Layout.Builder.Text($"… {first - 1} earlier {(first == 2 ? "line" : "lines")}", Size, Quiet(p, ground)).RowH(RowHeight));
+            var hidden = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"{shown.HiddenCharacters:N0} characters of this script are not shown here. Overrule and run runs all of it.");
+            head.Add(WrappedProse.Lines([hidden], 11f, p.Body).HAuto());
         }
-        for (var n = first; n <= last; n++)
+        var rows = new List<Layout.Node>();
+        if (shown.LinesBefore > 0)
         {
-            rows.Add(Row(n, lines[n - 1], n == detail.Line, p));
+            rows.Add(Layout.Builder.Text($"… {shown.LinesBefore} earlier {(shown.LinesBefore == 1 ? "line" : "lines")}", Size, Quiet(p, ground)).RowH(RowHeight));
         }
-        if (last < lines.Length)
+        foreach (var row in shown.Rows)
         {
-            rows.Add(Layout.Builder.Text($"… {lines.Length - last} more {(lines.Length - last == 1 ? "line" : "lines")}", Size, Quiet(p, ground)).RowH(RowHeight));
+            rows.Add(Row(row.First, row.Text, detail.Line >= row.First && detail.Line <= row.Last, p));
         }
-        return Layout.Builder.VStack([.. rows.Take(1), Layout.Builder.VStack([.. rows.Skip(1)]).Bg(ground).Pad(6f, 4f).HAuto()]).HAuto();
+        if (shown.LinesAfter > 0)
+        {
+            rows.Add(Layout.Builder.Text($"… {shown.LinesAfter} more {(shown.LinesAfter == 1 ? "line" : "lines")}", Size, Quiet(p, ground)).RowH(RowHeight));
+        }
+        // The box takes the card's width, so the ground is behind the code and a long line ends in its ellipsis inside it.
+        return Layout.Builder.VStack([.. head, Layout.Builder.VStack([.. rows]).Bg(ground).Pad(6f, 4f).WStar().HAuto()]).WStar().HAuto();
     }
 
     private static Layout.Node Row(int number, string text, bool refused, Palette p)
