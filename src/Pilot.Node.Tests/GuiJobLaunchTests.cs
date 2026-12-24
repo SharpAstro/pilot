@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
@@ -37,7 +38,7 @@ public sealed class GuiJobLaunchTests : JobTestsBase
         return id;
     }
 
-    private (JobRunner Jobs, Clock Clock, Dictionary<string, TimeSpan> Cpu, Func<string, Task> Gone) Lane()
+    private (JobRunner Jobs, Clock Clock, ConcurrentDictionary<string, TimeSpan> Cpu, Func<string, Task> Gone) Lane()
     {
         var lane = Idle();
         lane.Jobs.MaxRunning = 4;

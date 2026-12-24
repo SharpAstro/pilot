@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
@@ -20,7 +21,7 @@ public sealed class JobIdleDismissalTests : JobTestsBase
     }
 
     // The first job idle past its window with a second behind it: one open card.
-    private CardRow RaiseFirstCard(JobRunner jobs, Clock clock, Dictionary<string, TimeSpan> cpu, string first)
+    private CardRow RaiseFirstCard(JobRunner jobs, Clock clock, ConcurrentDictionary<string, TimeSpan> cpu, string first)
     {
         cpu[first] = TimeSpan.FromSeconds(1);
         jobs.Dispatch(JobRunner.LookAgain.Instance);
