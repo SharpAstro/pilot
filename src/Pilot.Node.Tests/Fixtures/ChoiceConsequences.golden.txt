@@ -184,7 +184,7 @@ human-verification-refused [Handled]
 idea-conflict [ForYou]
   (no choice names a verb in its raising call)
 
-idea-pictures [ForYou]
+idea-pictures [ForYou|Handled]
   edit-idea: Sends the missing pictures to the idea's issue; its words stay as they are. You see the card close once they are there.
 
 idea-repo [ForYou]

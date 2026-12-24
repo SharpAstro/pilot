@@ -361,8 +361,10 @@ public sealed class IdeaImageTests : IDisposable
         var pressed = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct);
 
         pressed.Success.ShouldBeTrue(pressed.Error);
-        pressed.Response.ShouldNotBeNull().Made.ShouldNotBeNull().ShouldContain("no picture is sent");
-        node.State.Cards(openOnly: true).ShouldNotContain(c => c.Kind == CardKinds.IdeaPictures);
+        node.State.Cards(openOnly: true).ShouldNotContain(c => c.Id == card.Id);
+        var said = node.State.Cards().Single(c => c.Kind == CardKinds.IdeaPictures && c.Bin == CardBin.Handled);
+        said.Title.ShouldEndWith("no picture was sent");
+        said.Choices.ShouldBeEmpty();
         node.GitHub.AttachCalls.ShouldHaveSingleItem();
     }
 
@@ -421,6 +423,30 @@ public sealed class IdeaImageTests : IDisposable
         (await Note($"A look\n\n![one]({IdeaImages.Scheme}{id}.png)")).Ok.ShouldBeTrue();
 
         BodyNow().ShouldBe("theirs");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task AFailedUploadAgainKeepsAnEditMadeWhileItRanInATextThatStillNamesAFile(int uploadedFirst)
+    {
+        var one = _attachments.AddIdeaImage(Png, "png");
+        var two = _attachments.AddIdeaImage(Png, "png");
+        // Neither picture went up, and the save that puts the markers back failed too: GitHub holds the file names.
+        var issue = _github.AddIssue(Repo, "A look", IdeaIds.Milestone, body: $"![one](./{one}.png)\n![two](./{two}.png)");
+        _github.AttachRoom = uploadedFirst;
+        if (uploadedFirst == 0)
+        {
+            // gh writes nothing when nothing went up, so what somebody saves meanwhile is what GitHub holds.
+            _github.WhileAttaching = () => _github.ChangeElsewhere(Repo, issue.Number, i => i with { Body = i.Body + "\ntheirs" });
+        }
+
+        (await _commander.RunAsync(new CommandRequest { Verb = Verbs.EditIdea, Target = IdeaIds.Target(IdeaIds.DefaultRepo, issue.Number), Args = [Verbs.UploadPicturesArg], Who = "tests" }, Ct)).Ok.ShouldBeTrue();
+
+        BodyNow().ShouldBe(uploadedFirst == 0
+            ? $"![one]({IdeaImages.Scheme}{one}.png)\n![two]({IdeaImages.Scheme}{two}.png)\ntheirs"
+            : $"![one]({_github.Attached.ShouldHaveSingleItem().Url})\n![two]({IdeaImages.Scheme}{two}.png)");
+        _state.Cards(openOnly: true).ShouldHaveSingleItem().Kind.ShouldBe(CardKinds.IdeaPictures);
     }
 
     [Fact]

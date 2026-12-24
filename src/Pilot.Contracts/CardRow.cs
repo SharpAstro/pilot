@@ -331,7 +331,7 @@ public static class CardKinds
 
     /// <summary>
     /// An idea is saved, but GitHub did not get every picture of it: its subject is the idea's target, and its choice saves the idea again, which uploads
-    /// the ones that are missing.
+    /// the ones that are missing. As a Handled line: that choice was pressed on what is no longer an open idea, so nothing was sent.
     /// </summary>
     public const string IdeaPictures = "idea-pictures";
 

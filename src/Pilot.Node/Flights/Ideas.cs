@@ -180,8 +180,8 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
             why = posted.Failure;
             now = await github.IssueNowAsync(path, number, cancellationToken);
             // gh leaves a picture it could not upload as the name of a local file: its marker goes back, so the next save sends that one again.
-            // Only where such a name stands: with none, gh wrote nothing, and whatever differs is somebody's edit made while the upload ran.
-            if (why is not null && now is not null && posted.LeftFileNames(now.Body) && PicturePost.Linked(body, posted.Links) is var kept && kept != now.Body
+            // Always from the text GitHub holds now, never from the one sent: a failed upload may have written nothing, and somebody may have edited meanwhile.
+            if (why is not null && now is not null && IdeaImages.MarkLeftNames(now.Body) is var kept && kept != now.Body
                 && await github.EditIssueAsync(path, number, now.Title, kept, now.UpdatedAt, cancellationToken))
             {
                 now = await github.IssueNowAsync(path, number, cancellationToken);
@@ -224,7 +224,10 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
         {
             ClosePictureCards(name, number, "no longer an open idea");
             // Ok, not a refusal: a press closed the card before this ran, and a refusal would open it again, to be refused at every press.
-            return state.Complete(command, null, made: $"{IdeaIds.Id(number)} of {name} is no longer an open idea, so no picture is sent");
+            // No client shows what an answered card's command says, so a Handled line does.
+            const string why = "It is no longer an open idea, so Upload again sent no picture.";
+            state.RaiseCard(CardBin.Handled, CardKinds.IdeaPictures, IdeaIds.Target(name, number), $"{name} {IdeaIds.Id(number)}: no picture was sent", why, link: now is { Url.Length: > 0 } ? now.Url : null, summary: why);
+            return state.Complete(command, null, made: IdeaIds.Id(number));
         }
         var body = IdeaImages.MarkLeftNames(now.Body);
         // Without its copy a picture is skipped with no failure, and the card would close with the picture still missing.
