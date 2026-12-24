@@ -172,6 +172,12 @@ internal sealed class PairingAsk(string endpoint, string name, HeldGrants held, 
         {
             var info = await paired.GetNodeAsync(limit.Token);
             var called = HeldGrants.NameOf(info) ?? name;
+            // The yes here was to the name that was said in the clear, which anybody on the way could change.
+            if (!string.Equals(called, name, StringComparison.OrdinalIgnoreCase) && held.IsAnothers(called, peer))
+            {
+                return Not($"both allowed it, but {name} says over the encrypted connection that it is called {called}, and another machine is paired here under that name; what was held before is kept. "
+                    + "Give one of the two another name (pilot settings set machine), and pair again");
+            }
             var ticket = await paired.CompletePairingAsync(id, formerToken: null, limit.Token);
             if (ticket.Response?.Outcome != "accepted")
             {

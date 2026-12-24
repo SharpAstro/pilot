@@ -797,7 +797,7 @@ public sealed partial class Watchtower(
         {
             return $"standing job {due.JobId} is due";
         }
-        return state.Cards(openOnly: true).FirstOrDefault(c => c.Bin == CardBin.Ring && c.Subject != Verbs.WatchtowerTarget) is { } ring
+        return state.Cards(openOnly: true).FirstOrDefault(c => c.Bin == CardBin.Ring && c.Subject != Verbs.WatchtowerTarget && !c.ThisMachineOnly) is { } ring
             ? $"{ring.Id} rings"
             : null;
     }
@@ -1231,8 +1231,8 @@ public sealed partial class Watchtower(
         var attemptedAt = time.GetUtcNow();
         string fingerprint;
         HashSet<string> alreadyTold;
-        // The open cards as the brief lists them, and those it marks for the phone: claimed until the start is over, as a say's are.
-        var open = state.Cards(openOnly: true);
+        // The open cards as the brief lists them (none that is for this machine only, see Tellable), and those it marks for the phone: claimed until the start is over, as a say's are.
+        CardRow[] open = [.. state.Cards(openOnly: true).Where(c => !c.ThisMachineOnly)];
         HashSet<string> marked = [];
         // What was counted of unsent pushes was the watchtower's before this one.
         _unsent.Clear();
@@ -1638,9 +1638,10 @@ public sealed partial class Watchtower(
         }
     }
 
-    // Not a Handled line, not about itself, not its own ask nor its unsent push.
+    // Not a Handled line, not about itself, not its own ask nor its unsent push. Nor a card that is shown on this machine only: that one asks what only the person at its screen can see, and other machines
+    // show the watchtower's chat.
     private static bool Tellable(CardRow card) =>
-        card.Bin != CardBin.Handled && card.Kind is not (AskKind or PushUnsentKind) && card.Subject != Verbs.WatchtowerTarget;
+        card.Bin != CardBin.Handled && card.Kind is not (AskKind or PushUnsentKind) && card.Subject != Verbs.WatchtowerTarget && !card.ThisMachineOnly;
 
     /// <summary>
     /// Whether the watchtower is to be told now to push <paramref name="card"/> to the person's phone (#1861): the phone table says so of the card

@@ -81,13 +81,13 @@ public sealed partial class NodeLan
     // Whether the machine with that key may command this node, and is commanded from here.
     private bool IsBothWays(LanPeerKey peer) => _grants.TryFind(peer, out _) && HeldFor(peer, new HeldGrants(_heldFile).Entries) is not null;
 
-    /// <summary>The other machines of the fleet, by name; none when that cannot be read.</summary>
-    private string[] FleetNames()
+    /// <summary>The other machines of the fleet, by name, but for those called <paramref name="but"/> and the one with the key <paramref name="key"/>; none when that cannot be read.</summary>
+    private string[] FleetNames(string? but = null, string? key = null)
     {
         try
         {
             var own = OwnKey();
-            return [.. _fleet.In.Where(m => m.Key != own).Select(m => m.Name).Order(StringComparer.OrdinalIgnoreCase)];
+            return [.. _fleet.In.Where(m => m.Key != own && m.Key != key && !Same(m.Name, but)).Select(m => m.Name).Order(StringComparer.OrdinalIgnoreCase)];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -288,6 +288,9 @@ public sealed partial class NodeLan
             }
             _fleet.Keep(before with { At = After(before.At), By = options.Machine, Out = true });
             logger?.LogInformation("fleet: the {Name} that was paired before is out of it, as another machine has its name now", name);
+            state.RaiseCard(CardBin.Handled, CardKinds.FleetChanged, Verbs.NodeTarget, $"The {name} that was paired before is out of the fleet",
+                $"The {name} that is paired now has another key, and a name can be one machine's only. The one before may no longer run commands on the machines of the fleet, nor they on it. "
+                + $"If they are two machines, give one of them another name (pilot settings set machine), and pair the one before again ({PairItWays}).");
         }
         // A pairing from before there was a fleet came in when it was made, so that whoever took that machine out since is right.
         var known = _fleet.Of(key);

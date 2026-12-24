@@ -108,12 +108,23 @@ public sealed partial class NodeState
     }
 
     /// <summary>
-    /// What a client on another machine is sent in the place of a change of a card that is shown on this one only (<see cref="CardRow.ThisMachineOnly"/>): that the card is
-    /// gone, under the same number, so that its numbers run on without a gap. Null for every other change, which all clients are sent as it is.
+    /// What a client on another machine is sent in the place of a change that is about a card shown on this one only (<see cref="CardRow.ThisMachineOnly"/>): that the card is gone, or that none is
+    /// for what was decided on it and what came of a command on it, under the same number, so that its numbers run on without a gap. Null for every other change, which all clients are sent as it is.
     /// </summary>
-    private static byte[]? ForElsewhere(NodeEvent delta) =>
-        (delta is CardAddedEvent added ? added.Card : (delta as CardChangedEvent)?.Card) is { ThisMachineOnly: true } card
-            ? Serialize(new CardsRemovedEvent { Seq = delta.Seq, At = delta.At, Ids = [card.Id] }) : null;
+    private byte[]? ForElsewhere(NodeEvent delta)
+    {
+        string[]? gone = delta switch
+        {
+            CardAddedEvent { Card: { ThisMachineOnly: true } added } => [added.Id],
+            CardChangedEvent { Card: { ThisMachineOnly: true } changed } => [changed.Id],
+            DecisionEvent { Decision.ThisMachineOnly: true } => [],
+            // A refusal names what the card offers.
+            CommandResultEvent { Result.Target: var target } when target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal)
+                && FindCard(target[Verbs.CardTargetPrefix.Length..]) is { ThisMachineOnly: true } => [],
+            _ => null,
+        };
+        return gone is null ? null : Serialize(new CardsRemovedEvent { Seq = delta.Seq, At = delta.At, Ids = gone });
+    }
 
     private static bool IsShown(CardRow card, bool elsewhere) => !elsewhere || !card.ThisMachineOnly;
 

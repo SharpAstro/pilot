@@ -419,7 +419,11 @@ public sealed class OneFleetTests : IDisposable
         var card = await PairAsync(anew, se1);
         await SettleAsync();
 
-        card.Detail.ShouldNotBeNull().ShouldContain("It takes the place of the LE1 that is paired here now, which is taken out of the fleet");
+        card.Detail.ShouldNotBeNull().ShouldContain(Replaces);
+        // The one that goes is not among those that stay.
+        card.Detail.ShouldContain("Allowing makes LE1, this machine, DE1 and every machine that LE1 is in a fleet with one fleet");
+        se1.Told[^1].ShouldBe("The LE1 that was paired before is out of the fleet");
+        de1.Told[^2..].ShouldBe(["LE1 was taken out of the fleet on SE1", "LE1 joined the fleet, paired on SE1"]);
         foreach (var machine in new[] { de1, se1 })
         {
             (await TiesAsync(machine)).ShouldBe((machine == de1 ? $"LE1@{anew.Ip} SE1" : $"DE1 LE1@{anew.Ip}", machine == de1 ? $"LE1@{anew.Ip} SE1" : $"DE1 LE1@{anew.Ip}"));
@@ -428,6 +432,44 @@ public sealed class OneFleetTests : IDisposable
         before.Away = false;
         await SettleAsync();
         (await TiesAsync(before)).ShouldBe(("", ""));
+    }
+
+    private const string Replaces = "LE1 is paired here already, with another key: it was set up anew, or this is a second machine of that name. Either way the one before is taken out of the fleet. "
+        + "If they are two machines, say no, and give one of them another name first (pilot settings set machine).";
+
+    /// <summary>What a machine's person is asked when the pairing with <paramref name="with"/> is started there, as <c>pilot connect</c> has its node ask it.</summary>
+    private static async Task<string> AskedHereAsync(Machine on, Machine with)
+    {
+        var key = (await with.KeyAsync()).Public;
+        var ticket = on.Lan.AskCode(new CodeQuestion { Name = with.Name, Code = "123456", Key = key.ToString(), TakesPlace = on.Held.IsAnothers(with.Name, key) }).Response.ShouldNotBeNull();
+        var asked = on.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairCode).Detail.ShouldNotBeNull();
+        on.Lan.WithdrawCode(ticket.Id);
+        return asked;
+    }
+
+    [Fact]
+    public async Task PairedFromHereASecondMachineOfAMembersNameTakesItsPlaceAndThePersonHereIsToldBeforeAndAfter()
+    {
+        var (de1, se1, first) = (Start("DE1"), Start("SE1"), Start("LE1"));
+        await PairAsync(de1, se1);
+        await PairAsync(first, se1);
+        await SettleAsync();
+        const string One = "that makes LE1, this machine, SE1 and every machine that LE1 is in a fleet with one fleet";
+        (await AskedHereAsync(de1, first)).ShouldSatisfyAllConditions(a => a.ShouldContain(One), a => a.ShouldNotContain("with another key", customMessage: "it is the one that is paired already"));
+
+        var second = Start("LE1");
+        (await AskedHereAsync(de1, second)).ShouldSatisfyAllConditions(a => a.ShouldContain(One), a => a.ShouldEndWith(Replaces));
+        var there = await PairAsync(de1, second);
+        await SettleAsync();
+
+        there.Detail.ShouldNotBeNull().ShouldNotContain("with another key", customMessage: "nobody has the name DE1 there");
+        de1.Told[^1].ShouldBe("The LE1 that was paired before is out of the fleet");
+        se1.Told[^2..].ShouldBe(["LE1 was taken out of the fleet on DE1", "LE1 joined the fleet, paired on DE1"]);
+        (await TiesAsync(de1)).ShouldBe(($"LE1@{second.Ip} SE1", $"LE1@{second.Ip} SE1"));
+        (await TiesAsync(se1)).ShouldBe(($"DE1 LE1@{second.Ip}", $"DE1 LE1@{second.Ip}"));
+        (await TiesAsync(second)).ShouldBe(("DE1 SE1", "DE1 SE1"));
+        (await TiesAsync(first)).ShouldBe(("", ""));
+        first.Told[^1].ShouldStartWith("This machine was taken out of the fleet on ");
     }
 
     [Fact]

@@ -2554,7 +2554,8 @@ is older than this.
 - **Only the person at a machine says yes there.** An assistant cannot, nor the watchtower at the person's word
   (`NodeLan.CodesAreThePersons`): neither has looked at both screens. A no is taken from either.
 - **Each card shows on its own machine only** (`CardRow.ThisMachineOnly`). A window lists the cards of every node it is paired with, and would show
-  the two of one pairing side by side. So no other machine is sent such a card, or may answer it, whatever else it may command there.
+  the two of one pairing side by side. So no other machine is sent such a card, nor what was answered on it, and none may answer it, whatever
+  else it may command there. The digest and the watchtower's chat, which they show, are without it too.
 - **A paired node is never talked to in the clear.** When what answers at its address does not prove that it is that node (it
   was set up anew, an older pilot was put on it, or another machine has its address), nothing is sent to it. The command says so and
   how to pair again, and the Fleet row offers **Pair again**. That holds for a node given by name (`--node SE1`) and found at a new
@@ -2604,8 +2605,9 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
   pairs it again, with any of them. To take *this* machine out, do it on another one.
 - **Pairings from before there was a fleet count:** two machines that were paired in both directions are one once both have this version.
   A machine that is paired one way, or reached over SSH, is in no fleet: it is told nothing, and what it says is not read.
-- **A machine that was set up anew has a new key,** so it is paired again; under the same name it takes the place of the one before, as the card
-  says. One that was given another name (`pilot settings set machine`) is paired again as well. When another node already has the name of a machine that joins, the line
+- **A machine that was set up anew has a new key,** so it is paired again; under the same name it takes the place of the one before, which is taken
+  out of the fleet. It may also be a second machine of that name, so whoever pairs the two is told this before the yes, on the card of either and at
+  the terminal. Then the answer is no, and one of the two is given another name first. One that was given another name (`pilot settings set machine`) is paired again as well. When another node already has the name of a machine that joins, the line
   about it says that it cannot be commanded from there until one of the two is renamed.
 
 Who is in the fleet, and who was taken out, each node keeps in `<data>/fleet.json` (`FleetBook`). Of two words on one machine the later

@@ -119,6 +119,13 @@ public sealed record CodeQuestion
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Key { get; init; }
+
+    /// <summary>
+    /// Whether another machine is paired here under <see cref="Name"/> already. One is found by its name, so the one that is paired now takes that one's place, and the card says so.
+    /// Written only when it is so.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TakesPlace { get; init; }
 }
 
 /// <summary>Where an ask stands (<c>GET /api/v1/grants/&lt;id&gt;</c>); the token comes back once, on the first read after the yes.</summary>

@@ -224,7 +224,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         // sorts it as the person's and carries that on the command (PersonsWord, never from the wire), so the choice the answer
         // runs passes the checks keyed on the watchtower's name too. Without that word the watchtower is fenced as ever.
         // PIL1913: the same word marks a failed leg done anyway (finish accepted on a leg that exists), which has no card choice.
-        var wordRecord = default((string Subject, string Title, string Words)?);
+        var wordRecord = default((string Subject, string Title, string Words, bool ThisMachineOnly)?);
         if (command.PersonsWord is null && command.Who == watchtower.Name)
         {
             if (command.Verb is Verbs.Answer or Verbs.Dismiss
@@ -233,7 +233,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 && watchtower.PersonsWord(command) is { } words)
             {
                 command = command with { PersonsWord = words };
-                wordRecord = (Verbs.CardTarget(named.Id), $"{command.Who} answered {named.Id} ({ChosenOf(command, named)}) at the person's word in the chat", words);
+                wordRecord = (Verbs.CardTarget(named.Id), $"{command.Who} answered {named.Id} ({ChosenOf(command, named)}) at the person's word in the chat", words, named.ThisMachineOnly);
             }
             else if (command.Verb == Verbs.FinishLeg && command.Args is [{ } outcome, ..]
                 && string.Equals(outcome, "accepted", StringComparison.OrdinalIgnoreCase)
@@ -243,7 +243,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 && watchtower.PersonsWord(command) is { } finishWords)
             {
                 command = command with { PersonsWord = finishWords };
-                wordRecord = (command.Target, $"{command.Who} marked {legFlight}/{legName} done anyway at the person's word in the chat", finishWords);
+                wordRecord = (command.Target, $"{command.Who} marked {legFlight}/{legName} done anyway at the person's word in the chat", finishWords, false);
             }
         }
         var standing = command.PersonsWord is not null ? Standing.Person : Standing.Of(command, state, watchtower.Name, watchtower.ActingForPerson);
@@ -351,9 +351,9 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             state.RecordDecision(command.Target, kind, DecisionSources.QuestionOf(command), [], DecisionSources.ChoiceOf(command),
                 command.Who, ByKindOf(command, standing), DecisionSources.ReasonOf(command));
         }
-        if (wordRecord is var (subject, title, said) && result.Ok)
+        if (wordRecord is var (subject, title, said, thisMachineOnly) && result.Ok)
         {
-            state.RaiseCard(CardBin.Handled, CardKinds.PersonsWord, subject, title, said);
+            state.RaiseCard(CardBin.Handled, CardKinds.PersonsWord, subject, title, said, thisMachineOnly: thisMachineOnly);
         }
         if (assistantsYourOnly && result.Ok)
         {
@@ -1362,7 +1362,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 : $"answered card {card.Id}";
         state.RecordDecision(card.Subject, kind, card.Title, [.. card.Choices.Select(c => c.Label)],
             words.Trim().Length > 0 && kind != DecisionKinds.Dismiss ? $"{choice}: {words.Trim()}" : choice,
-            command.Who, ByKindOf(command), reason);
+            command.Who, ByKindOf(command), reason, card.ThisMachineOnly);
     }
 
     // Who an asking session is told answered its ask: the person when the watchtower acted at their word in its chat.

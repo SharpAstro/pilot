@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
 
@@ -18,7 +20,7 @@ public sealed class CardsOfThisMachineTests
     {
         public NodeMirror Mirror { get; } = new();
 
-        public List<string> Messages { get; } = [];
+        public ConcurrentQueue<string> Messages { get; } = new();
 
         public int Capacity => 1000;
 
@@ -28,7 +30,7 @@ public sealed class CardsOfThisMachineTests
 
         public bool TryWrite(byte[] message)
         {
-            Messages.Add(System.Text.Encoding.UTF8.GetString(message));
+            Messages.Enqueue(System.Text.Encoding.UTF8.GetString(message));
             Mirror.Apply(JsonSerializer.Deserialize(message, PilotJsonContext.Default.NodeEvent).ShouldNotBeNull());
             return true;
         }
@@ -126,6 +128,51 @@ public sealed class CardsOfThisMachineTests
         there.Shown.ShouldBe(["For everybody second"]);
         there.Mirror.Seq.ShouldBe(state.Seq);
         Attach(state, elsewhere: false, since: from).Shown.ShouldBe(["For everybody second", "Ours"]);
+    }
+
+    [Fact]
+    public async Task NorWhatWasDecidedOnItNorWhatCameOfACommandOnIt()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        using var se2 = new PairedTestMachine();
+        var (here, there) = (Attach(node.State, elsewhere: false), Attach(node.State, elsewhere: true));
+        await se2.AskAsync(node, "me@se2");
+        var card = node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
+
+        // One it does not offer is refused, with all that it does; and a no is a decision.
+        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = ["perhaps"], Who = "gui" }, Ct))
+            .Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain(card.Choices[0].Label);
+        (await PairedTestMachine.AnswerAsync(node, CardKinds.PairAsked, 1)).Response.ShouldNotBeNull().Error.ShouldBeNull();
+
+        var decided = node.State.Decisions().ShouldHaveSingleItem();
+        (decided.Question, decided.Choice, decided.ThisMachineOnly).ShouldBe((card.Title, "Refuse me@se2", true));
+        here.Messages.ShouldContain(m => m.Contains("\"kind\":\"decision\"") && m.Contains(card.Title));
+        there.Messages.ShouldAllBe(m => !m.Contains("me@se2"));
+        // Of a card for everybody they are told both.
+        var all = Raise(node.State, "For everybody", thisMachineOnly: false);
+        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Dismiss, Target = Verbs.CardTarget(all.Id), Who = "gui" }, Ct)).Success.ShouldBeTrue();
+        there.Messages.ShouldContain(m => m.Contains("\"kind\":\"decision\"") && m.Contains("For everybody"));
+        there.Messages.ShouldContain(m => m.Contains("\"kind\":\"commandResult\"") && m.Contains(all.Id));
+    }
+
+    [Fact]
+    public void NorIsItInTheDigestWhichEveryMachineShows()
+    {
+        var clock = new InPlaySnapshotTests.Clock(InPlaySnapshotTests.Now);
+        var state = new NodeState(new InMemoryJournal(), clock);
+        Raise(state, "Ours", thisMachineOnly: true);
+        Raise(state, "For everybody", thisMachineOnly: false);
+        state.RaiseCard(CardBin.Handled, "test", "about ours", "Ours was refused", thisMachineOnly: true);
+        state.RecordDecision(Verbs.NodeTarget, DecisionKinds.Card, "Ours", ["Refuse ours"], "Refuse ours", "se1-watchtower", DecisionByKinds.Watchtower, "at the person's word", thisMachineOnly: true);
+        var digest = new Digest(state, clock) { Autopilot = () => true };
+
+        var (title, detail) = digest.Compose(InPlaySnapshotTests.Now.AddHours(-1), InPlaySnapshotTests.Now.AddHours(1));
+
+        title.ShouldContain("1 card open");
+        detail.ShouldContain("open: For everybody");
+        detail.ShouldContain("Handled: nothing.");
+        detail.ShouldNotContain("ours", Case.Insensitive);
+        Digest.NewsItems(state, digest.Raise(InPlaySnapshotTests.Now.AddHours(1))).ShouldAllBe(item => !item.Contains("Ours"));
     }
 
     [Fact]

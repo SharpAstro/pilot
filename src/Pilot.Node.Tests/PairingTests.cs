@@ -337,12 +337,56 @@ public sealed partial class PairingTests : IAsyncLifetime
 
         _time.Advance(TimeSpan.FromSeconds(1));
         var again = await ConnectAsync();
+        Card(De1, CardKinds.PairCode).Detail.ShouldNotBeNull().ShouldNotContain("with another key");
         await PairedTestMachine.AllowAsync(Se1);
         await PairedTestMachine.AllowAsync(De1, CardKinds.PairCode);
         (await EndAsync(again)).ShouldBe(0, again.Said);
         var after = NodeTargets.Held().Entries.ShouldHaveSingleItem();
         after.Token.ShouldNotBe(before.Token, "a window that was refused sees that it was paired again");
         (await GrantsThereAsync()).ShouldHaveSingleItem("the same machine has one grant, however often it is paired");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhoPairsASecondMachineOfANameThatIsPairedHereIsToldWhoseThatNameIsBeforeTheyAnswer(bool atTerminal)
+    {
+        var first = PairedTestMachine.PairingWithSomebody();
+        NodeTargets.Held().SavePaired("SE1", "192.168.1.20:47731", first);
+        var person = atTerminal ? new Person() : null;
+
+        var connecting = await ConnectAsync(person);
+
+        (atTerminal ? connecting.Error.ToString() : Card(De1, CardKinds.PairCode).Detail.ShouldNotBeNull()).ShouldContain("SE1 is paired here already, with another key: it was set up anew, "
+            + "or this is a second machine of that name. Either way this machine no longer commands the one before. If they are two machines, say no");
+        if (person is not null)
+        {
+            person.Says("n");
+        }
+        else
+        {
+            (await PairedTestMachine.AnswerAsync(De1, CardKinds.PairCode, 1)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
+        }
+        (await EndAsync(connecting)).ShouldBe(1);
+        NodeTargets.Held().Entries.ShouldHaveSingleItem().Token.ShouldBe(first);
+    }
+
+    /// <summary>What a node is called is read in the clear before the two are paired, where anybody on the way can change it. A person who was asked about SE9 has not said that SE1 may go.</summary>
+    [Fact]
+    public async Task AMachineThatIsCalledOtherwiseOnceEncryptedDoesNotTakeAnothersPlace()
+    {
+        var first = PairedTestMachine.PairingWithSomebody();
+        NodeTargets.Held().SavePaired("SE1", "192.168.1.20:47731", first);
+        var asking = new PairingAsk(There, "SE9", NodeTargets.Held(), _time, (_, _, _) => Task.FromResult<string?>(null)).RunAsync("de1-person", _ => Task.CompletedTask, Ct);
+        await Task.WhenAny(asking, _time.WhenWaiting(1));
+        await PairedTestMachine.AllowAsync(Se1);
+        _time.Advance(LanAsk.DefaultInterval);
+
+        var result = await asking.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+
+        result.Paired.ShouldBeFalse(result.Said);
+        result.Said.ShouldContain("SE9 says over the encrypted connection that it is called SE1, and another machine is paired here under that name; what was held before is kept");
+        NodeTargets.Held().Entries.ShouldHaveSingleItem().Token.ShouldBe(first);
     }
 
     [Fact]

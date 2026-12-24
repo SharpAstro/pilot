@@ -128,14 +128,13 @@ public sealed partial class NodeLan
         var label = _asks.Pending?.Label ?? "a machine";
         var code = PairedNode.ShowCode(who.Code);
         var (asker, called) = pairing.Node is { } node ? ($"{node} ({label})", node) : (label, label);
-        // What is held is found by the name, so whoever has it is the one that is commanded by it.
-        var replaced = pairing.Node is not null && new HeldGrants(_heldFile).ByName(called) is { Paired: true } before && !HeldGrants.IsOf(before, who.Peer);
+        // One that is to command this node only takes no name here.
+        var takesPlace = pairing.Node is not null && new HeldGrants(_heldFile).IsAnothers(called, who.Peer);
         var card = state.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, $"{asker} asks to pair with this node: code {code}",
             $"The screen of {called} shows a code too. Allow it only when that is {code} as well: another one means that somebody is between the two machines, and would be let in. "
             + (pairing.Node is null
                 ? $"Allowing lets it run any command here as {label}/… until you revoke it (pilot grants), and everything between the two is encrypted."
-                : $"Allowing {OneFleet(called)}."
-                    + (replaced ? $" It takes the place of the {called} that is paired here now, which is taken out of the fleet: when that is another machine, refuse this, and give one of the two another name first (pilot settings set machine)." : "")),
+                : $"Allowing {OneFleet(called, who.Peer.ToString())}.{(takesPlace ? $" {HeldGrants.TakesPlace(called, bothWays: true)}" : "")}"),
             [
                 new CardChoice { Label = $"Same code: {(pairing.Node is null ? "allow" : "pair with")} {called}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "allow"],
                     Consequence = pairing.Node is null ? null : FleetConsequence },
@@ -145,10 +144,10 @@ public sealed partial class NodeLan
         return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = id, Outcome = "pending", Reveal = reveal });
     }
 
-    // What a pairing both ways does, on the card of either machine.
-    private string OneFleet(string called)
+    // What a pairing both ways does, on the card of either machine. Not among those that stay are the machine itself, which may be paired anew, and the one that had its name.
+    private string OneFleet(string called, string key)
     {
-        var others = FleetNames();
+        var others = FleetNames(called, key);
         return $"makes {called}, this machine{(others.Length == 0 ? "" : $", {string.Join(", ", others)}")} and every machine that {called} is in a fleet with one fleet: each may run any command on the others, "
             + "until it is taken out (pilot grants), and everything between them is encrypted";
     }
@@ -285,8 +284,8 @@ public sealed partial class NodeLan
         var code = PairedNode.ShowCode(question.Code);
         var card = state.RaiseCard(CardBin.Ring, CardKinds.PairCode, Verbs.NodeTarget, $"Pairing with {question.Name}: does its card show {code}?",
             $"A card on {question.Name} asks its person to pair the two machines, and shows a code. When it is {code}, and it is allowed there, "
-            + (question.Key is null ? "everything between the two is encrypted from then on" : $"that {OneFleet(question.Name)}")
-            + ". Another code means that somebody is between them, so say no.",
+            + (question.Key is null ? "everything between the two is encrypted from then on" : $"that {OneFleet(question.Name, question.Key)}")
+            + $". Another code means that somebody is between them, so say no.{(question.TakesPlace ? $" {HeldGrants.TakesPlace(question.Name, question.Key is not null)}" : "")}",
             [
                 new CardChoice { Label = $"Yes, it shows {code}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [asked.Id, "same"],
                     Consequence = question.Key is null ? null : FleetConsequence },

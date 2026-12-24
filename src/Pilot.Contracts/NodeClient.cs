@@ -226,9 +226,11 @@ public sealed class NodeClient : IDisposable
 
     /// <summary><c>POST /api/v1/codes</c>: has this machine's person say whether <paramref name="name"/>'s card shows <paramref name="code"/> too; the ticket their answer is read by.</summary>
     /// <param name="key">That machine's key when the pairing goes both ways (<see cref="CodeQuestion.Key"/>); null for one way.</param>
-    public async Task<ResponseEnvelope<GrantTicket>> AskCodeAsync(string name, string code, CancellationToken cancellationToken, string? key = null)
+    /// <param name="takesPlace">Whether another machine is paired here under that name (<see cref="CodeQuestion.TakesPlace"/>).</param>
+    public async Task<ResponseEnvelope<GrantTicket>> AskCodeAsync(string name, string code, CancellationToken cancellationToken, string? key = null, bool takesPlace = false)
     {
-        using var response = await _http.PostAsJsonAsync(NodeWire.CodesRoute, new CodeQuestion { Name = name, Code = code, Key = key }, PilotJsonContext.Default.CodeQuestion, cancellationToken).ConfigureAwait(false);
+        using var response = await _http.PostAsJsonAsync(NodeWire.CodesRoute, new CodeQuestion { Name = name, Code = code, Key = key, TakesPlace = takesPlace }, PilotJsonContext.Default.CodeQuestion,
+            cancellationToken).ConfigureAwait(false);
         return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken).ConfigureAwait(false);
     }
 

@@ -134,6 +134,19 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WhoeverPairsASecondMachineOfANameIsToldOnTheirCardWhatBecomesOfTheFirst()
+    {
+        await StartAsync("DE1", "SE1");
+        new HeldGrants(HeldFileOf("DE1")).SavePaired("SE1", "192.168.1.20:47731", PairedTestMachine.PairingWithSomebody());
+
+        var pairing = await PairAsync("DE1", "SE1");
+
+        pairing.Here.Detail.ShouldNotBeNull().ShouldContain("SE1 is paired here already, with another key: it was set up anew, or this is a second machine of that name. Either way the one before is taken out of the fleet.");
+        pairing.There.Detail.ShouldNotBeNull().ShouldNotContain("with another key");
+        await ShouldCommandAsync("DE1", "SE1");
+    }
+
+    [Fact]
     public async Task AThirdOnePairedWithOneOfTheTwoCommandsBothAndForgottenOnOneIsOutOnBoth()
     {
         await StartAsync("DE1", "SE1", "LE1");

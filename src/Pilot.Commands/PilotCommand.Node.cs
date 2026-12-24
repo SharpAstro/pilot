@@ -94,8 +94,11 @@ public static partial class PilotCommand
             var oneWay = OneWay(here, there, target, name, held, sshTarget is not null);
             var back = oneWay is null && here is { LanPort: { } port } && HeldGrants.NameOf(here) is { } called
                 ? new PairingAsk.WayBack(new PairBack { Name = called, Host = here.MachineName, Port = port }, LetInAsync) : null;
-            var ask = new PairingAsk(target, name, held, clock,
-                (code, peer, token) => atTerminal is null ? CompareOnCardAsync(name, code, back is null ? null : peer, token) : CompareAtTerminalAsync(atTerminal, name, code, back is not null, token), back);
+            var ask = new PairingAsk(target, name, held, clock, (code, peer, token) =>
+            {
+                var takesPlace = held.IsAnothers(name, peer);
+                return atTerminal is null ? CompareOnCardAsync(name, code, back is null ? null : peer, takesPlace, token) : CompareAtTerminalAsync(atTerminal, name, code, back is not null, takesPlace, token);
+            }, back);
             var result = await ask.RunAsync(label, async code =>
             {
                 await output.WriteLineAsync($"asked {target} as {label}: a card rings on {name} for its person to Allow or Deny, with the code {code}"
@@ -145,22 +148,23 @@ public static partial class PilotCommand
 
         private const string CodesDiffer = "you did not say that the codes are the same";
 
-        private async Task<string?> CompareAtTerminalAsync(TextReader terminal, string name, string code, bool bothWays, CancellationToken ct)
+        private async Task<string?> CompareAtTerminalAsync(TextReader terminal, string name, string code, bool bothWays, bool takesPlace, CancellationToken ct)
         {
-            await error.WriteAsync($"Does the card on {name} show {code} too?{(bothWays ? $" Then the two are one fleet, with all that either is paired with: each may command the others." : "")} [y/N] ");
+            await error.WriteAsync($"Does the card on {name} show {code} too?{(bothWays ? " Then the two are one fleet, with all that either is paired with: each may command the others." : "")}"
+                + $"{(takesPlace ? $" {HeldGrants.TakesPlace(name, bothWays)}" : "")} [y/N] ");
             await error.FlushAsync(ct);
             // A terminal's read cannot be ended: when the other side is over first it is left behind, and goes with the program.
             var line = await Task.Run(terminal.ReadLine, CancellationToken.None).WaitAsync(ct);
             return line?.Trim() is { } said && (said.Equals("y", StringComparison.OrdinalIgnoreCase) || said.Equals("yes", StringComparison.OrdinalIgnoreCase)) ? null : CodesDiffer;
         }
 
-        private async Task<string?> CompareOnCardAsync(string name, string code, LanPeerKey? bothWays, CancellationToken ct)
+        private async Task<string?> CompareOnCardAsync(string name, string code, LanPeerKey? bothWays, bool takesPlace, CancellationToken ct)
         {
             using var here = new NodeClient(NodeSocket.Resolve(hereSocket));
             string? asked = null;
             try
             {
-                var question = await here.AskCodeAsync(name, code, ct, bothWays?.ToString());
+                var question = await here.AskCodeAsync(name, code, ct, bothWays?.ToString(), takesPlace);
                 if (question is not { Success: true, Response: { } ticket })
                 {
                     return $"this machine's node did not ask about the code ({question.Error})";

@@ -165,6 +165,18 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// <summary>Whether <paramref name="held"/> is the pairing with the machine that has the key <paramref name="peer"/>.</summary>
     public static bool IsOf(HeldGrant held, LanPeerKey peer) => PairedNode.TryRead(held.Token, out var key) && key == peer;
 
+    /// <summary>
+    /// Whether <paramref name="name"/> is held for another machine than the one with the key <paramref name="peer"/>. What is held is found by its name, so once that one is paired under it the other
+    /// is commanded from here no more.
+    /// </summary>
+    public bool IsAnothers(string name, LanPeerKey peer) => ByName(name) is { Paired: true } before && !IsOf(before, peer);
+
+    /// <summary>What a person is told before their yes to a pairing with <paramref name="name"/>, when that name is another machine's here (<see cref="IsAnothers"/>).</summary>
+    public static string TakesPlace(string name, bool bothWays) =>
+        $"{name} is paired here already, with another key: it was set up anew, or this is a second machine of that name. "
+        + $"Either way {(bothWays ? "the one before is taken out of the fleet" : "this machine no longer commands the one before")}. "
+        + "If they are two machines, say no, and give one of them another name first (pilot settings set machine).";
+
     /// <summary>Drops the pairing with the machine that has the key <paramref name="peer"/>, whatever it is called here; false when none was held.</summary>
     public bool ForgetPeer(LanPeerKey peer)
     {

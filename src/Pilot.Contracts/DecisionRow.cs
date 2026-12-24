@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Pilot.Contracts;
 
 /// <summary>
@@ -35,6 +37,10 @@ public sealed record DecisionRow
 
     /// <summary>The number of the <see cref="DecisionEvent"/> that carries it on the stream.</summary>
     public required long Seq { get; init; }
+
+    /// <summary>Whether it was made on a card that is shown on the node's own machine only (<see cref="CardRow.ThisMachineOnly"/>): no other machine is sent it. Written only when it is so.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ThisMachineOnly { get; init; }
 }
 
 /// <summary>The kinds of decision a <see cref="DecisionRow"/> records.</summary>
