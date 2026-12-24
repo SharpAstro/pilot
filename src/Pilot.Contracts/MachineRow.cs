@@ -56,8 +56,10 @@ public sealed record MachineRow
     private readonly MachineProcess[]? _processes;
 
     /// <summary>
-    /// The share of the machine's CPU (0 to 100) used by every process of the node's own trees (sessions, jobs, the watchtower),
-    /// summed over all the processes the sampler sees, not only those of <see cref="Processes"/>. Null on an older node's row.
+    /// The share of the machine's CPU (0 to 100) the node's own work used (sessions, jobs, the watchtower). A job with a group CPU
+    /// reading (the Windows job object) counts by that time's growth, which includes its processes that ended between two samples or
+    /// lost their parent; everything else counts by walking the node's process trees, over all the processes the sampler sees, not
+    /// only those of <see cref="Processes"/>. Null on an older node's row.
     /// Optional, so it does not raise <c>NodeWire.Version</c>: an older client ignores it and an older node's row reads null.
     /// </summary>
     public double? OwnedCpuPercent { get; init; }

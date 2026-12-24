@@ -242,7 +242,7 @@ public sealed class CardSummaryTests
     public void ThePrFixHeldSummaryNamesTheFourReasonsAndNoCountOfFixRounds()
     {
         var summary = CardSummaries.For(PrReviews.FixCappedKind, "acme/app#7", "acme/app#7: fix loop held", []);
-        summary.ShouldContain("settled point came back");
+        summary.ShouldContain("blocking settled point came back");
         summary.ShouldContain($"still open after {ReviewConvergence.StuckFixRounds} fix rounds");
         summary.ShouldContain("touched none of the files");
         summary.ShouldContain($"{ReviewConvergence.RunawayRounds}-round guard");

@@ -126,6 +126,20 @@ public sealed class JobGroupCpuTests : JobTestsBase
     }
 
     [Fact]
+    public async Task TheRunningJobsGroupsAreListedByJobAndOneWithNoReadingIsLeftOut()
+    {
+        var (jobs, _, fake, first, _) = Running();
+
+        jobs.RunningGroups().ShouldBeEmpty();
+        fake.Group(first, Used(3));
+        var read = jobs.RunningGroups().ShouldHaveSingleItem();
+
+        read.Id.ShouldBe(first);
+        read.Group.CpuTime.ShouldBe(S(3));
+        await Stop(jobs, first);
+    }
+
+    [Fact]
     public void ATallyThatReadItsGroupSaysNothingWhenTheGroupIsGone()
     {
         static bool Table(List<SystemProcess> into)

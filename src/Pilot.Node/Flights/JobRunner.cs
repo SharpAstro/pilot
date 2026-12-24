@@ -1827,6 +1827,24 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>The running jobs' root processes, as (job id, pid): what the machine sampler marks a job's tree by.</summary>
     internal List<(string Id, int Pid)> RunningPids() => [.. _running.Select(pair => (pair.Key, pair.Value.Pid))];
 
+    /// <summary>
+    /// The running jobs' groups, as (job id, what the group says): what the machine sampler counts a job's CPU by. A job whose group
+    /// gives no reading (<see cref="IJobLauncher.ReadGroup"/>; no job object on Linux) is left out.
+    /// </summary>
+    internal List<(string Id, DetachedGroupMembers Group)> RunningGroups()
+    {
+        List<(string Id, DetachedGroupMembers Group)> groups = [];
+        foreach (var job in state.LocalJobs())
+        {
+            if (_running.TryGetValue(job.Id, out var process) && Launcher.ReadGroup(job.Id, job.LogPath, process.Pid) is { } group)
+            {
+                groups.Add((job.Id, group));
+            }
+        }
+
+        return groups;
+    }
+
     /// <summary>Asks the dispatcher to look again: a slot or memory may have come free.</summary>
     public void Pump() => _signals.Writer.TryWrite(LookAgain.Instance);
 
@@ -3046,8 +3064,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     /// <summary>
     /// Why the job does not fit beside the running jobs, or null when it does. A running job claims its need less what its tree holds now
-    /// (never below 0), so jobs started in one dispatch cannot all take the same free memory; for cores, the more of its need and its average so far.
-    /// A running kept job claims no place, but its average cores count as used.
+    /// (never below 0), so jobs started in one dispatch cannot all take the same free memory; for cores, what <see cref="JobFit.BookedCores"/> says.
+    /// A running kept job claims no place, but the cores it is booked at count as used.
     /// </summary>
     private string? FitWhy(JobRow job)
     {
@@ -3068,14 +3086,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 continue;
             }
             var load = LoadOf(id);
-            var average = load?.CoresAverage ?? 0;
             if (row.Kept is not null)
             {
-                claims.Add(new JobFit.Claim(0, average));
+                claims.Add(new JobFit.Claim(0, JobFit.BookedCores(load?.CoresRecent, null, load?.CoresAverage)));
                 continue;
             }
             var need = NeedOf(row);
-            claims.Add(new JobFit.Claim(Math.Max(0, need.Bytes - (load?.MemoryHeld ?? 0)), need.Cores is { } cores ? Math.Max(cores, average) : average));
+            claims.Add(new JobFit.Claim(Math.Max(0, need.Bytes - (load?.MemoryHeld ?? 0)), JobFit.BookedCores(load?.CoresRecent, need.Cores, load?.CoresAverage)));
         }
         return claims;
     }
@@ -3511,8 +3528,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     private readonly ConcurrentDictionary<string, string> _cancelled = new(StringComparer.Ordinal);
 
-    /// <summary>What a running job's tree is using, as of the last look at it: its average cores so far (null before two readings) and the memory it held.</summary>
-    public sealed record JobLoad(double? CoresAverage, long? MemoryHeld);
+    /// <summary>
+    /// What a running job's tree is using, as of the last look at it: its average cores so far (null before two readings), the memory it
+    /// held, and the cores it used lately (<see cref="JobCpuMeter.CoresRecent"/>, null while not measured well enough).
+    /// </summary>
+    public sealed record JobLoad(double? CoresAverage, long? MemoryHeld, double? CoresRecent = null);
 
     // The running jobs' load, written by each job's watch and read by the dispatcher's thread; removed when the job ends. Not a row member and not journalled.
     private readonly ConcurrentDictionary<string, JobLoad> _load = new(StringComparer.Ordinal);
@@ -3685,9 +3705,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                         var lookCpu = JobCpu is { } hook ? hook(job.Id) : ProcessTreeCpu.Of(process.Pid, coresTally, () => group, CpuTable);
                         var watched = state.Jobs().FirstOrDefault(j => j.Id == job.Id);
                         var pausedTotal = watched is null ? TimeSpan.Zero : watched.PausedFor + watched.SleptFor + (watched.PausedAt is { } pausedSince ? lookAt - pausedSince : TimeSpan.Zero);
-                        cores.Look(lookAt, lookCpu, pausedTotal);
-                        _load[job.Id] = new JobLoad(cores.CoresAverage, heldNow);
-                        if (job.Kind == JobKind.Check && (MachineCpu is { } cpuNow ? cpuNow() : state.Machine()?.CpuPercent) is { } cpu)
+                        var machineCpu = MachineCpu is { } cpuNow ? cpuNow() : state.Machine()?.CpuPercent;
+                        cores.Look(lookAt, lookCpu, pausedTotal, machineCpu);
+                        _load[job.Id] = new JobLoad(cores.CoresAverage, heldNow, cores.CoresRecent);
+                        if (job.Kind == JobKind.Check && machineCpu is { } cpu)
                         {
                             looks++;
                             hot += cpu > SaturatedAbove ? 1 : 0;

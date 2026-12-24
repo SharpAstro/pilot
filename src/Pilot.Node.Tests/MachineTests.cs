@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Node.Lib.Processes;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Tests.Sessions;
@@ -276,6 +277,68 @@ public sealed class MachineTests
         MachineSampler.OwnedPercent(processes, previous, wall, 1, parents, roots).ShouldBe(40);
         MachineSampler.Top(processes, previous, wall, 1, MachineSampler.TopCount).Count(p => p.Name == "testhost").ShouldBe(4);
         MachineSampler.OwnedPercent(processes, previous, wall, 1, parents, new Dictionary<int, string>()).ShouldBe(0);
+    }
+
+    // ---- Owned CPU by a job's group (#2114). All over 20 s on one core, so 1 s of CPU time is 5%. ----
+
+    private static TimeSpan Seconds(double seconds) => TimeSpan.FromSeconds(seconds);
+
+    private static DetachedGroupMembers JobGroup(double? seconds, params int[] members) =>
+        new() { Found = true, CpuTime = seconds is { } s ? Seconds(s) : null, ProcessIds = [.. members] };
+
+    private static double OwnedByGroup(List<MachineSampler.ProcessSample> processes, Dictionary<int, TimeSpan> previous, Dictionary<int, int> parents,
+        DetachedGroupMembers group, double? groupBefore) =>
+        MachineSampler.OwnedPercent(processes, previous, Seconds(20), 1, parents, new Dictionary<int, string> { [200] = "j7", [100] = "se1-x" },
+            [("j7", group)], groupBefore is { } was ? new Dictionary<string, TimeSpan> { ["j7"] = Seconds(was) } : []);
+
+    [Fact]
+    public void MachineAJobProcessThatEndedBetweenTwoSamplesIsOwnedByItsGroupsTime()
+    {
+        // Only the job's idle shell is left in the table: what ran and ended is in the group's time alone.
+        var processes = new List<MachineSampler.ProcessSample> { new(200, "pwsh", Seconds(1), 1) };
+        var previous = new Dictionary<int, TimeSpan> { [200] = Seconds(1) };
+
+        OwnedByGroup(processes, previous, new() { [200] = 1 }, JobGroup(18, 200), 10).ShouldBe(40);
+    }
+
+    [Fact]
+    public void MachineNothingAJobsGroupHoldsIsCountedTwice()
+    {
+        // 200 the job's shell, 210 its child in the group, 220 a descendant the group does not hold, 230 a member whose parent is gone; 100 a session.
+        var processes = new List<MachineSampler.ProcessSample>
+        {
+            new(200, "pwsh", Seconds(1), 1), new(210, "dotnet", Seconds(4), 1), new(220, "broke-away", Seconds(2), 1), new(230, "orphan", Seconds(2), 1), new(100, "claude", Seconds(3), 1),
+        };
+        var previous = processes.ToDictionary(p => p.Pid, _ => Seconds(0));
+        var parents = new Dictionary<int, int> { [200] = 1, [210] = 200, [220] = 200, [230] = 999, [100] = 1 };
+
+        // The group's 8 s (40%) and the session's own 3 s (15%).
+        OwnedByGroup(processes, previous, parents, JobGroup(8, 200, 210, 230), 0).ShouldBe(55);
+    }
+
+    [Fact]
+    public void MachineAJobWithNoGroupTimeIsCountedByTheWalk()
+    {
+        var processes = new List<MachineSampler.ProcessSample> { new(200, "pwsh", Seconds(1), 1), new(210, "dotnet", Seconds(4), 1) };
+        var previous = processes.ToDictionary(p => p.Pid, _ => Seconds(0));
+        var parents = new Dictionary<int, int> { [200] = 1, [210] = 200 };
+
+        OwnedByGroup(processes, previous, parents, JobGroup(null, 200, 210), null).ShouldBe(25);
+    }
+
+    [Fact]
+    public void MachineAGroupFirstReadCountsItsTotalOnlyWhenItFitsInTheInterval()
+    {
+        var processes = new List<MachineSampler.ProcessSample> { new(200, "pwsh", Seconds(2), 1) };
+        var previous = new Dictionary<int, TimeSpan> { [200] = Seconds(0) };
+        var parents = new Dictionary<int, int> { [200] = 1 };
+
+        // Started in the interval: the group says all of it.
+        OwnedByGroup(processes, previous, parents, JobGroup(12, 200), null).ShouldBe(60);
+        // A job a restarted node found again has hours in its group: the walk counts this sample.
+        OwnedByGroup(processes, previous, parents, JobGroup(3600, 200), null).ShouldBe(10);
+        // And the sum stays within the machine.
+        OwnedByGroup(processes, previous, parents, JobGroup(100, 200), 0).ShouldBe(100);
     }
 
     [Fact]

@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Globalization;
 using Pilot.Contracts;
 
+using DetachedGroupMembers = global::Node.Lib.Processes.DetachedGroupMembers;
+
 namespace Pilot.Node.Flights;
 
 /// <summary>
@@ -89,6 +91,12 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
     /// <summary>The node's own processes right now, as (owner, pid): a session's name, a job's id or <c>watchtower</c>; a job's tree is found from its root.</summary>
     public Func<IReadOnlyList<(string Owner, int Pid)>> Owners { get; init; } = () => [];
 
+    /// <summary>
+    /// The running jobs' groups right now, as (job id, what the group says): a job's CPU time counts every process it ran, one that
+    /// ended or lost its parent included (<see cref="JobRunner.RunningGroups"/>). A job with no reading is not listed.
+    /// </summary>
+    public Func<IReadOnlyList<(string Id, DetachedGroupMembers Group)>> Groups { get; init; } = () => [];
+
     /// <summary>A top process's command line and folder (<see cref="ProcessDetails.Read"/>): only the few the row names are read.</summary>
     public Func<int, (string? CommandLine, string? WorkingDirectory)> Details { get; init; } = ProcessDetails.Read;
 
@@ -115,6 +123,7 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
     private DateTimeOffset? _gpuAt;
     private Dictionary<int, TimeSpan> _previous = [];
     private Dictionary<int, TimeSpan> _current = [];
+    private readonly Dictionary<string, TimeSpan> _groupTimes = new(StringComparer.Ordinal);
     private (long Idle, long Total)? _cpuBefore;
     private long _stampBefore;
     private bool _baselined;
@@ -228,6 +237,7 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
         _stampBefore = time.GetTimestamp();
         ReadProcesses();
         Note(_processes);
+        NoteGroups(Groups());
         // Windows' utilisation is a rate between two collects: this one is the first.
         if (Gpu is null)
         {
@@ -250,6 +260,7 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
         _stampBefore = time.GetTimestamp();
         var cores = Environment.ProcessorCount;
         ReadProcesses();
+        var groups = Groups();
         var top = Top(_processes, _previous, wall, cores, TopCount);
         for (var i = 0; i < top.Length; i++)
         {
@@ -260,28 +271,20 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
         var linkBits = NoteNet();
         var net = NetRate(_net);
         var owners = Owners();
-        double? owned = null;
-        if (owners.Count > 0)
+        var roots = new Dictionary<int, string>();
+        foreach (var (owner, pid) in owners)
         {
-            var roots = new Dictionary<int, string>();
-            foreach (var (owner, pid) in owners)
-            {
-                roots[pid] = owner;
-            }
+            roots[pid] = owner;
+        }
+        for (var i = 0; i < top.Length; i++)
+        {
             // The parents came with the same read: no second walk of the table.
-            var parents = _parents;
-            for (var i = 0; i < top.Length; i++)
-            {
-                top[i] = top[i] with { Owner = OwnerOf(top[i].Pid, parents, roots) };
-            }
-            owned = OwnedPercent(_processes, _previous, wall, cores, parents, roots);
+            top[i] = top[i] with { Owner = OwnerOf(top[i].Pid, _parents, roots) ?? JobOf(top[i].Pid, groups) };
         }
-        else
-        {
-            owned = 0;
-        }
-        // Only now: the owned sum above reads the previous sample's times, which this swaps out.
+        double? owned = OwnedPercent(_processes, _previous, wall, cores, _parents, roots, groups, _groupTimes);
+        // Only now: the owned sum above reads the previous sample's times, which these swap out.
         Note(_processes);
+        NoteGroups(groups);
 
         var before = _cpuBefore;
         _cpuBefore = cpu;
@@ -330,6 +333,32 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
             _current[p.Pid] = p.Cpu;
         }
         (_previous, _current) = (_current, _previous);
+    }
+
+    /// <summary>Keeps this sample's CPU time of each job's group as the next one's baseline.</summary>
+    private void NoteGroups(IReadOnlyList<(string Id, DetachedGroupMembers Group)> groups)
+    {
+        _groupTimes.Clear();
+        foreach (var (id, group) in groups)
+        {
+            if (group.CpuTime is { } cpu)
+            {
+                _groupTimes[id] = cpu;
+            }
+        }
+    }
+
+    /// <summary>The job whose group <paramref name="pid"/> is a member of; null for none.</summary>
+    private static string? JobOf(int pid, IReadOnlyList<(string Id, DetachedGroupMembers Group)> groups)
+    {
+        foreach (var (id, group) in groups)
+        {
+            if (group.Found && group.ProcessIds.Contains(pid))
+            {
+                return id;
+            }
+        }
+        return null;
     }
 
     // ---- CPU ----
@@ -469,17 +498,45 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
     }
 
     /// <summary>
-    /// The summed share of the whole machine's CPU of every process whose <see cref="OwnerOf"/> is not null, over all of
-    /// <paramref name="processes"/> and not only the top few, so a job tree of many small processes (build nodes, test
-    /// hosts) counts whole. Capped at 100.
+    /// The share of the whole machine's CPU the node's own work used, capped at 100. A job with a group CPU time counts that
+    /// time's growth, which holds every process it ran: one that ended between two samples and one whose parent is gone
+    /// included. Every other process counts when its <see cref="OwnerOf"/> is not null, over all of
+    /// <paramref name="processes"/> and not only the top few, so a job tree of many small processes (build nodes, test hosts)
+    /// counts whole; a member of a counted group, or a process whose nearest owner is that job, is skipped, so none counts
+    /// twice. A group first read (no time in <paramref name="groupsBefore"/>) whose total does not fit in the interval, as for
+    /// a job a restarted node found again, is left to the walk this once.
+    /// <para>Left out on purpose: the last seconds of a job that ended since the last sample still read as outside load until
+    /// the next one (its group is no longer listed), and so do the orphans of a session, which has no group.</para>
     /// </summary>
     internal static double OwnedPercent(IReadOnlyList<ProcessSample> processes, IReadOnlyDictionary<int, TimeSpan> previous, TimeSpan wall, int cores,
-        IReadOnlyDictionary<int, int> parents, IReadOnlyDictionary<int, string> roots)
+        IReadOnlyDictionary<int, int> parents, IReadOnlyDictionary<int, string> roots,
+        IReadOnlyList<(string Id, DetachedGroupMembers Group)>? groups = null, IReadOnlyDictionary<string, TimeSpan>? groupsBefore = null)
     {
         var sum = 0d;
+        var offered = wall.TotalSeconds * Math.Max(1, cores);
+        var counted = new HashSet<string>(StringComparer.Ordinal);
+        var members = new HashSet<int>();
+        foreach (var (id, group) in groups ?? [])
+        {
+            if (group.CpuTime is not { } cpu)
+            {
+                continue;
+            }
+            TimeSpan? before = groupsBefore is not null && groupsBefore.TryGetValue(id, out var was) ? was : null;
+            if (before is null && cpu.TotalSeconds > offered)
+            {
+                continue;
+            }
+            sum += ProcessPercent(cpu, before, wall, cores);
+            counted.Add(id);
+            if (group.Found)
+            {
+                members.UnionWith(group.ProcessIds);
+            }
+        }
         foreach (var p in processes)
         {
-            if (OwnerOf(p.Pid, parents, roots) is not null)
+            if (!members.Contains(p.Pid) && OwnerOf(p.Pid, parents, roots) is { } owner && !counted.Contains(owner))
             {
                 sum += ProcessPercent(p.Cpu, previous.TryGetValue(p.Pid, out var was) ? was : null, wall, cores);
             }

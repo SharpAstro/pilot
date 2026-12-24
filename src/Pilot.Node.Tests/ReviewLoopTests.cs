@@ -332,6 +332,27 @@ public sealed class ReviewLoopTests : ReviewTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
+    public async Task ANotBlockingPointThatComesBackHoldsNoLoopAndTheLegGoesRound()
+    {
+        var flight = await NewFlight("1", "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        var code = flight.Code;
+        (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "changes", "## Blocking\n- finding of round 1\n\n## Not blocking\n- a nit")).Error.ShouldBeNull();
+        await FixRound(code, "fix1.txt");
+        var two = "## Earlier points\n| R1.1 | addressed | fix1.txt:1 |\n| R1.2 | addressed | fix1.txt:1 |\n\n";
+        (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "changes", two + "## Blocking\n- finding of round 2")).Error.ShouldBeNull();
+        await FixRound(code, "fix2.txt");
+        var three = "## Earlier points\n| R1.1 | addressed | fix1.txt:1 |\n| R1.2 | not addressed | undone |\n| R2.1 | addressed | fix2.txt:1 |\n\n";
+
+        (await Run(Verbs.Review, Verbs.FlightTarget(code), Reviewer(code), "changes", three + "## Blocking\n- finding of round 3")).Error.ShouldBeNull();
+
+        Open().ShouldNotContain(c => c.Kind == LegCommander.ReviewLoopKind);
+        _state.Legs(code).Single(l => l.Name == "parser").State.ShouldBe(LegState.Flying);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
     public async Task APointAnsweredAddressedThatComesBackNotAddressedHoldsTheLoopAndRingsNamingIt()
     {
         var code = await Looping("1", 2);

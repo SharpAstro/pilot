@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
@@ -36,7 +37,7 @@ public sealed class KeptJobTests : JobTestsBase
 
     private JobRow Row(string id) => _state.Jobs().Single(j => j.Id == id);
 
-    private (JobRunner Jobs, Clock Clock, Dictionary<string, TimeSpan> Cpu) Quiet()
+    private (JobRunner Jobs, Clock Clock, ConcurrentDictionary<string, TimeSpan> Cpu) Quiet()
     {
         var (jobs, clock, cpu, _) = Idle(freeMemory: () => _free);
         jobs.SiblingsOf = _ => [];
