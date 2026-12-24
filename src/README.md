@@ -3134,6 +3134,15 @@ job line in `/bin/sh`), and no evidence comment passes it.
 - **Fails closed:** no readable verdict from any try (no claude, time, an unreadable answer) is `Unreviewed`, never run, and raises
   `script-unreviewed` (For-you for a job, the ring bin for a leg check); its reason names each try and how long it ran. For an unreadable answer it
   also gives the kind, the parser's message when there is one and about the first 300 characters claude wrote. It is never cached.
+- **What is shown is shortened, what runs is not** (#2127). One rule, `ScriptText` in Pilot.Contracts, for the card, the refusal text, a job's
+  detail and `pilot job <id>`: a run of 200 or more base64, base64url or hex characters, and a block of four or more wrapped lines of them, stands
+  as its kind and size (`‹base64, 25,984 characters›`); a run with a `/`, `_` or `-` every few characters is a path or a name and stays; a line
+  over 260 characters keeps its head and tail and says its whole length between them. The script box keeps the script's own line numbers, shows
+  the window round the refused line and, whenever anything is not drawn, says how many characters that is and that Overrule and run runs all of it.
+  The card's stored detail holds the script exactly, and Overrule and run and `run` read back that text.
+- **In a list of cards** (`pilot cards`, plain and markdown) a script card prints its head, the collapsed script round the refused line, and how
+  many lines and characters are left out; `pilot card show <id>` (MCP `card_show`) prints the whole card with its script uncut. The JSON resource
+  `pilot://cards` stays whole.
 
 ## Who may do what
 
@@ -3245,6 +3254,7 @@ nothing done. The GUI shows open cards down the right, with their buttons, when 
 `pilot answer` and `pilot dismiss` do the same from a terminal.
 `pilot card open <id>` opens one card in the GUI: it launches `pilot://card/<id>` (with `?node=<name>` when `--node` names another node;
 `ToastLink.ForCard` makes the string for the CLI and the GUI's `PilotLink` alike), and says, launching nothing and exiting 1, when the card is closed or not on this node.
+`pilot card show <id>` prints one card, open or closed, with its detail and script uncut (see Script review).
 
 **An answer underway is on the card** (#792). A choice that takes time (a merge or a re-run of checks, a go-around, a move again, the
 conflict card's Resolve the conflict) is taken before it runs: the card stays open and carries `CardRow.Answering`, the choice's label,
